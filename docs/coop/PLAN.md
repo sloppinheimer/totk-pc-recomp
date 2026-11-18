@@ -748,6 +748,11 @@ Before step 5, in one build, then played again by the tester:
    same two messages. Not yet run. The audit's attack-effect-missing shows only that the stand-in's grave was shot
    (it notes a grave waking, not bursting); whether it bursts is told by the pictures and by the grave's state in
    the `coop: earthwake: ... the end sent` line.
+   The third play (2026-11-18): the stand-in's grave bursts, but its Link shows no glow and no field while it
+   charges. Those are the Player's XLink keys named as its AS commands (DotonCharge, DotonHoming), which a stand-in,
+   running no AS, never has. The owner now sends its Doton AS command (NetState.earthwake_as) and the stand-in's
+   users get that key by the game's emit call, held until the command changes. Not run yet: the
+   `coop: earthwake: slot N: '...' played` line says whether the emit filled its handles.
 5. **The reports' reach.** A difference the tester sees must show in a report. The sync audit gains what a Link does
    that the other game should show: its attacks and special moves (the proxy attack effects: the sword beam, the
    Earthwake shockwave), the effect actors its arrows and fused materials leave (each made and ended in both games),

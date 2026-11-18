@@ -75,7 +75,9 @@ typedef struct {
     float blur_param;                 // parameter (event +0x10, +0xc); played on the stand-in's SwordBlur update
     char character[24];               // this Link's character (coop_chars.h): "Link", "gb:<GameBanana file id>", or the
                                       // character mod's folder name; the others show its stand-in set
-    uint32_t char_mod, char_pad;      // its GameBanana mod id (0 none): where another game can fetch it
+    uint32_t char_mod;                // its GameBanana mod id (0 none): where another game can fetch it
+    uint8_t earthwake_as, pad2[3];    // this Link's Earthwake AS command (coop_players.c, ew_as_code): 0 none,
+                                      // 1 DotonCharge, 2 DotonHoming, 3 DotonSpike
 } NetState;
 #define COOP_RIDE_MOUNT 0xfe   // NetState.ride_owner for a horse (no player has this id; an older game rides nothing)
 _Static_assert(sizeof(NetState) == 480 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");

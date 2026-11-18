@@ -366,6 +366,15 @@ row (0x38 bytes, key at +0), [row+0x10] holds the pool entries, 0xf8 bytes each,
 (main+0x1bfd18c, main+0x1d06720); the handle main+0x1d06720 fills is 0x18 bytes: +8 the holder, +0x10 the id (-1
 empty), +0x14 a byte that must be set; the actor is [holder+0x40] while [holder+0x48] is that id (main+0x1b2f20)
 [read 2026-11-18].
+The node reads the Player component [comps+0x3a8] (main+0x0bd3698); its +0xb68 is the AS command index, whose name
+is [[G+0x20] + index * 0x48]+0x10 with G = [[[comps+0x40]+0x18]+0x18] and the count at [G+0x18]. main+0x1bccd80 and
+main+0x1cfcc50 only test that name ("DotonCharge" before the shot, "DotonSpike" before the end); the node plays no
+effect itself (main+0x1cfcab0 after the shot posts a request at the Link's place to a manager, main+0x18b290c, not
+read further) [read 2026-11-18]. The Player's AS has the commands DotonCharge, DotonHoming and DotonSpike; ELink and
+SLink have keys DotonCharge and DotonHoming, none DotonSpike [read 2026-11-18, the AS and xlink files' names]. The
+charge ratio EquipmentUser +0x4614 is written every update by main+0x4c2bb0 from [x19+0x1150] as 0, 1 or 2 (x19 an
+object whose +0x18 is the Link; what +0x1150 counts is not read) [read 2026-11-18]; it read 0 at all eight bursts of
+the third camp play.
 
 **The paraglider** [measured 2026-11-14]: the Parasail actor is made when the paraglider is first opened, then kept
 and used again; it is never new a second time. Source: contraption-sync-v4-spec 24, note 5.
