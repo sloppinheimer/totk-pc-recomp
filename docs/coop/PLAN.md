@@ -740,6 +740,8 @@ Before step 5, in one build, then played again by the tester:
    made and the stand-in's arrow makes its own (to be read first).
 4. **The Earthwake shockwave** on the stand-in: what broke it (to be read first, from the git history and the proxy
    attack code), then put back.
+   Fix B is chosen (research players/P1 section 4.5): the stand-in shoots its own grave, and the burst message
+   0x7691000b is sent to it. It waits for Probes A and C (P1 section 5.4, in the build with `TOTK_COOP_DEBUG=1`).
 5. **The reports' reach.** A difference the tester sees must show in a report. The sync audit gains what a Link does
    that the other game should show: its attacks and special moves (the proxy attack effects: the sword beam, the
    Earthwake shockwave), the effect actors its arrows and fused materials leave (each made and ended in both games),

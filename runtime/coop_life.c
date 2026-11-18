@@ -416,6 +416,11 @@ static int synced_device(uint64_t a) {
     return 0;
 }
 void coop_ctn_note_fuse(uint64_t node, uint64_t actor);
+// (Probe C, below) the first live PlayerAttackGrave: with no stand-in in a one-game run, this game's Link's own
+static void grave_find_fn(uint64_t a, void *arg) {
+    char nm[48];
+    if (!*(uint64_t *)arg && !strcmp(coop_actor_name(a, nm, sizeof nm), "PlayerAttackGrave")) *(uint64_t *)arg = a;
+}
 int coop_life_v3(Cpu *c, uint64_t off) {
     if (off == 0x1d38a00) {
         static __thread int inner;
@@ -532,6 +537,28 @@ int coop_life_v3(Cpu *c, uint64_t off) {
         return 1;
     }
     if (off == 0x2b76c34) {
+        {   // (record, TOTK_COOP_DEBUG=1) Probe C for the Earthwake on the stand-in (research players/P1 section 5.4):
+            // the burst message 0x7691000b ("shoot spike") and 0x7691000c ("cancel spike") as the caster's own game
+            // sends them to its PlayerAttackGrave: the channel (x0) beside this Link's +0x378, header word 0 beside the
+            // live grave's id (+0x380), the payload (x2) and the caller. Fix B sends the same to the stand-in's grave.
+            // First 10, read-only; the header is read with coop_rd, so a null x1 is no fault.
+            int coop_debug(void);   // coop_sess.c
+            uint32_t hdr[2] = {0, 0};
+            static _Atomic int said_g;
+            if (coop_debug() && c->x[1] && coop_rd(c->x[1], hdr, 8) && (hdr[1] == 0x7691000bu || hdr[1] == 0x7691000cu) &&
+                atomic_fetch_add(&said_g, 1) < 10) {
+                void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg);   // coop_world.c
+                uint64_t grave = 0;
+                coop_actors_live(grave_find_fn, &grave);
+                uint32_t gid = 0;
+                if (grave) coop_rd(grave + 0x380, &gid, 4);
+                uint64_t me = coop_player_actor();
+                rt_log("coop: probe: grave message %#x: channel %llx (this Link +0x378 = %llx), word 0 %u (the grave's +0x380 = %u), "
+                       "payload %llx, caller %llx",
+                       hdr[1], (unsigned long long)c->x[0], (unsigned long long)(me ? me + 0x378 : 0), hdr[0], gid,
+                       (unsigned long long)c->x[2], (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+            }
+        }
         if (!in_follow_sender) return 0;
         atomic_fetch_add(&sender_dropped, 1);
         c->x[0] = 0;

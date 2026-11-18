@@ -344,6 +344,19 @@ Source: re-notes "Arrows", "Arrow copies are not drawn"; proxy-plan "arrow trail
 +0x2e4); 50 m/s along its first direction. What makes its burst on a hit was not found. Source: proxy-plan "The
 Master Sword's beam".
 
+**The Earthwake shockwave** [read 2026-11-18]: PlayerAttackGrave, one pooled per Link (the Player's ShooterParam:
+MaxActors 1, OnInitialization; shooter key 0xd111dbe1 = murmur3 of the name). The Player's AI node
+ExecutePlayerSpecialAttack (update main+0x24111ec; scheduler branch SpecialAttack, BSA action verb 148) shoots it at the
+start of the charge through main+0x1d06720: Shooter [comps+0x448], prepare main+0x1bf8df4, shoot main+0x1bfbb28 at
+the target from [comps+0x128] (main+0x1b26edc, which does not check for null), else main+0x1bf8f74 at the Link's
+position 1 m ahead. Node state +0x88: 0 idle, 1 charging, 2 burst sent, 3 end. When the charge ends it queues
+0x7691000b ("shoot spike") to the grave by its id (+0x380) through main+0x1959574 (main+0x2b76c34). On leaving
+early it queues 0x7691000c ("cancel spike"). The grave's AI (AI/PlayerAttackGrave.root) runs in shootable state 2
+or 3 and bursts only on 0x7691000b (listeners main+0x2705268, main+0x27050e0, which compare the id alone); a copy made
+by name starts in state 3 (enemies R6b) but never gets that message, so it glows and moves without bursting. Its
+attack strength comes from QueryGetShootableParentChargeRatio (calc main+0x266415c): the u32 at
+[parent's EquipmentUser]+0x4614 (switch: 1, 2, 3; other values 1). Source: research players/P1 sections 4 and 5.
+
 **The paraglider** [measured 2026-11-14]: the Parasail actor is made when the paraglider is first opened, then kept
 and used again; it is never new a second time. Source: contraption-sync-v4-spec 24, note 5.
 

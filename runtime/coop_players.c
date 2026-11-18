@@ -4384,6 +4384,63 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     fputs("}\n", f);
     fflush(f);
 }
+// (record, TOTK_COOP_DEBUG=1) Probe A for the Earthwake on the stand-in (research players/P1 section 5.4; PLAN.md step
+// 4a item 4, fix B: the stand-in shoots its own PlayerAttackGrave). Once per slot, 300 ticks after it went LIVE: the
+// stand-in's components that shooting reads, beside this game's Link's. comps = [actor+0x228]: +0x448 the Shooter,
+// +0x128 the slot the shot's target is read from (main+0x1b26edc does not check it for null), +0x230 the
+// EquipmentUser (+0x4614 the charge ratio the grave reads), +0x440 Shootable (0 expected on both). In the Shooter, the
+// rows of 0x38 bytes at [+0x20], count +0x2c: the PlayerAttackGrave row has +0x00 0xd111dbe1 (the name's murmur3),
+// +0x08 its MaxActors (1 expected). Then once, the live PlayerAttackGrave actors: 1 + the number of stand-ins if each
+// Shooter pools its own. Read-only.
+static uint32_t grave_row(uint64_t shooter, int *row, uint64_t *w28) {
+    uint64_t tab = shooter ? coop_rd_ptr(shooter + 0x20) : 0;
+    int32_t n = 0;
+    *row = -1, *w28 = 0;
+    if (!tab || !coop_rd(shooter + 0x2c, &n, 4) || n <= 0 || n > 32) return 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t key = 0, max = 0;
+        if (!coop_rd(tab + (uint64_t)i * 0x38, &key, 4) || key != 0xd111dbe1u) continue;
+        coop_rd(tab + (uint64_t)i * 0x38 + 0x08, &max, 4), coop_rd(tab + (uint64_t)i * 0x38 + 0x28, w28, 8);
+        *row = i;
+        return max;
+    }
+    return 0;
+}
+static void grave_count_fn(uint64_t a, void *arg) {
+    char nm[48], *line = arg;
+    if (strcmp(coop_actor_name(a, nm, sizeof nm), "PlayerAttackGrave")) return;
+    int32_t st = -1;
+    uint32_t id = 0;
+    coop_rd(a + COOP_ACTOR_STATE, &st, 4), coop_rd(a + 0x380, &id, 4);
+    size_t l = strlen(line);
+    if (l + 48 < 512) snprintf(line + l, 512 - l, " [%llx state %d id %u]", (unsigned long long)a, (int)st, id);
+}
+static void probe_standin_shooter(int slot, uint64_t standin, uint64_t me) {
+    uint64_t ck[2] = {coop_rd_ptr(standin + 0x228), coop_rd_ptr(me + 0x228)}, sh[2], s128[2], eq[2], shoot[2] = {0, 0};
+    uint32_t r4614[2] = {0, 0}, max = 0;
+    int row = -1;
+    uint64_t w28 = 0;
+    for (int k = 0; k < 2; k++) {
+        sh[k] = ck[k] ? coop_rd_ptr(ck[k] + 0x448) : 0, s128[k] = ck[k] ? coop_rd_ptr(ck[k] + 0x128) : 0;
+        eq[k] = ck[k] ? coop_rd_ptr(ck[k] + 0x230) : 0;
+        if (eq[k]) coop_rd(eq[k] + 0x4614, &r4614[k], 4);
+    }
+    shoot[0] = ck[0] ? coop_rd_ptr(ck[0] + 0x440) : 0;
+    max = grave_row(sh[0], &row, &w28);
+    rt_log("coop: probe: slot %d stand-in comps %llx: shooter %llx (grave row %d, max %u, +0x28 %llx), +0x128 %llx, equipment %llx "
+           "(+0x4614 %u), shootable %llx; this Link: shooter %llx, +0x128 %llx, equipment %llx (+0x4614 %u)",
+           slot, (unsigned long long)ck[0], (unsigned long long)sh[0], row, max, (unsigned long long)w28, (unsigned long long)s128[0],
+           (unsigned long long)eq[0], r4614[0], (unsigned long long)shoot[0], (unsigned long long)sh[1], (unsigned long long)s128[1],
+           (unsigned long long)eq[1], r4614[1]);
+    static int counted;
+    if (counted++) return;
+    void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg);   // coop_world.c
+    char line[512] = "";
+    coop_actors_live(grave_count_fn, line);
+    int n = 0;
+    for (const char *q = line; (q = strchr(q, '[')); q++) n++;
+    rt_log("coop: probe: live PlayerAttackGrave actors: %d:%s", n, line);
+}
 void coop_players_tick(Cpu *c) {
     coop_rd_fail_report();
     if (frame_step_world_us() <= 0) { players_publish(); return; }   // not in the world yet
@@ -4852,6 +4909,7 @@ void coop_players_tick(Cpu *c) {
                 static int mt = -1;   // TOTK_COOP_STANDIN_MOTION_TYPE=<n>: the type asked for (a test; default 0)
                 if (mt < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_MOTION_TYPE"); mt = e ? atoi(e) : 0; }
                 if (mo && body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)mt, 0, 0);
+                if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
             }
             // ... and its weapon's attack on while its owner's is (flags bit 13), every tick
             if (eq) {
