@@ -42,9 +42,9 @@ foreach ($k in 'A', 'B') {
 # What each case must log: A: / B: says whose log, a regex. With -Broken the Earthwake code logs nothing (it is off),
 # and its case is the audit's to show (below).
 $cases = @(
-    @{n = 'bare-handed (the swords thrown)'; want = @('A:my gear slot 0 is now -$', 'B:my gear slot 0 is now -$')},
     @{n = "player 1's Earthwake on its stand-in"; fixed = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = "player 2's Earthwake on its stand-in"; fixed = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
+    @{n = "the Earthwake's glow set on each stand-in (the pictures say whether it shows)"; fixed = @("A:earthwake: slot \d+: XLink action 'DotonCharge' set on its stand-in .*effect user [0-9a-f]+ set", "B:earthwake: slot \d+: XLink action 'DotonCharge' set on its stand-in .*effect user [0-9a-f]+ set")},
     @{n = 'a pause while an enemy is knocked down'; want = @('A:this Link is paused', 'A:not offered yet \(this game no longer runs it\): ragdoll state')},
     @{n = "a Farosh-horn arrow in the rain (the shock dome)"; want = @('B:my arrow \d+ is fused with Item_Enemy_213', "B:effect: this game's ElectricWaterBall [0-9a-f]+ woke")},
     @{n = 'the host far away and back'; want = @('A:test: travel: this Link put at', 'A:test: travel back: this Link put back at', "B:weather back to this game's forecast")}

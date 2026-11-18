@@ -1,31 +1,44 @@
 # PLAN step 4a's scripted run, game B (the guest, player 2), with step4a_a.txt in game A (tools\coop\step4a_run.ps1).
-# The camp save; both Links start on one spot. World seconds:
-#   4     a step right for 1.5 s, off game A's Link
-#   16    R held 1 s and let go: the sword thrown, so this Link is bare-handed
-#   19    Y held 2 s: an Earthwake (A's stand-in of this Link must show it)
+# The camp save; both Links start on one spot facing the camp. World seconds:
+#   4     run forward and a little right for 1.5 s, some 5 m ahead of A and 2 m to its right: A's camera behind A
+#         frames this Link's Earthwake
+#   6     R held 1 s and let go (see step4a_a.txt: the sword stays, the Earthwake comes)
+#   9     Y held 2 s: an Earthwake, A watching from behind
+#   13-16 (A runs past on the left to stand ahead: this game's camera frames A's Earthwakes at 19 s and 29 s)
 #   104   the camera tilted down (as hand_a.txt looks at a fan 2.5 m away), so the arrows strike the ground a few metres
 #         ahead: a made object is sent only when first seen within 6 m of its Link (coop_players.c prop_fn), so a dome
 #         farther off would not show item 3 broken in the -Broken run
-#   105, 111, 117  the bow drawn for 3 s, UP held 1.2 s from 0.6 s into each draw (the material list, let go: its
-#         first material fused to the arrow), then let go. In the camp save the weather turns to heavy rain about a
-#         minute in (the second and third camp plays) and the rain is full some 35 s after; an electric material
-#         (Farosh's horn, Item_Enemy_213) set off on wet ground makes the shock dome (ElectricWaterBall, PLAN 4a item 3),
-#         as in the first camp play. Its shock may make this Link drop its bow; one dome is enough.
-# Not yet run, so unverified: which material is first in the camp save's list (each arrow's is in the log: "my arrow N
-# is fused with ..."); that the rain has come by 105 s (the weather probe lines); that the tilt holds through the draw
-# (the "coop: effect: ... woke N m from this Link" line gives the dome's distance); that this Link lives through the
-# run near the camp, bare-handed. If the first material is not an electric one, the tester records one draw with
-# Farosh's horn chosen (TOTK_INPUT_RECORD, docs/controls.md) and its presses replace the UP lines here.
+#   105   the bow drawn for 4.5 s; UP held 3 s from 0.6 s: the material strip opens, and 26 steps right (WHEEL, one
+#         notch a step, four at most queued: docs/controls.md, runtime/input.c wheel_route) take it from the Silver
+#         Lynel Saber Horn to Shard of Farosh's Horn (Item_Enemy_213). The camp save's material pouch
+#         (Pouch.Material.Content.Name in slot_01's progress.sav) holds it at index 26, sorted by Fuse attack power as
+#         the strip shows it ("By Fuse attack power": 55, 51, 50 ... the horn's 26, tied with three before it), and
+#         MaterialShortCut.PouchIndex is 0, the Silver Lynel Saber Horn, where the strip opened in the first run
+#         (pictures w106 and w112). UP let go fuses it; ZR let go shoots.
+#   111, 117  the bow drawn for 3 s, UP held 1.2 s: the strip opens on the last material chosen, the horn
+#   In the camp save the weather turns to heavy rain about a minute in and the rain is full some 35 s after (the camp
+#   plays and the first step 4a run: rain 2.0 here by 104 s); an electric material set off on wet ground makes the shock
+#   dome (ElectricWaterBall, PLAN 4a item 3), as in the first camp play. Its shock may make this Link drop its bow.
+# Not yet run with the steps, so unverified: that each notch is one step in this strip (each arrow's material is in the
+# log: "my arrow N is fused with ..."); that the strip opens on the horn the second time; that the tilt holds through
+# the draw (the "coop: effect: ... woke N m from this Link" line gives the dome's distance).
 480 A 4
 700 A 4
 880 A 4
 1080 A 4
-@4000 LSTICK 32767 0 1500
-@16000 R 1000
-@19000 Y 2000
+@4000 LSTICK 12000 30000 1500
+@6000 R 1000
+@9000 Y 2000
 @104000 RSTICK 0 -20000 800
-@105000 ZR 3000
-@105600 UP 1200
+@105000 ZR 4500
+@105600 UP 3000
+@106200 WHEEL -4
+@106500 WHEEL -4
+@106800 WHEEL -4
+@107100 WHEEL -4
+@107400 WHEEL -4
+@107700 WHEEL -4
+@108000 WHEEL -2
 @111000 ZR 3000
 @111600 UP 1200
 @117000 ZR 3000

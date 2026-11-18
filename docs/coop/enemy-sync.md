@@ -144,7 +144,8 @@ Before each calc, `en_copy_precalc`:
   second and the words the calc's gates read.
 - **Life and death.** `coop_enemy_hit.c en_hit_precalc` (below).
 - **Equipment.** Every 16 frames phase 0 compares what the copy holds with what the owner's enemy holds. After three
-  differing looks, a thing the owner does not hold is deleted, and a missing one is made by the game's equipment create
+  differing looks (at the first within 2 s of the owner's game saying its enemy picked up a weapon, ENM_PICK: in the
+  first step 4a run a re-picked sword reached the copy 2 s late), a thing the owner does not hold is deleted, and a missing one is made by the game's equipment create
   (main+0xaf100c), at most once in 2 s and twice per slot, tried again 10 s after the last try; the log line of each
   create shows the equipment user's create-failed bit (+0x4600, 0x200000000000) before and after. A thing with the
   wrong fused attachment is let go of and made again, twice per slot, again 10 s on. No attachment is stated or

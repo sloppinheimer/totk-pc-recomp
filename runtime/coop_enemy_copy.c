@@ -1709,7 +1709,11 @@ void en_copy_phase0(Cpu *c) {
                             const char *a0 = name_of(sl->eq[k]), *b0 = name_of(eq[k]);
                             rt_log("coop: en: equip: %s %016llx slot %d: its owner's holds %s, this game's copy %s", e->name, (unsigned long long)e->id.a, k, sl->eq[k] ? a0 ? a0 : "?" : "nothing", eq[k] ? b0 ? b0 : "(a name not stated)" : "nothing");
                         }
-                if (e->eq_off >= 3) {   // (for three looks, 0.8 s: not a weapon on its way between two states)
+                // (for three looks, 0.8 s: not a weapon on its way between two states; at the first within 2 s of its
+                // owner's game saying its enemy picked up a weapon, ENM_PICK in coop_enemy_fx.c, which it then holds)
+                uint32_t pf = atomic_load_explicit(&m->eq_pick_frame, memory_order_relaxed);
+                int picked = pf && frame - pf < 120;
+                if (e->eq_off >= 3 || picked) {
                     uint8_t drop = 0;
                     // (another thing than its owner's in the slot is let go of as well: a swap was never made good, since
                     // neither "holds and the owner does not" nor "holds nothing" fitted)

@@ -231,10 +231,14 @@ int en_fx_msg(const CoopCtrMsg *m) {
         // Only from the game that runs that enemy, and only a weapon: the message deleted the first actor of any name
         // near any place, whoever sent it (an NPC, a stand-in, this Link; code review, 2026-11-17).
         if (strncmp(p->name, "Weapon_", 7) || !isfinite(p->pos[0]) || !isfinite(p->pos[1]) || !isfinite(p->pos[2])) return 1;
-        int owned_by_sender = 0;
+        int owned_by_sender = 0, cell = -1;
         for (int i = 0; i < EN_N && !owned_by_sender; i++)
-            owned_by_sender = en_tab[i].used && enid_eq(en_tab[i].id, p->id) && en_tab[i].owner == m->from;
+            if ((owned_by_sender = en_tab[i].used && enid_eq(en_tab[i].id, p->id) && en_tab[i].owner == m->from)) cell = en_tab[i].cell;
         if (!owned_by_sender) return 1;
+        // The copy is given the weapon at its gear follow's first look, not its third (coop_enemy_copy.c): its owner's
+        // enemy holds it for sure. In the step 4a run a Bokoblin knocked down dropped its sword, picked it up again, and
+        // B's copy got it 2 s after, at the checker's limit (check.txt's one FAIL): the three looks and the create.
+        if (cell >= 0) atomic_store(&en_map[cell].eq_pick_frame, coop_sess_frame_no() | 1);
         for (int k = 0; k < 8; k++) {
             if (atomic_load(&pickq[k].frame)) continue;
             pickq[k].owner = p->obj_owner, pickq[k].id = p->obj_id, memcpy(pickq[k].pos, p->pos, 12), memcpy(pickq[k].name, p->name, sizeof p->name);

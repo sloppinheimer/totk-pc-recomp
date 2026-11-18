@@ -766,10 +766,11 @@ Before step 5, in one build, then played again by the tester:
    (it notes a grave waking, not bursting); whether it bursts is told by the pictures and by the grave's state in
    the `coop: earthwake: ... the end sent` line.
    The third play (2026-11-18): the stand-in's grave bursts, but its Link shows no glow and no field while it
-   charges. Those are the Player's XLink keys named as its AS commands (DotonCharge, DotonHoming), which a stand-in,
-   running no AS, never has. The owner now sends its Doton AS command (NetState.earthwake_as) and the stand-in's
-   users get that key by the game's emit call, held until the command changes. Not run yet: the
-   `coop: earthwake: slot N: '...' played` line says whether the emit filled its handles.
+   charges. Those are the Player's XLink actions named as its AS commands (DotonCharge, DotonHoming), which a
+   stand-in, running no AS, never has. The owner sends its Doton AS command (NetState.earthwake_as). The other game
+   sets that action on the stand-in's users, as the AS's XLink bridge ([comps+0x298], main+0x253cb0) does, through
+   main+0x2546ac. It is held until the command changes, then ended with "". The first step 4a run showed an emit by
+   key finds neither. Not run yet: `coop: earthwake: slot N: XLink action '...' set` gives the slot and each user.
 5. **The reports' reach.** A difference the tester sees must show in a report. The sync audit gains what a Link does
    that the other game should show: its attacks and special moves (the proxy attack effects: the sword beam, the
    Earthwake shockwave), the effect actors its arrows and fused materials leave (each made and ended in both games),
@@ -790,9 +791,9 @@ do not list.
 
 The scripted run is `tools/coop/step4a_run.ps1`, about 3.5 minutes, in two runs:
 - The plain run checks each case by its log lines, then the audit and the checker. The input is `step4a_a.txt` and
-  `step4a_b.txt`: both players throw their swords and do an Earthwake, A knocks the camp down with a second one and
-  pauses 2.5 s, B shoots three fused arrows at the ground in the rain (a dome is sent only when it forms within 6 m),
-  and A goes 1500 m away from 125 s to 145 s.
+  `step4a_b.txt`: each player does an Earthwake with the other watching from behind, A knocks the camp down with a
+  second one and pauses 2.5 s, B shoots three arrows fused with Farosh's horn at the ground in the rain (a dome is
+  sent only when it forms within 6 m), and A goes 1500 m away from 125 s to 145 s.
 - `-Broken` turns items 3 and 4 off (`TOTK_COOP_EARTHWAKE=0`, and `TOTK_COOP_TEST_DOME_SENT=1` sends the dome as
   before) and passes when the audit reports both.
 
@@ -800,8 +801,17 @@ The records so far already show both halves of item 5. The first play (dome sent
 long-lived-effect. The second (no Earthwake on the stand-in) fails with attack-effect-missing. The third passes, but
 it had no dome, since its horn arrows flew before the rain.
 
-Not run yet. The camp save's first fuse material is unknown, and so are a few input steps; each script's header
-lists them.
+The first plain run (2026-11-18, `build/step4a/fixed`) passed the Earthwake on both stand-ins, the pause hold and the
+far leg, with no audit mismatch. It failed on four things:
+- Neither sword was thrown (R only raised it), and the Earthwakes came anyway, so the throw is no longer checked.
+- B's arrows took the strip's first material, the Silver Lynel Saber Horn. The strip's order is the save's material
+  pouch, Farosh's horn at index 26, so the first draw now steps 26 places along it.
+- The glow emit found nothing. Those are XLink actions, now set through the AS's own bridge call (`coop_players.c`,
+  "The Earthwake's look").
+- The checker held a copy's re-picked sword 2 s late. A copy now acts at its first gear look after its owner's
+  pick-up message (`coop_enemy_fx.c`, ENM_PICK).
+
+The second run is not run yet.
 
 ### 5. Take out what the actions replace
 

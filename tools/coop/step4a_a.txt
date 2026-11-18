@@ -1,28 +1,33 @@
 # PLAN step 4a's scripted run, game A (the host, player 1), with step4a_b.txt in game B; tools\coop\step4a_run.ps1
 # runs both and says what each case must log. The camp save (build\profile-v143-camp, slot 1: 30 m before a Bokoblin
-# camp in Hyrule Field, unnoticed). World seconds:
-#   6     R held 1 s and let go: the sword thrown, so this Link is bare-handed ("my gear slot 0 is now -")
-#   9     Y held 2 s: an Earthwake away from the camp (B's stand-in of this Link must show it)
-#   14    run into the camp for 9 s
-#   23.5  Y held 2 s: an Earthwake among the camp's enemies, its shockwave knocking them down
-#   26    the inventory opened for 2.5 s while they lie: this game stops running them mid-ragdoll, and the "no longer
+# camp in Hyrule Field, unnoticed). Both Links start on one spot facing the camp. World seconds:
+#   4-5.5 (B runs ahead and a little right, so this game's camera frames B's Earthwake at 9 s)
+#   13    run forward 3 s, past B on its left, to stand some 6 m ahead of it: B's camera behind B then frames this Link
+#   16    R held 1 s and let go (it raises the sword to throw and puts it back: in the first run neither game threw,
+#         "my gear slot 0" never "-", and both Earthwakes came all the same, so the sword stays)
+#   19    Y held 2 s: an Earthwake, B watching from behind
+#   22.5  run on into the camp, 6 s
+#   29    Y held 2 s: an Earthwake among the camp's enemies, its shockwave knocking them down (the first run: a Bokoblin
+#         Junior to ragdoll state 3)
+#   31.5  the inventory opened for 2.5 s while they lie: this game stops running them mid-ragdoll, and the "no longer
 #         runs it" offer must wait (PLAN 4a item 7; within 3.5 s this game runs them again before any offer)
-#   30    run back out for 15 s
+#   36    run back out for 15 s
 #   125   (TOTK_COOP_TEST_TRAVEL) put on the Great Sky Island by Ukouh Shrine, about 1500 m away: the host far away.
 #         Last, after B's arrows: while the host is over 300 m away the guest's weather goes back to its own, and the
 #         arrows need the rain
 #   145   (TOTK_COOP_TEST_TRAVEL_BACK) put back where it stood
-# Not yet run, so unverified: that R throws the sheathed sword; that 2 s of Y charges and bursts; that the burst
-# knocks a Bokoblin down and one is near enough at 25.5 s; that this Link lives through the run, bare-handed near the
-# camp. Each shows in the log, and step4a_run.ps1 names a case whose line is missing.
+# Not yet run in this order, so unverified: that the run at 13 s ends ahead of B, in its camera; that an enemy is near
+# enough at 31 s; that this Link lives through the run. Each shows in the log or the pictures, and step4a_run.ps1 names
+# a case whose line is missing.
 480 A 4
 700 A 4
 880 A 4
 1080 A 4
-@6000 R 1000
-@9000 Y 2000
-@14000 LSTICK 0 32767 9000
-@23500 Y 2000
-@26000 PLUS 150
-@28500 PLUS 150
-@30000 LSTICK 0 -32767 15000
+@13000 LSTICK 0 32767 3000
+@16000 R 1000
+@19000 Y 2000
+@22500 LSTICK 0 32767 6000
+@29000 Y 2000
+@31500 PLUS 150
+@34000 PLUS 150
+@36000 LSTICK 0 -32767 15000

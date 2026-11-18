@@ -109,10 +109,9 @@ typedef struct {
     uint64_t ew_actor, ew_grave;
     _Alignas(16) uint8_t ew_handle[0x20];
     // ... its owner's Doton AS command (NetState.earthwake_as) as last heard and as last played on the stand-in, and
-    // the effect and sound handles of the key played for it (ew_as_tick)
+    // the XLink action slot it was set in (-1 none; ew_as_tick)
     uint8_t ew_as_want, ew_as_have;
-    int ew_fx_on;
-    _Alignas(16) uint8_t ew_fx[16];
+    int ew_fx_slot;
     _Alignas(16) uint8_t gear_str[COOP_GEAR_SLOTS][0x60];   // the names handed to the creates, kept while they run
 } Slot;
 static Slot slots[COOP_MAX_PLAYERS];
@@ -672,7 +671,7 @@ static Slot *slot_new(int source, int net_id) {
             s->out_want = 0, s->out_have = -1, s->have_phys = 0, s->top_last = -1e9f, s->have_body = 0, s->shield_actor = 0, s->shield_placed = 0;
             s->live_ticks = 0, s->placed_ns = 0, s->place_held = 0;
             s->ew_seen = 0, s->ew_shot = 0, s->ew_actor = 0, s->ew_grave = 0, memset(s->ew_handle, 0, sizeof s->ew_handle);
-            s->ew_as_want = s->ew_as_have = 0, s->ew_fx_on = 0;
+            s->ew_as_want = s->ew_as_have = 0, s->ew_fx_slot = -1;
             s->character[0] = 0, s->standin[0] = 0;
             s->leaving = 0, s->ride_owner = 0;   // (left from the slot's last player, code review)
             s->state = WANTED;
@@ -4678,22 +4677,33 @@ static void ew_shoot(Cpu *c, int i, Slot *s) {
         rt_log("coop: earthwake: slot %d: its stand-in's grave shot (answered %d%s): %llx state %d id %u; handle id %d", i, ok,
                att ? ", its own target slot" : "", (unsigned long long)g, (int)st, id, (int)LD32((uintptr_t)h + 0x10));
 }
-// The Earthwake's look on the Link. The glow and the field the caster's game shows while it charges are not the
-// grave's (its burst plays its own XLink key 'Grave' on itself, which the stand-in's grave does) nor another actor's
-// (no PlayerShockWave or Expand field woke in the third camp play, only the graves). They are most likely the Player's
-// XLink keys named as its AS commands: ELink and SLink have keys "DotonCharge" and "DotonHoming", none "DotonSpike"
-// (ELink2/elink2.Product.140.belnk, SLink2/slink2.Product.140.bslnk), and the node ExecutePlayerSpecialAttack only
-// tests the AS command (main+0x1bccd80 and main+0x1cfcc50 with "DotonCharge", "DotonSpike"), playing nothing itself.
-// The Player's AS plays them as its command changes; a stand-in plays its owner's clips into its animation graph
-// (coop_standin_anim.c) and runs no AS, so its XLink never has them. So the owner sends its Doton AS command, and the
-// stand-in's own users ([comps+0x68]+0x70 effect, +0x78 sound) get the key of that name started by the game's emit
-// call (ELink main+0xa98cf8, SLink main+0xa98d00, as coop_enemy_fx.c plays a copy's held key), stopped by
-// main+0x6e34e8 (the pair, -1) when the command changes: held while the owner's Link is in that command, as an AS
-// command's keys are. [guess: that both keys are asset calls an emit by key finds; the log line says whether the
-// handles were filled.]
-// The command: the Player component [comps+0x3a8] (main+0x0bd3698, what the node reads) holds the AS command index at
-// +0xb68; its name is [[G+0x20] + index * 0x48]+0x10, G = [[[comps+0x40]+0x18]+0x18], under the count [G+0x18]
-// (main+0x1bccd80).
+// The Earthwake's look on the Link: the glow and the field the caster's game shows while it charges. They are not the
+// grave's (its burst plays its own XLink key 'Grave' on itself, which the stand-in's grave does) nor another actor's (no
+// PlayerShockWave or Expand field woke in the third camp play, only the graves). ELink and SLink have entries named as
+// the Player's AS commands DotonCharge and DotonHoming, none DotonSpike (ELink2/elink2.Product.140.belnk,
+// SLink2/slink2.Product.140.bslnk), and the node ExecutePlayerSpecialAttack only tests the AS command (main+0x1bccd80
+// and main+0x1cfcc50 with "DotonCharge", "DotonSpike"), playing nothing itself.
+// They are XLink actions, not keys: an emit by key (main+0xa98cf8, as coop_enemy_fx.c plays a copy's held key) found
+// neither in the step 4a run, both handles left empty. The Player's AS starts them through the component at
+// [comps+0x298], the AS's XLink bridge: its update (main+0x253cb0, also run by the node
+// OneShotXLinkRequestChangeAction, main+0x25aae54) walks the AS's running commands G = [[[comps+0x40]+0x18]+0x18]
+// (count [G+0x18], entries [G+0x20] of 0x48 bytes, the name at [entry]+0x10). For the n-th it takes XLink action slot
+// n + (s8)[bridge+0x2a]; when that slot's command name changed it calls main+0x2546ac(user + 0xb0, name, frame, slot)
+// on the effect user [[bridge+0x80]+0x70] when [bridge+0x34] has the slot's bit, and on the sound user +0x78 when
+// [bridge+0x38] has it. main+0x2546ac picks the user instance's slot and calls main+0x288df0, which finds the action of
+// that name in the slot, ends the slot's current one and starts the new one's triggers. A name the slot has no action
+// for, "" among them, ends the current one [read 2026-11-18].
+// A stand-in runs no AS (it plays its owner's clips into its animation graph, coop_standin_anim.c), so its users never
+// get these actions. So the owner sends its Doton AS command, and the other game makes the same call on the stand-in's
+// users: the action of that name while the owner's Link is in DotonCharge or DotonHoming, "" when it leaves them. The
+// slot and masks are read from the stand-in's own bridge when it has one (its +0x70 the stand-in), else from this
+// game's Link's: the PlayerPuppet is made from the Player's pack (tools/coop/make_puppet_pack.py), its XLink user the
+// Player's [guess: that the two users' action slots agree; the log line gives the bridge and the slot]. The command is
+// the first running one: the owner's [comps+0x3a8]+0xb68, the entry the node tests, read 0 at every Earthwake of the
+// step 4a run while the name went DotonCharge, DotonHoming, DotonSpike and none, so it is the entry's place in that
+// list, not the command's number.
+// The command: the Player component [comps+0x3a8] (main+0x0bd3698, what the node reads) holds the running entry at
+// +0xb68; its name is [[G+0x20] + entry * 0x48]+0x10, under the count [G+0x18] (main+0x1bccd80).
 static int ew_as_code(uint64_t me) {
     if (!ew_on() || !me) return 0;
     uint64_t comps = coop_rd_ptr(me + 0x228), pc = comps ? coop_rd_ptr(comps + 0x3a8) : 0;
@@ -4707,37 +4717,45 @@ static int ew_as_code(uint64_t me) {
     nm[15] = 0;
     int code = !strcmp(nm, "DotonCharge") ? 1 : !strcmp(nm, "DotonHoming") ? 2 : !strcmp(nm, "DotonSpike") ? 3 : 0;
     static int was, said;
-    if (code != was && said++ < 40) rt_log("coop: earthwake: this Link's AS command is %s (index %d)", code ? nm : "not a Doton one", (int)idx);
+    if (code != was && said++ < 40)
+        rt_log("coop: earthwake: this Link's AS command is %s (running entry %d of %d)", code ? nm : "not a Doton one", (int)idx, (int)n);
     was = code;
     return code;
 }
+// The AS's XLink bridge (above) of an actor, 0 when it has none naming it at +0x70.
+static uint64_t ew_bridge(uint64_t actor) {
+    uint64_t b = actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x298) : 0;
+    return b && coop_rd_ptr(b + 0x70) == actor ? b : 0;
+}
 static void ew_as_tick(Cpu *c, int i, Slot *s) {
-    static const char *const key_of[4] = {NULL, "DotonCharge", "DotonHoming", NULL};
-    static _Alignas(16) char key[16];
+    static const char *const action_of[4] = {"", "DotonCharge", "DotonHoming", ""};
+    static _Alignas(16) char name[16];
     static int said;
     if (s->ew_as_want == s->ew_as_have) return;
-    if (s->ew_fx_on) {
-        coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)s->ew_fx, (uint64_t)(uint32_t)-1, 0, 0);
-        s->ew_fx_on = 0;
-    }
     s->ew_as_have = s->ew_as_want;
-    const char *k = key_of[s->ew_as_want & 3];
-    if (!k) {
-        if (said++ < 40)
-            rt_log("coop: earthwake: slot %d: its owner's AS command is %s: the stand-in's Doton keys stopped", i,
-                   s->ew_as_want == 3 ? "DotonSpike" : "not a Doton one");
+    const char *a = action_of[s->ew_as_want & 3];
+    if (!*a && s->ew_fx_slot < 0) return;   // (nothing played: nothing to end)
+    uint64_t own = ew_bridge(s->actor), b = own ? own : ew_bridge(coop_player_actor());
+    uint64_t xl = coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x68);
+    if (own && coop_rd_ptr(own + 0x80)) xl = coop_rd_ptr(own + 0x80);   // (the bridge's own users when it has some)
+    uint64_t eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    int8_t base = 0;
+    uint32_t em = 0, sm = 0;
+    if (!b || !coop_rd(b + 0x2a, &base, 1) || !coop_rd(b + 0x34, &em, 4) || !coop_rd(b + 0x38, &sm, 4)) {
+        if (said++ < 40) rt_log("coop: earthwake: slot %d: no AS XLink bridge on the stand-in or this Link: '%s' not set", i, *a ? a : "(end)");
         return;
     }
-    uint64_t xl = coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
-    uint8_t *h = s->ew_fx;   // (two handles, effect then sound, made empty as coop_enemy_fx.c makes them)
-    memset(h, 0, 16), h[0] = h[8] = 0xff, h[2] = h[3] = h[10] = h[11] = 0xff;
-    snprintf(key, sizeof key, "%s", k);
-    if (eu) coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)h, 0);
-    if (su) coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(h + 8), 0);
-    s->ew_fx_on = 1;
+    int slot = s->ew_fx_slot >= 0 ? s->ew_fx_slot : base;   // (the first running command's slot, above; an end in the slot set)
+    snprintf(name, sizeof name, "%s", a);
+    int on_e = eu && slot >= 0 && slot < 32 && (em >> slot & 1), on_s = su && slot >= 0 && slot < 32 && (sm >> slot & 1);
+    if (on_e) coop_guest_call(c, MOD_MAIN_BASE + 0x2546ac, eu + 0xb0, (uint64_t)(uintptr_t)name, 0, (uint64_t)(uint32_t)slot);
+    if (on_s) coop_guest_call(c, MOD_MAIN_BASE + 0x2546ac, su + 0xb0, (uint64_t)(uintptr_t)name, 0, (uint64_t)(uint32_t)slot);
+    s->ew_fx_slot = *a ? slot : -1;
     if (said++ < 40)
-        rt_log("coop: earthwake: slot %d: '%s' played on its stand-in (effect user %llx, handle %02x%02x%02x%02x; sound user %llx, "
-               "handle %02x%02x%02x%02x)", i, key, (unsigned long long)eu, h[0], h[1], h[2], h[3], (unsigned long long)su, h[8], h[9], h[10], h[11]);
+        rt_log("coop: earthwake: slot %d: XLink action '%s' set on its stand-in in action slot %d (bridge %llx, the stand-in's "
+               "own %d; effect user %llx %s, sound user %llx %s)", i, *a ? a : "(none: ended)", slot, (unsigned long long)b,
+               own != 0, (unsigned long long)eu, on_e ? "set" : "not in the slot's mask", (unsigned long long)su,
+               on_s ? "set" : "not in the slot's mask");
 }
 // Once per tick for a LIVE stand-in: at most one of its owner's events, in the order the owner's game had them. While
 // a charge shot here is under way its burst and end come first; otherwise a new charge does. Events with no charge
@@ -4748,7 +4766,7 @@ static void ew_standin_tick(Cpu *c, int i, Slot *s) {
         // the old one's grave through its holder, is made empty again, so main+0x1b2f20 never reads a freed holder)
         s->ew_actor = s->actor, s->ew_shot = 0, s->ew_grave = 0, s->ew_have = s->ew_want;
         memset(s->ew_handle, 0, sizeof s->ew_handle);
-        s->ew_fx_on = 0, s->ew_as_have = 0;   // (the old stand-in's effects went with it)
+        s->ew_fx_slot = -1, s->ew_as_have = 0;   // (the old stand-in's effects went with it)
     }
     ew_as_tick(c, i, s);
     uint8_t w = s->ew_want, h = s->ew_have;

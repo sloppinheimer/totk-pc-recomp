@@ -376,6 +376,19 @@ charge ratio EquipmentUser +0x4614 is written every update by main+0x4c2bb0 from
 object whose +0x18 is the Link; what +0x1150 counts is not read) [read 2026-11-18]; it read 0 at all eight bursts of
 the third camp play.
 
+**The AS's XLink bridge** [read 2026-11-18] is the component at [comps+0x298]. Its +0x70 is the actor, +0x80 the XLink
+holder (+0x70 effect user, +0x78 sound user), +0x2a an s8 first action slot, +0x2b the count, +0x34 and +0x38 the
+effect and sound slot masks, and +0x48 the names last set, per slot. Its update is main+0x253cb0 (the bridge, G, flag);
+the node OneShotXLinkRequestChangeAction (run main+0x25aae54) calls it with G = main+0x2af5268(actor).
+- For the n-th running AS command it sets XLink action slot n + [+0x2a] to the command's name, when that changed.
+- The call is main+0x2546ac(user + 0xb0, name, frame, slot) on each user whose mask has the slot. main+0x2546ac picks
+  the user instance's slot, and main+0x288df0 finds the action by name, ends the current one and starts the new one's
+  triggers. A name the slot lacks ends the current one.
+- So the Earthwake's glow and field are actions, not keys: an emit by key (main+0xa98cf8) found neither DotonCharge
+  nor DotonHoming [measured 2026-11-18, the step 4a run].
+- [comps+0x3a8]+0xb68 read 0 at every Earthwake while the command's name changed, so it is the place in the running
+  list [measured 2026-11-18].
+
 **The paraglider** [measured 2026-11-14]: the Parasail actor is made when the paraglider is first opened, then kept
 and used again; it is never new a second time. Source: contraption-sync-v4-spec 24, note 5.
 
