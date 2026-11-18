@@ -4529,27 +4529,30 @@ void coop_players_grave_msg(uint64_t channel, uint32_t id) {   // coop_life.c: a
 }
 uint64_t coop_players_ew_channel(void) { return atomic_load(&ew_channel); }
 static uint8_t ew_owner_tick(uint64_t me) {
-    static int was_awake;
+    static int was_awake, was_st = -2;
     atomic_store(&ew_channel, ew_on() ? me + 0x378 : 0);
     if (!ew_on()) return 0;
     uint64_t g = grave_of(me);
-    int32_t st = 0;
-    int awake = g && coop_rd(g + COOP_ACTOR_STATE, &st, 4) && st == 4;
+    int32_t st = -1;
+    if (g) coop_rd(g + COOP_ACTOR_STATE, &st, 4);
+    int awake = g && st == 4;
     if (awake && !was_awake) {
         ew_charge_n++;
         static int said;
         uint32_t id = 0;
         coop_rd(g + 0x380, &id, 4);
-        if (said++ < 20) rt_log("coop: earthwake: this Link's grave %llx (id %u) woke: a charge", (unsigned long long)g, id);
+        // (the state before says whether the pool's grave was there asleep first: -1 it was not found then)
+        if (said++ < 20) rt_log("coop: earthwake: this Link's grave %llx (id %u) woke from state %d: a charge", (unsigned long long)g, id, was_st);
     }
-    was_awake = awake;
+    was_awake = awake, was_st = st;
     return (uint8_t)((ew_charge_n & 3) | (atomic_load(&ew_burst_n) & 3) << 2 | (atomic_load(&ew_end_n) & 3) << 4 | (atomic_load(&ew_ratio) & 3) << 6);
 }
 // The receiving side. A stand-in's grave, shot by ew_shoot for its owner's charge (0 none): read by the contact filter
 // and the audit to tell it from this Link's own.
 int coop_players_standin_grave(uint64_t a) {
     if (!a) return 0;
-    for (int i = 0; i < COOP_MAX_PLAYERS; i++) if (slots[i].ew_grave == a) return 1;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++)   // (only while that stand-in is the one it was shot for: a gone one's address may be reused)
+        if (slots[i].ew_grave == a && slots[i].state == LIVE && slots[i].actor && slots[i].ew_actor == slots[i].actor) return 1;
     return 0;
 }
 // main+0x1d06720 reads the shot's target from the component at [comps+0x128] through main+0x1b26edc, which does not
@@ -4597,7 +4600,8 @@ static void ew_shoot(Cpu *c, int i, Slot *s) {
     int32_t st = -1;
     uint32_t id = 0;
     if (g) coop_rd(g + COOP_ACTOR_STATE, &st, 4), coop_rd(g + 0x380, &id, 4);
-    s->ew_grave = g, s->ew_shot = 1;
+    // (a shot the call refused is not played on: its burst and end would go to the grave asleep in the pool)
+    s->ew_grave = g, s->ew_shot = ok;
     if (said++ < 20)
         rt_log("coop: earthwake: slot %d: its stand-in's grave shot (answered %d%s): %llx state %d id %u; handle id %d", i, ok,
                att ? ", its own target slot" : "", (unsigned long long)g, (int)st, id, (int)LD32((uintptr_t)h + 0x10));
