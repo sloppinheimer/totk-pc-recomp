@@ -724,7 +724,27 @@ static void own_pass(uint64_t now, uint32_t frame) {
             }
             if (e->offered && e->offer_to) e->offered = 0, e->offer_to = 0;   // (no longer run here: the open offer below takes over)
             if (!e->notrun_ns) e->notrun_ns = now;
-            if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && now >= e->no_offer_until_ns) {
+            // Held while its ragdoll state is not none (rag+0x20), as an offer to a nearer player is (handover), for at
+            // most 3 s more: given away mid-ragdoll, this game's copy kept lying in it while the game that took it had
+            // none (the second camp play, 2026-11-18: this game paused, stopped running it, and offered it at ragdoll
+            // state 3). A paused game's ragdoll does not move on, so the 3 s bound it; meanwhile the other games still
+            // take it by their own rules (its owner paused 5 s, or paused and their player fights it). With no actor
+            // here there is nothing to read and it is offered at once.
+            int rag_held = 0;
+            if (e->cell >= 0 && now - e->notrun_ns < SEC / 2 + 3 * SEC) {
+                uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
+                int32_t rs = 0;
+                if (rag && coop_rd(rag + 0x20, &rs, 4) && rs) {
+                    rag_held = 1;
+                    static int said;
+                    static uint64_t said_id;
+                    static uint32_t said_ep;
+                    if ((said_id != e->id.a || said_ep != e->epoch) && said++ < 60)
+                        said_id = e->id.a, said_ep = e->epoch,
+                        rt_log("coop: en: own: %s %016llx/%u epoch %u not offered yet (this game no longer runs it): ragdoll state %d", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, rs);
+                }
+            }
+            if (!e->offered && !rag_held && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && now >= e->no_offer_until_ns) {
                 e->offered = 1, e->offer_all = 0, e->offer_ns = now;
                 row_send(0, ENM_OFFER, e, 0);
                 en_log_own(e, "offered", e->cell < 0 ? "this game's actor is gone" : "this game no longer runs it");

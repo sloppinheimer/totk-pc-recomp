@@ -757,6 +757,10 @@ Before step 5, in one build, then played again by the tester:
    shield as its owner's enemy dropped them; B told them destroyed, and A took the life of its own dropped loot of
    those keys (research players/P2, side observations). The enemy sync's own deletes of a copy's gear, of a thing a
    copy threw once it rests, and of an object another game's enemy picked up are not told (`coop_deleted_here`).
+7. **No hand-over mid-ragdoll when this game stops running an enemy.** In the second play A paused while its Dark
+   Bokoblin was at ragdoll state 3, stopped running it, and offered it to everyone; B took it with none, and A's copy
+   lay on for a second (check.txt's one FAIL). The "no longer runs it" offer now waits while the ragdoll state is
+   not none, for at most 3 s more, as the offers to a nearer player do (`coop_enemy.c own_pass`).
 
 Done when: items 1 to 5 are in, the audit and the checker pass a scripted run that does each (a Farosh-horn arrow,
 an Earthwake, a host far away and back), and the tester plays the camp again with nothing seen that the reports

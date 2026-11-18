@@ -260,8 +260,11 @@ the striker's (research R34 5b). A held offer is logged once per enemy and epoch
 a game whose enemy became a copy logs what was still under way then ("became a copy with a hit of ...").
 An offer not taken in 2 s is withdrawn, and not made again for 10 s.
 
-When this game no longer runs the enemy (for half a second) or no longer has its actor, it offers it to everyone. In
-a load it offers everything at once. An offer to everyone that nobody takes in 2 s lets the enemy **rest**
+When this game no longer runs the enemy (for half a second) or no longer has its actor, it offers it to everyone. The
+first waits while the enemy's ragdoll state (rag+0x20) is not none, for at most 3 s more: given away mid-ragdoll,
+this game's copy lay on in it while the game that took it had none (a pause in the second camp play). A paused game's
+ragdoll does not move on, hence the bound; meanwhile the other games take it by their own rules below. In a load it
+offers everything at once. An offer to everyone that nobody takes in 2 s lets the enemy **rest**
 (`gone`, GONE and REST records).
 
 A copy's game **takes** the enemy (`coop_enemy.c own_pass`, `take`, epoch + 1) when it runs it and:
