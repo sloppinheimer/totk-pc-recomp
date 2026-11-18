@@ -1400,6 +1400,39 @@ static int copy_of(uint64_t actor, Slot **out_s, int *out_k) {
             if (slots[i].mir[k].state == 3 && slots[i].mir[k].actor == actor) { *out_s = &slots[i], *out_k = k; return 1; }
     return 0;
 }
+// (record, TOTK_COOP_DEBUG=1) Why an Item_ or Obj_ actor near a nocked arrow of this Link, seen while ZR is held, was or
+// was not taken as that arrow's fused material by arrow_track_fn's near-actor test, which this mirrors read-only (it
+// takes nothing). In the first camp play a Farosh horn was never caught as fused and went out as a made object
+// instead; which condition failed was not in the log (research players/P2 section 1). One line per actor, 60 in all.
+static void fuse_capture_diag(uint64_t a, const char *nm, const float p[3], float d2) {
+    if (!coop_debug() || zr_tick != arrow_tick || (strncmp(nm, "Item_", 5) && strncmp(nm, "Obj_", 4))) return;
+    float na2 = 1e18f;   // the nearest nocked arrow of this Link with no material yet
+    for (int i = 0; i < 32; i++) {
+        float r[3];
+        if (my_arrows[i].actor && my_arrows[i].mine && !my_arrows[i].shot && my_arrows[i].fused_to == 0 && coop_rd(my_arrows[i].actor + COOP_ACTOR_POS, r, 12)) {
+            float e = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]);
+            if (e < na2) na2 = e;
+        }
+    }
+    if (na2 > 9) return;   // (no such arrow within 3 m: not a candidate at all)
+    int seen_before = 0;
+    for (int i = 0; i < 64; i++) seen_before |= near_actors[i].actor == a && arrow_tick - near_actors[i].seen <= 30;
+    static const char *const whys[] = {"beyond 3 m of this Link", "not new: already seen within 3 m of this Link",
+                                       "more than 90 ticks after ZR", "in the first 30 ticks",
+                                       "no nocked arrow without a material within 1.5 m", "taken"};
+    int wi = d2 >= 9 ? 0 : seen_before ? 1 : arrow_tick - zr_tick > 90 ? 2 : arrow_tick < 30 ? 3 : na2 >= 2.25f ? 4 : 5;
+    // (once per actor and reason: an actor first seen beyond 3 m and then within it gives both lines; the low bits of
+    // an actor's address are 0, so the reason goes there)
+    static uint64_t said_a[32];
+    static int said_n;
+    uint64_t sk = a | (uint64_t)wi;
+    for (int i = 0; i < 32; i++) if (said_a[i] == sk) return;
+    if (said_n >= 60) return;
+    said_a[said_n++ % 32] = sk;
+    const char *why = whys[wi];
+    rt_log("coop: arrow: fuse capture: %s (%llx), %.2f m from this Link, %.2f m from the nearest nocked arrow: %s",
+           nm, (unsigned long long)a, sqrtf(d2), sqrtf(na2), why);
+}
 static void arrow_track_fn(uint64_t a, void *arg) {
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
@@ -1415,6 +1448,7 @@ static void arrow_track_fn(uint64_t a, void *arg) {
         // 1.0 m from the arrow, moved with it, and was gone once the arrow hit (bow_fuse_3rd.txt, 2026-11-05). An
         // actor first seen within 1.5 m of an arrow of this Link, while ZR is in use, is sent with the arrows. The
         // actors near this Link are kept, so one that was already there (the Link's own gear) is not taken.
+        fuse_capture_diag(a, nm, p, d2);
         if (d2 >= 9) return;
         int free = -1;
         for (int i = 0; i < 64; i++) {
@@ -2065,7 +2099,24 @@ static const char *const deny_pre[] = {"Player", "Armor_", "Accessory_", "Player
                             // main+0x994048, which it draws every glue joint from): a copy made by name has no
                             // manager and drew a large green slab between glued parts and a glow in a loose fan in
                             // the other game
-                            "UltraHand_Connection_Effect"};
+                            "UltraHand_Connection_Effect",
+                            // effects another game makes or decides: the fields a fused elemental material shoots
+                            // where it lands (Expand*: ExpandFruitFireField, ExpandItemEnemyElectricField, ...; pooled
+                            // Shootable actors) and the element system's products (ElectricWaterBall, the shock dome of
+                            // electricity on a wet thing; IceWall_Piece; SmokeBomb_Smoke). In the first camp play a dome
+                            // that appeared within 6 m of its Link went out as a made object; its frozen copy in the
+                            // other game never ended, and its attack sensor stayed live: it struck that game's copy of
+                            // an enemy 18 s after the owner's dome was gone (research players/P2 sections 1 and 2). The
+                            // owner's game decides what they do; the other game's copy of the material makes its own
+                            // field when it is set off (arrow_copies).
+                            "ElectricWaterBall", "Expand", "IceWall_Piece", "SmokeBomb_Smoke"};
+// The same families, for report_props: a made entry of one of them ends as soon as its actor leaves the scan or is not
+// awake (state 4), as a beam's does (is_beam). They are pooled and sleep (state 6) when done instead of going away, and
+// report_props kept sending a made entry while its actor was in state 2..6: the dome above was sent 63 s after it
+// ended. deny_pre keeps them from being taken at all; this ends one taken by any other way.
+static int is_shot_effect(const char *nm) {
+    return !strcmp(nm, "ElectricWaterBall") || !strncmp(nm, "Expand", 6) || !strcmp(nm, "IceWall_Piece") || !strcmp(nm, "SmokeBomb_Smoke");
+}
 
 static int deny_prefix(const char *nm) {   // (the prefixes alone: what a fused material is checked against)
     if (is_beam(nm)) return 0;   // (PlayerBeam: a Master Sword's beam, sent on purpose though it starts with "Player")
@@ -2146,10 +2197,15 @@ static int copy_pending_near(const float *p) {
 static struct { uint64_t actor, eq; int k, until, since, remade; uint32_t id; char name[48], fuse[32]; } old_items[OLD_N];
 #define OLD_ITEM_ID 0x380   // an actor's own id (coop_glue.c ACTOR_ID): one made at a freed one's address has another
 static char old_item_fuse[32];   // the next old item's fused material: the gear code sets it before regive_gear
-static uint64_t dkilled[64];   // set off here for another game's notice, or deleted here by this code: not told as destroyed
-static int dkilled_n, dtick;
-// An actor this code deletes (a copy, a part made from another player's record): never told as destroyed, so the
-// other game does not destroy its own original by that key (coop_autobuild.c; Phase 1 pair test, 2026-11-09)
+// set off here for another game's notice, or deleted here by this code: not told as destroyed. (Atomic: the enemy
+// sync's copies note their gear deletes from the actors' own threads, coop_enemy_copy.c.)
+static _Atomic uint64_t dkilled[64];
+static _Atomic unsigned dkilled_n;
+static int dtick;
+// An actor this code deletes (a copy, a part made from another player's record, an enemy copy's gear): never told as
+// destroyed, so the other game does not destroy its own original by that key (coop_autobuild.c; Phase 1 pair test,
+// 2026-11-09). In the first camp play a Bokoblin copy's sword and shield, deleted here when its owner's enemy let go
+// of them, were told as destroyed, and the owner's game took the life of its own dropped loot (PLAN.md step 4a).
 void coop_deleted_here(uint64_t a) { if (a) dkilled[dkilled_n++ % 64] = a; }
 int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_items_tick deletes it)
     for (int i = 0; i < OLD_N; i++) if (old_items[i].actor && old_items[i].fuse[0] && !strcmp(nm, old_items[i].fuse)) return 1;
@@ -2485,7 +2541,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             int32_t st = 0;
             char nm[48];
             float q[3];
-            if (is_beam(props[e].name)) {   // a beam out of the live list has ended (asleep or going away)
+            if (is_beam(props[e].name) || is_shot_effect(props[e].name)) {   // a beam out of the live list has ended (asleep or going away)
                 props[e].actor = 0;
                 continue;
             }
@@ -2503,6 +2559,10 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         // went on being sent, and the other game dragged its own full-size wheel along with the proxy; the tester's
         // session, 2026-11-06)
         if (!props[e].made && prop_skip(props[e].name)) { props[e].touched = 0; continue; }
+        if (props[e].made && is_shot_effect(props[e].name)) {   // (one asleep or going away has ended: is_shot_effect)
+            int32_t est = 0;
+            if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &est, 4) || est != 4) { props[e].actor = 0; continue; }
+        }
         if (props[e].made) {
             if ((prop_tick - props[e].born < 10 && !is_beam(props[e].name)) || prop_skip(props[e].name)) continue;   // a copy made here is known by now; gear worn again (the beam at once: it is short)
             if (copy_of(props[e].actor, &cs, &ck)) { props[e].made = 0; continue; }

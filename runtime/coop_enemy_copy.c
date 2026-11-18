@@ -1301,6 +1301,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             int32_t hs = 0;
             if (!held || !coop_rd(held + COOP_ACTOR_STATE, &hs, 4) || hs < 2 || hs > 6 || !coop_rd_ptr(held + 0x1a8)) continue;
             char hn[40] = "";
+            // (this code's delete, not told to the others as destroyed: the owner's dropped thing is a loose object
+            // there, and told, the owner's game destroyed it; the first camp play, PLAN.md step 4a)
+            void coop_deleted_here(uint64_t a);   // coop_players.c
+            coop_deleted_here(held);
             uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, held, 0, 0, 0);
             rt_log("coop: en: equip: the copy %llx lets go of its %s (slot %d): its owner's enemy holds nothing there (the delete answered %llu)", (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), k, (unsigned long long)(r & 1));
         }

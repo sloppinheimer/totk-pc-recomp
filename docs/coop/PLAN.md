@@ -745,6 +745,10 @@ Before step 5, in one build, then played again by the tester:
    Earthwake shockwave), the effect actors its arrows and fused materials leave (each made and ended in both games),
    and a list of what neither report checks, printed at the end, as `check.py` does. Done when a run with each of
    items 3 and 4 broken fails the audit, and the fixed build passes it.
+6. **A copy's gear deletes told as destroyed.** In the first play B's copy of a Bokoblin let go of its sword and
+   shield as its owner's enemy dropped them; B told them destroyed, and A took the life of its own dropped loot of
+   those keys (research players/P2, side observations). The enemy sync's own deletes of a copy's gear, of a thing a
+   copy threw once it rests, and of an object another game's enemy picked up are not told (`coop_deleted_here`).
 
 Done when: items 1 to 5 are in, the audit and the checker pass a scripted run that does each (a Farosh-horn arrow,
 an Earthwake, a host far away and back), and the tester plays the camp again with nothing seen that the reports
