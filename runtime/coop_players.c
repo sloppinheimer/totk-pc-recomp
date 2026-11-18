@@ -4148,8 +4148,9 @@ static void shield_fuse_fn(uint64_t a, void *arg) {
     coop_actor_name(a, nm, sizeof nm);
     if (!nm[0] || !strncmp(nm, "Player", 6) || !strncmp(nm, "Weapon_", 7) || !strncmp(nm, "Armor_", 6) || !strncmp(nm, "Accessory_", 10) ||
         strstr(nm, "Arrow") || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "Obj_OneTouch", 12) ||   // (the fuse's own link)
-        !strncmp(nm, "Enemy_", 6))   // (an enemy standing at the shield is not fused to it: a skeleton in a Link's place was taken for one, a play session, 2026-11-17)
-        return;
+        !strncmp(nm, "Enemy_", 6) ||   // (an enemy standing at the shield is not fused to it: a skeleton in a Link's place was taken for one, a play session, 2026-11-17)
+        !strncmp(nm, "Dm_", 3) || !strncmp(nm, "Npc_", 4))   // (a scene's or a character's actor is never a material: the fairy that revives a Link,
+        return;                                               // Dm_Npc_RevivalFairy, was taken for one in the second camp play, 2026-11-18)
     Slot *cs;
     int ck;
     if (copy_of(a, &cs, &ck) || is_driven(a)) return;   // (not a copy, or this game's own one moved to another's report)
