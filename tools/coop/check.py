@@ -482,9 +482,11 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None):
         def began(t):
             j = bisect.bisect_right(allts, t) - 1
             return ends[j] if j >= 0 else t
-        need = found = carmed = extra = 0
+        need = found = carmed = extra = left = 0
         for r in cop:
             if st0 and stood_since(began(r[0]), r[0]):
+                j = bisect.bisect_right(ts, r[0] - alag)
+                left += 0 < j < len(ts) and bool(own[j - 1][5])   # (an owner's armed moment not judged: said in the report)
                 continue
             late = max(win, 0.15) if stalled(r[0]) else win
             j = bisect.bisect_right(ts, r[0] - alag)
@@ -494,7 +496,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None):
             if r[5]:
                 carmed += 1
                 extra += not armed_near(own, ts, r[0] - alag, late, win)   # (or stay armed after its owner ended)
-        res.update(arm_need=need, arm_found=found / need if need else None, arm_extra=extra / carmed if carmed else None)
+        res.update(arm_need=need, arm_found=found / need if need else None, arm_extra=extra / carmed if carmed else None,
+                   arm_left=left)
     rates, top = defaultdict(list), defaultdict(float)   # per command: the owner's clock per second, its highest clock
     for k in range(1, len(own)):
         dt = own[k][0] - own[k - 1][0]
@@ -637,7 +640,7 @@ def main():
     crate = clip_rate(ser)
     stood = [stood_of(d) for d in args]   # (when each game's world stood: a copy there is not judged for arming then)
     print('Every frame (copy against owner):')
-    measured = moved = 0
+    measured = moved = arm_left_all = 0
     for i in sorted(owner):
         for who in (0, 1):
             # (both sides over the seconds who ran it, one second more of the owner's on each side for the lag: the
@@ -662,6 +665,7 @@ def main():
                 continue
             measured += 1
             moved += r.get('lag_ms') is not None
+            arm_left_all += r.get('arm_left', 0)
             report_motion(i, who, r, names, fail)
     if not measured:
         print('  no enemy within 40 m was run by one game and shown by the other')
@@ -692,9 +696,13 @@ def main():
     if counted:
         fail.append(f'{len(counted)} differences held two seconds' + (' (the planted one aside)' if nudges else ''))
     print()
+    if arm_left_all:
+        print(f'Attacks armed: {arm_left_all} owner frames left out in all (a copy\'s clip through its own game\'s stand, '
+              'a menu or a load).')
     print('Not checked here: effects and sounds not started by key (a clip\'s own), blows between two enemies or two'
-          ' Links, drops, throws, whether a shot that struck a Link was its owner\'s (shots are counted only), what a'
-          ' player sees on screen (the pictures are for that).')
+          ' Links, drops, throws, whether a shot that struck a Link was its owner\'s (shots are counted only), a copy\'s'
+          ' arming on a clip that ran through its own game\'s menu or load (it arms late once, facts/enemies.md 5.3),'
+          ' what a player sees on screen (the pictures are for that).')
     if fail:
         print('FAIL:')
         for f_ in fail:
@@ -949,10 +957,11 @@ def report_motion(i, who, r, names, fail):
     ph = r.get('phase_p95')
     print(f"      command same {cs * 100:.0f} % of frames" if cs is not None else '      command: none played',
           f", phase p95 {ph:.3f} s (clock {r['clock_rate']:.1f}/s)" if ph is not None else ', phase not measured')
-    af, ax = r.get('arm_found'), r.get('arm_extra')
-    if af is not None or ax is not None:
-        print(f"      attacks armed: {r['arm_need']} owner frames armed, the copy too in {af * 100:.0f} %" if af is not None else '      attacks armed: the owner none',
-              f"; the copy armed without the owner {ax * 100:.0f} % of its armed frames" if ax is not None else '')
+    af, ax, left = r.get('arm_found'), r.get('arm_extra'), r.get('arm_left', 0)
+    if af is not None or ax is not None or left:
+        print((f"      attacks armed: {r['arm_need']} owner frames armed, the copy too in {af * 100:.0f} %" if af is not None else '      attacks armed: the owner none')
+              + (f"; the copy armed without the owner {ax * 100:.0f} % of its armed frames" if ax is not None else '')
+              + (f", {left} owner frames left out (a clip through this game's stand)" if left else ''))
     for v, ok, msg in ((af, lambda v: v >= TARGET['arm_found'], f"attacks armed with the owner under {TARGET['arm_found'] * 100:.0f} %"),
                        (ax, lambda v: v <= TARGET['arm_extra'], f"attacks armed without the owner over {TARGET['arm_extra'] * 100:.0f} %")):
         if v is not None and not ok(v):
