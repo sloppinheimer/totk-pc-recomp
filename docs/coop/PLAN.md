@@ -734,6 +734,22 @@ Before step 5, in one build, then played again by the tester:
    `docs/coop/facts/engine.md` 11.2), and add W1 section 5's measurement line, once a second from the first ready
    read, behind `TOTK_COOP_DEBUG`. The flag and the rain test (W1 section 4, items 2 and 3) wait for what that line
    shows.
+   What it showed in the second and third camp plays (W1 section 6). Each host went from 0 to HeavyRain (3) by its
+   own forecast, and the guest was forced to 3 within a second:
+   - Flag: stays 0. The guest's three climate objects faded at the rate of the host's own fade, and nothing pinned or
+     outranked the force (R+0xcdc and R+0xce0 -1, override -1, no cave blend in every probe). The host's fade took
+     21 s, and its rain came from 15 s to 33 s. Flag 1 would show full rain at once.
+   - Rain test: not written. No probe shows what it is for: the guest's own weather showing through a force, or rain
+     under a forced clear. Neither play had a forced clear over rain. The run that settles it: the camp save with
+     `TOTK_COOP_FAKEWEATHER=0` in game A, about 2 minutes, through the guest's own turn to rain about a minute in. The
+     test is needed only if the guest's `rain 0x15` then rises while its objects read `0>0 1.000`.
+   - Found instead: a time-of-day set on the guest (`follow_host_time`) ended the weather fade at once, both times
+     one came during a fade. There were 18 sets in the second play's 3 minutes, from 1 s to 30 s apart. The guest had
+     full rain (2.0) 11 s after the change in the second play and 3 s after it in the third. The host's rain began at
+     15 s and was full at 33 s. Why is not read: the time request, main+0xb6bff8, runs a world update on a fresh
+     request. This is a follow-up for the time follow, not changed here.
+   - The probe's `cell` reads -1 in every probe of both games, the host's 0 and 3 included. So it is not the
+     forecast's type, and W1 section 3's "the guest's own forecast" stays unread.
 2. **The checker's shots.** A copy's blow on a Link by a shot (an arrow, a thrown thing) is not judged against the
    owner's armed attack.
 3. **The shock dome** and any other effect actor a fused arrow leaves: the copy ends when its owner's does, or is not
@@ -770,6 +786,20 @@ Before step 5, in one build, then played again by the tester:
 Done when: items 1 to 5 are in, the audit and the checker pass a scripted run that does each (a Farosh-horn arrow,
 an Earthwake, a host far away and back), and the tester plays the camp again with nothing seen that the reports
 do not list.
+
+The scripted run is `tools/coop/step4a_run.ps1`, about 3 minutes, in two runs:
+- The plain run checks each case by its log lines, then the audit and the checker. The input is `step4a_a.txt` and
+  `step4a_b.txt`: both players throw their swords and do an Earthwake, A knocks the camp down with a second one and
+  pauses 2.5 s, B shoots three fused arrows in the rain, and A goes 1500 m away from 60 s to 80 s.
+- `-Broken` turns items 3 and 4 off (`TOTK_COOP_EARTHWAKE=0`, and `TOTK_COOP_TEST_DOME_SENT=1` sends the dome as
+  before) and passes when the audit reports both.
+
+The records so far already show both halves of item 5. The first play (dome sent) fails the audit with
+long-lived-effect. The second (no Earthwake on the stand-in) fails with attack-effect-missing. The third passes, but
+it had no dome, since its horn arrows flew before the rain.
+
+Not run yet. The camp save's first fuse material is unknown, and so are a few input steps; each script's header
+lists them.
 
 ### 5. Take out what the actions replace
 

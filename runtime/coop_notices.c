@@ -532,15 +532,32 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
     // TOTK_COOP_TEST_TRAVEL=<s>[,x,y,z]: at that world time this Link is put at x y z, as a fast travel would put it,
     // and it is told as one. The default is 5 m from Ukouh Shrine's marker (274.9 1579.3 912.7) on the Great Sky
     // Island, 640 m from where the 100% save ("In-isa Shrine") starts.
-    static int done;
+    // TOTK_COOP_TEST_TRAVEL_BACK=<s>: at that world time it is put back where it stood before that travel, facing as it
+    // faced (a host far away and back, tools/coop/step4a_run.ps1).
+    static int done, back_done;
+    static _Alignas(16) float from_m[12];
     const char *v = cfg_get("TOTK_COOP_TEST_TRAVEL");
-    if (done || !v || now < (int64_t)(atof(v) * 1e6)) return;
-    done = 1;
-    float m[12] = {1, 0, 0, 279.0f, 0, 1, 0, 1582.0f, 0, 0, 1, 915.0f};
-    const char *xyz = strchr(v, ',');
-    if (xyz) sscanf(xyz + 1, "%f,%f,%f", &m[3], &m[7], &m[11]);
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
-    rt_log("coop: test: travel: this Link put at %.1f %.1f %.1f", m[3], m[7], m[11]);
+    if (!done && v && now >= (int64_t)(atof(v) * 1e6)) {
+        done = 1;
+        float p[3], r[9];
+        int have_from = coop_rd(me + COOP_ACTOR_POS, p, 12) && coop_rd(me + COOP_ACTOR_ROT, r, 36);
+        for (int row = 0; row < 3 && have_from; row++) {
+            for (int j = 0; j < 3; j++) from_m[row * 4 + j] = r[row * 3 + j];
+            from_m[row * 4 + 3] = p[row];
+        }
+        if (!have_from) back_done = 1;   // (nowhere known to come back to)
+        _Alignas(16) float m[12] = {1, 0, 0, 279.0f, 0, 1, 0, 1582.0f, 0, 0, 1, 915.0f};
+        const char *xyz = strchr(v, ',');
+        if (xyz) sscanf(xyz + 1, "%f,%f,%f", &m[3], &m[7], &m[11]);
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
+        rt_log("coop: test: travel: this Link put at %.1f %.1f %.1f", m[3], m[7], m[11]);
+        return;
+    }
+    const char *b = done && !back_done ? cfg_get("TOTK_COOP_TEST_TRAVEL_BACK") : NULL;
+    if (!b || now < (int64_t)(atof(b) * 1e6)) return;
+    back_done = 1;
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)from_m, 0, 0);
+    rt_log("coop: test: travel back: this Link put back at %.1f %.1f %.1f", from_m[3], from_m[7], from_m[11]);
 }
 
 static void places_thread(void *arg) { (void)arg, places_up(); }

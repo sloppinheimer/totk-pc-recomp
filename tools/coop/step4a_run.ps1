@@ -1,0 +1,82 @@
+# PLAN step 4a's Done run: two games on the camp save play tools\coop\step4a_a.txt (game A, the host) and step4a_b.txt
+# (game B) through run_pair.ps1, which do each of step 4a's cases once: an Earthwake from each player, a knock-down
+# and then a pause in the game that runs the enemies, an electric arrow in the rain (the shock dome), and the host far
+# away and back. Each case passes on the lines its games must log; the run passes when every case did, no game hit a
+# FATAL, and the sync audit and the mismatch checker find nothing. A case whose line is missing was not done (the
+# scripts' unverified steps, in their headers): the run is then not a pass, whatever the reports say.
+#   powershell -ExecutionPolicy Bypass -File tools\coop\step4a_run.ps1 [-Broken] [-Seconds 175] [-BDir build\v143b]
+#   -Broken: items 3 and 4 switched off in both games (TOTK_COOP_EARTHWAKE=0: the stand-in shows no Earthwake;
+#    TOTK_COOP_TEST_DOME_SENT=1: the shock dome sent and copied as before item 3), item 5's other half. It passes when
+#    the sync audit reports both: attack-effect-missing for a PlayerAttackGrave, long-lived-effect for the dome.
+# About 3 minutes a run: 130 world seconds, the games' start (about 33 s to the world) and B's 3 s after A. The logs,
+# audits and the checker's report are kept in build\step4a\fixed or build\step4a\broken.
+param([switch]$Broken, [int]$Seconds = 175, [string]$BDir = "build\v143b")
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Set-Location $root
+$py = Join-Path $root '.venv\Scripts\python.exe'
+$aDir = Join-Path $root 'build\v143'; $bDir = Join-Path $root $BDir
+$logs = @{ A = (Join-Path $aDir 'logs\totk.log'); B = (Join-Path $bDir 'logs\totk.log') }
+$mode = if ($Broken) { 'broken' } else { 'fixed' }
+
+# As the camp plays were started (PLAN step 4: the layer on with every verb; the element sync as in the first play).
+$both = 'TOTK_COOP_EN_ACT=1;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_ELEM=1'
+if ($Broken) { $both += ';TOTK_COOP_EARTHWAKE=0;TOTK_COOP_TEST_DOME_SENT=1' }
+$envA = "$both;TOTK_COOP_TEST_TRAVEL=60;TOTK_COOP_TEST_TRAVEL_BACK=80"   # (step4a_a.txt's 60 s and 80 s)
+foreach ($d in $aDir, $bDir) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
+powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
+    -ScriptA 'tools\coop\step4a_a.txt' -ScriptB 'tools\coop\step4a_b.txt' -EnvA $envA -EnvB $both -BDir $BDir | Out-Null
+
+# What each case must log: A: / B: says whose log, a regex. With -Broken the Earthwake code logs nothing (it is off),
+# and its case is the audit's to show (below).
+$cases = @(
+    @{n = 'bare-handed (the swords thrown)'; want = @('A:my gear slot 0 is now -$', 'B:my gear slot 0 is now -$')},
+    @{n = "player 1's Earthwake on its stand-in"; fixed = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
+    @{n = "player 2's Earthwake on its stand-in"; fixed = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
+    @{n = 'a pause while an enemy is knocked down'; want = @('A:this Link is paused', 'A:not offered yet \(this game no longer runs it\): ragdoll state')},
+    @{n = 'an electric arrow in the rain (the shock dome)'; want = @("B:effect: this game's ElectricWaterBall [0-9a-f]+ woke")},
+    @{n = 'the host far away and back'; want = @('A:test: travel: this Link put at', 'A:test: travel back: this Link put back at', "B:weather back to this game's forecast")}
+)
+$ok = $true
+"step 4a run ($mode)"
+foreach ($c in $cases) {
+    $want = @($c.want) + $(if (-not $Broken) { @($c.fixed) } else { @() }) | Where-Object { $_ }
+    if (-not $want) { "  -    $($c.n): judged by the audit below"; continue }
+    $missing = @($want | Where-Object { -not ((Test-Path $logs[$_.Substring(0, 1)]) -and (Select-String -Path $logs[$_.Substring(0, 1)] -Pattern $_.Substring(2) -Quiet)) })
+    if ($missing) { $ok = $false; "  MISSING $($c.n)"; $missing | ForEach-Object { "      no line $_" } } else { "  ok   $($c.n)" }
+}
+# (which material each of B's arrows took: the camp save's first in the list is not known, step4a_b.txt)
+if (Test-Path $logs.B) {
+    $fused = @(Select-String -Path $logs.B -Pattern 'my arrow \d+ is fused with (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
+    "  B's arrows fused with: $(if ($fused) { $fused -join ', ' } else { 'none logged' })"
+}
+$fatal = @(Select-String -Path $logs.A, $logs.B -Pattern 'FATAL' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
+if ($fatal) { $ok = $false; $fatal | ForEach-Object { "  FATAL: $_" } }
+
+$audit = & $py (Join-Path $PSScriptRoot 'sync_audit.py') (Join-Path $aDir 'logs\audit.jsonl') (Join-Path $bDir 'logs\audit.jsonl')
+$audit_rc = $LASTEXITCODE
+$check = & $py (Join-Path $PSScriptRoot 'check.py') $aDir $bDir
+$check_rc = $LASTEXITCODE
+if ($Broken) {
+    # Item 5: a run with items 3 and 4 broken fails the audit, on both.
+    $grave = [bool]($audit | Select-String -Pattern 'PlayerAttackGrave at .* is not shown about its stand-in' -Quiet)
+    $dome = [bool]($audit | Select-String -Pattern 'has sent ElectricWaterBall' -Quiet)
+    "  audit: attack-effect-missing for a PlayerAttackGrave: $(if ($grave) { 'reported' } else { 'NOT reported' })"
+    "  audit: long-lived-effect for the dome: $(if ($dome) { 'reported' } else { 'NOT reported' })"
+    if (-not ($grave -and $dome)) { $ok = $false }
+    "  checker: rc $check_rc (not judged in this run: the dome's copy may strike enemies' copies, as in the first camp play)"
+} else {
+    "  audit: rc $audit_rc ($($audit | Select-Object -Last 1))"
+    "  checker: rc $check_rc"
+    if ($audit_rc -ne 0 -or $check_rc -ne 0) { $ok = $false }
+}
+
+$keep = Join-Path $root "build\step4a\$mode"
+foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bDir; k = 'B'})) {
+    $to = Join-Path $keep $g.k
+    New-Item -ItemType Directory -Force $to | Out-Null
+    Copy-Item (Join-Path $g.d 'logs\totk.log'), (Join-Path $g.d 'logs\audit.jsonl'), (Join-Path $g.d 'logs\check.jsonl') $to -ErrorAction SilentlyContinue
+}
+$audit | Set-Content (Join-Path $keep 'audit.txt'); $check | Set-Content (Join-Path $keep 'check.txt')
+"  kept in build\step4a\$mode (audit.txt, check.txt, A and B)"
+if ($ok) { "PASS"; exit 0 } else { "FAIL"; exit 1 }

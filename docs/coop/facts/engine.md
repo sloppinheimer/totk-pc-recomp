@@ -668,6 +668,13 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
   cannot show rain; the rainfall itself is the weather system's (manager+0xd0) virtual +0x1f0 (system, 0x15, 0), f32
   [read] research: weather/W1 section 1, elements/E3 section 3.
 - Types seen: 0 clear, 2 rain, 4 snow (the HUD shows a raindrop or snowflake) [measured 2026-11-04].
+- A forecast change from 0 to 3 fades one climate object ([W+0x248], W = manager+0xd0) over about 21 s. The rainfall
+  (virtual +0x1f0, id 0x15) begins once that fade passes about 0.65 and rises evenly to 2.0, full some 33 s after the
+  change. A force with flag 0 fades the three climate objects at the same rate [measured 2026-11-18, the second and
+  third camp plays' weather probe lines] research: weather/W1 section 6.
+- A time-of-day request (main+0x21cd794) during a weather fade ends it at once: from = to, the fade 1.0, and the
+  rainfall at its end value. This was seen 2 times of 2 on a forced guest [measured 2026-11-18]. Why is not read:
+  main+0xb6bff8 runs main+0x68c098 on a fresh request.
 - Lightning strikes are in [elements.md](elements.md).
 
 ### 11.3 Rotating ground

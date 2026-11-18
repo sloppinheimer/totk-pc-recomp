@@ -360,6 +360,9 @@ static void follow_host_weather(Cpu *c, int32_t host) {   // host -1: no host (a
     } else {
         static int said;
         if (said++ < 40) rt_log("coop: weather %d, the host's %d: set to the host's%s", weather_now, host, again ? " (again)" : "");
+        // (flag 0, a fade: in the second and third camp plays the forced climate objects faded at the rate of the
+        // host's own fade, which began within a second of this force, and nothing pinned them; the instant flag would
+        // put full rain here while the host's still came on. weather_probe's lines, research weather/W1 section 6)
         coop_guest_call(c, MOD_MAIN_BASE + WX_FORCE, wx, (uint64_t)(uint32_t)host, 0, 0);
     }
     weather_forced = host;
@@ -2152,12 +2155,25 @@ static const char *const deny_pre[] = {"Player", "Armor_", "Accessory_", "Player
 // awake (state 4), as a beam's does (is_beam). They are pooled and sleep (state 6) when done instead of going away, and
 // report_props kept sending a made entry while its actor was in state 2..6: the dome above was sent 63 s after it
 // ended. deny_pre keeps them from being taken at all; this ends one taken by any other way.
-static int is_shot_effect(const char *nm) {
+// Test (TOTK_COOP_TEST_DOME_SENT=1, in every game): ElectricWaterBall, the shock dome, is sent and copied as it was
+// before PLAN step 4a item 3: not denied by name, and kept sent while its actor is in state 2..6. Only the dome; the
+// other names were never seen copied. For the audit's run with item 3 broken (tools/coop/step4a_run.ps1 -Broken),
+// whose "long-lived-effect" must then report the dome.
+static int dome_sent_test(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_TEST_DOME_SENT"); on = v && *v == '1'; }
+    return on;
+}
+static int shot_effect_name(const char *nm) {
     return !strcmp(nm, "ElectricWaterBall") || !strncmp(nm, "Expand", 6) || !strcmp(nm, "IceWall_Piece") || !strcmp(nm, "SmokeBomb_Smoke");
+}
+static int is_shot_effect(const char *nm) {
+    return shot_effect_name(nm) && !(dome_sent_test() && !strcmp(nm, "ElectricWaterBall"));
 }
 
 static int deny_prefix(const char *nm) {   // (the prefixes alone: what a fused material is checked against)
     if (is_beam(nm)) return 0;   // (PlayerBeam: a Master Sword's beam, sent on purpose though it starts with "Player")
+    if (dome_sent_test() && !strcmp(nm, "ElectricWaterBall")) return 0;   // (dome_sent_test, above)
     for (size_t i = 0; i < sizeof deny_pre / sizeof *deny_pre; i++) if (!strncmp(nm, deny_pre[i], strlen(deny_pre[i]))) return 1;
     return 0;
 }
@@ -2486,9 +2502,31 @@ static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
         afx_n++;
     }
 }
+// This game's own shot effect (shot_effect_name: a fused material's field, the shock dome) waking, said once per waking,
+// 40 lines: the one sign of them in a log, since none is sent (deny_pre) and so none is in the audit. A scripted run
+// that fires an electric arrow in the rain tells by it that a dome was made (tools/coop/step4a_run.ps1).
+static void shot_effect_note(uint64_t a, const char *nm) {
+    static struct { uint64_t a; int awake; } seen[32];
+    static int said;
+    int32_t st = 0;
+    Slot *cs;
+    int ck;
+    if (!shot_effect_name(nm) || copy_of(a, &cs, &ck) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4)) return;
+    int k = -1, free = -1;
+    for (int i = 0; i < 32 && k < 0; i++)
+        if (seen[i].a == a) k = i;
+        else if (free < 0 && !seen[i].a) free = i;
+    if (k < 0 && (k = free) < 0) return;
+    int awake = st == 4, woke = awake && (seen[k].a != a || !seen[k].awake);
+    seen[k].a = a, seen[k].awake = awake;
+    if (woke && said++ < 40)
+        rt_log("coop: effect: this game's %s %llx woke: %s", nm, (unsigned long long)a,
+               is_shot_effect(nm) ? "not sent (each game makes its own or none)" : "sent (TOTK_COOP_TEST_DOME_SENT)");
+}
 static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *arg) {
     PropScan *ps = arg;
     attack_fx_scan(a, nm, ps->me);
+    shot_effect_note(a, nm);
     Slot *cs;
     int ck;
     int coop_contraption_made(uint64_t a);   // coop_autobuild.c: a part of another player's contraption made here
