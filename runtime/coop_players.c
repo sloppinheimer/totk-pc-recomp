@@ -2375,8 +2375,70 @@ static void old_items_tick(Cpu *c) {
     }
 }
 typedef struct { float me[3]; int cand[32], n_cand, n_first_near; } PropScan;
+// ---- (record, the sync audit: audit_tick) A Link's attack effects as each game shows them. The actors the Player's
+// own Shooter makes for its attacks and special moves (research players/P1 section 1): PlayerBeam (the Master Sword's
+// beam), PlayerAttackGrave (the Earthwake Technique's shockwave), PlayerShockWave, PurificationWave*, and the
+// Expand*Field_Player fields. Pooled: awake (state 4) while they act, asleep (6) after. Each time one wakes (awake
+// now, not awake in the scan before) it is noted: as this Link's when it is within 6 m of this Link and no nearer a
+// stand-in, and as shown about a stand-in when it is within 6 m of that stand-in (a copy made here of another
+// game's, or one the stand-in made). The audit compares the two games' notes: an owner's attack effect with nothing
+// of that name about its stand-in in the other game within 1 s is a difference the tester sees (PLAN.md step 4a item
+// 5; the Earthwake shockwave stopped showing on the stand-in and neither report said so).
+static int audit_rec;   // audit_tick is writing (TOTK_COOP_AUDIT, or TOTK_COOP_DEBUG=1)
+#define AFX_N 24
+static struct { double t; int owner; char name[40]; float p[3]; } afx[AFX_N];   // owner 0: this Link's
+static int afx_n, afx_lost;
+static struct { uint64_t actor; int awake_tick; } afx_seen[32];
+static int is_attack_fx(const char *nm) {
+    size_t n = strlen(nm);
+    return !strcmp(nm, "PlayerBeam") || !strcmp(nm, "PlayerAttackGrave") || !strcmp(nm, "PlayerShockWave") ||
+           !strncmp(nm, "PurificationWave", 16) || (!strncmp(nm, "Expand", 6) && n > 13 && !strcmp(nm + n - 13, "Field_Player"));
+}
+static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
+    if (!audit_rec || !is_attack_fx(nm)) return;
+    int32_t st = 0;
+    float p[3];
+    if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
+    int e = -1, free = -1;
+    for (int i = 0; i < 32 && e < 0; i++) {
+        if (afx_seen[i].actor == a) e = i;
+        else if (free < 0 && (!afx_seen[i].actor || prop_tick - afx_seen[i].awake_tick > 60)) free = i;
+    }
+    if (st != 4) {   // (asleep, going away, or not ready: the next waking is a new one)
+        if (e >= 0) afx_seen[e].actor = 0;
+        return;
+    }
+    int woke = e < 0 || afx_seen[e].awake_tick < prop_tick - 1;   // (not seen awake in the scan before)
+    if (e < 0) e = free;
+    if (e >= 0) afx_seen[e].actor = a, afx_seen[e].awake_tick = prop_tick;
+    if (!woke) return;
+    float d2 = (p[0] - me_p[0]) * (p[0] - me_p[0]) + (p[1] - me_p[1]) * (p[1] - me_p[1]) + (p[2] - me_p[2]) * (p[2] - me_p[2]);
+    float dco = 1e18f;
+    int near_owner[COOP_MAX_PLAYERS], nn = 0;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        float r[3];
+        Slot *s = &slots[i];
+        if (s->source != SRC_NET || !s->actor || !coop_rd(s->actor + COOP_ACTOR_POS, r, 12)) continue;
+        float q2 = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]);
+        if (q2 < dco) dco = q2;
+        if (q2 < 36) near_owner[nn++] = s->net_id;
+    }
+    Slot *cs;
+    int ck;
+    int copy = copy_of(a, &cs, &ck);   // (a copy made here is another game's effect, never this Link's)
+    double t = plat_now_ns() / 1e9;
+    for (int k = -1; k < nn; k++) {
+        int owner = k < 0 ? 0 : near_owner[k];
+        if (k < 0 && (copy || d2 >= 36 || d2 > dco)) continue;
+        if (afx_n >= AFX_N) { afx_lost++; continue; }
+        afx[afx_n].t = t, afx[afx_n].owner = owner, memcpy(afx[afx_n].p, p, 12);
+        snprintf(afx[afx_n].name, sizeof afx[afx_n].name, "%s", nm);
+        afx_n++;
+    }
+}
 static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *arg) {
     PropScan *ps = arg;
+    attack_fx_scan(a, nm, ps->me);
     Slot *cs;
     int ck;
     int coop_contraption_made(uint64_t a);   // coop_autobuild.c: a part of another player's contraption made here
@@ -4187,12 +4249,13 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     if (on < 0) {
         const char *e = cfg_get("TOTK_COOP_AUDIT");   // (set, it decides; unset, TOTK_COOP_DEBUG does)
         on = e ? strcmp(e, "0") != 0 : coop_debug();
+        audit_rec = on;   // (attack_fx_scan notes only while this writes)
     }
     uint64_t now = plat_now_ns(), sec = now / 1000000000ull;
     int coop_ent_log_take_mark(void);   // coop_ent_log.c: the tester's mark was pressed: a line at once, beside the second's
     if (!on || (sec == last_s && !coop_ent_log_take_mark())) return;
     last_s = sec;
-    if (!f && !(f = fopen("logs/audit.jsonl", "w"))) { on = 0; return; }
+    if (!f && !(f = fopen("logs/audit.jsonl", "w"))) { on = 0, audit_rec = 0; return; }
     int coop_life_of(uint64_t a), coop_life_max_of(uint64_t a);
     float p[3] = {0};
     coop_rd(me + COOP_ACTOR_POS, p, 12);
@@ -4251,13 +4314,42 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         }
         fprintf(f, "%s{\"id\":%u,\"name\":", i ? "," : "", sent[i].id);
         audit_str(f, sent[i].name);
-        fprintf(f, ",\"flags\":%u", sent[i].flags);
+        // (its own actor here: its state (+0x24; 4 awake, 6 asleep) and whether it ran its calc in the last second;
+        // -1 both when this game's actor of it is not known. A copy elsewhere outliving this actor is a "ghost" to the
+        // audit: the shock dome of the first camp play was sent 63 s after it ended, research players/P2 section 4)
+        int32_t ast = -1;
+        if (a && !coop_rd(a + COOP_ACTOR_STATE, &ast, 4)) ast = -1;
+        int coop_world_live_now(uint64_t a);   // coop_world.c
+        fprintf(f, ",\"flags\":%u,\"st\":%d,\"live\":%d", sent[i].flags, (int)ast, a ? coop_world_live_now(a) : -1);
         audit_vec(f, "p", q);
         fputc('}', f);
     }
+    // this Link's attack effects since the last line, and those shown about each stand-in (attack_fx_scan)
+    fputs("],\"fx\":[", f);
+    first = 1;
+    for (int i = 0; i < afx_n; i++) {
+        if (afx[i].owner) continue;
+        fprintf(f, "%s{\"t\":%.3f,\"name\":", first ? "" : ",", afx[i].t);
+        first = 0;
+        audit_str(f, afx[i].name);
+        audit_vec(f, "p", afx[i].p);
+        fputc('}', f);
+    }
+    fputs("],\"fx_near\":[", f);
+    first = 1;
+    for (int i = 0; i < afx_n; i++) {
+        if (!afx[i].owner) continue;
+        fprintf(f, "%s{\"t\":%.3f,\"owner\":%d,\"name\":", first ? "" : ",", afx[i].t, afx[i].owner);
+        first = 0;
+        audit_str(f, afx[i].name);
+        audit_vec(f, "p", afx[i].p);
+        fputc('}', f);
+    }
+    fprintf(f, "],\"fx_lost\":%d", afx_lost);
+    afx_n = 0;
     // the copies shown here of the others' objects (where they are shown) and the placed objects held here at
     // another game's report
-    fputs("],\"copies\":[", f);
+    fputs(",\"copies\":[", f);   // (the sent list was closed before the attack effects)
     first = 1;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
         for (int k = 0; k < COOP_OBJS; k++) {

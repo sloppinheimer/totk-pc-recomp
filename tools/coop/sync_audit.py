@@ -10,14 +10,28 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
   object      each object the owner sends: shown in the other game (a copy, or its own placed one held at the
               report), and at its place
   stale       a copy shown of an object its owner no longer sends
+  ghost       the owner sends an object whose own actor there is asleep (state 6) or ran no calc in the last second,
+              in more than 2 snapshots in a row, while the other game shows a live copy of it: a copy outliving its
+              owner's actor (the first camp play's shock dome was sent 63 s after it ended). Needs the sent entries'
+              "st" and "live" (2026-11-18 on); an older record is not judged for it, and says so
+  long-lived-effect
+              an effect actor of the kinds no game should send (ElectricWaterBall, Expand*, IceWall_Piece,
+              SmokeBomb_Smoke: they live a few seconds) sent for more than 10 s
+  attack-effect-missing
+              an attack effect a Link made (PlayerBeam, PlayerAttackGrave the Earthwake shockwave, PlayerShockWave,
+              PurificationWave*, Expand*Field_Player: the record's "fx") with nothing of that name within 6 m of its
+              stand-in in the other game within 1 s (that game's "fx_near"); while the other game shows that Link,
+              within 200 m of its own. Counted at once, not over two snapshots: each is a moment. An older record
+              without "fx" is not judged for it, and says so
   dup / dead  two copies of one object; a copy whose actor is gone
   time        the time of day: the guest follows the host's (within 180 game seconds, 3 s of real time); not while
               the host's clock stands (its map or a menu: the guest keeps its own then) nor for 5 s after
   weather     the same within 300 m of each other
 Nothing is checked in the first 10 s after both games have an id (the Links are being made). A mismatch is counted
-when it holds in two snapshots in a row (one-off timing is not). Places allow for movement:
-0.75 m plus a quarter second of the owner's speed. Prints each kind with its first time and example, and exits 1
-when there is any. --all prints every occurrence. Enemies are compared by tools/coop/check.py (the mismatch checker).
+when it holds in two snapshots in a row (one-off timing is not), except attack-effect-missing. Places allow for
+movement: 0.75 m plus a quarter second of the owner's speed. Prints each kind with its first time and example, then
+what is not checked here, and exits 1 when there is any. --all prints every occurrence. Enemies are compared by
+tools/coop/check.py (the mismatch checker).
 """
 import json
 import math
@@ -58,6 +72,17 @@ def sent_by_id(snap):
 
 JOIN_GRACE = 10.0   # s after both games first have an id: the other's Link is still being made and given its gear
 joined_at = {}
+GHOST_SNAPS = 2      # snapshots in a row the owner's own actor may be asleep or out of the live list before its copy
+LONG_EFFECT_S = 10.0  # an effect of the kinds below lives a few seconds
+FX_MATCH_S = 1.0     # an attack effect's showing about the stand-in, before or after the owner's
+INSTANT = {'attack-effect-missing'}   # counted at once (a moment), not over two snapshots
+_ghost = defaultdict(int)   # (owner, id) -> snapshots in a row its own actor was asleep or out of the live list
+_first_sent = {}            # (owner, id) -> when it was first sent, in this run of sending
+_has = {'st': False, 'fx': False}   # whether the record has the 2026-11-18 fields
+
+
+def effect_kind(name):   # the effect actors no game sends (coop_players.c deny_pre, is_shot_effect)
+    return name == 'ElectricWaterBall' or name.startswith('Expand') or name in ('IceWall_Piece', 'SmokeBomb_Smoke')
 
 
 def check_way(own, own_prev, view, view_prev, report):
@@ -101,7 +126,22 @@ def check_way(own, own_prev, view, view_prev, report):
         if c['owner'] == oid:
             copies[c['id']].append(c)
     held = {h['id']: h for h in view.get('held', []) if h['owner'] == oid}
+    live_copy = {c['id'] for c in view.get('copies', []) if c['owner'] == oid and c['alive']}
     for o in own.get('sent', []):
+        key = (oid, o['id'])
+        if o['id'] not in prev_sent or key not in _first_sent:
+            _first_sent[key] = t
+        if effect_kind(o['name']) and t - _first_sent[key] > LONG_EFFECT_S:
+            report('long-lived-effect', f"{oid}/{o['id']}", t, f"player {oid} has sent {o['name']} ({o['id']:#x}) for "
+                   f"{t - _first_sent[key]:.0f} s (an effect of a few seconds)")
+        if 'st' in o:
+            _has['st'] = True
+            gone = o['st'] == 6 or o['live'] == 0
+            _ghost[key] = _ghost[key] + 1 if gone else 0
+            if _ghost[key] > GHOST_SNAPS and o['id'] in live_copy:
+                report('ghost', f"{oid}/{o['id']}", t, f"player {oid} sends {o['name']} ({o['id']:#x}) whose own actor is "
+                       + ('asleep' if o['st'] == 6 else 'out of the live list') + f" ({_ghost[key]} snapshots), and player "
+                       f"{view['id']}'s game shows a live copy")
         if o['id'] not in prev_sent:
             continue   # new this second: its copy may still be being made
         ov = speed({'t': own_prev['t'], 'p': prev_sent[o['id']]['p']}, {'t': t, 'p': o['p']}, lambda s: s['p'])
@@ -150,6 +190,41 @@ def check_pair(a, a_prev, b, b_prev, report):
         report('weather', 'w', t, f"weather {host['weather']} on the host, {guest['weather']} on the guest, {dist(host['me']['p'], guest['me']['p']):.0f} m apart")
 
 
+def attack_effects(A, B, add):
+    """each game's own Link's attack effects ("fx") against what the other game showed about that Link's stand-in
+    ("fx_near"), within FX_MATCH_S"""
+    for X, Y in ((A, B), (B, A)):
+        near = [(e['t'], e['owner'], e['name']) for y in Y for e in y.get('fx_near', [])]
+        ts = [y['t'] for y in Y]
+        for x in X:
+            if 'fx' in x:
+                _has['fx'] = True
+            for e in x.get('fx', []):
+                xid, t = x['id'], e['t']
+                j = min(range(len(Y)), key=lambda i: abs(ts[i] - t)) if Y else None
+                if j is None or xid <= 0 or Y[j]['id'] <= 0 or abs(ts[j] - t) > 1.5:
+                    continue
+                y = Y[j]
+                if t - joined_at.get((xid, y['id']), t) < JOIN_GRACE or not any(l['owner'] == xid for l in y.get('links', [])):
+                    continue   # (joining, or that game does not show the Link: "link" says so)
+                if dist(y['me']['p'], x['me']['p']) > 200:
+                    continue   # (that game has not loaded the world about this Link)
+                if any(o == xid and n == e['name'] and abs(tn - t) <= FX_MATCH_S for tn, o, n in near):
+                    continue
+                add('attack-effect-missing', f"{xid}/{e['name']}/{t:.3f}", t,
+                    f"player {xid}'s {e['name']} at {e['p'][0]:.1f} {e['p'][1]:.1f} {e['p'][2]:.1f} is not shown about its "
+                    f"stand-in in player {y['id']}'s game")
+
+
+NOT_CHECKED = ('Not checked here: enemies and their blows (tools/coop/check.py); the effect actors no game sends (a '
+               'fused material\'s fields and the element system\'s products: each game makes its own or none) beyond '
+               '"long-lived-effect"; attack effects other than the names under attack-effect-missing, and how one plays '
+               'out once shown; the animations and ride a Link sends against what its stand-in plays (recorded, not '
+               'compared); an object\'s rotation; fire, wetness and the other element state (coop_elem.c); Zonai '
+               'contraptions (the record\'s "ents", "loose" and "bonds" are not compared); sounds; what a player sees '
+               'on screen (the pictures are for that).')
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     show_all = '--all' in sys.argv
@@ -178,17 +253,19 @@ def main():
         prev = (a, b)
         pairs += 1
         joined += a.get('id', 0) > 0 and b.get('id', 0) > 0
+    attack_effects(A, B, lambda kind, subj, t, text: seen[(kind, subj)].append((-1, t, text)))
     # held for two pairs in a row
     kinds = defaultdict(list)
     for (kind, subj), hits in seen.items():
-        runs = [h for i, h in enumerate(hits) if (i > 0 and hits[i - 1][0] == h[0] - 1) or (i + 1 < len(hits) and hits[i + 1][0] == h[0] + 1)]
+        runs = hits if kind in INSTANT else [h for i, h in enumerate(hits) if (i > 0 and hits[i - 1][0] == h[0] - 1) or
+                                             (i + 1 < len(hits) and hits[i + 1][0] == h[0] + 1)]
         if runs:
             kinds[kind].append((subj, runs))
     t0 = min(A[0]['t'], B[0]['t'])
     print(f'{pairs} paired snapshots ({len(A)} and {len(B)}), players {A[-1]["id"]} and {B[-1]["id"]}')
     failures = 0
     order = ['link', 'link-place', 'link-life', 'link-gear', 'link-hands', 'link-fuse', 'link-dye', 'object', 'object-place', 'stale', 'dup', 'dead',
-             'time', 'weather']
+             'ghost', 'long-lived-effect', 'attack-effect-missing', 'time', 'weather']
     for kind in order:
         if kind not in kinds:
             continue
@@ -199,6 +276,12 @@ def main():
         for subj, runs in sorted(items, key=lambda x: x[1][0][1]):
             for i, (_, t, text) in enumerate(runs if show_all else runs[:1]):
                 print(f'  {t - t0:7.1f} s  {text}' + ('' if show_all or len(runs) == 1 else f'  (x{len(runs)})'))
+    if not _has['st']:
+        print('ghost: not judged (an older record: its sent objects carry no actor state)')
+    if not _has['fx']:
+        print('attack-effect-missing: not judged (an older record: no attack effects recorded)')
+    print()
+    print(NOT_CHECKED)
     # Nothing compared is not a pass: two audits that never met in time, or games that never joined, printed
     # "no mismatches" and exited 0 (code review, 2026-11-17).
     if joined < 10:
