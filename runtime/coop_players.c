@@ -243,7 +243,7 @@ static float day_seconds(void) {
 static int32_t weather_now = -1;   // the weather at this PC's Link, read once a second
 static int32_t weather_forced = -1;   // the host's weather this game was told to show (-1: the forecast's own)
 static double weather_forced_at = -1;   // the world second weather_forced last changed (a force or a let-go), -1 never
-static float weather_read_at[3];       // where this Link stood at the last read of weather_now
+static int weather_unsure = 1;         // weather_now is not to be sent: no read since this Link last jumped (weather_to_send)
 
 // (record, TOTK_COOP_DEBUG=1) What the weather is made of here, once a second from the first ready read, so the
 // cause of the guest's rain while it read 0 can be told (research weather/W1 section 5, what each value settles is in
@@ -335,28 +335,36 @@ static void weather_probe(Cpu *c, uint64_t wm, uint64_t ctx, int32_t got) {
 }
 
 static void read_weather(Cpu *c, uint64_t me) {
-    static int t;
-    if (++t % 30) return;
+    static int t, jumped_at = -1000;
+    static float last_p[3];
+    static int have_p;
+    float p[3];
+    ++t;
+    if (coop_rd(me + COOP_ACTOR_POS, p, 12)) {   // (a jump of 50 m in a tick: a travel, or a test put and its undo)
+        float dx = p[0] - last_p[0], dy = p[1] - last_p[1], dz = p[2] - last_p[2];
+        if (have_p && dx * dx + dy * dy + dz * dz > 50.0f * 50.0f) jumped_at = t, weather_unsure = 1;
+        memcpy(last_p, p, 12), have_p = 1;
+    }
+    if (t % 30) return;
     uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
     if (!wx || !(coop_guest_call(c, MOD_MAIN_BASE + WX_READY, wx, 0, 0, 0) & 1)) { weather_now = -1; return; }
     uint64_t ctx = coop_guest_call(c, MOD_MAIN_BASE + WX_CONTEXT, me, 0, 0, 0);
     int32_t w = ctx ? (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + WX_AT, ctx, 0, 0, 0) : -1;
     if (w != weather_now) rt_log("coop: weather here is now %d", w);
     weather_now = w;
-    if (!coop_rd(me + COOP_ACTOR_POS, weather_read_at, 12)) weather_now = -1;
+    weather_unsure = t - jumped_at <= 30;   // (a read within 30 ticks of a jump may still give the place left: below)
     if (coop_debug()) weather_probe(c, wx, ctx, w);
 }
 
-// The weather this game sends: the last read, or -1 (unknown) once this Link has moved 50 m from where it was read. A
-// read is made every 30 ticks, so a Link put far away and back (a travel, TOTK_COOP_TEST_TRAVEL) sent for up to half a
-// second the weather of the place it had left. In the third step 4a run the host sent 0, the far place's, from its own
-// camp; the guest was set to 0 and then to the host's 3 again, and showed 0 for 16 s of that fade.
-static int32_t weather_to_send(uint64_t me) {
-    float p[3];
-    if (weather_now < 0 || !coop_rd(me + COOP_ACTOR_POS, p, 12)) return -1;
-    float dx = p[0] - weather_read_at[0], dy = p[1] - weather_read_at[1], dz = p[2] - weather_read_at[2];
-    return dx * dx + dy * dy + dz * dz > 50.0f * 50.0f ? -1 : weather_now;
-}
+// The weather this game sends: the last read, or -1 (unknown) from a jump of this Link (50 m in a tick) until a read
+// made more than 30 ticks after it. A read is made every 30 ticks, and in the third step 4a runs the host sent the far
+// place's weather (0) from its own camp both ways:
+// - the -Broken run's last read before the travel back was made far away, and was sent from the camp until the next;
+// - in the plain run the test put was undone the next frame, and the read 3 ticks later, at the camp, still gave the
+//   far place's 0; the read 30 ticks after gave 3.
+// The guest was set to 0 and then to the host's 3 again, and showed 0 for 16 s of that fade. A guest given -1 while
+// near keeps what it was set to (coop_players_tick, the weather follow).
+static int32_t weather_to_send(void) { return weather_unsure ? -1 : weather_now; }
 
 // Set again every 2 s while the weather here is not the host's: set once, it went back to this game's forecast (it
 // read 0, 3, 1, 0 and 2 while the host's stayed 7).
@@ -5045,7 +5053,7 @@ void coop_players_tick(Cpu *c) {
         }
         st.day_seconds = day_seconds();
         read_weather(c, me);
-        st.weather = weather_to_send(me);
+        st.weather = weather_to_send();
         st.ride_owner = (uint8_t)ride_owner_now, st.ride_id = ride_id_now, memcpy(st.ride_off, ride_off_now, 12);
         const char *fw = cfg_get("TOTK_COOP_FAKEWEATHER");   // test: report this weather type instead
         if (fw && *fw) st.weather = atoi(fw);

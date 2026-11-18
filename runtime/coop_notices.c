@@ -529,9 +529,9 @@ static const Place *nearest_shrine(const float p[3], float r) {
 static struct { CoopTravelPacket p; int left; int64_t next_us; } out;   // the last travel, sent three times
 
 // A test put that the game undid: this Link is put again, each tick for 2 s, while it stands more than 20 m from where
-// it was put (at most 30 times). In the third step 4a run the travel's put came while an enemy's attack struck this
-// Link, and the next frame had it back at the camp (a fall of 1450 m in a frame, coop_ent log); the -Broken run's put
-// held. It counts as held once the Link has stood within 20 m of it for 30 ticks. (A put that holds is left to the
+// it was put (at most 30 times). In the third step 4a run the frame after the travel's put had this Link back at the
+// camp (a fall of 1450 m in a frame, coop_ent log), with a Bokoblin 3 m off in its attack clip; why is not read. The
+// -Broken run's put held. It counts as held once the Link has stood within 20 m of it for 30 ticks. (A put that holds is left to the
 // game: a Link that lands, walks or falls from there is not put back.)
 static struct { _Alignas(16) float m[12]; int64_t until; int puts, held, near; const char *what; } travel_hold;
 

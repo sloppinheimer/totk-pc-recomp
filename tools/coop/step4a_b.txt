@@ -10,8 +10,8 @@
 #   14.5  run straight back for 2 s, past A on its right, to some 3.5 m behind it; 17 a tap forward turns this Link to
 #         face the camp again, the camera behind it: A's Earthwake at its 23 s (this game's 17 to 20) is in view
 #   104   the camera tilted down for 0.4 s (half of the second run's 0.8 s, whose arrow struck 2.5 m off: its electric
-#         field struck this Link and a fairy revived it), so the arrows strike farther off. -Broken takes the dome as a
-#         made object within 20 m (TOTK_COOP_TEST_DOME_SENT, coop_players.c prop_fn)
+#         field struck this Link and a fairy revived it). In the third runs these arrows struck 45 m off. -Broken takes
+#         the dome as a made object within 20 m (TOTK_COOP_TEST_DOME_SENT, coop_players.c prop_fn)
 #   105   the bow drawn for 4.5 s; UP held 3 s from 0.6 s: the material strip opens, and 26 steps right (WHEEL, one
 #         notch a step, four at most queued: docs/controls.md, runtime/input.c wheel_route) take it from the Silver
 #         Lynel Saber Horn to Shard of Farosh's Horn (Item_Enemy_213). The camp save's material pouch
@@ -20,11 +20,14 @@
 #         run's strip reached the horn this way (its fields, ExpandItemEnemyElectricField, came where the arrow struck).
 #         UP let go fuses it; ZR let go shoots.
 #   111, 117  the bow drawn for 3 s, UP held 1.2 s: the strip opens on the last material chosen, the horn
-#   In the camp save the weather turns to heavy rain about a minute in, and the rain is full (2.0) here by 100 s; an
-#   electric material set off among wet things makes the shock dome (ElectricWaterBall, PLAN 4a item 3): in the
-#   -Broken run of the second try, 4.8 m off where the field shocked two Bokoblins; in its plain run none came.
-# Not yet run in this order, so unverified: where the 0.4 s tilt lands the arrows (the "coop: effect: ... woke N m
-# from this Link" lines give it); that a dome forms at all (it comes of what the field touches).
+#   In the camp save the weather turns to heavy rain about a minute in, and the rain is full (2.0) here by 100 s.
+# The shock dome (ElectricWaterBall, PLAN 4a item 3) is not certain in this script, and the run says so when none
+# forms. Both domes seen came where the field shocked a wet enemy that game ran (the first play's Dark Bokoblin, the
+# second -Broken run's two Bokoblins); a field on the wet ground or on this Link made none. That rule is seen, not
+# read. A copy takes no element reactions (coop_elem.c), so the enemy must be one this game runs. At 105 s the
+# enemies stand where the fight left them (one Junior 3 to 5 m off in the third plain run, none within 40 m in its
+# -Broken run), and this game's own strip stands its world, so it hands its enemies to A: that Junior was A's by the
+# first shot. A timed script cannot aim at a wet enemy of this game's.
 480 A 4
 700 A 4
 880 A 4

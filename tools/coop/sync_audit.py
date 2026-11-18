@@ -203,6 +203,7 @@ def check_way(own, own_prev, view, view_prev, report):
 
 
 _clock = {'stood_until': -1.0}
+_wx_fading = []   # the snapshot times a guest showed another weather than the host's while its set to it still faded
 
 
 def check_pair(a, a_prev, b, b_prev, report):
@@ -231,6 +232,8 @@ def check_pair(a, a_prev, b, b_prev, report):
         elif guest['weather'] >= 0 and guest['weather'] != f and since >= WEATHER_FADE_S:
             report('weather', 'w', t, f"weather {host['weather']} on the host, {guest['weather']} on the guest {since:.0f} s "
                    f"after it was set to the host's, {apart:.0f} m apart")
+        elif guest['weather'] >= 0 and guest['weather'] != f:
+            _wx_fading.append(t)   # (not judged: said in the report, with its longest stretch)
     elif apart < 300 and host['weather'] >= 0 and guest['weather'] >= 0 and host['weather'] != guest['weather']:
         report('weather', 'w', t, f"weather {host['weather']} on the host, {guest['weather']} on the guest, {apart:.0f} m apart"
                " (an older record: the guest's set not recorded)")
@@ -268,8 +271,9 @@ NOT_CHECKED = ('Not checked here: enemies and their blows (tools/coop/check.py);
                'and arrows only); attack effects other than the names under attack-effect-missing, and how one plays '
                'out once shown; the animations and ride a Link sends against what its stand-in plays (recorded, not '
                'compared); an object\'s rotation; fire, wetness and the other element state (coop_elem.c); Zonai '
-               'contraptions (the record\'s "ents", "loose" and "bonds" are not compared); sounds; what a player sees '
-               'on screen (the pictures are for that).')
+               'contraptions (the record\'s "ents", "loose" and "bonds" are not compared); a guest\'s weather in the '
+               f'{WEATHER_FADE_S:.0f} s after it is set to the host\'s, while it fades (counted above); sounds; what a '
+               'player sees on screen (the pictures are for that).')
 
 
 def main():
@@ -323,6 +327,16 @@ def main():
         for subj, runs in sorted(items, key=lambda x: x[1][0][1]):
             for i, (_, t, text) in enumerate(runs if show_all else runs[:1]):
                 print(f'  {t - t0:7.1f} s  {text}' + ('' if show_all or len(runs) == 1 else f'  (x{len(runs)})'))
+    if _wx_fading:   # (stretches: snapshots under 1.5 s apart)
+        runs, start, last = [], _wx_fading[0], _wx_fading[0]
+        for t in _wx_fading[1:]:
+            if t - last > 1.5:
+                runs.append(last - start)
+                start = t
+            last = t
+        runs.append(last - start)
+        print(f'weather not judged in {len(_wx_fading)} snapshot(s): the guest, set to the host\'s, still faded to it '
+              f'(under {WEATHER_FADE_S:.0f} s; the longest stretch {max(runs) + 1:.0f} s)')
     for vid, n in sorted(_in_menu.items()):
         print(f'places not judged in {n} snapshot(s) of player {vid}\'s game: it sat in a menu or a load (its world paused)')
     if not _has['st']:

@@ -1223,6 +1223,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             int kind = k < (int)(sizeof kind_of_slot / sizeof *kind_of_slot) ? kind_of_slot[k] : -1;
             if (!wn || !eu || kind < 0 || fr - m->eq_made_frame < 120 || m->eq_tries[k] >= 2) continue;
             m->eq_made_frame = fr, m->eq_tries[k]++, m->eq_try_frame[k] = fr;
+            if (m->eq_tries[k] == 1) m->eq_first_frame[k] = fr;
             for (int j = 0; j < 2; j++) {
                 uint8_t *st = m->eq_str[j];
                 memset(st, 0, 0x60);
@@ -1245,8 +1246,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             c->sp = sp0;
             coop_rd(eu + 0x4600, &fw1, 8);
             // (with the copy's slot-0 clip then: in both third step 4a runs a Bokoblin Junior's first create, made at the
-            // first look after its owner's pick-up, in the copy's own Pickup_R, left the slot empty, and the second, 2 s
-            // on, filled it 2 to 3 s later; in play2 and play3 creates made later in Pickup_R filled it within 0.6 s.
+            // first look after its owner's pick-up, in the copy's own Pickup_R, left the slot empty a second on, and the
+            // slot filled 2 to 3 s after the second, 2 s later (late or never, the first: not known); in play2 and play3
+            // creates made later in Pickup_R filled it within 0.6 s.
             // The look logs when the slot fills, or that it is still empty a second on: eq_watch)
             char pcmd[40] = "";
             int pcur = 0;
@@ -1717,7 +1719,7 @@ void en_copy_phase0(Cpu *c) {
                 if (!(w >> k & 1) || (!eq[k] && frame - m->eq_try_frame[k] < 60)) continue;
                 atomic_fetch_and(&m->eq_watch, (uint8_t)~(1u << k));
                 const char *hn = eq[k] ? name_of(eq[k]) : NULL;
-                if (eq[k]) rt_log("coop: en: equip: %s %016llx slot %d holds %s %.2f s after the create (try %d)", e->name, (unsigned long long)e->id.a, k, hn ? hn : "?", (double)(frame - m->eq_try_frame[k]) / 60.0, m->eq_tries[k]);
+                if (eq[k]) rt_log("coop: en: equip: %s %016llx slot %d holds %s %.2f s after the create (try %d), %.2f s after the first", e->name, (unsigned long long)e->id.a, k, hn ? hn : "?", (double)(frame - m->eq_try_frame[k]) / 60.0, m->eq_tries[k], (double)(frame - m->eq_first_frame[k]) / 60.0);
                 else rt_log("coop: en: equip: %s %016llx slot %d is still empty a second after the create (try %d)", e->name, (unsigned long long)e->id.a, k, m->eq_tries[k]);
             }
             if (memcmp(eq, sl->eq, sizeof eq)) {

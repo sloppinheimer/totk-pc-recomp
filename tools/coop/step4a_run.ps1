@@ -42,7 +42,7 @@ $cases = @(
     @{n = "player 2's Earthwake on its stand-in"; fixed = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = "the Earthwake's glow set on each stand-in (the pictures say whether it shows)"; fixed = @("A:earthwake: slot \d+: XLink action 'DotonCharge' set on its stand-in .*effect user [0-9a-f]+ set", "B:earthwake: slot \d+: XLink action 'DotonCharge' set on its stand-in .*effect user [0-9a-f]+ set")},
     @{n = 'a pause while an enemy is knocked down'; want = @('A:this Link is paused', 'A:not offered yet \(this game no longer runs it\): ragdoll state')},
-    @{n = "a Farosh-horn arrow in the rain (the shock dome)"; want = @('B:my arrow \d+ is fused with Item_Enemy_213', "B:effect: this game's ElectricWaterBall [0-9a-f]+ woke")},
+    @{n = "a Farosh-horn arrow in the rain"; want = @('B:my arrow \d+ is fused with Item_Enemy_213')},
     @{n = 'the host far away and back'; want = @('A:test: travel: this Link put at', 'A:test: travel back: this Link put back at', "B:weather back to this game's forecast")}
 )
 $ok = $true
@@ -53,6 +53,13 @@ foreach ($c in $cases) {
     $missing = @($want | Where-Object { -not ((Test-Path $logs[$_.Substring(0, 1)]) -and (Select-String -Path $logs[$_.Substring(0, 1)] -Pattern $_.Substring(2) -Quiet)) })
     if ($missing) { $ok = $false; "  MISSING $($c.n)"; $missing | ForEach-Object { "      no line $_" } } else { "  ok   $($c.n)" }
 }
+# (the shock dome: not certain in this script, step4a_b.txt. With none formed in B the dome case is not judged, and the
+# run says so and ends with 2, not PASS)
+$domed = (Test-Path $logs.B) -and (Select-String -Path $logs.B -Pattern "effect: this game's ElectricWaterBall [0-9a-f]+ woke|I made ElectricWaterBall" -Quiet)
+if ($domed) { "  ok   the shock dome formed in B" } else { "  NOT JUDGED the shock dome: none formed in B (its arrows' fields shocked no wet enemy B ran)" }
+# (the travel must have held: the test puts the Link again while the game undoes it, coop_notices.c travel_keep)
+$undone = Select-String -Path $logs.A -Pattern 'test: travel( back)?: this Link is still at .* given up' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($undone) { $ok = $false; "  MISSING the host far away: $($undone.Line.Trim())" }
 # (the hold's line is the pause's only before the travel: far away, this game may stop running a fallen enemy too)
 $hold = Select-String -Path $logs.A -Pattern 'not offered yet \(this game no longer runs it\): ragdoll state' -ErrorAction SilentlyContinue | Select-Object -First 1
 $away = Select-String -Path $logs.A -Pattern 'test: travel: this Link put at' -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -77,8 +84,8 @@ if ($Broken) {
     $grave = [bool]($audit | Select-String -Pattern 'PlayerAttackGrave at .* is not shown about its stand-in' -Quiet)
     $dome = [bool]($audit | Select-String -Pattern 'has sent ElectricWaterBall' -Quiet)
     "  audit: attack-effect-missing for a PlayerAttackGrave: $(if ($grave) { 'reported' } else { 'NOT reported' })"
-    "  audit: long-lived-effect for the dome: $(if ($dome) { 'reported' } else { 'NOT reported' })"
-    if (-not ($grave -and $dome)) { $ok = $false }
+    "  audit: long-lived-effect for the dome: $(if ($dome) { 'reported' } elseif (-not $domed) { 'not judged (no dome formed)' } else { 'NOT reported' })"
+    if (-not $grave -or ($domed -and -not $dome)) { $ok = $false }
     "  checker: rc $check_rc (not judged in this run: the dome's copy may strike enemies' copies, as in the first camp play)"
 } else {
     "  audit: rc $audit_rc ($($audit | Select-Object -Last 1))"
@@ -94,4 +101,6 @@ foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
 }
 $audit | Set-Content (Join-Path $keep 'audit.txt'); $check | Set-Content (Join-Path $keep 'check.txt')
 "  kept in build\step4a\$mode (audit.txt, check.txt, A and B)"
-if ($ok) { "PASS"; exit 0 } else { "FAIL"; exit 1 }
+if (-not $ok) { "FAIL"; exit 1 }
+if (-not $domed) { "PASS on the rest; the shock dome NOT JUDGED (none formed)"; exit 2 }
+"PASS"; exit 0

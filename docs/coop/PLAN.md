@@ -842,34 +842,51 @@ The third runs (2026-11-18, e6396a82):
   - `-Broken` flagged all three graves.
 - No dome formed in either run, so neither the dome case nor `-Broken`'s long-lived-effect could be judged.
   - The arrows struck 45 m off: the 0.4 s tilt is too shallow.
-  - The dome comes of the electric field shocking a wet enemy. Both domes seen came that way: the first play's on a
-    wet Dark Bokoblin, and the second `-Broken` run's where the field shocked two Bokoblins. A field on the wet ground
-    or on B's own Link (the second plain run) made none. The element system makes it (main+0xbbdae8 reads its name);
-    the code that decides when was not followed.
-  - No timed script makes it certain. At 105 s the enemies stood where the fight left them: one Bokoblin Junior
-    within 3 to 5 m of B in the plain run, none within 40 m in `-Broken`. A certain case needs the arrow on a wet
-    enemy, which the input script cannot aim. Open: a test hook that does, or the dome left to the tester's play.
+  - What makes a dome is seen, not read. Both domes seen came where the field shocked a wet enemy: the first play's
+    Dark Bokoblin, and the second `-Broken` run's two Bokoblins. A field on the wet ground or on B's own Link (the
+    second plain run) made none. The element system makes it (main+0xbbdae8 reads its name); the code that decides
+    when was not followed.
+  - The enemy must be one the shooter's game runs: a copy takes no element reactions (`coop_elem.c`; research
+    players/P2).
+  - No timed script makes it certain:
+    - At 105 s the enemies stood where the fight left them: one Bokoblin Junior within 3 to 5 m of B in the plain
+      run, none within 40 m in `-Broken`.
+    - B's own material strip stands B's world, so B hands its enemies to A. That Junior was B's until 107.6 s and
+      A's from 108.6 s, before the first shot.
+    - The input script cannot aim at a wet enemy of B's.
+  - The run now says "NOT JUDGED" for the dome when none formed, and ends with 2 instead of PASS. To decide: a test
+    hook that makes the case certain, or the dome left to the tester's play.
 - The audit's weather mismatch (16 and 17 s, in both runs) was the trip, not the far rule:
-  - In the plain run the travel did not hold. Its put came while a Bokoblin's attack struck A's Link, and the next
-    frame had A back at the camp, 98 m from B. The test now puts it again while the game undoes it
-    (`coop_notices.c` travel_keep).
-  - The host's weather is read every 30 ticks, so a host just back from far sent the far place's weather (0) for up
-    to half a second from its own camp. The guest was set to 0 and then to 3 again, and that fade read 0 for 16 s. A
-    reading is now sent only within 50 m of where it was taken (`coop_players.c` weather_to_send).
+  - In the plain run the travel did not hold: the frame after the put had A back at the camp, 98 m from B. A
+    Bokoblin Junior 3 m off was in its Attack clip then; no contact on A's Link was logged, and why the game undid
+    the put is not read. The test now puts it again while the game undoes it (`coop_notices.c` travel_keep), and the
+    run fails the case if it gives up. The case's own lines had passed: B's "weather back to this game's forecast"
+    came from A's one far frame.
+  - The host sent the far place's weather (0) from its own camp, both ways. In `-Broken` the last read before the
+    travel back was made far away, and it was sent from the camp until the next read. In the plain run the read 3
+    ticks after the undone put, made at the camp, still gave 0; the read 30 ticks later gave 3. The guest was set to
+    0, then to 3 again, and that fade read 0 for 16 s. A read now counts only when it is made more than 30 ticks after
+    a jump of the Link (50 m in a tick), and -1 is sent until then (`coop_players.c` weather_to_send).
   - The audit now applies the runtime's rule: within 300 m the guest must be set to the host's weather, and show it
     once the set has faded (20 s; the guest read the rain 16 to 17 s after its set). The record gains the guest's set
     and when it was made (`wx_forced`, `wx_forced_at`). Both runs' records, with those fields added from their logs,
-    then show no weather mismatch.
+    then show no weather mismatch. The snapshots left to a fade are counted and printed (16 and 18 here, the
+    longest stretch 16 and 17 s), and "Not checked here" names them.
 - The checker's equip FAIL is real: B's copy of a Bokoblin Junior ran 4 s (5 s in `-Broken`) without its sword.
   - The pick-up message came. The copy asked for the sword at its first look, inside its own Pickup_R.
-  - That first create left the slot empty. The second, 2 s later (one create in 2 s), filled it 2 to 3 s after.
+  - The slot was still empty a second after that first create. A second create came 2 s later (one create in 2 s),
+    and the slot filled 2 to 3 s after it. Whether the first completed late or never is not known.
   - The same thing happened in both runs, to the same enemy and sword. In play2 and play3, creates made later in
     Pickup_R filled the slot within 0.6 s. Why this one does not is not read.
   - The create line now gives the copy's clip, and the look logs when the slot fills or that it is still empty a
     second on (`coop_enemy_copy.c`, eq_watch).
 - The checker's one unarmed blow was the stand again. B's material strip stood its world for 2 s. A Junior copy's
   swing begun then armed 1 s after its owner's and struck B's Link. The blow judgement now leaves such a blow out as
-  the arming judgement does, and lists it (open risks, "A copy's clip across its game's stand").
+  the arming judgement does, and lists it (open risks, "A copy's clip across its game's stand"). That late swing is
+  a defect a player sees; only the check stops counting it.
+- Not looked into, a follow-up: in A, each copy of B's horn was set off with "life -1" and "had not gone off 180
+  ticks after it was set off". So A's copy has no life to take and never goes off (`coop_players.c`, the fused
+  material's set-off), and A likely showed no electric field where B's arrow struck. No picture covers it.
 
 ### 5. Take out what the actions replace
 
