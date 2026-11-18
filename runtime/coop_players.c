@@ -253,7 +253,16 @@ static void weather_probe(Cpu *c, uint64_t wm, uint64_t ctx, int32_t got) {
     if (cfn) via = (int)(coop_guest_call(c, cfn, ctx + 0x20, 0, 0, 0) & 1);
     uint32_t cell_idx = 0;
     coop_rd(W + 0x1f0, &cell_idx, 4);
-    int32_t cell = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x21c0710, W + 0x220, cell_idx, 0, 0);
+    // The getter reads [[W+0x220 + idx*0x178]+0x150] (entry 0 when idx is over 0x33) and that node's +0x8c with no
+    // check. While a save loads the table is not filled in yet, and on 2026-11-18 both games died on the load screen
+    // reading through the garbage it held, so the same reads are made here first and the call is skipped (cell -9)
+    // unless they succeed.
+    int32_t cell = -9;
+    uint64_t entry = coop_rd_ptr(W + 0x220 + (cell_idx > 0x33 ? 0 : cell_idx * 0x178ull));
+    uint64_t node = entry ? coop_rd_ptr(entry + 0x150) : 0;
+    uint8_t flags = 0;
+    if (node && coop_rd(node + 0x8c, &flags, 1) && coop_rd(node + 0x60, &(uint32_t){0}, 4))
+        cell = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x21c0710, W + 0x220, cell_idx, 0, 0);
     float blend[3] = {-1, -1, -1};
     coop_rd(W + 0xf4, blend, 12);
     float rain[2] = {-1, -1};
