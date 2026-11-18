@@ -10,10 +10,12 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
   object      each object the owner sends: shown in the other game (a copy, or its own placed one held at the
               report), and at its place
   stale       a copy shown of an object its owner no longer sends
-  ghost       the owner sends an object whose own actor there is asleep (state 6) or ran no calc in the last second,
-              in more than 2 snapshots in a row, while the other game shows a live copy of it: a copy outliving its
-              owner's actor (the first camp play's shock dome was sent 63 s after it ended). Needs the sent entries'
-              "st" and "live" (2026-11-18 on); an older record is not judged for it, and says so
+  ghost       the owner sends an effect or an arrow whose own actor there is asleep (state 6) or ran no calc in the
+              last second, in more than 2 snapshots in a row, while the other game shows a live copy of it: a copy
+              outliving its owner's actor (the first camp play's shock dome was sent 63 s after it ended). Only
+              things that never rest: a loose object at rest runs no calc and is sent on purpose (coop_players.c
+              report_props; the first play sent dropped loot that way for two minutes). Needs the sent entries' "st"
+              and "live" (2026-11-18 on); an older record is not judged for it, and says so
   long-lived-effect
               an effect actor of the kinds no game should send (ElectricWaterBall, Expand*, IceWall_Piece,
               SmokeBomb_Smoke: they live a few seconds) sent for more than 10 s
@@ -85,6 +87,11 @@ def effect_kind(name):   # the effect actors no game sends (coop_players.c deny_
     return name == 'ElectricWaterBall' or name.startswith('Expand') or name in ('IceWall_Piece', 'SmokeBomb_Smoke')
 
 
+def never_rests(name):   # what is sent only while it acts: effects, a Link's attack effects, arrows
+    return (effect_kind(name) or 'Arrow' in name or name.startswith('PurificationWave')
+            or name in ('PlayerBeam', 'PlayerAttackGrave', 'PlayerShockWave', 'LightningStrike'))
+
+
 def check_way(own, own_prev, view, view_prev, report):
     """own: the owner's snapshot; view: the other game's at the same time"""
     oid, t = own['id'], own['t']
@@ -136,7 +143,7 @@ def check_way(own, own_prev, view, view_prev, report):
                    f"{t - _first_sent[key]:.0f} s (an effect of a few seconds)")
         if 'st' in o:
             _has['st'] = True
-            gone = o['st'] == 6 or o['live'] == 0
+            gone = never_rests(o['name']) and (o['st'] == 6 or o['live'] == 0)
             _ghost[key] = _ghost[key] + 1 if gone else 0
             if _ghost[key] > GHOST_SNAPS and o['id'] in live_copy:
                 report('ghost', f"{oid}/{o['id']}", t, f"player {oid} sends {o['name']} ({o['id']:#x}) whose own actor is "
@@ -218,7 +225,8 @@ def attack_effects(A, B, add):
 
 NOT_CHECKED = ('Not checked here: enemies and their blows (tools/coop/check.py); the effect actors no game sends (a '
                'fused material\'s fields and the element system\'s products: each game makes its own or none) beyond '
-               '"long-lived-effect"; attack effects other than the names under attack-effect-missing, and how one plays '
+               '"long-lived-effect"; a loose object\'s copy outliving its owner\'s actor (ghost is judged for effects '
+               'and arrows only); attack effects other than the names under attack-effect-missing, and how one plays '
                'out once shown; the animations and ride a Link sends against what its stand-in plays (recorded, not '
                'compared); an object\'s rotation; fire, wetness and the other element state (coop_elem.c); Zonai '
                'contraptions (the record\'s "ents", "loose" and "bonds" are not compared); sounds; what a player sees '
