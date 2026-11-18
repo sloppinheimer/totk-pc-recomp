@@ -236,10 +236,13 @@ void coop_check_emit(Cpu *c, int sound) {
 // A blow between an enemy and a Link, from the contacts a body's hit update (main+0x300a30) is about to build hits from,
 // before coop_contact.c takes any out: in the game that runs the enemy its blow lands on the other player's stand-in,
 // in that player's game on their Link; both are kept. The entry's class byte +0x0b (0 hit, 1 guarded, 3 guarded at the
-// right moment, 4 avoided) and its attack id +0x38. "shot" says an enemy's blow was struck by a shot (an arrow, a
-// thrown thing): the striking object ([entry+0x68]+0x40, as coop_contact.c enemy_blow_log reads it) is neither a body
-// nor in the enemy's hand. A shot needs no armed attack, so the checker does not hold it against its owner's arming
-// (the first camp play's one FAIL was a Guard Junior's arrow, PLAN.md step 4).
+// right moment, 4 avoided) and its attack id +0x38. "shot" says a blow was struck by a shot (an arrow, a thrown thing,
+// a Link's Earthwake grave): the striking object ([entry+0x68]+0x40, as coop_contact.c enemy_blow_log reads it) is
+// neither a body nor in the striker's hand (its equipment slots, or fused to what is in one: the same table on a Link
+// as on an enemy). A shot needs no armed attack, so the checker does not hold an enemy's against its owner's arming
+// (the first camp play's one FAIL was a Guard Junior's arrow, PLAN.md step 4); and a Link's shot has no stand-in
+// sword contact in the other game to match (in the second camp play player 1's arrows were listed as blows its
+// stand-in missed).
 void coop_check_hits(uint64_t dc) {
     int coop_enemy_in_hand(uint64_t actor, uint64_t enemy);   // coop_enemy_copy.c
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
@@ -266,8 +269,8 @@ void coop_check_hits(uint64_t dc) {
         Ev *e = ev_take();
         if (!e) return;
         e->kind = 'h', e->key[0] = 0, e->cls = 0, e->aid = 0;
-        // (an enemy's blow whose striking object is a thing, not a body, and not in that enemy's hand)
-        e->shot = !blink && w && !w_body && !coop_enemy_in_hand(w, by);
+        // (a blow whose striking object is a thing, not a body, and not in the striker's hand)
+        e->shot = w && !w_body && !coop_enemy_in_hand(w, by);
         memcpy(e->a, vid, sizeof vid), memcpy(e->b, bid, sizeof bid);
         coop_rd(en + 0x0b, &e->cls, 1), coop_rd(en + 0x38, &e->aid, 4);
         atomic_store_explicit(&e->ready, 1, memory_order_release);

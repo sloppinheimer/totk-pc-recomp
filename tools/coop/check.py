@@ -823,7 +823,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts):
                 (f", its weapon within {near_m:.1f} m of the enemy" if near_m is not None else ', no weapon place'))
     counted = defaultdict(int)
     found = differ = 0
-    missing, differs, unpaired = [], [], 0
+    missing, differs, unpaired, link_shots = [], [], 0, 0
     for g in (0, 1):
         own = f'L{me_ids[g]}' if me_ids[g] is not None else None
         for e in blows[g]:
@@ -831,6 +831,9 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts):
                 continue   # (an enemy's blow, or a stand-in's contact: the latter is listed with its striker's blow below)
             counted[e['cls']] += 1
             en = e['a']
+            if e.get('shot'):
+                link_shots += 1
+                continue   # (an arrow or the like: no stand-in contact to match; the record says so since 2026-11-18)
             if not near(1 - g, en, e['t']):
                 continue   # (the other game does not show that enemy near a Link then)
             m = None
@@ -854,7 +857,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts):
           ', '.join(f"{v} {cls_name.get(k, k)}" for k, v in sorted(counted.items())) + ')' if n else
           "  Link on an enemy, in its player's own game: none")
     print(f"  the other game's stand-in contact (not counted, information): {found} found ({differ} with another "
-          f"outcome), {len(missing)} none; {unpaired} stand-in contacts with no blow in their player's game")
+          f"outcome), {len(missing)} none; {unpaired} stand-in contacts with no blow in their player's game; "
+          f"{link_shots} of the blows by a shot (an arrow or the like), which a stand-in has no contact for")
     for g, e in missing[:12]:
         print(f"    at {e['t']:.1f}: {e['by']} -> {names.get(e['a'], e['a'])} {e['a']}, {cls_name.get(e['cls'], e['cls'])} in "
               f"{'AB'[g]}; no stand-in contact in {'AB'[1 - g]} ({stand_in_then(1 - g, e['by'], e['a'], e['t'])})")
