@@ -788,12 +788,18 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts):
     for g, e, ow in phantom[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its owner ({'AB'[ow]}) had no attack armed")
+    # (every shot on a Link in either game: a copy's, and an enemy's in the game that runs it)
     nlog = sum(1 for x in shots if x[3] == 'log')
-    print(f"  shots on a Link: {len(shots)} (an arrow or a thrown thing, not judged against arming"
+    whose = [owner.get(e['by'], {}).get(int(e['t'])) for g, e, _, _ in shots]
+    ncopy = sum(1 for (g, _, _, _), ow in zip(shots, whose) if ow is not None and ow != g)
+    nown = sum(1 for (g, _, _, _), ow in zip(shots, whose) if ow == g)
+    print(f"  shots on a Link: {len(shots)} ({ncopy} by a copy, {nown} by an enemy that game runs, "
+          f"{len(shots) - ncopy - nown} with no owner then; an arrow or a thrown thing, not judged against arming"
           + (f"; {nlog} told by the log's contact line, the record being older" if nlog else '') + ')')
-    for g, e, what, src in shots[:12]:
+    for (g, e, what, src), ow in list(zip(shots, whose))[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
-              f"{cls_name.get(e['cls'], e['cls'])}, by {what} ({src})")
+              f"{cls_name.get(e['cls'], e['cls'])}, by {what} ({src}; "
+              f"{'no owner then' if ow is None else 'run here' if ow == g else 'a copy, run by ' + 'AB'[ow]})")
     if phantom:
         fail.append(f'{len(phantom)} blows of an enemy on a Link while its owner had no attack armed')
 

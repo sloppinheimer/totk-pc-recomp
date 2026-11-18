@@ -242,6 +242,7 @@ static int32_t weather_forced = -1;   // the host's weather this game was told t
 // - req: the request buffer R = wm+0x940 + idx * 0xd20, idx = [wm+0x2380] (buffer 0 when idx is 2 or more, as the
 //   setters pick it): s32 +0xcd8 the forced type (-1 none), f32 +0xcdc and s32 +0xce0 (a pinned fade and from type
 //   when both are 0 or more), the request word at +0 with bits 6 (cave), 25 (use player pos) and 33 (instant);
+//   "other req" the same of the other buffer;
 // - override: s32 [wm+0x2c10+0x44], a type that skips the force when 0 or more;
 // - forced: the type this game was told to show (-1 none), so an unforced 0 can be told from an echoed one.
 static void weather_probe(Cpu *c, uint64_t wm, uint64_t ctx, int32_t got) {
@@ -275,19 +276,26 @@ static void weather_probe(Cpu *c, uint64_t wm, uint64_t ctx, int32_t got) {
         if (o) snprintf(objs[k], sizeof objs[k], "%d>%d %.3f out %d", from, to, fade, out);
         else snprintf(objs[k], sizeof objs[k], "none");
     }
+    // (both buffers: the wm update flips them and hands the old one to the weather update, and the flip clears bits 6
+    // and 33 in the new one, so where this tick falls in the frame decides which holds them; research weather/W1 2.4)
     uint32_t idx = 0;
     coop_rd(wm + 0x2380, &idx, 4);
-    uint64_t R = wm + 0x940 + (idx < 2 ? idx * 0xd20ull : 0), word = 0;
-    int32_t r_type = -9, r_from = -9, over = -9;
-    float r_fade = -9;
-    coop_rd(R, &word, 8), coop_rd(R + 0xcd8, &r_type, 4), coop_rd(R + 0xcdc, &r_fade, 4), coop_rd(R + 0xce0, &r_from, 4);
+    char req[2][96];
+    for (int k = 0; k < 2; k++) {
+        uint32_t b = k == 0 ? (idx < 2 ? idx : 0) : (idx < 2 ? 1 - idx : 1);
+        uint64_t R = wm + 0x940 + b * 0xd20ull, word = 0;
+        int32_t r_type = -9, r_from = -9;
+        float r_fade = -9;
+        coop_rd(R, &word, 8), coop_rd(R + 0xcd8, &r_type, 4), coop_rd(R + 0xcdc, &r_fade, 4), coop_rd(R + 0xce0, &r_from, 4);
+        snprintf(req[k], sizeof req[k], "%u type %d fade %.3f from %d word %016llx (b6 %d b25 %d b33 %d)", b, r_type, r_fade,
+                 r_from, (unsigned long long)word, (int)(word >> 6 & 1), (int)(word >> 25 & 1), (int)(word >> 33 & 1));
+    }
+    int32_t over = -9;
     coop_rd(wm + 0x2c10 + 0x44, &over, 4);
     rt_log("coop: weather: probe: getter %d via %s; cell %d; blend %.3f %.3f %.3f; obj240 %s; obj248 %s; obj250 %s; "
-           "obj258 %s; rain 0x15 %.4f 0x16 %.4f; req %u type %d fade %.3f from %d word %016llx (b6 %d b25 %d b33 %d); "
-           "override %d; forced %d",
+           "obj258 %s; rain 0x15 %.4f 0x16 %.4f; req %s; other req %s; override %d; forced %d",
            got, via < 0 ? "?" : via ? "+0x188" : "+0x180", cell, blend[0], blend[1], blend[2], objs[0], objs[1], objs[2],
-           objs[3], rain[0], rain[1], idx, r_type, r_fade, r_from, (unsigned long long)word, (int)(word >> 6 & 1),
-           (int)(word >> 25 & 1), (int)(word >> 33 & 1), over, weather_forced);
+           objs[3], rain[0], rain[1], req[0], req[1], over, weather_forced);
 }
 
 static void read_weather(Cpu *c, uint64_t me) {

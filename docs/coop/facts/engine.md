@@ -656,8 +656,9 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
   is main+0x1c2fd1c(main+0x4f8d60(actor)), as the AI query QueryWorldInfoCheckCurrentWeather does [read] re-notes
   "Weather".
 - main+0x21d0798(manager, type, flag) forces a weather, as the flowchart node OneShotWmSetWeatherForFlowchart does:
-  it writes a request block at +0x940 (a buffer at +0xd20, index at +0x2380, type at +0xcd8); flag bit 0 sets the
-  request's bit 33, which makes the change instant instead of a fade [read], [measured 2026-11-04].
+  it writes a request block at +0x940 (a buffer at +0xd20, index at +0x2380, type at +0xcd8) [read], [measured
+  2026-11-04]. Flag bit 0 sets the request's bit 33, which makes the change instant instead of a fade [read] research:
+  weather/W1 sections 2.1 and 2.3.
 - main+0x21d0814(manager, flag) goes back to the forecast, as OneShotWmResetWeatherForFlowchart does: it writes -1 to
   +0xcd8 (-1 is "no request"; 0 is a real Bluesky request) [read] research: weather/W1 section 2.5.
 - main+0x21d0c18(manager) is OneShotWmSetUsePlayerPosForEvent, not a release: it sets the request's bit 25, which
