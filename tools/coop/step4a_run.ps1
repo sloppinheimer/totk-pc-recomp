@@ -24,8 +24,19 @@ $both = 'TOTK_COOP_EN_ACT=1;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_ELEM=1'
 if ($Broken) { $both += ';TOTK_COOP_EARTHWAKE=0;TOTK_COOP_TEST_DOME_SENT=1' }
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=125;TOTK_COOP_TEST_TRAVEL_BACK=145"   # (step4a_a.txt's 125 s and 145 s)
 foreach ($d in $aDir, $bDir) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
+# Pictures: one a world second from 5 s to 155 s in each game, 480x270, in build\step4a\<mode>\shots\A and \B, named
+# w<second>.png after the run (the game names them by present; the n-th is taken at 5 + n world seconds, as the world
+# clock stands still only in a pause, when no step comes due).
+$shots = "build\step4a\$mode\shots"
+Remove-Item -Recurse -Force (Join-Path $root $shots) -ErrorAction SilentlyContinue
 powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
-    -ScriptA 'tools\coop\step4a_a.txt' -ScriptB 'tools\coop\step4a_b.txt' -EnvA $envA -EnvB $both -BDir $BDir | Out-Null
+    -ScriptA 'tools\coop\step4a_a.txt' -ScriptB 'tools\coop\step4a_b.txt' -EnvA $envA -EnvB $both -BDir $BDir `
+    -ShotsA 'w5-155:1' -ShotsB 'w5-155:1' -ShotsDir $shots -ShotsSmall | Out-Null
+foreach ($k in 'A', 'B') {
+    $n = 5
+    Get-ChildItem (Join-Path (Join-Path $root $shots) $k) -Filter 'f*.png' -ErrorAction SilentlyContinue | Sort-Object Name |
+        ForEach-Object { Rename-Item $_.FullName ('w{0:D3}.png' -f $n); $n++ }
+}
 
 # What each case must log: A: / B: says whose log, a regex. With -Broken the Earthwake code logs nothing (it is off),
 # and its case is the audit's to show (below).
@@ -34,7 +45,7 @@ $cases = @(
     @{n = "player 1's Earthwake on its stand-in"; fixed = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = "player 2's Earthwake on its stand-in"; fixed = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = 'a pause while an enemy is knocked down'; want = @('A:this Link is paused', 'A:not offered yet \(this game no longer runs it\): ragdoll state')},
-    @{n = 'an electric arrow in the rain (the shock dome)'; want = @("B:effect: this game's ElectricWaterBall [0-9a-f]+ woke")},
+    @{n = "a Farosh-horn arrow in the rain (the shock dome)"; want = @('B:my arrow \d+ is fused with Item_Enemy_213', "B:effect: this game's ElectricWaterBall [0-9a-f]+ woke")},
     @{n = 'the host far away and back'; want = @('A:test: travel: this Link put at', 'A:test: travel back: this Link put back at', "B:weather back to this game's forecast")}
 )
 $ok = $true
@@ -49,6 +60,9 @@ foreach ($c in $cases) {
 $hold = Select-String -Path $logs.A -Pattern 'not offered yet \(this game no longer runs it\): ragdoll state' -ErrorAction SilentlyContinue | Select-Object -First 1
 $away = Select-String -Path $logs.A -Pattern 'test: travel: this Link put at' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($hold -and $away -and $hold.LineNumber -gt $away.LineNumber) { $ok = $false; "  MISSING the hold during the pause: its first line comes after the travel (A line $($hold.LineNumber))" }
+# (... and after A's second Earthwake, the one cast in the camp: what knocked the enemy down)
+$bursts = @(Select-String -Path $logs.A -Pattern "earthwake: this Link's burst" -ErrorAction SilentlyContinue)
+if (-not $Broken -and $hold -and ($bursts.Count -lt 2 -or $hold.LineNumber -lt $bursts[1].LineNumber)) { $ok = $false; "  MISSING the knock-down by the camp's Earthwake: A has $($bursts.Count) burst(s), the hold at A line $($hold.LineNumber)" }
 # (which material each of B's arrows took: the camp save's first in the list is not known, step4a_b.txt)
 if (Test-Path $logs.B) {
     $fused = @(Select-String -Path $logs.B -Pattern 'my arrow \d+ is fused with (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
