@@ -18,7 +18,10 @@
 # (tools\coop\ent_report.py) is printed at the end and kept in build\ent_report.txt.
 param([string]$Name1 = "Player 1", [string]$Name2 = "Player 2", [string]$Size = "1904x1071", [switch]$Fresh, [switch]$TwoPads,
       [switch]$ShareWorld, [switch]$FrozenSaves, [string]$Bench = "", [int]$Seconds = 0, [string]$Script1 = "", [string]$Script2 = "",
-      [string]$Shots = "", [string]$Expect = "", [string]$Spawn = "")
+      [string]$Shots = "", [string]$Expect = "", [string]$Spawn = "", [string]$Profile = "build\profile-v143")
+# -Profile build\profile-v143-camp: the play copies are made from that profile instead of the 1.4.3 one, and kept apart
+# from the usual ones (build\prof-play-camp-1 and -2 for that profile), so the usual copies and their saves are left as
+# they are. -Fresh and -FrozenSaves then act on those copies and that profile.
 # -Spawn Enemy_Chuchu_Middle[@40]: game 1 makes that actor beside its Link at that world second (TOTK_COOP_TEST_SPAWN;
 # 40 when no time is given), for trying one enemy by hand; game 2 gets its copy through the sync.
 # -Expect hand1,hand2,bonds=2: what the scripted run is meant to do (a player takes an entity with Ultrahand; the bonds
@@ -67,16 +70,22 @@ if (-not $env:TOTK_COOP_FOLLOW_TRACE) { $env:TOTK_COOP_FOLLOW_TRACE = '1' }
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $relay = Start-NoConsole (Join-Path $root '.venv\Scripts\python.exe') 'server\coop_relay.py' $root
 $games = @()
+# The profile the play copies are made from, and the tag in the copies' names ('' for the 1.4.3 one, '-camp' for
+# build\profile-v143-camp).
+$profDir = if ([System.IO.Path]::IsPathRooted($Profile)) { $Profile } else { Join-Path $root $Profile }
+if (-not (Test-Path (Join-Path $profDir 'save'))) { throw "no save in the profile $profDir" }
+$leaf = Split-Path -Leaf $profDir
+$tag = if ($leaf -eq 'profile-v143') { '' } else { '-' + ($leaf -replace '^profile-v143-?', '') }
 foreach ($g in @(@{dir = $a; n = 1; name = $Name1; pad = '0'}, @{dir = $b; n = 2; name = $Name2; pad = $(if ($TwoPads) { '1' } else { '0' })})) {
-    $p = Join-Path $root "build\prof-play-$($g.n)"
+    $p = Join-Path $root "build\prof-play$tag-$($g.n)"
     if ($Fresh -and (Test-Path $p)) { Remove-Item -Recurse -Force $p }
-    if (-not (Test-Path $p)) { Copy-Item -Recurse (Join-Path $root 'build\profile-v143') $p }
+    if (-not (Test-Path $p)) { Copy-Item -Recurse $profDir $p }
     elseif ($FrozenSaves) {
-        $kept = Join-Path $root "build\prof-play-$($g.n)-saves-kept"
+        $kept = Join-Path $root "build\prof-play$tag-$($g.n)-saves-kept"
         $first = -not (Test-Path $kept)
         if ($first) { New-Item -ItemType Directory $kept | Out-Null }
         foreach ($d in 'save', 'save-backup', 'save-tx') {
-            $have = Join-Path $p $d; $orig = Join-Path $root "build\profile-v143\$d"
+            $have = Join-Path $p $d; $orig = Join-Path $profDir $d
             if (Test-Path $have) { if ($first) { Move-Item $have (Join-Path $kept $d) } else { Remove-Item -Recurse -Force $have } }
             if (Test-Path $orig) { Copy-Item -Recurse $orig $have }
         }

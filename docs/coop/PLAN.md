@@ -704,7 +704,55 @@ games. This is the side-by-side test that settles the design.
 
 Done when: the tester has played it and the checker's report and the tester's account agree on what was wrong.
 
+The layer stays off by default until this step passes (`play_two.ps1` does not turn it on: the play session is
+started with `TOTK_COOP_EN_ACT=1` and `TOTK_COOP_EN_ACT_VERBS=all` set, and `-Profile build\profile-v143-camp` for
+the camp save). Decided 2026-11-18.
+
+**First play, 2026-11-18** (`build/play1`: the camp save, the layer on with every verb, `TOTK_COOP_ELEM=1`, about
+3 minutes, both games closed cleanly). The tester saw the enemies right in both games. The checker agrees for the
+enemies: no difference held two seconds in 795 enemy-seconds, copies 60 to 70 ms behind with error p95 under 0.1 m,
+arming 99 to 100 %, 42 Link blows (32 hit, 10 guarded). Its one FAIL is its own: a Guard Junior's arrow that struck
+the guest's Link was judged as a blow "with no attack armed", and a shot needs none. The sync audit (Links, objects,
+time, weather) found only two stuck arrows 1.4 to 1.5 m apart.
+
+The tester also saw two things neither report shows, both outside the enemy sync, so step 4 is not passed until 4a
+is done and played:
+- a Farosh-horn arrow's shock dome (`ElectricWaterBall`) shown forever in the other game: its copy is frozen in place
+  as an arrow's copy is, so it never ends (guest log: the copy made, never gone);
+- the Earthwake Technique's shockwave (the unarmed special attack) no longer shows on the other game's stand-in. It
+  did on 2026-11-05 (bb88ea86, "The proxy makes its own sword beam and Earthwake shockwave"). A candidate, not
+  checked: a876b72f (2026-11-17) dropped the life fields the proxy's attacks used ("proxy attacks: its life, so the
+  proxies' match").
+
+### 4a. Fixes from the first play, and the reports' reach
+
+Before step 5, in one build, then played again by the tester:
+
+1. **Weather.** Research weather/W1: `follow_host_weather`'s release `WX_RELEASE` main+0x21d0c18 is
+   OneShotWmSetUsePlayerPosForEvent, not a release; the real one is main+0x21d0814 (wm, flag), ResetWeather. While
+   forced, the guest's own reading echoes the force, so the "again" test cannot see rain. Fix the release (and
+   `docs/coop/facts/engine.md` 11.2), and add W1 section 5's measurement line, once a second from the first ready
+   read, behind `TOTK_COOP_DEBUG`. The flag and the rain test (W1 section 4, items 2 and 3) wait for what that line
+   shows.
+2. **The checker's shots.** A copy's blow on a Link by a shot (an arrow, a thrown thing) is not judged against the
+   owner's armed attack.
+3. **The shock dome** and any other effect actor a fused arrow leaves: the copy ends when its owner's does, or is not
+   made and the stand-in's arrow makes its own (to be read first).
+4. **The Earthwake shockwave** on the stand-in: what broke it (to be read first, from the git history and the proxy
+   attack code), then put back.
+5. **The reports' reach.** A difference the tester sees must show in a report. The sync audit gains what a Link does
+   that the other game should show: its attacks and special moves (the proxy attack effects: the sword beam, the
+   Earthwake shockwave), the effect actors its arrows and fused materials leave (each made and ended in both games),
+   and a list of what neither report checks, printed at the end, as `check.py` does. Done when a run with each of
+   items 3 and 4 broken fails the audit, and the fixed build passes it.
+
+Done when: items 1 to 5 are in, the audit and the checker pass a scripted run that does each (a Farosh-horn arrow,
+an Earthwake, a host far away and back), and the tester plays the camp again with nothing seen that the reports
+do not list.
+
 ### 5. Take out what the actions replace
+
+The step begins by turning the layer on by default for the Bokoblin family, since step 4 showed it in play.
 
 The hand-made replays of B.17 to B.36 (effects by key, the arm replay, held effects, and the rest) are removed for
 families whose copies run their actions, each only where the checker shows the action does the same.
