@@ -15,15 +15,16 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $py = Join-Path $root '.venv\Scripts\python.exe'
-$aDir = Join-Path $root 'build\v143'; $bDir = Join-Path $root $BDir
-$logs = @{ A = (Join-Path $aDir 'logs\totk.log'); B = (Join-Path $bDir 'logs\totk.log') }
+# ($bPath, not $bDir: PowerShell names ignore case, and $bDir would overwrite the -BDir handed to run_pair.ps1)
+$aDir = Join-Path $root 'build\v143'; $bPath = Join-Path $root $BDir
+$logs = @{ A = (Join-Path $aDir 'logs\totk.log'); B = (Join-Path $bPath 'logs\totk.log') }
 $mode = if ($Broken) { 'broken' } else { 'fixed' }
 
 # As the camp plays were started (PLAN step 4: the layer on with every verb; the element sync as in the first play).
 $both = 'TOTK_COOP_EN_ACT=1;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_ELEM=1'
 if ($Broken) { $both += ';TOTK_COOP_EARTHWAKE=0;TOTK_COOP_TEST_DOME_SENT=1' }
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=125;TOTK_COOP_TEST_TRAVEL_BACK=145"   # (step4a_a.txt's 125 s and 145 s)
-foreach ($d in $aDir, $bDir) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
+foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
 # Pictures: one a world second from 5 s to 155 s in each game, 480x270, in build\step4a\<mode>\shots\A and \B, named
 # w<second>.png after the run (the game names them by present; the n-th is taken at 5 + n world seconds, as the world
 # clock stands still only in a pause, when no step comes due).
@@ -71,9 +72,9 @@ if (Test-Path $logs.B) {
 $fatal = @(Select-String -Path $logs.A, $logs.B -Pattern 'FATAL' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 if ($fatal) { $ok = $false; $fatal | ForEach-Object { "  FATAL: $_" } }
 
-$audit = & $py (Join-Path $PSScriptRoot 'sync_audit.py') (Join-Path $aDir 'logs\audit.jsonl') (Join-Path $bDir 'logs\audit.jsonl')
+$audit = & $py (Join-Path $PSScriptRoot 'sync_audit.py') (Join-Path $aDir 'logs\audit.jsonl') (Join-Path $bPath 'logs\audit.jsonl')
 $audit_rc = $LASTEXITCODE
-$check = & $py (Join-Path $PSScriptRoot 'check.py') $aDir $bDir
+$check = & $py (Join-Path $PSScriptRoot 'check.py') $aDir $bPath
 $check_rc = $LASTEXITCODE
 if ($Broken) {
     # Item 5: a run with items 3 and 4 broken fails the audit, on both.
@@ -90,7 +91,7 @@ if ($Broken) {
 }
 
 $keep = Join-Path $root "build\step4a\$mode"
-foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bDir; k = 'B'})) {
+foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
     $to = Join-Path $keep $g.k
     New-Item -ItemType Directory -Force $to | Out-Null
     Copy-Item (Join-Path $g.d 'logs\totk.log'), (Join-Path $g.d 'logs\audit.jsonl'), (Join-Path $g.d 'logs\check.jsonl') $to -ErrorAction SilentlyContinue
