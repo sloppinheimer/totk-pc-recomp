@@ -418,7 +418,9 @@ that holds two seconds (shown in one game only, not run for all by exactly one g
 resting, place, rotation, life, death, ragdoll, drawn, command, equipment), per copy against its owner the
 lag, the place error at that lag, stutter, the share of frames with the owner's command, the animation's phase and
 the attacks armed with the owner, the owner's effects by key found in the copy's game, every enemy copy's blow on a
-Link while its owner had an attack armed, and each Link's blow on an enemy in its player's own game, with the other
+Link while its owner had an attack armed (a shot, whose striking object is neither a body nor in the enemy's hand, is
+counted on its own line instead: the blow event's "shot", or for a record from before 2026-11-18 the contact line of
+the game's log), and each Link's blow on an enemy in its player's own game, with the other
 game's stand-in contact listed as information (that contact never counts: `contacts_filter`; a game whose blows on
 enemies include none by its own Link id leaves the run not judged);
 PLAN.md step 1 has the targets. `run_pair.ps1`,
