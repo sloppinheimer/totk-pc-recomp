@@ -741,8 +741,9 @@ Before step 5, in one build, then played again by the tester:
      21 s, and its rain came from 15 s to 33 s. Flag 1 would show full rain at once.
    - Rain test: not written. No probe shows what it is for: the guest's own weather showing through a force, or rain
      under a forced clear. Neither play had a forced clear over rain. The run that settles it: the camp save with
-     `TOTK_COOP_FAKEWEATHER=0` in game A, about 2 minutes, through the guest's own turn to rain about a minute in. The
-     test is needed only if the guest's `rain 0x15` then rises while its objects read `0>0 1.000`.
+     `TOTK_COOP_FAKEWEATHER=0` in game A and `camp_watch.txt` in both, about 2.5 minutes, through the guest's own
+     turn to rain about a minute in. The test is needed only if the guest's `rain 0x15` then rises while its objects
+     read `0>0 1.000`.
    - Found instead: a time-of-day set on the guest (`follow_host_time`) ended the weather fade at once, both times
      one came during a fade. There were 18 sets in the second play's 3 minutes, from 1 s to 30 s apart. The guest had
      full rain (2.0) 11 s after the change in the second play and 3 s after it in the third. The host's rain began at
@@ -787,10 +788,11 @@ Done when: items 1 to 5 are in, the audit and the checker pass a scripted run th
 an Earthwake, a host far away and back), and the tester plays the camp again with nothing seen that the reports
 do not list.
 
-The scripted run is `tools/coop/step4a_run.ps1`, about 3 minutes, in two runs:
+The scripted run is `tools/coop/step4a_run.ps1`, about 3.5 minutes, in two runs:
 - The plain run checks each case by its log lines, then the audit and the checker. The input is `step4a_a.txt` and
   `step4a_b.txt`: both players throw their swords and do an Earthwake, A knocks the camp down with a second one and
-  pauses 2.5 s, B shoots three fused arrows in the rain, and A goes 1500 m away from 60 s to 80 s.
+  pauses 2.5 s, B shoots three fused arrows at the ground in the rain (a dome is sent only when it forms within 6 m),
+  and A goes 1500 m away from 125 s to 145 s.
 - `-Broken` turns items 3 and 4 off (`TOTK_COOP_EARTHWAKE=0`, and `TOTK_COOP_TEST_DOME_SENT=1` sends the dome as
   before) and passes when the audit reports both.
 

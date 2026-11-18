@@ -2504,29 +2504,38 @@ static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
 }
 // This game's own shot effect (shot_effect_name: a fused material's field, the shock dome) waking, said once per waking,
 // 40 lines: the one sign of them in a log, since none is sent (deny_pre) and so none is in the audit. A scripted run
-// that fires an electric arrow in the rain tells by it that a dome was made (tools/coop/step4a_run.ps1).
-static void shot_effect_note(uint64_t a, const char *nm) {
-    static struct { uint64_t a; int awake; } seen[32];
+// that fires an electric arrow in the rain tells by it that a dome was made (tools/coop/step4a_run.ps1), and by its
+// distance whether the old rule would have sent it (a made object is first seen within 6 m of its Link, below).
+// An entry is kept while its actor is awake (state 4) and seen by the scan, as attack_fx_scan keeps its own.
+static void shot_effect_note(uint64_t a, const char *nm, const float me_p[3]) {
+    static struct { uint64_t a; int awake_tick; } seen[32];
     static int said;
     int32_t st = 0;
+    float p[3];
     Slot *cs;
     int ck;
-    if (!shot_effect_name(nm) || copy_of(a, &cs, &ck) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4)) return;
+    if (!shot_effect_name(nm) || copy_of(a, &cs, &ck) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
     int k = -1, free = -1;
     for (int i = 0; i < 32 && k < 0; i++)
         if (seen[i].a == a) k = i;
-        else if (free < 0 && !seen[i].a) free = i;
+        else if (free < 0 && (!seen[i].a || prop_tick - seen[i].awake_tick > 60)) free = i;
+    if (st != 4) {   // (asleep, going away, or not ready: its next waking is a new one)
+        if (k >= 0) seen[k].a = 0;
+        return;
+    }
+    int woke = k < 0 || seen[k].awake_tick < prop_tick - 1;   // (not seen awake in the scan before)
     if (k < 0 && (k = free) < 0) return;
-    int awake = st == 4, woke = awake && (seen[k].a != a || !seen[k].awake);
-    seen[k].a = a, seen[k].awake = awake;
-    if (woke && said++ < 40)
-        rt_log("coop: effect: this game's %s %llx woke: %s", nm, (unsigned long long)a,
-               is_shot_effect(nm) ? "not sent (each game makes its own or none)" : "sent (TOTK_COOP_TEST_DOME_SENT)");
+    seen[k].a = a, seen[k].awake_tick = prop_tick;
+    if (!woke || said++ >= 40) return;
+    float d = sqrtf((p[0] - me_p[0]) * (p[0] - me_p[0]) + (p[1] - me_p[1]) * (p[1] - me_p[1]) + (p[2] - me_p[2]) * (p[2] - me_p[2]));
+    rt_log("coop: effect: this game's %s %llx woke %.1f m from this Link: %s", nm, (unsigned long long)a, d,
+           is_shot_effect(nm) ? "not sent (each game makes its own or none)"
+           : d < 6 ? "sent as a made object (TOTK_COOP_TEST_DOME_SENT)" : "not sent: over 6 m from this Link (TOTK_COOP_TEST_DOME_SENT)");
 }
 static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *arg) {
     PropScan *ps = arg;
     attack_fx_scan(a, nm, ps->me);
-    shot_effect_note(a, nm);
+    shot_effect_note(a, nm, ps->me);
     Slot *cs;
     int ck;
     int coop_contraption_made(uint64_t a);   // coop_autobuild.c: a part of another player's contraption made here

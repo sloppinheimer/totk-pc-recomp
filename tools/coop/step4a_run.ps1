@@ -4,13 +4,13 @@
 # away and back. Each case passes on the lines its games must log; the run passes when every case did, no game hit a
 # FATAL, and the sync audit and the mismatch checker find nothing. A case whose line is missing was not done (the
 # scripts' unverified steps, in their headers): the run is then not a pass, whatever the reports say.
-#   powershell -ExecutionPolicy Bypass -File tools\coop\step4a_run.ps1 [-Broken] [-Seconds 175] [-BDir build\v143b]
+#   powershell -ExecutionPolicy Bypass -File tools\coop\step4a_run.ps1 [-Broken] [-Seconds 190] [-BDir build\v143b]
 #   -Broken: items 3 and 4 switched off in both games (TOTK_COOP_EARTHWAKE=0: the stand-in shows no Earthwake;
 #    TOTK_COOP_TEST_DOME_SENT=1: the shock dome sent and copied as before item 3), item 5's other half. It passes when
 #    the sync audit reports both: attack-effect-missing for a PlayerAttackGrave, long-lived-effect for the dome.
-# About 3 minutes a run: 130 world seconds, the games' start (about 33 s to the world) and B's 3 s after A. The logs,
+# About 3.5 minutes a run: 150 world seconds, the games' start (about 33 s to the world) and B's 3 s after A. The logs,
 # audits and the checker's report are kept in build\step4a\fixed or build\step4a\broken.
-param([switch]$Broken, [int]$Seconds = 175, [string]$BDir = "build\v143b")
+param([switch]$Broken, [int]$Seconds = 190, [string]$BDir = "build\v143b")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -22,7 +22,7 @@ $mode = if ($Broken) { 'broken' } else { 'fixed' }
 # As the camp plays were started (PLAN step 4: the layer on with every verb; the element sync as in the first play).
 $both = 'TOTK_COOP_EN_ACT=1;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_ELEM=1'
 if ($Broken) { $both += ';TOTK_COOP_EARTHWAKE=0;TOTK_COOP_TEST_DOME_SENT=1' }
-$envA = "$both;TOTK_COOP_TEST_TRAVEL=60;TOTK_COOP_TEST_TRAVEL_BACK=80"   # (step4a_a.txt's 60 s and 80 s)
+$envA = "$both;TOTK_COOP_TEST_TRAVEL=125;TOTK_COOP_TEST_TRAVEL_BACK=145"   # (step4a_a.txt's 125 s and 145 s)
 foreach ($d in $aDir, $bDir) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
 powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
     -ScriptA 'tools\coop\step4a_a.txt' -ScriptB 'tools\coop\step4a_b.txt' -EnvA $envA -EnvB $both -BDir $BDir | Out-Null
@@ -45,6 +45,10 @@ foreach ($c in $cases) {
     $missing = @($want | Where-Object { -not ((Test-Path $logs[$_.Substring(0, 1)]) -and (Select-String -Path $logs[$_.Substring(0, 1)] -Pattern $_.Substring(2) -Quiet)) })
     if ($missing) { $ok = $false; "  MISSING $($c.n)"; $missing | ForEach-Object { "      no line $_" } } else { "  ok   $($c.n)" }
 }
+# (the hold's line is the pause's only before the travel: far away, this game may stop running a fallen enemy too)
+$hold = Select-String -Path $logs.A -Pattern 'not offered yet \(this game no longer runs it\): ragdoll state' -ErrorAction SilentlyContinue | Select-Object -First 1
+$away = Select-String -Path $logs.A -Pattern 'test: travel: this Link put at' -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($hold -and $away -and $hold.LineNumber -gt $away.LineNumber) { $ok = $false; "  MISSING the hold during the pause: its first line comes after the travel (A line $($hold.LineNumber))" }
 # (which material each of B's arrows took: the camp save's first in the list is not known, step4a_b.txt)
 if (Test-Path $logs.B) {
     $fused = @(Select-String -Path $logs.B -Pattern 'my arrow \d+ is fused with (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })

@@ -3,15 +3,19 @@
 #   4     a step right for 1.5 s, off game A's Link
 #   16    R held 1 s and let go: the sword thrown, so this Link is bare-handed
 #   19    Y held 2 s: an Earthwake (A's stand-in of this Link must show it)
+#   104   the camera tilted down (as hand_a.txt looks at a fan 2.5 m away), so the arrows strike the ground a few metres
+#         ahead: a made object is sent only when first seen within 6 m of its Link (coop_players.c prop_fn), so a dome
+#         farther off would not show item 3 broken in the -Broken run
 #   105, 111, 117  the bow drawn for 3 s, UP held 1.2 s from 0.6 s into each draw (the material list, let go: its
-#         first material fused to the arrow), then let go toward the camp. In the camp save the weather turns to
-#         heavy rain about a minute in (the second and third camp plays) and the rain is full some 35 s after; an
-#         electric material (Farosh's horn, Item_Enemy_213) set off on wet ground makes the shock dome
-#         (ElectricWaterBall, PLAN 4a item 3), as in the first camp play.
+#         first material fused to the arrow), then let go. In the camp save the weather turns to heavy rain about a
+#         minute in (the second and third camp plays) and the rain is full some 35 s after; an electric material
+#         (Farosh's horn, Item_Enemy_213) set off on wet ground makes the shock dome (ElectricWaterBall, PLAN 4a item 3),
+#         as in the first camp play. Its shock may make this Link drop its bow; one dome is enough.
 # Not yet run, so unverified: which material is first in the camp save's list (each arrow's is in the log: "my arrow N
-# is fused with ..."), and that the rain has come by 105 s (the weather probe lines). If the first material is not
-# an electric one, the tester records one draw with Farosh's horn chosen (TOTK_INPUT_RECORD, docs/controls.md) and its
-# presses replace the UP lines here.
+# is fused with ..."); that the rain has come by 105 s (the weather probe lines); that the tilt holds through the draw
+# (the "coop: effect: ... woke N m from this Link" line gives the dome's distance); that this Link lives through the
+# run near the camp, bare-handed. If the first material is not an electric one, the tester records one draw with
+# Farosh's horn chosen (TOTK_INPUT_RECORD, docs/controls.md) and its presses replace the UP lines here.
 480 A 4
 700 A 4
 880 A 4
@@ -19,6 +23,7 @@
 @4000 LSTICK 32767 0 1500
 @16000 R 1000
 @19000 Y 2000
+@104000 RSTICK 0 -20000 800
 @105000 ZR 3000
 @105600 UP 1200
 @111000 ZR 3000
