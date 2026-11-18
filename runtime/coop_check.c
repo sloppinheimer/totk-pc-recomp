@@ -363,11 +363,11 @@ void coop_check_tick(Cpu *c, uint64_t me) {
     char sb[COOP_MAX_PLAYERS * 96];
     int so = 0, nsl = 0;
     {
-        uint64_t coop_eq_row_ref(uint64_t actor, int row);   // coop_players.c
+        uint64_t coop_eq_weapon(uint64_t actor);   // coop_players.c: a live weapon-kind item, not row 0's leftover
         uint64_t acts[COOP_MAX_PLAYERS];
         int ids[COOP_MAX_PLAYERS], k = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
         for (int i = 0; fn && i < k && so < (int)sizeof sb - 96; i++) {
-            uint64_t eq = coop_rd_ptr(en_comps(acts[i]) + 0x230), ref = coop_eq_row_ref(acts[i], 0), w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            uint64_t eq = coop_rd_ptr(en_comps(acts[i]) + 0x230), w = coop_eq_weapon(acts[i]);
             uint8_t att = 0;
             float wp[3];
             if (eq) coop_rd(eq + 0x660, &att, 1);

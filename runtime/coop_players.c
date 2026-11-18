@@ -3798,6 +3798,15 @@ uint64_t coop_eq_row_ref(uint64_t actor, int row) {
     uint64_t eq = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230);
     return eq && row >= 0 && row < 24 ? coop_rd_ptr(eq + GEAR_TABLE + 0x18 * (uint64_t)row) : 0;
 }
+// The weapon an actor's EquipmentUser holds, or 0: an item of the weapon kind (eq_item) that ran its calc in the last
+// second. Row 0's actor alone is not enough: once the slot was emptied it still pointed at the actor it had held, and
+// in the second camp play (2026-11-18) the checker's record placed a bare-handed stand-in's "weapon" 137 to 175 m
+// away for two minutes (coop_check.c, the "sl" entries).
+uint64_t coop_eq_weapon(uint64_t actor) {
+    int coop_world_live_now(uint64_t a);   // coop_world.c
+    uint64_t w = eq_item(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230), 0);
+    return w && coop_world_live_now(w) ? w : 0;
+}
 // The reference object of the first EquipmentUser row holding a bow (gear_kind 1), or 0: a stand-in's bow, the
 // weapon of an arrow hit its owner's game sends on (coop_world.c, ce_take).
 // Where an item is relative to a Link, in the Link's own frame (x right, y up, z forward, as its rotation rows give
