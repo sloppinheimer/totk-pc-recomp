@@ -234,7 +234,7 @@ static int32_t weather_forced = -1;   // the host's weather this game was told t
 // its table). It reads and calls getters only; nothing is written. W = [wm+0xd0], the weather system:
 // - getter: what read_weather read, and which of W's virtuals +0x180 / +0x188 gave it: main+0x1c2fd1c calls the
 //   virtual +0xc8 of the object at ctx+0x20 and takes +0x188 when its bit 0 is set (+0x188 skips the cave climate);
-// - cell: the forecast cell's own type, main+0x21c0710 (W+0x220, u32 [W+0x1f0]), whatever the force;
+// - cell: the forecast cell's own type, main+0x21c0710 ([W+0x220], u32 [W+0x1f0]), whatever the force;
 // - blend: f32 W+0xf4 (area), W+0xf8 (below a height), W+0xfc (cave), which pick the climate object the getter reads;
 // - the climate objects [W+0x240], [W+0x248], [W+0x250], [W+0x258] (the last is the cave's, which the force does not
 //   reach): s32 +0x2c from type, +0x30 to type, f32 +0x34 the fade between them, s32 +0x44 what the getter returns;
@@ -253,16 +253,18 @@ static void weather_probe(Cpu *c, uint64_t wm, uint64_t ctx, int32_t got) {
     if (cfn) via = (int)(coop_guest_call(c, cfn, ctx + 0x20, 0, 0, 0) & 1);
     uint32_t cell_idx = 0;
     coop_rd(W + 0x1f0, &cell_idx, 4);
-    // The getter reads [[W+0x220 + idx*0x178]+0x150] (entry 0 when idx is over 0x33) and that node's +0x8c with no
-    // check. While a save loads the table is not filled in yet, and on 2026-11-18 both games died on the load screen
-    // reading through the garbage it held, so the same reads are made here first and the call is skipped (cell -9)
-    // unless they succeed.
+    // The getter's first argument is the table pointer held at W+0x220: each caller of main+0x21c0710 loads
+    // [W+0x220] into x0 (main+0x4a5744 among them). It reads [[table + idx*0x178]+0x150] (entry 0 when idx is over
+    // 0x33) and that node's +0x8c with no check. This probe first passed W+0x220 itself, and on 2026-11-18 both games
+    // died on the load screen reading through it. The same reads are made here first, and the call is skipped
+    // (cell -9) unless they succeed (while a save loads the table may not be there yet).
     int32_t cell = -9;
-    uint64_t entry = coop_rd_ptr(W + 0x220 + (cell_idx > 0x33 ? 0 : cell_idx * 0x178ull));
+    uint64_t table = coop_rd_ptr(W + 0x220);
+    uint64_t entry = table ? coop_rd_ptr(table + (cell_idx > 0x33 ? 0 : cell_idx * 0x178ull)) : 0;
     uint64_t node = entry ? coop_rd_ptr(entry + 0x150) : 0;
     uint8_t flags = 0;
     if (node && coop_rd(node + 0x8c, &flags, 1) && coop_rd(node + 0x60, &(uint32_t){0}, 4))
-        cell = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x21c0710, W + 0x220, cell_idx, 0, 0);
+        cell = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x21c0710, table, cell_idx, 0, 0);
     float blend[3] = {-1, -1, -1};
     coop_rd(W + 0xf4, blend, 12);
     float rain[2] = {-1, -1};
