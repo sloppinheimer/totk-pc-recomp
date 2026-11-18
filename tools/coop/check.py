@@ -862,10 +862,13 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts):
         print(f"    at {e['t']:.1f}: {e['by']} -> {e['a']}: {cls_name.get(e['cls'], e['cls'])} in {'AB'[g]} (counted), "
               f"{cls_name.get(m['cls'], m['cls'])} by the stand-in in {'AB'[1 - g]} {m['t'] - e['t']:+.2f} s")
     # (each game's own Link must be the striker of some of its blows on an enemy, when that game recorded any blow
-    # on an enemy at all: otherwise the ids do not match, nothing above paired, and the blows were not judged)
+    # on an enemy by a striker other than the other game's Link: otherwise the ids do not match, nothing above paired,
+    # and the blows were not judged. The other game's Link's blows are its stand-in's contacts, listed above; a game
+    # whose own player struck nothing records only those, as game B of the second camp play did, 2026-11-18)
     unjudged_blows = []
     for g in (0, 1):
-        on_enemy = [e for e in blows[g] if not e['a'].startswith('L')]
+        other = f'L{me_ids[1 - g]}' if me_ids[1 - g] is not None else None
+        on_enemy = [e for e in blows[g] if not e['a'].startswith('L') and e['by'] != other]
         if on_enemy and (me_ids[g] is None or not any(e['by'] == f'L{me_ids[g]}' for e in on_enemy)):
             unjudged_blows.append('AB'[g])
     if unjudged_blows:
