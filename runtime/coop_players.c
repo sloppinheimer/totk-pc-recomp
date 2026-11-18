@@ -212,18 +212,91 @@ static float day_seconds(void) {
     return tm && coop_rd(tm + TIME_NOW, &t, 4) && t >= 0 && t <= 86400.0f ? t : -1;
 }
 
-// Weather: the weather manager [[main+0x395dc20]]. AI query QueryWorldInfoCheckCurrentWeather reads the weather at
-// an actor as main+0x1c2fd1c (main+0x4f8d60 (actor)), once main+0x21cd370 (manager) says it is ready; flowchart node
-// OneShotWmSetWeatherForFlowchart forces one with main+0x21d0798 (manager, type, flag), OneShotWmResetWeather...
-// gives it back to the forecast with main+0x21d0c18 (manager) (2026-11-04).
+// Weather: the world manager wm = [[main+0x395dc20]]. AI query QueryWorldInfoCheckCurrentWeather reads the weather at
+// an actor as main+0x1c2fd1c (main+0x4f8d60 (actor)), once main+0x21cd370 (wm) says it is ready (2026-11-04). That
+// reading is the type one climate object fades TO, not what is on screen: while a force holds it gives the force back.
+// Flowchart node OneShotWmSetWeatherForFlowchart forces a type with main+0x21d0798 (wm, type, flag): it writes the
+// request buffer's +0xcd8, and flag bit 0 makes the change instant instead of a fade. OneShotWmResetWeatherForFlowchart
+// gives the weather back to the forecast with main+0x21d0814 (wm, flag): +0xcd8 = -1. (main+0x21d0c18, called here as
+// the release until 2026-11-18, is OneShotWmSetUsePlayerPosForEvent: it sets the request's bit 25, which the buffer
+// flip keeps, and leaves the force on. Research weather/W1 sections 1 and 2.5.)
 #define WX_SLOT 0x395dc20
 #define WX_READY 0x21cd370
 #define WX_CONTEXT 0x4f8d60
 #define WX_AT 0x1c2fd1c
 #define WX_FORCE 0x21d0798
-#define WX_RELEASE 0x21d0c18
+#define WX_RELEASE 0x21d0814
 static int32_t weather_now = -1;   // the weather at this PC's Link, read once a second
 static int32_t weather_forced = -1;   // the host's weather this game was told to show (-1: the forecast's own)
+
+// (record, TOTK_COOP_DEBUG=1) What the weather is made of here, once a second from the first ready read, so the
+// cause of the guest's rain while it read 0 can be told (research weather/W1 section 5, what each value settles is in
+// its table). It reads and calls getters only; nothing is written. W = [wm+0xd0], the weather system:
+// - getter: what read_weather read, and which of W's virtuals +0x180 / +0x188 gave it: main+0x1c2fd1c calls the
+//   virtual +0xc8 of the object at ctx+0x20 and takes +0x188 when its bit 0 is set (+0x188 skips the cave climate);
+// - cell: the forecast cell's own type, main+0x21c0710 (W+0x220, u32 [W+0x1f0]), whatever the force;
+// - blend: f32 W+0xf4 (area), W+0xf8 (below a height), W+0xfc (cave), which pick the climate object the getter reads;
+// - the climate objects [W+0x240], [W+0x248], [W+0x250], [W+0x258] (the last is the cave's, which the force does not
+//   reach): s32 +0x2c from type, +0x30 to type, f32 +0x34 the fade between them, s32 +0x44 what the getter returns;
+// - rain: W's virtual +0x1f0 (W, 0x15, 0) and (W, 0x16, 0), f32, the blended rainfall the game's own wetting uses;
+// - req: the request buffer R = wm+0x940 + idx * 0xd20, idx = [wm+0x2380] (buffer 0 when idx is 2 or more, as the
+//   setters pick it): s32 +0xcd8 the forced type (-1 none), f32 +0xcdc and s32 +0xce0 (a pinned fade and from type
+//   when both are 0 or more), the request word at +0 with bits 6 (cave), 25 (use player pos) and 33 (instant);
+//   "other req" the same of the other buffer;
+// - override: s32 [wm+0x2c10+0x44], a type that skips the force when 0 or more;
+// - forced: the type this game was told to show (-1 none), so an unforced 0 can be told from an echoed one.
+static void weather_probe(Cpu *c, uint64_t wm, uint64_t ctx, int32_t got) {
+    uint64_t W = coop_rd_ptr(wm + 0xd0), vt = W ? coop_rd_ptr(W) : 0;
+    if (!vt) return;
+    int via = -1;
+    uint64_t cfn = ctx ? coop_rd_ptr(coop_rd_ptr(ctx + 0x20) + 0xc8) : 0;
+    if (cfn) via = (int)(coop_guest_call(c, cfn, ctx + 0x20, 0, 0, 0) & 1);
+    uint32_t cell_idx = 0;
+    coop_rd(W + 0x1f0, &cell_idx, 4);
+    int32_t cell = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x21c0710, W + 0x220, cell_idx, 0, 0);
+    float blend[3] = {-1, -1, -1};
+    coop_rd(W + 0xf4, blend, 12);
+    float rain[2] = {-1, -1};
+    uint64_t rfn = coop_rd_ptr(vt + 0x1f0);
+    if (rfn) {   // (a float result, read from s0; the vector register is put back as coop_mount.c call_fv does)
+        __uint128_t v0 = c->v[0];
+        for (int k = 0; k < 2; k++) {
+            coop_guest_call(c, rfn, W, 0x15 + k, 0, 0);
+            uint32_t bits = (uint32_t)c->v[0];
+            memcpy(&rain[k], &bits, 4);
+        }
+        c->v[0] = v0;
+    }
+    char objs[4][64];
+    for (int k = 0; k < 4; k++) {
+        uint64_t o = coop_rd_ptr(W + 0x240 + 8ull * k);
+        int32_t from = -9, to = -9, out = -9;
+        float fade = -1;
+        if (o) coop_rd(o + 0x2c, &from, 4), coop_rd(o + 0x30, &to, 4), coop_rd(o + 0x34, &fade, 4), coop_rd(o + 0x44, &out, 4);
+        if (o) snprintf(objs[k], sizeof objs[k], "%d>%d %.3f out %d", from, to, fade, out);
+        else snprintf(objs[k], sizeof objs[k], "none");
+    }
+    // (both buffers: the wm update flips them and hands the old one to the weather update, and the flip clears bits 6
+    // and 33 in the new one, so where this tick falls in the frame decides which holds them; research weather/W1 2.4)
+    uint32_t idx = 0;
+    coop_rd(wm + 0x2380, &idx, 4);
+    char req[2][96];
+    for (int k = 0; k < 2; k++) {
+        uint32_t b = k == 0 ? (idx < 2 ? idx : 0) : (idx < 2 ? 1 - idx : 1);
+        uint64_t R = wm + 0x940 + b * 0xd20ull, word = 0;
+        int32_t r_type = -9, r_from = -9;
+        float r_fade = -9;
+        coop_rd(R, &word, 8), coop_rd(R + 0xcd8, &r_type, 4), coop_rd(R + 0xcdc, &r_fade, 4), coop_rd(R + 0xce0, &r_from, 4);
+        snprintf(req[k], sizeof req[k], "%u type %d fade %.3f from %d word %016llx (b6 %d b25 %d b33 %d)", b, r_type, r_fade,
+                 r_from, (unsigned long long)word, (int)(word >> 6 & 1), (int)(word >> 25 & 1), (int)(word >> 33 & 1));
+    }
+    int32_t over = -9;
+    coop_rd(wm + 0x2c10 + 0x44, &over, 4);
+    rt_log("coop: weather: probe: getter %d via %s; cell %d; blend %.3f %.3f %.3f; obj240 %s; obj248 %s; obj250 %s; "
+           "obj258 %s; rain 0x15 %.4f 0x16 %.4f; req %s; other req %s; override %d; forced %d",
+           got, via < 0 ? "?" : via ? "+0x188" : "+0x180", cell, blend[0], blend[1], blend[2], objs[0], objs[1], objs[2],
+           objs[3], rain[0], rain[1], req[0], req[1], over, weather_forced);
+}
 
 static void read_weather(Cpu *c, uint64_t me) {
     static int t;
@@ -234,6 +307,7 @@ static void read_weather(Cpu *c, uint64_t me) {
     int32_t w = ctx ? (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + WX_AT, ctx, 0, 0, 0) : -1;
     if (w != weather_now) rt_log("coop: weather here is now %d", w);
     weather_now = w;
+    if (coop_debug()) weather_probe(c, wx, ctx, w);
 }
 
 // Set again every 2 s while the weather here is not the host's: set once, it went back to this game's forecast (it
@@ -247,7 +321,7 @@ static void follow_host_weather(Cpu *c, int32_t host) {   // host -1: no host (a
     last_ms = now_ms;
     if (host < 0) {
         rt_log("coop: weather back to this game's forecast");
-        coop_guest_call(c, MOD_MAIN_BASE + WX_RELEASE, wx, 0, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + WX_RELEASE, wx, 0, 0, 0);   // (flag 0: back over a fade, as it was forced)
     } else {
         static int said;
         if (said++ < 40) rt_log("coop: weather %d, the host's %d: set to the host's%s", weather_now, host, again ? " (again)" : "");
@@ -1326,6 +1400,39 @@ static int copy_of(uint64_t actor, Slot **out_s, int *out_k) {
             if (slots[i].mir[k].state == 3 && slots[i].mir[k].actor == actor) { *out_s = &slots[i], *out_k = k; return 1; }
     return 0;
 }
+// (record, TOTK_COOP_DEBUG=1) Why an Item_ or Obj_ actor near a nocked arrow of this Link, seen while ZR is held, was or
+// was not taken as that arrow's fused material by arrow_track_fn's near-actor test, which this mirrors read-only (it
+// takes nothing). In the first camp play a Farosh horn was never caught as fused and went out as a made object
+// instead; which condition failed was not in the log (research players/P2 section 1). One line per actor, 60 in all.
+static void fuse_capture_diag(uint64_t a, const char *nm, const float p[3], float d2) {
+    if (!coop_debug() || zr_tick != arrow_tick || (strncmp(nm, "Item_", 5) && strncmp(nm, "Obj_", 4))) return;
+    float na2 = 1e18f;   // the nearest nocked arrow of this Link with no material yet
+    for (int i = 0; i < 32; i++) {
+        float r[3];
+        if (my_arrows[i].actor && my_arrows[i].mine && !my_arrows[i].shot && my_arrows[i].fused_to == 0 && coop_rd(my_arrows[i].actor + COOP_ACTOR_POS, r, 12)) {
+            float e = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]);
+            if (e < na2) na2 = e;
+        }
+    }
+    if (na2 > 9) return;   // (no such arrow within 3 m: not a candidate at all)
+    int seen_before = 0;
+    for (int i = 0; i < 64; i++) seen_before |= near_actors[i].actor == a && arrow_tick - near_actors[i].seen <= 30;
+    static const char *const whys[] = {"beyond 3 m of this Link", "not new: already seen within 3 m of this Link",
+                                       "more than 90 ticks after ZR", "in the first 30 ticks",
+                                       "no nocked arrow without a material within 1.5 m", "taken"};
+    int wi = d2 >= 9 ? 0 : seen_before ? 1 : arrow_tick - zr_tick > 90 ? 2 : arrow_tick < 30 ? 3 : na2 >= 2.25f ? 4 : 5;
+    // (once per actor and reason: an actor first seen beyond 3 m and then within it gives both lines; the low bits of
+    // an actor's address are 0, so the reason goes there)
+    static uint64_t said_a[32];
+    static int said_n;
+    uint64_t sk = a | (uint64_t)wi;
+    for (int i = 0; i < 32; i++) if (said_a[i] == sk) return;
+    if (said_n >= 60) return;
+    said_a[said_n++ % 32] = sk;
+    const char *why = whys[wi];
+    rt_log("coop: arrow: fuse capture: %s (%llx), %.2f m from this Link, %.2f m from the nearest nocked arrow: %s",
+           nm, (unsigned long long)a, sqrtf(d2), sqrtf(na2), why);
+}
 static void arrow_track_fn(uint64_t a, void *arg) {
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
@@ -1341,6 +1448,7 @@ static void arrow_track_fn(uint64_t a, void *arg) {
         // 1.0 m from the arrow, moved with it, and was gone once the arrow hit (bow_fuse_3rd.txt, 2026-11-05). An
         // actor first seen within 1.5 m of an arrow of this Link, while ZR is in use, is sent with the arrows. The
         // actors near this Link are kept, so one that was already there (the Link's own gear) is not taken.
+        fuse_capture_diag(a, nm, p, d2);
         if (d2 >= 9) return;
         int free = -1;
         for (int i = 0; i < 64; i++) {
@@ -1991,7 +2099,24 @@ static const char *const deny_pre[] = {"Player", "Armor_", "Accessory_", "Player
                             // main+0x994048, which it draws every glue joint from): a copy made by name has no
                             // manager and drew a large green slab between glued parts and a glow in a loose fan in
                             // the other game
-                            "UltraHand_Connection_Effect"};
+                            "UltraHand_Connection_Effect",
+                            // effects another game makes or decides: the fields a fused elemental material shoots
+                            // where it lands (Expand*: ExpandFruitFireField, ExpandItemEnemyElectricField, ...; pooled
+                            // Shootable actors) and the element system's products (ElectricWaterBall, the shock dome of
+                            // electricity on a wet thing; IceWall_Piece; SmokeBomb_Smoke). In the first camp play a dome
+                            // that appeared within 6 m of its Link went out as a made object; its frozen copy in the
+                            // other game never ended, and its attack sensor stayed live: it struck that game's copy of
+                            // an enemy 18 s after the owner's dome was gone (research players/P2 sections 1 and 2). The
+                            // owner's game decides what they do; the other game's copy of the material makes its own
+                            // field when it is set off (arrow_copies).
+                            "ElectricWaterBall", "Expand", "IceWall_Piece", "SmokeBomb_Smoke"};
+// The same families, for report_props: a made entry of one of them ends as soon as its actor leaves the scan or is not
+// awake (state 4), as a beam's does (is_beam). They are pooled and sleep (state 6) when done instead of going away, and
+// report_props kept sending a made entry while its actor was in state 2..6: the dome above was sent 63 s after it
+// ended. deny_pre keeps them from being taken at all; this ends one taken by any other way.
+static int is_shot_effect(const char *nm) {
+    return !strcmp(nm, "ElectricWaterBall") || !strncmp(nm, "Expand", 6) || !strcmp(nm, "IceWall_Piece") || !strcmp(nm, "SmokeBomb_Smoke");
+}
 
 static int deny_prefix(const char *nm) {   // (the prefixes alone: what a fused material is checked against)
     if (is_beam(nm)) return 0;   // (PlayerBeam: a Master Sword's beam, sent on purpose though it starts with "Player")
@@ -2072,10 +2197,15 @@ static int copy_pending_near(const float *p) {
 static struct { uint64_t actor, eq; int k, until, since, remade; uint32_t id; char name[48], fuse[32]; } old_items[OLD_N];
 #define OLD_ITEM_ID 0x380   // an actor's own id (coop_glue.c ACTOR_ID): one made at a freed one's address has another
 static char old_item_fuse[32];   // the next old item's fused material: the gear code sets it before regive_gear
-static uint64_t dkilled[64];   // set off here for another game's notice, or deleted here by this code: not told as destroyed
-static int dkilled_n, dtick;
-// An actor this code deletes (a copy, a part made from another player's record): never told as destroyed, so the
-// other game does not destroy its own original by that key (coop_autobuild.c; Phase 1 pair test, 2026-11-09)
+// set off here for another game's notice, or deleted here by this code: not told as destroyed. (Atomic: the enemy
+// sync's copies note their gear deletes from the actors' own threads, coop_enemy_copy.c.)
+static _Atomic uint64_t dkilled[64];
+static _Atomic unsigned dkilled_n;
+static int dtick;
+// An actor this code deletes (a copy, a part made from another player's record, an enemy copy's gear): never told as
+// destroyed, so the other game does not destroy its own original by that key (coop_autobuild.c; Phase 1 pair test,
+// 2026-11-09). In the first camp play a Bokoblin copy's sword and shield, deleted here when its owner's enemy let go
+// of them, were told as destroyed, and the owner's game took the life of its own dropped loot (PLAN.md step 4a).
 void coop_deleted_here(uint64_t a) { if (a) dkilled[dkilled_n++ % 64] = a; }
 int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_items_tick deletes it)
     for (int i = 0; i < OLD_N; i++) if (old_items[i].actor && old_items[i].fuse[0] && !strcmp(nm, old_items[i].fuse)) return 1;
@@ -2245,8 +2375,70 @@ static void old_items_tick(Cpu *c) {
     }
 }
 typedef struct { float me[3]; int cand[32], n_cand, n_first_near; } PropScan;
+// ---- (record, the sync audit: audit_tick) A Link's attack effects as each game shows them. The actors the Player's
+// own Shooter makes for its attacks and special moves (research players/P1 section 1): PlayerBeam (the Master Sword's
+// beam), PlayerAttackGrave (the Earthwake Technique's shockwave), PlayerShockWave, PurificationWave*, and the
+// Expand*Field_Player fields. Pooled: awake (state 4) while they act, asleep (6) after. Each time one wakes (awake
+// now, not awake in the scan before) it is noted: as this Link's when it is within 6 m of this Link and no nearer a
+// stand-in, and as shown about a stand-in when it is within 6 m of that stand-in (a copy made here of another
+// game's, or one the stand-in made). The audit compares the two games' notes: an owner's attack effect with nothing
+// of that name about its stand-in in the other game within 1 s is a difference the tester sees (PLAN.md step 4a item
+// 5; the Earthwake shockwave stopped showing on the stand-in and neither report said so).
+static int audit_rec;   // audit_tick is writing (TOTK_COOP_AUDIT, or TOTK_COOP_DEBUG=1)
+#define AFX_N 24
+static struct { double t; int owner; char name[40]; float p[3]; } afx[AFX_N];   // owner 0: this Link's
+static int afx_n, afx_lost;
+static struct { uint64_t actor; int awake_tick; } afx_seen[32];
+static int is_attack_fx(const char *nm) {
+    size_t n = strlen(nm);
+    return !strcmp(nm, "PlayerBeam") || !strcmp(nm, "PlayerAttackGrave") || !strcmp(nm, "PlayerShockWave") ||
+           !strncmp(nm, "PurificationWave", 16) || (!strncmp(nm, "Expand", 6) && n > 13 && !strcmp(nm + n - 13, "Field_Player"));
+}
+static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
+    if (!audit_rec || !is_attack_fx(nm)) return;
+    int32_t st = 0;
+    float p[3];
+    if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
+    int e = -1, free = -1;
+    for (int i = 0; i < 32 && e < 0; i++) {
+        if (afx_seen[i].actor == a) e = i;
+        else if (free < 0 && (!afx_seen[i].actor || prop_tick - afx_seen[i].awake_tick > 60)) free = i;
+    }
+    if (st != 4) {   // (asleep, going away, or not ready: the next waking is a new one)
+        if (e >= 0) afx_seen[e].actor = 0;
+        return;
+    }
+    int woke = e < 0 || afx_seen[e].awake_tick < prop_tick - 1;   // (not seen awake in the scan before)
+    if (e < 0) e = free;
+    if (e >= 0) afx_seen[e].actor = a, afx_seen[e].awake_tick = prop_tick;
+    if (!woke) return;
+    float d2 = (p[0] - me_p[0]) * (p[0] - me_p[0]) + (p[1] - me_p[1]) * (p[1] - me_p[1]) + (p[2] - me_p[2]) * (p[2] - me_p[2]);
+    float dco = 1e18f;
+    int near_owner[COOP_MAX_PLAYERS], nn = 0;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        float r[3];
+        Slot *s = &slots[i];
+        if (s->source != SRC_NET || !s->actor || !coop_rd(s->actor + COOP_ACTOR_POS, r, 12)) continue;
+        float q2 = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]);
+        if (q2 < dco) dco = q2;
+        if (q2 < 36) near_owner[nn++] = s->net_id;
+    }
+    Slot *cs;
+    int ck;
+    int copy = copy_of(a, &cs, &ck);   // (a copy made here is another game's effect, never this Link's)
+    double t = plat_now_ns() / 1e9;
+    for (int k = -1; k < nn; k++) {
+        int owner = k < 0 ? 0 : near_owner[k];
+        if (k < 0 && (copy || d2 >= 36 || d2 > dco)) continue;
+        if (afx_n >= AFX_N) { afx_lost++; continue; }
+        afx[afx_n].t = t, afx[afx_n].owner = owner, memcpy(afx[afx_n].p, p, 12);
+        snprintf(afx[afx_n].name, sizeof afx[afx_n].name, "%s", nm);
+        afx_n++;
+    }
+}
 static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *arg) {
     PropScan *ps = arg;
+    attack_fx_scan(a, nm, ps->me);
     Slot *cs;
     int ck;
     int coop_contraption_made(uint64_t a);   // coop_autobuild.c: a part of another player's contraption made here
@@ -2411,7 +2603,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             int32_t st = 0;
             char nm[48];
             float q[3];
-            if (is_beam(props[e].name)) {   // a beam out of the live list has ended (asleep or going away)
+            if (is_beam(props[e].name) || is_shot_effect(props[e].name)) {   // a beam out of the live list has ended (asleep or going away)
                 props[e].actor = 0;
                 continue;
             }
@@ -2429,6 +2621,10 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         // went on being sent, and the other game dragged its own full-size wheel along with the proxy; the tester's
         // session, 2026-11-06)
         if (!props[e].made && prop_skip(props[e].name)) { props[e].touched = 0; continue; }
+        if (props[e].made && is_shot_effect(props[e].name)) {   // (one asleep or going away has ended: is_shot_effect)
+            int32_t est = 0;
+            if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &est, 4) || est != 4) { props[e].actor = 0; continue; }
+        }
         if (props[e].made) {
             if ((prop_tick - props[e].born < 10 && !is_beam(props[e].name)) || prop_skip(props[e].name)) continue;   // a copy made here is known by now; gear worn again (the beam at once: it is short)
             if (copy_of(props[e].actor, &cs, &ck)) { props[e].made = 0; continue; }
@@ -4053,12 +4249,13 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     if (on < 0) {
         const char *e = cfg_get("TOTK_COOP_AUDIT");   // (set, it decides; unset, TOTK_COOP_DEBUG does)
         on = e ? strcmp(e, "0") != 0 : coop_debug();
+        audit_rec = on;   // (attack_fx_scan notes only while this writes)
     }
     uint64_t now = plat_now_ns(), sec = now / 1000000000ull;
     int coop_ent_log_take_mark(void);   // coop_ent_log.c: the tester's mark was pressed: a line at once, beside the second's
     if (!on || (sec == last_s && !coop_ent_log_take_mark())) return;
     last_s = sec;
-    if (!f && !(f = fopen("logs/audit.jsonl", "w"))) { on = 0; return; }
+    if (!f && !(f = fopen("logs/audit.jsonl", "w"))) { on = 0, audit_rec = 0; return; }
     int coop_life_of(uint64_t a), coop_life_max_of(uint64_t a);
     float p[3] = {0};
     coop_rd(me + COOP_ACTOR_POS, p, 12);
@@ -4117,13 +4314,42 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         }
         fprintf(f, "%s{\"id\":%u,\"name\":", i ? "," : "", sent[i].id);
         audit_str(f, sent[i].name);
-        fprintf(f, ",\"flags\":%u", sent[i].flags);
+        // (its own actor here: its state (+0x24; 4 awake, 6 asleep) and whether it ran its calc in the last second;
+        // -1 both when this game's actor of it is not known. A copy elsewhere outliving this actor is a "ghost" to the
+        // audit: the shock dome of the first camp play was sent 63 s after it ended, research players/P2 section 4)
+        int32_t ast = -1;
+        if (a && !coop_rd(a + COOP_ACTOR_STATE, &ast, 4)) ast = -1;
+        int coop_world_live_now(uint64_t a);   // coop_world.c
+        fprintf(f, ",\"flags\":%u,\"st\":%d,\"live\":%d", sent[i].flags, (int)ast, a ? coop_world_live_now(a) : -1);
         audit_vec(f, "p", q);
         fputc('}', f);
     }
+    // this Link's attack effects since the last line, and those shown about each stand-in (attack_fx_scan)
+    fputs("],\"fx\":[", f);
+    first = 1;
+    for (int i = 0; i < afx_n; i++) {
+        if (afx[i].owner) continue;
+        fprintf(f, "%s{\"t\":%.3f,\"name\":", first ? "" : ",", afx[i].t);
+        first = 0;
+        audit_str(f, afx[i].name);
+        audit_vec(f, "p", afx[i].p);
+        fputc('}', f);
+    }
+    fputs("],\"fx_near\":[", f);
+    first = 1;
+    for (int i = 0; i < afx_n; i++) {
+        if (!afx[i].owner) continue;
+        fprintf(f, "%s{\"t\":%.3f,\"owner\":%d,\"name\":", first ? "" : ",", afx[i].t, afx[i].owner);
+        first = 0;
+        audit_str(f, afx[i].name);
+        audit_vec(f, "p", afx[i].p);
+        fputc('}', f);
+    }
+    fprintf(f, "],\"fx_lost\":%d", afx_lost);
+    afx_n = 0;
     // the copies shown here of the others' objects (where they are shown) and the placed objects held here at
     // another game's report
-    fputs("],\"copies\":[", f);
+    fputs(",\"copies\":[", f);   // (the sent list was closed before the attack effects)
     first = 1;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
         for (int k = 0; k < COOP_OBJS; k++) {

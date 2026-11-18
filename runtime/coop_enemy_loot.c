@@ -130,6 +130,8 @@ void en_loot_phase0(Cpu *c) {
         thrown[i].still = dx * dx + dy * dy + dz * dz < 0.01f * 0.01f ? thrown[i].still + 1 : 0;
         if (frame - thrown[i].frame < 20 || (thrown[i].still < 20 && frame - thrown[i].frame < 300) || coop_enemy_holder(a)) continue;
         char an[48];
+        void coop_deleted_here(uint64_t a);   // coop_players.c: this code's delete, not told to the others as destroyed
+        coop_deleted_here(a);
         uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0);
         rt_log("coop: en: loot: the %s a copy threw here rests: deleted (the answer %llu); its owner's game's is the one that stays", coop_actor_name(a, an, sizeof an), (unsigned long long)(r & 1));
         atomic_store(&thrown[i].actor, 0);

@@ -192,7 +192,7 @@ static uint32_t arm_mask(uint64_t a) {   // armed in this frame or the one befor
 }
 // Events (effects, sounds, blows): a ring the hooks fill and the tick writes out as "e" lines.
 #define EV_N 1024
-typedef struct { _Atomic int ready; char kind; uint8_t cls; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; } Ev;
+typedef struct { _Atomic int ready; char kind; uint8_t cls, shot; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; } Ev;
 static Ev evs[EV_N];
 static _Atomic uint32_t ev_w, ev_lost;
 static Ev *ev_take(void) {
@@ -226,7 +226,7 @@ void coop_check_emit(Cpu *c, int sound) {
     if (!a || !any_ident(a, id, sizeof id)) return;
     Ev *e = ev_take();
     if (!e) return;
-    e->kind = sound ? 's' : 'x', e->cls = 0, e->aid = 0, e->b[0] = 0;
+    e->kind = sound ? 's' : 'x', e->cls = 0, e->shot = 0, e->aid = 0, e->b[0] = 0;
     memcpy(e->a, id, sizeof id);
     memset(e->key, 0, sizeof e->key);
     if (c->x[1]) coop_rd(c->x[1], e->key, sizeof e->key - 1);
@@ -236,8 +236,12 @@ void coop_check_emit(Cpu *c, int sound) {
 // A blow between an enemy and a Link, from the contacts a body's hit update (main+0x300a30) is about to build hits from,
 // before coop_contact.c takes any out: in the game that runs the enemy its blow lands on the other player's stand-in,
 // in that player's game on their Link; both are kept. The entry's class byte +0x0b (0 hit, 1 guarded, 3 guarded at the
-// right moment, 4 avoided) and its attack id +0x38.
+// right moment, 4 avoided) and its attack id +0x38. "shot" says an enemy's blow was struck by a shot (an arrow, a
+// thrown thing): the striking object ([entry+0x68]+0x40, as coop_contact.c enemy_blow_log reads it) is neither a body
+// nor in the enemy's hand. A shot needs no armed attack, so the checker does not hold it against its owner's arming
+// (the first camp play's one FAIL was a Guard Junior's arrow, PLAN.md step 4).
 void coop_check_hits(uint64_t dc) {
+    int coop_enemy_in_hand(uint64_t actor, uint64_t enemy);   // coop_enemy_copy.c
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
     uint64_t v = coop_rd_ptr(dc + 0x198), o = coop_rd_ptr(dc + 0x1910), l = o ? coop_rd_ptr(o + 0x50) : 0, base;
     int32_t cnt = 0, cap = 0;
@@ -249,20 +253,21 @@ void coop_check_hits(uint64_t dc) {
     if (!vlink && !any_ident(v, vid, sizeof vid)) return;
     for (int k = 0; k < cnt; k++) {
         uint64_t en = base + (uint64_t)k * 0x1c0, r2 = coop_rd_ptr(en + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
+        uint64_t r1 = coop_rd_ptr(en + 0x68), w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
+        char wid[24];
+        int w_body = w && any_ident(w, wid, sizeof wid);   // (a Link, or an enemy of the record: a body, not a thing)
         // (The striking object, when it is itself an enemy of the record and not the named attacker, is the striker: a
         // body blow. Step 3's sixth gate run logged blows on a Link whose contact named a Junior as the attacker while
         // the striking object was the Dark Bokoblin's own body, 1.6 m off, the Junior 3.4 m and unarmed: research R34 3.)
-        {
-            uint64_t r1 = coop_rd_ptr(en + 0x68), w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
-            char wid[24];
-            if (w && w != by && w != v && !link_ident(w, wid, sizeof wid) && any_ident(w, wid, sizeof wid)) by = w;
-        }
+        if (w && w != by && w != v && w_body && !link_ident(w, wid, sizeof wid)) by = w;
         int blink = link_ident(by, bid, sizeof bid);
         if (!blink && !any_ident(by, bid, sizeof bid)) continue;
         if (vlink == blink) continue;   // (a Link and a Link, or an enemy and an enemy: not this check's)
         Ev *e = ev_take();
         if (!e) return;
         e->kind = 'h', e->key[0] = 0, e->cls = 0, e->aid = 0;
+        // (an enemy's blow whose striking object is a thing, not a body, and not in that enemy's hand)
+        e->shot = !blink && w && !w_body && !coop_enemy_in_hand(w, by);
         memcpy(e->a, vid, sizeof vid), memcpy(e->b, bid, sizeof bid);
         coop_rd(en + 0x0b, &e->cls, 1), coop_rd(en + 0x38, &e->aid, 4);
         atomic_store_explicit(&e->ready, 1, memory_order_release);
@@ -279,7 +284,7 @@ static void ev_flush(FILE *f) {
             continue;                      // (a hole: its event was lost, ev_lost counts it; not waited on for good)
         }
         fprintf(f, "{\"k\":\"e\",\"t\":%.6f,\"w\":\"%c\",\"a\":\"%s\"", e->ns / 1e9, e->kind, e->a);
-        if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u}\n", e->b, e->cls, e->aid);
+        if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u}\n", e->b, e->cls, e->aid, e->shot);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
         atomic_store_explicit(&e->ready, 0, memory_order_release);
     }

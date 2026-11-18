@@ -49,7 +49,9 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
   effects     effects and sounds an enemy starts by key (ELink main+0xa98cf8, SLink main+0xa98d00): of the owner's, the
               share the copy's game made too (while it showed the enemy near a Link), and the copy's the owner had not
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
-              a Link must come while its owner had an attack armed. A Link's blow on an enemy is judged in its
+              a Link must come while its owner had an attack armed, unless a shot struck it (an arrow, a thrown
+              thing: the record's "shot", or for an older record the same game's log line of the contact): shots
+              are counted on a line of their own. A Link's blow on an enemy is judged in its
               player's own game, the only one where it counts (coop_contact.c contacts_filter takes every stand-in's
               contact on an enemy out); the other game's stand-in contact is listed, found or not and with its
               outcome, as information (research R31 1). Life, compared once a second, shows whether each blow
@@ -134,6 +136,51 @@ def takeovers_of(lines, out):
         m = TAKE.search(l)
         if m and last is not None:
             out[m.group(1)].append(last)
+
+
+POS_STAMP = re.compile(r'coop: en: pos: (\d+) ')
+NUM = r'(-?[\d.]+)'
+CONTACT = re.compile(r'coop: contact: this Link struck by the enemy \S+ ([0-9a-f]{16}) \([^)]*\): attacker (\S+) at '
+                     + NUM + ' ' + NUM + ' ' + NUM + r', -?[\d.]+ m from this Link; striking object (\S+) at '
+                     + NUM + ' ' + NUM + ' ' + NUM + r', -?[\d.]+ m, held by (\S+);.* attack id (\d+)')
+HAND_M = 5.0   # a thing in an enemy's hand is this near it (the first camp play: swords 1.9 to 3.0 m, arrows 20 m on)
+
+
+def contact_lines(lines):
+    """the "this Link struck by the enemy" lines of one game's log (coop_contact.c enemy_blow_log), for a record from
+    before the blow event's "shot" field: each with the enemy's key, the attack id, the striking object's name, whether
+    it was a shot, and when it was logged. The log lines carry no time: each is placed between the stamps (PC clock, ns)
+    of the "en: pos:" lines before and after it.
+    A shot here: the striking object is not a body (no object, an Enemy_ actor, the Player) and either nothing holds it
+    or it was more than HAND_M from the attacker. The runtime's own test (coop_check.c coop_check_hits) asks the enemy's
+    equipment slots instead; this one misses a shot that struck within HAND_M of the enemy that made it. The log has
+    60 such lines a run (unless the enemy is named in TOTK_COOP_EN_LOG_KEY): a blow past them is judged as any other."""
+    out, prev, open_ = [], None, []
+    for l in lines:
+        m = POS_STAMP.search(l)
+        if m:
+            prev = int(m.group(1)) / 1e9
+            for c in open_:
+                c['t1'] = prev
+            open_ = []
+            continue
+        m = CONTACT.search(l)
+        if not m:
+            continue
+        att, w, holder = m.group(2), m.group(6), m.group(10)
+        ap = [float(m.group(k)) for k in (3, 4, 5)]
+        wp = [float(m.group(k)) for k in (7, 8, 9)]
+        body = w in ('-', 'Player') or w.startswith('Enemy_')
+        if holder == 'nothing':
+            shot = not body
+        elif att == '-':
+            shot = False
+        else:
+            shot = not body and dist(ap, wp) > HAND_M
+        c = dict(key=m.group(1), aid=int(m.group(11)), what=w, shot=shot, t0=prev, t1=None)
+        out.append(c)
+        open_.append(c)
+    return out
 
 
 def dist(a, b):
@@ -561,7 +608,8 @@ def main():
             report_motion(i, who, r, names, fail)
     if not measured:
         print('  no enemy within 40 m was run by one game and shown by the other')
-    blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)))
+    contacts = [contact_lines(log_lines(d)) for d in args]
+    blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
@@ -588,7 +636,8 @@ def main():
         fail.append(f'{len(counted)} differences held two seconds' + (' (the planted one aside)' if nudges else ''))
     print()
     print('Not checked here: effects and sounds not started by key (a clip\'s own), blows between two enemies or two'
-          ' Links, drops, throws, shots, what a player sees on screen (the pictures are for that).')
+          ' Links, drops, throws, whether a shot that struck a Link was its owner\'s (shots are counted only), what a'
+          ' player sees on screen (the pictures are for that).')
     if fail:
         print('FAIL:')
         for f_ in fail:
@@ -604,7 +653,7 @@ def main():
     return 0
 
 
-def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl):
+def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts):
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
     E = [EA, EB]
     shown = [{i: [r[0] for r in s] for i, s in ser[g].items()} for g in (0, 1)]
@@ -689,10 +738,35 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl):
             last[k] = e['t']
             blows[g].append(e)
     cls_name = {0: 'hit', 1: 'guarded', 3: 'guarded in time', 4: 'avoided'}
-    phantom, backed, unjudged = [], 0, 0
+
+    def contact_of(g, e):   # that game's log line of the blow: same attack id, the same enemy first, nearest in time
+        best = None
+        for c in contacts[g]:
+            if e['aid'] and c['aid'] != e['aid']:
+                continue
+            lo, hi = c['t0'], c['t1']
+            if lo is None and hi is None:
+                continue
+            gap = max((lo if lo is not None else hi) - e['t'], e['t'] - (hi if hi is not None else lo), 0.0)
+            rank = (c['key'] != e['by'][1:], gap)
+            if gap <= 2.0 and (best is None or rank < best[0]):
+                best = (rank, c)
+        return best[1] if best else None
+
+    # A shot (an arrow, a thrown thing) needs no armed attack: its blows are counted, not held against the owner's
+    # arming. The record says so since 2026-11-18 ("shot", coop_check.c coop_check_hits); for an older record the
+    # same game's contact line nearest in time says what struck (contact_lines).
+    phantom, backed, unjudged, shots = [], 0, 0, []
     for g in (0, 1):
         for e in blows[g]:
             if not e['a'].startswith('L'):
+                continue
+            c = contact_of(g, e)
+            shot, src = e.get('shot'), 'record'
+            if shot is None:
+                shot, src = (c['shot'], 'log') if c else (False, None)
+            if shot:
+                shots.append((g, e, c['what'] if c else '?', src))
                 continue
             en, ow = e['by'], owner.get(e['by'], {}).get(int(e['t']))
             if ow is None or ow == g:
@@ -714,6 +788,18 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl):
     for g, e, ow in phantom[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its owner ({'AB'[ow]}) had no attack armed")
+    # (every shot on a Link in either game: a copy's, and an enemy's in the game that runs it)
+    nlog = sum(1 for x in shots if x[3] == 'log')
+    whose = [owner.get(e['by'], {}).get(int(e['t'])) for g, e, _, _ in shots]
+    ncopy = sum(1 for (g, _, _, _), ow in zip(shots, whose) if ow is not None and ow != g)
+    nown = sum(1 for (g, _, _, _), ow in zip(shots, whose) if ow == g)
+    print(f"  shots on a Link: {len(shots)} ({ncopy} by a copy, {nown} by an enemy that game runs, "
+          f"{len(shots) - ncopy - nown} with no owner then; an arrow or a thrown thing, not judged against arming"
+          + (f"; {nlog} told by the log's contact line, the record being older" if nlog else '') + ')')
+    for (g, e, what, src), ow in list(zip(shots, whose))[:12]:
+        print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
+              f"{cls_name.get(e['cls'], e['cls'])}, by {what} ({src}; "
+              f"{'no owner then' if ow is None else 'run here' if ow == g else 'a copy, run by ' + 'AB'[ow]})")
     if phantom:
         fail.append(f'{len(phantom)} blows of an enemy on a Link while its owner had no attack armed')
 

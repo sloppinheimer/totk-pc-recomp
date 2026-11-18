@@ -656,8 +656,17 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
   is main+0x1c2fd1c(main+0x4f8d60(actor)), as the AI query QueryWorldInfoCheckCurrentWeather does [read] re-notes
   "Weather".
 - main+0x21d0798(manager, type, flag) forces a weather, as the flowchart node OneShotWmSetWeatherForFlowchart does:
-  it writes a request block at +0x940 (a buffer at +0xd20, index at +0x2380, type at +0xcd8). main+0x21d0c18(manager)
-  goes back to the forecast [read], [measured 2026-11-04].
+  it writes a request block at +0x940 (a buffer at +0xd20, index at +0x2380, type at +0xcd8) [read], [measured
+  2026-11-04]. Flag bit 0 sets the request's bit 33, which makes the change instant instead of a fade [read] research:
+  weather/W1 sections 2.1 and 2.3.
+- main+0x21d0814(manager, flag) goes back to the forecast, as OneShotWmResetWeatherForFlowchart does: it writes -1 to
+  +0xcd8 (-1 is "no request"; 0 is a real Bluesky request) [read] research: weather/W1 section 2.5.
+- main+0x21d0c18(manager) is OneShotWmSetUsePlayerPosForEvent, not a release: it sets the request's bit 25, which
+  the buffer flip keeps, and leaves a force on [read] research: weather/W1 section 2.5. It was used as the release
+  until 2026-11-18.
+- The reading at an actor is the type one climate object fades to, so on a forced game it gives the force back and
+  cannot show rain; the rainfall itself is the weather system's (manager+0xd0) virtual +0x1f0 (system, 0x15, 0), f32
+  [read] research: weather/W1 section 1, elements/E3 section 3.
 - Types seen: 0 clear, 2 rain, 4 snow (the HUD shows a raindrop or snowflake) [measured 2026-11-04].
 - Lightning strikes are in [elements.md](elements.md).
 

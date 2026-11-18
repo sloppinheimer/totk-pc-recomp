@@ -507,6 +507,26 @@ uint64_t coop_enemy_holder(uint64_t actor) {
     }
     return 0;
 }
+// Whether an actor is in an enemy's hand: in one of the equipment user's slots ([comps+0x230], the link at +0x20 +
+// slot * 0x18 + 8) of the enemy that holds it or of the given enemy, or fused to what is in one, read as held_rebuild
+// reads them. The held set (coop_enemy_holder) also has the projectiles an enemy's Shooter keeps ready, which are in
+// no slot: an arrow a Bokoblin shot has its holder, and is not in its hand. The given enemy is asked as well because
+// the held set is rebuilt four times a second, and a weapon just taken up may not be in it yet.
+int coop_enemy_in_hand(uint64_t actor, uint64_t enemy) {
+    if (!coop_enemy_new() || actor < 0x10000) return 0;
+    uint64_t who[2] = {coop_enemy_holder(actor), enemy};
+    for (int i = 0; i < 2; i++) {
+        uint64_t eu = who[i] > 1 ? coop_rd_ptr(en_comps(who[i]) + 0x230) : 0;
+        for (int s = 0; eu && s < EN_EQ_N; s++) {
+            uint64_t ref = coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8), w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            if (!w) continue;
+            if (w == actor) return 1;
+            uint64_t wc = coop_rd_ptr(en_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0;
+            if (aref && coop_rd_ptr(aref + 0x40) == actor) return 1;
+        }
+    }
+    return 0;
+}
 int coop_enemy_holds(uint64_t actor) {
     if (!coop_enemy_new() || actor < 0x10000) return 0;
     _Atomic uint64_t *t = held_set[atomic_load_explicit(&held_cur, memory_order_acquire)];
@@ -1281,6 +1301,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             int32_t hs = 0;
             if (!held || !coop_rd(held + COOP_ACTOR_STATE, &hs, 4) || hs < 2 || hs > 6 || !coop_rd_ptr(held + 0x1a8)) continue;
             char hn[40] = "";
+            // (this code's delete, not told to the others as destroyed: the owner's dropped thing is a loose object
+            // there, and told, the owner's game destroyed it; the first camp play, PLAN.md step 4a)
+            void coop_deleted_here(uint64_t a);   // coop_players.c
+            coop_deleted_here(held);
             uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, held, 0, 0, 0);
             rt_log("coop: en: equip: the copy %llx lets go of its %s (slot %d): its owner's enemy holds nothing there (the delete answered %llu)", (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), k, (unsigned long long)(r & 1));
         }

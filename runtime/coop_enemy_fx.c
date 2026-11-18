@@ -342,6 +342,8 @@ void en_fx_phase0(Cpu *c) {
         }
         int32_t st = 0;
         if (a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
+            void coop_deleted_here(uint64_t a);   // coop_players.c: this code's delete, not told to the others as destroyed
+            coop_deleted_here(a);
             uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0);
             atomic_fetch_add(&n_pick_done, 1);
             rt_log("coop: en: pick: this game's %s (object %d/%u) is deleted: another game's enemy picked it up (the answer %llu)", pickq[k].name, pickq[k].owner, pickq[k].id, (unsigned long long)(r & 1));

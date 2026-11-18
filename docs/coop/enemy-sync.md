@@ -149,7 +149,10 @@ Before each calc, `en_copy_precalc`:
   create shows the equipment user's create-failed bit (+0x4600, 0x200000000000) before and after. A thing with the
   wrong fused attachment is let go of and made again, twice per slot, again 10 s on. No attachment is stated or
   compared for the bow (slot 3): its link holds the nocked arrow while the owner aims. Draw and sheathe follow the owner's (main+0x4f59ec, at most once a second). The slot's shown byte follows the
-  owner's. A drop is told at once (EQUIP) and the copy lets go at once.
+  owner's. A drop is told at once (EQUIP) and the copy lets go at once. The copy's thing is deleted as this code's
+  own delete (`coop_players.c coop_deleted_here`), never told to the others as destroyed: told, the owner's game
+  destroyed its own dropped loot of that key. So are a thing a copy threw, once it rests (`coop_enemy_loot.c
+  en_loot_phase0`), and this game's object another game's enemy picked up (`coop_enemy_fx.c`).
 - **Throws.** When the owner's enemy throws (EQUIP, thrown), the copy makes the same throw with the owner's request
   (main+0x1b73be4). The thrown thing in this game is this game's own; it can hurt this game's Link. It is deleted once
   it rests (`coop_enemy_loot.c en_loot_phase0`).
@@ -418,7 +421,9 @@ that holds two seconds (shown in one game only, not run for all by exactly one g
 resting, place, rotation, life, death, ragdoll, drawn, command, equipment), per copy against its owner the
 lag, the place error at that lag, stutter, the share of frames with the owner's command, the animation's phase and
 the attacks armed with the owner, the owner's effects by key found in the copy's game, every enemy copy's blow on a
-Link while its owner had an attack armed, and each Link's blow on an enemy in its player's own game, with the other
+Link while its owner had an attack armed (a shot, whose striking object is neither a body nor in the enemy's hand, is
+counted on its own line instead: the blow event's "shot", or for a record from before 2026-11-18 the contact line of
+the game's log), and each Link's blow on an enemy in its player's own game, with the other
 game's stand-in contact listed as information (that contact never counts: `contacts_filter`; a game whose blows on
 enemies include none by its own Link id leaves the run not judged);
 PLAN.md step 1 has the targets. `run_pair.ps1`,
