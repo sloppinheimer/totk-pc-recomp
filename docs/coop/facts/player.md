@@ -350,12 +350,22 @@ ExecutePlayerSpecialAttack (update main+0x24111ec; scheduler branch SpecialAttac
 start of the charge through main+0x1d06720: Shooter [comps+0x448], prepare main+0x1bf8df4, shoot main+0x1bfbb28 at
 the target from [comps+0x128] (main+0x1b26edc, which does not check for null), else main+0x1bf8f74 at the Link's
 position 1 m ahead. Node state +0x88: 0 idle, 1 charging, 2 burst sent, 3 end. When the charge ends it queues
-0x7691000b ("shoot spike") to the grave by its id (+0x380) through main+0x1959574 (main+0x2b76c34). On leaving
-early it queues 0x7691000c ("cancel spike"). The grave's AI (AI/PlayerAttackGrave.root) runs in shootable state 2
+0x7691000b ("shoot spike") to the grave by its id (+0x380) through main+0x1959574 (main+0x2b76c34). When the node
+leaves it queues 0x7691000c ("cancel spike"): after every burst, about 0.5 s later, and alone on an early leave [log
+2026-11-18, Probe C: 5 bursts in one game, 2 in the other, each followed by 0xc]. The channel is the casting Link's
++0x378 and word 0 the grave's id [log, same]. The payload (x2) is a 0x58-byte body main+0x1959574 allocates and
+main+0x1959664 fills (vtable main+0x3633e18; a 3x4 block of floats, or NaN, and two floats, from the node's data); the
+grave's listener main+0x2705268 reads only the header's id [read 2026-11-18], so a send with no payload does. The grave's AI (AI/PlayerAttackGrave.root) runs in shootable state 2
 or 3 and bursts only on 0x7691000b (listeners main+0x2705268, main+0x27050e0, which compare the id alone); a copy made
 by name starts in state 3 (enemies R6b) but never gets that message, so it glows and moves without bursting. Its
 attack strength comes from QueryGetShootableParentChargeRatio (calc main+0x266415c): the u32 at
 [parent's EquipmentUser]+0x4614 (switch: 1, 2, 3; other values 1). Source: research players/P1 sections 4 and 5.
+A PlayerPuppet stand-in has the Player's Shooter and grave row (max 1) but nothing at [comps+0x128] (AttentionReceiver,
+left out of the puppet pack), and an EquipmentUser at [comps+0x230] [log 2026-11-18, Probe A]. In the shooter's grave
+row (0x38 bytes, key at +0), [row+0x10] holds the pool entries, 0xf8 bytes each, with the actor link at entry+0x20
+(main+0x1bfd18c, main+0x1d06720); the handle main+0x1d06720 fills is 0x18 bytes: +8 the holder, +0x10 the id (-1
+empty), +0x14 a byte that must be set; the actor is [holder+0x40] while [holder+0x48] is that id (main+0x1b2f20)
+[read 2026-11-18].
 
 **The paraglider** [measured 2026-11-14]: the Parasail actor is made when the paraglider is first opened, then kept
 and used again; it is never new a second time. Source: contraption-sync-v4-spec 24, note 5.

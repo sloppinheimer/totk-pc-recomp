@@ -204,7 +204,8 @@ passed on, at most twice.
 
 - On a **stand-in**: every contact is removed. Its player's own game has the blow on the real Link.
 - On an enemy this sync knows: a stand-in's contacts are removed (that player's game counts the same blow on its own
-  actor).
+  actor), and so are those of the Earthwake grave this game shot for a stand-in, named as attacker or as striking
+  object (`coop_players_standin_grave`; its owner's game counts its own grave's).
 - On a **copy**: contacts of other enemies, what they hold, their shots, and devices of another player's contraption
   are removed too. The game that runs the struck enemy counts those.
 - `TOTK_COOP_CONTACT_FILTER=0` turns all of this off.

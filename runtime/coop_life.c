@@ -537,6 +537,15 @@ int coop_life_v3(Cpu *c, uint64_t off) {
         return 1;
     }
     if (off == 0x2b76c34) {
+        {   // The Earthwake on a stand-in (coop_players.c, "The Earthwake"): the burst and end messages this Link's node
+            // queues to its grave, on this Link's channel, are counted for the other games. One compare first: this
+            // function queues every actor message.
+            uint64_t coop_players_ew_channel(void);
+            void coop_players_grave_msg(uint64_t channel, uint32_t id);
+            uint64_t ch = coop_players_ew_channel();
+            uint32_t h2[2] = {0, 0};
+            if (ch && c->x[0] == ch && c->x[1] && coop_rd(c->x[1], h2, 8)) coop_players_grave_msg(c->x[0], h2[1]);
+        }
         {   // (record, TOTK_COOP_DEBUG=1) Probe C for the Earthwake on the stand-in (research players/P1 section 5.4):
             // the burst message 0x7691000b ("shoot spike") and 0x7691000c ("cancel spike") as the caster's own game
             // sends them to its PlayerAttackGrave: the channel (x0) beside this Link's +0x378, header word 0 beside the

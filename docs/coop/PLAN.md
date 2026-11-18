@@ -742,6 +742,11 @@ Before step 5, in one build, then played again by the tester:
    attack code), then put back.
    Fix B is chosen (research players/P1 section 4.5): the stand-in shoots its own grave, and the burst message
    0x7691000b is sent to it. It waits for Probes A and C (P1 section 5.4, in the build with `TOTK_COOP_DEBUG=1`).
+   The probes answered in the second camp play (2026-11-18), and fix B is written (`coop_players.c`, "The
+   Earthwake"; `TOTK_COOP_EARTHWAKE=0` turns it off): the owner sends counters for its grave waking and for the
+   burst and end messages, and the other game shoots the stand-in's own grave, copies the charge ratio and sends the
+   same two messages. Not yet run: the next play's `coop: earthwake:` lines and the audit's attack-effect-missing
+   say whether it bursts.
 5. **The reports' reach.** A difference the tester sees must show in a report. The sync audit gains what a Link does
    that the other game should show: its attacks and special moves (the proxy attack effects: the sword beam, the
    Earthwake shockwave), the effect actors its arrows and fused materials leave (each made and ended in both games),

@@ -143,7 +143,10 @@ static void contacts_filter(uint64_t dc) {
             int keep = 0, victim_copy = coop_enemy_role(a) == 2;
             for (int k = 0; k < cnt; k++) {
                 uint64_t e = base + (uint64_t)k * CONTACT_SZ, r1 = coop_rd_ptr(e + 0x68), r2 = coop_rd_ptr(e + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0, w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
-                if (ct_is_link(by) == 2) continue;
+                // (and a stand-in's Earthwake grave, shot here for its owner's (coop_players.c, "The Earthwake"), named
+                // as attacker or as striking object: its owner's game counts its own grave's hit)
+                int coop_players_standin_grave(uint64_t a);
+                if (ct_is_link(by) == 2 || coop_players_standin_grave(by) || coop_players_standin_grave(w)) continue;
                 if (victim_copy && ((by && by != a && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && (coop_enemy_holder(w) || coop_enemy_shot_mirror(w))))) {
                     static _Atomic int said_e;
                     char an[48], bn[48], wn[48];

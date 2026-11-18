@@ -54,8 +54,11 @@ typedef struct {
     float day_seconds;                // time of day, 0..86400 (-1 unknown): the host's is followed
     int32_t weather;                  // weather type at the player (-1 unknown): the host's is followed
     int8_t dye[6];                    // per gear slot: the armor's dye colour (the create's 4th argument; -1 none)
-    uint8_t ride_owner, pad;          // riding: the player whose object this Link stands on (0 none), or
+    uint8_t ride_owner;               // riding: the player whose object this Link stands on (0 none), or
                                       // COOP_RIDE_MOUNT (a horse: no longer sent; a rider so stated rides nothing)
+    uint8_t earthwake;                // this Link's Earthwake, counters mod 4 (coop_players.c, "The Earthwake"):
+                                      // bits 0-1 its grave woke (a charge), 2-3 the burst message, 4-5 the end message
+                                      // sent to it; bits 6-7 the charge ratio (EquipmentUser +0x4614) at the burst
     char fuse[3][32];                 // weapon, bow, shield: the fused material's actor name ("" none; the weapon
                                       // create's 7th argument, e.g. AsbObj_RockParts_C_S_01)
     uint32_t ride_id;                 // riding: that object's id as its owner sends it (CoopObj.id)
