@@ -98,8 +98,9 @@ position lines and the stand-in's measurements that the reports in `tools/coop/`
 - `tools/coop/run_suite.ps1`: a few run_pair cases, each passed on log lines both games must print and on
   `sync_audit.py`'s comparison of the two games' audit files (players' places, gear, hands, fused materials, dyes as
   the game's create was given them, objects, a copy outliving its owner's actor, an effect sent too long, a Link's
-  attack effect not shown about its stand-in; what it does not compare it lists at the end); fewer than 10 compared
-  snapshots is not a pass.
+  attack effect not shown about its stand-in, a stand-in standing while its owner moves over 3 m; places are not
+  judged while the viewing game sits in a menu or a load, which pauses its world; what it does not compare it lists
+  at the end); fewer than 10 compared snapshots is not a pass.
 - `tools/coop/en_bench.ps1`: the enemy sync's cases (enemy-sync.md, "Checks").
 - `tools/coop/ent_suite.ps1` and `ent_report.py`: the contraption bench scenes (`TOTK_COOP_BENCH`), passed on both
   games' audit lines of every entity.

@@ -7,6 +7,12 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
   link        the owner's Link shown in the other game: there at all, its place (not when the owner is over 200 m
               from that game's own Link, where that game has not loaded the world), life, gear, hands, fused
               materials, dyes
+  link-still  the owner's Link shown standing in the other game while its owner moved more than 3 m since it last
+              moved there: the stand-in held (its placement not run, or its body kept)
+  A game in a menu or a load (its record's "menu") pauses its world, so nothing in it follows its owners then:
+  places (link-place, link-still, object-place) are not judged in that game's snapshots, and the count left out is
+  printed (the third camp play: game A sat in its pouch for its last 33 s, and its stand-in was reported 1.6 to 19 m
+  off).
   object      each object the owner sends: shown in the other game (a copy, or its own placed one held at the
               report), and at its place
   stale       a copy shown of an object its owner no longer sends
@@ -81,6 +87,9 @@ INSTANT = {'attack-effect-missing'}   # counted at once (a moment), not over two
 _ghost = defaultdict(int)   # (owner, id) -> snapshots in a row its own actor was asleep or out of the live list
 _first_sent = {}            # (owner, id) -> when it was first sent, in this run of sending
 _has = {'st': False, 'fx': False}   # whether the record has the 2026-11-18 fields
+_still = {}   # (owner, viewer) -> (where the viewer last showed the owner's Link move, the owner then, when)
+_in_menu = defaultdict(int)   # viewer id -> snapshots its places were not judged in (a menu or a load)
+STILL_M = 3.0   # the owner moved this far while its Link stood in the other game: link-still
 
 
 def effect_kind(name):   # the effect actors no game sends (coop_players.c deny_pre, is_shot_effect)
@@ -109,8 +118,20 @@ def check_way(own, own_prev, view, view_prev, report):
     tol = 0.75 + v * 0.25
     d = dist(link['p'], me['p'])
     far = dist(view['me']['p'], me['p']) > 200   # the viewer's world is not loaded about the owner: its Link stands
-    if d > tol and not far:
+    frozen = view.get('menu', 0) == 1   # the viewer sits in a menu or a load: its world does not move (see above)
+    if frozen:
+        _in_menu[view['id']] += 1
+        _still.pop((oid, view['id']), None)
+    if d > tol and not far and not frozen:
         report('link-place', f'{oid}', t, f"player {oid}'s Link is {d:.2f} m off in player {view['id']}'s game (allowed {tol:.2f}, moving {v:.1f} m/s)")
+    if not frozen and not far:
+        k = (oid, view['id'])
+        was = _still.get(k)
+        if not was or dist(was[0], link['p']) > 0.05:
+            _still[k] = (link['p'], me['p'], t)
+        elif dist(was[1], me['p']) > STILL_M:
+            report('link-still', f'{oid}', t, f"player {oid}'s Link has stood in player {view['id']}'s game for {t - was[2]:.0f} s "
+                   f"while its owner moved {dist(was[1], me['p']):.1f} m")
     if me['life'] > 0 and link['life'] >= 0 and link['life'] != me['life']:
         report('link-life', f'{oid}', t, f"player {oid}'s life {me['life']}, its Link there {link['life']}")
     for k, (a, b) in enumerate(zip(me['gear'], link['gear'])):
@@ -160,7 +181,7 @@ def check_way(own, own_prev, view, view_prev, report):
                 report('object', f"{oid}/{o['id']}", t, f"player {oid}'s {o['name']} ({o['id']:#x}) is not shown in player {view['id']}'s game")
             continue
         d = dist(shown[0]['p'], o['p'])
-        if d > otol:
+        if d > otol and not frozen:
             report('object-place', f"{oid}/{o['id']}", t, f"player {oid}'s {o['name']} ({o['id']:#x}) is {d:.2f} m off there (allowed {otol:.2f})")
     view_prev_copies = {(c['owner'], c['id']) for c in (view_prev or {}).get('copies', [])}
     sent_now = sent_by_id(own)
@@ -272,7 +293,7 @@ def main():
     t0 = min(A[0]['t'], B[0]['t'])
     print(f'{pairs} paired snapshots ({len(A)} and {len(B)}), players {A[-1]["id"]} and {B[-1]["id"]}')
     failures = 0
-    order = ['link', 'link-place', 'link-life', 'link-gear', 'link-hands', 'link-fuse', 'link-dye', 'object', 'object-place', 'stale', 'dup', 'dead',
+    order = ['link', 'link-place', 'link-still', 'link-life', 'link-gear', 'link-hands', 'link-fuse', 'link-dye', 'object', 'object-place', 'stale', 'dup', 'dead',
              'ghost', 'long-lived-effect', 'attack-effect-missing', 'time', 'weather']
     for kind in order:
         if kind not in kinds:
@@ -284,6 +305,8 @@ def main():
         for subj, runs in sorted(items, key=lambda x: x[1][0][1]):
             for i, (_, t, text) in enumerate(runs if show_all else runs[:1]):
                 print(f'  {t - t0:7.1f} s  {text}' + ('' if show_all or len(runs) == 1 else f'  (x{len(runs)})'))
+    for vid, n in sorted(_in_menu.items()):
+        print(f'places not judged in {n} snapshot(s) of player {vid}\'s game: it sat in a menu or a load (its world paused)')
     if not _has['st']:
         print('ghost: not judged (an older record: its sent objects carry no actor state)')
     if not _has['fx']:

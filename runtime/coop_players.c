@@ -98,6 +98,8 @@ typedef struct {
     float top_last;                    // its highest body bone last frame (jitter watch)
     int have_phys;
     int live_ticks;                    // ticks since it went LIVE
+    _Atomic uint64_t placed_ns;        // when coop_puppet_place last placed it (plat_now_ns; 0 never): place_watch
+    int place_held;                    // ... the hold place_watch has said (1 said, 0 none)
     // Its owner's Earthwake (NetState.earthwake; ew_standin_tick): the last state heard and how far this game has
     // acted on it (ew_seen 0: nothing heard yet, taken as is and not played), the stand-in it was acted on for, whether
     // this game shot the stand-in's own grave for the owner's charge now under way, that grave, and the handle the
@@ -665,7 +667,7 @@ static Slot *slot_new(int source, int net_id) {
             memset(s->dye_want, -1, sizeof s->dye_want), memset(s->dye_have, -1, sizeof s->dye_have);
             memset(s->fuse_made, 0, sizeof s->fuse_made), memset(s->dye_made, -1, sizeof s->dye_made);
             s->out_want = 0, s->out_have = -1, s->have_phys = 0, s->top_last = -1e9f, s->have_body = 0, s->shield_actor = 0, s->shield_placed = 0;
-            s->live_ticks = 0;
+            s->live_ticks = 0, s->placed_ns = 0, s->place_held = 0;
             s->ew_seen = 0, s->ew_shot = 0, s->ew_actor = 0, s->ew_grave = 0, memset(s->ew_handle, 0, sizeof s->ew_handle);
             s->ew_as_want = s->ew_as_have = 0, s->ew_fx_on = 0;
             s->character[0] = 0, s->standin[0] = 0;
@@ -1006,6 +1008,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
         for (int k = 0; k < 3; k++) rot[r * 3 + k] = m[r * 4 + k];
     }
     memcpy(s->placed_pos, pos, 12), s->have_placed = 1;
+    atomic_store_explicit(&s->placed_ns, plat_now_ns(), memory_order_relaxed);
     if (place & 1) {
         memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_POS), pos, 12);
         memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_ROT), rot, 36);
@@ -4720,6 +4723,27 @@ static void ew_standin_tick(Cpu *c, int i, Slot *s) {
         s->ew_have = (uint8_t)((h & ~0x3c) | (w & 0x3c));
     }
 }
+// A stand-in whose body is held: its placement (coop_puppet_place, in its own update) has not run for a second while
+// it is live and its owner's state comes. Said once per hold, with why: this game sits in a menu or a load
+// (coop_runs_for_ms -1: the game pauses its world, nothing follows its owner, and that is how it should be), or its
+// own update did not run with this game running. In the third camp play game A's stand-in stood 33 s, the last of
+// the record, with A in its pouch (the audit's "menu"); the audit took it for a stand-in left behind. 40 lines.
+static void place_watch(int i, Slot *s) {
+    int coop_runs_for_ms(void);
+    uint64_t at = atomic_load_explicit(&s->placed_ns, memory_order_relaxed), now = plat_now_ns();
+    int held = at && now - at > 1000000000ull;
+    static int said;
+    if (held == s->place_held) return;
+    s->place_held = held;
+    float d = 0;
+    for (int k = 0; k < 3; k++) d += (s->want_pos[k] - s->placed_pos[k]) * (s->want_pos[k] - s->placed_pos[k]);
+    if (said++ >= 40) return;
+    if (held)
+        rt_log("coop: stand-in: slot %d: its body is held (not placed for %.1f s; its owner %.1f m from where it stands): %s", i,
+               (now - at) / 1e9, sqrtf(d), coop_runs_for_ms() < 0 ? "this game sits in a menu or a load, its world paused"
+                                                                   : "its own update did not run, this game running");
+        else rt_log("coop: stand-in: slot %d: its body is placed again", i);
+}
 void coop_players_tick(Cpu *c) {
     coop_rd_fail_report();
     if (frame_step_world_us() <= 0) { players_publish(); return; }   // not in the world yet
@@ -5195,6 +5219,7 @@ void coop_players_tick(Cpu *c) {
                 if (mo && body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)mt, 0, 0);
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
                 ew_standin_tick(c, i, s);   // its owner's Earthwake ("The Earthwake" above)
+                place_watch(i, s);          // its body held, and why
             }
             // ... and its weapon's attack on while its owner's is (flags bit 13), every tick
             if (eq) {
