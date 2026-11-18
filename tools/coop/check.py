@@ -147,6 +147,23 @@ TAKE = re.compile(r"coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ (?:taken ove
                   r"this game's is a copy)")
 
 
+def through_stand(rows, stood, t):
+    """whether the slot-0 clip that actor ran at t, in a game whose stands are `stood` (stood_of), began before a stand
+    that reached into it: rows are that game's frames of the actor (series), any owner. Such a clip's events lag
+    behind its owner's by about how long the game stood (facts/enemies.md 5.3)"""
+    if not stood or not rows:
+        return False
+    ts = [r[0] for r in rows]
+    j = bisect.bisect_right(ts, t) - 1
+    if j < 0:
+        return False
+    k = j   # (back to the frame its command began: a change of command, or a gap of a quarter second)
+    while k > 0 and rows[k - 1][3] == rows[k][3] and rows[k][0] - rows[k - 1][0] <= 0.25:
+        k -= 1
+    t0 = rows[k][0]
+    return any(a <= t and b >= t0 for a, b in stood)
+
+
 def takeovers_of(lines, out):
     """when each owner change was logged in one game's log, into out[key]: the stamp of that game's last "en: pos:" line
     of an enemy it ran (stamped with the PC clock, in ns) before the change's line, so never later than the change. (A
@@ -670,7 +687,7 @@ def main():
     if not measured:
         print('  no enemy within 40 m was run by one game and shown by the other')
     contacts = [contact_lines(log_lines(d)) for d in args]
-    blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts)
+    blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
@@ -701,7 +718,8 @@ def main():
               'a menu or a load).')
     print('Not checked here: effects and sounds not started by key (a clip\'s own), blows between two enemies or two'
           ' Links, drops, throws, whether a shot that struck a Link was its owner\'s (shots are counted only), a copy\'s'
-          ' arming on a clip that ran through its own game\'s menu or load (it arms late once, facts/enemies.md 5.3),'
+          ' arming and blows on a clip that ran through its own game\'s menu or load (it arms late once,'
+          ' facts/enemies.md 5.3),'
           ' what a player sees on screen (the pictures are for that).')
     if fail:
         print('FAIL:')
@@ -718,7 +736,7 @@ def main():
     return 0
 
 
-def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts):
+def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ())):
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
     E = [EA, EB]
     shown = [{i: [r[0] for r in s] for i, s in ser[g].items()} for g in (0, 1)]
@@ -821,7 +839,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts):
     # A shot (an arrow, a thrown thing) needs no armed attack: its blows are counted, not held against the owner's
     # arming. The record says so since 2026-11-18 ("shot", coop_check.c coop_check_hits); for an older record the
     # same game's contact line nearest in time says what struck (contact_lines).
-    phantom, backed, unjudged, shots = [], 0, 0, []
+    phantom, backed, unjudged, shots, stood_out = [], 0, 0, [], []
     for g in (0, 1):
         for e in blows[g]:
             if not e['a'].startswith('L'):
@@ -839,6 +857,14 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts):
                 # is armed by main+0x1bf20cc, measured 2026-11-17: some of an owner's own blows came with none armed)
                 unjudged += ow is None
                 continue
+            # (a copy's swing on a clip that ran through its own game's stand, a menu or a load: its events came late
+            # by about how long that game stood, facts/enemies.md 5.3, so its blow may land after its owner's ended.
+            # In the third step 4a run game B's arrow strip stood its world 2 s; a Bokoblin Junior copy's swing begun
+            # then armed 1 s after its owner's and struck B's Link. Left out, as the arming judgement leaves it out,
+            # and listed)
+            if through_stand(ser[g].get(en, []), stood[g], e['t']):
+                stood_out.append((g, e, ow))
+                continue
             s_ = ser[ow].get(en, [])
             tss = [r[0] for r in s_]
             j0, j1 = bisect.bisect_left(tss, e['t'] - 0.4), bisect.bisect_right(tss, e['t'] + 0.1)
@@ -849,10 +875,15 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts):
             else:
                 phantom.append((g, e, ow))
     print(f"  enemy (a copy) on a Link: {backed} while its owner had an attack armed, {len(phantom)} with none armed there, "
-          f'{unjudged} not judged (no owner then); blows in the owner\'s own game are not judged')
+          f'{unjudged} not judged (no owner then)'
+          + (f', {len(stood_out)} left out (a copy\'s clip through its own game\'s stand)' if stood_out else '')
+          + '; blows in the owner\'s own game are not judged')
     for g, e, ow in phantom[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its owner ({'AB'[ow]}) had no attack armed")
+    for g, e, ow in stood_out[:12]:
+        print(f"    left out: in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
+              f"{cls_name.get(e['cls'], e['cls'])}; its clip began before game {'AB'[g]} stood (its owner {'AB'[ow]})")
     # (every shot on a Link in either game: a copy's, and an enemy's in the game that runs it)
     nlog = sum(1 for x in shots if x[3] == 'log')
     whose = [owner.get(e['by'], {}).get(int(e['t'])) for g, e, _, _ in shots]

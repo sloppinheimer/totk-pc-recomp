@@ -672,6 +672,8 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
   (virtual +0x1f0, id 0x15) begins once that fade passes about 0.65 and rises evenly to 2.0, full some 33 s after the
   change. A force with flag 0 fades the three climate objects at the same rate [measured 2026-11-18, the second and
   third camp plays' weather probe lines] research: weather/W1 section 6.
+- On a guest forced with flag 0, the reading at its Link went from 0 to a forced 3 16 to 17 s after the force, and
+  from 3 to a forced 0 within a second [measured 2026-11-18, the third step 4a runs' audit records and guest logs].
 - A time-of-day request (main+0x21cd794) during a weather fade ends it at once: from = to, the fade 1.0, and the
   rainfall at its end value. This was seen 2 times of 2 on a forced guest [measured 2026-11-18]. Why is not read:
   main+0xb6bff8 runs main+0x68c098 on a fresh request.

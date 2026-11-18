@@ -833,6 +833,44 @@ Then:
 - A's camp casting is back on the first run's timing.
 - Pictures: several windows of their own step (`runtime/boot.c`).
 
+The third runs (2026-11-18, e6396a82):
+- Works:
+  - Both Earthwakes and the pause case.
+  - The horn was taken as Item_Enemy_213 on every draw.
+  - The pictures show the glow: B's stand-in's blue hand glow and its burst pillar in A, and A's stand-in's burst in
+    B, with a faint blue before it.
+  - `-Broken` flagged all three graves.
+- No dome formed in either run, so neither the dome case nor `-Broken`'s long-lived-effect could be judged.
+  - The arrows struck 45 m off: the 0.4 s tilt is too shallow.
+  - The dome comes of the electric field shocking a wet enemy. Both domes seen came that way: the first play's on a
+    wet Dark Bokoblin, and the second `-Broken` run's where the field shocked two Bokoblins. A field on the wet ground
+    or on B's own Link (the second plain run) made none. The element system makes it (main+0xbbdae8 reads its name);
+    the code that decides when was not followed.
+  - No timed script makes it certain. At 105 s the enemies stood where the fight left them: one Bokoblin Junior
+    within 3 to 5 m of B in the plain run, none within 40 m in `-Broken`. A certain case needs the arrow on a wet
+    enemy, which the input script cannot aim. Open: a test hook that does, or the dome left to the tester's play.
+- The audit's weather mismatch (16 and 17 s, in both runs) was the trip, not the far rule:
+  - In the plain run the travel did not hold. Its put came while a Bokoblin's attack struck A's Link, and the next
+    frame had A back at the camp, 98 m from B. The test now puts it again while the game undoes it
+    (`coop_notices.c` travel_keep).
+  - The host's weather is read every 30 ticks, so a host just back from far sent the far place's weather (0) for up
+    to half a second from its own camp. The guest was set to 0 and then to 3 again, and that fade read 0 for 16 s. A
+    reading is now sent only within 50 m of where it was taken (`coop_players.c` weather_to_send).
+  - The audit now applies the runtime's rule: within 300 m the guest must be set to the host's weather, and show it
+    once the set has faded (20 s; the guest read the rain 16 to 17 s after its set). The record gains the guest's set
+    and when it was made (`wx_forced`, `wx_forced_at`). Both runs' records, with those fields added from their logs,
+    then show no weather mismatch.
+- The checker's equip FAIL is real: B's copy of a Bokoblin Junior ran 4 s (5 s in `-Broken`) without its sword.
+  - The pick-up message came. The copy asked for the sword at its first look, inside its own Pickup_R.
+  - That first create left the slot empty. The second, 2 s later (one create in 2 s), filled it 2 to 3 s after.
+  - The same thing happened in both runs, to the same enemy and sword. In play2 and play3, creates made later in
+    Pickup_R filled the slot within 0.6 s. Why this one does not is not read.
+  - The create line now gives the copy's clip, and the look logs when the slot fills or that it is still empty a
+    second on (`coop_enemy_copy.c`, eq_watch).
+- The checker's one unarmed blow was the stand again. B's material strip stood its world for 2 s. A Junior copy's
+  swing begun then armed 1 s after its owner's and struck B's Link. The blow judgement now leaves such a blow out as
+  the arming judgement does, and lists it (open risks, "A copy's clip across its game's stand").
+
 ### 5. Take out what the actions replace
 
 The step begins by turning the layer on by default for the Bokoblin family, since step 4 showed it in play.
@@ -854,8 +892,11 @@ controller state was for a Chuchu) found from where its actions stall, fixed, ru
   - The take-overs that the scripted pauses cause come at the same moment. In the second step 4a run and in play3
     this showed as a take-over's late first attack. It is not the take-over: the new owner told its action at once,
     and the new copy's clip ran at its owner's clock.
-  - The checker now leaves out a copy's clip that began before its game stood. The fix in the game would move the
-    clip nodes' times with the clock; it is not written.
+  - The checker now leaves out a copy's clip that began before its game stood, for its arming and for its blows on a
+    Link, and lists what it left out. The fix in the game would move the clip nodes' times with the clock; it is not
+    written.
+  - A player sees it. In the third step 4a run B's material strip stood its world for 2 s, and a Bokoblin Junior
+    copy's swing struck B's Link 1 s after its owner's swing had ended.
 - **Owner changes mid-fight.** Four in one short fight (B.39). A copy that becomes the owner starts its brain in the
   middle of an action; the crash of B.37 is guarded but not proven impossible.
 - **Hits "inconsistent"** in the tester's play session (B.39): not explained.

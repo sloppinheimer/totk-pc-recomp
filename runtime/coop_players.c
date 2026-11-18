@@ -242,6 +242,8 @@ static float day_seconds(void) {
 #define WX_RELEASE 0x21d0814
 static int32_t weather_now = -1;   // the weather at this PC's Link, read once a second
 static int32_t weather_forced = -1;   // the host's weather this game was told to show (-1: the forecast's own)
+static double weather_forced_at = -1;   // the world second weather_forced last changed (a force or a let-go), -1 never
+static float weather_read_at[3];       // where this Link stood at the last read of weather_now
 
 // (record, TOTK_COOP_DEBUG=1) What the weather is made of here, once a second from the first ready read, so the
 // cause of the guest's rain while it read 0 can be told (research weather/W1 section 5, what each value settles is in
@@ -341,7 +343,19 @@ static void read_weather(Cpu *c, uint64_t me) {
     int32_t w = ctx ? (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + WX_AT, ctx, 0, 0, 0) : -1;
     if (w != weather_now) rt_log("coop: weather here is now %d", w);
     weather_now = w;
+    if (!coop_rd(me + COOP_ACTOR_POS, weather_read_at, 12)) weather_now = -1;
     if (coop_debug()) weather_probe(c, wx, ctx, w);
+}
+
+// The weather this game sends: the last read, or -1 (unknown) once this Link has moved 50 m from where it was read. A
+// read is made every 30 ticks, so a Link put far away and back (a travel, TOTK_COOP_TEST_TRAVEL) sent for up to half a
+// second the weather of the place it had left. In the third step 4a run the host sent 0, the far place's, from its own
+// camp; the guest was set to 0 and then to the host's 3 again, and showed 0 for 16 s of that fade.
+static int32_t weather_to_send(uint64_t me) {
+    float p[3];
+    if (weather_now < 0 || !coop_rd(me + COOP_ACTOR_POS, p, 12)) return -1;
+    float dx = p[0] - weather_read_at[0], dy = p[1] - weather_read_at[1], dz = p[2] - weather_read_at[2];
+    return dx * dx + dy * dy + dz * dz > 50.0f * 50.0f ? -1 : weather_now;
 }
 
 // Set again every 2 s while the weather here is not the host's: set once, it went back to this game's forecast (it
@@ -364,6 +378,7 @@ static void follow_host_weather(Cpu *c, int32_t host) {   // host -1: no host (a
         // put full rain here while the host's still came on. weather_probe's lines, research weather/W1 section 6)
         coop_guest_call(c, MOD_MAIN_BASE + WX_FORCE, wx, (uint64_t)(uint32_t)host, 0, 0);
     }
+    if (host != weather_forced) weather_forced_at = frame_step_world_us() / 1e6;   // (the sync audit's fade allowance)
     weather_forced = host;
 }
 
@@ -4378,6 +4393,9 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     coop_rd(me + COOP_ACTOR_POS, p, 12);
     fprintf(f, "{\"t\":%.3f,\"id\":%d,\"world\":%.2f,\"tod\":%.1f,\"weather\":%d", now / 1e9, coop_net_id(), frame_step_world_us() / 1e6,
             day_seconds(), weather_now);
+    // (what this game was told to show and since when: the audit judges a guest's weather only once a force has had
+    // its fade, tools/coop/sync_audit.py)
+    fprintf(f, ",\"wx_forced\":%d,\"wx_forced_at\":%.2f", weather_forced, weather_forced_at);
     fprintf(f, ",\"me\":{\"life\":%d,\"max\":%d,\"hands\":%u", coop_life_of(me), coop_life_max_of(me), (st->flags >> 8) & 7);
     audit_vec(f, "p", p);
     audit_gear(f, "gear", my_gear, COOP_GEAR_SLOTS);
@@ -5027,7 +5045,7 @@ void coop_players_tick(Cpu *c) {
         }
         st.day_seconds = day_seconds();
         read_weather(c, me);
-        st.weather = weather_now;
+        st.weather = weather_to_send(me);
         st.ride_owner = (uint8_t)ride_owner_now, st.ride_id = ride_id_now, memcpy(st.ride_off, ride_off_now, 12);
         const char *fw = cfg_get("TOTK_COOP_FAKEWEATHER");   // test: report this weather type instead
         if (fw && *fw) st.weather = atoi(fw);

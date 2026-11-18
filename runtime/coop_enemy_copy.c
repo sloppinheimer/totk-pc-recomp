@@ -1244,8 +1244,19 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                                  (uint64_t)(uint32_t)-1, (uint64_t)(uintptr_t)m->eq_str[1], (uint64_t)1);
             c->sp = sp0;
             coop_rd(eu + 0x4600, &fw1, 8);
-            rt_log("coop: en: equip: the copy %llx is given %s in slot %d, as its owner's enemy holds (the create answered %llx; try %d; the create-failed bit %s before, %s after)", (unsigned long long)actor, wn, k, (unsigned long long)r, m->eq_tries[k],
-                   fw0 & 0x200000000000ull ? "set" : "clear", fw1 & 0x200000000000ull ? "set" : "clear");
+            // (with the copy's slot-0 clip then: in both third step 4a runs a Bokoblin Junior's first create, made at the
+            // first look after its owner's pick-up, in the copy's own Pickup_R, left the slot empty, and the second, 2 s
+            // on, filled it 2 to 3 s later; in play2 and play3 creates made later in Pickup_R filled it within 0.6 s.
+            // The look logs when the slot fills, or that it is still empty a second on: eq_watch)
+            char pcmd[40] = "";
+            int pcur = 0;
+            float pclk = -1;
+            uint64_t psl = anim_slot(anim_g(actor), 0), pctx = psl ? anim_ctx(psl, &pcur) : 0;
+            if (psl) anim_cmd(psl, pcmd, sizeof pcmd);
+            if (pctx) coop_rd(pctx + 0x68, &pclk, 4);
+            atomic_fetch_or(&m->eq_watch, (uint8_t)(1u << k));
+            rt_log("coop: en: equip: the copy %llx is given %s in slot %d, as its owner's enemy holds (the create answered %llx; try %d; the create-failed bit %s before, %s after; its slot-0 clip %s at %.1f)", (unsigned long long)actor, wn, k, (unsigned long long)r, m->eq_tries[k],
+                   fw0 & 0x200000000000ull ? "set" : "clear", fw1 & 0x200000000000ull ? "set" : "clear", pcmd[0] ? pcmd : "-", (double)pclk);
             break;
         }
         {   // Drawn or put away as its owner's (main+0x4f59ec(equipment user, slot, 1 draw | 2 sheathe)): the slot's link is
@@ -1702,6 +1713,13 @@ void en_copy_phase0(Cpu *c) {
             for (int k = 0; k < EN_EQ_N; k++)
                 if ((m->eq_tries[k] || m->eq_att_tries[k]) && frame - m->eq_try_frame[k] >= 600) m->eq_tries[k] = 0, m->eq_att_tries[k] = 0;
             equip_read(e->actor, eq, 0);
+            for (int k = 0, w = atomic_load(&m->eq_watch); w && k < EN_EQ_N; k++) {   // (a create's outcome, once: eq_watch)
+                if (!(w >> k & 1) || (!eq[k] && frame - m->eq_try_frame[k] < 60)) continue;
+                atomic_fetch_and(&m->eq_watch, (uint8_t)~(1u << k));
+                const char *hn = eq[k] ? name_of(eq[k]) : NULL;
+                if (eq[k]) rt_log("coop: en: equip: %s %016llx slot %d holds %s %.2f s after the create (try %d)", e->name, (unsigned long long)e->id.a, k, hn ? hn : "?", (double)(frame - m->eq_try_frame[k]) / 60.0, m->eq_tries[k]);
+                else rt_log("coop: en: equip: %s %016llx slot %d is still empty a second after the create (try %d)", e->name, (unsigned long long)e->id.a, k, m->eq_tries[k]);
+            }
             if (memcmp(eq, sl->eq, sizeof eq)) {
                 if (!e->eq_off++ || rec)
                     for (int k = 0; k < EN_EQ_N; k++)

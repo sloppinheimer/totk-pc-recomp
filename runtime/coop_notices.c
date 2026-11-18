@@ -528,6 +528,40 @@ static const Place *nearest_shrine(const float p[3], float r) {
 
 static struct { CoopTravelPacket p; int left; int64_t next_us; } out;   // the last travel, sent three times
 
+// A test put that the game undid: this Link is put again, each tick for 2 s, while it stands more than 20 m from where
+// it was put (at most 30 times). In the third step 4a run the travel's put came while an enemy's attack struck this
+// Link, and the next frame had it back at the camp (a fall of 1450 m in a frame, coop_ent log); the -Broken run's put
+// held. It counts as held once the Link has stood within 20 m of it for 30 ticks. (A put that holds is left to the
+// game: a Link that lands, walks or falls from there is not put back.)
+static struct { _Alignas(16) float m[12]; int64_t until; int puts, held, near; const char *what; } travel_hold;
+
+static void travel_put(Cpu *c, uint64_t me, const float m[12], int64_t now, const char *what) {
+    memcpy(travel_hold.m, m, sizeof travel_hold.m);
+    travel_hold.until = now + 2000000, travel_hold.puts = 0, travel_hold.held = 0, travel_hold.near = 0, travel_hold.what = what;
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)travel_hold.m, 0, 0);
+}
+
+static void travel_keep(Cpu *c, uint64_t me, int64_t now) {
+    if (!travel_hold.until || now > travel_hold.until || travel_hold.held) return;
+    float p[3];
+    if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
+    float dx = p[0] - travel_hold.m[3], dy = p[1] - travel_hold.m[7], dz = p[2] - travel_hold.m[11];
+    if (dx * dx + dy * dy + dz * dz <= 20.0f * 20.0f) {
+        if (++travel_hold.near < 30) return;   // (there for half a second: the game's undo came a frame after the put)
+        if (travel_hold.puts) rt_log("coop: test: %s: this Link is there after %d more puts", travel_hold.what, travel_hold.puts);
+        travel_hold.held = 1;
+        return;
+    }
+    travel_hold.near = 0;
+    if (travel_hold.puts >= 30) {
+        rt_log("coop: test: %s: this Link is still at %.1f %.1f %.1f after %d more puts: given up", travel_hold.what, p[0], p[1], p[2], travel_hold.puts);
+        travel_hold.until = 0;
+        return;
+    }
+    if (!travel_hold.puts++) rt_log("coop: test: %s: the game had this Link back at %.1f %.1f %.1f: put again", travel_hold.what, p[0], p[1], p[2]);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)travel_hold.m, 0, 0);
+}
+
 static void travel_test(Cpu *c, uint64_t me, int64_t now) {
     // TOTK_COOP_TEST_TRAVEL=<s>[,x,y,z]: at that world time this Link is put at x y z, as a fast travel would put it,
     // and it is told as one. The default is 5 m from Ukouh Shrine's marker (274.9 1579.3 912.7) on the Great Sky
@@ -536,6 +570,7 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
     // faced (a host far away and back, tools/coop/step4a_run.ps1).
     static int done, back_done;
     static _Alignas(16) float from_m[12];
+    travel_keep(c, me, now);
     const char *v = cfg_get("TOTK_COOP_TEST_TRAVEL");
     if (!done && v && now >= (int64_t)(atof(v) * 1e6)) {
         done = 1;
@@ -549,14 +584,14 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
         _Alignas(16) float m[12] = {1, 0, 0, 279.0f, 0, 1, 0, 1582.0f, 0, 0, 1, 915.0f};
         const char *xyz = strchr(v, ',');
         if (xyz) sscanf(xyz + 1, "%f,%f,%f", &m[3], &m[7], &m[11]);
-        coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
+        travel_put(c, me, m, now, "travel");
         rt_log("coop: test: travel: this Link put at %.1f %.1f %.1f", m[3], m[7], m[11]);
         return;
     }
     const char *b = done && !back_done ? cfg_get("TOTK_COOP_TEST_TRAVEL_BACK") : NULL;
     if (!b || now < (int64_t)(atof(b) * 1e6)) return;
     back_done = 1;
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)from_m, 0, 0);
+    travel_put(c, me, from_m, now, "travel back");
     rt_log("coop: test: travel back: this Link put back at %.1f %.1f %.1f", from_m[3], from_m[7], from_m[11]);
 }
 

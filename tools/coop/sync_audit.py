@@ -34,7 +34,10 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
   dup / dead  two copies of one object; a copy whose actor is gone
   time        the time of day: the guest follows the host's (within 180 game seconds, 3 s of real time); not while
               the host's clock stands (its map or a menu: the guest keeps its own then) nor for 5 s after
-  weather     the same within 300 m of each other
+  weather     as the guest follows the host (coop_players.c follow_host_weather): within 300 m the guest is set to the
+              host's weather, and shows it once that set has had its fade (WEATHER_FADE_S). Judged: a guest within
+              300 m set to another weather than the host's, or showing another one a fade after it was set to the
+              host's. An older record without the guest's "wx_forced" compares the two within 300 m
 Nothing is checked in the first 10 s after both games have an id (the Links are being made). A mismatch is counted
 when it holds in two snapshots in a row (one-off timing is not), except attack-effect-missing. Places allow for
 movement: 0.75 m plus a quarter second of the owner's speed. Prints each kind with its first time and example, then
@@ -78,6 +81,10 @@ def sent_by_id(snap):
     return {o['id']: o for o in snap.get('sent', [])} if snap else {}
 
 
+# s a guest set to the host's weather may still show another: the set fades at the host's own rate. In the camp plays
+# the host's fade to heavy rain took 21 s, its rain came 15 s to 33 s in (PLAN 4a item 1), and a guest set to it
+# read the rain 16 to 17 s after the set (the third step 4a runs)
+WEATHER_FADE_S = 20.0
 JOIN_GRACE = 10.0   # s after both games first have an id: the other's Link is still being made and given its gear
 joined_at = {}
 GHOST_SNAPS = 2      # snapshots in a row the owner's own actor may be asleep or out of the live list before its copy
@@ -214,8 +221,19 @@ def check_pair(a, a_prev, b, b_prev, report):
         dt = min(dt, 86400 - dt)
         if dt > 180:   # game time runs 60 times as fast: snapshots up to 0.5 s apart and a follower set every few seconds
             report('time', 'tod', t, f"time of day {host['tod']:.0f} s on the host, {guest['tod']:.0f} s on the guest")
-    if dist(host['me']['p'], guest['me']['p']) < 300 and host['weather'] >= 0 and guest['weather'] >= 0 and host['weather'] != guest['weather']:
-        report('weather', 'w', t, f"weather {host['weather']} on the host, {guest['weather']} on the guest, {dist(host['me']['p'], guest['me']['p']):.0f} m apart")
+    apart = dist(host['me']['p'], guest['me']['p'])
+    if apart < 300 and host['weather'] >= 0 and 'wx_forced' in guest:
+        # (the runtime's rule: within 300 m the guest is set to the host's weather, and its fade is let run)
+        f, since = guest['wx_forced'], guest['world'] - guest.get('wx_forced_at', -1)
+        if f != host['weather']:
+            report('weather', 'w', t, f"the host shows weather {host['weather']}, the guest is set to "
+                   f"{'its own forecast' if f < 0 else f}, {apart:.0f} m apart")
+        elif guest['weather'] >= 0 and guest['weather'] != f and since >= WEATHER_FADE_S:
+            report('weather', 'w', t, f"weather {host['weather']} on the host, {guest['weather']} on the guest {since:.0f} s "
+                   f"after it was set to the host's, {apart:.0f} m apart")
+    elif apart < 300 and host['weather'] >= 0 and guest['weather'] >= 0 and host['weather'] != guest['weather']:
+        report('weather', 'w', t, f"weather {host['weather']} on the host, {guest['weather']} on the guest, {apart:.0f} m apart"
+               " (an older record: the guest's set not recorded)")
 
 
 def attack_effects(A, B, add):

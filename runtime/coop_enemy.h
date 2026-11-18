@@ -96,6 +96,7 @@ typedef struct {
     _Atomic uint32_t eq_pick_frame;   // the frame (| 1) its owner's game last said its enemy picked up a weapon (ENM_PICK), 0 none
     uint8_t eq_tries[EN_EQ_N];        // creates made for a slot that stayed empty: after 2 no more (30 shields were made on one copy), until 10 s after the last
     uint32_t eq_try_frame[EN_EQ_N];   // the frame of a slot's last create or attachment drop (eq_tries and eq_att_tries fall back to 0 10 s on)
+    _Atomic uint8_t eq_watch;         // slots (a bit each) whose last create's outcome is still to be logged: filled, or empty a second on
     uint8_t eq_str[2][0x60];          // the strings of that create (the game may read them after the call)
     _Atomic uint8_t dying, kill_req, put_away, flinch;   // asked of pre-calc: the copy's death, the owner's death, the actor of a dead placement put away, a flinch
     uint8_t put_done, dc_saved, dc_bits, req_tries;
