@@ -40,7 +40,9 @@ Every frame, for actors within 40 m of a Link, the copy against its owner (the g
   phase       how far the copy's clock of that command is from the owner's, in seconds (each command's clock rate
               and loop length are taken from the owner's own frames)
   armed       attacks armed (main+0x1bf20cc, by the clip or an AI node): of the owner's armed moments, the share the
-              copy had one within 50 ms; of the copy's armed frames, the share the owner had none
+              copy had one within 50 ms; of the copy's armed frames, the share the owner had none. A copy's clip that
+              began before its game last stood (its audit's "menu", a menu or a load) is left out: that game moved
+              no clip then, and a clock caught up after does not move the clip's events (facts/enemies.md 5.3)
 The owner is taken per second, so an enemy handed over is compared the right way round on each side of the change;
 the copy's frames of the second in which the owner changed are left out, since the new owner's first frames there
 would be judged as the old owner's copy (research R34 1).
@@ -113,6 +115,28 @@ def log_lines(d):
         return []
     with open(p, encoding='utf-8', errors='replace') as f:
         return f.readlines()
+
+
+def stood_of(d):
+    """when that game's world stood: (t0, t1) PC seconds about each second of its sync audit's record
+    (logs/audit.jsonl) that says it sat in a menu or a load ("menu" 1, coop_runs_for_ms below 0), a second either side,
+    as the record is taken once a second; [] with no such record"""
+    path = os.path.join(d, 'logs', 'audit.jsonl')
+    out = []
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if r.get('menu') == 1 and 't' in r:
+                if out and r['t'] - 1 <= out[-1][1]:
+                    out[-1] = (out[-1][0], r['t'] + 1)
+                else:
+                    out.append((r['t'] - 1, r['t'] + 1))
+    return out
 
 
 NUDGE = re.compile(r'coop: check: test: nudge: (\S+) ([0-9a-f]{16}) put ([\d.]+) m east from ([\d.]+) s for ([\d.]+) s')
@@ -365,9 +389,10 @@ def at(ser, ts, t):
     return p, a[3], clock
 
 
-def motion(own, cop, skip, stalls=(), crate=None):
+def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None):
     """the copy's motion against its owner's; skip: time windows (the planted desync) left out; stalls: the moments the
-    copy's game's own Link struck an enemy (that game's hit-stop); crate: the record's clip clock rate"""
+    copy's game's own Link struck an enemy (that game's hit-stop); crate: the record's clip clock rate; stood: when the
+    copy's game stood (stood_of); cop_all: every frame of that game's actor, of any owner (when its clips began)"""
     own.sort(key=lambda r: r[0])
     cop.sort(key=lambda r: r[0])
     ts = [r[0] for r in own]
@@ -432,8 +457,35 @@ def motion(own, cop, skip, stalls=(), crate=None):
         def armed_near(ser, tss, t, early, late):
             j0, j1 = bisect.bisect_left(tss, t - early), bisect.bisect_right(tss, t + late)
             return any(ser[j][5] for j in range(j0, j1))
+        # (A copy's clip that began before its game last stood, in a menu or a load, is not judged for its arming: the
+        # game moved none of its clips then, and catching the copy's clock up to its owner's after does not move the
+        # clip's events, facts/enemies.md 5.3, so that clip arms late by however long its game stood. In the second
+        # step 4a run game A came out of its inventory and its copies' clips stood for 0.7 s more; a Bokoblin Junior's
+        # attack begun then armed 6 clip frames late, and 22 of its owner's armed frames had none on the copy. A clip
+        # begun after the stand is judged as any. In play3 game A sat in its pouch to the end: its copy, which no
+        # longer ran, armed nothing while B's armed five times. A game standing in its menu shows nothing move.)
+        st0 = sorted(stood)
+
+        def stood_since(t0, t1):
+            k = bisect.bisect_right([a for a, _ in st0], t1)
+            return any(a <= t1 and b >= t0 for a, b in st0[max(0, k - 2):k])
+        # (when each of the actor's slot-0 commands began in that game, over all its frames: the clip may have begun in a
+        # second the other game ran it, before this window)
+        allf = sorted(cop_all if cop_all else cop, key=lambda r: r[0])
+        starts, ends = [], []
+        for k, r in enumerate(allf):
+            if k == 0 or allf[k - 1][3] != r[3] or r[0] - allf[k - 1][0] > 0.25:
+                starts.append(r[0])
+            ends.append(starts[-1])
+        allts = [r[0] for r in allf]
+
+        def began(t):
+            j = bisect.bisect_right(allts, t) - 1
+            return ends[j] if j >= 0 else t
         need = found = carmed = extra = 0
         for r in cop:
+            if st0 and stood_since(began(r[0]), r[0]):
+                continue
             late = max(win, 0.15) if stalled(r[0]) else win
             j = bisect.bisect_right(ts, r[0] - alag)
             if 0 < j < len(ts) and own[j - 1][5]:
@@ -583,6 +635,7 @@ def main():
     stalls = [[e['t'] for e in E if e['w'] == 'h' and me_ids[g] is not None and e.get('by') == f'L{me_ids[g]}'
                and not str(e.get('a', '')).startswith('L')] for g, E in enumerate((EA, EB))]
     crate = clip_rate(ser)
+    stood = [stood_of(d) for d in args]   # (when each game's world stood: a copy there is not judged for arming then)
     print('Every frame (copy against owner):')
     measured = moved = 0
     for i in sorted(owner):
@@ -604,7 +657,7 @@ def main():
             cop = [r for r in ser[1 - who].get(i, []) if secs.get(int(r[0])) == who and before_take(r[0])]
             if not own or not cop:
                 continue
-            r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate)
+            r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []))
             if not r.get('frames'):
                 continue
             measured += 1

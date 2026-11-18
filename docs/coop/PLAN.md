@@ -849,6 +849,13 @@ controller state was for a Chuchu) found from where its actions stall, fixed, ru
 
 ## Open risks
 
+- **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
+  The catch-up after does not move a clip's events (facts/enemies.md 5.3), so the clip then running arms late, once.
+  - The take-overs that the scripted pauses cause come at the same moment. In the second step 4a run and in play3
+    this showed as a take-over's late first attack. It is not the take-over: the new owner told its action at once,
+    and the new copy's clip ran at its owner's clock.
+  - The checker now leaves out a copy's clip that began before its game stood. The fix in the game would move the
+    clip nodes' times with the clock; it is not written.
 - **Owner changes mid-fight.** Four in one short fight (B.39). A copy that becomes the owner starts its brain in the
   middle of an action; the crash of B.37 is guarded but not proven impossible.
 - **Hits "inconsistent"** in the tester's play session (B.39): not explained.

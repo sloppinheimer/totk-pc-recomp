@@ -471,8 +471,23 @@ sleep entries.
   far as the owner's had at its arm, counted from the copy's own start, whatever its written clock said (77 of 77 armed
   episodes in three camp fights). So a copy started late and caught up by a clock jump arms its attack late by that
   much. **measured** 2026-11-17 (research enemy/gaps/R26, from the mismatch checker's records). Why the update keeps
-  event time apart from ctx+0x68, and whether main+0x1b569fc ("sets an absolute frame", section 5.1) moves both:
-  **open**.
+  event time apart from ctx+0x68: **open**. main+0x1b569fc ("sets an absolute frame", section 5.1) writes the model's
+  skeleton slots (records of 0xb0 bytes), not these. **read** 2026-11-18
+- The events follow each clip node's own time:
+  - Active clip nodes are listed at [G+0xf8]: a count, then entries with +0x18 bit 6 active, +0x1a the node's index
+    and +0x1c its slot.
+  - The node is a 0x44-byte record at [S+0x178] (count S+0x170): +0 flags (bit 11 or 3: not stepped), +4 its time,
+    +8 the time before the step, +0xc its speed, with loop and end handling over +0x10 to +0x28.
+  - The cheap step main+0x348680 advances +4 by S+0xd0 x step x speed. AS_update's per-slot update main+0x433c24
+    advances the controller clock ctx+0x68 by step x S+0xd0 and raises the events through the nodes' own updates
+    (vtable +0xb0). **read** 2026-11-18
+- So a copy's game that stands leaves its clips' events behind: in a menu, and for about 0.7 s after one closes, it
+  moves no clip. Meanwhile `slots_apply` catches the copy's clock up to its owner's in jumps of 3 to 4 units. In the
+  second step 4a run game A came out of its inventory; its six copies' clocks stood for 0.7 s, then moved in those
+  jumps. A Bokoblin Junior's attack begun then armed at clock 26.6 to 31.6, where its owner armed at 20 to 25.5. That
+  copy's next attacks armed at its owner's frames. **measured** 2026-11-18
+- Moving the node times with a written clock (+4, +8 and the loop fields) would keep them together. Not written: the
+  node update's use of +8 and the loop fields is not read.
 
 ### 5.4 The animation blackboard
 
