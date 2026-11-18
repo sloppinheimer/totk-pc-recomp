@@ -1444,6 +1444,11 @@ static int copy_of(uint64_t actor, Slot **out_s, int *out_k) {
 // was not taken as that arrow's fused material by arrow_track_fn's near-actor test, which this mirrors read-only (it
 // takes nothing). In the first camp play a Farosh horn was never caught as fused and went out as a made object
 // instead; which condition failed was not in the log (research players/P2 section 1). One line per actor, 60 in all.
+// How near a nocked arrow a new actor must first be seen to be its fused material: an arrow's material sits at its
+// AttachTransOffsetArrow from the arrow, at most 1.529 m among the 211 of the camp save's pouch (the dragons' parts,
+// Item_Enemy_211 to 214; the next is 1.478 m). At 1.5 m the step 4a run missed a Farosh horn seen 1.53 m off and took the
+// revival fairy instead.
+#define FUSE_REACH2 (1.75f * 1.75f)
 static void fuse_capture_diag(uint64_t a, const char *nm, const float p[3], float d2) {
     if (!coop_debug() || zr_tick != arrow_tick || (strncmp(nm, "Item_", 5) && strncmp(nm, "Obj_", 4))) return;
     float na2 = 1e18f;   // the nearest nocked arrow of this Link with no material yet
@@ -1459,8 +1464,8 @@ static void fuse_capture_diag(uint64_t a, const char *nm, const float p[3], floa
     for (int i = 0; i < 64; i++) seen_before |= near_actors[i].actor == a && arrow_tick - near_actors[i].seen <= 30;
     static const char *const whys[] = {"beyond 3 m of this Link", "not new: already seen within 3 m of this Link",
                                        "more than 90 ticks after ZR", "in the first 30 ticks",
-                                       "no nocked arrow without a material within 1.5 m", "taken"};
-    int wi = d2 >= 9 ? 0 : seen_before ? 1 : arrow_tick - zr_tick > 90 ? 2 : arrow_tick < 30 ? 3 : na2 >= 2.25f ? 4 : 5;
+                                       "no nocked arrow without a material within 1.75 m", "taken"};
+    int wi = d2 >= 9 ? 0 : seen_before ? 1 : arrow_tick - zr_tick > 90 ? 2 : arrow_tick < 30 ? 3 : na2 >= FUSE_REACH2 ? 4 : 5;
     // (once per actor and reason: an actor first seen beyond 3 m and then within it gives both lines; the low bits of
     // an actor's address are 0, so the reason goes there)
     static uint64_t said_a[32];
@@ -1486,7 +1491,7 @@ static void arrow_track_fn(uint64_t a, void *arg) {
     if (!strstr(nm, "Arrow")) {
         // A fused arrow's material is an actor of its own: on choosing BombFruit while drawing, a BombFruit was made
         // 1.0 m from the arrow, moved with it, and was gone once the arrow hit (bow_fuse_3rd.txt, 2026-11-05). An
-        // actor first seen within 1.5 m of an arrow of this Link, while ZR is in use, is sent with the arrows. The
+        // actor first seen within FUSE_REACH2 of an arrow of this Link, while ZR is in use, is sent with the arrows. The
         // actors near this Link are kept, so one that was already there (the Link's own gear) is not taken.
         fuse_capture_diag(a, nm, p, d2);
         if (d2 >= 9) return;
@@ -1499,12 +1504,15 @@ static void arrow_track_fn(uint64_t a, void *arg) {
         }
         if (free >= 0) near_actors[free].actor = a, near_actors[free].seen = arrow_tick;
         if (arrow_tick - zr_tick > 90 || arrow_tick < 30 || !strcmp(nm, "Player") || !strncmp(nm, "Armor_", 6) ||
-            !strncmp(nm, "Weapon_", 7) || !strncmp(nm, "Accessory_", 10) || !strncmp(nm, "PlayerRaul", 10)) return;
+            !strncmp(nm, "Weapon_", 7) || !strncmp(nm, "Accessory_", 10) || !strncmp(nm, "PlayerRaul", 10) ||
+            // (a scene's, a character's or an enemy's actor is never a material, as for the shield (shield_fuse_fn): the
+            // fairy that revives a Link, Dm_Npc_RevivalFairy, was taken for an arrow's in the step 4a run, 2026-11-18)
+            !strncmp(nm, "Dm_", 3) || !strncmp(nm, "Npc_", 4) || !strncmp(nm, "Enemy_", 6)) return;
         int by = 0;
         for (int i = 0; i < 32 && !by; i++) {
             float r[3];
             if (my_arrows[i].actor && my_arrows[i].mine && my_arrows[i].fused_to == 0 && coop_rd(my_arrows[i].actor + COOP_ACTOR_POS, r, 12))
-                by = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]) < 2.25f ? (int)my_arrows[i].id : 0;
+                by = (p[0] - r[0]) * (p[0] - r[0]) + (p[1] - r[1]) * (p[1] - r[1]) + (p[2] - r[2]) * (p[2] - r[2]) < FUSE_REACH2 ? (int)my_arrows[i].id : 0;
         }
         if (!by) return;
         for (int i = 0; i < 32; i++)
@@ -2157,7 +2165,8 @@ static const char *const deny_pre[] = {"Player", "Armor_", "Accessory_", "Player
 // Test (TOTK_COOP_TEST_DOME_SENT=1, in every game): ElectricWaterBall, the shock dome, is sent and copied as it was
 // before PLAN step 4a item 3: not denied by name, and kept sent while its actor is in state 2..6. Only the dome; the
 // other names were never seen copied. For the audit's run with item 3 broken (tools/coop/step4a_run.ps1 -Broken),
-// whose "long-lived-effect" must then report the dome.
+// whose "long-lived-effect" must then report the dome. It is also taken as made within 20 m of its Link, not 6 (prop_fn),
+// so the run's arrows can strike far enough off not to shock their own Link.
 static int dome_sent_test(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_TEST_DOME_SENT"); on = v && *v == '1'; }
@@ -2504,7 +2513,7 @@ static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
 // This game's own shot effect (shot_effect_name: a fused material's field, the shock dome) waking, said once per waking,
 // 40 lines: the one sign of them in a log, since none is sent (deny_pre) and so none is in the audit. A scripted run
 // that fires an electric arrow in the rain tells by it that a dome was made (tools/coop/step4a_run.ps1), and by its
-// distance whether the old rule would have sent it (a made object is first seen within 6 m of its Link, below).
+// distance whether it was sent (a made object is first seen within 6 m of its Link, the test dome 20 m: prop_fn).
 // An entry is kept while its actor is awake (state 4) and seen by the scan, as attack_fx_scan keeps its own.
 static void shot_effect_note(uint64_t a, const char *nm, const float me_p[3]) {
     static struct { uint64_t a; int awake_tick; } seen[32];
@@ -2529,7 +2538,7 @@ static void shot_effect_note(uint64_t a, const char *nm, const float me_p[3]) {
     float d = sqrtf((p[0] - me_p[0]) * (p[0] - me_p[0]) + (p[1] - me_p[1]) * (p[1] - me_p[1]) + (p[2] - me_p[2]) * (p[2] - me_p[2]));
     rt_log("coop: effect: this game's %s %llx woke %.1f m from this Link: %s", nm, (unsigned long long)a, d,
            is_shot_effect(nm) ? "not sent (each game makes its own or none)"
-           : d < 6 ? "sent as a made object (TOTK_COOP_TEST_DOME_SENT)" : "not sent: over 6 m from this Link (TOTK_COOP_TEST_DOME_SENT)");
+           : d < 20 ? "sent as a made object (TOTK_COOP_TEST_DOME_SENT)" : "not sent: over 20 m from this Link (TOTK_COOP_TEST_DOME_SENT)");
 }
 static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *arg) {
     PropScan *ps = arg;
@@ -2608,7 +2617,9 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
         props[e].actor = a, props[e].key = key, props[e].moved = -1000, memcpy(props[e].last, p, 12);
         snprintf(props[e].name, sizeof props[e].name, "%s", nm);
         if (loot && ps->n_cand < 32) ps->cand[ps->n_cand++] = e;
-        else if (first && d2 < 36) {
+        // (the broken run's dome, dome_sent_test, within 20 m: its arrow shot a few metres off shocked its own Link, which
+        // a fairy then revived, in the second step 4a run)
+        else if (first && (d2 < 36 || (d2 < 400 && dome_sent_test() && !strcmp(nm, "ElectricWaterBall")))) {
             ps->n_first_near++;
             // Nearer this Link than any stand-in: two Links on one spot each claimed nothing before that rule. A Zonai
             // device with no map placement that is no copy here can only have been made by this game (a capsule, the

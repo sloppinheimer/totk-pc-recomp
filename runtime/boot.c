@@ -233,13 +233,16 @@ static void save_shot(const tex_t *t, const char *path) {
 
 // TOTK_SHOTS=lo-hi:step [TOTK_SHOTS_DIR=dir]: every step-th present in [lo, hi] saved as <dir>/f<n>.png (n the
 // present), box-filtered to 480x270; TOTK_SHOTS=w<lo>-<hi>:<step> takes them by world-clock seconds instead, the first
-// present at or after each step (full size with TOTK_SHOTS_FULL=1; TOTK_SHOTS_CROP=x,y,w,h saves only that part of
-// the frame, in its own pixels, unscaled), for finding short glitches. Pipeline builds stay asynchronous, so the
-// pictures show what a player sees.
+// present at or after each step, saved as <dir>/w<world ms, 7 digits>.png. Up to 8 world windows, comma-separated, each
+// with its own step (w5-150:1,w10-14:0.2: one a second, and five a second about a moment); a present due in two takes
+// one picture. Full size with TOTK_SHOTS_FULL=1; TOTK_SHOTS_CROP=x,y,w,h saves only that part of the frame, in its own
+// pixels, unscaled, for finding short glitches. Pipeline builds stay asynchronous, so the pictures show what a player
+// sees.
 static void shot_scaled(const tex_t *t, const char *path, uint32_t ow, uint32_t oh, unsigned cx, unsigned cy, unsigned cw, unsigned ch);
 static void series_shot(const tex_t *t, uint64_t n) {
-    static int parsed;
-    static unsigned long long lo, hi, step, next;
+    enum { WIN = 8 };
+    static int parsed, nwin;
+    static unsigned long long lo, hi, step, whi[WIN], wstep[WIN], wnext[WIN];
     static const char *dir;
     static int full, world;
     static unsigned cx, cy, cw, ch;
@@ -249,23 +252,33 @@ static void series_shot(const tex_t *t, uint64_t n) {
         if (!cr || sscanf(cr, "%u,%u,%u,%u", &cx, &cy, &cw, &ch) != 4) cw = ch = 0;
         const char *e = cfg_get("TOTK_SHOTS");
         double wl, wh, ws;
-        if (e && e[0] == 'w' && sscanf(e + 1, "%lf-%lf:%lf", &wl, &wh, &ws) == 3 && ws > 0)   // world-clock seconds
-            world = 1, lo = (unsigned long long)(wl * 1e6), hi = (unsigned long long)(wh * 1e6),
-            step = (unsigned long long)(ws * 1e6), next = lo;
+        for (const char *p = e; p && p[0] == 'w' && nwin < WIN; p = strchr(p, ','), p = p ? p + 1 : NULL)   // world-clock seconds
+            if (sscanf(p + 1, "%lf-%lf:%lf", &wl, &wh, &ws) == 3 && ws > 0 && wl >= 0 && wh >= wl)
+                wnext[nwin] = (unsigned long long)(wl * 1e6), whi[nwin] = (unsigned long long)(wh * 1e6),
+                wstep[nwin] = (unsigned long long)(ws * 1e6), nwin++;
+        world = nwin > 0;
+        if (world) hi = 1;
         else if (!e || sscanf(e, "%llu-%llu:%llu", &lo, &hi, &step) != 3 || !step) hi = 0;
         dir = cfg_get("TOTK_SHOTS_DIR") ? cfg_get("TOTK_SHOTS_DIR") : ".";
         if (hi) plat_file_mkdir_p(dir);
         parsed = 1;
     }
-    if (world) {   // the first present at or after each step of the world clock
-        int64_t w = frame_step_world_us();
-        if (w < 0 || (unsigned long long)w < next || next > hi) return;
-        while (next <= (unsigned long long)w) next += step;
+    int64_t w = -1;
+    if (world) {   // the first present at or after each step of the world clock, in any window
+        w = frame_step_world_us();
+        int due = 0;
+        for (int k = 0; k < nwin && w >= 0; k++) {
+            if ((unsigned long long)w < wnext[k] || wnext[k] > whi[k]) continue;
+            due = 1;
+            while (wnext[k] <= (unsigned long long)w) wnext[k] += wstep[k];
+        }
+        if (!due) return;
     } else if (n < lo || n > hi || (n - lo) % step) {
         return;
     }
     char path[PLAT_PATH_MAX];
-    snprintf(path, sizeof path, "%s/f%05llu.png", dir, (unsigned long long)n);
+    if (world) snprintf(path, sizeof path, "%s/w%07lld.png", dir, (long long)(w / 1000));
+    else snprintf(path, sizeof path, "%s/f%05llu.png", dir, (unsigned long long)n);
     shot_scaled(t, path, full ? 0 : 480, full ? 0 : 270, cx, cy, cw, ch);
 }
 

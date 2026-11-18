@@ -277,7 +277,11 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE):
             ang = qangle(a['q'], b['q'])
             if ang > 25:
                 seen[('rot', i)].append((s, f'{ang:.0f} degrees apart'))
-            if a['hp'] != b['hp']:
+            # (life as the place: the copy shows its owner's about 70 ms late and each game samples on its own frame, so
+            # while the owner loses life fast a copy trails by part of a second's loss. A Dark Bokoblin losing 30 a
+            # second, burning, read 5 apart in each of three seconds in the second step 4a run, and was a FAIL)
+            hp_tol = 0.3 * abs(pv['hp'] - own['hp']) if pv else 0.0
+            if abs(a['hp'] - b['hp']) > hp_tol:
                 seen[('life', i)].append((s, f"A {a['hp']} B {b['hp']}"))
             if alive(a['st']) != alive(b['st']) or a['ds'] != b['ds']:
                 seen[('dead', i)].append((s, f"A state {a['st']} death {a['ds']:#x}, B state {b['st']} death {b['ds']:#x}"))

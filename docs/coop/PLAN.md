@@ -811,7 +811,27 @@ far leg, with no audit mismatch. It failed on four things:
 - The checker held a copy's re-picked sword 2 s late. A copy now acts at its first gear look after its owner's
   pick-up message (`coop_enemy_fx.c`, ENM_PICK).
 
-The second run is not run yet.
+The second runs (2026-11-18, cd1c6023):
+- `-Broken` failed the audit on both items, as it must. Only player 1's first grave was flagged:
+  - player 2's burst 0.1 s inside the audit's 10 s join grace;
+  - A's camp Earthwake was broken off before its burst, in both runs.
+- The plain run set the glow actions on both stand-ins; whether they show is for the pictures.
+- B's strip reached Farosh's horn, but the arrow capture missed it (first seen 1.53 m off, the reach 1.5 m) and took
+  the revival fairy. B's arrow struck 2.5 m off, its field shocked B, and no dome formed.
+- The checker's FAILs:
+  - The arming of a Bokoblin Junior around owner changes the scripted pauses caused: at A's pause, and again in B's
+    material strip. Its first attack after a take-over came on the new copy 0.3 s late. That is not fixed: it was
+    there before (play3's check.txt).
+  - A life difference while a Dark Bokoblin lost 30 a second. The checker now allows 0.3 of the owner's last second's
+    loss.
+
+Then:
+- The capture reach is 1.75 m: the dragons' parts attach 1.529 m from the arrow.
+- Dm_, Npc_ and Enemy_ actors are never an arrow's material.
+- `-Broken` sends the dome within 20 m.
+- B shoots farther off and casts after the grace.
+- A's camp casting is back on the first run's timing.
+- Pictures: several windows of their own step (`runtime/boot.c`).
 
 ### 5. Take out what the actions replace
 

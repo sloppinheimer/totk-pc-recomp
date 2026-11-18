@@ -48,7 +48,7 @@ scene you expected. Title menus on a slow boot eat presses, and runs of one scri
 
 | You need | Use |
 |---|---|
-| pictures over a time span | `TOTK_SHOTS=w<lo>-<hi>:<step>` (world seconds) and `TOTK_SHOTS_DIR`; 480x270 by default |
+| pictures over a time span | `TOTK_SHOTS=w<lo>-<hi>:<step>` (world seconds, the step may be a fraction; up to 8 windows, comma-separated: `w5-160:1,w12-16:0.2`) and `TOTK_SHOTS_DIR`; named `w<world ms>.png`, 480x270 by default |
 | the frames around a hitch or a one-frame glitch | `TOTK_FLIGHT=1`: keeps the last 600 frames with timings and thumbnails, dumps on F8, on a frame over `TOTK_FLIGHT_SPIKE_MS` or at `TOTK_FLIGHT_AT=<frame>`; `python tools/flight_view.py <dump dir>` lists the worst frames and writes a contact sheet |
 | every render pass of one frame | `TOTK_DUMP=<frame>` and `TOTK_DUMP_DIR`: a PNG per pass target plus `passes.txt` (draws, bound textures with swizzles, storage buffers, copies, clears) and `images.txt`; `TOTK_DUMP_BUF` adds a guest buffer |
 | Vulkan misuse | `TOTK_VK_VALIDATION=1` (needs the Vulkan SDK), run into the world; compare the message kinds with a run without your change. The layer caps repeats, so counts are not totals |

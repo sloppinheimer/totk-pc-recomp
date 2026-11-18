@@ -25,19 +25,15 @@ $both = 'TOTK_COOP_EN_ACT=1;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_ELEM=1'
 if ($Broken) { $both += ';TOTK_COOP_EARTHWAKE=0;TOTK_COOP_TEST_DOME_SENT=1' }
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=125;TOTK_COOP_TEST_TRAVEL_BACK=145"   # (step4a_a.txt's 125 s and 145 s)
 foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
-# Pictures: one a world second from 5 s to 155 s in each game, 480x270, in build\step4a\<mode>\shots\A and \B, named
-# w<second>.png after the run (the game names them by present; the n-th is taken at 5 + n world seconds, as the world
-# clock stands still only in a pause, when no step comes due).
+# Pictures, 480x270, in build\step4a\<mode>\shots\A and \B, named w<world ms>.png (runtime/boot.c series_shot): one a
+# world second from 5 s to 160 s in each game, and five or four a second about each case the other game's camera must
+# frame (step4a_a.txt, step4a_b.txt): A watching B's Earthwake, B watching A's, A's camp Earthwake and its knock-down,
+# and B's material strip and its arrows.
 $shots = "build\step4a\$mode\shots"
 Remove-Item -Recurse -Force (Join-Path $root $shots) -ErrorAction SilentlyContinue
 powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
     -ScriptA 'tools\coop\step4a_a.txt' -ScriptB 'tools\coop\step4a_b.txt' -EnvA $envA -EnvB $both -BDir $BDir `
-    -ShotsA 'w5-155:1' -ShotsB 'w5-155:1' -ShotsDir $shots -ShotsSmall | Out-Null
-foreach ($k in 'A', 'B') {
-    $n = 5
-    Get-ChildItem (Join-Path (Join-Path $root $shots) $k) -Filter 'f*.png' -ErrorAction SilentlyContinue | Sort-Object Name |
-        ForEach-Object { Rename-Item $_.FullName ('w{0:D3}.png' -f $n); $n++ }
-}
+    -ShotsA 'w5-160:1,w13.5-19.5:0.2,w37-43:0.25' -ShotsB 'w5-160:1,w16-24:0.2,w104-114:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
 
 # What each case must log: A: / B: says whose log, a regex. With -Broken the Earthwake code logs nothing (it is off),
 # and its case is the audit's to show (below).
