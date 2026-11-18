@@ -212,18 +212,83 @@ static float day_seconds(void) {
     return tm && coop_rd(tm + TIME_NOW, &t, 4) && t >= 0 && t <= 86400.0f ? t : -1;
 }
 
-// Weather: the weather manager [[main+0x395dc20]]. AI query QueryWorldInfoCheckCurrentWeather reads the weather at
-// an actor as main+0x1c2fd1c (main+0x4f8d60 (actor)), once main+0x21cd370 (manager) says it is ready; flowchart node
-// OneShotWmSetWeatherForFlowchart forces one with main+0x21d0798 (manager, type, flag), OneShotWmResetWeather...
-// gives it back to the forecast with main+0x21d0c18 (manager) (2026-11-04).
+// Weather: the world manager wm = [[main+0x395dc20]]. AI query QueryWorldInfoCheckCurrentWeather reads the weather at
+// an actor as main+0x1c2fd1c (main+0x4f8d60 (actor)), once main+0x21cd370 (wm) says it is ready (2026-11-04). That
+// reading is the type one climate object fades TO, not what is on screen: while a force holds it gives the force back.
+// Flowchart node OneShotWmSetWeatherForFlowchart forces a type with main+0x21d0798 (wm, type, flag): it writes the
+// request buffer's +0xcd8, and flag bit 0 makes the change instant instead of a fade. OneShotWmResetWeatherForFlowchart
+// gives the weather back to the forecast with main+0x21d0814 (wm, flag): +0xcd8 = -1. (main+0x21d0c18, called here as
+// the release until 2026-11-18, is OneShotWmSetUsePlayerPosForEvent: it sets the request's bit 25, which the buffer
+// flip keeps, and leaves the force on. Research weather/W1 sections 1 and 2.5.)
 #define WX_SLOT 0x395dc20
 #define WX_READY 0x21cd370
 #define WX_CONTEXT 0x4f8d60
 #define WX_AT 0x1c2fd1c
 #define WX_FORCE 0x21d0798
-#define WX_RELEASE 0x21d0c18
+#define WX_RELEASE 0x21d0814
 static int32_t weather_now = -1;   // the weather at this PC's Link, read once a second
 static int32_t weather_forced = -1;   // the host's weather this game was told to show (-1: the forecast's own)
+
+// (record, TOTK_COOP_DEBUG=1) What the weather is made of here, once a second from the first ready read, so the
+// cause of the guest's rain while it read 0 can be told (research weather/W1 section 5, what each value settles is in
+// its table). It reads and calls getters only; nothing is written. W = [wm+0xd0], the weather system:
+// - getter: what read_weather read, and which of W's virtuals +0x180 / +0x188 gave it: main+0x1c2fd1c calls the
+//   virtual +0xc8 of the object at ctx+0x20 and takes +0x188 when its bit 0 is set (+0x188 skips the cave climate);
+// - cell: the forecast cell's own type, main+0x21c0710 (W+0x220, u32 [W+0x1f0]), whatever the force;
+// - blend: f32 W+0xf4 (area), W+0xf8 (below a height), W+0xfc (cave), which pick the climate object the getter reads;
+// - the climate objects [W+0x240], [W+0x248], [W+0x250], [W+0x258] (the last is the cave's, which the force does not
+//   reach): s32 +0x2c from type, +0x30 to type, f32 +0x34 the fade between them, s32 +0x44 what the getter returns;
+// - rain: W's virtual +0x1f0 (W, 0x15, 0) and (W, 0x16, 0), f32, the blended rainfall the game's own wetting uses;
+// - req: the request buffer R = wm+0x940 + idx * 0xd20, idx = [wm+0x2380] (buffer 0 when idx is 2 or more, as the
+//   setters pick it): s32 +0xcd8 the forced type (-1 none), f32 +0xcdc and s32 +0xce0 (a pinned fade and from type
+//   when both are 0 or more), the request word at +0 with bits 6 (cave), 25 (use player pos) and 33 (instant);
+// - override: s32 [wm+0x2c10+0x44], a type that skips the force when 0 or more;
+// - forced: the type this game was told to show (-1 none), so an unforced 0 can be told from an echoed one.
+static void weather_probe(Cpu *c, uint64_t wm, uint64_t ctx, int32_t got) {
+    uint64_t W = coop_rd_ptr(wm + 0xd0), vt = W ? coop_rd_ptr(W) : 0;
+    if (!vt) return;
+    int via = -1;
+    uint64_t cfn = ctx ? coop_rd_ptr(coop_rd_ptr(ctx + 0x20) + 0xc8) : 0;
+    if (cfn) via = (int)(coop_guest_call(c, cfn, ctx + 0x20, 0, 0, 0) & 1);
+    uint32_t cell_idx = 0;
+    coop_rd(W + 0x1f0, &cell_idx, 4);
+    int32_t cell = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x21c0710, W + 0x220, cell_idx, 0, 0);
+    float blend[3] = {-1, -1, -1};
+    coop_rd(W + 0xf4, blend, 12);
+    float rain[2] = {-1, -1};
+    uint64_t rfn = coop_rd_ptr(vt + 0x1f0);
+    if (rfn) {   // (a float result, read from s0; the vector register is put back as coop_mount.c call_fv does)
+        __uint128_t v0 = c->v[0];
+        for (int k = 0; k < 2; k++) {
+            coop_guest_call(c, rfn, W, 0x15 + k, 0, 0);
+            uint32_t bits = (uint32_t)c->v[0];
+            memcpy(&rain[k], &bits, 4);
+        }
+        c->v[0] = v0;
+    }
+    char objs[4][64];
+    for (int k = 0; k < 4; k++) {
+        uint64_t o = coop_rd_ptr(W + 0x240 + 8ull * k);
+        int32_t from = -9, to = -9, out = -9;
+        float fade = -1;
+        if (o) coop_rd(o + 0x2c, &from, 4), coop_rd(o + 0x30, &to, 4), coop_rd(o + 0x34, &fade, 4), coop_rd(o + 0x44, &out, 4);
+        if (o) snprintf(objs[k], sizeof objs[k], "%d>%d %.3f out %d", from, to, fade, out);
+        else snprintf(objs[k], sizeof objs[k], "none");
+    }
+    uint32_t idx = 0;
+    coop_rd(wm + 0x2380, &idx, 4);
+    uint64_t R = wm + 0x940 + (idx < 2 ? idx * 0xd20ull : 0), word = 0;
+    int32_t r_type = -9, r_from = -9, over = -9;
+    float r_fade = -9;
+    coop_rd(R, &word, 8), coop_rd(R + 0xcd8, &r_type, 4), coop_rd(R + 0xcdc, &r_fade, 4), coop_rd(R + 0xce0, &r_from, 4);
+    coop_rd(wm + 0x2c10 + 0x44, &over, 4);
+    rt_log("coop: weather: probe: getter %d via %s; cell %d; blend %.3f %.3f %.3f; obj240 %s; obj248 %s; obj250 %s; "
+           "obj258 %s; rain 0x15 %.4f 0x16 %.4f; req %u type %d fade %.3f from %d word %016llx (b6 %d b25 %d b33 %d); "
+           "override %d; forced %d",
+           got, via < 0 ? "?" : via ? "+0x188" : "+0x180", cell, blend[0], blend[1], blend[2], objs[0], objs[1], objs[2],
+           objs[3], rain[0], rain[1], idx, r_type, r_fade, r_from, (unsigned long long)word, (int)(word >> 6 & 1),
+           (int)(word >> 25 & 1), (int)(word >> 33 & 1), over, weather_forced);
+}
 
 static void read_weather(Cpu *c, uint64_t me) {
     static int t;
@@ -234,6 +299,7 @@ static void read_weather(Cpu *c, uint64_t me) {
     int32_t w = ctx ? (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + WX_AT, ctx, 0, 0, 0) : -1;
     if (w != weather_now) rt_log("coop: weather here is now %d", w);
     weather_now = w;
+    if (coop_debug()) weather_probe(c, wx, ctx, w);
 }
 
 // Set again every 2 s while the weather here is not the host's: set once, it went back to this game's forecast (it
@@ -247,7 +313,7 @@ static void follow_host_weather(Cpu *c, int32_t host) {   // host -1: no host (a
     last_ms = now_ms;
     if (host < 0) {
         rt_log("coop: weather back to this game's forecast");
-        coop_guest_call(c, MOD_MAIN_BASE + WX_RELEASE, wx, 0, 0, 0);
+        coop_guest_call(c, MOD_MAIN_BASE + WX_RELEASE, wx, 0, 0, 0);   // (flag 0: back over a fade, as it was forced)
     } else {
         static int said;
         if (said++ < 40) rt_log("coop: weather %d, the host's %d: set to the host's%s", weather_now, host, again ? " (again)" : "");
