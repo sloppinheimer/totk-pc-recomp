@@ -271,8 +271,17 @@ static void weather_probe(Cpu *c, uint64_t wm, uint64_t ctx, int32_t got) {
     uint64_t entry = table ? coop_rd_ptr(table + (cell_idx > 0x33 ? 0 : cell_idx * 0x178ull)) : 0;
     uint64_t node = entry ? coop_rd_ptr(entry + 0x150) : 0;
     uint8_t flags = 0;
-    if (node && coop_rd(node + 0x8c, &flags, 1) && coop_rd(node + 0x60, &(uint32_t){0}, 4))
-        cell = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x21c0710, table, cell_idx, 0, 0);
+    int ok = node && coop_rd(node + 0x8c, &flags, 1) && coop_rd(node + 0x60, &(uint32_t){0}, 4);
+    // (with +0x8c bit 0 clear the getter goes on: p = [node+0x18] when [node+0x10] is set, and when [p+0xc] equals
+    // [node+0x20] it calls the virtual at [[[p]]] on [p] and starts again from the node that answers. That first step's
+    // reads are made here too; the nodes after it are not)
+    if (ok && !(flags & 1) && coop_rd_ptr(node + 0x10)) {
+        uint64_t p = coop_rd_ptr(node + 0x18), o = 0;
+        uint32_t pc = 0, n20 = 0;
+        if (p && (!coop_rd(p + 0xc, &pc, 4) || !coop_rd(node + 0x20, &n20, 4))) ok = 0;
+        else if (p && pc == n20 && (o = coop_rd_ptr(p)) && !coop_rd_ptr(coop_rd_ptr(o))) ok = 0;
+    }
+    if (ok) cell = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x21c0710, table, cell_idx, 0, 0);
     float blend[3] = {-1, -1, -1};
     coop_rd(W + 0xf4, blend, 12);
     float rain[2] = {-1, -1};
@@ -652,7 +661,7 @@ static Slot *slot_new(int source, int net_id) {
             memset(s->fuse_made, 0, sizeof s->fuse_made), memset(s->dye_made, -1, sizeof s->dye_made);
             s->out_want = 0, s->out_have = -1, s->have_phys = 0, s->top_last = -1e9f, s->have_body = 0, s->shield_actor = 0, s->shield_placed = 0;
             s->live_ticks = 0;
-            s->ew_seen = 0, s->ew_shot = 0, s->ew_actor = 0, s->ew_grave = 0;
+            s->ew_seen = 0, s->ew_shot = 0, s->ew_actor = 0, s->ew_grave = 0, memset(s->ew_handle, 0, sizeof s->ew_handle);
             s->character[0] = 0, s->standin[0] = 0;
             s->leaving = 0, s->ride_owner = 0;   // (left from the slot's last player, code review)
             s->state = WANTED;
@@ -2415,6 +2424,8 @@ static int is_attack_fx(const char *nm) {
            !strncmp(nm, "PurificationWave", 16) || (!strncmp(nm, "Expand", 6) && n > 13 && !strcmp(nm + n - 13, "Field_Player"));
 }
 int coop_players_standin_grave(uint64_t a);   // ("The Earthwake", below)
+uint64_t coop_players_ew_channel(void);
+static uint64_t grave_of(uint64_t actor);
 static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
     if (!audit_rec || !is_attack_fx(nm)) return;
     int32_t st = 0;
@@ -2450,7 +2461,12 @@ static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
     // A note is this Link's or about the stand-ins near it, not both: in the second camp play both players cast at
     // once, each game noted its own grave about the other's stand-in too, and the audit matched each owner's grave
     // with the other game's own)
-    int copy = copy_of(a, &cs, &ck), own = !copy && !coop_players_standin_grave(a) && d2 < 36 && d2 <= dco;
+    // A PlayerAttackGrave is told by its pool: this Link's own (grave_of), or a stand-in's; the Links may stand a metre
+    // apart, too near for distance to tell. Other names, and a grave while the Earthwake code is off, by distance.
+    int copy = copy_of(a, &cs, &ck), own;
+    uint64_t me_ch = coop_players_ew_channel();
+    if (!strcmp(nm, "PlayerAttackGrave") && me_ch) own = a == grave_of(me_ch - 0x378);
+    else own = !copy && !coop_players_standin_grave(a) && d2 < 36 && d2 <= dco;
     double t = plat_now_ns() / 1e9;
     for (int k = -1; k < nn; k++) {
         int owner = k < 0 ? 0 : near_owner[k];
@@ -3812,14 +3828,14 @@ uint64_t coop_eq_row_ref(uint64_t actor, int row) {
     uint64_t eq = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230);
     return eq && row >= 0 && row < 24 ? coop_rd_ptr(eq + GEAR_TABLE + 0x18 * (uint64_t)row) : 0;
 }
-// The weapon an actor's EquipmentUser holds, or 0: an item of the weapon kind (eq_item) that ran its calc in the last
-// second. Row 0's actor alone is not enough: once the slot was emptied it still pointed at the actor it had held, and
+// The weapon an actor's EquipmentUser holds, or 0: an item of the weapon kind (eq_item) in an alive actor state (2 to
+// 6; whether a stand-in's held weapon runs its own calc, which coop_world_live_now goes by, is not known). Row 0's actor alone is not enough: once the slot was emptied it still pointed at the actor it had held, and
 // in the second camp play (2026-11-18) the checker's record placed a bare-handed stand-in's "weapon" 137 to 175 m
 // away for two minutes (coop_check.c, the "sl" entries).
 uint64_t coop_eq_weapon(uint64_t actor) {
-    int coop_world_live_now(uint64_t a);   // coop_world.c
     uint64_t w = eq_item(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230), 0);
-    return w && coop_world_live_now(w) ? w : 0;
+    int32_t st = -1;
+    return w && coop_rd(w + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 ? w : 0;
 }
 // The reference object of the first EquipmentUser row holding a bow (gear_kind 1), or 0: a stand-in's bow, the
 // weapon of an arrow hit its owner's game sends on (coop_world.c, ce_take).
@@ -4547,12 +4563,12 @@ static uint8_t ew_owner_tick(uint64_t me) {
     was_awake = awake, was_st = st;
     return (uint8_t)((ew_charge_n & 3) | (atomic_load(&ew_burst_n) & 3) << 2 | (atomic_load(&ew_end_n) & 3) << 4 | (atomic_load(&ew_ratio) & 3) << 6);
 }
-// The receiving side. A stand-in's grave, shot by ew_shoot for its owner's charge (0 none): read by the contact filter
-// and the audit to tell it from this Link's own.
+// The receiving side. Whether an actor is a live stand-in's PlayerAttackGrave (the one ew_shoot shoots for its owner):
+// the contact filter and the audit tell it from this Link's own by it.
 int coop_players_standin_grave(uint64_t a) {
     if (!a) return 0;
-    for (int i = 0; i < COOP_MAX_PLAYERS; i++)   // (only while that stand-in is the one it was shot for: a gone one's address may be reused)
-        if (slots[i].ew_grave == a && slots[i].state == LIVE && slots[i].actor && slots[i].ew_actor == slots[i].actor) return 1;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++)   // (the grave of a live stand-in's own pool: read each time, as a gone one's address may be reused)
+        if (slots[i].state == LIVE && slots[i].actor && grave_of(slots[i].actor) == a) return 1;
     return 0;
 }
 // main+0x1d06720 reads the shot's target from the component at [comps+0x128] through main+0x1b26edc, which does not
@@ -4611,7 +4627,11 @@ static void ew_shoot(Cpu *c, int i, Slot *s) {
 // shot here (the stand-in made after the charge began, or no grave) are caught up and not played.
 static void ew_standin_tick(Cpu *c, int i, Slot *s) {
     if (!ew_on() || !s->ew_seen || !s->actor) return;
-    if (s->ew_actor != s->actor) s->ew_actor = s->actor, s->ew_shot = 0, s->ew_grave = 0, s->ew_have = s->ew_want;   // (a new stand-in)
+    if (s->ew_actor != s->actor) {   // (a new stand-in: its owner's past events are not played, and the handle, which named
+        // the old one's grave through its holder, is made empty again, so main+0x1b2f20 never reads a freed holder)
+        s->ew_actor = s->actor, s->ew_shot = 0, s->ew_grave = 0, s->ew_have = s->ew_want;
+        memset(s->ew_handle, 0, sizeof s->ew_handle);
+    }
     uint8_t w = s->ew_want, h = s->ew_have;
     int charge = (w ^ h) & 3, burst = (w ^ h) & 0xc, end = (w ^ h) & 0x30;
     if (s->ew_shot && burst) {

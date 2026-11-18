@@ -360,8 +360,8 @@ or 3 and bursts only on 0x7691000b (listeners main+0x2705268, main+0x27050e0, wh
 by name starts in state 3 (enemies R6b) but never gets that message, so it glows and moves without bursting. Its
 attack strength comes from QueryGetShootableParentChargeRatio (calc main+0x266415c): the u32 at
 [parent's EquipmentUser]+0x4614 (switch: 1, 2, 3; other values 1). Source: research players/P1 sections 4 and 5.
-A PlayerPuppet stand-in has the Player's Shooter and grave row (max 1) but nothing at [comps+0x128] (AttentionReceiver,
-left out of the puppet pack), and an EquipmentUser at [comps+0x230] [log 2026-11-18, Probe A]. In the shooter's grave
+A PlayerPuppet stand-in has the Player's Shooter and grave row (max 1) but nothing at [comps+0x128] (most likely
+AttentionReceiver, left out of the puppet pack: the name is a guess from the slot order, research P1 5.1), and an EquipmentUser at [comps+0x230] [log 2026-11-18, Probe A]. In the shooter's grave
 row (0x38 bytes, key at +0), [row+0x10] holds the pool entries, 0xf8 bytes each, with the actor link at entry+0x20
 (main+0x1bfd18c, main+0x1d06720); the handle main+0x1d06720 fills is 0x18 bytes: +8 the holder, +0x10 the id (-1
 empty), +0x14 a byte that must be set; the actor is [holder+0x40] while [holder+0x48] is that id (main+0x1b2f20)
