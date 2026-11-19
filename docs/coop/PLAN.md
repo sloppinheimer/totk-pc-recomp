@@ -2542,14 +2542,16 @@ left unsent. Both are older paths that this survey's places reached for the firs
    **Fixed:** the owner puts a text cell's text in the block's unused cells and points the cell there (coop_enemy_shot.c
    texts_inline); a copy given a text cell that still points out of the block makes no call and logs it.
 2. **Golem_Little: FATAL in main+0x1920 reading 0x1f.** The node tick called itself at main+0x1dd8 with node 36 of
-   its graph's list null [read: the bytes at lr]. 0.2 s before, right after the survey's travel made the Little
-   Constructs, B asked verb 8 with force of the copy 1d085c660 (its owner's), took the Golem_Littles over and let them
-   think again, and its brain hold turned a verb away; the crash came in the first frames of B running them [read: the
-   log]. The same function and read as B.37's crash after a forced verb on a new Yiga, which brain_hold guards by a
-   started graph; that test passes from the first frame here (every switch-off saved a queue count of 1) [inferred].
-   **Guarded:** nothing is asked of an actor's brain in its first 30 frames (brain_hold; `TOTK_COOP_EN_TEST_SKIP=y`
-   leaves it out). That the forced verb caused the crash is not proven: a crash again in main+0x1920 with this gate in
-   would point at the take-over's switch back (its four writes) on a graph that never ran.
+   its graph's list null [read: the bytes at lr]. Right after the survey's travel made the Little Constructs, B asked
+   the copy at 1d085c660 for verb 8 with force: the address the Bokoblin Junior copy 50c9d02e had held until the travel,
+   and verb 8 that Bokoblin's brain verb in A's log, while no Golem_Little had stated one [read: both logs; the Golem
+   498e1ab6 alone then shows verb 8]. B took the Golem_Littles over, let them think again, its brain hold turned a verb
+   away, and the crash came 0.2 s later in the first frames of B running them [read: the log]. The cause: a cell that
+   starts again for another actor in a gone one's memory (map_touch) kept the old actor's shown state and brain hold, so
+   the copy hold forced a Bokoblin's verb on a new Golem [read: map_touch's list of what it clears; the reuse of that
+   cell inferred from the address]. That the forced verb broke the graph is B.37's reading, the same function and read.
+   **Fixed:** map_touch clears the shown state and the brain hold with the rest. A crash again in main+0x1920 would
+   point at the take-over's switch back on a graph that never ran.
 
 ## Open risks
 

@@ -141,8 +141,8 @@ static int cells_at(const uint8_t *q, uint64_t q_addr, int kind) {
 // past the count, which the create does not read, one text a cell at its +0x18 (the copy's rebuild writes +8 to +0x14
 // of every cell), and points the cell there; the copy's rebuilt block then points into itself like every other pointer
 // into the block. Of the cells the survey logged, only these held an address; the
-// other foreign words were numbers (type 3 floats, type 4) or past the cells [seen: every FOREIGN ADDRESS line of the
-// first three surveys].
+// other foreign words were numbers (type 3 floats, type 4) or past the cells [seen: the FOREIGN ADDRESS lines of the
+// survey and overnight logs kept on 2026-11-19, each place logged once a session and 24 places at most].
 #define TEXT_CELL 1
 #define TEXT_SZ 0x40
 static int in_image(uint64_t v) { return v >= MOD_MAIN_BASE && v < MOD_MAIN_BASE + 0x8000000ull; }

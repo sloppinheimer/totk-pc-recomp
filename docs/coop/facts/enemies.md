@@ -1052,7 +1052,7 @@ state. **read**; **measured** 2026-11-15/17.
   and the prepare's actor create (main+0xa6d7f0, its loop over the cells up to the count) copies it through
   main+0x187db28 **read** (Ghidra 2026-11-19). An electric Chuchu's prepare and shoot carry one, `XLinkKey` = `Attack`;
   sent as an address of the owner's memory it crashed a copy's game (the third survey's Zombie_Boss run, game B, reading
-  A's 0x362dfd578) **seen**. The other types' values in the first three surveys' logs were numbers **seen**; whether 6,
+  A's 0x362dfd578) **seen**. The other types' values in the survey logs kept on 2026-11-19 were numbers **seen**; whether 6,
   9, 0xd, 0xe or 0x14 can hold an address is **open**. The sync sends a type-1 text inside the block
   (coop_enemy_shot.c texts_inline).
 - The flight is the projectile's own physics from the launch. A rod's flame takes its launch speed and direction from
