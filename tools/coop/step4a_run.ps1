@@ -54,9 +54,12 @@ foreach ($c in $cases) {
     if ($missing) { $ok = $false; "  MISSING $($c.n)"; $missing | ForEach-Object { "      no line $_" } } else { "  ok   $($c.n)" }
 }
 # (the shock dome: not certain in this script, step4a_b.txt. With none formed in B the dome case is not judged, and the
-# run says so and ends with 2, not PASS)
-$domed = (Test-Path $logs.B) -and (Select-String -Path $logs.B -Pattern "effect: this game's ElectricWaterBall [0-9a-f]+ woke|I made ElectricWaterBall" -Quiet)
-if ($domed) { "  ok   the shock dome formed in B" } else { "  NOT JUDGED the shock dome: none formed in B (its arrows' fields shocked no wet enemy B ran)" }
+# run says so and ends with 2, not PASS. The dome case is the tester's replay's, PLAN 4a. -Broken judges the audit's
+# long-lived-effect only for a dome within the 20 m TOTK_COOP_TEST_DOME_SENT sends: the fourth -Broken run's formed 68 m off)
+$domes = @(if (Test-Path $logs.B) { Select-String -Path $logs.B -Pattern "effect: this game's ElectricWaterBall [0-9a-f]+ woke|I made ElectricWaterBall" })
+$domed = $domes.Count -gt 0
+$domeNear = @($domes | Where-Object { $_.Line -notmatch 'not sent: over 20 m' }).Count -gt 0
+if ($domed) { "  ok   the shock dome formed in B$(if (-not $domeNear) { ' (over 20 m from B''s Link)' })" } else { "  NOT JUDGED the shock dome: none formed in B (its arrows' fields shocked no wet enemy B ran)" }
 # (the travel must have held: the test puts the Link again while the game undoes it, coop_notices.c travel_keep)
 $undone = Select-String -Path $logs.A -Pattern 'test: travel( back)?: this Link is still at .* given up' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($undone) { $ok = $false; "  MISSING the host far away: $($undone.Line.Trim())" }
@@ -84,8 +87,8 @@ if ($Broken) {
     $grave = [bool]($audit | Select-String -Pattern 'PlayerAttackGrave at .* is not shown about its stand-in' -Quiet)
     $dome = [bool]($audit | Select-String -Pattern 'has sent ElectricWaterBall' -Quiet)
     "  audit: attack-effect-missing for a PlayerAttackGrave: $(if ($grave) { 'reported' } else { 'NOT reported' })"
-    "  audit: long-lived-effect for the dome: $(if ($dome) { 'reported' } elseif (-not $domed) { 'not judged (no dome formed)' } else { 'NOT reported' })"
-    if (-not $grave -or ($domed -and -not $dome)) { $ok = $false }
+    "  audit: long-lived-effect for the dome: $(if ($dome) { 'reported' } elseif (-not $domed) { 'not judged (no dome formed)' } elseif (-not $domeNear) { 'not judged (the dome formed over 20 m off, so it was not sent)' } else { 'NOT reported' })"
+    if (-not $grave -or ($domeNear -and -not $dome)) { $ok = $false }
     "  checker: rc $check_rc (not judged in this run: the dome's copy may strike enemies' copies, as in the first camp play)"
 } else {
     "  audit: rc $audit_rc ($($audit | Select-Object -Last 1))"

@@ -352,6 +352,10 @@ void en_fx_phase0(Cpu *c) {
             atomic_fetch_add(&n_pick_done, 1);
             rt_log("coop: en: pick: this game's %s (object %d/%u) is deleted: another game's enemy picked it up (the answer %llu)", pickq[k].name, pickq[k].owner, pickq[k].id, (unsigned long long)(r & 1));
             atomic_store(&pickq[k].frame, 0);
-        } else if (frame - f > 90) atomic_store(&pickq[k].frame, 0);   // (not here, or gone already)
+        } else if (frame - f > 90) {   // (not here, or gone already: said, so a lying one left behind shows in the log)
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: pick: no %s of this game's to delete (object %d/%u, %s): another game's enemy picked it up", pickq[k].name, pickq[k].owner, pickq[k].id, pickq[k].owner >= 0 ? "no ready copy of the object here" : "none ready within 2.5 m of where it lay");
+            atomic_store(&pickq[k].frame, 0);
+        }
     }
 }

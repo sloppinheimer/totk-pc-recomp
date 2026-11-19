@@ -218,6 +218,36 @@ static uint64_t equip_held(uint64_t eu, int s) {   // the actor a slot holds, 0 
     if (!held || !coop_rd(eu + 0x20 + (uint64_t)s * 0x18 + 0x10, &id, 4) || !coop_rd(held + 0x10, &gen, 4) || id != gen) return 0;
     return held;
 }
+// An equipment create's own bookkeeping in the equipment user, per kind (the create's second argument: eq_kind),
+// read in Ghidra:
+// - the create (main+0xaf100c) first releases the kind's pending pool record at +0x1430[kind], then on success sets
+//   bit kind of +0x43a4, +0x43a8[kind] = 1 and +0x43ac[kind] = its fourth argument, and keeps the new record there;
+// - the equipment user's update (main+0x619fa0) turns state 1 into 2 when the record's status is 3 (made), or into 3
+//   when it is 4 (failed; +0x4600 bit 45 is set then, not at the create);
+// - when the holder's state (+0x24) is 4, main+0x4997c0, called at the update's end, takes each kind in state 2 out of
+//   its record (main+0x4d2cbc), sets the state to 0x2_0000_0000 and equips the actor (main+0x4f3834), or deletes it
+//   when the equip refuses.
+// So a create is in flight while the bit is set and the state is 1 or 2, and a second create cancels the first.
+static const int8_t eq_kind[EN_EQ_N] = {0, -1, -1, 7, 8, -1, -1, -1};   // a slot's create kind (see the create)
+typedef struct { uint8_t bit, red; uint32_t st, w3; uint64_t rec; uint16_t rst; int32_t hst; } EqCreate;
+static int eq_create_state(uint64_t actor, int kind, EqCreate *s) {
+    memset(s, 0, sizeof *s), s->hst = -1;
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint32_t bits = 0, rs = 0;
+    uint8_t b3fc = 0;
+    if (!eu || kind < 0 || kind > 0x13 || !coop_rd(eu + 0x43a4, &bits, 4) || !coop_rd(eu + 0x43a8 + (uint64_t)kind * 8, &s->st, 4)) return 0;
+    coop_rd(eu + 0x43ac + (uint64_t)kind * 8, &s->w3, 4);
+    s->bit = (uint8_t)(bits >> kind & 1);
+    s->rec = coop_rd_ptr(eu + 0x1430 + (uint64_t)kind * 8);
+    if (s->rec && coop_rd(s->rec, &rs, 4)) s->rst = (uint16_t)rs;
+    coop_rd(actor + COOP_ACTOR_STATE, &s->hst, 4);
+    if (coop_rd(actor + 0x3fc, &b3fc, 1)) s->red = b3fc & 3;   // (the calc's reduced body: clip_drive)
+    return 1;
+}
+static int eq_create_pending(const EqCreate *s) { return s->bit && (s->st == 1 || s->st == 2); }
+static void eq_create_text(const EqCreate *s, char *b, size_t n) {
+    snprintf(b, n, "pending bit %u, state %u (w3 %u), record %s status %u, the copy's state %d, %s body", s->bit, s->st, s->w3, s->rec ? "set" : "none", s->rst, s->hst, s->red ? "reduced" : "full");
+}
 static void equip_read(uint64_t actor, uint32_t eq[EN_EQ_N], int learn) {
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
     for (int s = 0; s < EN_EQ_N; s++) {
@@ -1219,9 +1249,15 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // the stand-in's gear the same table (coop_players.c coop_gear_slot), and 0 for a weapon. Asked by slot (4,
             // 3), a create was accepted and never filled the slot: the Guard's bow and the Dark's shield of steps 2 and 3
             // (research R36 2). Slots with no kind read are not made.
-            static const int8_t kind_of_slot[EN_EQ_N] = {0, -1, -1, 7, 8, -1, -1, -1};   // (all eight written: a missing one would read 0, a weapon)
-            int kind = k < (int)(sizeof kind_of_slot / sizeof *kind_of_slot) ? kind_of_slot[k] : -1;
+            // (eq_kind: all eight written, since a missing one would read 0, a weapon)
+            int kind = eq_kind[k];
             if (!wn || !eu || kind < 0 || fr - m->eq_made_frame < 120 || m->eq_tries[k] >= 2) continue;
+            // Not again while this code's last create for the slot is in flight (eq_create_state), for up to 10 s: a
+            // create first cancels the kind's pending record, and in the step 4a runs every second create of a
+            // Bokoblin's sword cancelled the first 2 s on, so the slot filled only 1 to 3 s after the second.
+            EqCreate was;
+            int known = eq_create_state(actor, kind, &was);
+            if (known && eq_create_pending(&was) && (atomic_load(&m->eq_pend) >> k & 1) && fr - m->eq_try_frame[k] < 600) continue;
             m->eq_made_frame = fr, m->eq_tries[k]++, m->eq_try_frame[k] = fr;
             if (m->eq_tries[k] == 1) m->eq_first_frame[k] = fr;
             for (int j = 0; j < 2; j++) {
@@ -1245,21 +1281,50 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                                  (uint64_t)(uint32_t)-1, (uint64_t)(uintptr_t)m->eq_str[1], (uint64_t)1);
             c->sp = sp0;
             coop_rd(eu + 0x4600, &fw1, 8);
-            // (with the copy's slot-0 clip then: in both third step 4a runs a Bokoblin Junior's first create, made at the
-            // first look after its owner's pick-up, in the copy's own Pickup_R, left the slot empty a second on, and the
-            // slot filled 2 to 3 s after the second, 2 s later (late or never, the first: not known); in play2 and play3
-            // creates made later in Pickup_R filled it within 0.6 s.
-            // The look logs when the slot fills, or that it is still empty a second on: eq_watch)
+            // (with the copy's slot-0 clip then, and the create's bookkeeping before and after, eq_create_state. The clip
+            // is not what decides: a create in Pickup_R filled in 0.27 s on a copy in the full body, fourth step 4a run;
+            // the slots that stayed empty were on copies in the reduced body, the update block below.
+            // The look logs when the slot fills, or that it is still empty a second on and then 10 s on: eq_watch)
             char pcmd[40] = "";
             int pcur = 0;
             float pclk = -1;
             uint64_t psl = anim_slot(anim_g(actor), 0), pctx = psl ? anim_ctx(psl, &pcur) : 0;
             if (psl) anim_cmd(psl, pcmd, sizeof pcmd);
             if (pctx) coop_rd(pctx + 0x68, &pclk, 4);
-            atomic_fetch_or(&m->eq_watch, (uint8_t)(1u << k));
-            rt_log("coop: en: equip: the copy %llx is given %s in slot %d, as its owner's enemy holds (the create answered %llx; try %d; the create-failed bit %s before, %s after; its slot-0 clip %s at %.1f)", (unsigned long long)actor, wn, k, (unsigned long long)r, m->eq_tries[k],
-                   fw0 & 0x200000000000ull ? "set" : "clear", fw1 & 0x200000000000ull ? "set" : "clear", pcmd[0] ? pcmd : "-", (double)pclk);
+            atomic_fetch_or(&m->eq_watch, (uint8_t)(1u << k)), m->eq_said &= (uint8_t)~(1u << k);
+            if (r & 1) atomic_fetch_or(&m->eq_pend, (uint8_t)(1u << k));
+            char wt[160] = "-", nt[160] = "-";
+            EqCreate now;
+            if (known) eq_create_text(&was, wt, sizeof wt);
+            if (eq_create_state(actor, kind, &now)) eq_create_text(&now, nt, sizeof nt);
+            rt_log("coop: en: equip: the copy %llx is given %s in slot %d, as its owner's enemy holds (the create answered %llx; try %d; the create-failed bit %s before, %s after; its slot-0 clip %s at %.1f; before: %s; after: %s)", (unsigned long long)actor, wn, k, (unsigned long long)r, m->eq_tries[k],
+                   fw0 & 0x200000000000ull ? "set" : "clear", fw1 & 0x200000000000ull ? "set" : "clear", pcmd[0] ? pcmd : "-", (double)pclk, wt, nt);
             break;
+        }
+        {   // A create of this code's still in flight, on a copy whose calc takes the reduced body: the equipment user's
+            // update (main+0x619fa0, eq_create_state) is made here, once a frame, as clip_drive makes AS_update. Seen,
+            // not read: in the step 4a runs every create of a copy's sword that stayed empty past a second was made while
+            // the copy took the reduced body every frame (60 a second, LOD +0xb6 40), and each such slot filled only
+            // around the second the copy left it; every create on a copy in the full body filled within 0.6 s (12 creates:
+            // four step 4a runs, play2, play3). What runs the update in the full body (its only caller, main+0xb5aa84,
+            // is a vtable entry) and whether the reduced body skips it were not read. A second update in a frame does
+            // no harm: each state moves once (1 to 2, 2 to done). TOTK_COOP_EN_TEST_SKIP=q: not made.
+            uint8_t pend = atomic_load(&m->eq_pend);
+            uint64_t eu = pend ? coop_rd_ptr(en_comps(actor) + 0x230) : 0;
+            int any = 0, red = 0;
+            for (int k = 0; eu && k < EN_EQ_N; k++) {
+                EqCreate s;
+                if (!(pend >> k & 1)) continue;
+                if (!eq_create_state(actor, eq_kind[k], &s) || !eq_create_pending(&s)) { atomic_fetch_and(&m->eq_pend, (uint8_t)~(1u << k)); continue; }
+                any = 1, red = s.red;
+            }
+            if (any && red && !en_test_skip('q')) {
+                uint64_t sp0 = c->sp;
+                c->sp = (sp0 - 0x100) & ~0xfull;
+                rt_call(c, MOD_MAIN_BASE + 0x619fa0, 8, eu, 0, 0, 0, 0, 0, 0, 0);
+                c->sp = sp0;
+                atomic_fetch_add_explicit(&m->eq_drives, 1, memory_order_relaxed);
+            }
         }
         {   // Drawn or put away as its owner's (main+0x4f59ec(equipment user, slot, 1 draw | 2 sheathe)): the slot's link is
             // the same in both states, so the held-things rule never saw it. One call a second a slot at most.
@@ -1715,12 +1780,25 @@ void en_copy_phase0(Cpu *c) {
             for (int k = 0; k < EN_EQ_N; k++)
                 if ((m->eq_tries[k] || m->eq_att_tries[k]) && frame - m->eq_try_frame[k] >= 600) m->eq_tries[k] = 0, m->eq_att_tries[k] = 0;
             equip_read(e->actor, eq, 0);
-            for (int k = 0, w = atomic_load(&m->eq_watch); w && k < EN_EQ_N; k++) {   // (a create's outcome, once: eq_watch)
+            // (a create's outcome: eq_watch. The line a second on when the slot is still empty, then the fill's line, or
+            // the last line 10 s after the create; each with the create's own bookkeeping, eq_create_state, which tells
+            // a create still in flight (state 1: not made yet; 2: made, not equipped) from one finished with nothing
+            // equipped (state 0 with the slot empty, or 3: failed))
+            for (int k = 0, w = atomic_load(&m->eq_watch); w && k < EN_EQ_N; k++) {
                 if (!(w >> k & 1) || (!eq[k] && frame - m->eq_try_frame[k] < 60)) continue;
+                int said = m->eq_said >> k & 1;
+                if (!eq[k] && said && frame - m->eq_try_frame[k] < 600) continue;
                 atomic_fetch_and(&m->eq_watch, (uint8_t)~(1u << k));
                 const char *hn = eq[k] ? name_of(eq[k]) : NULL;
-                if (eq[k]) rt_log("coop: en: equip: %s %016llx slot %d holds %s %.2f s after the create (try %d), %.2f s after the first", e->name, (unsigned long long)e->id.a, k, hn ? hn : "?", (double)(frame - m->eq_try_frame[k]) / 60.0, m->eq_tries[k], (double)(frame - m->eq_first_frame[k]) / 60.0);
-                else rt_log("coop: en: equip: %s %016llx slot %d is still empty a second after the create (try %d)", e->name, (unsigned long long)e->id.a, k, m->eq_tries[k]);
+                char st[160] = "-";
+                EqCreate s;
+                if (eq_create_state(e->actor, eq_kind[k], &s)) eq_create_text(&s, st, sizeof st);
+                unsigned drives = atomic_load(&m->eq_drives);
+                if (eq[k]) rt_log("coop: en: equip: %s %016llx slot %d holds %s %.2f s after the create (try %d), %.2f s after the first; %u updates made in the reduced body so far", e->name, (unsigned long long)e->id.a, k, hn ? hn : "?", (double)(frame - m->eq_try_frame[k]) / 60.0, m->eq_tries[k], (double)(frame - m->eq_first_frame[k]) / 60.0, drives);
+                else if (!said) {
+                    atomic_fetch_or(&m->eq_watch, (uint8_t)(1u << k)), m->eq_said |= (uint8_t)(1u << k);
+                    rt_log("coop: en: equip: %s %016llx slot %d is still empty a second after the create (try %d; %s; %u updates made in the reduced body so far)", e->name, (unsigned long long)e->id.a, k, m->eq_tries[k], st, drives);
+                } else rt_log("coop: en: equip: %s %016llx slot %d is still empty 10 s after the create (try %d; %s; %u updates made in the reduced body so far)", e->name, (unsigned long long)e->id.a, k, m->eq_tries[k], st, drives);
             }
             if (memcmp(eq, sl->eq, sizeof eq)) {
                 if (!e->eq_off++ || rec)

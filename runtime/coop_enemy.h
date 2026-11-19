@@ -98,6 +98,9 @@ typedef struct {
     uint32_t eq_try_frame[EN_EQ_N];   // the frame of a slot's last create or attachment drop (eq_tries and eq_att_tries fall back to 0 10 s on)
     uint32_t eq_first_frame[EN_EQ_N]; // the frame of a slot's first create of its run of tries (eq_watch's lines)
     _Atomic uint8_t eq_watch;         // slots (a bit each) whose last create's outcome is still to be logged: filled, or empty a second on
+    uint8_t eq_said;                  // slots (a bit each) of eq_watch whose "still empty a second after" line is out (the look then waits for the fill)
+    _Atomic uint8_t eq_pend;          // slots (a bit each) whose create this code made and the game has not finished (eq_create_state; driven in the reduced body)
+    _Atomic uint32_t eq_drives;       // the equipment user updates this code made for the copy in its reduced body (eq_drive), all told
     uint8_t eq_str[2][0x60];          // the strings of that create (the game may read them after the call)
     _Atomic uint8_t dying, kill_req, put_away, flinch;   // asked of pre-calc: the copy's death, the owner's death, the actor of a dead placement put away, a flinch
     uint8_t put_done, dc_saved, dc_bits, req_tries;

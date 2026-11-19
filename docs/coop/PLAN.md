@@ -789,6 +789,10 @@ Done when: items 1 to 5 are in, the audit and the checker pass a scripted run th
 an Earthwake, a host far away and back), and the tester plays the camp again with nothing seen that the reports
 do not list.
 
+The shock dome (item 3) is left to the tester's replay of the camp, with no test hook (decided 2026-11-18): no timed
+script makes one certain (the third runs, below). Item 5's dome half is the second `-Broken` run's (cd1c6023)
+long-lived-effect.
+
 The scripted run is `tools/coop/step4a_run.ps1`, about 3.5 minutes, in two runs:
 - The plain run checks each case by its log lines, then the audit and the checker. The input is `step4a_a.txt` and
   `step4a_b.txt`: each player does an Earthwake with the other watching from behind, A knocks the camp down with a
@@ -854,8 +858,8 @@ The third runs (2026-11-18, e6396a82):
     - B's own material strip stands B's world, so B hands its enemies to A. That Junior was B's until 107.6 s and
       A's from 108.6 s, before the first shot.
     - The input script cannot aim at a wet enemy of B's.
-  - The run now says "NOT JUDGED" for the dome when none formed, and ends with 2 instead of PASS. To decide: a test
-    hook that makes the case certain, or the dome left to the tester's play.
+  - The run now says "NOT JUDGED" for the dome when none formed, and ends with 2 instead of PASS. Decided: the dome is
+    left to the tester's replay (Done, above).
 - The audit's weather mismatch (16 and 17 s, in both runs) was the trip, not the far rule:
   - In the plain run the travel did not hold: the frame after the put had A back at the camp, 98 m from B. A
     Bokoblin Junior 3 m off was in its Attack clip then; no contact on A's Link was logged, and why the game undid
@@ -887,6 +891,40 @@ The third runs (2026-11-18, e6396a82):
 - Not looked into, a follow-up: in A, each copy of B's horn was set off with "life -1" and "had not gone off 180
   ticks after it was set off". So A's copy has no life to take and never goes off (`coop_players.c`, the fused
   material's set-off), and A likely showed no electric field where B's arrow struck. No picture covers it.
+
+The fourth runs (2026-11-18, afb16691):
+- The plain run: every case ok, the travel held both ways, and the audit shows no mismatch. The dome was not judged
+  (none formed). The checker's one FAIL is the equip.
+- `-Broken`: the dome formed 68.4 m from B's Link, past the 20 m the test sends, so there was no long-lived-effect.
+  The run now judges that only for a dome within 20 m (`step4a_run.ps1`).
+- The equip FAIL, read:
+  - In A a copy's Weapon_Sword_168, created in its Pickup_R, filled in 0.27 s. In B the copy's Weapon_Sword_103 was
+    still empty a second after each of two creates (in Pickup_R, then in Run 2.1 s later). It filled 4.2 s after the
+    first (the checker's record, between two seconds).
+  - Not a lying sword: B had none. Its copy's own had been deleted when A's enemy let go of it, 6.6 s before. A's
+    dropped sword was never sent (the audit's sent and copies lists are empty), and B logged no pick delete.
+  - Not the name: Sword_103 filled in 0.27 s on A's copy in `-Broken`. Not the clip: the 0.27 s create was in
+    Pickup_R too.
+  - Seen in every record: each create that stayed empty past a second was on a copy whose calc took the reduced body
+    every frame (60 a second, LOD +0xb6 40), and filled only around the second its copy left it (four step 4a
+    runs). Each create on a copy in the full body filled within 0.6 s (A's copies, play2, play3).
+  - Read in Ghidra: the create (main+0xaf100c) keeps a pool record per kind and marks the kind in flight. Only the
+    equipment user's update (main+0x619fa0) moves it on, and from there, with the holder's state 4, the actor is
+    equipped (main+0x4997c0, main+0x4f3834). A second create cancels the first's record, so the 2 s retry restarted
+    the wait.
+  - Not read: what runs that update in the full body (its only caller, main+0xb5aa84, is a vtable entry), and whether
+    the reduced body skips it.
+- The fix (`coop_enemy_copy.c`, eq_create_state), not built or run:
+  - No second create while this code's first is in flight (up to 10 s).
+  - While one is in flight on a copy in the reduced body, the update is made once a frame, as `clip_drive` makes
+    AS_update. A second update in a frame moves nothing twice.
+- What the next run logs to settle it:
+  - The create line gives the kind's bookkeeping before and after: the pending bit, the state, the record's status,
+    the copy's state and which body its calc takes.
+  - The look gives it again a second on and at the fill (or 10 s on), with the count of updates made.
+  - State 1 a second on means not made yet; 2, made and not equipped; 0 or 3 with the slot empty, finished with
+    nothing equipped.
+  - A pick message that finds nothing here to delete is now logged (`coop_enemy_fx.c`).
 
 ### 5. Take out what the actions replace
 
