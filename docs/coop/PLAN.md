@@ -2384,7 +2384,7 @@ changed (below); not run again.
 | Keese | F-2 728 290 -2315, the Lost Woods | three AllDay | |
 | Wizzrobe | D-4 -1558 128 -529 | an Electric | |
 | Treant (Evermean) | H-7 2368 335 2664 | three Dummies | both Links on the +x side, off the west slope |
-| Toby (Aerocuda) | H-6 2738 224 1193 | one | run with TEST_SKIP=k |
+| Toby (Aerocuda) | H-6 2738 224 1193 | one | |
 | Zonau_Robot | G-7 1984 299 2502 | two Middles | both Links 10 to 12 m +x of them, off the -x and -z edges; B 3 m +z of A, off a hole; distance hand-over off |
 | Zonau_Golem | Great Sky Island 816 1670 1456 | two Juniors | |
 
@@ -2747,10 +2747,18 @@ again, not run again):** Octarock is out of it (23 families); Horablin passes on
   checker records only blows between an enemy and a Link, so no record shows them either), and the rule would leave
   out this player's own damage of that kind on the other game's enemies. An Earthwake's grave is named in a contact,
   as attacker or striking object (`coop_contact.c`), so its contact on a copy is kept and counts. By default every
-  loss is sent as before, and a loss the rule would leave out says "k would not send it" on its hit line. Follow-up:
-  read or run each of those damages on a copy (a contact kept, or not), and drop only the element sync's double, the
-  copy burning or frozen by its owner's state. Until then the Toby place runs with `k` (survey.ps1's `env`, named in
-  its verdict), as a test setting.
+  loss is sent as before, and a loss the rule would leave out says "k would not send it" on its hit line. The Toby place runs at the defaults (the lead's decision: the survey judges what players get), so it stays NOT
+  JUDGED while the Aerocuda dies before the pauses. Two written follow-ups, both known faults:
+  - **The element sync's double** (to be read and solved in the element and hit syncs, not by the contact filter): a
+    copy set burning or frozen by the element sync from its owner's state loses life in its own game, and that life
+    is sent to the owner as this player's blow while the owner's enemy burns or freezes too, so the damage counts
+    twice (the eighth run: a captain construct's 3 twice, a Lizalfos's 10, a Guard Bokoblin's 3, each just after the
+    element sync's "asks ... to ignite" or "to freeze" on the copy).
+  - **A copy's life lost to its own world's things**: the Aerocuda's copy lost its 2 life by the barrel it carried, with
+    no contact kept and no element set (four runs), and that was sent as this player's blow. Its cause in the game
+    (a carried object's damage, a fall) is not read.
+  Read or run each damage a player can cause on a copy (a bomb flower, a bomb arrow, a fire fruit, the Zonai cannon,
+  flame emitter and beam, a shock, an Earthwake) for a kept contact before any rule leaves life unsent.
 - **Chuchu and Zonau_Golem: the audits** [read]: objects, all one kind. A placed object that a construct picks up lies
   loose in one game and is carried in the other: at Chuchu A's construct carried A's placed flamethrower (its place
   followed the construct) while B's lay at rest where B sent it, 1.9 m off; at Zonau_Golem B's construct carried B's

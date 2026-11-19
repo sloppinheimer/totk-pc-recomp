@@ -14,9 +14,7 @@
 # distance hand-over off, as their blows push a Link 10 to 40 m from the other in the first seconds of the fight and the
 # hand-over then moves them to the nearer Link between the pauses, so a pause found the pausing game running none in
 # four runs and more. The pauses' own hand-over is judged there as everywhere; the distance hand-over is judged at the
-# other families' places. The Aerocuda (Toby) with the rule that leaves a copy's lost life unsent when this player
-# struck nothing in the 2 s before, off by default: without it the life its copy loses to the barrel it carries is sent
-# to its owner as this player's hit, and it died before either pause in four runs.
+# other families' places.
 # Each family's records (both logs, audits, check.jsonl, the reports, the pictures and step6_run.ps1's output as
 # run.txt) are kept in build\survey\<family>; one line per family goes to build\survey\summary.txt:
 #   family | place | verdict (PASS, FAIL or NOT JUDGED, and why) | counted findings by kind | other families' findings
@@ -77,7 +75,7 @@ $families = @(
     @{f = 'Keese'; place = 'F-2 728 290 -2315 (the Lost Woods): three Keese_AllDay (p474785cbbbc9c023), seen in the Bokoblin_Bone run; a Fire Like Like, a Fire Chuchu, an Octorok within 60 m'; a = '726.2,286.6,-2319.1'; b = '730.2,286.8,-2323.1'; names = 'Enemy_Keese*'; counted = 'Enemy_Keese'}
     @{f = 'Wizzrobe'; place = 'D-4 -1558 128 -529: Wizzrobe_Electric p3efd5bbba8516f79, alone'; a = '-1559.4,126.8,-535.0'; b = '-1555.4,126.8,-539.0'; names = 'Enemy_Wizzrobe_*'; counted = 'Enemy_Wizzrobe_'}
     @{f = 'Treant'; place = 'H-7 2368 335 2664: Treant_D_Dummy pd8f591beb2b2e689 and two Treant_Broadleaf_Dummy (Evermeans); a Bokoblin_Senior; both Links put on the +x side, where an Evermean walked in the first run (put on the -x side, A was struck 30 m west in the fifth run, slid off the slope by the cliff wall at 2358 2648 and fell 58 m)'; a = '2379.5,335.4,2657.5'; b = '2382.5,335.5,2653.5'; names = 'Enemy_Treant_*'; counted = 'Enemy_Treant_'}
-    @{f = 'Toby'; place = 'H-6 2738 224 1193: Toby_Junior (Aerocuda) pcd315cc9ade95df8, alone'; a = '2736.7,225.0,1197.9'; b = '2740.7,225.0,1201.9'; names = 'Enemy_Toby_*'; counted = 'Enemy_Toby_'; env = 'TOTK_COOP_EN_TEST_SKIP=k'}
+    @{f = 'Toby'; place = 'H-6 2738 224 1193: Toby_Junior (Aerocuda) pcd315cc9ade95df8, alone'; a = '2736.7,225.0,1197.9'; b = '2740.7,225.0,1201.9'; names = 'Enemy_Toby_*'; counted = 'Enemy_Toby_'}
     @{f = 'Zonau_Robot'; place = 'G-7 1984 299 2502: two Zonau_Robot_Middle (constructs, p90760799d59e1297); both Links put 10 to 12 m +x of them, by the placed objects at 1994 to 2003 301 2494 to 2499 (on their -x side blows of the constructs pushed both Links off the -x edge near 1974 in the fifth run, 156 m down; B at 1986 2493 was struck off the -z edge in the third) [guess: the +x edge of the island is not read; the objects stop at 2003]; B 3 m +z of A, so its walk at its 60 s (4 m -x, 1.6 m -z) ends where A stood in the seventh run (from 1996.5 2494 it walked into a hole at 1991 2492 and fell 17 m)'; a = '1993.5,301.6,2497.0'; b = '1995.0,301.8,2500.0'; names = 'Enemy_Zonau_Robot_*'; counted = 'Enemy_Zonau_Robot_'; env = 'TOTK_COOP_EN_HANDOVER=0'}
     @{f = 'Zonau_Golem'; place = 'Great Sky Island 816 1670 1456: two Zonau_Golem_Junior (captain constructs, p84e5b7e44c215358)'; a = '814.7,1671.0,1448.5'; b = '818.7,1671.0,1444.5'; names = 'Enemy_Zonau_Golem_*'; counted = 'Enemy_Zonau_Golem_'}
 )
