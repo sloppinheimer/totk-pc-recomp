@@ -1297,6 +1297,16 @@ What the lead's run (`tools/coop/step4a_run.ps1`, the camp save, the built branc
 - "B's layer told actions" needs B to have run a camp Bokoblin, as every step 4a run did [read: role "o" in B's
   check.jsonl]; if not, that case says MISSING and the run is not judged on it.
 
+The lead's run on cc258c5c (2026-11-18, no `TOTK_COOP_EN_ACT*` set, `build/step4a/fixed`; the baseline kept as
+`build/step4a/fixed-997a6dc4`): **PASS** on every step 4a case, both reports, no FATAL; the dome NOT JUDGED.
+- Both games' layer told actions of Enemy_Bokoblin_Dark, Guard_Junior and Junior, and of no other enemy.
+- "Replays step 5 leaves out that had something to make: 0"; "copies given their owner's attack layer or hit-receive
+  bit: 0".
+- The checker's list as the baseline's: no difference held two seconds in either; "armed" 100 % on every judged
+  copy (6 here, 7 there); copies' error p95 0.10 to 0.11 m here, 0.09 to 0.10 m there.
+- 8 moving take-overs judged with no clip standing; no copy standing at the pause.
+So items 0 to 3 of this first round are in; removals 3 (B.34) and 4 (B.11) are next, as written above.
+
 ### 6. Widen family by family
 
 Each family: every verb on, a scripted run with the checker, the facts its actions read that a copy lacks (as the
