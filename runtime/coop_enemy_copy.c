@@ -213,6 +213,47 @@ static void slots_read(uint64_t actor, EnState *st, int learn) {
     }
 }
 
+// How fast this game moved each slot's clock, against the rate it states (EnSlot.pace), for a copy that runs the clip
+// on between two states a second apart (en_copy_phase0, no state after T). The owner's game may step a far enemy's
+// clip on some frames only (its own LOD), its stated rate staying 1: in the seventh survey's Keese run game A stated a
+// hovering Keese once a second (B's Link 40.01 m from it, 1 cm past the 40 m within which a state goes every frame,
+// A's 44.8 m), its Hover clock moving 15 units a second at rate 1, and B's copy,
+// run on at the stated rate, went 15 units ahead in each second and was written back at each state, phase p95 0.304 s
+// [read: both records and B's motion lines, "1 states taken" in each of those seconds]. Each frame's step of the clock
+// (the same command and controller, frame after frame) is averaged against the rate's step over 16 frames; a step back
+// (a loop or a restart) or one over four times the rate's (a write) is not counted. Stated after 8 such frames, and a
+// state is sent when it is first known or moves by a tenth, so a copy stated once a second has it from a command's
+// first 0.15 s, not from its next second. Replayed on that Keese's record, its copy's phase p95 over those 4 s would be
+// 0.023 s (0.067 s stated after 20 frames, 0.400 s with no state sent for it), against 0.467 s at the stated rate
+// [read: the scratch replay of A's frame lines, its states once a second as sent].
+static void slots_pace(En *e, EnState *s, double dt, uint32_t frame) {
+    int next = e->pace_frame + 1 == frame;
+    e->pace_frame = frame;
+    for (int k = 0; k < EN_SLOT_N; k++) {
+        EnSlot *o = &s->sl[k];
+        if (k >= s->nslot || !o->cmd || !(o->rate > 0) || o->cur >= EN_CTRL_N) { e->pace_cmd[k] = 0; continue; }
+        float clk = o->c[o->cur].clock, want = (float)(o->rate * dt * 30.0);
+        if (!next || o->cmd != e->pace_cmd[k] || o->cur != e->pace_cur[k] || !(dt > 0.001 && dt < 0.1)) {
+            e->pace_cmd[k] = o->cmd, e->pace_cur[k] = o->cur, e->pace_clk[k] = clk, e->pace_got[k] = e->pace_want[k] = 0, e->pace_n[k] = 0, e->pace_said[k] = 0;
+            continue;
+        }
+        float step = clk - e->pace_clk[k];
+        e->pace_clk[k] = clk;
+        if (step >= 0 && step <= 4 * want + 0.05f) {
+            e->pace_got[k] += (step - e->pace_got[k]) / 16, e->pace_want[k] += (want - e->pace_want[k]) / 16;
+            if (e->pace_n[k] < 255) e->pace_n[k]++;
+        }
+        if (e->pace_n[k] >= 8 && e->pace_want[k] > 0) {
+            float part = e->pace_got[k] / e->pace_want[k];
+            o->pace = (uint8_t)(1 + (part < 0 ? 0 : part > 1 ? 1 : part) * 254 + 0.5f);
+            if (!e->pace_said[k] || (o->pace > e->pace_said[k] ? o->pace - e->pace_said[k] : e->pace_said[k] - o->pace) > 25) {
+                e->pace_said[k] = o->pace;
+                if (!e->send_burst) e->send_burst = 1;
+            }
+        }
+    }
+}
+
 // What each equipment slot of an actor holds, as the hash of the held actor's name (0: nothing). The equipment user
 // is [comps+0x230]; its slot links are 0x18 apart from +0x20, each an actor link (+8 the reference object, whose
 // +0x40 is the actor; +0x10 the actor's id).
@@ -1993,6 +2034,7 @@ void en_copy_phase0(Cpu *c) {
             uint32_t cmds[EN_SLOT_N];
             for (int k = 0; k < EN_SLOT_N; k++) cmds[k] = s->sl[k].cmd;
             slots_read(e->actor, s, 1);
+            if (!en_test_skip('c')) slots_pace(e, s, dt, frame);
             for (int k = 0; k < s->nslot; k++) if (s->sl[k].cmd != cmds[k]) e->send_burst = 3;
             { uint32_t eq[EN_EQ_N]; equip_read(e->actor, eq, 1); if (memcmp(eq, s->eq, sizeof eq)) e->send_burst = 3; memcpy(s->eq, eq, sizeof eq); }
             { uint32_t att[EN_EQ_N]; uint8_t eqs[EN_EQ_N]; equip_read_more(e->actor, att, eqs, 1); if (memcmp(att, s->att, sizeof att) || memcmp(eqs, s->eqs, sizeof eqs)) e->send_burst = 3; memcpy(s->att, att, sizeof att), memcpy(s->eqs, eqs, sizeof eqs); }
@@ -2191,6 +2233,7 @@ void en_copy_phase0(Cpu *c) {
         }
         int hold = 0, jump = tele[id] != tele_was[id];
         uint32_t stood = 0;   // slots whose clock the owner's game held still between its two newest states
+        int run_on = 0;       // no state after T: the clocks run on from the newest at the pace its owner's game ran them (slots_pace)
         float pos[3], quat[4];
         const EnState *sl = a ? a : b;
         double ahead = 0;
@@ -2205,7 +2248,7 @@ void en_copy_phase0(Cpu *c) {
             double gap = (double)(T[id] - a->s.ns) / 1e9;
             float sp2 = a->s.vel[0] * a->s.vel[0] + a->s.vel[1] * a->s.vel[1] + a->s.vel[2] * a->s.vel[2];
             ahead = gap < 0 ? 0 : gap < 2.5 ? gap : 2.5;   // (a standing enemy is stated once a second: its clips run on between)
-            hold = !b && gap > 0.25 && sp2 > 0.01f, jump |= b != NULL;
+            hold = !b && gap > 0.25 && sp2 > 0.01f, jump |= b != NULL, run_on = 1;
             if (hold) e->st_held++, ahead = 0;
             // A clip its owner's game held still between its two newest states is not run on here: the owner's game
             // may stop a far enemy's clip (its own LOD) while the slot's stated rate stays 1. In PLAN step 6.1's
@@ -2244,9 +2287,15 @@ void en_copy_phase0(Cpu *c) {
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];
             // each controller's clock at T: the stated one plus the rate times the time since (30ths of a second)
-            // (not for a clip its owner's game held still: see the branch above)
+            // (not for a clip its owner's game held still: see the branch above; run on past the newest state, at the
+            // pace its owner's game moved it, slots_pace)
+            double rate = sl->sl[k].rate;
+            if (run_on && sl->sl[k].pace) {
+                rate *= (sl->sl[k].pace - 1) / 254.0;
+                if (!k) e->st_paced++, e->st_pace = sl->sl[k].pace;
+            }
             if (!(k < 32 && stood >> k & 1))
-                for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += (float)(sl->sl[k].rate * ahead * 30.0);
+                for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += (float)(rate * ahead * 30.0);
         }
         m->show_on = 1;
         atomic_store_explicit(&m->seq, s0 + 2, memory_order_release);
@@ -2362,10 +2411,10 @@ void en_copy_phase0(Cpu *c) {
                    quat[0], quat[1], quat[2], quat[3], cmd[0] ? cmd : "-", clock, en_hp_of(e->actor), pos[0], pos[1], pos[2]);
         }
         if (rec) {
-            rt_log("coop: en: motion: %016llx %s: delay %.0f ms, %u states taken (the longest gap between two %u ms, between two passes reading them %u ms; %u frames past the newest with a clip its owner's game held still), %u frames held; %u plays, %u clocks written, %u rates bent, %u frames not at the pose asked",
-                   (unsigned long long)e->id.a, e->name, (double)delay[id] / 1e6, e->st_used, e->st_gap_ms, e->st_pass_ms, e->st_stood, e->st_held, atomic_exchange(&m->n_play, 0), atomic_exchange(&m->n_hard, 0),
+            rt_log("coop: en: motion: %016llx %s: delay %.0f ms, %u states taken (the longest gap between two %u ms, between two passes reading them %u ms; %u frames past the newest with a clip its owner's game held still; %u run on at a stated pace, slot 0's last %.2f of its rate), %u frames held; %u plays, %u clocks written, %u rates bent, %u frames not at the pose asked",
+                   (unsigned long long)e->id.a, e->name, (double)delay[id] / 1e6, e->st_used, e->st_gap_ms, e->st_pass_ms, e->st_stood, e->st_paced, e->st_pace ? (e->st_pace - 1) / 254.0 : 1.0, e->st_held, atomic_exchange(&m->n_play, 0), atomic_exchange(&m->n_hard, 0),
                    atomic_exchange(&m->n_soft, 0), atomic_exchange(&m->n_off, 0));
-            e->st_used = e->st_held = e->st_stood = 0, e->st_gap_ms = e->st_pass_ms = 0;
+            e->st_used = e->st_held = e->st_stood = e->st_paced = 0, e->st_gap_ms = e->st_pass_ms = 0;
             if (coop_debug()) {   // (record, research R32 5.4: which gate held a copy's AS_update this second)
                 uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;
                 uint64_t c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, lod = comps ? coop_rd_ptr(comps + 0xb0) : 0, gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));

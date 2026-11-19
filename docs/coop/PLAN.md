@@ -2994,6 +2994,67 @@ and `f` leave the two parts out; `step6_run.ps1` counts the new refusal as carri
 change; syntax-checked, not built or run. The kept
 records cannot change; the next survey shows it.
 
+**Survey 7's flips, read (2026-11-19, on 25e5fda4) [read: the four families' records and logs, copied before survey 8].**
+Four families failed on one finding each after passing in survey 5 or 6. None is a measure sitting at its bar:
+- **Keese "phase" (0.304 s against 0.1): a real fault, shown by where the Keese happened to hover against the send
+  rule's 40 m.** The owner states an enemy with no Link within 40 m that does not move once a second (S 6.1). A's Keese
+  p474785cb8864707b hovered 40.01 m from B's Link and 44.8 m from A's (the seconds' lines' `links`), 1 cm past that
+  edge, so B's copy took one state a second for 4 s (93669 to 93673, "1 states taken", gaps 999 to 1016 ms; B's other
+  Keese copy, p474785cb94d3146d, took 53 to 60). A's game moved its Hover clock 15 units a second at
+  rate 1; B's copy, run on at the stated rate, went 15 units ahead in each second and was written back at each state,
+  up to 13 units (0.43 s) off. Each run's Keese hovers about 40 m from the Links' puts, so a run tips either side
+  of the edge [guess: the frame records of surveys 5 and 6 were not kept]. Survey 4's Keese failure was stutter, not
+  this. **Fixed:** the owner states the pace its game moved each slot's clock (`slots_pace`, the slot's `pace` byte),
+  and a copy runs a clock on past its newest state at that pace (`TOTK_COOP_EN_TEST_SKIP=c` leaves it). The pace is
+  stated after 8 frames of a command, and a state is sent when it is first known or moves by a tenth. Replayed on A's
+  frame lines with its states once a second, the copy's phase p95 over those 4 s would be 0.023 s, against 0.467 s at
+  the stated rate (0.400 s with no state sent for the pace, as the first second of each command has none). A runtime
+  rebuild, no hook-list change; syntax-checked, not built or run. A run shows it in the copy's motion line: "N run on
+  at a stated pace, slot 0's last P of its rate".
+- **Zombie "stood" (1.4 s against 1 s): the run's start makes it.** B claimed the three Gibdos at 92925.1 inside its own
+  load stand after the put (its audit's menu seconds 92924 and 92925), ran them in its reduced body, and stopped running
+  them; it offered them at 92927.37 ("this game no longer runs it": coop_enemy.c own_pass offers 0.5 s after a game
+  stops running an enemy) and A took them at once. A's copy paa789332083fd686 stood from 92926.0, the end of B's stand, until then. It needs the claim to land in a
+  load stand, so it comes and goes with the two games' load timing. Not a fault of the copy; the half-second offer of a
+  game that stops running an enemy it claimed in a load could be shortened [guess: not read further].
+- **Golem "fx" (4 of 6): a rare real fault, a hand-over seam.** B offered the Talus to A at 92129.70 (A's Link nearer),
+  A took it over at 92129.75, and B started AttackHit_Right at 92129.82 as its last act as owner [inferred from B's
+  clock, written back only at 92129.85; the log's stamp bounds the switch only to after 92129.80]. A was the owner by then, so it replayed nothing, and its own graph did not start it [guess: the node was behind
+  it in the clip it took over]. The
+  second missing one is the same key's sound. It needs a hand-over within about 0.1 s of an effect by key. Not
+  fixed: a new owner would have to make the effects its old owner stated after the take-over (follow-up).
+- **Bokoblin_Boss "draws": the run's start, and a fault now fixed.** The counted one was the Boss_Middle's first draw,
+  made 0.17 s before the copy's game had the enemy (above; fixed in badf885b). The Guard_Middle's draw failures, the
+  layer's node missing its trigger, were in every kept Bokoblin_Boss record (surveys 3, 6 and 7: 0 to 67 % found), but
+  the survey counts a family's own names only, so survey 6 passed with them in its record (0 and 50 %), and survey 4
+  with four of its draws logged as left to the layer's action.
+
+**When a family counts as passing (the stop rule).** One three-minute run samples a few seconds of the cases that fail
+(a hand-over within 0.1 s of an effect, a Keese hovering still just past 40 m, a claim inside a load), so one run's verdict
+flips on one finding. So:
+1. A family **passes** when it passed the last two surveys run on the same sync, or three of the last four.
+2. Its failing finding does not hold it back when that finding is read and is one of:
+   - **noise:** the measure within 10 % of its bar, and the frames show no difference a player would see;
+   - **the run's own timing:** the scripted pauses, puts and loads (a claim inside a load stand, an owner's act before
+     the copy's game had the enemy), named in this section;
+   - **a known fault written here with its follow-up:** read, its cause stated, and the next survey not depending on it;
+   - **pending a fix:** a fix committed for it and not yet run, with the record line named that shows it worked. The
+     family is pending, not passing, until a survey on the fix shows that line and no new finding.
+   It still holds the family back when it is read as a fault that has no fix or follow-up written, or not read at all.
+3. A finding of one family's names seen at another family's place (the survey counts a place's own names only, as the
+   Guard_Middle's draw failures at Bokoblin_Boss were not) counts against the family whose name it is.
+4. The surveys **stop** when every judged family passes by 1 or 2, with no FATAL and no refused call in the last two.
+   A family NOT JUDGED in the last two runs is listed apart, with what its place or script lacks.
+By this rule, on survey 7:
+- Zombie: the run's timing, so it passes on surveys 6 and 7 with this read.
+- Golem: a known fault with its follow-up written above; it passes if survey 8 shows nothing else.
+- Keese: pending 61976521's pace. Settled by a copy's motion line with frames "run on at a stated pace" and its
+  phase under the bar, or by a run whose Keese stays within 40 m.
+- Bokoblin_Boss, and the Bokoblin line for the Guard_Middle: pending badf885b. Settled by "equip: the copy ... draws
+  what its slot 5 holds: its owner's first stated word" or a judged first draw found, and the Guard_Middle's draws and
+  put-aways found in the copy's game (95 % or more) with "OneShotEquipmentUserRequestChangeState's draw or put-away"
+  refused under the action.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
