@@ -165,6 +165,29 @@ static void contacts_filter(uint64_t dc) {
                     if (atomic_fetch_add(&said_d, 1) < 10) rt_log("coop: contact on the copy of %s by a followed device: taken out (the game that runs the device counts it)", coop_actor_name(a, an, sizeof an));
                     continue;
                 }
+                // Another player's object here (a placed one this game forces to that player's report, or the copy of
+                // one that player made) striking a copy: that player's game has the same blow from its own object on
+                // its own actor of the enemy, and counts it there. Kept here, the copy's lost life went to the owner as
+                // this game's player's hit: the sixth survey's Toby run, where B's Aerocuda carried a barrel in
+                // Catch_Rock, B sent the barrel as moved ("a co-op player moves Barrel" in A's log), and A's copy lost
+                // its 2 life with no blow of A's Link, the Aerocuda dying at A's 45 s before either pause [guess: that
+                // contact; no record named it, and the kept-contact line below now does]. The third run's Aerocuda
+                // died the same way by a barrel.
+                int coop_players_others_object(uint64_t a);   // coop_players.c
+                if (victim_copy && ((by && coop_players_others_object(by)) || (w && coop_players_others_object(w)))) {
+                    static _Atomic int said_o;
+                    char an[48], bn[48], wn[48];
+                    if (atomic_fetch_add(&said_o, 1) < 20) rt_log("coop: contact on the copy of %s by another player's object (%s with %s): taken out (that player's game counts it)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-");
+                    continue;
+                }
+                if (victim_copy) {   // (what a copy keeps: this game's Link's blows and its world's own things; 40 lines)
+                    void coop_contact_kept_note(uint64_t copy);
+                    coop_contact_kept_note(a);
+                    static _Atomic int said_k;
+                    char an[48], bn[48], wn[48];
+                    if (atomic_fetch_add(&said_k, 1) < 40) rt_log("coop: contact on the copy of %s kept: attacker %s (%s), striking object %s", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-",
+                                                                  ct_is_link(by) == 1 ? "this Link" : by ? "not this Link" : "none", w ? coop_actor_name(w, wn, sizeof wn) : "-");
+                }
                 if (keep != k) memmove((void *)(uintptr_t)(base + (uint64_t)keep * CONTACT_SZ), (void *)(uintptr_t)e, CONTACT_SZ);
                 keep++;
             }
@@ -172,6 +195,21 @@ static void contacts_filter(uint64_t dc) {
             return;
         }
     }
+}
+// When a contact was last kept on a copy (contacts_filter), for the hit sync's line on the life a copy lost: whether
+// that life went through a kept blow or through some other way of this game's world (a ring of 16; any thread).
+static _Atomic uint64_t kept_actor[16], kept_ns[16];
+static _Atomic uint32_t kept_w;
+void coop_contact_kept_note(uint64_t copy) {
+    for (int i = 0; i < 16; i++)
+        if (atomic_load_explicit(&kept_actor[i], memory_order_relaxed) == copy) { atomic_store_explicit(&kept_ns[i], plat_now_ns(), memory_order_relaxed); return; }
+    uint32_t i = atomic_fetch_add(&kept_w, 1) % 16;
+    atomic_store_explicit(&kept_actor[i], copy, memory_order_relaxed), atomic_store_explicit(&kept_ns[i], plat_now_ns(), memory_order_relaxed);
+}
+uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
+    for (int i = 0; i < 16; i++)
+        if (atomic_load_explicit(&kept_actor[i], memory_order_relaxed) == copy) return atomic_load_explicit(&kept_ns[i], memory_order_relaxed);
+    return 0;
 }
 void coop_hit_update(Cpu *c) {
     void coop_check_hits(uint64_t dc);   // coop_check.c: the mismatch checker's record, before any is taken out
