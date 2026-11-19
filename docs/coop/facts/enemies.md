@@ -1048,7 +1048,13 @@ state. **read**; **measured** 2026-11-15/17.
   node's TrackBoneName; ExecuteShooterPrepare's virtual +0x118, main+0x24521f8, stores it); the prepare tests its first
   character and the record keeps it at +0x50 while the projectile is held. **read**; **measured** 2026-11-17 (a record
   with no bone name left a Bokoblin's stone unheld: it fell 7.87 m in the 1.3 s between prepare and throw).
-- A cell's value is eight bytes for six value types (1, 6, 9, 0xd, 0xe, 0x14); whether any is an address is **open**.
+- A cell's value is eight bytes for six value types (1, 6, 9, 0xd, 0xe, 0x14). Type 1 is a text: +0x98 points to it,
+  and the prepare's actor create (main+0xa6d7f0, its loop over the cells up to the count) copies it through
+  main+0x187db28 **read** (Ghidra 2026-11-19). An electric Chuchu's prepare and shoot carry one, `XLinkKey` = `Attack`;
+  sent as an address of the owner's memory it crashed a copy's game (the third survey's Zombie_Boss run, game B, reading
+  A's 0x362dfd578) **seen**. The other types' values in the first three surveys' logs were numbers **seen**; whether 6,
+  9, 0xd, 0xe or 0x14 can hold an address is **open**. The sync sends a type-1 text inside the block
+  (coop_enemy_shot.c texts_inline).
 - The flight is the projectile's own physics from the launch. A rod's flame takes its launch speed and direction from
   the shoot's `Velocity`; the projectile's aim point ([proj comps+0x440]+0x100) is set to its own start and gives no
   direction. **measured** 2026-11-15/17 (two games: five flames within 3 cm at 6 and 30 frames).

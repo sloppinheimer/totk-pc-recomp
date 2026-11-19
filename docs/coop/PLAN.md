@@ -2530,6 +2530,27 @@ known, and the fix or follow-up.
      and `0bd501c0` [an estimate by this reading, not check.py's; the clips' names not read].
    - Follow-up: name those clips. Nothing to change at the bar.
 
+**The third survey's two crashes in game B (2026-11-19, on 0fb745b9), read from the kept records.** Neither came from
+the changes since e54ca0e4 that write game memory [read for each]: the clip node move (c652409e) logged no move in the
+Golem_Little game and only on a Little Construct copy in the Zombie_Boss game, its writes inside node records of its own
+slot; the frame record reads only; the spawn sync's new paths logged nothing in either game; the fort boards are a name
+left unsent. Both are older paths that this survey's places reached for the first time.
+1. **Zombie_Boss: FATAL in main+0x187db28 reading 0x362dfd578.** A shot prepare of the electric Chuchu (main+0x1bf9af8,
+   through main+0x9d5608 to the actor create main+0xa6d7f0, which copies each text cell's text) [read]. Its request
+   block's cell 1, `XLinkKey` type 1, points at +0x98 to the text `Attack` in A's heap, and A's log names that address
+   a FOREIGN ADDRESS; B's copy was given it as it was [read: both logs]. No Chuchu shot in the earlier surveys [seen].
+   **Fixed:** the owner puts a text cell's text in the block's unused cells and points the cell there (coop_enemy_shot.c
+   texts_inline); a copy given a text cell that still points out of the block makes no call and logs it.
+2. **Golem_Little: FATAL in main+0x1920 reading 0x1f.** The node tick called itself at main+0x1dd8 with node 36 of
+   its graph's list null [read: the bytes at lr]. 0.2 s before, right after the survey's travel made the Little
+   Constructs, B asked verb 8 with force of the copy 1d085c660 (its owner's), took the Golem_Littles over and let them
+   think again, and its brain hold turned a verb away; the crash came in the first frames of B running them [read: the
+   log]. The same function and read as B.37's crash after a forced verb on a new Yiga, which brain_hold guards by a
+   started graph; that test passes from the first frame here (every switch-off saved a queue count of 1) [inferred].
+   **Guarded:** nothing is asked of an actor's brain in its first 30 frames (brain_hold; `TOTK_COOP_EN_TEST_SKIP=y`
+   leaves it out). That the forced verb caused the crash is not proven: a crash again in main+0x1920 with this gate in
+   would point at the take-over's switch back (its four writes) on a graph that never ran.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
@@ -2538,8 +2559,8 @@ known, and the fix or follow-up.
     this showed as a take-over's late first attack. It is not the take-over: the new owner told its action at once,
     and the new copy's clip ran at its owner's clock.
   - The checker now leaves out a copy's clip that began before its game stood, for its arming and for its blows on a
-    Link, and lists what it left out. The fix in the game would move the clip nodes' times with the clock; it is not
-    written.
+    Link, and lists what it left out. The clip nodes' times now move with the clock (c652409e, `nodes_follow`); not
+    run yet.
   - A player sees it. In the third step 4a run B's material strip stood its world for 2 s, and a Bokoblin Junior
     copy's swing struck B's Link 1 s after its owner's swing had ended.
 - **Owner changes mid-fight.** Four in one short fight (B.39). A copy that becomes the owner starts its brain in the

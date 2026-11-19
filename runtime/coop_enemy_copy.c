@@ -470,6 +470,18 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
     // before ran a node of a graph that was not there: the game died in the node's tick (main+0x1920, reading 0x1f),
     // twice in a play session, each time right after this call on a new Yiga (2026-11-17). The graph is looked at
     // again here, so an actor that was slow to start is held once it has.
+    // Nor of one in its first 30 frames: the test of a started graph (its interrupt graph's queue count or bit word) passes
+    // from an actor's first frame on some kinds (every switch-off saved a queue count of 1), and in the third survey's
+    // Golem_Little run game B asked verb 8 with force of a Little Construct copy 0.02 s after the travel that made it,
+    // took it over, and died 0.2 s later in the same node tick, main+0x1920 reading 0x1f (its node 36, read from main+0x1dd8,
+    // was null) [read: the FATAL and the log; that the forced verb caused it is the B.37 reading, not proven here].
+    // TOTK_COOP_EN_TEST_SKIP=y: not.
+    if (!en_test_skip('y') && coop_sess_frame_no() - m->born_frame < 30) {
+        static _Atomic int said;
+        char nm[48];
+        if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: brain: %s %llx (%s) is %u frames old: its brain is asked nothing yet", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, when, coop_sess_frame_no() - m->born_frame);
+        return;
+    }
     if (!m->graph_started) {
         uint64_t ctrl, inst = inline_inst(actor, &ctrl);
         uint32_t q = 0;

@@ -132,6 +132,63 @@ static int cells_at(const uint8_t *q, uint64_t q_addr, int kind) {
     return cp == q_addr + (uint64_t)hdr + 0x18 && cnt >= 0 && cnt <= 32 ? hdr + 0x18 : 0;
 }
 
+// A text cell: type 1, whose value at +0x98 points to its text. The actor create of a prepare copies that text
+// (main+0xa6d7f0, the create's parameter loop over the block's cells up to their count, calls main+0x187db28, which
+// copies the text the cell points to) [read, Ghidra 2026-11-19]. The pointer is into the owner's memory: an electric
+// Chuchu's prepare names its XLinkKey ('Attack') so, and in the third survey's Zombie_Boss run game B's copy was given
+// A's address of the text and crashed reading it (FATAL in main+0x187db28 at A's 0x362dfd578, which A's log named a
+// FOREIGN ADDRESS of cell 1 'XLinkKey' type 1 at +0x98). So the owner puts each such text in the block, in the cells
+// past the count, which the create does not read, one text a cell at its +0x18 (the copy's rebuild writes +8 to +0x14
+// of every cell), and points the cell there; the copy's rebuilt block then points into itself like every other pointer
+// into the block. Of the cells the survey logged, only these held an address; the
+// other foreign words were numbers (type 3 floats, type 4) or past the cells [seen: every FOREIGN ADDRESS line of the
+// first three surveys].
+#define TEXT_CELL 1
+#define TEXT_SZ 0x40
+static int in_image(uint64_t v) { return v >= MOD_MAIN_BASE && v < MOD_MAIN_BASE + 0x8000000ull; }
+// The owner: each text cell's text moved into the block (h->q, this game's copy of it). 0 when a text did not fit (logged).
+static int texts_inline(Shot *h, int co, int cnt, const char *who) {
+    int next = cnt, ok = 1;   // (the next free cell)
+    for (int k = 0; k < cnt; k++) {
+        uint8_t *cell = h->q + co + k * 0xc8;
+        uint32_t type = 0;
+        uint64_t vp = 0;
+        memcpy(&type, cell, 4), memcpy(&vp, cell + 0x98, 8);
+        if (type != TEXT_CELL || !vp || (vp >= h->q_addr && vp < h->q_addr + Q_SZ) || in_image(vp)) continue;
+        char t[TEXT_SZ] = "";
+        int n = 0;
+        while (n < TEXT_SZ - 1 && coop_rd(vp + (uint64_t)n, &t[n], 1) && t[n]) n++;
+        t[n] = 0;
+        if (next >= 32) {
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 10) rt_log("coop: en: shot: a request block of %s has no room for cell %d's text: its copies make no such call", who, k);
+            ok = 0;
+            continue;
+        }
+        int at = co + next++ * 0xc8 + 0x18;
+        memcpy(h->q + at, t, (size_t)n + 1);
+        vp = h->q_addr + (uint64_t)at;
+        memcpy(cell + 0x98, &vp, 8);
+        static _Atomic int said_t;
+        if (atomic_fetch_add(&said_t, 1) < 10) rt_log("coop: en: shot: a request block of %s: cell %d's text '%s' goes with it", who, k, t);
+    }
+    return ok;
+}
+// The copy: no text cell of the rebuilt block (q, standing at here) points outside it or the game's image. -1 when all
+// is well, else the first cell that does.
+static int texts_foreign(const uint8_t *q, uint64_t here, int co) {
+    int32_t cnt = 0;
+    if (!co) return -1;
+    memcpy(&cnt, q + co - 8, 4);
+    for (int k = 0; k < cnt && k < 32; k++) {
+        uint32_t type = 0;
+        uint64_t vp = 0;
+        memcpy(&type, q + co + k * 0xc8, 4), memcpy(&vp, q + co + k * 0xc8 + 0x98, 8);
+        if (type == TEXT_CELL && vp && !(vp >= here && vp < here + Q_SZ) && !in_image(vp)) return k;
+    }
+    return -1;
+}
+
 // The net for the mistake of the track bone's name: any other word of a captured block that is an address of this
 // game's memory (not into the block, not into the game's image) reaches a copy's game as it is, where it names
 // something else. Six of the cells' value types (1, 6, 9, 0xd, 0xe, 0x14) hold eight bytes that may be such an
@@ -321,6 +378,7 @@ void en_shot_phase0(void) {
                     memcpy(&tp, cell + 8, 8), memcpy(&cap, cell + 0x10, 4);
                     if (tp == h->q_addr + (uint64_t)co + (uint64_t)k * 0xc8 + 0x14 && cap == 0x80) memset(cell + 8, 0, 12);
                 }
+                if (co && !en_test_skip('x')) texts_inline(h, co, cnt, en_tab[ei].name);   // (TOTK_COOP_EN_TEST_SKIP=x: not)
                 foreign_note(h, co, en_tab[ei].name);
                 // the block with its runs of zeros squeezed: (count of zeros u16, count of bytes u16, the bytes) ...
                 int n = 0, at = 0, ok = 1;
@@ -425,6 +483,18 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     uint32_t cap = 0x80;
                     memcpy(&tp, cell + 8, 8);
                     if (!tp) tp = here + (uint64_t)co + (uint64_t)k * 0xc8 + 0x14, memcpy(cell + 8, &tp, 8), memcpy(cell + 0x10, &cap, 4);
+                }
+                {   // (a text cell still pointing into the owner's memory: the call is not made; texts_inline)
+                    int bad = texts_foreign(q, here, co);
+                    if (bad >= 0) {
+                        static _Atomic int said;
+                        if (atomic_fetch_add(&said, 1) < 10)
+                            rt_log("coop: en: shot: the copy %llx's %s of %08x/%d: cell %d's text points into its owner's memory: not made", (unsigned long long)actor,
+                                   h->kind == 2 ? "shoot" : "prepare", h->key, h->idx, bad);
+                        atomic_fetch_add(&n_miss, 1);
+                        atomic_store(&h->state, 0);
+                        continue;
+                    }
                 }
                 memcpy(va, h->va, 12), memcpy(vb, h->vb, 12);
                 uint64_t x[31], sp = c->sp, pc = c->pc;
