@@ -102,6 +102,7 @@ from collections import defaultdict
 TARGET = dict(lag_ms=200, err_p95=0.3, stutter=1.5, cmd_share=0.95, phase_p95=0.1, arm_found=0.95, arm_extra=0.05,
               fx_found=0.95, fx_extra=0.05)
 MATCH_S = 0.8   # an event of the other game counts as the same one when it comes this long after (or 0.3 s before)
+NODE_DP = 0x25260ac   # where OneShotEquipmentUserRequestChangeState's draw or put-away call returns (its lifted call)
 CARRY_S = 0.1   # a copy's armed frames this soon after an armed frame left out for a stand belong to that window
 APPEAR_S = (1.05, 0.5)   # a draw or put-away from this long before to this long after a game's first second's line
 # of the enemy (every enemy within 120 m) is its own at the actor's load, not judged (PLAN step 6.1): the second's
@@ -1142,7 +1143,14 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
 
     def appearing(g, e):
         f = listed[g].get(e['a'])
-        return f is not None and e['w'] in 'dp' and -APPEAR_S[0] <= e['t'] - f <= APPEAR_S[1]
+        if f is not None and e['w'] in 'dp' and -APPEAR_S[0] <= e['t'] - f <= APPEAR_S[1]:
+            return True
+        # (nor a draw or put-away made inside other code, not the AI's own node nor the sync's replay: a record from
+        # 2026-11-19 on says where the call came from. In PLAN step 6.1's cliff run a lookout's owner dropped its horn
+        # and the drop put the slot away (a "p" from elsewhere, no Sheathed told); its copy follows a drop by letting go,
+        # the sync's, and makes no such call)
+        fr = e.get('from')
+        return e['w'] in 'dp' and fr is not None and e.get('src') != 'sync' and int(fr, 16) != NODE_DP
 
     def near(g, i, t):   # the game shows that enemy within 40 m about then
         tss = shown[g].get(i)
@@ -1234,7 +1242,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     dp = judge('dp', ('', 'draws and put-aways', 'drew or put away', 'd a draw, p a put-away, of that slot'))
     print(f"  judged: {dp['d'][0]} draws and {dp['p'][0]} put-aways by an owner, {dp['d'][1]} and {dp['p'][1]} in the copy's game too"
           f"; {at_load[0]} left out, made at the enemy's load in that game (from {APPEAR_S[0]} s before to {APPEAR_S[1]} s after"
-          f" its first second's line there)")
+          f" its first second's line there) or by other code than the AI's node (\"from\" not main+{NODE_DP:#x})")
 
     # An enemy's blow on a Link is decided in that Link's own game (from what it shows; a stand-in takes no enemy
     # contact), so it is in one game only by design: there it must come while the enemy's owner had an attack armed

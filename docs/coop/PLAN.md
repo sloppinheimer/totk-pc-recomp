@@ -1714,6 +1714,47 @@ held two seconds), no FATAL; B's pause NOT JUDGED ("B ran no enemy when it pause
 2b1d8ef5). The gate-C drive acted (27,716 calcs driven through the 0xc4 pause mask in 673 clip lines), the worst
 stutter 0.92x. The Middle was judged both ways. `west` passes; `cliff`, `plateau` and `tower` are next.
 
+The lead's run at `cliff` on d0a15a19 (2026-11-19; records in `build/step6/cliff`): every case ok, the audit without a
+mismatch, no FATAL; both Guard_Junior_Cliff judged both ways (p15dc error p95 0.03 m or under, stutter 0.74x or under,
+armed 100 %). The checker FAILs on three. Read from the records (2026-11-19):
+1. **The lookout pb62de's put-away "missing" in A's copy (draws and put-aways 50 %): not the action, and not B.11.**
+   - The lookouts stood on the Golem fort, which woke and lifted them (the lookout from y 148 to 153 in 1 s).
+   - B ran the lookout: Discover, Drawn, UseTool told; A's copy drew the horn by its own action ("src":"act", 0.1 s
+     after its owner).
+   - At 45855.9, mid-UseHorn, B's lookout let go of its horn ("loot: ... lets go of its BokoblinPipe (slot 5): a
+     loose object"), and B destroyed it. 0.2 s later B recorded a put-away of slot 5. No Sheathed was told, and none
+     ran in A.
+   - A's copy followed the drop as the sync does: it deleted its own horn ("lets go of its BokoblinPipe ... its
+     owner's enemy holds nothing there"). It had nothing left to put away, so the owner's "p5" had no match [read].
+   - [guess: the put-away is part of the drop's own code, not of a Sheathed action.]
+   **Changed:** the "d" and "p" events record where the call came from ("from", main+ offset: the ChangeState node's
+   is main+0x25260ac, read in the lifted code). check.py judges only the AI node's calls and the sync's replay; any
+   other caller is left out and counted with the load-time ones. Tried on these records with the "from"s planted
+   (the drop's p from elsewhere, the draws from the node): the 50 % goes and the draw stays judged; as recorded
+   (no "from") nothing changes. The next run's "from" of that p settles the guess. B.11 stays out for Guard_Junior:
+   its draw came from its own action here as in step 5.
+2. **"equip" (Guard_Junior_Cliff p15dc, slot 0, 2 s from 45865): a let-go at the hand-over, cause not settled.**
+   - At A's pause (45864.0) A's copy, just made one, let go of its sword at once ("its owner's enemy holds nothing
+     there"). A second later it was given one again (0.53 s), as B's enemy held all along (B's records: slot 0
+     Weapon_Sword_103 every second).
+   - No "slot differs" line came first, so the three-look compare did not ask it. That leaves a drop message
+     (ENM_EQUIP) from B; what sent it is not in the logs.
+   **Changed:** the copy's game logs each drop or throw message it takes ("player N says its enemy let go of what it
+   held in slot k") and each let-go the compare asks ("after N looks"), so the next run names the path.
+3. **Four Enemy_Golem_*_Arm_* "missing" in B for 92 s: the Golem family, a step 6 follow-up.**
+   - B made the Golem fort's four arm parts at its load: "spawn sync: Enemy_Golem_Upper_Arm_R 84261848 made here at
+     -108.7 140.8 802.0: sent to the others", one per arm.
+   - A made its own on that SPAWN ("made in player 2 game: requested here").
+   - A's records list them all run long (role "r": its own, not synced, run by no one here). B's records never list
+     them [read].
+   - So the arms are in the enemy sync's kinds in A, where they are free actors the spawn sync made, and not in B,
+     where they are the Golem's own parts [guess: B's held parts are not cells of the enemy sync; not read].
+   - **The follow-up (the Golem family):**
+     - how a Golem's parts are made and held: its ActorHolder, and whether a copy's Golem makes its own (a made actor
+       is blocked on a copy);
+     - whether A's spawn-sync arms are attached to A's Golem or stand free at its place;
+     - and so whether the checker should judge parts as their own enemies.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

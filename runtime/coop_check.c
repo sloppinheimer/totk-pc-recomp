@@ -41,6 +41,7 @@
 #include "coop_net.h"
 #include "coop_sess.h"
 #include "coop_world_int.h"
+#include "layout.h"
 #include "host.h"
 #include "platform/platform.h"
 
@@ -243,7 +244,10 @@ void coop_check_emit(Cpu *c, int sound) {
 // equipment user's calc), by a copy's action (under coop_enemy_act.c's mark), or by the enemy sync's replay
 // (coop_enemy_copy.c, coop_check_by_sync set). Recorded as an event, "d" or "p" with the slot as its key and who made
 // it ("src": act, sync, or empty), since the slot's state byte the call writes holds only for a moment and the
-// second's line seldom sees it (PLAN.md step 5 item 8).
+// second's line seldom sees it (PLAN.md step 5 item 8). "from" is where the call returns to (main+ offset, 0 outside
+// main): main+0x25260ac is OneShotEquipmentUserRequestChangeState's call (the lifted node), the AI's own draw or
+// put-away; other code calls it too, as a part of something else (PLAN.md step 6.1's cliff run: a lookout's drop of its
+// horn in its owner's game came with a put-away of that slot, which its copy, whose drop is the sync's, never makes).
 __thread int coop_check_by_sync;
 void coop_check_equip(Cpu *c) {
     extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c
@@ -253,7 +257,9 @@ void coop_check_equip(Cpu *c) {
     if (a <= 0x10000 || !en_cell_of(a) || !any_ident(a, id, sizeof id)) return;
     Ev *e = ev_take();
     if (!e) return;
-    e->kind = (c->x[2] & 3) == 1 ? 'd' : 'p', e->cls = 0, e->shot = 0, e->aid = 0;
+    e->kind = (c->x[2] & 3) == 1 ? 'd' : 'p', e->cls = 0, e->shot = 0;
+    uint64_t lr = c->x[30];   // (the hook runs at the function's entry: x30 is its caller's return)
+    e->aid = lr >= MOD_MAIN_BASE && lr - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(lr - MOD_MAIN_BASE) : 0;
     memcpy(e->a, id, sizeof id);
     snprintf(e->key, sizeof e->key, "%u", (unsigned)(c->x[1] & 0xffffffffu));
     snprintf(e->b, sizeof e->b, "%s", tl_act_actor == a ? "act" : coop_check_by_sync ? "sync" : "");
@@ -314,7 +320,7 @@ static void ev_flush(FILE *f) {
         }
         fprintf(f, "{\"k\":\"e\",\"t\":%.6f,\"w\":\"%c\",\"a\":\"%s\"", e->ns / 1e9, e->kind, e->a);
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u}\n", e->b, e->cls, e->aid, e->shot);
-        else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\"}\n", e->b);
+        else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
         atomic_store_explicit(&e->ready, 0, memory_order_release);
     }

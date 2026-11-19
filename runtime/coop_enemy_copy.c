@@ -153,6 +153,10 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
                         atomic_store_explicit(&cm->throw_due, 1, memory_order_release);
                 }
                 else atomic_fetch_or(&cm->eq_drop, (uint8_t)(1u << q->slot));
+                // (which path asked a copy to let go: this message, or the compare below; PLAN.md step 6.1's cliff run
+                // had a copy let go of its sword at a hand-over while its new owner held one, and the log did not say)
+                static _Atomic int said;
+                if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: equip: %s %016llx: player %u says its enemy %s slot %u", en_tab[i].name, (unsigned long long)en_tab[i].id.a, (unsigned)m->from, q->thrown ? "threw what it held in" : "let go of what it held in", q->slot);
             }
         return 1;
     }
@@ -1945,7 +1949,11 @@ void en_copy_phase0(Cpu *c) {
                     // (another thing than its owner's in the slot is let go of as well: a swap was never made good, since
                     // neither "holds and the owner does not" nor "holds nothing" fitted)
                     for (int k = 0; k < EN_EQ_N; k++) if (eq[k] && eq[k] != sl->eq[k]) drop |= (uint8_t)(1u << k);
-                    if (drop) atomic_store(&m->eq_drop, drop);
+                    if (drop) {
+                        atomic_store(&m->eq_drop, drop);
+                        static _Atomic int said;
+                        if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: equip: %s %016llx: slots %02x held otherwise than its owner's after %u looks%s: let go", e->name, (unsigned long long)e->id.a, drop, e->eq_off, picked ? " (a pick-up told)" : "");
+                    }
                     for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], !eq[k] && sl->eq[k] ? sl->eq[k] : 0);
                 }
             } else {
