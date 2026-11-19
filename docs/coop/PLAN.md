@@ -1575,8 +1575,11 @@ records (2026-11-19), and what is done:
    `coop_players.c` then "emptied" the stand-in of it every 6 ticks and deleted it as its old item ("proxy: its old
    Weapon_Sword_103, still in its gear, is deleted"), twice [read: B's log lines 6990 to 8230]. Fixed: every read of
    a stand-in's gear rows (`gear_row_actor`) takes a row's actor only by the game's own test of an actor link
-   (main+0x1b2f20, read in Ghidra: the link's id equals its reference object's, and the actor is not going away).
-   The enemy side's `equip_held` already compares an id and is left as it is.
+   (main+0x1b2f20, read in Ghidra: the link's id equals its reference object's, and the actor is not going away),
+   and so does `coop_eq_row_ref` (coop_life.c's contraption veto and coop_world.c's contact handle read rows through
+   it). The enemy side's `equip_held` already compares an id and is left as it is. This game's own Link's rows
+   (`read_my_gear`) take the same test; a row read between the game's two writes of a link would read as empty for
+   that tick, as any unlocked read could before [inferred: not seen].
 3. **"missing" (Junior p7416c0bb5e3936ba, 2 s in A only).** A death: B ran it, and its actor went within 0.2 s of
    B's last once-a-second record of it, which still read phase 3 (0x8307). A's copy never took a stated phase over 3
    (no "given the signal (its owner's death is in phase" line in A), so it waited at phase 3 until B's DEATH_END, got the signal then (`death_signal_due`), and took over 2 s more to go. It
@@ -1594,8 +1597,10 @@ records (2026-11-19), and what is done:
 5. **"draws the owner had not 100 %" (Moblin pb52e6756db02289c).** Not the B.11 replay: both games logged its slot-4
    draw with `src` empty (neither an action nor a replay), each at the moment its own Link came and the actor
    appeared there (A at 41671.5, B at 41675.8). It is each game's own draw at the actor's load. Fixed in check.py: a
-   draw or put-away within 0.5 s of a game's first record of that enemy is left out and counted (`APPEAR_S`). On the
-   step 4a records nothing changes (still PASS, 0 left out); on these, that finding alone goes.
+   draw or put-away from 1.05 s before to 0.5 s after a game's first second's line of that enemy (every enemy within
+   120 m) is left out and counted, with the other game's event it matches (`APPEAR_S`). Not the first per-frame line,
+   which lists only enemies within 40 m and would also take one that walks in and draws (the review's catch). On the
+   step 4a, play1 and play6 records nothing changes (0 left out); on these, that finding alone goes.
 6. **The sync audit's link-gear (player 1's slot 0 "-", its stand-in in B holding Weapon_Sword_168, 2 snapshots).**
    Player 1's sword broke. The stand-in code lets an old item stay in hand up to 1 s (60 ticks, `old_items_tick`)
    before it deletes it, and checks every 6 ticks; with the deletion's own frames, about 1.5 s [read: B's lines 6990

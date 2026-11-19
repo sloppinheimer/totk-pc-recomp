@@ -3943,9 +3943,11 @@ static uint64_t eq_item(uint64_t eq, int kind) {
 }
 // The reference object of an actor's EquipmentUser row (0 the weapon), or 0 (coop_world.c: a stand-in's sword's
 // handle in a contact it sends on).
+// A row that holds no actor by the game's test of a link (gear_row_actor) gives 0, as eq_item does: a row left on a
+// deleted actor would name another actor made at its address (coop_life.c's veto would keep that one off a contraption).
 uint64_t coop_eq_row_ref(uint64_t actor, int row) {
     uint64_t eq = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230);
-    return eq && row >= 0 && row < 24 ? coop_rd_ptr(eq + GEAR_TABLE + 0x18 * (uint64_t)row) : 0;
+    return eq && row >= 0 && row < 24 && gear_row_actor(eq, row) ? coop_rd_ptr(eq + GEAR_TABLE + 0x18 * (uint64_t)row) : 0;
 }
 // The weapon an actor's EquipmentUser holds, or 0: an item of the weapon kind (eq_item) in an alive actor state (2 to
 // 6; whether a stand-in's held weapon runs its own calc, which coop_world_live_now goes by, is not known). Row 0's actor alone is not enough: once the slot was emptied it still pointed at the actor it had held, and
