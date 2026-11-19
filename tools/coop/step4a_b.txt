@@ -9,6 +9,11 @@
 #         Earthwake burst 0.1 s inside it and went unjudged in the -Broken run
 #   14.5  run straight back for 2 s, past A on its right, to some 3.5 m behind it; 17 a tap forward turns this Link to
 #         face the camp again, the camera behind it: A's Earthwake at its 23 s (this game's 17 to 20) is in view
+#   21    run forward 6 s, toward the camp behind A (which runs in at its 28 s for 9 s), to be within 40 m of the
+#         enemies at A's pause (its 40 s, this game's 34 to 37): the checker judges a copy standing while its owner's
+#         game stands only near this game's Link (PLAN 4a item 8). 40: run straight back 6 s, 46.5 a tap forward to
+#         face the camp again, as at 14.5 and 17. Not yet run: where this Link stands then, how near the enemies come,
+#         and whether it stands near its first spot at 104 s
 #   104   the camera tilted down for 0.4 s (half of the second run's 0.8 s, whose arrow struck 2.5 m off: its electric
 #         field struck this Link and a fairy revived it). In the third runs these arrows struck 45 m off. -Broken takes
 #         the dome as a made object within 20 m (TOTK_COOP_TEST_DOME_SENT, coop_players.c prop_fn)
@@ -37,6 +42,9 @@
 @11000 Y 2000
 @14500 LSTICK 0 -32767 2000
 @17000 LSTICK 0 32767 150
+@21000 LSTICK 0 32767 6000
+@40000 LSTICK 0 -32767 6000
+@46500 LSTICK 0 32767 150
 @104000 RSTICK 0 -20000 400
 @105000 ZR 4500
 @105600 UP 3000

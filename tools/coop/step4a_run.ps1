@@ -41,7 +41,7 @@ $cases = @(
     @{n = "player 1's Earthwake on its stand-in"; fixed = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = "player 2's Earthwake on its stand-in"; fixed = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = "the Earthwake's glow set on each stand-in (the pictures say whether it shows)"; fixed = @("A:earthwake: slot \d+: XLink action 'DotonCharge' set on its stand-in .*effect user [0-9a-f]+ set", "B:earthwake: slot \d+: XLink action 'DotonCharge' set on its stand-in .*effect user [0-9a-f]+ set")},
-    @{n = 'a pause while an enemy is knocked down'; want = @('A:this Link is paused', 'A:not offered yet \(this game no longer runs it\): ragdoll state')},
+    @{n = 'a pause while an enemy is knocked down: A offers its enemies as its world stands, B takes them'; want = @('A:this Link is paused', "A:offered \(this game's world stands\)", 'A:became a copy with .*ragdoll state [123]$', 'B:taken over by this game \(its owner offered it and this game runs it\)')},
     @{n = "a Farosh-horn arrow in the rain"; want = @('B:my arrow \d+ is fused with Item_Enemy_213')},
     @{n = 'the host far away and back'; want = @('A:test: travel: this Link put at', 'A:test: travel back: this Link put back at', "B:weather back to this game's forecast")}
 )
@@ -63,13 +63,16 @@ if ($domed) { "  ok   the shock dome formed in B$(if (-not $domeNear) { ' (over 
 # (the travel must have held: the test puts the Link again while the game undoes it, coop_notices.c travel_keep)
 $undone = Select-String -Path $logs.A -Pattern 'test: travel( back)?: this Link is still at .* given up' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($undone) { $ok = $false; "  MISSING the host far away: $($undone.Line.Trim())" }
-# (the hold's line is the pause's only before the travel: far away, this game may stop running a fallen enemy too)
-$hold = Select-String -Path $logs.A -Pattern 'not offered yet \(this game no longer runs it\): ragdoll state' -ErrorAction SilentlyContinue | Select-Object -First 1
+# (the pause's offer and its ragdoll hand-over come before the travel, which loads the far place, and after A's second
+# Earthwake, the one cast in the camp: what knocked the enemy down. PLAN 4a item 8)
+$stand = Select-String -Path $logs.A -Pattern "offered \(this game's world stands\)" -ErrorAction SilentlyContinue | Select-Object -First 1
+$fell = Select-String -Path $logs.A -Pattern 'became a copy with .*ragdoll state [123]$' -ErrorAction SilentlyContinue | Select-Object -First 1
 $away = Select-String -Path $logs.A -Pattern 'test: travel: this Link put at' -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($hold -and $away -and $hold.LineNumber -gt $away.LineNumber) { $ok = $false; "  MISSING the hold during the pause: its first line comes after the travel (A line $($hold.LineNumber))" }
-# (... and after A's second Earthwake, the one cast in the camp: what knocked the enemy down)
+foreach ($x in @(@{l = $stand; n = "the pause's offer"}, @{l = $fell; n = 'the knocked-down enemy handed over'})) {
+    if ($x.l -and $away -and $x.l.LineNumber -gt $away.LineNumber) { $ok = $false; "  MISSING $($x.n) during the pause: its first line comes after the travel (A line $($x.l.LineNumber))" }
+}
 $bursts = @(Select-String -Path $logs.A -Pattern "earthwake: this Link's burst" -ErrorAction SilentlyContinue)
-if (-not $Broken -and $hold -and ($bursts.Count -lt 2 -or $hold.LineNumber -lt $bursts[1].LineNumber)) { $ok = $false; "  MISSING the knock-down by the camp's Earthwake: A has $($bursts.Count) burst(s), the hold at A line $($hold.LineNumber)" }
+if (-not $Broken -and $fell -and ($bursts.Count -lt 2 -or $fell.LineNumber -lt $bursts[1].LineNumber)) { $ok = $false; "  MISSING the knock-down by the camp's Earthwake: A has $($bursts.Count) burst(s), the hand-over at A line $($fell.LineNumber)" }
 # (which material each of B's arrows took: the camp save's first in the list is not known, step4a_b.txt)
 if (Test-Path $logs.B) {
     $fused = @(Select-String -Path $logs.B -Pattern 'my arrow \d+ is fused with (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
@@ -93,6 +96,11 @@ if ($Broken) {
 } else {
     "  audit: rc $audit_rc ($($audit | Select-Object -Last 1))"
     "  checker: rc $check_rc"
+    # (the pause's limit: a copy B showed standing over 1 s within 40 m of B's Link while A stood is a FAIL of the
+    # checker's; its lines are shown here, the counted ones without brackets)
+    $frozen = @($check | Select-String -Pattern '^  \(?stood ' | ForEach-Object { $_.Line })
+    "  copies standing while their owner's game stood: $(if ($frozen) { '' } else { 'none over 1 s' })"
+    $frozen | ForEach-Object { "    $_" }
     if ($audit_rc -ne 0 -or $check_rc -ne 0) { $ok = $false }
 }
 

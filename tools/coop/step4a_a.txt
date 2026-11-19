@@ -13,8 +13,10 @@
 #         first Earthwake 14.5 s before, the run 9 s from 5 s after it, the pause 2.5 s after Y. In the second run, with
 #         the first Earthwake 12 m nearer the camp and a 6 s run, this one was broken off before its burst and nothing
 #         fell.
-#   40    the inventory opened for 2.5 s while they lie: this game stops running them mid-ragdoll, and the "no longer
-#         runs it" offer must wait (PLAN 4a item 7; within 3.5 s this game runs them again before any offer)
+#   40    the inventory opened for 2.5 s while they lie: this game's world stands, and 0.75 s on it offers every enemy
+#         it runs, the fallen one too (PLAN 4a item 8, coop_enemy.c STAND_OFFER_MS). B, which ran into the camp after
+#         this game (step4a_b.txt, 21 s), takes them; the checker fails a copy B shows standing over 1 s within 40 m of
+#         B's Link
 #   44    run back out for 15 s
 #   125   (TOTK_COOP_TEST_TRAVEL) put on the Great Sky Island by Ukouh Shrine, about 1500 m away: the host far away.
 #         Last, after B's arrows: while the host is over 300 m away the guest's weather goes back to its own, and the

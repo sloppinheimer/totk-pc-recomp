@@ -699,8 +699,28 @@ static void handover(En *e, uint64_t now) {
     rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm);
 }
 
+// A game whose world stands (a menu) offers every enemy it runs to every game once it has stood STAND_OFFER_MS, from
+// the moment its clock and its Link last moved (coop_players.c coop_stood_for_ms). Its states then hold the enemy where
+// it stood, and each other game shows that until it takes the enemy over or the owner runs again: in the tester's
+// replay of the camp (build/play4) B's copies stood 1.5 s, and the Dark Bokoblin 4.1 s, which the tester saw. The "no
+// longer runs it" offer below comes 2.0 s into a stand (no graph runner for 90 frames, then half a second), and up to
+// 10 s later after a take (no_offer_until_ns: the Dark Bokoblin's). The limit weighs a hand-over at each short stand
+// against the freeze: of the 48 stands timed in the play1 to play4 logs (each "this Link is paused" to "runs"), 14
+// were under 0.75 s and keep their owner; each longer one hands over, and its copies stand about STAND_OFFER_MS plus
+// the offer's passage (0.03 to 0.07 s on one PC), under the mismatch checker's 1 s (tools/coop/check.py, freezes). A
+// game whose own world stands takes nothing offered: it would run nothing it took (four play4 stands came in both
+// games within 50 ms).
+#define STAND_OFFER_MS 750
+
 // Every entry against this game's actors and the peers' states (S 4.4 to 4.6).
 static void own_pass(uint64_t now, uint32_t frame) {
+    int coop_stood_for_ms(void);   // coop_players.c
+    int stood_ms = coop_stood_for_ms();
+    // (the frame this pass first saw the stand: an enemy whose graph runner was entered since then still runs here,
+    // whatever the clock says; one is entered every frame for an enemy in a fight)
+    static uint32_t stand_frame;
+    if (stood_ms < 0) stand_frame = 0;
+    else if (!stand_frame) stand_frame = frame ? frame : 1;
     uint64_t me = coop_ctr_me(), link = coop_player_actor();
     hand_have_me = link && coop_rd(link + COOP_ACTOR_POS, hand_me, 12);
     hand_n = coop_player_positions_ids(hand_them, hand_ids, COOP_MAX_PLAYERS);
@@ -710,11 +730,25 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (!e->used || e->life == EN_UNSYNCED) continue;
         if (e->cell >= 0 && (!en_alive(e->actor, e->gen) || atomic_load(&en_map[e->cell].en) != i)) cell_unbind(e);
         int r = runs(e, frame);
+        // (this game's world stands for this enemy: no runner of it entered since this pass first saw the stand)
+        int stands = stood_ms >= STAND_OFFER_MS && e->cell >= 0 && (int32_t)(stand_frame - atomic_load(&en_map[e->cell].run_frame)) > 0;
         if (e->owner == me) {
             if (e->cell >= 0 && atomic_load(&en_map[e->cell].state) == EM_HELD && now >= e->hold_until_ns) atomic_store(&en_map[e->cell].state, EM_OWNED);
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
             if (e->life == EN_DYING && e->cell < 0) { en_dead(e, "its actor is gone"); continue; }
             if (e->life != EN_LIVE) continue;
+            if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
+                // sits on, whose rider is in the menu: coop_mount.c). Not held for a ragdoll, as the offer below is: one
+                // does not move on while the world stands, so holding it only kept the copies standing longer. Nor
+                // kept back for 10 s after a take: that keeps two running games from passing an enemy back and forth.
+                if (e->offered && e->offer_to) e->offered = 0, e->offer_to = 0;   // (an offer to a nearer player gives way)
+                if (!e->offered) {
+                    e->offered = 1, e->offer_all = 0, e->offer_ns = now;
+                    row_send(0, ENM_OFFER, e, 0);
+                    en_log_own(e, "offered", "this game's world stands");
+                }
+                continue;   // (withdrawn when this game runs it again; with nobody taking it in 2 s it rests: the net tick)
+            }
             if (r) {
                 e->notrun_ns = 0;
                 if (e->offered && !e->offer_all && !e->offer_to) e->offered = 0, en_log_own(e, "offer withdrawn", "this game runs it again");
@@ -728,9 +762,9 @@ static void own_pass(uint64_t now, uint32_t frame) {
             // Held while its ragdoll state is not none (rag+0x20), as an offer to a nearer player is (handover), for at
             // most 3 s more: given away mid-ragdoll, this game's copy kept lying in it while the game that took it had
             // none (the second camp play, 2026-11-18: this game paused, stopped running it, and offered it at ragdoll
-            // state 3). A paused game's ragdoll does not move on, so the 3 s bound it; meanwhile the other games still
-            // take it by their own rules (its owner paused 5 s, or paused and their player fights it). With no actor
-            // here there is nothing to read and it is offered at once.
+            // state 3). That pause now offers it from the stand above, without the hold. Here it covers an enemy this
+            // game stops running while its world runs (its far gate shut), whose ragdoll moves on. With no actor here
+            // there is nothing to read and it is offered at once.
             int rag_held = 0;
             if (e->cell >= 0 && now - e->notrun_ns < SEC / 2 + 3 * SEC) {
                 uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
@@ -755,10 +789,11 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
         int id = en_peer_id(e->owner), ps = id ? coop_sess_peer(id) : COOP_SESS_GONE;
-        if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
+        int here_stands = stood_ms >= 0;   // (this game sits in a menu: it takes nothing offered or paused, see above)
+        if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
         else if (!id || ps == COOP_SESS_GONE) take(e, "its owner left", now);
         else if (ps == COOP_SESS_LOADING) take(e, "its owner is in a load", now);
-        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !coop_mount_ridden(e)) {   // (its rider is in a menu: coop_mount.c)
+        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e)) {   // (its rider is in a menu: coop_mount.c)
             uint64_t p = now - peer[id].paused_ns;
             if (p >= 5 * SEC) take(e, "its owner has been paused 5 s", now);
             else if (p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC) take(e, "its owner is paused and this player fights it", now);

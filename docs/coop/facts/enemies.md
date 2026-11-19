@@ -736,8 +736,11 @@ the rush: **open**. **read** (research enemy/gaps/G7, R4 5, R18; was: spec B.31)
 - The component rag = [comps+0x3e8]; state int rag+0x20: 0 none, 1 recovering, 2 partial (a flinch), 3 full. 143 of
   221 enemies have one; 78 have none (Chuchus, bosses, Keese and others). **read**
 - Start main+0x1bddcb0(rag, request {subtype, list name, key, strength, impulse, ids, +0x32, +0x33 partial}): hands
-  the controller's follow target to the ragdoll body. Recover main+0x1bdf2b4, end main+0x1bdc9a0(rag, 0). The
-  controller-follow byte is [C+0x38]+0x9d. **read**
+  the controller's follow target to the ragdoll body. Recover main+0x1bdf2b4. The controller-follow byte is
+  [C+0x38]+0x9d. **read**
+- main+0x1bdc9a0(rag, s) only writes s to rag+0x20, the state; it was named the end before, and it ends nothing of the
+  bodies or the follow. Its four callers (main+0x187b88c, main+0x256276c, main+0x2562904 and one at main+0x21f1eb4
+  outside a known function) are not read. **read** 2026-11-18 (Ghidra)
 - A partial start on an enemy in a full ragdoll (state 3), or on the same frame as one, launches it: 10 m up in 0.1 s,
   falling at 90 m/s or sliding at 30 to 66 m/s, until the partial one ends (2 -> 0). main+0x1bddcb0 takes the partial
   request in state 3 and turns the controller's follow back on. **measured** 2026-11-17, four of four such pairs in

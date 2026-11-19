@@ -4241,6 +4241,14 @@ static uint64_t runs_since_ns;   // when this game last came out of a pause (0 w
 // How long this game has run since its last pause (a menu, a load), in ms; -1 while paused (coop_world.c: enemies are
 // not frozen as copies then).
 int coop_runs_for_ms(void) { return runs_since_ns ? (int)((plat_now_ns() - runs_since_ns) / 1000000ull) : -1; }
+// How long this game's world has stood (the menu test below: the clock and this Link both still), in ms from the
+// moment the later of the two last moved; -1 while it runs, or when the tick has not judged it for half a second
+// (coop_enemy.c own_pass: a game whose world stands offers its enemies).
+static _Atomic uint64_t stood_since_ns, stood_judged_ns;
+int coop_stood_for_ms(void) {
+    uint64_t s = atomic_load(&stood_since_ns), now = plat_now_ns();
+    return s && now - atomic_load(&stood_judged_ns) < 500000000ull ? (int)((now - s) / 1000000ull) : -1;
+}
 // ---- the sync audit (tools/coop/sync_audit.py). Once a second, at the turn of a second of plat_now_ns (the
 // performance counter, one clock for every game on this PC), each game writes what it shows to logs/audit.jsonl, one
 // JSON line: this Link (place, life, gear, dyes, fused materials, hands), each co-op Link as shown here, the objects
@@ -5058,6 +5066,7 @@ void coop_players_tick(Cpu *c) {
         this_paused = paused;
         if (paused) runs_since_ns = 0;
         else if (!runs_since_ns) runs_since_ns = now_ns;
+        atomic_store(&stood_since_ns, paused ? (t_moved > p_moved ? t_moved : p_moved) : 0), atomic_store(&stood_judged_ns, now_ns);
         static int was_paused = -1;
         if (paused != was_paused)
             rt_log("coop: this Link %s (input sent %s; clock still %.2f s, Link still %.2f s, time %.2f, at %.3f %.3f %.3f)",

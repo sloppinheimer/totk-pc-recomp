@@ -261,19 +261,30 @@ the striker's (research R34 5b). A held offer is logged once per enemy and epoch
 a game whose enemy became a copy logs what was still under way then ("became a copy with a hit of ...").
 An offer not taken in 2 s is withdrawn, and not made again for 10 s.
 
-When this game no longer runs the enemy (for half a second) or no longer has its actor, it offers it to everyone. The
-first waits while the enemy's ragdoll state (rag+0x20) is not none, for at most 3 s more: given away mid-ragdoll,
-this game's copy lay on in it while the game that took it had none (a pause in the second camp play). A paused game's
-ragdoll does not move on, hence the bound; meanwhile the other games take it by their own rules below. In a load it
-offers everything at once. An offer to everyone that nobody takes in 2 s lets the enemy **rest**
-(`gone`, GONE and REST records).
+A game whose **world stands** (a menu: its clock and its Link still, `coop_players.c coop_stood_for_ms`) offers
+every enemy it runs to everyone once it has stood 0.75 s (`STAND_OFFER_MS`), counted from when the clock and the Link
+last moved: each enemy no graph runner of which was entered since the stand was first seen, and not a horse this
+game's actor sits on. Neither the ragdoll hold nor the 10 s after a take (below) keeps it back: a standing world's
+ragdoll does not move on. Its copies in the other games then stand about 0.8 s before they are taken; a stand under
+0.75 s changes no owner (14 of the 48 stands timed in the camp plays, PLAN.md step 4a item 8). The offer is withdrawn
+when this game runs the enemy again.
+
+When this game no longer runs the enemy (for half a second) or no longer has its actor, it offers it to everyone, not
+within 10 s of taking it on an offer (`no_offer_until_ns`). The first waits while the enemy's ragdoll state (rag+0x20)
+is not none, for at most 3 s more: given away mid-ragdoll, this game's copy lay on in it while the game that took it
+had none. That was a pause in the second camp play, which the stand offer above now hands over without the hold; this
+covers an enemy this game stops running while its world runs (its far gate shut). In a load it offers everything at
+once. An offer to everyone that nobody takes in 2 s lets the enemy **rest** (`gone`, GONE and REST records).
 
 A copy's game **takes** the enemy (`coop_enemy.c own_pass`, `take`, epoch + 1) when it runs it and:
 
-- its owner offered it in the last 3 s; or
+- its owner offered it in the last 3 s, and this game's own world does not stand; or
 - its owner left, or is in a load; or
 - its owner has been paused for 5 s, or for 1 s while this game's player hit it in the last 5 s (not a horse whose
-  rider is in a menu).
+  rider is in a menu), and this game's own world does not stand.
+
+A game whose own world stands would run nothing it took. Both games stood within 50 ms of each other at four of the
+tester's pauses in play4; nobody then takes the offer, and the enemy rests until a game that runs claims it.
 
 On a take-over (`en_copy_precalc`) the interrupt graph gets its saved fields back, the body becomes dynamic again, the
 copy and what it holds are drawn again, the AI memory bools are written, and the brain is forced to the owner's verb
@@ -282,8 +293,9 @@ slots, for up to 600 frames, until the brain's own start has come and gone. The 
 set until the next mapped enemy's pre-calc on that thread, so each decision checks the call's own actor: the verb
 request's brain, and the target reset's actor ([x0], main+0x24f0a9c).
 
-A game whose world stands (a menu: no graph runner entered for any enemy it runs for a second) says PAUSED in its
-heartbeat (`en_world_stands`, `coop_sess.c`), which is what lets another game take a fight over.
+A game whose world stands (a menu: no graph runner entered for any enemy it runs for a second) also says PAUSED in its
+heartbeat (`en_world_stands`, `coop_sess.c`): the paused take above, a fallback for an owner that does not offer, reads
+it.
 
 ## Joins, loads and checks
 
