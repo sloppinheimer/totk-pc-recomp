@@ -1755,6 +1755,33 @@ armed 100 %). The checker FAILs on three. Read from the records (2026-11-19):
      - whether A's spawn-sync arms are attached to A's Golem or stand free at its place;
      - and so whether the checker should judge parts as their own enemies.
 
+The lead's second `cliff` run, on d5c094d8 (2026-11-19): every case ok, the audit without a mismatch, no FATAL, the
+cliff guard's sword difference gone (no let-go this run, so item 2's path is still not named). The checker FAILs on
+the lookout pb62de's draws and put-aways 50 % again, and on the Golem family. Read from the records:
+1. **The lookout's missing put-away: from the AI's node, but in a heavy reaction.**
+   - B ran the lookout. Discover, Drawn and UseTool were told, and A's copy drew the horn by its own action
+     (`"from":"0x25260ac"`, `"src":"act"`).
+   - Mid-UseHorn, B's lookout was smashed: InterruptSmash, verb 154, a heavy reaction its copy is told as a stop. It
+     went to ragdoll state 3, and the smash knocked its horn loose ("lets go of its BokoblinPipe (slot 5): a loose
+     object").
+   - 5 ms later the reaction's own module put slot 5 away, through a ChangeState node: `"from":"0x25260ac"`, so the
+     AI's own node, not a drop's code as the first run's guess had it.
+   - A's copy took the drop message ("its owner says its enemy let go of what it held in slot 5") and deleted its
+     horn, so it had nothing to put away [read: both logs and records].
+   - So it is no miss of the copy's Drawn or Sheathed, and B.11 stays out.
+   **Changed in check.py:** a put-away is not judged when its slot reads empty in that game's next second's line
+   (within 1.5 s): the thing left the holder. On these records the 50 % goes; the step 4a run's lookout put-away (a
+   Sheathed, the horn kept) stays judged; west, step 4a and its baseline, play1 and play6 are unchanged.
+2. **The Golem family** (the four arms "missing", and Enemy_Golem_Fort_A's phase p95 over 0.1 s): the follow-up
+   written above. **Changed in step6_run.ps1:** the run fails only on a checker finding that names one of the
+   layer's names under test (step 5's three and the line's forms, the prefixes of `TOTK_COOP_EN_ACT_FAMILY`). It
+   counts a difference held two seconds, a per-enemy FAIL line, and a copy's blow with its owner unarmed. Every
+   other family's are listed as "other families (follow-ups, not counted)". A finding naming no enemy still counts,
+   and the checker's own rc and verdict are printed above as before. On these records: 0 findings on the layer's
+   names, 5 on others, PASS.
+3. The new drop-message log line printed the sender's id cut to 32 bits ("player 1463987824"); it now prints the
+   whole id.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

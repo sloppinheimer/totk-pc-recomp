@@ -156,7 +156,7 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
                 // (which path asked a copy to let go: this message, or the compare below; PLAN.md step 6.1's cliff run
                 // had a copy let go of its sword at a hand-over while its new owner held one, and the log did not say)
                 static _Atomic int said;
-                if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: equip: %s %016llx: player %u says its enemy %s slot %u", en_tab[i].name, (unsigned long long)en_tab[i].id.a, (unsigned)m->from, q->thrown ? "threw what it held in" : "let go of what it held in", q->slot);
+                if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: equip: %s %016llx: its owner %016llx says its enemy %s slot %u", en_tab[i].name, (unsigned long long)en_tab[i].id.a, (unsigned long long)m->from, q->thrown ? "threw what it held in" : "let go of what it held in", q->slot);
             }
         return 1;
     }

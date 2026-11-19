@@ -925,6 +925,10 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
   to 11 (main+0x1b2f20, which the draw main+0x4f5700 calls on the slot). **read** (Ghidra, 2026-11-19). A link left on
   an actor deleted keeps its reference object, so +0x40 alone may read an actor made later at the freed address.
   **measured** 2026-11-19 (PLAN step 6.1's west run: a stand-in's row and an enemy copy's new sword).
+- Not only Drawn and Sheathed make the call. A Guard_Junior lookout smashed mid-alarm (InterruptSmash, verb 154) had
+  its horn knocked loose, and 5 ms later its reaction's own ChangeState node (the call returning to main+0x25260ac)
+  put slot 5 away, the slot by then empty. **measured** 2026-11-19 (PLAN step 6.1, the second cliff run). Other
+  callers' returns seen in that run: main+0x4f4038 and main+0x4f40b0 [measured; which code they are is **open**].
 - The state byte does not hold: once a second it read 0 in 27,615 of 27,618 held slot-seconds of the camp runs'
   records (build/play1 to play6, the step 4a runs; Bokoblins and Zonau robots, owners and copies), with Drawn and
   Sheathed actions told in them; the other three read 4, 2, 4, each for one second. **read** [guess: a request the

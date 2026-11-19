@@ -103,6 +103,7 @@ TARGET = dict(lag_ms=200, err_p95=0.3, stutter=1.5, cmd_share=0.95, phase_p95=0.
               fx_found=0.95, fx_extra=0.05)
 MATCH_S = 0.8   # an event of the other game counts as the same one when it comes this long after (or 0.3 s before)
 NODE_DP = 0x25260ac   # where OneShotEquipmentUserRequestChangeState's draw or put-away call returns (its lifted call)
+DP_GONE_S = 1.5   # a put-away whose slot reads empty within this long after, in that game, went with its thing (a drop)
 CARRY_S = 0.1   # a copy's armed frames this soon after an armed frame left out for a stand belong to that window
 APPEAR_S = (1.05, 0.5)   # a draw or put-away from this long before to this long after a game's first second's line
 # of the enemy (every enemy within 120 m) is its own at the actor's load, not judged (PLAN step 6.1): the second's
@@ -1068,12 +1069,15 @@ def main():
         print('  no enemy within 40 m was run by one game and shown by the other')
     contacts = [contact_lines(log_lines(d)) for d in args]
     listed = [{} for _ in (0, 1)]   # (when each game's seconds' lines first list each enemy: its actor's appearance there)
+    eq_held = [defaultdict(list) for _ in (0, 1)]   # (per enemy: (second, what each equipment slot holds) from those lines)
     for g, S in enumerate((SA, SB)):
         for s in S:
             for a in s.get('a', []):
                 listed[g].setdefault(a['id'], s['t'])
+                if a.get('eq'):
+                    eq_held[g][a['id']].append((s['t'], [x[0] if isinstance(x, list) else x for x in a['eq']]))
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
-                                    listed)
+                                    listed, eq_held)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
     stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
@@ -1130,7 +1134,7 @@ def main():
     return 0
 
 
-def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {})):
+def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {}), eq_held=({}, {})):
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
     E = [EA, EB]
     shown = [{i: [r[0] for r in s] for i, s in ser[g].items()} for g in (0, 1)]
@@ -1150,7 +1154,19 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         # and the drop put the slot away (a "p" from elsewhere, no Sheathed told); its copy follows a drop by letting go,
         # the sync's, and makes no such call)
         fr = e.get('from')
-        return e['w'] in 'dp' and fr is not None and e.get('src') != 'sync' and int(fr, 16) != NODE_DP
+        if e['w'] in 'dp' and fr is not None and e.get('src') != 'sync' and int(fr, 16) != NODE_DP:
+            return True
+        # (nor a put-away after which the slot holds nothing in that game's next second's line: the thing left the
+        # holder, knocked away or dropped, and a copy follows a drop by letting go, the sync's, with nothing left to put
+        # away. In the second cliff run a lookout's owner was smashed mid-alarm (InterruptSmash, a heavy reaction its
+        # copy is told as a stop); the smash knocked its horn loose and its own module's ChangeState node, the AI's
+        # main+0x25260ac, put slot 5 away 5 ms later)
+        if e['w'] == 'p':
+            k = int(e['key']) if str(e.get('key', '')).isdigit() else -1
+            for t, eq in eq_held[g].get(e['a'], []):
+                if t > e['t'] and k >= 0:
+                    return t - e['t'] <= DP_GONE_S and k < len(eq) and not eq[k]
+        return False
 
     def near(g, i, t):   # the game shows that enemy within 40 m about then
         tss = shown[g].get(i)
@@ -1242,7 +1258,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     dp = judge('dp', ('', 'draws and put-aways', 'drew or put away', 'd a draw, p a put-away, of that slot'))
     print(f"  judged: {dp['d'][0]} draws and {dp['p'][0]} put-aways by an owner, {dp['d'][1]} and {dp['p'][1]} in the copy's game too"
           f"; {at_load[0]} left out, made at the enemy's load in that game (from {APPEAR_S[0]} s before to {APPEAR_S[1]} s after"
-          f" its first second's line there) or by other code than the AI's node (\"from\" not main+{NODE_DP:#x})")
+          f" its first second's line there) or by other code than the AI's node (\"from\" not main+{NODE_DP:#x}), or a put-away whose slot then held nothing")
 
     # An enemy's blow on a Link is decided in that Link's own game (from what it shows; a stand-in takes no enemy
     # contact), so it is in one game only by design: there it must come while the enemy's owner had an attack armed

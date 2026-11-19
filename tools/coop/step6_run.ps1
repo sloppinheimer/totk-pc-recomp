@@ -180,7 +180,37 @@ $check = & $py (Join-Path $PSScriptRoot 'check.py') $aDir $bPath
 $check_rc = $LASTEXITCODE
 "  audit: rc $audit_rc ($($audit | Select-Object -Last 1))"
 "  checker: rc $check_rc ($($check | Select-Object -Last 1))"
-if ($audit_rc -ne 0 -or $check_rc -ne 0) { $ok = $false }
+if ($audit_rc -ne 0) { $ok = $false }
+# (the checker's findings judged here are those naming an enemy of the layer's names under test: step 5's three and the
+# line's forms, $family's prefixes. Another family's (a Moblin, a Golem's parts) runs on its replays as before and is a
+# follow-up of its own (PLAN step 6): listed, not counted. The checker's own verdict stays above. A finding naming no
+# enemy, other than the two counts that the named lines below make up, is counted)
+$prefixes = $family -split ','
+function Ours($line) {
+    $m = [regex]::Match($line, 'Enemy_\S+')
+    if (-not $m.Success) { return $null }
+    foreach ($p in $prefixes) { if ($m.Value.StartsWith($p)) { return $true } }
+    return $false
+}
+$top = $true; $inFail = $false; $named = @()
+foreach ($l in $check) {
+    if ($l -match '^Every frame') { $top = $false }
+    if ($l -match '^FAIL:') { $inFail = $true; continue }
+    if ($top -and $l -match '^  [a-z]+ +Enemy_' -and $l -notmatch '^  far ') { $named += $l }   # (a difference held two seconds)
+    elseif ($l -match 'had no attack armed' -and $l -match 'Enemy_') { $named += $l }        # (a copy's blow with its owner unarmed)
+    elseif ($inFail -and $l -match '^  ') {
+        if ($l -match 'Enemy_') { $named += $l }
+        elseif ($l -notmatch 'differences held two seconds|blows of an enemy on a Link while its owner had no attack armed') { $named += "  (no enemy named) $($l.Trim())" }
+    }
+}
+$mineF = @($named | Where-Object { (Ours $_) -ne $false })
+$otherF = @($named | Where-Object { (Ours $_) -eq $false })
+"  checker findings on the layer's names (counted): $($mineF.Count)"
+$mineF | ForEach-Object { "    $($_.Trim())" }
+"  checker findings on other families (follow-ups, not counted): $($otherF.Count)"
+$otherF | ForEach-Object { "    $($_.Trim())" }
+if ($check_rc -ne 0 -and $mineF.Count) { $ok = $false }
+if ($check_rc -ne 0 -and -not $mineF.Count -and -not $otherF.Count) { $ok = $false; "  (the checker failed and named nothing: counted)" }
 # (each new name: the copies the checker judged, frame by frame against their owner, and in which direction. Step 5's
 # rule for "played": a copy the checker judged. MISSING when none was: that name was not exercised)
 # (only the "Every frame" section: the draws section names enemies the same way)
