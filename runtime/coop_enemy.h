@@ -39,7 +39,7 @@ typedef struct {
     struct { float clock, weight; } c[EN_CTRL_N];
 } EnSlot;
 #define EN_EQ_N 8         // equipment slots
-typedef struct { EnSnap s; int32_t hp; uint32_t dstate; uint8_t nslot, rag, hide, vis, mem, verb, tgt, wx; uint32_t eq[EN_EQ_N]; uint32_t att[EN_EQ_N]; uint8_t eqs[EN_EQ_N]; uint32_t binfo, binfo2; uint8_t blink, gb, arm[2]; uint8_t cct, lift, dp[2]; float cvel[3]; float look[4]; uint8_t lk[4]; EnSlot sl[EN_SLOT_N]; } EnState;   // dp: its AI's last draw or put-away, [0] a sequence (1 to 255, 0 none), [1] slot << 4 | 1 draw or 2 put away (PLAN.md step 6.2);   // lift: its Liftable's state, 0x80 | the state (+0x34; 6 thrown), 0 none or not stated (PLAN.md step 6.2);   // look, lk: its model controller's looks (B.33): floats +0x4c +0x54 +0x58 +0x5c, bytes +0x9b +0x9c +0x9e, lk[3] 1 when stated;   // gb: 0x80 stated, bit 0 its attack is a swift one (B.31);   // eq: the name hash of what each equipment slot holds   // one stated moment of an enemy
+typedef struct { EnSnap s; int32_t hp; uint32_t dstate; uint8_t nslot, rag, hide, vis, mem, verb, tgt, wx; uint32_t eq[EN_EQ_N]; uint32_t att[EN_EQ_N]; uint8_t eqs[EN_EQ_N]; uint32_t binfo, binfo2; uint8_t blink, gb, arm[2]; uint8_t cct, lift, dp[2]; float cvel[3]; float look[4]; uint8_t lk[4]; EnSlot sl[EN_SLOT_N]; } EnState;   // dp: its AI's draws and put-aways, a 16-bit word (dp[0] the low byte): for equipment slot k, bit 2k turned at each draw or put-away of it and bit 2k + 1 set when the last was a draw (PLAN.md step 6.2);   // lift: its Liftable's state, 0x80 | the state (+0x34; 6 thrown), 0 none or not stated (PLAN.md step 6.2);   // look, lk: its model controller's looks (B.33): floats +0x4c +0x54 +0x58 +0x5c, bytes +0x9b +0x9c +0x9e, lk[3] 1 when stated;   // gb: 0x80 stated, bit 0 its attack is a swift one (B.31);   // eq: the name hash of what each equipment slot holds   // one stated moment of an enemy
 // (hide: the model controller's "not drawn" byte, [comps+0x280]+0x9d; vis: actor+0x444 bit 23)
 
 typedef struct {
@@ -64,6 +64,7 @@ typedef struct {
     uint32_t slot_try[EN_SLOT_N];     // the frame a play of a slot's command last did not take (asked again 12 frames on)
     uint32_t node_due[EN_SLOT_N];     // until this frame a slot's clip nodes are put at its clock after a play at a written clock (nodes_follow)
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
+    uint32_t was_cmd[EN_SLOT_N]; float was_clk[EN_SLOT_N];   // (a copy) the owner's command and current clock slots_apply last took per slot: a clock that falls under the same command is a new play of it
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
     uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (PLAN.md step 3 part 7)
     _Atomic uint32_t clip_maskc, clip_calls, clip_seen_c; uint32_t clip_our_frame, clip_poll_frame;   // since the last record line: calcs driven through the 0xc4 pause mask (gate C), calc entries, entries that read gate C; the frames of the mod's last AS_update and arm poll (PLAN.md step 6.1)
@@ -87,10 +88,10 @@ typedef struct {
     uint8_t throw_slot; _Atomic uint8_t throw_due; uint64_t throw_x3, throw_x4; uint8_t throw_req[0x30];
     _Atomic uint8_t tgt_back;   // the player (1 + net id) its target slot is to name again: a change too soon after the last (B.22)
     uint8_t show_gb;   // its owner's game-balance bits, as EnState.gb (B.31)
-    uint8_t show_dp_seq, show_dp_sm;   // its owner's last draw or put-away, as EnState.dp, checked where taken (else 0)
-    uint8_t dp_seen, dp_have;   // (a copy) the sequence of its owner's draw or put-away last acted on or noted; whether its first shown state was noted
+    uint16_t show_dp;   // its owner's draws and put-aways, as EnState.dp: per equipment slot k, bit 2k turned at each one, bit 2k + 1 set for a draw
+    uint16_t dp_seen; uint8_t dp_have;   // (a copy) the word last acted on or noted; whether its first shown state was noted
     uint32_t dp_mark;    // (not a copy) the show sequence (seq) when it last was not a copy: a state shown since is a new owner's
-    _Atomic uint16_t dp_word;   // (run here) its AI's last draw or put-away: sequence << 8 | slot << 4 | mode
+    _Atomic uint16_t dp_word;   // (run here) its AI's draws and put-aways, as EnState.dp
     uint8_t show_lift;   // its owner's Liftable state, as EnState.lift, checked where taken (0x80 | 0 to 15), else 0 (PLAN.md step 6.2)
     uint8_t show_cct; float show_cvel[3];   // its owner's character controller: the move state's index (0x80 stated) and velocity, as EnState.cct and cvel (B.38)
     uint8_t show_arm[2];   // its owner's attack layer override and hit-receive-off bit (0x80 stated), as EnState.arm (B.35)

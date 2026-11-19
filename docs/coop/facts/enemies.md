@@ -501,6 +501,11 @@ sleep entries.
   start +0x10 and +0x24; +0x20 counts the time played and is held at +0x24, where +4 is set to +0x28. Bits 3 and 11 of
   +0 mean the node is not stepped. The slot's controller clock (the record at [S+0x168] + [S+0xba] x 200, +0x68) is
   stepped by S+0xd0 x step on its own, unless its +0xa0 bit 10 holds it for one step. **read**
+- A clock written back does not bring the clip's events back: in the fifth survey's Golem run the owner played its
+  slam command three times running, its clock falling from 158.5 to 0 each time, and the copy, its clock written back
+  to 0 with no play asked (the command unchanged), armed only the first pass. Its nodes stayed at the clip's end.
+  **measured** 2026-11-19 (both records; that the owner's fall was a new play is inferred from 5.2's clock, which runs
+  on to 1e6).
 - PLAN.md step 6.2 moves the nodes with a written clock (enemy-sync.md, `nodes_follow`): +4, +8 and +0x20 by the
   jump times the speed, never past +0x14. Which of the node's times its own update (vtable +0xb0) raises the events
   from is **open** (+8 to +4, the step's span, is the guess); not run yet.

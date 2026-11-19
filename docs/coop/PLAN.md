@@ -2523,7 +2523,8 @@ Keese appeared in neither game a third time, and Assassin was dropped after it.
     slot 1 to 4 empties, here the constructs' eyes. Follow-up for the animation sync.
   - **draws ×1** [read]: the owner drew slots 3 and 0 in one frame and the copy drew only slot 0. The state carries
     one draw or put-away, the last (`coop_enemy_copy.c` `en_dp_owner`). The Lynel's two draw findings in the same run
-    are the same, slots 0 and 4 in one frame, so this is not the family's. Follow-up: state each draw of a frame.
+    are the same, slots 0 and 4 in one frame, so this is not the family's. Each draw of a frame is stated since the
+    fifth survey's reading (below).
   - **the audit's mismatch** [read]: a sharp rock (`AsbObj_SharpRock_A_S_01`) that A's game ran rested 4.3 m above
     the ground there from 36 s, while B's copy lay on the ground: an object sync matter [guess: in A it rested on
     something B's world did not have].
@@ -2539,6 +2540,39 @@ Keese appeared in neither game a third time, and Assassin was dropped after it.
   [guess: away from the spear's reach; where B's walk then ends, no record or placement shows].
 - **The walk-in** [read]: B's walk at its 60 s goes mostly -x (dx -4 to -8 m, dz -1 to -3 m) at seven of eight places
   read, not +z, so the note above that it heads at the group from the -z side does not hold.
+
+**After the fifth run (2026-11-19, on b5b7b8a3; the Lynel and Golem records read and judged again, not run again):**
+
+- **Lynel: draws ×2** [read: both games' records]. The draws are its AI's own (from main+0x25260ac). At each of the
+  two take-overs (A's at 82870.35, B's at 82890.66) the new owner's AI drew slots 0 and 4 within 3 microseconds, and
+  the copy drew slot 4 only, by the sync. STATE's `dp` held the AI's last call alone (`en_dp_owner`), so of two in a
+  frame one was lost: the sync's fault, not the checker's, and the same as the Zonau_Golem's draw finding. Fix (written
+  and syntax-checked, not built): `dp` is a word of two bits per equipment slot, one turned at each draw or put-away
+  of it and one set when it was a draw, stated until the next change. The copy makes a call for each slot whose bits
+  changed. A draw and a put-away of one slot between two states the copy shows leave it with the last. [guess: a copy
+  that stays one while its enemy goes from one owner to another (three games) would compare two owners' words; two
+  games never do.]
+- **Golem (Talus): missing ×1** [read]: the checker's. A's first line after its put at 83203 listed only the Talus's
+  four arms, which the spawn sync had made at the place B announced them. The next line listed nothing, and the one
+  after listed A's own Talus. `check.py travel_loads` ended the load at the first line that listed any actor, so the
+  2 s were judged. Now only a placed enemy ends it. Judged again: no difference held two seconds (the two Octoroks'
+  far notes in those seconds go with it). On step 6's six kept records and every survey family's kept stage the old
+  and new checkers give the same lines, two in another order (Drake, Golem_Fort); on the second run's Golem stage the
+  load covers three actor-seconds more (the arms made in A before its Talus) and its findings are the same.
+- **Golem (Talus): arm-missed ×1** [read]: the copy in B armed 70 % of A's 210 armed frames. The 63 missed are
+  exactly three slams of 21 frames (83242.7, 83248.0, 83308.1). Each is a second or third pass of one command
+  (`4156ff05`) whose owner's clock fell from 158.5 to 0 and ran again; every first pass armed. A fourth, first pass
+  that missed (83231.5) fell in B's pause, its clip standing, and is left out as a clip through its game's stand.
+  A controller's clock does not wrap with its clip (facts/enemies.md 5.2), so the fall is a new play of the same
+  command [guess: the owner's AI asked it; what it asked was not read]. With the command unchanged, `slots_apply`
+  asked no play. It wrote the copy's clock back (B's read 158.99 then 0.456), and its clip nodes, which `nodes_follow`
+  never moves back, stayed at the clip's end, so the AtCollision events never came again. (B's `AttackHit` effects
+  on those slams are the effect sync's replay of the owner's node, not the copy's clip.) Fix (written and
+  syntax-checked, not built): an owner's clock falling more than 6 units under the same command plays the command again
+  on the copy, as a new play (the request's ignore_same 0), not under hold nor at a copy's first state
+  (`TOTK_COOP_EN_TEST_SKIP=p` leaves it). Not the Talus's alone: any repeat of one command by a new play.
+- **Needs a rebuild of both exes** (the runtime's `coop_enemy.h`, `coop_enemy.c`, `coop_enemy_copy.c`; no hook-list
+  change). The next Lynel and Golem runs are the test.
 
 Left out of this pass:
 
