@@ -60,6 +60,12 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               reached both games. Where the record has the stand-ins' per-frame line, a missing contact is listed
               with whether that stand-in's attack was on and how near its weapon came to the enemy.
 
+A copy standing while its owner's game stands (a menu or a load), which the checks above cannot see since the owner
+stands too: its place, turn, command and clock held for over 1 s in its own game's frames (beyond 40 m of every
+Link, its seconds' lines), during a stand of the owner's game. It counts (a FAIL) within 40 m of its own game's Link,
+when that game did not sit in a menu then and did not leave the owner's offer of it untaken (an enemy that game does
+not run); the others are listed. PLAN.md step 4a item 8 has the limit.
+
 A planted desync (TOTK_COOP_TEST_NUDGE, in either game's log) must show as "pos" on its enemy during its window;
 --expect-nudge (run_pair.ps1 -Nudge) fails the run when no game logged one.
 
@@ -177,6 +183,23 @@ def takeovers_of(lines, out):
         m = TAKE.search(l)
         if m and last is not None:
             out[m.group(1)].append(last)
+
+
+OFFER_ALL = re.compile(r'coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ offered \(')
+
+
+def offers_of(lines):
+    """when that game offered each enemy to every game (key -> [PC seconds]), stamped as takeovers_of stamps"""
+    out, last = defaultdict(list), None
+    for l in lines:
+        m = POS_OWN.search(l)
+        if m:
+            last = int(m.group(1)) / 1e9
+            continue
+        m = OFFER_ALL.search(l)
+        if m and last is not None:
+            out[m.group(1)].append(last)
+    return out
 
 
 POS_STAMP = re.compile(r'coop: en: pos: (\d+) ')
@@ -361,6 +384,139 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE):
 
 
 # ---- every frame -----------------------------------------------------------------------------------------------------
+
+def menu_samples(d):
+    """the PC seconds of that game's sync audit samples (logs/audit.jsonl, once a second) that say it sat in a menu or a
+    load ("menu" 1), unpadded"""
+    path = os.path.join(d, 'logs', 'audit.jsonl')
+    out = []
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if r.get('menu') == 1 and 't' in r:
+                out.append(r['t'])
+    return out
+
+
+FREEZE_S = 1.0        # a copy that stands this long while its owner's game stands is listed
+FREEZE_NEAR = 40.0    # and counted (a FAIL) when it stood this near its own game's Link, in a game that ran
+
+
+def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=CLIP_RATE):
+    """A copy standing in a game that runs because its owner's game stood (a menu or a load): the owner's states then
+    hold the same place, turn and clip clock, and the copy shows them until its game takes the enemy over or the owner
+    runs again. The checks above compare a copy with its owner, and both stood, so they cannot see it.
+
+    A stretch is the copy's frames (or, beyond 40 m of every Link, its seconds' lines) with the same place (5 mm), turn
+    and command, its slot-0 clock moving at under a tenth of the record's clip rate (a copy's clock eases toward its
+    owner's, which stands, in steps of a few tenths of a unit: in play4 a copy's crept on 0.7 units in 4 s, where it
+    had played 30 a second), taken a quarter second apart (up to a second where frames are missing), while the other
+    game ran it. It is listed when it lasts more than FREEZE_S and overlaps a stand of the owner's game (stood_of: its
+    audit's menu seconds, a second either side). It counts when the copy was within FREEZE_NEAR of its own game's Link,
+    no audit sample of its own game inside the stretch says that game sat in a menu too, and its game did not leave an
+    offer of it to every game untaken (a game takes such an offer when it runs the enemy, coop_enemy.c own_pass: one
+    left untaken is an enemy that game does not run, parked by its battle LOD manager): there its player saw an enemy
+    stand that its game could have taken over. Returns the count."""
+    snap_at = [{} for _ in (0, 1)]   # per game: id -> [(t, entry)]
+    snap_link = [[] for _ in (0, 1)]   # per game: [(t, own Link place)]
+    for g in (0, 1):
+        for s in S[g]:
+            if s.get('links'):
+                snap_link[g].append((s['t'], s['links'][0]))
+            for a in s['a']:
+                snap_at[g].setdefault(a['id'], []).append((s['t'], a))
+
+    def own_link(g, t):
+        ls = snap_link[g]
+        if not ls:
+            return None
+        j = bisect.bisect_left([x[0] for x in ls], t)
+        cands = [ls[k] for k in (j - 1, j) if 0 <= k < len(ls)]
+        return min(cands, key=lambda x: abs(x[0] - t))[1]
+
+    def snap_alive(g, i, t):
+        xs = snap_at[g].get(i, [])
+        prev = [a for ts, a in xs if ts <= t + 0.5]
+        return alive(prev[-1]['st']) if prev else True
+
+    def still(a, b, dt):   # two samples (place, turn, command, clock) of one actor dt apart that show it standing
+        return (dist(a[0], b[0]) < 0.005 and qangle(a[1], b[1]) < 0.2 and a[2] == b[2] and b[3] - a[3] < 1e-3 + crate * dt / 10)
+
+    found = []
+    for g in (0, 1):   # g: the copy's game
+        other = 1 - g
+        for i, secs in owner.items():
+            if other not in secs.values():
+                continue
+            runs = []   # (start, end, source)
+            fr = sorted((r for r in ser[g].get(i, []) if secs.get(int(r[0])) == other), key=lambda r: r[0])
+            # (taken every quarter second: a copy's clock catches up in steps of a few tenths of a unit within a frame)
+            q = []
+            for r in fr:
+                if not q or r[0] - q[-1][0] >= 0.25:
+                    q.append(r)
+            k = 0
+            while k < len(q):
+                j = k
+                while (j + 1 < len(q) and q[j + 1][0] - q[j][0] <= 1.0 and
+                       still((q[j][1], q[j][2], q[j][3], q[j][4]), (q[j + 1][1], q[j + 1][2], q[j + 1][3], q[j + 1][4]),
+                             q[j + 1][0] - q[j][0])):
+                    j += 1
+                if q[j][0] - q[k][0] > FREEZE_S:
+                    runs.append((q[k][0], q[j][0], 'frames'))
+                k = j + 1
+            # (beyond 40 m of every Link the record has only the seconds' lines: equal ones a second apart)
+            sn = [(t, a) for t, a in snap_at[g].get(i, []) if secs.get(int(t)) == other and a.get('r') == 'c']
+            k = 0
+            while k < len(sn):
+                j = k
+                while (j + 1 < len(sn) and sn[j + 1][0] - sn[j][0] <= 1.5 and sn[j][1]['anim'] and sn[j + 1][1]['anim'] and
+                       still((sn[j][1]['p'], sn[j][1]['q'], sn[j][1]['anim'][0][0], sn[j][1]['anim'][0][1]),
+                             (sn[j + 1][1]['p'], sn[j + 1][1]['q'], sn[j + 1][1]['anim'][0][0], sn[j + 1][1]['anim'][0][1]),
+                             sn[j + 1][0] - sn[j][0])):
+                    j += 1
+                t0, t1 = sn[k][0], sn[j][0]
+                if t1 - t0 > FREEZE_S and not any(a <= t1 and b >= t0 for a, b, _ in runs):
+                    runs.append((t0, t1, 'seconds'))
+                k = j + 1
+            for t0, t1, src in runs:
+                if not any(a <= t1 and b >= t0 for a, b in stood[other]) or not snap_alive(g, i, t0):
+                    continue
+                both = any(t0 <= t <= t1 for t in menus[g])
+                lk = own_link(g, t0)
+                xs = snap_at[g].get(i, [])
+                near = min(xs, key=lambda x: abs(x[0] - t0))[1]['p'] if xs else None
+                d = hdist(near, lk) if near is not None and lk is not None else None
+                # (a take-over inside the stretch too: a far enemy may stand on a moment in the game that took it)
+                tk = [x for x in takeovers.get(i[1:], []) if t0 <= x <= t1 + 0.5]
+                end = 'taken over' if tk else 'its owner ran again or the record ends'
+                of = [x for x in offers[other].get(i[1:], []) if t0 - 0.5 <= x <= t1]
+                found.append((t0, g, i, t1 - t0, src, both, d, end, of[0] if of and not tk else None))
+    n = 0
+    print(f'Copies standing while their owner\'s game stood (over {FREEZE_S:.0f} s; counted within {FREEZE_NEAR:.0f} m of '
+          'the copy\'s game\'s own Link, while that game ran and ran the enemy):')
+    for t0, g, i, ln, src, both, d, end, untaken in sorted(found):
+        counted = not both and untaken is None and d is not None and d <= FREEZE_NEAR
+        n += counted
+        why = ('its own game sat in a menu too' if both else
+               f'{d:.0f} m from its game\'s Link' if d is not None else 'no Link place')
+        if untaken is not None:
+            why += f'; its game did not run it: the offer at {untaken:.1f} was not taken'
+        if src == 'seconds':
+            why += "; from the seconds' lines"
+        print(f'  {"stood " if counted else "(stood"} {names.get(i, "?")} {i} in {"AB"[g]}: {ln:.1f} s from {t0:.1f} '
+              f'({end}; {why}){"" if counted else ")"}')
+    if not found:
+        print('  none')
+    if n:
+        fail.append(f'{n} copies stood over {FREEZE_S:.0f} s while their owner\'s game stood')
+    return n
+
 
 def series(frames):
     out = defaultdict(list)   # id -> [(t, pos, quat, cmd, clock)]
@@ -688,6 +844,8 @@ def main():
         print('  no enemy within 40 m was run by one game and shown by the other')
     contacts = [contact_lines(log_lines(d)) for d in args]
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood)
+    freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
+            names, fail, crate)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
@@ -720,7 +878,9 @@ def main():
           ' Links, drops, throws, whether a shot that struck a Link was its owner\'s (shots are counted only), a copy\'s'
           ' arming and blows on a clip that ran through its own game\'s menu or load (it arms late once,'
           ' facts/enemies.md 5.3),'
-          ' what a player sees on screen (the pictures are for that).')
+          ' a copy standing while its owner stood beyond 40 m of every Link (judged from the seconds\' lines only) or'
+          ' in a game that did not run it (listed, not counted), what a player sees on screen (the pictures are for'
+          ' that).')
     if fail:
         print('FAIL:')
         for f_ in fail:

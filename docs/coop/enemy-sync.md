@@ -432,7 +432,9 @@ the game's log), and each Link's blow on an enemy in its player's own game, with
 game's stand-in contact listed as information (that contact never counts: `contacts_filter`; a Link's shot, an
 arrow or the like, is counted apart, as a stand-in has no contact for it: the record marks it since 2026-11-18; a
 game whose blows on enemies include none by its own Link id, other than the other game's stand-in contacts, leaves
-the run not judged);
+the run not judged), and each copy that stood over 1 s in its own game while its owner's game stood in a menu or a
+load (its place, turn, command and clock held; counted within 40 m of its game's Link, when that game ran and did not
+leave the owner's offer of it untaken; PLAN.md step 4a item 8);
 PLAN.md step 1 has the targets. `run_pair.ps1`,
 `run_session.ps1` and `play_two.ps1` run it at the end. `run_pair.ps1 -Nudge <t>,<s>,<m>` plants a desync to show
 it is found (`TOTK_COOP_TEST_NUDGE`: game B shows its first enemy copy m metres off for s seconds).
