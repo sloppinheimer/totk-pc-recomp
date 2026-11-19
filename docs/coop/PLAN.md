@@ -2599,6 +2599,38 @@ left unsent. Both are older paths that this survey's places reached for the firs
    **Fixed:** map_touch clears the shown state and the brain hold with the rest. A crash again in main+0x1920 would
    point at the take-over's switch back on a graph that never ran.
 
+**Stutter in the third survey: real, and fixed in the design (2026-11-19).** The per-frame record showed it first:
+- **What a copy did [read: the records].** A copy never repeated a frame (one in 914 to 1008 moving frames), but 2 to
+  3 % of its moving frames were double steps, and its owner had none. The running Wizzrobe's owner went 0.10 m every
+  frame whatever the frame took. Its copy went 0.14 to 0.18 m in the frame after a 24 to 31 ms one and 0.06 m in the
+  9 to 12 ms one after it. Each copy step was the enemy's speed times the previous frame's counter time.
+- **Why [read: the code].** The game steps by the mean of the last five display intervals (`frame_rate.c`), so
+  everything it moves goes the same distance every frame. The co-op frame stamp was the performance counter at phase 0.
+  So the owner's even motion was stated at uneven times, with velocities between 4 and 10 m/s for a 6 m/s run, and
+  the copy, placed at the counter's T, moved by each frame's own time against a world moved by the game's step.
+  A player sees the copy shudder against the ground and the camera when the frame times alternate.
+- **Fix.** The stamp goes on by the game's step each frame (`frame_step_game_us`) and is pulled toward the counter by
+  a sixteenth of the difference, at most 1 ms a frame. It is set to the counter when 100 ms off (`coop_sess_phase0`).
+  `TOTK_COOP_WALL_STAMP=1` gives the counter as before. The frame record is stamped with it too, so the checker
+  measures motion against game time from now on; check.py is unchanged.
+- **Before and after, simulated from the kept frames** (the scratch script simpace.py: the owner's frames as states,
+  each copy frame placed by the Hermite interpolation at stamp minus 100 ms). Simulated with the counter, the copy's
+  jerk came within a few percent of the measured one, so the simulation reproduces the build:
+
+  | Copy | jerk measured | simulated, counter | simulated, paced | doubles counter → paced |
+  |---|---|---|---|---|
+  | Wizzrobe in A | 157 | 158 | 31 | 30 → 6 |
+  | Wizzrobe in B | 130 | 146 | 24 | 21 → 2 |
+  | Giant in A | 79 | 80 | 13 | 15 → 1 |
+  | Sandworm in A | 370 | 353 | 74 | 32 → 1 |
+  | Moriblin_Bone in A | 105 | 89 | 21 | 33 → 3 |
+  | Horablin in B | 171 | 169 | 62 | 8 → 2 |
+
+  The owner's own jerk on the paced stamp falls about by half, its even steps no longer read at uneven times. The
+  Horablin copy keeps 2.7 times its owner's on the paced stamp, its double steps also after uneven frame pairs; the
+  rest is not read.
+- **Not run.** A runtime rebuild with no hook-list change; the next survey's stutter lines are the test.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

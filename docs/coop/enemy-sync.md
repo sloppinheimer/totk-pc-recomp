@@ -131,7 +131,10 @@ thread. `four_writes` empties its interrupt graph's runner before each calc. Its
 Before each calc, `en_copy_precalc`:
 
 - **Place.** Phase 0 picks the two states around T, the time this game shows that owner at (`coop_sess_clock`), and
-  interpolates (Hermite on place, normalised lerp on rotation). With no later state, the newest is held. `put` writes
+  interpolates (Hermite on place, normalised lerp on rotation). With no later state, the newest is held. States and T
+  are on the frame stamp, which goes on by the game's own step each frame and is pulled toward the performance counter
+  (`coop_sess_phase0`; `TOTK_COOP_WALL_STAMP=1` gives the counter as before), so a copy moves by the game's step as the
+  world around it does. `put` writes
   the matrix (COOP_FORCE_MATRIX) and the actor's own transforms. The clocks then run on from the newest state at its
   stated rate (a standing enemy is stated once a second), except a slot whose clock stood between the two newest
   states (same command, play and controller, under 0.05 units in 20 ms or more): the owner's game held that clip
@@ -503,6 +506,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
 | `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a), `f` the effects started by key and the held effects (B.17a, B.23a), `s` a slot's shown byte (B.34), `d` the draw and put-away (B.11) |
 | `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline) |
+| `TOTK_COOP_WALL_STAMP=1` | the frame stamp is the performance counter at phase 0, not paced by the game's step (coop_sess.c coop_sess_phase0) |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |

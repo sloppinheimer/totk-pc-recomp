@@ -1,8 +1,9 @@
 // Co-op: session state the syncs share (docs/coop/enemy-sync.md sections 1, 6.4 and 16.2).
 //
-// - The frame stamp: the performance counter read once a frame at phase 0 (GameDataMgr::calc, outside the parallel
-//   actor update). Every state read and every capture of that frame carries it. One clock for every game on a PC,
-//   never stopped by a menu and never shortened by a hitch, which the game's world clock is.
+// - The frame stamp: once a frame at phase 0 (GameDataMgr::calc, outside the parallel actor update), the game's own
+//   step for that frame added to the last one and pulled toward the performance counter (coop_sess_phase0). Every
+//   state read and every capture of that frame carries it. One clock for every game on a PC, never stopped by a menu
+//   and never shortened by a hitch, which the game's world clock is.
 // - Paused and loading, for this game; running, paused, loading or gone, for a peer, from its heartbeat.
 // - The hold of a claim: how long to wait for a rival's claim, from the transport's round trips.
 // - The clock estimate per peer: how far that peer's frame stamps are from this game's, and the time T at which its
@@ -87,9 +88,29 @@ static int64_t clock_step(Clock *k, uint64_t now, uint64_t interval) {
 }
 
 // ---- This game ------------------------------------------------------------------------------------------------------
+// The stamp goes on by the game's step for the frame (frame_step_game_us: what frame_rate.c gave the game, the mean of
+// the last five display intervals), not by the counter's time since the last phase 0. The game moves everything by
+// that step, so an enemy moves the same distance every frame whatever the frame took; stamped with the counter, the
+// owner's states put that even motion at uneven times, and a copy placed at the counter's T moved by each frame's own
+// time against a world moved by the game's step: in the third survey's records (one line a frame) a running Wizzrobe
+// went 0.10 m every frame in its owner's game while its copy went 0.14 to 0.18 m after a 24 to 31 ms frame and 0.06 m
+// after the 9 to 12 ms one that followed [read: the records, PLAN.md "Survey"]. The stamp is pulled toward the counter
+// by a sixteenth of the difference, at most 1 ms a frame, and set to it when 100 ms off (a hitch longer than the step
+// allows, a load) or when the game's clock went back or stood for a quarter second.
 void coop_sess_phase0(void) {
-    uint64_t now = plat_now_ns();
-    atomic_store(&frame_ns, now), atomic_store(&phase0_at, now), atomic_fetch_add(&frame_no, 1);
+    uint64_t now = plat_now_ns(), g = frame_step_game_us();
+    static uint64_t stamp, g_was;
+    static int skip = -1;
+    if (skip < 0) { const char *e = cfg_get("TOTK_COOP_WALL_STAMP"); skip = e && *e == '1'; }   // TOTK_COOP_WALL_STAMP=1: the counter, as before
+    if (skip || !stamp || g < g_was || g - g_was > 250000) stamp = now;
+    else {
+        stamp += (g - g_was) * 1000;
+        int64_t off = (int64_t)(now - stamp);
+        if (off > 100000000 || off < -100000000) stamp = now;
+        else stamp += (uint64_t)(off / 16 > 1000000 ? 1000000 : off / 16 < -1000000 ? -1000000 : off / 16);
+    }
+    g_was = g;
+    atomic_store(&frame_ns, stamp), atomic_store(&phase0_at, now), atomic_fetch_add(&frame_no, 1);
 }
 uint64_t coop_sess_frame_ns(void) { return atomic_load(&frame_ns); }
 uint32_t coop_sess_frame_no(void) { return atomic_load(&frame_no); }
