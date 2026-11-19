@@ -1,0 +1,177 @@
+# PLAN step 6's run for one family: two games on the camp save play tools\coop\step6_a.txt (game A, the host) and
+# step6_b.txt (game B) through run_pair.ps1. At world 6 s both Links are put among a group of placed Bokoblins of the
+# family under test (TOTK_COOP_TEST_TRAVEL, coop_notices.c travel_test); there they fight, A pauses (B takes A's
+# enemies), each casts an Earthwake, B pauses (A takes them back). The action layer runs on the three names of step 5
+# and on the place's new names, every verb (TOTK_COOP_EN_ACT_FAMILY, TOTK_COOP_EN_ACT_VERBS=all); the new names keep
+# every replay of the mod's, since only coop_enemy_act.c act_default's names have theirs left to the actions.
+#   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 120] [-BDir build\v143b]
+# The run passes when every case logged its lines, every new name of the place had a copy the checker judged, no
+# request was refused, no FATAL, and the checker and the sync audit find nothing. A case whose line is missing was not
+# done: the run is then not a pass, whatever the reports say. About 2.5 minutes a run.
+#
+# The places (-Place). Each is a group of placed enemies whose placement has no IsLevelSensorTarget: in the camp save
+# the level sensor makes such placements into what they are placed as. Read from the placements (the map's Banc files,
+# build\re\enemy\data\bokoblin_places2.tsv, made from the extracted RomFS) and the camp runs' logs: of the camp's
+# placements, every one without the flag came as its placed name (Junior, Guard_Junior, Middle, Guard_Junior_Cliff),
+# and the two with it as Enemy_Bokoblin_Dark (a placed Junior p01e285ef56523487 and a placed Middle p9a2ccaab3c85947a),
+# in build\play6 and the step 4a runs. So a flagged placement is likely a Dark in this save [guess, from those two].
+# The Links' puts lie between two placed enemies at most 9 m apart, 1 m above the line between their ground heights
+# [guess: no ground height of these spots is read].
+#   west     the camp 370 m west of the camp save's start, about -447 132 622 (E-5): Enemy_Bokoblin_Middle
+#            p965c2117291356fd (F05, Enemy/BokoblinMiddle.action.root), and the Dark p9a2ccaab3c85947a and six Juniors
+#            (both of step 5's names). The one place with a log of a new name made in this save: play6's host made the
+#            Middle there and logged it at -458.1 132.3 622.7, with both Links 326 m off [read]. No Link has stood there.
+#   plateau  a camp at 3001 387 -1225 (I-3): two Middles (p52a750114a5a6161, p024d1f0a278c7200), two Guard_Middle
+#            lookouts with a horn (pe309fa7a9a082c6b, pa8d577d9801815d8: F05, Role 1, IsSoundAlarmOnDiscoverBattleTarget,
+#            so their alarm draws and puts away the horn as step 5's lookout did), a Senior (p747552cfcb226e5f, F10) and
+#            a flagged Middle (p8053af51d1136e50, likely a Dark). Every placement's y is 387.0, so the floor is likely
+#            flat [guess]. Banc only: no run has been there.
+#   tower    a camp at 1521 304 2585 (G-7): an Armor_Senior (p4c690b1bf1efb7b8, F10, helmet), a Senior
+#            (p53e5ebaea74081a0), three Guard_Middle lookouts with a horn (p81e9dac9fb47a9de, p3afcea035540e284,
+#            p7aaa5766d0d52e1a) and a flagged Senior (pb88fae493da11ea9). Placed at y 300 to 308: an uneven place, the
+#            Links put on the upper level beside the Armor_Senior [guess]. Banc only.
+#   cliff    the cliff lookouts 300 m north of the start, about -110 145 798 (E-5): two Guard_Junior_Cliff
+#            (p15dc71083fb94263, p8efd3a407a9b1510, F01, Role 2, stationary) and a Guard_Junior lookout
+#            (pb62de4a57c0422ce). Made in this save as those names (gate3, gate10, gate12 logs), never within 120 m of a
+#            Link [read].
+# Not reachable by a placement here, so not judged by this script: Enemy_Bokoblin_Armor_Dark (no placement without
+# the flag), Guard_Junior_Ambush (one placement, 900 m off, alone), Armor_Junior (two, 1400 m off), Guard_Middle_Cliff,
+# _Ambush and Armor_Middle (a camp at -717 166 1008 with a Boss_Middle). PLAN step 6 has the question.
+# The logs, audits, the checker's report and the pictures are kept in build\step6\<place>.
+param([ValidateSet('west', 'plateau', 'tower', 'cliff')][string]$Place = 'west', [int]$Seconds = 120, [string]$BDir = "build\v143b")
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Set-Location $root
+$py = Join-Path $root '.venv\Scripts\python.exe'
+$aDir = Join-Path $root 'build\v143'; $bPath = Join-Path $root $BDir
+$logs = @{ A = (Join-Path $aDir 'logs\totk.log'); B = (Join-Path $bPath 'logs\totk.log') }
+
+# Per place: each Link's put (x,y,z; identity rotation), the names new to the layer it must judge, and one enemy whose
+# every action line both games log (TOTK_COOP_EN_LOG_KEY, past the told lines' cap).
+$places = @{
+    west    = @{ a = '-445.8,133.3,609.8'; b = '-450.6,133.5,610.6'; names = @('Enemy_Bokoblin_Middle'); key = '965c2117291356fd' }   # (between Juniors p9eecb3d05239809b and p7416c0bb5e3936ba; between p718f2666fb71908e and p9eecb3d05239809b)
+    plateau = @{ a = '3006.0,388.0,-1235.0'; b = '3010.0,388.0,-1238.0'; names = @('Enemy_Bokoblin_Middle', 'Enemy_Bokoblin_Guard_Middle', 'Enemy_Bokoblin_Senior'); key = 'e309fa7a9a082c6b' }   # (12 to 33 m from each of the six)
+    tower   = @{ a = '1521.6,308.9,2587.3'; b = '1520.0,308.8,2581.2'; names = @('Enemy_Bokoblin_Armor_Senior', 'Enemy_Bokoblin_Senior', 'Enemy_Bokoblin_Guard_Middle'); key = '4c690b1bf1efb7b8' }   # (between the Armor_Senior and p3afcea035540e284; between that and p7aaa5766d0d52e1a)
+    cliff   = @{ a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = @('Enemy_Bokoblin_Guard_Junior_Cliff'); key = '15dc71083fb94263' }   # (between the two Cliff lookouts)
+}
+$pl = $places[$Place]
+# The layer: the three names of step 5 (coop_enemy_act.c act_default) and the forms of the Bokoblin line not yet judged
+# (F05 whole; F01's Cliff, Ambush and Armor forms; F10's Senior and Armor forms), every verb. Prefixes: Guard_Junior
+# also takes its Cliff, Ambush, Golem_Fort and TreeHouseTop forms, Armor_ the four Armor names, Guard_Middle its
+# forms. Never a Boss_ (F11, F56) or a Bone_ (F20, F35): those come after (PLAN step 6). Both games the same.
+$family = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark,Enemy_Bokoblin_Middle,Enemy_Bokoblin_Guard_Middle,Enemy_Bokoblin_Armor_,Enemy_Bokoblin_Senior'
+$step5 = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark)'
+$both = "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_EN_LOG_KEY=$($pl.key)"
+$envA = "$both;TOTK_COOP_TEST_TRAVEL=6,$($pl.a)"
+$envB = "$both;TOTK_COOP_TEST_TRAVEL=6,$($pl.b)"
+foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
+# Pictures, 480x270, one a world second from 5 s to 70 s in each game (runtime/boot.c series_shot), and four a second
+# about each pause: whether the puts landed, and what each game shows of the fight
+$shots = "build\step6\$Place\shots"
+Remove-Item -Recurse -Force (Join-Path $root $shots) -ErrorAction SilentlyContinue
+powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
+    -ScriptA 'tools\coop\step6_a.txt' -ScriptB 'tools\coop\step6_b.txt' -EnvA $envA -EnvB $envB -BDir $BDir `
+    -ShotsA 'w5-70:1,w25-33:0.25' -ShotsB 'w5-70:1,w28-44:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
+
+function Lines($g, $pat) { if (Test-Path $logs[$g]) { @(Select-String -Path $logs[$g] -Pattern $pat) } else { @() } }
+$ok = $true
+"step 6 run at '$Place' (new names: $($pl.names -join ', '))"
+# The cases, as step4a_run.ps1 judges its own: A: or B: says whose log, a regex
+$cases = @(
+    @{n = 'both Links put at the place'; want = @('A:test: travel: this Link put at', 'A:test: travel: this Link is there', 'B:test: travel: this Link put at', 'B:test: travel: this Link is there')},
+    @{n = "player 1's Earthwake, and its stand-in's in B"; want = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
+    @{n = "player 2's Earthwake, and its stand-in's in A"; want = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
+    @{n = "A's pause: A offers its enemies as its world stands, B takes them"; want = @('A:this Link is paused', "A:offered \(this game's world stands\)", 'B:taken over by this game \(its owner offered it and this game runs it\)')},
+    @{n = "B's pause: B offers its enemies as its world stands, A takes them"; want = @('B:this Link is paused', "B:offered \(this game's world stands\)", 'A:taken over by this game \(its owner offered it and this game runs it\)')}
+)
+foreach ($c in $cases) {
+    $missing = @($c.want | Where-Object { -not (Lines ($_.Substring(0, 1)) ($_.Substring(2))).Count })
+    if ($missing) { $ok = $false; "  MISSING $($c.n)"; $missing | ForEach-Object { "      no line $_" } } else { "  ok   $($c.n)" }
+}
+foreach ($g in 'A', 'B') {
+    $gone = Lines $g 'test: travel: this Link is still at .* given up' | Select-Object -First 1
+    if ($gone) { $ok = $false; "  MISSING the put in ${g}: $($gone.Line.Trim())" }
+}
+# (which enemies each game's layer told, and whether it says their replays are kept: a new name's must be, step 5's
+# names' not. Boss_ and Bone_ names must not be told at all: they are not in the setting)
+$told = @(Select-String -Path $logs.A, $logs.B -Pattern 'act: the first action of a (\S+) is told to its copies \(([^;]*); ([^)]*)\)' -ErrorAction SilentlyContinue)
+foreach ($g in 'A', 'B') {
+    $mine = @($told | Where-Object { $_.Path -eq $logs[$g] })
+    "  $g's layer told actions of: $(if ($mine) { ($mine | ForEach-Object { $_.Matches[0].Groups[1].Value } | Sort-Object -Unique) -join ', ' } else { 'none' })"
+}
+foreach ($t in $told) {
+    $nm = $t.Matches[0].Groups[1].Value; $kept = $t.Matches[0].Groups[3].Value -eq 'its replays kept'
+    if ($nm -match 'Boss_|Bone_') { $ok = $false; "  WRONG the layer told a $nm (not in TOTK_COOP_EN_ACT_FAMILY): $($t.Line.Trim())" }
+    elseif (($nm -match "^$step5$") -eq $kept) { $ok = $false; "  WRONG the replays of $nm read '$($t.Matches[0].Groups[3].Value)': $($t.Line.Trim())" }
+}
+foreach ($nm in $pl.names) {
+    if (-not ($told | Where-Object { $_.Matches[0].Groups[1].Value -eq $nm })) { $ok = $false; "  MISSING the layer for ${nm}: no game told its first action" }
+}
+# (what a copy's action could not take or do, PLAN step 6: each line names where a copy's action may have stalled.
+# A refused request is a FAIL: the copy did not run what its owner asked. The rest are listed to be read)
+$refused = @(Select-String -Path $logs.A, $logs.B -Pattern 'act: a request from \S+ refused by check' -ErrorAction SilentlyContinue)
+if ($refused) { $ok = $false; "  FAIL requests the copies' game refused: $($refused.Count)"; $refused | Select-Object -First 10 | ForEach-Object { "    $($_.Line.Trim())" } }
+$listed = @(
+    @{n = 'forms not carried (the owner told a stop instead)'; p = "act: .* is in form '[^']*', which is not carried"},
+    @{n = "copies' calls the game answered 2 (the copy has no object for that slot)"; p = "act: the copy \S+'s slot \d+ is asked for .*the call answered 2,"},
+    @{n = "copies' calls the game answered 3 (the slot took a request this frame already; known from step 3 for a copy in its calc's reduced body, R33; counted only)"; p = "act: the copy \S+'s slot \d+ is asked for .*the call answered 3,"; quiet = 1},
+    @{n = "copies' controllers given their owner's move state"; p = "act: the copy \S+'s controller is in move state"},
+    @{n = 'node classes a copy ticked that were turned away'; p = 'act: a copy in verb \d+ ticks a node of class .*: turned away'},
+    @{n = "engine calls refused under a copy's action"; p = 'act: the copy \S+ in verb \d+: .* refused, from'},
+    @{n = "held things a copy let go of as its owner's had (slot 7 is a helmet)"; p = "equip: the copy \S+ lets go of its"},
+    @{n = "copies given a held thing their owner's had"; p = 'equip: the copy \S+ is given'}
+)
+foreach ($x in $listed) {
+    $m = @(Select-String -Path $logs.A, $logs.B -Pattern $x.p -ErrorAction SilentlyContinue)
+    "  $($x.n): $($m.Count)"
+    $m | Select-Object -First $(if ($x.quiet) { 0 } else { 6 }) | ForEach-Object { "    $(if ($_.Path -eq $logs.A) { 'A' } else { 'B' }): $($_.Line.Trim())" }
+}
+# (step 5's gates: for its three names a left-out replay that had something to make is a FAIL, as in step4a_run.ps1;
+# a new name keeps its replays, so none of these can be one of its)
+$dropped = @(Select-String -Path $logs.A, $logs.B -Pattern 'coop: en: (arm|fx|equip): step 5: ' -ErrorAction SilentlyContinue)
+"  replays step 5 leaves out that had something to make: $($dropped.Count)"
+if ($dropped) { $ok = $false; $dropped | Select-Object -First 10 | ForEach-Object { "    $($_.Line.Trim())" } }
+$fatal = @(Select-String -Path $logs.A, $logs.B -Pattern 'FATAL' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
+if ($fatal) { $ok = $false; $fatal | ForEach-Object { "  FATAL: $_" } }
+
+$audit = & $py (Join-Path $PSScriptRoot 'sync_audit.py') (Join-Path $aDir 'logs\audit.jsonl') (Join-Path $bPath 'logs\audit.jsonl')
+$audit_rc = $LASTEXITCODE
+$check = & $py (Join-Path $PSScriptRoot 'check.py') $aDir $bPath
+$check_rc = $LASTEXITCODE
+"  audit: rc $audit_rc ($($audit | Select-Object -Last 1))"
+"  checker: rc $check_rc ($($check | Select-Object -Last 1))"
+if ($audit_rc -ne 0 -or $check_rc -ne 0) { $ok = $false }
+# (each new name: the copies the checker judged, frame by frame against their owner, and in which direction. Step 5's
+# rule for "played": a copy the checker judged. MISSING when none was: that name was not exercised)
+$judged = @($check | Select-String -Pattern '^  (Enemy_\S+) (p[0-9a-f]+) \(run by ([AB])\)')
+foreach ($nm in $pl.names) {
+    $j = @($judged | Where-Object { $_.Matches[0].Groups[1].Value -eq $nm })
+    if (-not $j) { $ok = $false; "  MISSING a judged copy of ${nm}: the checker compared none against its owner"; continue }
+    $by = ($j | ForEach-Object { "$($_.Matches[0].Groups[2].Value) run by $($_.Matches[0].Groups[3].Value)" }) -join '; '
+    "  ok   judged copies of ${nm}: $by"
+}
+# (where each Link stood 4 s after its put, from its game's record: a put that sank or fell shows here and in the pictures)
+# (single quotes only: Windows PowerShell 5.1 does not escape a double quote in a native command's argument)
+$where = & $py -c @'
+import json, sys
+for g, d in (('A', sys.argv[1]), ('B', sys.argv[2])):
+    try: f = open(d + '/logs/check.jsonl')
+    except OSError: print('  %s: no record' % g); continue
+    for l in f:
+        try: s = json.loads(l)
+        except ValueError: continue
+        if s.get('k') == 's' and s.get('world', 0) >= 10 and s.get('links'):
+            print('  %s: its Link at world %.0f s: %s' % (g, s['world'], ' '.join('%.1f' % v for v in s['links'][0]))); break
+'@ $aDir $bPath
+$where
+
+$keep = Join-Path $root "build\step6\$Place"
+foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
+    $to = Join-Path $keep $g.k
+    New-Item -ItemType Directory -Force $to | Out-Null
+    Copy-Item (Join-Path $g.d 'logs\totk.log'), (Join-Path $g.d 'logs\audit.jsonl'), (Join-Path $g.d 'logs\check.jsonl') $to -ErrorAction SilentlyContinue
+}
+$audit | Set-Content (Join-Path $keep 'audit.txt'); $check | Set-Content (Join-Path $keep 'check.txt')
+"  kept in build\step6\$Place (audit.txt, check.txt, A, B, shots)"
+if (-not $ok) { "FAIL"; exit 1 }
+"PASS"; exit 0

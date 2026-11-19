@@ -1111,6 +1111,14 @@ score (+8) times 0.0075. Inputs are GameData Ints and the parameter file only. I
 the virtual main+0x21c7974 -> main+0x21c2660 (a parameter reload, inferred), not per kill or frame; who calls it is
 **open**. So two games with equal Ints can differ until it runs. **read** (research enemy/gaps/G3, R5)
 
+Which placements it swaps: those whose Dynamic fields hold `IsLevelSensorTarget` true. In the camp save the Bokoblin
+placements without it came as their placed names (Junior, Guard_Junior, Middle, Guard_Junior_Cliff), and the two with
+it as `Enemy_Bokoblin_Dark`: a placed Junior (hash 0x01e285ef56523487, the camp's Dark) and a placed Middle
+(0x9a2ccaab3c85947a, the camp 370 m west). **read**, data: the Banc placements of the extracted RomFS (every
+`Enemy_Bokoblin*`, Static and Dynamic files; the table is `build/re/enemy/data/bokoblin_places2.tsv`) against the
+names the camp runs logged under the same keys (build/play6, the step 4a and gate runs), 2026-11-18. What a flagged
+placement of another name becomes in that save is **open** (likely a Dark too, from those two).
+
 ### 13.3 Run-time spawns
 
 - Enemy sources of run-time actors (research enemy/gaps/G6, R5; **read**):
@@ -1228,6 +1236,18 @@ which no graph runner was entered.
   (was: spec B.19, B.24, B.29, B.32)
 - A far cliff guard plays the game's far-wait clip (`WaitBattleLODMgr_Wait`) where the game running it in range plays
   another. **measured** 2026-11-17.
+- The Bokoblin line's graphs (**read**, data: the AI graphs of the extracted RomFS through research enemy/gaps/R19's
+  census and AINB reader, 2026-11-18):
+  - F05 (Middle, Guard_Middle and its Cliff, Ambush and TreeHouseTop forms, Armor_Middle) has F01's 390 graph files
+    but its Main root. That root, `BokoblinMiddle.action.root`, has the same 145 commands as `Bokoblin.action.root`
+    and the same nodes under each, inputs included (the reader shows one self-reference by file name in Walk's inputs
+    as the only difference).
+  - Senior, Armor_Senior and Armor_Dark have exactly Dark's set (`BokoblinSenior.action.root`; HornAttack is
+    `hornattacksenior`, which calls `hornattackdefault`, where F01 has `hornattack`; the root is otherwise F01's, node
+    for node).
+  - Guard_Junior_Cliff, Guard_Junior_Ambush and Armor_Junior have exactly Junior's set.
+  - So the forms of the line differ by parameters, animation set, what they hold (a helmet in slot 7 for the Armor
+    forms; bow and horn for the Guards) and their placement's Role, not by any node.
 
 ## 16. The player as the enemy's victim
 

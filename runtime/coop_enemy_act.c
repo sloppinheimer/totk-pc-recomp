@@ -161,11 +161,14 @@ static int light_interrupt(uint32_t v) {
     return 0;
 }
 // Whether an enemy of this actor name is one whose copies run its action: TOTK_COOP_EN_ACT_FAMILY's name prefixes when
-// set; else every enemy in mode 2 and act_default's in mode 1.
+// set; else every enemy in mode 2 and act_default's in mode 1. A name it lets in that is not one of act_default's
+// keeps every replay of the mod's (en_act_replaces): that is how PLAN.md step 6 runs a family's actions before its
+// replays come out (tools/coop/step6_run.ps1).
+static int family_n = -1;   // the number of TOTK_COOP_EN_ACT_FAMILY's prefixes (0 unset), once read
 static int family_listed(const char *name) {
     static char buf[256];
     static const char *pre[16];
-    static int n = -1;
+    int n = family_n;
     if (n < 0) {
         const char *e = cfg_get("TOTK_COOP_EN_ACT_FAMILY");
         int k = 0;
@@ -173,7 +176,7 @@ static int family_listed(const char *name) {
             strncpy(buf, e, sizeof buf - 1);
             for (char *q = buf; q && *q && k < 16;) { pre[k++] = q; q = strchr(q, ','); if (q) *q++ = 0; }
         }
-        n = k;
+        family_n = n = k;
     }
     if (!n) return act_mode() == 2 || act_default(name);
     for (int i = 0; i < n; i++) if (!strncmp(name, pre[i], strlen(pre[i]))) return 1;
@@ -293,7 +296,11 @@ void en_act_owner(Cpu *c) {
             uint32_t k = atomic_load(&named[i]);
             if (k == h) break;
             if (!k && atomic_compare_exchange_strong(&named[i], &z, h)) {
-                rt_log("coop: en: act: the first action of a %s is told to its copies (the layer %s)", an, act_mode() == 2 ? "on with TOTK_COOP_EN_ACT=1" : "on by default");
+                // (which setting let it in, and whether the copies' game leaves the replays of step 5 to the actions
+                // or keeps them: tools/coop/step6_run.ps1 reads both)
+                rt_log("coop: en: act: the first action of a %s is told to its copies (the layer %s; %s)", an,
+                       family_n > 0 ? "on for TOTK_COOP_EN_ACT_FAMILY's names" : act_mode() == 2 ? "on with TOTK_COOP_EN_ACT=1" : "on by default",
+                       act_default(an) ? "the replays step 5 took out stay out" : "its replays kept");
                 break;
             }
             z = 0;

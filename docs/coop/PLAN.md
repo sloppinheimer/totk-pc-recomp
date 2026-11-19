@@ -1452,6 +1452,101 @@ inventory's list above) stay.
 Each family: every verb on, a scripted run with the checker, the facts its actions read that a copy lacks (as the
 controller state was for a Chuchu) found from where its actions stall, fixed, run again. Then its replays come out.
 
+The order (the lead, 2026-11-18): first the rest of the Bokoblin line, then the Boss (F11, F56), then the Stalkoblin
+(F20, F35).
+
+#### 6.1 The rest of the Bokoblin line (2026-11-18, on 6bbd1988)
+
+The names: F05 whole (`Enemy_Bokoblin_Middle`, `Guard_Middle` and its Cliff, Ambush and TreeHouseTop forms,
+`Armor_Middle`), and the F01 and F10 forms no run has judged (`Guard_Junior_Cliff`, `Guard_Junior_Ambush`,
+`Armor_Junior`, `Senior`, `Armor_Senior`, `Armor_Dark`).
+
+1. **What their graphs have beyond F01 and F10: nothing** [read: the AI graphs of the extracted RomFS, through research
+   R19's census and its AINB reader, 2026-11-18].
+   - Every name of F05 has F01's 390 graph files but one: its Main root is `BokoblinMiddle.action.root` (in its own
+     pack) for `Bokoblin.action.root`. The two roots have the same 145 commands, and under each the same nodes, node
+     for node, inputs included. The one difference the reader shows is a self-reference by file name in Walk's
+     inputs. Brain, utility, interrupt sequence, move control and every module they call are the same files.
+   - `Senior`, `Armor_Senior` and `Armor_Dark` have exactly `Enemy_Bokoblin_Dark`'s graph set (`BokoblinSenior.action.root`,
+     `hornattacksenior`, which calls `hornattackdefault`). Dark is one of step 5's names.
+   - `Guard_Junior_Cliff`, `_Ambush` and `Armor_Junior` have exactly `Enemy_Bokoblin_Junior`'s set.
+   - So no node class of theirs is new to the deny table or to `en_act_refuse`, and no new interrupt, held effect or
+     arm node comes with them. R19's tables say the same for F05 (no emit by key, no held emit, no arm node).
+   - What differs is per actor and per placement: parameters, the animation set, what is held (a helmet in slot 7 for
+     the Armor forms, a bow and a horn for the Guards), the Role (1 a lookout, 2 a stationary one), and the level
+     sensor (below).
+2. **The layer on for them under a setting, no code needed.** `TOTK_COOP_EN_ACT_FAMILY` (name prefixes) with
+   `TOTK_COOP_EN_ACT_VERBS=all` already does it, in both games: a name it lets in that is not one of `act_default`'s
+   keeps every replay of the mod's (`en_act_replaces`). The default does not change. The first-action line now says
+   which setting let the name in and whether its replays are kept ("its replays kept", or for step 5's three "the
+   replays step 5 took out stay out"). The run's prefixes take no `Boss_` or `Bone_` name.
+3. **A place to test.** Placed enemies, not test spawns: a spawn has no placement, no placed gear, one key per spot.
+   - The level sensor swaps a name at a placement (facts/enemies.md 13.2). In the camp save, every placement without
+     `IsLevelSensorTarget` came as its placed name, and the two with it as `Enemy_Bokoblin_Dark` [read: the placements
+     against play6 and the step 4a logs]. So only placements without the flag are used.
+   - The placements read: `build/re/enemy/data/bokoblin_places2.tsv`, every `Enemy_Bokoblin*` of the Banc files with
+     its place, hash, Presence and Dynamic fields.
+   - Four places, each a `-Place` of the run (below). Each Link is put between two placed enemies at most 9 m apart,
+     1 m above the line between their heights [guess: no ground height there is read].
+
+   | -Place | Where | New names judged there | Evidence |
+   |---|---|---|---|
+   | `west` | the camp 370 m west of the start, -447 132 622 | Middle `p965c2117291356fd` (with a Dark and six Juniors) | read: play6's host made it there as a Middle, at -458.1 132.3 622.7 |
+   | `plateau` | a camp at 3001 387 -1225 | 2 Middles, 2 Guard_Middle lookouts with a horn, a Senior | Banc only; every y 387.0 [guess: a flat floor] |
+   | `tower` | a camp at 1521 304 2585 | Armor_Senior, Senior, 3 Guard_Middle lookouts | Banc only; y 300 to 308, the puts on the upper level [guess] |
+   | `cliff` | 300 m north of the start, -110 145 798 | 2 Guard_Junior_Cliff | read: made as that name in gate3, gate10, gate12, never near a Link |
+
+   - Not reachable by a placement here, so not in this run: `Armor_Dark` (no placement without the flag),
+     `Guard_Junior_Ambush` (one, 900 m off, alone), `Armor_Junior` (two, 1400 m off), and `Guard_Middle_Cliff`,
+     `_Ambush` and `Armor_Middle`. Those three share one camp, -717 166 1008, with a `Boss_Middle` that has the flag.
+     The question for the lead: a fifth place for those three (the Boss is F11 and stays off), and a test spawn for
+     Armor_Dark? A test spawn would come without its placed gear.
+4. **The run** (`tools/coop/step6_run.ps1`, `step6_a.txt`, `step6_b.txt`; the camp save).
+   - Both Links are put at the place at world 6 s (`TOTK_COOP_TEST_TRAVEL`: over 250 m, so each is told as a travel).
+   - From 14 to 24 s A strikes (Y every 0.8 s), and B from its 16 s. At 26 s A casts an Earthwake.
+   - At 28.5 s A pauses 2.5 s, offering what it runs, and B takes it.
+   - At B's 30 s B casts its Earthwake. At its 40 s B pauses 2.5 s, and A takes the enemies back. Both strike to
+     about 60 s.
+   - Every action line of one enemy of the place is logged in both games (`TOTK_COOP_EN_LOG_KEY`). Pictures one a
+     second, more about each pause. About 2.5 minutes.
+5. **What a copy may lack, predicted from the graphs and the code.** The graphs are those that passed, so nothing
+   new is predicted from them [inferred]. What remains comes from what differs per actor. Each item is a question the
+   run answers, with the line or check that answers it:
+   - **The Armor forms' helmet.** A broken helmet is the BrokenArmor reaction (0x9e), a heavy interrupt, so the copy
+     is told a stop and does not run it (`light_interrupt`) [read]. The copy loses its own helmet only when its owner's
+     stated slot 7 empties, through the equipment rule that deletes what the owner no longer holds
+     (`coop_enemy_copy.c`, `eq_drop`) [read]. Unread: whether the owner's helmet goes as a loose object (the object
+     mirror's, then) or is destroyed with an effect. The run lists "lets go of its ... (slot 7)". The `tower` place
+     can show it only if a blow breaks the helmet [guess: not certain with timed sword blows].
+   - **The Guard_Middle lookouts' alarm.** It is the same Discover, Drawn, UseTool, Sheathed that step 5 judged on a
+     Guard_Junior [inferred: the same graphs]. For these names the B.11 replay is still on, beside the copy's own
+     Drawn. If both draw within the checker's window, the copy's game counts an extra draw [guess]. The draw being
+     there twice changes nothing on screen.
+   - **Forms.** The camp forms known so far (Sleep, HorseRide, RideSeat) are carried. A form these names use that is
+     not in `form_known` makes the owner tell a stop, and is logged ("is in form ... which is not carried"); the run
+     lists them. The Cliff (Role 2, `StationaryLookout`) and Ambush forms' forms are not read.
+   - **Weapons.** The places' Middles and Senior hold `Weapon_Sword_108`, their Guard_Middles `Weapon_Bow_003`
+     [read: the placements]; the camp's Juniors held others. An action picks its branch by the copy's own held weapon (QueryEquipmentGetEquipWeaponType)
+     [read: the node in the root]. A copy holding something else than its owner takes another branch. The checker's
+     "equip" shows such a difference.
+   - **Stalls.** A copy's action that waits on a fact it lacks shows as the slot's graph running with its owner moved
+     on. The run lists what the copies' game answered other than 0: 2 (no slot object) and 3 (counted only). It also
+     lists the node classes turned away, the engine calls refused, and the controllers given their owner's move
+     state. A refused request (a check of `act_msg_ok`) is a FAIL.
+6. **Pass conditions** (each `-Place` its own run; `west` first, the one place with a made Middle logged):
+   - every case's lines: both puts made and held; each player's Earthwake and its stand-in's in the other game; A's
+     pause offered and taken by B; B's pause offered and taken by A;
+   - the layer told the place's new names, each "its replays kept"; step 5's three "stay out"; no Boss_ or Bone_ name;
+   - a copy the checker judged (its "run by" line) of each new name of the place;
+   - no refused request, no "step 5:" line, no FATAL, and the checker and the sync audit at rc 0;
+   - the lists of item 5 are read, not judged.
+   The command, one per place:
+   `powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 -Place west` (then `plateau`, `tower`, `cliff`).
+   Records in `build\step6\<place>`. The script prints where each Link stood at world 10 s. A put that sank or fell
+   shows there and in the pictures, and is a place to move, not a sync fault.
+7. **After a passing run, not before:** the names it judged go into `act_default`, and step 5's removals for them, each
+   with its gate and switch, as step 5 did.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

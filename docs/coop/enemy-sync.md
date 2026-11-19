@@ -511,13 +511,18 @@ of F01 and F10 (Guard_Junior_Cliff, told two actions there but never a copy near
 TreeHouseTop, NoSleep_Junior, Sniper_Junior, Armor_Junior, Senior, Armor_Dark, Armor_Senior, none in any play) and
 every other enemy stay off by default until step 6. `TOTK_COOP_EN_ACT=1` turns it on for every enemy as the step 2 to
 4 runs had it; `TOTK_COOP_EN_ACT_FAMILY` (name prefixes) names the enemies in either mode. Every game of a session must
-have the same setting: the owner decides what is told, and the copy's game leaves replays out by its own.
+have the same setting: the owner decides what is told, and the copy's game leaves replays out by its own. A name the
+prefixes let in that is not one of `act_default`'s keeps every replay of the mod's (`en_act_replaces`): PLAN.md step 6
+runs a family's actions that way, with `TOTK_COOP_EN_ACT_VERBS=all`, before its replays come out
+(`tools/coop/step6_run.ps1`). The first-action line says which setting let the name in and whether its replays are
+kept.
 
 The owner sends each action request its enemy asks of any of its five slots (ACT: the slot, the
 request, the variation and the form key's text) whenever it is for a listed verb (`en_act_owner`; every verb for the
 default names, else 131, 145, 108; `TOTK_COOP_EN_ACT_VERBS`, a list or `all`, for every enemy), and
 once more, as a stop, when it no longer is. The first told action of each actor name is logged once ("the first action
-of a ... is told to its copies"), past the told line's cap of 80. For slots 1 to 4 verb 0 (None) goes as that slot's stop once after a told
+of a ... is told to its copies (the layer on ...; its replays kept)" or "...; the replays step 5 took out stay out)"),
+past the told line's cap of 80. For slots 1 to 4 verb 0 (None) goes as that slot's stop once after a told
 request (the copy's stop is the game's own None; the scheduler's fill asks None of empty slots over and over). It keeps the
 last verb, variation and form per slot, and tells mode 1 when any of them changed. An interrupt request (flags bit
 0) is told, with a mark, only for the light reactions (verbs 151, 152, 155, 160, 162, 164, 166, 167, 169, 173, 237);
