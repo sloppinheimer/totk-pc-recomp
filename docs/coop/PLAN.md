@@ -1834,6 +1834,49 @@ The lead's runs at `plateau` and `tower` on 613be4aa (2026-11-19; records in `bu
 6. Follow-up of another family, not counted: tower's "dup Enemy_Giant_Attention, two in A" (13 s): the Hinox's
    attention object, the Hinox family's step 6.
 
+The lead's decisions on that round (2026-11-19), done on this branch, not run:
+1. **The plateau place moved off the spine.** The camp stands on a spine 20 to 30 m wide with drops of about 89 m on
+   both sides [read: the map's Area volume at 3008 373 -1227, 23 by 91 m, just under the top; the placements of
+   I-3 and their merged ground objects, the top's objects at 387, the low ones at 296 to 306 on both sides; and the
+   run's own records]. No spot on it is back from an edge, and moving the Links before the fight does not change
+   where blows push them. The Links are now put on the wider top south of it, A at 3006 388 -1287 and B at 3011 388
+   -1289 (a ruin lookout, rocks rising east, ground objects for 35 m south): the enemies come down the spine from the
+   north, so their blows push the Links south onto that top [inferred from the placements; the terrain's own heights
+   were not read: its tiles are packed, not a plain grid]. From there the Senior is 25 m off and the Middles 36 and
+   60 m; the two Guard_Middle lookouts, stationary 85 m off, are left to `tower`, which has three. So `plateau` judges
+   the Middle and the Senior; its logged enemy is the Senior.
+   **step6_run.ps1:** a Link that ends more than 15 m below its put makes the run NOT JUDGED (exit 2), its findings
+   listed: the copies are then judged far below both Links, not in the fight. On the first plateau records it says
+   both Links fell (B at world 50 s, A at 76 s); on west's it says nothing.
+2. **Thrown bodies are the Moblin step's.** check.py tells a blow by a body an enemy threw from the body's own: the
+   striking object an enemy's body that is not the attacker the contact names, the contact's byte +0x92 at 0 (from
+   the record's new "nam" and "b92" fields, `coop_check.c coop_check_hits`, or for older records the log's contact
+   line). In a game that does not run the body it is listed as "X threw Y, which struck L1" and failed under the
+   thrower ("thrown by a Moblin: its lift and throw are not synced"), so `step6_run.ps1` lists it under other
+   families. On the first plateau records the two blows move to the two Moblins, and the line's "no attack armed"
+   count is 0; tower, cliff, west, play1 and play6 are unchanged. The Moblin step below has it as its first item.
+
+#### 6.x The Moblin family (written 2026-11-19 from 6.1's plateau run; its place in the order is the lead's)
+
+1. **A Bokoblin a Moblin threw strikes a Link in the game that does not run the body.** Seen in 6.1's plateau run:
+   A ran both Moblins and threw a Bokoblin each just before A's pause handed every enemy to B, mid-flight. In A the
+   two bodies, now copies, struck A's Link 2.3 s and 6 s after landing, one in DownRecover, one in SideWalk, armed in
+   neither game; the contacts name the Moblin and carry the thrown things' byte (+0x92 at 0). No owner's game has
+   such a blow [read: both logs and records]. The player really was hit. [guess: the thrown body's attack is ended
+   by something the copy's game stopped running at the hand-over; what ends it is not read.] To read first: what
+   arms and ends a thrown body's attack (the Liftable's state 6 and its state objects, main+0x1cdb000 to
+   0x1cdf600; research enemy/gaps/R20-lifter-state 6.2 and 6.3), and whether those states run on a copy; the
+   `coop: en: lift:` lines (a copy's Liftable state at each change) of a run with a throw.
+2. **The lift and throw are not synced at all.** A copy does not lift by itself (6.1's plateau run: the Dark, lifted
+   only where its owner ran, read no frame off its owner's place in the other game), and the layer refuses the
+   pick-up and the lifter's throw under a copy's action; the copy's held or thrown body is placed by its own owner's
+   states. R20's recipe (lift at once
+   main+0x1ba75d0, throw main+0x1ba796c with the owner's vector) is the starting point. 6.1 added only the let-go of
+   a lift that outlived a hand-over (`coop_enemy_copy.c lift_let_go`), unconfirmed: what consumes the fall request
+   is not read.
+3. The Moblins' phase findings at `plateau` were the run's tail, both Links 89 m below (6.1); judge them again on a
+   run whose Links stay up.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

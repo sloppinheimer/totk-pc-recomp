@@ -36,6 +36,13 @@
 #            a flagged Middle (p8053af51d1136e50, likely a Dark). Every placement's y is 387.0, so the floor is likely
 #            flat [guess]. Banc only: no run has been there. Also there: three Moblins, Enemy_Moriblin_Senior (one 5 m
 #            from A's put, one flagged), and Enemy_Army_Manager_118.
+#            The camp stands on a spine 20 to 30 m wide with drops of about 89 m both sides (the map's Area volume at
+#            3008 373 -1227, 23 by 91 m, just under the top; the placements and their merged ground objects; both Links
+#            were knocked off its east edge in the first run, PLAN.md step 6.1). The Links are put on the wider top
+#            south of it, about 3008 387 -1288 (a ruin lookout, rocks rising east, ground for 35 m south): the
+#            enemies come down the spine from the north, so their blows push the Links south onto that top [inferred
+#            from the placements; no ground height is read]. The Senior is 25 m off, the Middle at -1250 36 m, the two
+#            at -1225 60 m; the Guard_Middle lookouts (85 m, stationary) are judged at tower instead.
 #   tower    a camp at 1521 304 2585 (G-7): an Armor_Senior (p4c690b1bf1efb7b8, F10, helmet), a Senior
 #            (p53e5ebaea74081a0), three Guard_Middle lookouts with a horn (p81e9dac9fb47a9de, p3afcea035540e284,
 #            p7aaa5766d0d52e1a) and a flagged Senior (pb88fae493da11ea9). Placed at y 300 to 308: an uneven place, the
@@ -61,7 +68,7 @@ $logs = @{ A = (Join-Path $aDir 'logs\totk.log'); B = (Join-Path $bPath 'logs\to
 # every action line both games log (TOTK_COOP_EN_LOG_KEY, past the told lines' cap).
 $places = @{
     west    = @{ a = '-445.8,133.3,609.8'; b = '-450.6,133.5,610.6'; names = @('Enemy_Bokoblin_Middle'); key = '965c2117291356fd' }   # (between Juniors p9eecb3d05239809b and p7416c0bb5e3936ba; between p718f2666fb71908e and p9eecb3d05239809b)
-    plateau = @{ a = '3006.0,388.0,-1230.0'; b = '3010.0,388.0,-1233.0'; names = @('Enemy_Bokoblin_Middle', 'Enemy_Bokoblin_Guard_Middle', 'Enemy_Bokoblin_Senior'); key = 'e309fa7a9a082c6b' }   # (each Link 5 to 34 m from each of the six, so within 40 m of both lookouts and the Senior)
+    plateau = @{ a = '3006.0,388.0,-1287.0'; b = '3011.0,388.0,-1289.0'; names = @('Enemy_Bokoblin_Middle', 'Enemy_Bokoblin_Senior'); key = '747552cfcb226e5f' }   # (the wider top south of the camp's spine, 25 m south of the Senior; see the place's note above)
     tower   = @{ a = '1521.6,308.9,2587.3'; b = '1520.0,308.8,2581.2'; names = @('Enemy_Bokoblin_Armor_Senior', 'Enemy_Bokoblin_Senior', 'Enemy_Bokoblin_Guard_Middle'); key = '4c690b1bf1efb7b8' }   # (between the Armor_Senior and p3afcea035540e284; between that and p7aaa5766d0d52e1a)
     cliff   = @{ a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = @('Enemy_Bokoblin_Guard_Junior_Cliff'); key = '15dc71083fb94263' }   # (between the two Cliff lookouts)
 }
@@ -244,8 +251,19 @@ for g, d in (('A', sys.argv[1]), ('B', sys.argv[2])):
         if s.get('k') == 's' and s.get('links'): last = s
     for what, s in (('first after 30 s, its put done', first), ('last', last)):
         if s: print('  %s: its Link at world %.0f s: %s (%s)' % (g, s['world'], ' '.join('%.1f' % v for v in s['links'][0]), what))
+    if first and last and last['links'][0][1] < first['links'][0][1] - 15:
+        f.seek(0)
+        for l in f:
+            try: s = json.loads(l)
+            except ValueError: continue
+            if s.get('k') == 's' and s.get('links') and s.get('world', 0) >= first['world'] and s['links'][0][1] < first['links'][0][1] - 15:
+                print('  FELL %s: its Link fell %.0f m below its place at world %.0f s' % (g, first['links'][0][1] - last['links'][0][1], s['world']))
+                break
 '@ $aDir $bPath
 $where
+# (a Link knocked off the place: the copies are then judged far below both Links, not in the fight; PLAN.md step 6.1's
+# plateau run, where both Links fell 89 m and the rest of the run judged the clips of enemies 30 m off horizontally)
+$fell = @($where | Where-Object { $_ -match '^  FELL ' })
 # (a Link that died: a respawn moves it far, which coop_notices.c logs. A case MISSING after it is that, not a sync fault)
 foreach ($g in 'A', 'B') { Lines $g 'notices: this Link moved \d+ m after its death' | Select-Object -First 1 | ForEach-Object { "  ${g}'s Link died: $($_.Line.Trim())" } }
 
@@ -257,6 +275,7 @@ foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
 }
 $audit | Set-Content (Join-Path $keep 'audit.txt'); $check | Set-Content (Join-Path $keep 'check.txt')
 "  kept in build\step6\$Place (audit.txt, check.txt, A, B, shots)"
+if ($fell) { "NOT JUDGED: a Link fell off the place (the findings above are listed, not judged)"; exit 2 }
 if (-not $ok) { "FAIL"; exit 1 }
 if ($unjudged) { "PASS on the rest; NOT JUDGED: $($unjudged -join '; ')"; exit 2 }
 "PASS"; exit 0

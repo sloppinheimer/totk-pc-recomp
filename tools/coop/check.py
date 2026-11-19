@@ -234,6 +234,7 @@ NUM = r'(-?[\d.]+)'
 CONTACT = re.compile(r'coop: contact: this Link struck by the enemy \S+ ([0-9a-f]{16}) \([^)]*\): attacker (\S+) at '
                      + NUM + ' ' + NUM + ' ' + NUM + r', -?[\d.]+ m from this Link; striking object (\S+) at '
                      + NUM + ' ' + NUM + ' ' + NUM + r', -?[\d.]+ m, held by (\S+);.* attack id (\d+)')
+CONTACT_B92 = re.compile(r'type \d+ level \d+, (\d+) \d+, power')
 HAND_M = 5.0   # a thing in an enemy's hand is this near it (the first camp play: swords 1.9 to 3.0 m, arrows 20 m on)
 
 
@@ -268,7 +269,9 @@ def contact_lines(lines):
             shot = False
         else:
             shot = not body and dist(ap, wp) > HAND_M
-        c = dict(key=m.group(1), aid=int(m.group(11)), what=w, shot=shot, t0=prev, t1=None)
+        b = CONTACT_B92.search(l)
+        c = dict(key=m.group(1), att=att, aid=int(m.group(11)), what=w, shot=shot, t0=prev, t1=None,
+                 b92=int(b.group(1)) if b else None)
         out.append(c)
         open_.append(c)
     return out
@@ -1308,7 +1311,22 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # A shot (an arrow, a thrown thing) needs no armed attack: its blows are counted, not held against the owner's
     # arming. The record says so since 2026-11-18 ("shot", coop_check.c coop_check_hits); for an older record the
     # same game's contact line nearest in time says what struck (contact_lines).
-    phantom, backed, unjudged, shots, stood_out = [], 0, 0, [], []
+    phantom, backed, unjudged, shots, stood_out, thrown = [], 0, 0, [], [], []
+
+    def thrower_of(e, c):
+        # A blow by a body an enemy threw (a Moblin's thrown Bokoblin): the striking object is an enemy's body, not the
+        # attacker the contact names, and the contact's byte +0x92 is 0, the value of every thrown thing in the records
+        # (rocks, arrows, bombs, fire fruit), where every armed body blow reads 3. The body is in flight or just down,
+        # not attacking: its blow is the thrower's, and the lift and throw are the thrower's family's to sync (PLAN.md
+        # step 6.1's plateau run, the Moblin step). From the record ("nam", "b92", since 2026-11-19) or its log line.
+        if e.get('b92') is not None and e.get('nam'):
+            return e['nam'] if e['b92'] == 0 else None
+        if c and c.get('b92') == 0 and c['what'].startswith('Enemy_') and c['what'] != c['att']:
+            for k in ('p' + c['key'], 'r' + c['key']):
+                if k in names:
+                    return k
+            return c['att'] + ' ' + c['key']
+        return None
     for g in (0, 1):
         for e in blows[g]:
             if not e['a'].startswith('L'):
@@ -1321,6 +1339,10 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 shots.append((g, e, c['what'] if c else '?', src))
                 continue
             en, ow = e['by'], owner.get(e['by'], {}).get(int(e['t']))
+            thr = thrower_of(e, c)
+            if thr and ow is not None and ow != g:
+                thrown.append((g, e, ow, thr))
+                continue
             if ow is None or ow == g:
                 # (in the owner's own game the blow is the enemy's own: nothing to hold it against; and not every blow
                 # is armed by main+0x1bf20cc, measured 2026-11-17: some of an owner's own blows came with none armed)
@@ -1365,6 +1387,20 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}, by {what} ({src}; "
               f"{'no owner then' if ow is None else 'run here' if ow == g else 'a copy, run by ' + 'AB'[ow]})")
+    if thrown:
+        print(f"  a body an enemy threw, on a Link in a game that does not run that body: {len(thrown)} (the throw is "
+              f"its thrower's, whose lift and throw the sync does not carry: that family's follow-up; listed under the thrower)")
+    for g, e, ow, thr in thrown[:12]:
+        print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(thr, thr)} {thr if thr in names else ''} threw "
+              f"{names.get(e['by'], e['by'])} {e['by']}, which struck {e['a']}, {cls_name.get(e['cls'], e['cls'])}; "
+              f"the body run by {'AB'[ow]}")
+    by_thr = defaultdict(int)
+    for _, _, _, thr in thrown:
+        by_thr[thr] += 1
+    for thr, n in by_thr.items():
+        fail.append(f"{names.get(thr, thr)} {thr if thr in names else ''}: {n} blows on a Link by a body it threw, in a "
+                    f"game that does not run the body (thrown by a {'Moblin' if names.get(thr, thr).startswith('Enemy_Moriblin') else 'thrower'}: "
+                    f"its lift and throw are not synced)")
     if phantom:
         fail.append(f'{len(phantom)} blows of an enemy on a Link while its owner had no attack armed')
 

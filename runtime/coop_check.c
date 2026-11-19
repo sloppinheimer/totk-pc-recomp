@@ -198,7 +198,7 @@ static uint32_t arm_mask(uint64_t a) {   // armed in this frame or the one befor
 }
 // Events (effects, sounds, blows): a ring the hooks fill and the tick writes out as "e" lines.
 #define EV_N 1024
-typedef struct { _Atomic int ready; char kind; uint8_t cls, shot; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; } Ev;
+typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; } Ev;
 static Ev evs[EV_N];
 static _Atomic uint32_t ev_w, ev_lost;
 static Ev *ev_take(void) {
@@ -294,13 +294,23 @@ void coop_check_hits(uint64_t dc) {
         // (The striking object, when it is itself an enemy of the record and not the named attacker, is the striker: a
         // body blow. Step 3's sixth gate run logged blows on a Link whose contact named a Junior as the attacker while
         // the striking object was the Dark Bokoblin's own body, 1.6 m off, the Junior 3.4 m and unarmed: research R34 3.)
-        if (w && w != by && w != v && w_body && !link_ident(w, wid, sizeof wid)) by = w;
+        // (the named attacker, when the body took its place: "nam". With byte +0x92 at 0, the thrown things' value, the
+        // body was thrown by it: in PLAN.md step 6.1's plateau run a Moblin's thrown Bokoblin struck a Link 2.3 s after
+        // landing, its contact naming the Moblin; every armed body blow in the records reads 3 there)
+        char nid[24];
+        nid[0] = 0;
+        if (w && w != by && w != v && w_body && !link_ident(w, wid, sizeof wid)) {
+            if (!any_ident(by, nid, sizeof nid)) nid[0] = 0;
+            by = w;
+        }
         int blink = link_ident(by, bid, sizeof bid);
         if (!blink && !any_ident(by, bid, sizeof bid)) continue;
         if (vlink == blink) continue;   // (a Link and a Link, or an enemy and an enemy: not this check's)
         Ev *e = ev_take();
         if (!e) return;
-        e->kind = 'h', e->key[0] = 0, e->cls = 0, e->aid = 0;
+        e->kind = 'h', e->key[0] = 0, e->cls = 0, e->aid = 0, e->b92 = 0xff;
+        memcpy(e->key, nid, sizeof nid);
+        coop_rd(en + 0x92, &e->b92, 1);
         // (a blow whose striking object is a thing, not a body, and not in the striker's hand)
         e->shot = w && !w_body && !coop_enemy_in_hand(w, by);
         memcpy(e->a, vid, sizeof vid), memcpy(e->b, bid, sizeof bid);
@@ -319,7 +329,7 @@ static void ev_flush(FILE *f) {
             continue;                      // (a hole: its event was lost, ev_lost counts it; not waited on for good)
         }
         fprintf(f, "{\"k\":\"e\",\"t\":%.6f,\"w\":\"%c\",\"a\":\"%s\"", e->ns / 1e9, e->kind, e->a);
-        if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u}\n", e->b, e->cls, e->aid, e->shot);
+        if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
         atomic_store_explicit(&e->ready, 0, memory_order_release);
