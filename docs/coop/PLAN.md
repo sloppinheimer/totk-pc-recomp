@@ -1177,6 +1177,17 @@ the first reading's causes were wrong):
      no clip standing while its enemy moved; one copy stood 1.3 s in A, 51 m from A's Link (listed, not counted).
      Item 9 is done in the scripted run; the tester's replay is left for step 4a's Done.
 
+The tester's replay on 997a6dc4 (2026-11-18, `build/play6`): "Works perfect", with a pause while the enemies chased.
+The checker found no clip standing while its enemy moved (4 moving take-overs judged of 11 logged) and counted no
+copy standing at a pause; no FATAL. **Step 4a is done, and with it step 4**: the scripted run passes, and the tester
+saw nothing the reports do not list. What the reports did list, none of it seen by the tester, left as follow-ups:
+- check.txt, 7 "unpaired ... B only" for 3 s from 35803, and audit.txt "player 1's Link is not shown in player 2's
+  game" 3 times from 24.6 s: both in B's arrival after its fast travel to Jiosin Shrine, 767 m off (B: "this game is
+  in a load" at 35802.5). Guess: the reports judge the first seconds after a load, as they no longer do during one.
+- check.txt "dead Enemy_Bokoblin_Junior p5cb495b6422fa7c4: 21 s from 35875: A death 0x8303, B death 0x8307": one
+  game logged "its death was stated", the other "its death began in this game". Which bit 0x4 is, and whether both
+  games took its death as their own, is not read.
+
 ### 5. Take out what the actions replace
 
 The step begins by turning the layer on by default for the Bokoblin family, since step 4 showed it in play.
