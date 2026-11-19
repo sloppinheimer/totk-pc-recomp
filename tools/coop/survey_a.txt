@@ -7,12 +7,18 @@
 #         both Links were struck before a cast burst)
 #   26    (TOTK_COOP_TEST_TRAVEL) put by the family's group, 4 to 15 m from the placement survey.ps1 names; B is put
 #         at its 21 s, a second or two before
-#   37    the inventory opened for 2.5 s: this game's one pause. Its world stands and it offers every enemy it runs,
-#         and B takes them. Before any blow (step6_a.txt says why). Whichever game claimed the place's enemies, at
-#         least one of the two pauses has them: A's if A claimed them, B's (its 40 s, after this one) either way
-#   (about 43 to 46: B's pause, its 40 s: this game takes back what B runs)
+#   37    the inventory opened for 2.5 s: this game's first pause. Its world stands and it offers every enemy it
+#         runs, and B takes them. Before any blow (step6_a.txt says why)
+#   (about 43 to 46: B's first pause, its 40 s: this game takes back what B runs)
 #   (about 47 to 50: B walks in, its 44 s)
 #   50    Y tapped every 0.8 s for 18 s: blows at whatever stands in front
+#   74    the inventory opened again for 2.5 s: this game's second pause, after the fight; B takes what this game runs.
+#         In the survey's first run (on bf7ae5cb) this game's pause at 37 s held none of the place's enemies at eight
+#         places: B had claimed them, and this game offered none, or only enemies away from the place that B's world
+#         no longer held, which B let rest. This game takes the place's enemies at B's first pause or by distance
+#         during the fight, so this pause has them. As step6_b.txt's second pause at its 64 s, it comes after both
+#         games' taps, so the fight is measured as before
+#   (about 103 to 106: B's second pause, its 100 s: this game takes back what B runs, some 30 s after B took them)
 # Not run yet: whether each put lands on the ground (the heights come from the placements, survey.ps1), and whether
 # this Link lives through each fight. The log and the pictures show both, and step6_run.ps1 names what is missing.
 480 A 4
@@ -46,3 +52,5 @@
 @66000 Y 150
 @66800 Y 150
 @67600 Y 150
+@74000 PLUS 150
+@76500 PLUS 150
