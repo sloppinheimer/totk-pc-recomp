@@ -135,13 +135,17 @@ Before each calc, `en_copy_precalc`:
   at the soonest. Clocks more than 3 units off are written. A copy behind by more than half a unit is caught up by up
   to 10 % of the rate; one ahead by more than half a unit has its next step cut so its clock lands half a unit ahead
   (the rate down to 0, never below), so an owner's clip that stands (hit-stop) holds the copy's too (research R34 4).
-- **Clip kept playing** (`clip_drive`, first in `en_copy_precalc`, PLAN.md step 3 part 7). The calc may skip
-  AS_update (main+0x432fa0) for a copy; AS_update adds 1 to G+0xd8 on every run (G the animation player). A copy
-  within 40 m (horizontal) of any Link shown here whose count did not move since its previous calc entry gets one
-  AS_update call from the mod, with s0 = the calc's dt ([x1+4] of the calc's argument, or [[main+0x395da70]+0x10]
-  when actor+0x5ac bit 0) times AC+0x98 (AC = [comps+0x40]); not when G+0x126 & 6, where AS_update returns at once.
-  With `TOTK_COOP_DEBUG=1` a line a second per copy (`coop: en: clip:`) gives the runs and the mod's calls that
-  second and the words the calc's gates read.
+- **Clip kept playing** (`clip_drive`, first in `en_copy_precalc`, PLAN.md step 3 part 7 and step 6.1). The calc
+  may skip AS_update (main+0x432fa0) for a copy; AS_update adds 1 to G+0xd8 on every run (G the animation player).
+  The mod acts for a copy within 40 m (horizontal) of any Link shown here in two states read at the calc's entry:
+  the reduced body (actor+0x3fc bit 0 or 1), and the 0xc4 pause masks of actor+0x3fc without the exemption of
+  `[comps+0x88]+0x20` bit 4 (not the IsAS mask, bit 18) once they have held 15 frames, so a hit-stop is left to the
+  game. Then, when the count did not move since its previous calc entry, one AS_update call from the mod, with s0 =
+  the calc's dt ([x1+4] of the calc's argument, or [[main+0x395da70]+0x10] when actor+0x5ac bit 0) times AC+0x98 (AC =
+  [comps+0x40]); not when G+0x126 & 6, where AS_update returns at once. G+0xe0 is set to 1 when it is 0, and the
+  arm poll (main+0x42ec98) is made when the SensorHit's byte +0x22 has bit 1. With `TOTK_COOP_DEBUG=1` a line a
+  second per copy (`coop: en: clip:`) gives the runs, the mod's calls, the calcs in each state that second and the
+  words the calc's gates read.
 - **Life and death.** `coop_enemy_hit.c en_hit_precalc` (below).
 - **Equipment.** Every 16 frames phase 0 compares what the copy holds with what the owner's enemy holds. After three
   differing looks (at the first within 2 s of the owner's game saying its enemy picked up a weapon, ENM_PICK: in the

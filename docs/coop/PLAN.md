@@ -1644,6 +1644,41 @@ and 0.04 m). Read from the records, and what is done (the second round):
 6. Still open, not settled by this run's records: the dying copy's 2 s tail (item 3 of the first run) and a new
    copy's first-frame arm (item 4).
 
+The lead's third run, on 18ddaa53 (2026-11-19, `-Place west`): every case ok (both Earthwakes, both pauses, the
+Middle judged both ways), the audit without a mismatch, no difference held two seconds, no FATAL. The checker FAILs
+on stutter, phase, command share and arming of copies, most in game A. Read from the records (2026-11-19):
+1. **The frame rate.** Both games ran at 46.7 then 25.6 fps (A) and 45.2 then 25.3 (B) by their frametime lines,
+   against 52 to 54 in the step 4a runs; already at the start spot, before the travel. The record lines came 44 to 50
+   a second against about 110 in step 4a [read]. Whether the PC was busy is the lead's to say. `step6_run.ps1` now
+   prints each game's frametime lines.
+2. **The checker's "clock X/s" is wrong, in every run.** It divides each "f" pair's clock change by the pair's PC
+   time, and the "f" lines come in bursts (here a median 9 ms apart where a whole frame's step lies between). An
+   owner's clip read once a second from the seconds' lines (same clip, a world second apart) advances 30 units a
+   world second in both runs (p50 29.9 and 30.0) [measured on the records]; the "f" figure reads 70 a second in the
+   step 4a run and 145 here. It is used only to turn a phase difference into seconds, so every phase figure so far
+   is about half of what it is. **Question for the lead:** take the rate from the seconds' lines (30 a second)? That
+   doubles the phase figures of every run, step 4a's baselines too, against the 0.1 s target. Not changed here.
+3. **But the copies' fault is real, and in A.** Measured without any timing: for each "f" pair, each copy's clock
+   change over the median owner clock change in the same pair. Step 4a: p50 1.00, p90 1.00 to 1.03 in both games.
+   This run: B p50 1.02, p90 1.05; A p50 1.04, p90 3.53, 38 % of steps over 1.5x, several Juniors at p50 2.7 to 3.0,
+   from A's arrival on [measured]. A's per-second clip lines give the cause: its copies' AS_update ran a median 5
+   times a second (52 in the step 4a run), none of them ours. Where the 0xc4 pause masks of actor+0x3fc held without
+   their exemption (gate C, research R32 3.1), 4 a second, for 324 copy-seconds near the Links; unmasked copies 23
+   a second [read]. In the step 4a runs every copy so masked was a far one. Part 7 acted only in the reduced body,
+   so it never acted: the clips fell behind, slots_apply bent their rate up (34 to 41 bends a second), and each rare
+   update then stepped the clip about three times its owner's in one frame: the stutter, phase and arming of A's
+   copies. Which named mask holds them is not read [guess: this game's battle LOD manager parking the enemies beyond
+   those it fights itself, decided by its own Link, not by the owner's; a fact a copy's game decides that its
+   owner's did not].
+   **Fixed (part 7 widened, `coop_enemy_copy.c clip_drive`):** gate C, once held 15 frames (a hit-stop's 0.1 s is left
+   to the game), is driven as the reduced body is: AS_update in a frame the game made none, G+0xe0, the arm poll. The
+   clip line counts those calcs. **The next run's questions:** A's copies' clock step against their owners' near 1.0
+   (the measure above), the clip lines' runs near 60 a second for masked copies, and their arming. [guess: whether
+   the gate C path reaches the game's own arm poll is not read; if it does, the poll runs twice in a frame, and the
+   copies' "armed without the owner" would show it.]
+4. Not explained by this: the unmasked copies' 23 runs a second at about 45 fps, in both games. The owners' clips
+   step the same in the same pairs (p50 1.0), so it is the game's own pace at that frame rate [inferred].
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

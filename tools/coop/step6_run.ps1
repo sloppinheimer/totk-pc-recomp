@@ -165,6 +165,12 @@ foreach ($x in $listed) {
 $dropped = @(Select-String -Path $logs.A, $logs.B -Pattern 'coop: en: (arm|fx|equip): step 5: ' -ErrorAction SilentlyContinue)
 "  replays step 5 leaves out that had something to make: $($dropped.Count)"
 if ($dropped) { $ok = $false; $dropped | Select-Object -First 10 | ForEach-Object { "    $($_.Line.Trim())" } }
+# (each game's frame rate, a line a minute: the checker's lag, stutter and phase are measured per record and were
+# not judged in step 3's second gate run at 32 to 34 fps. PLAN step 6.1's third west run fell to 46 then 25 fps in both
+# games, against 52 to 54 in the step 4a runs. Shown, not judged: the lead reads it with the checker's report)
+foreach ($g in 'A', 'B') {
+    Lines $g 'frametime: 60 s: .* mean ([\d.]+) fps' | ForEach-Object { "  $g frame rate: $($_.Line.Substring($_.Line.IndexOf('frametime:')).Trim())" }
+}
 $fatal = @(Select-String -Path $logs.A, $logs.B -Pattern 'FATAL' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 if ($fatal) { $ok = $false; $fatal | ForEach-Object { "  FATAL: $_" } }
 

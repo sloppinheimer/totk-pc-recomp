@@ -1018,6 +1018,19 @@ static void slots_release(uint64_t actor, EnCell *m) {
 // the step record, which the poll does not read). The game's own body does neither in that frame, so nothing runs
 // twice, and a hit-stop or other pause mask (gates B and C) is left to the game. [guess: the full body also skips the
 // poll when [sp+0x148] bit 0 is set; what that bit is was not read.] What sets bits 0 and 1 is not read (R33).
+// Gate C as well (PLAN.md step 6.1, the third west run): the 0xc4 pause masks, without the exemption of
+// [comps+0x88]+0x20 bit 4, send the calc down main+0x41d000 (sets BSA+0x74 to 2, skips AS_update and the slots'
+// per-frame clear; research R32 3.1). In that run game A's copies near both Links spent 324 copy-seconds so, at a
+// median 4 AS_update runs a second against 23 for its unmasked ones (52 to 55 in the step 4a runs, where every copy
+// so held was a far one), their clips fell behind, slots_apply bent their rate up to catch up, and each rare update
+// stepped the clip about three times its owner's in the same frame: the checker's stutter, phase and arming fails of
+// copies in A. Which named mask it was is not read [guess: this game's battle LOD manager parking enemies beyond the
+// ones it fights itself, which a copy's game decides by its own Link, not by its owner's]. A mask that has held under
+// CLIP_MASK_FRAMES is left to the game, as before: a hit-stop holds about 0.1 s (research R37 1) and is this game's
+// own. Past that, a near copy is driven as in the reduced body: AS_update in a frame the game made none, then the arm
+// poll. [guess: whether the gate C path reaches the game's own arm poll (main+0x421a7c) is not read; if it does, the
+// poll runs twice in that frame, which the record line's counts show next to the copy's arming in check.py]
+#define CLIP_MASK_FRAMES 15
 #define CLIP_NEAR_M 40.f
 // The Links shown in this game (its own and the stand-ins), read once a frame per calc thread: a calc thread runs many
 // copies' calcs a frame, and the player lookup scans the resident actors by name.
@@ -1052,9 +1065,19 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
         missed = m->clip_have && d80 == m->clip_d8, m->clip_d8 = d80, m->clip_have = 1;
     }
     else m->clip_have = 0;
-    uint8_t b3fc = 0;
-    if (!coop_rd(actor + 0x3fc, &b3fc, 1) || !(b3fc & 3)) return;   // (the full body: the game updates and arms)
-    atomic_fetch_add_explicit(&m->clip_red, 1, memory_order_relaxed);
+    uint32_t a3fc = 0;
+    if (!coop_rd(actor + 0x3fc, &a3fc, 4)) return;
+    int red = a3fc & 3, maskc = 0;
+    if (!red && (a3fc & 0xc4) && !(a3fc >> 18 & 1)) {   // (gate C, and not gate B's IsAS mask, which is left to the game)
+        uint64_t cc = en_comps(actor), c88 = cc ? coop_rd_ptr(cc + 0x88) : 0;
+        uint16_t c20 = 0;
+        maskc = !(c88 && coop_rd(c88 + 0x20, &c20, 2) && (c20 >> 4 & 1));
+    }
+    uint32_t cfr = coop_sess_frame_no() | 1;
+    if (!maskc) m->clip_c_since = 0;
+    else if (!m->clip_c_since) m->clip_c_since = cfr;
+    if (!red && !(maskc && cfr - m->clip_c_since >= CLIP_MASK_FRAMES)) return;   // (the full body, or a short mask: the game's)
+    atomic_fetch_add_explicit(red ? &m->clip_red : &m->clip_maskc, 1, memory_order_relaxed);
     {   // near a Link shown here: this game's or another player's stand-in
         float p[3], lp[COOP_MAX_PLAYERS + 1][3];
         int n = clip_links(lp), near = 0;
@@ -1133,7 +1156,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_COPY) clip_drive(c, actor, m);   // (first: it reads the calc's own x1)
-    else m->clip_have = 0;   // (a copy again later starts its counts afresh, the record line's among them)
+    else m->clip_have = 0, m->clip_c_since = 0;   // (a copy again later starts its counts afresh, the record line's among them)
     int off = is_off(st) && !noswitch() && atomic_load_explicit(&en_active, memory_order_relaxed);
     if (!atomic_load_explicit(&m->warm, memory_order_relaxed)) {
         // A new actor thinks until its interrupt graph has started (its instance has a queue count or a bit word), at
@@ -1961,8 +1984,8 @@ void en_copy_phase0(Cpu *c) {
                 if (lod) coop_rd(lod + 0xb6, &lb6, 1), coop_rd(lod + 0x84, &l84, 4);
                 if (gl) coop_rd(gl + 0x48, &gfl, 1);
                 coop_rd(a + 0x3fc, &a3fc, 4);
-                rt_log("coop: en: clip: %016llx %llx: AS_update runs %llu (%u of them ours), %u calcs in the reduced body, %u arm polls of ours in the last second; G+0x11c %.4f, G+0x124 %08x, actor+0x3fc %08x, [comps+0x88]+0x20 %04x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x, LOD +0xb6 %02x +0x84 %08x",
-                       (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->clip_mark), atomic_exchange(&m->clip_ours, 0), atomic_exchange(&m->clip_red, 0), atomic_exchange(&m->clip_polls, 0), g11c, g124, a3fc, c20, ac98, ac9c, gfl, lb6, l84);
+                rt_log("coop: en: clip: %016llx %llx: AS_update runs %llu (%u of them ours), %u calcs in the reduced body, %u held by the 0xc4 pause mask past %d frames, %u arm polls of ours in the last second; G+0x11c %.4f, G+0x124 %08x, actor+0x3fc %08x, [comps+0x88]+0x20 %04x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x, LOD +0xb6 %02x +0x84 %08x",
+                       (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->clip_mark), atomic_exchange(&m->clip_ours, 0), atomic_exchange(&m->clip_red, 0), atomic_exchange(&m->clip_maskc, 0), CLIP_MASK_FRAMES, atomic_exchange(&m->clip_polls, 0), g11c, g124, a3fc, c20, ac98, ac9c, gfl, lb6, l84);
                 m->clip_mark = d8;
             }
         }
