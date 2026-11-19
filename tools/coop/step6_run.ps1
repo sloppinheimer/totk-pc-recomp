@@ -38,11 +38,15 @@
 #            from A's put, one flagged), and Enemy_Army_Manager_118.
 #            The camp stands on a spine 20 to 30 m wide with drops of about 89 m both sides (the map's Area volume at
 #            3008 373 -1227, 23 by 91 m, just under the top; the placements and their merged ground objects; both Links
-#            were knocked off its east edge in the first run, PLAN.md step 6.1). The Links are put on the wider top
-#            south of it, about 3008 387 -1288 (a ruin lookout, rocks rising east, ground for 35 m south): the
-#            enemies come down the spine from the north, so their blows push the Links south onto that top [inferred
-#            from the placements; no ground height is read]. The Senior is 25 m off, the Middle at -1250 36 m, the two
-#            at -1225 60 m; the Guard_Middle lookouts (85 m, stationary) are judged at tower instead.
+#            were knocked off its east edge in the first run, PLAN.md step 6.1). The scripts never walk a Link: the
+#            fight comes because the put is 3 to 5 m from the camp. Put 25 m off, on the wider top south of the spine
+#            (the second run), no enemy noticed the Links in 80 s: the camp ate and squatted throughout. So the Links
+#            are put at the spine's south end, A 5.7 m south of the Senior (3003 -1260), B 8.7 m from it and 11 m from
+#            the eating Moblin (3008 -1256): every enemy is north of them, so their blows push the Links south along the
+#            spine onto the wider top (a ruin lookout, rocks rising east, ground for 35 m south) and not over its sides
+#            [inferred from the placements; no ground height is read]. The Middles at -1225 are 41 to 44 m off and come
+#            with the camp; the Guard_Middle lookouts (64 m, stationary) are judged at tower instead. A Link that
+#            falls all the same makes the run NOT JUDGED (below).
 #   tower    a camp at 1521 304 2585 (G-7): an Armor_Senior (p4c690b1bf1efb7b8, F10, helmet), a Senior
 #            (p53e5ebaea74081a0), three Guard_Middle lookouts with a horn (p81e9dac9fb47a9de, p3afcea035540e284,
 #            p7aaa5766d0d52e1a) and a flagged Senior (pb88fae493da11ea9). Placed at y 300 to 308: an uneven place, the
@@ -68,7 +72,7 @@ $logs = @{ A = (Join-Path $aDir 'logs\totk.log'); B = (Join-Path $bPath 'logs\to
 # every action line both games log (TOTK_COOP_EN_LOG_KEY, past the told lines' cap).
 $places = @{
     west    = @{ a = '-445.8,133.3,609.8'; b = '-450.6,133.5,610.6'; names = @('Enemy_Bokoblin_Middle'); key = '965c2117291356fd' }   # (between Juniors p9eecb3d05239809b and p7416c0bb5e3936ba; between p718f2666fb71908e and p9eecb3d05239809b)
-    plateau = @{ a = '3006.0,388.0,-1287.0'; b = '3011.0,388.0,-1289.0'; names = @('Enemy_Bokoblin_Middle', 'Enemy_Bokoblin_Senior'); key = '747552cfcb226e5f' }   # (the wider top south of the camp's spine, 25 m south of the Senior; see the place's note above)
+    plateau = @{ a = '3004.0,388.0,-1266.0'; b = '3009.0,388.0,-1267.0'; names = @('Enemy_Bokoblin_Middle', 'Enemy_Bokoblin_Senior'); key = '747552cfcb226e5f' }   # (the spine's south end, just south of the Senior and the eating Moblin; see the place's note above)
     tower   = @{ a = '1521.6,308.9,2587.3'; b = '1520.0,308.8,2581.2'; names = @('Enemy_Bokoblin_Armor_Senior', 'Enemy_Bokoblin_Senior', 'Enemy_Bokoblin_Guard_Middle'); key = '4c690b1bf1efb7b8' }   # (between the Armor_Senior and p3afcea035540e284; between that and p7aaa5766d0d52e1a)
     cliff   = @{ a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = @('Enemy_Bokoblin_Guard_Junior_Cliff'); key = '15dc71083fb94263' }   # (between the two Cliff lookouts)
 }

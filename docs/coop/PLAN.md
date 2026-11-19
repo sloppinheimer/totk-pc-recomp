@@ -1856,6 +1856,29 @@ The lead's decisions on that round (2026-11-19), done on this branch, not run:
    families. On the first plateau records the two blows move to the two Moblins, and the line's "no attack armed"
    count is 0; tower, cliff, west, play1 and play6 are unchanged. The Moblin step below has it as its first item.
 
+The lead's second runs at `plateau` and `tower`, on 653c7b23 (2026-11-19): no FATAL, the audits without a mismatch.
+1. **Plateau NOT JUDGED: no fight.** Both Links stood at their puts from world 30 s to the end [read: the Link
+   lines]. Not the put's hold: it ended 0.6 s after the put ("this Link is there"). The scripts never walk a Link; the
+   fight came at every place because the put is 3 to 5 m from the enemies. At 25 m none noticed in 80 s: the Senior
+   and a Moblin ate, the Middles and the other Moblins squatted, the whole run [read: the seconds' lines' clips].
+   **Changed:** the Links are put at the spine's south end, A 5.7 m south of the Senior and B 8.7 m from it, every
+   enemy north of them, so their blows push the Links south along the spine onto the wider top and not over its sides
+   [inferred from the placements, as before]. The Middles are 41 to 44 m off and come with the camp. The fall guard
+   stays.
+2. **Tower, the lookout p3afcea's "draws and put-aways the owner had not 25 %": the checker's.** No doubling: every
+   draw and put-away of that copy came from its own action (`"src":"act"`), none from B.11's replay (`"sync"`) [read:
+   both records]. The extra was B's own put-away at 50842.35: B took the lookout over at about 50841.9 (its log), and
+   its own AI asked the put-away (`"src":""`, `"from"` the AI node) 0.45 s later, while the seconds' line of 50842
+   still named A. **Changed in check.py:** a draw or put-away by the AI's own node outside any action or replay is
+   that game's AI running the enemy, which no copy does, so it is judged as that game's in a take-over's second, and
+   counted ("by a game's own AI in a second its line gave the other game"). On this run tower passes; the first
+   runs' records and west, cliff and plateau are unchanged. So step 5's removal is not shown to be needed for these
+   names; the switch-over stays for when all places pass.
+3. **Tower, the Armor_Senior run by B: error p95 0.21 m, under 0.3 m this run.** The new gap lines: A took 51 to 61
+   states a second with gaps of 20 to 39 ms between states, but in its two low seconds (25 and 27 states) the longest
+   gap between states, 62 to 70 ms, came with A's own passes 53 to 57 ms apart; B's gaps stayed 29 to 47 ms. So the
+   sparse intake is A's own pass rate, a frame hitch in A, not the sender [read]. Nothing changed.
+
 #### 6.x The Moblin family (written 2026-11-19 from 6.1's plateau run; its place in the order is the lead's)
 
 1. **A Bokoblin a Moblin threw strikes a Link in the game that does not run the body.** Seen in 6.1's plateau run:

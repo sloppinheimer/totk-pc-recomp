@@ -1148,6 +1148,22 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # only enemies within 40 m, so it would also take one that walks in and draws, which must be judged)
     at_load = [0]
     in_stand = [0]
+    by_ai = [0]
+
+    def owner_at(g, e):
+        # Whose the enemy was at the event: the seconds' lines say it by the whole second. But a draw or put-away
+        # by the AI's own node outside any action or replay (src empty, "from" the node) is that game's AI running the
+        # enemy, which no copy does: that game ran it then, whatever its second's line said. PLAN.md step 6.1's second
+        # tower run: B took a lookout over at 50841.9 and its own AI put the horn away at 50842.35, while the 50842 line
+        # still named A; it was counted as the copy's extra.
+        ow = owner.get(e['a'], {}).get(int(e['t']))
+        fr = e.get('from')
+        if ow is not None and ow != g and e['w'] in 'dp' and not e.get('src') and fr is not None and int(fr, 16) == NODE_DP:
+            if not e.get('by_ai'):
+                e['by_ai'] = 1
+                by_ai[0] += 1
+            return g
+        return ow
 
     def appearing(g, e):
         f = listed[g].get(e['a'])
@@ -1194,8 +1210,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             for e in E[g]:
                 if e['w'] not in kinds:
                     continue
-                i, sec = e['a'], int(e['t'])
-                ow = owner.get(i, {}).get(sec)
+                i = e['a']
+                ow = owner_at(g, e)
                 if ow is None:
                     continue
                 o = 1 - ow
@@ -1230,7 +1246,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             for e in E[g]:
                 if e['w'] not in kinds or e.get('used'):
                     continue
-                ow = owner.get(e['a'], {}).get(int(e['t']))
+                ow = owner_at(g, e)
                 # (only where this game shows the copy within 40 m, as the owner's are judged: one farther off is not
                 # judged either way; it was counted as extra before 2026-11-18, which no record had shown)
                 if ow is None or ow == g or not near(g, e['a'], e['t']):
@@ -1244,7 +1260,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         for g in (0, 1):
             for e in E[g]:
                 if e['w'] in kinds and e.get('used') and not e.get('load') and not appearing(g, e):
-                    ow = owner.get(e['a'], {}).get(int(e['t']))
+                    ow = owner_at(g, e)
                     if ow is not None:
                         fx[(e['a'], ow)][2] += 1
         if not fx:
@@ -1272,7 +1288,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     dp = judge('dp', ('', 'draws and put-aways', 'drew or put away', 'd a draw, p a put-away, of that slot'))
     print(f"  judged: {dp['d'][0]} draws and {dp['p'][0]} put-aways by an owner, {dp['d'][1]} and {dp['p'][1]} in the copy's game too"
           f"; {at_load[0]} left out, made at the enemy's load in that game (from {APPEAR_S[0]} s before to {APPEAR_S[1]} s after"
-          f" its first second's line there) or by other code than the AI's node (\"from\" not main+{NODE_DP:#x}), or a put-away whose slot then held nothing; {in_stand[0]} while the copy's game stood")
+          f" its first second's line there) or by other code than the AI's node (\"from\" not main+{NODE_DP:#x}), or a put-away whose slot then held nothing; {in_stand[0]} while the copy's game stood"
+          f"; {by_ai[0]} by a game's own AI in a second its line gave the other game (a take-over in that second), judged as that game's")
 
     # An enemy's blow on a Link is decided in that Link's own game (from what it shows; a stand-in takes no enemy
     # contact), so it is in one game only by design: there it must come while the enemy's owner had an attack armed
