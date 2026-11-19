@@ -13,11 +13,12 @@
 #   (about 47 to 50: B walks in, its 44 s)
 #   50    Y tapped every 0.8 s for 18 s: blows at whatever stands in front
 #   74    the inventory opened again for 2.5 s: this game's second pause, after the fight; B takes what this game runs.
-#         In the survey's first run (on bf7ae5cb) B had claimed every enemy at eight places before this game's pause
-#         at 37 s, which then had none to offer (or only a far one B's world did not hold); this game takes them at
-#         B's first pause or by distance during the fight, so this pause has them. As step6_b.txt's second pause at
-#         its 64 s, it comes after both games' taps, so the fight is measured as before
-#   (about 81 to 84: B's second pause, its 78 s: this game takes back what B runs)
+#         In the survey's first run (on bf7ae5cb) this game's pause at 37 s held none of the place's enemies at eight
+#         places: B had claimed them, and this game offered none, or only enemies away from the place that B's world
+#         no longer held, which B let rest. This game takes the place's enemies at B's first pause or by distance
+#         during the fight, so this pause has them. As step6_b.txt's second pause at its 64 s, it comes after both
+#         games' taps, so the fight is measured as before
+#   (about 103 to 106: B's second pause, its 100 s: this game takes back what B runs, some 30 s after B took them)
 # Not run yet: whether each put lands on the ground (the heights come from the placements, survey.ps1), and whether
 # this Link lives through each fight. The log and the pictures show both, and step6_run.ps1 names what is missing.
 480 A 4

@@ -18,7 +18,8 @@
 # exercise the family (a put that gave up or fell, no judged copy of the family, no pause judged, an Earthwake broken
 # off) is NOT JUDGED, not FAIL: that says the place or the script missed, not the sync.
 #
-# The places: placements read from the map's Banc files (Banc/MainField, the surface tiles and the sky islands) of the
+# The places: placements read from the map's Banc files (Banc/MainField, the surface tiles, the sky islands and, for
+# Zombie_Boss, one cave) of the
 # extracted 1.4.3 RomFS. Only placements without IsLevelSensorTarget (step6_run.ps1 says why), and none with a
 # Presence. A Presence was first taken as present with IsNegation true ("until a quest is done"); the first run (on
 # bf7ae5cb) showed the opposite for SageOfGerudo_IsCompleted_Exp: at the first Gibdo place the three Gibdos with
@@ -31,7 +32,8 @@
 # [guess: no ground height is read; a put that sinks or falls shows in the run's "FELL" line and its pictures]. The
 # camp save's hour is morning (its audit's tod about 25400 s, 7:03), so the night-only forms are left to their AllDay
 # placements. Desert places (Sandworm, Zombie) are hot by day: a Link without heat gear loses hearts there, and a
-# death shows in the run's "Link died" line. The selection scripts and their output are in the shared notes of the
+# death shows in the run's "Link died" line. The Yiga place is in the Gerudo Highlands at 434 m, its temperature not
+# read. The selection scripts and their output are in the shared notes of the
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
 param([string]$Family = '', [int]$Seconds = 145, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge)
 $ErrorActionPreference = 'Stop'
@@ -130,7 +132,7 @@ foreach ($x in $todo) {
     try {
         $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $x.a, '-PutB', $x.b, '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', 'tools\coop\survey_a.txt', '-ScriptB', 'tools\coop\survey_b.txt',
-                   '-ShotsA', 'w5-95:1,w13-24:0.25,w36-41:0.25,w73-78:0.25', '-ShotsB', 'w5-95:1,w7-15:0.25,w39-48:0.25,w77-82:0.25',
+                   '-ShotsA', 'w5-95:1,w13-24:0.25,w36-41:0.25,w73-78:0.25', '-ShotsB', 'w5-95:1,w7-15:0.25,w39-48:0.25,w99-104:0.25',
                    '-Seconds', "$Seconds", '-BDir', $BDir)
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
         if ($Rejudge) { $args6 += '-Rejudge' }

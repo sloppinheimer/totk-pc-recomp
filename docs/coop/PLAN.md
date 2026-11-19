@@ -2216,7 +2216,8 @@ placement reaches stay off until a copy is judged. Next family: the Moblins (fol
 
 Converting the families one by one, blind, is too slow for some 30 of them. The tester agreed to survey them first:
 one short scripted two-game fight per family at the defaults, judged by the existing reports, then fix only what
-fails, the commonest failure first. Built, not run yet.
+fails, the commonest failure first. Run once on bf7ae5cb (2026-11-19, 05:10 to 06:25 EST, the lead), then the harness
+changed (below); not run again.
 
 - **The run:** `tools/coop/survey.ps1` (`-Family <f>` one family, `-Plan` the list and the time only, `-Rejudge` the
   kept records again). Per family it calls `step6_run.ps1` with the family's puts (its new `-PutA`, `-PutB`,
@@ -2226,7 +2227,7 @@ fails, the commonest failure first. Built, not run yet.
   - a pause each (A at 37 s, B at its 40 s);
   - B walks in at its 44 s for 1.2 s;
   - both swing at whatever stands in front (A from 50 s, B from 46 s);
-  - a second pause each after the fight (A at 74 s, B at its 78 s), so each game pauses once while it runs the place's
+  - a second pause each after the fight (A at 74 s, B at its 100 s), so each game pauses once while it runs the place's
     enemies, whichever claimed them first. `step6_run.ps1` judges each game's pause case on either of its two pauses.
 - **Defaults:** no `TOTK_COOP_EN_*` set (any in the shell is removed), so the Bokoblin line runs on the layer and
   every other family on its replays. About 3 minutes a family, 28 families, about 84 minutes in all.
@@ -2286,15 +2287,20 @@ fails, the commonest failure first. Built, not run yet.
 **After the first run (2026-11-19, on bf7ae5cb; harness only, not run again):**
 
 - **"Missing A's pause"** at eight places (Octarock, Chuchu, Keese, Golem_Little, Wizzrobe, Zonau_Golem, CaveMaster,
-  Drake), and NOT JUDGED on a pause at Giant, Zombie and Zombie_Boss: B had claimed the place's enemies before A's
-  pause at 37 s, which had none to offer, or only a far one B's world did not hold (Octarock: an Octorok 80 m off,
-  which B let rest). That is the case step 6.2's moblin runs found. The second pauses above answer it.
+  Drake), and NOT JUDGED on a pause at Giant, Zombie and Zombie_Boss. A's pause at 37 s held none of the place's
+  enemies: B had claimed them, and A offered none (Wizzrobe, CaveMaster, Drake) or only enemies away from the place
+  that B's world no longer held, which B let rest (Octarock: an Octorok 80 m off; Chuchu, Keese, Zonau_Golem,
+  Golem_Little: Lizalfos, constructs, a Keese swarm and a Like Like). That is the case step 6.2's moblin runs found. The second
+  pauses above answer it. B's comes some 30 s after it takes A's enemies, not in the take-over's first seconds
+  (`step6_b.txt` says why); the first pair, A's 37 s and B's 40 s, still leaves B 6 to 9 s with what it takes.
 - **Moriblin's NOT JUDGED on A's pause** was the script's: A took six enemies by distance in the second before its
   pause, after its last table line, which still said none, and offered all six as its world stood. `step6_run.ps1`
   now counts a pause's enemies as the most of that table line and the enemies offered as the world stood.
 - **No fight:**
-  - At **LikeLike** the two Electric Like Likes shot A's Link 18 times, but neither Link struck one: A was put 5 m to
-    its +x side facing +z, away from it, and B walked past.
+  - At **LikeLike** the checker had no armed frame: the two Electric Like Likes stood still and shot A's Link 18
+    times (the 18 blow contacts). A was put 5 m to their +x side, facing +z and not them, and B walked past.
+    A Like Like arms by both the animation's poll and AI nodes (`facts/enemies.md`), so a plain one met close is
+    expected to arm [guess: not run].
   - At **Zombie** and **Zombie_Boss** no Gibdo appeared (the Presence reading above).
   - At **Assassin** no Yiga appeared. The nine without a Presence are the Tribune disguise event's
     (`Tribune0N_Assassin_*`).
@@ -2303,6 +2309,15 @@ fails, the commonest failure first. Built, not run yet.
   hideout's event actors do (`AssassinBranch_Cave_RoomNG`, `AssassinSecretBase_*`). That leaves the B-6 group
   outside the hideout, with an army manager (`Army_GerudoAzitoOutside`) beside it. If no Yiga appears there either,
   `Assassin` joins the families left out: no Yiga stands as an enemy at load.
+- **Expected NOT JUDGED on the rerun, places not changed** (the checker's records of the first run; each was a FAIL
+  on the pause, which hid it):
+  - **Chuchu** and **Keese** (both F-7): no actor of the family appeared in either game, and nothing in the logs names
+    one; why their placements did not load is not read.
+  - **CaveMaster** (I-4): both Links fell 300 to 500 m after the put, and no Bubbulfrog appeared.
+  - **Octarock**: both Octoroks stayed in `HideWait` with the Links 5 to 9 m off, nothing armed and no blow. An
+    Octorok's arming is among the 22 not found (`facts/enemies.md`), so "nothing armed" may stay.
+  - **Horablin**, **Zonau_BlockMaster**: no armed frame and no blow; the Flux Construct stood in `BreakDownToCube`.
+  - **Drake**: two blows, no armed frame.
 
 Left out of this pass:
 
