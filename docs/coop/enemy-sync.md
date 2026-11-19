@@ -171,7 +171,8 @@ Before each calc, `en_copy_precalc`:
   on the copy's own effect and sound users. Effects that the animation starts happen on the copy by themselves and
   are not sent. The owner's magic weather is asked of the weather manager for the copy.
 - **Node-armed attacks.** `coop_enemy_arm.c en_arm_precalc`: while the owner keeps sending ARM, the copy calls the arm
-  function (main+0x1bf20cc) once a frame with the owner's request (not while the copy runs its owner's action), and
+  function (main+0x1bf20cc) once a frame with the owner's request (not while the copy runs its owner's action, and
+  never for the action layer's default names, whose graphs arm by the clip only: PLAN.md step 5), and
   writes the attack layer and hit-receive bytes whatever it runs: a Bokoblin's layer node is in a brain graph
   (`Enemycommon.brain.confusionbattle`), which a copy never runs [read, R19's node table]. Until PLAN.md step 5 both
   were left out while an action ran; `TOTK_COOP_EN_TEST_SKIP=l` leaves the two bytes out again then.
@@ -431,6 +432,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_KINDS=<prefix>,...` | more kinds by name prefix |
 | `TOTK_COOP_EN_LOG_KEY=<key>` | every action line ("told to its copies", the copy's per-call and per-second lines) and blow line of the one enemy with that key (16 hex digits, as the logs print it), past their caps (`coop_enemy.c coop_enemy_log_all`) |
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
+| `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a) |
 | `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |
@@ -528,7 +530,9 @@ that thinks again (`en_act_leave`, from `en_copy_precalc`) drops its queues and 
 holds a started request other than None; in the game that now owns it that None is told to the other copies as the
 slot's stop. A cell's queues are also dropped when `map_touch` starts the cell for another actor, and a queue whose
 copy has had no calc for 5 s is taken as free by `en_act_msg`. While a copy runs an action the
-ARM replay is skipped and an effect its own node started is not started again.
+ARM replay is skipped and an effect its own node started is not started again. For the default names the ARM replay
+is left out whatever the copy runs (`en_act_replaces`, PLAN.md step 5): each stated request it drops is logged
+("arm: step 5: ... not made here"), and `TOTK_COOP_EN_KEEP` puts it back.
 
 Under the same mark, whichever node makes the call, `en_act_refuse` skips the engine functions an action's outward acts
 end in, with the game's own "nothing done" answer (facts/enemies.md 4.1): the actor create (main+0x599670, 0 and error

@@ -138,8 +138,9 @@ int en_arm_msg(const CoopCtrMsg *m) {
     return 1;
 }
 
-// The copy's pre-calc: the two held values of its SensorHit component, and with queue its owner's node-armed attacks
-// made here. The held values are written whether or not the copy runs its owner's action: for a Bokoblin the node
+// The copy's pre-calc: the two held values of its SensorHit component, and with queue 1 its owner's node-armed attacks
+// made here (0: not this frame, the copy runs its owner's action; -1: never for this copy, its family's actions
+// replace the queue, PLAN.md step 5, and each told request is logged and let go of). The held values are written whether or not the copy runs its owner's action: for a Bokoblin the node
 // that sets the layer (OneShotSensorHitRequestChangeAtLayer) is only in Enemycommon.brain.confusionbattle, a brain
 // graph a copy never runs (research R19's node table), so with the layer on nothing else would write it. Until PLAN.md
 // step 5 the whole of this was left out while a copy ran an action; TOTK_COOP_EN_TEST_SKIP=l leaves the held values out
@@ -172,6 +173,14 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
     uint32_t frame = coop_sess_frame_no();
     for (int k = 0; k < ARMQ; k++) {
         if (atomic_load_explicit(&armq[k].cell, memory_order_relaxed) != cell) continue;
+        if (queue < 0) {   // (none was expected: a run that logs this line had a node-armed attack the gate dropped)
+            uint32_t type = 0;
+            memcpy(&type, armq[k].p + 4, 4);
+            atomic_store(&armq[k].cell, 0);
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: arm: step 5: the copy %llx's owner's graph armed an attack (type %u), not made here: its family's copies run their owner's actions (TOTK_COOP_EN_KEEP=a makes it)", (unsigned long long)actor, type);
+            continue;
+        }
         if (frame - atomic_load(&armq[k].frame) > ARM_FRAMES) { atomic_store(&armq[k].cell, 0); continue; }
         memcpy(p, armq[k].p, ARM_SZ);
         coop_guest_call(c, MOD_MAIN_BASE + FN_ARM, ac, (uint64_t)(uintptr_t)p, 0, 0);

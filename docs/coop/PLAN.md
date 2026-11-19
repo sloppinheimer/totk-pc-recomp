@@ -1234,6 +1234,17 @@ it would have fired, and leaves the only carriers. The order and what is done:
      show a difference is the whole checker: the "missing", "command", "armed" and "blow" lines of the three names.
    - The run must show, in both logs, "the first action of a Enemy_Bokoblin_..." for the three names it meets and for
      no other name (`step4a_run.ps1` checks both).
+2. **Removal 1: the node-armed attack queue (B.35a) for the three names** (`coop_enemy_act.c en_act_replaces`, letter
+   `a`; `coop_enemy_arm.c en_arm_precalc` with queue -1). It was already left out while a copy ran an action; now
+   always for those copies. F01 and F10 have no arm node [read: R3's q3_attack_arming_per_enemy.tsv, 0 instances, route
+   AS_only, and R19's node table, shared modules included]; no "graph arms an attack" line in play1 to play6 or the
+   step 4a runs [read], and their copies armed by their clips 99 to 100 % (play1, play2). So the gate changes nothing
+   that was seen [guess: for every fight, from the graphs]. Each stated request it drops is logged ("arm: step 5: ...
+   not made here"); `TOTK_COOP_EN_KEEP=a` puts the queue back.
+   - The check that would show a difference: `check.py` "armed" (the owner's armed moments the copy had within 50 ms,
+     95 %; the copy's armed frames without the owner). The lead's run must show it at the step 4a run's level, and no
+     "step 5: ... not made here" line in either log (`step4a_run.ps1` fails on one: a dropped request is a moment the
+     gate was wrong).
 
 ### 6. Widen family by family
 

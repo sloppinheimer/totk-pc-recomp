@@ -1450,8 +1450,13 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // (its action first: what its own nodes start is known when the stated effects are looked at)
             { int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m); m->act_run = (uint8_t)en_act_precalc(c, actor, m); }   // coop_enemy_act.c
             { void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m); en_fx_precalc(c, actor, m); }   // coop_enemy_fx.c
-            // (the held attack layer and hit-receive bit always; the node-armed queue not while its own action runs)
-            { void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue); en_arm_precalc(c, actor, m, !m->act_run); }   // coop_enemy_arm.c
+            // (the held attack layer and hit-receive bit always; the node-armed queue not while its own action runs, and
+            // never for a copy whose family's actions replace it, PLAN.md step 5)
+            {
+                void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue);   // coop_enemy_arm.c
+                int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
+                en_arm_precalc(c, actor, m, en_act_replaces(actor, 'a') ? -1 : !m->act_run);
+            }
             { void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m); en_shs_precalc(c, actor, m); }   // coop_enemy_shot.c
             if (m->show_lk[3]) {   // its owner's model looks, each written with its dirty bit as the game's setters do (B.33)
                 uint64_t g = coop_rd_ptr(en_comps(actor) + 0x280);

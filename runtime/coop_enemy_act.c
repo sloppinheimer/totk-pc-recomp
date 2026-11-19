@@ -54,7 +54,8 @@
 // What its nodes do do: effects, an attack armed by a node, the model's looks, physics on its own body. While a copy
 // runs an action the node-armed attack queue of B.35 is left out for it (the held attack layer and hit-receive bit are
 // still written: they come from its brain, which a copy never runs), and an effect its own node started is not
-// started again by the replay of B.17 (coop_enemy_fx.c).
+// started again by the replay of B.17 (coop_enemy_fx.c). For act_default's names the node-armed queue is left out
+// whatever the copy runs (en_act_replaces; PLAN.md step 5): their graphs have no node that arms an attack.
 //
 #include <math.h>
 #include <stdatomic.h>
@@ -110,7 +111,10 @@ static _Atomic int n_told, n_made, n_refused_msg, n_form;
 // decides by its own setting which of the mod's replays it leaves to the action.
 static int act_mode(void) {
     static int mode = -1;
-    if (mode < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACT"); mode = !e || !*e ? 1 : *e == '0' ? 0 : *e == '1' ? 2 : 1; }
+    if (mode < 0) {   // ("off", "false" and "no" are off too, as a player may write them in totk.ini)
+        const char *e = cfg_get("TOTK_COOP_EN_ACT");
+        mode = !e || !*e ? 1 : *e == '0' || !strcasecmp(e, "off") || !strcasecmp(e, "false") || !strcasecmp(e, "no") ? 0 : *e == '1' ? 2 : 1;
+    }
     return mode;
 }
 int en_act_on(void) { return act_mode() != 0; }
@@ -173,6 +177,24 @@ static int family_listed(const char *name) {
     if (!n) return act_mode() == 2 || act_default(name);
     for (int i = 0; i < n; i++) if (!strncmp(name, pre[i], strlen(pre[i]))) return 1;
     return 0;
+}
+// Whether a replay of the mod's is left out for this copy because its copies run their owner's actions (PLAN.md step
+// 5): the layer on, the copy's name one of act_default's and one this game's layer runs (family_listed), and the
+// replay's letter not in TOTK_COOP_EN_KEEP, which puts a replay back for a test. The letters: `a` the node-armed attack
+// queue (B.35a, coop_enemy_arm.c en_arm_precalc), `f` the effects started by key and the held effects (B.17a, B.23a,
+// coop_enemy_fx.c en_fx_precalc). Only for act_default's names: an enemy let in by TOTK_COOP_EN_ACT_FAMILY or
+// TOTK_COOP_EN_ACT=1 keeps its replays, which carry what its graphs do and its actions may not (step 6). Left out
+// because those names' graphs have no node such a replay carries (research R19's node table, F01 and F10 rows, shared
+// modules included: no arm node, no emit by key, no held emit); the replay's caller logs each stated one it drops, so
+// a run shows whether the gate changed anything.
+int en_act_replaces(uint64_t actor, char what) {
+    static const char *keep;
+    static int read;
+    if (!read) keep = cfg_get("TOTK_COOP_EN_KEEP"), read = 1;
+    if (!en_act_on() || (keep && strchr(keep, what))) return 0;
+    char nm[48];
+    coop_actor_name(actor, nm, sizeof nm);
+    return act_default(nm) && family_listed(nm);
 }
 // The form keys a request may carry (research R29 3.2: every key OneShotBSAChangeForm sets by an immediate text, over
 // the enemies' graphs; `Search` from the component mode change main+0x1c36fe8). Keys that come through a graph's link
