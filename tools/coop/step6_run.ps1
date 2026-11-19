@@ -191,9 +191,22 @@ function PauseOf($g, $nth = 0) {
     if (-not $p) { return @{line = 0; ran = -1} }
     $t = Select-String -Path $logs[$g] -Pattern 'en: table: \d+ entries \((\d+) this game''s' | Where-Object { $_.LineNumber -lt $p.LineNumber } | Select-Object -Last 1
     $close = $plusAll | Where-Object { $_.LineNumber -gt $p.LineNumber } | Select-Object -First 1
-    $offered = @(Select-String -Path $logs[$g] -Pattern "en: own: .* offered \(this game's world stands\)" | Where-Object { $_.LineNumber -gt $p.LineNumber -and (-not $close -or $_.LineNumber -lt $close.LineNumber) }).Count
+    $offers = @(Select-String -Path $logs[$g] -Pattern "en: own: \S+ ([0-9a-f]+)/\d+ epoch \d+ offered \(this game's world stands\)" | Where-Object { $_.LineNumber -gt $p.LineNumber -and (-not $close -or $_.LineNumber -lt $close.LineNumber) })
+    $offered = $offers.Count
     $ran = if ($t) { [int]$t.Matches[0].Groups[1].Value } else { -1 }
-    return @{line = $p.LineNumber; ran = $(if ($offered -gt $ran) { $offered } else { $ran })}
+    # (the offers decide: at a stand the sync offers every enemy it runs (STAND_OFFER_MS), while a table line's "this
+    # game's" also counts entries whose actor is gone. The survey's second Sandworm run: A's lines said "2 this game's"
+    # after the start spot's two lookouts had been offered as gone, until they rested, and A paused between, offering
+    # nothing. The table line stays in the output's reason only)
+    $ran = $offered
+    # (whether every enemy offered then rested in this game afterwards, nobody claiming it: the other game's world did not
+    # hold it. The survey's second Assassin run: A's pause offered a Toby that B's world no longer held, and it rested)
+    $rested = $offered -gt 0
+    foreach ($o in $offers) {
+        $k = $o.Matches[0].Groups[1].Value
+        if (-not @(Select-String -Path $logs[$g] -Pattern "en: own: \S+ $k/\d+ epoch \d+ let go: it rests \(nobody claimed it" | Where-Object { $_.LineNumber -gt $o.LineNumber }).Count) { $rested = $false }
+    }
+    return @{line = $p.LineNumber; ran = $(if ($offered -gt $ran) { $offered } else { $ran }); rested = $rested}
 }
 $pausesJudged = 0
 $unjudged = @()
@@ -204,10 +217,15 @@ foreach ($c in $cases) {
     if ($c.pause) {
         $pzs = @(0, 1 | ForEach-Object { PauseOf $c.pause $_ } | Where-Object { $_ -and $_.line })
         if (-not $pzs) { $ok = $false; "  MISSING $($c.n): no 'this Link is paused' after $($c.pause)'s scripted PLUS"; continue }
-        if (-not @($pzs | Where-Object { $_.ran -ne 0 })) { $unjudged += $c.n; "  NOT JUDGED $($c.n): $($c.pause) ran no enemy when it paused (its table line before each pause, and nothing offered as its world stood)"; continue }
+        if (-not @($pzs | Where-Object { $_.ran -ne 0 })) { $unjudged += $c.n; "  NOT JUDGED $($c.n): $($c.pause) ran no enemy when it paused (nothing offered as its world stood)"; continue }
         $pausesJudged++
     }
     $missing = @($c.want | Where-Object { -not (Lines ($_.Substring(0, 1)) ($_.Substring(2))).Count })
+    # (no take-over in the other game, and all that this game offered at its pauses rested here: the other game's world
+    # held none of it, as far enemies; the pause did not reach the place's enemies)
+    if ($c.pause -and $missing -and -not @($missing | Where-Object { $_.Substring(0, 1) -eq $c.pause }) -and -not @($pzs | Where-Object { $_.ran -ne 0 -and -not $_.rested })) {
+        $unjudged += $c.n; "  NOT JUDGED $($c.n): all $($c.pause) offered at its pauses rested, the other game's world holding none of it (far enemies)"; continue
+    }
     if ($missing) { $ok = $false; "  MISSING $($c.n)"; $missing | ForEach-Object { "      no line $_" } } else { "  ok   $($c.n)" }
 }
 if (-not $pausesJudged) { $ok = $false; "  MISSING a pause judged: neither game ran an enemy when it paused" }

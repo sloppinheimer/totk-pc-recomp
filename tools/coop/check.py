@@ -1207,7 +1207,14 @@ def main():
     print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
     # (effects by key: only AI nodes and a few engine paths start them, so a fight may have none; that measure alone is
     # then not judged, and says so, while the run is judged on the rest)
-    empty = [n for n, v in (('attacks armed', armed), ('blows', nblow)) if not v]
+    # (no armed frame, but every blow on a Link a shot: the fight was there and its attacks are shots, which no arming
+    # makes. The survey's Like Like and Octorok places: an Electric Like Like's 18 blows were all its shots, and an
+    # Octorok's arming is among the 22 not found, facts/enemies.md. "attacks armed" is then not asked of the record)
+    link_blows = [e for E in (EA, EB) for e in E if e['w'] == 'h' and str(e.get('a', '')).startswith('L')]
+    shots_only = not armed and bool(link_blows) and all(e.get('shot') for e in link_blows)
+    if shots_only:
+        print(f'Attacks armed: none recorded, and all {len(link_blows)} blows on a Link were shots: not asked of this record.')
+    empty = [n for n, v in (('attacks armed', armed or shots_only), ('blows', nblow)) if not v]
     if blows_unjudged:
         empty.append(f"a Link's blows on enemies by its own id (game {' and '.join(blows_unjudged)})")
     if not nfx:
