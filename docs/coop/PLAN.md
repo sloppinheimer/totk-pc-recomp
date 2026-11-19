@@ -2333,7 +2333,7 @@ changed (below); not run again.
     left B 6 to 9 s with what it took: the Bone Moblin's six findings below. The run needs about 125 s of A's clock,
     so `-Seconds` is 160.
 - **Defaults:** no `TOTK_COOP_EN_*` set (any in the shell is removed), so the Bokoblin line runs on the layer and
-  every other family on its replays. About 3.2 minutes a family, 28 families, about 91 minutes in all.
+  every other family on its replays. About 3.2 minutes a family, 27 families, about 88 minutes in all.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
@@ -2364,27 +2364,26 @@ changed (below); not run again.
 | Moriblin | `moblin` camp, -445 127 1120 | the Middle | 6.2's place, here on its replays |
 | Moriblin_Bone | F-2 208 282 -2273 | two Moriblin_Bone_Junior_AllDay | the Lost Woods |
 | Lizalfos | I-6 3803 433 1675 | Middle, Guard_Middle, Ice | |
-| Horablin | H-6 2232 144 1524 | two Juniors | hanging; no ground placed near |
-| Lynel | D-4 -1554 215 -139 | a Junior | |
+| Horablin | H-6 2232 144 1524 | two Juniors | hanging; no ground placed near; B put 2.5 m beside A |
+| Lynel | D-4 -1554 215 -139 | a Junior | both Links put in front of it (it faces +z) |
 | Giant (Hinox) | E-3 -742 187 -1263 | a Junior | |
 | Golem (Talus) | J-2 4063 256 -2973 | a Junior | its arms and weak points listed, not counted |
 | Golem_Fort | `cliff`, -110 145 798 | Golem_Fort_A | woke and was judged in 6.1 |
-| Golem_Little (Pebblit) | B-3 -3643 292 -1121 | four | |
+| Golem_Little (Pebblit) | B-3 -3643 292 -1121 | four | B put 3 m beside A |
 | Sandworm (Molduga) | A-7 -4797 133 2800 | one, on a rail | desert heat by day |
 | LikeLike | I-7 3222 161 2640 | two Plane, 26 m apart | A 2.5 m in front of one |
 | Zombie (Gibdo) | B-7 -3544 108 2655, by a Gibdo nest | three Juniors, no Presence | desert heat by day |
 | Zombie_Boss (Moth Gibdo) | the cave Cave_GerudoDesert_0044, -2495 70 3724 | two | a cave put [unproven]; a Bubbulfrog, Chuchus, Keese and Pebblits in the cave |
-| Octarock | H-5 2908 193 645 | two Forest | |
-| Chuchu | F-7 784 155 2566 | four Electric_Junior | |
-| Keese | F-7 934 142 2658 | eight AllDay | |
+| Octarock | H-5 2908 193 645 | two Forest | both Links put 12 and 16 m off |
+| Chuchu | Great Sky Island 694 1593 1448 | two Ice_Junior | |
+| Keese | F-2 728 290 -2315, the Lost Woods | three AllDay | |
 | Wizzrobe | D-4 -1558 128 -529 | an Electric | |
-| Assassin (Yiga) | B-6 -3729 434 1395, outside the Yiga hideout | a Middle_Gatekeeper, two Junior_GateKeeper | [guess] see below |
 | Treant (Evermean) | H-7 2368 335 2664 | three Dummies | |
 | Toby (Aerocuda) | H-6 2738 224 1193 | one | |
 | Zonau_Robot | G-7 1984 299 2502 | two Middles | |
 | Zonau_Golem | Great Sky Island 816 1670 1456 | two Juniors | |
 | Zonau_BlockMaster | a sky island over D-6, -1344 907 1548 | a Middle | |
-| CaveMaster (Bubbulfrog) | I-4 3045 338 -742 | one | one of nine surface placements with no cave around |
+| CaveMaster (Bubbulfrog) | the cave Cave_GerudoDesert_0044, -2513 89 3724 | a Senior | the Moth Gibdos' cave; ground 80 to 95 m near |
 | Drake (Gleeok) | D-6 -1150 152 1263 | an Electric | |
 
 **After the first run (2026-11-19, on bf7ae5cb; harness only, not run again):**
@@ -2422,6 +2421,50 @@ changed (below); not run again.
   - **Horablin**, **Zonau_BlockMaster**: no armed frame and no blow; the Flux Construct stood in `BreakDownToCube`.
   - **Drake**: two blows, no armed frame.
 
+**After the second run (2026-11-19, on e54ca0e4; read from its kept records, harness only, not run again):**
+
+- **No fight:**
+  - **Lynel** [read]: it faces +z, and both Links were put 12 and 16 m behind it. From A's 28 s it walked 15 m off and
+    stood in Wait 28 to 35 m from both Links for the rest of the run, before either first pause; in the first run,
+    with the same puts, it fought. So neither the second pauses nor the walk changed it. Both Links are now put 8 and
+    12 m in front of it.
+  - **Octarock** [read]: both Octoroks stayed in `HideWait` in both runs with the Links 5 to 9 m off. The Links are now
+    put 12 and 16 m off, about 3 m above the Octoroks [guess: an Octorok comes up to shoot at a Link farther off].
+    Its arming is among the 22 not found, so `check.py` now takes a record whose blows on a Link were all shots as a
+    fight without asking for armed frames.
+  - **Chuchu, Keese** [read]: their F-7 placements appeared in neither run, though nothing gates them in the map
+    [guess: the camp save's own record of enemies killed until the next blood moon]. They move to placements seen
+    to appear: two Ice Chuchus on the Great Sky Island (the Zonau_Golem run) and three Keese in the Lost Woods (the
+    Bokoblin_Bone run). The Ice Chuchu arms by its AI node; the Electric Chuchu's arming is among the 22 not found,
+    so an Electric place could never be judged.
+- **Pauses not reached:**
+  - **Horablin:** B's Link dropped from its put (144.9 m) to 131.4 m, under the hanging Horablins, so B's world ran
+    none and distance gave them to A; B is now put beside A.
+  - **Golem_Little:** B fell 98 m at its put; B is now put beside A.
+  - **CaveMaster:** A fell 582 m into the Depths at the I-4 place, and B then crashed (below). It moves to the cave
+    Bubbulfrog of the Moth Gibdos' cave, where a cave put worked.
+  - **Sandworm:** A's pauses offered nothing, while its table line still said "2 this game's": the start spot's two
+    lookouts, offered as gone before the pause. `step6_run.ps1 PauseOf` now counts a pause's enemies by the
+    enemies offered as the world stood, which a stand offers all of, so the case is NOT JUDGED there.
+  - **Assassin:** no Yiga appeared at the gatekeepers either, so the family is left out. A's pause offered only a
+    Toby that B's world no longer held, and it rested; a case whose every offer rested is now NOT JUDGED, not
+    MISSING.
+- **Treant, 19 findings** [read]: not the unpaired rule (the run's checker had none of 02208d64's) nor the place, but
+  the order. B's Dummies woke first and B sent its three Evermeans, which A made; then A's own three woke and were
+  sent too, one under the same key (`d4b6ce00`, `dup` two in A for 95 s) and two 1.4 and 1.9 m off under new keys,
+  which B then made. So A had six and B five, and A's own unsynced Evermean struck A's Link while the owner in B had no
+  attack armed. In the first run A's own woke before B's word came and took its keys. 3ff19f0b's adoption (a game's
+  own actor takes the key of one made here for another, by key or by name within 3 m) covers all three; not run.
+- **Golem_Fort's audit** is the fence boards again (1.30 m off at 111 s); 3ff19f0b's `prop_skip` was not in the run.
+- **Bokoblin_Bone's audit** [read]: at B's 79.8 and 80.8 s, B's own state named its shield (slot 2) as fused with
+  `ExpandChuchuJellyElectricField`, an electric jelly's field, which the sync leaves to each game. The same reader
+  sent the shield as fused with `EventCamera`, and A gave B's stand-in that gear. Follow-up for the players sync:
+  the shield's fused-material read takes other actors bound to the shield.
+- **B's crash at CaveMaster** [read: its log]: after A's Link fell into the Depths, B rebuilt player 1's stand-in and
+  stopped at main+0x3e322c reading address -1, x19 holding the new stand-in's EquipmentUser + 0x68 (the records are
+  kept in build/overnight/CaveMaster-crash). Follow-up for the players sync. Just before, B's spawn sync sent
+  `Enemy_DungeonBoss_Zora_Bullet_AirRaid a004c983` six times under one key: a follow-up for the spawn sync.
+
 Left out of this pass:
 
 - **No reachable placement:**
@@ -2430,6 +2473,9 @@ Left out of this pass:
     The AllDay ones are in caves and the Depths.
   - `Mogurudo` (Frox): Depths only. The Molduga is `Sandworm`.
   - `Kohga`, `Assassin_Senior`: bosses, Depths only.
+  - `Assassin` (Yiga): no Yiga stood as an enemy in the runs. On the surface, the sky islands and in the caves, 136
+    wait on a disguise flag, the nine at E-6 are the Tribune event's (first run), the B-6 gatekeepers never appeared
+    (second run), and the rest stand with an `Npc_Assassin` and an event.
   - `Bee_Swarm`: none on the surface or the sky islands.
 - **Not judged by this script:**
   - `Keese_Swarm`: all 37 surface placements fly a rail, and where the swarm goes along it is not read.
