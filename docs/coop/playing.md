@@ -35,7 +35,9 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   host's time of day and weather.
 - **Enemies.** Every enemy is run by one game, its owner; in the other games it is a copy that does not think: it is
   placed and animated as the owner's enemy, holds and draws what it holds, shoots, throws and shows its effects as the
-  owner's does. An enemy near more than one player stays with the game that has it (a player who was fighting alone
+  owner's does. The copies of Bokoblins (Juniors, Guard Juniors and Dark ones) also perform the move their owner
+  chose, with its effects and attacks, as the game's own actions (the action layer; `coop_en_act = 0` turns it off,
+  and every game in the session must have the same). An enemy near more than one player stays with the game that has it (a player who was fighting alone
   keeps the fight). It moves to another player's game when that player's Link is at least 6 m nearer to it than the
   owner's Link and within 35 m, after the owner has had it for 6 s; or sooner when that player strikes it (within
   80 m, after 3 s). It also moves when its owner leaves, loads, or stays in a menu. An enemy fights the player of the

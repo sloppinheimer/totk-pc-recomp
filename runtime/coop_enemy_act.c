@@ -1,7 +1,9 @@
-// Co-op: a copy runs the action its owner is in (docs/coop/enemy-sync.md B.38, B.41; research R22). Off unless
-// TOTK_COOP_EN_ACT=1. Which actions: TOTK_COOP_EN_ACT_VERBS, a list of action verbs or `all` (default: 131 JumpAttack
-// and 145 OrderAttack, a Chuchu's attack; 108 Appear, a Yiga's); for which enemies: TOTK_COOP_EN_ACT_FAMILY, a list of
-// actor name prefixes (default: every enemy).
+// Co-op: a copy runs the action its owner is in (docs/coop/enemy-sync.md B.38, B.41; research R22). On by default for
+// the Bokoblins of act_default with every verb (PLAN.md step 5), off for every other enemy; TOTK_COOP_EN_ACT=0 turns it
+// off, TOTK_COOP_EN_ACT=1 on for every enemy (act_mode). Which actions: TOTK_COOP_EN_ACT_VERBS, a list of action verbs
+// or `all` (unset: every verb for act_default's names, else 131 JumpAttack and 145 OrderAttack, a Chuchu's attack; 108
+// Appear, a Yiga's); for which enemies: TOTK_COOP_EN_ACT_FAMILY, a list of actor name prefixes (unset: act_default's
+// names, or every enemy with TOTK_COOP_EN_ACT=1).
 //
 // Why. A copy has no AI, and most of what a player sees an enemy do is done by nodes of its AI graphs, not by its
 // animation: effects, attacks armed by a node, lifting, commands on what it holds (research R19 counted about 9,700
@@ -50,8 +52,9 @@
 // play asked by a node of the action is answered "played" without being made (TOTK_COOP_EN_ACT_PLAYS=1 lets them
 // through). (3) Time: a request is made when this game shows its owner at the request's time, as a shot is.
 // What its nodes do do: effects, an attack armed by a node, the model's looks, physics on its own body. While a copy
-// runs an action the arm replay of B.35 is left out for it, and an effect its own node started is not started again
-// by the replay of B.17 (coop_enemy_fx.c).
+// runs an action the node-armed attack queue of B.35 is left out for it (the held attack layer and hit-receive bit are
+// still written: they come from its brain, which a copy never runs), and an effect its own node started is not
+// started again by the replay of B.17 (coop_enemy_fx.c).
 //
 #include <math.h>
 #include <stdatomic.h>
@@ -101,22 +104,45 @@ static __thread uint64_t tl_act_node_vt;   // the class (vtable) of the last nod
 extern __thread uint32_t tl_act_refused;
 static _Atomic int n_told, n_made, n_refused_msg, n_form;
 
-int en_act_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACT"); on = e && *e == '1'; }
-    return on;
+// The layer's mode: 0 off (TOTK_COOP_EN_ACT=0); 1 the default, on for the enemies of act_default only; 2 on for every
+// enemy (TOTK_COOP_EN_ACT=1, as the step 2 to 4 runs had it). TOTK_COOP_EN_ACT_FAMILY, when set, names the enemies in
+// modes 1 and 2 alike. Every game of a session must have the same: the owner decides what is told, and the copy's game
+// decides by its own setting which of the mod's replays it leaves to the action.
+static int act_mode(void) {
+    static int mode = -1;
+    if (mode < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACT"); mode = !e || !*e ? 1 : *e == '0' ? 0 : *e == '1' ? 2 : 1; }
+    return mode;
 }
-static int verb_listed(uint32_t v) {
+int en_act_on(void) { return act_mode() != 0; }
+// The enemies whose copies run their owner's actions by default, with every verb (PLAN.md step 5): those of the two
+// graph families the camp fights of step 4 had (F01, Enemy/Bokoblin.action.root; F10, Enemy/BokoblinSenior.action.root;
+// research R3's q1_families.tsv), and of those only the names that were a copy the mismatch checker judged in the camp
+// plays (build/play1 to play6 and the step 4a runs: role "c" in check.jsonl). Exact names, not prefixes: the prefix
+// Enemy_Bokoblin_Guard_Junior also takes its Ambush, Cliff, Golem_Fort and TreeHouseTop forms.
+// Left off, though in F01 or F10: Enemy_Bokoblin_Guard_Junior_Cliff (told two actions in the plays, never a copy near
+// a Link), Enemy_Bokoblin_Guard_Junior_Ambush, _Golem_Fort, _TreeHouseTop, Enemy_Bokoblin_NoSleep_Junior,
+// Enemy_Bokoblin_Sniper_Junior, Enemy_Bokoblin_Armor_Junior, Enemy_Bokoblin_Senior, Enemy_Bokoblin_Armor_Senior and
+// Enemy_Bokoblin_Armor_Dark (none in any camp play). Same graphs as the three below, so likely the same, but not seen.
+static int act_default(const char *name) {
+    static const char *const names[] = { "Enemy_Bokoblin_Junior", "Enemy_Bokoblin_Guard_Junior", "Enemy_Bokoblin_Dark" };
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) if (!strcmp(name, names[i])) return 1;
+    return 0;
+}
+// Whether the owner tells verb v of an enemy of this name. TOTK_COOP_EN_ACT_VERBS, a list or `all`, holds for every
+// enemy; unset, an enemy of act_default is told every verb and any other 131 JumpAttack, 145 OrderAttack and 108 Appear
+// (the step 2 default), so TOTK_COOP_EN_ACT=1 alone never tells a Bokoblin less than the default does.
+static int verb_listed(uint32_t v, const char *name) {
     static uint32_t list[64];
-    static int n = -1, all;
+    static int n = -1, all, set;
     if (n < 0) {
         const char *e = cfg_get("TOTK_COOP_EN_ACT_VERBS");
         int k = 0;
-        all = e && !strcmp(e, "all");
-        for (const char *p = e && *e ? e : "131,145,108"; !all && p && *p && k < 64; p = strchr(p, ','), p = p ? p + 1 : NULL) list[k++] = (uint32_t)strtoul(p, NULL, 0);
+        set = e && *e;
+        all = set && !strcmp(e, "all");
+        for (const char *p = set ? e : "131,145,108"; !all && p && *p && k < 64; p = strchr(p, ','), p = p ? p + 1 : NULL) list[k++] = (uint32_t)strtoul(p, NULL, 0);
         n = k;
     }
-    if (all) return v < VERB_NONE;
+    if (all || (!set && act_default(name))) return v < VERB_NONE;
     for (int i = 0; i < n; i++) if (list[i] == v) return 1;
     return 0;
 }
@@ -129,7 +155,8 @@ static int light_interrupt(uint32_t v) {
     for (size_t i = 0; i < sizeof light / sizeof light[0]; i++) if (light[i] == v) return 1;
     return 0;
 }
-// Whether an enemy of this actor name is one whose copies run its action (a list of name prefixes; none: every enemy).
+// Whether an enemy of this actor name is one whose copies run its action: TOTK_COOP_EN_ACT_FAMILY's name prefixes when
+// set; else every enemy in mode 2 and act_default's in mode 1.
 static int family_listed(const char *name) {
     static char buf[256];
     static const char *pre[16];
@@ -143,7 +170,7 @@ static int family_listed(const char *name) {
         }
         n = k;
     }
-    if (!n) return 1;
+    if (!n) return act_mode() == 2 || act_default(name);
     for (int i = 0; i < n; i++) if (!strncmp(name, pre[i], strlen(pre[i]))) return 1;
     return 0;
 }
@@ -221,7 +248,7 @@ void en_act_owner(Cpu *c) {
     int intr = (int)(flags & 1);
     char an[48];
     // (None on slots 1 to 4 is never "listed": after a told request it goes as the slot's stop, the game's own None)
-    int listed = family_listed(coop_actor_name(actor, an, sizeof an)) && verb_listed(v) && !(slot && !v);
+    int listed = family_listed(coop_actor_name(actor, an, sizeof an)) && verb_listed(v, an) && !(slot && !v);
     if (intr && !light_interrupt(v)) listed = 0;   // (a heavy interrupt: a stop, as before step 3)
     char form[32];
     form_of(bsa, form);
@@ -232,6 +259,19 @@ void en_act_owner(Cpu *c) {
     }
     int told = m->act_told >> slot & 1;
     if (!listed && !told) return;
+    if (listed) {   // (once per actor name, past the told line's cap: which enemies this game's layer tells, PLAN.md step 5)
+        static _Atomic uint32_t named[64];
+        uint32_t h = fnv_txt(2166136261u, an) | 1, z = 0;
+        for (int i = 0; i < 64; i++) {
+            uint32_t k = atomic_load(&named[i]);
+            if (k == h) break;
+            if (!k && atomic_compare_exchange_strong(&named[i], &z, h)) {
+                rt_log("coop: en: act: the first action of a %s is told to its copies (the layer %s)", an, act_mode() == 2 ? "on with TOTK_COOP_EN_ACT=1" : "on by default");
+                break;
+            }
+            z = 0;
+        }
+    }
     memcpy(a.req, req, ACT_REQ);
     memcpy(a.req + 0x48, &slot, 4);
     // What the request does not use holds leftovers of the asking game's stack, pieces of its addresses among them

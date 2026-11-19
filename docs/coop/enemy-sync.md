@@ -419,7 +419,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
 | `TOTK_COOP_EN_POSE` | on (`0` off) | ragdoll poses |
 | `TOTK_COOP_EN_SHS` | on (`0` off) | the Shooter-sleep replay |
-| `TOTK_COOP_EN_ACT` | off (`1` on) | the action layer (below) |
+| `TOTK_COOP_EN_ACT` | on for three Bokoblins (`0` off, `1` every enemy) | the action layer (below); every game in the session must agree |
 | `TOTK_COOP_MOUNTS` | off (`1` on) | horses and land animals |
 | `TOTK_COOP_FAR`, `TOTK_COOP_FAR_M` | on, 1000 | deleting far copies of run-time enemies |
 | `TOTK_COOP_DEBUG` | off (`1` on) | the owner's and copy's `coop: en: pos:` lines that `tools/coop/en_report.py` reads |
@@ -489,12 +489,22 @@ rule 3), which en_bench does not run yet.
 
 ## Built but off or not confirmed
 
-### The action layer (`TOTK_COOP_EN_ACT=1`, off)
+### The action layer (on for three Bokoblins; `TOTK_COOP_EN_ACT=0` off, `1` every enemy)
 
-`coop_enemy_act.c`. The owner sends each action request its enemy asks of any of its five slots (ACT: the slot, the
-request, the variation and the form key's text) whenever it is for a listed verb (`en_act_owner`; default verbs 131,
-145, 108; `TOTK_COOP_EN_ACT_VERBS=all` for every verb; `TOTK_COOP_EN_ACT_FAMILY` limits it to name prefixes), and
-once more, as a stop, when it no longer is. For slots 1 to 4 verb 0 (None) goes as that slot's stop once after a told
+`coop_enemy_act.c`. On by default since PLAN.md step 5, for `Enemy_Bokoblin_Junior`, `Enemy_Bokoblin_Guard_Junior` and
+`Enemy_Bokoblin_Dark` with every verb (`act_default`, exact names): the three forms of graph families F01 and F10 the
+checker judged as copies in the camp plays of step 4 [read: role "c" in play1 to play6 and the step 4a runs]. The rest
+of F01 and F10 (Guard_Junior_Cliff, told two actions there but never a copy near a Link; Ambush, Golem_Fort,
+TreeHouseTop, NoSleep_Junior, Sniper_Junior, Armor_Junior, Senior, Armor_Dark, Armor_Senior, none in any play) and
+every other enemy stay off by default until step 6. `TOTK_COOP_EN_ACT=1` turns it on for every enemy as the step 2 to
+4 runs had it; `TOTK_COOP_EN_ACT_FAMILY` (name prefixes) names the enemies in either mode. Every game of a session must
+have the same setting: the owner decides what is told, and the copy's game leaves replays out by its own.
+
+The owner sends each action request its enemy asks of any of its five slots (ACT: the slot, the
+request, the variation and the form key's text) whenever it is for a listed verb (`en_act_owner`; every verb for the
+default names, else 131, 145, 108; `TOTK_COOP_EN_ACT_VERBS`, a list or `all`, for every enemy), and
+once more, as a stop, when it no longer is. The first told action of each actor name is logged once ("the first action
+of a ... is told to its copies"), past the told line's cap of 80. For slots 1 to 4 verb 0 (None) goes as that slot's stop once after a told
 request (the copy's stop is the game's own None; the scheduler's fill asks None of empty slots over and over). It keeps the
 last verb, variation and form per slot, and tells mode 1 when any of them changed. An interrupt request (flags bit
 0) is told, with a mark, only for the light reactions (verbs 151, 152, 155, 160, 162, 164, 166, 167, 169, 173, 237);

@@ -4,13 +4,17 @@
 # away and back. Each case passes on the lines its games must log; the run passes when every case did, no game hit a
 # FATAL, and the sync audit and the mismatch checker find nothing. A case whose line is missing was not done (the
 # scripts' unverified steps, in their headers): the run is then not a pass, whatever the reports say.
-#   powershell -ExecutionPolicy Bypass -File tools\coop\step4a_run.ps1 [-Broken] [-Seconds 190] [-BDir build\v143b]
+#   powershell -ExecutionPolicy Bypass -File tools\coop\step4a_run.ps1 [-Broken] [-AllFamilies] [-Seconds 190] [-BDir build\v143b]
+#   The action layer at its default (PLAN step 5): on for the camp's three Bokoblin names only. The run checks that the
+#   layer told actions of those and of no other enemy.
+#   -AllFamilies: the layer on for every enemy with every verb (TOTK_COOP_EN_ACT=1, TOTK_COOP_EN_ACT_VERBS=all), as the
+#    step 4 and 4a runs had it.
 #   -Broken: items 3 and 4 switched off in both games (TOTK_COOP_EARTHWAKE=0: the stand-in shows no Earthwake;
 #    TOTK_COOP_TEST_DOME_SENT=1: the shock dome sent and copied as before item 3), item 5's other half. It passes when
 #    the sync audit reports both: attack-effect-missing for a PlayerAttackGrave, long-lived-effect for the dome.
 # About 3.5 minutes a run: 150 world seconds, the games' start (about 33 s to the world) and B's 3 s after A. The logs,
 # audits and the checker's report are kept in build\step4a\fixed or build\step4a\broken.
-param([switch]$Broken, [int]$Seconds = 190, [string]$BDir = "build\v143b")
+param([switch]$Broken, [switch]$AllFamilies, [int]$Seconds = 190, [string]$BDir = "build\v143b")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -20,8 +24,10 @@ $aDir = Join-Path $root 'build\v143'; $bPath = Join-Path $root $BDir
 $logs = @{ A = (Join-Path $aDir 'logs\totk.log'); B = (Join-Path $bPath 'logs\totk.log') }
 $mode = if ($Broken) { 'broken' } else { 'fixed' }
 
-# As the camp plays were started (PLAN step 4: the layer on with every verb; the element sync as in the first play).
-$both = 'TOTK_COOP_EN_ACT=1;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_ELEM=1'
+# The element sync as in the first play. The action layer at its default since PLAN step 5 (on for three Bokoblin
+# names); -AllFamilies as the camp plays of step 4 were started (on for every enemy, every verb).
+$both = 'TOTK_COOP_ELEM=1'
+if ($AllFamilies) { $both += ';TOTK_COOP_EN_ACT=1;TOTK_COOP_EN_ACT_VERBS=all' }
 if ($Broken) { $both += ';TOTK_COOP_EARTHWAKE=0;TOTK_COOP_TEST_DOME_SENT=1' }
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=125;TOTK_COOP_TEST_TRAVEL_BACK=145"   # (step4a_a.txt's 125 s and 145 s)
 foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
@@ -78,6 +84,17 @@ if (Test-Path $logs.B) {
     $fused = @(Select-String -Path $logs.B -Pattern 'my arrow \d+ is fused with (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
     "  B's arrows fused with: $(if ($fused) { $fused -join ', ' } else { 'none logged' })"
 }
+# (PLAN step 5 item 1: which enemies the action layer told. At its default, the three names of coop_enemy_act.c
+# act_default, each game telling the first action of at least one of them, and no other name)
+$s5names = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark)'
+$told = @(Select-String -Path $logs.A, $logs.B -Pattern 'act: the first action of a (\S+) is told to its copies' -ErrorAction SilentlyContinue)
+foreach ($g in 'A', 'B') {
+    $mine = @($told | Where-Object { $_.Path -eq $logs[$g] } | ForEach-Object { $_.Matches[0].Groups[1].Value })
+    "  $g's layer told actions of: $(if ($mine) { ($mine | Sort-Object -Unique) -join ', ' } else { 'none' })"
+    if (-not ($mine | Where-Object { $_ -match "^$s5names$" })) { $ok = $false; "  MISSING the action layer in ${g}: no action of a camp Bokoblin told" }
+}
+$other = @($told | Where-Object { $_.Matches[0].Groups[1].Value -notmatch "^$s5names$" })
+if ($other -and -not $AllFamilies) { $ok = $false; $other | ForEach-Object { "  WRONG the layer told an enemy outside its default: $($_.Line.Trim())" } }
 $fatal = @(Select-String -Path $logs.A, $logs.B -Pattern 'FATAL' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 if ($fatal) { $ok = $false; $fatal | ForEach-Object { "  FATAL: $_" } }
 

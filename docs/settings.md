@@ -109,7 +109,7 @@ Online co-op (`docs/coop/playing.md`). The co-op tab of the menu writes `coop_na
 | `coop_en_arm` | `0`: attacks an enemy's AI arms are not made on its copies. | Some copies' blows do not hurt. | Safe |
 | `coop_en_pose` | `0`: ragdoll poses are not sent. | Copies do not fall as their owner's enemy does. | Safe |
 | `coop_en_shs` | `0`: a Shooter put to sleep is not replayed on copies. | Some copies' shots differ. | Safe |
-| `coop_en_act` | `1` turns the action layer on (off by default; PLAN.md). | Experimental. | Caution |
+| `coop_en_act` | The action layer: a copy runs its owner's actions (`docs/coop/enemy-sync.md`). Unset, on for the Bokoblin Junior, Guard Junior and Dark only; `0` off; `1` on for every enemy. Every game in the session must agree. | `1` is experimental: other enemies' copies run their owner's actions untested. | Caution |
 | `coop_mounts` | `1` shares horses and land animals (off by default). | Experimental. | Caution |
 | `coop_far` | `0`: copies made for another game are kept however far from every player. | More actors stay loaded. | Safe |
 | `coop_far_m` | The distance in metres beyond which those copies go (default 1000). | Smaller: copies go sooner. | Safe |

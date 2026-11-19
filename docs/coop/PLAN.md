@@ -31,7 +31,8 @@ It was replaced by copies that play and never think (2026-11-15) without a side-
 
 ## Where it stands (read from the code and the spec, 2026-11-17)
 
-- `TOTK_COOP_EN_ACT=1` turns it on. A copy's Main slot runs its owner's request, made when this game shows the owner
+- Since step 5 it is on by default for three Bokoblins (Junior, Guard Junior, Dark), off for the rest;
+  `TOTK_COOP_EN_ACT=1` turns it on for every enemy, `0` off. A copy's Main slot runs its owner's request, made when this game shows the owner
   at the request's time (`en_act_precalc`), with the owner's controller move state and velocity written first
   (`cct_write`).
 - Blocking is by node type: 276 classes in 10 categories (`coop_enemy_act_deny.inc`), 267 from an audit of 578
@@ -706,7 +707,8 @@ Done when: the tester has played it and the checker's report and the tester's ac
 
 The layer stays off by default until this step passes (`play_two.ps1` does not turn it on: the play session is
 started with `TOTK_COOP_EN_ACT=1` and `TOTK_COOP_EN_ACT_VERBS=all` set, and `-Profile build\profile-v143-camp` for
-the camp save). Decided 2026-11-18.
+the camp save). Decided 2026-11-18. Since step 5 the layer is on by default for the camp's Bokoblins and neither
+setting is needed for them.
 
 **First play, 2026-11-18** (`build/play1`: the camp save, the layer on with every verb, `TOTK_COOP_ELEM=1`, about
 3 minutes, both games closed cleanly). The tester saw the enemies right in both games. The checker agrees for the
@@ -1214,6 +1216,24 @@ it would have fired, and leaves the only carriers. The order and what is done:
    run had a confused enemy (no "attack layer" or "hit-receive" line in play1 to play6 or the step 4a runs [read]).
    The lead's run must still show none of those lines; one is a moment the copy's byte differed from its owner's,
    to be read. A check would need SensorHit +0x23 and bit 0 of +0x26 in the once-a-second actor line.
+1. **The layer on by default for the Bokoblins the camp proved** (`coop_enemy_act.c act_mode`, `act_default`). The
+   lead named F01 and F10 (research R3's families; the camp had no other Bokoblin family near a Link), with the rule
+   that a form the camp never played stays off. Played means a copy the checker judged: role "c" in `check.jsonl` of
+   play1 to play6 and the step 4a runs [read] has only `Enemy_Bokoblin_Junior`, `Enemy_Bokoblin_Guard_Junior` and
+   `Enemy_Bokoblin_Dark`. So those three, exact names, every verb. Off, though in F01 or F10: Guard_Junior_Cliff (its
+   owner told two actions in the plays [read: the told lines], never a copy within 120 m of a Link), Ambush,
+   Golem_Fort, TreeHouseTop, NoSleep_Junior, Sniper_Junior, Armor_Junior, Senior, Armor_Dark and Armor_Senior (in no
+   play). They run the same graphs [read: q1_families.tsv], so likely the same, but not seen; each is one name in
+   `act_default` once a run judges it. Unset, the layer tells those three every verb and nothing of any other enemy;
+   `TOTK_COOP_EN_ACT=0` is off; `=1` is on for every enemy, as the step 2 to 4 runs had it, and without
+   `TOTK_COOP_EN_ACT_VERBS` it still tells the three every verb (others the old 131, 145, 108). Every game of a
+   session must have the same setting. `play_two.ps1` never set the layer (the plays were started with it set), and
+   `step4a_run.ps1` no longer sets it; its `-AllFamilies` sets `TOTK_COOP_EN_ACT=1` and `_VERBS=all` as before.
+   - So the lead's run differs from the step 4a runs it is compared with: those ran actions on every enemy, the camp's
+     Zonau robots and any Middle or Stalkoblin among them; this one on the three names only. The check that would
+     show a difference is the whole checker: the "missing", "command", "armed" and "blow" lines of the three names.
+   - The run must show, in both logs, "the first action of a Enemy_Bokoblin_..." for the three names it meets and for
+     no other name (`step4a_run.ps1` checks both).
 
 ### 6. Widen family by family
 
