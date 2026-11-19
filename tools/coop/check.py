@@ -26,7 +26,7 @@ sync's key for one made at run time). A difference counts when it holds in two p
               bones (judged by place), so a copy reads 0 while its owner lies, by design, and any other state on a copy
               is a flinch or fall that game alone plays (research R34 5a, 5b). Of a pair with no single owner, any
               difference.
-  drawn       the model's hidden mask or the actor's drawn bit
+  drawn       the model's hidden mask or the actor's drawn bit (the bit not for an enemy resting in both games)
   anim        a slot's command; not in a second where either game's clock of that slot is below the copy's nominal
               delay in clip units: a command that changed that recently may be one the copy has not reached yet
               (research R34 2)
@@ -482,7 +482,12 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                     single.add(('ragdoll', i, s))
             elif a['rag'] != b['rag']:
                 seen[('ragdoll', i)].append((s, f"A {a['rag']} B {b['rag']}"))
-            if a['hide'] != b['hide'] or a['vis'] != b['vis']:
+            # (the actor's drawn bit (+0x444 bit 23) is not compared for an enemy no game runs, "r" in both: each game turns
+            # it on and off itself on the enemies it runs (the hide lines of both logs), the sync neither states nor
+            # writes it, and the fifth survey's Chuchu run had three Chuchus resting in both games about 60 m off read 0
+            # in A and 1 in B for 108 s [guess: it is that game's own draw or LOD state]. The hidden mask, which AI
+            # nodes set, is still compared)
+            if a['hide'] != b['hide'] or (a['vis'] != b['vis'] and roles != 'rr'):
                 seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
             for k in range(max(len(a['anim']), len(b['anim']))):
                 x = a['anim'][k][0] if k < len(a['anim']) else ''

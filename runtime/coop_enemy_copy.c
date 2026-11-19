@@ -1006,6 +1006,34 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
     for (int i = 0; i < n && i < nwant; i++) {
         const EnSlot *o = &want[i];
         uint64_t s = anim_slot(g, i);
+        if (s && !o->cmd && i > 0 && !hold) {
+            // A slot its owner emptied is emptied here too (PLAN.md step 6.2, the surveys' Zonau_Golem runs): an AI node
+            // removes a partial slot, and a copy runs no AI, so the clip in it played on. The constructs' eye material
+            // (slot 4) read Mat_EyeOff on a copy to clock 1166 while its owner's slot had been empty since its first
+            // second, and it stayed so in the game that then took the enemy over. The game's slot removal
+            // main+0x2934934(s0 blend, x0 the animation player G, w1 the slot, w2 1), as the AI's node calls it
+            // (main+0x24dfb84, blend 1.0) [read in Ghidra: it ends in main+0x0b008e8, which ends the slot's clip and
+            // answers 1 when it did]. Only slots 1 and up (slot 0 always plays the body's command), only once the owner
+            // stated it empty in two shown states running (a command changing through an empty frame is not taken),
+            // and, when the removal did not take, asked again 12 frames on at the soonest. TOTK_COOP_EN_TEST_SKIP=e: not asked.
+            char cmd[40];
+            anim_cmd(s, cmd, sizeof cmd);
+            int twice = m->was_cmd[i] == 0;
+            m->was_cmd[i] = 0;
+            if (cmd[0] && twice && frame - m->slot_try[i] >= 12 && !en_test_skip('e')) {
+                __uint128_t v0 = c->v[0];
+                float blend = 1.f;
+                uint32_t bits;
+                memcpy(&bits, &blend, 4);
+                c->v[0] = bits;
+                uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x2934934, g, (uint64_t)i, 1, 0);
+                c->v[0] = v0;
+                if (!(r & 1)) m->slot_try[i] = frame;   // (as a play: only one that did not take waits)
+                static _Atomic int said;
+                if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: clip: the copy %llx's slot %d: its owner's is empty, %s removed here (answered %llu)", (unsigned long long)actor, i, cmd, (unsigned long long)(r & 1));
+            }
+            continue;
+        }
         if (!s || !o->cmd) continue;
         m->rate_cmd[i] = o->cmd, m->rate_own[i] = o->rate;   // (what slots_release puts back when this game takes it over)
         {   // (a rate the ahead-bend below cut to 0 is not left in the slot by a frame that skips its write: a play not
