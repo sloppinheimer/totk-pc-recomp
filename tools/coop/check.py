@@ -99,6 +99,8 @@ import re
 import sys
 from collections import defaultdict
 
+TELEPORT_M = 1.5   # a step this long in one frame is a teleport (coop_enemy_copy.c: an owner's jump of 1.5 m in a frame)
+TELEPORT_FIRST_S = 0.5   # a copy's teleport is its first frames' snap to its owner's place only this soon
 TARGET = dict(lag_ms=200, err_p95=0.3, stutter=1.5, cmd_share=0.95, phase_p95=0.1, arm_found=0.95, arm_extra=0.05,
               fx_found=0.95, fx_extra=0.05)
 MATCH_S = 0.8   # an event of the other game counts as the same one when it comes this long after (or 0.3 s before)
@@ -367,6 +369,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
     rest_old = []                # (id, sec): an older record's "l" in both games
     in_load = []                 # (id, sec): missing in a game that sat in a load (not judged)
     in_stand = []                # (id, sec): a copy in a game that stood (a menu or a load): its place and the rest not judged
+    dying_kept = []              # (id, sec): missing in the game whose copy's death ran on while the one with it stood
 
     def newrec(snap):            # both seconds' lines have the "r" role (record version 2)
         return all(x.get('v', 1) >= 2 for x in snap)
@@ -395,7 +398,13 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             if not a or not b:
                 x, other = (a, 1) if a else (b, 0)
                 lk = own_link[other]
-                if s in loads[other]:
+                # (a dying enemy left in the one game whose world stood, its death standing with it, while the other's
+                # copy ran its own death on to its end: PLAN.md step 6.2's moblin run, a Middle dying in A from
+                # 57807.6, its copy in B given the signal at its owner's phase 4 (57809.96) and gone, A paused from
+                # 57810 and its actor gone at 57812.4, when A ran again. A world that stands keeps its actors)
+                if x.get('r') == 'o' and (x.get('ds') or 0) & 1 and any(t0 <= s <= t1 for t0, t1 in stood[1 - other]):
+                    dying_kept.append((i, s))
+                elif s in loads[other]:
                     # (in a load the game lets its copies go and its Link reads where it was before the load: in the
                     # tester's replay, build/play5, B travelled to a travel point 590 m off, and its seven Bokoblins
                     # read "missing" for the 4 s of the load at the camp's place)
@@ -488,7 +497,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
         keep = [(s, d) for s, d in occ if s - 1 in secs_set or s + 1 in secs_set or (key[0], key[1], s) in single]
         if keep:
             held[key] = keep
-    return held, far, compared, (secs[0] if secs else None), start, rest_old, in_load, in_stand
+    return held, far, compared, (secs[0] if secs else None), start, rest_old, in_load, in_stand, dying_kept
 
 
 # ---- every frame -----------------------------------------------------------------------------------------------------
@@ -551,6 +560,11 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
         xs = snap_at[g].get(i, [])
         prev = [a for ts, a in xs if ts <= t + 0.5]
         return alive(prev[-1]['st']) if prev else True
+
+    def owner_dying(g, i, t):   # its owner's seconds' line about t says its death has begun (the death word's valid bit)
+        xs = snap_at[g].get(i, [])
+        prev = [a for ts, a in xs if ts <= t + 0.5]
+        return bool(prev and prev[-1].get('r') == 'o' and (prev[-1].get('ds') or 0) & 1)
 
     def still(a, b, dt):   # two samples (place, turn, command, clock) of one actor dt apart that show it standing
         return (dist(a[0], b[0]) < 0.005 and qangle(a[1], b[1]) < 0.2 and a[2] == b[2] and b[3] - a[3] < 1e-3 + crate * dt / 10)
@@ -616,17 +630,24 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
                 tk = [x for x in takeovers.get(i[1:], []) if t0 <= x <= t1 + 0.5]
                 end = 'taken over' if tk else 'its owner ran again or the record ends'
                 of = [x for x in offers[other].get(i[1:], []) if t0 - 0.5 <= x <= t1]
-                found.append((t0, g, i, t1 - t0, src, both, d, end, of[0] if of and not tk else None))
+                # (a dying enemy is never offered at a stand, coop_enemy.c own_pass, "e->life != EN_LIVE": its death
+                # is its owner's, so its copy stands with its owner's world. PLAN.md step 6.2's moblin run: four
+                # Middles struck down at 57807.6 in A, their death words set from 57808, stood in B through A's pause
+                # at 57810 and went when A's actors did, at 57812.4 to 57812.7)
+                dying = owner_dying(other, i, t0)
+                found.append((t0, g, i, t1 - t0, src, both, d, end, of[0] if of and not tk else None, dying))
     n = 0
     print(f'Copies standing while their owner\'s game stood (over {FREEZE_S:.0f} s; counted within {FREEZE_NEAR:.0f} m of '
           'the copy\'s game\'s own Link, while that game ran and ran the enemy):')
-    for t0, g, i, ln, src, both, d, end, untaken in sorted(found):
-        counted = not both and untaken is None and d is not None and d <= FREEZE_NEAR
+    for t0, g, i, ln, src, both, d, end, untaken, dying in sorted(found):
+        counted = not both and not dying and untaken is None and d is not None and d <= FREEZE_NEAR
         n += counted
         why = ('its own game sat in a menu too' if both else
                f'{d:.0f} m from its game\'s Link' if d is not None else 'no Link place')
         if untaken is not None:
             why += f'; its game did not run it: the offer at {untaken:.1f} was not taken'
+        if dying:
+            why += "; dying in its owner's game, which offers no dying enemy at a stand"
         if src == 'seconds':
             why += "; from the seconds' lines"
         print(f'  {"stood " if counted else "(stood"} {names.get(i, "?")} {i} in {"AB"[g]}: {ln:.1f} s from {t0:.1f} '
@@ -952,15 +973,28 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     res['phase_p95'] = pct(ph, 0.95) if ph else None
 
     def jerk(ser):
+        # (a step over TELEPORT_M in one frame is a teleport, not motion: the sync takes an owner's such jump as one,
+        # coop_enemy_copy.c en_copy_phase0, and a copy's first frame puts it at its owner's place from where its game
+        # made it. PLAN.md step 6.2's moblin run: three copies in A, made as A's Link came, went 1.97, 4.20 and 4.91 m
+        # in their first frame and nothing after it, and those two samples alone made them 2.6, 3.1 and 1.5 times
+        # their owners'. A copy's is left out only in its first TELEPORT_FIRST_S: one later is a copy torn between
+        # two places, a fault a player sees, as in 6.2's plateau run, a copy held by its game's own Moblin; or when it
+        # follows its owner's own teleport, at most 0.6 s later: 6.1's cliff lookouts thrown by the Golem)
+        first = ser[0][0] if ser else 0
         acc = []
         for k in range(2, len(ser)):
             t0, t1, t2 = ser[k - 2][0], ser[k - 1][0], ser[k][0]
             if not (0 < t1 - t0 < 0.1 and 0 < t2 - t1 < 0.1):
                 continue
+            if ((dist(ser[k - 2][1], ser[k - 1][1]) > TELEPORT_M or dist(ser[k - 1][1], ser[k][1]) > TELEPORT_M) and
+                    (ser is own or t1 - first <= TELEPORT_FIRST_S or
+                     bisect.bisect_left(own_tel, t1 - 0.6) < bisect.bisect_right(own_tel, t1 + 0.1))):
+                continue
             v1 = [(b - a) / (t1 - t0) for a, b in zip(ser[k - 2][1], ser[k - 1][1])]
             v2 = [(b - a) / (t2 - t1) for a, b in zip(ser[k - 1][1], ser[k][1])]
             acc.append(dist(v1, v2) / ((t2 - t0) / 2))
         return math.sqrt(sum(x * x for x in acc) / len(acc)) if acc else None
+    own_tel = [own[k][0] for k in range(1, len(own)) if dist(own[k - 1][1], own[k][1]) > TELEPORT_M]
     jo, jc = jerk(own), jerk(cop)
     res['stutter'] = jc / jo if jo and jc is not None and moved_s >= 2.0 else None
     return res
@@ -993,7 +1027,7 @@ def main():
 
     names = {}
     ser = [series(FA), series(FB)]
-    held, far, compared, first, start, rest_old, in_load, in_stand = compare_snaps(
+    held, far, compared, first, start, rest_old, in_load, in_stand, dying_kept = compare_snaps(
         SA, SB, names, clip_rate(ser), [load_stands(d) | travel_loads(S) for d, S in zip(args, (SA, SB))],
         [stood_of(d) for d in args], ser)
     nudges = []
@@ -1029,6 +1063,9 @@ def main():
         print(f'  (missing not judged in {len(in_load)} actor-seconds, {len({i for i, _ in in_load})} actors: the game '
               'without it sat in a load or the menu stand after one, which lets its copies go, or its Link had just been '
               'moved far and its world listed no enemy yet)')
+    if dying_kept:
+        print(f'  (missing not judged in {len(dying_kept)} actor-seconds, {len({i for i, _ in dying_kept})} actors: dying in '
+              "the one game, whose world stood with its death, while the other game's copy had run its death to its end)")
     if in_stand:
         print(f'  (a copy not judged in {len(in_stand)} actor-seconds, {len({i for i, _ in in_stand})} actors: its own game '
               'stood then, in a menu or a load, and its world with it)')

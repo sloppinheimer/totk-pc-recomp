@@ -7,10 +7,13 @@
 #         or two after)
 #   27    the inventory opened for 2.5 s: this game's world stands and it offers every enemy it runs; A takes them
 #   (about 31 to 34: A's pause, its 37 s: this game takes the enemies A offers)
-#   40    the inventory opened again for 2.5 s: this game offers what it took at A's pause, and A takes it. In PLAN
+#   36    Y tapped every 0.8 s for 20 s
+#   64    the inventory opened again for 2.5 s: this game offers what it took at A's pause, and A takes it. In PLAN
 #         step 6.2's moblin and west runs A had claimed every enemy at the place, so this game's pause at 27 s had
-#         none to offer; after A's pause it runs them, whoever claimed them first
-#   43    Y tapped every 0.8 s for 18 s
+#         none to offer; after A's pause it runs them, whoever claimed them first. Not at 40 s, where 310e0758 had
+#         it: there it cut this game's run of the enemies to the 6 to 15 s just after A's pause, the take-over's
+#         first seconds, and the checker measured the copies of A then (PLAN.md step 6.2); at 64 s, after both games'
+#         taps, this game runs them through the fight as before
 # Not yet run in this order, so unverified: as step6_a.txt says.
 480 A 4
 700 A 4
@@ -20,28 +23,30 @@
 @11000 Y 2000
 @27000 PLUS 150
 @29500 PLUS 150
-@40000 PLUS 150
-@42500 PLUS 150
-@43000 Y 150
-@43800 Y 150
-@44600 Y 150
-@45400 Y 150
-@46200 Y 150
-@47000 Y 150
-@47800 Y 150
-@48600 Y 150
-@49400 Y 150
-@50200 Y 150
-@51000 Y 150
-@51800 Y 150
-@52600 Y 150
-@53400 Y 150
-@54200 Y 150
-@55000 Y 150
-@55800 Y 150
-@56600 Y 150
-@57400 Y 150
-@58200 Y 150
-@59000 Y 150
-@59800 Y 150
-@60600 Y 150
+@36000 Y 150
+@36800 Y 150
+@37600 Y 150
+@38400 Y 150
+@39200 Y 150
+@40000 Y 150
+@40800 Y 150
+@41600 Y 150
+@42400 Y 150
+@43200 Y 150
+@44000 Y 150
+@44800 Y 150
+@45600 Y 150
+@46400 Y 150
+@47200 Y 150
+@48000 Y 150
+@48800 Y 150
+@49600 Y 150
+@50400 Y 150
+@51200 Y 150
+@52000 Y 150
+@52800 Y 150
+@53600 Y 150
+@54400 Y 150
+@55200 Y 150
+@64000 PLUS 150
+@66500 PLUS 150

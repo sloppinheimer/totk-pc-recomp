@@ -2126,6 +2126,52 @@ records (2026-11-19):
    mirror is not in the lines [guess: the stand-in's swing]. The object mirror's class, with the TimerBarrelBomb of
    6.1 (the step 6 follow-ups): not the Moblins'.
 
+**The lead's runs on 310e0758 (2026-11-19, build/step6-*-r3.txt): moblin, seniors, west -Moblin.** No FATAL; every
+owner shot made on its copy; both pauses ok everywhere; 28 lifts refused at seniors. Read from the records
+(2026-11-19, overnight, decided without the lead):
+1. **The Bokoblin-line stutters are not a runtime change.** Since step 6.1 (7fbd1970) the runtime changed only in the
+   lift code (the STATE lift byte, the thrown-attack end, the lift check) [read: git diff of runtime/]; nothing on a
+   copy's place or motion. Every copy over 1.5x was run by B and shown in A, in the stretches 310e0758's second B
+   pause (B's 40 s) made: B ran the place's enemies only from A's pause to that pause, 3 to 15 s.
+   - **moblin (p7a61e28b, pd2d79ec4, p994ff7ad):** two samples each, the copy's first frame in A (57799.83): made as
+     A's Link came, it went from its placement pose onto its owner's place, 1.97, 4.20 and 4.91 m in one frame, and
+     nothing like it after [read: the frames]. That is the sync's teleport (an owner's jump over 1.5 m is not eased,
+     coop_enemy_copy.c), not motion. check.py's stutter now leaves out a step over 1.5 m in one frame: always for the
+     owner, and for the copy in its first 0.5 s or within 0.6 s after its owner's own teleport (6.1's cliff lookouts
+     thrown by the Golem). A copy's later teleport still counts: plateau's Middle held by its game's own Moblin keeps
+     its finding. On the kept records only these three change.
+   - **west (p9eecb3d, 1.62x, 657 frames, 58102 to 58117):** no teleport. Its copy's steps in A were uneven (0.03 to
+     0.13 m) against its owner's even ones in B (0.06 rising to 0.13) in an attack lunge, with A's record stamps
+     uneven too (4 ms, then 14 ms), and its copy run by A in the same run was 0.81x; in round 1, with B running the
+     enemies through the fight, every copy run by B was 0.3 to 0.76x [read]. Not fixed in the runtime: whether the
+     copy's uneven steps are its pose or the record's stamping is not read. **step6_b.txt's second pause moves to its
+     64 s,** after both games' taps, so B runs the enemies through the fight as in rounds 1 and 2 and the window is no
+     longer the take-over's first seconds.
+2. **moblin "missing" Middle p020d02b5, 2 s in A only from 57811: an owner kept by its standing world.** It was dying
+   in A from 57807.61; its copy in B got the signal at its owner's phase 4 (57809.96) and ran its death to its end; A
+   paused at 57810 and its dying actor went only when A ran again, at 57812.38 [read]. check.py no longer counts a
+   missing second whose enemy is dying in its owner's game while that game stands (the owner's line has the death
+   word's valid bit, the game a stand).
+3. **moblin "3 copies stood over 1 s": dying enemies, which no stand offers.** The three Middles were dying in A from
+   57807.61 (their death words set from 57808) and stood in B through A's pause (57810 to 57812.5); coop_enemy.c's
+   stand offer skips any enemy not live (`e->life != EN_LIVE`) [read], so a dying enemy's copy stands with its owner's
+   world. check.py lists such a stretch and does not count it.
+4. **moblin, Moriblin_Middle run by B armed without its owner: a fresh copy armed a window its owner passed unarmed.**
+   A's copy appeared at 57799.18, took its owner's clip 4357022b at clock 28.5 and armed type 4 at clock 43 to 49
+   (57800.36 to 57800.58); its owner in B armed type 4 in the same clip at clock 14 to 21 and not past 42 [read]. It is
+   step 6.1's item 4 again, and west round 1's take-over swing, the copy arming where its owner did not. In all three
+   the owner had just begun to run the enemy (B claimed it at 57797.29 and began the clip 1.5 s later; west's new owner
+   began its clip at the take-over). The owner's arm gate SensorHit+0x22 bit 1 is set at creation (research
+   enemy/gaps/R20-sensorhit) and is not the difference; what is: not read. To read: the arm poll main+0x42ec98's per
+   event check (main+0x1bf4348) on an owner in its first seconds, and whether the game balance's attack permission
+   (an enemy's turn to attack, its reserve, SelectorGameBalanceAttackPermission) holds back a fresh owner's swing [guess].
+   Not fixed: gating a copy's arm on its owner's would throw away the local blows the design keeps.
+5. **seniors:** the audit's rock (player 1's AsbObj_RockParts_C_S_01, 1.79 m) is the object mirror again (round 2's
+   reading), not a throw. The held difference is an Octorok, a run-time spawn made in B at 57951.84 and unpaired until
+   the spawn sync sent it at 57953.53: the scan sends a new enemy only after SCAN_SETTLE (4) half-second scans, so both
+   games' own spawns at one place can pair [read: coop_spawn_sync.c spawn_scan]. The spawn sync's latency, the
+   Octorok's family: a follow-up.
+
 **The next design item: hand the body to the lifter's game when a lift starts.** With the lift check, a Moblin never
 lifts a Bokoblin the other game runs, so a camp split between the two games loses its throws. The fuller design moves
 the body's ownership to the lifter's game at the lift's start:
@@ -2144,7 +2190,10 @@ the body's ownership to the lifter's game at the lift's start:
 - A Moblin and a Bokoblin run by different games: the Moblin may not lift it now. Handing the body to the lifter's
   game at the lift would keep the throw; not written.
 - An owned lifter holding a body that a hand-over then makes a copy is not let go (only a copy lifter is).
-- The dying copy's tail and the new owner's unarmed swing (the runs above).
+- The dying copy's tail and the new owner's unarmed swing (the runs above); round 4's item 4 for the reading.
+- The object mirror's rock (both seniors runs) and the spawn sync's 2 s settle for run-time spawns (round 4).
+- `survey_b.txt` (the survey's) pauses B again at its 40 s as 310e0758's step6_b.txt did, so its copies run by B are
+  judged over the take-over's first seconds only (round 4, item 1): the survey's owner should weigh moving it.
 - The lift and throw themselves are not synced (item 2 above): R20's recipe (lift at once main+0x1ba75d0, throw
   main+0x1ba796c with the owner's vector) remains the starting point; with it, a copy would be thrown in its own game
   and arm its own thrown attack, and the fix above would then leave it (its owner states 6).

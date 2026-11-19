@@ -93,7 +93,7 @@
 param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered, [switch]$Moblin,
       [string]$PutA = '', [string]$PutB = '', [string]$Names = '', [string]$Label = '', [string]$Keep = '', [string]$Counted = '',
       [string]$ScriptA = 'tools\coop\step6_a.txt', [string]$ScriptB = 'tools\coop\step6_b.txt',
-      [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w39-44:0.25', [switch]$Rejudge)
+      [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -174,7 +174,7 @@ $cases = @(
 )
 # (a pause: the first "this Link is paused" after that game's scripted PLUS, and how many enemies the game ran then,
 # from its last table line before it ("N entries (M this game's"). One that ran none had nothing to offer: not judged)
-# (nth: B pauses twice, at its 27 s and again at its 40 s after taking A's enemies at A's pause, so one of the two has
+# (nth: B pauses twice, at its 27 s and again at its 64 s after taking A's enemies at A's pause, so one of the two has
 # the place's enemies whoever claimed them first: PLAN step 6.2's moblin and west runs, where A had claimed all and
 # B's two "this game's" entries were the start spot's lookouts, their actors gone. Each pause is two PLUS lines)
 function PauseOf($g, $nth = 0) {
