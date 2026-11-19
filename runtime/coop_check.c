@@ -10,7 +10,11 @@
 // - As they happen, "e" lines: attack-free events of the enemies, effects and sounds by key ("x", "s"), blows ("h"),
 //   and draws and put-aways of what a slot holds ("d", "p").
 // - Every frame, a line "f": place, rotation and the first animation slot's command and clock of those within 40 m,
-//   for lag, stutter and the animation's phase.
+//   for lag, stutter and the animation's phase. Since PLAN.md step 6.2 it is made once a game frame at actor phase 0
+//   (coop_check_frame, from GameDataMgr::calc main+0xa72b00, after coop_sess_phase0's stamp), where the previous frame's
+//   parallel actor update has ended, stamped with that frame's phase-0 time ("t") and number ("fr"). Before, it was
+//   made at the input poll (coop_check_tick), about twice a game frame at varying points of it, each line stamped when
+//   it read the places: about half its lines repeated the one before and the stutter measured the poll's phase.
 // An actor is named by its placement hash ("p..."), else by the key the spawn sync gave one made at run time ("r...",
 // the one thing taken from the sync: two games' run-time actors have nothing else in common), else by its address
 // ("a...", this game's alone: an actor neither placed nor synced, which check.py lists as shown in one game only).
@@ -339,6 +343,87 @@ static void ev_flush(FILE *f) {
     if (lost != lost_said) fprintf(f, "{\"k\":\"lost\",\"n\":%u}\n", lost), lost_said = lost;
 }
 
+// The frame lines, made at phase 0 (coop_check_frame) and written by the poll's tick (coop_check_tick), which owns the
+// file: phase 0 runs on the game's frame thread, the poll on its own; a lock-free hand-over of whole lines.
+static char fq[512 * 1024];
+static _Atomic int fq_lock;
+static int fq_n;
+static _Atomic uint32_t fq_lost;
+static _Atomic uint64_t rec_me;   // the Player actor the last tick saw (0: out of the world)
+
+static void fq_put(const char *line, int n) {
+    while (atomic_exchange_explicit(&fq_lock, 1, memory_order_acquire)) {}
+    if (fq_n + n < (int)sizeof fq) memcpy(fq + fq_n, line, (size_t)n), fq_n += n;
+    else atomic_fetch_add(&fq_lost, 1);
+    atomic_store_explicit(&fq_lock, 0, memory_order_release);
+}
+static void fq_flush(FILE *f) {
+    while (atomic_exchange_explicit(&fq_lock, 1, memory_order_acquire)) {}
+    if (fq_n) fwrite(fq, 1, (size_t)fq_n, f), fq_n = 0;
+    atomic_store_explicit(&fq_lock, 0, memory_order_release);
+}
+
+// The stand-ins (the frame line's "sl"): each one's id, its weapon's attack byte and the weapon's place (none: no
+// weapon). Writes ',"sl":[...]' into out, nothing when there is none; returns the length.
+static int stand_ins_json(char *out, int cap) {
+    char sb[COOP_MAX_PLAYERS * 96];
+    int so = 0, nsl = 0;
+    uint64_t coop_eq_weapon(uint64_t actor);   // coop_players.c: a live weapon-kind item, not row 0's leftover
+    uint64_t acts[COOP_MAX_PLAYERS];
+    int ids[COOP_MAX_PLAYERS], k = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
+    for (int i = 0; i < k && so < (int)sizeof sb - 96; i++) {
+        uint64_t eq = coop_rd_ptr(en_comps(acts[i]) + 0x230), w = coop_eq_weapon(acts[i]);
+        uint8_t att = 0;
+        float wp[3];
+        if (eq) coop_rd(eq + 0x660, &att, 1);
+        // (a weapon place outside the world is not written: %.3f of a huge finite float is hundreds of characters)
+        int nw = w && coop_rd(w + COOP_ACTOR_POS, wp, 12) && fabsf(wp[0]) < 1e6f && fabsf(wp[1]) < 1e6f && fabsf(wp[2]) < 1e6f;
+        int r = nw ? snprintf(sb + so, sizeof sb - so, "%s[\"L%d\",%u,%.3f,%.3f,%.3f]", nsl ? "," : "", ids[i], att, wp[0], wp[1], wp[2])
+                   : snprintf(sb + so, sizeof sb - so, "%s[\"L%d\",%u]", nsl ? "," : "", ids[i], att);
+        if (r < 0 || r >= (int)sizeof sb - so) { sb[so] = 0; break; }   // (no room: the entry left out whole)
+        so += r, nsl++;
+    }
+    if (!nsl) return 0;
+    int n = snprintf(out, (size_t)cap, ",\"sl\":[%s]", sb);
+    return n > 0 && n < cap ? n : 0;
+}
+
+// Once a frame, at actor phase 0: the "f" line (above). The places, the clips and the attack bits are the previous
+// frame's, its update having ended; the attack bits are found by arm_mask, which takes "this frame or the one before".
+void coop_check_frame(void) {
+    uint64_t me = atomic_load_explicit(&rec_me, memory_order_relaxed);
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || !me) return;
+    static char fl[64 * 1024];
+    float lp[COOP_MAX_PLAYERS + 1][3];
+    int nl = links_of(me, lp);
+    int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"fr\":%u,\"a\":[", coop_sess_frame_ns() / 1e9, coop_sess_frame_no()), fn = 0;
+    for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 256; i++) {
+        EnCell *m = &en_map[i];
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+        if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;
+        float pose[7];
+        en_pose_of(a, pose);
+        for (int k = 0; k < 7; k++) if (!isfinite(pose[k])) pose[k] = 0;
+        if (near_link(pose, lp, nl) > CHECK_NEAR) continue;
+        char id[24];
+        ident(m, a, id, sizeof id);
+        char cmd[EN_SLOT_N][40];
+        float clk[EN_SLOT_N];
+        int ns = en_read_anim(a, cmd, clk);
+        if (ns && !isfinite(clk[0])) clk[0] = -1;
+        uint32_t h = 2166136261u;
+        for (const char *t = cmd[0]; ns && *t; t++) h = (h ^ (uint8_t)*t) * 16777619u;
+        fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u]", fn++ ? "," : "", id,
+                       pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], ns && cmd[0][0] ? h : 0u, ns ? clk[0] : 0.f, arm_mask(a));
+    }
+    if (!fn || fo >= (int)sizeof fl - 4) return;
+    fo += snprintf(fl + fo, sizeof fl - fo, "]");
+    fo += stand_ins_json(fl + fo, (int)sizeof fl - fo);
+    fo += snprintf(fl + fo, sizeof fl - fo, "}\n");
+    if (fo < (int)sizeof fl) fq_put(fl, fo);
+}
+
 void coop_check_tick(Cpu *c, uint64_t me) {
     (void)c;
     static int on = -1;
@@ -352,6 +437,8 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         atomic_store(&ev_on, on);
     }
     if (!on) return;
+    atomic_store_explicit(&rec_me, me, memory_order_relaxed);   // (phase 0's frame lines need the Player: coop_check_frame)
+    fq_flush(f);   // (the frame lines phase 0 made since the last tick: older than what follows)
     ev_flush(f);
     if (!me) {   // (out of the world: no table, so no stale address names an event)
         atomic_store(&users_n[0], 0), atomic_store(&users_n[1], 0);
@@ -368,9 +455,7 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         for (int i = 0; i < nl; i++) fprintf(f, "%s[%.3f,%.3f,%.3f]", i ? "," : "", lp[i][0], lp[i][1], lp[i][2]);
         fputs("],\"a\":[", f);
     }
-    // the per-frame line is built beside the second's, then written after it
-    static char fl[64 * 1024];
-    int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"a\":[", now / 1e9), fn = 0, sn = 0;
+    int sn = 0;
     for (int i = 0; i < EN_MAP_N; i++) {
         EnCell *m = &en_map[i];
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
@@ -391,45 +476,10 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         char id[24];
         ident(m, a, id, sizeof id);
         if (snap) snap_actor(f, !sn++, m, a, id, pose);
-        if (d <= CHECK_NEAR && fo < (int)sizeof fl - 256) {
-            char cmd[EN_SLOT_N][40];
-            float clk[EN_SLOT_N];
-            int ns = en_read_anim(a, cmd, clk);
-            if (ns && !isfinite(clk[0])) clk[0] = -1;
-            uint32_t h = 2166136261u;   // the first slot's command, as its FNV-1a hash (0: none)
-            for (const char *s = cmd[0]; ns && *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
-            fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u]", fn++ ? "," : "", id,
-                           pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], ns && cmd[0][0] ? h : 0u, ns ? clk[0] : 0.f, arm_mask(a));
-        }
     }
     atomic_store_explicit(&users_n[ub], un, memory_order_relaxed);
     atomic_store_explicit(&users_cur, ub, memory_order_release);
     if (snap) fprintf(f, "],\"over\":%d,\"arms_full\":%u}\n", over, atomic_load(&arms_full));   // (actors the hooks' tables left out)
-    // the stand-ins, on the frames that have an enemy within 40 m: id, weapon attack byte, the weapon's place (none: no weapon)
-    char sb[COOP_MAX_PLAYERS * 96];
-    int so = 0, nsl = 0;
-    {
-        uint64_t coop_eq_weapon(uint64_t actor);   // coop_players.c: a live weapon-kind item, not row 0's leftover
-        uint64_t acts[COOP_MAX_PLAYERS];
-        int ids[COOP_MAX_PLAYERS], k = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
-        for (int i = 0; fn && i < k && so < (int)sizeof sb - 96; i++) {
-            uint64_t eq = coop_rd_ptr(en_comps(acts[i]) + 0x230), w = coop_eq_weapon(acts[i]);
-            uint8_t att = 0;
-            float wp[3];
-            if (eq) coop_rd(eq + 0x660, &att, 1);
-            // (a weapon place outside the world is not written: %.3f of a huge finite float is hundreds of characters)
-            int nw = w && coop_rd(w + COOP_ACTOR_POS, wp, 12) && fabsf(wp[0]) < 1e6f && fabsf(wp[1]) < 1e6f && fabsf(wp[2]) < 1e6f;
-            int r = nw ? snprintf(sb + so, sizeof sb - so, "%s[\"L%d\",%u,%.3f,%.3f,%.3f]", nsl ? "," : "", ids[i], att, wp[0], wp[1], wp[2])
-                       : snprintf(sb + so, sizeof sb - so, "%s[\"L%d\",%u]", nsl ? "," : "", ids[i], att);
-            if (r < 0 || r >= (int)sizeof sb - so) { sb[so] = 0; break; }   // (no room: the entry left out whole)
-            so += r, nsl++;
-        }
-    }
-    if (fn && fo < (int)sizeof fl - 4) {
-        fputs(fl, f), fputs("]", f);
-        if (nsl) fprintf(f, ",\"sl\":[%s]", sb);
-        fputs("}\n", f);
-    }
     if (snap) fflush(f);
 }
 

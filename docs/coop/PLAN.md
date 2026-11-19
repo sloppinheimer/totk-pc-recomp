@@ -2206,6 +2206,27 @@ lead).**
    [read]. The take-over's class (the open risk below), not a lost arm.
 4. No checker change, so `survey.ps1 -Rejudge` gives main's summary again; the draws fix shows only in a new survey.
 
+**The frame record, once a game frame (2026-11-19, overnight).**
+- Where: the record's frame line was made by coop_check_tick, from the players' tick (coop_players.c
+  coop_players_tick), from coop_tick, from the input poll (runtime/ov_input.c) [read]: about twice a game frame, at no
+  fixed point of it. A fixed point exists: GameDataMgr::calc (main+0xa72b00), hooked already, runs once a frame at
+  actor phase 0, outside the parallel actor update, and there coop_sess_phase0 stamps the frame, its time
+  (coop_sess_frame_ns) and number (coop_sess_frame_no), before every sync's pass [read: coop_spawn.c's hook and its
+  comment; that phase 0 comes after the previous frame's actor update is the hook's comment, not measured here].
+- Changed: the frame line is made there now (coop_check.c coop_check_frame, called right after coop_sess_phase0),
+  once a frame, with the places, clips and attack bits as the previous frame's update left them (arm_mask takes this
+  frame or the one before), stamped "t" with that frame's phase-0 time and given its number "fr"; the poll's tick
+  keeps the once-a-second lines and the hooks' tables and writes the frame lines phase 0 queued (one lock, whole
+  lines; a full queue counts lost lines). Same format but the added "fr". No hook-list change.
+- check.py: a row carries the frame number when the record has it; a second line of one frame is not taken, and the
+  stutter's accelerations need three frames running. Lag needs nothing more: its times are the frame stamps. An old
+  record has no "fr" and judges exactly as before (the whole output compared on eight kept records: no line differs).
+- **The simulation on saved records is not possible.** They have no frame number, and the only proxy, a frame line
+  equal to the one before in every enemy, drops 6 to 49 % of lines where each enemy repeats its place in 54 to 79 %:
+  a line holds several enemies and differs as soon as one of them moved between the two polls. Its stutter values
+  (0.06 to 0.9x) are no more a measure than the old ones. The new record must be run: the stutter of the survey's fast
+  families on it is the test.
+
 **The next design item: hand the body to the lifter's game when a lift starts.** With the lift check, a Moblin never
 lifts a Bokoblin the other game runs, so a camp split between the two games loses its throws. The fuller design moves
 the body's ownership to the lifter's game at the lift's start:
@@ -2226,8 +2247,16 @@ the body's ownership to the lifter's game at the lift's start:
 - An owned lifter holding a body that a hand-over then makes a copy is not let go (only a copy lifter is).
 - The dying copy's tail and the new owner's unarmed swing (the runs above); round 4's item 4 for the reading.
 - The object mirror's rock (both seniors runs) and the spawn sync's 2 s settle for run-time spawns (round 4).
-- The frame record's sampling (the survey's shared findings, item 2): one line per game frame after the actors' calc.
-- A layer name's own draw 0.9 s after its owner's (the survey's item 1, Bokoblin_Boss's Guard_Middle).
+- Done, not run: the frame record once a game frame (above). A run on it settles the fast families' stutter.
+- **A layer name's own draw 0.85 to 0.98 s after its owner's** (the survey's Bokoblin_Boss, Guard_Middle
+  p347b5af4c2c31870, a step 6.1 name). Read: B, its owner, told verb 57 (Drawn) at 60066.30 and its AI drew the horn
+  (slot 5) at 60067.91, 1.6 s on; A's copy drew by its own action at 60068.76, 0.85 s after its owner; again at
+  60083.75 (A's owner) against 60084.73 (B's copy), 0.98 s; and two later owner calls (a put-away at 60094.1, a draw at
+  60095.6) had none in the copy's game [read: both records and logs]. The checker counts a draw found only within its
+  window, so these read as missing. To read: what the Drawn action waits on before its draw (its clip's event, or a
+  query the copy answers late), from the copy's action lines with TOTK_COOP_EN_LOG_KEY on that lookout; whether the
+  two later calls came under a verb the copy was not told. 6.1's tower lookouts drew in time, so it is not the name
+  alone [guess: the Boss camp's lookout drew mid-alarm].
 - `survey_b.txt` (the survey's) pauses B again at its 40 s as 310e0758's step6_b.txt did, so its copies run by B are
   judged over the take-over's first seconds only (round 4, item 1): the survey's owner should weigh moving it.
 - The lift and throw themselves are not synced (item 2 above): R20's recipe (lift at once main+0x1ba75d0, throw

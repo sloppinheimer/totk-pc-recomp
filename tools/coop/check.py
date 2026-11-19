@@ -773,10 +773,18 @@ def stuck_clips(ser, S, owner, takeovers, takes, names, fail):
 
 
 def series(frames):
-    out = defaultdict(list)   # id -> [(t, pos, quat, cmd, clock)]
+    out = defaultdict(list)   # id -> [(t, pos, quat, cmd, clock, armed, frame)]
+    # (a record since PLAN.md step 6.2 writes its frame line once a game frame at actor phase 0, stamped with that
+    # frame's time, and gives the frame's number, "fr" (runtime/coop_check.c coop_check_frame); an older one wrote it at
+    # the input poll, about twice a frame, each line stamped when it read the places, and has no "fr": its rows carry
+    # None and are judged as before. A second line of one frame is not taken)
     for r in frames:
+        fr = r.get('fr')
         for a in r['a']:
-            out[a[0]].append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None))
+            s = out[a[0]]
+            if fr is not None and s and s[-1][6] == fr:
+                continue
+            s.append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None, fr))
     return out
 
 
@@ -985,6 +993,10 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         for k in range(2, len(ser)):
             t0, t1, t2 = ser[k - 2][0], ser[k - 1][0], ser[k][0]
             if not (0 < t1 - t0 < 0.1 and 0 < t2 - t1 < 0.1):
+                continue
+            # (a record with frame numbers: three frames running, each at its frame's own time)
+            f0, f2 = ser[k - 2][6], ser[k][6]
+            if f0 is not None and f2 is not None and f2 - f0 != 2:
                 continue
             if ((dist(ser[k - 2][1], ser[k - 1][1]) > TELEPORT_M or dist(ser[k - 1][1], ser[k][1]) > TELEPORT_M) and
                     (ser is own or t1 - first <= TELEPORT_FIRST_S or
