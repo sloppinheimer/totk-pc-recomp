@@ -2778,8 +2778,14 @@ with a clock written on.
    enemy moved in only 153 of A's frames, all within 2 s of its three take-overs, where the copy eases between two
    places; the lag was fitted 350 ms on them. The copy followed every clip and arming by 75 ms [read: its frames and my
    own fit]. Leaving out the take-over seconds, or fitting on the median, moved other copies' lags on the kept records
-   (west's p7416 to 160 ms and a new arming failure), so check.py is not changed. Follow-up: a lag fit that holds on a
-   copy that moves only at its take-overs.
+   (west's p7416 to 160 ms and a new arming failure). **Fixed in check.py afterwards (survey 6's round):** the fit
+   takes a lag only where over 20 of the copy's frames pair with its owner moving, and for this copy that count grew
+   with the lag: 3 frames at 60 ms, 5 at 80 ms (mean place error 0.015 m, the least of all), over 20 only from 350 ms,
+   so the first long lag that passed was taken. The lag is now fitted only when the usual 70 ms itself pairs over 20
+   frames, else taken as 70 ms, as for a copy that moved too little. On 20 kept records two copies change: this one
+   (its five findings go) and the third survey's Zonau_Robot_Middle p90760799d59e1297, run by B (14 frames at 60 to
+   80 ms, error 0.022 m there, its lag fitted 190 ms; its copy armed 60 to 75 ms after its owner in every swing; its
+   command, phase and both arming findings go).
 3. **Zombie_Junior p99e735c93f785a2a, run by B (copy in A): arm-missed and arm-extra.** The hand-over at 84176: A's copy
    armed at clock 51.99 against its owner's 55, its clock written back as in 1 [read]. B's copy did the same at 84103.5
    (50.09) for the swing run by A, there within the bar. The 84082 swing that A's copy armed for one frame came in A's

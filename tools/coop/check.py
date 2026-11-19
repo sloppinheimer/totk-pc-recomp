@@ -874,8 +874,14 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     res = dict(frames=len(cop), moved_s=moved_s, stand_left=len(cop_arm) - len(cop))
     if not cop or len(own) < 2:
         return res
-    best = None
+    best, near = None, 0
     if moved_s >= 2.0:
+        # (the lag is fitted only when the usual lag itself pairs over 20 of the copy's frames with its owner moving:
+        # a lag is taken only where over 20 pair, and where few do the count grows with the lag, so the fit took the
+        # first long lag that passed. The fifth survey's Moriblin_Middle pe2251e4b7545f750, run by A, moved only at its
+        # take-overs: 3 of its copy's frames paired at 60 ms, 5 at 80 (mean place error 0.015 m, the least of all),
+        # over 20 only from 350 ms, which was taken, and its command, phase and arming, its copy following every swing
+        # by 75 ms, were judged at 350 ms and failed)
         for lag_ms in range(0, 601, 10):
             lag = lag_ms / 1000
             errs = []
@@ -885,8 +891,12 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                     o = at(own, ts, r[0] - lag)
                     if o:
                         errs.append(dist(r[1], o[0]))
+            if lag_ms == round(NOMINAL_LAG * 1000):
+                near = len(errs)
             if len(errs) > 20 and (best is None or sum(errs) / len(errs) < best[1]):
                 best = (lag_ms, sum(errs) / len(errs))
+        if near <= 20:
+            best = None
     # (a copy that moved too little to measure its lag still plays its owner's commands its usual delay late: at lag 0
     # every command change of its owner would count that delay as a mismatch; research R34 1)
     lag = best[0] / 1000 if best else NOMINAL_LAG
