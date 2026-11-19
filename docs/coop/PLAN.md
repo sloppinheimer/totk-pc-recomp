@@ -968,6 +968,14 @@ The fifth run (2026-11-18, ca42f0f8, plain only):
     inert. Its hits on A's enemy copies are already filtered.
 - None of these is built or run.
 
+The sixth run (2026-11-18, 4ca02b84, plain only): **PASS** on every case, the audit with no mismatches and the
+checker with no FAIL, no FATAL in either game; the shock dome NOT JUDGED (none formed in B), as decided above.
+- The travel held (put at 279.0 1582.0 915.0 and back), and A's stand-in kept B's Weapon_Sword_168.
+- A's copies of B's horn arrows went off 10 to 12 ticks after the death request, and A made its own electric field
+  (ExpandItemEnemyElectricField woke in A); no life difference held.
+- `-Broken` was not run again: its two halves were shown on cd1c6023 (the dome) and afb16691 (all three graves).
+- Left for Done: the tester's replay of the camp, with the shock dome among what they try.
+
 ### 5. Take out what the actions replace
 
 The step begins by turning the layer on by default for the Bokoblin family, since step 4 showed it in play.
