@@ -196,6 +196,9 @@ int coop_enemy_role(uint64_t actor) {
     int st = en_cell_state(actor);
     return st == EM_FREE ? 0 : st == EM_COPY || st == EM_NEW ? 2 : 1;
 }
+// For the spawn sync (coop_spawn_sync.c dep_parent's callers): whether the actor is bound here as the copy of another
+// game's enemy (not one held new, whose owner is not known yet).
+int coop_enemy_is_copy(uint64_t actor) { return en_cell_state(actor) == EM_COPY; }
 // The sync's identity of an enemy actor (placed: its placement hash and life number; made at run time: the spawn
 // sync's key and EN_RT), for another sync that states something of it. 0: the actor is not bound to an entry.
 int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b) {

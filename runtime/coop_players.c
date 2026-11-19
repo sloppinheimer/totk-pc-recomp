@@ -2278,6 +2278,12 @@ static int prop_skip(const char *nm) {
     // this Link, so the others see it struck: The tester's list, 2026-11-06. Its copy runs its own update, copy_place.)   // chests: each player's own
     if (deny_name(nm)) return 1;
     if (strstr(nm, "Arrow")) return 1;
+    // A fort Talus's two wooden boards: each placement's Phive ConstraintLink fixes it (Type Fixed, not breakable) to
+    // its Golem_Fort_A placement (Refer), so every game's Talus carries its own as it gets up and walks. Sent as moved,
+    // the other game held its boards to this one's place against its own Talus (the enemy survey's Golem_Fort run,
+    // 2026-11-19: 1.46 m off while both Taluses got up). These 12 placements are the map's only constraint links to an
+    // enemy (the Banc files of 1.4.3's MainField), and the only placements of the name.
+    if (!strcmp(nm, "Obj_ShieldFenceWood_A_M_04")) return 1;
     if (!strncmp(nm, "Weapon_", 7)) {   // gear still worn by this Link or given to a co-op Link
         for (int k = 0; k < 3; k++) if (!strcmp(nm, my_gear[k])) return 1;
         for (int i = 0; i < COOP_MAX_PLAYERS; i++)

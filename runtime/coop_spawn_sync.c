@@ -106,6 +106,43 @@ static void made_held_add(uint32_t key, uint64_t a, int from, const char *name) 
     made_held[f].key = key, made_held[f].actor = a, made_held[f].from = from;
     snprintf(made_held[f].name, sizeof made_held[f].name, "%s", name);
 }
+// The actor's parent by the game's update dependencies, as main+0x281168 walks them (docs/coop/facts/engine.md 2.3):
+// the actor's ring at +0x1c0 holds u16 indices (capacity +0x1c8, first +0x1cc, count +0x1d0) into the edge table at
+// [[main+0x395da68]]+0x2f8 (16-byte {parent, child} entries, count +0x2f0); the first edge whose child is the actor
+// names its parent. Read without the table's lock (+0x328): a torn read gives a wrong parent or none, and only decides
+// whether a part is sent. 0: none read.
+static uint64_t dep_parent(uint64_t a) {
+    uint64_t sys = coop_rd_ptr(MOD_MAIN_BASE + 0x395da68);
+    sys = sys ? coop_rd_ptr(sys) : 0;
+    uint64_t ring = coop_rd_ptr(a + 0x1c0), edges = sys ? coop_rd_ptr(sys + 0x2f8) : 0;
+    int32_t cap = 0, first = 0, n = 0;
+    uint32_t ne = 0;
+    if (!ring || !edges || !coop_rd(a + 0x1c8, &cap, 4) || !coop_rd(a + 0x1cc, &first, 4) || !coop_rd(a + 0x1d0, &n, 4) ||
+        !coop_rd(sys + 0x2f0, &ne, 4) || cap <= 0 || n <= 0 || n > cap || n > 64 || first < 0 || first >= cap)
+        return 0;
+    for (int i = 0; i < n; i++) {
+        int j = first + i;
+        if (j >= cap) j -= cap;
+        uint16_t idx = 0;
+        uint64_t e[2];
+        if (!coop_rd(ring + (uint64_t)j * 2, &idx, 2) || idx >= ne || !coop_rd(edges + (uint64_t)idx * 16, e, 16)) continue;
+        if (e[1] == a && e[0] && e[0] != a) return e[0];
+    }
+    return 0;
+}
+int coop_enemy_is_copy(uint64_t actor);   // coop_enemy.c
+// A part made here by this game's copy of an enemy, its update parent (a Talus's arms, a weak point): the copy's AI is
+// switched off, so its own body made it, and the owner's game, whose enemy makes its own, sends that one; its SPAWN
+// gives this one its key (spawn_make). Sent from here, the owner's game made a second one, standing free where this one
+// was announced: the enemy survey's Golem run, 2026-11-19, where A's Talus made its four arms and sent them, B made the
+// four for A, then B's own Talus made its four (PLAN.md "Survey", item 1's follow-up).
+static uint64_t part_of_copy(uint64_t a) {
+    uint64_t p = dep_parent(a);
+    return p && coop_enemy_is_copy(p) ? p : 0;
+}
+// Copies made here for another game that this game's own actor of their key replaced (spawn_send): deleted by
+// spawn_tick, which has the guest's CPU.
+static _Atomic uint64_t doomed[8];
 // Once a second: each copy still that actor (alive, its name, its key) and far from every player is deleted with the
 // game's own delete request; one gone or another actor now is forgotten.
 static void far_sweep(Cpu *c) {
@@ -179,6 +216,42 @@ static int spawn_send(uint64_t a, const char *nm) {
         if (made[k].state == 1 && !strcmp(made[k].name, nm) && dist3(made[k].pos, p) < 2) ours = 1, made[k].actor = a;
     if (ours) return 0;
     SpawnPacket sp = {.key = coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
+    // This game's own actor where a copy made here for another game stands, of its key or its name within 3 m: that
+    // game sent its own first, and this one is the same enemy made here by this game's own spawner. It takes the copy's
+    // key and the copy goes; sent, both would carry the key (the enemy survey's Bone Moblin run: B made A's Evermean
+    // f605277f at A's word, then its own Dummy woke one at the same place, sent under the same key, two in B for 81 s;
+    // and the Golem run's arms, above).
+    for (int k = 0; k < 64; k++) {
+        uint64_t b = made_held[k].actor;
+        int32_t st = 0;
+        float q[3];
+        if (!b || b == a || strcmp(made_held[k].name, nm) || keyed_of(b) != made_held[k].key || !coop_rd(b + COOP_ACTOR_STATE, &st, 4) ||
+            st < 2 || st > 6)
+            continue;
+        if (made_held[k].key != sp.key && (!coop_rd(b + COOP_ACTOR_POS, q, 12) || dist3(q, p) > 3)) continue;
+        uint32_t key = made_held[k].key;
+        int from = made_held[k].from;
+        for (int i = 0; i < KEYED_N; i++)
+            if (atomic_load(&keyed[i].actor) == b) atomic_store(&keyed[i].actor, 0);
+        made_held[k].actor = 0;
+        for (int i = 0; i < 8; i++) {
+            uint64_t z = 0;
+            if (atomic_compare_exchange_strong(&doomed[i], &z, b)) break;
+        }
+        keyed_set(a, key);
+        rt_log("coop: spawn sync: %s %08x: this game's own one takes the key of the one made here for player %d, which goes", nm,
+               key, from);
+        return 0;
+    }
+    uint64_t par = part_of_copy(a);
+    if (par) {   // (a part this game's copy of an enemy made, not one made here for another game's: not sent, part_of_copy says why)
+        static _Atomic int said;
+        char pn[48];
+        if (atomic_fetch_add(&said, 1) < 20)
+            rt_log("coop: spawn sync: %s %llx is a part of this game's copy %s %llx: its owner's game sends its own; not sent", nm,
+                   (unsigned long long)a, coop_actor_name(par, pn, sizeof pn), (unsigned long long)par);
+        return 0;
+    }
     snprintf(sp.name, sizeof sp.name, "%s", nm), memcpy(sp.pos, p, 12), memcpy(sp.rot, r, 36);
     keyed_set(a, sp.key);
     {   // (the test enemy: marked, so every game keeps it from its far delete)
@@ -251,6 +324,10 @@ void spawn_tick(Cpu *c) {
     if (!spawn_on()) return;
     far_copy_test(c);
     far_sweep(c);
+    for (int i = 0; i < 8; i++) {   // (copies this game's own actors replaced: spawn_send)
+        uint64_t b = atomic_exchange(&doomed[i], 0);
+        if (b) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, b, COOP_DELETE_REASON, 0, 0);
+    }
     uint64_t now = plat_now_ns();
     static uint64_t pruned;
     if (now - pruned > 1000000000ull) pruned = now, keyed_prune();
@@ -346,6 +423,26 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
             continue;
         keyed_set(a, key);
         rt_log("coop: spawn sync: %s %08x %s: this game's own one there takes its key", name, key, why);
+        return;
+    }
+    // A part of that name this game's copy of an enemy made (part_of_copy), the nearest within 20 m: the owner's part,
+    // made at its own enemy's pose, can stand farther from this one than 3 m (a Gleeok's heads in the survey's Drake run
+    // were 1 to 6 m apart in the two games).
+    uint64_t best = 0;
+    float bd = 20;
+    for (int i = 0; !remake && i < coop_world_n_enemies; i++) {
+        uint64_t a = coop_world_enemies[i];
+        int32_t st = 0;
+        float q[3], d;
+        char nm[48];
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || keyed_of(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+            (d = dist3(q, pos)) > bd || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !part_of_copy(a))
+            continue;
+        best = a, bd = d;
+    }
+    if (best) {
+        keyed_set(best, key);
+        rt_log("coop: spawn sync: %s %08x %s: this game's copy's own part, %.1f m off, takes its key", name, key, why, bd);
         return;
     }
     for (int k = 0; k < 32; k++) {

@@ -2392,12 +2392,24 @@ known, and the fix or follow-up.
      (its ActorHolder `Leg_Attention`), are the census's only other attention actors and showed the same in the Giant
      run (dup two in A for 98 s, pos 1 to 4 m, unpaired: its eight other families' findings), so `kind_of` leaves
      them out too.
-   - Follow-up: the general case. A part that every game's parent makes is made twice in a game that gets the
-     other's SPAWN before its own parent makes it, because the "own one within 3 m takes its key" test in
-     `spawn_take` finds none yet. The Moriblin_Bone run shows it on an Evermean, `dup` two in B for 81 s [read: B
-     made A's `f605277f` at its request, then its own woke at the same place and was sent under that key]. Design: a
-     game's own new actor that a SPAWN-made one of the same name stands within 3 m of takes that key, and the made
-     one is deleted.
+   - The general case (written and syntax-checked, not built or run). A part that every game's parent makes is made
+     twice in a game that gets the other's SPAWN before its own parent makes it, because the "own one within 3 m
+     takes its key" test in `spawn_make` finds none yet. The Moriblin_Bone run shows it on an Evermean, `dup` two in
+     B for 81 s [read: B made A's `f605277f` at its request, then its own woke at the same place and was sent under
+     that key]. The Golem run shows it on the Talus's arms (item 4). A name or a family can't tell such a part from
+     what only the owner's AI makes (a Wizzrobe's summons), so `coop_spawn_sync.c` decides per actor, with two rules
+     (`enemy-sync.md`, "Enemies made at run time"):
+     - A part whose update parent is this game's copy of an enemy is not sent: the copy's AI is off, so its own body
+       made it, and the owner's game sends its own. The parent is read from the actor's update dependencies, the
+       ring at +0x1c0 into the edge table main+0x281168 walks [read]. That a holder child or a Talus arm has such an
+       edge to its enemy is a guess: the census's `DependencyWithHolder: Parent` names one, and the code that makes
+       the ActorHolder's children is not read. If it has none, the rule never fires and the next one still holds.
+       When the owner's SPAWN comes, the nearest unkeyed part of that name the copy made, within 20 m, takes its key.
+     - This game's own new actor where one made here for another game stands, of its key or its name within 3 m,
+       takes that key, and the made one is deleted. This holds whatever the parent, and covers the Evermean and the
+       arms in either order.
+     The Drake and Hinox marks stay out by name as well: they have the enemy sync's cells, and a copy's mark would be
+     bound to its owner's pose against its bone.
 2. **Treant (Evermean): unpaired ×3.**
    - Cause [read]: three Evermeans woken in B were listed by address for 2 s (63257, 63258), then carried their keys
      in both games from 63259. That is the spawn sync's scan, which keys a new actor after four scans 0.5 s apart
@@ -2424,8 +2436,10 @@ known, and the fix or follow-up.
      itself.
    - Fix (`check.py`): a record that has `b92` decides alone. The blow is now judged as a copy's blow, made while its
      owner had an attack armed.
-   - Follow-up (not asked): the Talus's four arms were in B only for 101 s, 10 m from A's Link (other families'
-     findings).
+   - The Talus's four arms in B only for 101 s are item 1's doubling [read: both logs and records]. A's Talus made
+     its arms and sent them (`2f9047da` and three more), B made those four for A, then B's own Talus made its four and
+     sent them under the same keys (a key comes from the name and the place). Neither game's own arms are in its
+     record; the four B made for A stood free at the place A had announced. Fixed by item 1's rules.
 5. **Sandworm (Molduga): fx ×1.**
    - Cause [read]: B's Molduga played `BombNotEat` twice at 61831.84. A's copy first appeared at 61831.96, just after
      A's put, so there was no copy to play it. `check.py`'s `near` takes half a second either side.
@@ -2436,8 +2450,17 @@ known, and the fix or follow-up.
      beside it, so on its back [inferred from the places]. B owned them
      (the object mirror), and A held them 1.46 m off, allowed 1.13, for two snapshots at 28.9 s while the Talus's
      GetUp ran in both games. [guess: A's own copy of the Talus, rising on its own clip, carried A's held boards.]
-   - Follow-up: objects resting on an enemy should go with the enemy's owner (handed over when the enemy is), or be
-     left to each game. It is the object mirror's class, as step 6.2's seniors rock was.
+   - Read after: they don't rest on the Talus. Each board's placement has a Phive `ConstraintLink` of type `Fixed`,
+     not breakable, whose `Refer` is the fort Talus `pc8344ccd6156d492`, and the Talus links to both
+     (`RespawnFlagSyncLink`). So every game's Talus carries its own boards, and the object mirror made B, whose Talus
+     moved them with no stand-in within 3 m (`coop_players.c prop_fn`'s rule for a placed object), their sender, while
+     A held its own to B's place.
+   - Fix (written and syntax-checked, not built): `prop_skip` leaves `Obj_ShieldFenceWood_A_M_04` out, so each game's
+     Talus keeps its own. In the Banc files of 1.4.3's MainField, the map's 7919 constraint links include 12 to an
+     enemy, all of them these boards on fort Taluses (two each). These are also the only placements of the name, so
+     the name stands exactly for "fixed to an enemy by its placement". Reading the constraint from the actor at run
+     time is not read (the physics constraint's layout); a placed object knocked about by an enemy, not fixed to it,
+     is still sent by whichever game moved it, as before.
 7. **Zonau_Robot: phase ×1.**
    - Cause [seen]: phase p95 0.101 s against the 0.1 s bar, on the Middle A ran, with lag 60 ms, error p95 3 cm,
      command 99 % and arming 100 %. Pairing its frames at the 60 ms lag puts the excess in two clips, `c646a2c9`
