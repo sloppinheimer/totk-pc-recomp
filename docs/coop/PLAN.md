@@ -1354,6 +1354,13 @@ The second round (2026-11-18, on c5a751b5):
      draw or put away as its owner did. If so, set `TOTK_COOP_EN_KEEP=s` (the visible byte back) or `=sd`, and keep
      the gates off until it is read.
 
+The lead's run on 16a6b0b6 (2026-11-18, the defaults): **PASS** on every step 4a case, both reports, no FATAL; the
+dome NOT JUDGED. No "shown" line, no "equip: step 5:" line, 0 left-out replays with something to make, 12 moving
+take-overs judged with no clip standing. But it did not exercise items 6 and 7: every slot in both records' "sh" is
+1 (shown) or -1 (nothing held), never 0. No enemy put a weapon away or drew one in it, so the gates had nothing to
+leave out. Step 5's rule for B.11 and B.34 is not yet shown by a run; it wants a case where a camp Bokoblin
+sheathes and draws (verbs 57 and 58, seen ticking in 11 camp logs) while a Link is near both games.
+
 ### 6. Widen family by family
 
 Each family: every verb on, a scripted run with the checker, the facts its actions read that a copy lacks (as the
