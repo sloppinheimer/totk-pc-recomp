@@ -938,10 +938,19 @@ static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4])
 // each entry +0x18 bit 6 active, +0x1a the node's index, +0x1c its slot; the node a 0x44-byte record at [S+0x178]
 // (count S+0x170), S the slot ([[G+0x20] + slot * 0x48]): +0 flags (bit 3 or 11: not stepped), +4 its time, +8 its
 // time before the step, +0xc its speed, +0x14 its length, +0x20 the time it has played (held at +0x24, where +4 goes to
-// +0x28). Each active node of the slot is moved on by the clock's jump times its speed: +4, +8 and +0x20 together, as
+// +0x28). Each active node of the slot is moved by the clock's jump times its speed: +4, +8 and +0x20 together, as
 // the step would have moved them. Not a node that is not stepped, nor one the move would put outside its length (a loop
 // or an end the step handles its own way, not read here). Which time the nodes' own updates raise the events from is
 // not read [guess: +8 to +4, the step's span]. TOTK_COOP_EN_TEST_SKIP=n: not made.
+// Back as well as on (the fifth survey's arming, read in its records): a clock written back left the nodes ahead of it.
+// At a hand-over the old owner, now a copy, ran ahead of its new owner by the delay: the Moriblin_Middle's clock in game
+// A went from 14.50 back to 11.87 at 82259.72 and A armed its swing at clock 25.36 to 27.86, its owner B at 28.37 to
+// 31.37, 37 ms before its owner instead of 70 ms after; the Zombie Junior's copies did the same at 84103.5 (B, clock
+// 50.09 against its owner's 55) and 84176.1 (A, 51.99). A looping clip whose owner wrapped its clock to 0 before the copy
+// did had its clock written back across the whole clip and its node left at its end: the Golem Junior's copy in B ran
+// its clip 4156ff05 through the window 40 to 50 with no arming, twice, after the wraps at 83241.5 and 83246.9, and armed
+// again once a new play began it [read: the clocks and armings; that the node held at its end raised nothing is a
+// guess]. Moved back, a node's time before the step and its time played are not taken below 0.
 static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
     uint8_t mode = 0;
     uint64_t lst = coop_rd_ptr(g + 0xf8);
@@ -967,20 +976,20 @@ static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
         float d = isnan(jump) ? clock * sp - t : jump * sp;   // (NAN: after a play, the node made at the update is put at the clock)
         if (isnan(jump) && d < 3.f) continue;   // (already with its clock, or ahead: left alone)
         float nt = t + d;
-        if (!(d > 0) || (len > 0 && nt >= len) || nt < 0) continue;
-        float ntb = tb + d, np = played + d;
+        if (!(d > 0 || d < 0) || (len > 0 && nt >= len) || nt < 0) continue;
+        float ntb = tb + d > 0 ? tb + d : 0, np = played + d > 0 ? played + d : 0;
         memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &ntb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
         moved++;
     }
     return moved;
 }
-static void nodes_follow(uint64_t actor, uint64_t g, int slot, float jump, float clock) {
+static void nodes_follow(uint64_t actor, EnCell *m, uint64_t g, int slot, float jump, float clock) {
     if (en_test_skip('n')) return;
     int moved = nodes_shift(g, slot, jump, clock);
-    static _Atomic int said;
-    if (moved && atomic_fetch_add(&said, 1) < 60)
-        rt_log("coop: en: clip: the copy %llx's slot %d: %d clip node%s moved on with its clock (%s, to %.1f)", (unsigned long long)actor, slot, moved, moved == 1 ? "" : "s",
-               isnan(jump) ? "after a play" : "a written clock", clock);
+    static _Atomic int said;   // (the first 6 of each copy, 400 in all: the first survey's 60 in all were used up by one copy)
+    if (moved && m->node_said < 6 && atomic_fetch_add(&said, 1) < 400)
+        m->node_said++, rt_log("coop: en: clip: the copy %llx's slot %d: %d clip node%s moved with its clock (%s, %+.1f to %.1f)", (unsigned long long)actor, slot, moved,
+                               moved == 1 ? "" : "s", isnan(jump) ? "after a play" : "a written clock", isnan(jump) ? 0.0 : (double)jump, clock);
 }
 
 // The stated slots on this game's actor (S 7.3). Before its calc, so a command asked now shows this frame.
@@ -1027,7 +1036,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         if (!ctx || o->cur >= EN_CTRL_N) continue;
         float local = 0, rate = o->rate, wantc = o->c[o->cur].clock;
         coop_rd(ctx + 0x68, &local, 4);
-        if ((int32_t)(m->node_due[i] - frame) > 0 && !played) nodes_follow(actor, g, i, NAN, local);   // (the play's nodes, made at the update since)
+        if ((int32_t)(m->node_due[i] - frame) > 0 && !played) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
         float e = wantc - (local + 0.5f * rate);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
         if (hold) {   // no state after T: place and clip stand together
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
@@ -1038,9 +1047,9 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
             if (!played) atomic_fetch_add_explicit(&m->n_hard, 1, memory_order_relaxed);
             // (its clip nodes with it: at once for a jump of the clip in hand, and for 3 frames after a play, whose
-            // nodes the next update makes; a jump back is left alone)
+            // nodes the next update makes; back as well as on: nodes_shift)
             if (played) m->node_due[i] = frame + 3;
-            else if (wantc > local) nodes_follow(actor, g, i, wantc - local, wantc);
+            else if (wantc != local) nodes_follow(actor, m, g, i, wantc - local, wantc);
         } else if (e < -0.5f && rate > 0) {
             // Ahead of its owner: the next calc's step (half a 30th times the rate per 60th of a second) is cut so the
             // clock lands at the edge of the half-unit band, never run backwards. So when the owner's clip stands (the

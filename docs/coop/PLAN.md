@@ -2733,6 +2733,30 @@ left unsent. Both are older paths that this survey's places reached for the firs
   stays as wide as the samples' spread makes the delay. The one stood copy (B's Junior p718f, 1.0 s before its take
   over, at the bar) is not read.
 
+**The arming left in the fifth survey (2026-11-19, on b5b7b8a3), read from the Moriblin, Zombie and Golem records.**
+Every case but one is a clock written back with its clip nodes left where they were. c652409e moved the nodes only
+with a clock written on.
+1. **Moriblin_Middle pe2251e4b7545f750, run by B (copy in A): arm-missed and arm-extra.** Every swing armed in both games
+   within 70 ms, except at the hand-over at 82260. A, the old owner now a copy, had its clock written back from 14.50 to
+   11.87 at 82259.72 and armed at clock 25.36 to 27.86 while B armed at 28.37 to 31.37: 37 ms before its owner instead
+   of 70 ms after [read: both records' frames].
+2. **The same, run by A (copy in B): lag 350 ms, command, phase and both arming findings.** A checker artefact. The
+   enemy moved in only 153 of A's frames, all within 2 s of its three take-overs, where the copy eases between two
+   places; the lag was fitted 350 ms on them. The copy followed every clip and arming by 75 ms [read: its frames and my
+   own fit]. Leaving out the take-over seconds, or fitting on the median, moved other copies' lags on the kept records
+   (west's p7416 to 160 ms and a new arming failure), so check.py is not changed. Follow-up: a lag fit that holds on a
+   copy that moves only at its take-overs.
+3. **Zombie_Junior p99e735c93f785a2a, run by B (copy in A): arm-missed and arm-extra.** The hand-over at 84176: A's copy
+   armed at clock 51.99 against its owner's 55, its clock written back as in 1 [read]. B's copy did the same at 84103.5
+   (50.09) for the swing run by A, there within the bar. The 84082 swing that A's copy armed for one frame came in A's
+   scripted pause, when its world and its copies' clips stood; the checker had already left those owner frames out.
+4. **Golem_Junior p4eacdd6cc5cfa8b0, run by A (copy in B): arm-missed.** B's copy ran its looping clip 4156ff05 through
+   the window 40 to 50 with no arming twice, after the owner's wraps at 83241.5 and 83246.9, while its clock followed its
+   owner's [read]. The owner wrapped to 0 a moment before the copy, the copy's clock was written back across the clip,
+   and its node stayed at its end [guess: such a node raises nothing until a new play; it armed again at each new play].
+**Fixed:** the nodes move back with a clock written back (`nodes_shift`; their time before the step and time played not
+below 0). The node move is logged for the first 6 of each copy. Not run.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
