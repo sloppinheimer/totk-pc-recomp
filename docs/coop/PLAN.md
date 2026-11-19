@@ -1983,6 +1983,14 @@ The audit's TimerBarrelBomb places (3.34 and 2.95 m) are the object follow-up be
 3. The Moblins' phase findings at `plateau` were the run's tail, both Links 89 m below (6.1); judge them again on a
    run whose Links stay up.
 
+**6.1 done (2026-11-19, main 176f103d).** At the defaults (7f832d59: eight Bokoblin names in `act_default`, their
+replays gated off) the lead's runs: `west` PASS, the camp `step4a_run.ps1` PASS (the dome NOT JUDGED), `tower` and
+`cliff` FAIL on findings 176f103d showed were the checker's (copies judged while a game stood or loaded, a new
+owner's put-away in its take-over second, a Turn clip's lag), with check.py re-run on their saved records then
+PASS, and `west` still PASS. No FATAL in any. The rest of the Bokoblin line (Middle, Guard_Middle,
+Guard_Junior_Cliff, Senior, Armor_Senior) runs its own actions by default with its replays out; the forms no
+placement reaches stay off until a copy is judged. Next family: the Moblins (follow-up 1 above first).
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
