@@ -1073,9 +1073,14 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
         uint16_t c20 = 0;
         maskc = !(c88 && coop_rd(c88 + 0x20, &c20, 2) && (c20 >> 4 & 1));
     }
-    uint32_t cfr = coop_sess_frame_no() | 1;
+    // (the hold counts from its first frame, 0 standing for none; a hold seen again after a gap of over 2 frames
+    // without a calc of this copy begins anew, so a hit-stop after a gap is not read as a long hold; the commit review
+    // of b38df479)
+    uint32_t cfr = coop_sess_frame_no();
+    if (!cfr) cfr = 1;
     if (!maskc) m->clip_c_since = 0;
-    else if (!m->clip_c_since) m->clip_c_since = cfr;
+    else if (!m->clip_c_since || cfr - m->clip_c_last > 2) m->clip_c_since = cfr;
+    if (maskc) m->clip_c_last = cfr;
     if (!red && !(maskc && cfr - m->clip_c_since >= CLIP_MASK_FRAMES)) return;   // (the full body, or a short mask: the game's)
     atomic_fetch_add_explicit(red ? &m->clip_red : &m->clip_maskc, 1, memory_order_relaxed);
     {   // near a Link shown here: this game's or another player's stand-in
@@ -1103,7 +1108,9 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
     __uint128_t v[8];
     memcpy(v, c->v, sizeof v);
     int ours = 0;
-    if (missed && dt >= 0.f && isfinite(step) && step >= 0.f && step <= 1.f) {
+    // (at most once a frame per copy: a second calc entry in one frame would read the count unmoved again)
+    if (missed && m->clip_our_frame != cfr && dt >= 0.f && isfinite(step) && step >= 0.f && step <= 1.f) {
+        m->clip_our_frame = cfr;
         uint32_t bits;
         memcpy(&bits, &step, 4);
         c->v[0] = bits;
@@ -1146,7 +1153,8 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
     }
     uint64_t sh = comps ? coop_rd_ptr(comps + 0x428) : 0;
     uint8_t s22 = 0;
-    if (sh && coop_rd(sh + 0x22, &s22, 1) && (s22 & 2)) {
+    if (sh && m->clip_poll_frame != cfr && coop_rd(sh + 0x22, &s22, 1) && (s22 & 2)) {
+        m->clip_poll_frame = cfr;
         coop_guest_call(c, MOD_MAIN_BASE + 0x42ec98, sh, dtp, 0, 0);
         atomic_fetch_add_explicit(&m->clip_polls, 1, memory_order_relaxed);
     }
