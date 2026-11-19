@@ -395,8 +395,20 @@ it.
 - An enemy with no placement in the map (a night's Stalkoblins, a spawner's) is announced to the others (SPAWN: key,
   name, place, rotation) from the game's create hand-over (`coop_actor_created`) and a scan twice a second
   (`spawn_scan`). Part actors of an enemy (weak points, dummies, bullets) are announced too.
+  A Gleeok's three head marks and a Hinox's two leg marks (`Enemy_Drake_Attention`, `Enemy_Giant_Attention`) are
+  not: every game's Gleeok or Hinox makes its own (its ActorHolder `Head_Attention` or `Leg_Attention`), and made for
+  the other game too they stood free beside them (`coop_enemy.c kind_of`).
+- A part whose update parent is this game's copy of an enemy is not announced (`spawn_send`, `part_of_copy`): the
+  copy's AI is switched off, so its own body made it (a Talus's arms, a weak point), and the owner's game announces its
+  own. The parent is read from the game's update dependencies (`dep_parent`: the actor's ring at +0x1c0 into the edge
+  table at `[[main+0x395da68]]+0x2f8`, as main+0x281168 walks them; `facts/engine.md` 2.3).
 - Each other game makes one by name at that place (`spawn_take`, `coop_request_create`), or gives the key to its own
-  actor of that name within 3 m.
+  actor of that name within 3 m, or else to the nearest part of that name within 20 m that its copy of an enemy made
+  (a Gleeok's heads stood up to 6 m apart in the two games).
+- This game's own new actor where one made here for another game stands, of its key or its name within 3 m, takes
+  that key, and the made one is deleted (`spawn_send`, deleted by `spawn_tick`): the other game's came first, and this
+  one is the same enemy made by this game's own spawner. Before, both carried the key: an Evermean woken from its
+  Dummy stood twice in one game, and a Talus's four arms stood free beside the Talus.
 - When the maker's enemy goes away without dying (unloaded), SPAWN_GONE deletes the others', unless another game owns
   a live entry of that key (`coop_enemy.c coop_enemy_rt_kept_elsewhere`, read under `en_lock`; when the lock is busy it
   is asked again on the next tick): that game fights it. An enemy seen dead is

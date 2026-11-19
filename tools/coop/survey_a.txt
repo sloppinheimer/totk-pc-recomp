@@ -7,18 +7,21 @@
 #         both Links were struck before a cast burst)
 #   26    (TOTK_COOP_TEST_TRAVEL) put by the family's group, 4 to 15 m from the placement survey.ps1 names; B is put
 #         at its 21 s, a second or two before
-#   37    the inventory opened for 2.5 s: this game's first pause. Its world stands and it offers every enemy it
+#   32    the inventory opened for 2.5 s: this game's first pause. Its world stands and it offers every enemy it
 #         runs, and B takes them. Before any blow (step6_a.txt says why)
-#   (about 43 to 46: B's first pause, its 40 s: this game takes back what B runs)
-#   (about 47 to 50: B walks in, its 44 s)
-#   50    Y tapped every 0.8 s for 18 s: blows at whatever stands in front
-#   74    the inventory opened again for 2.5 s: this game's second pause, after the fight; B takes what this game runs.
-#         In the survey's first run (on bf7ae5cb) this game's pause at 37 s held none of the place's enemies at eight
+#   (about 53 to 56: B's first pause, its 50 s, 21 to 24 s after this one: this game takes back what B runs)
+#   (about 63 to 66: B walks in, its 60 s)
+#   66    Y tapped every 0.8 s for 18 s: blows at whatever stands in front, some 10 s after this game took B's enemies
+#   90    the inventory opened again for 2.5 s: this game's second pause, after the fight; B takes what this game runs.
+#         In the survey's first run (on bf7ae5cb) this game's first pause held none of the place's enemies at eight
 #         places: B had claimed them, and this game offered none, or only enemies away from the place that B's world
 #         no longer held, which B let rest. This game takes the place's enemies at B's first pause or by distance
-#         during the fight, so this pause has them. As step6_b.txt's second pause at its 64 s, it comes after both
-#         games' taps, so the fight is measured as before
-#   (about 103 to 106: B's second pause, its 100 s: this game takes back what B runs, some 30 s after B took them)
+#         during the fight, so this pause has them. It comes after both games' taps, so the fight is measured as before
+#   (about 117 to 120: B's second pause, its 114 s: this game takes back what B runs, some 26 s after B took them)
+# Each pause comes 20 s or more after the take-over before it, and the fight 10 s after one: a new owner's first
+# seconds overlap no pause and no blow. In the first run the pauses at this game's 37 s and B's 40 s left B 6 to 9 s
+# with what it took, and the checker measured B's first seconds as the owner there (PLAN.md "Survey", the Bone
+# Moblin's six findings). The run needs about 125 s of this game's clock: survey.ps1's -Seconds is 160.
 # Not run yet: whether each put lands on the ground (the heights come from the placements, survey.ps1), and whether
 # this Link lives through each fight. The log and the pictures show both, and step6_run.ps1 names what is missing.
 480 A 4
@@ -27,30 +30,30 @@
 1080 A 4
 @17000 R 1000
 @20000 Y 2000
-@37000 PLUS 150
-@39500 PLUS 150
-@50000 Y 150
-@50800 Y 150
-@51600 Y 150
-@52400 Y 150
-@53200 Y 150
-@54000 Y 150
-@54800 Y 150
-@55600 Y 150
-@56400 Y 150
-@57200 Y 150
-@58000 Y 150
-@58800 Y 150
-@59600 Y 150
-@60400 Y 150
-@61200 Y 150
-@62000 Y 150
-@62800 Y 150
-@63600 Y 150
-@64400 Y 150
-@65200 Y 150
+@32000 PLUS 150
+@34500 PLUS 150
 @66000 Y 150
 @66800 Y 150
 @67600 Y 150
-@74000 PLUS 150
-@76500 PLUS 150
+@68400 Y 150
+@69200 Y 150
+@70000 Y 150
+@70800 Y 150
+@71600 Y 150
+@72400 Y 150
+@73200 Y 150
+@74000 Y 150
+@74800 Y 150
+@75600 Y 150
+@76400 Y 150
+@77200 Y 150
+@78000 Y 150
+@78800 Y 150
+@79600 Y 150
+@80400 Y 150
+@81200 Y 150
+@82000 Y 150
+@82800 Y 150
+@83600 Y 150
+@90000 PLUS 150
+@92500 PLUS 150

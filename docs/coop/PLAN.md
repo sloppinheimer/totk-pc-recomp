@@ -2323,13 +2323,17 @@ changed (below); not run again.
   `-Names`, `-Counted`, `-Keep` and `-Rejudge`; its six places run as before) and `survey_a.txt` / `survey_b.txt`:
   - an Earthwake each on the camp save's start spot, as step 6's runs do;
   - both Links put by the group, B 21 s, A 26 s;
-  - a pause each (A at 37 s, B at its 40 s);
-  - B walks in at its 44 s for 1.2 s;
-  - both swing at whatever stands in front (A from 50 s, B from 46 s);
-  - a second pause each after the fight (A at 74 s, B at its 100 s), so each game pauses once while it runs the place's
+  - a pause each (A at 32 s, B at its 50 s);
+  - B walks in at its 60 s for 1.2 s;
+  - both swing at whatever stands in front (A from 66 s, B from 62 s);
+  - a second pause each after the fight (A at 90 s, B at its 114 s), so each game pauses once while it runs the place's
     enemies, whichever claimed them first. `step6_run.ps1` judges each game's pause case on either of its two pauses.
+  - Each pause comes 20 s or more after the take-over before it, and the fight about 10 s after one, so a new owner's
+    first seconds overlap no pause and no blow. Until the second run the first pair was A's 37 s and B's 40 s, which
+    left B 6 to 9 s with what it took: the Bone Moblin's six findings below. The run needs about 125 s of A's clock,
+    so `-Seconds` is 160.
 - **Defaults:** no `TOTK_COOP_EN_*` set (any in the shell is removed), so the Bokoblin line runs on the layer and
-  every other family on its replays. About 3 minutes a family, 28 families, about 84 minutes in all.
+  every other family on its replays. About 3.2 minutes a family, 28 families, about 91 minutes in all.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
@@ -2435,6 +2439,96 @@ Left out of this pass:
 - **Only one form per place:** the other forms of a stem wait for its family's own step, as step 6.1 did for the
   Bokoblin line. These include the Fire and Electric Lizalfos, the Chuchus but the Electric, the Golem's Fire and
   Ice, and the Wizzrobes' Fire and Ice.
+
+**Family findings of the first run (read from its kept records, 2026-11-19).** Each item gives the cause, how it is
+known, and the fix or follow-up.
+
+1. **Drake (Gleeok): pos ×6, rot ×4.**
+   - Cause [read]: every finding is on the Gleeok's `Enemy_Drake_Attention` parts, none on the Gleeok, which stood.
+     Its ActorHolder `Head_Attention` holds three, bound to each head's `EyeBall` bone, the holder their parent (the
+     census). So each game's Gleeok, owner or copy, made its own three, logged "made here: sent to the others". The
+     spawn sync also made the other game's three in each game, standing free where they were announced: six in each.
+     The checker compared one key's head-bound part in one game with the free one in the other, 1 to 6 m apart.
+   - Fix (written and syntax-checked, not built: needs a rebuild of both games' exes): `coop_enemy.c kind_of` leaves
+     `Enemy_Drake_Attention` out, so neither the enemy sync nor the spawn sync takes it (the object sync takes no
+     `Enemy_` name), and each game keeps its own Gleeok's three. The Hinox's two leg marks, `Enemy_Giant_Attention`
+     (its ActorHolder `Leg_Attention`), are the census's only other attention actors and showed the same in the Giant
+     run (dup two in A for 98 s, pos 1 to 4 m, unpaired: its eight other families' findings), so `kind_of` leaves
+     them out too.
+   - The general case (written and syntax-checked, not built or run). A part that every game's parent makes is made
+     twice in a game that gets the other's SPAWN before its own parent makes it, because the "own one within 3 m
+     takes its key" test in `spawn_make` finds none yet. The Moriblin_Bone run shows it on an Evermean, `dup` two in
+     B for 81 s [read: B made A's `f605277f` at its request, then its own woke at the same place and was sent under
+     that key]. The Golem run shows it on the Talus's arms (item 4). A name or a family can't tell such a part from
+     what only the owner's AI makes (a Wizzrobe's summons), so `coop_spawn_sync.c` decides per actor, with two rules
+     (`enemy-sync.md`, "Enemies made at run time"):
+     - A part whose update parent is this game's copy of an enemy is not sent: the copy's AI is off, so its own body
+       made it, and the owner's game sends its own. The parent is read from the actor's update dependencies, the
+       ring at +0x1c0 into the edge table main+0x281168 walks [read]. That a holder child or a Talus arm has such an
+       edge to its enemy is a guess: the census's `DependencyWithHolder: Parent` names one, and the code that makes
+       the ActorHolder's children is not read. If it has none, the rule never fires and the next one still holds.
+       When the owner's SPAWN comes, the nearest unkeyed part of that name the copy made, within 20 m, takes its key.
+     - This game's own new actor where one made here for another game stands, of its key or its name within 3 m,
+       takes that key, and the made one is deleted. This holds whatever the parent, and covers the Evermean and the
+       arms in either order.
+     The Drake and Hinox marks stay out by name as well: they have the enemy sync's cells, and a copy's mark would be
+     bound to its owner's pose against its bone.
+2. **Treant (Evermean): unpaired ×3.**
+   - Cause [read]: three Evermeans woken in B were listed by address for 2 s (63257, 63258), then carried their keys
+     in both games from 63259. That is the spawn sync's scan, which keys a new actor after four scans 0.5 s apart
+     (`SCAN_SETTLE`).
+   - Fix (`check.py`): an actor listed by address is not counted unpaired in its first 3 s (`UNKEYED_S`). The kept
+     record now passes, and so does step 6.2's seniors record, whose one unpaired Octorok was the same settle.
+3. **Moriblin_Bone: error, command, phase, arm-missed, arm-extra and lag.**
+   - Cause [read: the records' roles]: all six are on one Junior while B ran it. B ran it twice: the 8 s from 60559
+     to 60567, between A's first pause and B's first pause, and from 60644 to the record's end at 60648, which fell in
+     a 5 s stand of A at its 122 s (its audit's menu 1 from 60643 to 60647, after "I made GameDataActor"; its cause
+     not read, and no other family's A stood then). The checker leaves out frames while either game stands, so the
+     findings come from the first window [inferred from that rule], where B was measured in its first seconds as the
+     new owner. These are
+     the take-over's first seconds `step6_b.txt` moved its own pause away from, and step 6.1's open fresh-owner arming.
+     A, now the copy, armed in all its armed frames without its owner. A ran it well outside that window: lag 60 ms,
+     error p95 3 cm.
+   - Fix (the harness, after the second survey): the pauses are spaced as above, A's first at 32 s and B's at its
+     50 s. Another way, not taken: leave a copy's first seconds after a take-over out of lag and error in
+     `check.py` (the other builder's part).
+4. **Golem (Talus): thrown-blow ×1.**
+   - Cause [read]: no rock and no throw. The blow's record read `b92` 0 and `nam` "" (no thrower). Its contact line
+     named no attacker ("-") and the Talus's own body as the striking object, 9.4 m from B's Link. `check.py
+     thrower_of` fell back from the record to its test for older records and took the Talus for a body it had thrown
+     itself.
+   - Fix (`check.py`): a record that has `b92` decides alone. The blow is now judged as a copy's blow, made while its
+     owner had an attack armed.
+   - The Talus's four arms in B only for 101 s are item 1's doubling [read: both logs and records]. A's Talus made
+     its arms and sent them (`2f9047da` and three more), B made those four for A, then B's own Talus made its four and
+     sent them under the same keys (a key comes from the name and the place). Neither game's own arms are in its
+     record; the four B made for A stood free at the place A had announced. Fixed by item 1's rules.
+5. **Sandworm (Molduga): fx ×1.**
+   - Cause [read]: B's Molduga played `BombNotEat` twice at 61831.84. A's copy first appeared at 61831.96, just after
+     A's put, so there was no copy to play it. `check.py`'s `near` takes half a second either side.
+   - Fix (`check.py`): an owner's effect or sound from before its copy's first frame in the other game is left out
+     and counted on its own line.
+6. **Golem_Fort: the sync audit's mismatch.**
+   - Cause [seen]: two wooden fence boards (`Obj_ShieldFenceWood_A_M_04`), about 9 m above the fort Talus and 6 m
+     beside it, so on its back [inferred from the places]. B owned them
+     (the object mirror), and A held them 1.46 m off, allowed 1.13, for two snapshots at 28.9 s while the Talus's
+     GetUp ran in both games. [guess: A's own copy of the Talus, rising on its own clip, carried A's held boards.]
+   - Read after: they don't rest on the Talus. Each board's placement has a Phive `ConstraintLink` of type `Fixed`,
+     not breakable, whose `Refer` is the fort Talus `pc8344ccd6156d492`, and the Talus links to both
+     (`RespawnFlagSyncLink`). So every game's Talus carries its own boards, and the object mirror made B, whose Talus
+     moved them with no stand-in within 3 m (`coop_players.c prop_fn`'s rule for a placed object), their sender, while
+     A held its own to B's place.
+   - Fix (written and syntax-checked, not built): `prop_skip` leaves `Obj_ShieldFenceWood_A_M_04` out, so each game's
+     Talus keeps its own. In the Banc files of 1.4.3's MainField, the map's 7919 constraint links include 12 to an
+     enemy, all of them these boards on fort Taluses (two each). These are also the only placements of the name, so
+     the name stands exactly for "fixed to an enemy by its placement". Reading the constraint from the actor at run
+     time is not read (the physics constraint's layout); a placed object knocked about by an enemy, not fixed to it,
+     is still sent by whichever game moved it, as before.
+7. **Zonau_Robot: phase ×1.**
+   - Cause [seen]: phase p95 0.101 s against the 0.1 s bar, on the Middle A ran, with lag 60 ms, error p95 3 cm,
+     command 99 % and arming 100 %. Pairing its frames at the 60 ms lag puts the excess in two clips, `c646a2c9`
+     and `0bd501c0` [an estimate by this reading, not check.py's; the clips' names not read].
+   - Follow-up: name those clips. Nothing to change at the bar.
 
 ## Open risks
 

@@ -102,8 +102,15 @@ static int kind_of(const char *nm) {
     // 2026-11-17.)
     // Not whole enemies, by the census's categories: weak points and secret stones (WeakPoint), dummies
     // (ObjectStaticActive), bullets, tornadoes and thorns (Shootable, ObjectGeneralActive), event starters (System).
+    // Nor a Gleeok's three head marks or a Hinox's two leg marks (Enemy_Drake_Attention, Enemy_Giant_Attention, the
+    // census's only attention actors): their enemy's ActorHolder holds them ("Head_Attention", MaxActors 3, bound to each
+    // head's EyeBall bone; "Leg_Attention", MaxActors 2; the holder their parent), so every game's Gleeok or Hinox,
+    // owner or copy, makes its own. Taken, the spawn sync also made the other game's in each game, standing free where
+    // they were announced: six head marks in each game (the enemy survey's Drake run, 2026-11-19: its six pos and four
+    // rot findings), and the Hinox's leg marks two in one game under one key (its Giant run: dup, pos, unpaired).
     if (strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
-        strstr(nm, "EventStarter") || strstr(nm, "SecretStone"))
+        strstr(nm, "EventStarter") || strstr(nm, "SecretStone") || !strcmp(nm, "Enemy_Drake_Attention") ||
+        !strcmp(nm, "Enemy_Giant_Attention"))
         return 0;
     for (unsigned i = 0; i < sizeof pre / sizeof *pre; i++)
         if (!strncmp(nm, pre[i], strlen(pre[i]))) return (int)i + 1;
@@ -189,6 +196,9 @@ int coop_enemy_role(uint64_t actor) {
     int st = en_cell_state(actor);
     return st == EM_FREE ? 0 : st == EM_COPY || st == EM_NEW ? 2 : 1;
 }
+// For the spawn sync (coop_spawn_sync.c dep_parent's callers): whether the actor is bound here as the copy of another
+// game's enemy (not one held new, whose owner is not known yet).
+int coop_enemy_is_copy(uint64_t actor) { return en_cell_state(actor) == EM_COPY; }
 // The sync's identity of an enemy actor (placed: its placement hash and life number; made at run time: the spawn
 // sync's key and EN_RT), for another sync that states something of it. 0: the actor is not bound to an entry.
 int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b) {

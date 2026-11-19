@@ -1278,7 +1278,9 @@ which no graph runner was entered.
   (research enemy/gaps/R3; the "279" of earlier notes counts enemy-affiliated actors)
 - Components over the 221: Rider 40, Ridable 23, Lifter 68, Liftable 56, weak-point user 20, Shooter 182, Drop 192,
   EquipmentUser 138, ActorHolder 111, Nest (territory) 216, Swarm 4, GelEnemy 15, Quadruped 14. **read**
-- Parts: Talus arms are Shooter-made children; Hinox attention helpers, the Stalnox eye, Stal head and arm, Colgera
+- Parts: Talus arms are Shooter-made children; Hinox attention helpers (`Leg_Attention`, two
+  `Enemy_Giant_Attention`), a Gleeok's head marks (`Head_Attention`, three `Enemy_Drake_Attention` bound to each head's
+  `EyeBall` bone), the Stalnox eye, Stal head and arm, Colgera
   thorns, the Seized Construct's devices, a Like Like's kept actors and Keese cadavers are ActorHolder children; a
   Gleeok's heads and a Hinox's eye and armour are inside the one actor (inferred). Frox, Flux Construct, Gohma,
   Mucktorok, Queen Gibdo and Gloom Hands: no child rows; how a part's damage reaches its body: **open**. **read**
