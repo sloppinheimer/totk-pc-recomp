@@ -5,23 +5,20 @@
 #   (about 14 to 17: A's Earthwake there, its 20 s)
 #   21    (TOTK_COOP_TEST_TRAVEL) put by the family's group, some 4 m farther from it than A's spot (A is put at its
 #         26 s, a second or two after)
-#   (about 31 to 34: A's pause, its 37 s: this game takes the enemies A offers)
-#   40    the inventory opened for 2.5 s: this game's first pause; A takes what this game runs
-#   44    the stick forward 1.2 s: this Link walks in, some 4 to 5 m. Toward the group only where survey.ps1 puts it on
+#   (about 26 to 29: A's first pause, its 32 s: this game takes the enemies A offers)
+#   50    the inventory opened for 2.5 s: this game's first pause, 21 to 24 s after A's; A takes what this game runs
+#   60    the stick forward 1.2 s: this Link walks in, some 4 to 5 m. Toward the group only where survey.ps1 puts it on
 #         the group's -z side [guess: the put leaves this Link facing +z (its rotation is the identity) and the
 #         camera behind it, as the camp save's start does; not read]. A is 4 m or more nearer, so the fight comes
 #         whether or not this walk heads at the group
-#   46    Y tapped every 0.8 s for 18 s
-#   (about 68 to 71: A's second pause, its 74 s: this game takes the enemies A offers)
-#   100   the inventory opened again for 2.5 s: this game's second pause, after the fight; A takes what this game
-#         runs. In the survey's first run (on bf7ae5cb) this game's pause at 40 s ran none of the enemies at the Zombie
-#         and Zombie_Boss places (A had claimed what there was); after A's second pause this game runs them
-#         (survey_a.txt says the same of A's). Each game so pauses once while it runs the place's enemies, whichever
-#         claimed them first, and step6_run.ps1 judges each game's case on either of its two pauses. At 100 s, some
-#         30 s after this game takes A's enemies at A's second pause, not within its first seconds of running them:
-#         step6_b.txt says why (a second pause 6 to 15 s after a take-over had the checker measure the take-over's
-#         first seconds). The first pair, A's 37 s and this game's 40 s, leaves this game 6 to 9 s with what it
-#         takes from A, as before
+#   62    Y tapped every 0.8 s for 18 s
+#   (about 84 to 87: A's second pause, its 90 s: this game takes the enemies A offers)
+#   114   the inventory opened again for 2.5 s: this game's second pause, after the fight, some 26 s after it took A's
+#         enemies; A takes what this game runs. In the survey's first run this game's first pause ran none of the
+#         enemies at the Zombie and Zombie_Boss places (A had claimed what there was); after A's second pause this
+#         game runs them (survey_a.txt says the same of A's). Each game so pauses once while it runs the place's
+#         enemies, whichever claimed them first, and step6_run.ps1 judges each game's case on either of its two pauses.
+# Each pause comes 20 s or more after the take-over before it (survey_a.txt says why), and the fight some 10 s after one.
 # Not run yet: as survey_a.txt says.
 480 A 4
 700 A 4
@@ -29,31 +26,31 @@
 1080 A 4
 @8000 R 1000
 @11000 Y 2000
-@40000 PLUS 150
-@42500 PLUS 150
-@44000 LSTICK 0 32767 1200
-@46000 Y 150
-@46800 Y 150
-@47600 Y 150
-@48400 Y 150
-@49200 Y 150
-@50000 Y 150
-@50800 Y 150
-@51600 Y 150
-@52400 Y 150
-@53200 Y 150
-@54000 Y 150
-@54800 Y 150
-@55600 Y 150
-@56400 Y 150
-@57200 Y 150
-@58000 Y 150
-@58800 Y 150
-@59600 Y 150
-@60400 Y 150
-@61200 Y 150
+@50000 PLUS 150
+@52500 PLUS 150
+@60000 LSTICK 0 32767 1200
 @62000 Y 150
 @62800 Y 150
 @63600 Y 150
-@100000 PLUS 150
-@102500 PLUS 150
+@64400 Y 150
+@65200 Y 150
+@66000 Y 150
+@66800 Y 150
+@67600 Y 150
+@68400 Y 150
+@69200 Y 150
+@70000 Y 150
+@70800 Y 150
+@71600 Y 150
+@72400 Y 150
+@73200 Y 150
+@74000 Y 150
+@74800 Y 150
+@75600 Y 150
+@76400 Y 150
+@77200 Y 150
+@78000 Y 150
+@78800 Y 150
+@79600 Y 150
+@114000 PLUS 150
+@116500 PLUS 150

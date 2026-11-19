@@ -3,8 +3,9 @@
 # Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
 # survey_a.txt and survey_b.txt: one Earthwake each on the camp save's start spot, both Links put by the group, a
 # pause each, B walking in, both swinging, and a second pause each after the fight (so each game pauses once while it
-# runs the place's enemies, whichever game claimed them first). About 3 minutes a family.
-#   powershell -ExecutionPolicy Bypass -File tools\coop\survey.ps1 [-Family Lizalfos] [-Plan] [-Rejudge] [-Seconds 145] [-BDir build\v143b]
+# runs the place's enemies, whichever game claimed them first). Each pause comes 20 s or more after the take-over
+# before it (survey_a.txt says why). About 3.2 minutes a family.
+#   powershell -ExecutionPolicy Bypass -File tools\coop\survey.ps1 [-Family Lizalfos] [-Plan] [-Rejudge] [-Seconds 160] [-BDir build\v143b]
 # -Family runs that one family (its line in the summary is replaced); -Plan prints the list and the planned time and
 # runs nothing; -Rejudge runs no game and judges each family's kept records again (step6_run.ps1 -Rejudge).
 # The settings of the enemy sync are left at their defaults: no TOTK_COOP_EN_* is set (any in this shell is removed
@@ -35,7 +36,7 @@
 # death shows in the run's "Link died" line. The Yiga place is in the Gerudo Highlands at 434 m, its temperature not
 # read. The selection scripts and their output are in the shared notes of the
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
-param([string]$Family = '', [int]$Seconds = 145, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge)
+param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -132,7 +133,7 @@ foreach ($x in $todo) {
     try {
         $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $x.a, '-PutB', $x.b, '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', 'tools\coop\survey_a.txt', '-ScriptB', 'tools\coop\survey_b.txt',
-                   '-ShotsA', 'w5-95:1,w13-24:0.25,w36-41:0.25,w73-78:0.25', '-ShotsB', 'w5-95:1,w7-15:0.25,w39-48:0.25,w99-104:0.25',
+                   '-ShotsA', 'w5-125:1,w13-24:0.25,w31-36:0.25,w89-94:0.25', '-ShotsB', 'w5-125:1,w7-15:0.25,w49-58:0.25,w113-118:0.25',
                    '-Seconds', "$Seconds", '-BDir', $BDir)
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
         if ($Rejudge) { $args6 += '-Rejudge' }

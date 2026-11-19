@@ -2260,13 +2260,17 @@ changed (below); not run again.
   `-Names`, `-Counted`, `-Keep` and `-Rejudge`; its six places run as before) and `survey_a.txt` / `survey_b.txt`:
   - an Earthwake each on the camp save's start spot, as step 6's runs do;
   - both Links put by the group, B 21 s, A 26 s;
-  - a pause each (A at 37 s, B at its 40 s);
-  - B walks in at its 44 s for 1.2 s;
-  - both swing at whatever stands in front (A from 50 s, B from 46 s);
-  - a second pause each after the fight (A at 74 s, B at its 100 s), so each game pauses once while it runs the place's
+  - a pause each (A at 32 s, B at its 50 s);
+  - B walks in at its 60 s for 1.2 s;
+  - both swing at whatever stands in front (A from 66 s, B from 62 s);
+  - a second pause each after the fight (A at 90 s, B at its 114 s), so each game pauses once while it runs the place's
     enemies, whichever claimed them first. `step6_run.ps1` judges each game's pause case on either of its two pauses.
+  - Each pause comes 20 s or more after the take-over before it, and the fight about 10 s after one, so a new owner's
+    first seconds overlap no pause and no blow. Until the second run the first pair was A's 37 s and B's 40 s, which
+    left B 6 to 9 s with what it took: the Bone Moblin's six findings below. The run needs about 125 s of A's clock,
+    so `-Seconds` is 160.
 - **Defaults:** no `TOTK_COOP_EN_*` set (any in the shell is removed), so the Bokoblin line runs on the layer and
-  every other family on its replays. About 3 minutes a family, 28 families, about 84 minutes in all.
+  every other family on its replays. About 3.2 minutes a family, 28 families, about 91 minutes in all.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
@@ -2410,9 +2414,9 @@ known, and the fix or follow-up.
      the take-over's first seconds `step6_b.txt` moved its own pause away from, and step 6.1's open fresh-owner arming.
      A, now the copy, armed in all its armed frames without its owner. A ran it well outside that window: lag 60 ms,
      error p95 3 cm.
-   - Follow-up (the harness, not changed while the second survey runs): space the first pair of pauses 20 s or
-     more apart, for example A at 30 s and B at its 48 s, with the taps and the second pauses later to match. Or
-     leave a copy's first seconds after a take-over out of lag and error in `check.py` (the other builder's part).
+   - Fix (the harness, after the second survey): the pauses are spaced as above, A's first at 32 s and B's at its
+     50 s. Another way, not taken: leave a copy's first seconds after a take-over out of lag and error in
+     `check.py` (the other builder's part).
 4. **Golem (Talus): thrown-blow ×1.**
    - Cause [read]: no rock and no throw. The blow's record read `b92` 0 and `nam` "" (no thrower). Its contact line
      named no attacker ("-") and the Talus's own body as the striking object, 9.4 m from B's Link. `check.py
