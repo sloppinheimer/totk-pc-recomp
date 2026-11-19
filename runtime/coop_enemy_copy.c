@@ -1390,13 +1390,23 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
         {   // What a slot holds is shown or not as its owner's (B.34), written as the game's setter does: the byte and the
-            // command bit, which the equipment user's own calc then acts on.
+            // command bit, which the equipment user's own calc then acts on. Not for a copy whose family's actions
+            // replace it (coop_enemy_act.c en_act_replaces, letter `s`, PLAN.md step 5: its graphs have no
+            // EquipmentUserRequestSetVisible node, and its own Drawn and Sheathed actions draw and put away, which
+            // write the byte): each write it would have made is logged instead, and check.py's "shown" judges it.
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+            int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
+            int replaced = eu && en_act_replaces(actor, 's');
             for (int k = 0; eu && k < EN_EQ_N; k++) {
                 uint8_t want = m->eq_state[k], own = 0;
                 uint64_t sl = eu + 0x570 + (uint64_t)k * 0x100, ref = coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8);
                 if (!(want & 0x40) || !ref || !coop_rd_ptr(ref + 0x40) || !coop_rd(sl + 0xf4, &own, 1) || !own == !(want & 0x80)) continue;
                 uint8_t v = want & 0x80 ? 1 : 0;
+                if (replaced) {   // (none was expected: a run that logs this line had a slot shown otherwise than its owner's)
+                    static _Atomic int said;
+                    if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: step 5: the copy %llx's slot %d is %s, its owner's %s: not written (TOTK_COOP_EN_KEEP=s writes it)", (unsigned long long)actor, k, own ? "shown" : "hidden", v ? "shown" : "hidden");
+                    continue;
+                }
                 memcpy((void *)(uintptr_t)(sl + 0xf4), &v, 1);
                 __atomic_fetch_or((uint32_t *)(uintptr_t)(sl + 0xf0), 0x200u, __ATOMIC_SEQ_CST);
                 static _Atomic int said;

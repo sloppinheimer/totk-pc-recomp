@@ -1322,6 +1322,18 @@ The second round (2026-11-18, on c5a751b5):
    - It is a new kind, so "no longer than before" counts it from the lead's next run on. With the replays as they are
      it should list nothing [guess: the B.34 replay corrects any difference every frame and never had to in the camp
      runs, below].
+6. **Removal 3: a slot's shown byte (B.34) for the three names** (`en_act_replaces(actor, 's')` in `en_copy_precalc`'s
+   B.34 block; `TOTK_COOP_EN_KEEP=s` puts it back).
+   - Not inert by the graphs alone. F01 and F10 have no `EquipmentUserRequestSetVisible` or
+     `RequestAllEquipmentVisible` node [read: R19's node table], but the draw and put-away write the same byte, and a
+     copy runs its owner's Drawn and Sheathed (item 7). The replay was the backstop for a copy that missed one.
+   - It never had to act. It compares every frame, and in play1 to play6 and the step 4a runs it never wrote (no
+     "shows/hides what its slot" line [read]): each copy's byte equalled its owner's stated one whenever it looked,
+     with Drawn and Sheathed told. Whether the owners' bytes ever changed in those runs is not in their records ("sh"
+     is new).
+   - With the gate, each write it would have made is logged ("equip: step 5: the copy ...'s slot k is shown, its
+     owner's hidden: not written"), and `step4a_run.ps1` fails on one. `check.py` "shown" (item 5) is the check that
+     shows a difference.
 
 ### 6. Widen family by family
 

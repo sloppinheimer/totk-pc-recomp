@@ -183,11 +183,13 @@ static int family_listed(const char *name) {
 // 5): the layer on, the copy's name one of act_default's and one this game's layer runs (family_listed), and the
 // replay's letter not in TOTK_COOP_EN_KEEP, which puts a replay back for a test. The letters: `a` the node-armed attack
 // queue (B.35a, coop_enemy_arm.c en_arm_precalc), `f` the effects started by key and the held effects (B.17a, B.23a,
-// coop_enemy_fx.c en_fx_precalc). Only for act_default's names: an enemy let in by TOTK_COOP_EN_ACT_FAMILY or
-// TOTK_COOP_EN_ACT=1 keeps its replays, which carry what its graphs do and its actions may not (step 6). Left out
-// because those names' graphs have no node such a replay carries (research R19's node table, F01 and F10 rows, shared
-// modules included: no arm node, no emit by key, no held emit); the replay's caller logs each stated one it drops, so
-// a run shows whether the gate changed anything.
+// coop_enemy_fx.c en_fx_precalc), `s` a slot's visible byte (B.34, coop_enemy_copy.c en_copy_precalc). Only for
+// act_default's names: an enemy let in by TOTK_COOP_EN_ACT_FAMILY or TOTK_COOP_EN_ACT=1 keeps its replays, which carry
+// what its graphs do and its actions may not (step 6). Why each is left out, from research R19's node table (F01 and
+// F10 rows, shared modules included): `a` and `f`, those graphs have no node such a replay carries (no arm node, no
+// emit by key, no held emit); `s`, they have no EquipmentUserRequestSetVisible node, and what else writes the byte,
+// the draw and the put-away, the copy's own Drawn and Sheathed actions make (their OneShotEquipmentUserRequestChangeState,
+// facts/enemies.md 10.1). The replay's caller logs each one it drops, so a run shows whether the gate changed anything.
 int en_act_replaces(uint64_t actor, char what) {
     static const char *keep;
     static int read;

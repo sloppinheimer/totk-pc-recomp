@@ -95,9 +95,9 @@ foreach ($g in 'A', 'B') {
 }
 $other = @($told | Where-Object { $_.Matches[0].Groups[1].Value -notmatch "^$s5names$" })
 if ($other -and -not $AllFamilies) { $ok = $false; $other | ForEach-Object { "  WRONG the layer told an enemy outside its default: $($_.Line.Trim())" } }
-# (PLAN step 5 items 2 and 3: a replay left out for the three names that had something to make. None is expected:
+# (PLAN step 5 items 2, 3 and 5: a replay left out for the three names that had something to make. None is expected:
 # their graphs have no node that replay carries. Each such line is a moment the copy may differ from its owner)
-$dropped = @(Select-String -Path $logs.A, $logs.B -Pattern 'coop: en: (arm|fx): step 5: ' -ErrorAction SilentlyContinue)
+$dropped = @(Select-String -Path $logs.A, $logs.B -Pattern 'coop: en: (arm|fx|equip): step 5: ' -ErrorAction SilentlyContinue)
 "  replays step 5 leaves out that had something to make: $($dropped.Count)"
 if ($dropped) { $ok = $false; $dropped | Select-Object -First 10 | ForEach-Object { "    $($_.Line.Trim())" } }
 # (PLAN step 5 item 0: a copy given its owner's attack layer or hit-receive bit. None in any camp run so far; each is a
