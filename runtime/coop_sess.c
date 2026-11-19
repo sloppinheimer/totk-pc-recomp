@@ -88,28 +88,30 @@ static int64_t clock_step(Clock *k, uint64_t now, uint64_t interval) {
 }
 
 // ---- This game ------------------------------------------------------------------------------------------------------
-// The stamp goes on by the game's step for the frame (frame_step_game_us: what frame_rate.c gave the game, the mean of
+// The stamp goes on by the game's step for the frame (frame_step_now_us: what frame_rate.c gives the game, the mean of
 // the last five display intervals), not by the counter's time since the last phase 0. The game moves everything by
 // that step, so an enemy moves the same distance every frame whatever the frame took; stamped with the counter, the
 // owner's states put that even motion at uneven times, and a copy placed at the counter's T moved by each frame's own
 // time against a world moved by the game's step: in the third survey's records (one line a frame) a running Wizzrobe
 // went 0.10 m every frame in its owner's game while its copy went 0.14 to 0.18 m after a 24 to 31 ms frame and 0.06 m
-// after the 9 to 12 ms one that followed [read: the records, PLAN.md "Survey"]. The stamp is pulled toward the counter
-// by a sixteenth of the difference, at most 1 ms a frame, and set to it when 100 ms off (a hitch longer than the step
-// allows, a load) or when the game's clock went back or stood for a quarter second.
+// after the 9 to 12 ms one that followed [read: the records, PLAN.md "Survey"]. One step a phase 0: the first version
+// added the game clock's change since the last phase 0, and the present that adds to that clock runs on its own
+// thread, so a phase 0 now and then saw two presents' steps and the next none: stamps 34 ms then 0.6 ms apart, 513
+// times in game B and 278 in A of the fourth survey's Bokoblin run, and copies that stepped twice and stood [read:
+// the records]. The stamp is pulled toward the counter by a sixteenth of the difference, at most 1 ms a frame, and set
+// to it when 100 ms off (a hitch longer than the step allows, a load).
 void coop_sess_phase0(void) {
-    uint64_t now = plat_now_ns(), g = frame_step_game_us();
-    static uint64_t stamp, g_was;
+    uint64_t now = plat_now_ns(), step = frame_step_now_us();
+    static uint64_t stamp;
     static int skip = -1;
     if (skip < 0) { const char *e = cfg_get("TOTK_COOP_WALL_STAMP"); skip = e && *e == '1'; }   // TOTK_COOP_WALL_STAMP=1: the counter, as before
-    if (skip || !stamp || g < g_was || g - g_was > 250000) stamp = now;
+    if (skip || !stamp || !step || step > 250000) stamp = now;
     else {
-        stamp += (g - g_was) * 1000;
+        stamp += step * 1000;
         int64_t off = (int64_t)(now - stamp);
         if (off > 100000000 || off < -100000000) stamp = now;
         else stamp += (uint64_t)(off / 16 > 1000000 ? 1000000 : off / 16 < -1000000 ? -1000000 : off / 16);
     }
-    g_was = g;
     atomic_store(&frame_ns, stamp), atomic_store(&phase0_at, now), atomic_fetch_add(&frame_no, 1);
 }
 uint64_t coop_sess_frame_ns(void) { return atomic_load(&frame_ns); }

@@ -2710,6 +2710,14 @@ left unsent. Both are older paths that this survey's places reached for the firs
   Horablin copy keeps 2.7 times its owner's on the paced stamp, its double steps also after uneven frame pairs; the
   rest is not read.
 - **Not run.** A runtime rebuild with no hook-list change; the next survey's stutter lines are the test.
+- **The fourth survey (on 676c4917): one-sided, and what was built was not what was simulated [read: the Bokoblin
+  run's records].** Copies in B of A's enemies went to 2.6 to 5.0 times their owners', copies in A to 0.1 to 0.5,
+  lag 80 ms. The stamps did not drift: each game's stayed 0 to 28 ms behind its counter at every s line. But their steps
+  came in pairs, 34 ms then 0.6 ms (513 such in B, 278 in A, over 6900 frames): the built stamp added the game
+  clock's change since the last phase 0, and that clock is added to at each present, on the present's own thread, so a
+  phase 0 now and then saw two steps and the next none. A copy placed at such a T stood a frame and stepped twice, and
+  the checker read the record's 0.6 ms steps as great speeds. The simulation above added one step a frame, the mean
+  of the last five intervals. The stamp now adds the game's step once a phase 0 (`frame_step_now_us`), as simulated.
 
 ## Open risks
 

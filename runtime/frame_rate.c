@@ -252,7 +252,8 @@ static uint64_t presents;
 
 int64_t frame_step_world_us(void) { return atomic_load_explicit(&world_us, memory_order_relaxed); }
 uint64_t frame_step_ticks(void) { return atomic_load_explicit(&game_us, memory_order_relaxed) * 60 / 1000000; }
-uint64_t frame_step_game_us(void) { return atomic_load_explicit(&game_us, memory_order_relaxed); }
+static _Atomic uint32_t step_us;   // the step the game was last given for a frame, in microseconds (frame_step_now_us)
+uint32_t frame_step_now_us(void) { return atomic_load_explicit(&step_us, memory_order_relaxed); }
 
 static void world_clock(double dt, double step) {
     presents++;
@@ -293,6 +294,7 @@ void frame_step_present(uint64_t display_ns, int interval) {
     double game = step_word ? step_now : (interval > 0 ? interval : 1) / 60.0;
     atomic_store_explicit(&game_us, atomic_load_explicit(&game_us, memory_order_relaxed) + (uint64_t)(game * 1e6 + 0.5),
                           memory_order_relaxed);
+    atomic_store_explicit(&step_us, (uint32_t)(game * 1e6 + 0.5), memory_order_relaxed);
     world_clock(dt, step);
     if (rt_trace & RT_TRACE_PERF) speed_report(display_ns, step, interval);
 }
