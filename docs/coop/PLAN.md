@@ -2384,7 +2384,7 @@ changed (below); not run again.
 | Wizzrobe | D-4 -1558 128 -529 | an Electric | |
 | Treant (Evermean) | H-7 2368 335 2664 | three Dummies | both Links on the +x side, off the west slope |
 | Toby (Aerocuda) | H-6 2738 224 1193 | one | |
-| Zonau_Robot | G-7 1984 299 2502 | two Middles | both Links 10 to 12 m +x of them, off the -x and -z edges |
+| Zonau_Robot | G-7 1984 299 2502 | two Middles | both Links 10 to 12 m +x of them, off the -x and -z edges; B 3 m +z of A, off a hole |
 | Zonau_Golem | Great Sky Island 816 1670 1456 | two Juniors | |
 
 **After the first run (2026-11-19, on bf7ae5cb; harness only, not run again):**
@@ -2693,6 +2693,21 @@ again):** so its Golem_Little, Treant and Zonau_Robot runs used the old puts and
   `EventCamera` and the element system's fields (`shot_effect_name`).
 - **Needs a rebuild of both exes** (`coop_contact.c`, `coop_players.c`, `coop_enemy_hit.c`; no hook-list change),
   syntax-checked, not built or run. The harness and check.py changes need none.
+
+**The seventh run's tests of 8882e2a1's puts (on 25e5fda4, which has none of the above; read from its kept records):**
+
+- **Golem_Little: PASS** at the new puts: no fall, both pauses judged, the four Pebblits' copies judged both ways.
+- **Treant: FAIL, 4 findings, now judged** [read]: at the new puts no Link fell and the Evermeans fought (each armed 16
+  to 144 owner frames). The four findings are the arming of two Evermeans B ran: `ec1372f` armed with its owner in
+  94 % of 97 frames and 5 % without, `d4b6ce00` 62 % of 16 and 31 % without; their copies in A followed at 70 ms with
+  the command the same on every frame. That run's `step6_run.ps1` still printed the MISSING line the key fix removes.
+  Not read yet: the next item for the Treant.
+- **Toby: both pauses not reached, the barrel a third time** [read]: "a co-op player moves Barrel (key 7e5dfc9f)" comes
+  in A's log just before A's copy lost its 2 life with no blow of A's Link, as in the third and sixth runs; the run had
+  none of 3f219496's filter.
+- **Zonau_Robot: NOT JUDGED, B fell 17 m** [read]: both pauses were judged and no blow pushed a Link off, but B's walk
+  at its 60 s (4 m -x, 1.6 m -z) took it from its put at 1996.5 2494 into a hole at 1991 2492, 17 m down. B is now put
+  3 m +z of A, so the walk ends where A stood in that run (1988 to 1993 at z 2496 to 2498, height 300).
 
 Left out of this pass:
 
