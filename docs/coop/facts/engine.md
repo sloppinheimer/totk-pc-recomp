@@ -706,6 +706,15 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
   proxy-plan "Notices". A fast travel shows only by its effects: the Player moves hundreds of metres in one tick
   and the area's ChangeBanc runs (4.4) [inferred].
 - A travel's load took about 2 s in one game [measured 2026-11-10] re-notes "Game 2 stuck in a load".
+- A shrine's inside is a map of its own, `Banc/SmallDungeon/Dungeon<nnn>_Static` and `_Dynamic` (RomFS file list),
+  and the game says whether one is loaded: main+0x4cb1a0, what the AI query QueryIsInSmallDungeon answers (one
+  vtable holds its name getter main+0x26818b8, at main+0x388c0e8, and its execute main+0x2681850, at main+0x388c170,
+  which writes main+0x4cb1a0's bool to the node's output). It is 1 when scene component 6 ([[main+0x3add238]+0x1e8]
+  +0x58, entry 6), taken as its type, has +0xecf8 set and that object's +0x150 set; 0 with no scene, fewer than 7
+  components, or when called off the thread at [main+0x3add238]+0x428 while [main+0x3add238]+0x468 bit 5 is set. QueryBancGetCurrentSmallDungeonName
+  (main+0x25e1620) asks the same before it gives a name [read]. Whether temples (`Banc/LargeDungeon`) set it too, and
+  whether it turns on before or after the Player's jump into the shrine, are [open]. `coop_notices.c`
+  in_small_dungeon uses it for "has entered".
 
 ## 12. Input and UI
 
