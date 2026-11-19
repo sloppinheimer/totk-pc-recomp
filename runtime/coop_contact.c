@@ -103,6 +103,14 @@ static void contacts_filter(uint64_t dc) {
     if (!(l = contact_list(dc)) || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0) return;
     if (cnt > cap) cnt = cap;
     if (cnt > 64 || !(base = coop_rd_ptr(l + 0x10))) return;
+    {   // (when this game's Link last struck anything: an enemy's part, such as a weak point, is an actor of its own that
+        // the enemy sync does not list, so a blow on it is kept under no copy; the hit sync asks either, coop_link_blow_ns)
+        void coop_contact_link_blow(void);
+        for (int k = 0; k < cnt; k++) {
+            uint64_t r2 = coop_rd_ptr(base + (uint64_t)k * CONTACT_SZ + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
+            if (by && ct_is_link(by) == 1) { coop_contact_link_blow(); break; }
+        }
+    }
     // A PlayerPuppet stand-in takes no hit here at all (TotK Online deletes every contact with an actor another game
     // owns): its owner's game has the attack on the real Link from its copy of the enemy. Hit here, it played its own
     // reaction, ended in a T pose and put its sword on its back (pair test, attack_enemy_3rd.txt, 2026-11-07).
@@ -208,6 +216,9 @@ void coop_contact_kept_note(uint64_t copy) {
     uint32_t i = atomic_fetch_add(&kept_w, 1) % 16;
     atomic_store_explicit(&kept_actor[i], copy, memory_order_relaxed), atomic_store_explicit(&kept_ns[i], plat_now_ns(), memory_order_relaxed);
 }
+static _Atomic uint64_t link_blow_ns;
+void coop_contact_link_blow(void) { atomic_store_explicit(&link_blow_ns, plat_now_ns(), memory_order_relaxed); }
+uint64_t coop_contact_link_blow_ns(void) { return atomic_load_explicit(&link_blow_ns, memory_order_relaxed); }   // 0 never
 uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
     for (int i = 0; i < 16; i++)
         if (atomic_load_explicit(&kept_actor[i], memory_order_relaxed) == copy) return atomic_load_explicit(&kept_ns[i], memory_order_relaxed);

@@ -2334,6 +2334,11 @@ changed (below); not run again.
     so `-Seconds` is 160.
 - **Defaults:** no `TOTK_COOP_EN_*` set (any in the shell is removed), so the Bokoblin line runs on the layer and
   every other family on its replays. About 3.2 minutes a family, 23 families, about 75 minutes in all.
+- **By hand:** `tools/coop/play_family.ps1 -Family <f>` opens both games for the tester's own play at a family's place
+  (play_two.ps1 on the camp save, its saves given again each start; each Link put at its survey spot at world second
+  20; `TOTK_COOP_ELEM=1` and no `TOTK_COOP_EN_*`, the family's own survey setting only with `-SurveySettings`), prints
+  what to try there, and keeps the play's records in `build/sessions/<start time>` with both reports. The places are
+  the survey's own table, `tools/coop/survey_places.ps1`, which survey.ps1 reads too.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
@@ -2341,7 +2346,8 @@ changed (below); not run again.
   is NOT JUDGED, with the reason: a put that gave up or fell, no judged copy of the family, no pause judged, an
   Earthwake broken off, or the checker's own NOT JUDGED (no copy moved 2 s, nothing armed, no blow). A fault of the
   sync is a FAIL, wherever it is. A Link's death is noted on the line and does not change the verdict. A Link that
-  fell off the place makes the run NOT JUDGED, its counted findings listed on the line, as `step6_run.ps1` lists them.
+  fell off the place makes the run NOT JUDGED, its counted findings listed on the line, as `step6_run.ps1` lists them. A fall
+  from the fallen game's 85 s on, after both games' swings, is judged on the record up to 3 s before it.
   A family marked as standing (a Like Like: it stays on its spot) is "PASS standing" where the checker's
   only NOT JUDGED is that no copy moved, the record shows the fight (an owner's armed frames its copy armed too,
   95 % or more, or blows on a Link that were all shots) and each copy stood within 0.5 m of its owner; its lag and
@@ -2370,7 +2376,7 @@ changed (below); not run again.
 | Moriblin_Bone | F-2 208 282 -2273 | two Moriblin_Bone_Junior_AllDay | the Lost Woods |
 | Lizalfos | I-6 3803 433 1675 | Middle, Guard_Middle, Ice | |
 | Horablin | H-6 2232 144 1524 | two Juniors | hanging under a rock shelf; both Links on the floor below, where B fought in the second run |
-| Lynel | D-4 -1554 215 -139 | a Junior | both Links 8 m in front of it (it faces +z), B 2.5 m beside A |
+| Lynel | D-4 -1554 215 -139 | a Junior | both Links 8 m in front of it (it faces +z), B 2.5 m beside A; distance hand-over off |
 | Giant (Hinox) | E-3 -742 187 -1263 | a Junior | |
 | Golem (Talus) | J-2 4063 256 -2973 | a Junior | its arms and weak points listed, not counted |
 | Golem_Fort | `cliff`, -110 145 798 | Golem_Fort_A | woke and was judged in 6.1 |
@@ -2384,7 +2390,7 @@ changed (below); not run again.
 | Wizzrobe | D-4 -1558 128 -529 | an Electric | |
 | Treant (Evermean) | H-7 2368 335 2664 | three Dummies | both Links on the +x side, off the west slope |
 | Toby (Aerocuda) | H-6 2738 224 1193 | one | |
-| Zonau_Robot | G-7 1984 299 2502 | two Middles | both Links 10 to 12 m +x of them, off the -x and -z edges; B 3 m +z of A, off a hole |
+| Zonau_Robot | G-7 1984 299 2502 | two Middles | both Links 10 to 12 m +x of them, off the -x and -z edges; B 3 m +z of A, off a hole; distance hand-over off |
 | Zonau_Golem | Great Sky Island 816 1670 1456 | two Juniors | |
 
 **After the first run (2026-11-19, on bf7ae5cb; harness only, not run again):**
@@ -2708,6 +2714,66 @@ again):** so its Golem_Little, Treant and Zonau_Robot runs used the old puts and
 - **Zonau_Robot: NOT JUDGED, B fell 17 m** [read]: both pauses were judged and no blow pushed a Link off, but B's walk
   at its 60 s (4 m -x, 1.6 m -z) took it from its put at 1996.5 2494 into a hole at 1991 2492, 17 m down. B is now put
   3 m +z of A, so the walk ends where A stood in that run (1988 to 1993 at z 2496 to 2498, height 300).
+
+**After the eighth run (on d3165751, which has 3f219496 to bf1d8e66; read from its kept records, the two falls judged
+again, not run again):** Octarock is out of it (23 families); Horablin passes on the floor put.
+
+- **Golem_Little and Treant: B pushed off after the fight** [read]: both pauses were judged, and B was struck some ten
+  times and pushed off the -z edge at its 101 s (115 m) and its 97 s (78 m), after A's second pause and the last swing.
+  A fight of 100 s against blows with no guard pushes a Link wherever it stands. `step6_run.ps1` now judges a run whose
+  Link fell from its world's 85 s on, after both games' swings, on the record up to 3 s before the fall: the checker on
+  a copy of both records cut there (`<keep>\_cut`), the pause cases from the logs as before, and the fall listed as
+  "after the fight, fallen". A fall before 85 s leaves the run NOT JUDGED. Judged so: Golem_Little FAIL, one Pebblit
+  B ran armed with its copy in 92 % of 25 owner frames (5 % without); Treant FAIL, two Evermeans B ran, `ec1372f` 90 % of 51
+  (8 % without) and `d4b6ce00` 87 % of 77, the same two as in the seventh run. Both are the arming of copies in A of enemies B runs: the next item.
+- **Follow-up, the distance hand-over churns** (the lead's decision, 2026-11-19): eight owner changes in one Lynel fight
+  is a fault in its own right, not only the survey's. When blows push the Links apart the enemy goes to whichever Link
+  is 6 m nearer, back and forth (`coop_enemy.c` `handover`: HAND_GAIN_M 6 m, HAND_HOLD 6 s with a new owner). Give it
+  hysteresis or a longer hold after a distance hand-over, and judge it at the Lynel place with the setting off (the
+  owner changes per minute of fight, and the fight's findings).
+- **Lynel and Zonau_Robot: a pause not reached** [read]: the blows push a Link 10 to 40 m from the other in the first
+  seconds (the Lynel's pushed B 10 m off its put by its 25 s and 35 m from A by its 60 s; the constructs' spear pushed B 15 m east by its
+  59 s), and the distance hand-over then gives them to the nearer Link between the pauses: in the eighth run the Lynel
+  changed owner eight times and A's pauses both fell while B ran it, as in the four runs before; at Zonau_Robot B's
+  game gave both constructs to A at the load (A's Link 6.4 m nearer) and never ran them at a pause. No put keeps a Link
+  where blows land. Both families now run with `TOTK_COOP_EN_HANDOVER=0` (survey.ps1's `env`, step6_run.ps1's
+  `-GameEnv`), and the verdict says so: ownership then moves at the pauses only, which is what their cases judge; the
+  distance hand-over is judged at the other families' places, where it moves enemies in every run.
+- **Toby: both pauses not reached, a fourth time** [read]: the copy lost its 2 life with "no contact kept on it in the
+  2 s before", so 3f219496's guess was wrong: the carried barrel's damage does not come through a contact. Over the
+  eighth run every copy's lost life sent with no contact kept was of that kind: the Aerocuda's 2, and, just after the
+  element sync set a copy burning or frozen, 3 life of a captain construct twice, a Lizalfos's 10 and a Guard
+  Bokoblin's 3, sent to owners whose own enemies burned or froze too [inferred]; the two Link blows on copies had a
+  contact kept 0.03 and 0.04 s before. `coop_enemy_hit.c` can send a copy's lost life only after a contact kept on
+  that copy or a blow of this Link on anything (an enemy's part, a weak point, is an actor the sync does not list) in
+  the 2 s before. That rule is **off by default** and `TOTK_COOP_EN_TEST_SKIP=k` turns it on (the other way round from
+  the other letters): read in the code and the facts, nothing says whether a bomb flower's or a bomb arrow's blast, a
+  fire fruit's fire, a Zonai cannon, flame emitter or beam, or a shock makes any contact on the struck actor (the
+  checker records only blows between an enemy and a Link, so no record shows them either), and the rule would leave
+  out this player's own damage of that kind on the other game's enemies. An Earthwake's grave is named in a contact,
+  as attacker or striking object (`coop_contact.c`), so its contact on a copy is kept and counts. By default every
+  loss is sent as before, and a loss the rule would leave out says "k would not send it" on its hit line. The Toby place runs at the defaults (the lead's decision: the survey judges what players get), so it stays NOT
+  JUDGED while the Aerocuda dies before the pauses. Two written follow-ups, both known faults:
+  - **The element sync's double** (to be read and solved in the element and hit syncs, not by the contact filter): a
+    copy set burning or frozen by the element sync from its owner's state loses life in its own game, and that life
+    is sent to the owner as this player's blow while the owner's enemy burns or freezes too, so the damage counts
+    twice (the eighth run: a captain construct's 3 twice, a Lizalfos's 10, a Guard Bokoblin's 3, each just after the
+    element sync's "asks ... to ignite" or "to freeze" on the copy).
+  - **A copy's life lost to its own world's things**: the Aerocuda's copy lost its 2 life by the barrel it carried, with
+    no contact kept and no element set (four runs), and that was sent as this player's blow. Its cause in the game
+    (a carried object's damage, a fall) is not read.
+  Read or run each damage a player can cause on a copy (a bomb flower, a bomb arrow, a fire fruit, the Zonai cannon,
+  flame emitter and beam, a shock, an Earthwake) for a kept contact before any rule leaves life unsent.
+- **Chuchu and Zonau_Golem: the audits** [read]: objects, all one kind. A placed object that a construct picks up lies
+  loose in one game and is carried in the other: at Chuchu A's construct carried A's placed flamethrower (its place
+  followed the construct) while B's lay at rest where B sent it, 1.9 m off; at Zonau_Golem B's construct carried B's
+  sharp rock while A's lay 4 m up, and A's carried A's flamethrower while B's lay loose, 11.6 m off. The owner's
+  construct takes its own world's placed object; its copy is given an attachment by name [inferred, as above], so the
+  copy's game keeps its own placed one where it was. Follow-up for the enemy-equipment sync, the same as the sixth
+  run's: the attachment stated by its placement's key, and the copy's game taking its own placed object of that key
+  (or putting it away) instead of a new one; the game's call that fuses an existing actor to a held weapon is not read.
+- **Needs a rebuild of both exes** (`coop_enemy_hit.c`, `coop_contact.c`; no hook-list change: by default only the hit
+  line's words change), syntax-checked, not built or run. The harness changes need none.
 
 Left out of this pass:
 
