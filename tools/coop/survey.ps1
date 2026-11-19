@@ -9,7 +9,12 @@
 # -Family runs that one family (its line in the summary is replaced); -Plan prints the list and the planned time and
 # runs nothing; -Rejudge runs no game and judges each family's kept records again (step6_run.ps1 -Rejudge).
 # The settings of the enemy sync are left at their defaults: no TOTK_COOP_EN_* is set (any in this shell is removed
-# first), so the Bokoblin line runs on the action layer and every other family on its replays.
+# first), so the Bokoblin line runs on the action layer and every other family on its replays. A family with "env"
+# runs with that setting in both games, and its verdict says so: the Lynel and the Zonau_Robot constructs with the
+# distance hand-over off, as their blows push a Link 10 to 40 m from the other in the first seconds of the fight and the
+# hand-over then moves them to the nearer Link between the pauses, so a pause found the pausing game running none in
+# four runs and more. The pauses' own hand-over is judged there as everywhere; the distance hand-over is judged at the
+# other families' places.
 # Each family's records (both logs, audits, check.jsonl, the reports, the pictures and step6_run.ps1's output as
 # run.txt) are kept in build\survey\<family>; one line per family goes to build\survey\summary.txt:
 #   family | place | verdict (PASS, FAIL or NOT JUDGED, and why) | counted findings by kind | other families' findings
@@ -19,7 +24,7 @@
 # exercise the family (a put that gave up or fell, no judged copy of the family, no pause judged, an Earthwake broken
 # off) is NOT JUDGED, not FAIL: that says the place or the script missed, not the sync. So is a run where a Link fell
 # off the place (step6_run.ps1's FELL line): its counted findings are listed in the verdict, not judged, as step6_run.ps1
-# lists them. A family with "stands" (it stays on its spot as the game runs it: a Like Like) is judged
+# lists them (a fall from that game's 85 s on, after the swings, step6_run.ps1 judges on the record before it). A family with "stands" (it stays on its spot as the game runs it: a Like Like) is judged
 # without a copy that moved: check.py's NOT JUDGED for that alone ("no enemy copy moved enough") gives "PASS standing"
 # when the record shows the fight (an owner's armed frames that its copy armed too, 95 % or more, or blows on a Link
 # that were all shots) and each of the family's copies stood within 0.5 m of its owner (error p95). Lag and stutter
@@ -57,7 +62,7 @@ $families = @(
     @{f = 'Moriblin_Bone'; place = 'F-2 208 282 -2273 (the Lost Woods): two Moriblin_Bone_Junior_AllDay (pf80db3508f00d769), three Bokoblin_Bone'; a = '206.9,282.4,-2277.2'; b = '210.9,282.2,-2281.2'; names = 'Enemy_Moriblin_Bone_*'; counted = 'Enemy_Moriblin_Bone_'}
     @{f = 'Lizalfos'; place = 'I-6 3803 433 1675: Middle p6bcefb771e62ef3c, a Guard_Middle and an Ice'; a = '3801.9,434.7,1671.0'; b = '3805.9,433.3,1667.0'; names = 'Enemy_Lizalfos_*'; counted = 'Enemy_Lizalfos_'}
     @{f = 'Horablin'; place = 'H-6 2232 144 1524: two Horablin_Junior (p5b0fd99a96917dff), hanging under a rock shelf; both Links put on the floor below them, 2.7 m apart, where B stood in the second run while they fought (each armed 24 frames; three blow contacts, one a thrown thing): put on the shelf at their own height, both Links stood above them and no fight came in the sixth run'; a = '2234.5,132.2,1516.3'; b = '2235.1,132.2,1513.7'; names = 'Enemy_Horablin_*'; counted = 'Enemy_Horablin_'}
-    @{f = 'Lynel'; place = 'D-4 -1554 215 -139: Lynel_Junior pbba5089292f5b303, alone, facing +z; both Links put 8 m in front of it, B 2.5 m beside A (put 12 m behind it, it walked off unseeing in the second run; with B 4 m behind A, the distance hand-over gave it back to A after each pause that gave it to B, in the sixth run)'; a = '-1555.1,215.6,-130.5'; b = '-1552.6,215.6,-130.5'; names = 'Enemy_Lynel_*'; counted = 'Enemy_Lynel_'}
+    @{f = 'Lynel'; place = 'D-4 -1554 215 -139: Lynel_Junior pbba5089292f5b303, alone, facing +z; both Links put 8 m in front of it, B 2.5 m beside A (put 12 m behind it, it walked off unseeing in the second run; with B 4 m behind A, the distance hand-over gave it back to A after each pause that gave it to B, in the sixth run)'; a = '-1555.1,215.6,-130.5'; b = '-1552.6,215.6,-130.5'; names = 'Enemy_Lynel_*'; counted = 'Enemy_Lynel_'; env = 'TOTK_COOP_EN_HANDOVER=0'}
     @{f = 'Giant'; place = 'E-3 -742 187 -1263: Giant_Junior (Hinox) p9e17d1551063fd24, alone'; a = '-743.8,188.1,-1272.8'; b = '-739.8,188.1,-1276.8'; names = 'Enemy_Giant_*'; counted = 'Enemy_Giant_Junior,Enemy_Giant_Middle,Enemy_Giant_Senior'}
     @{f = 'Golem'; place = 'J-2 4063 256 -2973: Golem_Junior (Talus) p4eacdd6cc5cfa8b0, alone'; a = '4061.2,256.8,-2982.9'; b = '4065.2,256.5,-2986.9'; names = 'Enemy_Golem_Junior'; counted = 'Enemy_Golem_Junior,Enemy_Golem_Middle,Enemy_Golem_Senior,Enemy_Golem_Fire,Enemy_Golem_Ice'}
     @{f = 'Golem_Fort'; place = 'cliff lookouts -110 145 798 (E-5): Golem_Fort_A pc8344ccd6156d492 6 m from two Guard_Junior_Cliff'; a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = 'Enemy_Golem_Fort_A'; counted = 'Enemy_Golem_Fort_A'; seen = 'step6_run.ps1 cliff: the Golem woke and was judged (PLAN step 6.1)'}
@@ -71,7 +76,7 @@ $families = @(
     @{f = 'Wizzrobe'; place = 'D-4 -1558 128 -529: Wizzrobe_Electric p3efd5bbba8516f79, alone'; a = '-1559.4,126.8,-535.0'; b = '-1555.4,126.8,-539.0'; names = 'Enemy_Wizzrobe_*'; counted = 'Enemy_Wizzrobe_'}
     @{f = 'Treant'; place = 'H-7 2368 335 2664: Treant_D_Dummy pd8f591beb2b2e689 and two Treant_Broadleaf_Dummy (Evermeans); a Bokoblin_Senior; both Links put on the +x side, where an Evermean walked in the first run (put on the -x side, A was struck 30 m west in the fifth run, slid off the slope by the cliff wall at 2358 2648 and fell 58 m)'; a = '2379.5,335.4,2657.5'; b = '2382.5,335.5,2653.5'; names = 'Enemy_Treant_*'; counted = 'Enemy_Treant_'}
     @{f = 'Toby'; place = 'H-6 2738 224 1193: Toby_Junior (Aerocuda) pcd315cc9ade95df8, alone'; a = '2736.7,225.0,1197.9'; b = '2740.7,225.0,1201.9'; names = 'Enemy_Toby_*'; counted = 'Enemy_Toby_'}
-    @{f = 'Zonau_Robot'; place = 'G-7 1984 299 2502: two Zonau_Robot_Middle (constructs, p90760799d59e1297); both Links put 10 to 12 m +x of them, by the placed objects at 1994 to 2003 301 2494 to 2499 (on their -x side blows of the constructs pushed both Links off the -x edge near 1974 in the fifth run, 156 m down; B at 1986 2493 was struck off the -z edge in the third) [guess: the +x edge of the island is not read; the objects stop at 2003]; B 3 m +z of A, so its walk at its 60 s (4 m -x, 1.6 m -z) ends where A stood in the seventh run (from 1996.5 2494 it walked into a hole at 1991 2492 and fell 17 m)'; a = '1993.5,301.6,2497.0'; b = '1995.0,301.8,2500.0'; names = 'Enemy_Zonau_Robot_*'; counted = 'Enemy_Zonau_Robot_'}
+    @{f = 'Zonau_Robot'; place = 'G-7 1984 299 2502: two Zonau_Robot_Middle (constructs, p90760799d59e1297); both Links put 10 to 12 m +x of them, by the placed objects at 1994 to 2003 301 2494 to 2499 (on their -x side blows of the constructs pushed both Links off the -x edge near 1974 in the fifth run, 156 m down; B at 1986 2493 was struck off the -z edge in the third) [guess: the +x edge of the island is not read; the objects stop at 2003]; B 3 m +z of A, so its walk at its 60 s (4 m -x, 1.6 m -z) ends where A stood in the seventh run (from 1996.5 2494 it walked into a hole at 1991 2492 and fell 17 m)'; a = '1993.5,301.6,2497.0'; b = '1995.0,301.8,2500.0'; names = 'Enemy_Zonau_Robot_*'; counted = 'Enemy_Zonau_Robot_'; env = 'TOTK_COOP_EN_HANDOVER=0'}
     @{f = 'Zonau_Golem'; place = 'Great Sky Island 816 1670 1456: two Zonau_Golem_Junior (captain constructs, p84e5b7e44c215358)'; a = '814.7,1671.0,1448.5'; b = '818.7,1671.0,1444.5'; names = 'Enemy_Zonau_Golem_*'; counted = 'Enemy_Zonau_Golem_'}
 )
 # Left out of this pass, and why (PLAN.md "Survey" has the same list).
@@ -142,6 +147,7 @@ foreach ($x in $todo) {
                    '-ShotsA', 'w5-125:1,w13-24:0.25,w31-36:0.25,w89-94:0.25', '-ShotsB', 'w5-125:1,w7-15:0.25,w49-58:0.25,w113-118:0.25',
                    '-Seconds', "$Seconds", '-BDir', $BDir)
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
+        if ($x.env) { $args6 += @('-GameEnv', $x.env) }
         if ($Rejudge) { $args6 += '-Rejudge' }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
         # would end the capture at the first such line)
@@ -252,6 +258,7 @@ foreach ($x in $todo) {
                elseif ($last -match '^PASS on the rest; NOT JUDGED: (.*)') { "NOT JUDGED ($($Matches[1]))" }
                elseif ($last -match '^FAIL' -and $dropped) { "PASS (step6_run.ps1's FAIL was $(($dropped | Select-Object -Unique) -join ', '))" }
                else { "NOT JUDGED ($last; nothing of the family's named)" }
+    if ($x.env) { $notes += "run with $($x.env)" }
     if ($notes) { $verdict += " [$(($notes | Select-Object -Unique) -join '; ')]" }
     $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal"
     Add-Content $summary $line

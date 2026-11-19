@@ -93,7 +93,7 @@
 param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered, [switch]$Moblin,
       [string]$PutA = '', [string]$PutB = '', [string]$Names = '', [string]$Label = '', [string]$Keep = '', [string]$Counted = '',
       [string]$ScriptA = 'tools\coop\step6_a.txt', [string]$ScriptB = 'tools\coop\step6_b.txt',
-      [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge)
+      [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge, [string]$GameEnv = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -148,6 +148,7 @@ if ($Moblin) {
 $counted = if ($Counted) { $Counted } else { $family }
 $logKey = if ($pl.key) { ";TOTK_COOP_EN_LOG_KEY=$($pl.key)" } else { '' }
 $both = if ($Layered) { "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all$logKey" } else { 'TOTK_COOP_ELEM=1' }
+if ($GameEnv) { $both += ";$GameEnv" }   # (-GameEnv: settings for both games, as tools\coop\survey.ps1 gives a family that needs one)
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=26,$($pl.a)"   # (step6_a.txt's 26 s, after its Earthwake at 20 s)
 $envB = "$both;TOTK_COOP_TEST_TRAVEL=21,$($pl.b)"   # (step6_b.txt's 21 s: B's clock runs 3 to 6 s behind A's)
 # Pictures, 480x270, one a world second from 5 s to 85 s in each game (runtime/boot.c series_shot), and four a second
@@ -350,9 +351,56 @@ if ($Moblin) {
 $fatal = @(Select-String -Path $logs.A, $logs.B -Pattern 'FATAL' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 if ($fatal) { $ok = $false; $fatal | ForEach-Object { "  FATAL: $_" } }
 
+# (a Link knocked off the place after the fight, from its world's 85 s: the blows and both games' swings have been
+# recorded, and the record up to 3 s before the fall is judged, the checker on a copy of it cut there; the pause cases
+# are read from the logs as before. The eighth survey: at Golem_Little and Treant B was struck some ten times and
+# pushed off the -z edge at its 101 and 97 s, after A's second pause, and both runs were NOT JUDGED. A fall before
+# that leaves the run NOT JUDGED, as the copies were then judged far below the Links for most of the fight)
+$cutLine = & $py -c @'
+import json, sys
+late, cut, who, early = float(sys.argv[3]), None, [], False
+for g, d in (('A', sys.argv[1]), ('B', sys.argv[2])):
+    try: f = open(d + '/logs/check.jsonl')
+    except OSError: continue
+    snaps = []
+    for l in f:
+        try: s = json.loads(l)
+        except ValueError: continue
+        if s.get('k') == 's' and s.get('links'): snaps.append(s)
+    first = next((s for s in snaps if s.get('world', 0) >= 30), None)
+    if not first or snaps[-1]['links'][0][1] >= first['links'][0][1] - 15: continue
+    s = next(s for s in snaps if s.get('world', 0) >= first['world'] and s['links'][0][1] < first['links'][0][1] - 15)
+    if s['world'] < late: early = True
+    cut = s['t'] if cut is None else min(cut, s['t'])
+    who.append('%s at its %.0f s' % (g, s['world']))
+if early: print('early')
+elif cut is not None: print('%.3f %s' % (cut, ', '.join(who)))
+'@ $aDir $bPath 85
+$cutAt = $null
+$cDirA = $aDir; $cDirB = $bPath
+if ($cutLine -and "$cutLine" -ne 'early') {
+    $parts = "$cutLine" -split ' ', 2
+    $cutAt = [double]$parts[0]
+    $cutRoot = Join-Path $root "$keepRel\_cut"
+    & $py -c @'
+import json, os, shutil, sys
+cut = float(sys.argv[1]) - 3.0
+for src, dst in ((sys.argv[2], sys.argv[4]), (sys.argv[3], sys.argv[5])):
+    os.makedirs(dst + '/logs', exist_ok=True)
+    for n in ('totk.log', 'audit.jsonl'):
+        if os.path.exists(src + '/logs/' + n): shutil.copy(src + '/logs/' + n, dst + '/logs/' + n)
+    with open(src + '/logs/check.jsonl') as f, open(dst + '/logs/check.jsonl', 'w') as o:
+        for l in f:
+            try: t = json.loads(l).get('t', 0)
+            except ValueError: continue
+            if t < cut: o.write(l)
+'@ $cutAt $aDir $bPath (Join-Path $cutRoot 'A') (Join-Path $cutRoot 'B')
+    $cDirA = Join-Path $cutRoot 'A'; $cDirB = Join-Path $cutRoot 'B'
+    "  a Link fell after the fight ($($parts[1])): the checker judges the record up to 3 s before the fall"
+}
 $audit = & $py (Join-Path $PSScriptRoot 'sync_audit.py') (Join-Path $aDir 'logs\audit.jsonl') (Join-Path $bPath 'logs\audit.jsonl')
 $audit_rc = $LASTEXITCODE
-$check = & $py (Join-Path $PSScriptRoot 'check.py') $aDir $bPath
+$check = & $py (Join-Path $PSScriptRoot 'check.py') $cDirA $cDirB
 $check_rc = $LASTEXITCODE
 "  audit: rc $audit_rc ($($audit | Select-Object -Last 1))"
 "  checker: rc $check_rc ($($check | Select-Object -Last 1))"
@@ -438,6 +486,8 @@ for g, d in (('A', sys.argv[1]), ('B', sys.argv[2])):
                 print('  FELL %s: its Link fell %.0f m below its place at world %.0f s' % (g, first['links'][0][1] - last['links'][0][1], s['world']))
                 break
 '@ $aDir $bPath
+# (after the fight, judged up to it above: listed as such, not as a FELL; no line may begin "FELL" in any case, as -match ignores it)
+if ($null -ne $cutAt) { $where = @($where | ForEach-Object { $_ -creplace '^  FELL ', '  after the fight, fallen: ' }) }
 $where
 # (a Link knocked off the place: the copies are then judged far below both Links, not in the fight; PLAN.md step 6.1's
 # plateau run, where both Links fell 89 m and the rest of the run judged the clips of enemies 30 m off horizontally)
