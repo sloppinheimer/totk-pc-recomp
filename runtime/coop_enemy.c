@@ -102,12 +102,15 @@ static int kind_of(const char *nm) {
     // 2026-11-17.)
     // Not whole enemies, by the census's categories: weak points and secret stones (WeakPoint), dummies
     // (ObjectStaticActive), bullets, tornadoes and thorns (Shootable, ObjectGeneralActive), event starters (System).
-    // Nor a Gleeok's three head marks (Enemy_Drake_Attention): its ActorHolder "Head_Attention" holds them (MaxActors 3,
-    // bound to each head's EyeBall bone, the holder their parent; the census), so every game's Gleeok, owner or copy,
-    // makes its own. Taken, the spawn sync also made the other game's three in each game, standing free where they
-    // were announced, six in each (the enemy survey's Drake run, 2026-11-19: its six pos and four rot findings).
+    // Nor a Gleeok's three head marks or a Hinox's two leg marks (Enemy_Drake_Attention, Enemy_Giant_Attention, the
+    // census's only attention actors): their enemy's ActorHolder holds them ("Head_Attention", MaxActors 3, bound to each
+    // head's EyeBall bone; "Leg_Attention", MaxActors 2; the holder their parent), so every game's Gleeok or Hinox,
+    // owner or copy, makes its own. Taken, the spawn sync also made the other game's in each game, standing free where
+    // they were announced: six head marks in each game (the enemy survey's Drake run, 2026-11-19: its six pos and four
+    // rot findings), and the Hinox's leg marks two in one game under one key (its Giant run: dup, pos, unpaired).
     if (strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
-        strstr(nm, "EventStarter") || strstr(nm, "SecretStone") || !strcmp(nm, "Enemy_Drake_Attention"))
+        strstr(nm, "EventStarter") || strstr(nm, "SecretStone") || !strcmp(nm, "Enemy_Drake_Attention") ||
+        !strcmp(nm, "Enemy_Giant_Attention"))
         return 0;
     for (unsigned i = 0; i < sizeof pre / sizeof *pre; i++)
         if (!strncmp(nm, pre[i], strlen(pre[i]))) return (int)i + 1;

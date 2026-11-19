@@ -2382,8 +2382,12 @@ known, and the fix or follow-up.
      census). So each game's Gleeok, owner or copy, made its own three, logged "made here: sent to the others". The
      spawn sync also made the other game's three in each game, standing free where they were announced: six in each.
      The checker compared one key's head-bound part in one game with the free one in the other, 1 to 6 m apart.
-   - Fix (built here, needs a rebuild): `coop_enemy.c kind_of` leaves `Enemy_Drake_Attention` out, so neither the
-     enemy sync nor the spawn sync takes it, and each game keeps its own Gleeok's three.
+   - Fix (written and syntax-checked, not built: needs a rebuild of both games' exes): `coop_enemy.c kind_of` leaves
+     `Enemy_Drake_Attention` out, so neither the enemy sync nor the spawn sync takes it (the object sync takes no
+     `Enemy_` name), and each game keeps its own Gleeok's three. The Hinox's two leg marks, `Enemy_Giant_Attention`
+     (its ActorHolder `Leg_Attention`), are the census's only other attention actors and showed the same in the Giant
+     run (dup two in A for 98 s, pos 1 to 4 m, unpaired: its eight other families' findings), so `kind_of` leaves
+     them out too.
    - Follow-up: the general case. A part that every game's parent makes is made twice in a game that gets the
      other's SPAWN before its own parent makes it, because the "own one within 3 m takes its key" test in
      `spawn_take` finds none yet. The Moriblin_Bone run shows it on an Evermean, `dup` two in B for 81 s [read: B
@@ -2395,10 +2399,14 @@ known, and the fix or follow-up.
      in both games from 63259. That is the spawn sync's scan, which keys a new actor after four scans 0.5 s apart
      (`SCAN_SETTLE`).
    - Fix (`check.py`): an actor listed by address is not counted unpaired in its first 3 s (`UNKEYED_S`). The kept
-     record now passes.
+     record now passes, and so does step 6.2's seniors record, whose one unpaired Octorok was the same settle.
 3. **Moriblin_Bone: error, command, phase, arm-missed, arm-extra and lag.**
-   - Cause [read: the records' roles]: all six are on one Junior while B ran it, the 8 s from 60559 to 60567,
-     between A's first pause and B's first pause, so B was measured in its first seconds as the new owner. These are
+   - Cause [read: the records' roles]: all six are on one Junior while B ran it. B ran it twice: the 8 s from 60559
+     to 60567, between A's first pause and B's first pause, and from 60644 to the record's end at 60648, which fell in
+     a 5 s stand of A at its 122 s (its audit's menu 1 from 60643 to 60647, after "I made GameDataActor"; its cause
+     not read, and no other family's A stood then). The checker leaves out frames while either game stands, so the
+     findings come from the first window [inferred from that rule], where B was measured in its first seconds as the
+     new owner. These are
      the take-over's first seconds `step6_b.txt` moved its own pause away from, and step 6.1's open fresh-owner arming.
      A, now the copy, armed in all its armed frames without its owner. A ran it well outside that window: lag 60 ms,
      error p95 3 cm.
@@ -2420,7 +2428,8 @@ known, and the fix or follow-up.
    - Fix (`check.py`): an owner's effect or sound from before its copy's first frame in the other game is left out
      and counted on its own line.
 6. **Golem_Fort: the sync audit's mismatch.**
-   - Cause [seen]: two wooden fence boards (`Obj_ShieldFenceWood_A_M_04`) on the fort Talus's back. B owned them
+   - Cause [seen]: two wooden fence boards (`Obj_ShieldFenceWood_A_M_04`), about 9 m above the fort Talus and 6 m
+     beside it, so on its back [inferred from the places]. B owned them
      (the object mirror), and A held them 1.46 m off, allowed 1.13, for two snapshots at 28.9 s while the Talus's
      GetUp ran in both games. [guess: A's own copy of the Talus, rising on its own clip, carried A's held boards.]
    - Follow-up: objects resting on an enemy should go with the enemy's owner (handed over when the enemy is), or be
