@@ -285,16 +285,33 @@ void en_hit_phase0(void) {
             // (the word before the death: an actor bound after DEATH came gets it here; en_hit_msg ENM_DEATH)
             if (e->life == EN_DYING) atomic_store(&m->death_word, e->death_word), atomic_store(&m->dying, 1);
             if (d <= 0) continue;
+            // Only life lost to this game's player is its hit: a contact kept on the copy (coop_contact.c, whose filter
+            // leaves in a copy's contacts this Link's blows and its world's own things), or a blow of this Link on
+            // anything (an enemy's part, a weak point, is an actor the sync does not list), in the 2 s before. Other
+            // life a copy loses here is its own world's doing on a copy that follows its owner's place: in the eighth
+            // survey every such line said "no contact kept on it" (the Aerocuda's 2 life by the barrel it carried, a
+            // second time without any contact; and, just after the element sync set a copy burning or frozen, 3 life of
+            // a captain construct twice, a Lizalfos's 10 and a Guard Bokoblin's 3), sent to an owner whose own enemy
+            // burned or froze too [inferred: the element sync gives a copy its owner's condition]. The two blows of
+            // that survey's Links on copies had a contact kept 0.03 and 0.04 s before. (A blow by a bomb or a
+            // device of this player's that makes no contact naming this Link is not read: it would be left out.)
+            // TOTK_COOP_EN_TEST_SKIP=k sends every loss as before.
+            uint64_t coop_contact_kept_ns(uint64_t copy), coop_contact_link_blow_ns(void);
+            uint64_t kn = e->actor ? coop_contact_kept_ns(e->actor) : 0, lb = coop_contact_link_blow_ns();
+            int kept = kn && now >= kn && now - kn < 2 * SEC, blow = lb && now >= lb && now - lb < 2 * SEC;
+            if (!kept && !blow && !en_test_skip('k')) {
+                static _Atomic int said_nk;
+                if (atomic_fetch_add(&said_nk, 1) < 60)
+                    rt_log("coop: en: hit: the copy of %s %016llx lost %d life with no blow of this player's in the 2 s before: not sent (its owner's game has its own)", e->name, (unsigned long long)e->id.a, d);
+                continue;
+            }
             MHit h = { e->id, e->epoch, ++e->hit_serial, d, 0 };
             en_send(en_peer_id(e->owner), ENM_HIT, &h, sizeof h);
             e->my_hit_ns = now, n_hits_sent++;
-            // (with when a contact was last kept on the copy, coop_contact.c: life lost with none kept in the second
-            // before came some other way of this game's world, a fall, a blast, an element, which this line now names)
-            uint64_t coop_contact_kept_ns(uint64_t copy);
-            uint64_t kn = e->actor ? coop_contact_kept_ns(e->actor) : 0;
             char kw[64];
-            if (kn && now >= kn && now - kn < 2 * SEC) snprintf(kw, sizeof kw, "a contact kept on it %.2f s before", (now - kn) / 1e9);
-            else snprintf(kw, sizeof kw, "no contact kept on it in the 2 s before");
+            if (kept) snprintf(kw, sizeof kw, "a contact kept on it %.2f s before", (now - kn) / 1e9);
+            else if (blow) snprintf(kw, sizeof kw, "this Link struck something %.2f s before", (now - lb) / 1e9);
+            else snprintf(kw, sizeof kw, "no blow of this player's in the 2 s before");
             rt_log("coop: en: hit: this player took %d life from the copy of %s %016llx (hit %u): sent to its owner (%s)", d, e->name, (unsigned long long)e->id.a, h.serial, kw);
             continue;
         }
