@@ -1,39 +1,24 @@
 # PLAN step 6's scripted run, game A (the host, player 1), with step6_b.txt in game B; tools\coop\step6_run.ps1 runs
-# both, puts both Links at one place of its -Place (TOTK_COOP_TEST_TRAVEL at world 6 s, among a group of Bokoblins of
-# the family under test) and says what each case must log. Only these few seconds are this file's; where it stands is
-# the run script's. B's clock runs some 3 to 6 s behind this one (it starts later). World seconds of this game:
-#   6     (TOTK_COOP_TEST_TRAVEL) put among the place's enemies, 3 to 5 m from the nearest
-#   13.5  Y held 2 s: an Earthwake among the enemies, early, before they fight: a cast near a camp's enemies was broken
-#         off before its burst in the second step 4a run (step4a_a.txt). B, put at its 6 s (this game's 9 to 12), is
-#         there for its grave shot of this Link's stand-in
-#   16.5  Y tapped every 0.8 s for 10 s: blows at whatever stands in front, so that the enemies fight both Links
-#   28.5  the inventory opened for 2.5 s: this game's world stands and it offers every enemy it runs (coop_enemy.c
-#         STAND_OFFER_MS); B, put there too, takes them, so the enemies this game ran become copies here
-#   34    Y tapped every 0.8 s for 16 s
-#   (about 40 to 46: B's own pause, its step6_b.txt 40 s: B offers what it runs and this game takes them back)
-# Not yet run, so unverified: that the put lands on the ground (the place's y is read from the placed enemies' own,
-# step6_run.ps1), that the enemies notice and fight, and that this Link lives through the run. The log and the
+# both and says what each case must log. The camp save: both Links start on one spot, 30 m before the camp in Hyrule
+# Field, unnoticed. B's clock runs some 3 to 6 s behind this one (it starts later). World seconds of this game:
+#   (about 14 to 17: B's Earthwake on the start spot, its step6_b.txt 11 s)
+#   20    Y held 2 s: an Earthwake on the start spot, unnoticed, as step4a_a.txt's 23 s. Not among the place's enemies:
+#         in the first step 6 run, put among them, both Links were struck within 1 to 9 s and neither cast burst
+#   26    (TOTK_COOP_TEST_TRAVEL) put among the place's enemies (step6_run.ps1 -Place), 3 to 5 m from the nearest; B is
+#         put at its 21 s, about the same moment
+#   34    Y tapped every 0.8 s for 10 s: blows at whatever stands in front, so that the enemies fight both Links
+#   46.5  the inventory opened for 2.5 s: this game's world stands and it offers every enemy it runs (coop_enemy.c
+#         STAND_OFFER_MS); B takes them, so the enemies this game ran become copies here
+#   52    Y tapped every 0.8 s for 16 s
+#   (about 61 to 66: B's own pause, its 58 s: B offers what it runs and this game takes them back)
+# Not yet run in this order, so unverified: that the put lands on the ground (the place's y is read from the placed
+# enemies' own, step6_run.ps1), that the enemies fight, and that this Link lives through the run. The log and the
 # pictures show each, and step6_run.ps1 names a case whose line is missing.
 480 A 4
 700 A 4
 880 A 4
 1080 A 4
-@13500 Y 2000
-@16500 Y 150
-@17300 Y 150
-@18100 Y 150
-@18900 Y 150
-@19700 Y 150
-@20500 Y 150
-@21300 Y 150
-@22100 Y 150
-@22900 Y 150
-@23700 Y 150
-@24500 Y 150
-@25300 Y 150
-@26100 Y 150
-@28500 PLUS 150
-@31000 PLUS 150
+@20000 Y 2000
 @34000 Y 150
 @34800 Y 150
 @35600 Y 150
@@ -47,10 +32,25 @@
 @42000 Y 150
 @42800 Y 150
 @43600 Y 150
-@44400 Y 150
-@45200 Y 150
-@46000 Y 150
-@46800 Y 150
-@47600 Y 150
-@48400 Y 150
-@49200 Y 150
+@46500 PLUS 150
+@49000 PLUS 150
+@52000 Y 150
+@52800 Y 150
+@53600 Y 150
+@54400 Y 150
+@55200 Y 150
+@56000 Y 150
+@56800 Y 150
+@57600 Y 150
+@58400 Y 150
+@59200 Y 150
+@60000 Y 150
+@60800 Y 150
+@61600 Y 150
+@62400 Y 150
+@63200 Y 150
+@64000 Y 150
+@64800 Y 150
+@65600 Y 150
+@66400 Y 150
+@67200 Y 150

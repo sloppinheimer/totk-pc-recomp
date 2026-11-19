@@ -920,6 +920,11 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
   +0x4620 + slot and, when the slot's link holds a thing, its visible byte 1 with the command bit 0x200; the put-away
   (main+0x4f5194) writes 4 and the visible byte 0 with the same bit (and for slot 3, the bow, first calls
   main+0x4f5b50). **read** (Ghidra, 2026-11-18)
+- A slot link is an actor link (0x18 bytes: +8 its reference object, +0x10 an id). The game takes a slot's actor only
+  when the id is not -1, the reference object's +0x48 equals it, and the object's actor (+0x40) has a state outside 7
+  to 11 (main+0x1b2f20, which the draw main+0x4f5700 calls on the slot). **read** (Ghidra, 2026-11-19). A link left on
+  an actor deleted keeps its reference object, so +0x40 alone may read an actor made later at the freed address.
+  **measured** 2026-11-19 (PLAN step 6.1's west run: a stand-in's row and an enemy copy's new sword).
 - The state byte does not hold: once a second it read 0 in 27,615 of 27,618 held slot-seconds of the camp runs'
   records (build/play1 to play6, the step 4a runs; Bokoblins and Zonau robots, owners and copies), with Drawn and
   Sheathed actions told in them; the other three read 4, 2, 4, each for one second. **read** [guess: a request the

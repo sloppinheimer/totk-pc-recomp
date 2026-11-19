@@ -1511,13 +1511,14 @@ The names: F05 whole (`Enemy_Bokoblin_Middle`, `Guard_Middle` and its Cliff, Amb
      The question for the lead: a fifth place for those three (the Boss is F11 and stays off), and a test spawn for
      Armor_Dark? A test spawn would come without its placed gear.
 4. **The run** (`tools/coop/step6_run.ps1`, `step6_a.txt`, `step6_b.txt`; the camp save).
-   - Both Links are put at the place at world 6 s (`TOTK_COOP_TEST_TRAVEL`: over 250 m, so each is told as a travel).
-   - The Earthwakes come first, before the enemies fight: A's at 13.5 s, B's at its 12 s. A cast near a camp's enemies
-     was broken off before its burst in the second step 4a run. A cast with no burst is NOT JUDGED (exit 2), since it
-     is not about the family; a burst with no grave shot in the other game is MISSING.
-   - From 16.5 s A strikes (Y every 0.8 s) for 10 s, and B from its 16 s.
-   - At 28.5 s A pauses 2.5 s, offering what it runs, and B takes it.
-   - At its 40 s B pauses 2.5 s, and A takes the enemies back. Both strike to about 50 to 60 s.
+   - The Earthwakes come first, on the camp save's start spot, unnoticed, as in step 4a: B's at its 11 s, A's at
+     20 s. A cast with no burst is NOT JUDGED (exit 2), since it is not about the family; a burst with no grave shot
+     in the other game is MISSING.
+   - Both Links are put at the place, A at its 26 s and B at its 21 s, about the same moment (`TOTK_COOP_TEST_TRAVEL`:
+     over 250 m, so each is told as a travel).
+   - From 34 s A strikes (Y every 0.8 s) for 10 s, and B from its 30 s.
+   - At 46.5 s A pauses 2.5 s, offering what it runs, and B takes it.
+   - At its 58 s B pauses 2.5 s, and A takes the enemies back. Both strike to about 68 to 78 s.
    - Every action line of one enemy of the place is logged in both games (`TOTK_COOP_EN_LOG_KEY`). Pictures one a
      second, more about each pause. About 2.5 minutes.
 5. **What a copy may lack, predicted from the graphs and the code.** The graphs are those that passed, so nothing
@@ -1558,6 +1559,49 @@ The names: F05 whole (`Enemy_Bokoblin_Middle`, `Guard_Middle` and its Cliff, Amb
    pictures, and is a place to move, not a sync fault.
 7. **After a passing run, not before:** the names it judged go into `act_default`, and step 5's removals for them, each
    with its gate and switch, as step 5 did.
+
+The lead's run on 2d531ea0 (2026-11-19, `-Place west`; records in `build/step6/west`): **FAIL**, but not on the new
+family. `Enemy_Bokoblin_Middle` p965c2117291356fd was judged in both directions (error p95 0.04 m, armed with its
+owner 100 %), no engine call refused, no "step 5:" line, both pauses taken, no FATAL. What failed, read from the
+records (2026-11-19), and what is done:
+1. **Both Earthwakes NOT JUDGED.** Put 3 to 5 m from the camp's Juniors, both Links were struck before their casts
+   burst: B at its 7.05 s, 1 s after its put, and A at 14.57 s, 1.1 s into its charge (its DotonCharge never reached
+   DotonHoming, the step before every burst of the step 4a runs). B's own 12 s cast made no Doton command at all.
+   [read: the contact and life lines] Fixed in the run: both cast on the start spot, unnoticed, before the travel.
+2. **"equip" (Junior p718f2666fb71908e, slot 0, 6 s from 41706).** Not the create's flight: in B each of the three
+   creates filled, 0.27 s, 0.27 s and 1.87 s on (the full body, no update of ours needed). Each sword was then taken by
+   the stand-in code. B's stand-in of player 1 had a gear row left on player 1's deleted Weapon_Sword_168 (its sword
+   broke, the audit's 39.5 s). The copy's new sword was made at the freed address, so the row read it as the stand-in's.
+   `coop_players.c` then "emptied" the stand-in of it every 6 ticks and deleted it as its old item ("proxy: its old
+   Weapon_Sword_103, still in its gear, is deleted"), twice [read: B's log lines 6990 to 8230]. Fixed: every read of
+   a stand-in's gear rows (`gear_row_actor`) takes a row's actor only by the game's own test of an actor link
+   (main+0x1b2f20, read in Ghidra: the link's id equals its reference object's, and the actor is not going away).
+   The enemy side's `equip_held` already compares an id and is left as it is.
+3. **"missing" (Junior p7416c0bb5e3936ba, 2 s in A only).** A death: B ran it, and its actor went within 0.2 s of
+   B's last once-a-second record of it, which still read phase 3 (0x8307). A's copy never took a stated phase over 3
+   (no "given the signal (its owner's death is in phase" line in A), so it waited at phase 3 until B's DEATH_END, got the signal then (`death_signal_due`), and took over 2 s more to go. It
+   ran a ragdoll of its own meanwhile (A's "rag: start asked ... from main+0x187c108", after its entry was freed).
+   Both of A's dying copies (actors 1d0950850 and 1d36d8350) had only that late signal.
+   Not fixed: why a copy given the signal at phase 3 takes 2 s where its owner took 0.2 s is not read (the death
+   tick main+0x1b4badc's phases 4 to 7). **Question for the next run's records:** the copy's death word each frame
+   from the signal to its actor's delete.
+4. **One copy blow with its owner unarmed, and "armed without the owner" 9 % (Junior p718f, run by A).** One moment:
+   B's copy appeared at 41675.785, in its first frame jumped to its owner's clip (68a799a2) at clock 48.75, and its
+   clip armed at 49.25 and struck B's Link. A's owner had played that clip from clock 25.7 past 49 without arming. Of
+   the copy's armed frames without its owner near, about 18 of some 60 are those first frames [measured roughly, outside check.py]. Not fixed: why the owner's clip did not
+   arm where the copy's did is not in the records (the clip line is logged only for copies). The new run puts both
+   Links at the place about the same moment, so fewer copies may appear mid-attack [guess].
+5. **"draws the owner had not 100 %" (Moblin pb52e6756db02289c).** Not the B.11 replay: both games logged its slot-4
+   draw with `src` empty (neither an action nor a replay), each at the moment its own Link came and the actor
+   appeared there (A at 41671.5, B at 41675.8). It is each game's own draw at the actor's load. Fixed in check.py: a
+   draw or put-away within 0.5 s of a game's first record of that enemy is left out and counted (`APPEAR_S`). On the
+   step 4a records nothing changes (still PASS, 0 left out); on these, that finding alone goes.
+6. **The sync audit's link-gear (player 1's slot 0 "-", its stand-in in B holding Weapon_Sword_168, 2 snapshots).**
+   Player 1's sword broke. The stand-in code lets an old item stay in hand up to 1 s (60 ticks, `old_items_tick`)
+   before it deletes it, and checks every 6 ticks; with the deletion's own frames, about 1.5 s [read: B's lines 6990
+   to 7082]. The design of 2026-11-05 (a save loaded with another item), not changed here. **Question for the lead:**
+   should a stand-in's item go at once when its owner's slot goes to none (a broken weapon), or should the audit allow
+   a gear change that long?
 
 ## Open risks
 

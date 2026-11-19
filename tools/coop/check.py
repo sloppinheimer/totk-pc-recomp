@@ -56,7 +56,8 @@ would be judged as the old owner's copy (research R34 1).
 Events, each game's own, matched with the other game's within 0.3 s before to 0.8 s after:
   draws       draws and put-aways of what a slot holds (main+0x4f59ec modes 1 and 2; records from 2026-11-18 on), as
               effects, keyed by the slot: by AI nodes in the owner's game; on a copy by its own action or the sync's
-              replay
+              replay. One within APPEAR_S of a game's first record of that enemy is the actor's own at its load, made
+              by each game for itself, and is left out (counted)
   effects     effects and sounds an enemy starts by key (ELink main+0xa98cf8, SLink main+0xa98d00): of the owner's, the
               share the copy's game made too (while it showed the enemy near a Link), and the copy's the owner had not
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
@@ -100,6 +101,7 @@ from collections import defaultdict
 TARGET = dict(lag_ms=200, err_p95=0.3, stutter=1.5, cmd_share=0.95, phase_p95=0.1, arm_found=0.95, arm_extra=0.05,
               fx_found=0.95, fx_extra=0.05)
 MATCH_S = 0.8   # an event of the other game counts as the same one when it comes this long after (or 0.3 s before)
+APPEAR_S = 0.5   # a draw or put-away this soon after a game first records the enemy is its own load, not judged (PLAN step 6.1)
 MISS_NEAR = 60.0
 SETTLE = 10.0
 NOMINAL_LAG = 0.07   # a copy's usual delay behind its owner, seconds (60 to 80 ms measured, research R34 1)
@@ -1087,6 +1089,16 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
     E = [EA, EB]
     shown = [{i: [r[0] for r in s] for i, s in ser[g].items()} for g in (0, 1)]
+    # (when each game first recorded each enemy: a draw there within APPEAR_S is the actor's own at its load, made by
+    # each game for itself when the enemy appears about its Link, and not judged. PLAN step 6.1's west run: a Moblin
+    # drew its slot 4 in A when A's Link came, at 41671.5, and in B when B's came, at 41675.8, neither under an action
+    # or a replay (src empty), and B's was counted as the copy's extra)
+    first = [{i: min(ts) for i, ts in shown[g].items() if ts} for g in (0, 1)]
+    at_load = [0]
+
+    def appearing(g, e):
+        f = first[g].get(e['a'])
+        return f is not None and e['w'] in 'dp' and e['t'] - f < APPEAR_S
 
     def near(g, i, t):   # the game shows that enemy within 40 m about then
         tss = shown[g].get(i)
@@ -1115,6 +1127,10 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 if ow is None:
                     continue
                 o = 1 - ow
+                if g == ow and near(o, i, e['t']) and appearing(g, e):
+                    at_load[0] += 1
+                    e['used'] = 1   # (not the copy's extra either)
+                    continue
                 if g == ow and near(o, i, e['t']):
                     fx[(i, ow)][0] += 1
                     by_kind[e['w']][0] += 1
@@ -1133,12 +1149,15 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # judged either way; it was counted as extra before 2026-11-18, which no record had shown)
                 if ow is None or ow == g or not near(g, e['a'], e['t']):
                     continue
+                if appearing(g, e):
+                    at_load[0] += 1
+                    continue
                 fx[(e['a'], ow)][2] += 1
                 fx[(e['a'], ow)][3] += 1
                 fx[(e['a'], ow)][5].append(tagk(e))
         for g in (0, 1):
             for e in E[g]:
-                if e['w'] in kinds and e.get('used'):
+                if e['w'] in kinds and e.get('used') and not appearing(g, e):
                     ow = owner.get(e['a'], {}).get(int(e['t']))
                     if ow is not None:
                         fx[(e['a'], ow)][2] += 1
@@ -1165,7 +1184,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # makes them for the action layer's names, the sync's replay for others; PLAN.md step 5 item 8)
     print('Draws and put-aways of what a slot holds (the owner\'s against the copy\'s game; key: the slot):')
     dp = judge('dp', ('', 'draws and put-aways', 'drew or put away', 'd a draw, p a put-away, of that slot'))
-    print(f"  judged: {dp['d'][0]} draws and {dp['p'][0]} put-aways by an owner, {dp['d'][1]} and {dp['p'][1]} in the copy's game too")
+    print(f"  judged: {dp['d'][0]} draws and {dp['p'][0]} put-aways by an owner, {dp['d'][1]} and {dp['p'][1]} in the copy's game too"
+          f"; {at_load[0]} left out, made within {APPEAR_S} s of the enemy's first record in that game (its load)")
 
     # An enemy's blow on a Link is decided in that Link's own game (from what it shows; a stand-in takes no enemy
     # contact), so it is in one game only by design: there it must come while the enemy's owner had an attack armed

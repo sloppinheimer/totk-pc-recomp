@@ -471,13 +471,28 @@ static int gear_kind(const char *n) {
     return -1;
 }
 
+// The actor an EquipmentUser row holds, or 0. Each row is an actor link (+8 its reference object, +0x10 an id), at
+// GEAR_TABLE - 8; it holds an actor only by the game's own test of a link (main+0x1b2f20, the draw's test of a slot,
+// read in Ghidra 2026-11-19): the id is not -1 and is the reference object's (+0x48), whose actor (+0x40) is not going
+// away (state 7 to 11). A row emptied, or left on an actor deleted, keeps its reference object, and a new actor made
+// at the freed address reads as its actor: in PLAN step 6's west run (build/step6/west, game B) the stand-in of player
+// 1 was left on its deleted Weapon_Sword_168, an enemy copy's new Weapon_Sword_103 was made there 0.3 s later, and this
+// code took the copy's sword for the stand-in's, "emptied" the stand-in of it and deleted it as its old item, twice.
+static uint64_t gear_row_actor(uint64_t eq, int row) {
+    uint64_t link = eq + GEAR_TABLE - 8 + 0x18 * (uint64_t)row, ref = eq ? coop_rd_ptr(link + 8) : 0, a;
+    uint32_t id = ~0u, rid = 0;
+    int32_t st = -1;
+    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
+    a = coop_rd_ptr(ref + 0x40);
+    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (st < 7 || st > 11) ? a : 0;
+}
+
 // What an EquipmentUser holds now, per synced slot (GEAR_NONE for an empty one).
 static void eq_gear(uint64_t eq, char now[COOP_GEAR_SLOTS][32]) {
     for (int k = 0; k < COOP_GEAR_SLOTS; k++) strcpy(now[k], GEAR_NONE);
     for (int row = 0; row < 24; row++) {
-        uint64_t ref = coop_rd_ptr(eq + GEAR_TABLE + 0x18 * (uint64_t)row);
         char nm[32];
-        coop_actor_name(ref ? coop_rd_ptr(ref + 0x40) : 0, nm, sizeof nm);
+        coop_actor_name(gear_row_actor(eq, row), nm, sizeof nm);
         int k = nm[0] ? gear_kind(nm) : -1;
         if (k >= 0) memcpy(now[k], nm, 32);
     }
@@ -1847,10 +1862,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 // session, 2026-11-05: the owner kept its sword and picked it up again). It is this Link's now.
                 int held = 0;
                 uint64_t my_eq = me ? eq_of_actor(me) : 0;
-                for (int row = 0; my_eq && row < 24 && !held; row++) {
-                    uint64_t ref = coop_rd_ptr(my_eq + GEAR_TABLE + 0x18 * (uint64_t)row);
-                    held = ref && coop_rd_ptr(ref + 0x40) == s->mir[k].actor;
-                }
+                for (int row = 0; my_eq && row < 24 && !held; row++) held = gear_row_actor(my_eq, row) == s->mir[k].actor;
                 if (held) st = -1;
                 if (gone || held) {
                     rt_log("coop: slot %d: the copy of object %u (%s) was picked up here (state %d, -1: now this Link's gear); the owner is told",
@@ -3712,10 +3724,7 @@ int coop_standin_holds(uint64_t actor) {
         if (s->state != LIVE || s->source != SRC_NET || !s->actor) continue;
         if (s->actor == actor) return s->net_id;
         uint64_t eq = coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x230);
-        for (int row = 0; eq && row < 24; row++) {
-            uint64_t ref = coop_rd_ptr(eq + GEAR_TABLE + 0x18 * (uint64_t)row);
-            if (ref && coop_rd_ptr(ref + 0x40) == actor) return s->net_id;
-        }
+        for (int row = 0; eq && row < 24; row++) if (gear_row_actor(eq, row) == actor) return s->net_id;
     }
     return 0;
 }
@@ -3926,7 +3935,7 @@ static void zonai_test(Cpu *c, uint64_t me) {
 // An EquipmentUser's item of a synced slot kind (0 weapon, 1 bow, 2 shield): its actor, or 0.
 static uint64_t eq_item(uint64_t eq, int kind) {
     for (int row = 0; eq && row < 24; row++) {
-        uint64_t ref = coop_rd_ptr(eq + GEAR_TABLE + 0x18 * (uint64_t)row), a = ref ? coop_rd_ptr(ref + 0x40) : 0;
+        uint64_t a = gear_row_actor(eq, row);
         char nm[32];
         if (a && gear_kind(coop_actor_name(a, nm, sizeof nm)) == kind) return a;
     }

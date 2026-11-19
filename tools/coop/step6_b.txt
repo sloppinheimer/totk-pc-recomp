@@ -1,32 +1,20 @@
 # PLAN step 6's scripted run, game B (the guest, player 2), with step6_a.txt in game A (tools\coop\step6_run.ps1).
-# This game's clock runs some 3 to 6 s behind A's. World seconds of this game:
-#   6     (TOTK_COOP_TEST_TRAVEL) put among the place's enemies, some 5 m from A's spot
-#   12    Y held 2 s: an Earthwake among the enemies, early, before they fight (step6_a.txt says why); A's own comes
-#         at about this game's 8 to 11
-#   16    Y tapped every 0.8 s for 10 s
-#   (about 23 to 28: A's pause, its 28.5 s: this game takes the enemies A offers and runs them from then on)
-#   30    Y tapped every 0.8 s for 8 s
-#   40    the inventory opened for 2.5 s: this game's world stands and it offers every enemy it runs; A takes them back
-#   46    Y tapped every 0.8 s for 14 s
-# Not yet run, so unverified: as step6_a.txt says.
+# Both Links start on one spot of the camp save. This game's clock runs some 3 to 6 s behind A's. World seconds:
+#   11    Y held 2 s: an Earthwake on the start spot, unnoticed, A watching (as step4a_b.txt's 11 s)
+#   (about 14 to 17: A's Earthwake there, its 20 s)
+#   21    (TOTK_COOP_TEST_TRAVEL) put among the place's enemies, some 5 m from A's spot (A is put at its 26 s, about
+#         the same moment)
+#   30    Y tapped every 0.8 s for 10 s
+#   (about 40 to 46: A's pause, its 46.5 s: this game takes the enemies A offers and runs them from then on)
+#   44    Y tapped every 0.8 s for 8 s
+#   58    the inventory opened for 2.5 s: this game's world stands and it offers every enemy it runs; A takes them back
+#   64    Y tapped every 0.8 s for 14 s
+# Not yet run in this order, so unverified: as step6_a.txt says.
 480 A 4
 700 A 4
 880 A 4
 1080 A 4
-@12000 Y 2000
-@16000 Y 150
-@16800 Y 150
-@17600 Y 150
-@18400 Y 150
-@19200 Y 150
-@20000 Y 150
-@20800 Y 150
-@21600 Y 150
-@22400 Y 150
-@23200 Y 150
-@24000 Y 150
-@24800 Y 150
-@25600 Y 150
+@11000 Y 2000
 @30000 Y 150
 @30800 Y 150
 @31600 Y 150
@@ -37,23 +25,36 @@
 @35600 Y 150
 @36400 Y 150
 @37200 Y 150
-@40000 PLUS 150
-@42500 PLUS 150
-@46000 Y 150
-@46800 Y 150
-@47600 Y 150
-@48400 Y 150
-@49200 Y 150
-@50000 Y 150
-@50800 Y 150
-@51600 Y 150
-@52400 Y 150
-@53200 Y 150
-@54000 Y 150
-@54800 Y 150
-@55600 Y 150
-@56400 Y 150
-@57200 Y 150
-@58000 Y 150
-@58800 Y 150
-@59600 Y 150
+@38000 Y 150
+@38800 Y 150
+@39600 Y 150
+@44000 Y 150
+@44800 Y 150
+@45600 Y 150
+@46400 Y 150
+@47200 Y 150
+@48000 Y 150
+@48800 Y 150
+@49600 Y 150
+@50400 Y 150
+@51200 Y 150
+@58000 PLUS 150
+@60500 PLUS 150
+@64000 Y 150
+@64800 Y 150
+@65600 Y 150
+@66400 Y 150
+@67200 Y 150
+@68000 Y 150
+@68800 Y 150
+@69600 Y 150
+@70400 Y 150
+@71200 Y 150
+@72000 Y 150
+@72800 Y 150
+@73600 Y 150
+@74400 Y 150
+@75200 Y 150
+@76000 Y 150
+@76800 Y 150
+@77600 Y 150

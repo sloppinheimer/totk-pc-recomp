@@ -1,14 +1,15 @@
 # PLAN step 6's run for one family: two games on the camp save play tools\coop\step6_a.txt (game A, the host) and
-# step6_b.txt (game B) through run_pair.ps1. At world 6 s both Links are put among a group of placed Bokoblins of the
-# family under test (TOTK_COOP_TEST_TRAVEL, coop_notices.c travel_test); there each casts an Earthwake, they fight,
-# A pauses (B takes A's enemies), B pauses (A takes them back). The action layer runs on the three names of step 5
+# step6_b.txt (game B) through run_pair.ps1. Each casts an Earthwake on the camp save's start spot, unnoticed; then
+# both Links are put among a group of placed Bokoblins of the family under test (TOTK_COOP_TEST_TRAVEL,
+# coop_notices.c travel_test; A at its 26 s, B at its 21 s), where they fight, A pauses (B takes A's enemies) and B
+# pauses (A takes them back). The action layer runs on the three names of step 5
 # and on the place's new names, every verb (TOTK_COOP_EN_ACT_FAMILY, TOTK_COOP_EN_ACT_VERBS=all); the new names keep
 # every replay of the mod's, since only coop_enemy_act.c act_default's names have theirs left to the actions.
-#   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 120] [-BDir build\v143b]
+#   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 135] [-BDir build\v143b]
 # The run passes when every case logged its lines, every new name of the place had a copy the checker judged, no
 # request was refused, no FATAL, and the checker and the sync audit find nothing. A case whose line is missing was not
 # done: the run is then not a pass, whatever the reports say. An Earthwake broken off before its burst (the Link hit
-# while it charged) is NOT JUDGED, and the run ends with 2: it is not about the family. About 2.5 minutes a run.
+# while it charged) is NOT JUDGED, and the run ends with 2: it is not about the family. About 2.8 minutes a run.
 #
 # The places (-Place). Each is a group of placed enemies whose placement has no IsLevelSensorTarget: in the camp save
 # the level sensor makes such placements into what they are placed as. Read from the placements (the map's Banc files,
@@ -47,7 +48,7 @@
 # the flag), Guard_Junior_Ambush (one placement, 900 m off, alone), Armor_Junior (two, 1400 m off), Guard_Middle_Cliff,
 # _Ambush and Armor_Middle (a camp at -717 166 1008 with a Boss_Middle). PLAN step 6 has the question.
 # The logs, audits, the checker's report and the pictures are kept in build\step6\<place>.
-param([ValidateSet('west', 'plateau', 'tower', 'cliff')][string]$Place = 'west', [int]$Seconds = 120, [string]$BDir = "build\v143b")
+param([ValidateSet('west', 'plateau', 'tower', 'cliff')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -71,16 +72,16 @@ $pl = $places[$Place]
 $family = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark,Enemy_Bokoblin_Middle,Enemy_Bokoblin_Guard_Middle,Enemy_Bokoblin_Armor_,Enemy_Bokoblin_Senior'
 $step5 = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark)'
 $both = "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_EN_LOG_KEY=$($pl.key)"
-$envA = "$both;TOTK_COOP_TEST_TRAVEL=6,$($pl.a)"
-$envB = "$both;TOTK_COOP_TEST_TRAVEL=6,$($pl.b)"
+$envA = "$both;TOTK_COOP_TEST_TRAVEL=26,$($pl.a)"   # (step6_a.txt's 26 s, after its Earthwake at 20 s)
+$envB = "$both;TOTK_COOP_TEST_TRAVEL=21,$($pl.b)"   # (step6_b.txt's 21 s: B's clock runs 3 to 6 s behind A's)
 foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
-# Pictures, 480x270, one a world second from 5 s to 70 s in each game (runtime/boot.c series_shot), and four a second
-# about each pause: whether the puts landed, and what each game shows of the fight
+# Pictures, 480x270, one a world second from 5 s to 85 s in each game (runtime/boot.c series_shot), and four a second
+# about the Earthwakes and each pause: whether the puts landed, and what each game shows of the fight
 $shots = "build\step6\$Place\shots"
 Remove-Item -Recurse -Force (Join-Path $root $shots) -ErrorAction SilentlyContinue
 powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
     -ScriptA 'tools\coop\step6_a.txt' -ScriptB 'tools\coop\step6_b.txt' -EnvA $envA -EnvB $envB -BDir $BDir `
-    -ShotsA 'w5-70:1,w25-33:0.25' -ShotsB 'w5-70:1,w28-44:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
+    -ShotsA 'w5-85:1,w13-24:0.25,w45-52:0.25' -ShotsB 'w5-85:1,w10-20:0.25,w56-64:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
 
 function Lines($g, $pat) { if (Test-Path $logs[$g]) { @(Select-String -Path $logs[$g] -Pattern $pat) } else { @() } }
 $ok = $true
@@ -171,7 +172,7 @@ $newpat = ($pl.names | ForEach-Object { [regex]::Escape($_) + ' ' }) -join '|'
 $named = @($check | Where-Object { $_ -match $newpat })
 "  the checker's lines naming the new names: $($named.Count)"
 $named | ForEach-Object { "    $_" }
-# (where each Link stood 4 s after its put, from its game's record: a put that sank or fell shows here and in the pictures)
+# (where each Link stood just after its put and at the end, from its game's record: a put that sank or fell shows here and in the pictures)
 # (single quotes only: Windows PowerShell 5.1 does not escape a double quote in a native command's argument)
 $where = & $py -c @'
 import json, sys
@@ -182,10 +183,10 @@ for g, d in (('A', sys.argv[1]), ('B', sys.argv[2])):
     for l in f:
         try: s = json.loads(l)
         except ValueError: continue
-        if s.get('k') == 's' and s.get('world', 0) >= 10 and s.get('links'):
+        if s.get('k') == 's' and s.get('world', 0) >= 30 and s.get('links'):
             first = first or s
         if s.get('k') == 's' and s.get('links'): last = s
-    for what, s in (('first after 10 s', first), ('last', last)):
+    for what, s in (('first after 30 s, its put done', first), ('last', last)):
         if s: print('  %s: its Link at world %.0f s: %s (%s)' % (g, s['world'], ' '.join('%.1f' % v for v in s['links'][0]), what))
 '@ $aDir $bPath
 $where
