@@ -293,8 +293,9 @@ static void equip_read_more(uint64_t actor, uint32_t att[EN_EQ_N], uint8_t eqs[E
 }
 
 // For the mismatch checker (coop_check.c), of any actor, owned, copy or neither: each animation slot's command and
-// the clock of its current blend controller, and each equipment slot's held thing and state byte (2 drawn, 4 put
-// away). The same reads as slots_read and equip_read, without telling other games any name. Returns the slot count.
+// the clock of its current blend controller, and each equipment slot's held thing, state byte (2 drawn, 4 put away)
+// and visible byte (B.34: +0x570 + slot * 0x100 + 0xf4; -1 for a slot that holds nothing). The same reads as
+// slots_read, equip_read and equip_read_more, without telling other games any name. Returns the slot count.
 int en_read_anim(uint64_t actor, char cmd[EN_SLOT_N][40], float clock[EN_SLOT_N]) {
     uint64_t g = anim_g(actor);
     int n = anim_count(g);
@@ -307,15 +308,17 @@ int en_read_anim(uint64_t actor, char cmd[EN_SLOT_N][40], float clock[EN_SLOT_N]
     }
     return n;
 }
-void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N]) {
+void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N], int8_t shown[EN_EQ_N]) {
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
     for (int s = 0; s < EN_EQ_N; s++) {
         uint64_t h = equip_held(eu, s);
-        held[s][0] = 0, eqs[s] = 0;
+        uint8_t vb = 0;
+        held[s][0] = 0, eqs[s] = 0, shown[s] = -1;
         if (!h) continue;
         coop_actor_name(h, held[s], 40);
         coop_rd(eu + 0x4620 + (uint64_t)s, &eqs[s], 1);
         eqs[s] &= 0x3f;
+        if (coop_rd(eu + 0x570 + (uint64_t)s * 0x100 + 0xf4, &vb, 1)) shown[s] = vb ? 1 : 0;
     }
 }
 

@@ -6,7 +6,7 @@
 //   PC; the sync audit's turn too), a line "s": every actor of the enemy sync's listed kinds (enemies, and horses and
 //   animals when that sync is on) within 120 m of any Link shown here, synced or not: its name, place, rotation, life,
 //   actor state, death word, ragdoll state, whether it is drawn, each animation slot's command and clock, and each
-//   equipment slot's held thing and state.
+//   equipment slot's held thing and state, and whether what it holds is shown ("sh").
 // - Every frame, a line "f": place, rotation and the first animation slot's command and clock of those within 40 m,
 //   for lag, stutter and the animation's phase.
 // An actor is named by its placement hash ("p..."), else by the key the spawn sync gave one made at run time ("r...",
@@ -121,13 +121,16 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     }
     char held[EN_EQ_N][40];
     uint8_t eqs[EN_EQ_N];
-    en_read_equip(a, held, eqs);
+    int8_t shown[EN_EQ_N];
+    en_read_equip(a, held, eqs, shown);
     fputs("],\"eq\":[", f);
     for (int i = 0; i < EN_EQ_N; i++) {
         fprintf(f, "%s[", i ? "," : "");
         put_str(f, held[i]);
         fprintf(f, ",%u]", eqs[i]);
     }
+    fputs("],\"sh\":[", f);   // (each slot's visible byte, B.34: 1 shown, 0 hidden, -1 nothing held; since 2026-11-18)
+    for (int i = 0; i < EN_EQ_N; i++) fprintf(f, "%s%d", i ? "," : "", shown[i]);
     fputs("]}", f);
 }
 

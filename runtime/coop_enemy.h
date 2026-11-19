@@ -156,7 +156,7 @@ void en_copy_phase0(Cpu *c);                                   // states read an
 void en_copy_burst(int id);                                    // the command names, to a peer that came
 int en_copy_msg(const CoopCtrMsg *m, int from);                // 1: the message was this file's
 int en_read_anim(uint64_t actor, char cmd[EN_SLOT_N][40], float clock[EN_SLOT_N]);   // for coop_check.c: reads only
-void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N]);
+void en_read_equip(uint64_t actor, char held[EN_EQ_N][40], uint8_t eqs[EN_EQ_N], int8_t shown[EN_EQ_N]);
 
 // coop_check.c (the mismatch checker's record, PLAN.md step 1)
 void coop_check_tick(Cpu *c, uint64_t me);                     // each tick in a session

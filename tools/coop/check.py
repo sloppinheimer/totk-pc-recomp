@@ -31,6 +31,8 @@ sync's key for one made at run time). A difference counts when it holds in two p
               delay in clip units: a command that changed that recently may be one the copy has not reached yet
               (research R34 2)
   equip       a slot's held thing, or drawn / put away
+  shown       whether a slot's held thing is shown (the slot's visible byte, B.34), of a slot holding the same thing in
+              both games (a record from 2026-11-18 on: "sh")
 Nothing is compared in the first 10 s after both games are in the world.
 
 Every frame, for actors within 40 m of a Link, the copy against its owner (the game that runs it; "r" in the record):
@@ -414,6 +416,12 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set())):
             for k in range(min(len(a['eq']), len(b['eq']))):
                 if a['eq'][k] != b['eq'][k]:
                     seen[('equip', i)].append((s, f"slot {k}: A {a['eq'][k][0] or '-'} ({a['eq'][k][1]}) B {b['eq'][k][0] or '-'} ({b['eq'][k][1]})"))
+            # (the slot's visible byte, PLAN.md step 5 removal 3: only where both games hold the same thing there, so a
+            # missing or different thing is the 'equip' line's alone)
+            sa, sb = a.get('sh'), b.get('sh')
+            for k in range(min(len(sa or []), len(sb or []), len(a['eq']), len(b['eq']))):
+                if sa[k] >= 0 and sb[k] >= 0 and a['eq'][k][0] == b['eq'][k][0] and sa[k] != sb[k]:
+                    seen[('shown', i)].append((s, f"slot {k} ({a['eq'][k][0]}): A {'shown' if sa[k] else 'hidden'} B {'shown' if sb[k] else 'hidden'}"))
         prev, prev_s = acts, s
     held = {}
     for key, occ in seen.items():
@@ -923,7 +931,7 @@ def main():
     kinds = defaultdict(list)
     for (kind, i), occ in held.items():
         kinds[kind].append((i, occ))
-    order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'equip']
+    order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'equip', 'shown']
     for kind in order:
         for i, occ in sorted(kinds.get(kind, []), key=lambda x: x[1][0][0]):
             print(f'  {kind:8} {names.get(i, "?")} {i}: {len(occ)} s from {occ[0][0]}: {occ[0][1]}')

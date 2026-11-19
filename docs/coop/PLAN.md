@@ -1307,6 +1307,22 @@ The lead's run on cc258c5c (2026-11-18, no `TOTK_COOP_EN_ACT*` set, `build/step4
 - 8 moving take-overs judged with no clip standing; no copy standing at the pause.
 So items 0 to 3 of this first round are in; removals 3 (B.34) and 4 (B.11) are next, as written above.
 
+The second round (2026-11-18, on c5a751b5):
+
+5. **A check for what a slot shows.** The draw writes the slot's visible byte 1 and the put-away 0; the state byte
+   that the draw replay and the "equip" check read (+0x4620 + slot) holds only for a moment and read 0 in all but
+   three of 27,618 held slot-seconds of the camp records (facts/enemies.md 10.1) [read]. So "equip" judges the held
+   thing, never drawn or put away, and removal 4 needs another check.
+   - The record: each second's actor line has "sh", per equipment slot the visible byte (+0x570 + slot * 0x100 +
+     0xf4): 1 shown, 0 hidden, -1 nothing held (`coop_enemy_copy.c en_read_equip`, `coop_check.c`).
+   - The check: `check.py` "shown", a slot holding the same thing in both games whose byte differs, held two seconds
+     as the other kinds; older records have no "sh" and are not judged. Tried on play6's records with an "sh" added:
+     the same eight lines as `main`'s checker with nothing planted, and with B's slot 0 of one Junior hidden for 5 s,
+     one more, "shown ... 5 s ... A shown B hidden" [measured, on the recorded files].
+   - It is a new kind, so "no longer than before" counts it from the lead's next run on. With the replays as they are
+     it should list nothing [guess: the B.34 replay corrects any difference every frame and never had to in the camp
+     runs, below].
+
 ### 6. Widen family by family
 
 Each family: every verb on, a scripted run with the checker, the facts its actions read that a copy lacks (as the

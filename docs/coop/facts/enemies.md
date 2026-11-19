@@ -916,6 +916,20 @@ sets D+0x2c bit 1 while the enemy still stands. **measured** 2026-11-15 (run 11)
   bit 16).
 - Slots (inferred from use): 0 Weapon, 1 Sub, 2 Third, 3 Bow, 4 Shield, 5 Tool, 6 SubTool, 7 Helmet. Index 3 is special
   in the remove and equip paths.
+- Draw and put away (main+0x4f59ec modes 1 and 2): the draw (main+0x4f5700) writes 2 to the slot's state byte
+  +0x4620 + slot and, when the slot's link holds a thing, its visible byte 1 with the command bit 0x200; the put-away
+  (main+0x4f5194) writes 4 and the visible byte 0 with the same bit (and for slot 3, the bow, first calls
+  main+0x4f5b50). **read** (Ghidra, 2026-11-18)
+- The state byte does not hold: once a second it read 0 in 27,615 of 27,618 held slot-seconds of the camp runs'
+  records (build/play1 to play6, the step 4a runs; Bokoblins and Zonau robots, owners and copies), with Drawn and
+  Sheathed actions told in them; the other three read 4, 2, 4, each for one second. **read** [guess: a request the
+  equipment user's calc consumes; what clears it is not read]. The visible byte is the one that tells drawn from put
+  away.
+- OneShotEquipmentUserRequestChangeState (vtable main+0x37e6ea0, calc main+0x252605c; research's node_map.tsv) calls
+  main+0x4f59ec(its equipment user, DynamicEquipmentSlot, EquipmentState) and skips the call for state 0. **read**
+  (Ghidra: the call at main+0x25260a8). In Bokoblin graphs its EquipmentState is an immediate 1 or 2 (R19's node
+  table); it sits in `Bokoblin.action.drawn.module` and `sheathed.module`, among others. The other callers of
+  main+0x4f59ec: main+0x4e88e4 (nine), main+0x4f3834 (three), main+0xad9cac, main+0x1874968, main+0x24de9e0. **read**
 - The visible byte of a slot: +0x570 + slot*0x100 + 0xf4; its setter main+0xced8c0 writes it and sets bit 0x200 of the
   slot's command word (+0xf0), which the component's calc acts on. Other commands of that word: damage 0x100,
   extinguish 0x20000, re-fit 0x10000, change state, the attachment's activate and detach; each is a request the calc

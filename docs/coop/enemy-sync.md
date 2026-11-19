@@ -450,7 +450,7 @@ For finding a fault (tests):
 The mismatch checker judges what both games show. With `TOTK_COOP_DEBUG=1` each game writes `logs/check.jsonl`
 (`runtime/coop_check.c`), read from its own memory: once a second every actor of a listed kind within 120 m of a
 Link (name, place, rotation, life, actor state, death word, ragdoll state, drawn, each animation slot's command and
-clock, each equipment slot's held thing and state), and every frame the place, rotation and first slot of those
+clock, each equipment slot's held thing, state and visible byte), and every frame the place, rotation and first slot of those
 within 40 m, with the attack types it has armed (the arm call main+0x1bf20cc, from the clip, an AI node or the
 arm replay); and as they happen, the effects and sounds an enemy starts by key (ELink main+0xa98cf8, SLink
 main+0xa98d00, hooked for this) and the blows between an enemy and a Link (the contacts of a body's hit update,
@@ -461,7 +461,8 @@ coop_enemy_cell_runs`, the ownership pass's test), r its own while nothing runs 
 line has "v":2 since "r" came). The per-frame line also has each stand-in's weapon attack byte (EquipmentUser
 +0x660) and its weapon's place ("sl"). `tools/coop/check.py <dir A> <dir B>` pairs the two records by time and identity and lists each difference
 that holds two seconds (shown in one game only, not run for all by exactly one game unless both games hold it
-resting, place, rotation, life, death, ragdoll, drawn, command, equipment), per copy against its owner the
+resting, place, rotation, life, death, ragdoll, drawn, command, equipment, a held thing shown in one game and
+hidden in the other: "shown", records from 2026-11-18 on), per copy against its owner the
 lag, the place error at that lag, stutter, the share of frames with the owner's command, the animation's phase and
 the attacks armed with the owner, the owner's effects by key found in the copy's game, every enemy copy's blow on a
 Link while its owner had an attack armed (a shot, whose striking object is neither a body nor in the enemy's hand, is
