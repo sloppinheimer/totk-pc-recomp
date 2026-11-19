@@ -18,10 +18,13 @@
 # (tools\coop\ent_report.py) is printed at the end and kept in build\ent_report.txt.
 param([string]$Name1 = "Player 1", [string]$Name2 = "Player 2", [string]$Size = "1904x1071", [switch]$Fresh, [switch]$TwoPads,
       [switch]$ShareWorld, [switch]$FrozenSaves, [string]$Bench = "", [int]$Seconds = 0, [string]$Script1 = "", [string]$Script2 = "",
-      [string]$Shots = "", [string]$Expect = "", [string]$Spawn = "", [string]$Profile = "build\profile-v143")
+      [string]$Shots = "", [string]$Expect = "", [string]$Spawn = "", [string]$Profile = "build\profile-v143",
+      [string]$Env1 = "", [string]$Env2 = "")
 # -Profile build\profile-v143-camp: the play copies are made from that profile instead of the 1.4.3 one, and kept apart
 # from the usual ones (build\prof-play-camp-1 and -2 for that profile), so the usual copies and their saves are left as
 # they are. -Fresh and -FrozenSaves then act on those copies and that profile.
+# -Env1 / -Env2 "NAME=value;NAME=value": settings for game 1 / game 2 only (tools\coop\play_family.ps1 puts each Link at a
+# survey place by them); each name either one sets is cleared for the other.
 # -Spawn Enemy_Chuchu_Middle[@40]: game 1 makes that actor beside its Link at that world second (TOTK_COOP_TEST_SPAWN;
 # 40 when no time is given), for trying one enemy by hand; game 2 gets its copy through the sync.
 # -Expect hand1,hand2,bonds=2: what the scripted run is meant to do (a player takes an entity with Ultrahand; the bonds
@@ -119,6 +122,8 @@ foreach ($g in @(@{dir = $a; n = 1; name = $Name1; pad = '0'}, @{dir = $b; n = 2
     $spawnFile = Join-Path $root 'build\spawn_cmd.txt'
     if ($g.n -eq 1) { Remove-Item $spawnFile -ErrorAction SilentlyContinue; $env:TOTK_COOP_SPAWN_FILE = $spawnFile } else { Remove-Item Env:TOTK_COOP_SPAWN_FILE -ErrorAction SilentlyContinue }
     if ($Spawn -and $g.n -eq 1) { $env:TOTK_COOP_TEST_SPAWN = $(if ($Spawn -match '@') { $Spawn } else { "$Spawn@40" }) } else { Remove-Item Env:TOTK_COOP_TEST_SPAWN -ErrorAction SilentlyContinue }
+    foreach ($kv in @("$Env1;$Env2" -split ';' | Where-Object { $_ -match '=' })) { Remove-Item "Env:$(($kv -split '=', 2)[0])" -ErrorAction SilentlyContinue }
+    foreach ($kv in @($(if ($g.n -eq 1) { $Env1 } else { $Env2 }) -split ';' | Where-Object { $_ -match '=' })) { $nv = $kv -split '=', 2; Set-Item "Env:$($nv[0])" $nv[1] }
     $games += Start-NoConsole (Join-Path $g.dir 'totk.exe') '' $g.dir
     Start-Sleep 3
 }

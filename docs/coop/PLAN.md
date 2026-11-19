@@ -2334,6 +2334,11 @@ changed (below); not run again.
     so `-Seconds` is 160.
 - **Defaults:** no `TOTK_COOP_EN_*` set (any in the shell is removed), so the Bokoblin line runs on the layer and
   every other family on its replays. About 3.2 minutes a family, 23 families, about 75 minutes in all.
+- **By hand:** `tools/coop/play_family.ps1 -Family <f>` opens both games for the tester's own play at a family's place
+  (play_two.ps1 on the camp save, its saves given again each start; each Link put at its survey spot at world second
+  20; `TOTK_COOP_ELEM=1` and no `TOTK_COOP_EN_*`, the family's own survey setting only with `-SurveySettings`), prints
+  what to try there, and keeps the play's records in `build/sessions/<start time>` with both reports. The places are
+  the survey's own table, `tools/coop/survey_places.ps1`, which survey.ps1 reads too.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
