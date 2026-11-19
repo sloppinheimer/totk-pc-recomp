@@ -335,14 +335,18 @@ def travel_loads(S):
     travel, a test put or travel, a respawn) in which its line lists no enemy at all, up to TRAVEL_LOAD_S: its world is
     loading the place while its Link already stands there. Not a load to the game's own flag: in PLAN step 6.1's second
     west run A's Link stood at the camp two seconds before A listed any of its ten enemies, while B's listed them all,
-    and the checker took the ten for missing in A (the sync audit's sample said menu 1 for one of the seconds only)"""
+    and the checker took the ten for missing in A (the sync audit's sample said menu 1 for one of the seconds only).
+    Only a placed enemy (a placement hash, "p") ends it: in the fifth survey's Golem run A's first line at the place
+    listed only the Talus's four arms, which the spawn sync had made at the place B announced them, its own Talus not
+    loaded yet; the next line listed nothing and the one after the Talus, which the checker had taken for missing in A
+    for 2 s"""
     out, prev, since = set(), None, None
     for r in S:
         lk = r['links'][0] if r.get('links') else None
         if lk and prev and hdist(lk, prev) > TRAVEL_M:
             since = r['t']
         if since is not None:
-            if r.get('a') or r['t'] - since > TRAVEL_LOAD_S:
+            if any(a['id'].startswith('p') for a in r.get('a') or ()) or r['t'] - since > TRAVEL_LOAD_S:
                 since = None
             else:
                 out.add(int(r['t']))

@@ -272,7 +272,7 @@ static EnCell *map_touch(uint64_t actor) {
         atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0);
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
         atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0);   // (an earlier actor's: kept, a later enemy's Die would be cut short)
-        for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0;
+        for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0;
         m->node_said = 0;
         // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
         // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
@@ -280,7 +280,7 @@ static EnCell *map_touch(uint64_t actor) {
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
         m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, memset(m->show_arm, 0, sizeof m->show_arm);
-        m->show_lift = m->lift_end = 0, m->show_dp_seq = m->show_dp_sm = 0, m->dp_seen = m->dp_have = 0, atomic_store(&m->dp_word, 0);
+        m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
         atomic_store(&m->state, atomic_load(&en_active) ? EM_NEW : EM_OWN);

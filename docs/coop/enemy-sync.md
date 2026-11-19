@@ -112,8 +112,8 @@ Each frame the owner reads its enemy (`coop_enemy_copy.c en_copy_phase0`, pass 1
 the latest per enemy): place, rotation, velocity, life, death word, the animation slots (command hash, rate, the
 blend clocks), what each equipment slot holds, what is fused to it, whether it is drawn or put away and shown, the
 ragdoll state, the model's hidden mask and looks, the brain verb and target player, the battle-info words, the swift
-attack bit, the character controller's move state and velocity, its AI's last draw or put-away (`dp`: a sequence,
-the slot and the mode, taken only for a slot under 8 and mode 1 or 2), the Liftable's state (`lift`, 0x80 | [comps+0x300]
+attack bit, the character controller's move state and velocity, its AI's draws and put-aways (`dp`: a 16-bit word,
+two bits per equipment slot k: bit 2k turned at each one, bit 2k + 1 set when the last was a draw), the Liftable's state (`lift`, 0x80 | [comps+0x300]
 +0x34 when its +0x30 bit 0 is set, 0x80 | 0 when not, 0 with no Liftable; PLAN.md step 6.2), the attack layer bytes, the
 magic weather type, two AI memory bools. A Liftable state change is logged (`coop: en: lift: <name> <id> (run here)`),
 so a run shows every lift and throw in the game that made it. It is sent every frame while a player is within 40 m or the enemy moved, for 3 frames after a change,
@@ -148,7 +148,12 @@ Before each calc, `en_copy_precalc`:
   runs ahead, a loop's wrap writes a clock back across the clip), never below 0, never past a node's length, not a
   node that is not stepped (`TOTK_COOP_EN_TEST_SKIP=n` leaves them). A clip's attack events follow those node times,
   not the written clock (facts/enemies.md 5.3), so without it a copy that joined a clip late armed the clip's window
-  counted from its own start. A copy behind by more than half a unit is caught up by up
+  counted from its own start. A new play of the command a slot already has, the owner's clock falling more than 6
+  units under the same command (a clip's own run never lowers it: its controller clock runs on to 1e6), is played
+  again on the copy (the request's ignore_same 0), so the clip and its nodes start again with the owner's: written
+  back alone, the clock went to the start and the nodes stayed at the clip's end, and the Talus's repeated slams
+  armed the first pass only (the fifth survey). Not under hold, nor at a copy's first state
+  (`TOTK_COOP_EN_TEST_SKIP=p` leaves it). A copy behind by more than half a unit is caught up by up
   to 10 % of the rate; one ahead by more than half a unit has its next step cut so its clock lands half a unit ahead
   (the rate down to 0, never below), so an owner's clip that stands (hit-stop) holds the copy's too (research R34 4).
 - **Clip kept playing** (`clip_drive`, first in `en_copy_precalc`, PLAN.md step 3 part 7 and step 6.1). The calc
@@ -202,8 +207,11 @@ Before each calc, `en_copy_precalc`:
   compared for the bow (slot 3): its link holds the nocked arrow while the owner aims. Draw and sheathe follow the owner's AI by event (PLAN.md step 6.2): in the owner's game each
   call of main+0x4f59ec(equipment user, slot, 1 draw | 2 sheathe) from OneShotEquipmentUserRequestChangeState (the
   call returning to main+0x25260ac) on an enemy run here, not the sync's, raises a sequence (`en_dp_owner`, from the
-  hook at main+0x4f59ec), stated in STATE's `dp` with its slot and mode; the copy makes the same call once for each new
-  sequence (the first one it sees is only noted: it came before this game showed the enemy). Until step 6.2 this
+  hook at main+0x4f59ec), turns its slot's bits in STATE's `dp` word; the copy makes the same call once for each slot
+  whose bits changed, with the mode the draw bit says (the first word it sees is only noted: those came before this
+  game showed the enemy). Until the fifth survey the word held only the last call, a sequence with its slot and mode,
+  so of two in one frame the copy made one: the Lynel's new owner drew slots 0 and 4 at each take-over and the copy
+  drew slot 4 only. A draw and a put-away of one slot between two states the copy shows leave it with the last. Until step 6.2 this
   compared the state byte +0x4620 + slot, which holds only for a moment, and made none of the survey's replay
   families' draws. Not for a copy whose owner's actions the layer runs (`en_act_runs`): its own Drawn and Sheathed
   actions make the call, and the line "equip: step 5: ... left to the copy's own action" says so. The slot's shown byte follows the
@@ -506,7 +514,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_LOG_KEY=<key>` | every action line ("told to its copies", the copy's per-call and per-second lines) and blow line of the one enemy with that key (16 hex digits, as the logs print it), past their caps (`coop_enemy.c coop_enemy_log_all`) |
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
 | `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a), `f` the effects started by key and the held effects (B.17a, B.23a), `s` a slot's shown byte (B.34), `d` the draw and put-away (B.11) |
-| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline) |
+| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline) |
 | `TOTK_COOP_WALL_STAMP=1` | the frame stamp is the performance counter at phase 0, not paced by the game's step (coop_sess.c coop_sess_phase0) |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |
