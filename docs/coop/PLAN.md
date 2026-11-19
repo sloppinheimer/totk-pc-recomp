@@ -1217,7 +1217,8 @@ it would have fired, and leaves the only carriers. The order and what is done:
    The lead's run must still show none of those lines; one is a moment the copy's byte differed from its owner's,
    to be read. A check would need SensorHit +0x23 and bit 0 of +0x26 in the once-a-second actor line.
 1. **The layer on by default for the Bokoblins the camp proved** (`coop_enemy_act.c act_mode`, `act_default`). The
-   lead named F01 and F10 (research R3's families; the camp had no other Bokoblin family near a Link), with the rule
+   lead named F01 and F10 (research R3's families; no other Bokoblin family was a judged copy in the camp runs, though
+   a Middle and a Stalkoblin were near in some), with the rule
    that a form the camp never played stays off. Played means a copy the checker judged: role "c" in `check.jsonl` of
    play1 to play6 and the step 4a runs [read] has only `Enemy_Bokoblin_Junior`, `Enemy_Bokoblin_Guard_Junior` and
    `Enemy_Bokoblin_Dark`. So those three, exact names, every verb. Off, though in F01 or F10: Guard_Junior_Cliff (its
@@ -1234,6 +1235,11 @@ it would have fired, and leaves the only carriers. The order and what is done:
      show a difference is the whole checker: the "missing", "command", "armed" and "blow" lines of the three names.
    - The run must show, in both logs, "the first action of a Enemy_Bokoblin_..." for the three names it meets and for
      no other name (`step4a_run.ps1` checks both).
+   - It must run at the default: no `TOTK_COOP_EN_ACT*` in the shell that starts it, and no `coop_en_act` in a
+     `totk.ini` of its build folders (none in build/v143, v143b or the camp profile on 2026-11-18 [read]).
+   - Other scripts on the camp save now run with the layer on for the three names where they ran with it off:
+     `en_bench.ps1`, `run_pair.ps1`, `run_session.ps1`, `play_two.ps1` and the cases that use them. Their earlier
+     results were made with it off; none was changed or run here.
 2. **Removal 1: the node-armed attack queue (B.35a) for the three names** (`coop_enemy_act.c en_act_replaces`, letter
    `a`; `coop_enemy_arm.c en_arm_precalc` with queue -1). It was already left out while a copy ran an action; now
    always for those copies. F01 and F10 have no arm node [read: R3's q3_attack_arming_per_enemy.tsv, 0 instances, route
@@ -1249,7 +1255,7 @@ it would have fired, and leaves the only carriers. The order and what is done:
    `coop_enemy_fx.c en_fx_precalc` lets go of the stated emits of such a copy, logging each). The swift-attack bit
    (B.31), the magic weather (B.17b) and the pick-up (B.17c) share the file and stay: each is the only carrier. F01
    and F10 have no `OneShotXLinkSearchAndEmit` or `ExecuteXLinkSearchAndEmitAndFade` node [read: R19's node table,
-   every F01 and F10 row, shared modules included]; no "fx:" line in play1 to play6 or the step 4a runs, and every
+   every F01 and F10 row, shared modules included]; no "fx:" line in play1 to play6 or the two step 4a runs, and every
    `check.txt` says "0 effects and sounds by key" [read]. So, as for item 2, the gate changes nothing that was seen,
    and a "fx: step 5: ... not made here" line fails the lead's run. `TOTK_COOP_EN_KEEP=f` puts them back.
    - Kept off rather than kept on, though no check can show the action does the same: there is nothing for it to do,

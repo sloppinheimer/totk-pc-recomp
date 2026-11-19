@@ -673,6 +673,11 @@ native manager does (parameter list CommonEnemyBattleBGMBrainVerbs, loader main+
   reasons word (+0x26), switched by main+0x4e0edc (on, when the word was 0) and main+0x4f2384 (off, when it becomes 0).
   **read** Not read: the eat layer, the confused enemy's sensors, the all-sensor mask, the force-no-hit map
   [comps+0x258].
+- Bokoblin graph families F01 (Junior, Guard_Junior and its forms, Armor_Junior, NoSleep, Sniper) and F10 (Dark,
+  Senior, Armor_Dark, Armor_Senior): no node that makes the arm call (route: the animation only), and the attack-layer
+  nodes (OneShotSensorHitRequestChangeAtLayer and its reset) only in `Enemycommon.brain.confusionbattle`, a brain
+  graph. **read**, data: every F01 and F10 row of research enemy/gaps/R19's node table (shared modules included) and
+  R3's arming table. Which node sets the hit-receive reason bit for a Bokoblin: **open**.
 
 ### 7.3 The hit entry
 
@@ -1029,6 +1034,11 @@ OneShotXLinkSearchAndEmit (entry main+0x25aafec; the node map also names main+0x
 (ExecuteXLinkSearchAndEmitAndFade: enter main+0x24901b0, leave main+0x24902e0; a Yiga footsoldier's `Sign`,
 `Vehicle_Magic`) keeps two handles and is stopped by main+0x6e34e8(the pair, -1). **read**; **measured** 2026-11-17 (a
 Wizzrobe's `WeatherFlash`).
+The Bokoblin families F01, F05, F10, F11 and F56 have neither node; F20 (Stalkoblin) and F35 (its head) have one
+OneShotXLinkSearchAndEmit each, in a heavy interrupt (`BoneEnemyCommon.action.interruptsmash.module`,
+`BoneHeadEnemyCommon.action.interruptthrown.module`). **read**, data: research enemy/gaps/R19's node table. None was
+started in the camp plays: 0 effects by key in every `check.txt` of build/play1 to play6 and both step 4a runs
+(2026-11-18).
 
 ### 12.5 Blackboard memory and the magic weather
 

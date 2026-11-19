@@ -272,8 +272,10 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     for (int k = 0; k < FXQ; k++) {
         if (atomic_load_explicit(&fxq[k].cell, memory_order_relaxed) != cell) continue;
         if (replaced) {   // (none was expected: a run that logs this line had an emit by key the gate dropped)
+            // (one too old to be made, the age the code below makes one at, is let go of unsaid: the cell may have
+            // been another actor's when it was told, as the code below would have let it go of too)
             static _Atomic int said;
-            if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: fx: step 5: the copy %llx's owner's graph %s '%.47s', not made here: its family's copies run their owner's actions (TOTK_COOP_EN_KEEP=f makes it)", (unsigned long long)actor, fxq[k].mode == 2 ? "stopped the held" : fxq[k].mode ? "started the held" : "started", fxq[k].key);
+            if (frame - fxq[k].frame < (fxq[k].mode ? 600u : 60u) && atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: fx: step 5: the copy %llx's owner's graph %s '%.47s', not made here: its family's copies run their owner's actions (TOTK_COOP_EN_KEEP=f makes it)", (unsigned long long)actor, fxq[k].mode == 2 ? "stopped the held" : fxq[k].mode ? "started the held" : "started", fxq[k].key);
             atomic_store(&fxq[k].cell, 0);
             continue;
         }

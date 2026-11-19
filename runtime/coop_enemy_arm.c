@@ -177,8 +177,8 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
             uint32_t type = 0;
             memcpy(&type, armq[k].p + 4, 4);
             atomic_store(&armq[k].cell, 0);
-            static _Atomic int said;
-            if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: arm: step 5: the copy %llx's owner's graph armed an attack (type %u), not made here: its family's copies run their owner's actions (TOTK_COOP_EN_KEEP=a makes it)", (unsigned long long)actor, type);
+            static _Atomic int said;   // (one no longer told, which the code below would have let go of, unsaid)
+            if (frame - atomic_load(&armq[k].frame) <= ARM_FRAMES && atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: arm: step 5: the copy %llx's owner's graph armed an attack (type %u), not made here: its family's copies run their owner's actions (TOTK_COOP_EN_KEEP=a makes it)", (unsigned long long)actor, type);
             continue;
         }
         if (frame - atomic_load(&armq[k].frame) > ARM_FRAMES) { atomic_store(&armq[k].cell, 0); continue; }

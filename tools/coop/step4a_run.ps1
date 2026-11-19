@@ -100,6 +100,11 @@ if ($other -and -not $AllFamilies) { $ok = $false; $other | ForEach-Object { "  
 $dropped = @(Select-String -Path $logs.A, $logs.B -Pattern 'coop: en: (arm|fx): step 5: ' -ErrorAction SilentlyContinue)
 "  replays step 5 leaves out that had something to make: $($dropped.Count)"
 if ($dropped) { $ok = $false; $dropped | Select-Object -First 10 | ForEach-Object { "    $($_.Line.Trim())" } }
+# (PLAN step 5 item 0: a copy given its owner's attack layer or hit-receive bit. None in any camp run so far; each is a
+# moment the copy's own differed, to be read. Counted, not judged)
+$held = @(Select-String -Path $logs.A, $logs.B -Pattern "coop: en: arm: the copy \S+'s (attack layer|hit-receive sensors)" -ErrorAction SilentlyContinue)
+"  copies given their owner's attack layer or hit-receive bit: $($held.Count)"
+$held | Select-Object -First 5 | ForEach-Object { "    $($_.Line.Trim())" }
 $fatal = @(Select-String -Path $logs.A, $logs.B -Pattern 'FATAL' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 if ($fatal) { $ok = $false; $fatal | ForEach-Object { "  FATAL: $_" } }
 
