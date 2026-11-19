@@ -3055,6 +3055,35 @@ By this rule, on survey 7:
   put-aways found in the copy's game (95 % or more) with "OneShotEquipmentUserRequestChangeState's draw or put-away"
   refused under the action.
 
+**Survey 8's Bokoblin and Lizalfos findings (2026-11-19, on d3165751) [read: both records and logs, copied before
+survey 9].**
+- **Bokoblin "anim" x3 are no copy's.** The camp's Dark p01e285ef56523487 and Juniors p5cb495b6422fa7c4 and
+  p8e74ea9ed3be09ca, at the start spot, read "r" in both games' seconds' lines (resting, run by neither) from before
+  the puts, 93 m from both Links. A showed Squat standing at clock 3.593; B showed WaitBattleLODMgr_WaitAtCamp, its
+  clock moving 0 to 1 unit a second: each game's battle LOD manager parked its own actor with a clip of its own. There
+  is no copy, so no copy-side system overrode an owner's command, and badf885b's refusal (only under a copy's action)
+  cannot touch them. Not new: the same four camp enemies turned between Squat and WaitAtCamp in each game at its own
+  moment in survey 4's Bokoblin record (its seconds' lines; its one anim finding was another Junior's Turn), and gave
+  42 such lines in 17 kept records of other families' runs (the start spot is every run's); they count only in the
+  Bokoblin run, the place whose names they are. R30 2 (step 3) already holds a resting enemy both games' own.
+  **Changed (check.py):** an enemy no game runs whose clip stands in both games since the second before (its clock
+  moving under a tenth of the clip rate) is not compared for its command. Judged again on the 51 kept records, only
+  those lines go.
+- **Lizalfos "owner": the design's wait for a maker's claim.** B's own spawner made an Ice Lizalfos at run time 120 m
+  off (r000000000c4705f0, "spawn sync: ... made here ... sent to the others", 95600.59); A made one for it by the spawn
+  sync (95600.77) and held it new ("n") while it waited for B's claim (coop_enemy.c cell_resolve, up to 5 s, B.37). B
+  claimed nothing, as B did not run it either, and both then listed it resting. **Changed (check.py):** a run-time
+  enemy new in a game within RT_WAIT_S (5 s) of its first line there is not counted for its roles. On the kept records
+  that drops this one and a Bee_Swarm's in another, nothing else.
+- **Lizalfos "equip": a real fault of the spawn sync, not fixed.** A's Ice Lizalfos held nothing in slot 0 for 98 s
+  while B's held Weapon_Sword_105. The spawn sync makes the other game's actor by its name alone (coop_spawn_sync.c
+  spawn_make, coop_request_create), so it carries none of what the maker's spawner gave it [guess: B's spawner chose the
+  sword; A's create by name gave none]. While neither game runs it, nothing gives it one. When a game claims it, its
+  copy takes the owner's held things: claimed by B, A's copy is given the sword; claimed by A, B's copy lets go of its
+  sword and the Lizalfos fights unarmed in both. Follow-up: the SPAWN message states the maker's held things by slot,
+  and the game that makes the actor for it gives them at the make, by the equipment create the copy uses
+  (coop_enemy_copy.c), or the maker claims its run-time enemies whatever their distance until another game runs them.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

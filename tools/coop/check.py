@@ -109,6 +109,7 @@ DP_GONE_S = 1.5   # a put-away whose slot reads empty within this long after, in
 CARRY_S = 0.1   # a copy's armed frames this soon after an armed frame left out for a stand belong to that window
 TAKE_S = 1.0    # a new owner's put-away this soon after its logged take-over (stamped by the owned "pos" line before it)
 APPEAR_S = (1.05, 0.5)   # a draw or put-away from this long before to this long after a game's first second's line
+RT_WAIT_S = 5            # a run-time enemy the spawn sync made waits this long for its maker's claim (coop_enemy.c cell_resolve)
 UNKEYED_S = 3            # an actor listed by its address is not counted unpaired in its first seconds: the spawn sync's key comes then
 # of the enemy (every enemy within 120 m) is its own at the actor's load, not judged (PLAN step 6.1): the second's
 # line comes up to a second after the actor appears, and an enemy that walks in is first listed 120 m off, too far for
@@ -382,6 +383,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
         return all(x.get('v', 1) >= 2 for x in snap)
     compared = 0
     prev, prev_s = [{}, {}], None
+    first_in = [{}, {}]   # per game: the second each actor is first listed
     for s in secs:
         if start is None or s < start:
             continue
@@ -392,6 +394,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 if a['id'] in acts[k]:
                     seen[('dup', a['id'])].append((s, f"two in {'AB'[k]}"))
                 acts[k][a['id']] = a
+                first_in[k].setdefault(a['id'], s)
         own_link = [sn['links'][0] if sn['links'] else None for sn in snap]
         for k in (0, 1):
             for i, a in acts[k].items():
@@ -430,9 +433,16 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 continue
             compared += 1
             roles = a['r'] + b['r']
+            # (an enemy made at run time, "r" key, new ("n") in a game within RT_WAIT_S of its first line there: the spawn
+            # sync made it for its maker's game, and it waits that long for the maker's claim before it is this game's
+            # (coop_enemy.c cell_resolve, B.37). In the eighth survey's Lizalfos run B's own spawner made an Ice Lizalfos
+            # 120 m off, A made it by the spawn sync and held it new 2 s, and B, which did not run it either, claimed
+            # nothing; then both listed it resting [read: both records and logs]. Counted once the wait is over)
+            def maker_wait(i, a, b, s):
+                return i.startswith('r') and any(x['r'] == 'n' and s - first_in[k].get(i, s) < RT_WAIT_S for k, x in ((0, a), (1, b)))
             if not newrec(snap) and roles == 'll':
                 rest_old.append((i, s))   # (an older record: resting or both running it unsynced, not told apart)
-            elif roles.count('o') != 1 and roles != 'rr':
+            elif roles.count('o') != 1 and roles != 'rr' and not maker_wait(i, a, b, s):
                 seen[('owner', i)].append((s, f"roles A {a['r']} B {b['r']}"))
             # (The checks below hold for every pair, an owner or not. With no owner ("rr", resting in both; "rl", one game
             # running it unsynced) neither game's place, rotation, command or holding is the reference, but both are
@@ -495,9 +505,22 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
             if a['hide'] != b['hide'] or (a['vis'] != b['vis'] and near_both):
                 seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
+            # (an enemy no game runs, "rr", whose clip stands in both games, its clock moving under a tenth of the clip
+            # rate since the second before in each: each game's battle LOD manager parked it with a clip of its own, and
+            # the sync, which runs only what a game runs, carries nothing of it (R30 2, PLAN.md step 3). In the eighth
+            # survey's Bokoblin run the camp's three Juniors at the start spot, 93 m from both Links before the puts and
+            # run by neither game, stood in A at Squat 3.593 and in B at WaitBattleLODMgr_WaitAtCamp, its clock moving
+            # 0 to 1 unit a second; the fourth survey's run had them turn from one to the other in each game at its own
+            # moment, the third and sixth matched [read: those records]. Its command is not compared then)
+            pa, pb = (prev[0].get(i), prev[1].get(i)) if prev_s == s - 1 else (None, None)
+            def parked(cur, pr, k):
+                return (pr is not None and k < len(cur['anim']) and k < len(pr['anim']) and cur['anim'][k][0] == pr['anim'][k][0]
+                        and abs(cur['anim'][k][1] - pr['anim'][k][1]) < clip_rate / 10)
             for k in range(max(len(a['anim']), len(b['anim']))):
                 x = a['anim'][k][0] if k < len(a['anim']) else ''
                 y = b['anim'][k][0] if k < len(b['anim']) else ''
+                if roles == 'rr' and parked(a, pa, k) and parked(b, pb, k):
+                    continue
                 # (each game samples on its own first frame of the second and the copy plays its owner's commands
                 # about 70 ms late, so a command begun within that delay on either side is one the other game may not
                 # have reached yet: that second is not judged; research R34 2)
