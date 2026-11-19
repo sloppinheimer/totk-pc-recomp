@@ -981,7 +981,25 @@ The tester's replay (2026-11-18, 95dec742, `build/play4`: the camp save, the lay
 two seconds in 909 actor-seconds), the audit finds no mismatches, and no game hit a FATAL. Five Earthwakes (A 3, B 2),
 each with its glow set on the other game's stand-in; A shot four Farosh-horn arrows, two shock domes formed in A
 (made in each game, not sent; the tester saw none stay up, and no report checks an unsent effect's end), and B's copies of those arrows went off and made their own fields; A paused
-13 times. **Step 4a is done, and with it step 4.**
+13 times.
+
+Not done yet: the tester then added that at a pause "the enemies froze for a moment but recovered after a few
+seconds", which neither report shows. From B's log, A's enemies stood in B until B took them over:
+- B logs "player 1 is paused" about 1 s after A's world stands (the PAUSED heartbeat, `en_world_stands`), and took
+  most enemies 0.4 to 1.0 s after that line: about 2 s frozen.
+- The Dark Bokoblin was taken 3.3 and 3.7 s after the line (guess: item 7's ragdoll hold, up to 3 s more): about
+  4.5 s frozen.
+- On A's shorter pauses nobody took them, and they stood until A ran again.
+
+8. **Enemies frozen in the other game while their owner pauses.** The checker compares a copy with its owner, so an
+   owner standing in its menu and its copy standing with it agree. To do:
+   - the reports' reach: the checker says when a copy stood in a running game for more than 1 s because its owner's
+     game stood, by enemy and time;
+   - the hand-over: the game whose world stands offers its enemies as soon as it stands, not after the heartbeat's
+     second and the half second more, and whether item 7's ragdoll hold applies when the game that holds it is the
+     one that stands (its ragdoll does not move on) is read again;
+   - Done when a scripted pause in the camp shows the copies taken within the limit the reading sets, and the
+     checker's new line reports a longer one.
 
 ### 5. Take out what the actions replace
 
