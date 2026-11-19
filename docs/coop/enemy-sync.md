@@ -153,7 +153,10 @@ Before each calc, `en_copy_precalc`:
   again on the copy (the request's ignore_same 0), so the clip and its nodes start again with the owner's: written
   back alone, the clock went to the start and the nodes stayed at the clip's end, and the Talus's repeated slams
   armed the first pass only (the fifth survey). Not under hold, nor at a copy's first state
-  (`TOTK_COOP_EN_TEST_SKIP=p` leaves it). A copy behind by more than half a unit is caught up by up
+  (`TOTK_COOP_EN_TEST_SKIP=p` leaves it). A slot 1 or above that its owner stated empty in two shown states running
+  is removed on the copy by the game's slot removal (main+0x2934934, as the AI's node calls it): an AI node empties a
+  partial slot, and the copy, which runs no AI, played the constructs' `Mat_EyeOff` on for 20 s and more
+  (`TOTK_COOP_EN_TEST_SKIP=e` leaves it). A copy behind by more than half a unit is caught up by up
   to 10 % of the rate; one ahead by more than half a unit has its next step cut so its clock lands half a unit ahead
   (the rate down to 0, never below), so an owner's clip that stands (hit-stop) holds the copy's too (research R34 4).
 - **Clip kept playing** (`clip_drive`, first in `en_copy_precalc`, PLAN.md step 3 part 7 and step 6.1). The calc
@@ -514,7 +517,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_LOG_KEY=<key>` | every action line ("told to its copies", the copy's per-call and per-second lines) and blow line of the one enemy with that key (16 hex digits, as the logs print it), past their caps (`coop_enemy.c coop_enemy_log_all`) |
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
 | `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a), `f` the effects started by key and the held effects (B.17a, B.23a), `s` a slot's shown byte (B.34), `d` the draw and put-away (B.11) |
-| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline) |
+| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `e` a slot its owner emptied removed, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline) |
 | `TOTK_COOP_WALL_STAMP=1` | the frame stamp is the performance counter at phase 0, not paced by the game's step (coop_sess.c coop_sess_phase0) |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |

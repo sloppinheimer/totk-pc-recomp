@@ -2333,7 +2333,7 @@ changed (below); not run again.
     left B 6 to 9 s with what it took: the Bone Moblin's six findings below. The run needs about 125 s of A's clock,
     so `-Seconds` is 160.
 - **Defaults:** no `TOTK_COOP_EN_*` set (any in the shell is removed), so the Bokoblin line runs on the layer and
-  every other family on its replays. About 3.2 minutes a family, 25 families, about 81 minutes in all.
+  every other family on its replays. About 3.2 minutes a family, 24 families, about 78 minutes in all.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
@@ -2374,8 +2374,8 @@ changed (below); not run again.
 | Giant (Hinox) | E-3 -742 187 -1263 | a Junior | |
 | Golem (Talus) | J-2 4063 256 -2973 | a Junior | its arms and weak points listed, not counted |
 | Golem_Fort | `cliff`, -110 145 798 | Golem_Fort_A | woke and was judged in 6.1 |
-| Golem_Little (Pebblit) | B-3 -3643 292 -1121 | four | B put 3 m beside A |
-| Sandworm (Molduga) | A-7 -4797 133 2800 | one, on a rail | desert heat by day |
+| Golem_Little (Pebblit) | B-3 -3643 292 -1121 | four | both Links on the Pebblits' +z side, off the -z drop |
+| Sandworm (Molduga) | A-7 -4797 133 2800 | one, on a rail | desert heat by day; B put 2.5 m beside A |
 | LikeLike | I-7 3222 161 2640 | two Plane, 26 m apart | A 2.5 m in front of one; standing |
 | Zombie (Gibdo) | B-7 -3544 108 2655, by a Gibdo nest | three Juniors, no Presence | desert heat by day |
 | Zombie_Boss (Moth Gibdo) | the cave Cave_GerudoDesert_0044, -2495 70 3724 | two | a cave put [unproven]; a Bubbulfrog, Chuchus, Keese and Pebblits in the cave |
@@ -2383,11 +2383,10 @@ changed (below); not run again.
 | Chuchu | Great Sky Island 694 1593 1448 | two Ice_Junior | |
 | Keese | F-2 728 290 -2315, the Lost Woods | three AllDay | |
 | Wizzrobe | D-4 -1558 128 -529 | an Electric | |
-| Treant (Evermean) | H-7 2368 335 2664 | three Dummies | |
+| Treant (Evermean) | H-7 2368 335 2664 | three Dummies | both Links on the +x side, off the west slope |
 | Toby (Aerocuda) | H-6 2738 224 1193 | one | |
-| Zonau_Robot | G-7 1984 299 2502 | two Middles | B put where A stood in the third run, off the -z edge |
+| Zonau_Robot | G-7 1984 299 2502 | two Middles | both Links 10 to 12 m +x of them, off the -x and -z edges |
 | Zonau_Golem | Great Sky Island 816 1670 1456 | two Juniors | |
-| CaveMaster (Bubbulfrog) | the cave Cave_GerudoDesert_0044, -2513 89 3724 | a Senior | the Moth Gibdos' cave; ground 80 to 95 m near |
 
 **After the first run (2026-11-19, on bf7ae5cb; harness only, not run again):**
 
@@ -2574,6 +2573,48 @@ Keese appeared in neither game a third time, and Assassin was dropped after it.
 - **Needs a rebuild of both exes** (the runtime's `coop_enemy.h`, `coop_enemy.c`, `coop_enemy_copy.c`; no hook-list
   change). The next Lynel and Golem runs are the test.
 
+**After the fifth run, the rest (on b5b7b8a3; the records read and judged again, not run again):**
+
+- **A Link fell** [read: the Links' tracks and the blows on them]:
+  - **Golem_Little (B)**: a Pebblit's blow at B's 25.6 s struck B's Link off the -z drop beside its put, and it fell
+    112 m. Both puts sat at the drop's edge (the records' ground ends at z -1124). Both Links are now put on the
+    Pebblits' +z side, 16 to 20 m from the drop: A where a Pebblit and A's Link stood in that run, B by the placed
+    objects at -3643 295 -1105 [guess: the ground beyond -1102 is not read].
+  - **Treant (A)**: blows pushed A's Link 30 m west over 80 s, and it slid off the slope by the cliff wall at 2358
+    2648 and fell 58 m. Both Links are now put on the flat's +x side, where an Evermean walked in the first run (y
+    334.4 to 334.5), so the blows push them away from the slope [guess: that they push them east].
+  - **Zonau_Robot (A and B)**: both Links were put on the constructs' -x side, and their blows pushed both off the -x
+    edge near x 1974 (A at its 79 s, B at its 42 s; 155 m down). Both are now put 10 to 12 m +x of the constructs, by
+    the placed objects at 1994 to 2003 [guess: the +x edge is not read, and no record shows a Link there].
+  - B's walk (the stick at its 60 s) is left as it is: no fall came from it.
+- **Sandworm, neither pause** [read]: at each pause the pausing game did not run the Molduga. Its jumps threw both
+  Links on arrival and later (B 25 m at its 67 to 79 s), they stood 30 to 90 m apart, and the hand-over gave the
+  Molduga to the nearer Link four times (at A's 48 s, B's 67 and 97 s and A's 102 s). B is now put 2.5 m beside A,
+  which no hand-over by distance separates (it needs 6 m nearer) [guess: a jump that throws them apart still parts
+  them]. Not taken: running this family with `TOTK_COOP_EN_HANDOVER=0`, which would leave the defaults.
+- **CaveMaster: no judged copy** [read]: neither game ever made the Bubbulfrog. There is no record line for it within
+  120 m of either Link and no owner line in either log, and the same run's Zombie_Boss fight, its Links on the cave
+  floor 17 m from it, shows none either. A's Link stood at 89.1 m, the placement's own height, for the whole run while
+  B's dropped to the cave floor at 63 [guess: A was put in the ceiling's rock]. Left out (below).
+- **Chuchu: drawn x3** [read]: three Ice Chuchus 60 m off rested in both games (`r` in both) and read the actor's
+  drawn bit (+0x444 bit 23) 0 in A and 1 in B. Both games turn that bit on and off themselves on the enemies they
+  run (the hide lines of both logs), and the sync neither states nor writes it. `check.py` no longer compares the bit
+  for an enemy that rests in both games; the hidden mask is still compared. Judged again, the three remain for 9 s
+  instead of 108: the seconds when a copy in A of B's enemy read 0 against its owner's 1 [guess: it is that game's
+  own draw or LOD state; its writer is not read]. Not changed for an owner and its copy until the bit is read.
+- **The audits** (the object sync, not the enemy sync; follow-ups):
+  - Chuchu: a flamethrower (`SpObj_FlameThrower_A_01`) that A's game moved 4 m at 35 s, with B's copy 6.4 m from it.
+  - Wizzrobe: B's `Item_Fruit_I`, with A's copy 3.6 m from it for 108 s.
+  - Zonau_Golem: the sharp rock 4.4 m up in A, as in the third run.
+- **Zonau_Golem: anim x2** [read]: as in the third run, and now the cause in full. The owner's AI emptied slot 4
+  (the eye's material) within a second of `Mat_EyeOff`, and its copy played `Mat_EyeOff` on to clock 1166, also
+  after that game took the enemy over, since `slots_apply` skips a slot its owner states empty. Fix (written and
+  syntax-checked, not built): a copy's slot 1 or above that its owner stated empty in two shown states running is
+  removed by the game's own call, main+0x2934934(s0 blend 1.0, x0 the animation player, w1 the slot, w2 1), as the AI
+  node at main+0x24dfb84 calls it [read in Ghidra] (`TOTK_COOP_EN_TEST_SKIP=e` leaves it). Its draws x1 was the one
+  draw a frame that 26375dff's word fixed; not run since.
+- **Needs a rebuild of both exes** (`coop_enemy_copy.c`); the harness and check.py changes need none.
+
 Left out of this pass:
 
 - **No reachable placement:**
@@ -2586,6 +2627,9 @@ Left out of this pass:
     wait on a disguise flag, the nine at E-6 are the Tribune event's (first run), the B-6 gatekeepers never appeared
     (second run), and the rest stand with an `Npc_Assassin` and an event.
   - `Bee_Swarm`: none on the surface or the sky islands.
+  - `CaveMaster` (Bubbulfrog): at Cave_GerudoDesert_0044 it was made in neither game in the fifth run, nor in that
+    run's Zombie_Boss fight 17 m from it [guess: the camp save has it defeated, as a Bubbulfrog does not come back;
+    its flag not read]; on the surface place I-4, A fell 582 m into the Depths (second run).
 - **No fight the survey can judge:**
   - `Drake` (Gleeok): at D-6 it stood in `Wait` on its spot in all three runs and shot from there; its flight never
     started, and what starts it is not read.
