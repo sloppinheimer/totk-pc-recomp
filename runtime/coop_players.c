@@ -1656,6 +1656,13 @@ static int report_arrows(Cpu *c, uint64_t me, CoopObj *out) {
     }
     return n;
 }
+// The arrow (its number, as "my arrow N is fused with" gives it) that actor a is the fused material of, of this Link's
+// arrows; 0 none. coop_life.c logs how such a material ends here (coop_life_hook, the fused material's end).
+int coop_my_arrow_fuse(uint64_t a, char *name, size_t n) {
+    for (int i = 0; a && i < 32; i++)
+        if (my_arrows[i].actor == a && my_arrows[i].mine && my_arrows[i].fused_to) { snprintf(name, n, "%s", my_arrows[i].name); return my_arrows[i].fused_to; }
+    return 0;
+}
 static int key_missing(uint32_t id);
 static void arrow_copies(Cpu *c, Slot *s) {
     for (int k = 0; k < COOP_OBJS; k++) {   // copies whose arrow is gone
@@ -1686,6 +1693,12 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // A shot arrow's fused material that goes in its owner's game went off where the arrow hit (a bomb flower's
         // blast; the tester's list: all arrow effects): its copy here is set off the same way, its life taken and its
         // own update let run, instead of being deleted. (A nocked one goes when the bow is put away: deleted.)
+        // A material with no life component is not set off by this: Farosh's horn (Item_Enemy_213) has none (its pack
+        // has no life parameter, a DeathParam of Item_Enemy_ExpandChemical), and in the fourth step 4a runs each of its
+        // copies in A logged "life -1" and "had not gone off 180 ticks after it was set off", and A logged no field
+        // of its own waking, while B's horn fields (ExpandItemEnemyElectricField) did. How the owner's game ends such a material (which
+        // death or delete, with which cause) is not read; coop_life.c logs it in the owner's game ("the fused material
+        // of my arrow"), for the replay here.
         if (s->mir[k].state == 3 && s->mir[k].actor && (s->mir[k].flags & COOP_OBJ_FUSED) && !(s->mir[k].flags & COOP_OBJ_LOCAL) &&
             !s->mir[k].blowing && copy_alive(s, k)) {
             int coop_life_of(uint64_t a);
@@ -1705,8 +1718,9 @@ static void arrow_copies(Cpu *c, Slot *s) {
             int life = coop_life_of(s->mir[k].actor);
             coop_set_life(s->mir[k].actor, 0);
             static int said;
-            if (said++ < 20) rt_log("coop: slot %d: %.2f s: the fused %s (%u) went off in its owner's game: set off here (life %d, at %.2f %.2f %.2f; wall %llu ms)",
-                                    (int)(s - slots), frame_step_world_us() / 1e6, s->mir[k].name, s->mir[k].id, life, s->mir[k].pos[0],
+            if (said++ < 20) rt_log("coop: slot %d: %.2f s: the fused %s (%u) went off in its owner's game: set off here (life %d%s, at %.2f %.2f %.2f; wall %llu ms)",
+                                    (int)(s - slots), frame_step_world_us() / 1e6, s->mir[k].name, s->mir[k].id, life,
+                                    life < 0 ? ": no life component, so taking it sets nothing off" : "", s->mir[k].pos[0],
                                     s->mir[k].pos[1], s->mir[k].pos[2], (unsigned long long)(plat_now_ns() / 1000000));
             continue;
         }

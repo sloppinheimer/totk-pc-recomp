@@ -227,9 +227,27 @@ static void foe_end_log(Cpu *c, uint64_t off) {
            (unsigned long long)lr[2], (unsigned long long)lr[3]);
 }
 
+// How this Link's arrow's fused material ends here (a death or a delete, its kind or reason x1, x2, and the caller
+// chain): what a copy of it in another game must be given to go off as it did. Farosh's horn has no life, so the copy's
+// set-off by life does nothing (coop_players.c arrow_copies). The first 40.
+static void fuse_end_log(Cpu *c, uint64_t off) {
+    static _Atomic int said;
+    int coop_my_arrow_fuse(uint64_t a, char *name, size_t n);   // coop_players.c
+    uint64_t a = off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
+    char nm[48] = "";
+    int arrow = a > 0x10000 ? coop_my_arrow_fuse(a, nm, sizeof nm) : 0;
+    if (!arrow || atomic_fetch_add(&said, 1) >= 40) return;
+    uint64_t lr[4];
+    lr_chain(c, lr);
+    rt_log("coop: arrow: the fused material of my arrow %d, %s (%llx), ends here: %s main+%#llx x1 %llu x2 %llu at %.2f s, from main+%#llx <- %#llx <- %#llx <- %#llx",
+           arrow, nm, (unsigned long long)a, off == DELETE_REQUEST ? "delete" : off == DELETE_DEFER ? "delete (deferred)" : off == DEATH_REQUEST ? "death" : "death (component)",
+           (unsigned long long)off, (unsigned long long)c->x[1], (unsigned long long)c->x[2], frame_step_world_us() / 1e6, (unsigned long long)lr[0],
+           (unsigned long long)lr[1], (unsigned long long)lr[2], (unsigned long long)lr[3]);
+}
+
 int coop_life_hook(Cpu *c, uint64_t addr) {
     uint64_t off = addr - MOD_MAIN_BASE;
-    if (off == DELETE_REQUEST || off == DELETE_DEFER || off == DEATH_REQUEST || off == DEATH_COMPONENT) foe_end_log(c, off);
+    if (off == DELETE_REQUEST || off == DELETE_DEFER || off == DEATH_REQUEST || off == DEATH_COMPONENT) foe_end_log(c, off), fuse_end_log(c, off);
     // A death asked by a copy's action: refused, answered "started" (coop_enemy_act.c; the copy's own comes from its owner's)
     if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && tl_act_actor && en_act_refuse(c, off)) return 1;
     // The enemy TOTK_COOP_TEST_SPAWN made is kept from its own AI's far delete: on the Great Sky Island platform its

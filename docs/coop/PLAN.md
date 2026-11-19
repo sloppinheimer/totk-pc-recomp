@@ -888,9 +888,8 @@ The third runs (2026-11-18, e6396a82):
   swing begun then armed 1 s after its owner's and struck B's Link. The blow judgement now leaves such a blow out as
   the arming judgement does, and lists it (open risks, "A copy's clip across its game's stand"). That late swing is
   a defect a player sees; only the check stops counting it.
-- Not looked into, a follow-up: in A, each copy of B's horn was set off with "life -1" and "had not gone off 180
-  ticks after it was set off". So A's copy has no life to take and never goes off (`coop_players.c`, the fused
-  material's set-off), and A likely showed no electric field where B's arrow struck. No picture covers it.
+- Not looked into then: in A, each copy of B's horn was set off with "life -1" and "had not gone off 180 ticks after
+  it was set off" (read in the fourth runs, below).
 
 The fourth runs (2026-11-18, afb16691):
 - The plain run: every case ok, the travel held both ways, and the audit shows no mismatch. The dome was not judged
@@ -925,6 +924,18 @@ The fourth runs (2026-11-18, afb16691):
   - State 1 a second on means not made yet; 2, made and not equipped; 0 or 3 with the slot empty, finished with
     nothing equipped.
   - A pick message that finds nothing here to delete is now logged (`coop_enemy_fx.c`).
+- B's horn arrows show no electric field in A. Read:
+  - A copy of a fused material is set off by taking its life (`coop_players.c` arrow_copies), which works for a Bomb
+    Flower. Farosh's horn has no life component: its pack has no life parameter, and a DeathParam of
+    Item_Enemy_ExpandChemical. So taking it sets nothing off. In A all six copies logged "life -1" and "had not gone
+    off 180 ticks after", and A logged no field of its own waking, while B's ExpandItemEnemyElectricField fields woke.
+  - The fields are not sent ("each game makes its own or none"), so A shows none.
+  - Not read: how the owner's game ends the horn (which death or delete, with which cause). The death reasons are an
+    enum (LifeDepleted_Electric, Unequiped_ExternalRequest and more, strings from main+0x366f9c2), and the horn's procedure
+    table was not found as a file.
+  - Not fixed. The owner's game now logs how its arrow's fused material ends ("the fused material of my arrow N ...
+    ends here": death or delete, x1, x2, the callers; `coop_life.c` fuse_end_log). The set-off line says when the
+    copy has no life. The next run gives the cause to replay on the copy.
 
 ### 5. Take out what the actions replace
 
