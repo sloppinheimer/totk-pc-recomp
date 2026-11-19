@@ -161,10 +161,11 @@ Before each calc, `en_copy_precalc`:
   +0x178, vector +0x1a0) is copied into the held body's Liftable (+0x120 to +0x168; mode +0x12c, throw kind +0x130) by
   the start of the Liftable state that follows a bound one (main+0x1ce015c), in the held body's own calc; what ends the
   bound state on a fall request is still not read.
-- **No lift of a copy** (`en_copy_hook`, PLAN.md step 6.2). The lift check main+0x1ba6dec(lifter, &body, reference,
-  by purpose), which every lift entry makes first, answers false when the body is an enemy that is a copy here,
-  whoever the lifter is; the entry then writes nothing, as for a body that cannot be lifted. Logged
-  (`coop: en: lift: the lift of the copy ... refused`). The body's owner's game never lifted it: in step 6.2's
+- **No lift of a copy, and none by a copy** (`en_copy_hook`, PLAN.md step 6.2). The lift check main+0x1ba6dec(lifter,
+  &body, reference, by purpose), which every lift entry makes first, answers false when the body is an enemy that is a
+  copy here, whoever the lifter is, and when the lifter ([lifter+0x18]) is a copy here; the entry then writes nothing,
+  as for a body that cannot be lifted. Logged
+  (`coop: en: lift: the lift of ... refused`). The body's owner's game never lifted it: in step 6.2's
   plateau run a Moblin game B ran lifted B's copy of a Middle game A ran, held it 15 m off its owner's place and threw
   it. A lift with lifter and body run in one game is left to the game; the other game sees the body only by its
   owner's states.

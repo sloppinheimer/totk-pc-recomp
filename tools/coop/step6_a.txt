@@ -13,6 +13,7 @@
 #         STAND_OFFER_MS); B takes them back. Both pauses come before either Link strikes: in the second run the two
 #         Links had killed most of the camp's Juniors by B's pause at its 58 s, and B ran none to offer
 #   42    Y tapped every 0.8 s for 18 s: blows at whatever stands in front
+#   (about 43 to 46: B's second pause, its 40 s: B offers what it took at this game's pause, and this game takes it)
 # Not yet run in this order, so unverified: that the put lands on the ground (the place's y is read from the placed
 # enemies' own, step6_run.ps1), that each game runs enemies when it pauses, and that this Link lives through the run.
 # The log and the pictures show each, and step6_run.ps1 names a case whose line is missing.

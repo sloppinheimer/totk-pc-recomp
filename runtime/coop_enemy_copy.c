@@ -701,16 +701,22 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         // anything, as when the body cannot be lifted [read]. The body (*x1, read by the check and never written by
         // it) belongs to its owner's game, which never lifted it: in step 6.2's plateau run game B's own Moblin lifted
         // its copy of a Middle game A ran, held it 6 m up and 15 m off its owner's place for 4 s and threw it, while
-        // A's Middle stood on the ground [seen]. A lift within one game, both run there, is left to the game.
-        uint64_t body = c->x[1] > 0x10000 ? coop_rd_ptr(c->x[1]) : 0;
-        EnCell *mb = body > 0x10000 ? en_cell_of(body) : NULL;
-        if (!mb || atomic_load_explicit(&mb->state, memory_order_relaxed) != EM_COPY) return 0;
+        // A's Middle stood on the ground [seen]. Nor does a lifter that is a copy here lift anything: its lift is its
+        // owner's (in step 6.2's seniors run B's copy of a Moriblin_Senior reached the check seven times through the
+        // setup by key, main+0x1ba6bb4, from main+0x1ba6cc0 [seen]). A lift within one game, both run there, is left to
+        // the game. (The lifter's actor: [lifter+0x18], research enemy/gaps/R20-lifter-state.)
+        uint64_t body = c->x[1] > 0x10000 ? coop_rd_ptr(c->x[1]) : 0, la = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x18) : 0;
+        EnCell *mb = body > 0x10000 ? en_cell_of(body) : NULL, *ml = la > 0x10000 ? en_cell_of(la) : NULL;
+        int body_copy = mb && atomic_load_explicit(&mb->state, memory_order_relaxed) == EM_COPY;
+        int lifter_copy = ml && atomic_load_explicit(&ml->state, memory_order_relaxed) == EM_COPY;
+        if (!body_copy && !lifter_copy) return 0;
         static _Atomic int said;
         char bn[48], ln[48];
-        uint64_t la = coop_rd_ptr(c->x[0] + 0x18);
         if (atomic_fetch_add(&said, 1) < 40)
-            rt_log("coop: en: lift: the lift of the copy %s %llx by %s %llx refused (its owner's game runs the body), from main+%#llx",
-                   coop_actor_name(body, bn, sizeof bn), (unsigned long long)body, la > 0x10000 ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la,
+            rt_log("coop: en: lift: the lift of %s%s %llx by %s%s %llx refused (%s), from main+%#llx",
+                   body_copy ? "the copy " : "", body > 0x10000 ? coop_actor_name(body, bn, sizeof bn) : "?", (unsigned long long)body,
+                   lifter_copy ? "the copy " : "", la > 0x10000 ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la,
+                   body_copy ? "its owner's game runs the body" : "the lifter's owner's game lifts",
                    (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
         c->x[0] = 0;
         return 1;

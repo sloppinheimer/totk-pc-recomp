@@ -244,6 +244,13 @@ From the node censuses of research enemy/gaps/G1 and R22 (**read**, data):
 - "In a fight" is the verb's Battle attribute (table at BSA+0x16a0 + verb*0x10 + 8), not verb 0xc alone: about 12 verbs
   are battle verbs. **read** A verb's Sleep attribute is byte +0xb bit 0 of the same row (research enemy/gaps/R4).
 
+- Action verbs (an action slot's request, the "verb N" of the action layer's lines, coop_enemy_act.c) are another
+  table: names in id order from main+0x3636224 ("None" 0, "Walk" 1, ...), the ids checked against the known 40 Wait,
+  108 Appear, 131 JumpAttack and 145 OrderAttack. Among them: 22 Turn, 42 PreLift, 43 Lift, 44 Carry, 45
+  PutCarriedObject, 46 Throw, 47 ThrowWeapon, 55 PickUp, 57 Drawn, 58 Sheathed, 59 UseBow, 129 BasicAttack, 130
+  LargeAttack, 136 ChargeAttack, 138 RangedAttack, 141 ThrustAttack. **read** (the strings, 2026-11-19, PLAN.md step
+  6.2)
+
 ### 3.2 requestBrainVerb
 
 main+0xad9844(BSA, verb, force, caller), 65 call sites. The same verb only clears the queued one; a different verb is

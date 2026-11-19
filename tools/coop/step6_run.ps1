@@ -2,7 +2,7 @@
 # step6_b.txt (game B) through run_pair.ps1. Each casts an Earthwake on the camp save's start spot, unnoticed; then
 # both Links are put among a group of placed Bokoblins of the family under test (TOTK_COOP_TEST_TRAVEL,
 # coop_notices.c travel_test; A at its 26 s, B at its 21 s), where B pauses (A takes B's enemies), A pauses (B takes
-# them back), and then they fight. By default every setting of the enemy sync is its default (no TOTK_COOP_EN_*): the
+# them), B pauses again (A takes them back), and then they fight. By default every setting of the enemy sync is its default (no TOTK_COOP_EN_*): the
 # action layer runs on coop_enemy_act.c act_default's names, the Bokoblin line's since PLAN step 6.1's switch-over,
 # with their replays left to the actions. -Layered runs a family not yet in act_default as step 6.1 did before it: the
 # layer on for TOTK_COOP_EN_ACT_FAMILY's names, every verb, the new names keeping every replay of the mod's, and one
@@ -133,7 +133,7 @@ $shots = "build\step6\$Place\shots"
 Remove-Item -Recurse -Force (Join-Path $root $shots) -ErrorAction SilentlyContinue
 powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
     -ScriptA 'tools\coop\step6_a.txt' -ScriptB 'tools\coop\step6_b.txt' -EnvA $envA -EnvB $envB -BDir $BDir `
-    -ShotsA 'w5-85:1,w13-24:0.25,w36-41:0.25' -ShotsB 'w5-85:1,w7-15:0.25,w26-31:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
+    -ShotsA 'w5-85:1,w13-24:0.25,w36-41:0.25' -ShotsB 'w5-85:1,w7-15:0.25,w26-31:0.25,w39-44:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
 
 function Lines($g, $pat) { if (Test-Path $logs[$g]) { @(Select-String -Path $logs[$g] -Pattern $pat) } else { @() } }
 $ok = $true
@@ -148,9 +148,12 @@ $cases = @(
 )
 # (a pause: the first "this Link is paused" after that game's scripted PLUS, and how many enemies the game ran then,
 # from its last table line before it ("N entries (M this game's"). One that ran none had nothing to offer: not judged)
-function PauseOf($g) {
+# (nth: B pauses twice, at its 27 s and again at its 40 s after taking A's enemies at A's pause, so one of the two has
+# the place's enemies whoever claimed them first: PLAN step 6.2's moblin and west runs, where A had claimed all and
+# B's two "this game's" entries were the start spot's lookouts, their actors gone. Each pause is two PLUS lines)
+function PauseOf($g, $nth = 0) {
     if (-not (Test-Path $logs[$g])) { return $null }
-    $plus = Select-String -Path $logs[$g] -Pattern 'input: script frame \d+ at [\d.]+ ms: PLUS' | Select-Object -First 1
+    $plus = Select-String -Path $logs[$g] -Pattern 'input: script frame \d+ at [\d.]+ ms: PLUS' | Select-Object -Skip (2 * $nth) -First 1
     if (-not $plus) { return $null }
     $p = Select-String -Path $logs[$g] -Pattern 'coop: this Link is paused' | Where-Object { $_.LineNumber -gt $plus.LineNumber } | Select-Object -First 1
     if (-not $p) { return @{line = 0; ran = -1} }
@@ -164,9 +167,9 @@ foreach ($c in $cases) {
     # other game is the sync's, and MISSING)
     if ($c.burst -and -not (Lines $c.burst "earthwake: this Link's burst").Count) { $unjudged += $c.n; "  NOT JUDGED $($c.n): no burst in $($c.burst) (the cast was broken off)"; continue }
     if ($c.pause) {
-        $pz = PauseOf $c.pause
-        if (-not $pz -or -not $pz.line) { $ok = $false; "  MISSING $($c.n): no 'this Link is paused' after $($c.pause)'s scripted PLUS"; continue }
-        if ($pz.ran -eq 0) { $unjudged += $c.n; "  NOT JUDGED $($c.n): $($c.pause) ran no enemy when it paused (its table line before the pause)"; continue }
+        $pzs = @(0, 1 | ForEach-Object { PauseOf $c.pause $_ } | Where-Object { $_ -and $_.line })
+        if (-not $pzs) { $ok = $false; "  MISSING $($c.n): no 'this Link is paused' after $($c.pause)'s scripted PLUS"; continue }
+        if (-not @($pzs | Where-Object { $_.ran -ne 0 })) { $unjudged += $c.n; "  NOT JUDGED $($c.n): $($c.pause) ran no enemy when it paused (its table line before each pause)"; continue }
         $pausesJudged++
     }
     $missing = @($c.want | Where-Object { -not (Lines ($_.Substring(0, 1)) ($_.Substring(2))).Count })
@@ -213,6 +216,29 @@ foreach ($x in $listed) {
 }
 # (the gates of step 5 and its switch-over in step 6.1: for act_default's names a left-out replay that had something to
 # make is a FAIL, as in step4a_run.ps1; with -Layered a name outside them keeps its replays, so none of these is its)
+# (an engine call refused under a copy's action is the copy's own act of the shared world, which its owner's game
+# makes and the sync carries (PLAN.md step 2): judged by whether it was carried. A Shooter's prepare, shoot or sleep:
+# the shot replay (coop_enemy_shot.c) makes each the owner's game states, so every owner's shot stated in one game
+# must be made on its copy in the other. The lifter's throw: a copy's lifter holds nothing (a copy never lifts,
+# coop_enemy_copy.c en_copy_hook), and what its owner threw is an enemy or an object whose own sync moves it. Any
+# other refused call is not carried by anything here and FAILs. PLAN.md step 6.2's moblin and seniors runs)
+$refusedCalls = @(Select-String -Path $logs.A, $logs.B -Pattern 'act: the copy \S+ in verb \d+: (.*) main\+0x[0-9a-f]+ refused, from' -ErrorAction SilentlyContinue)
+$carried = "the Shooter's prepare|a Shooter's shoot|a Shooter's sleep|the lifter's throw"
+$uncarried = @($refusedCalls | Where-Object { $_.Matches[0].Groups[1].Value -notmatch "^($carried)$" })
+if ($uncarried) { $ok = $false; "  FAIL engine calls refused under a copy's action that nothing carries: $($uncarried.Count)"; $uncarried | Select-Object -First 6 | ForEach-Object { "    $($_.Line.Trim())" } }
+if ($refusedCalls.Count -gt $uncarried.Count) {
+    foreach ($pair in @(@('A', 'B'), @('B', 'A'))) {
+        $own = $pair[0]; $cp = $pair[1]
+        foreach ($k in @(@('prepares', 'prepares its projectile [0-9a-f]+/\d+ \(shooter \d+\): stated', 'prepares its projectile \S+ as its owner''s did: made'),
+                        @('shoots', 'shoots its projectile [0-9a-f]+/\d+ \(shooter \d+\): stated', 'shoots its projectile \S+ as its owner''s did: made'),
+                        @('sleeps', 'puts its Shooter''s shots to sleep \(main\+0x[0-9a-f]+, [0-9a-f]+, \d+\): told to its copies', 'puts its Shooter''s shots to sleep as its owner''s did'))) {
+            $n = (Lines $own "coop: en: shot: Enemy_\S+ [0-9a-f]{16} $($k[1])").Count + (Lines $own "coop: en: shot: Enemy_\S+ $($k[1])").Count
+            $m = (Lines $cp "coop: en: shot: the copy \S* ?$($k[2])").Count
+            "  shot replay, $own's owners' $($k[0]) against $cp's copies: $n stated, $m made"
+            if ($m -lt $n) { $ok = $false; "  FAIL a refused Shooter call of a copy whose owner's result was not all made: $own stated $n $($k[0]), $cp made $m" }
+        }
+    }
+}
 $dropped = @(Select-String -Path $logs.A, $logs.B -Pattern 'coop: en: (arm|fx|equip): step 5: ' -ErrorAction SilentlyContinue)
 "  replays the layer's names leave out that had something to make: $($dropped.Count)"
 if ($dropped) { $ok = $false; $dropped | Select-Object -First 10 | ForEach-Object { "    $($_.Line.Trim())" } }
@@ -237,7 +263,7 @@ if ($Moblin) {
         @{n = "copies' own Liftable states"; p = 'coop: en: lift: the copy \S+ \S+: its Liftable state'},
         @{n = "copies thrown in their game while their owner's was not: thrown attack ended"; p = 'coop: en: lift: the copy .* its thrown attack ended'},
         @{n = "copies' lifters asked to let fall (a lift that outlived a hand-over)"; p = 'coop: en: lift: the copy .* asked to let it fall'},
-        @{n = "lifts of a copy refused (its owner's game runs the body)"; p = 'coop: en: lift: the lift of the copy .* refused'})) {
+        @{n = "lifts refused (a body or a lifter that is a copy here)"; p = 'coop: en: lift: the lift of .* refused'})) {
         $m = @(Select-String -Path $logs.A, $logs.B -Pattern $x.p -ErrorAction SilentlyContinue)
         "  $($x.n): $($m.Count)"
         $m | Select-Object -First 6 | ForEach-Object { "    $(if ($_.Path -eq $logs.A) { 'A' } else { 'B' }): $($_.Line.Trim())" }

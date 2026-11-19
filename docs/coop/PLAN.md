@@ -2091,6 +2091,55 @@ mismatch in all three. Read from the records (build/step6/<place>, 2026-11-19):
 runs, and no copy thrown. The dying copy's tail (moblin) and the new owner's unarmed swing (west) are open readings,
 not fixed: either may fail a run again.
 
+**The lead's runs on a88cdcdc (2026-11-19): moblin, seniors, west -Moblin.** The checker PASSES in all three (0
+counted), no FATAL; Moriblin_Middle, Moriblin_Senior and Moriblin_Junior judged both ways. At seniors the lift check
+refused 7 lifts, owners made 6 lifts and 3 throws, no copy was thrown. Each run still FAILs on these, read from the
+records (2026-11-19):
+1. **Engine calls refused under a copy's action: all carried by the sync, now judged so.** The verbs, from the game's
+   action-verb names (facts/enemies.md 3.1): 138 RangedAttack, 40 Wait, 46 Throw.
+   - The Shooter's prepare, shoot and sleep (verbs 138 and 40), by the copies of a bow Bokoblin_Middle (moblin,
+     pacfa1d855504aed5) and of the Moriblin_Dark (seniors): the owner's shots reach the copy by the shot replay
+     (coop_enemy_shot.c), which made every one: moblin, B's owners stated 6 prepares, 6 shoots and 28 sleeps and A's
+     copies made 6, 6 and 28, A's 1, 1, 2 against 1, 1, 2; seniors, A's 6, 6, 29 against 6, 6, 29, B's 3, 2, 2
+     against 3, 2, 2 [read]. The copy's own call is refused so it does not shoot twice. The spear Middle's copy
+     (p020d02b5b3654992) reached a prepare in its RangedAttack whose owner stated none: its action went where its
+     owner's did not, so nothing was lost by the refusal; why it went there is not read (a fact the copy's action
+     reads that it lacks, step 6's question) [guess].
+   - The lifter's throw (verb 46), by the copies of the Moriblin_Senior peccf86800ead7a96 in A and B: each within
+     20 ms of its owner's own throw of the Armor_Senior in the other game (its Liftable 3 -> 6) [read]. A copy's
+     lifter holds nothing; the thrown body is an enemy whose owner's states the copy follows (6.2's plateau run: within
+     0.3 m in flight).
+   - **step6_run.ps1** now judges a refused call: one of those four kinds passes when the shot replay made every owner
+     shot stated in the other game (prepares, shoots, sleeps counted each way, printed); any other refused call FAILs.
+     On the three runs' records the counts are equal.
+   - Also: the seven refused lifts at seniors were tried by B's *copy* of the Senior (the setup by key, main+0x1ba6bb4,
+     from main+0x1ba6cc0) [seen]. The lift check now refuses a lift by a lifter that is a copy too.
+2. **"MISSING B's pause" at moblin and west: B had nothing at the place to offer.** A had claimed every enemy at the
+   place (B's lines "this game's actor is its copy (the actor appeared)"), and B's table's two "this game's" entries
+   at its pause were the start spot's Guard_Junior lookouts, their actors gone (offered "its actor is gone" later), so
+   the case was judged and its offer line never came [read]. Which game claims the place first varies with the two
+   games' clocks. step6_b.txt now pauses again at its 40 s, after A's pause has handed B every enemy A ran (taps from
+   43 s), and the script judges B's case on either pause. Not run.
+3. **seniors audit, player 2's AsbObj_RockParts_C_S_01 2.83 m off at 59.9 s: not a throw.** B's rock lay still at
+   3194.3 83.3 -3468.7 from 57033 on (B's own samples); A's mirror of it jumped up to 2.8 m at 57036 and 57040 and fell
+   back each time, B's stand-in in A 4.3 m from it and swinging (B's Y taps) [read: both audits]. What struck A's
+   mirror is not in the lines [guess: the stand-in's swing]. The object mirror's class, with the TimerBarrelBomb of
+   6.1 (the step 6 follow-ups): not the Moblins'.
+
+**The next design item: hand the body to the lifter's game when a lift starts.** With the lift check, a Moblin never
+lifts a Bokoblin the other game runs, so a camp split between the two games loses its throws. The fuller design moves
+the body's ownership to the lifter's game at the lift's start:
+- In the lifter's game, at the lift check (main+0x1ba6dec) for a body that is a copy here: ask the body's owner for it
+  (a take request, as the hand-over's offer and take do for a pause), answer false meanwhile (the AI tries again or
+  picks another target), and once this game owns the body let the check pass.
+- In the body's owner's game: give it up at once when the asker runs the lifter and the body is not in a lift or a
+  thrown state of its own (its Liftable state 0), refuse otherwise; the body then becomes a copy there, as at a
+  pause's hand-over, and its copy follows the lift and the throw by the new owner's states.
+- To read first: whether a Bokoblin taken over mid-fight starts its brain well enough to be lifted at once (the
+  take-over risk below); the latency of the ask (the body's Liftable went from 1 to 2 in 0.46 to 0.53 s in the runs, seen); and what the
+  lifter's AI does with a refused check (`Bokoblin.action.lift`'s failure branch, its node 53 a debug log of category
+  Game.Lifter [read]; what it then picks is not read). Not written.
+
 **6.2's follow-ups.**
 - A Moblin and a Bokoblin run by different games: the Moblin may not lift it now. Handing the body to the lifter's
   game at the lift would keep the throw; not written.
