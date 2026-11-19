@@ -2003,9 +2003,10 @@ The audit's TimerBarrelBomb places (3.34 and 2.95 m) are the object follow-up be
    the thrown interrupt with its new owner's word, and the rigid-body mode with it, so no landing is found], armed.
    The fix: the owner now states its Liftable's state (STATE's `lift`, a padding byte, so the message keeps its
    size), and a copy found in the thrown state while its owner's is not has its thrown attack ended once by the game's
-   own main+0x1ba5718, the call the state's end makes (`coop_enemy_copy.c lift_let_go`). A copy never starts the
-   thrown state by itself (the lifter's throw is refused under a copy's action and not replayed). Every Liftable state
-   change of an owned enemy is now logged, beside the copies'.
+   own main+0x1ba5718, the call the state's end makes (`coop_enemy_copy.c lift_let_go`). A copy's own lifter
+   never throws (refused under its action, not replayed); that a lifter this game runs could lift and throw a copy was
+   missed here and is what the plateau run showed (below). Every Liftable state change of an owned enemy is now
+   logged, beside the copies'.
    **b. The let-go's consumer: partly read.** The lifter's release block (mode, throw type, vector) is copied into the
    held body's Liftable by the start of the state that follows a bound one, in the body's own calc (main+0x1ce015c)
    [read]; what ends a bound state on a fall request is still not read, so `lift_let_go` stays unconfirmed until a
@@ -2033,7 +2034,68 @@ the checker judged, 0 refused requests, no FATAL, the audit clean and 0 counted 
 among them), no Link fallen. A PASS with the throw or the fix NOT JUDGED does not show the fix working: it needs a
 pause in a throw's flight, which the script cannot time. plateau's Links have fallen before (6.1). Then the Moblin names go into `act_default` and their replays out, as step 5 did.
 
+**The lead's runs on 99f85da5 (2026-11-19): moblin, plateau -Moblin, west -Moblin.** No FATAL, the audit without a
+mismatch in all three. Read from the records (build/step6/<place>, 2026-11-19):
+1. **moblin FAIL, 1 counted: "missing" Bokoblin_Middle pacfa1d855504aed5, 2 s in B only from 55313: the dying copy's
+   tail, not the lift.** The lifted one was p1b42aef2611191ee (Liftable 0, 1, 2, 7, 0: let fall). pacfa1d8 was A's,
+   burned and smashed; its death began at about 55309.5 and A's actor went at about 55312.1. B's copy, dying from the
+   owner's DEATH word, waited at phase 3 and got its signal only at DEATH_END ("freed at its owner's end, is given the
+   signal at phase 3", 55312.1), thought again with its Die clip at 75.4 and ran its own ragdoll; its actor stayed
+   about 3 s more [read: both logs]. No state with its owner's phase over 3 reached it. This is step 6.1's open item
+   (the dying copy's 2 s tail, item 3 of the first run): why a copy signalled at phase 3 takes 2 s where its owner
+   took 0.2 s is still not read (the death tick main+0x1b4badc's phases 4 to 7 on a copy). Not the Moblins'.
+   Moriblin_Middle was judged both ways; no throw (NOT JUDGED).
+2. **west -Moblin FAIL, 2 counted.**
+   - **pda1f2702dce2bc55 at 55648.8: the checker's.** B took it over at 55648.003 (its log) and its own enemy struck
+     B's Link at 55648.81, B's contact line saying "this game decides for it"; A's 55648 line, written at 55648.005
+     before A offered it at 55648.053, still named A, and check.py takes a blow's owner from the whole second [read].
+     check.py now takes it from a take-over logged in that second before the blow, stamped by any position line (B,
+     a copy game for 6 s, had no owned line near it). On the records this one blow goes, and a moblin blow of
+     p1b42aef at 55327.97, after A's take-over at 55327.01 ("this game decides for it" too), moves to the owner's own
+     game; plateau is unchanged.
+   - **p9eecb3d05239809b at 55644.46: a new owner's swing that did not arm.** A took it over at 55641.88 and at once
+     played clip 722b46eb from clock 0, through 70.9 at 55644.34, with no arm record; B's copy (its game's own until
+     then) played the same clip and armed type 14 at clock 68.46 (55644.335) and struck B's Link [read: both records].
+     It is not the family setting: TOTK_COOP_EN_ACT_FAMILY lets the Juniors in with act_default's handling
+     (coop_enemy_act.c family_listed, en_act_replaces) [read], and no Liftable line names them. It is step 6.1's item
+     4 (an owner's clip passing the arm point unarmed where the copy's arms), here 2.6 s after a take-over, not a
+     fresh copy's first frame. Why the new owner's clip did not arm is not read: the arm poll main+0x42ec98 arms from
+     the clip's active event entries, and what an owner's attack sets that a take-over's skips is the reading to do
+     [guess: the take-over's brain starts mid-action, the open risk below].
+   Moriblin_Junior judged both ways; no throw.
+3. **plateau -Moblin NOT JUDGED (A fell 20 m at world 65 s, B 97 m at 95 s).** 4 lifts, 1 throw by an owner, and
+   **the copies lifted too: by a Moblin the other game ran.** In B, B's own Moriblin_Senior c7138936 (verbs 3, 1, 40)
+   lifted and threw B's copy of the Middle p52a750114a5a6161, which A ran, from 55505 to 55509.2 (its Liftable 0, 1,
+   2, 3, 6), while A's Middle stood: B's copy was up to 17.7 m from its owner's place, 6 m up [seen: both logs, the
+   position lines]. That is the Middle's "stutter over 1.5x" (run by A); its later throw in A (A's own Moblin, both
+   A's) the copy in B followed within 0.3 m. In A a copy of a Middle B ran was lifted and thrown the same way (55540 to 55543.8; which Moblin lifted it the lines do not say). In both the
+   thrown copy's attack was ended at once (the fix of item 2a, "its owner's Liftable is in state 0") [seen]. And A's
+   copy of a Moblin was found holding A's copy of the Dark (lifter phase 2): `lift_let_go` asked the fall, the
+   lifter's phase went to 0 and the held copy's Liftable 2 -> 7 -> 0 within 70 ms: **2b seen working.**
+   **Fixed in the design:** no lifter lifts an enemy that is a copy in its game (`en_copy_hook`, the lift check
+   main+0x1ba6dec answers false: every lift entry calls it first and writes nothing on false) [read]. A hook-list
+   change: a full rebuild. The armed shares under 95 % (Middle run by B, Senior c7138936 run by B) and the Dark's
+   phase p95 over 0.1 s (run by A) were not read further: the run is not judged, and the Middle's and the Senior's
+   came in those cross lifts' seconds [guess, from their times].
+4. **The places.** plateau loses its Links in every run (6.1 and now) and is left for the Moblins too. `-Place
+   seniors` (I-1, 3200 83 -3486): two Moriblin_Senior (one flagged, likely a Dark) and a Bokoblin Armor_Senior in one
+   plain camp group, y 82.9 to 83.3 [guess: flat], nothing else within 60 m. The moblin place kept both Links up.
+5. **The throw cannot be made certain with what exists.** A Moblin lifts and throws by its brain's choice (the lift
+   module's target comes from its action verb's arguments); no script input or setting of ours makes that choice, and
+   the lifts seen came 6 s (moblin) to 66 s (plateau) after the puts. A test setting that asks a Moblin's brain for its lift verb on a
+   chosen Bokoblin (requestBrainVerb, facts/enemies.md 3.2) would make one, once its verb and arguments are read; not
+   written. With the lift check, a throw now happens only where one game runs both Moblin and Bokoblin.
+
+**Run plan (the lead's, after a full rebuild).** `step6_run.ps1 -Place moblin`, `-Place seniors`, `-Place west
+-Moblin`. Pass as above. Expect "lifts of a copy refused" lines where a Moblin goes for a Bokoblin the other game
+runs, and no copy thrown. The dying copy's tail (moblin) and the new owner's unarmed swing (west) are open readings,
+not fixed: either may fail a run again.
+
 **6.2's follow-ups.**
+- A Moblin and a Bokoblin run by different games: the Moblin may not lift it now. Handing the body to the lifter's
+  game at the lift would keep the throw; not written.
+- An owned lifter holding a body that a hand-over then makes a copy is not let go (only a copy lifter is).
+- The dying copy's tail and the new owner's unarmed swing (the runs above).
 - The lift and throw themselves are not synced (item 2 above): R20's recipe (lift at once main+0x1ba75d0, throw
   main+0x1ba796c with the owner's vector) remains the starting point; with it, a copy would be thrown in its own game
   and arm its own thrown attack, and the fix above would then leave it (its owner states 6).

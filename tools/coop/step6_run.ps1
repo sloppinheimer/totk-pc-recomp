@@ -8,7 +8,8 @@
 # layer on for TOTK_COOP_EN_ACT_FAMILY's names, every verb, the new names keeping every replay of the mod's, and one
 # enemy's action lines logged past the cap (TOTK_COOP_EN_LOG_KEY). -Moblin runs the Moblin family (PLAN step 6.2) that
 # way at a place with Moblins, always layered (its names are not in act_default), and judges that place's Moblin forms:
-# moblin (implies -Moblin) the Middle, west the Junior, plateau the Senior and the Dark.
+# moblin (implies -Moblin) the Middle, seniors (implies it too) the Senior, west the Junior, plateau the Senior and
+# the Dark (plateau's Links fall: PLAN step 6.2).
 #   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 135] [-BDir build\v143b] [-Layered] [-Moblin]
 # The run passes when every case logged its lines, every new name of the place had a copy the checker judged, no
 # request was refused, no FATAL, and the checker and the sync audit find nothing. A case whose line is missing was not
@@ -70,12 +71,19 @@
 #            AI's choice (Moriblin.action.lift and throw), which no script can make, so a run whose Moblin threw
 #            nothing is NOT JUDGED on the throw (below). The Bokoblin_Middles are act_default's, so their findings
 #            count too: the regression check of step 6.1's names beside a Moblin. The placements are a plain camp:
-#            one AI group (EnemyCampNormal) of the eight, no Links, Presence or Rails [read].
+#            one AI group (EnemyCampNormal) of the eight, no Links, Presence or Rails [read]. In step 6.2's run
+#            the Links stayed up and a Moblin lifted a Middle (its Liftable 0, 1, 2, 7: let fall, not thrown).
+#   seniors  a Moblin camp at 3200 83 -3486 (I-1), PLAN step 6.2: two Enemy_Moriblin_Senior (peccf86800ead7a96,
+#            unflagged; pc2bd1ba18abde857, flagged, likely a Moriblin_Dark here as the plateau's flagged Senior came,
+#            F50) and an Enemy_Bokoblin_Armor_Senior (p7acb7121e1b12804, act_default's) between them, within 10 m,
+#            one EnemyCampNormal group, no Links, Presence or Rails; placed at y 82.9 to 83.3 with three crates 8.5 m
+#            off, nothing else within 60 m [read; flat is a guess]. For the Senior and the Dark on level ground: the
+#            plateau's spine lost both Links in every run there.
 # Not reachable by a placement here, so not judged by this script: Enemy_Bokoblin_Armor_Dark (no placement without
 # the flag), Guard_Junior_Ambush (one placement, 900 m off, alone), Armor_Junior (two, 1400 m off), Guard_Middle_Cliff,
 # _Ambush and Armor_Middle (a camp at -717 166 1008 with a Boss_Middle). PLAN step 6 has the question.
 # The logs, audits, the checker's report and the pictures are kept in build\step6\<place>.
-param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered, [switch]$Moblin)
+param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered, [switch]$Moblin)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -90,6 +98,7 @@ $places = @{
     plateau = @{ a = '3004.0,388.0,-1266.0'; b = '3009.0,388.0,-1267.0'; names = @('Enemy_Bokoblin_Middle', 'Enemy_Bokoblin_Senior'); key = '747552cfcb226e5f'; mnames = @('Enemy_Moriblin_Senior', 'Enemy_Moriblin_Dark'); mkey = 'c7138936ce335310' }   # (the spine's south end, just south of the Senior and the eating Moblin; see the place's note above)
     tower   = @{ a = '1521.6,308.9,2587.3'; b = '1520.0,308.8,2581.2'; names = @('Enemy_Bokoblin_Armor_Senior', 'Enemy_Bokoblin_Senior', 'Enemy_Bokoblin_Guard_Middle'); key = '4c690b1bf1efb7b8' }   # (between the Armor_Senior and p3afcea035540e284; between that and p7aaa5766d0d52e1a)
     cliff   = @{ a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = @('Enemy_Bokoblin_Guard_Junior_Cliff'); key = '15dc71083fb94263' }   # (between the two Cliff lookouts)
+    seniors = @{ a = '3203.2,84.1,-3485.3'; b = '3198.3,84.1,-3484.6'; names = @('Enemy_Bokoblin_Armor_Senior'); key = '7acb7121e1b12804'; mnames = @('Enemy_Moriblin_Senior'); mopt = @('Enemy_Moriblin_Dark'); mkey = 'eccf86800ead7a96'; moblin = 1 }   # (between the Armor_Senior and peccf86800ead7a96; between it and pc2bd1ba18abde857)
     moblin  = @{ a = '-442.5,128.3,1125.3'; b = '-448.1,128.3,1125.1'; names = @('Enemy_Bokoblin_Middle'); key = '965c2117291356fd'; mnames = @('Enemy_Moriblin_Middle'); mkey = 'e2251e4b7545f750'; moblin = 1 }   # (between the Moblin and pd2d79ec4b28bb852; between it and p7a61e28b95b3443a)
 }
 $pl = $places[$Place]
@@ -108,7 +117,7 @@ $defaults = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark|Middle|Guard_Middle|Guard_
 # (249 characters and 11 prefixes: the runtime reads 255 and 16)
 if ($pl.moblin) { $Moblin = $true }
 if ($Moblin) {
-    if (-not $pl.mnames) { throw "no Moblin at '$Place' (-Moblin takes moblin, west or plateau)" }
+    if (-not $pl.mnames) { throw "no Moblin at '$Place' (-Moblin takes moblin, seniors, west or plateau)" }
     $Layered = $true
     $family = "Enemy_Moriblin_Junior,Enemy_Moriblin_Middle,Enemy_Moriblin_Senior,Enemy_Moriblin_Dark,$family"
     $pl.names = $pl.mnames; $pl.key = $pl.mkey
@@ -227,7 +236,8 @@ if ($Moblin) {
     foreach ($x in @(
         @{n = "copies' own Liftable states"; p = 'coop: en: lift: the copy \S+ \S+: its Liftable state'},
         @{n = "copies thrown in their game while their owner's was not: thrown attack ended"; p = 'coop: en: lift: the copy .* its thrown attack ended'},
-        @{n = "copies' lifters asked to let fall (a lift that outlived a hand-over)"; p = 'coop: en: lift: the copy .* asked to let it fall'})) {
+        @{n = "copies' lifters asked to let fall (a lift that outlived a hand-over)"; p = 'coop: en: lift: the copy .* asked to let it fall'},
+        @{n = "lifts of a copy refused (its owner's game runs the body)"; p = 'coop: en: lift: the lift of the copy .* refused'})) {
         $m = @(Select-String -Path $logs.A, $logs.B -Pattern $x.p -ErrorAction SilentlyContinue)
         "  $($x.n): $($m.Count)"
         $m | Select-Object -First 6 | ForEach-Object { "    $(if ($_.Path -eq $logs.A) { 'A' } else { 'B' }): $($_.Line.Trim())" }
@@ -293,6 +303,12 @@ foreach ($nm in $pl.names) {
     if (-not $j) { $ok = $false; "  MISSING a judged copy of ${nm}: the checker compared none against its owner"; continue }
     $by = ($j | ForEach-Object { "$($_.Matches[0].Groups[2].Value) run by $($_.Matches[0].Groups[3].Value)" }) -join '; '
     "  ok   judged copies of ${nm}: $by"
+}
+# (a name the place likely has but its placement does not settle: the flagged Senior at seniors, a Dark if the level
+# sensor makes it one in this save. Listed, not required)
+foreach ($nm in @($pl.mopt | Where-Object { $_ })) {
+    $j = @($judged | Where-Object { $_.Matches[0].Groups[1].Value -eq $nm })
+    "  judged copies of $nm (not required: the place's flagged placement): $(if ($j) { ($j | ForEach-Object { "$($_.Matches[0].Groups[2].Value) run by $($_.Matches[0].Groups[3].Value)" }) -join '; ' } else { 'none' })"
 }
 # (the checker's lines that name a new name, apart from the rest: a finding on another name is its replays')
 $newpat = ($pl.names | ForEach-Object { [regex]::Escape($_) + ' ' }) -join '|'

@@ -161,13 +161,21 @@ Before each calc, `en_copy_precalc`:
   +0x178, vector +0x1a0) is copied into the held body's Liftable (+0x120 to +0x168; mode +0x12c, throw kind +0x130) by
   the start of the Liftable state that follows a bound one (main+0x1ce015c), in the held body's own calc; what ends the
   bound state on a fall request is still not read.
+- **No lift of a copy** (`en_copy_hook`, PLAN.md step 6.2). The lift check main+0x1ba6dec(lifter, &body, reference,
+  by purpose), which every lift entry makes first, answers false when the body is an enemy that is a copy here,
+  whoever the lifter is; the entry then writes nothing, as for a body that cannot be lifted. Logged
+  (`coop: en: lift: the lift of the copy ... refused`). The body's owner's game never lifted it: in step 6.2's
+  plateau run a Moblin game B ran lifted B's copy of a Middle game A ran, held it 15 m off its owner's place and threw
+  it. A lift with lifter and body run in one game is left to the game; the other game sees the body only by its
+  owner's states.
 - **A thrown copy's attack** (`lift_let_go`, PLAN.md step 6.2). A copy whose Liftable is in the thrown state (6) while
   its owner states a Liftable that is not (`show_lift`, from STATE's `lift`, taken only as 0x80 | 0 to 15) has its
   thrown attack ended once, by the game's own main+0x1ba5718(liftable), the call the thrown state's end makes. The
   thrown state arms that attack once at its start (attack type 0x17 in the body slot of the SensorHit, main+0x1ba555c)
   and only its end takes it off; its update marks it done when the body's physics reports a contact (that this is the
   landing is inferred). A copy's game threw the
-  body before a hand-over, its new owner's was never thrown, and (a guess: the thrown interrupt and its rigid-body
+  body before a hand-over (or, before the lift check above, its own lifter threw a copy), its new owner's was never
+  thrown, and (a guess: the thrown interrupt and its rigid-body
   mode left with the new owner's word) the copy never found its landing: it struck that game's Link seconds after it
   lay still (step 6.1's plateau run). A copy left thrown whose owner's Liftable is thrown too or not stated is logged
   and left. The state is left to the game; `coop: en: lift:`

@@ -988,7 +988,12 @@ state. **read**; **measured** 2026-11-15/17.
   +0x168): the release mode to +0x12c, the throw type to +0x130 (the throw kind: main+0x1ba53d8 computes the thrown velocity
   into +0x16c, for kind 1 aimed at the vector through main+0x1cf4cec, for kind 2 from the velocity the release stored
   at +0x120, for 0 none), the vector to +0x158.
-  What ends a bound state when the lifter asks for a fall (mode 4) is **open**.
+  What ends a bound state when the lifter asks for a fall (mode 4) is **open**; that it does is **seen**: in PLAN.md
+  step 6.2's plateau run a copy's lifter in phase 2 was asked main+0x1ba756c (mode 0 -> 4, phase 0 after the call)
+  and its held body's Liftable went 2 -> 7 -> 0 within 70 ms.
+- The Liftable's state ids in a lift, **seen** (the `coop: en: lift:` lines of step 6.2's runs): 1 at the lifter's
+  setup, 2 lifting, 3 held, then 6 thrown (6 -> 0 0.07 to 1.1 s later) or 7 (a fall, the lifter's own as well as one
+  asked by main+0x1ba756c; 7 -> 0 within 0.3 s in the plateau run), then 0. A lift dropped before the hold went 2 -> 7.
 - **The thrown attack.** The state class with vtable main+0x368f108 (its start main+0x1cdf8d0, update main+0x1cdfac4,
   leave main+0x1ce00dc; inferred to be state 6, thrown: QueryLiftableIsThrown's test main+0x1ba1f48 calls its neighbour
   main+0x1ce014c, which reads the sub-phase +0x28 this update uses) arms the body's attack once at its start: when the

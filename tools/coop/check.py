@@ -643,11 +643,16 @@ STUCK_SPEED = 0.5   # moving: over this many metres a second (horizontal), over 
 TAKEN = re.compile(r"coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ taken over by this game")
 
 
-def takes_of(lines):
-    """when that game took each enemy over (key -> [PC seconds]), stamped as takeovers_of stamps"""
+POS_ANY = re.compile(r'coop: en: pos: (\d+) [0-9a-f]{16} [oc] ')
+
+
+def takes_of(lines, any_pos=False):
+    """when that game took each enemy over (key -> [PC seconds]), stamped as takeovers_of stamps; any_pos: by the
+    last position line of any enemy, owned or a copy (a game that ran no enemy before the take-over has no owned
+    line near it: in PLAN step 6.2's west run B's last owned line before its take-overs at 55648.0 was from 55641.9)"""
     out, last = defaultdict(list), None
     for l in lines:
-        m = POS_OWN.search(l)
+        m = (POS_ANY if any_pos else POS_OWN).search(l)
         if m:
             last = int(m.group(1)) / 1e9
             continue
@@ -1120,7 +1125,8 @@ def main():
                 if a.get('eq'):
                     eq_held[g][a['id']].append((s['t'], [x[0] if isinstance(x, list) else x for x in a['eq']]))
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
-                                    listed, eq_held, [takes_of(log_lines(d)) for d in args])
+                                    listed, eq_held, [takes_of(log_lines(d)) for d in args],
+                                    [takes_of(log_lines(d), any_pos=True) for d in args])
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
     stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
@@ -1178,7 +1184,7 @@ def main():
 
 
 def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {}), eq_held=({}, {}),
-                   takes=({}, {})):
+                   takes=({}, {}), takes_at=({}, {})):
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
     E = [EA, EB]
     shown = [{i: [r[0] for r in s] for i, s in ser[g].items()} for g in (0, 1)]
@@ -1396,6 +1402,18 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     return k
             return c['att'] + ' ' + c['key']
         return None
+    def blow_owner(en, t):
+        # Whose the enemy was at the blow: the seconds' lines say it by the whole second, but a take-over logged in
+        # that second before the blow makes the game that took it the owner from then on. PLAN step 6.2's west run:
+        # B took the Junior pda1f2702dce2bc55 over at 55648.003 (its log) and its own enemy struck B's Link at
+        # 55648.81, B's contact line saying "this game decides for it"; A's 55648 line, written at 55648.005 before
+        # A offered it, still named A, and the blow was counted as a copy's with its owner unarmed.
+        ow, best = owner.get(en, {}).get(int(t)), None
+        for gg in (0, 1):
+            for x in takes_at[gg].get(en[1:], []):
+                if int(x) == int(t) and x <= t and (best is None or x > best[0]):
+                    best = (x, gg)
+        return best[1] if best else ow
     for g in (0, 1):
         for e in blows[g]:
             if not e['a'].startswith('L'):
@@ -1407,7 +1425,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             if shot:
                 shots.append((g, e, c['what'] if c else '?', src))
                 continue
-            en, ow = e['by'], owner.get(e['by'], {}).get(int(e['t']))
+            en, ow = e['by'], blow_owner(e['by'], e['t'])
             thr = thrower_of(e, c)
             if thr and ow is not None and ow != g:
                 thrown.append((g, e, ow, thr))

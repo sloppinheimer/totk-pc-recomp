@@ -691,8 +691,30 @@ static void held_rebuild(void) {
 static __thread uint64_t tl_off_actor;   // the switched-off actor whose calc this thread entered last (the leak net)
 
 extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c: the copy whose action request the mod is making
+#define FN_LIFT_CHECK 0x1ba6dec   // (Lifter) the check before every lift: (lifter, &body, reference, by purpose) -> bool
 int en_copy_hook(Cpu *c, uint64_t off) {
     if (!atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;
+    if (off == FN_LIFT_CHECK) {
+        // No lifter of this game lifts an enemy that is a copy here (PLAN.md step 6.2). main+0x1ba6dec(lifter, &body,
+        // reference, by purpose) is the check every lift entry makes first (the lift request main+0x1ba6a20, the lift
+        // at once main+0x1ba75d0, the setups main+0x1ba70c0 and main+0x1ba6bb4); answering false, none writes
+        // anything, as when the body cannot be lifted [read]. The body (*x1, read by the check and never written by
+        // it) belongs to its owner's game, which never lifted it: in step 6.2's plateau run game B's own Moblin lifted
+        // its copy of a Middle game A ran, held it 6 m up and 15 m off its owner's place for 4 s and threw it, while
+        // A's Middle stood on the ground [seen]. A lift within one game, both run there, is left to the game.
+        uint64_t body = c->x[1] > 0x10000 ? coop_rd_ptr(c->x[1]) : 0;
+        EnCell *mb = body > 0x10000 ? en_cell_of(body) : NULL;
+        if (!mb || atomic_load_explicit(&mb->state, memory_order_relaxed) != EM_COPY) return 0;
+        static _Atomic int said;
+        char bn[48], ln[48];
+        uint64_t la = coop_rd_ptr(c->x[0] + 0x18);
+        if (atomic_fetch_add(&said, 1) < 40)
+            rt_log("coop: en: lift: the lift of the copy %s %llx by %s %llx refused (its owner's game runs the body), from main+%#llx",
+                   coop_actor_name(body, bn, sizeof bn), (unsigned long long)body, la > 0x10000 ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la,
+                   (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+        c->x[0] = 0;
+        return 1;
+    }
     if (tl_act_actor) {   // a copy runs its owner's action (B.38): this one call tree goes through the switch, whole
         extern __thread uint32_t tl_act_ticks, tl_act_runs, tl_act_other;   // (counted for the prototype's log)
         extern __thread uint64_t tl_act_lr;
@@ -1213,10 +1235,13 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
         // landing that ends the state is inferred]. A copy whose game threw it before a
         // hand-over keeps the state: its interrupt graph follows its new owner's, which was never thrown, and
         // [guess] the rigid-body mode that interrupt's enter set goes with it, so no landing is ever found and the body
-        // strikes that game's Link seconds after it lies still (step 6.1's plateau run: 2.3 s and 6 s). A copy never
-        // starts the state by itself (the lifter's throw is refused under a copy's action and not replayed). So when
-        // its owner states a Liftable that is not thrown, the copy's thrown attack is ended once, by the game's own
-        // main+0x1ba5718, as that state's end would; the state itself is left to the game.
+        // strikes that game's Link seconds after it lies still (step 6.1's plateau run: 2.3 s and 6 s). A copy's own
+        // lifter does not throw (its throw is refused under a copy's action and not replayed), but a lifter this game
+        // runs did lift and throw a copy before en_copy_hook's lift check refused that (step 6.2's plateau run, in
+        // both games [seen]). So when its owner states a Liftable that is not thrown, the copy's thrown attack is
+        // ended once, by the game's own main+0x1ba5718, as that state's end would; the state itself is left to the
+        // game. Seen working in step 6.2's plateau run: in A and in B a copy thrown by the other's owned Moblin had it
+        // ended in the frame its state reached 6, its owner's state 0.
         // (lift_end: bit 0 the attack ended, bit 1 the line saying it was left; a run then tells the two apart)
         if (ls != 6) m->lift_end = 0;
         else if (!(m->lift_end & 1) && !((m->show_lift & 0x80) && (m->show_lift & 0x7f) != 6)) {
