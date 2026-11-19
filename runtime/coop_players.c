@@ -476,6 +476,37 @@ static int gear_kind(const char *n) {
     return -1;
 }
 
+// A Player's EquipmentUser as the game finds it: [[actor+0x228]+0x230], the actor's component table's field (main+0x6c5400
+// and main+0xbb0290 pass it to main+0x3e322c, read in Ghidra 2026-11-19; the enemy code reads the same field), or 0.
+// It was found before by a word equal to the actor in the first 0x400 bytes of an EquipmentUser whose gear the game made:
+// in the second survey's CaveMaster run (game B) the stand-in made again after its Player went away was matched to a
+// stale one of those, memory a new object had taken over that held a pointer to the new Player, and main+0x3e322c,
+// asked whether its bow was in hand, read a row's float 1.0 as a pointer (FATAL in main+0x3e322c, x19 its row 3 at +0x68).
+static uint64_t eq_field(uint64_t actor) { return actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230) : 0; }
+// Its first 8 rows read as main+0x3e322c reads them: an actor link at +0x20 + row * 0x18, whose id (+0x10) is -1 or whose
+// reference object (+8) can be read at +0x40 and +0x48. One that does not is not handed to the game's calls.
+static int eq_rows_ok(uint64_t eq) {
+    if (!eq) return 0;
+    for (int row = 0; row < 8; row++) {
+        uint64_t link = eq + 0x20 + 0x18 * (uint64_t)row, ref = 0, rr[2];
+        uint32_t id = 0;
+        if (!coop_rd(link + 0x10, &id, 4)) return 0;
+        if (id == ~0u) continue;
+        if (!coop_rd(link + 8, &ref, 8) || !ref || !coop_rd(ref + 0x40, rr, sizeof rr)) return 0;
+    }
+    return 1;
+}
+// main+0x3e322c (eq, row): 1 when the row's item is in hand, 0 when not, -1 when eq does not read as an EquipmentUser
+// (logged, the call not made).
+static int gear_in_hand(Cpu *c, uint64_t eq, uint64_t row) {
+    if (!eq_rows_ok(eq)) {
+        static int said;
+        if (said++ < 20) rt_log("coop: gear: %llx does not read as an EquipmentUser (row %llu asked): not asked whether it is in hand", (unsigned long long)eq, (unsigned long long)row);
+        return -1;
+    }
+    return (int)(coop_guest_call(c, MOD_MAIN_BASE + GEAR_IN_HAND, eq, row, 0, 0) & 1);
+}
+
 // The actor an EquipmentUser row holds, or 0. Each row is an actor link (+8 its reference object, +0x10 an id), at
 // GEAR_TABLE - 8; it holds an actor only by the game's own test of a link (main+0x1b2f20, the draw's test of a slot,
 // read in Ghidra 2026-11-19): the id is not -1 and is the reference object's (+0x48), whose actor (+0x40) is not going
@@ -532,7 +563,7 @@ static void give_gear(Cpu *c, uint64_t eq, int k, const char *name, int dye, int
     memcpy(saved_x, c->x, sizeof saved_x);
     if (k <= 2) {
         static const uint64_t hand_of[3] = {0, 3, 4};
-        int out = out_want >= 0 ? out_want : (int)(coop_guest_call(c, MOD_MAIN_BASE + GEAR_IN_HAND, eq, hand_of[k], 0, 0) & 1);
+        int out = out_want >= 0 ? out_want : (gear_in_hand(c, eq, hand_of[k]) > 0);
         uint64_t att = gear_string(att_st, fuse ? fuse : "");
         uint64_t sp = (sp0 - 0x100) & ~0xfull;
         uint64_t stack[6] = {0, 0, 0, (uint64_t)(uint32_t)-1, 0, (uint64_t)(uint32_t)-1};   // arguments 9..14
@@ -550,36 +581,28 @@ static void give_gear(Cpu *c, uint64_t eq, int k, const char *name, int dye, int
 static uint64_t unplaced_eq[16];   // EquipmentUsers whose Player was not known when their gear was made
 static int8_t unplaced_dye[16][COOP_GEAR_SLOTS];   // their armor creates' dyes, kept until they are matched
 static uint8_t unplaced_dye_set[16];               // which of those were seen (bit per gear slot)
-static struct { uint64_t eq, actor; } eq_owner[32];   // EquipmentUser -> its Player, learned from their creates
 
 static int gear_index(int slot) {
     for (int k = 0; k < COOP_GEAR_SLOTS; k++) if (coop_gear_slot[k] == slot) return k;
     return -1;
 }
-// The Player that owns an EquipmentUser: a word in its first 0x400 bytes equal to this PC's Link or a slot's actor.
+// The Player that owns an EquipmentUser: this PC's Link or a slot's actor whose field (eq_field) holds it.
 static uint64_t gear_owner(uint64_t eq, uint64_t me);
 static Slot *slot_of_actor(uint64_t actor);
-static int eq_off = -1;   // where a Player keeps its EquipmentUser: found on this PC's Link once its gear is built
-// An EquipmentUser still belongs to this actor: a word in its first 0x400 bytes is the actor (a reloaded save makes
-// new ones, and an actor can come back at an old address).
-static int eq_points_to(uint64_t eq, uint64_t actor) {
-    uint64_t words[0x400 / 8];
-    if (!actor || !coop_rd(eq, words, sizeof words)) return 0;
-    for (int w = 0; w < 0x400 / 8; w++) if (words[w] == actor) return 1;
-    return 0;
-}
+// An EquipmentUser is this actor's now (a reloaded save makes new ones, and an actor can come back at an old address).
+static int eq_points_to(uint64_t eq, uint64_t actor) { return eq && eq == eq_field(actor); }
+// The actor's EquipmentUser, 0 when it has none or it does not read as one yet (eq_rows_ok; logged).
 static uint64_t eq_of_actor(uint64_t actor) {
-    for (int i = 0; i < 32; i++)
-        if (eq_owner[i].actor == actor && actor) {
-            if (eq_points_to(eq_owner[i].eq, actor)) return eq_owner[i].eq;
-            eq_owner[i].eq = eq_owner[i].actor = 0;   // stale: that EquipmentUser is gone
-        }
-    return eq_off >= 0 && actor ? coop_rd_ptr(actor + (uint64_t)eq_off) : 0;
+    uint64_t eq = eq_field(actor);
+    if (!eq || eq_rows_ok(eq)) return eq;
+    static int said;
+    if (said++ < 20) rt_log("coop: gear: the EquipmentUser %llx of %llx does not read as one (a row's reference object cannot be read): left alone", (unsigned long long)eq, (unsigned long long)actor);
+    return 0;
 }
 // This PC's Link's EquipmentUser when the game built its gear before it was known (a save loading): matched now,
 // and the dyes its armor creates had become this PC's.
 static void match_my_eq(uint64_t me) {
-    if (!me || eq_of_actor(me)) return;
+    if (!me) return;
     for (int u = 0; u < 16; u++) {
         if (!unplaced_eq[u] || gear_owner(unplaced_eq[u], me) != me) continue;
         for (int k = 0; k < COOP_GEAR_SLOTS; k++)
@@ -590,15 +613,6 @@ static void match_my_eq(uint64_t me) {
         unplaced_eq[u] = 0, unplaced_dye_set[u] = 0;
         return;
     }
-}
-static void learn_eq_off(uint64_t me, uint64_t eq) {
-    if (eq_off != -1) return;
-    uint64_t words[0x4000 / 8];
-    if (!coop_rd(me, words, sizeof words)) return;
-    for (int w = 0; w < 0x4000 / 8; w++)
-        if (words[w] == eq) { eq_off = w * 8; rt_log("coop: a Player keeps its EquipmentUser at +%#x", eq_off); return; }
-    eq_off = -2;
-    rt_log("coop: no pointer to the EquipmentUser in the Player's first 0x4000 bytes");
 }
 
 static void keep_player_eq(uint64_t me, uint64_t my_eq);
@@ -624,7 +638,6 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
     char name[32] = "";
     if (np) coop_rd(np, name, sizeof name - 1);
     if (owner == me) {   // this PC's Link: its gear is read from its table, its armor's dye here
-        learn_eq_off(me, eq);
         if (k > 2 && addr == MOD_MAIN_BASE + 0xc4961c && (int8_t)(int32_t)c->x[3] != my_dye[k]) {
             my_dye[k] = (int8_t)(int32_t)c->x[3];
             rt_log("coop: my gear slot %d (%s) has dye %d", coop_gear_slot[k], name, my_dye[k]);
@@ -661,30 +674,11 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
 }
 
 static uint64_t gear_owner(uint64_t eq, uint64_t me) {
-    // (The cached owner is kept: checked again whenever the EquipmentUser still pointed to it, as a code review asked,
-    // a co-op Link's one that did not for a moment was looked for again and found this PC's Link in it first (its
-    // words hold a pointer to it too), and this PC's gear was read from the co-op Link's: each game took the other
-    // player's weapon and fused material for its own. A gone EquipmentUser is dropped
-    // where its Player goes, coop_players_tick.)
-    for (int i = 0; i < 32; i++) if (eq_owner[i].eq == eq) return eq_owner[i].actor;
-    uint64_t words[0x400 / 8];
-    if (!coop_rd(eq, words, sizeof words)) return 0;
-    // A co-op Link's before this PC's: a co-op Link's EquipmentUser holds a pointer to this PC's Link as well.
-    uint64_t found = 0, found_me = 0;
-    for (int w = 0; w < 0x400 / 8 && !found; w++) {
-        if (words[w] == me) found_me = me;
-        for (int i = 0; i < COOP_MAX_PLAYERS && !found; i++)
-            if (slots[i].actor && words[w] == slots[i].actor) found = slots[i].actor;
-    }
-    if (!found) found = found_me;
-    if (!found) return 0;
-    for (int i = 0; i < 32; i++)
-        if (!eq_owner[i].eq || eq_owner[i].actor == found) {
-            eq_owner[i].eq = eq, eq_owner[i].actor = found;
-            rt_log("coop: EquipmentUser %llx belongs to %s", (unsigned long long)eq, found == me ? "this PC's Link" : "a co-op Link");
-            break;
-        }
-    return found;
+    // (A co-op Link's first: its words held a pointer to this PC's Link too, when owners were found by a word.)
+    if (!eq) return 0;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+        if (slots[i].actor && eq == eq_field(slots[i].actor)) return slots[i].actor;
+    return me && eq == eq_field(me) ? me : 0;
 }
 
 static Slot *slot_of_actor(uint64_t actor) {
@@ -1613,7 +1607,7 @@ static int report_arrows(Cpu *c, uint64_t me, CoopObj *out) {
     // co-op Link's half-built one and main+0x3e322c on it crashed, load_3rd.txt; unknown counts as in hand)
     uint64_t eq = eq_of_actor(me);
     int bow_out = 1;
-    if (eq && !this_paused && eq_points_to(eq, me)) bow_out = (int)(coop_guest_call(c, MOD_MAIN_BASE + GEAR_IN_HAND, eq, 3, 0, 0) & 1);
+    if (eq && !this_paused && eq_points_to(eq, me) && gear_in_hand(c, eq, 3) == 0) bow_out = 0;
     float mp[3] = {0};
     coop_rd(me + COOP_ACTOR_POS, mp, 12);
     for (int i = 0; i < 32; i++) {
@@ -4503,7 +4497,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         if (eq && eq_points_to(eq, s->actor) && !this_paused) {
             eq_gear(eq, g);
             static const uint64_t hand_of[3] = {0, 3, 4};
-            for (int k = 0; k < 3; k++) if (coop_guest_call(c, MOD_MAIN_BASE + GEAR_IN_HAND, eq, hand_of[k], 0, 0) & 1) hands |= 1u << k;
+            for (int k = 0; k < 3; k++) if (gear_in_hand(c, eq, hand_of[k]) > 0) hands |= 1u << k;
         }
         // (what its owner says it rides, and whether this game found its own actor of that: 0 = placed by its state alone)
         fprintf(f, "%s{\"owner\":%d,\"life\":%d,\"max\":%d,\"hands\":%u,\"ride\":[%d,%u,%d]", first ? "" : ",", s->net_id, coop_life_of(s->actor),
@@ -5048,7 +5042,7 @@ void coop_players_tick(Cpu *c) {
         if (my_eq && !eq_points_to(my_eq, me)) my_eq = 0;
         static const uint64_t hand_of[3] = {0, 3, 4};
         for (int k = 0; my_eq && k < 3; k++)
-            if (coop_guest_call(c, MOD_MAIN_BASE + GEAR_IN_HAND, my_eq, hand_of[k], 0, 0) & 1) st.flags |= 1u << (8 + k);
+            if (gear_in_hand(c, my_eq, hand_of[k]) > 0) st.flags |= 1u << (8 + k);
         shield_send(me, my_eq, &st);
         // The EquipmentUser's lightning wait: bit 16 of its flags at +0x4600 (the wait time at +0x3f14). Its setters in
         // 1.4.3 are the AI node OneShotEquipmentUserSetLightningWait (main+0x2529c3c; no AI graph of the game uses it),
@@ -5345,13 +5339,11 @@ void coop_players_tick(Cpu *c) {
             s->state = LIVE;
             for (int u = 0; u < 16; u++)
                 if (unplaced_eq[u] && gear_owner(unplaced_eq[u], me)) unplaced_eq[u] = 0;
-            rt_log("coop: slot %d: Player %llx in the world", i, (unsigned long long)s->actor);
+            rt_log("coop: slot %d: Player %llx in the world (its EquipmentUser %llx)", i, (unsigned long long)s->actor, (unsigned long long)eq_field(s->actor));
         } else if (s->state == LIVE || s->state == LET_GO) {
             int32_t st = -1;
             if (!s->actor || (coop_rd(s->actor + COOP_ACTOR_STATE, &st, 4) && (st < 2 || st > 6))) {
                 rt_log("coop: slot %d: its Player went away (state %d)", i, st);
-                for (int e = 0; e < 32; e++)   // its EquipmentUser goes with it; a new Player may reuse the address
-                    if (s->actor && eq_owner[e].actor == s->actor) eq_owner[e].actor = eq_owner[e].eq = 0;
                 s->actor = 0, s->state = s->state == LIVE ? WANTED : FREE;
                 continue;
             }
@@ -5429,7 +5421,8 @@ void coop_players_tick(Cpu *c) {
                         continue;
                     }
                     if (!s->gear_want[k][0] || !strcmp(s->gear_want[k], GEAR_NONE)) continue;
-                    int want = s->out_want >> k & 1, now = (int)(coop_guest_call(c, MOD_MAIN_BASE + GEAR_IN_HAND, eq, row[k], 0, 0) & 1);
+                    int want = s->out_want >> k & 1, now = gear_in_hand(c, eq, row[k]);
+                    if (now < 0) break;
                     if (want == now) continue;
                     gear_hand(c, eq, k, want);
                     static int said;
@@ -5442,7 +5435,7 @@ void coop_players_tick(Cpu *c) {
             if (coop_debug() && eq && ++hand_ticks[i] % 30 == 0) {
                 static const uint64_t hand_of[3] = {0, 3, 4};
                 int now = 0;
-                for (int k = 0; k < 3; k++) now |= (int)(coop_guest_call(c, MOD_MAIN_BASE + GEAR_IN_HAND, eq, hand_of[k], 0, 0) & 1) << k;
+                for (int k = 0; k < 3; k++) now |= (gear_in_hand(c, eq, hand_of[k]) > 0) << k;
                 if ((now | s->out_want << 4) != hand_said[i])
                     rt_log("coop: puppet: slot %d holds %#x, owner %#x", i, now, s->out_want), hand_said[i] = now | s->out_want << 4;
             }

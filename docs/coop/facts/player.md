@@ -81,6 +81,12 @@ The EquipmentUser component is `comps+0x230` on the Player and on enemies. [read
 - The bow's in-hand bit is set only for a moment when the bow comes out, not while aiming.
 - The game's in-hand calls (1.4.3 addresses matched from TotK Online's 1.2.1 ones): setEquipmentInHand main+0x4f5700,
   removeEquipmentInHand main+0x4f5194 [read].
+- main+0x3e322c reads the row's actor link at eq+0x20 + row x 0x18 (rows 0 to 7; a row past 7 reads row 0) with no check
+  of its own: id at +0x10 not -1, then the reference object at +8 is read at +0x48 and +0x40 [read, Ghidra 2026-11-19]. Given
+  memory that is not an EquipmentUser it crashes (the second survey's CaveMaster run, game B: an object matched as the
+  remade stand-in's EquipmentUser by a word equal to the actor; its row 3 held a float 1.0 where the reference is). The
+  game's own callers take the EquipmentUser from [comps+0x230] (main+0x6c5400, main+0xbb0290) [read]; coop_players.c
+  does the same since (eq_field) and asks only one whose first 8 rows read as links (gear_in_hand).
 - Held-item placement [read, measured 2026-11-07]: main+0x45a460, a method of the item's component (x1 the holder),
   called from main+0x455108 for every holder, follows the holder's +0x1620 object. With that object's +0x2cc set, it
   asks game data (key 0x90b81999, by slot) for this game's player's item in that slot; when the player has none it
