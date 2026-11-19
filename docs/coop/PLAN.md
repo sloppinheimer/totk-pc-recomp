@@ -1438,6 +1438,15 @@ take-overs judged with no clip standing. But it did not exercise items 6 and 7: 
 leave out. Step 5's rule for B.11 and B.34 is not yet shown by a run; it wants a case where a camp Bokoblin
 sheathes and draws (verbs 57 and 58, seen ticking in 11 camp logs) while a Link is near both games.
 
+The lead's run on 495111c5 (2026-11-18, the defaults, both Links put before lookout p50c9d02e88bf9988): **PASS** on
+every step 4a case, both reports, no FATAL; the dome NOT JUDGED. The lookout's alarm ran in A (Discover, Drawn,
+UseTool, Sheathed); its owner drew and put away near the other game's Link and B's copy did both ("1 draws (1 made
+in the copy's game), 1 put-aways (1)"), every draw and put-away in B's record made by the copy's own action
+(`"src":"act"`, 4 of 4), none by a replay. **Step 5 is done for the three Bokoblin names**: the replays its rule could
+take out (B.35a, B.17a/B.23a, B.34, B.11) are gated off with a switch each to put them back, the checker's list is
+no longer than the 997a6dc4 baseline's, and the replays that still carry something the layer does not (the
+inventory's list above) stay.
+
 ### 6. Widen family by family
 
 Each family: every verb on, a scripted run with the checker, the facts its actions read that a copy lacks (as the
