@@ -288,7 +288,14 @@ void en_hit_phase0(void) {
             MHit h = { e->id, e->epoch, ++e->hit_serial, d, 0 };
             en_send(en_peer_id(e->owner), ENM_HIT, &h, sizeof h);
             e->my_hit_ns = now, n_hits_sent++;
-            rt_log("coop: en: hit: this player took %d life from the copy of %s %016llx (hit %u): sent to its owner", d, e->name, (unsigned long long)e->id.a, h.serial);
+            // (with when a contact was last kept on the copy, coop_contact.c: life lost with none kept in the second
+            // before came some other way of this game's world, a fall, a blast, an element, which this line now names)
+            uint64_t coop_contact_kept_ns(uint64_t copy);
+            uint64_t kn = e->actor ? coop_contact_kept_ns(e->actor) : 0;
+            char kw[64];
+            if (kn && now >= kn && now - kn < 2 * SEC) snprintf(kw, sizeof kw, "a contact kept on it %.2f s before", (now - kn) / 1e9);
+            else snprintf(kw, sizeof kw, "no contact kept on it in the 2 s before");
+            rt_log("coop: en: hit: this player took %d life from the copy of %s %016llx (hit %u): sent to its owner (%s)", d, e->name, (unsigned long long)e->id.a, h.serial, kw);
             continue;
         }
         if (e->pend_dmg > 0 && e->life == EN_LIVE) {

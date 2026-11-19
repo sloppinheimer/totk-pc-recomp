@@ -390,9 +390,11 @@ if ($check_rc -ne 0 -and -not $mineF.Count -and -not $otherF.Count) { $ok = $fal
 # (each new name: the copies the checker judged, frame by frame against their owner, and in which direction. Step 5's
 # rule for "played": a copy the checker judged. MISSING when none was: that name was not exercised)
 # (only the "Every frame" section: the draws section names enemies the same way)
+# (a placement's key, p..., or a run-time spawn's, r...: the Evermeans the Treant Dummies make at a Link's approach are
+# spawns, judged frame by frame under r keys, and the sixth survey's Treant run was MISSING here with three of them judged)
 $frames = @(); $in = $false
 foreach ($l in $check) { if ($l -match '^Every frame') { $in = $true } elseif ($l -match '^\S') { $in = $false } elseif ($in) { $frames += $l } }
-$judged = @($frames | Select-String -Pattern '^  (Enemy_\S+) (p[0-9a-f]+) \(run by ([AB])\)')
+$judged = @($frames | Select-String -Pattern '^  (Enemy_\S+) ([pr][0-9a-f]+) \(run by ([AB])\)')
 foreach ($nm in $pl.names) {
     # (a name ending in * stands for every name it begins: tools\coop\survey.ps1's "any copy of the family")
     $j = @($judged | Where-Object { $v = $_.Matches[0].Groups[1].Value; if ($nm.EndsWith('*')) { $v.StartsWith($nm.TrimEnd('*')) } else { $v -eq $nm } })

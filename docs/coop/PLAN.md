@@ -2333,7 +2333,7 @@ changed (below); not run again.
     left B 6 to 9 s with what it took: the Bone Moblin's six findings below. The run needs about 125 s of A's clock,
     so `-Seconds` is 160.
 - **Defaults:** no `TOTK_COOP_EN_*` set (any in the shell is removed), so the Bokoblin line runs on the layer and
-  every other family on its replays. About 3.2 minutes a family, 24 families, about 78 minutes in all.
+  every other family on its replays. About 3.2 minutes a family, 23 families, about 75 minutes in all.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
@@ -2342,7 +2342,7 @@ changed (below); not run again.
   Earthwake broken off, or the checker's own NOT JUDGED (no copy moved 2 s, nothing armed, no blow). A fault of the
   sync is a FAIL, wherever it is. A Link's death is noted on the line and does not change the verdict. A Link that
   fell off the place makes the run NOT JUDGED, its counted findings listed on the line, as `step6_run.ps1` lists them.
-  A family marked as standing (a Like Like, an Octorok: it stays on its spot) is "PASS standing" where the checker's
+  A family marked as standing (a Like Like: it stays on its spot) is "PASS standing" where the checker's
   only NOT JUDGED is that no copy moved, the record shows the fight (an owner's armed frames its copy armed too,
   95 % or more, or blows on a Link that were all shots) and each copy stood within 0.5 m of its owner; its lag and
   stutter are not measured.
@@ -2369,8 +2369,8 @@ changed (below); not run again.
 | Moriblin | `moblin` camp, -445 127 1120 | the Middle | 6.2's place, here on its replays |
 | Moriblin_Bone | F-2 208 282 -2273 | two Moriblin_Bone_Junior_AllDay | the Lost Woods |
 | Lizalfos | I-6 3803 433 1675 | Middle, Guard_Middle, Ice | |
-| Horablin | H-6 2232 144 1524 | two Juniors | hanging; no ground placed near; B put 2.5 m beside A |
-| Lynel | D-4 -1554 215 -139 | a Junior | both Links put in front of it (it faces +z) |
+| Horablin | H-6 2232 144 1524 | two Juniors | hanging under a rock shelf; both Links on the floor below, where B fought in the second run |
+| Lynel | D-4 -1554 215 -139 | a Junior | both Links 8 m in front of it (it faces +z), B 2.5 m beside A |
 | Giant (Hinox) | E-3 -742 187 -1263 | a Junior | |
 | Golem (Talus) | J-2 4063 256 -2973 | a Junior | its arms and weak points listed, not counted |
 | Golem_Fort | `cliff`, -110 145 798 | Golem_Fort_A | woke and was judged in 6.1 |
@@ -2379,13 +2379,12 @@ changed (below); not run again.
 | LikeLike | I-7 3222 161 2640 | two Plane, 26 m apart | A 2.5 m in front of one; standing |
 | Zombie (Gibdo) | B-7 -3544 108 2655, by a Gibdo nest | three Juniors, no Presence | desert heat by day |
 | Zombie_Boss (Moth Gibdo) | the cave Cave_GerudoDesert_0044, -2495 70 3724 | two | a cave put [unproven]; a Bubbulfrog, Chuchus, Keese and Pebblits in the cave |
-| Octarock | H-5 2908 193 645 | two Forest | both Links put 12 and 16 m off; standing |
 | Chuchu | Great Sky Island 694 1593 1448 | two Ice_Junior | |
 | Keese | F-2 728 290 -2315, the Lost Woods | three AllDay | |
 | Wizzrobe | D-4 -1558 128 -529 | an Electric | |
 | Treant (Evermean) | H-7 2368 335 2664 | three Dummies | both Links on the +x side, off the west slope |
 | Toby (Aerocuda) | H-6 2738 224 1193 | one | |
-| Zonau_Robot | G-7 1984 299 2502 | two Middles | both Links 10 to 12 m +x of them, off the -x and -z edges |
+| Zonau_Robot | G-7 1984 299 2502 | two Middles | both Links 10 to 12 m +x of them, off the -x and -z edges; B 3 m +z of A, off a hole |
 | Zonau_Golem | Great Sky Island 816 1670 1456 | two Juniors | |
 
 **After the first run (2026-11-19, on bf7ae5cb; harness only, not run again):**
@@ -2615,6 +2614,101 @@ Keese appeared in neither game a third time, and Assassin was dropped after it.
   draw a frame that 26375dff's word fixed; not run since.
 - **Needs a rebuild of both exes** (`coop_enemy_copy.c`); the harness and check.py changes need none.
 
+**After the sixth run (on 3ae53ce7, which has none of 8882e2a1; read from its kept records and judged again, not run
+again):** so its Golem_Little, Treant and Zonau_Robot runs used the old puts and its Chuchu run the old checker.
+
+- **Judged again with 8882e2a1's checker** [read]: the sixth Chuchu run has no `drawn` finding (its three were
+  Chuchus resting in both games 60 m off). The sixth Lynel run already shows 26375dff's draws word working, though
+  B's pause was not reached: 5 draws and 1 put-away by an owner, all 6 made in the copy's game too, with each game the
+  owner in turn.
+- **Treant: "a judged copy ... compared none"** was `step6_run.ps1`'s: it took a judged copy only under a placement's
+  key (`p...`), and the Evermeans its Dummies make are run-time spawns, judged frame by frame under `r...` keys (lag
+  70 ms, the copies armed in 100 % of their owners' armed frames). It now takes both. Over every kept record of the
+  first, second, third, fifth and sixth runs, only the Treant runs change, and no name is newly met by a part alone.
+- **Horablin, no fight** [read]: the two hang under a rock shelf at 133 m, and both Links stood on the shelf at
+  144.7 m, above them; one dropped to the floor (131.5 m) and searched, the other crept along the shelf, and neither
+  ever armed. In the second run B had fallen from its put to the floor under them, and there they fought: each armed
+  24 frames, three blow contacts, one of them a thrown thing. Both Links are now put on the floor where B stood then,
+  2.7 m apart. The seventh run, at the old put, passed with no armed frame and no blow (its copies moved and drew):
+  the floor put is for the fight.
+- **Lynel, B's pause not reached** [read]: each pause handed the Lynel over, and the distance hand-over gave it straight
+  back to A: after A's first pause B took it and offered it to A at once (A's Link 5.6 m from it, B's 11.7 m), and
+  after A's second the same (16.9 m and 45.5 m). So B's pauses held none. The seventh run, at the same puts, missed
+  A's case instead: the hand-over moved it seven times, either way, as the Lynel pushed the Links 20 to 40 m apart
+  (A's Link 40 m off its put by its second pause), and A's two pauses each fell while B ran it. B is now put 2.5 m
+  beside A, both 8 m in front of it, so no Link starts 6 m nearer than the other. That only lowers the odds: once the
+  Lynel has pushed a Link apart, a pause catches it in the pausing game by chance. Not taken: the family with
+  `TOTK_COOP_EN_HANDOVER=0`, which would leave the defaults. Its draws are judged whatever the pauses do.
+- **Toby, both pauses not reached** [read]: the hit sync, not the place, as in the third run. B ran the Aerocuda from
+  the load; it carried a barrel in `Catch_Rock`, B sent the barrel as an object it moved, and A's game moved its own
+  barrel to B's report ("a co-op player moves Barrel"). A's copy, following its owner there, lost its 2 life at A's
+  45 s with no blow of A's Link, and A sent that to B as this player's hit; the Aerocuda died before B's first pause.
+  The contact filter (`coop_contact.c` `contacts_filter`) took out of a copy's contacts the blows of a stand-in, of
+  other enemies and of followed devices, but not those of another player's object. It now takes those out too: a
+  placed object this game forces to another game's report, or the copy of an object another player made
+  (`coop_players.c` `coop_players_others_object`), unless the contact names this game's Link as the attacker
+  [guess: the barrel's was a contact; no record names it]. Every
+  contact a copy keeps is now logged (40 lines: attacker, striking object, whether this Link), and the hit line says
+  whether a contact was kept on the copy in the 2 s before, so the next run shows which way its life went. Not taken:
+  sending a copy's lost life only after a kept contact, until a run shows what else takes it. Left: if A's swings kill
+  the Aerocuda (2 life) before A's second pause, A's case is still not judged, as B claims it at the load.
+- **Octarock: left out** [read]: in four runs both Forest Octoroks stayed in `HideWait` with the Links 5 to 9 m and 12 to
+  18 m off, in front of them (in the sixth, 18 and 28 degrees off their facing, from their placement's rotation;
+  sight 45 degrees and 100 m, `UnderGroundOctarock` perception). The one Octorok that ever woke, at the Zonau_Robot
+  place, noticed a Link 38 to 53 m off and went back into hiding without a shot. Its wait graph (`Octarock.brain.wait`)
+  wakes on a perception search and then a territory check (`EnemyOctarock.SelectorCheckTerritory`), a module with no
+  nodes in the graph files, and its arming is among the 22 not found, so no place can be made certain (below).
+- **Golem_Little, Zonau_Robot** (fell again in the sixth run, at the old puts): 8882e2a1's puts are in the seventh run.
+  Golem_Little's missing A's pause was the fall's: B fell 108 m at its 41 s, and A's offer at its second pause was not
+  taken in B, 84 m away. `step6_run.ps1` called the run NOT JUDGED, but the survey counted the missing case as a
+  FAIL; a pause case missing in a run where a Link fell is now NOT JUDGED there too.
+- **Chuchu: drawn** [read]: the actor's drawn bit (+0x444 bit 23) follows the game, not the owner nor the AI. In the
+  fifth run's 9 s, three Ice Chuchus 64 to 85 m from the Links read 0 in A and 1 in B whichever game ran them, as owner
+  and as copy (the roles changed between two seconds and the bits did not); A's own line turned it 1 then 0 while its
+  slot 0 played the same command; every Chuchu within 10 m of a Link read 1 in both games. The sixth Golem_Fort run's
+  two Talus-arm findings were the same, copies 23 to 37 m from A's Link, and the second's four [guess: it is each game's draw or LOD state by
+  its own camera; its writer is not read]. `check.py` now compares it only for an enemy within 20 m of both Links
+  (`DRAWN_NEAR`); the hidden mask, which AI nodes set and the copy is given, is compared everywhere. Judged again: the
+  fifth Chuchu record and the second and sixth Golem_Fort records lose those findings and nothing else; the other 50
+  kept records of the first, second, third, fifth and sixth runs give the same output.
+- **Chuchu: the audit** [read]: the flamethrower is an enemy-equipment case, not a lone object. In B, the owner, the
+  captain construct took B's placed flamethrower (`SpObj_FlameThrower_A_01`, the placement's key) onto its sword. A's
+  copy was given its owner's sword with its attachment [inferred: the copy's gear is made with the attachment's name
+  as the create's argument, `coop_enemy_copy.c`, and A's log has a new SpObj_FlameThrower_A_01 that was not placed],
+  so A's own placed one stayed loose where A's put had moved it, and A sent it as moved for the
+  rest of the run; the audit compared it with B's, which the construct carried 6.5 m off. Follow-up for the
+  enemy-equipment sync: a copy given an attachment its owner took from the world should take this game's own placed
+  object of that key, not make one. Not changed here.
+- **Wizzrobe: the audit** [read]: both games sent the fruit (`Item_Fruit_I`, key 61f4deec) at -1561.5 125.8 -539.2 for
+  the whole run, while the actor A matched to B's report of that key stood 5.2 m off: it started 0.6 m from that spot
+  and rolled to -544.4 in the first seconds after the put, and never moved back. So two actors of A's carry that key:
+  the audit writes a sent object's place from its own actor when it finds one, and for a keyed one it finds the
+  object's entry by its key (`coop_players.c` `made_actor`), so A's sent one stood at -539.2 while the matched one stood
+  at -544.4 [guess: the sent place could be the last report only if that entry had lost its actor]. Two fruits appeared
+  at once near A's Link at its put. Follow-up for the object sync's keys; why B's report did not move the second one
+  is not read.
+- **Bokoblin_Bone: the audit** [read]: the shield's fused material is found by a scan for the actor nearest the shield,
+  and it took an event's camera (`EventCamera`, sixth run) and an electric jelly's field (`ExpandChuchuJellyElectricField`,
+  second and seventh runs) for one; the other game's Link had none. `coop_players.c` `shield_fuse_fn` now leaves out
+  `EventCamera` and the element system's fields (`shot_effect_name`).
+- **Needs a rebuild of both exes** (`coop_contact.c`, `coop_players.c`, `coop_enemy_hit.c`; no hook-list change),
+  syntax-checked, not built or run. The harness and check.py changes need none.
+
+**The seventh run's tests of 8882e2a1's puts (on 25e5fda4, which has none of the above; read from its kept records):**
+
+- **Golem_Little: PASS** at the new puts: no fall, both pauses judged, the four Pebblits' copies judged both ways.
+- **Treant: FAIL, 4 findings, now judged** [read]: at the new puts no Link fell and the Evermeans fought (each armed 16
+  to 144 owner frames). The four findings are the arming of two Evermeans B ran: `ec1372f` armed with its owner in
+  94 % of 97 frames and 5 % without, `d4b6ce00` 62 % of 16 and 31 % without; their copies in A followed at 70 ms with
+  the command the same on every frame. That run's `step6_run.ps1` still printed the MISSING line the key fix removes.
+  Not read yet: the next item for the Treant.
+- **Toby: both pauses not reached, the barrel a third time** [read]: "a co-op player moves Barrel (key 7e5dfc9f)" comes
+  in A's log just before A's copy lost its 2 life with no blow of A's Link, as in the third and sixth runs; the run had
+  none of 3f219496's filter.
+- **Zonau_Robot: NOT JUDGED, B fell 17 m** [read]: both pauses were judged and no blow pushed a Link off, but B's walk
+  at its 60 s (4 m -x, 1.6 m -z) took it from its put at 1996.5 2494 into a hole at 1991 2492, 17 m down. B is now put
+  3 m +z of A, so the walk ends where A stood in that run (1988 to 1993 at z 2496 to 2498, height 300).
+
 Left out of this pass:
 
 - **No reachable placement:**
@@ -2635,6 +2729,9 @@ Left out of this pass:
     started, and what starts it is not read.
   - `Zonau_BlockMaster` (Flux Construct): its attacks are its blocks, which the checker's arm record does not see,
     and no block struck a Link in three runs (the third run's reading above).
+  - `Octarock` (Octorok): at H-5 the two Forest Octoroks stayed hidden in four runs with the Links 5 to 18 m off in
+    front of them, and the one that woke elsewhere went back without a shot; what wakes it is native code not read,
+    and its arming is among the 22 not found (the sixth run's reading above).
 - **Not judged by this script:**
   - `Keese_Swarm`: all 37 surface placements fly a rail, and where the swarm goes along it is not read.
   - `Dragon_*`: the four dragons are not fought.

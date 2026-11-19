@@ -4346,8 +4346,12 @@ static void shield_fuse_fn(uint64_t a, void *arg) {
     if (!nm[0] || !strncmp(nm, "Player", 6) || !strncmp(nm, "Weapon_", 7) || !strncmp(nm, "Armor_", 6) || !strncmp(nm, "Accessory_", 10) ||
         strstr(nm, "Arrow") || !strncmp(nm, "Parasail", 8) || !strncmp(nm, "Obj_OneTouch", 12) ||   // (the fuse's own link)
         !strncmp(nm, "Enemy_", 6) ||   // (an enemy standing at the shield is not fused to it: a skeleton in a Link's place was taken for one, a play session, 2026-11-17)
-        !strncmp(nm, "Dm_", 3) || !strncmp(nm, "Npc_", 4))   // (a scene's or a character's actor is never a material: the fairy that revives a Link,
-        return;                                               // Dm_Npc_RevivalFairy, was taken for one in the second camp play, 2026-11-18)
+        !strncmp(nm, "Dm_", 3) || !strncmp(nm, "Npc_", 4) ||   // (a scene's or a character's actor is never a material: the fairy that revives a Link,
+                                                                // Dm_Npc_RevivalFairy, was taken for one in the second camp play, 2026-11-18)
+        !strcmp(nm, "EventCamera") || shot_effect_name(nm))    // (nor an event's camera, nor a field of the element system or a fused
+        return;                                                 // material's: the survey's Bokoblin_Bone runs took EventCamera (sixth run) and an electric
+                                                                // jelly's ExpandChuchuJellyElectricField (second and seventh) for the shield's, and the audit
+                                                                // found the other game's Link without it)
     Slot *cs;
     int ck;
     if (copy_of(a, &cs, &ck) || is_driven(a)) return;   // (not a copy, or this game's own one moved to another's report)
@@ -4731,6 +4735,15 @@ int coop_players_standin_grave(uint64_t a) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)   // (the grave of a live stand-in's own pool: read each time, as a gone one's address may be reused)
         if (slots[i].state == LIVE && slots[i].actor && grave_of(slots[i].actor) == a) return 1;
     return 0;
+}
+// Whether an actor is another player's object here: a placed object this game forces to another game's report
+// (props_receive, is_driven), or the copy of an object another player made (a mirror slot, copy_of). The contact
+// filter takes such an object's blows on an enemy copy out (coop_contact.c contacts_filter): the game that moves it has
+// the same blow from its own object on its own actor of the enemy, and counts it there.
+int coop_players_others_object(uint64_t a) {
+    Slot *cs;
+    int ck;
+    return a && (is_driven(a) || copy_of(a, &cs, &ck));
 }
 // main+0x1d06720 reads the shot's target from the component at [comps+0x128] through main+0x1b26edc, which does not
 // check it for null; the PlayerPuppet has none there (Probe A: 0, this Link's is set). For the call that slot points at

@@ -26,7 +26,7 @@ sync's key for one made at run time). A difference counts when it holds in two p
               bones (judged by place), so a copy reads 0 while its owner lies, by design, and any other state on a copy
               is a flinch or fall that game alone plays (research R34 5a, 5b). Of a pair with no single owner, any
               difference.
-  drawn       the model's hidden mask or the actor's drawn bit (the bit not for an enemy resting in both games)
+  drawn       the model's hidden mask, or the actor's drawn bit for an enemy within 20 m of both Links
   anim        a slot's command; not in a second where either game's clock of that slot is below the copy's nominal
               delay in clip units: a command that changed that recently may be one the copy has not reached yet
               (research R34 2)
@@ -114,6 +114,7 @@ UNKEYED_S = 3            # an actor listed by its address is not counted unpaire
 # line comes up to a second after the actor appears, and an enemy that walks in is first listed 120 m off, too far for
 # a draw to be judged
 MISS_NEAR = 60.0
+DRAWN_NEAR = 20.0   # the actor's drawn bit is compared only for an enemy this near both games' Links (horizontal)
 OWN_NEAR = 120.0   # a copy's frames are judged within this of its own game's Link (horizontal), as far as its seconds' lines list
 TRAVEL_M = 250.0        # a move of this game's own Link between two seconds' lines that is a travel (coop_notices.c TRAVEL_JUMP_M)
 TRAVEL_LOAD_S = 10.0    # ... after which the seconds its line lists no enemy are its load, at most this long
@@ -482,12 +483,17 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                     single.add(('ragdoll', i, s))
             elif a['rag'] != b['rag']:
                 seen[('ragdoll', i)].append((s, f"A {a['rag']} B {b['rag']}"))
-            # (the actor's drawn bit (+0x444 bit 23) is not compared for an enemy no game runs, "r" in both: each game turns
-            # it on and off itself on the enemies it runs (the hide lines of both logs), the sync neither states nor
-            # writes it, and the fifth survey's Chuchu run had three Chuchus resting in both games about 60 m off read 0
-            # in A and 1 in B for 108 s [guess: it is that game's own draw or LOD state]. The hidden mask, which AI
-            # nodes set, is still compared)
-            if a['hide'] != b['hide'] or (a['vis'] != b['vis'] and roles != 'rr'):
+            # (the actor's drawn bit (+0x444 bit 23) is compared only for an enemy within DRAWN_NEAR of both games'
+            # Links. Each game sets it itself, the sync neither states nor writes it, and it follows the game, not the
+            # owner nor the AI: in the fifth survey's Chuchu run three Ice Chuchus 64 to 85 m from the Links read 0 in A
+            # and 1 in B whichever game ran them, as owner and as copy (roles changed between two seconds and the bits
+            # did not), and A's own line turned it 1 then 0 while slot 0 played the same command; every Chuchu within 10
+            # m of a Link read 1 in both games [guess: it is that game's own draw or LOD state, by its camera; its writer
+            # is not read]. Compared at any distance, it gave the fifth and sixth Chuchu runs' "drawn" findings. The
+            # hidden mask, which AI nodes set and the copy is given, is still compared everywhere)
+            lka, lkb = own_link
+            near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
+            if a['hide'] != b['hide'] or (a['vis'] != b['vis'] and near_both):
                 seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
             for k in range(max(len(a['anim']), len(b['anim']))):
                 x = a['anim'][k][0] if k < len(a['anim']) else ''
