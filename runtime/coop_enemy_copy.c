@@ -1396,7 +1396,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: step 5: the copy %llx's slot %d is not %s as its owner's (state %u, its owner's %u): not made (TOTK_COOP_EN_KEEP=d makes it)", (unsigned long long)actor, k, want == 2 ? "drawn" : "put away", own, want);
                     break;
                 }
+                extern __thread int coop_check_by_sync;   // coop_check.c: the record marks this call the sync's
+                coop_check_by_sync = 1;
                 coop_guest_call(c, MOD_MAIN_BASE + 0x4f59ec, eu, (uint64_t)k, want == 2 ? 1 : 2, 0);
+                coop_check_by_sync = 0;
                 static _Atomic int said;
                 if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: the copy %llx %s what its slot %d holds, as its owner's (state %u -> %u)", (unsigned long long)actor, want == 2 ? "draws" : "puts away", k, own, want);
                 break;

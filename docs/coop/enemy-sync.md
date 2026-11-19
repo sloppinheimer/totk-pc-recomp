@@ -467,7 +467,10 @@ line has "v":2 since "r" came). The per-frame line also has each stand-in's weap
 +0x660) and its weapon's place ("sl"). `tools/coop/check.py <dir A> <dir B>` pairs the two records by time and identity and lists each difference
 that holds two seconds (shown in one game only, not run for all by exactly one game unless both games hold it
 resting, place, rotation, life, death, ragdoll, drawn, command, equipment, a held thing shown in one game and
-hidden in the other: "shown", records from 2026-11-18 on), per copy against its owner the
+hidden in the other: "shown", records from 2026-11-18 on), the owner's draws and put-aways of what a slot holds
+found in the copy's game (the record's "d" and "p" events, from the hook of main+0x4f59ec, keyed by the slot, with
+who made it on a copy: "act" its own action, "sync" the draw replay; judged as the effects are, only while the other
+game shows the enemy within 40 m, the copy's extras too), per copy against its owner the
 lag, the place error at that lag, stutter, the share of frames with the owner's command, the animation's phase and
 the attacks armed with the owner, the owner's effects by key found in the copy's game, every enemy copy's blow on a
 Link while its owner had an attack armed (a shot, whose striking object is neither a body nor in the enemy's hand, is

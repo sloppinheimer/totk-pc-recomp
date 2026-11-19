@@ -21,5 +21,6 @@ int coop_enemy_shared(Cpu *c, uint64_t off) {
 int coop_enemy_hook(Cpu *c, uint64_t off) {
     int r = coop_enemy_new() && en_copy_hook(c, off);
     if (off == 0x1bf20cc && !r) coop_check_arm(c);   // an attack armed, and the arm call runs: the mismatch checker's record (coop_check.c)
+    if (off == 0x4f59ec && !r) { void coop_check_equip(Cpu *c); coop_check_equip(c); }   // a draw or put-away that runs (coop_check.c)
     return r;
 }

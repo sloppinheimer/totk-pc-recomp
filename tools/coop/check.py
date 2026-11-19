@@ -54,6 +54,9 @@ the copy's frames of the second in which the owner changed are left out, since t
 would be judged as the old owner's copy (research R34 1).
 
 Events, each game's own, matched with the other game's within 0.3 s before to 0.8 s after:
+  draws       draws and put-aways of what a slot holds (main+0x4f59ec modes 1 and 2; records from 2026-11-18 on), as
+              effects, keyed by the slot: by AI nodes in the owner's game; on a copy by its own action or the sync's
+              replay
   effects     effects and sounds an enemy starts by key (ELink main+0xa98cf8, SLink main+0xa98d00): of the owner's, the
               share the copy's game made too (while it showed the enemy near a Link), and the copy's the owner had not
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
@@ -1030,8 +1033,9 @@ def main():
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
+    ndp = sum(1 for E in (EA, EB) for e in E if e['w'] in 'dp')
     nblow = sum(1 for E in (EA, EB) for e in E if e['w'] == 'h')
-    print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {nblow} blow contacts (both games).')
+    print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
     # (effects by key: only AI nodes and a few engine paths start them, so a fight may have none; that measure alone is
     # then not judged, and says so, while the run is judged on the rest)
     empty = [n for n, v in (('attacks armed', armed), ('blows', nblow)) if not v]
@@ -1039,6 +1043,8 @@ def main():
         empty.append(f"a Link's blows on enemies by its own id (game {' and '.join(blows_unjudged)})")
     if not nfx:
         print('Effects by key: none started in either game, so not judged (and the record not shown to work).')
+    if not ndp:
+        print('Draws and put-aways: none in either game, so not judged.')
     over = max([s.get('over', 0) for s in SA + SB] or [0])
     arms_full = max([s.get('arms_full', 0) for s in SA + SB] or [0])
     if over or arms_full:
@@ -1095,53 +1101,71 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 e['used'] = 1
                 return e
         return None
-    print('Effects and sounds started by key (the owner\'s against the copy\'s game):')
-    fx = defaultdict(lambda: [0, 0, 0, 0, [], []])   # (id, owner game) -> made, found, copy's, extra, missing keys, extra keys
-    for g in (0, 1):
-        for e in E[g]:
-            if e['w'] not in 'xs':
-                continue
-            i, sec = e['a'], int(e['t'])
-            ow = owner.get(i, {}).get(sec)
-            if ow is None:
-                continue
-            o = 1 - ow
-            if g == ow and near(o, i, e['t']):
-                fx[(i, ow)][0] += 1
-                pool = [x for x in E[o] if x['w'] == e['w'] and x['a'] == i]
-                if take(pool, e['t'], lambda x: x['key'] == e['key']):
-                    fx[(i, ow)][1] += 1
-                else:
-                    fx[(i, ow)][4].append(e['key'])
-    for g in (0, 1):   # the copy's game: what it made that the owner had not
-        for e in E[g]:
-            if e['w'] not in 'xs' or e.get('used'):
-                continue
-            ow = owner.get(e['a'], {}).get(int(e['t']))
-            if ow is None or ow == g:
-                continue
-            fx[(e['a'], ow)][2] += 1
-            fx[(e['a'], ow)][3] += 1
-            fx[(e['a'], ow)][5].append(e['key'])
-    for g in (0, 1):
-        for e in E[g]:
-            if e['w'] in 'xs' and e.get('used'):
+    def judge(kinds, what):   # the owner's events of these kinds against the copy's game; returns {kind: [made, found]}
+        def tagk(e):   # (an event's key as listed: with its kind where the kinds share keys, "d5" a draw of slot 5)
+            return e['w'] + e['key'] if kinds == 'dp' else e['key']
+        by_kind = defaultdict(lambda: [0, 0])
+        fx = defaultdict(lambda: [0, 0, 0, 0, [], []])   # (id, owner game) -> made, found, copy's, extra, missing keys, extra keys
+        for g in (0, 1):
+            for e in E[g]:
+                if e['w'] not in kinds:
+                    continue
+                i, sec = e['a'], int(e['t'])
+                ow = owner.get(i, {}).get(sec)
+                if ow is None:
+                    continue
+                o = 1 - ow
+                if g == ow and near(o, i, e['t']):
+                    fx[(i, ow)][0] += 1
+                    by_kind[e['w']][0] += 1
+                    pool = [x for x in E[o] if x['w'] == e['w'] and x['a'] == i]
+                    if take(pool, e['t'], lambda x: x['key'] == e['key']):
+                        fx[(i, ow)][1] += 1
+                        by_kind[e['w']][1] += 1
+                    else:
+                        fx[(i, ow)][4].append(tagk(e))
+        for g in (0, 1):   # the copy's game: what it made that the owner had not
+            for e in E[g]:
+                if e['w'] not in kinds or e.get('used'):
+                    continue
                 ow = owner.get(e['a'], {}).get(int(e['t']))
-                if ow is not None:
-                    fx[(e['a'], ow)][2] += 1
-    if not fx:
-        print('  none (no enemy near both Links started one by key)')
-    for (i, ow), (made, found, copys, extra, miss, ext) in sorted(fx.items()):
-        tag = f"{names.get(i, '?')} {i} (run by {'AB'[ow]})"
-        fr = found / made if made else None
-        xr = extra / copys if copys else None
-        print(f"  {tag}: {made} by the owner, {found} in the copy's game too" +
-              (f"; {extra} of the copy's {copys} the owner had not" if copys else '') +
-              (f"; missing {sorted(set(miss))[:6]}" if miss else '') + (f"; extra {sorted(set(ext))[:6]}" if ext else ''))
-        if made and fr < TARGET['fx_found']:
-            fail.append(f"{tag}: effects by key found in the copy's game {fr * 100:.0f} % (under {TARGET['fx_found'] * 100:.0f} %)")
-        if copys and xr > TARGET['fx_extra']:
-            fail.append(f"{tag}: effects by key the owner had not {xr * 100:.0f} % (over {TARGET['fx_extra'] * 100:.0f} %)")
+                # (only where this game shows the copy within 40 m, as the owner's are judged: one farther off is not
+                # judged either way; it was counted as extra before 2026-11-18, which no record had shown)
+                if ow is None or ow == g or not near(g, e['a'], e['t']):
+                    continue
+                fx[(e['a'], ow)][2] += 1
+                fx[(e['a'], ow)][3] += 1
+                fx[(e['a'], ow)][5].append(tagk(e))
+        for g in (0, 1):
+            for e in E[g]:
+                if e['w'] in kinds and e.get('used'):
+                    ow = owner.get(e['a'], {}).get(int(e['t']))
+                    if ow is not None:
+                        fx[(e['a'], ow)][2] += 1
+        if not fx:
+            print(f'  none (no enemy near both Links {what[2]})')
+        for (i, ow), (made, found, copys, extra, miss, ext) in sorted(fx.items()):
+            tag = f"{names.get(i, '?')} {i} (run by {'AB'[ow]})"
+            fr = found / made if made else None
+            xr = extra / copys if copys else None
+            print(f"  {tag}: {made} by the owner, {found} in the copy's game too" +
+                  (f"; {extra} of the copy's {copys} the owner had not" if copys else '') +
+                  (f"; missing {sorted(set(miss))[:6]}" if miss else '') + (f"; extra {sorted(set(ext))[:6]}" if ext else '') +
+                  (f" ({what[3]})" if what[3] else ''))
+            if made and fr < TARGET['fx_found']:
+                fail.append(f"{tag}: {what[1]} found in the copy's game {fr * 100:.0f} % (under {TARGET['fx_found'] * 100:.0f} %)")
+            if copys and xr > TARGET['fx_extra']:
+                fail.append(f"{tag}: {what[1]} the owner had not {xr * 100:.0f} % (over {TARGET['fx_extra'] * 100:.0f} %)")
+
+        return by_kind
+
+    print('Effects and sounds started by key (the owner\'s against the copy\'s game):')
+    judge('xs', ('', 'effects by key', 'started one by key', ''))
+    # (draws and put-aways of what a slot holds, main+0x4f59ec modes 1 and 2: keyed by the slot; the copy's own action
+    # makes them for the action layer's names, the sync's replay for others; PLAN.md step 5 item 8)
+    print('Draws and put-aways of what a slot holds (the owner\'s against the copy\'s game; key: the slot):')
+    dp = judge('dp', ('', 'draws and put-aways', 'drew or put away', 'd a draw, p a put-away, of that slot'))
+    print(f"  judged: {dp['d'][0]} draws and {dp['p'][0]} put-aways by an owner, {dp['d'][1]} and {dp['p'][1]} in the copy's game too")
 
     # An enemy's blow on a Link is decided in that Link's own game (from what it shows; a stand-in takes no enemy
     # contact), so it is in one game only by design: there it must come while the enemy's owner had an attack armed

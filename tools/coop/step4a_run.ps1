@@ -141,6 +141,16 @@ if ($Broken) {
     $rates = @(if (Test-Path $logs.B) { Select-String -Path $logs.B -Pattern 'thinks again: slot \d+ .* plays at rate .* again' })
     "  take-overs of a moving enemy judged: $movedTakes; B's slot rates put back at its take-overs: $($rates.Count)"
     if (-not $movedTakes) { "  NOT JUDGED the slide after a take-over: no enemy taken over moved in its new owner's first 3 s" }
+    # (PLAN step 5 item 8: a draw and a put-away by an owner, each made in the copy's game too. The camp's lookouts, Guard
+    # Juniors with a horn in slot 5, draw it when they discover a Link (Discover, Drawn, UseTool, Sheathed: the told lines
+    # of play1 to play6 and the step 4a runs). Nothing in step4a_a.txt or step4a_b.txt makes that certain: a copy ticked
+    # the horn's node in each step 4a run kept from before 16a6b0b6 (on 997a6dc4, its -Broken run, on cc258c5c) and in
+    # none on 16a6b0b6, near a Link or not. With none judged the case is MISSING, so the run fails
+    # and says the gates of items 6 and 7 were not exercised; one not made in the copy's game is the checker's FAIL)
+    $dpl = $check | Select-String -Pattern "judged: (\d+) draws and (\d+) put-aways by an owner, (\d+) and (\d+) in the copy's game too" | Select-Object -First 1
+    $dp = if ($dpl) { $dpl.Matches[0].Groups | Select-Object -Skip 1 | ForEach-Object { [int]$_.Value } } else { @(0, 0, 0, 0) }
+    "  draws and put-aways by an owner near the other game's Link: $($dp[0]) draws ($($dp[2]) made in the copy's game), $($dp[1]) put-aways ($($dp[3]))"
+    if ($dp[0] -lt 1 -or $dp[1] -lt 1) { $ok = $false; "  MISSING a draw and a put-away by an enemy near both Links (no lookout sounded its horn near the other game's Link: items 6 and 7 not exercised)" }
     if ($audit_rc -ne 0 -or $check_rc -ne 0) { $ok = $false }
 }
 

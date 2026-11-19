@@ -7,6 +7,8 @@
 //   animals when that sync is on) within 120 m of any Link shown here, synced or not: its name, place, rotation, life,
 //   actor state, death word, ragdoll state, whether it is drawn, each animation slot's command and clock, and each
 //   equipment slot's held thing and state, and whether what it holds is shown ("sh").
+// - As they happen, "e" lines: attack-free events of the enemies, effects and sounds by key ("x", "s"), blows ("h"),
+//   and draws and put-aways of what a slot holds ("d", "p").
 // - Every frame, a line "f": place, rotation and the first animation slot's command and clock of those within 40 m,
 //   for lag, stutter and the animation's phase.
 // An actor is named by its placement hash ("p..."), else by the key the spawn sync gave one made at run time ("r...",
@@ -236,6 +238,27 @@ void coop_check_emit(Cpu *c, int sound) {
     for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
+// A draw or put-away of what an equipment slot holds (main+0x4f59ec(equipment user, slot, mode), modes 1 draw and 2 put
+// away; mode 0 is a drop), of an actor of the listed kinds: by its AI (OneShotEquipmentUserRequestChangeState, the
+// equipment user's calc), by a copy's action (under coop_enemy_act.c's mark), or by the enemy sync's replay
+// (coop_enemy_copy.c, coop_check_by_sync set). Recorded as an event, "d" or "p" with the slot as its key and who made
+// it ("src": act, sync, or empty), since the slot's state byte the call writes holds only for a moment and the
+// second's line seldom sees it (PLAN.md step 5 item 8).
+__thread int coop_check_by_sync;
+void coop_check_equip(Cpu *c) {
+    extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || (c->x[2] & 0xffffffffu) - 1 > 1) return;
+    uint64_t a = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x18) : 0;
+    char id[24];
+    if (a <= 0x10000 || !en_cell_of(a) || !any_ident(a, id, sizeof id)) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = (c->x[2] & 3) == 1 ? 'd' : 'p', e->cls = 0, e->shot = 0, e->aid = 0;
+    memcpy(e->a, id, sizeof id);
+    snprintf(e->key, sizeof e->key, "%u", (unsigned)(c->x[1] & 0xffffffffu));
+    snprintf(e->b, sizeof e->b, "%s", tl_act_actor == a ? "act" : coop_check_by_sync ? "sync" : "");
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
 // A blow between an enemy and a Link, from the contacts a body's hit update (main+0x300a30) is about to build hits from,
 // before coop_contact.c takes any out: in the game that runs the enemy its blow lands on the other player's stand-in,
 // in that player's game on their Link; both are kept. The entry's class byte +0x0b (0 hit, 1 guarded, 3 guarded at the
@@ -291,6 +314,7 @@ static void ev_flush(FILE *f) {
         }
         fprintf(f, "{\"k\":\"e\",\"t\":%.6f,\"w\":\"%c\",\"a\":\"%s\"", e->ns / 1e9, e->kind, e->a);
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u}\n", e->b, e->cls, e->aid, e->shot);
+        else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\"}\n", e->b);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
         atomic_store_explicit(&e->ready, 0, memory_order_release);
     }

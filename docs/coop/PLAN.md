@@ -1354,6 +1354,45 @@ The second round (2026-11-18, on c5a751b5):
      draw or put away as its owner did. If so, set `TOTK_COOP_EN_KEEP=s` (the visible byte back) or `=sd`, and keep
      the gates off until it is read.
 
+The lead's run on 16a6b0b6 passed, but every "sh" in it read 1 or -1: no draw or put-away came near both Links, so
+items 6 and 7 were not exercised. The third round (2026-11-18, on b6d07b32):
+
+8. **A case that draws and puts away, and a check that sees it.**
+   - **What makes a camp Bokoblin draw [read: the told lines].** In play1 to play6 and the step 4a runs every Drawn (57)
+     and Sheathed (58) came from a Guard Junior (36 told lines). It is always Discover (51), then Drawn, UseTool
+     (60), Sheathed, and that triple again while the alarm goes on (play1 A: one lookout drew six times). That is the
+     lookout's alarm, with the horn it holds in slot 5 (`BokoblinPipe`). R19's node table gives the ChangeState node's slot as
+     an immediate 5 in these graphs. No other cause (losing the target, a long idle, a weapon thrown and picked up) told
+     a Drawn or Sheathed in those runs.
+   - **"sh" cannot see it [read: the 16a6b0b6 run's records].** The horn reads shown (1) at rest, in every second of
+     both games' records, for every lookout in every role. The draw sets it to 1, so a draw changes nothing. Whether the
+     put-away hides it depends on a flag the decompile tests (+0x2d2 of an object the put-away walks to) [not read]. A
+     horn shown at rest says it does not, so "a 0 then a 1" would likely never come [guess].
+   - **So the record has the calls as events.** The hook of main+0x4f59ec, already in `COOP_HOOKED_EN`, adds "d" (a draw)
+     or "p" (a put-away) to the record, keyed by the slot, with "src": `act` under a copy's own action, `sync` from the
+     B.11 replay, empty otherwise (`coop_check.c coop_check_equip`, `coop_enemy_hooks.c`). Only the runtime is rebuilt:
+     the hook list does not change.
+     - `check.py` judges them as it judges effects: each draw or put-away by an owner, while the other game shows the
+       enemy within 40 m, must come in the copy's game (same slot, 0.3 s before to 0.8 s after), 95 %; the copy's
+       extras under 5 %.
+     - The effects judgement now counts a copy's extra only within 40 m too. Before, one farther off would have been a
+       false FAIL; no record had an effect by key to show it.
+     - Tried on the 16a6b0b6 run's records: unchanged with nothing planted (PASS). With a draw and a put-away of one
+       Junior's slot 5 planted in A and only the draw in B: "missing ['p5']", a FAIL. With both in B: PASS.
+       [measured, on the recorded files]
+   - **The case** (`step4a_run.ps1`): MISSING, so not a pass, unless the checker judged at least one draw and one
+     put-away by an owner near the other game's Link. A copy that missed one is the checker's FAIL.
+     - **Not certain, and no script change here makes it so.** A copy ticked the horn's node in each step 4a run kept
+       from before 16a6b0b6 (on 997a6dc4, its -Broken run, on cc258c5c) and in none on 16a6b0b6 [read: the "ticks a node
+       of class vtable main+0x37e6ea0" line]. That line does not say whether a Link was within 40 m.
+     - The lookouts' discovery depends on where B's Link runs and when, which the scripts' timed stick input does not
+       fix. A run that fails only on this case says the case was not exercised, not that the sync is wrong.
+     - What would make it certain [guess, not read]: a test setting that puts B's Link in a lookout's view, unseen, at a
+       set second (as `TOTK_COOP_TEST_TRAVEL` puts A's), with the lookout's place read from the camp's records.
+   - **Outside the three names this check judges the B.11 replay, and may fail.** That replay acts only on the state
+     byte, which holds only for a moment (item 5). An enemy of another family that draws near both Links would likely
+     show "missing". That is the replay's gap from before step 5, not a removal's [guess: no such draw in the records].
+
 The lead's run on 16a6b0b6 (2026-11-18, the defaults): **PASS** on every step 4a case, both reports, no FATAL; the
 dome NOT JUDGED. No "shown" line, no "equip: step 5:" line, 0 left-out replays with something to make, 12 moving
 take-overs judged with no clip standing. But it did not exercise items 6 and 7: every slot in both records' "sh" is
