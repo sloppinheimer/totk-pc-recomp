@@ -2797,6 +2797,21 @@ with a clock written on.
 **Fixed:** the nodes move back with a clock written back (`nodes_shift`; their time before the step and time played not
 below 0). The node move is logged for the first 6 of each copy. Not run.
 
+**Survey 5's Zombie_Boss thrown blow and survey 6's phase (2026-11-19).**
+- **Zombie_Boss "thrown-blow" (48 blows in B, 84348.2 to 84349.1) is no throw [read: both games' records and logs].**
+  The body that struck B's Link was the electric Chuchu p4e7483b3015f2a8b, a placed enemy never lifted (no Liftable
+  or throw line in either game), striking with its own body (byte +0x92 at 0). The frame record's blow lines named
+  the Zombie_Boss_Junior as the contact's attacker (`nam`), so check.py's thrown-body rule took the Zombie_Boss for
+  its thrower. Its bullet had struck B's Link 50 ms before. The lift fix is the Liftable's thrown state, which this
+  never reached, so it could not apply. Why the game's contact named the Zombie_Boss is not read [guess: that
+  contact's attacker link left over from the bullet's]. Follow-up: the checker's thrower rule needs a sign of a throw.
+  The log's Liftable lines can't be that sign: they appear in no kept record, Moriblin runs included.
+- **Phase in survey 6 (on 3ae53ce7, with d9b5dbf6).** Bokoblin_Boss went from 5 phase findings to 1. Bokoblin still
+  has 3, at 0.102, 0.103 and 0.111 s. Its copies' clip lag now matches their place lag: 75 to 90 ms against 75 ms,
+  median offset -0.07 to +0.07 units, where survey 5 had 95 to 130 ms [read]. What is left is a tail: at its 5th
+  percentile the copy is about 2.9 units behind, just short of the 3-unit clock write [read]. That fits the slow
+  catch-up of slots_apply when behind, at most 10 % faster [guess, not read].
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
