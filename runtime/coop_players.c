@@ -715,6 +715,7 @@ static Slot *slot_new(int source, int net_id) {
             s->live_ticks = 0, s->placed_ns = 0, s->place_held = 0;
             s->ew_seen = 0, s->ew_shot = 0, s->ew_actor = 0, s->ew_grave = 0, memset(s->ew_handle, 0, sizeof s->ew_handle);
             s->ew_as_want = s->ew_as_have = 0, s->ew_fx_slot = -1;
+            s->owner_world_last = 0, atomic_store(&s->owner_reload_ns, 0);   // (another owner's clock is not a reload)
             s->character[0] = 0, s->standin[0] = 0;
             s->leaving = 0, s->ride_owner = 0;   // (left from the slot's last player, code review)
             s->state = WANTED;
@@ -2350,7 +2351,11 @@ static void watch_old_item(uint64_t eq, int k, uint64_t old, int remade) {
     coop_rd(old + OLD_ITEM_ID, &oid, 4);
     for (int i = 0; i < 16; i++) {
         if (old_items[i].actor == old && old_items[i].id == oid) {   // (since stays: the first time)
-            old_items[i].until = prop_tick + 900, old_items[i].remade &= remade;
+            // (the latest asking says what it is: an item made again after its slot went to none (the owner's sword
+            // back within a tick or two) is deleted only once another item holds the slot, else the emptied one's
+            // at-once delete, old_item_now, would leave the hand empty until the new item fills it; the commit review of
+            // 62e11206. Before, the second in hand hid that gap)
+            old_items[i].until = prop_tick + 900, old_items[i].remade = remade;
             if (old_item_now && old_items[i].since > prop_tick - 60) old_items[i].since = prop_tick - 60;
             old_item_now = 0;
             return;

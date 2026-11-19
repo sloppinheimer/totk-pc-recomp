@@ -1637,7 +1637,10 @@ and 0.04 m). Read from the records, and what is done (the second round):
 5. **Decision 6, done:** when a stand-in's owner's weapon, bow or shield slot goes to none, the stand-in's old item
    is deleted at once (`coop_players.c old_item_now`). The second in hand stays only within 10 s of the owner's world
    clock going back by over 2 s, taken for a save load on its side [guess: that a load restarts the world clock is
-   not read].
+   not read; a load whose "none" comes before its clock goes back gets the at-once delete, which is what happens
+   everywhere else now]. From the commit review: an item made again after its slot went to none (the owner's sword
+   back within a tick or two, step 4a's fifth run) takes back the "made again" rule, so the old one goes only once
+   the new one holds the slot, not into an empty hand; and a reused slot forgets the last owner's clock.
 6. Still open, not settled by this run's records: the dying copy's 2 s tail (item 3 of the first run) and a new
    copy's first-frame arm (item 4).
 
