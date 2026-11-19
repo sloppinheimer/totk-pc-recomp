@@ -2333,14 +2333,19 @@ changed (below); not run again.
     left B 6 to 9 s with what it took: the Bone Moblin's six findings below. The run needs about 125 s of A's clock,
     so `-Seconds` is 160.
 - **Defaults:** no `TOTK_COOP_EN_*` set (any in the shell is removed), so the Bokoblin line runs on the layer and
-  every other family on its replays. About 3.2 minutes a family, 27 families, about 88 minutes in all.
+  every other family on its replays. About 3.2 minutes a family, 25 families, about 81 minutes in all.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
 - **What counts:** a finding counts when it names one of the family's names. A run that did not exercise the family
   is NOT JUDGED, with the reason: a put that gave up or fell, no judged copy of the family, no pause judged, an
   Earthwake broken off, or the checker's own NOT JUDGED (no copy moved 2 s, nothing armed, no blow). A fault of the
-  sync is a FAIL, wherever it is. A Link's death is noted on the line and does not change the verdict.
+  sync is a FAIL, wherever it is. A Link's death is noted on the line and does not change the verdict. A Link that
+  fell off the place makes the run NOT JUDGED, its counted findings listed on the line, as `step6_run.ps1` lists them.
+  A family marked as standing (a Like Like, an Octorok: it stays on its spot) is "PASS standing" where the checker's
+  only NOT JUDGED is that no copy moved, the record shows the fight (an owner's armed frames its copy armed too,
+  95 % or more, or blows on a Link that were all shots) and each copy stood within 0.5 m of its owner; its lag and
+  stutter are not measured.
 - **The places [read: the map's Banc files of the extracted RomFS, surface tiles and sky islands]:**
   - Only placements without `IsLevelSensorTarget`, and none with a Presence. The first build took a Presence with
     `IsNegation` true ("until a quest is done") as present; the first run showed the opposite for
@@ -2371,20 +2376,18 @@ changed (below); not run again.
 | Golem_Fort | `cliff`, -110 145 798 | Golem_Fort_A | woke and was judged in 6.1 |
 | Golem_Little (Pebblit) | B-3 -3643 292 -1121 | four | B put 3 m beside A |
 | Sandworm (Molduga) | A-7 -4797 133 2800 | one, on a rail | desert heat by day |
-| LikeLike | I-7 3222 161 2640 | two Plane, 26 m apart | A 2.5 m in front of one |
+| LikeLike | I-7 3222 161 2640 | two Plane, 26 m apart | A 2.5 m in front of one; standing |
 | Zombie (Gibdo) | B-7 -3544 108 2655, by a Gibdo nest | three Juniors, no Presence | desert heat by day |
 | Zombie_Boss (Moth Gibdo) | the cave Cave_GerudoDesert_0044, -2495 70 3724 | two | a cave put [unproven]; a Bubbulfrog, Chuchus, Keese and Pebblits in the cave |
-| Octarock | H-5 2908 193 645 | two Forest | both Links put 12 and 16 m off |
+| Octarock | H-5 2908 193 645 | two Forest | both Links put 12 and 16 m off; standing |
 | Chuchu | Great Sky Island 694 1593 1448 | two Ice_Junior | |
 | Keese | F-2 728 290 -2315, the Lost Woods | three AllDay | |
 | Wizzrobe | D-4 -1558 128 -529 | an Electric | |
 | Treant (Evermean) | H-7 2368 335 2664 | three Dummies | |
 | Toby (Aerocuda) | H-6 2738 224 1193 | one | |
-| Zonau_Robot | G-7 1984 299 2502 | two Middles | |
+| Zonau_Robot | G-7 1984 299 2502 | two Middles | B put where A stood in the third run, off the -z edge |
 | Zonau_Golem | Great Sky Island 816 1670 1456 | two Juniors | |
-| Zonau_BlockMaster | a sky island over D-6, -1344 907 1548 | a Middle | |
 | CaveMaster (Bubbulfrog) | the cave Cave_GerudoDesert_0044, -2513 89 3724 | a Senior | the Moth Gibdos' cave; ground 80 to 95 m near |
-| Drake (Gleeok) | D-6 -1150 152 1263 | an Electric | |
 
 **After the first run (2026-11-19, on bf7ae5cb; harness only, not run again):**
 
@@ -2465,6 +2468,70 @@ changed (below); not run again.
   kept in build/overnight/CaveMaster-crash). Follow-up for the players sync. Just before, B's spawn sync sent
   `Enemy_DungeonBoss_Zora_Bullet_AirRaid a004c983` six times under one key: a follow-up for the spawn sync.
 
+**After the third run (2026-11-19, on 0fb745b9, which has none of 8bec046c; read from its kept records and judged again
+with this harness, not run again):** the run used the old places and pause judging, so Octarock, Keese, Chuchu and
+Assassin say nothing of 8bec046c's changes: at Octarock both Links were put at the old 5 to 9 m, the F-7 Chuchus and
+Keese appeared in neither game a third time, and Assassin was dropped after it.
+
+- **No fight or no motion:**
+  - **LikeLike** [read]: it fought (its owners armed 105 and 45 frames, the copies too in 95 and 100 %, two blow
+    contacts), but both Like Likes moved 0.0 s in both games, so no copy moved enough for the checker's lag and
+    stutter. A Like Like stays where it is placed. The survey now marks it standing (above): judged again, "PASS
+    standing". `check.py`'s rule is left as it is.
+  - **Octarock**: at the old puts both Octoroks stayed in place a third time (0.0 and 0.1 s moved), nothing armed and
+    no blow. It is marked standing as well, so at the 12 and 16 m puts a fight of shots alone can pass; not run.
+  - **Keese**: no Keese appeared at F-7, a third time; the Lost Woods place is not run yet.
+  - **Drake** [read]: the Gleeok stood in `Wait` on its spot for the whole run in both games, as in the two runs before,
+    and shot B's Link nine times from there (`Drake_Beam_Small_Electric`). Its flight never started, and what starts it
+    is not read, so the copy was never judged beyond `Wait`: it cannot be made certain here, and the family is left
+    out (below).
+  - **Zonau_BlockMaster** [read]: the Flux Construct fought. It broke into its flying form, shot three times, its copy
+    followed at 70 ms and its effects by key matched. But nothing was armed and no block struck a Link. The checker
+    records an attack armed only at the SensorHit arm call (main+0x1bf20cc, `coop_enemy_arm.c`), while its attacks
+    are its blocks, swept as rigid bodies (research enemy R19, F18) [guess: they never make that call]. So no run can
+    judge its fight. A follow-up for the record (the blocks' blows on a Link); the family is left out (below).
+- **Pause cases not reached:**
+  - **Golem_Fort (B's)** [read]: B claimed the fort's enemies at load, then a lookout's blow at its 25 s and the Talus
+    arm at its 44 s knocked B's Link 22 m off. Distance gave all of them to A before B's pause at 50 s, and after A's
+    pause at 90 s B gave them back the same way before its pause at 114 s. Both of B's pauses held none: NOT JUDGED,
+    which a fight that moves the Links can always leave. Not made certain.
+  - **Toby (both)** [read]: B claimed the Aerocuda at load, so A's pause at 32 s held none (NOT JUDGED: what A offered,
+    two far enemies, rested). Its owner went for two barrels in `Catch_Rock`, and its copy in A followed it down onto
+    them, 17 m from A's Link. A's game then moved one barrel, and the copy lost its 2 life there with no blow in either
+    record. A sent that as this player's hit, and the Aerocuda died at B's 46 s, before B's pause at 50 s. A sync
+    finding, not the place's: a copy's life lost in its own game to something other than this game's Link is sent to
+    its owner as a player's hit (`coop_enemy_hit.c`, the copies' `hit_dmg`) [guess: the barrel struck it]. Follow-up
+    for the hit sync; the place stays.
+  - **Chuchu (A's)** and **Assassin (B's)**: the old places (above).
+- **Bokoblin_Boss's refused Shooter call** [read]: no arrow went missing. A's sixth prepare and shoot were of an
+  `ExpandFruitElectricWaterField`, a field a Guard Bokoblin's shock arrow made through its Shooter (shooter 132), which
+  the effect sync leaves to each game; B's copy had no such record, and B's world made no such field of its own then.
+  So A's world had a shock field there that B's did not. `step6_run.ps1` now leaves a stated shot out of the count
+  when the owner's flight line names its projectile a field (as `coop_players.c` `shot_effect_name` does) and prints
+  how many: 5 of 5 made. A follow-up for the shot sync: the stater could leave fields out. Judged again, the run's
+  remaining FAIL was the Bokoblin line's (six draws and put-aways of a Guard Bokoblin's slot 5 that step 5 leaves to the
+  copy's own action), so the survey names those as the Bokoblin line's: "PASS".
+- **Zonau_Golem** (none of the three is the family's sync alone):
+  - **anim ×2** [read]: the owner's slot 4 (the eye's material clip) went empty after `Mat_EyeOn`, while the copy
+    played `Mat_EyeOff` on for 4 and 14 s, its clock running past 400. `coop_enemy_copy.c` `slots_apply` skips a
+    slot whose owner states no command, so a copy's clip in a slot its owner emptied plays on. It shows only where a
+    slot 1 to 4 empties, here the constructs' eyes. Follow-up for the animation sync.
+  - **draws ×1** [read]: the owner drew slots 3 and 0 in one frame and the copy drew only slot 0. The state carries
+    one draw or put-away, the last (`coop_enemy_copy.c` `en_dp_owner`). The Lynel's two draw findings in the same run
+    are the same, slots 0 and 4 in one frame, so this is not the family's. Follow-up: state each draw of a frame.
+  - **the audit's mismatch** [read]: a sharp rock (`AsbObj_SharpRock_A_S_01`) that A's game ran rested 4.3 m above
+    the ground there from 36 s, while B's copy lay on the ground: an object sync matter [guess: in A it rested on
+    something B's world did not have].
+- **Zonau_Robot** [read]: B's findings (command, phase, arm-missed, arm-extra) all come from the checker's lag. B owned
+  the construct twice, from its 22 to 50 s beside it and from its 87 to 97 s, after its Link was struck off the -z edge
+  at 73 s and fell 156 m. Over both spells, at the nominal 70 ms the copy's command matched on 98 and 99 % of frames,
+  and it armed 32 of the owner's 33 armed frames and none without it. Only at the 190 ms the checker fitted do the
+  findings appear: the lag fit is check.py's (its lag and stutter's builder's), not the family's. The run's FELL line
+  had made `step6_run.ps1` NOT JUDGED, but the survey counted the findings as a FAIL. It now lists them under a fall,
+  not judged, and B is put where A stood for 100 s, away from the edge [guess: away from the spear's reach].
+- **The walk-in** [read]: B's walk at its 60 s goes mostly -x (dx -4 to -8 m, dz -1 to -3 m) at seven of eight places
+  read, not +z, so the note above that it heads at the group from the -z side does not hold.
+
 Left out of this pass:
 
 - **No reachable placement:**
@@ -2477,6 +2544,11 @@ Left out of this pass:
     wait on a disguise flag, the nine at E-6 are the Tribune event's (first run), the B-6 gatekeepers never appeared
     (second run), and the rest stand with an `Npc_Assassin` and an event.
   - `Bee_Swarm`: none on the surface or the sky islands.
+- **No fight the survey can judge:**
+  - `Drake` (Gleeok): at D-6 it stood in `Wait` on its spot in all three runs and shot from there; its flight never
+    started, and what starts it is not read.
+  - `Zonau_BlockMaster` (Flux Construct): its attacks are its blocks, which the checker's arm record does not see,
+    and no block struck a Link in three runs (the third run's reading above).
 - **Not judged by this script:**
   - `Keese_Swarm`: all 37 surface placements fly a rail, and where the swarm goes along it is not read.
   - `Dragon_*`: the four dragons are not fought.
