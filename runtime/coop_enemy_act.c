@@ -55,7 +55,8 @@
 // runs an action the node-armed attack queue of B.35 is left out for it (the held attack layer and hit-receive bit are
 // still written: they come from its brain, which a copy never runs), and an effect its own node started is not
 // started again by the replay of B.17 (coop_enemy_fx.c). For act_default's names the node-armed queue is left out
-// whatever the copy runs (en_act_replaces; PLAN.md step 5): their graphs have no node that arms an attack.
+// whatever the copy runs (en_act_replaces; PLAN.md step 5): their graphs have no node that arms an attack; so are the
+// stated emits by key, one-shot and held, of B.17 and B.23 (no such node either).
 //
 #include <math.h>
 #include <stdatomic.h>

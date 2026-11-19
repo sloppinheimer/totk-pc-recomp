@@ -1245,6 +1245,51 @@ it would have fired, and leaves the only carriers. The order and what is done:
      95 %; the copy's armed frames without the owner). The lead's run must show it at the step 4a run's level, and no
      "step 5: ... not made here" line in either log (`step4a_run.ps1` fails on one: a dropped request is a moment the
      gate was wrong).
+3. **Removal 2: the effects by key (B.17a) and the held effects (B.23a) for the three names** (letter `f`;
+   `coop_enemy_fx.c en_fx_precalc` lets go of the stated emits of such a copy, logging each). The swift-attack bit
+   (B.31), the magic weather (B.17b) and the pick-up (B.17c) share the file and stay: each is the only carrier. F01
+   and F10 have no `OneShotXLinkSearchAndEmit` or `ExecuteXLinkSearchAndEmitAndFade` node [read: R19's node table,
+   every F01 and F10 row, shared modules included]; no "fx:" line in play1 to play6 or the step 4a runs, and every
+   `check.txt` says "0 effects and sounds by key" [read]. So, as for item 2, the gate changes nothing that was seen,
+   and a "fx: step 5: ... not made here" line fails the lead's run. `TOTK_COOP_EN_KEEP=f` puts them back.
+   - Kept off rather than kept on, though no check can show the action does the same: there is nothing for it to do,
+     and the dropped-emit line is the check that the gate changed nothing in a run. Not to be read as "the layer
+     makes these effects": for these names nothing makes any.
+   - The check that would show a difference is `check.py` "effects" (the owner's emits by key found in the copy's
+     game, 95 %; extra under 5 %), and it has never judged anything: no run has recorded an "x" or "s" event (R35).
+     Proving the record needs a run where an enemy emits by key near both Links and both games record it: a Yiga's
+     `Sign` (B.41 measured its held emit with the layer on: `TOTK_COOP_EN_ACT_FAMILY=Enemy_Yiga`, verb 108), or a
+     Stalkoblin's smash (F20, a heavy interrupt, so B.17's replay alone shows it). Then, for held ones, a stop event
+     per user (main+0x6e34e8), which the record lacks. That proves the record, not this removal: for F01 and F10 no
+     run can show an emit by key.
+4. **Not done here, each with what it needs.**
+   - Removal 3, a slot's shown byte (B.34). Inert for the three names (no `EquipmentUserRequestSetVisible` node; no
+     "shows/hides what its slot" line in any play [read: the inventory]). It needs the shown byte in the record first:
+     per slot +0x570 + slot * 0x100 + 0xf4 beside `eq` in `coop_check.c`'s once-a-second actor line, and an equality
+     rule in `check.py compare_snaps`; then the gate, letter `s`, as items 2 and 3.
+   - Removal 4, the draw and put-away replay (B.11), the first that the layer plausibly does itself and the checker can
+     judge (`check.py` "equip"). A Bokoblin's `OneShotEquipmentUserRequestChangeState` nodes sit in
+     `Bokoblin.action.drawn.module` and `sheathed.module`, action modules not denied [read: the inventory], so a copy
+     running its owner's Drawn or Sheathed action draws or puts away itself; which came first in the plays is not
+     read. It wants its own review and two camp runs, the gate on and off (letter `d`), with "equip" and the pictures
+     compared, before it comes out.
+   - Kept for the three names, each the only carrier [read: the inventory]: the pick-up (B.17c), the ragdoll refusal
+     (B.18), the brain hold (B.21), one target at a time (B.22), the ambient veto (B.23b), the swift bit (B.31), the
+     model's looks (B.33), the held attack bytes (B.35b, item 0) and the Shooter sleep (B.36).
+   - play3's one FAIL, which the inventory counted in "no longer than before": answered since, `check.py`'s "armed"
+     leaves out a copy's frames while its owner's game stood (step 4a; the step 4a run's check.txt lists 241 owner
+     frames left out).
+
+What the lead's run (`tools/coop/step4a_run.ps1`, the camp save, the built branch) must show for step 5's Done:
+- PASS on every step 4a case, and the checker's list no longer than the step 4a run on 997a6dc4 (`build/step4a/fixed`:
+  no difference held two seconds, PASS) for the three names, with "armed" at its level. That run had the layer on for
+  every enemy, this one for the three names only: a difference of a Zonau robot or of a Middle or Stalkoblin is one
+  of the replays it now runs on, not of step 5's removals.
+- In both games "the first action of a" one of the three names, and of no other enemy.
+- No "arm: step 5:" or "fx: step 5:" line, and no "attack layer" or "hit-receive" line (item 0: one is a copy whose
+  byte differed from its owner's, to be read).
+- "B's layer told actions" needs B to have run a camp Bokoblin, as every step 4a run did [read: role "o" in B's
+  check.jsonl]; if not, that case says MISSING and the run is not judged on it.
 
 ### 6. Widen family by family
 

@@ -250,13 +250,17 @@ int en_fx_msg(const CoopCtrMsg *m) {
     return 0;
 }
 
-// The copy's pre-calc: the emits stated for it, and its owner's weather request.
+// The copy's pre-calc: the emits stated for it, its owner's swift-attack bit, and its owner's weather request. For a
+// copy whose family's actions replace the emits (coop_enemy_act.c en_act_replaces, letter `f`, PLAN.md step 5) the
+// stated emits, one-shot and held, are not made: each is logged and let go of. The swift bit and the weather stay.
 void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     static __thread _Alignas(16) char key[48];
     static __thread _Alignas(16) uint8_t handle[16];
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
     if (!fx_on()) return;
+    int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
+    int replaced = en_act_replaces(actor, 'f');
     // The copy's own node has started a held effect that the stated start had already started here (the node came
     // later than the wait below): the stated one is stopped, the node's own stays and is stopped by its leave.
     for (int j = 0; j < 8; j++) {
@@ -267,6 +271,12 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     }
     for (int k = 0; k < FXQ; k++) {
         if (atomic_load_explicit(&fxq[k].cell, memory_order_relaxed) != cell) continue;
+        if (replaced) {   // (none was expected: a run that logs this line had an emit by key the gate dropped)
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: fx: step 5: the copy %llx's owner's graph %s '%.47s', not made here: its family's copies run their owner's actions (TOTK_COOP_EN_KEEP=f makes it)", (unsigned long long)actor, fxq[k].mode == 2 ? "stopped the held" : fxq[k].mode ? "started the held" : "started", fxq[k].key);
+            atomic_store(&fxq[k].cell, 0);
+            continue;
+        }
         uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
         memcpy(key, fxq[k].key, sizeof key);
         // A copy that runs its owner's action (B.41): what its own node started is not made again. Its node may come
