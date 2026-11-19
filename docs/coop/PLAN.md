@@ -1115,15 +1115,61 @@ the first reading's causes were wrong):
    slide around for a few seconds"; everything else looked good. The hand-over itself is in time: each pausing game
    offered its enemies about 0.6 s after its world stood and the other took them (both logs, 33799 to 33824). What
    is wrong comes after the take, in the game that now owns them, and shows alike in both games, so the checker's
-   copy-against-owner compare cannot see it. To do:
-   - the cause, read: what a copy that becomes the owner keeps from its copy days (the clip drive, a held clip
-     clock, the brain hold, the body made dynamic under the copy's last clip);
-   - the fix, so a new owner's enemy plays its own animation from the take on;
-   - the reports' reach: an enemy whose clip clock or command stands while it moves over about 0.5 m/s for more
-     than 1 s, in its owner's game;
-   - play5's two other FAILs: check.txt has all seven Bokoblins "missing ... 4 s from 33870: in A only" while B sat
-     in menus (is the check judging a game whose world stood?), and audit.txt has "time of day 27426 s on the host,
-     27218 s on the guest" 46 times from 44.2 s, with B's time jumping across its pauses.
+   copy-against-owner compare cannot see it. Each finding is marked **seen** (records, logs), **read** (code) or
+   **guess**:
+   - What the tester saw, seen in play5's per-frame record: A paused at 33810.0. B's copies stood with A's clips
+     until B took them about 0.6 s later (item 8's limit, not this fault). Then three Bokoblins B now ran moved at
+     7.6 to 7.8 m/s for 2.1 to 2.9 s with their Run clip's clock standing (the Junior 8e74ea9e at 53.58 from 33810.1
+     to 33813.5). Each played normally, 30 units a second, from the first other command its AI asked. A's take at
+     33824.7 did the same for 0.4 s, until the next command.
+   - The cause: the rate `slots_apply` leaves in the slot (S+0xd0).
+     - Read: while the owner's clip stands, a copy ahead of it has its rate cut, to 0 when it is half a unit ahead,
+       and the rate stays in the slot. Nothing at the take puts it back. Only a play that takes writes S+0xd0
+       (facts/enemies.md 5.1), and a play of the command the slot already has, asked with ignore_same, does nothing.
+     - Guess: that the AI's run node asks Run with ignore_same. Seen: its Run did not restart.
+     - Seen: in the second before the take, those three logged 53 states, 0 frames held and 18 to 20 rates bent. The
+       fourth, 5cb495b6, had 6 frames held, and the held path puts the stated rate back first. It ran on at 30 units
+       a second after the same take.
+     - Ruled out:
+       - `clip_drive`: seen, all were in the full body with none of our AS_update calls;
+       - the held clock's no-advance flag: read and measured to last one update (facts/enemies.md 5.2);
+       - the brain hold: read, it turns away verbs, not plays;
+       - the dynamic body: read, it is what lets the AI move it.
+   - The fix (`coop_enemy_copy.c` slots_release, not built or run): before its first calc as this game's own, each
+     slot that still plays the command `slots_apply` last stated gets that command's stated rate. A slot left at 0
+     under another command gets 1.0, the rate the game's modules play at. It also undoes the 10 % catch-up bend,
+     which a nearness hand-over left the same way. Each rate put back is logged ("thinks again: slot N (Run at clock
+     ...) plays at rate 1.00 again (its owner's), it was 0.00"). `TOTK_COOP_EN_TEST_SKIP=a` leaves it out.
+   - The reports' reach (`check.py` stuck_clips): an enemy whose slot-0 command and clock are held over 1 s while it
+     moves over 0.5 m/s, in the game that runs it, from the logged moment of a take-over on. It is a FAIL unless the
+     enemy is in a ragdoll state or not alive. It prints how many take-overs of a moving enemy it judged.
+     - play5: FAIL on the three, "2.1 to 2.9 s from 33810.7 at 7.6 to 7.8 m/s, Run held ...; 0.1 s after B took it
+       over" (A's 0.4 s is under the limit).
+     - `build/step4a/fixed`, the run on 37bb75ef that passed item 8: FAIL on three in B after the scripted pause's
+       take, 1.4 to 5.6 s.
+     - play3: FAIL on one (B, 1.8 s at 2031.3). So it was there before item 8. play1, play2 and play4 list none.
+     - `build/step4a/broken`: four, one of them 9.4 s. That record's logs have no `en: pos:` lines, so its take
+       moments are not known.
+   - The scripted run (`step4a_run.ps1`) already makes the case: B runs into the camp before A's pause, so what B
+     takes is chasing it. The run prints the checker's stuck lines, the count of moving take-overs judged and B's
+     rates put back. A run with no moving take-over says NOT JUDGED and ends with 2.
+   - play5's other FAILs were the reports judging a game whose world stood. Neither is the runtime's.
+     - The missing Bokoblins. Seen: from 33862 B sat in its menu, then a load (33870) for a travel to Dungeon124's
+       travel point 590 m off. B logged "this game is in a load: its copies are let go and its enemies offered", its
+       actors read state 11 at 33870 and none at 33871. Its Link's place read the camp until 33874. `check.py` now
+       leaves out a missing actor in a second its game sat in a load, or in the menu stand the load began, and
+       prints the count (28 actor-seconds in play5).
+     - The time of day. Seen: the 46 snapshots are B's 36 s and 12 s in its menus and the seconds just after.
+       `follow_host_time` sets nothing while this game's clock stands (read: sets all through a load hung it, a play
+       session, 2026-11-06). The set came at B's first second out each time: 27234 to 29406, and 29415 to 30202 (B's
+       log). The jumps are the host's time that ran on meanwhile. `sync_audit.py` now leaves out the guest's stands
+       and 5 s after, as it did the host's, and prints the count. play5's audit then has no mismatch; play1 to play4
+       are unchanged.
+   - What the lead's run must show (`step4a_run.ps1` on this build):
+     - B logs "plays at rate ... again ..., it was 0.00" at the pause's take;
+     - the checker lists no stuck clip, with at least one take-over of a moving enemy judged;
+     - every other case as on 37bb75ef.
+     Then the tester's replay, with a pause while the enemies chase.
 
 ### 5. Take out what the actions replace
 
@@ -1152,7 +1198,9 @@ controller state was for a Chuchu) found from where its actions stall, fixed, ru
   - A player sees it. In the third step 4a run B's material strip stood its world for 2 s, and a Bokoblin Junior
     copy's swing struck B's Link 1 s after its owner's swing had ended.
 - **Owner changes mid-fight.** Four in one short fight (B.39). A copy that becomes the owner starts its brain in the
-  middle of an action; the crash of B.37 is guarded but not proven impossible.
+  middle of an action; the crash of B.37 is guarded but not proven impossible. It also keeps what the copy's
+  animation follow wrote into its slots: the bent clip rate made it slide with its clip standing (step 4a item 9; put
+  back at the take since). Other leftovers of `slots_apply` and the copy's look writes were not searched.
 - **Hits "inconsistent"** in the tester's play session (B.39): not explained.
 - **Delay.** A copy starts each move one network delay after its owner.
 - **Facts read from the copy's own surroundings** (its target, the ground) may differ from the owner's; position and

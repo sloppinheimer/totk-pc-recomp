@@ -300,8 +300,16 @@ tester's pauses in play4; nobody then takes the offer, and the enemy rests until
 
 On a take-over (`en_copy_precalc`) the interrupt graph gets its saved fields back, the body becomes dynamic again, the
 copy and what it holds are drawn again, the AI memory bools are written, and the brain is forced to the owner's verb
-and target for 4 frames. After that a narrower hold turns away only the brain's idle verbs and the reset of the target
-slots, for up to 600 frames, until the brain's own start has come and gone. The hold's marks are thread-local and stay
+and target for 4 frames. Before its first calc as this game's own, `slots_release` gives each animation slot its
+own rate back (S+0xd0): the rate the owner last stated for the command the slot still plays, or 1.0, the rate the
+game's modules play at, for a slot left at 0 under another command. `slots_apply` writes its bent rate into the slot
+and leaves it: 0 while the owner's clip stands (its game in a menu, its states still coming at one clock), up to 10 %
+off while it catches up. Only a play that takes writes the rate again, and the AI asking the command the slot already
+has, with ignore_same, changes nothing (facts/enemies.md 5.1; that the run node asks so is a guess). Before this, a
+copy taken over at a pause ran its Run clip at rate 0, sliding over the ground, until its AI changed command: 2.1 to
+2.9 s in the tester's replay, 1.4 to 5.6 s in the step 4a run on 37bb75ef (PLAN.md step 4a item 9). Each rate put
+back is logged ("plays at rate ... again"). Not built or run yet. After that a narrower hold turns away only the
+brain's idle verbs and the reset of the target slots, for up to 600 frames, until the brain's own start has come and gone. The hold's marks are thread-local and stay
 set until the next mapped enemy's pre-calc on that thread, so each decision checks the call's own actor: the verb
 request's brain, and the target reset's actor ([x0], main+0x24f0a9c).
 
@@ -420,7 +428,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_KINDS=<prefix>,...` | more kinds by name prefix |
 | `TOTK_COOP_EN_LOG_KEY=<key>` | every action line ("told to its copies", the copy's per-call and per-second lines) and blow line of the one enemy with that key (16 hex digits, as the logs print it), past their caps (`coop_enemy.c coop_enemy_log_all`) |
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
-| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body |
+| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |
@@ -458,8 +466,12 @@ arrow or the like, is counted apart, as a stand-in has no contact for it: the re
 game whose blows on enemies include none by its own Link id, other than the other game's stand-in contacts, leaves
 the run not judged), and each copy that stood over 1 s in its own game while its owner's game stood in a menu or a
 load (its place, turn, command and clock held from a moment in that stand; counted within 40 m of its game's Link,
-when that game ran and did not leave the owner's offer of it untaken; PLAN.md step 4a item 8). The arming check
-leaves out a copy's frames while its owner's game stood;
+when that game ran and did not leave the owner's offer of it untaken; PLAN.md step 4a item 8), and each enemy that
+moved over 0.5 m/s for over 1 s with its first slot's command and clock held, in the game that runs it, from the
+logged moment of a take-over on (a FAIL, unless in a ragdoll state or not alive; it prints how many take-overs of a
+moving enemy it judged; PLAN.md step 4a item 9). An actor missing in a game that sat in a load, or in the menu stand
+a load began, is not judged: that game lets its copies go there. The arming check leaves out a copy's frames while
+its owner's game stood;
 PLAN.md step 1 has the targets. `run_pair.ps1`,
 `run_session.ps1` and `play_two.ps1` run it at the end. `run_pair.ps1 -Nudge <t>,<s>,<m>` plants a desync to show
 it is found (`TOTK_COOP_TEST_NUDGE`: game B shows its first enemy copy m metres off for s seconds).

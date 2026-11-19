@@ -33,7 +33,9 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               without "fx" is not judged for it, and says so
   dup / dead  two copies of one object; a copy whose actor is gone
   time        the time of day: the guest follows the host's (within 180 game seconds, 3 s of real time); not while
-              the host's clock stands (its map or a menu: the guest keeps its own then) nor for 5 s after
+              the host's clock stands (its map or a menu: the guest keeps its own then) nor for 5 s after; nor while
+              the guest's own clock stands (its menu or a load: it is set to the host's only once it runs) nor for 5 s
+              after, which is counted and printed
   weather     as the guest follows the host (coop_players.c follow_host_weather): within 300 m the guest is set to the
               host's weather, and shows it once that set has had its fade (WEATHER_FADE_S). Judged: a guest within
               300 m set to another weather than the host's, or showing another one a fade after it was set to the
@@ -202,7 +204,8 @@ def check_way(own, own_prev, view, view_prev, report):
                 report('stale', f'{oid}/{cid}', t, f"player {view['id']}'s game still shows a copy of {c['name']} ({cid:#x}); player {oid} no longer sends it")
 
 
-_clock = {'stood_until': -1.0}
+_clock = {'stood_until': -1.0, 'guest_stood_until': -1.0}
+_tod_guest_stood = []   # the snapshot times the time of day was not judged since the guest's own clock stood
 _wx_fading = []   # the snapshot times a guest showed another weather than the host's while its set to it still faded
 
 
@@ -213,14 +216,23 @@ def check_pair(a, a_prev, b, b_prev, report):
         return
     host, guest = (a, b) if a['id'] < b['id'] else (b, a)
     host_prev = a_prev if host is a else b_prev
+    guest_prev = b_prev if host is a else a_prev
     t = a['t']
     if host_prev and host['tod'] >= 0 and host['tod'] == host_prev['tod']:
         _clock['stood_until'] = t + 5   # the host's clock stands (coop_players.c follow_host_time: not followed)
+    # (the guest's own clock stands too, in its menu or load: follow_host_time sets it only once it has moved again,
+    # since sets all through a load hung it. The host's clock runs on meanwhile, and the guest's is set to it within
+    # a second or two of running: in the tester's replay, build/play5, B's 36 s and 12 s in its menus were 46 of these
+    # snapshots, and each set came at its first second out, 27234 to 29406 and 29415 to 30202)
+    if guest.get('menu', 0) == 1 or (guest_prev and guest['tod'] >= 0 and guest['tod'] == guest_prev['tod']):
+        _clock['guest_stood_until'] = t + 5
     # time of day and weather
     if host['tod'] >= 0 and guest['tod'] >= 0 and t > _clock['stood_until']:
         dt = abs(host['tod'] - guest['tod'])
         dt = min(dt, 86400 - dt)
-        if dt > 180:   # game time runs 60 times as fast: snapshots up to 0.5 s apart and a follower set every few seconds
+        if dt > 180 and t <= _clock['guest_stood_until']:
+            _tod_guest_stood.append(t)
+        elif dt > 180:   # game time runs 60 times as fast: snapshots up to 0.5 s apart and a follower set every few seconds
             report('time', 'tod', t, f"time of day {host['tod']:.0f} s on the host, {guest['tod']:.0f} s on the guest")
     apart = dist(host['me']['p'], guest['me']['p'])
     if apart < 300 and host['weather'] >= 0 and 'wx_forced' in guest:
@@ -337,6 +349,10 @@ def main():
         runs.append(last - start)
         print(f'weather not judged in {len(_wx_fading)} snapshot(s): the guest, set to the host\'s, still faded to it '
               f'(under {WEATHER_FADE_S:.0f} s; the longest stretch {max(runs) + 1:.0f} s)')
+    if _tod_guest_stood:
+        print(f"time not judged in {len(_tod_guest_stood)} snapshot(s) more than 180 game seconds apart: the guest's "
+              "own clock stood (its menu or a load) or ran again under 5 s before (it is set to the host's only once it "
+              "runs)")
     for vid, n in sorted(_in_menu.items()):
         print(f'places not judged in {n} snapshot(s) of player {vid}\'s game: it sat in a menu or a load (its world paused)')
     if not _has['st']:

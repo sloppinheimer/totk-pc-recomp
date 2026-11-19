@@ -872,10 +872,12 @@ static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4])
 static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, uint32_t frame) {
     uint64_t g = anim_g(actor);
     int n = anim_count(g);
+    memset(m->rate_cmd, 0, sizeof m->rate_cmd);
     for (int i = 0; i < n && i < nwant; i++) {
         const EnSlot *o = &want[i];
         uint64_t s = anim_slot(g, i);
         if (!s || !o->cmd) continue;
+        m->rate_cmd[i] = o->cmd, m->rate_own[i] = o->rate;   // (what slots_release puts back when this game takes it over)
         {   // (a rate the ahead-bend below cut to 0 is not left in the slot by a frame that skips its write: a play not
             // taken yet or no clip context would keep the clip stopped; the stated rate is put back first, and the bend,
             // when it applies, writes its own after; a review, 2026-11-17)
@@ -936,6 +938,45 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         }
         memcpy((void *)(uintptr_t)(s + 0xd0), &rate, 4);
     }
+}
+
+// The slot rates a copy's catch-up left, put back when this game's actor stops being a copy (PLAN.md step 4a item 9).
+// slots_apply writes its bent rate into the slot (S+0xd0) and leaves it there: cut to 0 while the owner's clip stands
+// (its game in a menu: its states still come, at one clock), up to 10 % off while it catches up. Only a play that takes
+// writes S+0xd0 again (facts/enemies.md 5.1), and a play of the command the slot already has, asked with ignore_same as
+// the game's modules ask it, does nothing (that the AI's run node asks so is a guess: its Run did not restart). So a
+// copy taken over at a pause ran its Run clip at rate 0 until its AI changed command: in the tester's replay
+// (build/play5) three Bokoblins in B moved at 7.6 to 7.8 m/s for 2.1 to 2.9 s with their clock standing, each with no
+// held frame and 18 to 20 rates bent in the second before the take; the fourth, whose last copy frames were held (the
+// held path puts the stated rate back first), played on at 30 units a second.
+// Each slot that still plays the command slots_apply last stated gets that command's stated rate; a slot left at 0 with
+// any other command gets 1.0, the rate the game's modules play at. The no-advance flag the held path sets
+// (ctx+0xa0 bit 10) is used up by the update of the frame it was set in (facts/enemies.md 5.2), so nothing is left of
+// it here.
+static void slots_release(uint64_t actor, EnCell *m) {
+    uint64_t g = anim_g(actor);
+    int n = anim_count(g);
+    for (int i = 0; i < n && i < EN_SLOT_N; i++) {
+        uint64_t s = anim_slot(g, i);
+        float now = -1, back = -1;
+        char cmd[40];
+        if (!s || !coop_rd(s + 0xd0, &now, 4)) continue;
+        anim_cmd(s, cmd, sizeof cmd);
+        if (!cmd[0]) continue;
+        if (m->rate_cmd[i] && fnv_str(cmd) == m->rate_cmd[i] && isfinite(m->rate_own[i]) && m->rate_own[i] > 0) back = m->rate_own[i];
+        else if (!(now > 0)) back = 1.f;
+        if (back < 0 || now == back) continue;
+        memcpy((void *)(uintptr_t)(s + 0xd0), &back, 4);
+        int cur = 0;
+        float clk = -1;
+        uint64_t ctx = anim_ctx(s, &cur);
+        if (ctx) coop_rd(ctx + 0x68, &clk, 4);
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 200)
+            rt_log("coop: en: switch: %llx thinks again: slot %d (%s at clock %.2f) plays at rate %.2f again (%s), it was %.2f as the copy's catch-up left it",
+                   (unsigned long long)actor, i, cmd, clk, back, back == m->rate_own[i] && m->rate_cmd[i] ? "its owner's" : "the game's own", now);
+    }
+    memset(m->rate_cmd, 0, sizeof m->rate_cmd);
 }
 
 // ---- A copy's clip kept playing near a Link (PLAN.md step 3 part 7; research R32) ------------------------------------
@@ -1162,6 +1203,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_fetch_add(&said, 1) < 12) rt_log("coop: en: switch: %llx thinks again: its interrupt graph gets back queue count %u, bits %x, root %d, pending root %d", (unsigned long long)actor, m->sw_qcount, m->sw_bits, (int)m->sw_root, (int)m->sw_pend);
         }
         en_hit_leave(actor, m);
+        if (!en_test_skip('a')) slots_release(actor, m);   // (its clips at their own rates again, before its first calc as this game's own)
         { void en_act_leave(Cpu *c, uint64_t actor, EnCell *m); en_act_leave(c, actor, m); }   // (its slots 1 to 4 left with None: coop_enemy_act.c)
         if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 2, 0, 0);
         if (st == EM_OWNED && m->show_verb && !en_test_skip('b')) {   // this game runs it from here: its brain goes on where its owner's was

@@ -101,6 +101,19 @@ if ($Broken) {
     $frozen = @($check | Select-String -Pattern '^  \(?stood ' | ForEach-Object { $_.Line })
     "  copies standing while their owner's game stood: $(if ($frozen) { '' } else { 'none over 1 s' })"
     $frozen | ForEach-Object { "    $_" }
+    # (after the pause's take-overs: an enemy that moves with its clip standing in the game that now runs it is a FAIL
+    # of the checker's, PLAN 4a item 9. B runs into the camp before A's pause, so the enemies B takes chase it; in the
+    # run on 37bb75ef three of them ran 1.4 to 5.6 s with their Run clip standing (the checker on its record). With no
+    # taken enemy moving, the case is not judged, and the run ends with 2, not PASS)
+    $stuck = @($check | Select-String -Pattern '^  \(?stuck ' | ForEach-Object { $_.Line })
+    "  clips standing while their enemy moves: $(if ($stuck) { '' } else { 'none over 1 s' })"
+    $stuck | ForEach-Object { "    $_" }
+    $movedTakes = 0
+    $tk = $check | Select-String -Pattern "take-overs of an enemy moving in its new owner's first 3 s: (\d+) judged" | Select-Object -First 1
+    if ($tk) { $movedTakes = [int]$tk.Matches[0].Groups[1].Value }
+    $rates = @(if (Test-Path $logs.B) { Select-String -Path $logs.B -Pattern 'thinks again: slot \d+ .* plays at rate .* again' })
+    "  take-overs of a moving enemy judged: $movedTakes; B's slot rates put back at its take-overs: $($rates.Count)"
+    if (-not $movedTakes) { "  NOT JUDGED the slide after a take-over: no enemy taken over moved in its new owner's first 3 s" }
     if ($audit_rc -ne 0 -or $check_rc -ne 0) { $ok = $false }
 }
 
@@ -114,4 +127,5 @@ $audit | Set-Content (Join-Path $keep 'audit.txt'); $check | Set-Content (Join-P
 "  kept in build\step4a\$mode (audit.txt, check.txt, A and B)"
 if (-not $ok) { "FAIL"; exit 1 }
 if (-not $domed) { "PASS on the rest; the shock dome NOT JUDGED (none formed)"; exit 2 }
+if (-not $Broken -and -not $movedTakes) { "PASS on the rest; the slide after a take-over NOT JUDGED (no taken enemy moved)"; exit 2 }
 "PASS"; exit 0

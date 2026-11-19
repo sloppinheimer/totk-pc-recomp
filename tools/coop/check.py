@@ -8,7 +8,9 @@ performance counter, so their lines pair by time.
 Once a second, every actor either game shows within 120 m of a Link, paired by identity (placement hash, or the spawn
 sync's key for one made at run time). A difference counts when it holds in two paired seconds in a row:
   missing     shown in one game only, within 60 m of the other game's own Link (farther, the other game may not
-              have that part of the world loaded: listed as "far", not counted)
+              have that part of the world loaded: listed as "far", not counted). Not in a second the other game sat
+              in a load or in the menu stand a load began (its sync audit's "loading", then "menu"): it lets its copies
+              go there, and its Link reads where it stood before the load; the count left out is printed
   unpaired    an actor neither placed nor synced (named by its address): each game has its own, nothing pairs them
   owner       not run for all by exactly one game ("o" in one game), except an enemy no game runs: "r" in both, its
               own and resting in each (parked by the game's battle LOD manager, or both Links far); the other checks
@@ -67,6 +69,13 @@ stands too: its place, turn, command and clock held for over 1 s in its own game
 Link, its seconds' lines), beginning in a stand of the owner's game. It counts (a FAIL) within 40 m of its own game's Link,
 when that game did not sit in a menu then and did not leave the owner's offer of it untaken (an enemy that game does
 not run); the others are listed. PLAN.md step 4a item 8 has the limit.
+
+An enemy that moves with its clip standing, in the game that runs it, which the compare cannot see either, since its
+copy shows the same clip standing: its slot-0 command and clock held over 1 s while it moves faster than 0.5 m/s
+(horizontal, over each last quarter second of its frames). Each owner change splits the frames at its logged moment,
+so the frames just after a take-over count as the new owner's. A FAIL, except in a ragdoll state or not alive (listed).
+The count of take-overs of an enemy moving in its new owner's first 3 s is printed: a run with none judged nothing
+here. PLAN.md step 4a item 9.
 
 A planted desync (TOTK_COOP_TEST_NUDGE, in either game's log) must show as "pos" on its enemy during its window;
 --expect-nudge (run_pair.ps1 -Nudge) fails the run when no game logged one.
@@ -275,9 +284,33 @@ def pct(xs, p):
 
 # ---- once a second ---------------------------------------------------------------------------------------------------
 
-def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE):
+def load_stands(d):
+    """the whole PC seconds that game sat in a load, or in the menu stand that a load began: from a sync audit sample
+    (logs/audit.jsonl) with "loading" 1 to the last "menu" 1 sample after it. The game lets its copies go in a load
+    (coop_enemy.c: "this game is in a load"), and its Link's place stays the one before the load until the stand ends"""
+    path = os.path.join(d, 'logs', 'audit.jsonl')
+    out, on = set(), False
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if 't' not in r:
+                continue
+            on = r.get('loading') == 1 or (on and r.get('menu') == 1)
+            if on:
+                out.add(int(r['t']))
+    return out
+
+
+def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set())):
     """{(kind, id): [(t, detail)]} of differences that held two paired seconds in a row (or count from one second:
-    `single`); plus 'far' notes and counts. clip_rate: clip clock units a second, for the 'anim' rule"""
+    `single`); plus 'far' notes and counts. clip_rate: clip clock units a second, for the 'anim' rule. loads: per
+    game, the seconds it sat in a load or the stand after one (load_stands): an actor missing there is not judged, and
+    the count is returned"""
     fresh = NOMINAL_LAG * clip_rate   # (a slot clock under this: its command began within the copy's usual delay)
     single = set()                    # (kind, id, sec): a difference that counts from that one second
     bysec = [{int(s['t']): s for s in S} for S in (SA, SB)]
@@ -290,6 +323,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE):
     seen = defaultdict(list)     # (kind, id) -> [(sec, detail)] every second it differed
     far = defaultdict(list)
     rest_old = []                # (id, sec): an older record's "l" in both games
+    in_load = []                 # (id, sec): missing in a game that sat in a load (not judged)
 
     def newrec(snap):            # both seconds' lines have the "r" role (record version 2)
         return all(x.get('v', 1) >= 2 for x in snap)
@@ -318,7 +352,12 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE):
             if not a or not b:
                 x, other = (a, 1) if a else (b, 0)
                 lk = own_link[other]
-                if lk and hdist(x['p'], lk) <= MISS_NEAR:
+                if s in loads[other]:
+                    # (in a load the game lets its copies go and its Link reads where it was before the load: in the
+                    # tester's replay, build/play5, B travelled to a travel point 590 m off, and its seven Bokoblins
+                    # read "missing" for the 4 s of the load at the camp's place)
+                    in_load.append((i, s))
+                elif lk and hdist(x['p'], lk) <= MISS_NEAR:
                     seen[('missing', i)].append((s, f"in {'A' if a else 'B'} only, {hdist(x['p'], lk):.0f} m from {'B' if a else 'A'}'s Link"))
                 else:
                     far[i].append(s)
@@ -382,7 +421,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE):
         keep = [(s, d) for s, d in occ if s - 1 in secs_set or s + 1 in secs_set or (key[0], key[1], s) in single]
         if keep:
             held[key] = keep
-    return held, far, compared, (secs[0] if secs else None), start, rest_old
+    return held, far, compared, (secs[0] if secs else None), start, rest_old, in_load
 
 
 # ---- every frame -----------------------------------------------------------------------------------------------------
@@ -529,6 +568,114 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
         print('  none')
     if n:
         fail.append(f'{n} copies stood over {FREEZE_S:.0f} s while their owner\'s game stood')
+    return n
+
+
+STUCK_S = 1.0       # an enemy whose clip stands this long while it moves, in the game that runs it, counts
+STUCK_SPEED = 0.5   # moving: over this many metres a second (horizontal), over the last quarter second
+TAKEN = re.compile(r"coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ taken over by this game")
+
+
+def takes_of(lines):
+    """when that game took each enemy over (key -> [PC seconds]), stamped as takeovers_of stamps"""
+    out, last = defaultdict(list), None
+    for l in lines:
+        m = POS_OWN.search(l)
+        if m:
+            last = int(m.group(1)) / 1e9
+            continue
+        m = TAKEN.search(l)
+        if m and last is not None:
+            out[m.group(1)].append(last)
+    return out
+
+
+def fnv(s):
+    h = 2166136261
+    for ch in s.encode():
+        h = ((h ^ ch) * 16777619) & 0xffffffff
+    return f'{h:08x}'
+
+
+def stuck_clips(ser, S, owner, takeovers, takes, names, fail):
+    """An enemy that moves with its clip standing, in the game that runs it: its slot-0 command and clock held over
+    STUCK_S while it moves faster than STUCK_SPEED. The compare above sets a copy against its owner, and a copy shows
+    its owner's clip, standing as it stands, so it cannot see this. It is what a copy taken over kept of its copy days
+    (PLAN.md step 4a item 9: slots_apply's rate 0 left in the slot; the tester's replay, build/play5). Frames are the
+    owner's from the logged moment of each owner change (takeovers_of), so the second of a take-over is judged on
+    both sides of it; with no moment logged for a second that changed, that second is left out. Not counted (listed): a
+    stretch in a ragdoll state or with the enemy not alive in that game's seconds' lines about then. Also prints how
+    many take-overs of an enemy moving in its first 3 s were judged, so a run whose take-overs were all of standing
+    enemies says so. Returns the count."""
+    cmd_name = {}
+    rag = [{}, {}]   # per game: id -> [(t, ragdoll state, alive)]
+    for g in (0, 1):
+        for s in S[g]:
+            for a in s['a']:
+                for x in a.get('anim', []):
+                    if x and x[0]:
+                        cmd_name[fnv(x[0])] = x[0]
+                rag[g].setdefault(a['id'], []).append((s['t'], a.get('rag', 0), alive(a['st'])))
+
+    def owner_at(secs, i, t):
+        s = int(t)
+        a = secs.get(s)
+        b = secs.get(s + 1, a)
+        if a == b:
+            return a
+        tk = [x for x in takeovers.get(i[1:], []) if s <= x < s + 1]
+        if not tk:
+            return None
+        return a if t < min(tk) else b
+
+    def odd_state(g, i, t0, t1):
+        return any(t0 - 1 <= t <= t1 + 1 and (r or not al) for t, r, al in rag[g].get(i, []))
+
+    found, judged, logged = [], 0, 0
+    for g in (0, 1):
+        for i, secs in owner.items():
+            fr = [r for r in ser[g].get(i, []) if owner_at(secs, i, r[0]) == g]
+            if not fr:
+                continue
+            ts = [r[0] for r in fr]
+
+            def speed(j):   # horizontal, over the last quarter second of this game's frames of it
+                k = bisect.bisect_left(ts, ts[j] - 0.25)
+                if k >= j or ts[j] - ts[k] < 0.1 or ts[j] - ts[k] > 0.4:
+                    return 0.0
+                return hdist(fr[j][1], fr[k][1]) / (ts[j] - ts[k])
+            mine = takes[g].get(i[1:], [])
+            logged += len(mine)
+            for x in mine:   # (a take-over judged: the enemy moved in the new owner's first 3 s)
+                js = [j for j in range(bisect.bisect_left(ts, x), bisect.bisect_right(ts, x + 3))]
+                judged += any(speed(j) > STUCK_SPEED for j in js)
+            j = 1
+            while j < len(fr):
+                k = j - 1   # (a stretch from frame k: one command, its clock held, moving at each frame)
+                while (j < len(fr) and fr[j][3] == fr[k][3] and fr[j][3] != '00000000' and ts[j] - ts[j - 1] <= 0.25 and
+                       abs(fr[j][4] - fr[k][4]) < 0.25 and speed(j) > STUCK_SPEED):
+                    j += 1
+                if ts[j - 1] - ts[k] > STUCK_S:
+                    t0, t1 = ts[k], ts[j - 1]
+                    v = hdist(fr[j - 1][1], fr[k][1]) / (t1 - t0)
+                    tk = [x for x in mine if t0 - 3 <= x <= t1]
+                    found.append((t0, g, i, t1 - t0, v, cmd_name.get(fr[k][3], fr[k][3]), fr[k][4], tk[-1] if tk else None,
+                                  odd_state(g, i, t0, t1)))
+                j += 1
+    n = 0
+    print(f'Clips standing while their enemy moves, in the game that runs it (command and clock held over {STUCK_S:.0f} s '
+          f'at over {STUCK_SPEED} m/s):')
+    for t0, g, i, ln, v, cmd, clk, tk, odd in sorted(found):
+        n += not odd
+        when = f'; {t0 - tk:.1f} s after {"AB"[g]} took it over' if tk is not None else ''
+        print(f'  {"stuck " if not odd else "(stuck"} {names.get(i, "?")} {i} in {"AB"[g]}: {ln:.1f} s from {t0:.1f} at '
+              f'{v:.1f} m/s, {cmd} held at clock {clk:.2f}{when}'
+              f'{"; in a ragdoll or not alive then, not counted)" if odd else ""}')
+    if not found:
+        print('  none')
+    print(f'  take-overs of an enemy moving in its new owner\'s first 3 s: {judged} judged (of {logged} take-overs logged)')
+    if n:
+        fail.append(f'{n} enemies moved over {STUCK_S:.0f} s with their clip standing, in the game that runs them')
     return n
 
 
@@ -756,7 +903,8 @@ def main():
 
     names = {}
     ser = [series(FA), series(FB)]
-    held, far, compared, first, start, rest_old = compare_snaps(SA, SB, names, clip_rate(ser))
+    held, far, compared, first, start, rest_old, in_load = compare_snaps(SA, SB, names, clip_rate(ser),
+                                                                         [load_stands(d) for d in args])
     nudges = []
     for d, who, S in ((args[0], 'A', SA), (args[1], 'B', SB)):
         for l in log_lines(d):
@@ -786,6 +934,9 @@ def main():
         print('  no difference held two seconds')
     for i, ss in sorted(far.items()):
         print(f'  far      {names.get(i, "?")} {i}: in one game only for {len(ss)} s, beyond {MISS_NEAR:.0f} m of the other\'s Link (not counted)')
+    if in_load:
+        print(f'  (missing not judged in {len(in_load)} actor-seconds, {len({i for i, _ in in_load})} actors: the game '
+              'without it sat in a load or the menu stand after one, which lets its copies go)')
     if rest_old:
         ids = sorted({i for i, _ in rest_old})
         print(f'  (an older record: {len(rest_old)} actor-seconds of roles "l" in both games, {len(ids)} actors, not judged as '
@@ -867,6 +1018,7 @@ def main():
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
+    stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
@@ -900,8 +1052,8 @@ def main():
           ' arming and blows on a clip that ran through its own game\'s menu or load (it arms late once,'
           ' facts/enemies.md 5.3),'
           ' a copy standing while its owner stood beyond 40 m of every Link (judged from the seconds\' lines only) or'
-          ' in a game that did not run it (listed, not counted), what a player sees on screen (the pictures are for'
-          ' that).')
+          ' in a game that did not run it (listed, not counted), a clip standing while its enemy stands too or moves'
+          ' under 0.5 m/s, what a player sees on screen (the pictures are for that).')
     if fail:
         print('FAIL:')
         for f_ in fail:
