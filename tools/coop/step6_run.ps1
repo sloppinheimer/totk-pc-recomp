@@ -176,15 +176,24 @@ $cases = @(
 # from its last table line before it ("N entries (M this game's"). One that ran none had nothing to offer: not judged)
 # (nth: B pauses twice, at its 27 s and again at its 64 s after taking A's enemies at A's pause, so one of the two has
 # the place's enemies whoever claimed them first: PLAN step 6.2's moblin and west runs, where A had claimed all and
-# B's two "this game's" entries were the start spot's lookouts, their actors gone. Each pause is two PLUS lines)
+# B's two "this game's" entries were the start spot's lookouts, their actors gone. Each pause is two PLUS lines.
+# tools\coop\survey_a.txt and survey_b.txt pause twice in each game, so either of a game's two pauses judges its case)
+# (the enemies a game ran when it paused: the most of its table line before the pause and the enemies it offered as
+# its world stood, between the pause and its closing PLUS. In the survey's first run, at the Moblin camp, A took six
+# enemies by distance in the second before its pause, after its last table line, which still said none; it offered
+# all six as its world stood)
 function PauseOf($g, $nth = 0) {
     if (-not (Test-Path $logs[$g])) { return $null }
-    $plus = Select-String -Path $logs[$g] -Pattern 'input: script frame \d+ at [\d.]+ ms: PLUS' | Select-Object -Skip (2 * $nth) -First 1
+    $plusAll = @(Select-String -Path $logs[$g] -Pattern 'input: script frame \d+ at [\d.]+ ms: PLUS')
+    $plus = $plusAll | Select-Object -Skip (2 * $nth) -First 1
     if (-not $plus) { return $null }
     $p = Select-String -Path $logs[$g] -Pattern 'coop: this Link is paused' | Where-Object { $_.LineNumber -gt $plus.LineNumber } | Select-Object -First 1
     if (-not $p) { return @{line = 0; ran = -1} }
     $t = Select-String -Path $logs[$g] -Pattern 'en: table: \d+ entries \((\d+) this game''s' | Where-Object { $_.LineNumber -lt $p.LineNumber } | Select-Object -Last 1
-    return @{line = $p.LineNumber; ran = $(if ($t) { [int]$t.Matches[0].Groups[1].Value } else { -1 })}
+    $close = $plusAll | Where-Object { $_.LineNumber -gt $p.LineNumber } | Select-Object -First 1
+    $offered = @(Select-String -Path $logs[$g] -Pattern "en: own: .* offered \(this game's world stands\)" | Where-Object { $_.LineNumber -gt $p.LineNumber -and (-not $close -or $_.LineNumber -lt $close.LineNumber) }).Count
+    $ran = if ($t) { [int]$t.Matches[0].Groups[1].Value } else { -1 }
+    return @{line = $p.LineNumber; ran = $(if ($offered -gt $ran) { $offered } else { $ran })}
 }
 $pausesJudged = 0
 $unjudged = @()
@@ -195,7 +204,7 @@ foreach ($c in $cases) {
     if ($c.pause) {
         $pzs = @(0, 1 | ForEach-Object { PauseOf $c.pause $_ } | Where-Object { $_ -and $_.line })
         if (-not $pzs) { $ok = $false; "  MISSING $($c.n): no 'this Link is paused' after $($c.pause)'s scripted PLUS"; continue }
-        if (-not @($pzs | Where-Object { $_.ran -ne 0 })) { $unjudged += $c.n; "  NOT JUDGED $($c.n): $($c.pause) ran no enemy when it paused (its table line before each pause)"; continue }
+        if (-not @($pzs | Where-Object { $_.ran -ne 0 })) { $unjudged += $c.n; "  NOT JUDGED $($c.n): $($c.pause) ran no enemy when it paused (its table line before each pause, and nothing offered as its world stood)"; continue }
         $pausesJudged++
     }
     $missing = @($c.want | Where-Object { -not (Lines ($_.Substring(0, 1)) ($_.Substring(2))).Count })

@@ -6,12 +6,18 @@
 #   21    (TOTK_COOP_TEST_TRAVEL) put by the family's group, some 4 m farther from it than A's spot (A is put at its
 #         26 s, a second or two after)
 #   (about 31 to 34: A's pause, its 37 s: this game takes the enemies A offers)
-#   40    the inventory opened for 2.5 s: this game's one pause; A takes what this game runs
+#   40    the inventory opened for 2.5 s: this game's first pause; A takes what this game runs
 #   44    the stick forward 1.2 s: this Link walks in, some 4 to 5 m. Toward the group only where survey.ps1 puts it on
 #         the group's -z side [guess: the put leaves this Link facing +z (its rotation is the identity) and the
 #         camera behind it, as the camp save's start does; not read]. A is 4 m or more nearer, so the fight comes
 #         whether or not this walk heads at the group
 #   46    Y tapped every 0.8 s for 18 s
+#   (about 68 to 71: A's second pause, its 74 s: this game takes the enemies A offers)
+#   78    the inventory opened again for 2.5 s: this game's second pause, after the fight; A takes what this game
+#         runs. In the survey's first run (on bf7ae5cb) A had claimed every enemy at the Zombie and Zombie_Boss places
+#         before this game's pause at 40 s, which had none to offer; after A's second pause this game runs them
+#         (survey_a.txt says the same of A's). Each game so pauses once while it runs the place's enemies, whichever
+#         claimed them first, and step6_run.ps1 judges each game's case on either of its two pauses
 # Not run yet: as survey_a.txt says.
 480 A 4
 700 A 4
@@ -45,3 +51,5 @@
 @62000 Y 150
 @62800 Y 150
 @63600 Y 150
+@78000 PLUS 150
+@80500 PLUS 150

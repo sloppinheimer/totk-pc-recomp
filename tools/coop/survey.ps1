@@ -1,8 +1,9 @@
 # The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
 # sync is today, judged by the reports step6_run.ps1 already runs (check.py for the enemies, sync_audit.py for the
 # Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
-# survey_a.txt and survey_b.txt: one Earthwake each on the camp save's start spot, both Links put by the group, one
-# pause each, B walking in, both swinging. About 3 minutes a family.
+# survey_a.txt and survey_b.txt: one Earthwake each on the camp save's start spot, both Links put by the group, a
+# pause each, B walking in, both swinging, and a second pause each after the fight (so each game pauses once while it
+# runs the place's enemies, whichever game claimed them first). About 3 minutes a family.
 #   powershell -ExecutionPolicy Bypass -File tools\coop\survey.ps1 [-Family Lizalfos] [-Plan] [-Rejudge] [-Seconds 145] [-BDir build\v143b]
 # -Family runs that one family (its line in the summary is replaced); -Plan prints the list and the planned time and
 # runs nothing; -Rejudge runs no game and judges each family's kept records again (step6_run.ps1 -Rejudge).
@@ -18,14 +19,18 @@
 # off) is NOT JUDGED, not FAIL: that says the place or the script missed, not the sync.
 #
 # The places: placements read from the map's Banc files (Banc/MainField, the surface tiles and the sky islands) of the
-# extracted 1.4.3 RomFS. Only placements without IsLevelSensorTarget (step6_run.ps1 says why), and none whose Presence
-# needs a flag set (a Presence with IsNegation true, "until a quest is done", is taken as present in the camp save
-# [guess: the camp save's flags are not read]). Each A put is 4 m from the named placement (6 to 15 m for the big
-# ones), on its -z side unless an object stands there; B's is 4 m farther and 4 m aside. Each put's height is 1 m above
-# the median height of the objects placed within 8 m of the spot, or above the enemy's own placement where none are
+# extracted 1.4.3 RomFS. Only placements without IsLevelSensorTarget (step6_run.ps1 says why), and none with a
+# Presence. A Presence was first taken as present with IsNegation true ("until a quest is done"); the first run (on
+# bf7ae5cb) showed the opposite for SageOfGerudo_IsCompleted_Exp: at the first Gibdo place the three Gibdos with
+# IsNegation true never appeared, nor the Moth Gibdos at theirs, while two Bokoblin_Senior and three Lizalfos with
+# IsNegation false on the same flag did. The camp save is read from that as past the Gerudo sage's quest [read from
+# the run, not from the save]. Each A put is 4 m from the named placement (6 to 15 m for the big
+# ones, 2.5 m for the Like Like), on its -z side unless an object stands there; B's is 4 m farther and 4 m aside. Each
+# put's height is 1 m above the median height of the objects placed within 8 m of the spot, or above the enemy's own
+# placement where none are or where that is higher (the Gibdo and Like Like places, set after the first run)
 # [guess: no ground height is read; a put that sinks or falls shows in the run's "FELL" line and its pictures]. The
 # camp save's hour is morning (its audit's tod about 25400 s, 7:03), so the night-only forms are left to their AllDay
-# placements. Desert places (Sandworm, Zombie_Boss) are hot by day: a Link without heat gear loses hearts there, and a
+# placements. Desert places (Sandworm, Zombie) are hot by day: a Link without heat gear loses hearts there, and a
 # death shows in the run's "Link died" line. The selection scripts and their output are in the shared notes of the
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
 param([string]$Family = '', [int]$Seconds = 145, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge)
@@ -49,14 +54,14 @@ $families = @(
     @{f = 'Golem_Fort'; place = 'cliff lookouts -110 145 798 (E-5): Golem_Fort_A pc8344ccd6156d492 6 m from two Guard_Junior_Cliff'; a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = 'Enemy_Golem_Fort_A'; counted = 'Enemy_Golem_Fort_A'; seen = 'step6_run.ps1 cliff: the Golem woke and was judged (PLAN step 6.1)'}
     @{f = 'Golem_Little'; place = 'B-3 -3643 292 -1121: four Golem_Little (Pebblit, p498e1ab6c1f9d2d0)'; a = '-3644.3,294.1,-1124.7'; b = '-3640.3,293.2,-1128.7'; names = 'Enemy_Golem_Little*'; counted = 'Enemy_Golem_Little'}
     @{f = 'Sandworm'; place = 'A-7 -4797 133 2800 (desert): Sandworm (Molduga) p0a00113ed5e79610, on a rail'; a = '-4798.6,134.2,2786.4'; b = '-4794.6,134.2,2782.4'; names = 'Enemy_Sandworm'; counted = 'Enemy_Sandworm'}
-    @{f = 'LikeLike'; place = 'E-4 -447 140 -1077: two LikeLike_Electric (p460fb68af58028cd); a Wizzrobe_Electric_Senior within 60 m'; a = '-441.9,140.9,-1078.1'; b = '-437.9,140.9,-1074.1'; names = 'Enemy_LikeLike_*'; counted = 'Enemy_LikeLike_'}
-    @{f = 'Zombie'; place = 'C-8 -2993 114 3030: three Zombie_Junior (Gibdo, p5789aaa8e2a11f22); two Bokoblin_Senior and a Lizalfos_Senior within 60 m'; a = '-2994.4,115.4,3026.1'; b = '-2990.4,115.4,3022.1'; names = 'Enemy_Zombie_Junior*'; counted = 'Enemy_Zombie_Junior'}
-    @{f = 'Zombie_Boss'; place = 'A-8 -4783 135 3325 (desert): two Zombie_Boss_Junior (pbae891a19c1d90fc), present until SageOfGerudo is done'; a = '-4784.6,136.3,3320.3'; b = '-4780.6,136.3,3316.3'; names = 'Enemy_Zombie_Boss_*'; counted = 'Enemy_Zombie_Boss_'}
+    @{f = 'LikeLike'; place = 'I-7 3222 161 2640: two LikeLike_Plane 26 m apart (p64b650dfeed53553), alone; A put 2.5 m in front of it'; a = '3221.2,162.1,2637.6'; b = '3224.2,162.1,2633.6'; names = 'Enemy_LikeLike_*'; counted = 'Enemy_LikeLike_'}
+    @{f = 'Zombie'; place = 'B-7 -3544 108 2655 (desert), by a Gibdo nest: three Zombie_Junior (Gibdo, p99e735c93f785a2a) with no Presence'; a = '-3545.8,109.5,2650.9'; b = '-3541.8,109.5,2646.9'; names = 'Enemy_Zombie_Junior*'; counted = 'Enemy_Zombie_Junior'}
+    @{f = 'Zombie_Boss'; place = 'cave under the desert, Cave_GerudoDesert_0044 -2495 70 3724: two Zombie_Boss_Junior (Moth Gibdo, p5f87d0dae1841936) with no Presence; a CaveMaster_Senior, Chuchus, Keese and Pebblits in the cave'; a = '-2496.1,64.3,3719.5'; b = '-2492.1,64.3,3715.5'; names = 'Enemy_Zombie_Boss_*'; counted = 'Enemy_Zombie_Boss_'}
     @{f = 'Octarock'; place = 'H-5 2908 193 645: two Octarock_Forest (p5433b06edcc97026)'; a = '2906.6,193.9,640.4'; b = '2910.6,193.9,636.4'; names = 'Enemy_Octarock*'; counted = 'Enemy_Octarock'}
     @{f = 'Chuchu'; place = 'F-7 784 155 2566: four Chuchu_Electric_Junior (p722f0092780638c2)'; a = '782.5,155.4,2570.4'; b = '786.5,155.6,2574.4'; names = 'Enemy_Chuchu_*'; counted = 'Enemy_Chuchu_'}
     @{f = 'Keese'; place = 'F-7 934 142 2658: eight Keese_AllDay (pb46509575b594f93); two Chuchu_Electric within 60 m'; a = '932.5,141.6,2654.0'; b = '936.5,141.5,2650.0'; names = 'Enemy_Keese*'; counted = 'Enemy_Keese'}
     @{f = 'Wizzrobe'; place = 'D-4 -1558 128 -529: Wizzrobe_Electric p3efd5bbba8516f79, alone'; a = '-1559.4,126.8,-535.0'; b = '-1555.4,126.8,-539.0'; names = 'Enemy_Wizzrobe_*'; counted = 'Enemy_Wizzrobe_'}
-    @{f = 'Assassin'; place = 'E-6 -986 191 1532: three Assassin_Junior (Yiga, p1b3ed485eac248c3), no Presence'; a = '-987.6,191.5,1527.6'; b = '-983.6,193.3,1523.6'; names = 'Enemy_Assassin_*'; counted = 'Enemy_Assassin_'}
+    @{f = 'Assassin'; place = 'B-6 -3729 434 1395, outside the Yiga hideout: Assassin_Middle_Gatekeeper p3f3c2fec9242d4ba and two Junior_GateKeeper, with no Presence and no Npc_Assassin or event beside them, by an army manager (Army_GerudoAzitoOutside) [guess: the only Yiga placements that may stand as enemies at load]'; a = '-3731.0,436.6,1391.1'; b = '-3727.0,436.9,1387.1'; names = 'Enemy_Assassin_*'; counted = 'Enemy_Assassin_'}
     @{f = 'Treant'; place = 'H-7 2368 335 2664: Treant_D_Dummy pd8f591beb2b2e689 and two Treant_Broadleaf_Dummy (Evermeans); a Bokoblin_Senior'; a = '2366.5,335.8,2659.5'; b = '2370.5,335.8,2655.5'; names = 'Enemy_Treant_*'; counted = 'Enemy_Treant_'}
     @{f = 'Toby'; place = 'H-6 2738 224 1193: Toby_Junior (Aerocuda) pcd315cc9ade95df8, alone'; a = '2736.7,225.0,1197.9'; b = '2740.7,225.0,1201.9'; names = 'Enemy_Toby_*'; counted = 'Enemy_Toby_'}
     @{f = 'Zonau_Robot'; place = 'G-7 1984 299 2502: two Zonau_Robot_Middle (constructs, p90760799d59e1297)'; a = '1982.0,300.1,2497.5'; b = '1986.0,300.1,2493.5'; names = 'Enemy_Zonau_Robot_*'; counted = 'Enemy_Zonau_Robot_'}
@@ -125,7 +130,7 @@ foreach ($x in $todo) {
     try {
         $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $x.a, '-PutB', $x.b, '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', 'tools\coop\survey_a.txt', '-ScriptB', 'tools\coop\survey_b.txt',
-                   '-ShotsA', 'w5-90:1,w13-24:0.25,w36-41:0.25', '-ShotsB', 'w5-90:1,w7-15:0.25,w39-48:0.25',
+                   '-ShotsA', 'w5-95:1,w13-24:0.25,w36-41:0.25,w73-78:0.25', '-ShotsB', 'w5-95:1,w7-15:0.25,w39-48:0.25,w77-82:0.25',
                    '-Seconds', "$Seconds", '-BDir', $BDir)
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
         if ($Rejudge) { $args6 += '-Rejudge' }
