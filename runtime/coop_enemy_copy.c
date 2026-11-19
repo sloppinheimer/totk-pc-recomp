@@ -1385,11 +1385,12 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
             uint32_t fr = coop_sess_frame_no();
             int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
-            int replaced = eu && fr - m->eq_state_frame >= 30 && en_act_replaces(actor, 'd');
+            int replaced = -1;   // (looked up only once a slot differs: the name read is not free)
             for (int k = 0; eu && k < EN_EQ_N && fr - m->eq_state_frame >= 30; k++) {
                 uint8_t own = 0, want = m->eq_state[k] & 0x3f;
                 if ((want != 2 && want != 4) || !coop_rd(eu + 0x4620 + (uint64_t)k, &own, 1) || own == want || (own != 2 && own != 4)) continue;
                 m->eq_state_frame = fr;
+                if (replaced < 0) replaced = en_act_replaces(actor, 'd');
                 if (replaced) {   // (none was expected: a run that logs this line had a copy's slot state other than its owner's)
                     static _Atomic int said;
                     if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: step 5: the copy %llx's slot %d is not %s as its owner's (state %u, its owner's %u): not made (TOTK_COOP_EN_KEEP=d makes it)", (unsigned long long)actor, k, want == 2 ? "drawn" : "put away", own, want);
@@ -1408,12 +1409,13 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // write the byte): each write it would have made is logged instead, and check.py's "shown" judges it.
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
             int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
-            int replaced = eu && en_act_replaces(actor, 's');
+            int replaced = -1;   // (looked up only once a slot differs)
             for (int k = 0; eu && k < EN_EQ_N; k++) {
                 uint8_t want = m->eq_state[k], own = 0;
                 uint64_t sl = eu + 0x570 + (uint64_t)k * 0x100, ref = coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8);
                 if (!(want & 0x40) || !ref || !coop_rd_ptr(ref + 0x40) || !coop_rd(sl + 0xf4, &own, 1) || !own == !(want & 0x80)) continue;
                 uint8_t v = want & 0x80 ? 1 : 0;
+                if (replaced < 0) replaced = en_act_replaces(actor, 's');
                 if (replaced) {   // (none was expected: a run that logs this line had a slot shown otherwise than its owner's)
                     static _Atomic int said;
                     if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: step 5: the copy %llx's slot %d is %s, its owner's %s: not written (TOTK_COOP_EN_KEEP=s writes it)", (unsigned long long)actor, k, own ? "shown" : "hidden", v ? "shown" : "hidden");
