@@ -1,15 +1,16 @@
 # PLAN step 6's run for one family: two games on the camp save play tools\coop\step6_a.txt (game A, the host) and
 # step6_b.txt (game B) through run_pair.ps1. Each casts an Earthwake on the camp save's start spot, unnoticed; then
 # both Links are put among a group of placed Bokoblins of the family under test (TOTK_COOP_TEST_TRAVEL,
-# coop_notices.c travel_test; A at its 26 s, B at its 21 s), where they fight, A pauses (B takes A's enemies) and B
-# pauses (A takes them back). The action layer runs on the three names of step 5
+# coop_notices.c travel_test; A at its 26 s, B at its 21 s), where B pauses (A takes B's enemies), A pauses (B takes
+# them back), and then they fight. The action layer runs on the three names of step 5
 # and on the place's new names, every verb (TOTK_COOP_EN_ACT_FAMILY, TOTK_COOP_EN_ACT_VERBS=all); the new names keep
 # every replay of the mod's, since only coop_enemy_act.c act_default's names have theirs left to the actions.
 #   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 135] [-BDir build\v143b]
 # The run passes when every case logged its lines, every new name of the place had a copy the checker judged, no
 # request was refused, no FATAL, and the checker and the sync audit find nothing. A case whose line is missing was not
 # done: the run is then not a pass, whatever the reports say. An Earthwake broken off before its burst (the Link hit
-# while it charged) is NOT JUDGED, and the run ends with 2: it is not about the family. About 2.8 minutes a run.
+# while it charged) is NOT JUDGED, and the run ends with 2: it is not about the family. So is a pause in a game that
+# ran no enemy then (nothing to offer); at least one pause must be judged. About 2.8 minutes a run.
 #
 # The places (-Place). Each is a group of placed enemies whose placement has no IsLevelSensorTarget: in the camp save
 # the level sensor makes such placements into what they are placed as. Read from the placements (the map's Banc files,
@@ -81,7 +82,7 @@ $shots = "build\step6\$Place\shots"
 Remove-Item -Recurse -Force (Join-Path $root $shots) -ErrorAction SilentlyContinue
 powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
     -ScriptA 'tools\coop\step6_a.txt' -ScriptB 'tools\coop\step6_b.txt' -EnvA $envA -EnvB $envB -BDir $BDir `
-    -ShotsA 'w5-85:1,w13-24:0.25,w45-52:0.25' -ShotsB 'w5-85:1,w10-20:0.25,w56-64:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
+    -ShotsA 'w5-85:1,w13-24:0.25,w36-41:0.25' -ShotsB 'w5-85:1,w7-15:0.25,w26-31:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
 
 function Lines($g, $pat) { if (Test-Path $logs[$g]) { @(Select-String -Path $logs[$g] -Pattern $pat) } else { @() } }
 $ok = $true
@@ -91,17 +92,36 @@ $cases = @(
     @{n = 'both Links put at the place'; want = @('A:test: travel: this Link put at', 'A:test: travel: this Link is there', 'B:test: travel: this Link put at', 'B:test: travel: this Link is there')},
     @{n = "player 1's Earthwake, and its stand-in's in B"; burst = 'A'; want = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = "player 2's Earthwake, and its stand-in's in A"; burst = 'B'; want = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
-    @{n = "A's pause: A offers its enemies as its world stands, B takes them"; want = @('A:this Link is paused', "A:offered \(this game's world stands\)", 'B:taken over by this game \(its owner offered it and this game runs it\)')},
-    @{n = "B's pause: B offers its enemies as its world stands, A takes them"; want = @('B:this Link is paused', "B:offered \(this game's world stands\)", 'A:taken over by this game \(its owner offered it and this game runs it\)')}
+    @{n = "B's pause: B offers its enemies as its world stands, A takes them"; pause = 'B'; want = @("B:offered \(this game's world stands\)", 'A:taken over by this game \(its owner offered it and this game runs it\)')},
+    @{n = "A's pause: A offers its enemies as its world stands, B takes them"; pause = 'A'; want = @("A:offered \(this game's world stands\)", 'B:taken over by this game \(its owner offered it and this game runs it\)')}
 )
+# (a pause: the first "this Link is paused" after that game's scripted PLUS, and how many enemies the game ran then,
+# from its last table line before it ("N entries (M this game's"). One that ran none had nothing to offer: not judged)
+function PauseOf($g) {
+    if (-not (Test-Path $logs[$g])) { return $null }
+    $plus = Select-String -Path $logs[$g] -Pattern 'input: script frame \d+ at [\d.]+ ms: PLUS' | Select-Object -First 1
+    if (-not $plus) { return $null }
+    $p = Select-String -Path $logs[$g] -Pattern 'coop: this Link is paused' | Where-Object { $_.LineNumber -gt $plus.LineNumber } | Select-Object -First 1
+    if (-not $p) { return @{line = 0; ran = -1} }
+    $t = Select-String -Path $logs[$g] -Pattern 'en: table: \d+ entries \((\d+) this game''s' | Where-Object { $_.LineNumber -lt $p.LineNumber } | Select-Object -Last 1
+    return @{line = $p.LineNumber; ran = $(if ($t) { [int]$t.Matches[0].Groups[1].Value } else { -1 })}
+}
+$pausesJudged = 0
 $unjudged = @()
 foreach ($c in $cases) {
     # (an Earthwake with no burst at all was broken off while it charged: not judged. A burst with no grave shot in the
     # other game is the sync's, and MISSING)
     if ($c.burst -and -not (Lines $c.burst "earthwake: this Link's burst").Count) { $unjudged += $c.n; "  NOT JUDGED $($c.n): no burst in $($c.burst) (the cast was broken off)"; continue }
+    if ($c.pause) {
+        $pz = PauseOf $c.pause
+        if (-not $pz -or -not $pz.line) { $ok = $false; "  MISSING $($c.n): no 'this Link is paused' after $($c.pause)'s scripted PLUS"; continue }
+        if ($pz.ran -eq 0) { $unjudged += $c.n; "  NOT JUDGED $($c.n): $($c.pause) ran no enemy when it paused (its table line before the pause)"; continue }
+        $pausesJudged++
+    }
     $missing = @($c.want | Where-Object { -not (Lines ($_.Substring(0, 1)) ($_.Substring(2))).Count })
     if ($missing) { $ok = $false; "  MISSING $($c.n)"; $missing | ForEach-Object { "      no line $_" } } else { "  ok   $($c.n)" }
 }
+if (-not $pausesJudged) { $ok = $false; "  MISSING a pause judged: neither game ran an enemy when it paused" }
 foreach ($g in 'A', 'B') {
     $gone = Lines $g 'test: travel: this Link is still at .* given up' | Select-Object -First 1
     if ($gone) { $ok = $false; "  MISSING the put in ${g}: $($gone.Line.Trim())" }

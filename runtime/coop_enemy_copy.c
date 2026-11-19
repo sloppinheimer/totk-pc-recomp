@@ -212,10 +212,16 @@ static void slots_read(uint64_t actor, EnState *st, int learn) {
 // What each equipment slot of an actor holds, as the hash of the held actor's name (0: nothing). The equipment user
 // is [comps+0x230]; its slot links are 0x18 apart from +0x20, each an actor link (+8 the reference object, whose
 // +0x40 is the actor; +0x10 the actor's id).
+// Nor one going away (state 7 to 11), as the game's own test of a slot link has it (main+0x1b2f20, read in Ghidra
+// 2026-11-19): in PLAN step 6.1's second west run a dying Middle's copy was asked to delete its sword when its owner's
+// Die let go of its own (the delete answered 1), and a second on this game still read the copy holding it, a 2 s
+// "equip" difference [guess: the sword was then going away; the per-second equip line now gives its state].
 static uint64_t equip_held(uint64_t eu, int s) {   // the actor a slot holds, 0 none (its link's id must be the actor's)
     uint64_t ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
     uint32_t id = 0, gen = 0;
+    int32_t st = -1;
     if (!held || !coop_rd(eu + 0x20 + (uint64_t)s * 0x18 + 0x10, &id, 4) || !coop_rd(held + 0x10, &gen, 4) || id != gen) return 0;
+    if (!coop_rd(held + COOP_ACTOR_STATE, &st, 4) || (st >= 7 && st <= 11)) return 0;
     return held;
 }
 // An equipment create's own bookkeeping in the equipment user, per kind (the create's second argument: eq_kind),
@@ -1887,7 +1893,11 @@ void en_copy_phase0(Cpu *c) {
                     for (int k = 0; k < EN_EQ_N; k++)
                         if (eq[k] != sl->eq[k]) {
                             const char *a0 = name_of(sl->eq[k]), *b0 = name_of(eq[k]);
-                            rt_log("coop: en: equip: %s %016llx slot %d: its owner's holds %s, this game's copy %s", e->name, (unsigned long long)e->id.a, k, sl->eq[k] ? a0 ? a0 : "?" : "nothing", eq[k] ? b0 ? b0 : "(a name not stated)" : "nothing");
+                            // (with the state of what the copy's slot holds: 4 is there, 7 to 11 going away, -1 none)
+                            uint64_t ceu = coop_rd_ptr(en_comps(e->actor) + 0x230), cref = ceu ? coop_rd_ptr(ceu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, ch = cref ? coop_rd_ptr(cref + 0x40) : 0;
+                            int32_t cst = -1;
+                            if (ch) coop_rd(ch + COOP_ACTOR_STATE, &cst, 4);
+                            rt_log("coop: en: equip: %s %016llx slot %d: its owner's holds %s, this game's copy %s (its slot's actor in state %d)", e->name, (unsigned long long)e->id.a, k, sl->eq[k] ? a0 ? a0 : "?" : "nothing", eq[k] ? b0 ? b0 : "(a name not stated)" : "nothing", (int)cst);
                         }
                 // (for three looks, 0.8 s: not a weapon on its way between two states; at the first within 2 s of its
                 // owner's game saying its enemy picked up a weapon, ENM_PICK in coop_enemy_fx.c, which it then holds)

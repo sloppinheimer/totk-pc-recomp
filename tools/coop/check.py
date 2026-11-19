@@ -107,6 +107,8 @@ APPEAR_S = (1.05, 0.5)   # a draw or put-away from this long before to this long
 # line comes up to a second after the actor appears, and an enemy that walks in is first listed 120 m off, too far for
 # a draw to be judged
 MISS_NEAR = 60.0
+TRAVEL_M = 250.0        # a move of this game's own Link between two seconds' lines that is a travel (coop_notices.c TRAVEL_JUMP_M)
+TRAVEL_LOAD_S = 10.0    # ... after which the seconds its line lists no enemy are its load, at most this long
 SETTLE = 10.0
 NOMINAL_LAG = 0.07   # a copy's usual delay behind its owner, seconds (60 to 80 ms measured, research R34 1)
 CLIP_RATE = 60.0     # clip clock units a second, when the record has no frames to measure it from
@@ -314,6 +316,27 @@ def load_stands(d):
             on = r.get('loading') == 1 or (on and r.get('menu') == 1)
             if on:
                 out.add(int(r['t']))
+    return out
+
+
+def travel_loads(S):
+    """the whole PC seconds after that game's own Link moved over TRAVEL_M between two of its seconds' lines (a fast
+    travel, a test put or travel, a respawn) in which its line lists no enemy at all, up to TRAVEL_LOAD_S: its world is
+    loading the place while its Link already stands there. Not a load to the game's own flag: in PLAN step 6.1's second
+    west run A's Link stood at the camp two seconds before A listed any of its ten enemies, while B's listed them all,
+    and the checker took the ten for missing in A (the sync audit's sample said menu 1 for one of the seconds only)"""
+    out, prev, since = set(), None, None
+    for r in S:
+        lk = r['links'][0] if r.get('links') else None
+        if lk and prev and hdist(lk, prev) > TRAVEL_M:
+            since = r['t']
+        if since is not None:
+            if r.get('a') or r['t'] - since > TRAVEL_LOAD_S:
+                since = None
+            else:
+                out.add(int(r['t']))
+        if lk:
+            prev = lk
     return out
 
 
@@ -921,7 +944,7 @@ def main():
     names = {}
     ser = [series(FA), series(FB)]
     held, far, compared, first, start, rest_old, in_load = compare_snaps(SA, SB, names, clip_rate(ser),
-                                                                         [load_stands(d) for d in args])
+                                                                         [load_stands(d) | travel_loads(S) for d, S in zip(args, (SA, SB))])
     nudges = []
     for d, who, S in ((args[0], 'A', SA), (args[1], 'B', SB)):
         for l in log_lines(d):
@@ -953,7 +976,8 @@ def main():
         print(f'  far      {names.get(i, "?")} {i}: in one game only for {len(ss)} s, beyond {MISS_NEAR:.0f} m of the other\'s Link (not counted)')
     if in_load:
         print(f'  (missing not judged in {len(in_load)} actor-seconds, {len({i for i, _ in in_load})} actors: the game '
-              'without it sat in a load or the menu stand after one, which lets its copies go)')
+              'without it sat in a load or the menu stand after one, which lets its copies go, or its Link had just been '
+              'moved far and its world listed no enemy yet)')
     if rest_old:
         ids = sorted({i for i, _ in rest_old})
         print(f'  (an older record: {len(rest_old)} actor-seconds of roles "l" in both games, {len(ids)} actors, not judged as '

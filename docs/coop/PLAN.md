@@ -1511,14 +1511,14 @@ The names: F05 whole (`Enemy_Bokoblin_Middle`, `Guard_Middle` and its Cliff, Amb
      The question for the lead: a fifth place for those three (the Boss is F11 and stays off), and a test spawn for
      Armor_Dark? A test spawn would come without its placed gear.
 4. **The run** (`tools/coop/step6_run.ps1`, `step6_a.txt`, `step6_b.txt`; the camp save).
-   - The Earthwakes come first, on the camp save's start spot, unnoticed, as in step 4a: B's at its 11 s, A's at
-     20 s. A cast with no burst is NOT JUDGED (exit 2), since it is not about the family; a burst with no grave shot
-     in the other game is MISSING.
-   - Both Links are put at the place, A at its 26 s and B at its 21 s, about the same moment (`TOTK_COOP_TEST_TRAVEL`:
-     over 250 m, so each is told as a travel).
-   - From 34 s A strikes (Y every 0.8 s) for 10 s, and B from its 30 s.
-   - At 46.5 s A pauses 2.5 s, offering what it runs, and B takes it.
-   - At its 58 s B pauses 2.5 s, and A takes the enemies back. Both strike to about 68 to 78 s.
+   - The Earthwakes come first, on the camp save's start spot, unnoticed, as in step 4a, each 3 s after an R press
+     that draws the sword: B's at its 11 s, A's at 20 s. A cast with no burst is NOT JUDGED (exit 2), since it is not
+     about the family; a burst with no grave shot in the other game is MISSING.
+   - Both Links are put at the place, A at its 26 s and B at its 21 s, B a second or two first
+     (`TOTK_COOP_TEST_TRAVEL`: over 250 m, so each is told as a travel).
+   - The pauses come before any blow: B at its 27 s (A takes what B runs), A at 37 s (B takes it back), each 2.5 s.
+     A pause in a game that ran no enemy then is NOT JUDGED; at least one must be judged.
+   - Then both strike (Y every 0.8 s): A from 42 to 60 s, B from its 36 to 56 s.
    - Every action line of one enemy of the place is logged in both games (`TOTK_COOP_EN_LOG_KEY`). Pictures one a
      second, more about each pause. About 2.5 minutes.
 5. **What a copy may lack, predicted from the graphs and the code.** The graphs are those that passed, so nothing
@@ -1606,7 +1606,40 @@ records (2026-11-19), and what is done:
    before it deletes it, and checks every 6 ticks; with the deletion's own frames, about 1.5 s [read: B's lines 6990
    to 7082]. The design of 2026-11-05 (a save loaded with another item), not changed here. **Question for the lead:**
    should a stand-in's item go at once when its owner's slot goes to none (a broken weapon), or should the audit allow
-   a gear change that long?
+   a gear change that long? **The lead (2026-11-19): at once; the keep is only for a save load.** Done in the second
+   round below.
+
+The lead's second run, on 134b2d22 (2026-11-19, `-Place west`; records in `build/step6/west`): **FAIL**. The audit
+found no mismatch (the stand-in gear fix held), no FATAL, the Middle judged in both directions again (error p95 0.02
+and 0.04 m). Read from the records, and what is done (the second round):
+1. **Both Earthwakes NOT JUDGED again, unhit, on the start spot.** A's 20 s hold logged no Doton command at all, nor
+   B's 11 s one; the Doton lines came only later, from the fight's taps, each a DotonCharge ended at once. The step 4a
+   scripts press R for 1 s three seconds before each hold (A 20 s, B 8 s), which draws the sword; step 6's inputs had
+   left it out [read: both runs' input and earthwake lines]. Fixed: the same R presses (A 17 s, B 8 s).
+2. **Ten enemies "missing" in A for 2 s from 43174.** A's arrival: A was put at 43173.9, and its seconds' lines at
+   43174 and 43175 list no enemy while its Link already stands at the camp; at 43176 all ten. B, put 1 s earlier,
+   listed them at once. The game's own load flag stayed 0 (the audit sample said menu 1 for 43175 only). Fixed in
+   check.py (`travel_loads`): after a move of a game's own Link over 250 m between two seconds' lines, the seconds
+   in which its line lists no enemy, up to 10 s, count as its load, as `load_stands` does for a load (also play6's
+   travels). On these records the ten go; play1, play5, play6 and both step 4a runs keep every finding (only
+   seconds of "far", never counted, shrink).
+3. **"equip" (the Middle, slot 0, 2 s from 43187): its death.** A ran it. Its Die released its sword at 43186.3, a
+   loose object. B's copy, dying, was asked to delete its own sword at once ("lets go ... the delete answered 1"), but
+   a second on B still read the copy holding it, until the copy's entry went at 43188.3. Fixed, likely: the enemy
+   side's slot read (`coop_enemy_copy.c equip_held`) now also refuses an actor going away (state 7 to 11), as the
+   game's link test does [guess: that the sword was going away in that second; the per-second equip line now logs the
+   held actor's state, which the next run shows].
+4. **B's pause MISSING: B ran nothing when it paused.** Its table before the pause read "0 this game's". The enemies
+   it had claimed went to A by nearness at its 30 to 51 s, or died: by its 57.5 s the two Links had killed most of
+   the camp [read: B's own lines]. Fixed in the script: both pauses before any blow, B's first (it came first and
+   claimed the camp), and a pause in a game that ran no enemy is NOT JUDGED rather than MISSING, with at least one
+   pause judged.
+5. **Decision 6, done:** when a stand-in's owner's weapon, bow or shield slot goes to none, the stand-in's old item
+   is deleted at once (`coop_players.c old_item_now`). The second in hand stays only within 10 s of the owner's world
+   clock going back by over 2 s, taken for a save load on its side [guess: that a load restarts the world clock is
+   not read].
+6. Still open, not settled by this run's records: the dying copy's 2 s tail (item 3 of the first run) and a new
+   copy's first-frame arm (item 4).
 
 ## Open risks
 

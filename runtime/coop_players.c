@@ -112,6 +112,11 @@ typedef struct {
     // the XLink action slot it was set in (-1 none; ew_as_tick)
     uint8_t ew_as_want, ew_as_have;
     int ew_fx_slot;
+    // Its owner's world clock as last heard (NetState.world_us), and when it last went back by over 2 s (plat_now_ns;
+    // 0 never): a world begun again, as a save load begins one [guess: that a load restarts the clock is not read]. An
+    // old item it held is kept up to a second only in the 10 s after that (old_items_tick); else it goes at once.
+    int64_t owner_world_last;
+    _Atomic uint64_t owner_reload_ns;
     _Alignas(16) uint8_t gear_str[COOP_GEAR_SLOTS][0x60];   // the names handed to the creates, kept while they run
 } Slot;
 static Slot slots[COOP_MAX_PLAYERS];
@@ -2315,6 +2320,10 @@ static int copy_pending_near(const float *p) {
 static struct { uint64_t actor, eq; int k, until, since, remade; uint32_t id; char name[48], fuse[32]; } old_items[OLD_N];
 #define OLD_ITEM_ID 0x380   // an actor's own id (coop_glue.c ACTOR_ID): one made at a freed one's address has another
 static char old_item_fuse[32];   // the next old item's fused material: the gear code sets it before regive_gear
+// The next old item goes at once, not after its second in hand: its owner's slot went to none outside a save load (the
+// lead's decision, PLAN step 6.1 item 6: in the west run a stand-in held its owner's broken sword about 1.5 s, which
+// the sync audit's link-gear reported). The gear code sets it before regive_gear; watch_old_item takes it.
+static int old_item_now;
 // set off here for another game's notice, or deleted here by this code: not told as destroyed. (Atomic: the enemy
 // sync's copies note their gear deletes from the actors' own threads, coop_enemy_copy.c.)
 static _Atomic uint64_t dkilled[64];
@@ -2329,6 +2338,12 @@ int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_items_tic
     for (int i = 0; i < OLD_N; i++) if (old_items[i].actor && old_items[i].fuse[0] && !strcmp(nm, old_items[i].fuse)) return 1;
     return 0;
 }
+// Whether this stand-in's owner began its world again in the last 10 s (Slot.owner_reload_ns): a save load, for
+// which an old item is kept up to a second in hand, as the 2026-11-05 fix had it.
+static int owner_reloaded(Slot *s) {
+    uint64_t at = atomic_load(&s->owner_reload_ns);
+    return at && plat_now_ns() - at < 10000000000ull;
+}
 static void watch_old_item(uint64_t eq, int k, uint64_t old, int remade) {
     int f = -1;
     uint32_t oid = 0;
@@ -2336,6 +2351,8 @@ static void watch_old_item(uint64_t eq, int k, uint64_t old, int remade) {
     for (int i = 0; i < 16; i++) {
         if (old_items[i].actor == old && old_items[i].id == oid) {   // (since stays: the first time)
             old_items[i].until = prop_tick + 900, old_items[i].remade &= remade;
+            if (old_item_now && old_items[i].since > prop_tick - 60) old_items[i].since = prop_tick - 60;
+            old_item_now = 0;
             return;
         }
         if (old_items[i].actor == old) old_items[i].actor = 0;   // (another item at that address: the entry is stale)
@@ -2343,7 +2360,9 @@ static void watch_old_item(uint64_t eq, int k, uint64_t old, int remade) {
     }
     if (f < 0)
         for (int i = f = 0; i < OLD_N; i++) if (old_items[i].until < old_items[f].until) f = i;
-    old_items[f].actor = old, old_items[f].eq = eq, old_items[f].k = k, old_items[f].until = prop_tick + 900, old_items[f].since = prop_tick;
+    old_items[f].actor = old, old_items[f].eq = eq, old_items[f].k = k, old_items[f].until = prop_tick + 900;
+    old_items[f].since = old_item_now ? prop_tick - 60 : prop_tick;   // (60 ticks: old_items_tick's keep in hand)
+    old_item_now = 0;
     old_items[f].remade = remade;
     coop_actor_name(old, old_items[f].name, sizeof old_items[f].name);
     old_items[f].id = 0;
@@ -2422,7 +2441,7 @@ static void regive_gear(Cpu *c, uint64_t eq, int k, const char *name, int dye, i
     // (the create's new item takes the slot later: the old one is watched until it is out of the gear, and kept while
     // it is held; an emptied slot's is let go of after 2 s even if still held, as before)
     if (old) watch_old_item(eq, k, old, name[0] != 0);
-    old_item_fuse[0] = 0;   // (none taken: not left for another item)
+    old_item_fuse[0] = 0, old_item_now = 0;   // (none taken: not left for another item)
 }
 // An item of a co-op Link taken out or put away the game's way (TotK Online's, read for behaviour only): its
 // EquipmentUser's setEquipmentInHand (eq, row) and removeEquipmentInHand (eq, row, 0), rows 0 weapon, 3 bow, 4 shield
@@ -2479,7 +2498,8 @@ static void old_items_tick(Cpu *c) {
             continue;
         }
         // Still the proxy's: making its gear again with no item does not take it (load_3rd.txt: four tries, the
-        // shield stayed in hand). After 2 s it is deleted all the same, as a broken weapon is, and the gear lets go.
+        // shield stayed in hand). After a second (60 ticks) it is deleted all the same, as a broken weapon is, and the
+        // gear lets go; at once when its owner's slot went to none outside a save load (old_item_now, since set back).
         uint64_t cur = eq_item(old_items[i].eq, old_items[i].k);
         int held = cur == old_items[i].actor;
         if (held && (old_items[i].remade || prop_tick - old_items[i].since < 60)) continue;
@@ -5197,6 +5217,10 @@ void coop_players_tick(Cpu *c) {
             s->hist[w].ns = at;
             int64_t lw = frame_step_world_us();
             s->hist[w].w_us = st.world_us >= 0 && lw >= 0 ? st.world_us : -1;
+            if (st.world_us >= 0) {
+                if (s->owner_world_last > 0 && st.world_us + 2000000 < s->owner_world_last) atomic_store(&s->owner_reload_ns, plat_now_ns());
+                s->owner_world_last = st.world_us;
+            }
             if (s->hist[w].w_us >= 0) {   // the offset: down at once to a less delayed state, up slowly (clock drift)
                 int64_t sample = lw - st.world_us;
                 if (!s->have_woff || sample < s->woff_us || sample - s->woff_us > 2000000) s->woff_us = sample, s->have_woff = 1;
@@ -5348,6 +5372,7 @@ void coop_players_tick(Cpu *c) {
                     if ((none && k > 2) || (!strcmp(held[k], s->gear_want[k]) && !redye && !stale)) continue;
                     rt_log("coop: slot %d: owner's gear slot %d is %s (dye %d%s%s)", i, coop_gear_slot[k], s->gear_want[k], s->dye_want[k],
                            k <= 2 && s->fuse_want[k][0] ? ", fused with " : "", k <= 2 ? s->fuse_want[k] : "");
+                    if (none && k <= 2) old_item_now = !owner_reloaded(s);
                     regive_gear(c, eq, k, none ? "" : s->gear_want[k], s->dye_want[k], -1, s->gear_str[k], k <= 2 ? s->fuse_want[k] : NULL,
                                 s->att_str[k < 3 ? k : 0]);
                 }
@@ -5388,6 +5413,7 @@ void coop_players_tick(Cpu *c) {
                     if (has && !strcmp(s->gear_want[k], GEAR_NONE)) {
                         char hn[48];
                         rt_log("coop: stand-in: slot %d: gear slot %d holds %s, its owner none: emptied", i, coop_gear_slot[k], coop_actor_name(has, hn, sizeof hn));
+                        old_item_now = !owner_reloaded(s);
                         regive_gear(c, eq, k, "", -1, 0, s->gear_str[k], NULL, s->att_str[k]);
                         continue;
                     }

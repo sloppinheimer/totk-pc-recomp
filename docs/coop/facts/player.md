@@ -388,6 +388,10 @@ the node OneShotXLinkRequestChangeAction (run main+0x25aae54) calls it with G = 
   nor DotonHoming [measured 2026-11-18, the step 4a run].
 - [comps+0x3a8]+0xb68 read 0 at every Earthwake while the command's name changed, so it is the place in the running
   list [measured 2026-11-18].
+- A 2 s hold of Y with the weapon put away gives no Doton command at all; with it drawn (an R press and release 3 s
+  before, as the step 4a scripts have it) the same hold goes DotonCharge, DotonHoming, the burst, DotonSpike. A short
+  Y tap with the weapon drawn starts DotonCharge and ends it at once [measured 2026-11-19, PLAN step 6.1's second
+  west run against the step 4a runs]. Which state the charge needs (drawn, or the R press's own) is not read.
 
 **The paraglider** [measured 2026-11-14]: the Parasail actor is made when the paraglider is first opened, then kept
 and used again; it is never new a second time. Source: contraption-sync-v4-spec 24, note 5.

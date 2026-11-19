@@ -1,33 +1,32 @@
 # PLAN step 6's scripted run, game B (the guest, player 2), with step6_a.txt in game A (tools\coop\step6_run.ps1).
 # Both Links start on one spot of the camp save. This game's clock runs some 3 to 6 s behind A's. World seconds:
+#   8     R held 1 s and let go: the sword drawn (step4a_b.txt's 8 s; step6_a.txt says why)
 #   11    Y held 2 s: an Earthwake on the start spot, unnoticed, A watching (as step4a_b.txt's 11 s)
 #   (about 14 to 17: A's Earthwake there, its 20 s)
-#   21    (TOTK_COOP_TEST_TRAVEL) put among the place's enemies, some 5 m from A's spot (A is put at its 26 s, about
-#         the same moment)
-#   30    Y tapped every 0.8 s for 10 s
-#   (about 40 to 46: A's pause, its 46.5 s: this game takes the enemies A offers and runs them from then on)
-#   44    Y tapped every 0.8 s for 8 s
-#   58    the inventory opened for 2.5 s: this game's world stands and it offers every enemy it runs; A takes them back
-#   64    Y tapped every 0.8 s for 14 s
+#   21    (TOTK_COOP_TEST_TRAVEL) put among the place's enemies, some 5 m from A's spot (A is put at its 26 s, a second
+#         or two after)
+#   27    the inventory opened for 2.5 s: this game's world stands and it offers every enemy it runs; A takes them
+#   (about 31 to 34: A's pause, its 37 s: this game takes the enemies A offers)
+#   36    Y tapped every 0.8 s for 20 s
 # Not yet run in this order, so unverified: as step6_a.txt says.
 480 A 4
 700 A 4
 880 A 4
 1080 A 4
+@8000 R 1000
 @11000 Y 2000
-@30000 Y 150
-@30800 Y 150
-@31600 Y 150
-@32400 Y 150
-@33200 Y 150
-@34000 Y 150
-@34800 Y 150
-@35600 Y 150
-@36400 Y 150
-@37200 Y 150
-@38000 Y 150
-@38800 Y 150
-@39600 Y 150
+@27000 PLUS 150
+@29500 PLUS 150
+@36000 Y 150
+@36800 Y 150
+@37600 Y 150
+@38400 Y 150
+@39200 Y 150
+@40000 Y 150
+@40800 Y 150
+@41600 Y 150
+@42400 Y 150
+@43200 Y 150
 @44000 Y 150
 @44800 Y 150
 @45600 Y 150
@@ -38,23 +37,8 @@
 @49600 Y 150
 @50400 Y 150
 @51200 Y 150
-@58000 PLUS 150
-@60500 PLUS 150
-@64000 Y 150
-@64800 Y 150
-@65600 Y 150
-@66400 Y 150
-@67200 Y 150
-@68000 Y 150
-@68800 Y 150
-@69600 Y 150
-@70400 Y 150
-@71200 Y 150
-@72000 Y 150
-@72800 Y 150
-@73600 Y 150
-@74400 Y 150
-@75200 Y 150
-@76000 Y 150
-@76800 Y 150
-@77600 Y 150
+@52000 Y 150
+@52800 Y 150
+@53600 Y 150
+@54400 Y 150
+@55200 Y 150
