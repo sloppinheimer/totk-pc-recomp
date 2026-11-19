@@ -1470,6 +1470,9 @@ The names: F05 whole (`Enemy_Bokoblin_Middle`, `Guard_Middle` and its Cliff, Amb
    - `Senior`, `Armor_Senior` and `Armor_Dark` have exactly `Enemy_Bokoblin_Dark`'s graph set (`BokoblinSenior.action.root`,
      `hornattacksenior`, which calls `hornattackdefault`). Dark is one of step 5's names.
    - `Guard_Junior_Cliff`, `_Ambush` and `Armor_Junior` have exactly `Enemy_Bokoblin_Junior`'s set.
+   - By content, not only by name: each of the line's 15 packs carries 11 to 13 AI files of its own, none at a path of
+     AI.Global's, and every such path has one content in every pack that carries it (hashed, 2026-11-18). So the
+     modules the names share are the same bytes.
    - So no node class of theirs is new to the deny table or to `en_act_refuse`, and no new interrupt, held effect or
      arm node comes with them. R19's tables say the same for F05 (no emit by key, no held emit, no arm node).
    - What differs is per actor and per placement: parameters, the animation set, what is held (a helmet in slot 7 for
@@ -1483,11 +1486,17 @@ The names: F05 whole (`Enemy_Bokoblin_Middle`, `Guard_Middle` and its Cliff, Amb
 3. **A place to test.** Placed enemies, not test spawns: a spawn has no placement, no placed gear, one key per spot.
    - The level sensor swaps a name at a placement (facts/enemies.md 13.2). In the camp save, every placement without
      `IsLevelSensorTarget` came as its placed name, and the two with it as `Enemy_Bokoblin_Dark` [read: the placements
-     against play6 and the step 4a logs]. So only placements without the flag are used.
+     against the step 4a logs (the camp save) and play6's (the tester's camp play, its save `build/prof-play-camp-1`)].
+     So only placements without the flag are used.
    - The placements read: `build/re/enemy/data/bokoblin_places2.tsv`, every `Enemy_Bokoblin*` of the Banc files with
      its place, hash, Presence and Dynamic fields.
    - Four places, each a `-Place` of the run (below). Each Link is put between two placed enemies at most 9 m apart,
      1 m above the line between their heights [guess: no ground height there is read].
+   - Each place has other enemies too, fought with their replays as before: a Moblin (`Enemy_Moriblin_Junior`) at
+     `west`, three `Enemy_Moriblin_Senior` at `plateau` (one 5 m from A's put), a sleeping `Enemy_Golem_Fort_A` 6 m
+     from the `cliff` lookouts, none at `tower` [read: every `Enemy_` of the places' Banc files within 80 m]. As in
+     step 5's run, a checker finding on a name outside the line is that name's replays, not this family's; the script
+     lists the checker's lines that name the place's new names apart.
 
    | -Place | Where | New names judged there | Evidence |
    |---|---|---|---|
@@ -1503,10 +1512,12 @@ The names: F05 whole (`Enemy_Bokoblin_Middle`, `Guard_Middle` and its Cliff, Amb
      Armor_Dark? A test spawn would come without its placed gear.
 4. **The run** (`tools/coop/step6_run.ps1`, `step6_a.txt`, `step6_b.txt`; the camp save).
    - Both Links are put at the place at world 6 s (`TOTK_COOP_TEST_TRAVEL`: over 250 m, so each is told as a travel).
-   - From 14 to 24 s A strikes (Y every 0.8 s), and B from its 16 s. At 26 s A casts an Earthwake.
+   - The Earthwakes come first, before the enemies fight: A's at 13.5 s, B's at its 12 s. A cast near a camp's enemies
+     was broken off before its burst in the second step 4a run. A cast with no burst is NOT JUDGED (exit 2), since it
+     is not about the family; a burst with no grave shot in the other game is MISSING.
+   - From 16.5 s A strikes (Y every 0.8 s) for 10 s, and B from its 16 s.
    - At 28.5 s A pauses 2.5 s, offering what it runs, and B takes it.
-   - At B's 30 s B casts its Earthwake. At its 40 s B pauses 2.5 s, and A takes the enemies back. Both strike to
-     about 60 s.
+   - At its 40 s B pauses 2.5 s, and A takes the enemies back. Both strike to about 50 to 60 s.
    - Every action line of one enemy of the place is logged in both games (`TOTK_COOP_EN_LOG_KEY`). Pictures one a
      second, more about each pause. About 2.5 minutes.
 5. **What a copy may lack, predicted from the graphs and the code.** The graphs are those that passed, so nothing
@@ -1542,8 +1553,9 @@ The names: F05 whole (`Enemy_Bokoblin_Middle`, `Guard_Middle` and its Cliff, Amb
    - the lists of item 5 are read, not judged.
    The command, one per place:
    `powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 -Place west` (then `plateau`, `tower`, `cliff`).
-   Records in `build\step6\<place>`. The script prints where each Link stood at world 10 s. A put that sank or fell
-   shows there and in the pictures, and is a place to move, not a sync fault.
+   Records in `build\step6\<place>`. The script prints where each Link stood just after 10 s and at the end, and a
+   Link's death ("moved ... after its death"). A put that sank or fell, or a Link killed, shows there and in the
+   pictures, and is a place to move, not a sync fault.
 7. **After a passing run, not before:** the names it judged go into `act_default`, and step 5's removals for them, each
    with its gate and switch, as step 5 did.
 

@@ -1246,6 +1246,8 @@ which no graph runner was entered.
     `hornattacksenior`, which calls `hornattackdefault`, where F01 has `hornattack`; the root is otherwise F01's, node
     for node).
   - Guard_Junior_Cliff, Guard_Junior_Ambush and Armor_Junior have exactly Junior's set.
+  - By content: each of the line's 15 packs carries 11 to 13 AI files of its own, none at a path AI.Global has, and
+    each such path has one content in every pack that carries it (hashed).
   - So the forms of the line differ by parameters, animation set, what they hold (a helmet in slot 7 for the Armor
     forms; bow and horn for the Guards) and their placement's Role, not by any node.
 

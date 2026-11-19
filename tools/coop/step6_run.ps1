@@ -1,39 +1,48 @@
 # PLAN step 6's run for one family: two games on the camp save play tools\coop\step6_a.txt (game A, the host) and
 # step6_b.txt (game B) through run_pair.ps1. At world 6 s both Links are put among a group of placed Bokoblins of the
-# family under test (TOTK_COOP_TEST_TRAVEL, coop_notices.c travel_test); there they fight, A pauses (B takes A's
-# enemies), each casts an Earthwake, B pauses (A takes them back). The action layer runs on the three names of step 5
+# family under test (TOTK_COOP_TEST_TRAVEL, coop_notices.c travel_test); there each casts an Earthwake, they fight,
+# A pauses (B takes A's enemies), B pauses (A takes them back). The action layer runs on the three names of step 5
 # and on the place's new names, every verb (TOTK_COOP_EN_ACT_FAMILY, TOTK_COOP_EN_ACT_VERBS=all); the new names keep
 # every replay of the mod's, since only coop_enemy_act.c act_default's names have theirs left to the actions.
 #   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 120] [-BDir build\v143b]
 # The run passes when every case logged its lines, every new name of the place had a copy the checker judged, no
 # request was refused, no FATAL, and the checker and the sync audit find nothing. A case whose line is missing was not
-# done: the run is then not a pass, whatever the reports say. About 2.5 minutes a run.
+# done: the run is then not a pass, whatever the reports say. An Earthwake broken off before its burst (the Link hit
+# while it charged) is NOT JUDGED, and the run ends with 2: it is not about the family. About 2.5 minutes a run.
 #
 # The places (-Place). Each is a group of placed enemies whose placement has no IsLevelSensorTarget: in the camp save
 # the level sensor makes such placements into what they are placed as. Read from the placements (the map's Banc files,
 # build\re\enemy\data\bokoblin_places2.tsv, made from the extracted RomFS) and the camp runs' logs: of the camp's
 # placements, every one without the flag came as its placed name (Junior, Guard_Junior, Middle, Guard_Junior_Cliff),
 # and the two with it as Enemy_Bokoblin_Dark (a placed Junior p01e285ef56523487 and a placed Middle p9a2ccaab3c85947a),
-# in build\play6 and the step 4a runs. So a flagged placement is likely a Dark in this save [guess, from those two].
+# in the step 4a runs (the camp save) and play6 (the tester's camp play, its save build\prof-play-camp-1). So a flagged
+# placement is likely a Dark in this save [guess, from those two].
 # The Links' puts lie between two placed enemies at most 9 m apart, 1 m above the line between their ground heights
-# [guess: no ground height of these spots is read].
+# [guess: no ground height of these spots is read]. Each place's other enemies within 80 m are listed (every Enemy_ of
+# its Banc files): they are fought too, run with their replays as before, and a checker finding on one of them is that
+# name's replays, not this family's (as step 5's run read a Zonau robot's). The script lists the checker's lines that
+# name the place's new names apart from the rest.
 #   west     the camp 370 m west of the camp save's start, about -447 132 622 (E-5): Enemy_Bokoblin_Middle
 #            p965c2117291356fd (F05, Enemy/BokoblinMiddle.action.root), and the Dark p9a2ccaab3c85947a and six Juniors
 #            (both of step 5's names). The one place with a log of a new name made in this save: play6's host made the
 #            Middle there and logged it at -458.1 132.3 622.7, with both Links 326 m off [read]. No Link has stood there.
+#            Also there: a Moblin, Enemy_Moriblin_Junior pb52e6756db02289c (made there in play6 at -437.9 136.9 618.3),
+#            and an army manager (Enemy_Army_Manager_115, 25 m above).
 #   plateau  a camp at 3001 387 -1225 (I-3): two Middles (p52a750114a5a6161, p024d1f0a278c7200), two Guard_Middle
 #            lookouts with a horn (pe309fa7a9a082c6b, pa8d577d9801815d8: F05, Role 1, IsSoundAlarmOnDiscoverBattleTarget,
 #            so their alarm draws and puts away the horn as step 5's lookout did), a Senior (p747552cfcb226e5f, F10) and
 #            a flagged Middle (p8053af51d1136e50, likely a Dark). Every placement's y is 387.0, so the floor is likely
-#            flat [guess]. Banc only: no run has been there.
+#            flat [guess]. Banc only: no run has been there. Also there: three Moblins, Enemy_Moriblin_Senior (one 5 m
+#            from A's put, one flagged), and Enemy_Army_Manager_118.
 #   tower    a camp at 1521 304 2585 (G-7): an Armor_Senior (p4c690b1bf1efb7b8, F10, helmet), a Senior
 #            (p53e5ebaea74081a0), three Guard_Middle lookouts with a horn (p81e9dac9fb47a9de, p3afcea035540e284,
 #            p7aaa5766d0d52e1a) and a flagged Senior (pb88fae493da11ea9). Placed at y 300 to 308: an uneven place, the
-#            Links put on the upper level beside the Armor_Senior [guess]. Banc only.
+#            Links put on the upper level beside the Armor_Senior [guess]. Banc only. No other enemy within 80 m.
 #   cliff    the cliff lookouts 300 m north of the start, about -110 145 798 (E-5): two Guard_Junior_Cliff
 #            (p15dc71083fb94263, p8efd3a407a9b1510, F01, Role 2, stationary) and a Guard_Junior lookout
 #            (pb62de4a57c0422ce). Made in this save as those names (gate3, gate10, gate12 logs), never within 120 m of a
-#            Link [read].
+#            Link [read]. Also there: Enemy_Golem_Fort_A pc8344ccd6156d492, 6 m from the Cliff lookouts (asleep,
+#            SleepForward_A, when gate10 logged it).
 # Not reachable by a placement here, so not judged by this script: Enemy_Bokoblin_Armor_Dark (no placement without
 # the flag), Guard_Junior_Ambush (one placement, 900 m off, alone), Armor_Junior (two, 1400 m off), Guard_Middle_Cliff,
 # _Ambush and Armor_Middle (a camp at -717 166 1008 with a Boss_Middle). PLAN step 6 has the question.
@@ -50,7 +59,7 @@ $logs = @{ A = (Join-Path $aDir 'logs\totk.log'); B = (Join-Path $bPath 'logs\to
 # every action line both games log (TOTK_COOP_EN_LOG_KEY, past the told lines' cap).
 $places = @{
     west    = @{ a = '-445.8,133.3,609.8'; b = '-450.6,133.5,610.6'; names = @('Enemy_Bokoblin_Middle'); key = '965c2117291356fd' }   # (between Juniors p9eecb3d05239809b and p7416c0bb5e3936ba; between p718f2666fb71908e and p9eecb3d05239809b)
-    plateau = @{ a = '3006.0,388.0,-1235.0'; b = '3010.0,388.0,-1238.0'; names = @('Enemy_Bokoblin_Middle', 'Enemy_Bokoblin_Guard_Middle', 'Enemy_Bokoblin_Senior'); key = 'e309fa7a9a082c6b' }   # (12 to 33 m from each of the six)
+    plateau = @{ a = '3006.0,388.0,-1230.0'; b = '3010.0,388.0,-1233.0'; names = @('Enemy_Bokoblin_Middle', 'Enemy_Bokoblin_Guard_Middle', 'Enemy_Bokoblin_Senior'); key = 'e309fa7a9a082c6b' }   # (each Link 5 to 34 m from each of the six, so within 40 m of both lookouts and the Senior)
     tower   = @{ a = '1521.6,308.9,2587.3'; b = '1520.0,308.8,2581.2'; names = @('Enemy_Bokoblin_Armor_Senior', 'Enemy_Bokoblin_Senior', 'Enemy_Bokoblin_Guard_Middle'); key = '4c690b1bf1efb7b8' }   # (between the Armor_Senior and p3afcea035540e284; between that and p7aaa5766d0d52e1a)
     cliff   = @{ a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = @('Enemy_Bokoblin_Guard_Junior_Cliff'); key = '15dc71083fb94263' }   # (between the two Cliff lookouts)
 }
@@ -79,12 +88,16 @@ $ok = $true
 # The cases, as step4a_run.ps1 judges its own: A: or B: says whose log, a regex
 $cases = @(
     @{n = 'both Links put at the place'; want = @('A:test: travel: this Link put at', 'A:test: travel: this Link is there', 'B:test: travel: this Link put at', 'B:test: travel: this Link is there')},
-    @{n = "player 1's Earthwake, and its stand-in's in B"; want = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
-    @{n = "player 2's Earthwake, and its stand-in's in A"; want = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
+    @{n = "player 1's Earthwake, and its stand-in's in B"; burst = 'A'; want = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
+    @{n = "player 2's Earthwake, and its stand-in's in A"; burst = 'B'; want = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = "A's pause: A offers its enemies as its world stands, B takes them"; want = @('A:this Link is paused', "A:offered \(this game's world stands\)", 'B:taken over by this game \(its owner offered it and this game runs it\)')},
     @{n = "B's pause: B offers its enemies as its world stands, A takes them"; want = @('B:this Link is paused', "B:offered \(this game's world stands\)", 'A:taken over by this game \(its owner offered it and this game runs it\)')}
 )
+$unjudged = @()
 foreach ($c in $cases) {
+    # (an Earthwake with no burst at all was broken off while it charged: not judged. A burst with no grave shot in the
+    # other game is the sync's, and MISSING)
+    if ($c.burst -and -not (Lines $c.burst "earthwake: this Link's burst").Count) { $unjudged += $c.n; "  NOT JUDGED $($c.n): no burst in $($c.burst) (the cast was broken off)"; continue }
     $missing = @($c.want | Where-Object { -not (Lines ($_.Substring(0, 1)) ($_.Substring(2))).Count })
     if ($missing) { $ok = $false; "  MISSING $($c.n)"; $missing | ForEach-Object { "      no line $_" } } else { "  ok   $($c.n)" }
 }
@@ -143,13 +156,21 @@ $check_rc = $LASTEXITCODE
 if ($audit_rc -ne 0 -or $check_rc -ne 0) { $ok = $false }
 # (each new name: the copies the checker judged, frame by frame against their owner, and in which direction. Step 5's
 # rule for "played": a copy the checker judged. MISSING when none was: that name was not exercised)
-$judged = @($check | Select-String -Pattern '^  (Enemy_\S+) (p[0-9a-f]+) \(run by ([AB])\)')
+# (only the "Every frame" section: the draws section names enemies the same way)
+$frames = @(); $in = $false
+foreach ($l in $check) { if ($l -match '^Every frame') { $in = $true } elseif ($l -match '^\S') { $in = $false } elseif ($in) { $frames += $l } }
+$judged = @($frames | Select-String -Pattern '^  (Enemy_\S+) (p[0-9a-f]+) \(run by ([AB])\)')
 foreach ($nm in $pl.names) {
     $j = @($judged | Where-Object { $_.Matches[0].Groups[1].Value -eq $nm })
     if (-not $j) { $ok = $false; "  MISSING a judged copy of ${nm}: the checker compared none against its owner"; continue }
     $by = ($j | ForEach-Object { "$($_.Matches[0].Groups[2].Value) run by $($_.Matches[0].Groups[3].Value)" }) -join '; '
     "  ok   judged copies of ${nm}: $by"
 }
+# (the checker's lines that name a new name, apart from the rest: a finding on another name is its replays')
+$newpat = ($pl.names | ForEach-Object { [regex]::Escape($_) + ' ' }) -join '|'
+$named = @($check | Where-Object { $_ -match $newpat })
+"  the checker's lines naming the new names: $($named.Count)"
+$named | ForEach-Object { "    $_" }
 # (where each Link stood 4 s after its put, from its game's record: a put that sank or fell shows here and in the pictures)
 # (single quotes only: Windows PowerShell 5.1 does not escape a double quote in a native command's argument)
 $where = & $py -c @'
@@ -157,13 +178,19 @@ import json, sys
 for g, d in (('A', sys.argv[1]), ('B', sys.argv[2])):
     try: f = open(d + '/logs/check.jsonl')
     except OSError: print('  %s: no record' % g); continue
+    first = last = None
     for l in f:
         try: s = json.loads(l)
         except ValueError: continue
         if s.get('k') == 's' and s.get('world', 0) >= 10 and s.get('links'):
-            print('  %s: its Link at world %.0f s: %s' % (g, s['world'], ' '.join('%.1f' % v for v in s['links'][0]))); break
+            first = first or s
+        if s.get('k') == 's' and s.get('links'): last = s
+    for what, s in (('first after 10 s', first), ('last', last)):
+        if s: print('  %s: its Link at world %.0f s: %s (%s)' % (g, s['world'], ' '.join('%.1f' % v for v in s['links'][0]), what))
 '@ $aDir $bPath
 $where
+# (a Link that died: a respawn moves it far, which coop_notices.c logs. A case MISSING after it is that, not a sync fault)
+foreach ($g in 'A', 'B') { Lines $g 'notices: this Link moved \d+ m after its death' | Select-Object -First 1 | ForEach-Object { "  ${g}'s Link died: $($_.Line.Trim())" } }
 
 $keep = Join-Path $root "build\step6\$Place"
 foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
@@ -174,4 +201,5 @@ foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
 $audit | Set-Content (Join-Path $keep 'audit.txt'); $check | Set-Content (Join-Path $keep 'check.txt')
 "  kept in build\step6\$Place (audit.txt, check.txt, A, B, shots)"
 if (-not $ok) { "FAIL"; exit 1 }
+if ($unjudged) { "PASS on the rest; NOT JUDGED: $($unjudged -join '; ')"; exit 2 }
 "PASS"; exit 0
