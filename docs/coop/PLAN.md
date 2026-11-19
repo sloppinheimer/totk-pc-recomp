@@ -2477,7 +2477,8 @@ Keese appeared in neither game a third time, and Assassin was dropped after it.
   - **LikeLike** [read]: it fought (its owners armed 105 and 45 frames, the copies too in 95 and 100 %, two blow
     contacts), but both Like Likes moved 0.0 s in both games, so no copy moved enough for the checker's lag and
     stutter. A Like Like stays where it is placed. The survey now marks it standing (above): judged again, "PASS
-    standing". `check.py`'s rule is left as it is.
+    standing". `check.py`'s rule is left as it is. A narrow pass: one copy armed with its owner on 95 % of frames, the
+    threshold, and the second run failed this place on arm-missed.
   - **Octarock**: at the old puts both Octoroks stayed in place a third time (0.0 and 0.1 s moved), nothing armed and
     no blow. It is marked standing as well, so at the 12 and 16 m puts a fight of shots alone can pass; not run.
   - **Keese**: no Keese appeared at F-7, a third time; the Lost Woods place is not run yet.
@@ -2488,8 +2489,9 @@ Keese appeared in neither game a third time, and Assassin was dropped after it.
   - **Zonau_BlockMaster** [read]: the Flux Construct fought. It broke into its flying form, shot three times, its copy
     followed at 70 ms and its effects by key matched. But nothing was armed and no block struck a Link. The checker
     records an attack armed only at the SensorHit arm call (main+0x1bf20cc, `coop_enemy_arm.c`), while its attacks
-    are its blocks, swept as rigid bodies (research enemy R19, F18) [guess: they never make that call]. So no run can
-    judge its fight. A follow-up for the record (the blocks' blows on a Link); the family is left out (below).
+    are its blocks, swept as rigid bodies (research enemy R19, F18) [guess: they never make that call; only its flying
+    form's shots were seen]. So no run judged its fight. A follow-up for the record (the blocks' blows on a Link); the
+    family is left out (below), and with it one of the places that measured stutter.
 - **Pause cases not reached:**
   - **Golem_Fort (B's)** [read]: B claimed the fort's enemies at load, then a lookout's blow at its 25 s and the Talus
     arm at its 44 s knocked B's Link 22 m off. Distance gave all of them to A before B's pause at 50 s, and after A's
@@ -2499,9 +2501,10 @@ Keese appeared in neither game a third time, and Assassin was dropped after it.
     two far enemies, rested). Its owner went for two barrels in `Catch_Rock`, and its copy in A followed it down onto
     them, 17 m from A's Link. A's game then moved one barrel, and the copy lost its 2 life there with no blow in either
     record. A sent that as this player's hit, and the Aerocuda died at B's 46 s, before B's pause at 50 s. A sync
-    finding, not the place's: a copy's life lost in its own game to something other than this game's Link is sent to
-    its owner as a player's hit (`coop_enemy_hit.c`, the copies' `hit_dmg`) [guess: the barrel struck it]. Follow-up
-    for the hit sync; the place stays.
+    finding, not the place's: whatever life a copy loses in its own game is counted as this game's hits and sent to its
+    owner (`coop_enemy_hit.c`: the life lost since it was last written goes to `hit_dmg`), so a copy struck by
+    something of its own world, not this game's Link, kills its owner's enemy [guess: the barrel struck it].
+    Follow-up for the hit sync; the place stays.
   - **Chuchu (A's)** and **Assassin (B's)**: the old places (above).
 - **Bokoblin_Boss's refused Shooter call** [read]: no arrow went missing. A's sixth prepare and shoot were of an
   `ExpandFruitElectricWaterField`, a field a Guard Bokoblin's shock arrow made through its Shooter (shooter 132), which
@@ -2510,7 +2513,9 @@ Keese appeared in neither game a third time, and Assassin was dropped after it.
   when the owner's flight line names its projectile a field (as `coop_players.c` `shot_effect_name` does) and prints
   how many: 5 of 5 made. A follow-up for the shot sync: the stater could leave fields out. Judged again, the run's
   remaining FAIL was the Bokoblin line's (six draws and put-aways of a Guard Bokoblin's slot 5 that step 5 leaves to the
-  copy's own action), so the survey names those as the Bokoblin line's: "PASS".
+  copy's own action), so the survey names those as the Bokoblin line's: "PASS". Those six are a real `step6_run.ps1`
+  FAIL that the third run's summary hid behind the Shooter count: a follow-up for the Bokoblin line (step 5's replays
+  of slot 5).
 - **Zonau_Golem** (none of the three is the family's sync alone):
   - **anim ×2** [read]: the owner's slot 4 (the eye's material clip) went empty after `Mat_EyeOn`, while the copy
     played `Mat_EyeOff` on for 4 and 14 s, its clock running past 400. `coop_enemy_copy.c` `slots_apply` skips a
@@ -2524,11 +2529,14 @@ Keese appeared in neither game a third time, and Assassin was dropped after it.
     something B's world did not have].
 - **Zonau_Robot** [read]: B's findings (command, phase, arm-missed, arm-extra) all come from the checker's lag. B owned
   the construct twice, from its 22 to 50 s beside it and from its 87 to 97 s, after its Link was struck off the -z edge
-  at 73 s and fell 156 m. Over both spells, at the nominal 70 ms the copy's command matched on 98 and 99 % of frames,
-  and it armed 32 of the owner's 33 armed frames and none without it. Only at the 190 ms the checker fitted do the
-  findings appear: the lag fit is check.py's (its lag and stutter's builder's), not the family's. The run's FELL line
-  had made `step6_run.ps1` NOT JUDGED, but the survey counted the findings as a FAIL. It now lists them under a fall,
-  not judged, and B is put where A stood for 100 s, away from the edge [guess: away from the spear's reach].
+  at 73 s and fell 156 m. Measured on the frames of each spell, neither lags 190 ms. In the first, the copy's place is
+  nearest its owner's at 70 ms (max 0.14 m; 0.84 m at 190 ms), and its command matched on 98 % of frames and it armed
+  32 of the owner's 33 armed frames, none without it. In the second the construct barely moved (0.01 m at any of the
+  three lags) and its command matched on 99 %. Only at the 190 ms the checker fitted do the findings appear, so the
+  fit is spurious, as the Stal Moblin's 550 ms was (c652409e): check.py's lag fit, for its lag and stutter's builder,
+  not the family's. The run's FELL line had made `step6_run.ps1` NOT JUDGED, but the survey counted the findings as a
+  FAIL. It now lists them under a fall, not judged, and B is put where A stood at its 121 s, away from the edge
+  [guess: away from the spear's reach; where B's walk then ends, no record or placement shows].
 - **The walk-in** [read]: B's walk at its 60 s goes mostly -x (dx -4 to -8 m, dz -1 to -3 m) at seven of eight places
   read, not +z, so the note above that it heads at the group from the -z side does not hold.
 
