@@ -149,7 +149,10 @@ Before each calc, `en_copy_precalc`:
   (main+0xaf100c), at most once in 2 s and twice per slot, tried again 10 s after the last try; the log line of each
   create shows the equipment user's create-failed bit (+0x4600, 0x200000000000) before and after. A thing with the
   wrong fused attachment is let go of and made again, twice per slot, again 10 s on. No attachment is stated or
-  compared for the bow (slot 3): its link holds the nocked arrow while the owner aims. Draw and sheathe follow the owner's (main+0x4f59ec, at most once a second). The slot's shown byte follows the
+  compared for the bow (slot 3): its link holds the nocked arrow while the owner aims. Draw and sheathe follow the owner's (main+0x4f59ec, at most once a second), judged on the
+  state byte +0x4620 + slot, which holds only for a moment, so this seldom acts (never in the camp runs); not for the
+  action layer's default names, whose own Drawn and Sheathed actions make the call (PLAN.md step 5 item 7; each call
+  it would make is logged "equip: step 5: ... not made"). The slot's shown byte follows the
   owner's, except for the action layer's default names (PLAN.md step 5 item 6): their own Drawn and Sheathed actions
   write it, and each write the replay would make is logged ("equip: step 5: the copy ...'s slot k is shown, its
   owner's hidden: not written"). A drop is told at once (EQUIP) and the copy lets go at once. The copy's thing is deleted as this code's
@@ -435,7 +438,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_KINDS=<prefix>,...` | more kinds by name prefix |
 | `TOTK_COOP_EN_LOG_KEY=<key>` | every action line ("told to its copies", the copy's per-call and per-second lines) and blow line of the one enemy with that key (16 hex digits, as the logs print it), past their caps (`coop_enemy.c coop_enemy_log_all`) |
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
-| `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a), `f` the effects started by key and the held effects (B.17a, B.23a), `s` a slot's shown byte (B.34) |
+| `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a), `f` the effects started by key and the held effects (B.17a, B.23a), `s` a slot's shown byte (B.34), `d` the draw and put-away (B.11) |
 | `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |

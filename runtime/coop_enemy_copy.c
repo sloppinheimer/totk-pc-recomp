@@ -1376,13 +1376,25 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
         {   // Drawn or put away as its owner's (main+0x4f59ec(equipment user, slot, 1 draw | 2 sheathe)): the slot's link is
-            // the same in both states, so the held-things rule never saw it. One call a second a slot at most.
+            // the same in both states, so the held-things rule never saw it. One call a second a slot at most. It
+            // judges by the state byte +0x4620 + slot, which holds only for a moment (facts/enemies.md 10.1), so it
+            // seldom has a stated 2 or 4 to act on: it never acted in the camp runs. Not for a copy whose family's
+            // actions replace it (coop_enemy_act.c en_act_replaces, letter `d`, PLAN.md step 5): its own Drawn and
+            // Sheathed actions make the same call (OneShotEquipmentUserRequestChangeState); each call this would have
+            // made is logged instead, and check.py's "shown" judges what the call shows.
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
             uint32_t fr = coop_sess_frame_no();
+            int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
+            int replaced = eu && fr - m->eq_state_frame >= 30 && en_act_replaces(actor, 'd');
             for (int k = 0; eu && k < EN_EQ_N && fr - m->eq_state_frame >= 30; k++) {
                 uint8_t own = 0, want = m->eq_state[k] & 0x3f;
                 if ((want != 2 && want != 4) || !coop_rd(eu + 0x4620 + (uint64_t)k, &own, 1) || own == want || (own != 2 && own != 4)) continue;
                 m->eq_state_frame = fr;
+                if (replaced) {   // (none was expected: a run that logs this line had a copy's slot state other than its owner's)
+                    static _Atomic int said;
+                    if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: step 5: the copy %llx's slot %d is not %s as its owner's (state %u, its owner's %u): not made (TOTK_COOP_EN_KEEP=d makes it)", (unsigned long long)actor, k, want == 2 ? "drawn" : "put away", own, want);
+                    break;
+                }
                 coop_guest_call(c, MOD_MAIN_BASE + 0x4f59ec, eu, (uint64_t)k, want == 2 ? 1 : 2, 0);
                 static _Atomic int said;
                 if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: the copy %llx %s what its slot %d holds, as its owner's (state %u -> %u)", (unsigned long long)actor, want == 2 ? "draws" : "puts away", k, own, want);

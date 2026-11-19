@@ -1269,16 +1269,9 @@ it would have fired, and leaves the only carriers. The order and what is done:
      per user (main+0x6e34e8), which the record lacks. That proves the record, not this removal: for F01 and F10 no
      run can show an emit by key.
 4. **Not done here, each with what it needs.**
-   - Removal 3, a slot's shown byte (B.34). Inert for the three names (no `EquipmentUserRequestSetVisible` node; no
-     "shows/hides what its slot" line in any play [read: the inventory]). It needs the shown byte in the record first:
-     per slot +0x570 + slot * 0x100 + 0xf4 beside `eq` in `coop_check.c`'s once-a-second actor line, and an equality
-     rule in `check.py compare_snaps`; then the gate, letter `s`, as items 2 and 3.
-   - Removal 4, the draw and put-away replay (B.11), the first that the layer plausibly does itself and the checker can
-     judge (`check.py` "equip"). A Bokoblin's `OneShotEquipmentUserRequestChangeState` nodes sit in
-     `Bokoblin.action.drawn.module` and `sheathed.module`, action modules not denied [read: the inventory], so a copy
-     running its owner's Drawn or Sheathed action draws or puts away itself; which came first in the plays is not
-     read. It wants its own review and two camp runs, the gate on and off (letter `d`), with "equip" and the pictures
-     compared, before it comes out.
+   - Removal 3, a slot's shown byte (B.34): done in the second round, item 6.
+   - Removal 4, the draw and put-away replay (B.11): done in the second round, item 7. The "equip" check named here
+     does not judge it (item 5).
    - Kept for the three names, each the only carrier [read: the inventory]: the pick-up (B.17c), the ragdoll refusal
      (B.18), the brain hold (B.21), one target at a time (B.22), the ambient veto (B.23b), the swift bit (B.31), the
      model's looks (B.33), the held attack bytes (B.35b, item 0) and the Shooter sleep (B.36).
@@ -1334,6 +1327,32 @@ The second round (2026-11-18, on c5a751b5):
    - With the gate, each write it would have made is logged ("equip: step 5: the copy ...'s slot k is shown, its
      owner's hidden: not written"), and `step4a_run.ps1` fails on one. `check.py` "shown" (item 5) is the check that
      shows a difference.
+7. **Removal 4: the draw and put-away replay (B.11) for the three names** (`en_act_replaces(actor, 'd')` in
+   `en_copy_precalc`'s draw block; `TOTK_COOP_EN_KEEP=d` puts it back). The real test of step 5's rule, and the
+   premise it was set on was wrong: `check.py` "equip" does not judge drawing, since the state byte it reads holds
+   only for a moment (item 5). So it rests on the code, a weak sighting, and the new "shown" check.
+   - The code [read]. A Bokoblin's Drawn and Sheathed actions hold `OneShotEquipmentUserRequestChangeState`
+     (`Bokoblin.action.drawn.module`, `sheathed.module`; its EquipmentState an immediate 1 or 2: R19's node table;
+     which module has which value is [guess, by their names]). Its calc (main+0x252605c) calls main+0x4f59ec(equipment
+     user, slot, state) and skips state 0 (Ghidra, the call at main+0x25260a8). `en_act_refuse` refuses that function
+     on a copy for mode 0 only. The deny table does not hold the class. The owner tells Drawn (verb 57) and Sheathed
+     (58): every verb is on for the three names.
+   - Seen, weakly. "A copy in verb 57 ticks a node of class vtable main+0x37e6ea0" (that class) in ten of the camp
+     games' logs (play1 A and B, play2 A, play4 A and B, play6 A and B, step4a/fixed B, step4a/broken A,
+     step4a/fixed-997a6dc4 A), and in verb 58 in one (step4a/fixed-997a6dc4 B) [read]. That line is logged once per class per game, so it shows the node
+     was ticked on a copy, not how often or that its call was made. One copy's record read state 2 (play2 B, a Dark
+     Bokoblin's Weapon_Sword_109) and one read 4 (play1 B, a Guard Junior's pipe) for a second [read]. The replay
+     never logged a call in any of build's logs, so something on the copy wrote them, its action [guess: the only
+     code on a copy that calls the draw].
+   - Not evidence. "The replay never acted" says little: it acts only on a stated 2 or 4, which the transient byte
+     almost never gives, whether or not the copy drew.
+   - With the gate, each call it would have made is logged ("equip: step 5: the copy ...'s slot k is not drawn as its
+     owner's ...: not made"), and `step4a_run.ps1` fails on one. `check.py` "shown" is the check that shows a
+     difference, since the draw shows the slot's thing and the put-away hides it. The B.34 replay (item 6) is off for
+     the three names too, so no replay hides what the copy's action failed to draw.
+   - The lead's run must show no "shown" line and no "equip: step 5:" line. One is a copy whose own action did not
+     draw or put away as its owner did. If so, set `TOTK_COOP_EN_KEEP=s` (the visible byte back) or `=sd`, and keep
+     the gates off until it is read.
 
 ### 6. Widen family by family
 
