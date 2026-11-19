@@ -281,11 +281,12 @@ its drops, its kill counters.
 
 **A player's blow on a copy.** The game of that player applies the blow to its copy as the game wrote it, so the blow,
 the flinch and the numbers show at once. Before the next calc `en_hit_precalc` sees the copy's life below what it last
-wrote; the difference goes into `hit_dmg`. Phase 0 sends it to the owner as **HIT** (reliable, `en_hit_phase0`) when this
-game's player struck: a contact kept on the copy (`coop_contact.c`, whose filter leaves only this Link's blows and this
-world's own things on a copy) or a blow of this Link on anything, an enemy's part among them, in the 2 s before. Life
-the copy loses otherwise is its own world's doing on a copy that follows its owner's place (a carried barrel, the
-element sync's burning or freezing of the copy) and is not sent (`TOTK_COOP_EN_TEST_SKIP=k` sends it). For
+wrote; the difference goes into `hit_dmg`. Phase 0 sends it to the owner as **HIT** (reliable, `en_hit_phase0`). Its
+line says whether this game's player struck in the 2 s before: a contact kept on the copy (`coop_contact.c`, whose
+filter leaves only this Link's blows and this world's own things on a copy) or a blow of this Link on anything, an
+enemy's part among them. Life lost with neither is often the copy's own world's doing (a carried barrel, the element
+sync's burning or freezing of the copy), but whether a bomb, fire, shock or a Zonai device of this player's makes a
+contact is not read, so it is still sent; `TOTK_COOP_EN_TEST_SKIP=k` leaves it out, for the run that settles it. For
 1.5 s the copy shows the lower of the stated life and its life after that hit, so the life does not jump back while
 the hit travels.
 
@@ -533,7 +534,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_LOG_KEY=<key>` | every action line ("told to its copies", the copy's per-call and per-second lines) and blow line of the one enemy with that key (16 hex digits, as the logs print it), past their caps (`coop_enemy.c coop_enemy_log_all`) |
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
 | `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a), `f` the effects started by key and the held effects (B.17a, B.23a), `s` a slot's shown byte (B.34), `d` the draw and put-away (B.11; read only with `TOTK_COOP_EN_TEST_SKIP=w`, as the replay is made for every copy since the seventh survey) |
-| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `e` a slot its owner emptied removed, `k` a copy's lost life sent with no blow of this player's, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline), `w` the draw word followed by a copy whose actions the layer runs (its own Drawn and Sheathed actions draw instead, as before the seventh survey), `f` a new copy's draws its owner stated before it appeared, `c` the pace a clock runs on at past the newest state (the stated rate instead) |
+| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `e` a slot its owner emptied removed, `k` (the other way round: turns a rule on) a copy's lost life with no blow of this player's left unsent, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline), `w` the draw word followed by a copy whose actions the layer runs (its own Drawn and Sheathed actions draw instead, as before the seventh survey), `f` a new copy's draws its owner stated before it appeared, `c` the pace a clock runs on at past the newest state (the stated rate instead) |
 | `TOTK_COOP_WALL_STAMP=1` | the frame stamp is the performance counter at phase 0, not paced by the game's step (coop_sess.c coop_sess_phase0) |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |

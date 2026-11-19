@@ -2384,7 +2384,7 @@ changed (below); not run again.
 | Keese | F-2 728 290 -2315, the Lost Woods | three AllDay | |
 | Wizzrobe | D-4 -1558 128 -529 | an Electric | |
 | Treant (Evermean) | H-7 2368 335 2664 | three Dummies | both Links on the +x side, off the west slope |
-| Toby (Aerocuda) | H-6 2738 224 1193 | one | |
+| Toby (Aerocuda) | H-6 2738 224 1193 | one | run with TEST_SKIP=k |
 | Zonau_Robot | G-7 1984 299 2502 | two Middles | both Links 10 to 12 m +x of them, off the -x and -z edges; B 3 m +z of A, off a hole; distance hand-over off |
 | Zonau_Golem | Great Sky Island 816 1670 1456 | two Juniors | |
 
@@ -2721,6 +2721,11 @@ again, not run again):** Octarock is out of it (23 families); Horablin passes on
   "after the fight, fallen". A fall before 85 s leaves the run NOT JUDGED. Judged so: Golem_Little FAIL, one Pebblit
   B ran armed with its copy in 92 % of 25 owner frames (5 % without); Treant FAIL, two Evermeans B ran, `ec1372f` 90 % of 51
   (8 % without) and `d4b6ce00` 87 % of 77, the same two as in the seventh run. Both are the arming of copies in A of enemies B runs: the next item.
+- **Follow-up, the distance hand-over churns** (the lead's decision, 2026-11-19): eight owner changes in one Lynel fight
+  is a fault in its own right, not only the survey's. When blows push the Links apart the enemy goes to whichever Link
+  is 6 m nearer, back and forth (`coop_enemy.c` `handover`: HAND_GAIN_M 6 m, HAND_HOLD 6 s with a new owner). Give it
+  hysteresis or a longer hold after a distance hand-over, and judge it at the Lynel place with the setting off (the
+  owner changes per minute of fight, and the fight's findings).
 - **Lynel and Zonau_Robot: a pause not reached** [read]: the blows push a Link 10 to 40 m from the other in the first
   seconds (the Lynel's pushed B 10 m off its put by its 25 s and 35 m from A by its 60 s; the constructs' spear pushed B 15 m east by its
   59 s), and the distance hand-over then gives them to the nearer Link between the pauses: in the eighth run the Lynel
@@ -2734,10 +2739,18 @@ again, not run again):** Octarock is out of it (23 families); Horablin passes on
   eighth run every copy's lost life sent with no contact kept was of that kind: the Aerocuda's 2, and, just after the
   element sync set a copy burning or frozen, 3 life of a captain construct twice, a Lizalfos's 10 and a Guard
   Bokoblin's 3, sent to owners whose own enemies burned or froze too [inferred]; the two Link blows on copies had a
-  contact kept 0.03 and 0.04 s before. `coop_enemy_hit.c` now sends a copy's lost life only after a contact kept on
+  contact kept 0.03 and 0.04 s before. `coop_enemy_hit.c` can send a copy's lost life only after a contact kept on
   that copy or a blow of this Link on anything (an enemy's part, a weak point, is an actor the sync does not list) in
-  the 2 s before, and logs the rest as not sent (`TOTK_COOP_EN_TEST_SKIP=k` sends it). Not read: whether a bomb or a
-  device of this player's makes a contact naming this Link; if not, its damage on a copy is left out.
+  the 2 s before. That rule is **off by default** and `TOTK_COOP_EN_TEST_SKIP=k` turns it on (the other way round from
+  the other letters): read in the code and the facts, nothing says whether a bomb flower's or a bomb arrow's blast, a
+  fire fruit's fire, a Zonai cannon, flame emitter or beam, or a shock makes any contact on the struck actor (the
+  checker records only blows between an enemy and a Link, so no record shows them either), and the rule would leave
+  out this player's own damage of that kind on the other game's enemies. An Earthwake's grave is named in a contact,
+  as attacker or striking object (`coop_contact.c`), so its contact on a copy is kept and counts. By default every
+  loss is sent as before, and a loss the rule would leave out says "k would not send it" on its hit line. Follow-up:
+  read or run each of those damages on a copy (a contact kept, or not), and drop only the element sync's double, the
+  copy burning or frozen by its owner's state. Until then the Toby place runs with `k` (survey.ps1's `env`, named in
+  its verdict), as a test setting.
 - **Chuchu and Zonau_Golem: the audits** [read]: objects, all one kind. A placed object that a construct picks up lies
   loose in one game and is carried in the other: at Chuchu A's construct carried A's placed flamethrower (its place
   followed the construct) while B's lay at rest where B sent it, 1.9 m off; at Zonau_Golem B's construct carried B's
@@ -2746,8 +2759,8 @@ again, not run again):** Octarock is out of it (23 families); Horablin passes on
   copy's game keeps its own placed one where it was. Follow-up for the enemy-equipment sync, the same as the sixth
   run's: the attachment stated by its placement's key, and the copy's game taking its own placed object of that key
   (or putting it away) instead of a new one; the game's call that fuses an existing actor to a held weapon is not read.
-- **Needs a rebuild of both exes** (`coop_enemy_hit.c`, `coop_contact.c`; no hook-list change), syntax-checked, not
-  built or run. The harness changes need none.
+- **Needs a rebuild of both exes** (`coop_enemy_hit.c`, `coop_contact.c`; no hook-list change: by default only the hit
+  line's words change), syntax-checked, not built or run. The harness changes need none.
 
 Left out of this pass:
 
