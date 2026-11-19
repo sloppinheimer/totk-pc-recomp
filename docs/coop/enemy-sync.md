@@ -138,7 +138,13 @@ Before each calc, `en_copy_precalc`:
   still (its own LOD of a far enemy), and the copy's is shown at the stated clock (PLAN.md step 6.1's plateau run).
 - **Animation.** `slots_apply` plays the owner's command in each slot by the game's own play request (main+0x4dc628)
   when it differs, at once; a command the slot did not take (read back after the play) is asked again 12 frames later
-  at the soonest. Clocks more than 3 units off are written. A copy behind by more than half a unit is caught up by up
+  at the soonest. Clocks more than 3 units off are written, and since PLAN.md step 6.2 the slot's clip nodes go with
+  them (`nodes_follow`): each active node of the slot (the list at [G+0xf8], the node records at [S+0x178]) has its
+  time, its time before the step and its time played moved on by the jump times its speed, at once for the clip in
+  hand and for 3 frames after a play, whose nodes the next update makes; never back, never past a node's length, not a
+  node that is not stepped (`TOTK_COOP_EN_TEST_SKIP=n` leaves them). A clip's attack events follow those node times,
+  not the written clock (facts/enemies.md 5.3), so without it a copy that joined a clip late armed the clip's window
+  counted from its own start. A copy behind by more than half a unit is caught up by up
   to 10 % of the rate; one ahead by more than half a unit has its next step cut so its clock lands half a unit ahead
   (the rate down to 0, never below), so an owner's clip that stands (hit-stop) holds the copy's too (research R34 4).
 - **Clip kept playing** (`clip_drive`, first in `en_copy_precalc`, PLAN.md step 3 part 7 and step 6.1). The calc

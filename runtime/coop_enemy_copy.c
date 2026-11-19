@@ -928,6 +928,61 @@ static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4])
     memcpy((void *)(uintptr_t)(actor + 0x2f0), pos, 12), memcpy((void *)(uintptr_t)(actor + 0x2fc), r, 36);
 }
 
+// A slot's clip nodes moved with its clock (PLAN.md step 6.2, a new owner's first seconds). Writing a slot's clock
+// (ctx+0x68) does not move its events, which follow each clip node's own time (facts/enemies.md 5.3, measured): a copy
+// started late and caught up by a written clock arms its attack late by that much, counted from its own start. In the
+// step 6.2 runs that was a fresh copy that took its owner's clip at clock 28.5 and armed the clip's 14 to 21 window
+// 0.47 s later (the moblin run's Moblin), and a copy that began a clip while its game stood and armed it 1.7 s after
+// its owner had (west round 1), each a blow or an arming its owner never made. The node records [read: the cheap step
+// main+0x348680]: the active nodes listed at [G+0xf8] (count +0, pointers +8; +0x10 and +0x18 when G+0x150 is not 0),
+// each entry +0x18 bit 6 active, +0x1a the node's index, +0x1c its slot; the node a 0x44-byte record at [S+0x178]
+// (count S+0x170), S the slot ([[G+0x20] + slot * 0x48]): +0 flags (bit 3 or 11: not stepped), +4 its time, +8 its
+// time before the step, +0xc its speed, +0x14 its length, +0x20 the time it has played (held at +0x24, where +4 goes to
+// +0x28). Each active node of the slot is moved on by the clock's jump times its speed: +4, +8 and +0x20 together, as
+// the step would have moved them. Not a node that is not stepped, nor one the move would put outside its length (a loop
+// or an end the step handles its own way, not read here). Which time the nodes' own updates raise the events from is
+// not read [guess: +8 to +4, the step's span]. TOTK_COOP_EN_TEST_SKIP=n: not made.
+static int nodes_shift(uint64_t g, int slot, float jump, float clock) {
+    uint8_t mode = 0;
+    uint64_t lst = coop_rd_ptr(g + 0xf8);
+    if (!lst || !coop_rd(g + 0x150, &mode, 1)) return 0;
+    uint32_t n = 0;
+    uint64_t arr = mode ? coop_rd_ptr(lst + 0x18) : coop_rd_ptr(lst + 8);
+    if (!coop_rd(lst + (mode ? 0x10 : 0), &n, 4) || !arr || n > 256) return 0;
+    uint64_t S = anim_slot(g, slot), nodes = S ? coop_rd_ptr(S + 0x178) : 0;
+    uint32_t cnt = 0;
+    if (!nodes || !coop_rd(S + 0x170, &cnt, 4)) return 0;
+    int moved = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        uint64_t e = coop_rd_ptr(arr + 8ull * k);
+        uint16_t ef = 0;
+        int16_t idx = -1;
+        int8_t sl = -1;
+        if (!e || !coop_rd(e + 0x18, &ef, 2) || !(ef & 0x40) || !coop_rd(e + 0x1a, &idx, 2) || idx < 0 || !coop_rd(e + 0x1c, &sl, 1) || sl != slot || (uint32_t)idx >= cnt) continue;
+        uint64_t nd = nodes + (uint64_t)idx * 0x44;
+        uint32_t nf = 0;
+        float t = 0, tb = 0, sp = 0, len = 0, played = 0;
+        if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, &t, 4) || !coop_rd(nd + 8, &tb, 4) || !coop_rd(nd + 0xc, &sp, 4) ||
+            !coop_rd(nd + 0x14, &len, 4) || !coop_rd(nd + 0x20, &played, 4) || !(sp > 0) || !isfinite(t)) continue;
+        float d = isnan(jump) ? clock * sp - t : jump * sp;   // (NAN: after a play, the node made at the update is put at the clock)
+        if (isnan(jump) && d < 3.f) continue;   // (already with its clock, or ahead: left alone)
+        float nt = t + d;
+        if (!(d > 0) || (len > 0 && nt >= len) || nt < 0) continue;
+        float ntb = tb + d, np = played + d;
+        memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &ntb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
+        moved++;
+    }
+    return moved;
+}
+static void nodes_follow(uint64_t actor, uint64_t g, int slot, float jump, float clock) {
+    if (en_test_skip('n')) return;
+    int moved = nodes_shift(g, slot, jump, clock);
+    static _Atomic int said;
+    if (moved && atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: en: clip: the copy %llx's slot %d: %d clip node%s moved on with its clock (%s, to %.1f)", (unsigned long long)actor, slot, moved, moved == 1 ? "" : "s",
+               isnan(jump) ? "after a play" : "a written clock", clock);
+}
+
 // The stated slots on this game's actor (S 7.3). Before its calc, so a command asked now shows this frame.
 static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, uint32_t frame) {
     uint64_t g = anim_g(actor);
@@ -972,6 +1027,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         if (!ctx || o->cur >= EN_CTRL_N) continue;
         float local = 0, rate = o->rate, wantc = o->c[o->cur].clock;
         coop_rd(ctx + 0x68, &local, 4);
+        if ((int32_t)(m->node_due[i] - frame) > 0 && !played) nodes_follow(actor, g, i, NAN, local);   // (the play's nodes, made at the update since)
         float e = wantc - (local + 0.5f * rate);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
         if (hold) {   // no state after T: place and clip stand together
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
@@ -981,6 +1037,10 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             memcpy((void *)(uintptr_t)(ctx + 0x68), &wantc, 4);
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
             if (!played) atomic_fetch_add_explicit(&m->n_hard, 1, memory_order_relaxed);
+            // (its clip nodes with it: at once for a jump of the clip in hand, and for 3 frames after a play, whose
+            // nodes the next update makes; a jump back is left alone)
+            if (played) m->node_due[i] = frame + 3;
+            else if (wantc > local) nodes_follow(actor, g, i, wantc - local, wantc);
         } else if (e < -0.5f && rate > 0) {
             // Ahead of its owner: the next calc's step (half a 30th times the rate per 60th of a second) is cut so the
             // clock lands at the edge of the half-unit band, never run backwards. So when the owner's clip stands (the

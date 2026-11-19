@@ -2227,6 +2227,40 @@ lead).**
   (0.06 to 0.9x) are no more a measure than the old ones. The new record must be run: the stutter of the survey's fast
   families on it is the test.
 
+**A new owner's first seconds (2026-11-19, overnight; the records of step 6 and the first survey).** Each case read
+from both games' frames:
+1. **The survey's Stal Moblin (Moriblin_Bone pb0f19aeac2c7bee6, run by B for 8 s after A's pause): the checker's lag.**
+   Once A's world ran again its copy followed B's every command 70 to 90 ms behind and armed with it (B 60562.22 and
+   60564.32, A 60562.29 and 60564.39) [read: the frames]; the enemy went 0.1 m in those seconds, and the lag fitted on
+   the record's line-to-line noise was 550 ms, at which the command (77 %), phase, arming both ways and error failed.
+   **check.py** now fits the lag on frames moving over 0.5 m/s across a quarter second; which copies are judged is
+   unchanged. On every kept record only these six findings (and the place's Treant's lag) go.
+2. **West round 1, the Junior p9eecb3d05239809b at 55644.46: a copy's clip begun while its game stood.** A took it over
+   at 55641.88, asked verb 130 (LargeAttack) at once, played clip 722b46eb from 0 and armed it at clock 19 (55642.6);
+   the new owner's swing was armed [read: A's record; correcting the earlier reading that it was not, which looked
+   only past 55643.3]. B began the same clip at 55642.05, inside its own pause (B stood from 55641.3 to 55643.8), its
+   clock caught up by writes (38, 42, 45.8) while the clip's events stayed at its own start, and armed at its written
+   clock 68.5, 1.7 s late, and struck B's Link [read]. Facts/enemies.md 5.3's measured rule: a written clock does not
+   move a clip's events.
+3. **The moblin run's Moriblin_Middle (pe2251e4b7545f750, run by B, armed without its owner): a fresh copy.** Not a
+   take-over: B claimed it at 57797.29. A's copy appeared at 57799.18, took B's clip 4357022b at clock 28.5 at
+   57799.86, and armed from 57800.36 to 57800.58: the clip's window 14 to 21 (where B armed it, 57799.32 to 57799.56)
+   counted from the copy's own start at 57799.86 [read: both records, 0.47 to 0.70 s at 30 a second]. The same rule.
+   Step 6.1's item 4 (a fresh copy that jumped into its owner's clip at 48.75 and armed at 49.25) fits it [inferred].
+4. **The survey's Bokoblin at west, the hand-over by distance at 59916.59:** the old owner's clip, now a copy's, armed
+   60 ms before its new owner's: the new owner's clip had been a copy's, started 60 ms after its owner's, and kept
+   that start [inferred from the rule; 60 ms]. Small; left.
+5. Not found in these cases: the brain's forced verb and target at a take-over (the 4 frames, the 600-frame narrow
+   hold) changing a swing, the arm poll's event check main+0x1bf4348, or the game balance's attack permission; the
+   new owner of item 2 armed its own swing in time.
+**Fixed in the design:** a copy's clip nodes move with its written clock (enemy-sync.md "Animation", `nodes_follow`;
+facts/enemies.md 5.3 for the node records, read in the cheap step main+0x348680): every active node of the slot is
+moved on by the jump times its speed, at once for a jump of the clip in hand and for 3 frames after a play, whose
+nodes the next update makes. So a copy joining a clip mid-way, or catching up after its game stood, arms where its
+owner did. A runtime rebuild, no hook-list change. Not run: which node time the events come from is a guess, and the
+run's `coop: en: clip: ... moved on with its clock` lines with the arming judged by check.py are the test; a run that
+shows a copy's clip skipping or snapping is the sign to turn it off (`TOTK_COOP_EN_TEST_SKIP=n`).
+
 **The next design item: hand the body to the lifter's game when a lift starts.** With the lift check, a Moblin never
 lifts a Bokoblin the other game runs, so a camp split between the two games loses its throws. The fuller design moves
 the body's ownership to the lifter's game at the lift's start:

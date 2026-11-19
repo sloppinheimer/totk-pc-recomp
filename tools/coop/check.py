@@ -841,11 +841,22 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # check judges on its own; the same cliff run, B's pause at 52085 with its lookout's clip at 40.0)
     cop_arm = cop
     cop = [r for r in cop if not any(a <= r[0] <= b for a, b in stood) and not any(a <= r[0] <= b for a, b in own_stood)]
-    moving = set()
+    moving, moving_lag = set(), set()
     for k in range(1, len(own)):
         dt = own[k][0] - own[k - 1][0]
         if 0 < dt < 0.25 and dist(own[k][1], own[k - 1][1]) / dt > 0.5:
             moving.add(k)
+    # (the frames the lag is fitted on: over 0.5 m/s across the last quarter second, not from one record line to the
+    # next. The record is written about 120 times a second, and a centimetre between two lines 8 ms apart is over 1 m/s:
+    # in the survey's Stal Moblin (Moriblin_Bone pb0f19aeac2c7bee6, run by B) an enemy that went 0.1 m in 8 s was fitted
+    # a lag of 550 ms on that noise, against the 70 to 90 ms its copy followed its owner's every command and arming by,
+    # and its command, phase and arming, judged at that lag, failed. Whether a copy moved enough to be judged at all is
+    # still the line-by-line measure above, so the same copies are judged)
+    for k in moving:
+        j = bisect.bisect_left(ts, own[k][0] - 0.25)
+        span = own[k][0] - own[j][0]
+        if span >= 0.1 and dist(own[k][1], own[j][1]) / span > 0.5:
+            moving_lag.add(k)
     moved_s = sum(own[k][0] - own[k - 1][0] for k in moving)
     res = dict(frames=len(cop), moved_s=moved_s, stand_left=len(cop_arm) - len(cop))
     if not cop or len(own) < 2:
@@ -857,7 +868,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             errs = []
             for r in cop:
                 j = bisect.bisect_right(ts, r[0] - lag)   # the owner between frames j-1 and j, moving there
-                if 0 < j < len(ts) and j in moving:
+                if 0 < j < len(ts) and j in moving_lag:
                     o = at(own, ts, r[0] - lag)
                     if o:
                         errs.append(dist(r[1], o[0]))

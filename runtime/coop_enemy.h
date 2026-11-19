@@ -62,6 +62,7 @@ typedef struct {
     uint32_t sw_qcount; uint16_t sw_bits; int32_t sw_root; int16_t sw_pend;   // what the four writes overwrote
     float pin[7];                     // where a held actor stands
     uint32_t slot_try[EN_SLOT_N];     // the frame a play of a slot's command last did not take (asked again 12 frames on)
+    uint32_t node_due[EN_SLOT_N];     // until this frame a slot's clip nodes are put at its clock after a play at a written clock (nodes_follow)
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
     uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (PLAN.md step 3 part 7)

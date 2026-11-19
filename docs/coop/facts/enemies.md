@@ -494,8 +494,16 @@ sleep entries.
   second step 4a run game A came out of its inventory; its six copies' clocks stood for 0.7 s, then moved in those
   jumps. A Bokoblin Junior's attack begun then armed at clock 26.6 to 31.6, where its owner armed at 20 to 25.5. That
   copy's next attacks armed at its owner's frames. **measured** 2026-11-18
-- Moving the node times with a written clock (+4, +8 and the loop fields) would keep them together. Not written: the
-  node update's use of +8 and the loop fields is not read.
+- The node step, read in the cheap step main+0x348680 (2026-11-19): the active list [G+0xf8] holds a count at +0 and
+  the entries' pointers at +8 when G+0x150 is 0 (else +0x10 and +0x18); an entry's +0x1c is its slot, an index into
+  [G+0x20] (records of 0x48, the slot S at +0), its +0x1a the node in S's records. A node's step: +8 takes +4, +4 goes on
+  by S+0xd0 x step x speed (+0xc), and at or past +0x14 (its length) it wraps or holds by the flags (bit 1) and the loop
+  start +0x10 and +0x24; +0x20 counts the time played and is held at +0x24, where +4 is set to +0x28. Bits 3 and 11 of
+  +0 mean the node is not stepped. The slot's controller clock (the record at [S+0x168] + [S+0xba] x 200, +0x68) is
+  stepped by S+0xd0 x step on its own, unless its +0xa0 bit 10 holds it for one step. **read**
+- PLAN.md step 6.2 moves the nodes with a written clock (enemy-sync.md, `nodes_follow`): +4, +8 and +0x20 by the
+  jump times the speed, never past +0x14. Which of the node's times its own update (vtable +0xb0) raises the events
+  from is **open** (+8 to +4, the step's span, is the guess); not run yet.
 
 ### 5.4 The animation blackboard
 
