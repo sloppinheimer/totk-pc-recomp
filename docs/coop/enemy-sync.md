@@ -271,11 +271,18 @@ owner (14 of the 48 stands timed in the camp plays, PLAN.md step 4a item 8). The
 runs the enemy again.
 
 When this game no longer runs the enemy (for half a second) or no longer has its actor, it offers it to everyone, not
-within 10 s of taking it on an offer (`no_offer_until_ns`). The first waits while the enemy's ragdoll state (rag+0x20)
-is not none, for at most 3 s more: given away mid-ragdoll, this game's copy lay on in it while the game that took it
-had none. That was a pause in the second camp play, which the stand offer above now hands over without the hold; this
-covers an enemy this game stops running while its world runs (its far gate shut). In a load it offers everything at
-once. An offer to everyone that nobody takes in 2 s lets the enemy **rest** (`gone`, GONE and REST records).
+within 10 s of taking it on an offer (`no_offer_until_ns`). In a load it offers everything at once. An offer to
+everyone that nobody takes in 2 s lets the enemy **rest** (`gone`, GONE and REST records).
+
+Neither offer waits for a ragdoll. Only an AI node ends a full ragdoll (the Recover module calls the recovery start
+main+0x1bdf2b4), and this game runs no graph of the enemy then, so waiting changed nothing. The 3 s hold of PLAN.md
+step 4a item 7 ran to its bound. Instead, this game's actor that becomes a copy in its own full ragdoll (state 3) is
+recovered in its next pre-calc (`en_apply_owner` marks `EnCell.rag_end`, `coop_enemy_hit.c en_hit_precalc` acts on
+it):
+- the same call, main+0x1bdf2b4(rag);
+- the animation player's ragdoll flag G+0x124 bit 5 cleared, as the Recover module's leave clears it;
+- the ragdoll's own update (main+0x432884) then takes state 1 to 0.
+Before, such a copy lay on in it while the game that took it had none (the second camp play). Not run yet.
 
 A copy's game **takes** the enemy (`coop_enemy.c own_pass`, `take`, epoch + 1) when it runs it and:
 

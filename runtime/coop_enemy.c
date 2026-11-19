@@ -256,7 +256,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->eq_made_frame = 0, memset(m->eq_tries, 0, sizeof m->eq_tries), memset(m->eq_att_tries, 0, sizeof m->eq_att_tries), memset(m->eq_try_frame, 0, sizeof m->eq_try_frame), memset(m->eq_first_frame, 0, sizeof m->eq_first_frame);
         { void en_act_forget(int cell); en_act_forget((int)(m - en_map) + 1); }   // (none of an earlier actor's requests)
         m->act_told = 0, m->clip_have = 0, m->clip_mark = 0, atomic_store(&m->clip_ours, 0), atomic_store(&m->clip_red, 0), atomic_store(&m->clip_polls, 0);
-        atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0);
+        atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0);
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
         atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0);   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0;
@@ -508,6 +508,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     // game that became a copy again took the difference to it for its own player's hit, sent it, and the enemy lost
     // that life at every change of owner)
     if (e->cell >= 0) en_map[e->cell].show_on = 0, en_map[e->cell].hp_written = 0, en_map[e->cell].show_rag = 0, atomic_store(&en_map[e->cell].state, owner == me ? EM_OWNED : EM_COPY);
+    if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
     if (owner != me) e->need_ns = en_now();
     en_log_own(e, owner == me ? (was ? "taken over by this game" : "claimed by this game") : was == me ? "another game's now: this game's is a copy" : "another game's", why);
     if (was == me && owner != me && e->cell >= 0) {   // (a hit that came between the offer and the claim: a flinch left on the copy, research R34 5b)
@@ -517,6 +518,9 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
         static int said;
         if (said++ < 200) rt_log("coop: en: own: %016llx/%u became a copy with a hit of %d waiting, a flinch asked %d, requested of the ragdoll %d, ragdoll state %d", (unsigned long long)e->id.a, e->id.b, e->pend_dmg, (int)atomic_load(&en_map[e->cell].flinch), rq & 1, rs);
+        // (in its own full ragdoll: recovered in its pre-calc, coop_enemy_hit.c en_hit_precalc. A copy runs no AI, and
+        // only an AI node ends a full ragdoll: it lay on while the game that took it had none, PLAN.md step 4a item 7)
+        if (rs == 3) atomic_store(&en_map[e->cell].rag_end, 1);
     }
     return 1;
 }
@@ -740,9 +744,9 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (e->life == EN_DYING && e->cell < 0) { en_dead(e, "its actor is gone"); continue; }
             if (e->life != EN_LIVE) continue;
             if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
-                // sits on, whose rider is in the menu: coop_mount.c). Not held for a ragdoll, as the offer below is: one
-                // does not move on while the world stands, so holding it only kept the copies standing longer. Nor
-                // kept back for 10 s after a take: that keeps two running games from passing an enemy back and forth.
+                // sits on, whose rider is in the menu: coop_mount.c). Not held for a ragdoll: one does not move on
+                // while the world stands, and this game's copy is recovered at the switch (en_apply_owner). Nor kept
+                // back for 10 s after a take: that keeps two running games from passing an enemy back and forth.
                 if (e->offered && e->offer_to) e->offered = 0, e->offer_to = 0;   // (an offer to a nearer player gives way)
                 if (!e->offered) {
                     e->offered = 1, e->offer_all = 0, e->offer_ns = now;
@@ -761,27 +765,11 @@ static void own_pass(uint64_t now, uint32_t frame) {
             }
             if (e->offered && e->offer_to) e->offered = 0, e->offer_to = 0;   // (no longer run here: the open offer below takes over)
             if (!e->notrun_ns) e->notrun_ns = now;
-            // Held while its ragdoll state is not none (rag+0x20), as an offer to a nearer player is (handover), for at
-            // most 3 s more: given away mid-ragdoll, this game's copy kept lying in it while the game that took it had
-            // none (the second camp play, 2026-11-18: this game paused, stopped running it, and offered it at ragdoll
-            // state 3). That pause now offers it from the stand above, without the hold. Here it covers an enemy this
-            // game stops running while its world runs (its far gate shut), whose ragdoll moves on. With no actor here
-            // there is nothing to read and it is offered at once.
-            int rag_held = 0;
-            if (e->cell >= 0 && now - e->notrun_ns < SEC / 2 + 3 * SEC) {
-                uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
-                int32_t rs = 0;
-                if (rag && coop_rd(rag + 0x20, &rs, 4) && rs) {
-                    rag_held = 1;
-                    static int said;
-                    static uint64_t said_id;
-                    static uint32_t said_ep;
-                    if ((said_id != e->id.a || said_ep != e->epoch) && said++ < 60)
-                        said_id = e->id.a, said_ep = e->epoch,
-                        rt_log("coop: en: own: %s %016llx/%u epoch %u not offered yet (this game no longer runs it): ragdoll state %d", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, rs);
-                }
-            }
-            if (!e->offered && !rag_held && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && now >= e->no_offer_until_ns) {
+            // Not held while its ragdoll lies (as an offer to a nearer player is, handover): this game runs no graph of
+            // it now, so no Recover node ends a full ragdoll here, and waiting only delays the offer (the 3 s hold of
+            // PLAN.md step 4a item 7 ran to its bound in the first step 4a run). This game's copy is recovered at the
+            // switch instead (en_apply_owner, rag_end).
+            if (!e->offered && (e->cell < 0 || now - e->notrun_ns >= SEC / 2) && now >= e->no_offer_until_ns) {
                 e->offered = 1, e->offer_all = 0, e->offer_ns = now;
                 row_send(0, ENM_OFFER, e, 0);
                 en_log_own(e, "offered", e->cell < 0 ? "this game's actor is gone" : "this game no longer runs it");

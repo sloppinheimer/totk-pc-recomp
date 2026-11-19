@@ -783,9 +783,11 @@ Before step 5, in one build, then played again by the tester:
 7. **No hand-over mid-ragdoll when this game stops running an enemy.** In the second play A paused while its Dark
    Bokoblin was at ragdoll state 3, stopped running it, and offered it to everyone; B took it with none, and A's copy
    lay on for a second (check.txt's one FAIL). The "no longer runs it" offer now waits while the ragdoll state is
-   not none, for at most 3 s more, as the offers to a nearer player do (`coop_enemy.c own_pass`). A pause no longer
-   goes through that hold: a standing world's ragdoll does not move on, so the game offers its enemies as it stands
-   (item 8), and the lying copy this item was about is left open there.
+   not none, for at most 3 s more, as the offers to a nearer player do (`coop_enemy.c own_pass`). Replaced in item
+   8:
+   - The hold is gone. Only an AI node ends a full ragdoll (read), and a game that no longer runs the enemy runs none
+     of its graphs, so the hold ran to its bound (seen in the first step 4a run, 2.5 s).
+   - The lying copy is recovered at the switch instead (item 8).
 
 Done when: items 1 to 5 are in, the audit and the checker pass a scripted run that does each (a Farosh-horn arrow,
 an Earthwake, a host far away and back), and the tester plays the camp again with nothing seen that the reports
@@ -1041,18 +1043,36 @@ the first reading's causes were wrong):
        0.07 s from offer to take in play4 and step4a/fixed. So about 0.8 s, inside the checker's 1 s.
      - The churn this costs: 34 of the 48 stands now hand their enemies over. Each hand-over carries the known
        late first attack of a copy whose clip ran through its game's stand (open risks).
-   - Left, not fixed: A's own actor becomes a copy in mid-ragdoll and lies on in it once A runs again, while B's
-     actor, which took it over, has none. That was item 7's play2 FAIL. The scripted pause hands a fallen enemy over
-     on purpose, so the checker's "ragdoll" difference is expected there, and item 8 does not pass until this is
-     fixed. Ending a copy's own ragdoll at the switch needs a reading first:
-     main+0x1bdc9a0, named "end" in facts/enemies.md 8, only sets the state (read). A real end, or the recover
-     main+0x1bdf2b4, is not read.
+   - The lying copy (not built or run). A's own actor becomes a copy in mid-ragdoll and lay on in it once A ran
+     again, while B's actor, which took it over, had none: item 7's play2 FAIL.
+     - Seen in play2's record: A's copy was in state 3 at 53929.0 and in state 0 at 53930.0. What ended it is not
+       read (guess: the action layer, on in that play, running an action of its owner's).
+     - Read in Ghidra (facts/enemies.md 8): only an AI node, a reaction module or a request calls the recovery start
+       main+0x1bdf2b4. A copy runs none, and the ragdoll's own update ends only state 2 by itself, and state 1 once
+       the first body is out of its dynamic mode.
+     - So nothing read ends the state 3 a copy had at the switch, and a copy is meant to have no ragdoll of its own:
+       it shows its owner's as bones.
+     - The fix makes the Recover module's two steps on the copy in its next pre-calc: the call main+0x1bdf2b4(rag),
+       and the clear of the animation player's flag G+0x124 bit 5 (what reads it is not read). The ragdoll's update
+       then takes state 1 to 0. The copy plays its owner's commands from there. No get-up clip is played: the
+       owner's actor has none to send.
+     - Not posed from the owner's bones: B's actor, a copy until it took over, has no ragdoll, so B sends no pose.
+     - It also covers item 7's case: any switch of this game's actor to a copy in state 3, a pause's or a "no longer
+       runs it" offer's. So item 7's 3 s hold goes entirely (`coop_enemy.c own_pass`).
+     - Guess, the risk: the copy's main body is static (its root written). The recovery gives the follow target back
+       to the character controller on such a body. Nothing like it has been run, and a partial start on such a body
+       threw the drawn model (facts/enemies.md 8).
    - The scripted run's pause (`step4a_run.ps1`, `step4a_a.txt` 40 s, 2.5 s) now wants these lines:
-     - A's "offered (this game's world stands)" and a "became a copy ... ragdoll state" in mid-ragdoll, both after the
-       camp Earthwake and before the travel;
+     - A's "offered (this game's world stands)", a "became a copy ... ragdoll state 3" and its "its recovery started"
+       line, after the camp Earthwake and before the travel;
      - B's takes on the offer.
-     It also prints the checker's freeze lines. B runs into the camp at its 25 s, after watching A's Earthwake, and
-     back at 40 s, so the enemies are within 40 m of B's Link at the pause (`step4a_b.txt`, not yet run).
+     It also prints the checker's freeze lines.
+     - B runs into the camp for 10 s from its 25 s, after watching A's Earthwake, and back at its 40 s.
+     - Reckoned from the last plain run's record, 6 s would have left B 41 to 46 m from the fallen enemies, past the
+       checker's 40 m. 10 s puts B about 24 m from the Dark Bokoblin (guess, not run).
+     - Where B stands at 104 s is not known: A's own run back in that record curved 45 m off its way in. The arrow
+       case's lines do not depend on the spot.
+     - The checker's "ragdoll" line must show no difference held at the pause.
    - Done when the scripted pause shows the copies taken within the limit, and the checker's line passes. play4 shows
      the line reports a longer stand.
 

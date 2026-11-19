@@ -41,7 +41,7 @@ $cases = @(
     @{n = "player 1's Earthwake on its stand-in"; fixed = @("A:earthwake: this Link's burst", "B:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = "player 2's Earthwake on its stand-in"; fixed = @("B:earthwake: this Link's burst", "A:earthwake: slot \d+: its stand-in's grave shot")},
     @{n = "the Earthwake's glow set on each stand-in (the pictures say whether it shows)"; fixed = @("A:earthwake: slot \d+: XLink action 'DotonCharge' set on its stand-in .*effect user [0-9a-f]+ set", "B:earthwake: slot \d+: XLink action 'DotonCharge' set on its stand-in .*effect user [0-9a-f]+ set")},
-    @{n = 'a pause while an enemy is knocked down: A offers its enemies as its world stands, B takes them'; want = @('A:this Link is paused', "A:offered \(this game's world stands\)", 'A:became a copy with .*ragdoll state [123]$', 'B:taken over by this game \(its owner offered it and this game runs it\)')},
+    @{n = 'a pause while an enemy is knocked down: A offers its enemies as its world stands, B takes them'; want = @('A:this Link is paused', "A:offered \(this game's world stands\)", 'A:became a copy with .*ragdoll state 3$', 'A:was in its own full ragdoll when it became one: its recovery started', 'B:taken over by this game \(its owner offered it and this game runs it\)')},
     @{n = "a Farosh-horn arrow in the rain"; want = @('B:my arrow \d+ is fused with Item_Enemy_213')},
     @{n = 'the host far away and back'; want = @('A:test: travel: this Link put at', 'A:test: travel back: this Link put back at', "B:weather back to this game's forecast")}
 )
@@ -66,7 +66,7 @@ if ($undone) { $ok = $false; "  MISSING the host far away: $($undone.Line.Trim()
 # (the pause's offer and its ragdoll hand-over come before the travel, which loads the far place, and after A's second
 # Earthwake, the one cast in the camp: what knocked the enemy down. PLAN 4a item 8)
 $stand = Select-String -Path $logs.A -Pattern "offered \(this game's world stands\)" -ErrorAction SilentlyContinue | Select-Object -First 1
-$fell = Select-String -Path $logs.A -Pattern 'became a copy with .*ragdoll state [123]$' -ErrorAction SilentlyContinue | Select-Object -First 1
+$fell = Select-String -Path $logs.A -Pattern 'became a copy with .*ragdoll state 3$' -ErrorAction SilentlyContinue | Select-Object -First 1
 $away = Select-String -Path $logs.A -Pattern 'test: travel: this Link put at' -ErrorAction SilentlyContinue | Select-Object -First 1
 foreach ($x in @(@{l = $stand; n = "the pause's offer"}, @{l = $fell; n = 'the knocked-down enemy handed over'})) {
     if ($x.l -and $away -and $x.l.LineNumber -gt $away.LineNumber) { $ok = $false; "  MISSING $($x.n) during the pause: its first line comes after the travel (A line $($x.l.LineNumber))" }

@@ -9,12 +9,16 @@
 #         Earthwake burst 0.1 s inside it and went unjudged in the -Broken run
 #   14.5  run straight back for 2 s, past A on its right, to some 3.5 m behind it; 17 a tap forward turns this Link to
 #         face the camp again, the camera behind it: A's Earthwake at its 23 s (this game's 17 to 20) is in view
-#   25    run forward 6 s, toward the camp behind A (which runs in at its 28 s for 9 s), to be within 40 m of the
+#   25    run forward 10 s, toward the camp behind A (which runs in at its 28 s for 9 s), to be within 40 m of the
 #         enemies at A's pause (its 40 s, this game's 34 to 37): the checker judges a copy standing while its owner's
 #         game stands only near this game's Link (PLAN 4a item 8). Not before: until about 22 s this Link watches A's
-#         Earthwake from behind (the pictures from 16 to 24 s). 40: run straight back 6 s, 46.5 a tap forward to face
-#         the camp again, as at 14.5 and 17. Not yet run: where this Link stands then, how near the enemies come, and
-#         whether it stands near its first spot at 104 s
+#         Earthwake from behind (the pictures from 16 to 24 s). Reckoned from the last plain run's record
+#         (build\step4a\fixed: this Link ran 11 m in its 2 s back at 14.5, it then stood at -28.8 550.7, and A ran
+#         50 m in 9 s toward -0.93 -0.38): 6 s would end 41 to 46 m from the camp's enemies at A's pause, 10 s about
+#         55 m on, some 24 m from the Dark Bokoblin and 6 m from where A stands. 40: run straight back 10 s, 50.5 a tap forward to
+#         face the camp again, as at 14.5 and 17. Not yet run: where this Link stands then, how near the enemies come,
+#         and where it stands at 104 s (A's own run back in that record curved 45 m off its way in; the arrow case's
+#         lines do not depend on the spot, and the dome is not certain anywhere)
 #   104   the camera tilted down for 0.4 s (half of the second run's 0.8 s, whose arrow struck 2.5 m off: its electric
 #         field struck this Link and a fairy revived it). In the third runs these arrows struck 45 m off. -Broken takes
 #         the dome as a made object within 20 m (TOTK_COOP_TEST_DOME_SENT, coop_players.c prop_fn)
@@ -43,9 +47,9 @@
 @11000 Y 2000
 @14500 LSTICK 0 -32767 2000
 @17000 LSTICK 0 32767 150
-@25000 LSTICK 0 32767 6000
-@40000 LSTICK 0 -32767 6000
-@46500 LSTICK 0 32767 150
+@25000 LSTICK 0 32767 10000
+@40000 LSTICK 0 -32767 10000
+@50500 LSTICK 0 32767 150
 @104000 RSTICK 0 -20000 400
 @105000 ZR 4500
 @105600 UP 3000

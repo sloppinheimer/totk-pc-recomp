@@ -28,6 +28,7 @@
 
 #define SEC 1000000000ull
 #define FN_DEATH_REQ 0x1b4b738      // (death component, cause, second cause, flag)
+#define FN_RAG_RECOVER 0x1bdf2b4    // (ragdoll component): the recovery start, facts/enemies.md 8
 #define FN_SET_DEAD 0x195321c       // (actor, flag): the placement stays away; flag bit 0 writes the save
 
 typedef struct { Enid id; uint32_t epoch, serial; int32_t dmg; uint32_t pad; } MHit;
@@ -99,6 +100,33 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         int32_t rs = 0;
         atomic_store(&m->flinch, 0);
         if (rag && coop_rd(rag + 0x20, &rs, 4) && rs != 3) __atomic_fetch_or((uint8_t *)(uintptr_t)(rag + 0x149), 1, __ATOMIC_SEQ_CST);
+    }
+    if (off && atomic_exchange(&m->rag_end, 0)) {
+        // This game's actor became a copy in its own full ragdoll (en_apply_owner). A copy shows its owner's ragdoll as
+        // bones and has none of its own, and the game that took it over has none. Only an AI node ends a full ragdoll:
+        // the Recover module (main+0x187b88c) and two reaction modules call main+0x1bdf2b4, the recovery start (state 1,
+        // the bodies keyframed, the controller reset, its follow target back to the character controller). A copy runs
+        // no graph, so it lay on in it (the second camp play, PLAN.md step 4a items 7 and 8). The same call is made here;
+        // the ragdoll's own update (main+0x432884 -> main+0x1bdc9a8) then sets state 0 once the first body has come out
+        // of its dynamic mode, as it does after the Recover module's call. The module's leave also clears the animation
+        // player's ragdoll flag (G+0x124 bit 5, set by the ragdoll module's enter), which no leave clears on a copy.
+        // (facts/enemies.md 8; research enemy/gaps R2 1.12 and 1.13, R12 2; read in Ghidra 2026-11-18)
+        uint64_t rag = coop_rd_ptr(en_comps(actor) + 0x3e8);
+        int32_t rs = 0;
+        if (rag && coop_rd(rag + 0x20, &rs, 4) && rs == 3) {
+            uint64_t x[31], sp = c->sp, pc = c->pc;
+            memcpy(x, c->x, sizeof x);
+            coop_guest_call(c, MOD_MAIN_BASE + FN_RAG_RECOVER, rag, 0, 0, 0);
+            memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+            uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);
+            uint8_t gf = 0;
+            if (g && coop_rd(g + 0x124, &gf, 1) && (gf & 0x20)) __atomic_fetch_and((uint8_t *)(uintptr_t)(g + 0x124), (uint8_t)~0x20, __ATOMIC_SEQ_CST);
+            int32_t now_rs = -1;
+            coop_rd(rag + 0x20, &now_rs, 4);
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 60)
+                rt_log("coop: en: rag: the copy %llx was in its own full ragdoll when it became one: its recovery started (main+0x1bdf2b4), ragdoll state now %d, animation flag %s", (unsigned long long)actor, now_rs, gf & 0x20 ? "cleared" : "was clear");
+        }
     }
     if (!off) {
         if (atomic_load_explicit(&m->kill_req, memory_order_relaxed) && dc) {   // the owner's enemy lost its last life to another game's hit

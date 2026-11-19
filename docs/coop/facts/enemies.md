@@ -739,8 +739,26 @@ the rush: **open**. **read** (research enemy/gaps/G7, R4 5, R18; was: spec B.31)
   the controller's follow target to the ragdoll body. Recover main+0x1bdf2b4. The controller-follow byte is
   [C+0x38]+0x9d. **read**
 - main+0x1bdc9a0(rag, s) only writes s to rag+0x20, the state; it was named the end before, and it ends nothing of the
-  bodies or the follow. Its four callers (main+0x187b88c, main+0x256276c, main+0x2562904 and one at main+0x21f1eb4
-  outside a known function) are not read. **read** 2026-11-18 (Ghidra)
+  bodies or the follow. Its callers: the Recover module's update main+0x187b88c (state 0 once its get-up clip is
+  done, research enemy/gaps R2 1.13), main+0x256276c, main+0x2562904, and one at main+0x21f1eb4 outside a known
+  function. **read** 2026-11-18 (Ghidra)
+- How a full ragdoll ends. **read** 2026-11-18 (Ghidra):
+  - The recovery start is main+0x1bdf2b4(rag). It does nothing without the ragdoll controller. With one, it sets
+    state 1 and rag+0x148 bit 1, puts the bodies in mode 1 (main+0x1bdf214), and calls the look-at arbiter
+    main+0xc061cc(A, 0, id). It resets the controller (main+0x29c24b0), gives the follow target back
+    (main+0x298d08c), and re-aims the controller when rag+0x28 is set.
+  - Its callers: the Recover module main+0x187b88c, the ragdoll reaction's main+0x187cbac, main+0x2298644 (a
+    reaction with an empty name), main+0x2562904, main+0x1bdda08, main+0x1bdc8d0 (a stub that calls it and returns
+    1), and one at main+0x21f1ea8. Every caller found is an AI node, a reaction module or a request. The
+    component's per-frame update main+0x432884 does not reach it in what its decompile shows. A copy in state 3 in
+    the second camp play still left it within a second, by a path not read (guess: the action layer, on in that
+    play, running its owner's action).
+  - The update main+0x432884 ends a partial ragdoll (state 2) by itself: once main+0x2760a4 says it settled, state
+    0, the follow byte (main+0x298f930), the look-at arbiter.
+  - For state 1 or 3 the update calls main+0x1bdc9a8. In state 1 that sets state 0 once the first body's flag
+    (+0x68 bit 10) is clear.
+  - The Recover module's leave clears the animation player's ragdoll flag G+0x124 bit 5 (research R2 1.13). What
+    reads that bit is not read.
 - A partial start on an enemy in a full ragdoll (state 3), or on the same frame as one, launches it: 10 m up in 0.1 s,
   falling at 90 m/s or sliding at 30 to 66 m/s, until the partial one ends (2 -> 0). main+0x1bddcb0 takes the partial
   request in state 3 and turns the controller's follow back on. **measured** 2026-11-17, four of four such pairs in
