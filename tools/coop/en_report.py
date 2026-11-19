@@ -15,7 +15,7 @@ import sys
 
 POS = re.compile(r'coop: en: pos: (-?\d+) ([0-9a-f]{16}) ([oc]) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) (\S+) (-?[\d.]+) hp (-?\d+)(?: asked (-?[\d.]+) (-?[\d.]+) (-?[\d.]+))?')
 TABLE = re.compile(r'coop: en: table: (\d+) entries \((\d+) this game\'s, (\d+) with an actor here\), (\d+) unsynced, (\d+) resting, (\d+) tombstones; table number ([0-9a-f]{8}); (\d+) changes of owner, (\d+) messages dropped, (\d+) not sent')
-MOTION = re.compile(r'coop: en: motion: ([0-9a-f]{16}) (\S+): delay (\d+) ms, (\d+) states taken, (\d+) frames held; (\d+) plays, (\d+) clocks written, (\d+) rates bent, (\d+) frames not at the pose asked')
+MOTION = re.compile(r'coop: en: motion: ([0-9a-f]{16}) (\S+): delay (\d+) ms, (\d+) states taken(?: \([^)]*\))?, (\d+) frames held; (\d+) plays, (\d+) clocks written, (\d+) rates bent, (\d+) frames not at the pose asked')
 SWITCH = re.compile(r'coop: en: switch: (\d+) copies and (\d+) held: (\d+) runner entries turned away, (\d+) leaks; (\d+) run here: (\d+) runner entries let through')
 
 

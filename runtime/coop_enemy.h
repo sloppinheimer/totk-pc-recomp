@@ -133,6 +133,7 @@ typedef struct {
     uint8_t tgt_cur; uint64_t tgt_since_ns;   // which player its target slot names, and since when (B.22: no flicker)
     uint8_t attn[0x40], attn_have;   // the attention sender's client reason bytes, as this enemy's owner has them (B.16)
     uint32_t st_used, st_lost, st_held, eq_off, eq_att_off; float err_sum, err_max; uint32_t err_n;
+    uint32_t st_gap_ms, st_pass_ms; int64_t st_last_ns, st_pass_ns;   // since the motion line: the longest gap between two states taken (by their stamps) and between two passes that read this copy's state (PLAN.md step 6.1's tower run)
 } En;
 
 extern PlatMutex en_lock;

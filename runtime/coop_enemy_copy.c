@@ -1804,6 +1804,11 @@ void en_copy_phase0(Cpu *c) {
         MState ms;
         uint64_t age = 0;
         int len = coop_ctr_latest(id, ENM_STATE, key_of(e->id), &ms, sizeof ms, &age);
+        {   // (how often this pass reads the copy's state, against how often its owner sends: the longest pass gap)
+            int64_t pn = (int64_t)coop_sess_frame_ns();
+            if (e->st_pass_ns && pn - e->st_pass_ns > (int64_t)e->st_pass_ms * 1000000) e->st_pass_ms = (uint32_t)((pn - e->st_pass_ns) / 1000000);
+            e->st_pass_ns = pn;
+        }
         if (len >= (int)(offsetof(MState, st) + offsetof(EnState, sl)) && enid_eq(ms.id, e->id) && ms.epoch == e->epoch && age < 2 * SEC &&
             ms.st.nslot <= EN_SLOT_N && len == (int)(offsetof(MState, st) + offsetof(EnState, sl) + ms.st.nslot * sizeof ms.st.sl[0])) {
             int64_t top = e->snap_w ? e->st[(e->snap_w - 1) % EN_SNAP_N].s.ns : 0;
@@ -1812,6 +1817,8 @@ void en_copy_phase0(Cpu *c) {
                 memset(d, 0, sizeof *d);
                 memcpy(d, &ms.st, offsetof(EnState, sl) + ms.st.nslot * sizeof ms.st.sl[0]);
                 e->st_used++;
+                if (e->st_last_ns && ms.st.s.ns - e->st_last_ns > (int64_t)e->st_gap_ms * 1000000) e->st_gap_ms = (uint32_t)((ms.st.s.ns - e->st_last_ns) / 1000000);
+                e->st_last_ns = ms.st.s.ns;
                 if (ms.st.s.ns > newest[id]) newest[id] = ms.st.s.ns;
             }
         }
@@ -1989,10 +1996,10 @@ void en_copy_phase0(Cpu *c) {
                    quat[0], quat[1], quat[2], quat[3], cmd[0] ? cmd : "-", clock, en_hp_of(e->actor), pos[0], pos[1], pos[2]);
         }
         if (rec) {
-            rt_log("coop: en: motion: %016llx %s: delay %.0f ms, %u states taken, %u frames held; %u plays, %u clocks written, %u rates bent, %u frames not at the pose asked",
-                   (unsigned long long)e->id.a, e->name, (double)delay[id] / 1e6, e->st_used, e->st_held, atomic_exchange(&m->n_play, 0), atomic_exchange(&m->n_hard, 0),
+            rt_log("coop: en: motion: %016llx %s: delay %.0f ms, %u states taken (the longest gap between two %u ms, between two passes reading them %u ms), %u frames held; %u plays, %u clocks written, %u rates bent, %u frames not at the pose asked",
+                   (unsigned long long)e->id.a, e->name, (double)delay[id] / 1e6, e->st_used, e->st_gap_ms, e->st_pass_ms, e->st_held, atomic_exchange(&m->n_play, 0), atomic_exchange(&m->n_hard, 0),
                    atomic_exchange(&m->n_soft, 0), atomic_exchange(&m->n_off, 0));
-            e->st_used = e->st_held = 0;
+            e->st_used = e->st_held = 0, e->st_gap_ms = e->st_pass_ms = 0;
             if (coop_debug()) {   // (record, research R32 5.4: which gate held a copy's AS_update this second)
                 uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;
                 uint64_t c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, lod = comps ? coop_rd_ptr(comps + 0xb0) : 0, gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));

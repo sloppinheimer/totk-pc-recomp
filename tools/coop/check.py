@@ -1144,6 +1144,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # action or a replay (src empty), and B's was counted as the copy's extra. Not the first per-frame line: that lists
     # only enemies within 40 m, so it would also take one that walks in and draws, which must be judged)
     at_load = [0]
+    in_stand = [0]
 
     def appearing(g, e):
         f = listed[g].get(e['a'])
@@ -1195,6 +1196,16 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 if ow is None:
                     continue
                 o = 1 - ow
+                # (an owner's draw or put-away while the copy's game stood, in a menu or a load: its copy's action could
+                # not run then, and when that game ran again its owner had gone on (PLAN step 6.1's tower run: each
+                # missed draw and put-away fell in the stand of the pause that had just made that game the copy's; the
+                # copy's graph ran 0 times in those seconds). Left out and counted, as a copy's arming is then)
+                # (only a miss is excused so: one the copy made all the same is judged as any)
+                if g == ow and e['w'] in 'dp' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
+                        and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
+                    in_stand[0] += 1
+                    e['used'] = 1
+                    continue
                 if g == ow and near(o, i, e['t']) and appearing(g, e):
                     # (left out, and so is the copy's game's event it matches, which is then not the copy's extra)
                     at_load[0] += 1
@@ -1258,7 +1269,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     dp = judge('dp', ('', 'draws and put-aways', 'drew or put away', 'd a draw, p a put-away, of that slot'))
     print(f"  judged: {dp['d'][0]} draws and {dp['p'][0]} put-aways by an owner, {dp['d'][1]} and {dp['p'][1]} in the copy's game too"
           f"; {at_load[0]} left out, made at the enemy's load in that game (from {APPEAR_S[0]} s before to {APPEAR_S[1]} s after"
-          f" its first second's line there) or by other code than the AI's node (\"from\" not main+{NODE_DP:#x}), or a put-away whose slot then held nothing")
+          f" its first second's line there) or by other code than the AI's node (\"from\" not main+{NODE_DP:#x}), or a put-away whose slot then held nothing; {in_stand[0]} while the copy's game stood")
 
     # An enemy's blow on a Link is decided in that Link's own game (from what it shows; a stand-in takes no enemy
     # contact), so it is in one game only by design: there it must come while the enemy's owner had an attack armed
