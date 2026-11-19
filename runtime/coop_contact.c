@@ -174,7 +174,9 @@ static void contacts_filter(uint64_t dc) {
                 // contact; no record named it, and the kept-contact line below now does]. The third run's Aerocuda
                 // died the same way by a barrel.
                 int coop_players_others_object(uint64_t a);   // coop_players.c
-                if (victim_copy && ((by && coop_players_others_object(by)) || (w && coop_players_others_object(w)))) {
+                // (not a blow whose attacker is this game's Link: a thing it threw or swung that was another player's
+                // a moment before is still its blow)
+                if (victim_copy && ct_is_link(by) != 1 && ((by && coop_players_others_object(by)) || (w && coop_players_others_object(w)))) {
                     static _Atomic int said_o;
                     char an[48], bn[48], wn[48];
                     if (atomic_fetch_add(&said_o, 1) < 20) rt_log("coop: contact on the copy of %s by another player's object (%s with %s): taken out (that player's game counts it)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-");

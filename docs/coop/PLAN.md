@@ -2342,7 +2342,7 @@ changed (below); not run again.
   Earthwake broken off, or the checker's own NOT JUDGED (no copy moved 2 s, nothing armed, no blow). A fault of the
   sync is a FAIL, wherever it is. A Link's death is noted on the line and does not change the verdict. A Link that
   fell off the place makes the run NOT JUDGED, its counted findings listed on the line, as `step6_run.ps1` lists them.
-  A family marked as standing (a Like Like, an Octorok: it stays on its spot) is "PASS standing" where the checker's
+  A family marked as standing (a Like Like: it stays on its spot) is "PASS standing" where the checker's
   only NOT JUDGED is that no copy moved, the record shows the fight (an owner's armed frames its copy armed too,
   95 % or more, or blows on a Link that were all shots) and each copy stood within 0.5 m of its owner; its lag and
   stutter are not measured.
@@ -2633,9 +2633,12 @@ again):** so its Golem_Little, Treant and Zonau_Robot runs used the old puts and
   the floor put is for the fight.
 - **Lynel, B's pause not reached** [read]: each pause handed the Lynel over, and the distance hand-over gave it straight
   back to A: after A's first pause B took it and offered it to A at once (A's Link 5.6 m from it, B's 11.7 m), and
-  after A's second the same (16.9 m and 45.5 m). So B's pauses held none. B is now put 2.5 m beside A, both 8 m in
-  front of it; standing so, no Link is 6 m nearer than the other [guess: a blow that throws a Link apart, as the
-  Lynel's pushed A 40 m in this run, still can].
+  after A's second the same (16.9 m and 45.5 m). So B's pauses held none. The seventh run, at the same puts, missed
+  A's case instead: the hand-over moved it seven times, either way, as the Lynel pushed the Links 20 to 40 m apart
+  (A's Link 40 m off its put by its second pause), and A's two pauses each fell while B ran it. B is now put 2.5 m
+  beside A, both 8 m in front of it, so no Link starts 6 m nearer than the other. That only lowers the odds: once the
+  Lynel has pushed a Link apart, a pause catches it in the pausing game by chance. Not taken: the family with
+  `TOTK_COOP_EN_HANDOVER=0`, which would leave the defaults. Its draws are judged whatever the pauses do.
 - **Toby, both pauses not reached** [read]: the hit sync, not the place, as in the third run. B ran the Aerocuda from
   the load; it carried a barrel in `Catch_Rock`, B sent the barrel as an object it moved, and A's game moved its own
   barrel to B's report ("a co-op player moves Barrel"). A's copy, following its owner there, lost its 2 life at A's
@@ -2643,7 +2646,8 @@ again):** so its Golem_Little, Treant and Zonau_Robot runs used the old puts and
   The contact filter (`coop_contact.c` `contacts_filter`) took out of a copy's contacts the blows of a stand-in, of
   other enemies and of followed devices, but not those of another player's object. It now takes those out too: a
   placed object this game forces to another game's report, or the copy of an object another player made
-  (`coop_players.c` `coop_players_others_object`) [guess: the barrel's was a contact; no record names it]. Every
+  (`coop_players.c` `coop_players_others_object`), unless the contact names this game's Link as the attacker
+  [guess: the barrel's was a contact; no record names it]. Every
   contact a copy keeps is now logged (40 lines: attacker, striking object, whether this Link), and the hit line says
   whether a contact was kept on the copy in the 2 s before, so the next run shows which way its life went. Not taken:
   sending a copy's lost life only after a kept contact, until a run shows what else takes it. Left: if A's swings kill
@@ -2654,8 +2658,10 @@ again):** so its Golem_Little, Treant and Zonau_Robot runs used the old puts and
   place, noticed a Link 38 to 53 m off and went back into hiding without a shot. Its wait graph (`Octarock.brain.wait`)
   wakes on a perception search and then a territory check (`EnemyOctarock.SelectorCheckTerritory`), a module with no
   nodes in the graph files, and its arming is among the 22 not found, so no place can be made certain (below).
-- **Golem_Little, Zonau_Robot** (fell again in the sixth run, at the old puts): 8882e2a1's puts are in the seventh run
-  and not read yet. Golem_Little's put 3 m beside A was also why A's pause found none of the Pebblits.
+- **Golem_Little, Zonau_Robot** (fell again in the sixth run, at the old puts): 8882e2a1's puts are in the seventh run.
+  Golem_Little's missing A's pause was the fall's: B fell 108 m at its 41 s, and A's offer at its second pause was not
+  taken in B, 84 m away. `step6_run.ps1` called the run NOT JUDGED, but the survey counted the missing case as a
+  FAIL; a pause case missing in a run where a Link fell is now NOT JUDGED there too.
 - **Chuchu: drawn** [read]: the actor's drawn bit (+0x444 bit 23) follows the game, not the owner nor the AI. In the
   fifth run's 9 s, three Ice Chuchus 64 to 85 m from the Links read 0 in A and 1 in B whichever game ran them, as owner
   and as copy (the roles changed between two seconds and the bits did not); A's own line turned it 1 then 0 while its
@@ -2667,15 +2673,20 @@ again):** so its Golem_Little, Treant and Zonau_Robot runs used the old puts and
   kept records of the first, second, third, fifth and sixth runs give the same output.
 - **Chuchu: the audit** [read]: the flamethrower is an enemy-equipment case, not a lone object. In B, the owner, the
   captain construct took B's placed flamethrower (`SpObj_FlameThrower_A_01`, the placement's key) onto its sword. A's
-  copy was given its owner's sword with a flamethrower made new by name (the create's attachment argument,
-  `coop_enemy_copy.c`), so A's own placed one stayed loose where A's put had moved it, and A sent it as moved for the
+  copy was given its owner's sword with its attachment [inferred: the copy's gear is made with the attachment's name
+  as the create's argument, `coop_enemy_copy.c`, and A's log has a new SpObj_FlameThrower_A_01 that was not placed],
+  so A's own placed one stayed loose where A's put had moved it, and A sent it as moved for the
   rest of the run; the audit compared it with B's, which the construct carried 6.5 m off. Follow-up for the
   enemy-equipment sync: a copy given an attachment its owner took from the world should take this game's own placed
   object of that key, not make one. Not changed here.
-- **Wizzrobe: the audit** [read]: two actors in A carry the fruit's key (`Item_Fruit_I`, key 61f4deec): A sent the one
-  at rest at -1561.5 125.8 -539.2, the one both games agree on, while B's report of that key was applied to another
-  fruit of A's 5.2 m off, which never moved to it. Two fruits appeared at once near A's Link at its put. Follow-up for
-  the object sync's keys; why the report did not move the second one is not read.
+- **Wizzrobe: the audit** [read]: both games sent the fruit (`Item_Fruit_I`, key 61f4deec) at -1561.5 125.8 -539.2 for
+  the whole run, while the actor A matched to B's report of that key stood 5.2 m off: it started 0.6 m from that spot
+  and rolled to -544.4 in the first seconds after the put, and never moved back. So two actors of A's carry that key:
+  the audit writes a sent object's place from its own actor when it finds one, and for a keyed one it finds the
+  object's entry by its key (`coop_players.c` `made_actor`), so A's sent one stood at -539.2 while the matched one stood
+  at -544.4 [guess: the sent place could be the last report only if that entry had lost its actor]. Two fruits appeared
+  at once near A's Link at its put. Follow-up for the object sync's keys; why B's report did not move the second one
+  is not read.
 - **Bokoblin_Bone: the audit** [read]: the shield's fused material is found by a scan for the actor nearest the shield,
   and it took an event's camera (`EventCamera`, sixth run) and an electric jelly's field (`ExpandChuchuJellyElectricField`,
   second and seventh runs) for one; the other game's Link had none. `coop_players.c` `shield_fuse_fn` now leaves out

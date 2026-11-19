@@ -19,7 +19,7 @@
 # exercise the family (a put that gave up or fell, no judged copy of the family, no pause judged, an Earthwake broken
 # off) is NOT JUDGED, not FAIL: that says the place or the script missed, not the sync. So is a run where a Link fell
 # off the place (step6_run.ps1's FELL line): its counted findings are listed in the verdict, not judged, as step6_run.ps1
-# lists them. A family with "stands" (it stays on its spot as the game runs it: a Like Like, an Octorok) is judged
+# lists them. A family with "stands" (it stays on its spot as the game runs it: a Like Like) is judged
 # without a copy that moved: check.py's NOT JUDGED for that alone ("no enemy copy moved enough") gives "PASS standing"
 # when the record shows the fight (an owner's armed frames that its copy armed too, 95 % or more, or blows on a Link
 # that were all shots) and each of the family's copies stood within 0.5 m of its owner (error p95). Lag and stutter
@@ -210,6 +210,12 @@ foreach ($x in $todo) {
     if (@($out | Where-Object { $_ -match '^  FELL ' }).Count -and $found) {
         $fail = @($fail | Where-Object { $_ -ne "$($found.Count) counted findings" })
         $notes += "$($found.Count) counted findings listed, not judged (a Link fell)"
+    }
+    # (nor a pause case missing after a fall: the sixth Golem_Little run, where B fell 108 m at its 41 s and A's offer at
+    # its second pause was not taken in B, 84 m away, which step6_run.ps1 judged NOT JUDGED and this had as a FAIL)
+    if (@($out | Where-Object { $_ -match '^  FELL ' }).Count) {
+        $pz = @($fail | Where-Object { $_ -match '^missing .*pause' })
+        if ($pz) { $fail = @($fail | Where-Object { $_ -notmatch '^missing .*pause' }); $nj += @($pz | ForEach-Object { "$_ (a Link fell)" }) }
     }
     # (a standing family: check.py's NOT JUDGED for no copy that moved alone, with the fight shown and each copy where its
     # owner was; the header says what is asked)
