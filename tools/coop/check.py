@@ -456,19 +456,28 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
             runs = []   # (start, end, source)
             fr = sorted((r for r in ser[g].get(i, []) if secs.get(int(r[0])) == other), key=lambda r: r[0])
             # (taken every quarter second: a copy's clock catches up in steps of a few tenths of a unit within a frame)
-            q = []
-            for r in fr:
-                if not q or r[0] - q[-1][0] >= 0.25:
-                    q.append(r)
+            qi = []   # (indices into fr)
+            for x, r in enumerate(fr):
+                if not qi or r[0] - fr[qi[-1]][0] >= 0.25:
+                    qi.append(x)
+
+            def smp(r):
+                return (r[1], r[2], r[3], r[4])
             k = 0
-            while k < len(q):
+            while k < len(qi):
                 j = k
-                while (j + 1 < len(q) and q[j + 1][0] - q[j][0] <= 1.0 and
-                       still((q[j][1], q[j][2], q[j][3], q[j][4]), (q[j + 1][1], q[j + 1][2], q[j + 1][3], q[j + 1][4]),
-                             q[j + 1][0] - q[j][0])):
+                while (j + 1 < len(qi) and fr[qi[j + 1]][0] - fr[qi[j]][0] <= 1.0 and
+                       still(smp(fr[qi[j]]), smp(fr[qi[j + 1]]), fr[qi[j + 1]][0] - fr[qi[j]][0])):
                     j += 1
-                if q[j][0] - q[k][0] > FREEZE_S:
-                    runs.append((q[k][0], q[j][0], 'frames'))
+                # (the ends then followed frame by frame, against the stretch's first and last sample, so the length
+                # is not short by up to a quarter second at each end)
+                a, b = qi[k], qi[j]
+                while a > 0 and fr[a][0] - fr[a - 1][0] <= 1.0 and still(smp(fr[a - 1]), smp(fr[qi[k]]), fr[qi[k]][0] - fr[a - 1][0]):
+                    a -= 1
+                while b + 1 < len(fr) and fr[b + 1][0] - fr[b][0] <= 1.0 and still(smp(fr[qi[j]]), smp(fr[b + 1]), fr[b + 1][0] - fr[qi[j]][0]):
+                    b += 1
+                if fr[b][0] - fr[a][0] > FREEZE_S:
+                    runs.append((fr[a][0], fr[b][0], 'frames'))
                 k = j + 1
             # (beyond 40 m of every Link the record has only the seconds' lines: equal ones a second apart)
             sn = [(t, a) for t, a in snap_at[g].get(i, []) if secs.get(int(t)) == other and a.get('r') == 'c']

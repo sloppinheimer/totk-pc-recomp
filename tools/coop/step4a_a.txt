@@ -15,7 +15,7 @@
 #         fell.
 #   40    the inventory opened for 2.5 s while they lie: this game's world stands, and 0.75 s on it offers every enemy
 #         it runs, the fallen one too (PLAN 4a item 8, coop_enemy.c STAND_OFFER_MS). B, which ran into the camp after
-#         this game (step4a_b.txt, 21 s), takes them; the checker fails a copy B shows standing over 1 s within 40 m of
+#         this game (step4a_b.txt, 25 s), takes them; the checker fails a copy B shows standing over 1 s within 40 m of
 #         B's Link
 #   44    run back out for 15 s
 #   125   (TOTK_COOP_TEST_TRAVEL) put on the Great Sky Island by Ukouh Shrine, about 1500 m away: the host far away.

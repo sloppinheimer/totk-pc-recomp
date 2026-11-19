@@ -731,7 +731,9 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->cell >= 0 && (!en_alive(e->actor, e->gen) || atomic_load(&en_map[e->cell].en) != i)) cell_unbind(e);
         int r = runs(e, frame);
         // (this game's world stands for this enemy: no runner of it entered since this pass first saw the stand)
-        int stands = stood_ms >= STAND_OFFER_MS && e->cell >= 0 && (int32_t)(stand_frame - atomic_load(&en_map[e->cell].run_frame)) > 0;
+        // (and no hit of another game's waiting: it is applied after this pass, en_hit_phase0, and an offer in the
+        // pass that applies one left its flinch in the game that gave the enemy away, research R34 5b)
+        int stands = stood_ms >= STAND_OFFER_MS && e->cell >= 0 && !e->pend_dmg && (int32_t)(stand_frame - atomic_load(&en_map[e->cell].run_frame)) > 0;
         if (e->owner == me) {
             if (e->cell >= 0 && atomic_load(&en_map[e->cell].state) == EM_HELD && now >= e->hold_until_ns) atomic_store(&en_map[e->cell].state, EM_OWNED);
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
@@ -790,6 +792,9 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
         int id = en_peer_id(e->owner), ps = id ? coop_sess_peer(id) : COOP_SESS_GONE;
         int here_stands = stood_ms >= 0;   // (this game sits in a menu: it takes nothing offered or paused, see above)
+        // (an offer seen meanwhile is dropped: its owner may run the enemy again before this game does, and a withdrawn
+        // offer sends nothing; with nobody taking it, the enemy rests in 2 s and the first game that runs claims it)
+        if (here_stands) e->offer_seen_ns = 0;
         if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
         else if (!id || ps == COOP_SESS_GONE) take(e, "its owner left", now);
         else if (ps == COOP_SESS_LOADING) take(e, "its owner is in a load", now);

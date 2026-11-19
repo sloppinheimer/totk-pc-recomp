@@ -1011,23 +1011,30 @@ the first reading's causes were wrong):
        enemy rested, and A claimed it again. Seen. B's game parks it (guess: its battle LOD manager).
      - B's PAUSED line, 1 s into the stand (`en_world_stands`, 60 frames), drove no take: every take was "its owner
        offered it". Seen.
-   - The reports' reach (c15a05c5). `check.py` lists each copy that stood (place, turn, command and clock held)
+   - The reports' reach. `check.py` lists each copy that stood (place, turn, command and clock held)
      over 1 s while its owner's game stood, and counts it as a FAIL when:
      - it was within 40 m of its game's Link;
      - that game did not sit in a menu then;
      - that game did not leave the owner's offer of it untaken.
      Results:
-     - play4 FAILs on two: a Bokoblin Junior 1.5 s (29498.7) and the Dark Bokoblin 4.1 s (29540.4), both until B
-       took them. It lists the Guard Junior B never ran (3.8 s) and two stands where both games sat in a menu.
-     - play2 FAILs on two Dark Bokoblin stands of 1.0 s, at stands with no hand-over. play1 and play3 pass the line.
+     - play4 FAILs on two: a Bokoblin Junior 2.0 s (from 29498.5) and the Dark Bokoblin 4.3 s (from 29540.2), both
+       until B took them, as the logs' stand and take times give. It lists the Guard Junior B never ran (3.9 s) and
+       two stands where both games sat in a menu.
+     - play2 FAILs on two Dark Bokoblin stands of 1.0 and 1.1 s, with no hand-over. play1 and play3 pass the line.
      - `build/step4a/fixed` passes it: B was 77 to 94 m away during A's pause.
-     - A FAIL above 1 s, since a stand that hands over at the limit below leaves its copies about 0.8 s.
+     - The stretch is found on samples a quarter second apart, then its ends are followed frame by frame.
+     - A FAIL above 1 s, since a stand that hands over at the limit below should leave its copies about 0.8 s (derived
+       from the limit and the offer's passage, not seen: nothing is built).
    - The hand-over (not built or run). A game whose world stands offers every enemy it runs to everyone once its
      clock and its Link have stood 0.75 s (`coop_enemy.c STAND_OFFER_MS`, `coop_players.c coop_stood_for_ms`).
      - The offer covers each enemy none of whose graph runners was entered since the stand was first seen. It is
        made with no ragdoll hold and not kept back for 10 s after a take.
-     - A game whose own world stands takes nothing offered and makes no paused take. Both games stood within 50 ms
-       of each other at four play4 pauses, and such a take would run nothing.
+     - A game whose own world stands takes nothing offered and makes no paused take, and drops an offer seen then:
+       its owner may run the enemy again first, and a withdrawn offer sends nothing (the code review's finding). Both
+       games stood within 50 ms of each other at four play4 pauses. Nobody then takes the offer, the enemy rests in
+       2 s, and the first game that runs claims it.
+     - Not in the pass that applies another game's hit (`pend_dmg`), as the nearness hand-over waits (R34 5b).
+     - An enemy nobody takes now rests 2.75 s into a stand rather than 4 s (the net tick's 2 s, as before).
      - The limit, from 48 stands timed in the play1 to play4 logs (paused to runs): 14 were under 0.75 s, 7 from 0.75
        to 1 s, 18 from 1 to 2 s and 9 longer. Under the limit nothing changes owner, and the copies stand as long as
        the stand, under 0.75 s. Over it the copies stand 0.75 s plus the offer's passage. That passage was 0.03 to
@@ -1035,16 +1042,17 @@ the first reading's causes were wrong):
      - The churn this costs: 34 of the 48 stands now hand their enemies over. Each hand-over carries the known
        late first attack of a copy whose clip ran through its game's stand (open risks).
    - Left, not fixed: A's own actor becomes a copy in mid-ragdoll and lies on in it once A runs again, while B's
-     actor, which took it over, has none. That was item 7's play2 FAIL, and the checker's "ragdoll" difference may
-     show it in the scripted pause. Ending a copy's own ragdoll at the switch needs a reading first:
+     actor, which took it over, has none. That was item 7's play2 FAIL. The scripted pause hands a fallen enemy over
+     on purpose, so the checker's "ragdoll" difference is expected there, and item 8 does not pass until this is
+     fixed. Ending a copy's own ragdoll at the switch needs a reading first:
      main+0x1bdc9a0, named "end" in facts/enemies.md 8, only sets the state (read). A real end, or the recover
      main+0x1bdf2b4, is not read.
    - The scripted run's pause (`step4a_run.ps1`, `step4a_a.txt` 40 s, 2.5 s) now wants these lines:
      - A's "offered (this game's world stands)" and a "became a copy ... ragdoll state" in mid-ragdoll, both after the
        camp Earthwake and before the travel;
      - B's takes on the offer.
-     It also prints the checker's freeze lines. B runs into the camp at its 21 s and back at 40 s, so the enemies
-     are within 40 m of B's Link at the pause (`step4a_b.txt`, not yet run).
+     It also prints the checker's freeze lines. B runs into the camp at its 25 s, after watching A's Earthwake, and
+     back at 40 s, so the enemies are within 40 m of B's Link at the pause (`step4a_b.txt`, not yet run).
    - Done when the scripted pause shows the copies taken within the limit, and the checker's line passes. play4 shows
      the line reports a longer stand.
 

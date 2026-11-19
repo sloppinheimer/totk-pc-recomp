@@ -264,10 +264,11 @@ An offer not taken in 2 s is withdrawn, and not made again for 10 s.
 A game whose **world stands** (a menu: its clock and its Link still, `coop_players.c coop_stood_for_ms`) offers
 every enemy it runs to everyone once it has stood 0.75 s (`STAND_OFFER_MS`), counted from when the clock and the Link
 last moved: each enemy no graph runner of which was entered since the stand was first seen, and not a horse this
-game's actor sits on. Neither the ragdoll hold nor the 10 s after a take (below) keeps it back: a standing world's
-ragdoll does not move on. Its copies in the other games then stand about 0.8 s before they are taken; a stand under
-0.75 s changes no owner (14 of the 48 stands timed in the camp plays, PLAN.md step 4a item 8). The offer is withdrawn
-when this game runs the enemy again.
+game's actor sits on, and not in the pass that applies another game's hit (`pend_dmg`). Neither the ragdoll hold
+nor the 10 s after a take (below) keeps it back: a standing world's ragdoll does not move on. Its copies in the other
+games should then stand about 0.8 s before they are taken (derived, not yet run); a stand under 0.75 s changes no
+owner (14 of the 48 stands timed in the camp plays, PLAN.md step 4a item 8). The offer is withdrawn when this game
+runs the enemy again.
 
 When this game no longer runs the enemy (for half a second) or no longer has its actor, it offers it to everyone, not
 within 10 s of taking it on an offer (`no_offer_until_ns`). The first waits while the enemy's ragdoll state (rag+0x20)
@@ -283,7 +284,8 @@ A copy's game **takes** the enemy (`coop_enemy.c own_pass`, `take`, epoch + 1) w
 - its owner has been paused for 5 s, or for 1 s while this game's player hit it in the last 5 s (not a horse whose
   rider is in a menu), and this game's own world does not stand.
 
-A game whose own world stands would run nothing it took. Both games stood within 50 ms of each other at four of the
+A game whose own world stands would run nothing it took, and it drops an offer seen then: the owner may run the
+enemy again first, and a withdrawn offer sends nothing. Both games stood within 50 ms of each other at four of the
 tester's pauses in play4; nobody then takes the offer, and the enemy rests until a game that runs claims it.
 
 On a take-over (`en_copy_precalc`) the interrupt graph gets its saved fields back, the body becomes dynamic again, the
