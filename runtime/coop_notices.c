@@ -24,10 +24,14 @@
 // own language.
 //
 // Entering a shrine is a jump too: the elevator takes this Link to the shrine's inside, which has no travel point
-// near it (the tester saw "A is now near Mabe Village Ruins" on entering one, 2026-11-07). So a jump that lands on no
-// travel point but leaves from within SHRINE_ENTRY_M of a shrine is "has entered <shrine>" (near = 2 in the packet; a
-// game without this reads it as "is now near <shrine>"). The jump back out lands at that shrine's own travel point
-// and tells nothing.
+// near it (the tester saw "A is now near Mabe Village Ruins" on entering one, 2026-11-07). A shrine's inside is a map
+// of its own (Banc/SmallDungeon/Dungeon<nnn>_Static), and the game says whether one is loaded: main+0x4cb1a0, what the
+// AI query QueryIsInSmallDungeon returns (in_small_dungeon below). This Link "has entered <shrine>" when that turns on
+// (near = 2 in the packet; a game without this reads it as "is now near <shrine>"), the shrine being the one within
+// SHRINE_ENTRY_M of where this Link stood just before. A jump that ends inside a shrine tells nothing more, and the jump
+// back out, which lands at that shrine's own travel point, tells nothing. Where the jump left from does not decide it:
+// it did until 2026-11-18, and the scripted step 4a travel back from Ukouh Shrine's travel point to the camp was told
+// as "A has entered Ukouh Shrine" (build/step4a/fixed/B/totk.log).
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -603,6 +607,39 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
 
 static void places_thread(void *arg) { (void)arg, places_up(); }
 
+// Whether this game has a shrine's inside loaded: 1 yes, 0 no, -1 not known now. main+0x4cb1a0 is what the AI query
+// QueryIsInSmallDungeon answers: one vtable (main+0x388c0e8 its name getter main+0x26818b8, main+0x388c170 its
+// execute main+0x2681850) and the execute writes main+0x4cb1a0's bool to the node's output. It reads the scene
+// ([main+0x3add238] +0x1e8), takes scene component 6 ([scene+0x58] +0x30) as its type, and says 1 when that object's
+// +0xecf8 and the +0xecf8 object's +0x150 are both set. QueryBancGetCurrentSmallDungeonName (main+0x25e1620) asks the
+// same before it gives a name. It also says 0 with no scene or component 6, which a load may have, so those are
+// "not known" here and the last answer stands.
+#define IN_SMALL_DUNGEON 0x4cb1a0
+static int in_small_dungeon(Cpu *c) {
+    uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + COOP_SCENE_SLOT), scene = module ? coop_rd_ptr(module + 0x1e8) : 0;
+    int32_t ncomp = 0;
+    uint64_t list = scene && coop_rd(scene + 0x50, &ncomp, 4) && ncomp > 6 ? coop_rd_ptr(scene + 0x58) : 0;
+    if (!list || !coop_rd_ptr(list + 0x30)) return -1;
+    return (int)(coop_guest_call(c, MOD_MAIN_BASE + IN_SMALL_DUNGEON, 0, 0, 0, 0) & 1);
+}
+
+// A new answer of in_small_dungeon counts once it has stood this long on the world clock (which stands in a load), so a
+// reading of 0 in the middle of a load or a thread's turn does not tell the shrine twice.
+#define IN_SHRINE_STAND_US 500000
+// A jump from within SHRINE_ENTRY_M of a shrine that lands on no travel point, while no shrine is loaded, waits this
+// much longer before it is told as "is now near": the shrine's inside may not count yet (which comes first, the jump or
+// the answer, is not read).
+#define SHRINE_WAIT_US 3000000
+
+static void travel_send(int64_t now, const float p[3], const char *label, uint8_t near) {
+    static uint32_t seq;
+    memset(&out.p, 0, sizeof out.p);
+    out.p.kind = COOP_TRAVEL_KIND, out.p.seq = ++seq, out.p.near = near;
+    memcpy(out.p.pos, p, 12);
+    snprintf(out.p.label, sizeof out.p.label, "%s", label);
+    out.left = 3, out.next_us = now;
+}
+
 void coop_notices_tick(Cpu *c, uint64_t me) {
     if (!coop_notices_on()) return;
     static int started;   // the places load on a thread of their own (about 2 MB read and unpacked), not in a game tick
@@ -613,40 +650,70 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
         out.left--, out.next_us = now + 400000;
         coop_net_hit_send(&out.p, sizeof out.p);
     }
-    static float last_p[3], from_p[3];
-    static int have;
-    static int64_t settle_us = -1, dead_us = -1, last_now;
-    if (now < last_now) have = 0, settle_us = -1, dead_us = -1;   // a save loaded: the world clock began again
+    static float last_p[3], from_p[3], before_p[3];   // before_p: this Link's place the last tick no shrine was loaded
+    static int have, waited, in = -1, cand = -1;      // in: a shrine's inside loaded (counted), -1 not known yet
+    static int64_t settle_us = -1, dead_us = -1, last_now, cand_us, jump_us, left_us = -1;   // left_us: when it left a shrine
+    static char inside[sizeof out.p.label];   // the shrine this Link is in or just left, "*" one not known, "" none
+    if (now < last_now) have = 0, settle_us = -1, dead_us = -1, in = -1, cand = -1, inside[0] = 0, left_us = -1;   // a save loaded
     last_now = now;
     float p[3];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
     if (coop_life_of(me) == 0) dead_us = now;
+    // In a shrine or not, as the game says (in_small_dungeon).
+    int d = in_small_dungeon(c);
+    if (d >= 0 && d != cand) cand = d, cand_us = now;
+    if (d == 0) memcpy(before_p, p, 12);
+    if (cand >= 0 && cand != in && now - cand_us >= IN_SHRINE_STAND_US) {
+        int was = in;
+        in = cand;
+        if (was < 0) {   // the first answer since the save loaded: where this Link is, not a change
+            snprintf(inside, sizeof inside, "%s", in ? "*" : "");
+            rt_log("coop: notices: this Link is %s a shrine", in ? "in" : "not in");
+        } else if (in) {
+            // the shrine it stood at before the elevator: before the jump in, if that jump is still settling
+            places_up();
+            const float *q = settle_us >= 0 ? from_p : before_p;
+            const Place *s = nearest_shrine(q, SHRINE_ENTRY_M);
+            rt_log("coop: notices: this Link entered a shrine (the game has one loaded) at %.1f %.1f %.1f from %.1f %.1f %.1f: %s",
+                   p[0], p[1], p[2], q[0], q[1], q[2], s ? s->label : "no shrine near, not told");
+            snprintf(inside, sizeof inside, "%s", s ? s->label : "*");
+            settle_us = -1;   // the jump in, if any, is this entry and not a travel
+            if (s) travel_send(now, p, s->label, 2);
+        } else {
+            left_us = now;
+            rt_log("coop: notices: this Link left the shrine %s (the game has none loaded)", inside[0] ? inside : "?");
+        }
+    }
     if (settle_us >= 0) {
         if (now < settle_us) return;
         settle_us = -1;
         memcpy(last_p, p, 12);
         places_up();
-        static char inside[sizeof out.p.label];   // the shrine this Link entered, "" none
-        const Place *at = nearest(p, 1, TRAVEL_POINT_M), *in = at ? NULL : nearest_shrine(from_p, SHRINE_ENTRY_M);
-        const Place *nr = at || in ? NULL : nearest(p, 0, TRAVEL_NEAR_M);
-        int back_out = at && inside[0] && !strcmp(at->label, inside);
-        rt_log("coop: notices: this Link moved %.0f m in a tick to %.1f %.1f %.1f: %s %s", sqrtf(dist2(p, from_p)), p[0], p[1],
-               p[2], back_out ? "out of the shrine" : at ? "travel point" : in ? "into the shrine" : nr ? "near" : "no place",
-               at ? at->label : in ? in->label : nr ? nr->label : "");
-        snprintf(inside, sizeof inside, "%s", in ? in->label : "");
-        if (back_out || (!at && !in && !nr)) return;
-        static uint32_t seq;
-        memset(&out.p, 0, sizeof out.p);
-        out.p.kind = COOP_TRAVEL_KIND, out.p.seq = ++seq, out.p.near = at ? 0 : in ? 2 : 1;
-        memcpy(out.p.pos, p, 12);
-        snprintf(out.p.label, sizeof out.p.label, "%s", at ? at->label : in ? in->label : nr->label);
-        out.left = 3, out.next_us = now;
+        const Place *at = nearest(p, 1, TRAVEL_POINT_M), *nr = at ? NULL : nearest(p, 0, TRAVEL_NEAR_M);
+        const Place *shrine_by = at ? NULL : nearest_shrine(from_p, SHRINE_ENTRY_M);
+        // perhaps an elevator ride down whose shrine does not count yet, or a travel out whose "none loaded" does not
+        if (((in != 1 && shrine_by) || (in == 1 && cand == 0)) && !waited) {
+            waited = 1, settle_us = now + SHRINE_WAIT_US;
+            return;
+        }
+        waited = 0;
+        // out of the shrine it was in: the elevator up lands at that shrine's own travel point, the jump and the game's
+        // "none loaded" a few seconds apart at most (either may come first)
+        int64_t apart = left_us >= 0 ? jump_us - left_us : INT64_MAX;
+        int left_now = apart > -SHRINE_WAIT_US && apart < SHRINE_WAIT_US;
+        int back_out = in != 1 && at && inside[0] && left_now && (!strcmp(inside, "*") ? is_shrine(at) : !strcmp(at->label, inside));
+        rt_log("coop: notices: this Link moved %.0f m in a tick to %.1f %.1f %.1f (in a shrine: %d): %s %s", sqrtf(dist2(p, from_p)),
+               p[0], p[1], p[2], in, in == 1 ? "inside the shrine" : back_out ? "out of the shrine" : at ? "travel point" : nr ? "near" : "no place",
+               in == 1 ? inside : at ? at->label : nr ? nr->label : "");
+        if (in != 1) inside[0] = 0, left_us = -1;
+        if (in == 1 || back_out || (!at && !nr)) return;
+        travel_send(now, p, at ? at->label : nr->label, at ? 0 : 1);
         return;
     }
     if (have && dist2(p, last_p) > TRAVEL_JUMP_M * TRAVEL_JUMP_M) {
         // a respawn after a death is not a travel: life read 0 in the 20 s before the jump
         if (dead_us >= 0 && now - dead_us < 20000000) rt_log("coop: notices: this Link moved %.0f m after its death: not a travel", sqrtf(dist2(p, last_p)));
-        else settle_us = now + TRAVEL_SETTLE_US, memcpy(from_p, last_p, 12);
+        else settle_us = now + TRAVEL_SETTLE_US, jump_us = now, waited = 0, memcpy(from_p, last_p, 12);
     }
     memcpy(last_p, p, 12), have = 1;
 }
