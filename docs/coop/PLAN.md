@@ -1879,6 +1879,58 @@ The lead's second runs at `plateau` and `tower`, on 653c7b23 (2026-11-19): no FA
    gap between states, 62 to 70 ms, came with A's own passes 53 to 57 ms apart; B's gaps stayed 29 to 47 ms. So the
    sparse intake is A's own pass rate, a frame hitch in A, not the sender [read]. Nothing changed.
 
+The lead's third runs at `plateau` and `tower`, on dfabc6e4 (2026-11-19): no FATAL, the checker PASS with 0 counted
+findings in both. Plateau: both Middles and the Senior judged both ways, NOT JUDGED only because B fell 22 m at world
+56 s. Tower: the Armor_Senior, the Senior and the three Guard_Middles judged both ways, NOT JUDGED because B fell 15 m
+at world 108 s; its audit holds one mismatch, an object (player 1's TimerBarrelBomb 3.05 m off at 39.2 s). **The
+lead's call: all four places pass for the Bokoblin line** (west and cliff outright; plateau and tower clean on every
+judged copy, the falls only cutting how much was compared).
+
+**The switch-over (2026-11-19, as step 5 did for its three names).**
+1. **act_default takes the line's judged names:** `Enemy_Bokoblin_Middle`, `Enemy_Bokoblin_Guard_Middle`,
+   `Enemy_Bokoblin_Guard_Junior_Cliff`, `Enemy_Bokoblin_Senior` and `Enemy_Bokoblin_Armor_Senior`, each a copy judged
+   both ways at one place or more (west and plateau the Middle, tower the Guard_Middle, the Senior and the
+   Armor_Senior, plateau the Senior too, cliff the Guard_Junior_Cliff) [read: the four places' checker reports].
+   `Enemy_Bokoblin_Guard_Middle_Cliff` stays off: B's layer told its actions at the plateau (two of them, run by B),
+   but neither game's records ever list one, so no copy of it was judged [read].
+2. **Their replays are gated off the same way**, by the same code: `en_act_replaces` leaves B.35a (`a`, the
+   node-armed attack queue), B.17a and B.23a (`f`, effects by key and held effects), B.34 (`s`, a slot's visible byte)
+   and B.11 (`d`, the draw and put-away) to the copy's action for every act_default name, each with its switch
+   (`TOTK_COOP_EN_KEEP` puts a letter's replay back). **Step 5's readings carry over** because the graphs are the
+   same files: item 1 above (the Middle forms' root node for node F01's; Senior and Armor_Senior the Dark's set;
+   Guard_Junior_Cliff the Junior's; every shared module the same bytes in every pack) with R19's node table, which has
+   no arm node, no emit by key and no held emit in F01, F05 or F10, and no SetVisible node in F01 or F10, whose files
+   F05's graphs are [read]. **Seen in these runs:**
+   with the replays still kept, every draw and put-away a copy of the new names made in the four places' last runs was
+   its own action's (`"src":"act"`), none B.11's (`"sync"`) [read: the records]; so B.11 had nothing left to make
+   for them, as for step 5's names.
+3. **Run plan (the lead's).** `step6_run.ps1` now runs at the defaults (no `TOTK_COOP_EN_*`; `-Layered` brings back the
+   family setting for a later family), and its replay gate counts the eight names. `step4a_run.ps1`'s default check
+   takes the eight too. Rerun at the defaults: `-Place west` (the Middle with step 5's Juniors and Dark), `-Place tower`
+   (the three Guard_Middle lookouts with their horn draws, which B.11 carried before, the Senior and the Armor_Senior),
+   and `-Place cliff` for the Guard_Junior_Cliff, the one name only cliff judges. Each must show the layer told the
+   names with "the replays step 5 took out stay out", 0 left-out replays that had something to make, and the
+   checker's counted findings at 0. The step4a camp run at its default is the regression check of step 5's names.
+
+#### Step 6 follow-ups (from 6.1, 2026-11-19; their place in the order is the lead's)
+
+- **The Moblin family: lift and throw** (6.x below): the thrown-body blows in the game that does not run the body,
+  and a lifted copy's let-go (`lift_let_go`, unconfirmed).
+- **The Golem family: the arm parts** (6.1's cliff run): the fort's four arms in A only, made there by the spawn sync,
+  not the Golem's own parts as in B.
+- **The Hinox family: `Enemy_Giant_Attention` two in A** for 13 s at the tower (6.1's first tower run): its attention
+  object.
+- **Object sync: a TimerBarrelBomb 3.05 m off** (allowed 1.00) at 39.2 s of 6.1's third tower run: player 1's, an
+  object, not an enemy.
+- **The step 6 runs' Link falls:** in the third plateau and tower runs B fell 22 m and 15 m, cutting the comparison
+  short (the run NOT JUDGED). The puts at the plateau's spine end and the tower's upper level stand by drops; a put
+  or a script that keeps the Links on the level (or a judging that stops at the fall instead of the whole run).
+- **The forms no placement reaches, judged by graph identity only:** `Armor_Dark` (no placement without the level
+  sensor's flag), `Guard_Junior_Ambush` (one, 900 m off, alone), `Armor_Junior` (two, 1400 m off), and the Boss
+  camp's `Guard_Middle_Cliff`, `Guard_Middle_Ambush` and `Armor_Middle` (with a flagged `Boss_Middle`). Their graphs
+  are the judged names' (6.1 item 1), so they are likely the same, but not seen; act_default leaves them off until a
+  copy of each is judged (a test spawn would come without its placed gear).
+
 #### 6.x The Moblin family (written 2026-11-19 from 6.1's plateau run; its place in the order is the lead's)
 
 1. **A Bokoblin a Moblin threw strikes a Link in the game that does not run the body.** Seen in 6.1's plateau run:

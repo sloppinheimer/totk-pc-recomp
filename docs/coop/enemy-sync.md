@@ -516,14 +516,17 @@ rule 3), which en_bench does not run yet.
 
 ## Built but off or not confirmed
 
-### The action layer (on for three Bokoblins; `TOTK_COOP_EN_ACT=0` off, `1` every enemy)
+### The action layer (on for the Bokoblin line's judged names; `TOTK_COOP_EN_ACT=0` off, `1` every enemy)
 
-`coop_enemy_act.c`. On by default since PLAN.md step 5, for `Enemy_Bokoblin_Junior`, `Enemy_Bokoblin_Guard_Junior` and
-`Enemy_Bokoblin_Dark` with every verb (`act_default`, exact names): the three forms of graph families F01 and F10 the
-checker judged as copies in the camp plays of step 4 [read: role "c" in play1 to play6 and the step 4a runs]. The rest
-of F01 and F10 (Guard_Junior_Cliff, told two actions there but never a copy near a Link; Ambush, Golem_Fort,
-TreeHouseTop, NoSleep_Junior, Sniper_Junior, Armor_Junior, Senior, Armor_Dark, Armor_Senior, none in any play) and
-every other enemy stay off by default until step 6. `TOTK_COOP_EN_ACT=1` turns it on for every enemy as the step 2 to
+`coop_enemy_act.c`. On by default since PLAN.md step 5, with every verb (`act_default`, exact names), for the names the
+checker judged as copies: step 5's `Enemy_Bokoblin_Junior`, `Enemy_Bokoblin_Guard_Junior` and `Enemy_Bokoblin_Dark`
+[read: role "c" in play1 to play6 and the step 4a runs], and since step 6.1's switch-over `Enemy_Bokoblin_Middle`,
+`Enemy_Bokoblin_Guard_Middle`, `Enemy_Bokoblin_Guard_Junior_Cliff`, `Enemy_Bokoblin_Senior` and
+`Enemy_Bokoblin_Armor_Senior` [read: judged both ways at step 6.1's four places, the checker passing on every judged
+copy]. Their graphs are F01's, F05's (node for node F01's) and F10's, so step 5's reasons for leaving their replays out
+hold for all eight. The rest of the line (Guard_Middle_Cliff, told at the plateau but never in either game's records;
+the Ambush, Golem_Fort and TreeHouseTop forms, NoSleep_Junior, Sniper_Junior, Armor_Junior, Armor_Middle and
+Armor_Dark, no placement a run reached) and every other enemy stay off by default. `TOTK_COOP_EN_ACT=1` turns it on for every enemy as the step 2 to
 4 runs had it; `TOTK_COOP_EN_ACT_FAMILY` (name prefixes) names the enemies in either mode. Every game of a session must
 have the same setting: the owner decides what is told, and the copy's game leaves replays out by its own. A name the
 prefixes let in that is not one of `act_default`'s keeps every replay of the mod's (`en_act_replaces`): PLAN.md step 6

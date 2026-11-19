@@ -115,9 +115,10 @@ if (Test-Path $logs.B) {
     $fused = @(Select-String -Path $logs.B -Pattern 'my arrow \d+ is fused with (\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })
     "  B's arrows fused with: $(if ($fused) { $fused -join ', ' } else { 'none logged' })"
 }
-# (PLAN step 5 item 1: which enemies the action layer told. At its default, the three names of coop_enemy_act.c
-# act_default, each game telling the first action of at least one of them, and no other name)
-$s5names = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark)'
+# (PLAN step 5 item 1: which enemies the action layer told. At its default, the names of coop_enemy_act.c act_default
+# (step 5's three and, since PLAN step 6.1's switch-over, five more of the line), each game telling the first action of
+# at least one of them, and no other name)
+$s5names = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark|Middle|Guard_Middle|Guard_Junior_Cliff|Senior|Armor_Senior)'
 $told = @(Select-String -Path $logs.A, $logs.B -Pattern 'act: the first action of a (\S+) is told to its copies' -ErrorAction SilentlyContinue)
 foreach ($g in 'A', 'B') {
     $mine = @($told | Where-Object { $_.Path -eq $logs[$g] } | ForEach-Object { $_.Matches[0].Groups[1].Value })

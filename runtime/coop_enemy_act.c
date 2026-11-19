@@ -124,12 +124,22 @@ int en_act_on(void) { return act_mode() != 0; }
 // research R3's q1_families.tsv), and of those only the names that were a copy the mismatch checker judged in the camp
 // plays (build/play1 to play6 and the step 4a runs: role "c" in check.jsonl). Exact names, not prefixes: the prefix
 // Enemy_Bokoblin_Guard_Junior also takes its Ambush, Cliff, Golem_Fort and TreeHouseTop forms.
-// Left off, though in F01 or F10: Enemy_Bokoblin_Guard_Junior_Cliff (told two actions in the plays, never a copy near
-// a Link), Enemy_Bokoblin_Guard_Junior_Ambush, _Golem_Fort, _TreeHouseTop, Enemy_Bokoblin_NoSleep_Junior,
-// Enemy_Bokoblin_Sniper_Junior, Enemy_Bokoblin_Armor_Junior, Enemy_Bokoblin_Senior, Enemy_Bokoblin_Armor_Senior and
-// Enemy_Bokoblin_Armor_Dark (none in any camp play). Same graphs as the three below, so likely the same, but not seen.
+// PLAN.md step 6.1 added the line's names its four places judged as copies, both ways, with the replays kept and the
+// checker passing on every judged copy (2026-11-19: west, cliff, plateau, tower): Enemy_Bokoblin_Middle (F05, its
+// root node for node F01's), Enemy_Bokoblin_Guard_Middle (F05), Enemy_Bokoblin_Guard_Junior_Cliff (F01's graph set),
+// Enemy_Bokoblin_Senior and Enemy_Bokoblin_Armor_Senior (the Dark's graph set). Step 5's readings of the left-out
+// replays hold for them for that reason: the same graph files, by content (PLAN.md step 6.1 item 1).
+// Left off, though in F01, F05 or F10: Enemy_Bokoblin_Guard_Middle_Cliff (told its actions at the plateau, never in
+// either game's records, so never a judged copy), Enemy_Bokoblin_Guard_Junior_Ambush, _Golem_Fort, _TreeHouseTop,
+// Enemy_Bokoblin_Guard_Middle_Ambush, _TreeHouseTop, Enemy_Bokoblin_Armor_Middle, Enemy_Bokoblin_NoSleep_Junior,
+// Enemy_Bokoblin_Sniper_Junior, Enemy_Bokoblin_Armor_Junior and Enemy_Bokoblin_Armor_Dark (no placement a run reached).
+// Same graphs as the names below, so likely the same, but not seen.
 static int act_default(const char *name) {
-    static const char *const names[] = { "Enemy_Bokoblin_Junior", "Enemy_Bokoblin_Guard_Junior", "Enemy_Bokoblin_Dark" };
+    static const char *const names[] = {
+        "Enemy_Bokoblin_Junior", "Enemy_Bokoblin_Guard_Junior", "Enemy_Bokoblin_Dark",                     // step 5
+        "Enemy_Bokoblin_Middle", "Enemy_Bokoblin_Guard_Middle", "Enemy_Bokoblin_Guard_Junior_Cliff",      // step 6.1
+        "Enemy_Bokoblin_Senior", "Enemy_Bokoblin_Armor_Senior",
+    };
     for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) if (!strcmp(name, names[i])) return 1;
     return 0;
 }

@@ -2,10 +2,12 @@
 # step6_b.txt (game B) through run_pair.ps1. Each casts an Earthwake on the camp save's start spot, unnoticed; then
 # both Links are put among a group of placed Bokoblins of the family under test (TOTK_COOP_TEST_TRAVEL,
 # coop_notices.c travel_test; A at its 26 s, B at its 21 s), where B pauses (A takes B's enemies), A pauses (B takes
-# them back), and then they fight. The action layer runs on the three names of step 5
-# and on the place's new names, every verb (TOTK_COOP_EN_ACT_FAMILY, TOTK_COOP_EN_ACT_VERBS=all); the new names keep
-# every replay of the mod's, since only coop_enemy_act.c act_default's names have theirs left to the actions.
-#   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 135] [-BDir build\v143b]
+# them back), and then they fight. By default every setting of the enemy sync is its default (no TOTK_COOP_EN_*): the
+# action layer runs on coop_enemy_act.c act_default's names, the Bokoblin line's since PLAN step 6.1's switch-over,
+# with their replays left to the actions. -Layered runs a family not yet in act_default as step 6.1 did before it: the
+# layer on for TOTK_COOP_EN_ACT_FAMILY's names, every verb, the new names keeping every replay of the mod's, and one
+# enemy's action lines logged past the cap (TOTK_COOP_EN_LOG_KEY).
+#   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 135] [-BDir build\v143b] [-Layered]
 # The run passes when every case logged its lines, every new name of the place had a copy the checker judged, no
 # request was refused, no FATAL, and the checker and the sync audit find nothing. A case whose line is missing was not
 # done: the run is then not a pass, whatever the reports say. An Earthwake broken off before its burst (the Link hit
@@ -60,7 +62,7 @@
 # the flag), Guard_Junior_Ambush (one placement, 900 m off, alone), Armor_Junior (two, 1400 m off), Guard_Middle_Cliff,
 # _Ambush and Armor_Middle (a camp at -717 166 1008 with a Boss_Middle). PLAN step 6 has the question.
 # The logs, audits, the checker's report and the pictures are kept in build\step6\<place>.
-param([ValidateSet('west', 'plateau', 'tower', 'cliff')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b")
+param([ValidateSet('west', 'plateau', 'tower', 'cliff')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -77,13 +79,15 @@ $places = @{
     cliff   = @{ a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = @('Enemy_Bokoblin_Guard_Junior_Cliff'); key = '15dc71083fb94263' }   # (between the two Cliff lookouts)
 }
 $pl = $places[$Place]
-# The layer: the three names of step 5 (coop_enemy_act.c act_default) and the forms of the Bokoblin line not yet judged
-# (F05 whole; F01's Cliff, Ambush and Armor forms; F10's Senior and Armor forms), every verb. Prefixes: Guard_Junior
+# The Bokoblin line (with -Layered, TOTK_COOP_EN_ACT_FAMILY; else the names whose checker findings count): act_default's
+# names and the line's other forms (F05 whole; F01's Cliff, Ambush and Armor forms; F10's Senior and Armor forms). Prefixes: Guard_Junior
 # also takes its Cliff, Ambush, Golem_Fort and TreeHouseTop forms, Armor_ the four Armor names, Guard_Middle its
 # forms. Never a Boss_ (F11, F56) or a Bone_ (F20, F35): those come after (PLAN step 6). Both games the same.
 $family = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark,Enemy_Bokoblin_Middle,Enemy_Bokoblin_Guard_Middle,Enemy_Bokoblin_Armor_,Enemy_Bokoblin_Senior'
-$step5 = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark)'
-$both = "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_EN_LOG_KEY=$($pl.key)"
+# (act_default's names: step 5's three and step 6.1's five. Their replays are left out; with -Layered any other name
+# the family lets in keeps its own)
+$defaults = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark|Middle|Guard_Middle|Guard_Junior_Cliff|Senior|Armor_Senior)'
+$both = if ($Layered) { "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_EN_LOG_KEY=$($pl.key)" } else { 'TOTK_COOP_ELEM=1' }
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=26,$($pl.a)"   # (step6_a.txt's 26 s, after its Earthwake at 20 s)
 $envB = "$both;TOTK_COOP_TEST_TRAVEL=21,$($pl.b)"   # (step6_b.txt's 21 s: B's clock runs 3 to 6 s behind A's)
 foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
@@ -146,8 +150,8 @@ foreach ($g in 'A', 'B') {
 }
 foreach ($t in $told) {
     $nm = $t.Matches[0].Groups[1].Value; $kept = $t.Matches[0].Groups[3].Value -eq 'its replays kept'
-    if ($nm -match 'Boss_|Bone_') { $ok = $false; "  WRONG the layer told a $nm (not in TOTK_COOP_EN_ACT_FAMILY): $($t.Line.Trim())" }
-    elseif (($nm -match "^$step5$") -eq $kept) { $ok = $false; "  WRONG the replays of $nm read '$($t.Matches[0].Groups[3].Value)': $($t.Line.Trim())" }
+    if ($nm -match 'Boss_|Bone_') { $ok = $false; "  WRONG the layer told a $nm (not one of the layer's names): $($t.Line.Trim())" }
+    elseif (($nm -match "^$defaults$") -eq $kept) { $ok = $false; "  WRONG the replays of $nm read '$($t.Matches[0].Groups[3].Value)': $($t.Line.Trim())" }
 }
 foreach ($nm in $pl.names) {
     if (-not ($told | Where-Object { $_.Matches[0].Groups[1].Value -eq $nm })) { $ok = $false; "  MISSING the layer for ${nm}: no game told its first action" }
@@ -171,10 +175,10 @@ foreach ($x in $listed) {
     "  $($x.n): $($m.Count)"
     $m | Select-Object -First $(if ($x.quiet) { 0 } else { 6 }) | ForEach-Object { "    $(if ($_.Path -eq $logs.A) { 'A' } else { 'B' }): $($_.Line.Trim())" }
 }
-# (step 5's gates: for its three names a left-out replay that had something to make is a FAIL, as in step4a_run.ps1;
-# a new name keeps its replays, so none of these can be one of its)
+# (the gates of step 5 and its switch-over in step 6.1: for act_default's names a left-out replay that had something to
+# make is a FAIL, as in step4a_run.ps1; with -Layered a name outside them keeps its replays, so none of these is its)
 $dropped = @(Select-String -Path $logs.A, $logs.B -Pattern 'coop: en: (arm|fx|equip): step 5: ' -ErrorAction SilentlyContinue)
-"  replays step 5 leaves out that had something to make: $($dropped.Count)"
+"  replays the layer's names leave out that had something to make: $($dropped.Count)"
 if ($dropped) { $ok = $false; $dropped | Select-Object -First 10 | ForEach-Object { "    $($_.Line.Trim())" } }
 # (each game's frame rate, a line a minute: the checker's lag, stutter and phase are measured per record and were
 # not judged in step 3's second gate run at 32 to 34 fps. PLAN step 6.1's third west run fell to 46 then 25 fps in both
@@ -192,8 +196,8 @@ $check_rc = $LASTEXITCODE
 "  audit: rc $audit_rc ($($audit | Select-Object -Last 1))"
 "  checker: rc $check_rc ($($check | Select-Object -Last 1))"
 if ($audit_rc -ne 0) { $ok = $false }
-# (the checker's findings judged here are those naming an enemy of the layer's names under test: step 5's three and the
-# line's forms, $family's prefixes. Another family's (a Moblin, a Golem's parts) runs on its replays as before and is a
+# (the checker's findings judged here are those naming an enemy of the Bokoblin line: $family's prefixes, act_default's
+# names among them. Another family's (a Moblin, a Golem's parts) runs on its replays as before and is a
 # follow-up of its own (PLAN step 6): listed, not counted. The checker's own verdict stays above. A finding naming no
 # enemy, other than the two counts that the named lines below make up, is counted)
 $prefixes = $family -split ','
