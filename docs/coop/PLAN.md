@@ -1110,6 +1110,20 @@ the first reading's causes were wrong):
      ExpandFruitElectricWaterField, woken by the next nocked arrow, for that arrow's material. The capture now
      refuses every shot effect name (`coop_players.c` arrow_track_fn, shot_effect_name); built, not run.
    - Left for step 4a's Done: the tester's next replay of the camp, with a pause among what they try.
+9. **After a take-over, the new owner's enemies slide with their animation stuck.** The tester's replay on 51cfc486
+   (2026-11-18, `build/play5`): at a pause "they still stop for a moment, and they get stuck in their animations and
+   slide around for a few seconds"; everything else looked good. The hand-over itself is in time: each pausing game
+   offered its enemies about 0.6 s after its world stood and the other took them (both logs, 33799 to 33824). What
+   is wrong comes after the take, in the game that now owns them, and shows alike in both games, so the checker's
+   copy-against-owner compare cannot see it. To do:
+   - the cause, read: what a copy that becomes the owner keeps from its copy days (the clip drive, a held clip
+     clock, the brain hold, the body made dynamic under the copy's last clip);
+   - the fix, so a new owner's enemy plays its own animation from the take on;
+   - the reports' reach: an enemy whose clip clock or command stands while it moves over about 0.5 m/s for more
+     than 1 s, in its owner's game;
+   - play5's two other FAILs: check.txt has all seven Bokoblins "missing ... 4 s from 33870: in A only" while B sat
+     in menus (is the check judging a game whose world stood?), and audit.txt has "time of day 27426 s on the host,
+     27218 s on the guest" 46 times from 44.2 s, with B's time jumping across its pauses.
 
 ### 5. Take out what the actions replace
 
