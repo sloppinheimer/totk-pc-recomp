@@ -39,6 +39,10 @@ typedef struct {
     uint32_t dev_w;
     int64_t delay;            // ns
     uint32_t teleports;       // times the estimate was set at once: every copy of that peer takes its next pose as one
+    int64_t t;                // T as shown: it goes on with this game's stamp, the estimate's and the delay's moves eased in
+    uint64_t t_at;            // this game's stamp when t was last stepped
+    uint32_t t_tele;          // the teleports t was last set at
+    int t_have;
 } Clock;
 static Clock clocks[COOP_MAX_PLAYERS + 1];
 
@@ -56,7 +60,7 @@ static void clock_sample(Clock *k, uint64_t now, int64_t sample) {
 }
 // Once a frame: the estimate moves toward the smallest sample of the last 3 s by at most 2 ms, or is set at once when
 // it has been more than 250 ms off for a second; the delay follows the 95th percentile of the last 2 s of deviations plus two state
-// intervals, between 50 and 150 ms, by at most 1 ms. Returns T on the peer's clock, 0 with no estimate.
+// intervals, between 50 and 150 ms, by at most 1 ms. Returns T on the peer's clock (eased, below), 0 with no estimate.
 static int64_t clock_step(Clock *k, uint64_t now, uint64_t interval) {
     if (!k->have) return 0;
     // The target is the smallest sample of the last 3 s (a rise of the offset, as a hitch of this game's or a longer
@@ -84,7 +88,24 @@ static int64_t clock_step(Clock *k, uint64_t now, uint64_t interval) {
     if (want < 50 * MS) want = 50 * MS;
     if (want > 150 * MS) want = 150 * MS;
     k->delay += want - k->delay > MS ? MS : want - k->delay < -MS ? -MS : want - k->delay;
-    return (int64_t)now - k->est - k->delay;
+    // T as shown goes on by this game's stamp step, and the estimate's and the delay's own moves reach it at most
+    // 0.25 ms a frame (an estimate set at once, a teleport, or T 100 ms off, is taken at once). A copy's place is put at
+    // T each frame, its clips are steered toward their clocks at T (slots_apply: cut to the band at once when ahead, at
+    // most 10 % faster when behind), so every move of T beyond the stamp's step left the clips behind the place. With
+    // the paced frame stamp the clock samples spread wider (each stamp is up to 28 ms behind its own counter), the
+    // delay rode between 50 and 73 ms at up to 1 ms a frame, and in the fifth survey's west run every copy in A of
+    // game B's enemies kept its clip 1 to 2.5 units behind its place, its phase p95 0.08 to 0.108 s against 0.02 to 0.06
+    // with the counter's stamp [read: the records and the logs' delay lines, PLAN.md "Survey"].
+    int64_t raw = (int64_t)now - k->est - k->delay;
+    if (!k->t_have || k->t_tele != k->teleports || now < k->t_at) k->t = raw, k->t_have = 1;
+    else {
+        k->t += (int64_t)(now - k->t_at);
+        int64_t d = raw - k->t;
+        if (d > 100 * MS || d < -100 * MS) k->t = raw, k->teleports++;   // (its copies take the next pose as a jump)
+        else k->t += d > MS / 4 ? MS / 4 : d < -MS / 4 ? -MS / 4 : d;
+    }
+    k->t_at = now, k->t_tele = k->teleports;
+    return k->t;
 }
 
 // ---- This game ------------------------------------------------------------------------------------------------------

@@ -2718,6 +2718,20 @@ left unsent. Both are older paths that this survey's places reached for the firs
   phase 0 now and then saw two steps and the next none. A copy placed at such a T stood a frame and stepped twice, and
   the checker read the record's 0.6 ms steps as great speeds. The simulation above added one step a frame, the mean
   of the last five intervals. The stamp now adds the game's step once a phase 0 (`frame_step_now_us`), as simulated.
+- **The fifth run at west (on b5b7b8a3): stutter fixed both ways (copies 0.68 to 0.95x), phase worse [read: the
+  records and logs].** With the counter's stamp (third survey) every west copy's phase p95 was 0.016 to 0.059 s, and
+  its clip trailed its owner by the same 75 ms as its place. Now the copies of A's enemies read 0.033 to 0.078 s, and
+  those of B's 0.08 to 0.108 s (three over the 0.1 s bar). In A their clip trailed by 95 to 130 ms against a place lag
+  of 75 ms, its clock 1 to 2.5 units behind for a minute at a time while it played 4 % fast. That is a clock steered
+  at a T that ran fast while the clip could not keep up. The cause is the delay: with the counter's stamp it sat at
+  its 50 ms floor nearly always; with the paced one, each stamp up to 28 ms behind its own counter, the clock samples
+  spread wider and the delay rode between 50 and 73 ms at up to 1 ms a frame. Each move of T beyond the stamp's step
+  reached the place at once and the clip through slots_apply's steering, cut to the band at once when ahead and at
+  most 10 % faster when behind, so it left the clip behind. **Fixed:** T as shown goes on by this game's stamp step,
+  the estimate's and the delay's moves eased in at most 0.25 ms a frame (`clock_step`); a set estimate or T 100 ms off
+  is taken at once, as a jump. Place and clip now see one smooth T. Not run; the lag (70 to 80 ms against 60 to 70)
+  stays as wide as the samples' spread makes the delay. The one stood copy (B's Junior p718f, 1.0 s before its take
+  over, at the bar) is not read.
 
 ## Open risks
 
