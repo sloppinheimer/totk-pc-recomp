@@ -6,7 +6,8 @@
 # action layer runs on coop_enemy_act.c act_default's names, the Bokoblin line's since PLAN step 6.1's switch-over,
 # with their replays left to the actions. -Layered runs a family not yet in act_default as step 6.1 did before it: the
 # layer on for TOTK_COOP_EN_ACT_FAMILY's names, every verb, the new names keeping every replay of the mod's, and one
-# enemy's action lines logged past the cap (TOTK_COOP_EN_LOG_KEY).
+# enemy's action lines logged past the cap (TOTK_COOP_EN_LOG_KEY). -Place moblin runs the Moblin family (PLAN step 6.2)
+# that way, always (its names are not in act_default).
 #   powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 [-Place west] [-Seconds 135] [-BDir build\v143b] [-Layered]
 # The run passes when every case logged its lines, every new name of the place had a copy the checker judged, no
 # request was refused, no FATAL, and the checker and the sync audit find nothing. A case whose line is missing was not
@@ -58,11 +59,21 @@
 #            (pb62de4a57c0422ce). Made in this save as those names (gate3, gate10, gate12 logs), never within 120 m of a
 #            Link [read]. Also there: Enemy_Golem_Fort_A pc8344ccd6156d492, 6 m from the Cliff lookouts (asleep,
 #            SleepForward_A, when gate10 logged it).
+#   moblin   a Moblin camp at -445 127 1120 (E-6), PLAN step 6.2: an Enemy_Moriblin_Middle (pe2251e4b7545f750, F16,
+#            Enemy/Moriblin.action.root; sword and shield) with seven Enemy_Bokoblin_Middle in two rows 6 to 16 m south
+#            of it (p7a61e28b95b3443a, pd2d79ec4b28bb852, pacfa1d855504aed5, p1b42aef2611191ee, p020d02b5b3654992, and
+#            two flagged ones, pa78a2e76c9b4262d and p994ff7ad9bec5f82, likely Darks). The Moblin's placement has no
+#            flag. Every placement's y is 127.2 to 127.4, so the floor is likely flat [guess: no ground height is read].
+#            No other enemy within 80 m. Banc only: no run has been there. The Links are put between the Moblin and
+#            the two Middles nearest it, among Bokoblins it can lift: a Moblin lifts and throws a Bokoblin by its own
+#            AI's choice (Moriblin.action.lift and throw), which no script can make, so a run whose Moblin threw
+#            nothing is NOT JUDGED on the throw (below). The Bokoblin_Middles are act_default's, so their findings
+#            count too: the regression check of step 6.1's names beside a Moblin.
 # Not reachable by a placement here, so not judged by this script: Enemy_Bokoblin_Armor_Dark (no placement without
 # the flag), Guard_Junior_Ambush (one placement, 900 m off, alone), Armor_Junior (two, 1400 m off), Guard_Middle_Cliff,
 # _Ambush and Armor_Middle (a camp at -717 166 1008 with a Boss_Middle). PLAN step 6 has the question.
 # The logs, audits, the checker's report and the pictures are kept in build\step6\<place>.
-param([ValidateSet('west', 'plateau', 'tower', 'cliff')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered)
+param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -77,6 +88,7 @@ $places = @{
     plateau = @{ a = '3004.0,388.0,-1266.0'; b = '3009.0,388.0,-1267.0'; names = @('Enemy_Bokoblin_Middle', 'Enemy_Bokoblin_Senior'); key = '747552cfcb226e5f' }   # (the spine's south end, just south of the Senior and the eating Moblin; see the place's note above)
     tower   = @{ a = '1521.6,308.9,2587.3'; b = '1520.0,308.8,2581.2'; names = @('Enemy_Bokoblin_Armor_Senior', 'Enemy_Bokoblin_Senior', 'Enemy_Bokoblin_Guard_Middle'); key = '4c690b1bf1efb7b8' }   # (between the Armor_Senior and p3afcea035540e284; between that and p7aaa5766d0d52e1a)
     cliff   = @{ a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = @('Enemy_Bokoblin_Guard_Junior_Cliff'); key = '15dc71083fb94263' }   # (between the two Cliff lookouts)
+    moblin  = @{ a = '-442.5,128.3,1125.3'; b = '-448.1,128.3,1125.1'; names = @('Enemy_Moriblin_Middle'); key = 'e2251e4b7545f750'; moblin = 1 }   # (between the Moblin and pd2d79ec4b28bb852; between it and p7a61e28b95b3443a)
 }
 $pl = $places[$Place]
 # The Bokoblin line (with -Layered, TOTK_COOP_EN_ACT_FAMILY; else the names whose checker findings count): act_default's
@@ -87,6 +99,15 @@ $family = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark
 # (act_default's names: step 5's three and step 6.1's five. Their replays are left out; with -Layered any other name
 # the family lets in keeps its own)
 $defaults = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark|Middle|Guard_Middle|Guard_Junior_Cliff|Senior|Armor_Senior)'
+# The Moblin family (PLAN step 6.2): Enemy_Moriblin_Junior (and its LongSight and Lookout_Cliff forms), _Middle,
+# _Senior, _Dark; never a Bone_ (Moriblin_Bone, F30, F49: the Stal family). Not in act_default, so always -Layered, and
+# the findings that count are the Moblins' and the Bokoblin line's (act_default's names fought beside them).
+$counted = $family
+if ($pl.moblin) {
+    $Layered = $true
+    $family = 'Enemy_Moriblin_Junior,Enemy_Moriblin_Middle,Enemy_Moriblin_Senior,Enemy_Moriblin_Dark'
+    $counted = "$family,$counted"
+}
 $both = if ($Layered) { "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_EN_LOG_KEY=$($pl.key)" } else { 'TOTK_COOP_ELEM=1' }
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=26,$($pl.a)"   # (step6_a.txt's 26 s, after its Earthwake at 20 s)
 $envB = "$both;TOTK_COOP_TEST_TRAVEL=21,$($pl.b)"   # (step6_b.txt's 21 s: B's clock runs 3 to 6 s behind A's)
@@ -186,6 +207,27 @@ if ($dropped) { $ok = $false; $dropped | Select-Object -First 10 | ForEach-Objec
 foreach ($g in 'A', 'B') {
     Lines $g 'frametime: 60 s: .* mean ([\d.]+) fps' | ForEach-Object { "  $g frame rate: $($_.Line.Substring($_.Line.IndexOf('frametime:')).Trim())" }
 }
+# (PLAN step 6.2, the Moblins' lift and throw: every Liftable's state change in the game that runs it, the copies' own,
+# and the copies left thrown in their game whose thrown attack was ended (coop_enemy_copy.c lift_let_go). A throw is
+# the Moblin's AI's choice: a run where no enemy's Liftable reached the thrown state (6) is NOT JUDGED on it. Its
+# pass: the checker's blows by a thrown body in a game that does not run it, which name the thrower and so count
+# below, are 0)
+if ($pl.moblin) {
+    $own = @(Select-String -Path $logs.A, $logs.B -Pattern 'coop: en: lift: \S+ [0-9a-f]+ \(run here\): its Liftable state (-?\d+) -> (-?\d+)' -ErrorAction SilentlyContinue)
+    $lifts = @($own | Where-Object { $_.Matches[0].Groups[2].Value -match '^[234]$' }).Count
+    $throws = @($own | Where-Object { $_.Matches[0].Groups[2].Value -eq '6' }).Count
+    "  lifts (a Liftable bound) and throws (thrown) in the game that runs the body: $lifts, $throws"
+    $own | Select-Object -First 8 | ForEach-Object { "    $(if ($_.Path -eq $logs.A) { 'A' } else { 'B' }): $($_.Line.Trim())" }
+    foreach ($x in @(
+        @{n = "copies' own Liftable states"; p = 'coop: en: lift: the copy \S+ \S+: its Liftable state'},
+        @{n = "copies thrown in their game while their owner's was not: thrown attack ended"; p = 'coop: en: lift: the copy .* its thrown attack ended'},
+        @{n = "copies' lifters asked to let fall (a lift that outlived a hand-over)"; p = 'coop: en: lift: the copy .* asked to let it fall'})) {
+        $m = @(Select-String -Path $logs.A, $logs.B -Pattern $x.p -ErrorAction SilentlyContinue)
+        "  $($x.n): $($m.Count)"
+        $m | Select-Object -First 6 | ForEach-Object { "    $(if ($_.Path -eq $logs.A) { 'A' } else { 'B' }): $($_.Line.Trim())" }
+    }
+    if (-not $throws) { $unjudged += 'a lift and throw (no enemy was thrown)'; "  NOT JUDGED a lift and throw: no Liftable reached the thrown state in either game" }
+}
 $fatal = @(Select-String -Path $logs.A, $logs.B -Pattern 'FATAL' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 if ($fatal) { $ok = $false; $fatal | ForEach-Object { "  FATAL: $_" } }
 
@@ -200,7 +242,7 @@ if ($audit_rc -ne 0) { $ok = $false }
 # names among them. Another family's (a Moblin, a Golem's parts) runs on its replays as before and is a
 # follow-up of its own (PLAN step 6): listed, not counted. The checker's own verdict stays above. A finding naming no
 # enemy, other than the two counts that the named lines below make up, is counted)
-$prefixes = $family -split ','
+$prefixes = $counted -split ','
 function Ours($line) {
     $m = [regex]::Match($line, 'Enemy_\S+')
     if (-not $m.Success) { return $null }

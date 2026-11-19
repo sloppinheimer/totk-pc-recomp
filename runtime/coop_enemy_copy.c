@@ -1188,6 +1188,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
 // owner's game then has it on the ground), and a throw in flight at a hand-over (the thrown actor's Liftable state,
 // logged below, is all this gives).
 #define FN_LIFT_FALL 0x1ba756c
+#define FN_LIFT_UNARM 0x1ba5718   // (Liftable) the thrown attack off, its thrown state's leave's call
 static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
     uint64_t cc = en_comps(actor), lf = cc ? coop_rd_ptr(cc + 0x308) : 0, lb = cc ? coop_rd_ptr(cc + 0x300) : 0;
     if (lb) {   // (the copy's own Liftable state, at each change: a held or thrown copy's, against its owner's clip)
@@ -1201,6 +1202,31 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
                 if (atomic_fetch_add(&said, 1) < 200)
                     rt_log("coop: en: lift: the copy %s %llx: its Liftable state %d -> %d (2 to 4 bound, 6 thrown)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (int)m->lift_st, (int)ls);
             m->lift_st = (int16_t)ls;
+        }
+        // The thrown attack (PLAN.md step 6.2). The Liftable's thrown state arms it once, at its start
+        // (main+0x1cdf8d0 calls main+0x1ba5550, which arms it unless +0x114 is set: main+0x1ba555c writes attack
+        // type 0x17 into the body slot of the actor's SensorHit, "type 1 level 3" in the contact lines), and only
+        // that state's own end takes it off (its leave, main+0x1ce00dc, calls main+0x1ba5718 when +0x130, the throw
+        // kind the lifter's release gave it, is set: that sets the slot's +0x18c to 0) [read]. Its update
+        // (main+0x1cdfac4) marks the state done when the body's physics reports a contact [read; that this is the
+        // landing that ends the state is inferred]. A copy whose game threw it before a
+        // hand-over keeps the state: its interrupt graph follows its new owner's, which was never thrown, and
+        // [guess] the rigid-body mode that interrupt's enter set goes with it, so no landing is ever found and the body
+        // strikes that game's Link seconds after it lies still (step 6.1's plateau run: 2.3 s and 6 s). A copy never
+        // starts the state by itself (the lifter's throw is refused under a copy's action and not replayed). So when
+        // its owner states a Liftable that is not thrown, the copy's thrown attack is ended once, by the game's own
+        // main+0x1ba5718, as that state's end would; the state itself is left to the game.
+        if (ls != 6) m->lift_end = 0;
+        else if (!m->lift_end && (m->show_lift & 0x80) && (m->show_lift & 0x7f) != 6) {
+            m->lift_end = 1;
+            int32_t g114 = -1, kind = -1;
+            coop_rd(lb + 0x114, &g114, 4), coop_rd(lb + 0x130, &kind, 4);
+            coop_guest_call(c, MOD_MAIN_BASE + FN_LIFT_UNARM, lb, 0, 0, 0);
+            static _Atomic int said;
+            char nm[48];
+            if (atomic_fetch_add(&said, 1) < 60)
+                rt_log("coop: en: lift: the copy %s %llx is thrown in this game (its Liftable state 6) and its owner's Liftable is in state %d: its thrown attack ended, as the thrown state's end ends it (throw kind %d, +0x114 %d)",
+                       coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (int)(m->show_lift & 0x7f), (int)kind, (int)g114);
         }
     }
     if (!lf) return;
@@ -1226,7 +1252,7 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_COPY) clip_drive(c, actor, m), lift_let_go(c, actor, m);   // (clip_drive first: it reads the calc's own x1)
-    else m->clip_have = 0, m->clip_c_since = 0, m->lift_let = 0, m->lift_st = -1;   // (a copy again later starts its counts afresh, the record line's among them)
+    else m->clip_have = 0, m->clip_c_since = 0, m->lift_let = 0, m->lift_st = -1, m->lift_end = 0;   // (a copy again later starts its counts afresh, the record line's among them)
     int off = is_off(st) && !noswitch() && atomic_load_explicit(&en_active, memory_order_relaxed);
     if (!atomic_load_explicit(&m->warm, memory_order_relaxed)) {
         // A new actor thinks until its interrupt graph has started (its instance has a queue count or a bit word), at
@@ -1804,6 +1830,25 @@ void en_copy_phase0(Cpu *c) {
                     if (ci != s->cct) e->send_burst = 3;
                     s->cct = ci, memcpy(s->cvel, cv, 12);
                 }
+                {   // its Liftable's state (PLAN.md step 6.2): a copy left thrown in its own game while this one is not
+                    // has its thrown attack ended there (lift_let_go). Logged at each change, so a run shows every lift
+                    // and throw in the game that made it, beside the copies' lines.
+                    uint64_t lb = coop_rd_ptr(en_comps(e->actor) + 0x300);
+                    uint8_t on = 0, lift = 0;
+                    int32_t ls = 0;
+                    if (lb) {
+                        if (coop_rd(lb + 0x30, &on, 1) && (on & 1)) coop_rd(lb + 0x34, &ls, 4);
+                        lift = (uint8_t)(0x80 | (ls >= 0 && ls < 16 ? ls : 0x7f));
+                    }
+                    if (lift != s->lift) {
+                        static _Atomic int said;
+                        if ((s->lift & 0x7f) || (lift & 0x7f))
+                            if (atomic_fetch_add(&said, 1) < 200)
+                                rt_log("coop: en: lift: %s %016llx (run here): its Liftable state %d -> %d (2 to 4 bound, 6 thrown)", e->name, (unsigned long long)e->id.a, s->lift ? s->lift & 0x7f : -1, lift ? lift & 0x7f : -1);
+                        e->send_burst = 3;
+                    }
+                    s->lift = lift;
+                }
                 uint8_t ar[2];
                 void en_arm_read(uint64_t actor, uint8_t out[2]);   // coop_enemy_arm.c
                 en_arm_read(e->actor, ar);
@@ -1951,7 +1996,7 @@ void en_copy_phase0(Cpu *c) {
         // The owner's enemy began a flinch (a partial ragdoll, by its own player's blow or anything else): the copy's is
         // asked of its own ragdoll component, unless this game's player just struck it and it flinched here already.
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];

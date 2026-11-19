@@ -1962,7 +1962,7 @@ The audit's TimerBarrelBomb places (3.34 and 2.95 m) are the object follow-up be
   are the judged names' (6.1 item 1), so they are likely the same, but not seen; act_default leaves them off until a
   copy of each is judged (a test spawn would come without its placed gear).
 
-#### 6.x The Moblin family (written 2026-11-19 from 6.1's plateau run; its place in the order is the lead's)
+#### 6.2 The Moblin family (its follow-ups written 2026-11-19 from 6.1's plateau run; the work below them on 7fbd1970)
 
 1. **A Bokoblin a Moblin threw strikes a Link in the game that does not run the body.** Seen in 6.1's plateau run:
    A ran both Moblins and threw a Bokoblin each just before A's pause handed every enemy to B, mid-flight. In A the
@@ -1982,6 +1982,59 @@ The audit's TimerBarrelBomb places (3.34 and 2.95 m) are the object follow-up be
    is not read.
 3. The Moblins' phase findings at `plateau` were the run's tail, both Links 89 m below (6.1); judge them again on a
    run whose Links stay up.
+
+**What 6.2 read and changed (2026-11-19, on 7fbd1970; not built or run).**
+1. **The family** [read: the AI graphs through research R19's census and reader; the map's Banc placements]. Six
+   forms: Junior, Junior_LongSight, Junior_Lookout_Cliff and Middle share one graph set (`Moriblin.action.root`),
+   Senior and Dark another (`Moriblin_Senior.action.root`, their own interrupt sequence counting a guard interrupt and
+   `Moriblin.action.interruptguard`). The Bone forms are the Stal family (F30, F49), not this step's. Beyond the
+   Bokoblin line: the Moblin's own attacks, turn, lift, throw and interrupts (31 graph files), 21 node classes, two
+   acting outward: ExecuteMoriblinDownSwingAttackEnd (waits on a clip, nothing outward) and a game-balance call
+   already denied. No new arm node, emit by key or held emit. The lift is the Bokoblins' own lift module with the
+   Moblin's hand keys; the throw plays the throw clip and calls the lifter's throw at its event. Every Lifter node
+   class is denied on a copy. The level sensor swaps Moblins as it does Bokoblins: the plateau's flagged Senior
+   placement came as `Enemy_Moriblin_Dark` [read]; a Dark is placed once. facts/enemies.md 10.5, 13.2 and 15.
+2. **a. The thrown-body blow: found and fixed in the design.** The Liftable's thrown state arms the body's attack once,
+   at its start (main+0x1ba555c, attack type 0x17 in the SensorHit's body slot: the "type 1 level 3" of the contact
+   lines), and only that state's own end takes it off (main+0x1ba5718 in its leave) [read]. Its update marks it done
+   on a contact of the body's physics [read; that this is the landing is inferred]. The arm goes through the slot
+   writer, not main+0x1bf20cc, so the arming record never sees it: "armed in neither game" in 6.1's plateau run.
+   A copy whose game threw the body before a hand-over stays in the thrown state [guess: its interrupt graph left
+   the thrown interrupt with its new owner's word, and the rigid-body mode with it, so no landing is found], armed.
+   The fix: the owner now states its Liftable's state (STATE's `lift`, a padding byte, so the message keeps its
+   size), and a copy found in the thrown state while its owner's is not has its thrown attack ended once by the game's
+   own main+0x1ba5718, the call the state's end makes (`coop_enemy_copy.c lift_let_go`). A copy never starts the
+   thrown state by itself (the lifter's throw is refused under a copy's action and not replayed). Every Liftable state
+   change of an owned enemy is now logged, beside the copies'.
+   **b. The let-go's consumer: partly read.** The lifter's release block (mode, throw type, vector) is copied into the
+   held body's Liftable by the start of the state that follows a bound one, in the body's own calc (main+0x1ce015c)
+   [read]; what ends a bound state on a fall request is still not read, so `lift_let_go` stays unconfirmed until a
+   run logs a copy's lifter asked to let fall and its held copy's Liftable leaving the bound state.
+   **c. The phase findings:** the last plateau record (B's Link fell 22 m at world 56 s, NOT JUDGED) has the Moblins'
+   phase p95 at 0.018 to 0.054 s and no thrown-body blow; it cannot settle them. The new run judges them.
+3. **The run: `step6_run.ps1 -Place moblin`.** A Moblin camp at -445 127 1120 (E-6): one `Enemy_Moriblin_Middle`
+   (unflagged, sword and shield) with seven `Enemy_Bokoblin_Middle` 6 to 16 m south, every placement at y 127.2 to
+   127.4 [guess: flat], no other enemy within 80 m. The place always runs `-Layered` with the Moblin prefixes (Junior,
+   Middle, Senior, Dark; no Bone) and counts the findings of both the Moblins and the Bokoblin line. Besides 6.1's
+   cases it lists the lifts and throws each game made (the owned Liftable lines), the copies' Liftable states, the
+   copies whose thrown attack was ended and the lifters asked to let fall; a run where no Liftable reached the thrown
+   state is NOT JUDGED on the throw, since a throw is the Moblin's AI's choice. A thrown body's blow on a Link in a
+   game that does not run it names the thrower and fails the run.
+
+**Run plan (the lead's).** One rebuild (no hook-list change). Then
+`powershell -ExecutionPolicy Bypass -File tools\coop\step6_run.ps1 -Place moblin` (about 2.8 minutes). Pass: every
+case's lines, a copy of `Enemy_Moriblin_Middle` the checker judged, 0 refused requests, no FATAL, the audit clean and
+0 counted checker findings (thrown-body blows among them), no Link fallen. The throw is NOT JUDGED when the Moblin
+threw nothing; the Senior and the Dark need a Moblin plateau entry (follow-up below). Then the Moblin names go into `act_default` and their replays out, as step 5 did.
+
+**6.2's follow-ups.**
+- The lift and throw themselves are not synced (item 2 above): R20's recipe (lift at once main+0x1ba75d0, throw
+  main+0x1ba796c with the owner's vector) remains the starting point; with it, a copy would be thrown in its own game
+  and arm its own thrown attack, and the fix above would then leave it (its owner states 6).
+- What ends a bound state on a fall request (the let-go), and which Liftable state the second arming class (vtable
+  main+0x368f210) is.
+- `step6_run.ps1 -Place plateau` judges the Senior and the Dark only with the Moblin prefixes; the script's plateau
+  place carries the Bokoblin family. A plateau entry for the Moblin family (a put away from the spine's drops) is open.
 
 **6.1 done (2026-11-19, main 176f103d).** At the defaults (7f832d59: eight Bokoblin names in `act_default`, their
 replays gated off) the lead's runs: `west` PASS, the camp `step4a_run.ps1` PASS (the dome NOT JUDGED), `tower` and

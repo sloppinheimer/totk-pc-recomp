@@ -112,8 +112,10 @@ Each frame the owner reads its enemy (`coop_enemy_copy.c en_copy_phase0`, pass 1
 the latest per enemy): place, rotation, velocity, life, death word, the animation slots (command hash, rate, the
 blend clocks), what each equipment slot holds, what is fused to it, whether it is drawn or put away and shown, the
 ragdoll state, the model's hidden mask and looks, the brain verb and target player, the battle-info words, the swift
-attack bit, the character controller's move state and velocity, the attack layer bytes, the magic weather type, two AI
-memory bools. It is sent every frame while a player is within 40 m or the enemy moved, for 3 frames after a change,
+attack bit, the character controller's move state and velocity, the Liftable's state (`lift`, 0x80 | [comps+0x300]
++0x34 when its +0x30 bit 0 is set, 0x80 | 0 when not, 0 with no Liftable; PLAN.md step 6.2), the attack layer bytes, the
+magic weather type, two AI memory bools. A Liftable state change is logged (`coop: en: lift: <name> <id> (run here)`),
+so a run shows every lift and throw in the game that made it. It is sent every frame while a player is within 40 m or the enemy moved, for 3 frames after a change,
 else once a second. A jump of over 1.5 m in a frame counts as a teleport and is not smoothed.
 
 The target is kept from flickering (`en_copy_phase0`, B.22): a change from one player to another less than 3 s after
@@ -155,7 +157,19 @@ Before each calc, `en_copy_precalc`:
   kept the held enemy's copy in its hand against its owner's states (PLAN.md step 6.1's plateau run). What consumes
   that request is not read (research enemy/gaps/R20-lifter-state 6.2); the line `coop: en: lift:` gives the phase,
   reference and release mode before and after, and a copy's Liftable state (+0x34: 2 to 4 bound, 6 thrown) at each
-  change.
+  change. Read since (PLAN.md step 6.2): the release block of the lifter (+0x168 to +0x1b0: mode +0x174, throw type
+  +0x178, vector +0x1a0) is copied into the held body's Liftable (+0x120 to +0x168; mode +0x12c, throw kind +0x130) by
+  the start of the Liftable state that follows a bound one (main+0x1ce015c), in the held body's own calc; what ends the
+  bound state on a fall request is still not read.
+- **A thrown copy's attack** (`lift_let_go`, PLAN.md step 6.2). A copy whose Liftable is in the thrown state (6) while
+  its owner states a Liftable that is not (`show_lift`, from STATE's `lift`, taken only as 0x80 | 0 to 15) has its
+  thrown attack ended once, by the game's own main+0x1ba5718(liftable), the call the thrown state's end makes. The
+  thrown state arms that attack once at its start (attack type 0x17 in the body slot of the SensorHit, main+0x1ba555c)
+  and only its end takes it off; its update marks it done when the body's physics reports a contact (that this is the
+  landing is inferred). A copy's game threw the
+  body before a hand-over, its new owner's was never thrown, and the copy never found its landing: it struck that
+  game's Link seconds after it lay still (step 6.1's plateau run). The state is left to the game; `coop: en: lift:`
+  gives the owner's state, the throw kind and the +0x114 gate.
 - **Life and death.** `coop_enemy_hit.c en_hit_precalc` (below).
 - **Equipment.** Every 16 frames phase 0 compares what the copy holds with what the owner's enemy holds. After three
   differing looks (at the first within 2 s of the owner's game saying its enemy picked up a weapon, ENM_PICK: in the

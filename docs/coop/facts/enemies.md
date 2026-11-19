@@ -980,6 +980,29 @@ state. **read**; **measured** 2026-11-15/17.
   +0x1a0..+0x1a8 the throw vector. Liftable [comps+0x300]: state +0x34 (2, 3, 4 bound; 6 thrown), the lifter's reference
   +0xc0 (writer not found), the last thrown velocity +0x16c, a physics constraint +0x188. **read** (research
   enemy/gaps/R20-lifter)
+- The release reaches the held body through the Liftable's own states (**read**, the lifted code of 1.4.3 and Ghidra,
+  2026-11-19, PLAN.md step 6.2). The Liftable runs a state object ([liftable+0x40], the next at +0x48): the change
+  main+0x1ba1bb0 calls the old state's leave (vtable +0x48) and the new one's start (+0x38); each frame its update
+  (+0x40). The base start (main+0x1ce015c), when the state before was 3 (bound) or 9 (+0x38 of the Liftable),
+  resolves the lifter through +0xc0 and copies its release block (+0x168 to +0x1b0) into the Liftable (+0x120 to
+  +0x168): the release mode to +0x12c, the throw type to +0x130 (the throw kind: main+0x1ba53d8 computes the thrown velocity
+  into +0x16c, for kind 1 aimed at the vector through main+0x1cf4cec, for kind 2 from the velocity the release stored
+  at +0x120, for 0 none), the vector to +0x158.
+  What ends a bound state when the lifter asks for a fall (mode 4) is **open**.
+- **The thrown attack.** The state class with vtable main+0x368f108 (its start main+0x1cdf8d0, update main+0x1cdfac4,
+  leave main+0x1ce00dc; inferred to be state 6, thrown: QueryLiftableIsThrown's test main+0x1ba1f48 calls its neighbour
+  main+0x1ce014c, which reads the sub-phase +0x28 this update uses) arms the body's attack once at its start: when the
+  throw kind +0x130 is set and +0x114 is 0, main+0x1ba555c writes attack type 0x17 into the body slot ([SensorHit
+  +0x70]) with the slot writer main+0x1bf327c, not through main+0x1bf20cc (type 1; its level from the Liftable's
+  parameter, or 1 to 3 from the power; its power from the parameter, or from the actor's attack data when that is
+  negative): "type 1 level 3" in the contact lines,
+  and not in the arming record, which hooks main+0x1bf20cc. Nothing re-arms it each frame; it holds until the leave,
+  which with +0x130 set calls main+0x1ba5718 (same gates), which sets the slot's +0x18c to 0 (main+0x2833dc with type
+  0x17). The update sets the state's bit +0x14 bit 0 when the body's physics reports a contact
+  ([physics+0x148], one whose type & 0x3f is 7, with a force above 0), when its physics word +0x68 has bit 22, or on a
+  parameter test (main+0x1aae0cc, main+0x4f8d78, main+0x1ba0f34); that this bit ends the state (a landing) is inferred,
+  its reader is not read. A second state class (vtable main+0x368f210, its
+  start main+0x1ce08e4) arms the same attack at its start; which state it is is **open**. **read**
 - 68 enemies have a Lifter, 56 a Liftable. Ultrahand cannot grab enemies (no accepting receiver; Talus arms and rock
   bullets accept Recall only). **read** (research enemy/gaps/R3, G4)
 
@@ -1125,8 +1148,14 @@ placements without it came as their placed names (Junior, Guard_Junior, Middle, 
 it as `Enemy_Bokoblin_Dark`: a placed Junior (hash 0x01e285ef56523487, the camp's Dark) and a placed Middle
 (0x9a2ccaab3c85947a, the camp 370 m west). **read**, data: the Banc placements of the extracted RomFS (every
 `Enemy_Bokoblin*`, Static and Dynamic files; the table is `build/re/enemy/data/bokoblin_places2.tsv`) against the
-names the camp runs logged under the same keys (build/play6, the step 4a and gate runs), 2026-11-18. What a flagged
-placement of another name becomes in that save is **open** (likely a Dark too, from those two).
+names the camp runs logged under the same keys (build/play6, the step 4a and gate runs), 2026-11-18. The Moblins
+follow the same rule: at the I-3 camp (3001 387 -1225) the two `Enemy_Moriblin_Senior` placements without the flag
+(0x9a34899f1d0b5bd9, 0xc7138936ce335310) came as Seniors and the flagged one (0xca10fa60c407fb46) as
+`Enemy_Moriblin_Dark` **read** (the Banc placements against PLAN.md step 6.1's plateau logs, 2026-11-19). Of the
+Moblins' 213 placements in `Banc/MainField` (51 Junior, 4 Junior_LongSight, 7
+Junior_Lookout_Cliff, 80 Middle, 70 Senior, 1 Dark), 77 carry the flag; `Enemy_Moriblin_Dark` is placed once, on the Hyrule Castle
+island (-377 345 -983), so a Dark is mostly a flagged placement's swap **read** (placements). What a flagged placement
+becomes in another save is **open**.
 
 ### 13.3 Run-time spawns
 
@@ -1259,6 +1288,28 @@ which no graph runner was entered.
     each such path has one content in every pack that carries it (hashed).
   - So the forms of the line differ by parameters, animation set, what they hold (a helmet in slot 7 for the Armor
     forms; bow and horn for the Guards) and their placement's Role, not by any node.
+- The Moblins' graphs (**read**, the same data and reader, 2026-11-19, PLAN.md step 6.2):
+  - Six forms (F16, F50; the Bone forms are the Stal family, F30, F49): Junior, Junior_LongSight, Junior_Lookout_Cliff
+    and Middle have one graph set (330 files, Main root `Moriblin.action.root`); Senior and Dark have it with
+    `Moriblin_Senior.action.root`, their own interrupt sequence `Moriblin_Senior.interruptseq.root` and
+    `Moriblin.action.interruptguard` for `EnemyCommon.interruptseq.root` and `Bokoblin.action.interruptguard`.
+  - 31 graph files are not the Bokoblin line's: the Moblin's attacks (basic, charge, thrust, large, jump, move, back
+    step, horn), turn, lift, throw, its interrupts (guard, just-guard repelled, gust, small damage) and the land-battle
+    sequences (counted against Bokoblin Junior's and Dark's sets). Their node classes new to the line: 21, of which two act outward: ExecuteMoriblinDownSwingAttackEnd
+    (its calc main+0x2383ce0 only waits on a clip query and answers running or done) and
+    OneShotGameBalanceStartNewAttackIntervalWithoutCheckActive (in the deny table, category 9). No new arm node, no
+    emit by key, no held emit; ExecuteEquipmentUserWeaponHitGroundShockwave (a node-made shockwave) is in both
+    families and not denied.
+  - The lift is the Bokoblins' `Bokoblin.action.lift` module (the setup on a target, lifting, lifted, the fall or
+    cancel at its leave) with the Moblin's hand keys (`Pickup_L`/`Throw_L`, `Pickup_R`/`Throw_R`); the throw is
+    `ExecuteASLifterASPlayAndThrowByCurrentKey` (the throw clip, then OneShotLifterThrowObjectByKey at its trigger
+    event, aimed at the target's place plus its ground velocity). Every Lifter node class in the Moblins' graphs (the
+    setups, lifting, lifted, the fall and cancels, the throw, the extinguish, OneshotImmidiateLift,
+    ExecuteDACRequestLiftActor) and OneShotLiftableRequestFallToLifter is in the deny table (category 5;
+    OneShotLifterRequestDeathLiftedActor 3), so a copy never lifts, throws or lets fall by its own action.
+  - A thrown Bokoblin has `EnemyCommon.actioon.interruptthrown` (rigid-body mode on at its start, off at its leave, a
+    clip) and `EnemyCommon.action.interruptthrowntoonground` (the smash module, a ragdoll landing); that the first runs
+    in flight and the second at the landing is inferred from their names.
 
 ## 16. The player as the enemy's victim
 
