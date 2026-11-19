@@ -14,7 +14,8 @@
 #   list (coop_net_players) from its first state, sent once its game is in the world, so each line comes when the
 #   other game has loaded its save
 #   A: coop: test: travel: this Link put at 279.0 1582.0 915.0
-#   A: coop: notices: this Link moved 640 m in a tick to ...: travel point Dungeon060
+#   A: coop: notices: this Link is not in a shrine (...)
+#   A: coop: notices: this Link moved 640 m in a tick to ... (in a shrine: 0): travel point Dungeon060
 #   B: coop: notice: A travelled to Ukouh Shrine
 #   A, about 5 s after B is closed: coop: notice: B left
 #   each: coop: test: notice <n> (<text>) saved as ...\notice-<n>.png: the line near the top of the frame

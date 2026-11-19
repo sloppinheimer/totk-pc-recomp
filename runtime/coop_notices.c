@@ -613,7 +613,8 @@ static void places_thread(void *arg) { (void)arg, places_up(); }
 // ([main+0x3add238] +0x1e8), takes scene component 6 ([scene+0x58] +0x30) as its type, and says 1 when that object's
 // +0xecf8 and the +0xecf8 object's +0x150 are both set. QueryBancGetCurrentSmallDungeonName (main+0x25e1620) asks the
 // same before it gives a name. It also says 0 with no scene or component 6, which a load may have, so those are
-// "not known" here and the last answer stands.
+// "not known" here and the last answer stands; and 0 when called off the thread at [main+0x3add238]+0x428 while that
+// object's +0x468 bit 5 is set.
 #define IN_SMALL_DUNGEON 0x4cb1a0
 static int in_small_dungeon(Cpu *c) {
     uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + COOP_SCENE_SLOT), scene = module ? coop_rd_ptr(module + 0x1e8) : 0;
@@ -668,7 +669,12 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
         in = cand;
         if (was < 0) {   // the first answer since the save loaded: where this Link is, not a change
             snprintf(inside, sizeof inside, "%s", in ? "*" : "");
-            rt_log("coop: notices: this Link is %s a shrine", in ? "in" : "not in");
+            // (main+0x4cb1a0 says 0 off the scene's own thread while this bit is set: the first thing to look at if
+            // a shrine entry is never seen)
+            uint8_t flags = 0;
+            uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + COOP_SCENE_SLOT);
+            if (module) coop_rd(module + 0x468, &flags, 1);
+            rt_log("coop: notices: this Link is %s a shrine ([main+0x3add238]+0x468 bit 5: %d)", in ? "in" : "not in", flags >> 5 & 1);
         } else if (in) {
             // the shrine it stood at before the elevator: before the jump in, if that jump is still settling
             places_up();
@@ -692,7 +698,7 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
         const Place *at = nearest(p, 1, TRAVEL_POINT_M), *nr = at ? NULL : nearest(p, 0, TRAVEL_NEAR_M);
         const Place *shrine_by = at ? NULL : nearest_shrine(from_p, SHRINE_ENTRY_M);
         // perhaps an elevator ride down whose shrine does not count yet, or a travel out whose "none loaded" does not
-        if (((in != 1 && shrine_by) || (in == 1 && cand == 0)) && !waited) {
+        if (((in != 1 && (shrine_by || cand == 1)) || (in == 1 && cand == 0)) && !waited) {
             waited = 1, settle_us = now + SHRINE_WAIT_US;
             return;
         }
