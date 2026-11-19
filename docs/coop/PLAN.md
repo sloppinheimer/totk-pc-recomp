@@ -2163,6 +2163,87 @@ PASS, and `west` still PASS. No FATAL in any. The rest of the Bokoblin line (Mid
 Guard_Junior_Cliff, Senior, Armor_Senior) runs its own actions by default with its replays out; the forms no
 placement reaches stay off until a copy is judged. Next family: the Moblins (follow-up 1 above first).
 
+### Survey (2026-11-19): every overworld family as the sync is today
+
+Converting the families one by one, blind, is too slow for some 30 of them. The tester agreed to survey them first:
+one short scripted two-game fight per family at the defaults, judged by the existing reports, then fix only what
+fails, the commonest failure first. Built, not run yet.
+
+- **The run:** `tools/coop/survey.ps1` (`-Family <f>` one family, `-Plan` the list and the time only, `-Rejudge` the
+  kept records again). Per family it calls `step6_run.ps1` with the family's puts (its new `-PutA`, `-PutB`,
+  `-Names`, `-Counted`, `-Keep` and `-Rejudge`; its six places run as before) and `survey_a.txt` / `survey_b.txt`:
+  - an Earthwake each on the camp save's start spot, as step 6's runs do;
+  - both Links put by the group, B 21 s, A 26 s;
+  - one pause each (A at 37 s, B at its 40 s): whichever game claimed the enemies, one of the two has them;
+  - B walks in at its 44 s for 1.2 s;
+  - both swing at whatever stands in front (A from 50 s, B from 46 s).
+- **Defaults:** no `TOTK_COOP_EN_*` set (any in the shell is removed), so the Bokoblin line runs on the layer and
+  every other family on its replays. About 3 minutes a family, 28 families, about 84 minutes in all.
+- **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
+  `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
+  FATAL.
+- **What counts:** a finding counts when it names one of the family's names. A run that did not exercise the family
+  is NOT JUDGED, with the reason: a put that gave up or fell, no judged copy of the family, no pause judged, an
+  Earthwake broken off. A fault of the sync is a FAIL, wherever it is.
+- **The places [read: the map's Banc files of the extracted RomFS, surface tiles and sky islands]:**
+  - Only placements without `IsLevelSensorTarget`, and none whose Presence needs a flag set. A Presence with
+    `IsNegation` true ("until a quest is done") is taken as present [guess: the camp save's flags are not read].
+  - A is put 4 m from the named placement (6 to 15 m for the big ones), on its -z side unless an object stands there.
+    B is put 4 m farther and 4 m aside.
+  - Each put's height is 1 m above the median height of the objects placed within 8 m, or above the enemy's own
+    placement where none are [guess: no ground height is read; a fall shows as the run's FELL].
+  - B's walk heads at the group only where B is on its -z side [guess: a put leaves the Link facing +z].
+  - The camp save is morning (tod about 25400 s), so night forms are taken from their AllDay placements.
+  - The selection scripts and their output are in the session notes (`survey-scripts`), not in the repository.
+
+| Family | Place | Judged | Note |
+|---|---|---|---|
+| Bokoblin | `west` camp, -447 132 622 | the Middle, the line's names | step 6.1's place; on the layer |
+| Bokoblin_Boss | F-7 567 200 2396 | a Boss_Middle | four Middles and an Armor_Middle by it |
+| Bokoblin_Bone | F-2 740 285 -2395 | three Bone_Junior_AllDay | the Lost Woods [its fog unread] |
+| Moriblin | `moblin` camp, -445 127 1120 | the Middle | 6.2's place, here on its replays |
+| Moriblin_Bone | F-2 208 282 -2273 | two Moriblin_Bone_Junior_AllDay | the Lost Woods |
+| Lizalfos | I-6 3803 433 1675 | Middle, Guard_Middle, Ice | |
+| Horablin | H-6 2232 144 1524 | two Juniors | hanging; no ground placed near |
+| Lynel | D-4 -1554 215 -139 | a Junior | |
+| Giant (Hinox) | E-3 -742 187 -1263 | a Junior | |
+| Golem (Talus) | J-2 4063 256 -2973 | a Junior | its arms and weak points listed, not counted |
+| Golem_Fort | `cliff`, -110 145 798 | Golem_Fort_A | woke and was judged in 6.1 |
+| Golem_Little (Pebblit) | B-3 -3643 292 -1121 | four | |
+| Sandworm (Molduga) | A-7 -4797 133 2800 | one, on a rail | desert heat by day |
+| LikeLike | E-4 -447 140 -1077 | two Electric | |
+| Zombie (Gibdo) | C-8 -2993 114 3030 | three Juniors | |
+| Zombie_Boss | A-8 -4783 135 3325 | two | desert heat by day |
+| Octarock | H-5 2908 193 645 | two Forest | |
+| Chuchu | F-7 784 155 2566 | four Electric_Junior | |
+| Keese | F-7 934 142 2658 | eight AllDay | |
+| Wizzrobe | D-4 -1558 128 -529 | an Electric | |
+| Assassin (Yiga) | E-6 -986 191 1532 | three Juniors | |
+| Treant (Evermean) | H-7 2368 335 2664 | three Dummies | |
+| Toby (Aerocuda) | H-6 2738 224 1193 | one | |
+| Zonau_Robot | G-7 1984 299 2502 | two Middles | |
+| Zonau_Golem | Great Sky Island 816 1670 1456 | two Juniors | |
+| Zonau_BlockMaster | a sky island over D-6, -1344 907 1548 | a Middle | |
+| CaveMaster (Bubbulfrog) | I-4 3045 338 -742 | one | one of nine surface placements with no cave around |
+| Drake (Gleeok) | D-6 -1150 152 1263 | an Electric | |
+
+Left out of this pass:
+
+- **No reachable placement:**
+  - `Lizalfos_Bone`: none on the surface or the sky islands.
+  - `Giant_Bone`: its six surface placements are not AllDay forms, so likely night-only [inferred from the names].
+    The AllDay ones are in caves and the Depths.
+  - `Mogurudo` (Frox): Depths only. The Molduga is `Sandworm`.
+  - `Kohga`, `Assassin_Senior`: bosses, Depths only.
+- **Not judged by this script:**
+  - `Keese_Swarm`: all 37 surface placements fly a rail, and where the swarm goes along it is not read.
+  - `Dragon_*`: the four dragons are not fought.
+- **Out of the first pass by the brief:** the bosses (DungeonBoss*, MiddleBoss*, Ganondorf, PhantomGanon) and enemy
+  parts (arms, heads, weak points, bullets).
+- **Only one form per place:** the other forms of a stem wait for its family's own step, as step 6.1 did for the
+  Bokoblin line. These include the Fire and Electric Lizalfos, the Chuchus but the Electric, the Golem's Fire and
+  Ice, and the Wizzrobes' Fire and Ice.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

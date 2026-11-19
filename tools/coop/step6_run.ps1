@@ -83,12 +83,35 @@
 # the flag), Guard_Junior_Ambush (one placement, 900 m off, alone), Armor_Junior (two, 1400 m off), Guard_Middle_Cliff,
 # _Ambush and Armor_Middle (a camp at -717 166 1008 with a Boss_Middle). PLAN step 6 has the question.
 # The logs, audits, the checker's report and the pictures are kept in build\step6\<place>.
-param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered, [switch]$Moblin)
+# A place of another script (tools\coop\survey.ps1, PLAN.md "Survey"): -PutA and -PutB (x,y,z each) put the Links
+# there instead of at -Place; -Names (comma-separated) are the names that must have a judged copy, -Label names the
+# place in the output, -Keep is the folder the records go to (default build\step6\<label>), -Counted (comma-separated
+# name prefixes) the names whose checker findings count (default the Bokoblin line's, as below), -ScriptA, -ScriptB,
+# -ShotsA and -ShotsB the scripts and pictures. A name the layer does not run (not act_default's, nor let in by
+# -Layered) runs on its replays and tells no first action, so no layer line is asked of it. -Rejudge runs nothing:
+# it judges the records already kept in -Keep (or build\step6\<place>) again, as a run would have.
+param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered, [switch]$Moblin,
+      [string]$PutA = '', [string]$PutB = '', [string]$Names = '', [string]$Label = '', [string]$Keep = '', [string]$Counted = '',
+      [string]$ScriptA = 'tools\coop\step6_a.txt', [string]$ScriptB = 'tools\coop\step6_b.txt',
+      [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w39-44:0.25', [switch]$Rejudge)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $py = Join-Path $root '.venv\Scripts\python.exe'
 $aDir = Join-Path $root 'build\v143'; $bPath = Join-Path $root $BDir
+if ($PutA -and -not ($PutB -and $Label -and $Names)) { throw "-PutA needs -PutB, -Label and -Names" }
+$where_ = if ($PutA) { $Label } else { $Place }
+$keepRel = if ($Keep) { $Keep } else { "build\step6\$where_" }
+if ($Rejudge) {
+    # (the kept records staged as two games' folders, as check.py and the rest read them)
+    $stage = Join-Path $root "$keepRel\_judge"
+    foreach ($g in 'A', 'B') {
+        $to = Join-Path $stage "$g\logs"
+        New-Item -ItemType Directory -Force $to | Out-Null
+        foreach ($f in 'totk.log', 'audit.jsonl', 'check.jsonl') { Copy-Item (Join-Path $root "$keepRel\$g\$f") $to -ErrorAction SilentlyContinue }
+    }
+    $aDir = Join-Path $stage 'A'; $bPath = Join-Path $stage 'B'
+}
 $logs = @{ A = (Join-Path $aDir 'logs\totk.log'); B = (Join-Path $bPath 'logs\totk.log') }
 
 # Per place: each Link's put (x,y,z; identity rotation), the names new to the layer it must judge, and one enemy whose
@@ -101,7 +124,7 @@ $places = @{
     seniors = @{ a = '3203.2,84.1,-3485.3'; b = '3198.3,84.1,-3484.6'; names = @('Enemy_Bokoblin_Armor_Senior'); key = '7acb7121e1b12804'; mnames = @('Enemy_Moriblin_Senior'); mopt = @('Enemy_Moriblin_Dark'); mkey = 'eccf86800ead7a96'; moblin = 1 }   # (between the Armor_Senior and peccf86800ead7a96; between it and pc2bd1ba18abde857)
     moblin  = @{ a = '-442.5,128.3,1125.3'; b = '-448.1,128.3,1125.1'; names = @('Enemy_Bokoblin_Middle'); key = '965c2117291356fd'; mnames = @('Enemy_Moriblin_Middle'); mkey = 'e2251e4b7545f750'; moblin = 1 }   # (between the Moblin and pd2d79ec4b28bb852; between it and p7a61e28b95b3443a)
 }
-$pl = $places[$Place]
+$pl = if ($PutA) { @{ a = $PutA; b = $PutB; names = @($Names -split ',' | Where-Object { $_ }); key = '' } } else { $places[$Place] }
 # The Bokoblin line (with -Layered, TOTK_COOP_EN_ACT_FAMILY; else the names whose checker findings count): act_default's
 # names and the line's other forms (F05 whole; F01's Cliff, Ambush and Armor forms; F10's Senior and Armor forms). Prefixes: Guard_Junior
 # also takes its Cliff, Ambush, Golem_Fort and TreeHouseTop forms, Armor_ the four Armor names, Guard_Middle its
@@ -117,27 +140,30 @@ $defaults = 'Enemy_Bokoblin_(Junior|Guard_Junior|Dark|Middle|Guard_Middle|Guard_
 # (249 characters and 11 prefixes: the runtime reads 255 and 16)
 if ($pl.moblin) { $Moblin = $true }
 if ($Moblin) {
-    if (-not $pl.mnames) { throw "no Moblin at '$Place' (-Moblin takes moblin, seniors, west or plateau)" }
+    if (-not $pl.mnames) { throw "no Moblin at '$where_' (-Moblin takes moblin, seniors, west or plateau)" }
     $Layered = $true
     $family = "Enemy_Moriblin_Junior,Enemy_Moriblin_Middle,Enemy_Moriblin_Senior,Enemy_Moriblin_Dark,$family"
     $pl.names = $pl.mnames; $pl.key = $pl.mkey
 }
-$counted = $family
-$both = if ($Layered) { "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all;TOTK_COOP_EN_LOG_KEY=$($pl.key)" } else { 'TOTK_COOP_ELEM=1' }
+$counted = if ($Counted) { $Counted } else { $family }
+$logKey = if ($pl.key) { ";TOTK_COOP_EN_LOG_KEY=$($pl.key)" } else { '' }
+$both = if ($Layered) { "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_COOP_EN_ACT_VERBS=all$logKey" } else { 'TOTK_COOP_ELEM=1' }
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=26,$($pl.a)"   # (step6_a.txt's 26 s, after its Earthwake at 20 s)
 $envB = "$both;TOTK_COOP_TEST_TRAVEL=21,$($pl.b)"   # (step6_b.txt's 21 s: B's clock runs 3 to 6 s behind A's)
-foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
 # Pictures, 480x270, one a world second from 5 s to 85 s in each game (runtime/boot.c series_shot), and four a second
 # about the Earthwakes and each pause: whether the puts landed, and what each game shows of the fight
-$shots = "build\step6\$Place\shots"
-Remove-Item -Recurse -Force (Join-Path $root $shots) -ErrorAction SilentlyContinue
-powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
-    -ScriptA 'tools\coop\step6_a.txt' -ScriptB 'tools\coop\step6_b.txt' -EnvA $envA -EnvB $envB -BDir $BDir `
-    -ShotsA 'w5-85:1,w13-24:0.25,w36-41:0.25' -ShotsB 'w5-85:1,w7-15:0.25,w26-31:0.25,w39-44:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
+$shots = "$keepRel\shots"
+if (-not $Rejudge) {
+    foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
+    Remove-Item -Recurse -Force (Join-Path $root $shots) -ErrorAction SilentlyContinue
+    powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
+        -ScriptA $ScriptA -ScriptB $ScriptB -EnvA $envA -EnvB $envB -BDir $BDir `
+        -ShotsA $ShotsA -ShotsB $ShotsB -ShotsDir $shots -ShotsSmall | Out-Null
+}
 
 function Lines($g, $pat) { if (Test-Path $logs[$g]) { @(Select-String -Path $logs[$g] -Pattern $pat) } else { @() } }
 $ok = $true
-"step 6 run at '$Place' (new names: $($pl.names -join ', '))"
+"step 6 run at '$where_' (new names: $($pl.names -join ', '))"
 # The cases, as step4a_run.ps1 judges its own: A: or B: says whose log, a regex
 $cases = @(
     @{n = 'both Links put at the place'; want = @('A:test: travel: this Link put at', 'A:test: travel: this Link is there', 'B:test: travel: this Link put at', 'B:test: travel: this Link is there')},
@@ -193,6 +219,8 @@ foreach ($t in $told) {
     elseif (($nm -match "^$defaults$") -eq $kept) { $ok = $false; "  WRONG the replays of $nm read '$($t.Matches[0].Groups[3].Value)': $($t.Line.Trim())" }
 }
 foreach ($nm in $pl.names) {
+    $onLayer = ($nm -match "^$defaults$") -or ($Layered -and @($family -split ',' | Where-Object { $nm.StartsWith($_) }).Count)
+    if (-not $onLayer) { "  ($nm runs on its replays: no layer line asked of it)"; continue }
     if (-not ($told | Where-Object { $_.Matches[0].Groups[1].Value -eq $nm })) { $ok = $false; "  MISSING the layer for ${nm}: no game told its first action" }
 }
 # (what a copy's action could not take or do, PLAN step 6: each line names where a copy's action may have stalled.
@@ -325,7 +353,8 @@ $frames = @(); $in = $false
 foreach ($l in $check) { if ($l -match '^Every frame') { $in = $true } elseif ($l -match '^\S') { $in = $false } elseif ($in) { $frames += $l } }
 $judged = @($frames | Select-String -Pattern '^  (Enemy_\S+) (p[0-9a-f]+) \(run by ([AB])\)')
 foreach ($nm in $pl.names) {
-    $j = @($judged | Where-Object { $_.Matches[0].Groups[1].Value -eq $nm })
+    # (a name ending in * stands for every name it begins: tools\coop\survey.ps1's "any copy of the family")
+    $j = @($judged | Where-Object { $v = $_.Matches[0].Groups[1].Value; if ($nm.EndsWith('*')) { $v.StartsWith($nm.TrimEnd('*')) } else { $v -eq $nm } })
     if (-not $j) { $ok = $false; "  MISSING a judged copy of ${nm}: the checker compared none against its owner"; continue }
     $by = ($j | ForEach-Object { "$($_.Matches[0].Groups[2].Value) run by $($_.Matches[0].Groups[3].Value)" }) -join '; '
     "  ok   judged copies of ${nm}: $by"
@@ -337,7 +366,7 @@ foreach ($nm in @($pl.mopt | Where-Object { $_ })) {
     "  judged copies of $nm (not required: the place's flagged placement): $(if ($j) { ($j | ForEach-Object { "$($_.Matches[0].Groups[2].Value) run by $($_.Matches[0].Groups[3].Value)" }) -join '; ' } else { 'none' })"
 }
 # (the checker's lines that name a new name, apart from the rest: a finding on another name is its replays')
-$newpat = ($pl.names | ForEach-Object { [regex]::Escape($_) + ' ' }) -join '|'
+$newpat = ($pl.names | ForEach-Object { if ($_.EndsWith('*')) { [regex]::Escape($_.TrimEnd('*')) + '\S* ' } else { [regex]::Escape($_) + ' ' } }) -join '|'
 $named = @($check | Where-Object { $_ -match $newpat })
 "  the checker's lines naming the new names: $($named.Count)"
 $named | ForEach-Object { "    $_" }
@@ -373,14 +402,16 @@ $fell = @($where | Where-Object { $_ -match '^  FELL ' })
 # (a Link that died: a respawn moves it far, which coop_notices.c logs. A case MISSING after it is that, not a sync fault)
 foreach ($g in 'A', 'B') { Lines $g 'notices: this Link moved \d+ m after its death' | Select-Object -First 1 | ForEach-Object { "  ${g}'s Link died: $($_.Line.Trim())" } }
 
-$keep = Join-Path $root "build\step6\$Place"
+$keep = Join-Path $root $keepRel
 foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
+    if ($Rejudge) { break }   # (the records came from there)
     $to = Join-Path $keep $g.k
     New-Item -ItemType Directory -Force $to | Out-Null
     Copy-Item (Join-Path $g.d 'logs\totk.log'), (Join-Path $g.d 'logs\audit.jsonl'), (Join-Path $g.d 'logs\check.jsonl') $to -ErrorAction SilentlyContinue
 }
+New-Item -ItemType Directory -Force $keep | Out-Null
 $audit | Set-Content (Join-Path $keep 'audit.txt'); $check | Set-Content (Join-Path $keep 'check.txt')
-"  kept in build\step6\$Place (audit.txt, check.txt, A, B, shots)"
+"  kept in $keepRel (audit.txt, check.txt, A, B, shots)"
 if ($fell) { "NOT JUDGED: a Link fell off the place (the findings above are listed, not judged)"; exit 2 }
 if (-not $ok) { "FAIL"; exit 1 }
 if ($unjudged) { "PASS on the rest; NOT JUDGED: $($unjudged -join '; ')"; exit 2 }

@@ -1,0 +1,198 @@
+# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
+# sync is today, judged by the reports step6_run.ps1 already runs (check.py for the enemies, sync_audit.py for the
+# Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
+# survey_a.txt and survey_b.txt: one Earthwake each on the camp save's start spot, both Links put by the group, one
+# pause each, B walking in, both swinging. About 3 minutes a family.
+#   powershell -ExecutionPolicy Bypass -File tools\coop\survey.ps1 [-Family Lizalfos] [-Plan] [-Rejudge] [-Seconds 145] [-BDir build\v143b]
+# -Family runs that one family (its line in the summary is replaced); -Plan prints the list and the planned time and
+# runs nothing; -Rejudge runs no game and judges each family's kept records again (step6_run.ps1 -Rejudge).
+# The settings of the enemy sync are left at their defaults: no TOTK_COOP_EN_* is set (any in this shell is removed
+# first), so the Bokoblin line runs on the action layer and every other family on its replays.
+# Each family's records (both logs, audits, check.jsonl, the reports, the pictures and step6_run.ps1's output as
+# run.txt) are kept in build\survey\<family>; one line per family goes to build\survey\summary.txt:
+#   family | place | verdict (PASS, FAIL or NOT JUDGED, and why) | counted findings by kind | other families' findings
+#   | refused calls | FATAL
+# A finding counts when it names one of the family's names (the entry's prefixes), as step6_run.ps1 counts the
+# Bokoblin line's; another family's finding at the place is that family's, listed in its run.txt. A run that did not
+# exercise the family (a put that gave up or fell, no judged copy of the family, no pause judged, an Earthwake broken
+# off) is NOT JUDGED, not FAIL: that says the place or the script missed, not the sync.
+#
+# The places: placements read from the map's Banc files (Banc/MainField, the surface tiles and the sky islands) of the
+# extracted 1.4.3 RomFS. Only placements without IsLevelSensorTarget (step6_run.ps1 says why), and none whose Presence
+# needs a flag set (a Presence with IsNegation true, "until a quest is done", is taken as present in the camp save
+# [guess: the camp save's flags are not read]). Each A put is 4 m from the named placement (6 to 15 m for the big
+# ones), on its -z side unless an object stands there; B's is 4 m farther and 4 m aside. Each put's height is 1 m above
+# the median height of the objects placed within 8 m of the spot, or above the enemy's own placement where none are
+# [guess: no ground height is read; a put that sinks or falls shows in the run's "FELL" line and its pictures]. The
+# camp save's hour is morning (its audit's tod about 25400 s, 7:03), so the night-only forms are left to their AllDay
+# placements. Desert places (Sandworm, Zombie_Boss) are hot by day: a Link without heat gear loses hearts there, and a
+# death shows in the run's "Link died" line. The selection scripts and their output are in the shared notes of the
+# sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
+param([string]$Family = '', [int]$Seconds = 145, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge)
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Set-Location $root
+
+# Each family: place (where, in words), the two puts (x,y,z), the names that must have a judged copy (a name ending
+# in * stands for every name it begins), and the prefixes whose findings count. "seen" says what a run has shown there.
+$families = @(
+    @{f = 'Bokoblin'; place = 'west camp -447 132 622 (E-5): Middle p965c2117291356fd, a Dark, six Juniors; a Moblin'; a = '-445.8,133.3,609.8'; b = '-450.6,133.5,610.6'; names = 'Enemy_Bokoblin_Middle'; counted = ''; seen = 'step6_run.ps1 west, passed in PLAN step 6.1'}
+    @{f = 'Bokoblin_Boss'; place = 'F-7 567 200 2396: Boss_Middle p918d1c899f92b6ec with four Middles and an Armor_Middle'; a = '565.6,201.3,2401.6'; b = '569.6,201.3,2405.6'; names = 'Enemy_Bokoblin_Boss_*'; counted = 'Enemy_Bokoblin_Boss_'}
+    @{f = 'Bokoblin_Bone'; place = 'F-2 740 285 -2395 (the Lost Woods): three Bone_Junior_AllDay (p611e5d4135541238) and a Moriblin_Bone'; a = '738.9,285.9,-2399.0'; b = '742.9,286.1,-2403.0'; names = 'Enemy_Bokoblin_Bone_*'; counted = 'Enemy_Bokoblin_Bone_'}
+    @{f = 'Moriblin'; place = 'moblin camp -445 127 1120 (E-6): Moriblin_Middle pe2251e4b7545f750 and seven Bokoblin_Middles'; a = '-442.5,128.3,1125.3'; b = '-448.1,128.3,1125.1'; names = 'Enemy_Moriblin_Middle'; counted = 'Enemy_Moriblin_Junior,Enemy_Moriblin_Middle,Enemy_Moriblin_Senior,Enemy_Moriblin_Dark'; seen = 'step6_run.ps1 moblin, layered (PLAN step 6.2); here at the defaults, on its replays'}
+    @{f = 'Moriblin_Bone'; place = 'F-2 208 282 -2273 (the Lost Woods): two Moriblin_Bone_Junior_AllDay (pf80db3508f00d769), three Bokoblin_Bone'; a = '206.9,282.4,-2277.2'; b = '210.9,282.2,-2281.2'; names = 'Enemy_Moriblin_Bone_*'; counted = 'Enemy_Moriblin_Bone_'}
+    @{f = 'Lizalfos'; place = 'I-6 3803 433 1675: Middle p6bcefb771e62ef3c, a Guard_Middle and an Ice'; a = '3801.9,434.7,1671.0'; b = '3805.9,433.3,1667.0'; names = 'Enemy_Lizalfos_*'; counted = 'Enemy_Lizalfos_'}
+    @{f = 'Horablin'; place = 'H-6 2232 144 1524: two Horablin_Junior (p5b0fd99a96917dff), hanging [no ground height near: put at their own height]'; a = '2230.5,144.9,1520.3'; b = '2234.5,144.9,1516.3'; names = 'Enemy_Horablin_*'; counted = 'Enemy_Horablin_'}
+    @{f = 'Lynel'; place = 'D-4 -1554 215 -139: Lynel_Junior pbba5089292f5b303, alone'; a = '-1555.1,215.6,-150.5'; b = '-1551.1,215.6,-154.5'; names = 'Enemy_Lynel_*'; counted = 'Enemy_Lynel_'}
+    @{f = 'Giant'; place = 'E-3 -742 187 -1263: Giant_Junior (Hinox) p9e17d1551063fd24, alone'; a = '-743.8,188.1,-1272.8'; b = '-739.8,188.1,-1276.8'; names = 'Enemy_Giant_*'; counted = 'Enemy_Giant_Junior,Enemy_Giant_Middle,Enemy_Giant_Senior'}
+    @{f = 'Golem'; place = 'J-2 4063 256 -2973: Golem_Junior (Talus) p4eacdd6cc5cfa8b0, alone'; a = '4061.2,256.8,-2982.9'; b = '4065.2,256.5,-2986.9'; names = 'Enemy_Golem_Junior'; counted = 'Enemy_Golem_Junior,Enemy_Golem_Middle,Enemy_Golem_Senior,Enemy_Golem_Fire,Enemy_Golem_Ice'}
+    @{f = 'Golem_Fort'; place = 'cliff lookouts -110 145 798 (E-5): Golem_Fort_A pc8344ccd6156d492 6 m from two Guard_Junior_Cliff'; a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = 'Enemy_Golem_Fort_A'; counted = 'Enemy_Golem_Fort_A'; seen = 'step6_run.ps1 cliff: the Golem woke and was judged (PLAN step 6.1)'}
+    @{f = 'Golem_Little'; place = 'B-3 -3643 292 -1121: four Golem_Little (Pebblit, p498e1ab6c1f9d2d0)'; a = '-3644.3,294.1,-1124.7'; b = '-3640.3,293.2,-1128.7'; names = 'Enemy_Golem_Little*'; counted = 'Enemy_Golem_Little'}
+    @{f = 'Sandworm'; place = 'A-7 -4797 133 2800 (desert): Sandworm (Molduga) p0a00113ed5e79610, on a rail'; a = '-4798.6,134.2,2786.4'; b = '-4794.6,134.2,2782.4'; names = 'Enemy_Sandworm'; counted = 'Enemy_Sandworm'}
+    @{f = 'LikeLike'; place = 'E-4 -447 140 -1077: two LikeLike_Electric (p460fb68af58028cd); a Wizzrobe_Electric_Senior within 60 m'; a = '-441.9,140.9,-1078.1'; b = '-437.9,140.9,-1074.1'; names = 'Enemy_LikeLike_*'; counted = 'Enemy_LikeLike_'}
+    @{f = 'Zombie'; place = 'C-8 -2993 114 3030: three Zombie_Junior (Gibdo, p5789aaa8e2a11f22); two Bokoblin_Senior and a Lizalfos_Senior within 60 m'; a = '-2994.4,115.4,3026.1'; b = '-2990.4,115.4,3022.1'; names = 'Enemy_Zombie_Junior*'; counted = 'Enemy_Zombie_Junior'}
+    @{f = 'Zombie_Boss'; place = 'A-8 -4783 135 3325 (desert): two Zombie_Boss_Junior (pbae891a19c1d90fc), present until SageOfGerudo is done'; a = '-4784.6,136.3,3320.3'; b = '-4780.6,136.3,3316.3'; names = 'Enemy_Zombie_Boss_*'; counted = 'Enemy_Zombie_Boss_'}
+    @{f = 'Octarock'; place = 'H-5 2908 193 645: two Octarock_Forest (p5433b06edcc97026)'; a = '2906.6,193.9,640.4'; b = '2910.6,193.9,636.4'; names = 'Enemy_Octarock*'; counted = 'Enemy_Octarock'}
+    @{f = 'Chuchu'; place = 'F-7 784 155 2566: four Chuchu_Electric_Junior (p722f0092780638c2)'; a = '782.5,155.4,2570.4'; b = '786.5,155.6,2574.4'; names = 'Enemy_Chuchu_*'; counted = 'Enemy_Chuchu_'}
+    @{f = 'Keese'; place = 'F-7 934 142 2658: eight Keese_AllDay (pb46509575b594f93); two Chuchu_Electric within 60 m'; a = '932.5,141.6,2654.0'; b = '936.5,141.5,2650.0'; names = 'Enemy_Keese*'; counted = 'Enemy_Keese'}
+    @{f = 'Wizzrobe'; place = 'D-4 -1558 128 -529: Wizzrobe_Electric p3efd5bbba8516f79, alone'; a = '-1559.4,126.8,-535.0'; b = '-1555.4,126.8,-539.0'; names = 'Enemy_Wizzrobe_*'; counted = 'Enemy_Wizzrobe_'}
+    @{f = 'Assassin'; place = 'E-6 -986 191 1532: three Assassin_Junior (Yiga, p1b3ed485eac248c3), no Presence'; a = '-987.6,191.5,1527.6'; b = '-983.6,193.3,1523.6'; names = 'Enemy_Assassin_*'; counted = 'Enemy_Assassin_'}
+    @{f = 'Treant'; place = 'H-7 2368 335 2664: Treant_D_Dummy pd8f591beb2b2e689 and two Treant_Broadleaf_Dummy (Evermeans); a Bokoblin_Senior'; a = '2366.5,335.8,2659.5'; b = '2370.5,335.8,2655.5'; names = 'Enemy_Treant_*'; counted = 'Enemy_Treant_'}
+    @{f = 'Toby'; place = 'H-6 2738 224 1193: Toby_Junior (Aerocuda) pcd315cc9ade95df8, alone'; a = '2736.7,225.0,1197.9'; b = '2740.7,225.0,1201.9'; names = 'Enemy_Toby_*'; counted = 'Enemy_Toby_'}
+    @{f = 'Zonau_Robot'; place = 'G-7 1984 299 2502: two Zonau_Robot_Middle (constructs, p90760799d59e1297)'; a = '1982.0,300.1,2497.5'; b = '1986.0,300.1,2493.5'; names = 'Enemy_Zonau_Robot_*'; counted = 'Enemy_Zonau_Robot_'}
+    @{f = 'Zonau_Golem'; place = 'Great Sky Island 816 1670 1456: two Zonau_Golem_Junior (captain constructs, p84e5b7e44c215358)'; a = '814.7,1671.0,1448.5'; b = '818.7,1671.0,1444.5'; names = 'Enemy_Zonau_Golem_*'; counted = 'Enemy_Zonau_Golem_'}
+    @{f = 'Zonau_BlockMaster'; place = 'sky island over D-6 -1344 907 1548: Zonau_BlockMaster_Middle (Flux Construct) pe49b5ef8ba5d523e'; a = '-1345.3,908.2,1537.7'; b = '-1341.3,908.2,1533.7'; names = 'Enemy_Zonau_BlockMaster_*'; counted = 'Enemy_Zonau_BlockMaster_'}
+    @{f = 'CaveMaster'; place = 'I-4 3045 338 -742, among ruin pillars: CaveMaster_000 (Bubbulfrog) pb817aeb2581b040c, alone; one of the nine surface placements with no cave around'; a = '3043.2,338.7,-745.9'; b = '3047.2,338.7,-749.9'; names = 'Enemy_CaveMaster_*'; counted = 'Enemy_CaveMaster_'}
+    @{f = 'Drake'; place = 'D-6 -1150 152 1263: Drake_Electric (Gleeok) p31744f7816dd5de7, alone'; a = '-1151.6,153.2,1248.0'; b = '-1147.6,153.2,1244.0'; names = 'Enemy_Drake_*'; counted = 'Enemy_Drake_'}
+)
+# Left out of this pass, and why (PLAN.md "Survey" has the same list).
+$leftOut = @(
+    'Lizalfos_Bone: no placement on the surface or the sky islands'
+    'Giant_Bone: its six surface placements are not AllDay forms, so likely night-only [inferred from the names]; the AllDay ones are in caves and the Depths'
+    'Mogurudo (Frox): placed in the Depths only (MinusField); the Molduga is Sandworm, above'
+    'Keese_Swarm: all 37 surface placements fly a rail (Rails in each); where the swarm goes along it is not read'
+    'Kohga, Assassin_Senior: bosses, placed in the Depths only'
+    'Dragon_*: the four dragons, placed in DeepHole, not fought'
+    'Bosses (DungeonBoss*, MiddleBoss*, Ganondorf, PhantomGanon) and enemy parts (arms, heads, weak points, bullets): out of the first pass'
+)
+
+$overhead = 35   # (seconds a run takes beyond -Seconds: the reports and the copying; step6_run.ps1's "about 2.8 minutes" at 135)
+$todo = @($families | Where-Object { -not $Family -or $_.f -eq $Family })
+if (-not $todo) { throw "no family '$Family' (the families: $(($families | ForEach-Object { $_.f }) -join ', '))" }
+$each = if ($Rejudge) { 20 } else { $Seconds + $overhead }
+$total = $todo.Count * $each
+"Enemy survey: $($todo.Count) famil$(if ($todo.Count -eq 1) { 'y' } else { 'ies' }), about $([math]::Round($each / 60.0, 1)) minutes each, $([math]::Round($total / 60.0)) minutes in all$(if ($Rejudge) { ' (judging kept records, no game run)' })"
+foreach ($x in $todo) { "  $($x.f): $($x.place)$(if ($x.seen) { " [$($x.seen)]" })" }
+"Left out:"
+foreach ($l in $leftOut) { "  $l" }
+if ($Plan) { exit 0 }
+
+# (the sync's defaults: no TOTK_COOP_EN_* reaches the games from this shell)
+Get-ChildItem Env: | Where-Object { $_.Name -like 'TOTK_COOP_EN_*' } | ForEach-Object { "  removed $($_.Name) from this shell (the survey runs at the defaults)"; Remove-Item "Env:$($_.Name)" }
+
+$outDir = Join-Path $root 'build\survey'
+New-Item -ItemType Directory -Force $outDir | Out-Null
+$summary = Join-Path $outDir 'summary.txt'
+$head = "# enemy survey on $(git -C $root rev-parse --short HEAD 2>$null), started $(Get-Date -Format 'yyyy-MM-dd HH:mm'): family | place | verdict | counted findings by kind | other families' findings | refused | FATAL"
+# (a full run starts the summary again; -Family replaces its own line in it)
+$kept = if ($Family -and (Test-Path $summary)) { @(Get-Content $summary | Where-Object { $_ -notmatch "^$([regex]::Escape($Family)) \| " }) } else { @($head) }
+Set-Content $summary $kept
+
+# The kind of one counted finding line of step6_run.ps1's output ("checker findings on the layer's names (counted)")
+function KindOf($l) {
+    $t = $l.Trim()
+    if ($t -match '^(missing|unpaired|owner|dup|pos|rot|life|dead|ragdoll|drawn|anim|equip|shown)\s+Enemy_') { return $Matches[1] }
+    foreach ($k in @(@('had no attack armed|while its owner had no attack armed', 'blow-unarmed'), @('stutter over', 'stutter'), @('lag over', 'lag'),
+                     @('error p95', 'error'), @('command same under', 'command'), @('phase p95', 'phase'),
+                     @('attacks armed with the owner under', 'arm-missed'), @('attacks armed without the owner', 'arm-extra'),
+                     @('draws and put-aways', 'draws'), @('effects and sounds|by key', 'fx'), @('by a body it threw', 'thrown-blow'),
+                     @('stood over', 'stood'), @('clip standing|moved over .* with their clip', 'stuck'))) {
+        if ($t -match $k[0]) { return $k[1] }
+    }
+    return 'other'
+}
+
+$step6 = Join-Path $PSScriptRoot 'step6_run.ps1'
+# (step6_run.ps1's counted names when -Counted is not given: the Bokoblin line, its $family)
+$line6 = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark,Enemy_Bokoblin_Middle,Enemy_Bokoblin_Guard_Middle,Enemy_Bokoblin_Armor_,Enemy_Bokoblin_Senior'
+$i = 0
+foreach ($x in $todo) {
+    $i++
+    $rel = "build\survey\$($x.f)"
+    "[$i/$($todo.Count)] $($x.f) at $($x.place) ($(Get-Date -Format 'HH:mm'))"
+    $out = @(); $rc = -1
+    try {
+        $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $x.a, '-PutB', $x.b, '-Names', $x.names, '-Label', $x.f,
+                   '-Keep', $rel, '-ScriptA', 'tools\coop\survey_a.txt', '-ScriptB', 'tools\coop\survey_b.txt',
+                   '-ShotsA', 'w5-90:1,w13-24:0.25,w36-41:0.25', '-ShotsB', 'w5-90:1,w7-15:0.25,w39-48:0.25',
+                   '-Seconds', "$Seconds", '-BDir', $BDir)
+        if ($x.counted) { $args6 += @('-Counted', $x.counted) }
+        if ($Rejudge) { $args6 += '-Rejudge' }
+        # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
+        # would end the capture at the first such line)
+        $ErrorActionPreference = 'Continue'
+        $out = @(& powershell @args6 2>&1 | ForEach-Object { "$_" })
+        $rc = $LASTEXITCODE
+        $ErrorActionPreference = 'Stop'
+    } catch { $out += "survey: the run stopped: $($_.Exception.Message)" }
+    New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
+    $out | Set-Content (Join-Path $root "$rel\run.txt")
+
+    # (the verdict, from step6_run.ps1's lines: a fault of the sync is a FAIL; a run that did not exercise the family
+    # is NOT JUDGED with its reason)
+    $fail = @(); $nj = @()
+    $found = @(); $in = $false
+    foreach ($l in $out) {
+        if ($l -match "^  checker findings on the layer's names \(counted\): \d+") { $in = $true; continue }
+        if ($in) { if ($l -match '^    ') { $found += $l; continue } else { $in = $false } }
+    }
+    # (step6_run.ps1 counts a checker line that names no enemy. Two of those sum lines the checker lists enemy by
+    # enemy, "stood" and "stuck": such a line counts here only when a listed enemy is one of this family's)
+    $prefixes = @($(if ($x.counted) { $x.counted } else { $line6 }) -split ',')
+    $checkTxt = @(Get-Content (Join-Path $root "$rel\check.txt") -ErrorAction SilentlyContinue)
+    $dropped = @()
+    $found = @($found | Where-Object {
+        $l = $_
+        $tag = if ($l -match '\(no enemy named\).*stood over') { 'stood' } elseif ($l -match '\(no enemy named\).*with their clip standing') { 'stuck' } else { '' }
+        if (-not $tag) { return $true }
+        $mine = @($checkTxt | Where-Object { $_ -match "^  $tag +(Enemy_\S+)" } | Where-Object { $n = $Matches[1]; @($prefixes | Where-Object { $n.StartsWith($_) }).Count })
+        if (-not $mine) { $script:dropped += "$tag (another family's)" }
+        [bool]$mine
+    })
+    $kinds = @($found | ForEach-Object { KindOf $_ } | Group-Object | Sort-Object Count -Descending | ForEach-Object { "$($_.Name)=$($_.Count)" })
+    if ($found) { $fail += "$($found.Count) counted findings" }
+    $other = ($out | Where-Object { $_ -match '^  checker findings on other families \(follow-ups, not counted\): (\d+)' } | ForEach-Object { [int]$Matches[1] } | Select-Object -First 1)
+    $req = ($out | Where-Object { $_ -match "^  FAIL requests the copies' game refused: (\d+)" } | ForEach-Object { [int]$Matches[1] } | Select-Object -First 1)
+    $calls = ($out | Where-Object { $_ -match "^  engine calls refused under a copy's action: (\d+)" } | ForEach-Object { [int]$Matches[1] } | Select-Object -First 1)
+    if ($req) { $fail += "$req requests refused" }
+    $fatal = @($out | Where-Object { $_ -match '^  FATAL: ' }).Count
+    if ($fatal) { $fail += 'FATAL' }
+    foreach ($l in $out) {
+        if ($l -match '^  (FAIL|WRONG) (.*)') { if ($Matches[2] -notmatch '^requests the copies') { $fail += $Matches[2].Substring(0, [math]::Min(90, $Matches[2].Length)) } }
+        elseif ($l -match '^  MISSING (.*)') {
+            $m = $Matches[1]
+            # (no put, no judged copy, no pause made: not exercised. A pause made whose offer or take-over line is
+            # missing, a burst with no grave shot in the other game, a layer line missing: the sync's, a FAIL)
+            if ($m -match '^(both Links put|the put in|a judged copy of|a pause judged)' -or $m -match "no 'this Link is paused'") { $nj += $m.Substring(0, [math]::Min(70, $m.Length)) }
+            else { $fail += "missing $($m.Substring(0, [math]::Min(70, $m.Length)))" }
+        }
+        elseif ($l -match '^  NOT JUDGED (.*)') { $nj += $Matches[1].Substring(0, [math]::Min(70, $Matches[1].Length)) }
+        elseif ($l -match '^  FELL ') { $nj += $l.Trim() }
+        elseif ($l -match "^  [AB]'s Link died") { $nj += $l.Trim().Substring(0, [math]::Min(40, $l.Trim().Length)) }
+        elseif ($l -match '^  audit: rc ([1-9]\d*)') { $fail += "sync audit rc $($Matches[1])" }
+        elseif ($l -match '^  \(the checker failed and named nothing') { $fail += 'the checker failed and named nothing' }
+    }
+    $last = ($out | Where-Object { $_ -match '^(PASS|FAIL|NOT JUDGED)' } | Select-Object -Last 1)
+    $why = @($out | Where-Object { $_ -match 'Cannot|error|exception|stopped' } | Select-Object -First 1) + @($out | Where-Object { $_.Trim() } | Select-Object -Last 1)
+    $verdict = if (-not $last) { "NOT JUDGED (the run did not finish: $($why[0].Trim()))" }
+               elseif ($fail) { "FAIL ($(($fail | Select-Object -Unique) -join '; '))" }
+               elseif ($nj) { "NOT JUDGED ($(($nj | Select-Object -Unique) -join '; '))" }
+               elseif ($rc -eq 0) { 'PASS' }
+               elseif ($last -match '^PASS on the rest; NOT JUDGED: (.*)') { "NOT JUDGED ($($Matches[1]))" }
+               elseif ($last -match '^FAIL' -and $dropped) { "PASS (step6_run.ps1's FAIL was $(($dropped | Select-Object -Unique) -join ', '))" }
+               else { "NOT JUDGED ($last; nothing of the family's named)" }
+    $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal"
+    Add-Content $summary $line
+    "  $line"
+}
+"Summary: build\survey\summary.txt"
