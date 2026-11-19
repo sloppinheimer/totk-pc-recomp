@@ -976,6 +976,13 @@ checker with no FAIL, no FATAL in either game; the shock dome NOT JUDGED (none f
 - `-Broken` was not run again: its two halves were shown on cd1c6023 (the dome) and afb16691 (all three graves).
 - Left for Done: the tester's replay of the camp, with the shock dome among what they try.
 
+The tester's replay (2026-11-18, 95dec742, `build/play4`: the camp save, the layer on with every verb,
+`TOTK_COOP_ELEM=1`). The tester: "All looked pretty good". The reports agree: the checker passes (no difference held
+two seconds in 909 actor-seconds), the audit finds no mismatches, and no game hit a FATAL. Five Earthwakes (A 3, B 2),
+each with its glow set on the other game's stand-in; A shot four Farosh-horn arrows, two shock domes formed in A
+(made in each game, not sent; the tester saw none stay up, and no report checks an unsent effect's end), and B's copies of those arrows went off and made their own fields; A paused
+13 times. **Step 4a is done, and with it step 4.**
+
 ### 5. Take out what the actions replace
 
 The step begins by turning the layer on by default for the Bokoblin family, since step 4 showed it in play.
