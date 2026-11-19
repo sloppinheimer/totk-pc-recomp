@@ -167,8 +167,10 @@ Before each calc, `en_copy_precalc`:
   thrown state arms that attack once at its start (attack type 0x17 in the body slot of the SensorHit, main+0x1ba555c)
   and only its end takes it off; its update marks it done when the body's physics reports a contact (that this is the
   landing is inferred). A copy's game threw the
-  body before a hand-over, its new owner's was never thrown, and the copy never found its landing: it struck that
-  game's Link seconds after it lay still (step 6.1's plateau run). The state is left to the game; `coop: en: lift:`
+  body before a hand-over, its new owner's was never thrown, and (a guess: the thrown interrupt and its rigid-body
+  mode left with the new owner's word) the copy never found its landing: it struck that game's Link seconds after it
+  lay still (step 6.1's plateau run). A copy left thrown whose owner's Liftable is thrown too or not stated is logged
+  and left. The state is left to the game; `coop: en: lift:`
   gives the owner's state, the throw kind and the +0x114 gate.
 - **Life and death.** `coop_enemy_hit.c en_hit_precalc` (below).
 - **Equipment.** Every 16 frames phase 0 compares what the copy holds with what the owner's enemy holds. After three

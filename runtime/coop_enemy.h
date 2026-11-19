@@ -69,7 +69,7 @@ typedef struct {
     uint64_t lift_let;   // the held reference (first 8 bytes of Lifter+0xc8) a copy's lifter was asked to let fall, once each (PLAN.md step 6.1's plateau run)
     uint32_t lift_frame; // the frame it was last asked
     int16_t lift_st;     // the copy's Liftable state (+0x34) last logged, -1 none (PLAN.md step 6.1's plateau run)
-    uint8_t lift_end;    // the copy's thrown attack was ended in this thrown state (PLAN.md step 6.2); 0 again once it leaves the state
+    uint8_t lift_end;    // in this thrown state of the copy's (PLAN.md step 6.2): bit 0 its thrown attack was ended, bit 1 it was logged as left; 0 again once it leaves the state
     uint64_t clip_c_since, clip_c_last;   // when (en_now) gate C began to hold at the calc's entry (0: not holding), and when it was last read holding
     _Atomic uint32_t turned, leaks, passed;   // entries the switch turned away; node ticks that got through; entries let through (it thinks)
     _Atomic uint32_t n_play, n_hard, n_soft, n_off;   // plays asked, clocks written, rates bent, frames not at the pose asked

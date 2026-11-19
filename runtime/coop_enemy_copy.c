@@ -1205,7 +1205,8 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
         }
         // The thrown attack (PLAN.md step 6.2). The Liftable's thrown state arms it once, at its start
         // (main+0x1cdf8d0 calls main+0x1ba5550, which arms it unless +0x114 is set: main+0x1ba555c writes attack
-        // type 0x17 into the body slot of the actor's SensorHit, "type 1 level 3" in the contact lines), and only
+        // type 0x17 into the body slot of the actor's SensorHit through the slot writer, not the arm call the
+        // checker's record hooks, which is why 6.1's thrown blows read "armed in neither game"), and only
         // that state's own end takes it off (its leave, main+0x1ce00dc, calls main+0x1ba5718 when +0x130, the throw
         // kind the lifter's release gave it, is set: that sets the slot's +0x18c to 0) [read]. Its update
         // (main+0x1cdfac4) marks the state done when the body's physics reports a contact [read; that this is the
@@ -1216,9 +1217,19 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
         // starts the state by itself (the lifter's throw is refused under a copy's action and not replayed). So when
         // its owner states a Liftable that is not thrown, the copy's thrown attack is ended once, by the game's own
         // main+0x1ba5718, as that state's end would; the state itself is left to the game.
+        // (lift_end: bit 0 the attack ended, bit 1 the line saying it was left; a run then tells the two apart)
         if (ls != 6) m->lift_end = 0;
-        else if (!m->lift_end && (m->show_lift & 0x80) && (m->show_lift & 0x7f) != 6) {
-            m->lift_end = 1;
+        else if (!(m->lift_end & 1) && !((m->show_lift & 0x80) && (m->show_lift & 0x7f) != 6)) {
+            if (!(m->lift_end & 2)) {
+                m->lift_end |= 2;
+                static _Atomic int said;
+                char nm[48];
+                if (atomic_fetch_add(&said, 1) < 60)
+                    rt_log("coop: en: lift: the copy %s %llx is thrown in this game (its Liftable state 6) and its owner's Liftable is %s: its thrown attack left as it is",
+                           coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, m->show_lift ? "thrown too" : "not stated");
+            }
+        } else if (!(m->lift_end & 1)) {
+            m->lift_end |= 1;
             int32_t g114 = -1, kind = -1;
             coop_rd(lb + 0x114, &g114, 4), coop_rd(lb + 0x130, &kind, 4);
             coop_guest_call(c, MOD_MAIN_BASE + FN_LIFT_UNARM, lb, 0, 0, 0);

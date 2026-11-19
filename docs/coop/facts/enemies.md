@@ -995,8 +995,9 @@ state. **read**; **measured** 2026-11-15/17.
   throw kind +0x130 is set and +0x114 is 0, main+0x1ba555c writes attack type 0x17 into the body slot ([SensorHit
   +0x70]) with the slot writer main+0x1bf327c, not through main+0x1bf20cc (type 1; its level from the Liftable's
   parameter, or 1 to 3 from the power; its power from the parameter, or from the actor's attack data when that is
-  negative): "type 1 level 3" in the contact lines,
-  and not in the arming record, which hooks main+0x1bf20cc. Nothing re-arms it each frame; it holds until the leave,
+  negative), so the arming record, which hooks
+  main+0x1bf20cc, never sees it. Whether the thrown blows of PLAN.md step 6.1's plateau run carried that type and level
+  is not known: their records were overwritten. Nothing re-arms it each frame; it holds until the leave,
   which with +0x130 set calls main+0x1ba5718 (same gates), which sets the slot's +0x18c to 0 (main+0x2833dc with type
   0x17). The update sets the state's bit +0x14 bit 0 when the body's physics reports a contact
   ([physics+0x148], one whose type & 0x3f is 7, with a force above 0), when its physics word +0x68 has bit 22, or on a
