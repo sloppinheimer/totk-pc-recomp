@@ -1782,6 +1782,58 @@ the lookout pb62de's draws and put-aways 50 % again, and on the Golem family. Re
 3. The new drop-message log line printed the sender's id cut to 32 bits ("player 1463987824"); it now prints the
    whole id.
 
+The lead's runs at `plateau` and `tower` on 613be4aa (2026-11-19; records in `build/step6/plateau` and
+`build/step6/tower`): every case ok in both, the audits without a mismatch. Read from the records:
+1. **Tower, the Guard_Middles' draws and put-aways (67 %, 50 %, 75 %): the checker's.** Each missed one fell inside
+   the stand of the pause that had just made the copy's game the copy's: its copy graph ran 0 times in those
+   seconds, its calls answered 3, and its owner drew or put away meanwhile [read]. Not a lookout's alarm as at cliff.
+   **Changed in check.py:** an owner's draw or put-away the copy missed during its own game's stand is left out and
+   counted ("while the copy's game stood"); one the copy made all the same is judged as any. On the kept records the
+   four misses go, west passes, cliff and plateau are unchanged.
+2. **Tower, the Armor_Senior run by B, error p95 over 0.3 m: not explained.** The errors fell in seconds where game A
+   took 20 to 36 of B's states a second for it while B sent about 55 per enemy, with the enemy running down the
+   tower's steps between sparse states [read]. Why A took so few is not read. **Changed:** the motion line now gives
+   the longest gap between two states taken (by their stamps) and between two passes reading them, so the next run
+   tells a sender's gap from a reader's. Diagnostics only, no fix.
+3. **Plateau, the two blows with the owner unarmed: Moblins' thrown Bokoblins, not the line's own attacks.** At A's
+   pause both Moblins, run by A, had just thrown a Bokoblin each (Lifted, Fall, then SmashDamage); B took them all
+   mid-flight. The two blows in A came 2.3 s and 6 s after the landings, from the Middle in DownRecover and the Dark in
+   SideWalk, neither armed in either game. Their contacts name a Moblin as the attacker and the Bokoblin's body as the
+   striking object, with the bytes +0x92/+0x93 at 0 1 [read: both logs]. Every other "0 1" contact in the kept records
+   is a thrown thing (rocks, arrows, bombs, fire fruit), and every armed body blow (a HornAttack, armed 0x8000) reads
+   3 1 [read]. No owner's game has a thrown body's blow [read]. So A's copies kept a thrown body's attack after B had
+   taken them [guess: the thrown state's end is run by what A no longer runs for a copy; what ends it is not read].
+   The named attacker alone proves nothing: B's Senior's own armed HornAttack named a Moblin 18 m off. **Not fixed**,
+   and not excused in check.py: A's player was struck by a standing Bokoblin. A copy's Liftable state is now logged
+   at each change (`coop: en: lift:`), to read with the Moblin family's lift and throw, the follow-up these two lines
+   belong to. They will fail again on such a throw.
+4. **Plateau, the Middle run by A, stutter over 1.5x (error max 10 m): a lift that outlived a hand-over.** B's Moblin
+   had lifted the Middle while B ran both; at B's pause A took both, A's actors were not lifted, A's Middle went on
+   fighting. B's copy stayed in B's Moblin's hand: 49 to 58 frames a second not where its owner's states put it for
+   3 s, 4 m off, then 10 m at the throw, where B's copy fell to the ground while its owner flew [read: B's motion
+   lines, both records]. The Dark, lifted only
+   in A, read 0 such frames: copies do not lift by themselves [read]. **Fixed** (`coop_enemy_copy.c lift_let_go`):
+   a copy's Lifter found holding is asked once per held reference to let it fall, the game's own request
+   main+0x1ba756c (release mode 4, research enemy/gaps/R20-lifter-state). What consumes it is not read [guess: the
+   held actor's Liftable states]; the log line gives the phase, reference and mode before and after, and the held
+   copy's Liftable state lines show whether it let go. Not covered: an enemy still run here held by a lifter that
+   became a copy (it is let fall too), and a throw in flight at a hand-over (item 3).
+5. **Plateau, the Senior's phase p95 over 0.1 s both ways: the run's tail, not gate C or the first-frame arm.** The
+   clip lines show part 7 acting, and its arming reads 100 % with its owner, 0 % without. The Links were knocked off
+   the plateau's east edge (B's at world 50 s, A's at 76 s) and stayed 89 m below the enemies, 30 to 36 m off
+   horizontally, inside the per-frame record's and part 7's 40 m, both horizontal. Before the fall 0.6 % and 2.0 %
+   of the Senior's frames were over 0.1 s, after it 24 % and 89 %; the Moblins' phase follow-ups are the same tail
+   [measured]. Run by B: B stated it once a second, its Search clip standing at one clock for 15 s (B's own LOD); the
+   copy in A, run on at the stated rate between states, played 30 units ahead and was written back at each state.
+   **Fixed** (the show path's branch with no state after T only): a slot whose clock stood between the two newest
+   states is shown at the stated clock, not run on; the motion line counts such frames. Run by A: A advanced its own
+   far Senior about 20 units a second while stating rate 1, and B's copy, 35 states a second on the interpolating
+   branch, ran up to 12 units ahead. **Not changed:** that branch carries step 5's passing names; it is left as the
+   tail's known limit. **For the lead:** the plateau place loses both Links off the edge partway (see the Link lines);
+   a later spot or holding the Links back keeps the tail out of the judging.
+6. Follow-up of another family, not counted: tower's "dup Enemy_Giant_Attention, two in A" (13 s): the Hinox's
+   attention object, the Hinox family's step 6.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

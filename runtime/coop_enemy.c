@@ -257,7 +257,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->eq_made_frame = 0, memset(m->eq_tries, 0, sizeof m->eq_tries), memset(m->eq_att_tries, 0, sizeof m->eq_att_tries), memset(m->eq_try_frame, 0, sizeof m->eq_try_frame), memset(m->eq_first_frame, 0, sizeof m->eq_first_frame);
         { void en_act_forget(int cell); en_act_forget((int)(m - en_map) + 1); }   // (none of an earlier actor's requests)
         m->act_told = 0, m->clip_have = 0, m->clip_mark = 0, atomic_store(&m->clip_ours, 0), atomic_store(&m->clip_red, 0), atomic_store(&m->clip_polls, 0);
-        m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0;
+        m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0, m->lift_let = 0, m->lift_st = -1;
         atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
         atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0);
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;

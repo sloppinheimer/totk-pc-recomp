@@ -66,6 +66,8 @@ typedef struct {
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
     uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (PLAN.md step 3 part 7)
     _Atomic uint32_t clip_maskc, clip_calls, clip_seen_c; uint32_t clip_our_frame, clip_poll_frame;   // since the last record line: calcs driven through the 0xc4 pause mask (gate C), calc entries, entries that read gate C; the frames of the mod's last AS_update and arm poll (PLAN.md step 6.1)
+    uint64_t lift_let;   // the held reference (first 8 bytes of Lifter+0xc8) a copy's lifter was asked to let fall, once each (PLAN.md step 6.1's plateau run)
+    int16_t lift_st;     // the copy's Liftable state (+0x34) last logged, -1 none (PLAN.md step 6.1's plateau run)
     uint64_t clip_c_since, clip_c_last;   // when (en_now) gate C began to hold at the calc's entry (0: not holding), and when it was last read holding
     _Atomic uint32_t turned, leaks, passed;   // entries the switch turned away; node ticks that got through; entries let through (it thinks)
     _Atomic uint32_t n_play, n_hard, n_soft, n_off;   // plays asked, clocks written, rates bent, frames not at the pose asked
@@ -134,6 +136,7 @@ typedef struct {
     uint8_t attn[0x40], attn_have;   // the attention sender's client reason bytes, as this enemy's owner has them (B.16)
     uint32_t st_used, st_lost, st_held, eq_off, eq_att_off; float err_sum, err_max; uint32_t err_n;
     uint32_t st_gap_ms, st_pass_ms; int64_t st_last_ns, st_pass_ns;   // since the motion line: the longest gap between two states taken (by their stamps) and between two passes that read this copy's state (PLAN.md step 6.1's tower run)
+    uint32_t st_stood;   // since the motion line: frames shown past the newest state with a clip its owner's game held still (PLAN.md step 6.1's plateau run)
 } En;
 
 extern PlatMutex en_lock;

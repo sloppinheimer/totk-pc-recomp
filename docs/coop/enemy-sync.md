@@ -129,7 +129,10 @@ Before each calc, `en_copy_precalc`:
 
 - **Place.** Phase 0 picks the two states around T, the time this game shows that owner at (`coop_sess_clock`), and
   interpolates (Hermite on place, normalised lerp on rotation). With no later state, the newest is held. `put` writes
-  the matrix (COOP_FORCE_MATRIX) and the actor's own transforms.
+  the matrix (COOP_FORCE_MATRIX) and the actor's own transforms. The clocks then run on from the newest state at its
+  stated rate (a standing enemy is stated once a second), except a slot whose clock stood between the two newest
+  states (same command, play and controller, under 0.05 units in 20 ms or more): the owner's game held that clip
+  still (its own LOD of a far enemy), and the copy's is shown at the stated clock (PLAN.md step 6.1's plateau run).
 - **Animation.** `slots_apply` plays the owner's command in each slot by the game's own play request (main+0x4dc628)
   when it differs, at once; a command the slot did not take (read back after the play) is asked again 12 frames later
   at the soonest. Clocks more than 3 units off are written. A copy behind by more than half a unit is caught up by up
@@ -139,13 +142,20 @@ Before each calc, `en_copy_precalc`:
   may skip AS_update (main+0x432fa0) for a copy; AS_update adds 1 to G+0xd8 on every run (G the animation player).
   The mod acts for a copy within 40 m (horizontal) of any Link shown here in two states read at the calc's entry:
   the reduced body (actor+0x3fc bit 0 or 1), and the 0xc4 pause masks of actor+0x3fc without the exemption of
-  `[comps+0x88]+0x20` bit 4 (not the IsAS mask, bit 18) once they have held 15 frames, so a hit-stop is left to the
-  game. Then, when the count did not move since its previous calc entry, one AS_update call from the mod, with s0 =
+  `[comps+0x88]+0x20` bit 4 (not the IsAS mask, bit 18) once they have held 0.25 s by the PC clock (a reading after
+  0.1 s without one begins the hold anew), so a hit-stop is left to the game. Then, when the count did not move since its previous calc entry, one AS_update call from the mod, with s0 =
   the calc's dt ([x1+4] of the calc's argument, or [[main+0x395da70]+0x10] when actor+0x5ac bit 0) times AC+0x98 (AC =
   [comps+0x40]); not when G+0x126 & 6, where AS_update returns at once. G+0xe0 is set to 1 when it is 0, and the
   arm poll (main+0x42ec98) is made when the SensorHit's byte +0x22 has bit 1. With `TOTK_COOP_DEBUG=1` a line a
   second per copy (`coop: en: clip:`) gives the runs, the mod's calls, the calcs in each state that second and the
   words the calc's gates read.
+- **A lift left over** (`lift_let_go`, after `clip_drive`). A copy whose Lifter ([comps+0x308]) is found holding
+  (phase +0x98 2 or 3, a valid reference +0xc8) is asked once per held reference to let it fall,
+  main+0x1ba756c(lifter): a lift made while this game ran the lifter outlives the hand-over that made it a copy, and
+  kept the held enemy's copy in its hand against its owner's states (PLAN.md step 6.1's plateau run). What consumes
+  that request is not read (research enemy/gaps/R20-lifter-state 6.2); the line `coop: en: lift:` gives the phase,
+  reference and release mode before and after, and a copy's Liftable state (+0x34: 2 to 4 bound, 6 thrown) at each
+  change.
 - **Life and death.** `coop_enemy_hit.c en_hit_precalc` (below).
 - **Equipment.** Every 16 frames phase 0 compares what the copy holds with what the owner's enemy holds. After three
   differing looks (at the first within 2 s of the owner's game saying its enemy picked up a weapon, ENM_PICK: in the

@@ -1171,10 +1171,58 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
     memcpy(c->v, v, sizeof v);
 }
 
+// ---- A copy's lifter lets go of what it held in this game (PLAN.md step 6.1's plateau run) ---------------------------
+// A Moblin lifts a Bokoblin through its Lifter ([comps+0x308]; facts/enemies.md 10.5): the Lifter's phase +0x98 (2
+// lifting, 3 holding) and the held reference +0xc8, and on the held actor its Liftable's state and a physics constraint
+// to the lifter's body (research enemy/gaps/R20-lifter-state). Only the game that runs the lifter lifts: a copy's
+// pick-up and throw are refused. But a lift made while this game ran the lifter outlives the hand-over that makes it
+// a copy. In the plateau run game B's Moblin had lifted a Bokoblin Middle when B's pause handed both to A; A's own
+// actors were not lifted, A's Middle went on fighting, and B's copy of it stayed in B's Moblin's hand: 49 to 58 frames
+// a second not where its owner's states put it for 3 s, up to 10 m off its owner [read: the motion lines and both
+// games' records]. So a copy's lifter found holding (phase 2 or 3, a valid reference) is asked once per held reference
+// to let it fall, the game's own request main+0x1ba756c(lifter) (the node TryRequestFall's): it writes release mode 4
+// (+0x174) and notifies [read]. What consumes the request, ends the constraint and puts the phase back to 0 is not read
+// (R20 6.2) [guess: the held actor's Liftable states, which run in its own calc]; the log line gives the phase, the
+// reference and the mode before and after, and the next frames' Liftable state lines of the held copy show whether it
+// let go. Not covered: an enemy this game still runs, held by a lifter that became a copy (it is let fall too, and its
+// owner's game then has it on the ground), and a throw in flight at a hand-over (the thrown actor's Liftable state,
+// logged below, is all this gives).
+#define FN_LIFT_FALL 0x1ba756c
+static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
+    uint64_t cc = en_comps(actor), lf = cc ? coop_rd_ptr(cc + 0x308) : 0, lb = cc ? coop_rd_ptr(cc + 0x300) : 0;
+    if (lb) {   // (the copy's own Liftable state, at each change: a held or thrown copy's, against its owner's clip)
+        uint8_t on = 0;
+        int32_t ls = -1;
+        if (coop_rd(lb + 0x30, &on, 1) && (on & 1)) coop_rd(lb + 0x34, &ls, 4);
+        if (ls != m->lift_st) {
+            static _Atomic int said;
+            char nm[48];
+            if (m->lift_st != -1 || ls != 0)
+                if (atomic_fetch_add(&said, 1) < 200)
+                    rt_log("coop: en: lift: the copy %s %llx: its Liftable state %d -> %d (2 to 4 bound, 6 thrown)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (int)m->lift_st, (int)ls);
+            m->lift_st = (int16_t)ls;
+        }
+    }
+    if (!lf) return;
+    int32_t ph = 0;
+    uint64_t ref = 0;
+    if (!coop_rd(lf + 0x98, &ph, 4) || (ph & ~1) != 2 || !coop_rd(lf + 0xc8, &ref, 8) || !ref || ref == m->lift_let) return;
+    m->lift_let = ref;
+    int32_t mode0 = 0, mode1 = 0, ph1 = 0;
+    coop_rd(lf + 0x174, &mode0, 4);
+    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + FN_LIFT_FALL, lf, 0, 0, 0);
+    coop_rd(lf + 0x174, &mode1, 4), coop_rd(lf + 0x98, &ph1, 4);
+    static _Atomic int said;
+    char nm[48];
+    if (atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: en: lift: the copy %s %llx held something in this game (lifter phase %d, reference %016llx): asked to let it fall, answered %llu; release mode %d -> %d, phase now %d",
+               coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (int)ph, (unsigned long long)ref, (unsigned long long)(r & 1), (int)mode0, (int)mode1, (int)ph1);
+}
+
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
-    if (st == EM_COPY) clip_drive(c, actor, m);   // (first: it reads the calc's own x1)
-    else m->clip_have = 0, m->clip_c_since = 0;   // (a copy again later starts its counts afresh, the record line's among them)
+    if (st == EM_COPY) clip_drive(c, actor, m), lift_let_go(c, actor, m);   // (clip_drive first: it reads the calc's own x1)
+    else m->clip_have = 0, m->clip_c_since = 0, m->lift_let = 0, m->lift_st = -1;   // (a copy again later starts its counts afresh, the record line's among them)
     int off = is_off(st) && !noswitch() && atomic_load_explicit(&en_active, memory_order_relaxed);
     if (!atomic_load_explicit(&m->warm, memory_order_relaxed)) {
         // A new actor thinks until its interrupt graph has started (its instance has a queue count or a bit word), at
@@ -1849,6 +1897,7 @@ void en_copy_phase0(Cpu *c) {
             if (s->s.ns > T[id]) b = s; else { a = s; break; }
         }
         int hold = 0, jump = tele[id] != tele_was[id];
+        uint32_t stood = 0;   // slots whose clock the owner's game held still between its two newest states
         float pos[3], quat[4];
         const EnState *sl = a ? a : b;
         double ahead = 0;
@@ -1865,6 +1914,28 @@ void en_copy_phase0(Cpu *c) {
             ahead = gap < 0 ? 0 : gap < 2.5 ? gap : 2.5;   // (a standing enemy is stated once a second: its clips run on between)
             hold = !b && gap > 0.25 && sp2 > 0.01f, jump |= b != NULL;
             if (hold) e->st_held++, ahead = 0;
+            // A clip its owner's game held still between its two newest states is not run on here: the owner's game
+            // may stop a far enemy's clip (its own LOD) while the slot's stated rate stays 1. In PLAN step 6.1's
+            // plateau run both Links had fallen off the plateau, 89 m below the enemies and 30 to 36 m off
+            // horizontally; game B stated its Bokoblin Senior once a second, its Search clip standing at one clock for
+            // 15 s, and the copy in A, run on at the stated rate, played 30 units ahead and was written back at each
+            // state: the phase fail. Stood: the same command, play and controller, and the clock moved under 0.05
+            // units in at least 20 ms. A clock that went back (a loop, a restart) or one state only: the stated rate.
+            // (Only this branch: between two states 0.5 s apart or less the clocks are taken as before.)
+            const EnState *p = NULL;
+            for (uint32_t k = 0; k < cnt && !p; k++) {
+                const EnState *s = &e->st[(e->snap_w - 1 - k) % EN_SNAP_N];
+                if (s->s.ns < a->s.ns) p = s;
+            }
+            if (!hold && p && p->s.teleports == a->s.teleports && a->s.ns - p->s.ns >= (int64_t)(SEC / 50))
+                for (int k = 0; k < a->nslot && k < p->nslot && k < 32; k++) {
+                    const EnSlot *x = &a->sl[k], *y = &p->sl[k];
+                    if (x->cmd && x->cmd == y->cmd && x->play_no == y->play_no && x->cur == y->cur && x->cur < EN_CTRL_N && x->rate > 0) {
+                        float moved = x->c[x->cur].clock - y->c[y->cur].clock;
+                        if (moved >= 0 && moved < 0.05f) stood |= 1u << k;
+                    }
+                }
+            if (stood) e->st_stood++;
         } else {          // T is before every state kept: the oldest, as it is
             memcpy(pos, b->s.pos, 12), memcpy(quat, b->s.quat, 16);
         }
@@ -1880,7 +1951,9 @@ void en_copy_phase0(Cpu *c) {
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];
             // each controller's clock at T: the stated one plus the rate times the time since (30ths of a second)
-            for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += (float)(sl->sl[k].rate * ahead * 30.0);
+            // (not for a clip its owner's game held still: see the branch above)
+            if (!(k < 32 && stood >> k & 1))
+                for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += (float)(sl->sl[k].rate * ahead * 30.0);
         }
         m->show_on = 1;
         atomic_store_explicit(&m->seq, s0 + 2, memory_order_release);
@@ -1996,10 +2069,10 @@ void en_copy_phase0(Cpu *c) {
                    quat[0], quat[1], quat[2], quat[3], cmd[0] ? cmd : "-", clock, en_hp_of(e->actor), pos[0], pos[1], pos[2]);
         }
         if (rec) {
-            rt_log("coop: en: motion: %016llx %s: delay %.0f ms, %u states taken (the longest gap between two %u ms, between two passes reading them %u ms), %u frames held; %u plays, %u clocks written, %u rates bent, %u frames not at the pose asked",
-                   (unsigned long long)e->id.a, e->name, (double)delay[id] / 1e6, e->st_used, e->st_gap_ms, e->st_pass_ms, e->st_held, atomic_exchange(&m->n_play, 0), atomic_exchange(&m->n_hard, 0),
+            rt_log("coop: en: motion: %016llx %s: delay %.0f ms, %u states taken (the longest gap between two %u ms, between two passes reading them %u ms; %u frames past the newest with a clip its owner's game held still), %u frames held; %u plays, %u clocks written, %u rates bent, %u frames not at the pose asked",
+                   (unsigned long long)e->id.a, e->name, (double)delay[id] / 1e6, e->st_used, e->st_gap_ms, e->st_pass_ms, e->st_stood, e->st_held, atomic_exchange(&m->n_play, 0), atomic_exchange(&m->n_hard, 0),
                    atomic_exchange(&m->n_soft, 0), atomic_exchange(&m->n_off, 0));
-            e->st_used = e->st_held = 0, e->st_gap_ms = e->st_pass_ms = 0;
+            e->st_used = e->st_held = e->st_stood = 0, e->st_gap_ms = e->st_pass_ms = 0;
             if (coop_debug()) {   // (record, research R32 5.4: which gate held a copy's AS_update this second)
                 uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;
                 uint64_t c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, lod = comps ? coop_rd_ptr(comps + 0xb0) : 0, gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));
