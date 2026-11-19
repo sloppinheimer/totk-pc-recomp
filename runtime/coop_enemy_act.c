@@ -203,11 +203,14 @@ static int family_listed(const char *name) {
 // what its graphs do and its actions may not (step 6). Why each is left out, from research R19's node table (F01 and
 // F10 rows, shared modules included): `a` and `f`, those graphs have no node such a replay carries (no arm node, no
 // emit by key, no held emit); `s`, they have no EquipmentUserRequestSetVisible node, and what else writes the byte,
-// the draw and the put-away, the copy's own Drawn and Sheathed actions make (their OneShotEquipmentUserRequestChangeState,
-// facts/enemies.md 10.1); `d`, that node makes the draw and put-away call itself on the copy (its modes 1 and 2 are
-// not refused, en_act_refuse). The replay's caller logs each one it drops, so a run shows whether the gate changed anything.
-// Whether the layer runs this copy's owner's actions (on, and its name one this game's layer runs): its own Drawn and
-// Sheathed actions then draw and put away, so the draw replay (coop_enemy_copy.c) is not made for it.
+// the draw and the put-away, which the draw replay makes since the seventh survey and the copy's own Drawn and Sheathed
+// actions made before (their OneShotEquipmentUserRequestChangeState,
+// facts/enemies.md 10.1); `d`, that node made the draw and put-away call itself on the copy. Since the seventh survey
+// `d` is read only under TOTK_COOP_EN_TEST_SKIP=w: the node's draws and put-aways on a copy are refused (en_act_refuse)
+// and the replay makes them, as the node missed them (coop_enemy_copy.c en_copy_precalc says why). The replay's caller
+// logs each one it drops, so a run shows whether the gate changed anything.
+// Whether the layer runs this copy's owner's actions (on, and its name one this game's layer runs). Under
+// TOTK_COOP_EN_TEST_SKIP=w its own Drawn and Sheathed actions then draw and put away, and the draw replay is not made.
 int en_act_runs(uint64_t actor) {
     if (!en_act_on()) return 0;
     char nm[48];
@@ -854,8 +857,17 @@ int en_act_refuse(Cpu *c, uint64_t off) {
     if (!what) return 0;
     uint64_t about = 0;   // the actor the call names, where it names one
     switch (off) {
-    case 0x4f59ec:   // (component, slot, mode): modes 1 and 2 draw and put away, the copy's own body; 0 is a drop
-        if ((uint32_t)c->x[2] != 0) return 0;
+    case 0x4f59ec:   // (component, slot, mode): 0 is a drop; modes 1 and 2 draw and put away, the copy's own body
+        // A draw or put-away of OneShotEquipmentUserRequestChangeState (its call returns to main+0x25260ac) is refused
+        // too: the copy makes its owner's by the stated word (coop_enemy_copy.c en_copy_precalc, B.11), which its own
+        // Drawn and Sheathed actions, making theirs only on a graph tick that sees the clip's one-frame trigger, missed
+        // or made up to a second late (the seventh survey's Guard_Middle). The node uses nothing the call answers (after
+        // it, only a put-away of slot 3 goes on to more of its own). Other callers' draws, part of something else, run.
+        // TOTK_COOP_EN_TEST_SKIP=w lets it run, as before.
+        if ((uint32_t)c->x[2] != 0) {
+            if (c->x[30] - MOD_MAIN_BASE != 0x25260ac || en_test_skip('w')) return 0;
+            what = "OneShotEquipmentUserRequestChangeState's draw or put-away";
+        }
         /* fall through */
     case 0xaf100c: case 0x1b738e4: case 0x1b73be4: case 0x1b70a04: about = coop_rd_ptr(c->x[0] + 0x18); break;   // the equipment user's holder
     case 0x1d71dfc: about = c->x[1]; break;   // the picker

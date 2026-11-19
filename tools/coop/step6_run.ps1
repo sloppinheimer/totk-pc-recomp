@@ -275,10 +275,12 @@ foreach ($x in $listed) {
 # makes and the sync carries (PLAN.md step 2): judged by whether it was carried. A Shooter's prepare, shoot or sleep:
 # the shot replay (coop_enemy_shot.c) makes each the owner's game states, so every owner's shot stated in one game
 # must be made on its copy in the other. The lifter's throw: a copy's lifter holds nothing (a copy never lifts,
-# coop_enemy_copy.c en_copy_hook), and what its owner threw is an enemy or an object whose own sync moves it. Any
-# other refused call is not carried by anything here and FAILs. PLAN.md step 6.2's moblin and seniors runs)
+# coop_enemy_copy.c en_copy_hook), and what its owner threw is an enemy or an object whose own sync moves it.
+# OneShotEquipmentUserRequestChangeState's draw or put-away: the draw replay makes the owner's from its stated word
+# (coop_enemy_copy.c en_copy_precalc; the checker's "draws" judges it). Any other refused call is not carried by
+# anything here and FAILs. PLAN.md step 6.2's moblin and seniors runs)
 $refusedCalls = @(Select-String -Path $logs.A, $logs.B -Pattern 'act: the copy \S+ in verb \d+: (.*) main\+0x[0-9a-f]+ refused, from' -ErrorAction SilentlyContinue)
-$carried = "the Shooter's prepare|a Shooter's shoot|a Shooter's sleep|the lifter's throw"
+$carried = "the Shooter's prepare|a Shooter's shoot|a Shooter's sleep|the lifter's throw|OneShotEquipmentUserRequestChangeState's draw or put-away"
 $uncarried = @($refusedCalls | Where-Object { $_.Matches[0].Groups[1].Value -notmatch "^($carried)$" })
 if ($uncarried) { $ok = $false; "  FAIL engine calls refused under a copy's action that nothing carries: $($uncarried.Count)"; $uncarried | Select-Object -First 6 | ForEach-Object { "    $($_.Line.Trim())" } }
 if ($refusedCalls.Count -gt $uncarried.Count) {

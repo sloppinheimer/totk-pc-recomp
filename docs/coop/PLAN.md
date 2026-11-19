@@ -2282,7 +2282,7 @@ the body's ownership to the lifter's game at the lift's start:
 - The dying copy's tail and the new owner's unarmed swing (the runs above); round 4's item 4 for the reading.
 - The object mirror's rock (both seniors runs) and the spawn sync's 2 s settle for run-time spawns (round 4).
 - Done, not run: the frame record once a game frame (above). A run on it settles the fast families' stutter.
-- **A layer name's own draw 0.85 to 0.98 s after its owner's** (the survey's Bokoblin_Boss, Guard_Middle
+- **Done in survey 7's round (the draws follow the word, below): a layer name's own draw 0.85 to 0.98 s after its owner's** (the survey's Bokoblin_Boss, Guard_Middle
   p347b5af4c2c31870, a step 6.1 name). Read: B, its owner, told verb 57 (Drawn) at 60066.30 and its AI drew the horn
   (slot 5) at 60067.91, 1.6 s on; A's copy drew by its own action at 60068.76, 0.85 s after its owner; again at
   60083.75 (A's owner) against 60084.73 (B's copy), 0.98 s; and two later owner calls (a put-away at 60094.1, a draw at
@@ -2868,6 +2868,34 @@ below 0). The node move is logged for the first 6 of each copy. Not run.
   median offset -0.07 to +0.07 units, where survey 5 had 95 to 130 ms [read]. What is left is a tail: at its 5th
   percentile the copy is about 2.9 units behind, just short of the 3-unit clock write [read]. That fits the slow
   catch-up of slots_apply when behind, at most 10 % faster [guess, not read].
+
+**Survey 7's Bokoblin_Boss "draws" (2026-11-19, on 25e5fda4).** Three findings, of two enemies [read: both games'
+records and logs, build/survey/Bokoblin_Boss].
+- **Guard_Middle p347b5af4c2c31870, a layer name, run by B then by A: its copies made none of four.** B's owner told
+  Drawn (verb 57) at 90657.03 and its AI drew the horn (slot 5) at 90658.42, at DrawHorn clock 6; A's copy ran verb 57
+  for 6 s, its graph 8 or 9 times a second, its DrawHorn clip crossing clock 6 by play once (A's frame lines, at
+  90658.40) and otherwise by its clock written (it ran at about 35 units a second against its owner's 5, written back
+  each time it was 3 units ahead), and drew nothing; it made no put-away for B's at 90674.65 either. Run by A, its AI
+  drew at 90746.15 and B's copy drew nothing; only the later put-away came by B's copy's own action. The Drawn and
+  Sheathed graphs (Bokoblin.action.drawn.module, sheathed.module) are a Simultaneous of the clip's play and a
+  BoolSelector on `QueryASGetTriggerEvent`: the call is made only on a graph tick that sees the clip's one-frame trigger
+  (the slot's trigger words E+0x30, which every AS update rebuilds, research G5 3.1) [read: the graphs]. The copy's
+  graph ticks seldom while the mod drives its clip [guess: the trigger came and went between two ticks; not logged].
+  The fourth survey's 0.85 and 0.98 s late draws are the same node.
+- **Boss_Middle p918d1c899f92b6ec, run by B: the first draw.** B's AI drew the horn at 90651.52, 0.17 s before A made
+  the enemy (A's load put slot 5 away at 90651.69). A's copy noted the first word and made no draw until the owner's
+  put-away at 90654.38, playing UseHorn meanwhile [guess: with the horn put away; the shown byte reads 1 in both games
+  throughout, so the record does not say where it sat].
+**Fixed:** a copy whose actions the layer runs follows the stated word as every other copy does, and the node's own
+draw or put-away on a copy (returning to main+0x25260ac) is refused under the action (`en_act_refuse`; the node uses
+nothing the call answers). A copy's first shown word draws each slot drawn there whose last call in this game was no
+draw (`dp_here`, every call made here), if the slot holds a thing; a clear bit is no sign, so no put-away is made then.
+Its premise, that a node draw's slot stays drawn until a node put-away or a drop, held in the kept records: of 228 node
+draws by an owner (157 in sv3 to sv8's copies, 71 in survey 7), none had its slot's next call a put-away by other code.
+A copy's replay calls turn its own stated word too, so after a take-over it states its last. `TOTK_COOP_EN_TEST_SKIP=w`
+and `f` leave the two parts out; `step6_run.ps1` counts the new refusal as carried. A runtime rebuild, no hook-list
+change; syntax-checked, not built or run. The kept
+records cannot change; the next survey shows it.
 
 ## Open risks
 

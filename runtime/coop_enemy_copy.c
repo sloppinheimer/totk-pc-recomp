@@ -703,18 +703,29 @@ extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c: the copy whose act
 // loses nothing; a draw and a put-away of one slot between two shown states leave the copy with the last. Draws made
 // elsewhere (the equipment user's own at a load, from main+0x4f40b0 and 0x4f4038) each game makes for itself, and the
 // sync's replay is not one.
+//
+// Two more words are kept, of every enemy here. dp_here turns at every call of the draw in this game, whoever made it
+// (the AI's node, the load's, the sync's replay), so it says the last draw or put-away each slot had here; a copy's
+// first state compares its owner's word with it (en_copy_precalc). And a copy's own dp_word turns at each replay call,
+// so that after a take-over the word it states says the draws it showed as a copy too: without that, an enemy that
+// drew as an owner, put away as a copy and was taken over again would state the old draw.
+static void dp_turn(_Atomic uint16_t *w, uint32_t slot, uint32_t mode) {
+    uint16_t v = atomic_load_explicit(w, memory_order_relaxed), nv;
+    do nv = (uint16_t)(((v ^ (1u << 2 * slot)) & ~(2u << 2 * slot)) | (mode == 1 ? 2u << 2 * slot : 0));
+    while (!atomic_compare_exchange_weak_explicit(w, &v, nv, memory_order_relaxed, memory_order_relaxed));   // (another slot's call on another thread is kept)
+}
 void en_dp_owner(Cpu *c) {
     extern __thread int coop_check_by_sync;   // coop_check.c
     uint32_t slot = (uint32_t)c->x[1], mode = (uint32_t)c->x[2];
-    if ((mode != 1 && mode != 2) || slot >= EN_EQ_N || coop_check_by_sync || c->x[30] - MOD_MAIN_BASE != 0x25260ac) return;
+    if ((mode != 1 && mode != 2) || slot >= EN_EQ_N) return;
     uint64_t a = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x18) : 0;
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     if (!m) return;
+    dp_turn(&m->dp_here, slot, mode);
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
-    if (st != EM_OWNED && st != EM_HELD) return;
-    uint16_t v = atomic_load_explicit(&m->dp_word, memory_order_relaxed), nv;
-    do nv = (uint16_t)(((v ^ (1u << 2 * slot)) & ~(2u << 2 * slot)) | (mode == 1 ? 2u << 2 * slot : 0));
-    while (!atomic_compare_exchange_weak_explicit(&m->dp_word, &v, nv, memory_order_relaxed, memory_order_relaxed));   // (another slot's call on another thread is kept)
+    if (coop_check_by_sync) { if (st == EM_COPY) dp_turn(&m->dp_word, slot, mode); return; }
+    if (c->x[30] - MOD_MAIN_BASE != 0x25260ac || (st != EM_OWNED && st != EM_HELD)) return;
+    dp_turn(&m->dp_word, slot, mode);
 }
 #define FN_LIFT_CHECK 0x1ba6dec   // (Lifter) the check before every lift: (lifter, &body, reference, by purpose) -> bool
 int en_copy_hook(Cpu *c, uint64_t off) {
@@ -1696,23 +1707,52 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // each slot whose two bits in the word changed since the word last acted on, with the mode its draw bit says.
             // Until PLAN.md step 6.2 this judged by the slot's state byte +0x4620 + slot, its owner's against its own, which
             // holds only for a moment (facts/enemies.md 10.1): it never acted in the camp runs, and in the survey's runs the
-            // replay families' copies made none of their owners' draws and put-aways (Lizalfos 0 of 26). The word in the
-            // first state this copy shows is only noted: those calls came before this game showed the enemy. Not for a copy
-            // whose owner's actions the layer runs (coop_enemy_act.c en_act_runs): its own Drawn and Sheathed actions make
-            // the same call (OneShotEquipmentUserRequestChangeState), and with this made too it would draw twice; for step
-            // 5's names the line says so (letter `d`, TOTK_COOP_EN_KEEP=d makes it all the same). [guess: a copy that stays
-            // one while its enemy goes from one owner to another, which needs a third game, compares two owners' words and
-            // makes a call for each slot they differ in; two games never do, as the old owner becomes the copy and notes
-            // the new owner's first word.]
+            // replay families' copies made none of their owners' draws and put-aways (Lizalfos 0 of 26).
+            //
+            // The first state this copy shows: its calls came before this game showed the enemy, so the word is noted, and
+            // each slot whose owner's last call was a draw while its last here was none or a put-away (dp_here) is drawn
+            // then, when it holds a thing here. In the seventh survey the Boss_Middle's owner in B drew its horn 0.17 s
+            // before A made the enemy and A's load put it away; A's copy made no draw until the owner's put-away 2.9 s on
+            // [read: both records], playing UseHorn with it [guess: the horn put away meanwhile; the shown byte reads 1 in
+            // both games throughout, so the record does not say where it sat]. A clear draw bit is no sign (a put-away and no call read the same),
+            // so no put-away is made there. [guess: a slot whose load draws it calls the draw too, as the records'
+            // loads did (main+0x4f4038), so dp_here says it.] TOTK_COOP_EN_TEST_SKIP=f leaves it.
+            //
+            // A copy whose owner's actions the layer runs (coop_enemy_act.c en_act_runs) follows the word too, and its own
+            // Drawn and Sheathed actions' call is refused (en_act_refuse), so it draws once. Their graphs
+            // (Bokoblin.action.drawn.module, sheathed.module) play the clip and make the call only on a graph tick at which
+            // QueryASGetTriggerEvent reads the clip's one-frame trigger, the slot's trigger words (E+0x30) that every AS
+            // update rebuilds [read: the graphs, research G5 3.1]. A copy's graph ran 8 or 9 times a second while the mod
+            // drove its clip through the 0xc4 mask, so the trigger mostly came and went between two ticks [guess: that
+            // this is how it is missed; the ticks against the triggers are not logged]: in the seventh survey the
+            // Guard_Middle's copy in A ran Drawn for 6 s, its clip crossing the owner's draw point (DrawHorn clock 6) by
+            // play once (A's frame lines, at 90658.40) and by its clock written, and drew nothing, its Sheathed nothing, and B's copy drew nothing at 90746; in the fourth one drew 0.85 and 0.98 s
+            // late [read: both records and logs]. TOTK_COOP_EN_TEST_SKIP=w leaves it to the action as before (and
+            // TOTK_COOP_EN_KEEP=d then puts the replay back for step 5's names). [guess: a copy that stays one while its
+            // enemy goes from one owner to another, which needs a third game, compares two owners' words and makes a
+            // call for each slot they differ in; two games never do, as the old owner becomes the copy and notes the new
+            // owner's first word.]
             uint16_t w = m->show_dp;
-            if (!m->dp_have && atomic_load_explicit(&m->seq, memory_order_acquire) != m->dp_mark) m->dp_have = 1, m->dp_seen = w;   // (a state shown since it became a copy)
+            int en_act_replaces(uint64_t actor, char what), en_act_runs(uint64_t actor);   // coop_enemy_act.c
+            extern __thread int coop_check_by_sync;   // coop_check.c: the record marks this call the sync's
+            static _Atomic int said;
+            if (!m->dp_have && atomic_load_explicit(&m->seq, memory_order_acquire) != m->dp_mark) {   // (a state shown since it became a copy)
+                m->dp_have = 1, m->dp_seen = w;
+                uint64_t eu = en_test_skip('f') ? 0 : coop_rd_ptr(en_comps(actor) + 0x230);
+                uint16_t here = atomic_load_explicit(&m->dp_here, memory_order_relaxed);
+                for (int k = 0; eu && k < EN_EQ_N; k++) {
+                    if (!((w >> (2 * k + 1)) & 1) || ((here >> (2 * k + 1)) & 1) || !equip_held(eu, k)) continue;
+                    coop_check_by_sync = 1;
+                    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x4f59ec, eu, (uint64_t)k, 1, 0);
+                    coop_check_by_sync = 0;
+                    if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: the copy %llx draws what its slot %d holds: its owner's first stated word %04x has it drawn, this game's last call no draw (its word %04x; answered %llu)", (unsigned long long)actor, k, w, here, (unsigned long long)(r & 1));
+                }
+            }
             else if (m->dp_have && w != m->dp_seen) {
                 uint16_t was = m->dp_seen;
                 m->dp_seen = w;
                 uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
-                int en_act_replaces(uint64_t actor, char what), en_act_runs(uint64_t actor);   // coop_enemy_act.c
-                int left = en_act_replaces(actor, 'd') || en_act_runs(actor);
-                static _Atomic int said;
+                int left = en_test_skip('w') && (en_act_replaces(actor, 'd') || en_act_runs(actor));
                 for (int k = 0; eu && k < EN_EQ_N; k++) {
                     if (!(((w ^ was) >> 2 * k) & 3)) continue;
                     int mode = (w >> (2 * k + 1)) & 1 ? 1 : 2;
@@ -1720,7 +1760,6 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                         if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: step 5: the copy %llx's owner %s what its slot %d holds: left to the copy's own action", (unsigned long long)actor, mode == 1 ? "draws" : "puts away", k);
                         continue;
                     }
-                    extern __thread int coop_check_by_sync;   // coop_check.c: the record marks this call the sync's
                     coop_check_by_sync = 1;
                     uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x4f59ec, eu, (uint64_t)k, (uint64_t)mode, 0);
                     coop_check_by_sync = 0;
@@ -1731,8 +1770,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         {   // What a slot holds is shown or not as its owner's (B.34), written as the game's setter does: the byte and the
             // command bit, which the equipment user's own calc then acts on. Not for a copy whose family's actions
             // replace it (coop_enemy_act.c en_act_replaces, letter `s`, PLAN.md step 5: its graphs have no
-            // EquipmentUserRequestSetVisible node, and its own Drawn and Sheathed actions draw and put away, which
-            // write the byte): each write it would have made is logged instead, and check.py's "shown" judges it.
+            // EquipmentUserRequestSetVisible node, and the draw and put-away write the byte, made by the draw replay
+            // above since the seventh survey, by its own Drawn and Sheathed actions before): each write it would have
+            // made is logged instead, and check.py's "shown" judges it.
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
             int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
             int replaced = -1;   // (looked up only once a slot differs)

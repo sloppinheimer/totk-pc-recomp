@@ -216,10 +216,18 @@ Before each calc, `en_copy_precalc`:
   so of two in one frame the copy made one: the Lynel's new owner drew slots 0 and 4 at each take-over and the copy
   drew slot 4 only. A draw and a put-away of one slot between two states the copy shows leave it with the last. Until step 6.2 this
   compared the state byte +0x4620 + slot, which holds only for a moment, and made none of the survey's replay
-  families' draws. Not for a copy whose owner's actions the layer runs (`en_act_runs`): its own Drawn and Sheathed
-  actions make the call, and the line "equip: step 5: ... left to the copy's own action" says so. The slot's shown byte follows the
-  owner's, except for the action layer's default names (PLAN.md step 5 item 6): their own Drawn and Sheathed actions
-  write it, and each write the replay would make is logged ("equip: step 5: the copy ...'s slot k is shown, its
+  families' draws. A copy whose owner's actions the layer runs (`en_act_runs`) follows the word too, and its own Drawn
+  and Sheathed actions' call (from OneShotEquipmentUserRequestChangeState, returning to main+0x25260ac) is refused
+  (`coop_enemy_act.c en_act_refuse`), so it draws once. Those graphs make the call only on a graph tick that sees the
+  clip's one-frame AS trigger (`QueryASGetTriggerEvent`), and a copy's graph ran 8 or 9 times a second: in the seventh
+  survey the Bokoblin_Boss camp's Guard_Middle copies drew and put away none of their owners' four, and in the fourth
+  two came 0.85 and 0.98 s late (`TOTK_COOP_EN_TEST_SKIP=w` leaves it to the action, logging "equip: step 5: ... left to
+  the copy's own action"). A copy's first shown word is noted, and each slot the word has drawn whose last call in this
+  game (`dp_here`, every call here whoever made it) was no draw is drawn then, if it holds a thing: the seventh survey's
+  Boss_Middle owner drew its horn 0.17 s before the copy's game made the enemy, and its copy made no draw for 2.9 s
+  (`f` leaves it). A copy's replay calls turn its own word too, so the word it states after a take-over is its last. The slot's shown byte follows the
+  owner's, except for the action layer's default names (PLAN.md step 5 item 6): the draw and put-away write it (the
+  replay's since the seventh survey, their own Drawn and Sheathed actions' before), and each write the replay would make is logged ("equip: step 5: the copy ...'s slot k is shown, its
   owner's hidden: not written"). A drop is told at once (EQUIP) and the copy lets go at once. The copy's thing is deleted as this code's
   own delete (`coop_players.c coop_deleted_here`), never told to the others as destroyed: told, the owner's game
   destroyed its own dropped loot of that key. So are a thing a copy threw, once it rests (`coop_enemy_loot.c
@@ -516,8 +524,8 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_KINDS=<prefix>,...` | more kinds by name prefix |
 | `TOTK_COOP_EN_LOG_KEY=<key>` | every action line ("told to its copies", the copy's per-call and per-second lines) and blow line of the one enemy with that key (16 hex digits, as the logs print it), past their caps (`coop_enemy.c coop_enemy_log_all`) |
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
-| `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a), `f` the effects started by key and the held effects (B.17a, B.23a), `s` a slot's shown byte (B.34), `d` the draw and put-away (B.11) |
-| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `e` a slot its owner emptied removed, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline) |
+| `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a), `f` the effects started by key and the held effects (B.17a, B.23a), `s` a slot's shown byte (B.34), `d` the draw and put-away (B.11; read only with `TOTK_COOP_EN_TEST_SKIP=w`, as the replay is made for every copy since the seventh survey) |
+| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `e` a slot its owner emptied removed, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline), `w` the draw word followed by a copy whose actions the layer runs (its own Drawn and Sheathed actions draw instead, as before the seventh survey), `f` a new copy's draws its owner stated before it appeared |
 | `TOTK_COOP_WALL_STAMP=1` | the frame stamp is the performance counter at phase 0, not paced by the game's step (coop_sess.c coop_sess_phase0) |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |

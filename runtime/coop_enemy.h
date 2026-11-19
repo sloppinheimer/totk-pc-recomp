@@ -92,7 +92,8 @@ typedef struct {
     uint16_t show_dp;   // its owner's draws and put-aways, as EnState.dp: per equipment slot k, bit 2k turned at each one, bit 2k + 1 set for a draw
     uint16_t dp_seen; uint8_t dp_have;   // (a copy) the word last acted on or noted; whether its first shown state was noted
     uint32_t dp_mark;    // (not a copy) the show sequence (seq) when it last was not a copy: a state shown since is a new owner's
-    _Atomic uint16_t dp_word;   // (run here) its AI's draws and put-aways, as EnState.dp
+    _Atomic uint16_t dp_word;   // (run here) its AI's draws and put-aways, as EnState.dp (a copy's: its replay's, for a later take-over)
+    _Atomic uint16_t dp_here;   // every draw and put-away made in this game, whoever made it, in the same bits
     uint8_t show_lift;   // its owner's Liftable state, as EnState.lift, checked where taken (0x80 | 0 to 15), else 0 (PLAN.md step 6.2)
     uint8_t show_cct; float show_cvel[3];   // its owner's character controller: the move state's index (0x80 stated) and velocity, as EnState.cct and cvel (B.38)
     uint8_t show_arm[2];   // its owner's attack layer override and hit-receive-off bit (0x80 stated), as EnState.arm (B.35)
