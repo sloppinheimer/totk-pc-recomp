@@ -2804,8 +2804,21 @@ below 0). The node move is logged for the first 6 of each copy. Not run.
   the Zombie_Boss_Junior as the contact's attacker (`nam`), so check.py's thrown-body rule took the Zombie_Boss for
   its thrower. Its bullet had struck B's Link 50 ms before. The lift fix is the Liftable's thrown state, which this
   never reached, so it could not apply. Why the game's contact named the Zombie_Boss is not read [guess: that
-  contact's attacker link left over from the bullet's]. Follow-up: the checker's thrower rule needs a sign of a throw.
-  The log's Liftable lines can't be that sign: they appear in no kept record, Moriblin runs included.
+  contact's attacker link left over from the bullet's]. **Then fixed:** the frame record carries each actor's Liftable
+  state as a twelfth element (coop_check.c liftable_of: 0 with no Liftable, else 0x80 | state, as EnState.lift). On a
+  record that has it, check.py takes a blow as thrown only if the body was in the thrown state 6 in either game within
+  3 s before it. Records without it judge as before (nine kept records unchanged). On the Zombie_Boss record given that
+  element, never 6, the finding goes; with the Chuchu set to 6 around its blows, it comes back. Its 48 blows then count
+  as a copy's blows with its owner unarmed. That is the electric Chuchu's own body; not read further.
+- **The phase tail's cause [read: the records and clip_drive].** The three Juniors' copies in A had their clip stand
+  on every second or third frame, 31 to 50 animation updates of 61 calcs a second, under the game's 0xc4 pause mask
+  (gate C), which the mod drives only after 0.25 s and only in frames with no update. A catch-up of at most 10 % cannot
+  make up a frame with no step, so the copy fell behind to the 3-unit write and again, every 0.2 to 0.3 s. Simulated
+  with smooth steps, the built catch-up keeps p95 at 0.015 to 0.025 s, so the catch-up was not the cause. Replayed from
+  the recorded steps, with writes at 3 units the p95 is 0.085 to 0.092 s against 0.101 to 0.106 s measured; at 1.5
+  units it is 0.044 to 0.047 s, with about twice as many writes, each half as deep. **Changed:** slots_apply writes a
+  clock 1.5 units behind, still 3 ahead. The TreeHouseTop copy at Bokoblin_Boss (0.418 s on 454 frames) is another
+  case, not read. Why the mask holds these copies is still R32's guess, this game's battle LOD manager.
 - **Phase in survey 6 (on 3ae53ce7, with d9b5dbf6).** Bokoblin_Boss went from 5 phase findings to 1. Bokoblin still
   has 3, at 0.102, 0.103 and 0.111 s. Its copies' clip lag now matches their place lag: 75 to 90 ms against 75 ms,
   median offset -0.07 to +0.07 units, where survey 5 had 95 to 130 ms [read]. What is left is a tail: at its 5th

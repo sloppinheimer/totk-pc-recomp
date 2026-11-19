@@ -1067,7 +1067,14 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
             continue;
         }
-        if (played || e > 3.f || e < -3.f) {
+        // (written at 1.5 units behind, 3 ahead: a copy whose game's pause mask holds its animation (gate C, clip_drive)
+        // steps its clip on only some frames, and a catch-up of at most 10 % cannot make up a frame with no step; it fell
+        // behind to the write and again, a sawtooth up to 3 units deep: in the sixth survey's west run the copies in A of
+        // three Juniors run by B stood at their clock on every second or third frame, 31 to 50 of 61 a second, and were
+        // written every 0.2 to 0.3 s, their phase p95 0.101 to 0.106 s. Replayed from their records with the write at 1.5
+        // units it comes to 0.044 to 0.047 s, with about twice the writes, each at most half as deep, the nodes moved with
+        // each [read: the records; the replay is the scratch script catchup.py, at 3 units within 15 % of the measured])
+        if (played || e > 1.5f || e < -3.f) {
             memcpy((void *)(uintptr_t)(ctx + 0x68), &wantc, 4);
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
             if (!played) atomic_fetch_add_explicit(&m->n_hard, 1, memory_order_relaxed);

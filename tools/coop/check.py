@@ -797,7 +797,7 @@ def series(frames):
             s = out[a[0]]
             if fr is not None and s and s[-1][6] == fr:
                 continue
-            s.append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None, fr))
+            s.append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None, fr, a[11] if len(a) > 11 else None))
     return out
 
 
@@ -1489,6 +1489,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # same game's contact line nearest in time says what struck (contact_lines).
     phantom, backed, unjudged, shots, stood_out, thrown = [], 0, 0, [], [], []
 
+    lifts_known = all(any(r[7] is not None for rows in ser[gg].values() for r in rows[:1]) for gg in (0, 1))
     def thrower_of(e, c):
         # A blow by a body an enemy threw (a Moblin's thrown Bokoblin): the striking object is an enemy's body, not the
         # attacker the contact names, and the contact's byte +0x92 is 0, the value of every thrown thing in the records
@@ -1498,6 +1499,23 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         # (a record that has "b92" decides alone: an empty "nam" there is no thrower. The survey's Golem run: a Talus's
         # blow on B's Link read b92 0 and nam "", and its contact line named no attacker ("-") and the Talus's own body
         # as the striking object, so the log's test below took the Talus for a body it had thrown itself)
+        # (a record whose frame lines carry the bodies' Liftable state, since PLAN.md step 6.2's survey 6 round: a body
+        # is taken as thrown only if it was in the thrown state, 6, in either game within 3 s before its blow. Survey 5's
+        # Zombie_Boss run: an electric Chuchu, a placed enemy never lifted, struck B's Link 48 times with its own body,
+        # +0x92 at 0, the contacts naming the Zombie_Boss_Junior, whose bullet had struck that Link 50 ms before)
+        if lifts_known:
+            thrown_then = False
+            for gg in (0, 1):
+                rows = ser[gg].get(e['by'], [])
+                j = bisect.bisect_left(rows, (e['t'] - 3.0,))
+                for r in rows[j:]:
+                    if r[0] > e['t'] + 0.1:
+                        break
+                    if r[7] is not None and (r[7] & 0x7f) == 6:
+                        thrown_then = True
+                        break
+            if not thrown_then:
+                return None
         if e.get('b92') is not None:
             return e['nam'] if e['b92'] == 0 and e.get('nam') else None
         if c and c.get('b92') == 0 and c['what'].startswith('Enemy_') and c['what'] != c['att']:

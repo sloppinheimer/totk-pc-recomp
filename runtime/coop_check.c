@@ -393,6 +393,18 @@ static int stand_ins_json(char *out, int cap) {
 
 // Once a frame, at actor phase 0: the "f" line (above). The places, the clips and the attack bits are the previous
 // frame's, its update having ended; the attack bits are found by arm_mask, which takes "this frame or the one before".
+// An actor's Liftable state as EnState.lift states it (coop_enemy_copy.c en_copy_phase0): 0 with no Liftable, else
+// 0x80 | its state (2 to 4 bound, 6 thrown), read in the actor's own game, owner or copy. The frame line carries it, so
+// the checker can tell a body that was thrown (PLAN.md step 6.2, the Zombie_Boss run of survey 5: an electric Chuchu's own
+// body blows, its contact naming another enemy as the attacker, were taken for a throw).
+static unsigned liftable_of(uint64_t a) {
+    uint64_t lb = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x300);
+    uint8_t on = 0;
+    int32_t ls = 0;
+    if (!lb) return 0;
+    if (coop_rd(lb + 0x30, &on, 1) && (on & 1)) coop_rd(lb + 0x34, &ls, 4);
+    return 0x80u | (ls >= 0 && ls < 16 ? (unsigned)ls : 0x7fu);
+}
 void coop_check_frame(void) {
     uint64_t me = atomic_load_explicit(&rec_me, memory_order_relaxed);
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || !me) return;
@@ -417,8 +429,8 @@ void coop_check_frame(void) {
         if (ns && !isfinite(clk[0])) clk[0] = -1;
         uint32_t h = 2166136261u;
         for (const char *t = cmd[0]; ns && *t; t++) h = (h ^ (uint8_t)*t) * 16777619u;
-        fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u]", fn++ ? "," : "", id,
-                       pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], ns && cmd[0][0] ? h : 0u, ns ? clk[0] : 0.f, arm_mask(a));
+        fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u,%u]", fn++ ? "," : "", id,
+                       pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], ns && cmd[0][0] ? h : 0u, ns ? clk[0] : 0.f, arm_mask(a), liftable_of(a));
     }
     if (!fn || fo >= (int)sizeof fl - 4) return;
     fo += snprintf(fl + fo, sizeof fl - fo, "]");

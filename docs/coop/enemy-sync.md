@@ -141,7 +141,7 @@ Before each calc, `en_copy_precalc`:
   still (its own LOD of a far enemy), and the copy's is shown at the stated clock (PLAN.md step 6.1's plateau run).
 - **Animation.** `slots_apply` plays the owner's command in each slot by the game's own play request (main+0x4dc628)
   when it differs, at once; a command the slot did not take (read back after the play) is asked again 12 frames later
-  at the soonest. Clocks more than 3 units off are written, and since PLAN.md step 6.2 the slot's clip nodes go with
+  at the soonest. Clocks more than 1.5 units behind or 3 units ahead are written, and since PLAN.md step 6.2 the slot's clip nodes go with
   them (`nodes_follow`): each active node of the slot (the list at [G+0xf8], the node records at [S+0x178]) has its
   time, its time before the step and its time played moved by the jump times its speed, at once for the clip in
   hand and for 3 frames after a play, whose nodes the next update makes; back as well as on (a hand-over's old owner
