@@ -102,6 +102,7 @@ from collections import defaultdict
 TARGET = dict(lag_ms=200, err_p95=0.3, stutter=1.5, cmd_share=0.95, phase_p95=0.1, arm_found=0.95, arm_extra=0.05,
               fx_found=0.95, fx_extra=0.05)
 MATCH_S = 0.8   # an event of the other game counts as the same one when it comes this long after (or 0.3 s before)
+CARRY_S = 0.1   # a copy's armed frames this soon after an armed frame left out for a stand belong to that window
 APPEAR_S = (1.05, 0.5)   # a draw or put-away from this long before to this long after a game's first second's line
 # of the enemy (every enemy within 120 m) is its own at the actor's load, not judged (PLAN step 6.1): the second's
 # line comes up to a second after the actor appears, and an enemy that walks in is first listed 120 m off, too far for
@@ -857,10 +858,17 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             j = bisect.bisect_right(allts, t) - 1
             return ends[j] if j >= 0 else t
         need = found = carmed = extra = left = own_left = 0
+        # (an armed window left out so carries over the copy's next clip's first frames: the attack layer stays on a
+        # few hundredths of a second past the command change. In PLAN step 6.1's fourth west run B's copy of a Junior
+        # armed late in a clip begun before B stood, and its two first frames of the next clip, begun just after the
+        # stand, read armed and were all of its "armed without the owner": 10 % of its few armed frames)
+        carry = -1.0
         for r in cop:
             if st0 and stood_since(began(r[0]), r[0]):
                 j = bisect.bisect_right(ts, r[0] - alag)
                 left += 0 < j < len(ts) and bool(own[j - 1][5])   # (an owner's armed moment not judged: said in the report)
+                if r[5]:
+                    carry = r[0] + CARRY_S
                 continue
             # (nor while the owner's game stood, a menu or a load: its clip stood and armed nothing, and the copy, its
             # states stopped, may play its own on. In the step 4a run on 2db7642d game A stood in the far place's load
@@ -874,7 +882,9 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             if 0 < j < len(ts) and own[j - 1][5]:
                 need += 1
                 found += armed_near(cop, cts, r[0], win, late)   # (the copy may arm later than its lag)
-            if r[5]:
+            if r[5] and r[0] <= carry:   # (the window left out above, carried into a new clip: not judged as an extra)
+                pass
+            elif r[5]:
                 carmed += 1
                 extra += not armed_near(own, ts, r[0] - alag, late, win)   # (or stay armed after its owner ended)
         res.update(arm_need=need, arm_found=found / need if need else None, arm_extra=extra / carmed if carmed else None,

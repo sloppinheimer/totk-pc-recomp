@@ -65,7 +65,8 @@ typedef struct {
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
     uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (PLAN.md step 3 part 7)
-    _Atomic uint32_t clip_maskc; uint32_t clip_c_since, clip_c_last, clip_our_frame, clip_poll_frame;   // calcs held by the 0xc4 pause mask (gate C) since the last record line, the frame it began to hold (0: not holding) and the last frame it was seen holding; the frames of the mod's last AS_update and arm poll (PLAN.md step 6.1)
+    _Atomic uint32_t clip_maskc, clip_calls, clip_seen_c; uint32_t clip_our_frame, clip_poll_frame;   // since the last record line: calcs driven through the 0xc4 pause mask (gate C), calc entries, entries that read gate C; the frames of the mod's last AS_update and arm poll (PLAN.md step 6.1)
+    uint64_t clip_c_since, clip_c_last;   // when (en_now) gate C began to hold at the calc's entry (0: not holding), and when it was last read holding
     _Atomic uint32_t turned, leaks, passed;   // entries the switch turned away; node ticks that got through; entries let through (it thinks)
     _Atomic uint32_t n_play, n_hard, n_soft, n_off;   // plays asked, clocks written, rates bent, frames not at the pose asked
     // What pre-calc shows (phase 0 writes it under the sequence, pre-calc reads it whole).

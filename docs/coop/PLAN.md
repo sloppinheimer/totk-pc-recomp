@@ -1679,6 +1679,36 @@ on stutter, phase, command share and arming of copies, most in game A. Read from
 4. Not explained by this: the unmasked copies' 23 runs a second at about 45 fps, in both games. The owners' clips
    step the same in the same pairs (p50 1.0), so it is the game's own pace at that frame rate [inferred].
 
+The lead's fourth run, on 2b1d8ef5 (2026-11-19, `-Place west`): every case ok, the audit without a mismatch, no
+difference held two seconds, no FATAL, every stutter 1.24x or under. The checker FAILs on arming only. Read from the
+records (2026-11-19):
+1. **The gate C drive never acted.** Every clip line in both games reads "0 held by the 0xc4 pause mask past 15
+   frames", though A's lines read the mask with no exemption (actor+0x3fc 0x2e940, `[comps+0x88]+0x20` 0) in 395
+   copy-seconds, and the copy's calc was entered about 60 times a second (its action lines' "60 calls"). So the
+   stutter's fix in this run is not the drive's [inferred: the frame rate or the place's fight was different; not
+   read]; A's copies' clock step against their owners' in the same record still has p90 7.4. Why the hold never
+   reached its 15 frames is not known: the frame-gap rule of 2b1d8ef5, or the mask not read at the calc's entry.
+   **Changed:** the hold is timed by the PC clock (driven after 0.25 s; begun anew only after 0.1 s without a masked
+   reading, so an unmasked reading between masked ones does not end it), and the clip line counts the calc entries
+   and those that read the mask, so the next run says which.
+2. **Junior p3bd8 (run by B, the copy in A): a real offset of that copy.** The copy in A armed each 722b swing at
+   clip clock 22.2 to 22.4 where its owner armed at 19.0 to 19.6, and ended 3 units late too (5 swings) [measured].
+   Every other copy, in both games, armed at its owner's clip clock (p50 18.8 to 19.4). That copy is the masked one
+   above (0x2e940, 9 to 11 AS_update runs a second): its events come only with the game's rare updates [inferred].
+   The drive of item 1 is the fix; the next run's question is its arming.
+3. **Junior p7416 (run by A, the copy in B): "armed without the owner 10 %" is the stand's edge, 2 frames.** B's copy
+   armed late (clip 722b at 68.6 to 70.7, its owner not armed there) in a clip begun before B's pause, which the
+   checker already leaves out; the attack stayed on into the next clip's first two records (de01, begun 0.27 s after
+   the stand ended), and those two were all of its extra. **Fixed in check.py:** a copy's armed frames within 0.1 s
+   of an armed frame left out for a stand belong to that window, and are not judged as extra (the owner's side is
+   judged as before). On the kept records (step 4a and its baseline, play1, play2, play6, this run) only this line
+   changes. Why the copy armed at 68.6 at all is not read: its clip ran through B's stand by clock writes (3.8 units
+   each 0.12 s, facts/enemies.md 5.3), which skip events, and the owner's 722b has no arm there.
+4. **The 2.59 m (p7416 run by B, its copy in A): one frame at its appearance.** A's actor of it appeared at A's 27.6 s
+   (after A's travel). Its first two records, 14 ms, stand at its placement (-442.25 613.19), its first clip the
+   game's own (0bd5), before the first stated place is written; the next record is at its owner's place [read]. Not
+   judged (the maximum is listed only); a load's first frame.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

@@ -1026,11 +1026,15 @@ static void slots_release(uint64_t actor, EnCell *m) {
 // stepped the clip about three times its owner's in the same frame: the checker's stutter, phase and arming fails of
 // copies in A. Which named mask it was is not read [guess: this game's battle LOD manager parking enemies beyond the
 // ones it fights itself, which a copy's game decides by its own Link, not by its owner's]. A mask that has held under
-// CLIP_MASK_FRAMES is left to the game, as before: a hit-stop holds about 0.1 s (research R37 1) and is this game's
+// CLIP_MASK_NS (0.25 s) is left to the game, as before: a hit-stop holds about 0.1 s (research R37 1) and is this game's
 // own. Past that, a near copy is driven as in the reduced body: AS_update in a frame the game made none, then the arm
 // poll. [guess: whether the gate C path reaches the game's own arm poll (main+0x421a7c) is not read; if it does, the
 // poll runs twice in that frame, which the record line's counts show next to the copy's arming in check.py]
-#define CLIP_MASK_FRAMES 15
+// The hold is timed by the PC clock, not frames: in the fourth west run, timed by frames with a hold begun anew after a
+// gap of 2 frames, it never reached its 15 while the per-second lines read the mask on A's copies for 395
+// copy-seconds; why is not known (the line now counts the calc entries and those that read the mask).
+#define CLIP_MASK_NS 250000000ull     // held this long, a mask is driven through
+#define CLIP_MASK_GAP_NS 100000000ull // ... and a hold not read for this long begins anew (a hit-stop after a gap)
 #define CLIP_NEAR_M 40.f
 // The Links shown in this game (its own and the stand-ins), read once a frame per calc thread: a calc thread runs many
 // copies' calcs a frame, and the player lookup scans the resident actors by name.
@@ -1073,15 +1077,17 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
         uint16_t c20 = 0;
         maskc = !(c88 && coop_rd(c88 + 0x20, &c20, 2) && (c20 >> 4 & 1));
     }
-    // (the hold counts from its first frame, 0 standing for none; a hold seen again after a gap of over 2 frames
-    // without a calc of this copy begins anew, so a hit-stop after a gap is not read as a long hold; the commit review
-    // of b38df479)
+    // (the hold counts from when it was first read, 0 standing for none; one read again after CLIP_MASK_GAP_NS without
+    // a reading begins anew, so a hit-stop after a gap is not read as a long hold; the commit review of b38df479)
     uint32_t cfr = coop_sess_frame_no();
-    if (!cfr) cfr = 1;
-    if (!maskc) m->clip_c_since = 0;
-    else if (!m->clip_c_since || cfr - m->clip_c_last > 2) m->clip_c_since = cfr;
-    if (maskc) m->clip_c_last = cfr;
-    if (!red && !(maskc && cfr - m->clip_c_since >= CLIP_MASK_FRAMES)) return;   // (the full body, or a short mask: the game's)
+    uint64_t cns = en_now();
+    atomic_fetch_add_explicit(&m->clip_calls, 1, memory_order_relaxed);
+    if (maskc) atomic_fetch_add_explicit(&m->clip_seen_c, 1, memory_order_relaxed);
+    // (an unmasked reading between masked ones does not end the hold: if the mask is read on some entries and not
+    // others, only a gap of CLIP_MASK_GAP_NS without one does)
+    if (maskc && (!m->clip_c_since || cns - m->clip_c_last > CLIP_MASK_GAP_NS)) m->clip_c_since = cns;
+    if (maskc) m->clip_c_last = cns;
+    if (!red && !(maskc && cns - m->clip_c_since >= CLIP_MASK_NS)) return;   // (the full body, or a short mask: the game's)
     atomic_fetch_add_explicit(red ? &m->clip_red : &m->clip_maskc, 1, memory_order_relaxed);
     {   // near a Link shown here: this game's or another player's stand-in
         float p[3], lp[COOP_MAX_PLAYERS + 1][3];
@@ -1992,8 +1998,8 @@ void en_copy_phase0(Cpu *c) {
                 if (lod) coop_rd(lod + 0xb6, &lb6, 1), coop_rd(lod + 0x84, &l84, 4);
                 if (gl) coop_rd(gl + 0x48, &gfl, 1);
                 coop_rd(a + 0x3fc, &a3fc, 4);
-                rt_log("coop: en: clip: %016llx %llx: AS_update runs %llu (%u of them ours), %u calcs in the reduced body, %u held by the 0xc4 pause mask past %d frames, %u arm polls of ours in the last second; G+0x11c %.4f, G+0x124 %08x, actor+0x3fc %08x, [comps+0x88]+0x20 %04x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x, LOD +0xb6 %02x +0x84 %08x",
-                       (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->clip_mark), atomic_exchange(&m->clip_ours, 0), atomic_exchange(&m->clip_red, 0), atomic_exchange(&m->clip_maskc, 0), CLIP_MASK_FRAMES, atomic_exchange(&m->clip_polls, 0), g11c, g124, a3fc, c20, ac98, ac9c, gfl, lb6, l84);
+                rt_log("coop: en: clip: %016llx %llx: AS_update runs %llu (%u of them ours), %u calcs in the reduced body, %u driven through the 0xc4 pause mask (of %u calc entries, %u reading it), %u arm polls of ours in the last second; G+0x11c %.4f, G+0x124 %08x, actor+0x3fc %08x, [comps+0x88]+0x20 %04x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x, LOD +0xb6 %02x +0x84 %08x",
+                       (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->clip_mark), atomic_exchange(&m->clip_ours, 0), atomic_exchange(&m->clip_red, 0), atomic_exchange(&m->clip_maskc, 0), atomic_exchange(&m->clip_calls, 0), atomic_exchange(&m->clip_seen_c, 0), atomic_exchange(&m->clip_polls, 0), g11c, g124, a3fc, c20, ac98, ac9c, gfl, lb6, l84);
                 m->clip_mark = d8;
             }
         }
