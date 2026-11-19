@@ -528,43 +528,49 @@ static const Place *nearest_shrine(const float p[3], float r) {
 
 static struct { CoopTravelPacket p; int left; int64_t next_us; } out;   // the last travel, sent three times
 
-// A test put that the game undid: this Link is put again, each tick for 2 s, while it stands more than 20 m from where
-// it was put (at most 30 times). In the third step 4a run the frame after the travel's put had this Link back at the
-// camp (a fall of 1450 m in a frame, coop_ent log), with a Bokoblin 3 m off in its attack clip; why is not read. The
-// -Broken run's put held. It counts as held once the Link has stood within 20 m of it for 30 ticks. (A put that holds is left to the
-// game: a Link that lands, walks or falls from there is not put back.)
-// Only ticks in which the world clock moved count, and only they put again: in the fifth step 4a run the world stood
-// still for about a second after the put (the game loading the far place: "this Link is paused ... clock still"), the
-// Link read -28.8 283.8 480.0 all that while, and the 30 puts ran out in it. Once the world ran again the Link stood at
-// the far place (279.0 1582.0 915.0) and stayed there until the travel back; the case had failed only on that line.
-static struct { _Alignas(16) float m[12]; int64_t until, last; int puts, held, near; const char *what; } travel_hold;
+// A test put that the game undid: this Link is put again while it stands more than 20 m from where it was put, at
+// most once a second, and the put is given up 10 s (real time) after it was made. In the third step 4a run the frame
+// after the travel's put had this Link back at the camp (a fall of 1450 m in a frame, coop_ent log), with a Bokoblin
+// 3 m off in its attack clip; why is not read. The -Broken run's put held. It counts as held once the Link has stood
+// within 20 m of it for 30 ticks in which the world clock moved. (A put that holds is left to the game: a Link that
+// lands, walks or falls from there is not put back.)
+// It waits for the place rather than counting puts: while the game loads the far place this Link reads where it was
+// on its way (-28.8 283.8 480.0 in the fifth step 4a run, -52.5 271.4 526.5 in the one on 2db7642d), the world clock
+// standing or moving, and both runs had it at the far place a second or two later. A count of 30 puts ran out in that
+// load both times, the second time in ticks the clock moved.
+static struct { _Alignas(16) float m[12]; uint64_t made_ns, put_ns; int64_t last; int puts, held, near, on; const char *what; } travel_hold;
 
 static void travel_put(Cpu *c, uint64_t me, const float m[12], int64_t now, const char *what) {
     memcpy(travel_hold.m, m, sizeof travel_hold.m);
-    travel_hold.until = now + 2000000, travel_hold.last = now, travel_hold.puts = 0, travel_hold.held = 0, travel_hold.near = 0, travel_hold.what = what;
+    travel_hold.made_ns = travel_hold.put_ns = plat_now_ns(), travel_hold.last = now;
+    travel_hold.puts = 0, travel_hold.held = 0, travel_hold.near = 0, travel_hold.on = 1, travel_hold.what = what;
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)travel_hold.m, 0, 0);
 }
 
 static void travel_keep(Cpu *c, uint64_t me, int64_t now) {
-    if (!travel_hold.until || now > travel_hold.until || travel_hold.held) return;
-    if (now == travel_hold.last) return;   // (the world stood still this tick: a load)
-    travel_hold.last = now;
+    if (!travel_hold.on || travel_hold.held) return;
+    uint64_t ns = plat_now_ns();
     float p[3];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
     float dx = p[0] - travel_hold.m[3], dy = p[1] - travel_hold.m[7], dz = p[2] - travel_hold.m[11];
-    if (dx * dx + dy * dy + dz * dz <= 20.0f * 20.0f) {
+    int there = dx * dx + dy * dy + dz * dz <= 20.0f * 20.0f;
+    if (there) {
+        if (now == travel_hold.last) return;   // (the world stood still this tick: a load; only ticks it moved count)
+        travel_hold.last = now;
         if (++travel_hold.near < 30) return;   // (there for half a second: the game's undo came a frame after the put)
-        if (travel_hold.puts) rt_log("coop: test: %s: this Link is there after %d more puts", travel_hold.what, travel_hold.puts);
+        rt_log("coop: test: %s: this Link is there, %.1f s after the put (%d more puts)", travel_hold.what, (ns - travel_hold.made_ns) / 1e9, travel_hold.puts);
         travel_hold.held = 1;
         return;
     }
     travel_hold.near = 0;
-    if (travel_hold.puts >= 30) {
-        rt_log("coop: test: %s: this Link is still at %.1f %.1f %.1f after %d more puts: given up", travel_hold.what, p[0], p[1], p[2], travel_hold.puts);
-        travel_hold.until = 0;
+    if (ns - travel_hold.made_ns > 10000000000ull) {
+        rt_log("coop: test: %s: this Link is still at %.1f %.1f %.1f 10 s after the put (%d more puts): given up", travel_hold.what, p[0], p[1], p[2], travel_hold.puts);
+        travel_hold.on = 0;
         return;
     }
-    if (!travel_hold.puts++) rt_log("coop: test: %s: the game had this Link back at %.1f %.1f %.1f: put again", travel_hold.what, p[0], p[1], p[2]);
+    if (ns - travel_hold.put_ns < 1000000000ull) return;   // (a second for the last put, and the load it starts)
+    if (!travel_hold.puts++) rt_log("coop: test: %s: the game had this Link at %.1f %.1f %.1f a second after the put: put again", travel_hold.what, p[0], p[1], p[2]);
+    travel_hold.put_ns = ns;
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)travel_hold.m, 0, 0);
 }
 

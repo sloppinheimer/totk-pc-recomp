@@ -518,9 +518,10 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
         static int said;
         if (said++ < 200) rt_log("coop: en: own: %016llx/%u became a copy with a hit of %d waiting, a flinch asked %d, requested of the ragdoll %d, ragdoll state %d", (unsigned long long)e->id.a, e->id.b, e->pend_dmg, (int)atomic_load(&en_map[e->cell].flinch), rq & 1, rs);
-        // (in its own full ragdoll: recovered in its pre-calc, coop_enemy_hit.c en_hit_precalc. A copy runs no AI, and
-        // only an AI node ends a full ragdoll: it lay on while the game that took it had none, PLAN.md step 4a item 7)
-        if (rs == 3) atomic_store(&en_map[e->cell].rag_end, 1);
+        // (in its own full ragdoll or its get-up: ended in its pre-calc, coop_enemy_hit.c en_hit_precalc. A copy runs
+        // no AI, and only AI nodes end either: it lay on while the game that took it had none, PLAN.md step 4a items 7
+        // and 8. A partial one, state 2, the ragdoll's own update ends.)
+        if (rs == 3 || rs == 1) atomic_store(&en_map[e->cell].rag_end, 1);
     }
     return 1;
 }

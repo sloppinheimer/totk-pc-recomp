@@ -1052,10 +1052,16 @@ the first reading's causes were wrong):
        the first body is out of its dynamic mode.
      - So nothing read ends the state 3 a copy had at the switch, and a copy is meant to have no ragdoll of its own:
        it shows its owner's as bones.
-     - The fix makes the Recover module's two steps on the copy in its next pre-calc: the call main+0x1bdf2b4(rag),
-       and the clear of the animation player's flag G+0x124 bit 5 (what reads it is not read). The ragdoll's update
-       then takes state 1 to 0. The copy plays its owner's commands from there. No get-up clip is played: the
-       owner's actor has none to send.
+     - The fix takes the Recover module's steps on the copy in its next pre-calc, with no get-up clip between
+       them. The copy plays its owner's commands from there; no get-up clip is played, as the owner's actor has none
+       to send. The steps:
+       - the call main+0x1bdf2b4(rag);
+       - state 0 written with main+0x1bdc9a0(rag, 0), as the module does when its clip is done;
+       - the clear of the animation player's flag G+0x124 bit 5 (what reads it is not read).
+       The run on 2db7642d had only the call. Its copy stood in state 1 for 2 to 3 s (seen; the checker's "ragdoll"
+       FAIL, A 1 B 0). The update's own 1 to 0 waits on another component's flag (read), so the write is not left
+       to it. A switch in state 1, mid get-up, gets the same steps, and state 2 is left to the update, which ends it
+       (read).
      - Not posed from the owner's bones: B's actor, a copy until it took over, has no ragdoll, so B sends no pose.
      - It also covers item 7's case: any switch of this game's actor to a copy in state 3, a pause's or a "no longer
        runs it" offer's. So item 7's 3 s hold goes entirely (`coop_enemy.c own_pass`).
@@ -1073,6 +1079,25 @@ the first reading's causes were wrong):
      - Where B stands at 104 s is not known: A's own run back in that record curved 45 m off its way in. The arrow
        case's lines do not depend on the spot.
      - The checker's "ragdoll" line must show no difference held at the pause.
+   - The scripted run on 2db7642d (2026-11-18, `build/step4a/fixed`): no FATAL, no audit mismatch. A offered all six
+     of its enemies "(this game's world stands)" and B took all six. Its four failures:
+     - The ragdoll: A's copy of the knocked-down Junior was in state 1 for 2 s after its recovery started (its line
+       is in A's log: "ragdoll state now 1"). Fixed above: state 0 is now written too.
+     - The arming of a Junior copy in B, 18 % of its armed frames without its owner. All of them were in the second
+       A stood in the far place's load (32127.6):
+       - A's clip held at 26.5, and B took no state of it from 32128.9;
+       - B's copy played its own clip on to 31.1 and armed twice (seen).
+       The arming check now leaves out a copy's frames while its owner's game stood, and says how many. A copy
+       that plays on while its owner's states have stopped is a follow-up, not item 8's.
+     - Two lookout Guard Juniors listed (not counted) standing 5 to 6 s in B, 42 to 43 m from B's Link. Seen:
+       - each owner's battle LOD manager parked them: command WaitBattleLODMgr_Wait at a held clock, in A from its
+         take at 32037, 5 s before the pause, and in B again after B took them back;
+       - both games showed the same parked pose. It is the game's own parking, not the pause.
+       The freeze line now takes a stretch only when it begins in a stand of the owner's game. Re-checked on the old
+       records: play4 and play2 as before, play1 and play3 pass, and this run lists none.
+     - The travel gave up after 30 puts while the far place's load ran, though the put held 2 s later (A's next
+       line has the Link at 279.0 1580.1 915.0). `travel_keep` (`coop_notices.c`) now waits for the Link at the
+       place, putting again at most once a second, and gives up 10 s after the put.
    - Done when the scripted pause shows the copies taken within the limit, and the checker's line passes. play4 shows
      the line reports a longer stand.
 

@@ -42,7 +42,9 @@ Every frame, for actors within 40 m of a Link, the copy against its owner (the g
   armed       attacks armed (main+0x1bf20cc, by the clip or an AI node): of the owner's armed moments, the share the
               copy had one within 50 ms; of the copy's armed frames, the share the owner had none. A copy's clip that
               began before its game last stood (its audit's "menu", a menu or a load) is left out: that game moved
-              no clip then, and a clock caught up after does not move the clip's events (facts/enemies.md 5.3)
+              no clip then, and a clock caught up after does not move the clip's events (facts/enemies.md 5.3). So
+              is a copy's frame while its owner's game stood: the owner's clip stood and armed nothing, and the
+              copy, its states stopped in a load, may play its own on
 The owner is taken per second, so an enemy handed over is compared the right way round on each side of the change;
 the copy's frames of the second in which the owner changed are left out, since the new owner's first frames there
 would be judged as the old owner's copy (research R34 1).
@@ -62,7 +64,7 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
 
 A copy standing while its owner's game stands (a menu or a load), which the checks above cannot see since the owner
 stands too: its place, turn, command and clock held for over 1 s in its own game's frames (beyond 40 m of every
-Link, its seconds' lines), during a stand of the owner's game. It counts (a FAIL) within 40 m of its own game's Link,
+Link, its seconds' lines), beginning in a stand of the owner's game. It counts (a FAIL) within 40 m of its own game's Link,
 when that game did not sit in a menu then and did not leave the owner's offer of it untaken (an enemy that game does
 not run); the others are listed. PLAN.md step 4a item 8 has the limit.
 
@@ -494,7 +496,10 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
                     runs.append((t0, t1, 'seconds'))
                 k = j + 1
             for t0, t1, src in runs:
-                if not any(a <= t1 and b >= t0 for a, b in stood[other]) or not snap_alive(g, i, t0):
+                # (it must begin in a stand of the owner's game: a copy that stood since before, as the owner's own
+                # parked enemy does, WaitBattleLODMgr_Wait at a held clock, stands for a reason of its own; the step 4a
+                # run on 2db7642d had two lookouts parked so from 5 s before the pause)
+                if not any(a <= t0 <= b for a, b in stood[other]) or not snap_alive(g, i, t0):
                     continue
                 both = any(t0 <= t <= t1 for t in menus[g])
                 lk = own_link(g, t0)
@@ -571,7 +576,7 @@ def at(ser, ts, t):
     return p, a[3], clock
 
 
-def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None):
+def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_stood=()):
     """the copy's motion against its owner's; skip: time windows (the planted desync) left out; stalls: the moments the
     copy's game's own Link struck an enemy (that game's hit-stop); crate: the record's clip clock rate; stood: when the
     copy's game stood (stood_of); cop_all: every frame of that game's actor, of any owner (when its clips began)"""
@@ -664,11 +669,18 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None):
         def began(t):
             j = bisect.bisect_right(allts, t) - 1
             return ends[j] if j >= 0 else t
-        need = found = carmed = extra = left = 0
+        need = found = carmed = extra = left = own_left = 0
         for r in cop:
             if st0 and stood_since(began(r[0]), r[0]):
                 j = bisect.bisect_right(ts, r[0] - alag)
                 left += 0 < j < len(ts) and bool(own[j - 1][5])   # (an owner's armed moment not judged: said in the report)
+                continue
+            # (nor while the owner's game stood, a menu or a load: its clip stood and armed nothing, and the copy, its
+            # states stopped, may play its own on. In the step 4a run on 2db7642d game A stood in the far place's load
+            # at 32127.6 with its Junior's clip at 26.5; B's copy, with no state taken from 32128.9, played on to 31.1
+            # and armed twice: 18 % of its armed frames, all in that second.)
+            if any(a <= r[0] - alag <= b for a, b in own_stood):
+                own_left += 1
                 continue
             late = max(win, 0.15) if stalled(r[0]) else win
             j = bisect.bisect_right(ts, r[0] - alag)
@@ -679,7 +691,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None):
                 carmed += 1
                 extra += not armed_near(own, ts, r[0] - alag, late, win)   # (or stay armed after its owner ended)
         res.update(arm_need=need, arm_found=found / need if need else None, arm_extra=extra / carmed if carmed else None,
-                   arm_left=left)
+                   arm_left=left, arm_own_left=own_left)
     rates, top = defaultdict(list), defaultdict(float)   # per command: the owner's clock per second, its highest clock
     for k in range(1, len(own)):
         dt = own[k][0] - own[k - 1][0]
@@ -842,7 +854,7 @@ def main():
             cop = [r for r in ser[1 - who].get(i, []) if secs.get(int(r[0])) == who and before_take(r[0])]
             if not own or not cop:
                 continue
-            r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []))
+            r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who])
             if not r.get('frames'):
                 continue
             measured += 1
@@ -1157,11 +1169,12 @@ def report_motion(i, who, r, names, fail):
     ph = r.get('phase_p95')
     print(f"      command same {cs * 100:.0f} % of frames" if cs is not None else '      command: none played',
           f", phase p95 {ph:.3f} s (clock {r['clock_rate']:.1f}/s)" if ph is not None else ', phase not measured')
-    af, ax, left = r.get('arm_found'), r.get('arm_extra'), r.get('arm_left', 0)
+    af, ax, left, oleft = r.get('arm_found'), r.get('arm_extra'), r.get('arm_left', 0), r.get('arm_own_left', 0)
     if af is not None or ax is not None or left:
         print((f"      attacks armed: {r['arm_need']} owner frames armed, the copy too in {af * 100:.0f} %" if af is not None else '      attacks armed: the owner none')
               + (f"; the copy armed without the owner {ax * 100:.0f} % of its armed frames" if ax is not None else '')
-              + (f", {left} owner frames left out (a clip through this game's stand)" if left else ''))
+              + (f", {left} owner frames left out (a clip through this game's stand)" if left else '')
+              + (f", {oleft} copy frames left out (its owner's game stood)" if oleft else ''))
     for v, ok, msg in ((af, lambda v: v >= TARGET['arm_found'], f"attacks armed with the owner under {TARGET['arm_found'] * 100:.0f} %"),
                        (ax, lambda v: v <= TARGET['arm_extra'], f"attacks armed without the owner over {TARGET['arm_extra'] * 100:.0f} %")):
         if v is not None and not ok(v):

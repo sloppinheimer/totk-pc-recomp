@@ -276,13 +276,16 @@ everyone that nobody takes in 2 s lets the enemy **rest** (`gone`, GONE and REST
 
 Neither offer waits for a ragdoll. Only an AI node ends a full ragdoll (the Recover module calls the recovery start
 main+0x1bdf2b4), and this game runs no graph of the enemy then, so waiting changed nothing. The 3 s hold of PLAN.md
-step 4a item 7 ran to its bound. Instead, this game's actor that becomes a copy in its own full ragdoll (state 3) is
-recovered in its next pre-calc (`en_apply_owner` marks `EnCell.rag_end`, `coop_enemy_hit.c en_hit_precalc` acts on
-it):
-- the same call, main+0x1bdf2b4(rag);
-- the animation player's ragdoll flag G+0x124 bit 5 cleared, as the Recover module's leave clears it;
-- the ragdoll's own update (main+0x432884) then takes state 1 to 0.
-Before, such a copy lay on in it while the game that took it had none (the second camp play). Not run yet.
+step 4a item 7 ran to its bound. Instead, this game's actor that becomes a copy in its own full ragdoll (state 3) or
+its get-up (state 1) has it ended in its next pre-calc (`en_apply_owner` marks `EnCell.rag_end`,
+`coop_enemy_hit.c en_hit_precalc` acts on it). It takes the Recover module's three steps, with no get-up clip between
+them:
+- the recovery start, main+0x1bdf2b4(rag);
+- state 0 written (main+0x1bdc9a0), as the module writes it when its clip is done;
+- the animation player's ragdoll flag G+0x124 bit 5 cleared, as the module's leave clears it.
+Before, such a copy lay on in it while the game that took it had none (the second camp play). With the start alone,
+the step 4a run on 2db7642d had the copy in state 1 for 2 to 3 s. A partial ragdoll (state 2) is left to the
+ragdoll's own update, which ends it. Not run yet.
 
 A copy's game **takes** the enemy (`coop_enemy.c own_pass`, `take`, epoch + 1) when it runs it and:
 
@@ -454,8 +457,9 @@ game's stand-in contact listed as information (that contact never counts: `conta
 arrow or the like, is counted apart, as a stand-in has no contact for it: the record marks it since 2026-11-18; a
 game whose blows on enemies include none by its own Link id, other than the other game's stand-in contacts, leaves
 the run not judged), and each copy that stood over 1 s in its own game while its owner's game stood in a menu or a
-load (its place, turn, command and clock held; counted within 40 m of its game's Link, when that game ran and did not
-leave the owner's offer of it untaken; PLAN.md step 4a item 8);
+load (its place, turn, command and clock held from a moment in that stand; counted within 40 m of its game's Link,
+when that game ran and did not leave the owner's offer of it untaken; PLAN.md step 4a item 8). The arming check
+leaves out a copy's frames while its owner's game stood;
 PLAN.md step 1 has the targets. `run_pair.ps1`,
 `run_session.ps1` and `play_two.ps1` run it at the end. `run_pair.ps1 -Nudge <t>,<s>,<m>` plants a desync to show
 it is found (`TOTK_COOP_TEST_NUDGE`: game B shows its first enemy copy m metres off for s seconds).

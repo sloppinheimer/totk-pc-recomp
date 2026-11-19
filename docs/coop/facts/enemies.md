@@ -755,8 +755,12 @@ the rush: **open**. **read** (research enemy/gaps/G7, R4 5, R18; was: spec B.31)
     play, running its owner's action).
   - The update main+0x432884 ends a partial ragdoll (state 2) by itself: once main+0x2760a4 says it settled, state
     0, the follow byte (main+0x298f930), the look-at arbiter.
-  - For state 1 or 3 the update calls main+0x1bdc9a8. In state 1 that sets state 0 once the first body's flag
-    (+0x68 bit 10) is clear.
+  - For state 1 or 3 the update calls main+0x1bdc9a8. In state 1 that sets state 0 when main+0x1bdd9a4 is true
+    (an entry of the component [comps+0x1a8], list at +0x148, has byte +0x2c bit 3; what it is was not read) and
+    the first body's flag (+0x68 bit 10) is clear. With the bit set it asks a "FullDynamic" start again, which a
+    copy turns away.
+  - Seen on a copy recovered with main+0x1bdf2b4 alone (the step 4a run on 2026-11-18, 2db7642d): state 1 for 2 to
+    3 s, then 0. In an owner the Recover module writes 0 itself once its get-up clip is done.
   - The Recover module's leave clears the animation player's ragdoll flag G+0x124 bit 5 (research R2 1.13). What
     reads that bit is not read.
 - A partial start on an enemy in a full ragdoll (state 3), or on the same frame as one, launches it: 10 m up in 0.1 s,

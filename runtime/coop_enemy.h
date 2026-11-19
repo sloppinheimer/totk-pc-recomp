@@ -103,7 +103,7 @@ typedef struct {
     _Atomic uint32_t eq_drives;       // the equipment user updates this code made for the copy in its reduced body (eq_drive), all told
     uint8_t eq_str[2][0x60];          // the strings of that create (the game may read them after the call)
     _Atomic uint8_t dying, kill_req, put_away, flinch;   // asked of pre-calc: the copy's death, the owner's death, the actor of a dead placement put away, a flinch
-    _Atomic uint8_t rag_end;          // asked of pre-calc: this game's actor became a copy in its own full ragdoll, which is to be recovered (coop_enemy_hit.c)
+    _Atomic uint8_t rag_end;          // asked of pre-calc: this game's actor became a copy in its own full ragdoll or get-up, which is to be ended (coop_enemy_hit.c)
     uint8_t put_done, dc_saved, dc_bits, req_tries;
     _Atomic uint32_t death_word;      // (a copy) its owner's death word from DEATH, checked (0 none): the causes its death is asked with until a stated state has a valid word
     _Atomic uint32_t death_sig_frame; // (a copy freed at its owner's DEATH_END) the frame by which a death still waiting at phase 3 is given the signal; 0 none
