@@ -634,6 +634,8 @@ def stuck_clips(ser, S, owner, takeovers, takes, names, fail):
     found, judged, logged = [], 0, 0
     for g in (0, 1):
         for i, secs in owner.items():
+            mine = takes[g].get(i[1:], [])
+            logged += len(mine)   # (counted before the frames: a take-over with none of them is one not judged)
             fr = [r for r in ser[g].get(i, []) if owner_at(secs, i, r[0]) == g]
             if not fr:
                 continue
@@ -644,8 +646,6 @@ def stuck_clips(ser, S, owner, takeovers, takes, names, fail):
                 if k >= j or ts[j] - ts[k] < 0.1 or ts[j] - ts[k] > 0.4:
                     return 0.0
                 return hdist(fr[j][1], fr[k][1]) / (ts[j] - ts[k])
-            mine = takes[g].get(i[1:], [])
-            logged += len(mine)
             for x in mine:   # (a take-over judged: the enemy moved in the new owner's first 3 s)
                 js = [j for j in range(bisect.bisect_left(ts, x), bisect.bisect_right(ts, x + 3))]
                 judged += any(speed(j) > STUCK_SPEED for j in js)

@@ -1136,13 +1136,15 @@ the first reading's causes were wrong):
        - the brain hold: read, it turns away verbs, not plays;
        - the dynamic body: read, it is what lets the AI move it.
    - The fix (`coop_enemy_copy.c` slots_release, not built or run): before its first calc as this game's own, each
-     slot that still plays the command `slots_apply` last stated gets that command's stated rate. A slot left at 0
-     under another command gets 1.0, the rate the game's modules play at. It also undoes the 10 % catch-up bend,
+     slot that still plays the command `slots_apply` last stated gets that command's stated rate. A slot at exactly 0
+     under another command, or whose owner stated 0, gets 1.0, the rate the game's modules play at. It also undoes the 10 % catch-up bend,
      which a nearness hand-over left the same way. Each rate put back is logged ("thinks again: slot N (Run at clock
      ...) plays at rate 1.00 again (its owner's), it was 0.00"). `TOTK_COOP_EN_TEST_SKIP=a` leaves it out.
    - The reports' reach (`check.py` stuck_clips): an enemy whose slot-0 command and clock are held over 1 s while it
      moves over 0.5 m/s, in the game that runs it, from the logged moment of a take-over on. It is a FAIL unless the
      enemy is in a ragdoll state or not alive. It prints how many take-overs of a moving enemy it judged.
+     - Its risk, a guess, not seen in play1 to play5: an enemy whose own clip stands at its end while its body is
+       moved (carried, launched without a ragdoll, a rider on a moving horse) would be counted too.
      - play5: FAIL on the three, "2.1 to 2.9 s from 33810.7 at 7.6 to 7.8 m/s, Run held ...; 0.1 s after B took it
        over" (A's 0.4 s is under the limit).
      - `build/step4a/fixed`, the run on 37bb75ef that passed item 8: FAIL on three in B after the scripted pause's

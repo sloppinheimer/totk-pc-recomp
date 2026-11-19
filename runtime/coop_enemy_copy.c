@@ -949,8 +949,8 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
 // (build/play5) three Bokoblins in B moved at 7.6 to 7.8 m/s for 2.1 to 2.9 s with their clock standing, each with no
 // held frame and 18 to 20 rates bent in the second before the take; the fourth, whose last copy frames were held (the
 // held path puts the stated rate back first), played on at 30 units a second.
-// Each slot that still plays the command slots_apply last stated gets that command's stated rate; a slot left at 0 with
-// any other command gets 1.0, the rate the game's modules play at. The no-advance flag the held path sets
+// Each slot that still plays the command slots_apply last stated gets that command's stated rate; a slot at exactly 0
+// with any other command, or whose owner stated 0, gets 1.0, the rate the game's modules play at. The no-advance flag the held path sets
 // (ctx+0xa0 bit 10) is used up by the update of the frame it was set in (facts/enemies.md 5.2), so nothing is left of
 // it here.
 static void slots_release(uint64_t actor, EnCell *m) {
@@ -963,8 +963,10 @@ static void slots_release(uint64_t actor, EnCell *m) {
         if (!s || !coop_rd(s + 0xd0, &now, 4)) continue;
         anim_cmd(s, cmd, sizeof cmd);
         if (!cmd[0]) continue;
-        if (m->rate_cmd[i] && fnv_str(cmd) == m->rate_cmd[i] && isfinite(m->rate_own[i]) && m->rate_own[i] > 0) back = m->rate_own[i];
-        else if (!(now > 0)) back = 1.f;
+        // (an owner's reversed clip, a stated rate under 0, is put back as stated; only a rate of exactly 0, which a
+        // copy's slot gets from the ahead-bend or from its owner's own 0, is taken for one left standing; a review)
+        if (m->rate_cmd[i] && fnv_str(cmd) == m->rate_cmd[i] && isfinite(m->rate_own[i]) && m->rate_own[i] != 0) back = m->rate_own[i];
+        else if (now == 0) back = 1.f;
         if (back < 0 || now == back) continue;
         memcpy((void *)(uintptr_t)(s + 0xd0), &back, 4);
         int cur = 0;
