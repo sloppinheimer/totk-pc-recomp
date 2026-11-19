@@ -1709,6 +1709,11 @@ records (2026-11-19):
    game's own (0bd5), before the first stated place is written; the next record is at its owner's place [read]. Not
    judged (the maximum is listed only); a load's first frame.
 
+The lead's run at `west` on d0a15a19 (2026-11-19): **PASS** on every case but one, both reports PASS (no difference
+held two seconds), no FATAL; B's pause NOT JUDGED ("B ran no enemy when it paused"; it passed on 18ddaa53 and
+2b1d8ef5). The gate-C drive acted (27,716 calcs driven through the 0xc4 pause mask in 673 clip lines), the worst
+stutter 0.92x. The Middle was judged both ways. `west` passes; `cliff`, `plateau` and `tower` are next.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
