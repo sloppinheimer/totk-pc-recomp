@@ -1813,7 +1813,7 @@ The lead's runs at `plateau` and `tower` on 613be4aa (2026-11-19; records in `bu
    3 s, 4 m off, then 10 m at the throw, where B's copy fell to the ground while its owner flew [read: B's motion
    lines, both records]. The Dark, lifted only
    in A, read 0 such frames: copies do not lift by themselves [read]. **Fixed** (`coop_enemy_copy.c lift_let_go`):
-   a copy's Lifter found holding is asked once per held reference to let it fall, the game's own request
+   a copy's Lifter found holding is asked to let it fall, once a second while it holds, the game's own request
    main+0x1ba756c (release mode 4, research enemy/gaps/R20-lifter-state). What consumes it is not read [guess: the
    held actor's Liftable states]; the log line gives the phase, reference and mode before and after, and the held
    copy's Liftable state lines show whether it let go. Not covered: an enemy still run here held by a lifter that

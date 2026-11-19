@@ -150,7 +150,7 @@ Before each calc, `en_copy_precalc`:
   second per copy (`coop: en: clip:`) gives the runs, the mod's calls, the calcs in each state that second and the
   words the calc's gates read.
 - **A lift left over** (`lift_let_go`, after `clip_drive`). A copy whose Lifter ([comps+0x308]) is found holding
-  (phase +0x98 2 or 3, a valid reference +0xc8) is asked once per held reference to let it fall,
+  (phase +0x98 2 or 3, a valid reference +0xc8) is asked to let it fall, once a second while it holds,
   main+0x1ba756c(lifter): a lift made while this game ran the lifter outlives the hand-over that made it a copy, and
   kept the held enemy's copy in its hand against its owner's states (PLAN.md step 6.1's plateau run). What consumes
   that request is not read (research enemy/gaps/R20-lifter-state 6.2); the line `coop: en: lift:` gives the phase,

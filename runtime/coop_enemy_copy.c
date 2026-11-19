@@ -1179,8 +1179,8 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
 // a copy. In the plateau run game B's Moblin had lifted a Bokoblin Middle when B's pause handed both to A; A's own
 // actors were not lifted, A's Middle went on fighting, and B's copy of it stayed in B's Moblin's hand: 49 to 58 frames
 // a second not where its owner's states put it for 3 s, up to 10 m off its owner [read: the motion lines and both
-// games' records]. So a copy's lifter found holding (phase 2 or 3, a valid reference) is asked once per held reference
-// to let it fall, the game's own request main+0x1ba756c(lifter) (the node TryRequestFall's): it writes release mode 4
+// games' records]. So a copy's lifter found holding (phase 2 or 3, a valid reference) is asked to let it fall, once a
+// second while it holds, the game's own request main+0x1ba756c(lifter) (the node TryRequestFall's): it writes release mode 4
 // (+0x174) and notifies [read]. What consumes the request, ends the constraint and puts the phase back to 0 is not read
 // (R20 6.2) [guess: the held actor's Liftable states, which run in its own calc]; the log line gives the phase, the
 // reference and the mode before and after, and the next frames' Liftable state lines of the held copy show whether it
@@ -1206,8 +1206,12 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
     if (!lf) return;
     int32_t ph = 0;
     uint64_t ref = 0;
-    if (!coop_rd(lf + 0x98, &ph, 4) || (ph & ~1) != 2 || !coop_rd(lf + 0xc8, &ref, 8) || !ref || ref == m->lift_let) return;
-    m->lift_let = ref;
+    if (!coop_rd(lf + 0x98, &ph, 4) || (ph & ~1) != 2 || !coop_rd(lf + 0xc8, &ref, 8) || !ref) return;
+    // (asked again once a second while it still holds the same reference, so a request that did not take is not the
+    // last word; the commit review of 75991dcb)
+    uint32_t fr = coop_sess_frame_no();
+    if (ref == m->lift_let && fr - m->lift_frame < 60) return;
+    m->lift_let = ref, m->lift_frame = fr;
     int32_t mode0 = 0, mode1 = 0, ph1 = 0;
     coop_rd(lf + 0x174, &mode0, 4);
     uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + FN_LIFT_FALL, lf, 0, 0, 0);
@@ -1844,6 +1848,7 @@ void en_copy_phase0(Cpu *c) {
                 rt_log("coop: en: pos: %lld %016llx o %.3f %.3f %.3f %.4f %.4f %.4f %.4f %s %.2f hp %d", (long long)stamp, (unsigned long long)e->id.a, s->s.pos[0], s->s.pos[1], s->s.pos[2],
                        s->s.quat[0], s->s.quat[1], s->s.quat[2], s->s.quat[3], cmd[0] ? cmd : "-", s->nslot ? s->sl[0].c[s->sl[0].cur].clock : 0.f, s->hp);
             }
+            e->st_last_ns = e->st_pass_ns = 0;   // (a copy's gap diagnostics begin afresh when it is a copy again: the commit review of 75991dcb)
             continue;
         }
         int id = en_peer_id(e->owner);
