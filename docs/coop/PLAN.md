@@ -1197,6 +1197,24 @@ families whose copies run their actions, each only where the checker shows the a
 
 Done when: those replays are gone for the Bokoblin family and the checker's list is no longer than before.
 
+The replays' inventory, read from `main` at 999bb562 (research `enemy/S5-replay-inventory.md`, 2026-11-18): for the
+camp's Bokoblins almost every replay of B.17 to B.36 is either the only carrier of what it carries (the layer does
+not do it, by design or because its node sits in a brain or actionseq graph a copy never runs) or never fires (no
+node of that kind in their graphs). Neither kind can pass "the checker shows the action does the same": the first
+does not, the second has nothing to show. So step 5 gates off the never-firing ones, each with a line that says when
+it would have fired, and leaves the only carriers. The order and what is done:
+
+0. **The attack layer and hit-receive bytes (B.35b) written while a copy runs an action.** `en_copy_precalc` left
+   `en_arm_precalc` out whole while the copy ran an action, held bytes and all. A Bokoblin's layer node
+   (`OneShotSensorHitRequestChangeAtLayer`) is only in `Enemycommon.brain.confusionbattle` [read: R19's node table,
+   every F01 and F10 row], a brain graph a copy never runs, so a confused Bokoblin's copy kept its own layer
+   [guess: that this node is what writes SensorHit +0x23, by its name]. Now the two bytes are written whatever the
+   copy runs, and only the node-armed queue waits for the action (`coop_enemy_arm.c en_arm_precalc`'s `queue`).
+   `TOTK_COOP_EN_TEST_SKIP=l` puts back the old way. No check sees it: `check.jsonl` has neither byte, and no camp
+   run had a confused enemy (no "attack layer" or "hit-receive" line in play1 to play6 or the step 4a runs [read]).
+   The lead's run must still show none of those lines; one is a moment the copy's byte differed from its owner's,
+   to be read. A check would need SensorHit +0x23 and bit 0 of +0x26 in the once-a-second actor line.
+
 ### 6. Widen family by family
 
 Each family: every verb on, a scripted run with the checker, the facts its actions read that a copy lacks (as the

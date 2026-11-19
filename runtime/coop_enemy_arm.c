@@ -15,7 +15,7 @@
 // before the copy's calc, for as long as the calls keep coming, and stops when they stop: the attack then ends by
 // itself, as it does where the enemy runs.
 //
-// Two held values of the same component are stated with the enemy (EnState.bpad): the attack layer override (byte
+// Two held values of the same component are stated with the enemy (EnState.arm): the attack layer override (byte
 // +0x23, 0x16 none), a plain byte the arm call reads; and "hit-receive sensors off" for the node's reason (bit 0 of
 // the reasons word +0x26), put on and off at its edges with the game's own two calls.
 #include <stdatomic.h>
@@ -138,13 +138,18 @@ int en_arm_msg(const CoopCtrMsg *m) {
     return 1;
 }
 
-// The copy's pre-calc: its owner's node-armed attacks made here, and the two held values of its SensorHit component.
-void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m) {
+// The copy's pre-calc: the two held values of its SensorHit component, and with queue its owner's node-armed attacks
+// made here. The held values are written whether or not the copy runs its owner's action: for a Bokoblin the node
+// that sets the layer (OneShotSensorHitRequestChangeAtLayer) is only in Enemycommon.brain.confusionbattle, a brain
+// graph a copy never runs (research R19's node table), so with the layer on nothing else would write it. Until PLAN.md
+// step 5 the whole of this was left out while a copy ran an action; TOTK_COOP_EN_TEST_SKIP=l leaves the held values out
+// again then.
+void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue) {
     static __thread _Alignas(16) uint8_t p[ARM_SZ + 12];
     if (!arm_on()) return;
     uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x428);
     if (!ac) return;
-    if (m->show_arm[1] & 0x80) {
+    if ((m->show_arm[1] & 0x80) && !(m->act_run && en_test_skip('l'))) {
         uint8_t layer = m->show_arm[0], own = 0;
         if (coop_rd(ac + 0x23, &own, 1) && own != layer) {
             memcpy((void *)(uintptr_t)(ac + 0x23), &layer, 1);
@@ -162,6 +167,7 @@ void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: arm: the copy %llx's hit-receive sensors are %s, as its owner's", (unsigned long long)actor, want ? "off" : "on again");
         }
     }
+    if (!queue) return;
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
     for (int k = 0; k < ARMQ; k++) {

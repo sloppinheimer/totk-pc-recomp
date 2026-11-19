@@ -171,7 +171,10 @@ Before each calc, `en_copy_precalc`:
   on the copy's own effect and sound users. Effects that the animation starts happen on the copy by themselves and
   are not sent. The owner's magic weather is asked of the weather manager for the copy.
 - **Node-armed attacks.** `coop_enemy_arm.c en_arm_precalc`: while the owner keeps sending ARM, the copy calls the arm
-  function (main+0x1bf20cc) once a frame with the owner's request, and writes the attack layer and hit-receive bytes.
+  function (main+0x1bf20cc) once a frame with the owner's request (not while the copy runs its owner's action), and
+  writes the attack layer and hit-receive bytes whatever it runs: a Bokoblin's layer node is in a brain graph
+  (`Enemycommon.brain.confusionbattle`), which a copy never runs [read, R19's node table]. Until PLAN.md step 5 both
+  were left out while an action ran; `TOTK_COOP_EN_TEST_SKIP=l` leaves the two bytes out again then.
   Attacks armed by the animation (main+0x42ec98) happen on the copy by itself, since its clip plays.
 - **Looks.** The model controller's looks (ice, the death effect, the fade, the hidden mask, model enabled) and the
   hidden mask of the copy and what it holds follow the owner's, each with its dirty bit.
@@ -428,7 +431,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_KINDS=<prefix>,...` | more kinds by name prefix |
 | `TOTK_COOP_EN_LOG_KEY=<key>` | every action line ("told to its copies", the copy's per-call and per-second lines) and blow line of the one enemy with that key (16 hex digits, as the logs print it), past their caps (`coop_enemy.c coop_enemy_log_all`) |
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
-| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over |
+| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |
@@ -553,7 +556,7 @@ MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mou
 - Comments that no longer match: `coop_enemy.c`'s file comment and the net tick's first log line still say
   `TOTK_COOP_ENEMY=1` turns it on and that an older enemy sync in `coop_world.c` keeps other kinds (it is on unless `0`,
   and the older sync is gone); `cell_resolve` names `coop_world.c` for `coop_world_spawn_key` (it is in
-  `coop_spawn_sync.c`); `coop_enemy_arm.c` names `EnState.bpad` (the field is `arm`); `coop_mount.c` gives MOUNT as
+  `coop_spawn_sync.c`); `coop_mount.c` gives MOUNT as
   type 66 (it is 70); the flinch comment in `en_copy_phase0` pass 2 describes a request no longer made;
   `coop_contact.c`'s file comment still names a device hit test and the HIT channel's contact packets, both removed.
 - Logging not behind `TOTK_COOP_DEBUG`: `held_rebuild`'s "(test)" lines, the copy's hidden-mask and battle-info lines
