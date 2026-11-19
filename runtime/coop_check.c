@@ -357,10 +357,13 @@ static void fq_put(const char *line, int n) {
     else atomic_fetch_add(&fq_lost, 1);
     atomic_store_explicit(&fq_lock, 0, memory_order_release);
 }
-static void fq_flush(FILE *f) {
+static void fq_flush(FILE *f) {   // (copied out under the lock, written after it: phase 0 never waits on the disk)
+    static char out[sizeof fq];
     while (atomic_exchange_explicit(&fq_lock, 1, memory_order_acquire)) {}
-    if (fq_n) fwrite(fq, 1, (size_t)fq_n, f), fq_n = 0;
+    int n = fq_n;
+    if (n) memcpy(out, fq, (size_t)n), fq_n = 0;
     atomic_store_explicit(&fq_lock, 0, memory_order_release);
+    if (n) fwrite(out, 1, (size_t)n, f);
 }
 
 // The stand-ins (the frame line's "sl"): each one's id, its weapon's attack byte and the weapon's place (none: no
@@ -439,6 +442,11 @@ void coop_check_tick(Cpu *c, uint64_t me) {
     if (!on) return;
     atomic_store_explicit(&rec_me, me, memory_order_relaxed);   // (phase 0's frame lines need the Player: coop_check_frame)
     fq_flush(f);   // (the frame lines phase 0 made since the last tick: older than what follows)
+    {   // (frame lines a full queue lost, as a line of their own: check.py reads only the kinds it knows)
+        static uint32_t said;
+        uint32_t lost = atomic_load_explicit(&fq_lost, memory_order_relaxed);
+        if (lost != said) fprintf(f, "{\"k\":\"flost\",\"n\":%u}\n", lost), said = lost;
+    }
     ev_flush(f);
     if (!me) {   // (out of the world: no table, so no stale address names an event)
         atomic_store(&users_n[0], 0), atomic_store(&users_n[1], 0);
