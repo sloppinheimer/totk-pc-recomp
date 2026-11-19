@@ -234,13 +234,14 @@ static void fuse_end_log(Cpu *c, uint64_t off) {
     static _Atomic int said;
     int coop_my_arrow_fuse(uint64_t a, char *name, size_t n);   // coop_players.c
     uint64_t a = off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
-    char nm[48] = "";
+    char nm[48] = "", now[48] = "";
     int arrow = a > 0x10000 ? coop_my_arrow_fuse(a, nm, sizeof nm) : 0;
     if (!arrow || atomic_fetch_add(&said, 1) >= 40) return;
     uint64_t lr[4];
     lr_chain(c, lr);
-    rt_log("coop: arrow: the fused material of my arrow %d, %s (%llx), ends here: %s main+%#llx x1 %llu x2 %llu at %.2f s, from main+%#llx <- %#llx <- %#llx <- %#llx",
-           arrow, nm, (unsigned long long)a, off == DELETE_REQUEST ? "delete" : off == DELETE_DEFER ? "delete (deferred)" : off == DEATH_REQUEST ? "death" : "death (component)",
+    coop_actor_name(a, now, sizeof now);   // (the actor's name now: actor addresses are reused, a horn's by a field)
+    rt_log("coop: arrow: the fused material of my arrow %d, %s (%llx, named %s now), ends here: %s main+%#llx x1 %llu x2 %llu at %.2f s, from main+%#llx <- %#llx <- %#llx <- %#llx",
+           arrow, nm, (unsigned long long)a, now[0] ? now : "-", off == DELETE_REQUEST ? "delete" : off == DELETE_DEFER ? "delete (deferred)" : off == DEATH_REQUEST ? "death" : "death (component)",
            (unsigned long long)off, (unsigned long long)c->x[1], (unsigned long long)c->x[2], frame_step_world_us() / 1e6, (unsigned long long)lr[0],
            (unsigned long long)lr[1], (unsigned long long)lr[2], (unsigned long long)lr[3]);
 }

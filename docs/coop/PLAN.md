@@ -901,18 +901,19 @@ The fourth runs (2026-11-18, afb16691):
     still empty a second after each of two creates (in Pickup_R, then in Run 2.1 s later). It filled 4.2 s after the
     first (the checker's record, between two seconds).
   - Not a lying sword: B had none. Its copy's own had been deleted when A's enemy let go of it, 6.6 s before. A's
-    dropped sword was never sent (the audit's sent and copies lists are empty), and B logged no pick delete.
+    dropped sword was never sent (A's audit sent list names no sword then, and B logged no copy of it), and B logged
+    no pick delete.
   - Not the name: Sword_103 filled in 0.27 s on A's copy in `-Broken`. Not the clip: the 0.27 s create was in
     Pickup_R too.
   - Seen in every record: each create that stayed empty past a second was on a copy whose calc took the reduced body
     every frame (60 a second, LOD +0xb6 40), and filled only around the second its copy left it (four step 4a
     runs). Each create on a copy in the full body filled within 0.6 s (A's copies, play2, play3).
-  - Read in Ghidra: the create (main+0xaf100c) keeps a pool record per kind and marks the kind in flight. Only the
+  - Read in Ghidra: the create (main+0xaf100c) keeps a pool record per kind and marks the kind in flight. The
     equipment user's update (main+0x619fa0) moves it on, and from there, with the holder's state 4, the actor is
-    equipped (main+0x4997c0, main+0x4f3834). A second create cancels the first's record, so the 2 s retry restarted
-    the wait.
-  - Not read: what runs that update in the full body (its only caller, main+0xb5aa84, is a vtable entry), and whether
-    the reduced body skips it.
+    equipped (main+0x4997c0, main+0x4f3834). It is the only code Ghidra's references find that reaches the equip. A
+    second create cancels the first's record, so the 2 s retry restarted the wait.
+  - Not read: what runs the update's one caller, main+0xb5aa84 (a vtable entry that makes the update on every call),
+    and whether the reduced body skips it.
 - The fix (`coop_enemy_copy.c`, eq_create_state), not built or run:
   - No second create while this code's first is in flight (up to 10 s).
   - While one is in flight on a copy in the reduced body, the update is made once a frame, as `clip_drive` makes
