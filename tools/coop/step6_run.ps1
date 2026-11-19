@@ -287,9 +287,21 @@ if ($refusedCalls.Count -gt $uncarried.Count) {
         foreach ($k in @(@('prepares', 'prepares its projectile [0-9a-f]+/\d+ \(shooter \d+\): stated', 'prepares its projectile \S+ as its owner''s did: made'),
                         @('shoots', 'shoots its projectile [0-9a-f]+/\d+ \(shooter \d+\): stated', 'shoots its projectile \S+ as its owner''s did: made'),
                         @('sleeps', 'puts its Shooter''s shots to sleep \(main\+0x[0-9a-f]+, [0-9a-f]+, \d+\): told to its copies', 'puts its Shooter''s shots to sleep as its owner''s did'))) {
-            $n = (Lines $own "coop: en: shot: Enemy_\S+ [0-9a-f]{16} $($k[1])").Count + (Lines $own "coop: en: shot: Enemy_\S+ $($k[1])").Count
+            $stated = @(Lines $own "coop: en: shot: Enemy_\S+ [0-9a-f]{16} $($k[1])") + @(Lines $own "coop: en: shot: Enemy_\S+ $($k[1])")
+            # (a stated shot whose projectile, by its key, the owner's flight line names a field: a fused material's or the
+            # element system's (coop_players.c shot_effect_name), which each game makes for itself or not at all, so its
+            # copy is not asked to make it. The survey's third Bokoblin_Boss run: a Guard Bokoblin's shock arrow made an
+            # ExpandFruitElectricWaterField through its Shooter (shooter 132) in A, stated as its sixth prepare and shoot;
+            # B's copy had no such record, and B's world made no field of its own then)
+            $fieldNames = @()
+            foreach ($st in $stated) {
+                if ($st.Line -notmatch 'its projectile ([0-9a-f]+)/') { continue }
+                $fl = Lines $own "coop: en: shot: flight of (ElectricWaterBall|Expand\S*|IceWall_Piece|SmokeBomb_Smoke) $($Matches[1]) " | Select-Object -First 1
+                if ($fl) { $fieldNames += $fl.Matches[0].Groups[1].Value }
+            }
+            $n = $stated.Count - $fieldNames.Count
             $m = (Lines $cp "coop: en: shot: the copy \S* ?$($k[2])").Count
-            "  shot replay, $own's owners' $($k[0]) against $cp's copies: $n stated, $m made"
+            "  shot replay, $own's owners' $($k[0]) against $cp's copies: $n stated, $m made$(if ($fieldNames) { " (and $($fieldNames.Count) stated of a field, $(($fieldNames | Select-Object -Unique) -join ', '): each game makes its own, not asked of the copy)" })"
             if ($m -lt $n) { $ok = $false; "  FAIL a refused Shooter call of a copy whose owner's result was not all made: $own stated $n $($k[0]), $cp made $m" }
         }
     }

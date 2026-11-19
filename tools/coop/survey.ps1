@@ -17,7 +17,13 @@
 # A finding counts when it names one of the family's names (the entry's prefixes), as step6_run.ps1 counts the
 # Bokoblin line's; another family's finding at the place is that family's, listed in its run.txt. A run that did not
 # exercise the family (a put that gave up or fell, no judged copy of the family, no pause judged, an Earthwake broken
-# off) is NOT JUDGED, not FAIL: that says the place or the script missed, not the sync.
+# off) is NOT JUDGED, not FAIL: that says the place or the script missed, not the sync. So is a run where a Link fell
+# off the place (step6_run.ps1's FELL line): its counted findings are listed in the verdict, not judged, as step6_run.ps1
+# lists them. A family with "stands" (it stays on its spot as the game runs it: a Like Like, an Octorok) is judged
+# without a copy that moved: check.py's NOT JUDGED for that alone ("no enemy copy moved enough") gives "PASS standing"
+# when the record shows the fight (an owner's armed frames that its copy armed too, 95 % or more, or blows on a Link
+# that were all shots) and each of the family's copies stood within 0.5 m of its owner (error p95). Lag and stutter
+# are then not measured, and the verdict says so.
 #
 # The places: placements read from the map's Banc files (Banc/MainField, the surface tiles, the sky islands and, for
 # Zombie_Boss, one cave) of the
@@ -57,20 +63,18 @@ $families = @(
     @{f = 'Golem_Fort'; place = 'cliff lookouts -110 145 798 (E-5): Golem_Fort_A pc8344ccd6156d492 6 m from two Guard_Junior_Cliff'; a = '-110.7,144.8,798.2'; b = '-111.7,145.3,800.4'; names = 'Enemy_Golem_Fort_A'; counted = 'Enemy_Golem_Fort_A'; seen = 'step6_run.ps1 cliff: the Golem woke and was judged (PLAN step 6.1)'}
     @{f = 'Golem_Little'; place = 'B-3 -3643 292 -1121: four Golem_Little (Pebblit, p498e1ab6c1f9d2d0); B put 3 m beside A (from 4 m beyond it, B fell 98 m in the second run)'; a = '-3644.3,294.1,-1124.7'; b = '-3647.3,294.1,-1124.7'; names = 'Enemy_Golem_Little*'; counted = 'Enemy_Golem_Little'}
     @{f = 'Sandworm'; place = 'A-7 -4797 133 2800 (desert): Sandworm (Molduga) p0a00113ed5e79610, on a rail'; a = '-4798.6,134.2,2786.4'; b = '-4794.6,134.2,2782.4'; names = 'Enemy_Sandworm'; counted = 'Enemy_Sandworm'}
-    @{f = 'LikeLike'; place = 'I-7 3222 161 2640: two LikeLike_Plane 26 m apart (p64b650dfeed53553), alone; A put 2.5 m in front of it'; a = '3221.2,162.1,2637.6'; b = '3224.2,162.1,2633.6'; names = 'Enemy_LikeLike_*'; counted = 'Enemy_LikeLike_'}
+    @{f = 'LikeLike'; place = 'I-7 3222 161 2640: two LikeLike_Plane 26 m apart (p64b650dfeed53553), alone; A put 2.5 m in front of it'; a = '3221.2,162.1,2637.6'; b = '3224.2,162.1,2633.6'; names = 'Enemy_LikeLike_*'; counted = 'Enemy_LikeLike_'; stands = 'a Like Like stays where it is placed'}
     @{f = 'Zombie'; place = 'B-7 -3544 108 2655 (desert), by a Gibdo nest: three Zombie_Junior (Gibdo, p99e735c93f785a2a) with no Presence'; a = '-3545.8,109.5,2650.9'; b = '-3541.8,109.5,2646.9'; names = 'Enemy_Zombie_Junior*'; counted = 'Enemy_Zombie_Junior'}
     @{f = 'Zombie_Boss'; place = 'cave under the desert, Cave_GerudoDesert_0044 -2495 70 3724: two Zombie_Boss_Junior (Moth Gibdo, p5f87d0dae1841936) with no Presence; a CaveMaster_Senior, Chuchus, Keese and Pebblits in the cave'; a = '-2496.1,64.3,3719.5'; b = '-2492.1,64.3,3715.5'; names = 'Enemy_Zombie_Boss_*'; counted = 'Enemy_Zombie_Boss_'}
-    @{f = 'Octarock'; place = 'H-5 2908 193 645: two Octarock_Forest (p5433b06edcc97026); both Links put 12 and 16 m off (at 5 to 9 m both Octoroks stayed hidden in both runs) [no ground height near: put 3 m above them]'; a = '2906.6,196.0,633.4'; b = '2910.6,196.0,629.4'; names = 'Enemy_Octarock*'; counted = 'Enemy_Octarock'}
+    @{f = 'Octarock'; place = 'H-5 2908 193 645: two Octarock_Forest (p5433b06edcc97026); both Links put 12 and 16 m off (at 5 to 9 m both Octoroks stayed hidden in both runs) [no ground height near: put 3 m above them]'; a = '2906.6,196.0,633.4'; b = '2910.6,196.0,629.4'; names = 'Enemy_Octarock*'; counted = 'Enemy_Octarock'; stands = 'an Octorok rises and hides on its spot'}
     @{f = 'Chuchu'; place = 'Great Sky Island 694 1593 1448: two Chuchu_Ice_Junior (p18bd6337a937eaf5), seen in the Zonau_Golem run; a Zonau_Golem_Junior and a CaveMaster within 60 m'; a = '692.3,1593.6,1443.6'; b = '689.3,1593.6,1439.6'; names = 'Enemy_Chuchu_*'; counted = 'Enemy_Chuchu_'}
     @{f = 'Keese'; place = 'F-2 728 290 -2315 (the Lost Woods): three Keese_AllDay (p474785cbbbc9c023), seen in the Bokoblin_Bone run; a Fire Like Like, a Fire Chuchu, an Octorok within 60 m'; a = '726.2,286.6,-2319.1'; b = '730.2,286.8,-2323.1'; names = 'Enemy_Keese*'; counted = 'Enemy_Keese'}
     @{f = 'Wizzrobe'; place = 'D-4 -1558 128 -529: Wizzrobe_Electric p3efd5bbba8516f79, alone'; a = '-1559.4,126.8,-535.0'; b = '-1555.4,126.8,-539.0'; names = 'Enemy_Wizzrobe_*'; counted = 'Enemy_Wizzrobe_'}
     @{f = 'Treant'; place = 'H-7 2368 335 2664: Treant_D_Dummy pd8f591beb2b2e689 and two Treant_Broadleaf_Dummy (Evermeans); a Bokoblin_Senior'; a = '2366.5,335.8,2659.5'; b = '2370.5,335.8,2655.5'; names = 'Enemy_Treant_*'; counted = 'Enemy_Treant_'}
     @{f = 'Toby'; place = 'H-6 2738 224 1193: Toby_Junior (Aerocuda) pcd315cc9ade95df8, alone'; a = '2736.7,225.0,1197.9'; b = '2740.7,225.0,1201.9'; names = 'Enemy_Toby_*'; counted = 'Enemy_Toby_'}
-    @{f = 'Zonau_Robot'; place = 'G-7 1984 299 2502: two Zonau_Robot_Middle (constructs, p90760799d59e1297)'; a = '1982.0,300.1,2497.5'; b = '1986.0,300.1,2493.5'; names = 'Enemy_Zonau_Robot_*'; counted = 'Enemy_Zonau_Robot_'}
+    @{f = 'Zonau_Robot'; place = 'G-7 1984 299 2502: two Zonau_Robot_Middle (constructs, p90760799d59e1297); B put where A stood at its 121 s in the third run (A stayed within 4.5 m of it from 41 to 141 s), away from the -z edge (from 1986 2493 B was struck off it at its 73 s and fell 156 m) [guess: where the walk of B then ends no record shows]'; a = '1982.0,300.1,2497.5'; b = '1978.6,299.5,2502.1'; names = 'Enemy_Zonau_Robot_*'; counted = 'Enemy_Zonau_Robot_'}
     @{f = 'Zonau_Golem'; place = 'Great Sky Island 816 1670 1456: two Zonau_Golem_Junior (captain constructs, p84e5b7e44c215358)'; a = '814.7,1671.0,1448.5'; b = '818.7,1671.0,1444.5'; names = 'Enemy_Zonau_Golem_*'; counted = 'Enemy_Zonau_Golem_'}
-    @{f = 'Zonau_BlockMaster'; place = 'sky island over D-6 -1344 907 1548: Zonau_BlockMaster_Middle (Flux Construct) pe49b5ef8ba5d523e'; a = '-1345.3,908.2,1537.7'; b = '-1341.3,908.2,1533.7'; names = 'Enemy_Zonau_BlockMaster_*'; counted = 'Enemy_Zonau_BlockMaster_'}
     @{f = 'CaveMaster'; place = 'cave Cave_GerudoDesert_0044 -2513 89 3724, the Moth Gibdos'' cave: CaveMaster_Senior (Bubbulfrog) p6d4f284dfe6f6350 (on the surface place I-4 A fell 582 m into the Depths in the second run, and B then crashed) [ground 80 to 95 m near: put at its own height]'; a = '-2511.1,89.9,3719.8'; b = '-2510.6,89.9,3715.8'; names = 'Enemy_CaveMaster_*'; counted = 'Enemy_CaveMaster_'}
-    @{f = 'Drake'; place = 'D-6 -1150 152 1263: Drake_Electric (Gleeok) p31744f7816dd5de7, alone'; a = '-1151.6,153.2,1248.0'; b = '-1147.6,153.2,1244.0'; names = 'Enemy_Drake_*'; counted = 'Enemy_Drake_'}
 )
 # Left out of this pass, and why (PLAN.md "Survey" has the same list).
 $leftOut = @(
@@ -81,6 +85,8 @@ $leftOut = @(
     'Kohga, Assassin_Senior: bosses, placed in the Depths only'
     "Assassin (Yiga): no placement on the surface, the sky islands or in the caves stood as an enemy in the runs. 130 on the surface and 6 in a cave wait on a DisguiseAssassin flag; the nine at E-6 are the Tribune disguise event's and never appeared (first run); the gatekeepers outside the B-6 hideout never appeared either (second run); the others stand with an Npc_Assassin and the cave's or hideout's event"
     'Bee (Enemy_Bee_Swarm): no placement on the surface or the sky islands'
+    "Drake (Gleeok): at D-6 the Gleeok stood in Wait on its spot in all three runs and shot from there; its flight never started, and what starts it is not read, so the copy was never judged beyond Wait"
+    "Zonau_BlockMaster (Flux Construct): it flew, shot its blocks and was judged moving (lag 70 ms in the third run), but no run judged its fight: the checker records an attack armed only at the SensorHit arm call (main+0x1bf20cc), while its attacks are its blocks, swept as rigid bodies (research enemy R19, F18) [guess: they never make that call; only its flying form's shots were seen], and no block struck a Link in three runs. A follow-up for the record, not the place"
     'Dragon_*: the four dragons, placed in DeepHole, not fought'
     'Bosses (DungeonBoss*, MiddleBoss*, Ganondorf, PhantomGanon) and enemy parts (arms, heads, weak points, bullets): out of the first pass'
 )
@@ -191,14 +197,51 @@ foreach ($x in $todo) {
         elseif ($l -match '^  FELL ') { $nj += $l.Trim() }
         elseif ($l -match "^  ([AB])'s Link died") { $notes += "$($Matches[1])'s Link died" }   # (listed, as step6_run.ps1 lists it: a case it cut short is MISSING there)
         elseif ($l -match '^  audit: rc ([1-9]\d*)') { $fail += "sync audit rc $($Matches[1])" }
+        # (step6_run.ps1 fails a run on the Bokoblin line's replays that step 5 leaves to the copy's own action, a line
+        # with no FAIL before it. At another family's place they are the Bokoblin line's: the survey's third
+        # Bokoblin_Boss run, six draws and put-aways of a Guard Bokoblin's slot 5)
+        elseif ($l -match "^  replays the layer's names leave out that had something to make: ([1-9]\d*)") {
+            if ($x.counted) { $dropped += "$($Matches[1]) replays the layer's names left out (the Bokoblin line's)" } else { $fail += "$($Matches[1]) replays the layer's names left out" }
+        }
         elseif ($l -match '^  checker: rc 2 \((.*)\)$') { $nj += "checker $($Matches[1].Trim())" }
         elseif ($l -match '^  \(the checker failed and named nothing') { if (-not @($out | Where-Object { $_ -match '^  checker: rc 2 ' }).Count) { $fail += 'the checker failed and named nothing' } }
+    }
+    # (a Link that fell off the place: step6_run.ps1 lists the findings and does not judge them, and neither does this)
+    if (@($out | Where-Object { $_ -match '^  FELL ' }).Count -and $found) {
+        $fail = @($fail | Where-Object { $_ -ne "$($found.Count) counted findings" })
+        $notes += "$($found.Count) counted findings listed, not judged (a Link fell)"
+    }
+    # (a standing family: check.py's NOT JUDGED for no copy that moved alone, with the fight shown and each copy where its
+    # owner was; the header says what is asked)
+    $standing = ''
+    if ($x.stands) {
+        $njLines = @($checkTxt | Where-Object { $_ -match '^NOT JUDGED' })
+        $inF = $false; $ours = $false; $seen = $false; $far = $false
+        $fought = @($checkTxt | Where-Object { $_ -match '^Attacks armed: none recorded, and all \d+ blows on a Link were shots' }).Count -gt 0
+        foreach ($l in $checkTxt) {   # (check.py's "Every frame" part: an entry line per copy, its arming two lines on)
+            if ($l -match '^Every frame') { $inF = $true; continue }
+            if ($l -match '^\S') { $inF = $false }
+            if (-not $inF) { continue }
+            if ($l -match '^  (Enemy_\S+) \S+ \(run by [AB]\): ') {
+                $n = $Matches[1]
+                $ours = @($prefixes | Where-Object { $n.StartsWith($_) }).Count -gt 0
+                if ($ours) { $seen = $true; if (-not ($l -match ' p95 ([\d.]+)') -or [double]$Matches[1] -gt 0.5) { $far = $true } }
+                continue
+            }
+            if ($l -match '^  \S') { $ours = $false }
+            if ($ours -and $l -match '^      attacks armed: (\d+) owner frames armed, the copy too in (\d+) %' -and [int]$Matches[1] -gt 0 -and [int]$Matches[2] -ge 95) { $fought = $true }
+        }
+        if ($njLines.Count -eq 1 -and $njLines[0] -match '^NOT JUDGED: no enemy copy moved enough' -and $fought -and $seen -and -not $far) {
+            $nj = @($nj | Where-Object { $_ -notmatch '^checker NOT JUDGED: no enemy copy moved enough' })
+            $standing = $x.stands
+        }
     }
     $last = ($out | Where-Object { $_ -match '^(PASS|FAIL|NOT JUDGED)' } | Select-Object -Last 1)
     $why = @($out | Where-Object { $_ -match 'Cannot|error|exception|stopped' } | Select-Object -First 1) + @($out | Where-Object { $_.Trim() } | Select-Object -Last 1)
     $verdict = if (-not $last) { "NOT JUDGED (the run did not finish: $($why[0].Trim()))" }
                elseif ($fail) { "FAIL ($(($fail | Select-Object -Unique) -join '; '))" }
                elseif ($nj) { "NOT JUDGED ($(($nj | Select-Object -Unique) -join '; '))" }
+               elseif ($standing) { "PASS standing (lag and stutter not measured: $standing)" }
                elseif ($rc -eq 0) { 'PASS' }
                elseif ($last -match '^PASS on the rest; NOT JUDGED: (.*)') { "NOT JUDGED ($($Matches[1]))" }
                elseif ($last -match '^FAIL' -and $dropped) { "PASS (step6_run.ps1's FAIL was $(($dropped | Select-Object -Unique) -join ', '))" }
