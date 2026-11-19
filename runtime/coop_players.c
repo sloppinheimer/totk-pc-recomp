@@ -479,27 +479,31 @@ static int gear_kind(const char *n) {
 // A Player's EquipmentUser as the game finds it: [[actor+0x228]+0x230], the actor's component table's field (main+0x6c5400
 // and main+0xbb0290 pass it to main+0x3e322c, read in Ghidra 2026-11-19; the enemy code reads the same field), or 0.
 // It was found before by a word equal to the actor in the first 0x400 bytes of an EquipmentUser whose gear the game made:
-// in the second survey's CaveMaster run (game B) the stand-in made again after its Player went away was matched to a
-// stale one of those, memory a new object had taken over that held a pointer to the new Player, and main+0x3e322c,
-// asked whether its bow was in hand, read a row's float 1.0 as a pointer (FATAL in main+0x3e322c, x19 its row 3 at +0x68).
+// in the second survey's CaveMaster run (game B) the stand-in made again after its Player went away was matched so at its
+// claim to memory whose row 3 held a float 1.0 where the reference object is, and main+0x3e322c, asked by give_gear
+// whether its bow was in hand, read that as a pointer (FATAL in main+0x3e322c, x19 its row 3 at +0x68) [read: the FATAL's
+// registers and memory]. Whether that memory was the new Player's EquipmentUser not built yet or an object at an address
+// an old one had held is not known [guess: the latter]; the claim's log line names the field's EquipmentUser to settle it.
 static uint64_t eq_field(uint64_t actor) { return actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x230) : 0; }
-// Its first 8 rows read as main+0x3e322c reads them: an actor link at +0x20 + row * 0x18, whose id (+0x10) is -1 or whose
-// reference object (+8) can be read at +0x40 and +0x48. One that does not is not handed to the game's calls.
-static int eq_rows_ok(uint64_t eq) {
-    if (!eq) return 0;
-    for (int row = 0; row < 8; row++) {
-        uint64_t link = eq + 0x20 + 0x18 * (uint64_t)row, ref = 0, rr[2];
-        uint32_t id = 0;
-        if (!coop_rd(link + 0x10, &id, 4)) return 0;
-        if (id == ~0u) continue;
-        if (!coop_rd(link + 8, &ref, 8) || !ref || !coop_rd(ref + 0x40, rr, sizeof rr)) return 0;
-    }
-    return 1;
+// A row reads as main+0x3e322c reads it, without a fault: the actor link at +0x20 + row * 0x18 (row 0 for a row past
+// 7), its id (+0x10) -1, or its reference object (+8) readable at +0x40 and +0x48 and, when that id is the object's
+// (+0x48), the object's actor (+0x40) 0 or readable at its state (+0x24).
+static int eq_row_ok(uint64_t eq, uint64_t row) {
+    uint64_t link = eq + 0x20 + 0x18 * (row < 8 ? row : 0), ref = 0, rr[2], a;
+    uint32_t id = 0, st = 0;
+    if (!eq || !coop_rd(link + 0x10, &id, 4)) return 0;
+    if (id == ~0u) return 1;
+    if (!coop_rd(link + 8, &ref, 8) || !ref || !coop_rd(ref + 0x40, rr, sizeof rr)) return 0;
+    a = rr[0];
+    return (uint32_t)rr[1] != id || !a || coop_rd(a + 0x24, &st, 4);
 }
+// An EquipmentUser reads as one: its rows 0, 3 and 4, which the game itself asks main+0x3e322c of on every Player
+// (main+0xbb0290, main+0x6c5400), read as links. One that does not is not handed to the game's calls.
+static int eq_rows_ok(uint64_t eq) { return eq_row_ok(eq, 0) && eq_row_ok(eq, 3) && eq_row_ok(eq, 4); }
 // main+0x3e322c (eq, row): 1 when the row's item is in hand, 0 when not, -1 when eq does not read as an EquipmentUser
 // (logged, the call not made).
 static int gear_in_hand(Cpu *c, uint64_t eq, uint64_t row) {
-    if (!eq_rows_ok(eq)) {
+    if (!eq_row_ok(eq, row)) {
         static int said;
         if (said++ < 20) rt_log("coop: gear: %llx does not read as an EquipmentUser (row %llu asked): not asked whether it is in hand", (unsigned long long)eq, (unsigned long long)row);
         return -1;
