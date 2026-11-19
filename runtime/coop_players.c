@@ -1501,6 +1501,7 @@ static void fuse_capture_diag(uint64_t a, const char *nm, const float p[3], floa
     rt_log("coop: arrow: fuse capture: %s (%llx), %.2f m from this Link, %.2f m from the nearest nocked arrow: %s",
            nm, (unsigned long long)a, sqrtf(d2), sqrtf(na2), why);
 }
+static int shot_effect_name(const char *nm);   // (below, with the shot effects)
 static void arrow_track_fn(uint64_t a, void *arg) {
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
@@ -1530,7 +1531,11 @@ static void arrow_track_fn(uint64_t a, void *arg) {
             !strncmp(nm, "Weapon_", 7) || !strncmp(nm, "Accessory_", 10) || !strncmp(nm, "PlayerRaul", 10) ||
             // (a scene's, a character's or an enemy's actor is never a material, as for the shield (shield_fuse_fn): the
             // fairy that revives a Link, Dm_Npc_RevivalFairy, was taken for an arrow's in the step 4a run, 2026-11-18)
-            !strncmp(nm, "Dm_", 3) || !strncmp(nm, "Npc_", 4) || !strncmp(nm, "Enemy_", 6)) return;
+            !strncmp(nm, "Dm_", 3) || !strncmp(nm, "Npc_", 4) || !strncmp(nm, "Enemy_", 6) ||
+            // (nor a fused material's own field or the element system's product (shot_effect_name, below): a Farosh
+            // horn's ExpandItemEnemyElectricField and ExpandFruitElectricWaterField, which woke by the next nocked
+            // arrow, were taken for its material in the step 4a run, 2026-11-18)
+            shot_effect_name(nm)) return;
         int by = 0;
         for (int i = 0; i < 32 && !by; i++) {
             float r[3];

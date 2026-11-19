@@ -1100,6 +1100,16 @@ the first reading's causes were wrong):
        place, putting again at most once a second, and gives up 10 s after the put.
    - Done when the scripted pause shows the copies taken within the limit, and the checker's line passes. play4 shows
      the line reports a longer stand.
+   - The scripted run on 37bb75ef (2026-11-18, with the travel notice fix merged): **PASS** on every case, the audit
+     with no mismatches, the checker with no FAIL and "copies standing while their owner's game stood: none over
+     1 s", no FATAL; the shock dome NOT JUDGED (none formed). A's knocked-down Junior, a copy at the hand-over, logged
+     "its recovery started and ended ..., ragdoll state now 0", and no ragdoll difference held. The travel held both
+     ways (0.6 and 0.5 s after the put), and B showed "A travelled to Ukouh Shrine" (its travel point) with no
+     "has entered". Item 8 is done.
+   - Found in it: B's arrow fuse capture took a Farosh horn's ExpandItemEnemyElectricField and
+     ExpandFruitElectricWaterField, woken by the next nocked arrow, for that arrow's material. The capture now
+     refuses every shot effect name (`coop_players.c` arrow_track_fn, shot_effect_name); built, not run.
+   - Left for step 4a's Done: the tester's next replay of the camp, with a pause among what they try.
 
 ### 5. Take out what the actions replace
 
