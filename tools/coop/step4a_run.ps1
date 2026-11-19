@@ -12,9 +12,12 @@
 #   -Broken: items 3 and 4 switched off in both games (TOTK_COOP_EARTHWAKE=0: the stand-in shows no Earthwake;
 #    TOTK_COOP_TEST_DOME_SENT=1: the shock dome sent and copied as before item 3), item 5's other half. It passes when
 #    the sync audit reports both: attack-effect-missing for a PlayerAttackGrave, long-lived-effect for the dome.
-# About 3.5 minutes a run: 150 world seconds, the games' start (about 33 s to the world) and B's 3 s after A. The logs,
+# Last (PLAN step 5 item 9), both Links are put before the camp lookout p50c9d02e88bf9988 (TOTK_COOP_TEST_PUT), A at its
+# 155 s and B at its 152 s, 20 and 22 m in front of it, so that it discovers them and sounds its horn: Discover, Drawn,
+# UseTool, Sheathed, every action line of it logged in both games (TOTK_COOP_EN_LOG_KEY).
+# About 3.7 minutes a run: 170 world seconds, the games' start (about 33 s to the world) and B's 3 s after A. The logs,
 # audits and the checker's report are kept in build\step4a\fixed or build\step4a\broken.
-param([switch]$Broken, [switch]$AllFamilies, [int]$Seconds = 190, [string]$BDir = "build\v143b")
+param([switch]$Broken, [switch]$AllFamilies, [int]$Seconds = 215, [string]$BDir = "build\v143b")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -29,7 +32,16 @@ $mode = if ($Broken) { 'broken' } else { 'fixed' }
 $both = 'TOTK_COOP_ELEM=1'
 if ($AllFamilies) { $both += ';TOTK_COOP_EN_ACT=1;TOTK_COOP_EN_ACT_VERBS=all' }
 if ($Broken) { $both += ';TOTK_COOP_EARTHWAKE=0;TOTK_COOP_TEST_DOME_SENT=1' }
-$envA = "$both;TOTK_COOP_TEST_TRAVEL=125;TOTK_COOP_TEST_TRAVEL_BACK=145"   # (step4a_a.txt's 125 s and 145 s)
+# (the lookout's every action line, past the told line's cap of 80; and the two puts before it. The spots are where the
+# second camp play's guest ran past it, 20.5 and 22 m in front of it, 1 and 33 degrees off its facing, on the ground as
+# that record has it (y 128.9 and 129.2, put 0.7 m above); that lookout drew its horn then with the guest some 40 m
+# off and 67 degrees aside: build\play6. Its place and facing, -89.0 134.1 502.4 facing +x, have not moved in any
+# camp record. A's put comes 10 s after its travel back (145 s), when the camp is loaded again; the camp is calm by
+# then in the run on 16a6b0b6, its enemies eating and looking up)
+$lookout = '50c9d02e88bf9988'
+$both += ";TOTK_COOP_EN_LOG_KEY=$lookout"
+$envA = "$both;TOTK_COOP_TEST_TRAVEL=125;TOTK_COOP_TEST_TRAVEL_BACK=145;TOTK_COOP_TEST_PUT=155,-69.0,129.6,497.7"   # (step4a_a.txt's 125 s, 145 s and 155 s)
+$envB = "$both;TOTK_COOP_TEST_PUT=152,-73.1,129.9,486.7"   # (step4a_b.txt's 152 s)
 foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
 # Pictures, 480x270, in build\step4a\<mode>\shots\A and \B, named w<world ms>.png (runtime/boot.c series_shot): one a
 # world second from 5 s to 160 s in each game, and five or four a second about each case the other game's camera must
@@ -38,7 +50,7 @@ foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Joi
 $shots = "build\step4a\$mode\shots"
 Remove-Item -Recurse -Force (Join-Path $root $shots) -ErrorAction SilentlyContinue
 powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
-    -ScriptA 'tools\coop\step4a_a.txt' -ScriptB 'tools\coop\step4a_b.txt' -EnvA $envA -EnvB $both -BDir $BDir `
+    -ScriptA 'tools\coop\step4a_a.txt' -ScriptB 'tools\coop\step4a_b.txt' -EnvA $envA -EnvB $envB -BDir $BDir `
     -ShotsA 'w5-160:1,w13.5-19.5:0.2,w37-43:0.25' -ShotsB 'w5-160:1,w16-24:0.2,w104-114:0.25' -ShotsDir $shots -ShotsSmall | Out-Null
 
 # What each case must log: A: / B: says whose log, a regex. With -Broken the Earthwake code logs nothing (it is off),
@@ -69,6 +81,25 @@ if ($domed) { "  ok   the shock dome formed in B$(if (-not $domeNear) { ' (over 
 # (the travel must have held: the test puts the Link again while the game undoes it, coop_notices.c travel_keep)
 $undone = Select-String -Path $logs.A -Pattern 'test: travel( back)?: this Link is still at .* given up' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($undone) { $ok = $false; "  MISSING the host far away: $($undone.Line.Trim())" }
+# (PLAN step 5 item 9: both Links put before the lookout, the put held, and then, in the game that runs the lookout,
+# its alarm: Discover (51), Drawn (57), UseTool (60), Sheathed (58), in that order after that game's put. The told lines
+# of the lookout are all logged (TOTK_COOP_EN_LOG_KEY). The draw and the put-away being made in the other game too is
+# the checker's, below)
+$alarm = $null
+foreach ($g in 'A', 'B') {
+    $put = Select-String -Path $logs[$g] -Pattern 'test: put: this Link put at' -ErrorAction SilentlyContinue | Select-Object -First 1
+    $gone = Select-String -Path $logs[$g] -Pattern 'test: put: this Link is still at .* given up' -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $put) { $ok = $false; "  MISSING the put before the lookout in ${g}: no 'test: put: this Link put at' line" }
+    elseif ($gone) { $ok = $false; "  MISSING the put before the lookout in ${g}: $($gone.Line.Trim())" }
+    if (-not $put -or $alarm) { continue }
+    $verbs = @(Select-String -Path $logs[$g] -Pattern "$lookout \(run here\) asks slot 0 verb (\d+)[ ,]" | Where-Object { $_.LineNumber -gt $put.LineNumber } | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
+    $want = @(51, 57, 60, 58); $k = 0
+    foreach ($v in $verbs) { if ($k -lt 4 -and $v -eq $want[$k]) { $k++ } }
+    if ($k -eq 4) { $alarm = $g }
+    elseif ($verbs) { "  ($g ran the lookout after its put: verbs $($verbs -join ' '))" }
+}
+if ($alarm) { "  ok   the lookout's alarm after the puts, run by ${alarm}: Discover, Drawn, UseTool, Sheathed" }
+else { $ok = $false; "  MISSING the lookout's alarm after the puts: no game logged Discover, Drawn, UseTool, Sheathed of $lookout in that order after its put" }
 # (the pause's offer and its ragdoll hand-over come before the travel, which loads the far place, and after A's second
 # Earthwake, the one cast in the camp: what knocked the enemy down. PLAN 4a item 8)
 $stand = Select-String -Path $logs.A -Pattern "offered \(this game's world stands\)" -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -141,12 +172,11 @@ if ($Broken) {
     $rates = @(if (Test-Path $logs.B) { Select-String -Path $logs.B -Pattern 'thinks again: slot \d+ .* plays at rate .* again' })
     "  take-overs of a moving enemy judged: $movedTakes; B's slot rates put back at its take-overs: $($rates.Count)"
     if (-not $movedTakes) { "  NOT JUDGED the slide after a take-over: no enemy taken over moved in its new owner's first 3 s" }
-    # (PLAN step 5 item 8: a draw and a put-away by an owner, each made in the copy's game too. The camp's lookouts, Guard
-    # Juniors with a horn in slot 5, draw it when they discover a Link (Discover, Drawn, UseTool, Sheathed: the told lines
-    # of play1 to play6 and the step 4a runs). Nothing in step4a_a.txt or step4a_b.txt makes that certain: a copy ticked
-    # the horn's node in each step 4a run kept from before 16a6b0b6 (on 997a6dc4, its -Broken run, on cc258c5c) and in
-    # none on 16a6b0b6, near a Link or not. With none judged the case is MISSING, so the run fails
-    # and says the gates of items 6 and 7 were not exercised; one not made in the copy's game is the checker's FAIL)
+    # (PLAN step 5 items 8 and 9: a draw and a put-away by an owner, each made in the copy's game too. The camp's
+    # lookouts, Guard Juniors with a horn in slot 5, draw it when they discover a Link (Discover, Drawn, UseTool,
+    # Sheathed: the told lines of play1 to play6 and the step 4a runs); the puts above set one before both Links. With
+    # none judged the case is MISSING, so the run fails and says the gates of items 6 and 7 were not exercised; one not
+    # made in the copy's game is the checker's FAIL)
     $dpl = $check | Select-String -Pattern "judged: (\d+) draws and (\d+) put-aways by an owner, (\d+) and (\d+) in the copy's game too" | Select-Object -First 1
     $dp = if ($dpl) { $dpl.Matches[0].Groups | Select-Object -Skip 1 | ForEach-Object { [int]$_.Value } } else { @(0, 0, 0, 0) }
     "  draws and put-aways by an owner near the other game's Link: $($dp[0]) draws ($($dp[2]) made in the copy's game), $($dp[1]) put-aways ($($dp[3]))"

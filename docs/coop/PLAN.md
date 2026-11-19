@@ -1393,6 +1393,44 @@ items 6 and 7 were not exercised. The third round (2026-11-18, on b6d07b32):
      byte, which holds only for a moment (item 5). An enemy of another family that draws near both Links would likely
      show "missing". That is the replay's gap from before step 5, not a removal's [guess: no such draw in the records].
 
+The lead's run on 6e5090bc (2026-11-18) passed but for item 8's case: 0 draws, 0 put-aways near both Links. The fourth
+round:
+
+9. **The lookout's alarm, made to happen.**
+   - **A test setting:** `TOTK_COOP_TEST_PUT=<s>,x,y,z` (`coop_notices.c travel_test`). At that world second this
+     Link is put there and held, as a travel's put is (`travel_put`, `travel_keep`). It is not told as a travel: a put
+     under 250 m is none (`TRAVEL_JUMP_M`).
+   - **The lookout and the spots [read: the camp records].**
+     - Lookout: `p50c9d02e88bf9988`, a Guard Junior on its tower at -89.0 134.1 502.4, facing +x (yaw 102 degrees).
+       It stands there in every camp record.
+     - Spots: where play6's guest ran past it, -69.0 128.9 497.7 and -73.1 129.2 486.7, 20.5 m and 22 m in front, 1 and
+       33 degrees off its facing. Each Link is put 0.7 m above that ground.
+     - In play6 this lookout told Drawn with the guest about 40 m off and 67 degrees aside [read: play6 B's told line
+       against its record], so 20 m dead ahead is inside what it sees. Its sight range and angle are not read
+       (facts/enemies.md 6.3 has the test, not its numbers).
+     - The other two lookouts face where no Link has stood (pacb28 +z, pc965 away from the camp).
+   - **The schedule** (`step4a_run.ps1`):
+     - A is put at its 155 s, 10 s after its travel back (145 s), so the camp is loaded again in A. B is put at its
+       152 s, some 3 to 6 s of A's later. B's script ends at 120 s and A's at 59 s, so neither Link moves after.
+     - Both Links stand 12 m apart, each within 40 m of the lookout, so both games' records judge it. Neither is 6 m
+       nearer, so no hand-over by nearness is due.
+     - The camp is calm by then in the 16a6b0b6 run (its enemies eating and looking up at 165 to 171 s) [read].
+     - `-Seconds` is 215 now, which gives some 182 world seconds, for the alarm's some 10 s after the puts.
+   - **The proof** (`step4a_run.ps1`):
+     - The lookout's every told line is logged in both games (`TOTK_COOP_EN_LOG_KEY=50c9d02e88bf9988`), past the
+       told line's cap.
+     - The case is MISSING unless both puts are logged and held, and one game logged, after its put, that lookout's
+       Discover (51), Drawn (57), UseTool (60) and Sheathed (58) in that order.
+     - Item 8's case and the checker then need the draw and put-away found in the other game.
+     - Tried on recorded logs, with a put line set at their top: play1's logs pass it (A ran that alarm). The 16a6b0b6
+       run's logs give MISSING, with the verbs each game told of the lookout listed [measured].
+   - **Not certain still, though likely.**
+     - [guess] The lookout may already be in battle at 155 s and not discover again. In the 16a6b0b6 run it played
+       LookUp at the end.
+     - Both Links stand among the camp's enemies for the last 15 to 25 s, and may take blows.
+     - A put may also land in the ground: the y is the record's, with 0.7 m above it.
+     - If the case is MISSING, the listed verbs say which.
+
 The lead's run on 16a6b0b6 (2026-11-18, the defaults): **PASS** on every step 4a case, both reports, no FATAL; the
 dome NOT JUDGED. No "shown" line, no "equip: step 5:" line, 0 left-out replays with something to make, 12 moving
 take-overs judged with no clip standing. But it did not exercise items 6 and 7: every slot in both records' "sh" is

@@ -449,6 +449,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_TEST_GMC=<prefix>` | model controller dumps (read per cell inside `held_rebuild`) |
 | `TOTK_COOP_EN_TEST_SHOTS=1` | log Shooter entries |
 | `TOTK_COOP_TEST_FAR_COPY=<s>[,name]` | a made-up SPAWN, to test `far_sweep` |
+| `TOTK_COOP_TEST_PUT=<s>,x,y,z` | this Link put there at that world second and held there, not told as a travel (`coop_notices.c travel_test`): `step4a_run.ps1` puts both Links before a camp lookout |
 
 ## Checks
 

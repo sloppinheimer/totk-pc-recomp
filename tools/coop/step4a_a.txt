@@ -22,6 +22,9 @@
 #         Last, after B's arrows: while the host is over 300 m away the guest's weather goes back to its own, and the
 #         arrows need the rain
 #   145   (TOTK_COOP_TEST_TRAVEL_BACK) put back where it stood
+#   155   (TOTK_COOP_TEST_PUT) put 20.5 m in front of the camp lookout p50c9d02e88bf9988 (a Guard Junior on its tower,
+#         facing +x), where B's Link stands too from its 152 s: it discovers them and sounds its horn (PLAN step 5 item
+#         9). This Link stands there to the end, among the camp's enemies
 # Not yet run in this order, so unverified: that B stands where the notes above say; that the camp's enemies come near
 # enough at 39.5 s, as in the first run; that this Link lives through the run. Each shows in the log or the pictures,
 # and step4a_run.ps1 names a case whose line is missing.

@@ -31,6 +31,8 @@
 #         UP let go fuses it; ZR let go shoots.
 #   111, 117  the bow drawn for 3 s, UP held 1.2 s: the strip opens on the last material chosen, the horn
 #   In the camp save the weather turns to heavy rain about a minute in, and the rain is full (2.0) here by 100 s.
+#   152   (TOTK_COOP_TEST_PUT) put 22 m in front of the camp lookout p50c9d02e88bf9988, A's Link 12 m off from its 155 s:
+#         the lookout discovers them and sounds its horn (PLAN step 5 item 9). This Link stands there to the end
 # The shock dome (ElectricWaterBall, PLAN 4a item 3) is not certain in this script, and the run says so when none
 # forms. Both domes seen came where the field shocked a wet enemy that game ran (the first play's Dark Bokoblin, the
 # second -Broken run's two Bokoblins); a field on the wet ground or on this Link made none. That rule is seen, not

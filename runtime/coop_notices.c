@@ -605,10 +605,28 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
         return;
     }
     const char *b = done && !back_done ? cfg_get("TOTK_COOP_TEST_TRAVEL_BACK") : NULL;
-    if (!b || now < (int64_t)(atof(b) * 1e6)) return;
-    back_done = 1;
-    travel_put(c, me, from_m, now, "travel back");
-    rt_log("coop: test: travel back: this Link put back at %.1f %.1f %.1f", from_m[3], from_m[7], from_m[11]);
+    if (b && now >= (int64_t)(atof(b) * 1e6)) {
+        back_done = 1;
+        travel_put(c, me, from_m, now, "travel back");
+        rt_log("coop: test: travel back: this Link put back at %.1f %.1f %.1f", from_m[3], from_m[7], from_m[11]);
+        return;
+    }
+    // TOTK_COOP_TEST_PUT=<s>,x,y,z: at that world time this Link is put at x y z, held there as a travel's put is
+    // (travel_keep), and not told as a travel (a put under TRAVEL_JUMP_M is none). For a place an enemy must see this
+    // Link from: tools/coop/step4a_run.ps1 puts both Links before a camp lookout, so that it sounds its horn (PLAN.md
+    // step 5 item 9). Once, after any travel above.
+    static int put_done;
+    const char *pv = put_done ? NULL : cfg_get("TOTK_COOP_TEST_PUT");
+    _Alignas(16) float pm[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    if (!pv || now < (int64_t)(atof(pv) * 1e6)) return;
+    put_done = 1;
+    const char *pxyz = strchr(pv, ',');
+    if (!pxyz || sscanf(pxyz + 1, "%f,%f,%f", &pm[3], &pm[7], &pm[11]) != 3) {
+        rt_log("coop: test: put: TOTK_COOP_TEST_PUT=%s has no x,y,z: not put", pv);
+        return;
+    }
+    travel_put(c, me, pm, now, "put");
+    rt_log("coop: test: put: this Link put at %.1f %.1f %.1f", pm[3], pm[7], pm[11]);
 }
 
 static void places_thread(void *arg) { (void)arg, places_up(); }
