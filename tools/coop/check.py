@@ -109,6 +109,7 @@ DP_GONE_S = 1.5   # a put-away whose slot reads empty within this long after, in
 CARRY_S = 0.1   # a copy's armed frames this soon after an armed frame left out for a stand belong to that window
 TAKE_S = 1.0    # a new owner's put-away this soon after its logged take-over (stamped by the owned "pos" line before it)
 APPEAR_S = (1.05, 0.5)   # a draw or put-away from this long before to this long after a game's first second's line
+UNKEYED_S = 3            # an actor listed by its address is not counted unpaired in its first seconds: the spawn sync's key comes then
 # of the enemy (every enemy within 120 m) is its own at the actor's load, not judged (PLAN step 6.1): the second's
 # line comes up to a second after the actor appears, and an enemy that walks in is first listed 120 m off, too far for
 # a draw to be judged
@@ -365,6 +366,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             start = s + SETTLE
             break
     seen = defaultdict(list)     # (kind, id) -> [(sec, detail)] every second it differed
+    first_a = {}                 # (an actor listed by its address: the first second it was)
     far = defaultdict(list)
     rest_old = []                # (id, sec): an older record's "l" in both games
     in_load = []                 # (id, sec): missing in a game that sat in a load (not judged)
@@ -393,6 +395,13 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             a, b = acts[0].get(i), acts[1].get(i)
             if i.startswith('a'):
                 x = a or b
+                # (not in its first UNKEYED_S: an enemy made at run time is listed by its address until the spawn sync
+                # gives it a key, which its scan does after four scans 0.5 s apart (coop_spawn_sync.c spawn_scan,
+                # SCAN_SETTLE). The survey's Treant run: three Evermeans woken in B were listed by address for 2 s,
+                # then carried their keys in both games)
+                first_a.setdefault(i, s)
+                if s - first_a[i] < UNKEYED_S:
+                    continue
                 seen[('unpaired', i)].append((s, f"{'A' if a else 'B'} only, {x['n']}"))
                 continue
             if not a or not b:
@@ -1231,6 +1240,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # action or a replay (src empty), and B's was counted as the copy's extra. Not the first per-frame line: that lists
     # only enemies within 40 m, so it would also take one that walks in and draws, which must be judged)
     at_load = [0]
+    before_copy = [0]
     in_stand = [0]
     by_ai = [0]
     at_take = [0]
@@ -1319,6 +1329,14 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     at_take[0] += 1
                     e['used'] = 1
                     continue
+                # (an owner's effect or sound from before the copy's first frame in the other game: no copy there yet to
+                # start it. The survey's Sandworm run: B's Molduga played 'BombNotEat' twice at 61831.84, A's copy
+                # appeared at 61831.96, just after A's put; near() takes half a second either side)
+                tss = shown[o].get(i)
+                if g == ow and e['w'] in 'xs' and tss and e['t'] < tss[0]:
+                    before_copy[0] += 1
+                    e['used'] = e['load'] = 1   # ("load": not counted as one the copy made, below)
+                    continue
                 if g == ow and near(o, i, e['t']) and appearing(g, e):
                     # (left out, and so is the copy's game's event it matches, which is then not the copy's extra)
                     at_load[0] += 1
@@ -1376,6 +1394,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
 
     print('Effects and sounds started by key (the owner\'s against the copy\'s game):')
     judge('xs', ('', 'effects by key', 'started one by key', ''))
+    if before_copy[0]:
+        print(f"  left out: {before_copy[0]} by an owner before its copy's first frame in the other game (no copy there yet)")
     # (draws and put-aways of what a slot holds, main+0x4f59ec modes 1 and 2: keyed by the slot; the copy's own action
     # makes them for the action layer's names, the sync's replay for others; PLAN.md step 5 item 8)
     print('Draws and put-aways of what a slot holds (the owner\'s against the copy\'s game; key: the slot):')
@@ -1431,8 +1451,11 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         # (rocks, arrows, bombs, fire fruit), where every armed body blow reads 3. The body is in flight or just down,
         # not attacking: its blow is the thrower's, and the lift and throw are the thrower's family's to sync (PLAN.md
         # step 6.1's plateau run, the Moblin step). From the record ("nam", "b92", since 2026-11-19) or its log line.
-        if e.get('b92') is not None and e.get('nam'):
-            return e['nam'] if e['b92'] == 0 else None
+        # (a record that has "b92" decides alone: an empty "nam" there is no thrower. The survey's Golem run: a Talus's
+        # blow on B's Link read b92 0 and nam "", and its contact line named no attacker ("-") and the Talus's own body
+        # as the striking object, so the log's test below took the Talus for a body it had thrown itself)
+        if e.get('b92') is not None:
+            return e['nam'] if e['b92'] == 0 and e.get('nam') else None
         if c and c.get('b92') == 0 and c['what'].startswith('Enemy_') and c['what'] != c['att']:
             for k in ('p' + c['key'], 'r' + c['key']):
                 if k in names:

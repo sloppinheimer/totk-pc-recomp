@@ -389,6 +389,8 @@ it.
 - An enemy with no placement in the map (a night's Stalkoblins, a spawner's) is announced to the others (SPAWN: key,
   name, place, rotation) from the game's create hand-over (`coop_actor_created`) and a scan twice a second
   (`spawn_scan`). Part actors of an enemy (weak points, dummies, bullets) are announced too.
+  A Gleeok's three head marks (`Enemy_Drake_Attention`) are not: every game's Gleeok makes its own (its ActorHolder
+  `Head_Attention`), and made for the other game too they stood free beside them (`coop_enemy.c kind_of`).
 - Each other game makes one by name at that place (`spawn_take`, `coop_request_create`), or gives the key to its own
   actor of that name within 3 m.
 - When the maker's enemy goes away without dying (unloaded), SPAWN_GONE deletes the others', unless another game owns
