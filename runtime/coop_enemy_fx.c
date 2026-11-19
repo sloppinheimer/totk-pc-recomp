@@ -324,6 +324,27 @@ static void pick_find(uint64_t actor, const char *name, uint32_t key, void *arg)
     float dx = p[0] - q->pos[0], dy = p[1] - q->pos[1], dz = p[2] - q->pos[2];
     if (dx * dx + dy * dy + dz * dz < 2.5f * 2.5f) q->hit = actor;
 }
+// Whether an actor is held: in a slot of the equipment user of this game's Link or of a stand-in, or by an enemy
+// (coop_enemy_holder). A weapon held is never "the lying one" a pick message names. In the fifth step 4a run the message
+// named a weapon by its key (its name and where it was first seen, half a metre: coop_players.c coop_obj_find), and in B
+// that key found B's own Link's Weapon_Sword_168: B's gear went to none right after the delete, and A's stand-in of
+// it was emptied. [guess: both Links carry that sword from the camp save's one starting spot, so its key is the same]
+static int held_by_anyone(uint64_t a) {
+    if (coop_enemy_holder(a)) return 1;
+    int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
+    uint64_t who[9];
+    int ids[8], n = coop_player_actors(who, ids, 8);
+    uint64_t me = coop_player_actor();
+    if (me) who[n++] = me;
+    for (int i = 0; i < n; i++) {
+        uint64_t eu = who[i] ? coop_rd_ptr(en_comps(who[i]) + 0x230) : 0;
+        for (int s = 0; eu && s < EN_EQ_N; s++) {
+            uint64_t ref = coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8);
+            if (ref && coop_rd_ptr(ref + 0x40) == a) return 1;
+        }
+    }
+    return 0;
+}
 // Phase 0: a weapon another game's enemy picked up is taken off this game's ground.
 void en_fx_phase0(Cpu *c) {
     for (int j = 0; j < 8; j++) {   // held effects of cells no longer a copy: stopped (the actor still there) and freed
@@ -345,7 +366,11 @@ void en_fx_phase0(Cpu *c) {
             a = q.hit;
         }
         int32_t st = 0;
-        if (a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
+        if (a && held_by_anyone(a)) {   // (not a lying one: left, and the message is used up)
+            static _Atomic int said_held;
+            if (atomic_fetch_add(&said_held, 1) < 20) rt_log("coop: en: pick: this game's %s (object %d/%u) is held here: not deleted (another game's enemy picked up its own)", pickq[k].name, pickq[k].owner, pickq[k].id);
+            atomic_store(&pickq[k].frame, 0);
+        } else if (a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
             void coop_deleted_here(uint64_t a);   // coop_players.c: this code's delete, not told to the others as destroyed
             coop_deleted_here(a);
             uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0);

@@ -938,6 +938,36 @@ The fourth runs (2026-11-18, afb16691):
     ends here": death or delete, x1, x2, the callers; `coop_life.c` fuse_end_log). The set-off line says when the
     copy has no life. The next run gives the cause to replay on the copy.
 
+The fifth run (2026-11-18, ca42f0f8, plain only):
+- The checker passes: no equip difference held. Every case's lines are there, and the dome formed 64.3 m off (not
+  sent in the plain run). Two failures:
+- The travel's "given up" line was wrong: the travel held.
+  - After the put the world stood still for about a second ("this Link is paused ... clock still"), loading the far
+    place, and the Link read -28.8 283.8 480.0 all that while. The 30 puts of `travel_keep` ran out in it.
+  - Once the world ran again the Link stood at 279.0 1582.0 915.0 ("moved 1536 m in a tick ... Dungeon060") until the
+    travel back.
+  - `travel_keep` now counts and puts only in ticks where the world clock moved (`coop_notices.c`). The far spot is
+    kept.
+- The audit's link-gear (93 times from 52.7 s), two defects of ours:
+  - A's enemy picked up a Weapon_Sword_168, and its pick message named it by key (its name and where it was first
+    seen). In B that key found B's own Link's sword: B deleted it ("this game's Weapon_Sword_168 (object
+    1/2333400670) is deleted"), and its gear went to none right after. Why the keys matched is not read (guess: both
+    Links carry that sword from the save's one starting spot). The pick now never deletes an actor in a Link's or a
+    stand-in's equipment, or one an enemy holds (`coop_enemy_fx.c` held_by_anyone).
+  - B's game took up a Sword_168 again within a moment. A's stand-in had been emptied, but its slot still held the old
+    sword, which was being let go of, so "nothing to change" skipped the new one (read from the code; A logged no
+    "owner's gear slot 0 is Weapon_Sword_168" after the "-"). Once the old one was deleted, the
+    stand-in held nothing for the rest of the run. An old item being let go of no longer counts as held
+    (`coop_players.c`, the gear follow).
+- How B's game ends its horn, from the new lines: every horn, the death request main+0x1953184(horn, 16, 0) from
+  main+0x196305c, then the death component's delete 20 ms later.
+  - A copy of a fused material with no life is now given that request, kind 16, where one with life has its life
+    taken (`coop_players.c` arrow_copies).
+  - Only the horn was seen. Another lifeless material may die another way; the owner's game logs it.
+  - Risk, as research players/P2 says: A's field is then a real one, and its element effects in A are not made
+    inert. Its hits on A's enemy copies are already filtered.
+- None of these is built or run.
+
 ### 5. Take out what the actions replace
 
 The step begins by turning the layer on by default for the Bokoblin family, since step 4 showed it in play.

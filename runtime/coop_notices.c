@@ -533,16 +533,22 @@ static struct { CoopTravelPacket p; int left; int64_t next_us; } out;   // the l
 // camp (a fall of 1450 m in a frame, coop_ent log), with a Bokoblin 3 m off in its attack clip; why is not read. The
 // -Broken run's put held. It counts as held once the Link has stood within 20 m of it for 30 ticks. (A put that holds is left to the
 // game: a Link that lands, walks or falls from there is not put back.)
-static struct { _Alignas(16) float m[12]; int64_t until; int puts, held, near; const char *what; } travel_hold;
+// Only ticks in which the world clock moved count, and only they put again: in the fifth step 4a run the world stood
+// still for about a second after the put (the game loading the far place: "this Link is paused ... clock still"), the
+// Link read -28.8 283.8 480.0 all that while, and the 30 puts ran out in it. Once the world ran again the Link stood at
+// the far place (279.0 1582.0 915.0) and stayed there until the travel back; the case had failed only on that line.
+static struct { _Alignas(16) float m[12]; int64_t until, last; int puts, held, near; const char *what; } travel_hold;
 
 static void travel_put(Cpu *c, uint64_t me, const float m[12], int64_t now, const char *what) {
     memcpy(travel_hold.m, m, sizeof travel_hold.m);
-    travel_hold.until = now + 2000000, travel_hold.puts = 0, travel_hold.held = 0, travel_hold.near = 0, travel_hold.what = what;
+    travel_hold.until = now + 2000000, travel_hold.last = now, travel_hold.puts = 0, travel_hold.held = 0, travel_hold.near = 0, travel_hold.what = what;
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)travel_hold.m, 0, 0);
 }
 
 static void travel_keep(Cpu *c, uint64_t me, int64_t now) {
     if (!travel_hold.until || now > travel_hold.until || travel_hold.held) return;
+    if (now == travel_hold.last) return;   // (the world stood still this tick: a load)
+    travel_hold.last = now;
     float p[3];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
     float dx = p[0] - travel_hold.m[3], dy = p[1] - travel_hold.m[7], dz = p[2] - travel_hold.m[11];

@@ -1693,12 +1693,13 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // A shot arrow's fused material that goes in its owner's game went off where the arrow hit (a bomb flower's
         // blast; the tester's list: all arrow effects): its copy here is set off the same way, its life taken and its
         // own update let run, instead of being deleted. (A nocked one goes when the bow is put away: deleted.)
-        // A material with no life component is not set off by this: Farosh's horn (Item_Enemy_213) has none (its pack
-        // has no life parameter, a DeathParam of Item_Enemy_ExpandChemical), and in the fourth step 4a runs each of its
-        // copies in A logged "life -1" and "had not gone off 180 ticks after it was set off", and A logged no field
-        // of its own waking, while B's horn fields (ExpandItemEnemyElectricField) did. How the owner's game ends such a material (which
-        // death or delete, with which cause) is not read; coop_life.c logs it in the owner's game ("the fused material
-        // of my arrow"), for the replay here.
+        // A material with no life component is set off by the death its owner's game gives it instead: Farosh's horn
+        // (Item_Enemy_213) has no life (its pack has no life parameter, a DeathParam of Item_Enemy_ExpandChemical), and
+        // taking it set nothing off (the fourth step 4a runs: six copies, "life -1", none went off, no field in A). In the
+        // fifth run the owner's game ended each of its horns with the death request main+0x1953184(horn, 16, 0), from
+        // main+0x196305c, then the death component's delete 20 ms later (coop_life.c fuse_end_log, every horn the same).
+        // So the copy is given that request, kind 16. Only the horn was seen: another lifeless material may die
+        // another way, and coop_life.c logs it.
         if (s->mir[k].state == 3 && s->mir[k].actor && (s->mir[k].flags & COOP_OBJ_FUSED) && !(s->mir[k].flags & COOP_OBJ_LOCAL) &&
             !s->mir[k].blowing && copy_alive(s, k)) {
             int coop_life_of(uint64_t a);
@@ -1716,11 +1717,12 @@ static void arrow_copies(Cpu *c, Slot *s) {
             uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
             if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
             int life = coop_life_of(s->mir[k].actor);
-            coop_set_life(s->mir[k].actor, 0);
+            if (life >= 0) coop_set_life(s->mir[k].actor, 0);
+            else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, s->mir[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
             static int said;
             if (said++ < 20) rt_log("coop: slot %d: %.2f s: the fused %s (%u) went off in its owner's game: set off here (life %d%s, at %.2f %.2f %.2f; wall %llu ms)",
                                     (int)(s - slots), frame_step_world_us() / 1e6, s->mir[k].name, s->mir[k].id, life,
-                                    life < 0 ? ": no life component, so taking it sets nothing off" : "", s->mir[k].pos[0],
+                                    life < 0 ? ": no life component, so given the death request, kind 16" : "", s->mir[k].pos[0],
                                     s->mir[k].pos[1], s->mir[k].pos[2], (unsigned long long)(plat_now_ns() / 1000000));
             continue;
         }
@@ -5313,7 +5315,12 @@ void coop_players_tick(Cpu *c) {
                     memcpy(s->gear_have[k], s->gear_want[k], 32), s->dye_have[k] = s->dye_want[k];
                     if (k <= 2) memcpy(old_item_fuse, s->fuse_have[k], 32), memcpy(s->fuse_have[k], s->fuse_want[k], 32);
                     int none = !strcmp(s->gear_want[k], GEAR_NONE);
-                    if ((none && k > 2) || (!strcmp(held[k], s->gear_want[k]) && !redye)) continue;   // nothing to change
+                    // (nothing to change, unless what the slot holds is an old item being let go of: in the fifth step 4a
+                    // run B's sword went to none and back within a tick or so, the emptied slot still held the old sword
+                    // when the owner's came back, so nothing was given, and once the old one was deleted the stand-in
+                    // held nothing for the rest of the run: the audit's link-gear, 93 times)
+                    int stale = k <= 2 && old_item(eq_item(eq, k));
+                    if ((none && k > 2) || (!strcmp(held[k], s->gear_want[k]) && !redye && !stale)) continue;
                     rt_log("coop: slot %d: owner's gear slot %d is %s (dye %d%s%s)", i, coop_gear_slot[k], s->gear_want[k], s->dye_want[k],
                            k <= 2 && s->fuse_want[k][0] ? ", fused with " : "", k <= 2 ? s->fuse_want[k] : "");
                     regive_gear(c, eq, k, none ? "" : s->gear_want[k], s->dye_want[k], -1, s->gear_str[k], k <= 2 ? s->fuse_want[k] : NULL,
