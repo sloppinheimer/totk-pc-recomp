@@ -2184,7 +2184,8 @@ fails, the commonest failure first. Built, not run yet.
   FATAL.
 - **What counts:** a finding counts when it names one of the family's names. A run that did not exercise the family
   is NOT JUDGED, with the reason: a put that gave up or fell, no judged copy of the family, no pause judged, an
-  Earthwake broken off. A fault of the sync is a FAIL, wherever it is.
+  Earthwake broken off, or the checker's own NOT JUDGED (no copy moved 2 s, nothing armed, no blow). A fault of the
+  sync is a FAIL, wherever it is. A Link's death is noted on the line and does not change the verdict.
 - **The places [read: the map's Banc files of the extracted RomFS, surface tiles and sky islands]:**
   - Only placements without `IsLevelSensorTarget`, and none whose Presence needs a flag set. A Presence with
     `IsNegation` true ("until a quest is done") is taken as present [guess: the camp save's flags are not read].
@@ -2235,6 +2236,7 @@ Left out of this pass:
     The AllDay ones are in caves and the Depths.
   - `Mogurudo` (Frox): Depths only. The Molduga is `Sandworm`.
   - `Kohga`, `Assassin_Senior`: bosses, Depths only.
+  - `Bee_Swarm`: none on the surface or the sky islands.
 - **Not judged by this script:**
   - `Keese_Swarm`: all 37 surface placements fly a rail, and where the swarm goes along it is not read.
   - `Dragon_*`: the four dragons are not fought.

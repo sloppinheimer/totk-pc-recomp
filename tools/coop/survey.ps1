@@ -72,6 +72,7 @@ $leftOut = @(
     'Mogurudo (Frox): placed in the Depths only (MinusField); the Molduga is Sandworm, above'
     'Keese_Swarm: all 37 surface placements fly a rail (Rails in each); where the swarm goes along it is not read'
     'Kohga, Assassin_Senior: bosses, placed in the Depths only'
+    'Bee (Enemy_Bee_Swarm): no placement on the surface or the sky islands'
     'Dragon_*: the four dragons, placed in DeepHole, not fought'
     'Bosses (DungeonBoss*, MiddleBoss*, Ganondorf, PhantomGanon) and enemy parts (arms, heads, weak points, bullets): out of the first pass'
 )
@@ -140,7 +141,9 @@ foreach ($x in $todo) {
 
     # (the verdict, from step6_run.ps1's lines: a fault of the sync is a FAIL; a run that did not exercise the family
     # is NOT JUDGED with its reason)
-    $fail = @(); $nj = @()
+    # (check.py's rc 2, NOT JUDGED: no copy moved 2 s, or nothing armed or no blow in the record; step6_run.ps1
+    # counts that as "the checker failed and named nothing", but it says the fight did not exercise the family)
+    $fail = @(); $nj = @(); $notes = @()
     $found = @(); $in = $false
     foreach ($l in $out) {
         if ($l -match "^  checker findings on the layer's names \(counted\): \d+") { $in = $true; continue }
@@ -178,9 +181,10 @@ foreach ($x in $todo) {
         }
         elseif ($l -match '^  NOT JUDGED (.*)') { $nj += $Matches[1].Substring(0, [math]::Min(70, $Matches[1].Length)) }
         elseif ($l -match '^  FELL ') { $nj += $l.Trim() }
-        elseif ($l -match "^  [AB]'s Link died") { $nj += $l.Trim().Substring(0, [math]::Min(40, $l.Trim().Length)) }
+        elseif ($l -match "^  ([AB])'s Link died") { $notes += "$($Matches[1])'s Link died" }   # (listed, as step6_run.ps1 lists it: a case it cut short is MISSING there)
         elseif ($l -match '^  audit: rc ([1-9]\d*)') { $fail += "sync audit rc $($Matches[1])" }
-        elseif ($l -match '^  \(the checker failed and named nothing') { $fail += 'the checker failed and named nothing' }
+        elseif ($l -match '^  checker: rc 2 \((.*)\)$') { $nj += "checker $($Matches[1].Trim())" }
+        elseif ($l -match '^  \(the checker failed and named nothing') { if (-not @($out | Where-Object { $_ -match '^  checker: rc 2 ' }).Count) { $fail += 'the checker failed and named nothing' } }
     }
     $last = ($out | Where-Object { $_ -match '^(PASS|FAIL|NOT JUDGED)' } | Select-Object -Last 1)
     $why = @($out | Where-Object { $_ -match 'Cannot|error|exception|stopped' } | Select-Object -First 1) + @($out | Where-Object { $_.Trim() } | Select-Object -Last 1)
@@ -191,6 +195,7 @@ foreach ($x in $todo) {
                elseif ($last -match '^PASS on the rest; NOT JUDGED: (.*)') { "NOT JUDGED ($($Matches[1]))" }
                elseif ($last -match '^FAIL' -and $dropped) { "PASS (step6_run.ps1's FAIL was $(($dropped | Select-Object -Unique) -join ', '))" }
                else { "NOT JUDGED ($last; nothing of the family's named)" }
+    if ($notes) { $verdict += " [$(($notes | Select-Object -Unique) -join '; ')]" }
     $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal"
     Add-Content $summary $line
     "  $line"
