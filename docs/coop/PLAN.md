@@ -1172,6 +1172,10 @@ the first reading's causes were wrong):
      - the checker lists no stuck clip, with at least one take-over of a moving enemy judged;
      - every other case as on 37bb75ef.
      Then the tester's replay, with a pause while the enemies chase.
+   - The scripted run on 65990235 (2026-11-18): **PASS** on every case, both reports, no FATAL; the dome NOT JUDGED.
+     B put slot rates back 18 times at its take-overs, the checker judged 16 take-overs of a moving enemy and found
+     no clip standing while its enemy moved; one copy stood 1.3 s in A, 51 m from A's Link (listed, not counted).
+     Item 9 is done in the scripted run; the tester's replay is left for step 4a's Done.
 
 ### 5. Take out what the actions replace
 
