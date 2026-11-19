@@ -1912,6 +1912,37 @@ judged copy, the falls only cutting how much was compared).
    names with "the replays step 5 took out stay out", 0 left-out replays that had something to make, and the
    checker's counted findings at 0. The step4a camp run at its default is the regression check of step 5's names.
 
+The lead's runs at the defaults, on 7f832d59 (2026-11-19): no FATAL. `west` PASS and the step4a camp run PASS (step
+5's names did not regress). `tower` FAIL on 2 counted, `cliff` FAIL on 13. Read from the records (build/step6/tower,
+build/step6/cliff); **none of it is the switch-over's**, all is the checker's:
+1. **Cliff: the lookouts' place, turn, stutter and command (52081 to 52084): A's copies in A's travel load.** A's Link
+   was still at the start spot, 257 m off, until A's travel put at 52082; B had been put at 52079, woke the Golem fort
+   (B's GetUp at 52081) and its lookouts were thrown, rising 7 m. A then sat in the load after its travel (audit "menu"
+   at 52082 and 52083): its copies stood at one clock and place for 2 s, up to 7.8 m off, and caught up when A ran
+   [read: both records, A's Link lines, A's audit]. A world that stands moves none of its copies. Also counted there:
+   52080's 118 command misses of p8efd3, A's copy at one clock while A's Link was 257 m off (only B's stand-in near
+   it), and 52085's 37, B's pause with its clip at 40.0 while A's copy played on.
+2. **Cliff, pb62de's draws and put-aways 33 %: a new owner's graph start.** A took the lookout over at 52148.46 (its
+   log) and its AI put slot 5 away twice, at 52149.13 and 52149.14, the horn shown in both games before and after; B,
+   the copy, made none [read]. Not B.11's: every copy draw and put-away there was the action's.
+3. **Tower, the Senior's sword 3 s from 51918: B's pause.** B paused at about 51917 and offered the Senior; A took it.
+   B's copy asked the sword's create at 51918.2 while B's world still stood (audit "menu" at 51918 and 51919): the
+   create stayed pending (status 3) and took at 51919.5, when B ran again [read: B's log, its audit]. The 1.33 s was
+   B's stand, not a slow full-body create.
+4. **Tower, the Armor_Senior's turn 35 and 27 degrees apart (51945, 51946): the copy's delay in a Turn clip.** Both
+   played Turn, the copy's clock 2.3 units (75 ms) behind, the places within 0.2 m [read]. A Turn clip spins several
+   hundred degrees a second.
+**Changed in check.py:** (a) a copy's frames while either game stood (a menu or a load) are left out of place,
+command, phase and stutter (the arming already left them out), and its per-second pairs while its own game stood are
+not judged ("a copy not judged in N actor-seconds"); (b) a copy's frames are judged only within 120 m of its own
+game's Link; (c) a put-away by a new owner within 1 s of its logged take-over that the copy did not make is left out
+and counted; (d) a copy's turn that is its owner's of a moment within the lag target before (its owner's own frames)
+is not apart. On these records `cliff` and `tower` pass; west, play1 and every earlier step 6 record keep their
+verdict. Two earlier findings go with them: play6's death word 21 s apart (both games in menus from 35873 to 35895,
+the whole of it) and the first tower run's Armor_Senior error p95 (0.35 to 0.28 m, its worst frames in stands; item
+2 of that run read its sparse intake without that).
+The audit's TimerBarrelBomb places (3.34 and 2.95 m) are the object follow-up below.
+
 #### Step 6 follow-ups (from 6.1, 2026-11-19; their place in the order is the lead's)
 
 - **The Moblin family: lift and throw** (6.x below): the thrown-body blows in the game that does not run the body,

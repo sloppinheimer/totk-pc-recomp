@@ -105,11 +105,13 @@ MATCH_S = 0.8   # an event of the other game counts as the same one when it come
 NODE_DP = 0x25260ac   # where OneShotEquipmentUserRequestChangeState's draw or put-away call returns (its lifted call)
 DP_GONE_S = 1.5   # a put-away whose slot reads empty within this long after, in that game, went with its thing (a drop)
 CARRY_S = 0.1   # a copy's armed frames this soon after an armed frame left out for a stand belong to that window
+TAKE_S = 1.0    # a new owner's put-away this soon after its logged take-over (stamped by the owned "pos" line before it)
 APPEAR_S = (1.05, 0.5)   # a draw or put-away from this long before to this long after a game's first second's line
 # of the enemy (every enemy within 120 m) is its own at the actor's load, not judged (PLAN step 6.1): the second's
 # line comes up to a second after the actor appears, and an enemy that walks in is first listed 120 m off, too far for
 # a draw to be judged
 MISS_NEAR = 60.0
+OWN_NEAR = 120.0   # a copy's frames are judged within this of its own game's Link (horizontal), as far as its seconds' lines list
 TRAVEL_M = 250.0        # a move of this game's own Link between two seconds' lines that is a travel (coop_notices.c TRAVEL_JUMP_M)
 TRAVEL_LOAD_S = 10.0    # ... after which the seconds its line lists no enemy are its load, at most this long
 SETTLE = 10.0
@@ -346,7 +348,7 @@ def travel_loads(S):
     return out
 
 
-def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set())):
+def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stood=((), ()), ser=({}, {})):
     """{(kind, id): [(t, detail)]} of differences that held two paired seconds in a row (or count from one second:
     `single`); plus 'far' notes and counts. clip_rate: clip clock units a second, for the 'anim' rule. loads: per
     game, the seconds it sat in a load or the stand after one (load_stands): an actor missing there is not judged, and
@@ -364,6 +366,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set())):
     far = defaultdict(list)
     rest_old = []                # (id, sec): an older record's "l" in both games
     in_load = []                 # (id, sec): missing in a game that sat in a load (not judged)
+    in_stand = []                # (id, sec): a copy in a game that stood (a menu or a load): its place and the rest not judged
 
     def newrec(snap):            # both seconds' lines have the "r" role (record version 2)
         return all(x.get('v', 1) >= 2 for x in snap)
@@ -415,11 +418,29 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set())):
             # whichever game is read as "own" below; resting, it is about 0 in both.)
             own, cop = (a, b) if a['r'] == 'o' else (b, a)
             pv = prev[0 if own is a else 1].get(i) if prev_s == s - 1 else None
+            # (a copy whose own game stood that second, in a menu or a load, stands with its world: not judged for
+            # place, turn, life, command or holding, as the frames are not (motion); PLAN.md step 6.1's cliff run)
+            kc = 0 if cop is a else 1
+            if roles.count('o') == 1 and roles.count('c') == 1 and any(x <= snap[kc]['t'] <= y for x, y in stood[kc]):
+                in_stand.append((i, s))
+                continue
             sp = dist(own['p'], pv['p']) if pv else 0.0   # (metres in the last second: the owner's speed, roughly)
             d = dist(a['p'], b['p'])
             if d > 0.75 + 0.25 * sp:
                 seen[('pos', i)].append((s, f'{d:.2f} m apart (owner moving {sp:.1f} m/s)'))
             ang = qangle(a['q'], b['q'])
+            if ang > 25 and roles.count('o') == 1 and roles.count('c') == 1:
+                # (the copy shows its owner about 70 ms late, and a Turn clip spins several hundred degrees a second: a
+                # copy whose turn is its owner's of a moment within the lag target before (the owner's own frames) is
+                # not apart. PLAN.md step 6.1's tower run at the defaults: the Armor_Senior's Turn read 35 and 27
+                # degrees apart in two seconds, the copy's clock 2.3 units (75 ms) behind, the places within 0.2 m)
+                ko = 0 if own is a else 1
+                rows = ser[ko].get(i, [])
+                tt = snap[1 - ko]['t']
+                j0 = bisect.bisect_left([r[0] for r in rows], tt - TARGET['lag_ms'] / 1000) if rows else 0
+                near_q = [r[2] for r in rows[j0:] if r[0] <= tt + 0.02]
+                if near_q:
+                    ang = min(ang, min(qangle(q, cop['q']) for q in near_q))
             if ang > 25:
                 seen[('rot', i)].append((s, f'{ang:.0f} degrees apart'))
             # (life as the place: the copy shows its owner's about 70 ms late and each game samples on its own frame, so
@@ -467,7 +488,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set())):
         keep = [(s, d) for s, d in occ if s - 1 in secs_set or s + 1 in secs_set or (key[0], key[1], s) in single]
         if keep:
             held[key] = keep
-    return held, far, compared, (secs[0] if secs else None), start, rest_old, in_load
+    return held, far, compared, (secs[0] if secs else None), start, rest_old, in_load, in_stand
 
 
 # ---- every frame -----------------------------------------------------------------------------------------------------
@@ -777,13 +798,22 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     cop.sort(key=lambda r: r[0])
     ts = [r[0] for r in own]
     cop = [r for r in cop if not any(t0 <= r[0] <= t1 for t0, t1 in skip)]
+    # (the copy's frames while its own game stood, in a menu or a load, are left out of place, command, phase and
+    # stutter: that game's world, its copies with it, does not move, whatever their owners do (the arming below keeps
+    # them and leaves its own out). PLAN.md step 6.1's cliff run at the defaults: B woke the Golem fort and it threw the
+    # three lookouts while A still sat in the load after its travel; A's copies stood at their places for 2 s, up to
+    # 7.8 m off their rising owners, and caught up as A ran again: the three's place, turn, stutter and command fails)
+    # (nor while the owner's game stood: its states stopped at one clock and the copy played on, which the freezes
+    # check judges on its own; the same cliff run, B's pause at 52085 with its lookout's clip at 40.0)
+    cop_arm = cop
+    cop = [r for r in cop if not any(a <= r[0] <= b for a, b in stood) and not any(a <= r[0] <= b for a, b in own_stood)]
     moving = set()
     for k in range(1, len(own)):
         dt = own[k][0] - own[k - 1][0]
         if 0 < dt < 0.25 and dist(own[k][1], own[k - 1][1]) / dt > 0.5:
             moving.add(k)
     moved_s = sum(own[k][0] - own[k - 1][0] for k in moving)
-    res = dict(frames=len(cop), moved_s=moved_s)
+    res = dict(frames=len(cop), moved_s=moved_s, stand_left=len(cop_arm) - len(cop))
     if not cop or len(own) < 2:
         return res
     best = None
@@ -818,8 +848,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                cmd_share=same / both if both else None)
     # attacks armed: of the copy's frames whose moment the owner had an attack armed (at the lag), the share where the
     # copy had one within 50 ms; of the copy's armed frames, the share the owner had none within 50 ms of
-    if cop[0][5] is not None and own[0][5] is not None:
-        cts = [r[0] for r in cop]
+    if cop_arm[0][5] is not None and own[0][5] is not None:
+        cts = [r[0] for r in cop_arm]
         # (with no lag measured, a copy standing still: a nominal 100 ms and a window of 150 ms each way)
         alag, win = (lag, 0.05) if best else (0.1, 0.15)
 
@@ -868,7 +898,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         # armed late in a clip begun before B stood, and its two first frames of the next clip, begun just after the
         # stand, read armed and were all of its "armed without the owner": 10 % of its few armed frames)
         carry = -1.0
-        for r in cop:
+        for r in cop_arm:
             if st0 and stood_since(began(r[0]), r[0]):
                 j = bisect.bisect_right(ts, r[0] - alag)
                 left += 0 < j < len(ts) and bool(own[j - 1][5])   # (an owner's armed moment not judged: said in the report)
@@ -886,7 +916,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             j = bisect.bisect_right(ts, r[0] - alag)
             if 0 < j < len(ts) and own[j - 1][5]:
                 need += 1
-                found += armed_near(cop, cts, r[0], win, late)   # (the copy may arm later than its lag)
+                found += armed_near(cop_arm, cts, r[0], win, late)   # (the copy may arm later than its lag)
             if r[5] and r[0] <= carry:   # (the window left out above, carried into a new clip: not judged as an extra)
                 pass
             elif r[5]:
@@ -958,8 +988,9 @@ def main():
 
     names = {}
     ser = [series(FA), series(FB)]
-    held, far, compared, first, start, rest_old, in_load = compare_snaps(SA, SB, names, clip_rate(ser),
-                                                                         [load_stands(d) | travel_loads(S) for d, S in zip(args, (SA, SB))])
+    held, far, compared, first, start, rest_old, in_load, in_stand = compare_snaps(
+        SA, SB, names, clip_rate(ser), [load_stands(d) | travel_loads(S) for d, S in zip(args, (SA, SB))],
+        [stood_of(d) for d in args], ser)
     nudges = []
     for d, who, S in ((args[0], 'A', SA), (args[1], 'B', SB)):
         for l in log_lines(d):
@@ -993,6 +1024,9 @@ def main():
         print(f'  (missing not judged in {len(in_load)} actor-seconds, {len({i for i, _ in in_load})} actors: the game '
               'without it sat in a load or the menu stand after one, which lets its copies go, or its Link had just been '
               'moved far and its world listed no enemy yet)')
+    if in_stand:
+        print(f'  (a copy not judged in {len(in_stand)} actor-seconds, {len({i for i, _ in in_stand})} actors: its own game '
+              'stood then, in a menu or a load, and its world with it)')
     if rest_old:
         ids = sorted({i for i, _ in rest_old})
         print(f'  (an older record: {len(rest_old)} actor-seconds of roles "l" in both games, {len(ids)} actors, not judged as '
@@ -1040,6 +1074,7 @@ def main():
                and not str(e.get('a', '')).startswith('L')] for g, E in enumerate((EA, EB))]
     crate = clip_rate(ser)
     stood = [stood_of(d) for d in args]   # (when each game's world stood: a copy there is not judged for arming then)
+    own_links = [{int(x['t']): x['links'][0] for x in S if x.get('links')} for S in (SA, SB)]   # (each game's own Link a second)
     print('Every frame (copy against owner):')
     measured = moved = arm_left_all = 0
     for i in sorted(owner):
@@ -1059,6 +1094,11 @@ def main():
                 tk = [x for x in takeovers.get(i[1:], []) if s <= x < s + 1]
                 return bool(tk) and t < min(tk)
             cop = [r for r in ser[1 - who].get(i, []) if secs.get(int(r[0])) == who and before_take(r[0])]
+            # (only where the copy's game's own Link is within OWN_NEAR: the per-frame record lists an enemy near any
+            # Link shown, a stand-in too, but a copy that game's player is far from may have its calc parked by that
+            # game. PLAN.md step 6.1's cliff run at the defaults: A's copy of a Cliff lookout stood at one clock for a
+            # second near B's stand-in while A's Link was 257 m off, before A's travel; 118 of its 176 command misses)
+            cop = [r for r in cop if (lk := own_links[1 - who].get(int(r[0]))) is None or hdist(r[1], lk) <= OWN_NEAR]
             if not own or not cop:
                 continue
             r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who])
@@ -1080,7 +1120,7 @@ def main():
                 if a.get('eq'):
                     eq_held[g][a['id']].append((s['t'], [x[0] if isinstance(x, list) else x for x in a['eq']]))
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
-                                    listed, eq_held)
+                                    listed, eq_held, [takes_of(log_lines(d)) for d in args])
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
     stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
@@ -1137,7 +1177,8 @@ def main():
     return 0
 
 
-def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {}), eq_held=({}, {})):
+def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {}), eq_held=({}, {}),
+                   takes=({}, {})):
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
     E = [EA, EB]
     shown = [{i: [r[0] for r in s] for i, s in ser[g].items()} for g in (0, 1)]
@@ -1149,6 +1190,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     at_load = [0]
     in_stand = [0]
     by_ai = [0]
+    at_take = [0]
 
     def owner_at(g, e):
         # Whose the enemy was at the event: the seconds' lines say it by the whole second. But a draw or put-away
@@ -1225,6 +1267,15 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     in_stand[0] += 1
                     e['used'] = 1
                     continue
+                # (a put-away by the AI's node in the second after this game took the enemy over, that the copy did not
+                # make: the new owner's graph starting, which puts away a slot already away. PLAN.md step 6.1's cliff run
+                # at the defaults: A took the lookout pb62de over at 52148.46 and its AI put slot 5 away twice, at
+                # 52149.13 and 52149.14, the horn shown in both games before and after; B, the copy, made none)
+                if g == ow and e['w'] == 'p' and any(0 <= e['t'] - x <= TAKE_S for x in takes[g].get(i[1:], [])) \
+                        and not any(not x.get('used') and x['w'] == 'p' and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
+                    at_take[0] += 1
+                    e['used'] = 1
+                    continue
                 if g == ow and near(o, i, e['t']) and appearing(g, e):
                     # (left out, and so is the copy's game's event it matches, which is then not the copy's extra)
                     at_load[0] += 1
@@ -1289,7 +1340,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     print(f"  judged: {dp['d'][0]} draws and {dp['p'][0]} put-aways by an owner, {dp['d'][1]} and {dp['p'][1]} in the copy's game too"
           f"; {at_load[0]} left out, made at the enemy's load in that game (from {APPEAR_S[0]} s before to {APPEAR_S[1]} s after"
           f" its first second's line there) or by other code than the AI's node (\"from\" not main+{NODE_DP:#x}), or a put-away whose slot then held nothing; {in_stand[0]} while the copy's game stood"
-          f"; {by_ai[0]} by a game's own AI in a second its line gave the other game (a take-over in that second), judged as that game's")
+          f"; {by_ai[0]} by a game's own AI in a second its line gave the other game (a take-over in that second), judged as that game's"
+          f"; {at_take[0]} put-aways by a new owner within {TAKE_S} s of its take-over that the copy did not make (its graph starting)")
 
     # An enemy's blow on a Link is decided in that Link's own game (from what it shows; a stand-in takes no enemy
     # contact), so it is in one game only by design: there it must come while the enemy's owner had an attack armed
@@ -1509,7 +1561,8 @@ def report_motion(i, who, r, names, fail):
     cs = r.get('cmd_share')
     ph = r.get('phase_p95')
     print(f"      command same {cs * 100:.0f} % of frames" if cs is not None else '      command: none played',
-          f", phase p95 {ph:.3f} s (clock {r['clock_rate']:.1f}/s)" if ph is not None else ', phase not measured')
+          f", phase p95 {ph:.3f} s (clock {r['clock_rate']:.1f}/s)" if ph is not None else ', phase not measured',
+          f"; {r['stand_left']} copy frames left out (either game stood)" if r.get('stand_left') else '')
     af, ax, left, oleft = r.get('arm_found'), r.get('arm_extra'), r.get('arm_left', 0), r.get('arm_own_left', 0)
     if af is not None or ax is not None or left:
         print((f"      attacks armed: {r['arm_need']} owner frames armed, the copy too in {af * 100:.0f} %" if af is not None else '      attacks armed: the owner none')
