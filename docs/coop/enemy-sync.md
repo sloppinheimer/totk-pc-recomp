@@ -112,7 +112,8 @@ Each frame the owner reads its enemy (`coop_enemy_copy.c en_copy_phase0`, pass 1
 the latest per enemy): place, rotation, velocity, life, death word, the animation slots (command hash, rate, the
 blend clocks), what each equipment slot holds, what is fused to it, whether it is drawn or put away and shown, the
 ragdoll state, the model's hidden mask and looks, the brain verb and target player, the battle-info words, the swift
-attack bit, the character controller's move state and velocity, the Liftable's state (`lift`, 0x80 | [comps+0x300]
+attack bit, the character controller's move state and velocity, its AI's last draw or put-away (`dp`: a sequence,
+the slot and the mode, taken only for a slot under 8 and mode 1 or 2), the Liftable's state (`lift`, 0x80 | [comps+0x300]
 +0x34 when its +0x30 bit 0 is set, 0x80 | 0 when not, 0 with no Liftable; PLAN.md step 6.2), the attack layer bytes, the
 magic weather type, two AI memory bools. A Liftable state change is logged (`coop: en: lift: <name> <id> (run here)`),
 so a run shows every lift and throw in the game that made it. It is sent every frame while a player is within 40 m or the enemy moved, for 3 frames after a change,
@@ -188,10 +189,14 @@ Before each calc, `en_copy_precalc`:
   (main+0xaf100c), at most once in 2 s and twice per slot, tried again 10 s after the last try; the log line of each
   create shows the equipment user's create-failed bit (+0x4600, 0x200000000000) before and after. A thing with the
   wrong fused attachment is let go of and made again, twice per slot, again 10 s on. No attachment is stated or
-  compared for the bow (slot 3): its link holds the nocked arrow while the owner aims. Draw and sheathe follow the owner's (main+0x4f59ec, at most once a second), judged on the
-  state byte +0x4620 + slot, which holds only for a moment, so this seldom acts (never in the camp runs); not for the
-  action layer's default names, whose own Drawn and Sheathed actions make the call (PLAN.md step 5 item 7; each call
-  it would make is logged "equip: step 5: ... not made"). The slot's shown byte follows the
+  compared for the bow (slot 3): its link holds the nocked arrow while the owner aims. Draw and sheathe follow the owner's AI by event (PLAN.md step 6.2): in the owner's game each
+  call of main+0x4f59ec(equipment user, slot, 1 draw | 2 sheathe) from OneShotEquipmentUserRequestChangeState (the
+  call returning to main+0x25260ac) on an enemy run here, not the sync's, raises a sequence (`en_dp_owner`, from the
+  hook at main+0x4f59ec), stated in STATE's `dp` with its slot and mode; the copy makes the same call once for each new
+  sequence (the first one it sees is only noted: it came before this game showed the enemy). Until step 6.2 this
+  compared the state byte +0x4620 + slot, which holds only for a moment, and made none of the survey's replay
+  families' draws. Not for a copy whose owner's actions the layer runs (`en_act_runs`): its own Drawn and Sheathed
+  actions make the call, and the line "equip: step 5: ... left to the copy's own action" says so. The slot's shown byte follows the
   owner's, except for the action layer's default names (PLAN.md step 5 item 6): their own Drawn and Sheathed actions
   write it, and each write the replay would make is logged ("equip: step 5: the copy ...'s slot k is shown, its
   owner's hidden: not written"). A drop is told at once (EQUIP) and the copy lets go at once. The copy's thing is deleted as this code's

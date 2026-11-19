@@ -691,6 +691,25 @@ static void held_rebuild(void) {
 static __thread uint64_t tl_off_actor;   // the switched-off actor whose calc this thread entered last (the leak net)
 
 extern __thread uint64_t tl_act_actor;   // coop_enemy_act.c: the copy whose action request the mod is making
+// The AI's own draw or put-away of an enemy run here (PLAN.md step 6.2): main+0x4f59ec(equipment user, slot, 1 draw |
+// 2 put away) called from OneShotEquipmentUserRequestChangeState's call (it returns to main+0x25260ac). The slot's
+// state byte that call writes (+0x4620 + slot) holds only for a moment (facts/enemies.md 10.1), so a stated byte seldom
+// shows it: the copy's replay judged by it made none of 26 in the survey's Lizalfos run. So the call itself is stated,
+// a sequence with its slot and mode, which the copy replays once (en_copy_precalc). Draws made elsewhere (the equipment
+// user's own at a load, from main+0x4f40b0 and 0x4f4038) each game makes for itself, and the sync's replay is not one.
+void en_dp_owner(Cpu *c) {
+    extern __thread int coop_check_by_sync;   // coop_check.c
+    uint32_t slot = (uint32_t)c->x[1], mode = (uint32_t)c->x[2];
+    if ((mode != 1 && mode != 2) || slot >= EN_EQ_N || coop_check_by_sync || c->x[30] - MOD_MAIN_BASE != 0x25260ac) return;
+    uint64_t a = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x18) : 0;
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    if (!m) return;
+    int st = atomic_load_explicit(&m->state, memory_order_relaxed);
+    if (st != EM_OWNED && st != EM_HELD) return;
+    uint16_t v = atomic_load_explicit(&m->dp_word, memory_order_relaxed);
+    uint32_t seq = (v >> 8) % 255 + 1;   // (1 to 255: 0 is none)
+    atomic_store_explicit(&m->dp_word, (uint16_t)(seq << 8 | slot << 4 | mode), memory_order_relaxed);
+}
 #define FN_LIFT_CHECK 0x1ba6dec   // (Lifter) the check before every lift: (lifter, &body, reference, by purpose) -> bool
 int en_copy_hook(Cpu *c, uint64_t off) {
     if (!atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;
@@ -1294,7 +1313,7 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_COPY) clip_drive(c, actor, m), lift_let_go(c, actor, m);   // (clip_drive first: it reads the calc's own x1)
-    else m->clip_have = 0, m->clip_c_since = 0, m->lift_let = 0, m->lift_st = -1, m->lift_end = 0;   // (a copy again later starts its counts afresh, the record line's among them)
+    else m->clip_have = 0, m->clip_c_since = 0, m->lift_let = 0, m->lift_st = -1, m->lift_end = 0, m->dp_seen = 0, m->dp_have = 0, m->dp_mark = atomic_load_explicit(&m->seq, memory_order_relaxed);   // (a copy again later starts its counts afresh, the record line's among them)
     int off = is_off(st) && !noswitch() && atomic_load_explicit(&en_active, memory_order_relaxed);
     if (!atomic_load_explicit(&m->warm, memory_order_relaxed)) {
         // A new actor thinks until its interrupt graph has started (its instance has a queue count or a bit word), at
@@ -1542,34 +1561,34 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 atomic_fetch_add_explicit(&m->eq_drives, 1, memory_order_relaxed);
             }
         }
-        {   // Drawn or put away as its owner's (main+0x4f59ec(equipment user, slot, 1 draw | 2 sheathe)): the slot's link is
-            // the same in both states, so the held-things rule never saw it. One call a second a slot at most. It
-            // judges by the state byte +0x4620 + slot, which holds only for a moment (facts/enemies.md 10.1), so it
-            // seldom has a stated 2 or 4 to act on: it never acted in the camp runs. Not for a copy whose family's
-            // actions replace it (coop_enemy_act.c en_act_replaces, letter `d`, PLAN.md step 5): its own Drawn and
-            // Sheathed actions make the same call (OneShotEquipmentUserRequestChangeState); each call this would have
-            // made is logged instead, and check.py's "shown" judges what the call shows.
-            uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
-            uint32_t fr = coop_sess_frame_no();
-            int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
-            int replaced = -1;   // (looked up only once a slot differs: the name read is not free)
-            for (int k = 0; eu && k < EN_EQ_N && fr - m->eq_state_frame >= 30; k++) {
-                uint8_t own = 0, want = m->eq_state[k] & 0x3f;
-                if ((want != 2 && want != 4) || !coop_rd(eu + 0x4620 + (uint64_t)k, &own, 1) || own == want || (own != 2 && own != 4)) continue;
-                m->eq_state_frame = fr;
-                if (replaced < 0) replaced = en_act_replaces(actor, 'd');
-                if (replaced) {   // (none was expected: a run that logs this line had a copy's slot state other than its owner's)
-                    static _Atomic int said;
-                    if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: step 5: the copy %llx's slot %d is not %s as its owner's (state %u, its owner's %u): not made (TOTK_COOP_EN_KEEP=d makes it)", (unsigned long long)actor, k, want == 2 ? "drawn" : "put away", own, want);
-                    break;
-                }
-                extern __thread int coop_check_by_sync;   // coop_check.c: the record marks this call the sync's
-                coop_check_by_sync = 1;
-                coop_guest_call(c, MOD_MAIN_BASE + 0x4f59ec, eu, (uint64_t)k, want == 2 ? 1 : 2, 0);
-                coop_check_by_sync = 0;
+        {   // Drawn or put away as its owner's (B.11): its owner's AI's last draw or put-away (en_dp_owner, STATE's dp), made
+            // once for each new one by the game's own call main+0x4f59ec(equipment user, slot, 1 draw | 2 sheathe). Until
+            // PLAN.md step 6.2 this judged by the slot's state byte +0x4620 + slot, its owner's against its own, which holds
+            // only for a moment (facts/enemies.md 10.1): it never acted in the camp runs, and in the survey's runs the
+            // replay families' copies made none of their owners' draws and put-aways (Lizalfos 0 of 26). The sequence in
+            // the first state this copy shows is only noted: that draw came before this game showed the enemy. Not for a copy whose owner's actions
+            // the layer runs (coop_enemy_act.c en_act_runs): its own Drawn and Sheathed actions make the same call
+            // (OneShotEquipmentUserRequestChangeState), and with this made too it would draw twice; for step 5's names
+            // the line says so (letter `d`, TOTK_COOP_EN_KEEP=d makes it all the same).
+            uint8_t seq = m->show_dp_seq, sm = m->show_dp_sm;
+            if (!m->dp_have && atomic_load_explicit(&m->seq, memory_order_acquire) != m->dp_mark) m->dp_have = 1, m->dp_seen = seq;   // (a state shown since it became a copy)
+            else if (m->dp_have && seq && seq != m->dp_seen) {
+                int first = 0;
+                m->dp_seen = seq;
+                uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+                int k = sm >> 4, mode = sm & 15;
+                int en_act_replaces(uint64_t actor, char what), en_act_runs(uint64_t actor);   // coop_enemy_act.c
                 static _Atomic int said;
-                if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: the copy %llx %s what its slot %d holds, as its owner's (state %u -> %u)", (unsigned long long)actor, want == 2 ? "draws" : "puts away", k, own, want);
-                break;
+                if (first || !eu || k >= EN_EQ_N || (mode != 1 && mode != 2)) {
+                } else if (en_act_replaces(actor, 'd') || en_act_runs(actor)) {
+                    if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: step 5: the copy %llx's owner %s what its slot %d holds: left to the copy's own action", (unsigned long long)actor, mode == 1 ? "draws" : "puts away", k);
+                } else {
+                    extern __thread int coop_check_by_sync;   // coop_check.c: the record marks this call the sync's
+                    coop_check_by_sync = 1;
+                    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x4f59ec, eu, (uint64_t)k, (uint64_t)mode, 0);
+                    coop_check_by_sync = 0;
+                    if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: equip: the copy %llx %s what its slot %d holds, as its owner's (its call %u; answered %llu)", (unsigned long long)actor, mode == 1 ? "draws" : "puts away", k, seq, (unsigned long long)(r & 1));
+                }
             }
         }
         {   // What a slot holds is shown or not as its owner's (B.34), written as the game's setter does: the byte and the
@@ -1872,6 +1891,11 @@ void en_copy_phase0(Cpu *c) {
                     if (ci != s->cct) e->send_burst = 3;
                     s->cct = ci, memcpy(s->cvel, cv, 12);
                 }
+                {   // its AI's last draw or put-away (en_dp_owner), stated until the next
+                    uint16_t dv = atomic_load_explicit(&m->dp_word, memory_order_relaxed);
+                    if ((uint8_t)(dv >> 8) != s->dp[0]) e->send_burst = 3;
+                    s->dp[0] = (uint8_t)(dv >> 8), s->dp[1] = (uint8_t)dv;
+                }
                 {   // its Liftable's state (PLAN.md step 6.2): a copy left thrown in its own game while this one is not
                     // has its thrown attack ended there (lift_let_go). Logged at each change, so a run shows every lift
                     // and throw in the game that made it, beside the copies' lines.
@@ -2038,7 +2062,7 @@ void en_copy_phase0(Cpu *c) {
         // The owner's enemy began a flinch (a partial ragdoll, by its own player's blow or anything else): the copy's is
         // asked of its own ragdoll component, unless this game's player just struck it and it flinched here already.
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp_seq = sl->dp[0] && (sl->dp[1] >> 4) < EN_EQ_N && ((sl->dp[1] & 15) == 1 || (sl->dp[1] & 15) == 2) ? sl->dp[0] : 0, m->show_dp_sm = sl->dp[1], m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];

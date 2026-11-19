@@ -2172,6 +2172,40 @@ owner shot made on its copy; both pauses ok everywhere; 28 lifts refused at seni
    games' own spawns at one place can pair [read: coop_spawn_sync.c spawn_scan]. The spawn sync's latency, the
    Octorok's family: a follow-up.
 
+**The survey's shared findings (2026-11-19, the survey on bf7ae5cb, build/survey; overnight, decided without the
+lead).**
+1. **"draws" (Bokoblin_Boss, Lizalfos, Horablin, Lynel, Zonau_Golem): the replay families' copies made none of their
+   owners' draws and put-aways: a real miss, fixed in the runtime.** In every one the owner's draws and put-aways came
+   from its AI's node (main+0x25260ac: Lizalfos 13 and 13 judged, Bokoblin_Boss's Boss_Middle 6 and 6, Horablin 1,
+   Lynel 3 and 1, Zonau_Golem 6), and the copy's game recorded none, neither its own nor the sync's ("src" empty or
+   "act" only) [read: the records]. Not a load draw (those, from main+0x4f40b0 and 0x4f4038, are left out already) and
+   not a doubled one. Cause: B.11 judged the owner's slot state byte (+0x4620 + slot), which holds only for a moment;
+   its own comment said it never acted [read: coop_enemy_copy.c]. **Fixed:** the owner states its AI's last draw or
+   put-away as an event (STATE's `dp`, two bytes that were padding: a sequence, the slot and the mode, from the hook at
+   main+0x4f59ec), and the copy makes the game's own call once for each new one. A copy whose actions the layer runs
+   is skipped (its own Drawn and Sheathed make the call; with both it would draw twice). Runtime only, no hook-list
+   change. Not shown until a run: the kept records cannot change.
+   - One finding is the layer's, not the replay's: Bokoblin_Boss's Guard_Middle p347b5af4c2c31870, a layer name, drew
+     by its own action 0.85 s and 0.98 s after its owner (60067.9 to 60068.8, 60083.8 to 60084.7), past the checker's
+     window, and two later owner calls had none [read]. Left as a follow-up of step 5's names.
+2. **"stutter" (Lizalfos, Lynel, Golem_Little, Sandworm, Wizzrobe, Toby, Zonau_BlockMaster): one shared cause, the
+   record's sampling, not the copies; not fixed.** The frame record is written from the input poll (runtime/ov_input.c
+   coop_tick, coop_players.c, coop_check.c coop_check_tick), about 120 times a second, each line stamped when it reads
+   the place, while the place moves about 60 times: 54 to 79 % of the lines of those enemies repeat the line before in
+   both games, and their worst samples are all a move next to a repeat, an acceleration of about the speed over a 4 to
+   14 ms gap [read: the records]. The measure then follows how fast the enemy moves (these families are the fast ones)
+   and each game's poll phase. Two other measures were tried on every kept record and dropped: the lines where the
+   place changed only (it turned copies of 0.6x into 3x and back, plateau's to 140x) and the place on a 30 Hz grid
+   (it flagged the moblin snaps at 7 to 14x and a cliff lookout at 3x); neither is shown to measure the motion. The fix
+   belongs in the recorder: one frame line per game frame, read at one fixed point after the actors' calc and stamped
+   with that frame's time; where that point is is not read. Until then a stutter over 1.5x of a fast enemy is not
+   evidence by itself; its frames must be read.
+3. **Bokoblin at west, p9eecb3d05239809b (run by B), armed 90 % with its owner and 9 % without:** every armed stretch
+   of its owner B matched the copy within 0.04 to 0.07 s but one, at the distance hand-over at 59916.59 (A gave it to
+   B, whose Link stood 2.9 m from it): A's clip, begun while A ran it, armed at 59917.03, its new owner's at 59917.09
+   [read]. The take-over's class (the open risk below), not a lost arm.
+4. No checker change, so `survey.ps1 -Rejudge` gives main's summary again; the draws fix shows only in a new survey.
+
 **The next design item: hand the body to the lifter's game when a lift starts.** With the lift check, a Moblin never
 lifts a Bokoblin the other game runs, so a camp split between the two games loses its throws. The fuller design moves
 the body's ownership to the lifter's game at the lift's start:
@@ -2192,6 +2226,8 @@ the body's ownership to the lifter's game at the lift's start:
 - An owned lifter holding a body that a hand-over then makes a copy is not let go (only a copy lifter is).
 - The dying copy's tail and the new owner's unarmed swing (the runs above); round 4's item 4 for the reading.
 - The object mirror's rock (both seniors runs) and the spawn sync's 2 s settle for run-time spawns (round 4).
+- The frame record's sampling (the survey's shared findings, item 2): one line per game frame after the actors' calc.
+- A layer name's own draw 0.9 s after its owner's (the survey's item 1, Bokoblin_Boss's Guard_Middle).
 - `survey_b.txt` (the survey's) pauses B again at its 40 s as 310e0758's step6_b.txt did, so its copies run by B are
   judged over the take-over's first seconds only (round 4, item 1): the survey's owner should weigh moving it.
 - The lift and throw themselves are not synced (item 2 above): R20's recipe (lift at once main+0x1ba75d0, throw

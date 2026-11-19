@@ -119,6 +119,7 @@ static int act_mode(void) {
     return mode;
 }
 int en_act_on(void) { return act_mode() != 0; }
+static int family_listed(const char *name);
 // The enemies whose copies run their owner's actions by default, with every verb (PLAN.md step 5): those of the two
 // graph families the camp fights of step 4 had (F01, Enemy/Bokoblin.action.root; F10, Enemy/BokoblinSenior.action.root;
 // research R3's q1_families.tsv), and of those only the names that were a copy the mismatch checker judged in the camp
@@ -205,6 +206,14 @@ static int family_listed(const char *name) {
 // the draw and the put-away, the copy's own Drawn and Sheathed actions make (their OneShotEquipmentUserRequestChangeState,
 // facts/enemies.md 10.1); `d`, that node makes the draw and put-away call itself on the copy (its modes 1 and 2 are
 // not refused, en_act_refuse). The replay's caller logs each one it drops, so a run shows whether the gate changed anything.
+// Whether the layer runs this copy's owner's actions (on, and its name one this game's layer runs): its own Drawn and
+// Sheathed actions then draw and put away, so the draw replay (coop_enemy_copy.c) is not made for it.
+int en_act_runs(uint64_t actor) {
+    if (!en_act_on()) return 0;
+    char nm[48];
+    coop_actor_name(actor, nm, sizeof nm);
+    return family_listed(nm);
+}
 int en_act_replaces(uint64_t actor, char what) {
     static const char *keep;
     static int read;
