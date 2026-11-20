@@ -835,7 +835,11 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         // graph, Bokoblin.action.lift.module]. The lift at once (main+0x1ba75d0) has no setup before it: refused,
         // asked all the same. TOTK_COOP_EN_TEST_SKIP=g refuses as before (no ask).
         int setup = c->x[30] - MOD_MAIN_BASE == 0x1ba7100 || c->x[30] - MOD_MAIN_BASE == 0x1ba6cc0;
-        int ask = body_copy && !lifter_copy && !en_test_skip('g');
+        // (only for a lifter this game runs: an enemy's lifter, EM_OWNED. The Lift module's setups sit in the Lift
+        // action alone, so each is a lift attempt: the kept logs' refusals, up to 24 in one Moriblin_Bone run, were all
+        // the setup by key, main+0x1ba6cc0, of an owned Moblin at a copy Bokoblin, retried after each refusal [read])
+        int lifter_owned = ml && atomic_load_explicit(&ml->state, memory_order_relaxed) == EM_OWNED;
+        int ask = body_copy && lifter_owned && !en_test_skip('g');
         if (ask) atomic_store(&mb->lift_ask_ns, en_now());
         static _Atomic int said;
         char bn[48], ln[48];

@@ -307,11 +307,13 @@ void en_hit_phase0(void) {
             // owner's game takes that element's damage itself, and sent it counted twice (the eighth survey's captain
             // construct, Lizalfos and Guard Bokoblin, each just after the element sync's "asks ... to ignite" or "to
             // freeze"). This player's own fire, ice or shock reaches the owner as an element request instead
-            // (coop_elem.c react_forward). TOTK_COOP_ELEM_ASK=0 sends it as before.
+            // (coop_elem.c react_forward). This narrows the `k` question, it does not close it: a blast or a fire
+            // with no kept contact on a copy that burns is now unsent too, and whether those make a contact is not
+            // read; check.py lists these lines against the owner's own loss. TOTK_COOP_EN_HOT_SEND=1 sends it as before.
             int coop_elem_hot_recently(uint64_t actor);   // coop_elem.c
-            static int ask_on = -1;
-            if (ask_on < 0) { const char *v = cfg_get("TOTK_COOP_ELEM_ASK"); ask_on = !(v && *v == '0'); }
-            if (!kept && !blow && ask_on && e->actor && coop_elem_hot_recently(e->actor)) {
+            static int hot_send = -1;
+            if (hot_send < 0) { const char *v = cfg_get("TOTK_COOP_EN_HOT_SEND"); hot_send = v && *v == '1'; }
+            if (!kept && !blow && !hot_send && e->actor && coop_elem_hot_recently(e->actor)) {
                 static _Atomic int said_hot;
                 if (atomic_fetch_add(&said_hot, 1) < 60)
                     rt_log("coop: en: hit: the copy of %s %016llx lost %d life burning, frozen or charged as its owner's, with no blow of this player's: its owner's game takes that damage, not sent", e->name, (unsigned long long)e->id.a, d);

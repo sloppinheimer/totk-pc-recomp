@@ -736,9 +736,10 @@ static int comp_hook(Cpu *c) {
 // field is not read]. Not told: a source that is shown only (a mirrored shot, a stand-in or what it holds, a shown
 // strike's blast), a copy, or one with no actor found (a burning ground cell, warm air: what this player's fire on
 // the ground does to another game's enemy is the cells' sync's, and not read) [the gap is written in PLAN]. Each
-// (enemy, element, request) at most once in half a second. TOTK_COOP_ELEM_ASK=0 leaves it out.
+// (enemy, element, request) at most once a second. TOTK_COOP_ELEM_ASK=0 leaves the forward out (the hit sync's
+// rule for a hot copy has a setting of its own, TOTK_COOP_EN_HOT_SEND).
 #define ASKS 8
-static struct { uint64_t hash; uint8_t to, i, what; uint32_t frame; } ask_out[16];
+static struct { uint64_t hash; uint8_t to, i, what; uint32_t frame; char src[32]; } ask_out[16];
 static int ask_out_n;
 static struct { uint64_t hash; uint8_t i, what; uint32_t frame; } ask_recent[32];
 static void react_forward(Cpu *c) {
@@ -752,6 +753,19 @@ static void react_forward(Cpu *c) {
     uint64_t o = q && coop_rd_ptr(q) == MOD_MAIN_BASE + VT_SOURCE ? coop_rd_ptr(q + 0x60) : 0, sc = o ? coop_rd_ptr(o + 0x10) : 0;
     uint64_t sa = sc ? coop_rd_ptr(sc + 0x18) : 0;
     if (!sa || comp_of(sa) != sc || shown_only(sa) || en_cell_state(sa) == EM_COPY) return;
+    // Only a source the owner's world lacks: this game's Link, what it holds, an arrow, bomb or thrown thing made at
+    // run time (no placement hash) that is no enemy and no thing the element sync states. A placed campfire or brazier
+    // stands in both worlds and reacts into the owner's own enemy there, where that game decides whether it lights:
+    // told, a forced ignite would overrule it, and B's Bokoblin run dropped 3833 reactions by 67 s (the advisor's
+    // reading, 2026-11-20). Whether the ignite request respects an enemy's fire immunity is not read.
+    if (hash_of(sa) || en_cell_state(sa) != EM_FREE) return;
+    {
+        int stated = 0;
+        plat_mutex_lock(&lk);
+        for (int k = 0; k < THING_N && !stated; k++) stated = things[k].actor == sa && things[k].hash;
+        plat_mutex_unlock(&lk);
+        if (stated) return;
+    }
     uint64_t sels[EL_MAX], tels[EL_MAX];
     uint8_t scur[EL_MAX], tcur[EL_MAX];
     int sn = el_read(sc, sels, scur), what = 0, ti = -1, tn = el_read(tc, tels, tcur);
@@ -765,14 +779,22 @@ static void react_forward(Cpu *c) {
     int id = en_owner_id_of(ta);
     uint64_t h = name_of(ta, 1);
     if (!what || ti < 0 || !id || !h) return;
+    // (nothing to ask when the copy shows it already, by its owner's statement: burning, frozen or charged)
+    if (tcur[ti] != EL_NONE) {
+        if ((what & 7) == ASK_IGNITE && (tcur[ti] & 7) >= 2) what &= ~7;
+        if ((what & 7) == ASK_FREEZE && (tcur[ti] & 7) == 1) what &= ~7;
+        if ((what & ASK_CHARGE) && (tcur[ti] & EL_ELEC)) what &= ~ASK_CHARGE;
+        if (!what) return;
+    }
     uint32_t frame = coop_sess_frame_no();
     plat_mutex_lock(&lk);
     int dup = 0;
-    for (int k = 0; k < 32 && !dup; k++) dup = ask_recent[k].hash == h && ask_recent[k].i == ti && ask_recent[k].what == what && frame - ask_recent[k].frame < 30;
+    for (int k = 0; k < 32 && !dup; k++) dup = ask_recent[k].hash == h && ask_recent[k].i == ti && ask_recent[k].what == what && frame - ask_recent[k].frame < 60;
     if (!dup && ask_out_n < 16) {
         int k = (int)(frame % 32);
-        for (int j = 0; j < 32; j++) if (frame - ask_recent[j].frame >= 30) { k = j; break; }
+        for (int j = 0; j < 32; j++) if (frame - ask_recent[j].frame >= 60) { k = j; break; }
         ask_recent[k].hash = h, ask_recent[k].i = (uint8_t)ti, ask_recent[k].what = (uint8_t)what, ask_recent[k].frame = frame;
+        coop_actor_name(sa, ask_out[ask_out_n].src, sizeof ask_out[ask_out_n].src);
         ask_out[ask_out_n].hash = h, ask_out[ask_out_n].to = (uint8_t)id, ask_out[ask_out_n].i = (uint8_t)ti, ask_out[ask_out_n].what = (uint8_t)what, ask_out[ask_out_n++].frame = frame;
     }
     plat_mutex_unlock(&lk);
@@ -801,7 +823,7 @@ static void asks_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
         memset(m, 0, sizeof *m);
         m->slot = serial % ASKS, m->serial = serial, m->to = ask_out[i].to, m->i = ask_out[i].i, m->what = ask_out[i].what, m->hash = ask_out[i].hash;
         sent_frame[serial % ASKS] = frame ? frame : 1;
-        rt_log("coop: elem: a reaction of this world into the copy (hash %llx) element %d: told to player %d as ask %u (%s%s), at %llu ms", (unsigned long long)m->hash, m->i, m->to, serial,
+        rt_log("coop: elem: a reaction of this world (from %s) into the copy (hash %llx) element %d: told to player %d as ask %u (%s%s), at %llu ms", ask_out[i].src, (unsigned long long)m->hash, m->i, m->to, serial,
                (m->what & 7) == ASK_IGNITE ? "ignite" : (m->what & 7) == ASK_FREEZE ? "freeze" : "", m->what & ASK_CHARGE ? " charge" : "", (unsigned long long)(plat_now_ns() / 1000000));
     }
     ask_out_n = 0;

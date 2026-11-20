@@ -2283,8 +2283,11 @@ the body's ownership to the lifter's game at the lift's start:
     take are two message passes and two phase-0 passes [guess: about 0.1 s between two games on one network].
   - A body taken over mid-fight: the take-over runs as the hand-over's does (its brain kept, B.37) [guess: well enough
     to be lifted; the survey's hand-overs by distance mid-fight went on fighting].
-  So the check lets a setup through for a copy body (the check returns to main+0x1ba7100 and 0x1ba6cc0) and marks the
-  copy (`lift_ask_ns`); the next phase-0 pass asks its owner (ENM_LIFT, type 73); the owner gives it as a hand-over
+  So the check lets a setup through for a copy body lifted by an enemy this game runs (the check returns to
+  main+0x1ba7100 and 0x1ba6cc0; a lifter not run here is refused as before) and marks the copy (`lift_ask_ns`). The
+  module's setups sit in the Lift action alone, so each is a lift attempt: the kept logs' refusals, up to 24 in one
+  Moriblin_Bone run, were all the setup by key (0x1ba6cc0) of an owned Moblin at a copy Bokoblin, retried after each
+  refusal [read]; the next phase-0 pass asks its owner (ENM_LIFT, type 73); the owner gives it as a hand-over
   does (a targeted offer), unless it is lifted, carried or thrown there, a hit, flinch or ragdoll is under way, it is
   not drawn or mid-interrupt, or the asker does not run; the lifter's game takes it, and by the lift itself it is this
   game's, which the check passes. A body still a copy at the lift is refused as before, and the module cancels its setup.
@@ -3339,23 +3342,35 @@ are now sent instead of left:
   as this player's blow while the owner's enemy took the same element's damage (the eighth survey's captain construct,
   Lizalfos and Guard Bokoblin). The element sync now notes when a copy's element last burned, froze or carried a charge
   or its condition said so (Thing.hot_frame), and a copy's life lost within a second of that with no blow of this
-  player's is not sent: "lost N life burning, frozen or charged as its owner's ... not sent" (coop_enemy_hit.c).
+  player's is not sent: "lost N life burning, frozen or charged as its owner's ... not sent" (coop_enemy_hit.c). This
+  narrows the `k` question below, it does not close it: a blast or a fire with no kept contact on a copy that burns is
+  withheld too, and whether those make a contact is not read. check.py's hit ledger lists each enemy's withheld life
+  against what its owners took. `TOTK_COOP_EN_HOT_SEND=1` sends it as before.
 - **This player's element lost.** A reaction of this world into a copy (a fire arrow's flame, a frost blade's cold, a
   shock) was dropped at the copy's element, and the owner's game had only the hit's damage. It is now told to the
   enemy's owner (ElmAsk, type 94, as a strike in eight slots, each five times over a second), who asks its own enemy's
-  element the same by the game's request (ask_do): "a reaction of this world into the copy ... told to player N as ask
-  K" and "player N's world reacted into its copy of X element E (ask K): asked here the same". So one game applies the
-  element and its damage, and the copy shows both by its owner's states. What it asks is read from the reaction's
-  source element (burning: ignite; frozen: freeze; charged: charge) [guess: a reaction carries its source's element].
+  element the same by the game's request (ask_do): "a reaction of this world (from SOURCE) into the copy ... told to
+  player N as ask K" and "player N's world reacted into its copy of X element E (ask K): asked here the same". So one
+  game applies the element and its damage, and the copy shows both by its owner's states. What it asks is read from
+  the reaction's source element (burning: ignite; frozen: freeze; charged: charge) [guess: a reaction carries its
+  source's element]. Only a source the owner's world lacks is told: this game's Link, what it holds, and an arrow,
+  bomb or thrown thing made at run time (no placement hash) that is no enemy and no thing the element sync states. A
+  placed campfire or brazier stands in both worlds and reacts into the owner's enemy there, where that game decides;
+  told, a forced ignite would overrule it (B's Bokoblin run dropped 3833 reactions by 67 s). Nothing is asked when
+  the copy already shows the state, and each (enemy, element, request) at most once a second. Whether the ignite
+  request respects an enemy's fire immunity is not read.
 - **Not covered (a gap):** a reaction with no source actor found, a burning ground cell or warm air. This player's
   fire on the ground under another game's enemy reaches that game as copied cells, and a copied cell's fire lights
   nothing there (FN_CONTACT). Whether the owner's enemy then burns is not read; to read first.
-`TOTK_COOP_ELEM_ASK=0` leaves both out. A runtime rebuild of both exes (coop_elem.c, coop_enemy_hit.c, coop_enemy.c),
+`TOTK_COOP_ELEM_ASK=0` leaves the forward out. A runtime rebuild of both exes (coop_elem.c, coop_enemy_hit.c, coop_enemy.c),
 no hook-list change; syntax-checked, not built or run. The test: a fire arrow at a copy; the hit ledger (check.py)
 balances with no "no blow" line, and both games' element lines show the burn starting in the owner's game.
 
-**Suppressions to convert** [read: coop_enemy*.c, coop_players.c, coop_contact.c, their comments and log lines].
-Each: what it blocks, the owner's truth, how that is sent, and whether the block is a net beside a sync or a gap.
+**Suppressions to convert: a first pass** [read: the log lines and comments of coop_enemy*.c, coop_contact.c and
+coop_players.c, and en_copy_hook's branches; not opened: the skip branches of en_loot_hook, en_fx_hook, en_shs_hook
+and en_arm_hook, the 278 lines of coop_enemy_act_deny.inc one by one, coop_life.c's death refusals, and coop_players.c
+beyond its three log lines found]. Each: what it blocks, the owner's truth, how that is sent, and whether the block is
+a net beside a sync or a gap.
 
 | Where | What it blocks on a copy or stand-in | The owner's truth, and how it is sent | Net or gap |
 | --- | --- | --- | --- |

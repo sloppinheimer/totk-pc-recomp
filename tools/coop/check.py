@@ -1311,6 +1311,7 @@ def main():
 HIT_SENT = re.compile(r'coop: en: hit: this player took (\d+) life from the copy of (\S+) ([0-9a-f]{16}) \(hit \d+\): sent to its owner(?: \((.*)\))?$')
 HIT_TAKEN = re.compile(r"coop: en: hit: another player's hits take (\d+) life from (\S+) ([0-9a-f]{16}): (-?\d+) -> (-?\d+)")
 HIT_DYING = re.compile(r'coop: en: own: (\S+) ([0-9a-f]{16})/\d+ epoch \d+ (?:dying|dead) ')
+HIT_HOT = re.compile(r'coop: en: hit: the copy of (\S+) ([0-9a-f]{16}) lost (\d+) life burning, frozen or charged as its owner\'s')
 
 
 def hits_judged(args, snaps, events, names, me_ids, fail):
@@ -1326,7 +1327,7 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
     likely double: the element sync's burning or freezing of the copy, or the copy's own world (PLAN.md, the eighth
     survey's follow-ups). The flinch, ragdoll and death of the copy after the hit are the per-second checks above
     ("ragdoll", "dead", "anim")."""
-    sent, taken, dbl, died = defaultdict(int), defaultdict(int), defaultdict(int), set()
+    sent, taken, dbl, died, hot = defaultdict(int), defaultdict(int), defaultdict(int), set(), defaultdict(int)
     nm = {}
     for d in args:
         for line in log_lines(d):
@@ -1344,9 +1345,18 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
             m = HIT_DYING.search(line)
             if m:
                 died.add(m.group(2))
+                continue
+            # (a copy's life lost while hot, as its owner's, not sent: coop_enemy_hit.c leaves it to the owner's own
+            # element damage. Listed against what the owner took, which this ledger cannot split by cause: a blast or a
+            # fire with no kept contact on a burning copy is withheld too, the `k` question narrowed, not closed)
+            m = HIT_HOT.search(line)
+            if m:
+                hot[m.group(2)] += int(m.group(3)); nm[m.group(2)] = m.group(1)
     print('Hits of a Link on the other game\'s enemies (the life a copy lost, sent to its owner, against what its owners took):')
     if not sent:
         print('  none sent')
+    for k in sorted(hot):
+        print(f"  {nm[k]} {k}: {hot[k]} life its copies lost while hot as their owner's, not sent (its owner's element damage); its owners took {taken.get(k, 0)} of players' hits")
     for k in sorted(sent):
         lost = sent[k] - taken.get(k, 0)
         note = ''
