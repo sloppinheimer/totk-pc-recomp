@@ -76,11 +76,15 @@ typedef struct {
     char character[24];               // this Link's character (coop_chars.h): "Link", "gb:<GameBanana file id>", or the
                                       // character mod's folder name; the others show its stand-in set
     uint32_t char_mod;                // its GameBanana mod id (0 none): where another game can fetch it
-    uint8_t earthwake_as, pad2[3];    // this Link's Earthwake AS command (coop_players.c, ew_as_code): 0 none,
+    uint8_t earthwake_as;             // this Link's Earthwake AS command (coop_players.c, ew_as_code): 0 none,
                                       // 1 DotonCharge, 2 DotonHoming, 3 DotonSpike
+    uint8_t wave_n, wave_type, pad2;  // this Link's PlayerShockWave shots (coop_players.c, "The shockwave"): their
+    uint32_t wave_key;                // count mod 256, and the latest one's attack type (the shot request's +0x1924),
+    float wave_pos[3], wave_scale;    // its Shooter row key (+0x1928), where (+0x1964) and how large (+0x193c)
+    uint32_t pad3;
 } NetState;
 #define COOP_RIDE_MOUNT 0xfe   // NetState.ride_owner for a horse (no player has this id; an older game rides nothing)
-_Static_assert(sizeof(NetState) == 480 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
+_Static_assert(sizeof(NetState) == 504 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
 #define COOP_GEAR_SLOTS 6
 extern const int coop_gear_slot[COOP_GEAR_SLOTS];   // the EquipmentUser slots they are (coop_players.c)
 

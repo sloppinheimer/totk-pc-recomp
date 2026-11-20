@@ -400,6 +400,17 @@ the node OneShotXLinkRequestChangeAction (run main+0x25aae54) calls it with G = 
   Y tap with the weapon drawn starts DotonCharge and ends it at once [measured 2026-11-19, PLAN step 6.1's second
   west run against the step 4a runs]. Which state the charge needs (drawn, or the R press's own) is not read.
 
+**The shockwave** [read 2026-11-20; the landing cause likely]: PlayerShockWave (a Shootable, DamageType Shockwave,
+targets Enemy, EnemyZonau, Predator, EnemyLikeLike, EnemyAssassin; ShooterParam row MaxActors 1, row key 0x2d026e3b,
+the murmur3 of its name as the grave's 0xd111dbe1 is) is shot by the Player's EquipmentUser, whose param names it
+(ShockWaveActorName). main+0x1b7a384(s0 scale, s1 damage rate, x0 EquipmentUser, x1 position, w2 attack type, x3
+slot, w4 row key, x5 flag) stores the key at eq+0x3ef4 and calls main+0x1b798f0, which builds the request and calls
+the Shooter's main+0x1bfbaa4 from main+0x1b7a244; main+0x1b790e0 calls main+0x1b798f0 too. Callers of main+0x1b7a384:
+the AS node ExecuteEquipmentUserWeaponHitGroundShockwave (params ActorName, TargetScale, EquipmentSlot, DamageRate,
+AttackType, IsShootWaveOnRay; main+0x22d6f34) and main+0x23edb64. main+0x1b798f0 reads the weapon's `[comps+0x508]`
+and `[eq+0x1620]` without a null check. In the eleventh survey the waves came as a Link landed after a put mid-swing.
+Source: coop_players.c, "The shockwave".
+
 **The paraglider** [measured 2026-11-14]: the Parasail actor is made when the paraglider is first opened, then kept
 and used again; it is never new a second time. Source: contraption-sync-v4-spec 24, note 5.
 

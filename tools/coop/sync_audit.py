@@ -95,7 +95,7 @@ FX_MATCH_S = 1.0     # an attack effect's showing about the stand-in, before or 
 INSTANT = {'attack-effect-missing'}   # counted at once (a moment), not over two snapshots
 _ghost = defaultdict(int)   # (owner, id) -> snapshots in a row its own actor was asleep or out of the live list
 _first_sent = {}            # (owner, id) -> when it was first sent, in this run of sending
-_has = {'st': False, 'fx': False}   # whether the record has the 2026-11-18 fields
+_has = {'st': False, 'fx': False, 'sent': False}   # whether the record has the 2026-11-18 fields (sent: any object sent)
 _still = {}   # (owner, viewer) -> (where the viewer last showed the owner's Link move, the owner then, when)
 _in_menu = defaultdict(int)   # viewer id -> snapshots its places were not judged in (a menu or a load)
 STILL_M = 3.0   # the owner moved this far while its Link stood in the other game: link-still
@@ -171,6 +171,7 @@ def check_way(own, own_prev, view, view_prev, report):
         if effect_kind(o['name']) and t - _first_sent[key] > LONG_EFFECT_S:
             report('long-lived-effect', f"{oid}/{o['id']}", t, f"player {oid} has sent {o['name']} ({o['id']:#x}) for "
                    f"{t - _first_sent[key]:.0f} s (an effect of a few seconds)")
+        _has['sent'] = True
         if 'st' in o:
             _has['st'] = True
             gone = never_rests(o['name']) and (o['st'] == 6 or o['live'] == 0)
@@ -356,7 +357,12 @@ def main():
     for vid, n in sorted(_in_menu.items()):
         print(f'places not judged in {n} snapshot(s) of player {vid}\'s game: it sat in a menu or a load (its world paused)')
     if not _has['st']:
-        print('ghost: not judged (an older record: its sent objects carry no actor state)')
+        # (a record whose games sent no object at all says so: the eleventh survey's six runs with this line, Giant,
+        # Golem, Golem_Fort, Golem_Little, LikeLike and Sandworm, sent none, and "an older record" was read as ghosts)
+        if _has['sent']:
+            print('ghost: not judged (an older record: its sent objects carry no actor state)')
+        else:
+            print('ghost: not judged (neither game sent an effect, an arrow or any other object)')
     if not _has['fx']:
         print('attack-effect-missing: not judged (an older record: no attack effects recorded)')
     print()

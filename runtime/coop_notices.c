@@ -635,7 +635,10 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
 // land). The enemy survey's swings had struck nothing in any family: every record of its ninth run said "Link on an
 // enemy, in its player's own game: none", the put leaving each Link facing +z and the enemies wherever they stood
 // (tools/coop/survey.ps1 sets this 0.2 s before each scripted swing). An enemy more than 2.5 m above this Link (a
-// flier) is not reached. Put once each time, not held (a blow that throws this Link is left to the game).
+// flier, or one on a ledge) is passed over for the nearest one that is not: in the eleventh survey B's Link at the
+// Golem_Little place slid down the slope after its put, and every put was refused, the nearest Pebblit 3.6 m above it,
+// while a copy 1.1 m below it stood 21 m off. Put once each time, not held (a blow that throws this Link is left to
+// the game).
 static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     static int parsed, said;
     static double from_s, to_s, period_ms, reach;
@@ -655,19 +658,19 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     }
     if (from_s < 0 || now < next_us || now > (int64_t)(to_s * 1e6)) return;
     while (next_us <= now) next_us += (int64_t)(period_ms * 1e3);
-    uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float out[3]);   // coop_enemy_copy.c
-    float p[3], q[3];
+    uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above);   // coop_enemy_copy.c
+    float p[3], q[3], above = 0;
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
-    uint64_t en = coop_enemy_nearest_named(p, prefixes, 25.0f, q);
+    uint64_t en = coop_enemy_nearest_named(p, prefixes, 25.0f, 2.5f, q, &above);
     char nm[48];
     if (!en) {
-        if (said++ < 40) rt_log("coop: test: strike: no live %s within 25 m of this Link at %.1f s", prefixes, now / 1e6);
+        if (said++ < 40) {
+            if (above > 0) rt_log("coop: test: strike: the nearest live %s within 25 m of this Link stands %.1f m above it, none lower: not reached at %.1f s", prefixes, above, now / 1e6);
+            else rt_log("coop: test: strike: no live %s within 25 m of this Link at %.1f s", prefixes, now / 1e6);
+        }
         return;
     }
-    if (q[1] - p[1] > 2.5f) {
-        if (said++ < 40) rt_log("coop: test: strike: %s %llx stands %.1f m above this Link: not reached", coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, q[1] - p[1]);
-        return;
-    }
+    if (above > 0 && said < 40) rt_log("coop: test: strike: a nearer one stands %.1f m above this Link: the nearest lower taken", above);
     float dx = p[0] - q[0], dz = p[2] - q[2], d = sqrtf(dx * dx + dz * dz);
     if (d < 0.01f) dx = 0, dz = 1, d = 1;
     dx /= d, dz /= d;   // (from the enemy toward this Link; this Link faces back along it: its forward is the matrix's third column)

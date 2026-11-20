@@ -1,7 +1,7 @@
 # The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
 # sync is today, judged by the reports step6_run.ps1 already runs (check.py for the enemies, sync_audit.py for the
 # Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
-# survey_a.txt and survey_b.txt: both Links put by the group, a pause each, B walking in, both swinging with the sword
+# survey_a.txt and survey_b.txt: both Links put by the group, a pause each, both swinging with the sword
 # beside the family's enemies, an Earthwake each after the swings, and a second pause each after the fight (so each game pauses once while it
 # runs the place's enemies, whichever game claimed them first). Each pause comes 20 s or more after the take-over
 # before it (survey_a.txt says why). About 3.2 minutes a family.

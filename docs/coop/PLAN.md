@@ -2368,6 +2368,51 @@ changed (below); not run again.
   hands 4 or 5 with Weapon_Sword_168 in gear slot 0 through them, "contact on the copy of ... kept: attacker
   Player... (this Link)" lines and "this player took N life from the copy of ... (a contact kept on it ...)", and
   check.py's "Survey counts: Link blows landed ...: A: Enemy_...=N; B: Enemy_...=N".
+- **The eleventh run (on a2372f2c, read from its records, 2026-11-20):** blows landed in most families and the hit
+  ledger balanced; 1 PASS (Zombie), no FATAL. What did not:
+  - *"ghost" in six families* (Giant, Golem, Golem_Fort, Golem_Little, LikeLike, Sandworm) was the audit's line
+    "ghost: not judged (an older record ...)": neither game sent any object in those runs, so nothing was judged and
+    no ghost was found in any family. sync_audit.py now says "neither game sent ..." for such a record.
+  - *The fights not judged, by the records:* **Golem_Little**: B's Link slid down the slope after its put, and every
+    strike put was refused, the nearest Pebblit (B's own) 3.6 m above it, while a copy 1.1 m below stood 21 m off (the
+    strike setting now passes over one too high for the nearest lower one). **Zonau_Golem** B, the same 23 refusals:
+    B's walk at its 60 s took it off the ledge, 14 m down between its 61 s and 61.9 s (survey_b.txt walks no more: the
+    strike puts from 61.8 s bring it in). **LikeLike**: both Like Likes stand on a rock shelf 3.5 to 3.8 m above the
+    gully the Links stand in (A's picture at 66 s); B's one put at 1.8 m dropped it back into the gully and the rest
+    were refused, A's all 23; no record shows ground at the shelf's height, so no put there is offered [open: a place
+    on the shelf, to be read from the map]. **Golem** (and Golem_Fort, a FAIL with the same 0 and 0): no contact of a
+    Link on the Talus is recorded in the 23 swings of each game, and its life fell only twice (380 to 372, once in each game, sent
+    or taken with no blow record): a Talus takes a blow only at its ore, which the checker's blow records never
+    showed; the swings from the ground reach its rock. **Giant**: the Hinox, asleep, woke at the swings (A's 66.6 s),
+    changed owner five times between A's 69.1 s and 82.2 s by the struck rule (each game's Link struck it, put 4.0 m
+    from it as the other was, so each game handed it on 3 s after taking it), and from about 72 s played
+    Notice to the end in both games, its frame running on to 1938 while its life fell 600 to 464, never arming an
+    attack: an enemy finding, the follow-up "a Hinox taken over while it wakes" below, not hidden by a setting. **Keese** and **Toby**: the
+    nearest Keese stood 3.6 to 7.5 m above the Links (one 1.6 m above, farther off, was not tried), the Aerocuda 60 m
+    off. **Moriblin** (a FAIL with 0 and 0): its Moblin died at the
+    camp's barrel bombs: A's went off at B's 24 s, set off in both games, and it burned and died there (what set
+    them off in A is not read), so no Moblin lived within 25 m of either Link at the swings. **Chuchu** (a FAIL
+    with 0 and 0): the two Chuchus beside the Links died by 36 s, each just after its own blow on B's Link (no life of
+    theirs sent or taken as a player's hit); the four left were 45 to 67 m off. **Sandworm**: no Molduga
+    stood within the search's 25 m at 33 of the 46 strike times (it swims under the sand), and 4 more found it above. These stay NOT JUDGED, never PASS, as the
+    survey's rule says.
+  - *attack-effect-missing in 11 families* (each a Link's PlayerShockWave not shown about its stand-in): the stand-in
+    made none. The Player's EquipmentUser shoots the wave (facts/player.md 8, "The shockwave"), and the waves read came
+    as a Link landed after a strike put lifted it 0.3 m mid-swing [likely an airborne attack's landing wave, which a
+    player gets from any jump attack; the owner now logs the AS command running at each shot]. `coop_players.c` "The shockwave": the owner
+    notes each shoot request on its Link's Shooter for the PlayerShockWave row (the Shooter hook main+0x1bfbaa4,
+    already on the enemy list: no hook-list change) and sends the latest with a count (NetState.wave_*, 24 bytes); the
+    other game makes the same EquipmentUser call on the stand-in, with the owner's scale and attack type, only when the
+    stand-in's Shooter has the row, and its EquipmentUser, slot-0 weapon and parameter table have three of the fields
+    the call reads unchecked (one more, the default AttackParam call's return, is not read). The
+    stand-in's wave is told from this Link's own by its pool in the audit, and its hits on enemies are taken out like
+    the grave's. `TOTK_COOP_WAVE=0` turns it off. Not built or run. What shows it working in the next run, per game
+    and its Link: the owner's "coop: wave: this Link's PlayerShockWave N at ..." lines, its audit's PlayerShockWave
+    "fx", the other game's "its owner's PlayerShockWave shot from its stand-in ... (answered 1)" lines and that
+    game's PlayerShockWave "fx_near" for the owner, the four counts equal and above 0, and no attack-effect-missing
+    for PlayerShockWave. No "fx" at all with "fx_near" present means the pool test took this Link's own wave for a
+    stand-in's (the "neither ... told by distance" line says so); a "not shown: ..." line names what the stand-in
+    lacked.
 - **A player's hits judged:** check.py's per-second life check cannot show a lost or a doubled hit: a copy's life is
   written from its owner's, so both games agree again within 1.5 s either way. It now keeps a ledger per enemy: the
   life all games sent for it as their players' hits ("this player took N life from the copy of ...") against the life
@@ -2771,6 +2816,15 @@ again, not run again):** Octarock is out of it (23 families); Horablin passes on
   is 6 m nearer, back and forth (`coop_enemy.c` `handover`: HAND_GAIN_M 6 m, HAND_HOLD 6 s with a new owner). Give it
   hysteresis or a longer hold after a distance hand-over, and judge it at the Lynel place with the setting off (the
   owner changes per minute of fight, and the fight's findings).
+- **Follow-up, a Hinox taken over while it wakes** [read, eleventh run, Giant]: asleep until the swings, the Hinox
+  woke at A's 66.6 s (WakeUp, SleepEnd), and went from A to B at A's 69.1 s by the struck rule ("offered to player 2
+  (its Link is 4.0 m from it, this game's 4.0 m)"), then back and forth every 3 to 4 s to A's 82.2 s, five changes
+  (both Links struck it and stood 4.0 m off; each game offers an enemy to the player who struck it within 5 s once it
+  has held it 3 s: the hand-over churn above, by its other rule). It turned, and from about 72 s played Notice to the
+  end of the record in both games, through B's 37 s with it after A's 82.2 s and A's own after its 119.5 s, the clip's frame running on (1938 at the end) and its
+  life falling 600 to 464, with no attack armed. Whether the take-
+  over in the middle of its wake-up leaves its graphs in Notice, or the Hinox cannot find a target standing 4 m from
+  its feet, is not read: read its notice and find nodes, then judge it at the Giant place with one owner change.
 - **Lynel and Zonau_Robot: a pause not reached** [read]: the blows push a Link 10 to 40 m from the other in the first
   seconds (the Lynel's pushed B 10 m off its put by its 25 s and 35 m from A by its 60 s; the constructs' spear pushed B 15 m east by its
   59 s), and the distance hand-over then gives them to the nearer Link between the pauses: in the eighth run the Lynel

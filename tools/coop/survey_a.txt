@@ -10,7 +10,6 @@
 #   32    the inventory opened for 2.5 s: this game's first pause. Its world stands and it offers every enemy it
 #         runs, and B takes them. Before any blow (step6_a.txt says why)
 #   (about 53 to 56: B's first pause, its 50 s, 21 to 24 s after this one: this game takes back what B runs)
-#   (about 63 to 66: B walks in, its 60 s)
 #   66    Y tapped every 0.8 s for 18 s, the sword still in its sheath: the first tap draws it and each swings (the hand
 #         plays' Y landed on owners and copies alike). Each tap 0.2 s after this Link is put beside the nearest of the
 #         family's enemies, facing it (TOTK_COOP_TEST_STRIKE, survey.ps1), some 10 s after this game took B's enemies
