@@ -2374,7 +2374,8 @@ changed (below); not run again.
     "ghost: not judged (an older record ...)": neither game sent any object in those runs, so nothing was judged and
     no ghost was found in any family. sync_audit.py now says "neither game sent ..." for such a record.
   - *The fights not judged, by the records:* **Golem_Little**: B's Link slid down the slope after its put, and every
-    strike put was refused, the nearest Pebblit (B's own) 3.6 m above it, while a copy 1.1 m below stood 21 m off. **Zonau_Golem** B, the same 23 refusals:
+    strike put was refused, the nearest Pebblit (B's own) 3.6 m above it, while a copy 1.1 m below stood 21 m off (the
+    strike setting now passes over one too high for the nearest lower one). **Zonau_Golem** B, the same 23 refusals:
     B's walk at its 60 s took it off the ledge, 14 m down between its 61 s and 61.9 s (survey_b.txt walks no more: the
     strike puts from 61.8 s bring it in). **LikeLike**: both Like Likes stand on a rock shelf 3.5 to 3.8 m above the
     gully the Links stand in (A's picture at 66 s); B's one put at 1.8 m dropped it back into the gully and the rest

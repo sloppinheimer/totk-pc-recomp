@@ -546,7 +546,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_TEST_SHOTS=1` | log Shooter entries |
 | `TOTK_COOP_TEST_FAR_COPY=<s>[,name]` | a made-up SPAWN, to test `far_sweep` |
 | `TOTK_COOP_TEST_PUT=<s>,x,y,z` | this Link put there at that world second and held there, not told as a travel (`coop_notices.c travel_test`): `step4a_run.ps1` puts both Links before a camp lookout |
-| `TOTK_COOP_TEST_STRIKE=<from>,<to>,<period ms>,<reach m>,<prefixes>` | from world second `<from>` to `<to>`, every `<period>`, this Link put `<reach>` m from the nearest live enemy whose name begins with one of the `\|`-separated prefixes (within 25 m; not one over 2.5 m above it), facing it, once each time (`coop_notices.c strike_test`): `tools/coop/survey.ps1` sets it 0.2 s before each scripted swing, so the swings land |
+| `TOTK_COOP_TEST_STRIKE=<from>,<to>,<period ms>,<reach m>,<prefixes>` | from world second `<from>` to `<to>`, every `<period>`, this Link put `<reach>` m from the nearest live enemy whose name begins with one of the `\|`-separated prefixes (within 25 m; one over 2.5 m above it is passed over for the nearest lower one), facing it, once each time (`coop_notices.c strike_test`): `tools/coop/survey.ps1` sets it 0.2 s before each scripted swing, so the swings land |
 
 ## Checks
 

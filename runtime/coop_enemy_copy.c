@@ -635,12 +635,14 @@ int coop_enemy_young_near(const float p[3], float m) {
     return 0;
 }
 // (test, TOTK_COOP_TEST_STRIKE, coop_notices.c) The live enemy this game has an actor of, of a listed kind, its name
-// beginning with one of the '|'-separated prefixes, nearest p horizontally within max_m, with life left: its actor, and
-// its place in out; 0 none.
-uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float out[3]) {
+// beginning with one of the '|'-separated prefixes, standing no more than max_up above p, nearest p horizontally within
+// max_m, with life left: its actor, and its place in out; 0 none. *above (when given) is set when one nearer stood
+// higher than that, and holds how far above the nearest such one stood.
+uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above) {
     if (!coop_enemy_new() || !prefixes || !*prefixes) return 0;
     uint64_t best = 0;
-    float bd = max_m * max_m;
+    float bd = max_m * max_m, high_d = max_m * max_m;
+    if (above) *above = 0;
     for (int i = 0; i < EN_MAP_N; i++) {
         uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
         float q[3];
@@ -649,6 +651,8 @@ uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float 
         if (a <= 1 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + COOP_ACTOR_POS, q, 12)) continue;
         float d = (q[0] - p[0]) * (q[0] - p[0]) + (q[2] - p[2]) * (q[2] - p[2]);
         if (d >= bd || en_hp_of(a) <= 0) continue;
+        int high = q[1] - p[1] > max_up;
+        if (high && d >= high_d) continue;
         coop_actor_name(a, nm, sizeof nm);
         int ok = 0;
         for (const char *s = prefixes; *s && !ok;) {
@@ -658,8 +662,14 @@ uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float 
             s = e ? e + 1 : s + n;
         }
         if (!ok) continue;
+        if (high) {   // (too high to reach: noted, and the next nearest one is looked for)
+            high_d = d;
+            if (above) *above = q[1] - p[1];
+            continue;
+        }
         best = a, bd = d, memcpy(out, q, 12);
     }
+    if (above && best && high_d >= bd) *above = 0;   // (said only when a higher one was nearer than the one found)
     return best;
 }
 // The projectiles an actor's Shooter component keeps ready ([comps+0x448]: slots of 0x38 at +0x20, count +0x2c, each
