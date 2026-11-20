@@ -3273,6 +3273,97 @@ runtime rebuild, no hook-list change; syntax-checked, not built or run. In a run
   - the same line every 2 s for one slot: something keeps taking the item, to be read;
   - with the hold on, "its ...'s life ... put back" lines and no loss: wear was the cause.
 
+## Suppressions to convert
+
+The tester's standing rule (2026-11-20): when a copy does something its owner did not, the fix is to send what really
+happened in the owner's game, never only to block, skip or leave out the copy's side; a block stays only as a logged
+safety net beside the real sync. Each builder lists its own areas under its own heading.
+
+### The objects, effects and Links (the survey builder, 2026-11-20)
+
+Read by mechanism: every name list (`coop_players.c` `deny_pre`, `deny_name`'s words, `prop_skip`), every early exit
+of `prop_fn`, `report_props`, `props_receive`, `arrow_copies`, `destroy_watch` and `destroy_apply`, and the hooks of
+`coop_elem.c`, `coop_ent_hooks.c` and `coop_life.c` that answer for the game. Each entry is one of: **delegated** (a
+sync that exists states it; nothing to convert), **protocol** (an ownership refusal, not a suppression), **block**
+(nothing of the owner's is sent: to convert), or **design** (per player on purpose: the tester's decision).
+
+**Blocks, to convert:**
+1. **A fort Talus's boards** (`prop_skip`: `Obj_ShieldFenceWood_A_M_04`). Read: each of the 12 placements is fixed
+   to its fort Talus by a Phive `ConstraintLink` (Fixed), so each game's Talus carries its own and nothing is sent; the
+   copy's boards are right only while the copy's Talus body is where its owner's is. To send: the owner of the Talus
+   states each board's pose in the Talus's frame, and the copy's game holds its own board there, kept as the safety net
+   "never a by-name copy of an object fixed to an enemy". Two things block the plain keyed send: a keyed object's key
+   is its name and where this game first saw it run (`coop_world.c coop_actors_keyed`, `enemy_key`), so a board first
+   seen after its Talus moved is keyed apart in each game, and the receiver would make a loose copy by name; and which
+   body the Fixed constraint binds (the Talus's root or a bone's body), so whether holding the board fights the
+   constraint, is not read. So the boards go by their enemy: the enemy's identity (`coop_enemy_key`) and the board's
+   side in its frame, not a key.
+2. **Objects a construct carries** (Chuchu, Zonau_Golem audits: a flamethrower, a sharp rock). The copy is given what
+   its owner's construct holds by name (`coop_enemy_copy.c`, the held-things rule, `eq_make`), so its game makes a new
+   one and keeps its own placed one where it lay. A weapon an enemy picks up from the ground goes the same way: the
+   copy is given a new one and the copy's game deletes its own lying one (`coop_enemy_fx.c`, ENM_PICK). To send the
+   real one, research enemy/gaps R16 4.2 has the recipe: the copy's game finds its own actor of that object
+   (`coop_obj_find`) and makes the game's own pick-up call on the copy, `main+0x1d71dfc(&link, copy, 1)`. Not read
+   yet: how a bare ActorLink is built for that call (R16: "NOT SEEN"), and how the object mirror lets go of an object
+   an enemy took. A construct's carried device is not that pick-up: in the eleventh survey's Chuchu run A's construct
+   (Zonau_Golem_Dark) had SpObj_FlameThrower_A_01 on its Weapon_Sword_164's attachment link ("its attachment link
+   gives ... SpObj_FlameThrower_A_01, state 4"), B's copy's sword none ("gives 0"), and neither game logged a pick-up.
+   So for constructs the call to read is the game's fuse of an existing actor to a held weapon (not read). The same
+   run's A gave its stand-in's shield that flamethrower as its fused material ("proxy: slot 0: its shield's fused
+   SpObj_FlameThrower_A_01 (1d6ab6f38)", the construct's actor): the shield's fused-material read takes other actors
+   bound to it, the written follow-up. Until then the by-name path stays, logged.
+3. **The effect products each game makes on its own** (`deny_pre`: `Expand*` fields, `ElectricWaterBall`,
+   `IceWall_Piece`, `SmokeBomb_Smoke`). Checked on the eleventh survey's logs, by the plat clock both games share
+   (`coop: clock: ... t`), each game's own wakes ("coop: effect: this game's ... woke"), paired within 2 s by name:
+   - the same in both games: Golem_Fort (4 and 4 ExpandFruitFireField), Zombie_Boss (3 and 3
+     ExpandElectricField_ChuchuLv1);
+   - not the same: Bokoblin_Bone (A 2, B 4 ExpandChuchuJellyFireField, none paired), Bokoblin_Boss (one A-only
+     ExpandFruitElectricWaterField 35 m off, one B-only ExpandFruitElectricField), Chuchu (A 2 ice fields, B 6 fire
+     fields, none paired), Lizalfos (6 A-only ExpandFruitElectricField, one A-only and one B-only ExpandIceField; 23
+     paired).
+   What set them off, read in the logs: Bokoblin_Bone's are the fields of a Bone Bokoblin's fire arrows, which B ran
+   ("flight of ExpandChuchuJellyFireField ... (run here)"); A, whose copy's shot is a mirror made inert there, made
+   none. Chuchu's followed jelly items destroyed in one game and set off in the other ("player 1 destroyed
+   Item_Enemy_15: set off here too"), A's and B's of different jellies. So what is to be sent is the cause upstream (the
+   enemy's projectile's impact, the item set off), not the field: sending the field too would double it wherever both
+   games agree, as at Golem_Fort. Lizalfos's A-only electric fields' cause is not read. To make this lasting, the
+   audit is to record each game's own wakes (name, place, time), as attack effects are, and compare them.
+4. **Miasma** (Gloom Hands, `deny_pre`): made in one game when its Link came near; a copy of a MiasmaTentacle crashed
+   the other game (main+0x4f2894). Nothing is sent: the other player sees no Gloom Hands. Not read: what the hands'
+   own sync would need (they are enemies in effect).
+5. **BeamosBeam while the contraption core is on** (`report_props`): every game's copy of a Beamos device fires its
+   own beam. Whether the copies' beams match the owner's (direction, target) is not checked.
+6. **Sage_ companions and Weapon_Bow_128, Tulin's bow** (`deny_pre`): sent as moved objects, their copies came and
+   went and the bow showed on the other Link. Nothing is sent now: the other player sees no companion.
+7. **Animal_ and Npc** (`deny_pre`): no sync of animals (other than horses, `coop_mount.c`) or people; each game has
+   its own.
+8. **Objects over 20 m from every Link** (`prop_fn`, `report_props`): not sent; a thing moved there (a blast's) stays
+   moved in one game.
+9. **Destroyed objects** (`destroy_watch`): more than 4 going away in one scan are taken for an area unloading and not
+   told; one over 20 m from this Link is not watched. A large blast's breakage stays in one game.
+10. **Arrows' fused materials going away** and objects in state 7..11 (`prop_fn`): not sent once going away; their
+    set-off is told by `arrow_copies`' own rule (delegated for arrows; for other objects, nothing).
+
+**Delegated (a sync states it):** `Player`, `Armor_`, `Accessory_`, the gear and fused materials of a Link (the
+stand-in's gear); `Enemy_` and what an enemy holds (the enemy sync); `Horse_` parts and horses (`coop_mount.c`);
+arrows (`report_arrows`); a build's parts and followed devices (the contraption core; `coop_ent_hooks.c` skips a
+follower's device nodes and body writes because the owner's poses are sent); element states (`coop_elem.c`: one game
+decides, the others are given its state; a copy's own reactions and contacts are dropped as the decided state comes);
+a lightning strike aimed at another player (made by that player's game, shown here); the Link's PlayerShockWave and
+Earthwake grave (shot from the stand-in, "The shockwave", "The Earthwake").
+
+**Engine helpers, not things in the world:** `WakeBoardRope`, `Obj_OneTouch_Connection`, `Dm_Npc_RevivalFairy`,
+`CarryBox`, `ThrowBox`, `CombinedActorIntegrator`, `MergedActor`, `UltraHand_Connection_Effect`, the shrine entrance,
+warp point, cannon terminal and door a warp brings in, and `deny_name`'s words (`Camera`, `Event`, `Control`,
+`Manager`, `Sensor`, `Area`, `System`). Each was sent once and broke something; none is a thing a player sees move.
+Whether the Ultrahand glue effect between parts shows the same in both games is not checked.
+
+**Protocol (not suppressions):** the entity sync's TAKE, REFUSE and seat refusals (`coop_ent_own.c`,
+`coop_ent_id.c`); `coop_life.c`'s G1 and G4, which keep this game's writes and deaths off parts another game runs
+(that game's state is sent).
+
+**Design (the tester's decision):** `TBox_`, chests, each player's own.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
