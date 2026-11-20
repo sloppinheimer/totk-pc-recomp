@@ -629,6 +629,54 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
     rt_log("coop: test: put: this Link put at %.1f %.1f %.1f", pm[3], pm[7], pm[11]);
 }
 
+// TOTK_COOP_TEST_STRIKE=<from s>,<to s>,<period ms>,<reach m>,<prefixes>: from world second <from> to <to>, every
+// <period>, this Link is put <reach> m from the nearest live enemy whose name begins with one of the '|'-separated
+// prefixes (within 25 m, horizontally), on the line from it to this Link, facing it (the input script's swings then
+// land). The enemy survey's swings had struck nothing in any family: every record of its ninth run said "Link on an
+// enemy, in its player's own game: none", the put leaving each Link facing +z and the enemies wherever they stood
+// (tools/coop/survey.ps1 sets this 0.2 s before each scripted swing). An enemy more than 2.5 m above this Link (a
+// flier) is not reached. Put once each time, not held (a blow that throws this Link is left to the game).
+static void strike_test(Cpu *c, uint64_t me, int64_t now) {
+    static int parsed, said;
+    static double from_s, to_s, period_ms, reach;
+    static char prefixes[256];
+    static int64_t next_us;
+    if (!parsed) {
+        parsed = 1;
+        const char *v = cfg_get("TOTK_COOP_TEST_STRIKE");
+        int n = 0;
+        if (!v || sscanf(v, "%lf,%lf,%lf,%lf,%n", &from_s, &to_s, &period_ms, &reach, &n) < 4 || n <= 0 || period_ms < 100 || reach <= 0) {
+            if (v) rt_log("coop: test: strike: TOTK_COOP_TEST_STRIKE=%s is not <from>,<to>,<period ms>,<reach>,<prefixes>: off", v);
+            from_s = -1;
+            return;
+        }
+        snprintf(prefixes, sizeof prefixes, "%s", v + n);
+        next_us = (int64_t)(from_s * 1e6);
+    }
+    if (from_s < 0 || now < next_us || now > (int64_t)(to_s * 1e6)) return;
+    while (next_us <= now) next_us += (int64_t)(period_ms * 1e3);
+    uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float out[3]);   // coop_enemy_copy.c
+    float p[3], q[3];
+    if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
+    uint64_t en = coop_enemy_nearest_named(p, prefixes, 25.0f, q);
+    char nm[48];
+    if (!en) {
+        if (said++ < 40) rt_log("coop: test: strike: no live %s within 25 m of this Link at %.1f s", prefixes, now / 1e6);
+        return;
+    }
+    if (q[1] - p[1] > 2.5f) {
+        if (said++ < 40) rt_log("coop: test: strike: %s %llx stands %.1f m above this Link: not reached", coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, q[1] - p[1]);
+        return;
+    }
+    float dx = p[0] - q[0], dz = p[2] - q[2], d = sqrtf(dx * dx + dz * dz);
+    if (d < 0.01f) dx = 0, dz = 1, d = 1;
+    dx /= d, dz /= d;   // (from the enemy toward this Link; this Link faces back along it: its forward is the matrix's third column)
+    float fx = -dx, fz = -dz;
+    _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, q[1] + 0.3f, -fx, 0, fz, q[2] + dz * (float)reach};
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
+    if (said++ < 40) rt_log("coop: test: strike: this Link put %.1f m from %s %llx (it was %.1f m off), facing it, at %.1f s", reach, coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, d, now / 1e6);
+}
+
 static void places_thread(void *arg) { (void)arg, places_up(); }
 
 // Whether this game has a shrine's inside loaded: 1 yes, 0 no, -1 not known now. main+0x4cb1a0 is what the AI query
@@ -671,6 +719,7 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
     if (!started) started = 1, plat_thread_spawn(places_thread, NULL, "coop-places", 0);
     int64_t now = frame_step_world_us();
     travel_test(c, me, now);
+    strike_test(c, me, now);
     if (out.left && now >= out.next_us && coop_net_id()) {
         out.left--, out.next_us = now + 400000;
         coop_net_hit_send(&out.p, sizeof out.p);
