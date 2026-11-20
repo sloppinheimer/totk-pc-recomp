@@ -2592,7 +2592,7 @@ static void old_items_tick(Cpu *c) {
         old_items[i].actor = 0;
     }
 }
-typedef struct { float me[3]; int cand[32], n_cand, n_first_near; } PropScan;
+typedef struct { float me[3]; int cand[32], n_cand, n_first_near; uint8_t cand_loot[32]; } PropScan;   // cand_loot: a noted drop (coop_enemy_loot.c), made past the new-objects gate
 // ---- (record, the sync audit: audit_tick) A Link's attack effects as each game shows them. The actors the Player's
 // own Shooter makes for its attacks and special moves (research players/P1 section 1): PlayerBeam (the Master Sword's
 // beam), PlayerAttackGrave (the Earthwake Technique's shockwave), PlayerShockWave, PurificationWave*, and the
@@ -2714,10 +2714,16 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     Slot *cs;
     int ck;
     int coop_contraption_made(uint64_t a);   // coop_autobuild.c: a part of another player's contraption made here
-    if (prop_skip(nm) || copy_of(a, &cs, &ck) || is_driven(a) || is_preview(a) || old_item(a) || coop_contraption_made(a) || coop_ent_is(a)) return;
+    void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why);   // coop_enemy_loot.c: a noted drop's reason, for its record
+    {
+        const char *why = prop_skip(nm) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
+                          : is_preview(a) ? "a preview" : old_item(a) ? "an old item" : coop_contraption_made(a) ? "a part of another player's contraption"
+                          : coop_ent_is(a) ? "the device sync's" : NULL;
+        if (why) { coop_enemy_loot_refused(a, nm, why); return; }
+    }
     for (int i = 0; i < 32; i++) if (my_arrows[i].actor == a) return;   // an arrow's fused material
     int32_t ast = 0;   // one going away (state 7..11) is not sent (a bomb after its blast, see arrow_copies)
-    if (coop_rd(a + COOP_ACTOR_STATE, &ast, 4) && ast > 6 && !is_beam(nm)) return;
+    if (coop_rd(a + COOP_ACTOR_STATE, &ast, 4) && ast > 6 && !is_beam(nm)) { coop_enemy_loot_refused(a, nm, "going away"); return; }
     float p[3];
     if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
     // What a dying enemy of this game's dropped, and a weapon one let go of: this game's made object wherever it is
@@ -2777,13 +2783,14 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
         if (free < 0) {
             static int said_full;
             if (!strncmp(nm, "SpObj_", 6) && said_full++ < 10) rt_log("coop: new %s here: the object table is full, not taken", nm);
+            if (loot) coop_enemy_loot_refused(a, nm, "the object table was full");   // (a noted drop stays taken: asked again next time)
             return;
         }
         e = free;
         memset(&props[e], 0, sizeof props[e]);
         props[e].actor = a, props[e].key = key, props[e].moved = -1000, memcpy(props[e].last, p, 12);
         snprintf(props[e].name, sizeof props[e].name, "%s", nm);
-        if (loot && ps->n_cand < 32) ps->cand[ps->n_cand++] = e;
+        if (loot && ps->n_cand < 32) ps->cand_loot[ps->n_cand] = 1, ps->cand[ps->n_cand++] = e;
         // (the broken run's dome, dome_sent_test, within 20 m: its arrow shot a few metres off shocked its own Link, which
         // a fairy then revived, in the second step 4a run)
         else if (first && (d2 < 36 || (d2 < 400 && dome_sent_test() && !strcmp(nm, "ElectricWaterBall")))) {
@@ -2804,6 +2811,8 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
                        nm, first, sqrtf(d2), dco < 1e17f ? sqrtf(dco) : -1.0f, coop_actor_placed(a), copy_pending_near(p), ps->n_cand);
         }
     } else {
+        // (a noted drop seen before it was taken, or taken and not made yet: a candidate again)
+        if (loot && !props[e].made && ps->n_cand < 32) ps->cand_loot[ps->n_cand] = 1, ps->cand[ps->n_cand++] = e;
         float dx = p[0] - props[e].last[0], dy = p[1] - props[e].last[1], dz = p[2] - props[e].last[2];
         if (dx * dx + dy * dy + dz * dz > 1e-4f) {
             props[e].moved = prop_tick, memcpy(props[e].last, p, 12);
@@ -3039,7 +3048,11 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
     int take_all = ps.n_first_near <= 20 && frame_step_world_us() > 20000000 && prop_tick >= made_quiet_until;
     for (int i = 0; i < ps.n_cand; i++) {
         int e = ps.cand[i];
-        if (take_all || !strncmp(props[e].name, "Parasail", 8)) props[e].made = 1, props[e].born = prop_tick, props[e].id = next_arrow_id++;
+        // (a noted drop as well, a load or a warp or not: it is known to be this game's, coop_enemy_loot.c)
+        if (props[e].made) continue;
+        if (take_all || ps.cand_loot[i] || !strncmp(props[e].name, "Parasail", 8)) props[e].made = 1, props[e].born = prop_tick, props[e].id = next_arrow_id++;
+        void coop_enemy_loot_made(uint64_t a, uint32_t id);   // coop_enemy_loot.c
+        if (ps.cand_loot[i] && props[e].made) coop_enemy_loot_made(props[e].actor, props[e].id);
     }
     int n = 0;
     for (int e = 0; e < PROPS_N && n < max; e++) {
@@ -4822,6 +4835,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     }
     fprintf(f, "],\"fx_lost\":%d", afx_lost);
     afx_n = 0;
+    { void coop_enemy_loot_audit(FILE *f); coop_enemy_loot_audit(f); }   // the noted drops since the last line (coop_enemy_loot.c)
     // the copies shown here of the others' objects (where they are shown) and the placed objects held here at
     // another game's report
     fputs(",\"copies\":[", f);   // (the sent list was closed before the attack effects)

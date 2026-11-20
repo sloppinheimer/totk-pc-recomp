@@ -3526,6 +3526,30 @@ sync that exists states it; nothing to convert), **protocol** (an ownership refu
    told; one over 20 m from this Link is not watched. A large blast's breakage stays in one game.
 10. **Arrows' fused materials going away** and objects in state 7..11 (`prop_fn`): not sent once going away; their
     set-off is told by `arrow_copies`' own rule (delegated for arrows; for other objects, nothing).
+11. **An enemy's dropped arrows** (`prop_skip`: any name with "Arrow"). A Bokoblin's, Moriblin's or Toby's drop of
+    `Obj_ArrowNormal_A_01` or `Obj_ArrowBundle_A_01` is noted (`coop_enemy_loot.c`) and never sent, so only the owner's
+    game has it: 15 such asks in the thirteenth survey (Bokoblin_Boss, Golem_Fort, Moriblin, Toby), none sent. The rule is the shot-arrow sync's (an "Arrow" copy
+    is kept 300 m under until it is shot, `coop_players.c` audit and `arrow_copies`), so a dropped arrow is not merely
+    let through: it needs to go as a loose object apart from the shot arrows. The audit now fails it as loot-missing
+    ("its name is never sent (prop_skip)").
+12. **An enemy's dropped animals** (`deny_pre`: `Animal_`): a Chuchu's or a ChuchuBoss's `Animal_Insect_*` drop is noted
+    and never sent (the thirteenth survey's CaveMaster, Chuchu and Zombie_Boss). Fails as loot-missing the same way.
+
+**Loot reached one game only (the tester's Hinox play, 2026-11-20; the survey builder).** Read: a note of a drop was
+kept 300 frames (`coop_enemy_loot.c`), and a waiting death's items are made asleep at its start and woken at its end;
+the object mirror sees an actor only once it runs its calc, so the Hinox's eleven drops came 7 s after their asks and
+none was sent. The thirteenth survey misses some short deaths' drops too (Keese 3 of 6, Zonau_Golem 1 of 2,
+Moriblin_Bone 3 of 10, Zombie_Boss 1 of 1, Chuchu 11 of 19, counted from the logs and audits against what each owner
+sent as made), for reasons read in the mirror: a note was used up by any object of its name the
+scan saw, also one already made; a taken object was held to the load-or-warp gate and never asked again; and a note's
+place was any dying enemy's at the ask, before the dropper is dying. Which of these each survey miss was is not read
+(no line said). **Fixed, not built or run:** a note is tied to its dropper (main+0x1c78060's x1) and waits until 10 s
+after it has gone; an object goes to one note and is not asked again once made; a noted drop is made past the gate.
+Each note, made or given up with its reason, is in the audit record ("loot"), and `sync_audit.py` fails a death's drop
+the other game never showed (`loot-missing`; an older record by counts from the logs, `--loot-logs` for two logs alone:
+it fails the Hinox play's logs and the survey's Keese, Zonau_Golem and others, and passes Bokoblin). To prove it: any
+survey family with a kill, both games' "noted drop <n> ... is this game's object" lines and no loot-missing, and a
+Hinox kill (`survey.ps1 -Families Giant`) the same.
 
 **Delegated (a sync states it):** `Player`, `Armor_`, `Accessory_`, the gear and fused materials of a Link (the
 stand-in's gear); `Enemy_` and what an enemy holds (the enemy sync); `Horse_` parts and horses (`coop_mount.c`);
