@@ -2468,6 +2468,9 @@ static void delete_old_item(Cpu *c, int i) {
 // reaction into them, so a stand-in's wooden shield does not burn up in this game). An entry more than 2 frames old
 // counts for nothing: a stand-in gone, or its item, leaves its address to whatever is made there next.
 static struct { _Atomic uint64_t actor; _Atomic uint32_t frame; } standin_items[COOP_MAX_PLAYERS][3];
+// The weapon (k 0), bow (1) or shield (2) a Player's EquipmentUser holds, 0 none (eq_item: by the game's own test of a
+// row): for the element sync, which states this game's Link's and shows each stand-in's (coop_elem.c links_phase0).
+uint64_t coop_link_held(uint64_t actor, int k) { return actor && k >= 0 && k < 3 ? eq_item(eq_field(actor), k) : 0; }
 int coop_standin_item(uint64_t actor) {
     static int burn = -1;
     if (burn < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_ITEM_BURN"); burn = e && *e == '1'; }
@@ -5702,6 +5705,13 @@ void coop_players_tick(Cpu *c) {
                     // gear follow above gives an item only when its owner's gear changes, so in the eleventh survey's
                     // Bokoblin run B's stand-in of player 1 held no shield from 68.5 s to the end while player 1 fought
                     // with it, and B asked to take the missing shield out every 6 ticks [read: both audits and B's log].
+                    int coop_elem_held_burnt(uint64_t standin, int k);   // coop_elem.c
+                    if (!has && coop_elem_held_burnt(s->actor, k)) {   // (it burned: its owner's gear says when its own goes)
+                        static int said_b;
+                        if (said_b++ < 20) rt_log("coop: stand-in: slot %d: gear slot %d holds nothing, its owner %s: not made again, it burned (its owner's gear says when its own goes)", i, coop_gear_slot[k], s->gear_want[k]);
+                        s->give_tick[k] = s->live_ticks;   // (and 2 s more before the re-make below looks again)
+                        continue;
+                    }
                     if (!has && s->live_ticks - s->give_tick[k] >= 120 && !item_remake_off()) {
                         rt_log("coop: stand-in: slot %d: gear slot %d holds nothing, its owner %s: made again", i, coop_gear_slot[k], s->gear_want[k]);
                         regive_gear(c, eq, k, s->gear_want[k], -1, -1, s->gear_str[k], s->fuse_want[k], s->att_str[k]);

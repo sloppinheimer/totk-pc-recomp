@@ -3283,6 +3283,27 @@ change; syntax-checked, not built or run. In a run:
     be read;
   - the same line every 2 s for one slot: something keeps taking the item, to be read;
   - with the hold on, "its ...'s life ... put back" lines and no loss: wear was the cause.
+- **Then (the tester's question): an owner's item that really burns.** Closed to the other world's reactions, the
+  stand-in's item showed nothing of its owner's burning. Now each game states, with its Link (ElmLink, in its six spare
+  bytes), the first two elements of what its Link holds (weapon, bow, shield), and the other game asks its stand-in's
+  item into that state by the game's own requests (ignite, burn out, freeze, go out, a charge: ask_do, as for a copy's
+  element), never a delete. An owner's item that burns out asks a burn-out of the stand-in's; the owner's gear then
+  empties the stand-in's slot as any change. Both games log each change ("this Link's shield ... (held) element N:
+  normal -> burning, at T ms", "player N's stand-in's shield ... -> burning", with the stand-in's request as "asks ...
+  to ignite"). The test: `tools/coop/held_burn_run.ps1` (the camp save, both Links idle at its start; at 30 s game A
+  asks its own shield to burn by `TOTK_COOP_ELEM_TEST_HELD=30,2,ignite`); it passes when both games' shields burn
+  within 1 s of each other, the shield leaves both, B gives no shield again and no FATAL. In a play: stand with a
+  wooden shield by a campfire or a fire Bokoblin's flame until it burns, while the other player watches the stand-in.
+  [guess: a held item runs its own chemical update, so the request takes, as the stand-in's shields burned by
+  themselves in survey 11; the stand-in's body does not, and links_phase0 steps it.] Two more parts with it:
+  - A stand-in's held item is shown only (shown_only): burning as its owner's does, its flame reaches nothing of this
+    world but this game's own Link, as the stand-in's own, while the owner's game states the same fire.
+  - The re-make holds off for 5 s after a stand-in's item burned or its owner's was stated burning
+    (coop_elem_held_burnt): it burns out on this game's clock, and the slot reads empty until the owner's gear says
+    its own went. Said as "... not made again, it burned".
+  Only an item's first two elements are carried; the test request's line gives the item's element count, states and
+  flags (+0x90), so a shield that does not burn shows whether it has a burnable element there and took the request. A
+  runtime rebuild of both exes (the statement's new bytes), no hook-list change; syntax-checked, not built or run.
 
 ## Open risks
 

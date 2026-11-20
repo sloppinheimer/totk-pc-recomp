@@ -72,7 +72,8 @@ static uint8_t rd8(uint64_t a) { uint8_t b = 0; coop_rd(a, &b, 1); return b; }
 
 // ---- messages (S 3) ----------------------------------------------------------------------------------------------
 enum { ELM_CELLS = 90, ELM_THINGS = 91, ELM_STRIKE = 92, ELM_LINK = 93 };
-typedef struct { uint64_t zero; uint8_t n, el[7], ice, cond, pad[6]; } ElmLink;   // 24 bytes: this game's own Link
+// 24 bytes: this game's own Link; held: the first two elements of its weapon, bow and shield (EL_NONE: none)
+typedef struct { uint64_t zero; uint8_t n, el[7], ice, cond, held[3][2]; } ElmLink;
 typedef struct { uint64_t slot; uint32_t serial; float pos[3]; uint8_t level, sage, pad[2]; } ElmStrike;   // 28 bytes; slot = serial % 8
 typedef struct { uint64_t page; uint32_t round; uint16_t total, n; } ElmHead;
 typedef struct { float x, z; uint16_t burn; uint8_t heat, state_wet; } ElmCell;
@@ -352,8 +353,10 @@ static int strike_theirs(uint64_t el, const float p[3], float *dist) {
     return 0;
 }
 static int shown_only(uint64_t actor) {
-    int coop_enemy_shot_mirror(uint64_t proj);
-    return is_inert(actor) || is_standin(actor) || strike_blast(actor) || coop_enemy_shot_mirror(actor);
+    int coop_enemy_shot_mirror(uint64_t proj), coop_standin_item(uint64_t actor);
+    // (what a stand-in holds too: burning as its owner's does (links_phase0), its flame would light this world's things
+    // and ground while its owner's game states the same fire; it reaches this game's own Link only, as the stand-in's)
+    return is_inert(actor) || is_standin(actor) || strike_blast(actor) || coop_enemy_shot_mirror(actor) || coop_standin_item(actor);
 }
 // The actor behind a chemical object (a reaction, a ground contact), 0 none: object -> source -> owner -> component.
 static uint64_t object_actor(uint64_t obj) {
@@ -548,6 +551,15 @@ static void thing_said(uint64_t actor, int i, uint8_t before, uint8_t now, int c
            now & EL_NONE ? "off" : kind[now & 7], now & EL_ELEC ? ", electrified" : "", now & EL_WET ? ", wet" : "",
            copy ? "a copy" : "mine", (unsigned long long)(plat_now_ns() / 1000000));
 }
+// A held item's element change (this Link's own, or a stand-in's), said with the time so the two games' lines pair.
+static void held_said(const char *whose, uint64_t it, int k, int e, uint8_t before, uint8_t now) {
+    static const char *kind[8] = {"normal", "frozen", "burning", "burnt out", "detonated", "?", "?", "?"};
+    static const char *what[3] = {"weapon", "bow", "shield"};
+    char nm[48];
+    rt_log("coop: elem: %s %s %s (held) element %d: %s%s -> %s%s, at %llu ms", whose, what[k], coop_actor_name(it, nm, sizeof nm), e,
+           before & EL_NONE ? "off" : kind[before & 7], before & EL_ELEC ? ", electrified" : "",
+           now & EL_NONE ? "off" : kind[now & 7], now & EL_ELEC ? ", electrified" : "", (unsigned long long)(plat_now_ns() / 1000000));
+}
 // This game's own Link as its component's update last read it (under lk): stated to the others, who show it on
 // their stand-in of this player (S 5.7).
 static int link_n;
@@ -577,8 +589,9 @@ static int comp_hook(Cpu *c) {
     // around from t 5335.7, the stand-in at -445.6 621.2), and its shield went at t 5338 while player 1 kept its own to
     // the end [read: both games' logs and audits; that the fire reaches a held item by a reaction into its element, which
     // this drops as it does a copy's, is a guess: the burn itself is not logged]. The stand-in itself still burns as its
-    // owner does (the flame put on it); only what it holds is kept out, and so its shield does not show its owner's
-    // burning. TOTK_COOP_STANDIN_ITEM_BURN=1 lets it burn as before.
+    // owner does (the flame put on it); only what it holds is kept out of this world's reactions, and shows what its
+    // owner's item does by its owner's statement instead (links_phase0). TOTK_COOP_STANDIN_ITEM_BURN=1 lets it burn by
+    // this world as before.
     int coop_standin_item(uint64_t actor);   // coop_players.c
     int held = !in && es == EM_FREE && coop_standin_item(actor);
     {   // Test (TOTK_COOP_ELEM_TEST_LOG=1): each kind of actor without a placement hash whose component is updated, once,
@@ -1053,6 +1066,21 @@ static void strikes_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
     }
 }
 
+// A stand-in's held item burning or burnt out, as shown or as its owner states it, by stand-in and item kind: the frame
+// it was last so. A burning item burns out on this game's own clock and goes (one 2 s before its owner's in survey
+// 11), and the stand-in's slot then reads empty while the owner's gear still names the item until its own goes: the
+// players' code does not make it again for 5 s after (coop_elem_held_burnt), and says so.
+static struct { _Atomic uint64_t standin; _Atomic uint32_t frame[3]; } held_burn[COOP_MAX_PLAYERS];
+int coop_elem_held_burnt(uint64_t standin, int k) {
+    if (!standin || k < 0 || k > 2) return 0;
+    uint32_t now = coop_sess_frame_no();
+    for (int r = 0; r < COOP_MAX_PLAYERS; r++)
+        if (atomic_load_explicit(&held_burn[r].standin, memory_order_relaxed) == standin) {
+            uint32_t f = atomic_load_explicit(&held_burn[r].frame[k], memory_order_relaxed);
+            return f && now - f < 300;
+        }
+    return 0;
+}
 // Each player's own Link on the other games' stand-ins (S 5.7). A stand-in's update does not run, so its chemical
 // component is updated from here, one frame's step, while it has something to show and for 2 s after; requests and
 // the ice look as for any copy. A stand-in is shown only: it takes and gives no reaction and lights no ground.
@@ -1067,8 +1095,65 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
     plat_mutex_unlock(&lk);
     int any = m.ice != 0;
     for (int i = 0; i < m.n; i++) any |= m.el[i] != EL_NONE && (m.el[i] & 0xf);
+    // What this Link holds burns, freezes or is charged as it does here (held_read), stated with it, so its stand-in's
+    // item, closed to the other world's own reactions (comp_hook), shows the same by the game's own requests
+    // (links_phase0's receiving half). The tester's question, 2026-11-20: a real burn of the owner's wooden shield must
+    // show in both games, and the item leave both.
+    {
+        static uint8_t said[3][2];
+        static int said_init;
+        uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
+        uint64_t link = coop_player_actor();
+        if (!said_init) memset(said, EL_NONE, sizeof said), said_init = 1;
+        for (int k = 0; k < 3; k++) {
+            uint64_t it = coop_link_held(link, k), comp = it ? comp_of(it) : 0, els[EL_MAX];
+            uint8_t cur[EL_MAX];
+            int n = comp ? el_read(comp, els, cur) : 0;
+            for (int e = 0; e < 2; e++) {
+                m.held[k][e] = e < n ? cur[e] : EL_NONE;
+                any |= m.held[k][e] != EL_NONE && (m.held[k][e] & 0xf);
+                if (m.held[k][e] != said[k][e]) {
+                    if (it && !(said[k][e] & EL_NONE)) held_said("this Link's", it, k, e, said[k][e], m.held[k][e]);
+                    said[k][e] = m.held[k][e];
+                }
+            }
+        }
+    }
     if (any) last_any = frame ? frame : 1;
     if (fresh && last_any && frame - last_any < 60 && frame % 3 == 0 && !coop_sess_paused()) coop_ctr_send(0, ELM_LINK, 0, &m, sizeof m);
+    {   // Test (TOTK_COOP_ELEM_TEST_HELD=<s>,<k>,<ignite|freeze|out>): at that world time the first game asks what its own
+        // Link holds in kind k (0 weapon, 1 bow, 2 shield) to burn, freeze or go out, by the game's own requests on
+        // the item's component (tools/coop/held_burn_run.ps1)
+        static double at = -2;
+        static int kind = 2, done;
+        static char what[12];
+        if (at < -1) {
+            const char *e = cfg_get("TOTK_COOP_ELEM_TEST_HELD"), *k1 = e ? strchr(e, ',') : NULL, *k2 = k1 ? strchr(k1 + 1, ',') : NULL;
+            at = e ? atof(e) : -1;
+            if (k1) kind = atoi(k1 + 1);
+            if (k2) snprintf(what, sizeof what, "%s", k2 + 1);
+        }
+        uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
+        uint64_t it = at >= 0 && !done ? coop_link_held(coop_player_actor(), kind) : 0, comp = it ? comp_of(it) : 0;
+        if (comp && frame_step_world_us() / 1e6 >= at && lowest_here()) {
+            char nm[48];
+            done = 1;
+            if (!strcmp(what, "ignite")) coop_guest_call(c, MOD_MAIN_BASE + FN_IGNITE, comp, 2, (uint64_t)-1, 0);
+            else if (!strcmp(what, "freeze")) coop_guest_call(c, MOD_MAIN_BASE + FN_FREEZE, comp, 4, (uint64_t)-1, 0);
+            else if (!strcmp(what, "out")) coop_guest_call(c, MOD_MAIN_BASE + FN_REQ_B, comp, 0, (uint64_t)-1, 0);
+            uint64_t tels[EL_MAX];
+            uint8_t tcur[EL_MAX];
+            int tn = el_read(comp, tels, tcur);
+            char fl[64] = "";
+            for (int e = 0, o = 0; e < tn && o < (int)sizeof fl - 8; e++) {
+                uint16_t f90 = 0;
+                coop_rd(tels[e] + 0x90, &f90, 2);
+                o += snprintf(fl + o, sizeof fl - (size_t)o, "%s%x/%x", e ? " " : "", tcur[e], f90);
+            }
+            rt_log("coop: elem: test: this game's Link's held %s (kind %d) asked to %s; %d elements (state/flags +0x90: %s), at %llu ms",
+                   coop_actor_name(it, nm, sizeof nm), kind, what, tn, fl, (unsigned long long)(plat_now_ns() / 1000000));
+        }
+    }
     {   // Test (TOTK_COOP_ELEM_TEST_LINK=<s>,<ignite|freeze|thaw|out>): at that world time the first game asks its own Link
         static double at = -2;
         static char what[12];
@@ -1149,6 +1234,49 @@ static void links_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
             if (!what || frame - asked[id][i] < 30) continue;
             asked[id][i] = frame, did = 1;
             ask_do(c, comp, els[i], i, what);
+        }
+        {   // What its Link holds, as its Link states it (m.held above): the stand-in's item, which takes no reaction of
+            // this world (comp_hook), is asked into its owner's item's state by the game's own requests, as a copy's
+            // element is. A burnt-out owner's item asks a burn-out: the stand-in's goes with the game's own effect, and
+            // the gear follow empties its slot as the owner's gear says. No statement for a second: as at rest.
+            static uint32_t asked_h[COOP_MAX_PLAYERS + 1][3][2];
+            int burnt_slot = -1;   // (the record below: this stand-in's row)
+            for (int r = 0; r < COOP_MAX_PLAYERS && burnt_slot < 0; r++) if (atomic_load_explicit(&held_burn[r].standin, memory_order_relaxed) == actor) burnt_slot = r;
+            for (int r = 0; r < COOP_MAX_PLAYERS && burnt_slot < 0; r++) {   // (a free row, or one of a stand-in gone)
+                uint64_t was = atomic_load_explicit(&held_burn[r].standin, memory_order_relaxed);
+                if (!was || !is_standin(was)) {
+                    burnt_slot = r;
+                    for (int q = 0; q < 3; q++) atomic_store(&held_burn[r].frame[q], 0);
+                    atomic_store(&held_burn[r].standin, actor);
+                }
+            }
+            static uint8_t shown_h[COOP_MAX_PLAYERS + 1][3][2];
+            static uint64_t shown_it[COOP_MAX_PLAYERS + 1][3];
+            uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
+            for (int k = 0; k < 3; k++) {
+                uint64_t it = coop_link_held(actor, k), hc = it ? comp_of(it) : 0, hels[EL_MAX];
+                uint8_t hcur[EL_MAX];
+                int hn = hc ? el_read(hc, hels, hcur) : 0;
+                if (it != shown_it[id][k]) shown_it[id][k] = it, memset(shown_h[id][k], EL_NONE, 2);
+                for (int e = 0; e < hn && e < 2; e++) {
+                    eset_put(hels[e], frame);
+                    if (hcur[e] != shown_h[id][k][e]) {
+                        if (!(shown_h[id][k][e] & EL_NONE)) {
+                            char who[40];
+                            snprintf(who, sizeof who, "player %d's stand-in's", id);
+                            held_said(who, it, k, e, shown_h[id][k][e], hcur[e]);
+                        }
+                        shown_h[id][k][e] = hcur[e];
+                    }
+                    uint8_t want = w.held[k][e];
+                    int burns = (!(hcur[e] & EL_NONE) && ((hcur[e] & 7) == 2 || (hcur[e] & 7) == 3)) || (!(want & EL_NONE) && ((want & 7) == 2 || (want & 7) == 3));
+                    if (burns && burnt_slot >= 0) atomic_store_explicit(&held_burn[burnt_slot].frame[k], frame ? frame : 1, memory_order_relaxed);
+                    int what = ask_of(hcur[e], want);
+                    if (!what || frame - asked_h[id][k][e] < 30) continue;
+                    asked_h[id][k][e] = frame;
+                    ask_do(c, hc, hels[e], e, what);
+                }
+            }
         }
         if (want_any || did) busy_until[id] = frame + 60;
         if ((w.ice != 0) != (ice_put[id] != 0) || (w.ice && ice_read(actor) != w.ice)) ice_write(actor, w.ice), ice_put[id] = w.ice;
