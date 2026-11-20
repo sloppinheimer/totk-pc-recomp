@@ -1314,6 +1314,8 @@ HIT_DYING = re.compile(r'coop: en: own: (\S+) ([0-9a-f]{16})/\d+ epoch \d+ (?:dy
 HIT_WHOLE = re.compile(r"coop: en: hit: this player's blow on the copy of (\S+) ([0-9a-f]{16}) \(blow (\d+)\): .*sent whole")
 HIT_ADDED = re.compile(r"coop: en: hit: player (\d+)'s blow (\d+) added to ")
 HIT_TOOK = re.compile(r"coop: en: hit: player (\d+)'s blow (\d+) took (\d+) life from (\S+) ([0-9a-f]{16})")
+HIT_FALLBACK = re.compile(r"coop: en: hit: player (\d+)'s \d+ life of dropped blow (\d+) taken from ")
+WHOLE_TAG = re.compile(r'blow (\d+) sent whole')
 HIT_HOT = re.compile(r'coop: en: hit: the copy of (\S+) ([0-9a-f]{16}) lost (\d+) life burning, frozen or charged as its owner\'s')
 
 
@@ -1334,6 +1336,7 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
     # (a blow sent whole, coop_enemy_hit.c "Blows whole": the striker's line names the enemy and the blow's number, the
     # owner's lines the number when it is added and the life it took)
     whole, added, took = defaultdict(set), set(), defaultdict(int)
+    tagged = defaultdict(list)   # enemy -> [((striker, blow), life)]: numbers sent with a blow sent whole
     nm = {}
     for g, d in enumerate(args):
         striker = me_ids[g] if g < len(me_ids) else None   # (a blow's number is its striker's game's own: keyed with the striker)
@@ -1344,6 +1347,15 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
                 sent[k] += int(m.group(1)); nm[k] = m.group(2)
                 if m.group(4) and m.group(4).startswith(('no blow', 'no contact')):
                     dbl[k] += int(m.group(1))
+                # (a number that rides on a blow sent whole: its owner takes it only when that blow never reached its
+                # hit list, coop_enemy_hit.c; owed below only then)
+                t = WHOLE_TAG.search(m.group(4) or '')
+                if t:
+                    tagged[k].append(((striker, int(t.group(1))), int(m.group(1))))
+                continue
+            m = HIT_FALLBACK.search(line)
+            if m:
+                added.add((int(m.group(1)), int(m.group(2))))   # (a dropped blow whose number was taken: covered)
                 continue
             m = HIT_TAKEN.search(line)
             if m:
@@ -1386,7 +1398,10 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
     for k in sorted(hot):
         print(f"  {nm[k]} {k}: {hot[k]} life its copies lost while hot as their owner's, not sent (its owner's element damage); its owners took {taken.get(k, 0)} of players' hits")
     for k in sorted(sent):
-        lost = sent[k] - taken.get(k, 0)
+        # (owed as a number: every number sent, but those of blows the owner added, whose life its own calculator took
+        # instead, listed with the blows above; a blow dropped there leaves its number owed, and the owner takes it)
+        covered = sum(n for b, n in tagged.get(k, []) if b in added)
+        lost = sent[k] - covered - taken.get(k, 0)
         note = ''
         if lost > 0 and k in died:
             note = f'; {lost} not taken, the enemy having died (not judged)'
@@ -1395,7 +1410,8 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
             note = f'; {lost} LOST'
         if dbl[k]:
             note += f"; {dbl[k]} of it sent with no blow of that player's in the 2 s before (the element sync's double or the copy's own world, the written follow-ups)"
-        print(f'  {nm[k]} {k}: {sent[k]} sent, {taken.get(k, 0)} taken{note}')
+        print(f'  {nm[k]} {k}: {sent[k]} sent, {taken.get(k, 0)} taken'
+              + (f', {covered} of it by {len([1 for b, _ in tagged[k] if b in added])} blows sent whole and added' if covered else '') + note)
     # The survey's counts (tools/coop/survey.ps1 asks each family for them, by its names): landed blows of each game's
     # own Link on an enemy in that game, one per swing; blows of an enemy on a Link, in either game; enemies whose death
     # word was valid in both games' records.
