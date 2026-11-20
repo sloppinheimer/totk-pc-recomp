@@ -3190,6 +3190,35 @@ survey 9].**
   and the game that makes the actor for it gives them at the make, by the equipment create the copy uses
   (coop_enemy_copy.c), or the maker claims its run-time enemies whatever their distance until another game runs them.
 
+**Survey 11's stand-in gear (2026-11-20, on a2372f2c) [read: both games' audits and logs, Bokoblin and Bokoblin_Bone,
+copied].** With the Links' blows landing at last, each game's stand-in lost items its owner still held. Second by
+second in the audits:
+- Bokoblin: B's stand-in of player 1 held no shield from 68.5 s (B's world) to the end, while player 1 kept its
+  Weapon_Shield_004 throughout. From 67.7 s B asked to take the shield out every 6 ticks ("stand-in: slot 0:
+  Weapon_Shield_004 taken out", 40 lines, the log's cap) and it never took: the slot held nothing. That is the
+  audit's link-gear and link-hands (x67 each).
+- Paired on the audits' wall time `t`, four of the six stand-in losses are the owner's own break arriving, in the
+  same second, as the gear follow should: in Bokoblin_Bone A's shield (t 5697) and sword (5710) and B's sword (5711),
+  and in Bokoblin B's sword (5340). Two came with the owner's still whole: in Bokoblin B's stand-in of player 1 lost
+  its shield at t 5338 (B's world 68.5 s), 0.05 s after B's own Link was struck (67.65 s, no blow on the stand-in
+  recorded), and player 1 kept its own to the end; in Bokoblin_Bone A's stand-in of player 2 lost its shield at
+  t 5696, 2 s before player 2's broke (5698), as A's own Link was being struck. Those two are the audits' link-gear
+  and link-hands (Bokoblin x67, Bokoblin_Bone x2).
+Neither the in-hand guard (gear_in_hand) nor the old-item delete took them: no delete, drop or old item is logged then,
+and the in-hand query ran on, finding nothing in the slot. What took them is not read [guess: this game's own wear of
+the stand-in's item, each being this game's actor with a life of its own; that both came as this game's own Link was
+struck is unexplained]. The gear follow gives an item only when the owner's gear changes, so a lost one stayed lost.
+**Fixed (coop_players.c):** an item the owner holds that the stand-in's slot has lost is made again, 2 s after the last
+give at the earliest (`TOTK_COOP_STANDIN_REMAKE=0` leaves it). Written, off by default: the item's life put back to its
+maximum each tick (item_life_hold, `TOTK_COOP_STANDIN_ITEM_LIFE=1`: the Life component at comps+0x2f8 [guess: a weapon's
+life is that component]). It stays off until it is read whether a stand-in's item is tied to this game's pouch (the
+create's Equipment_IsCreatedAsPouchActor, from the holder's +0x5ac), whose own shield the write would then refill. A
+runtime rebuild, no hook-list change; syntax-checked, not built or run. In a run:
+  - "stand-in: slot N: gear slot K holds nothing, its owner ...: made again" once per loss: the net working, the cause
+    still this game's own;
+  - the same line every 2 s for one slot: something keeps taking the item, to be read;
+  - with the hold on, "its ...'s life ... put back" lines and no loss: wear was the cause.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

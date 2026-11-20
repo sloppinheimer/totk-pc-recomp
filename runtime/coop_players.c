@@ -118,6 +118,7 @@ typedef struct {
     int64_t owner_world_last;
     _Atomic uint64_t owner_reload_ns;
     _Alignas(16) uint8_t gear_str[COOP_GEAR_SLOTS][0x60];   // the names handed to the creates, kept while they run
+    int give_tick[3];                  // (a stand-in) live_ticks when its weapon, bow or shield was last given (item_kept)
 } Slot;
 static Slot slots[COOP_MAX_PLAYERS];
 static int ride_owner_now;      // what this Link rides, for the state out (0 none; ride_carry)
@@ -710,7 +711,7 @@ static Slot *slot_new(int source, int net_id) {
             memset(s->dye_want, -1, sizeof s->dye_want), memset(s->dye_have, -1, sizeof s->dye_have);
             memset(s->fuse_made, 0, sizeof s->fuse_made), memset(s->dye_made, -1, sizeof s->dye_made);
             s->out_want = 0, s->out_have = -1, s->have_phys = 0, s->top_last = -1e9f, s->have_body = 0, s->shield_actor = 0, s->shield_placed = 0;
-            s->live_ticks = 0, s->placed_ns = 0, s->place_held = 0;
+            s->live_ticks = 0, s->placed_ns = 0, s->place_held = 0, memset(s->give_tick, 0, sizeof s->give_tick);
             s->ew_seen = 0, s->ew_shot = 0, s->ew_actor = 0, s->ew_grave = 0, memset(s->ew_handle, 0, sizeof s->ew_handle);
             s->ew_as_want = s->ew_as_have = 0, s->ew_fx_slot = -1;
             s->owner_world_last = 0, atomic_store(&s->owner_reload_ns, 0);   // (another owner's clock is not a reload)
@@ -2437,6 +2438,44 @@ static void delete_old_item(Cpu *c, int i) {
         coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, ff.found[k], COOP_DELETE_REASON, 0, 0);
         dkilled[dkilled_n++ % 64] = ff.found[k];
         rt_log("coop: proxy: its old %s's fused %s is deleted with it", old_items[i].name, old_items[i].fuse);
+    }
+}
+// A stand-in's weapon, bow or shield lost in this game while its owner holds its own. Paired on the audits' wall time,
+// the eleventh survey's two Bokoblin runs lost four stand-in items as their owners' own broke (the owner's break, in
+// the same second, as the gear follow should), and two with the owner's still whole: in Bokoblin B's stand-in of player
+// 1 lost its shield at t 5338 (B's world 68.5 s), 0.05 s after B's own Link was struck, and player 1 kept its own to the
+// end; in Bokoblin_Bone A's stand-in of player 2 lost its shield 2 s before player 2's broke [read: both games' audits
+// and logs; no delete, drop or old item logged then]. What took them is not read [guess: this game's own wear of the
+// stand-in's item, each being this game's actor with a life of its own; that both came as this game's own Link was
+// struck is unexplained]. The gear follow gives an item only when its owner's gear changes, so a lost one stayed lost:
+// it is made again (the six-tick loop, TOTK_COOP_STANDIN_REMAKE=0 leaves it).
+//
+// The item's life held at its maximum each tick (item_life_hold) is off unless TOTK_COOP_STANDIN_ITEM_LIFE=1: the Life
+// component [comps+0x2f8], life [[L+0x1830]+8] and maximum [[L+0x1838]+8] (facts/enemies.md, player.md; the getter
+// main+0x4f8d78 returns +0x2f8 for any actor) [guess: a weapon's life is that component, as Link's and an enemy's are;
+// the weapon create sets it as Life_InitLife, main+0xaf100c]. Not on by default: the create marks an item
+// Equipment_IsCreatedAsPouchActor from its holder's +0x5ac, and whether a stand-in's item is tied so to this game's
+// pouch, whose own shield's life the write would then refill, is not read.
+static int item_remake_off(void) {
+    static int off = -1;
+    if (off < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_REMAKE"); off = e && *e == '0'; }
+    return off;
+}
+static int item_hold_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_ITEM_LIFE"); on = e && *e == '1'; }
+    return on;
+}
+static void item_life_hold(int slot, int k, uint64_t it) {
+    if (!it || !item_hold_on()) return;
+    uint64_t L = coop_rd_ptr(coop_rd_ptr(it + 0x228) + 0x2f8), cp = L ? coop_rd_ptr(L + 0x1830) : 0, mp = L ? coop_rd_ptr(L + 0x1838) : 0;
+    uint32_t cur = 0, max = 0;
+    if (!cp || !mp || !coop_rd(cp + 8, &cur, 4) || !coop_rd(mp + 8, &max, 4) || !max || max > 100000 || cur >= max) return;
+    memcpy((void *)(uintptr_t)(cp + 8), &max, 4);
+    static int said[COOP_MAX_PLAYERS][3];   // (per stand-in and item kind: a sword worn at each swing does not use up the shield's lines)
+    if (slot >= 0 && slot < COOP_MAX_PLAYERS && k >= 0 && k < 3 && said[slot][k]++ < 8) {
+        char nm[48];
+        rt_log("coop: stand-in: slot %d: its %s's life %u put back to %u (it wears only in its owner's game)", slot, coop_actor_name(it, nm, sizeof nm), cur, max);
     }
 }
 // give_gear on a co-op Link, and its weapon, bow or shield as it was before watched as an old item (deleted once out
@@ -5395,8 +5434,10 @@ void coop_players_tick(Cpu *c) {
                     if (none && k <= 2) old_item_now = !owner_reloaded(s);
                     regive_gear(c, eq, k, none ? "" : s->gear_want[k], s->dye_want[k], -1, s->gear_str[k], k <= 2 ? s->fuse_want[k] : NULL,
                                 s->att_str[k < 3 ? k : 0]);
+                    if (k <= 2) s->give_tick[k] = s->live_ticks;
                 }
             if (s->state == LIVE) s->live_ticks++;
+            if (eq) for (int k = 0; k < 3; k++) item_life_hold(i, k, eq_item(eq, k));   // (every tick: item_life_hold)
             // The PlayerPuppet stand-in: its items, made once, are taken out and put away
             // with the game's in-hand calls as its owner holds them (TotK Online's way, read for behaviour only):
             // nothing of the stand-in's own puts them back. Checked every 6 ticks.
@@ -5438,6 +5479,17 @@ void coop_players_tick(Cpu *c) {
                         continue;
                     }
                     if (!s->gear_want[k][0] || !strcmp(s->gear_want[k], GEAR_NONE)) continue;
+                    // An item its owner holds that its slot here has lost (it broke or went in this game alone): made
+                    // again, 2 s after the last give at the earliest, so a create still under way is not doubled. The
+                    // gear follow above gives an item only when its owner's gear changes, so in the eleventh survey's
+                    // Bokoblin run B's stand-in of player 1 held no shield from 68.5 s to the end while player 1 fought
+                    // with it, and B asked to take the missing shield out every 6 ticks [read: both audits and B's log].
+                    if (!has && s->live_ticks - s->give_tick[k] >= 120 && !item_remake_off()) {
+                        rt_log("coop: stand-in: slot %d: gear slot %d holds nothing, its owner %s: made again", i, coop_gear_slot[k], s->gear_want[k]);
+                        regive_gear(c, eq, k, s->gear_want[k], -1, -1, s->gear_str[k], s->fuse_want[k], s->att_str[k]);
+                        s->give_tick[k] = s->live_ticks;
+                        continue;
+                    }
                     int want = s->out_want >> k & 1, now = gear_in_hand(c, eq, row[k]);
                     if (now < 0) break;
                     if (want == now) continue;
