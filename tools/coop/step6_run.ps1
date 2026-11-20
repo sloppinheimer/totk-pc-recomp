@@ -93,7 +93,7 @@
 param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered, [switch]$Moblin,
       [string]$PutA = '', [string]$PutB = '', [string]$Names = '', [string]$Label = '', [string]$Keep = '', [string]$Counted = '',
       [string]$ScriptA = 'tools\coop\step6_a.txt', [string]$ScriptB = 'tools\coop\step6_b.txt',
-      [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge, [string]$GameEnv = '')
+      [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge, [string]$GameEnv = '', [string]$ExtraA = '', [string]$ExtraB = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -151,6 +151,9 @@ $both = if ($Layered) { "TOTK_COOP_ELEM=1;TOTK_COOP_EN_ACT_FAMILY=$family;TOTK_C
 if ($GameEnv) { $both += ";$GameEnv" }   # (-GameEnv: settings for both games, as tools\coop\survey.ps1 gives a family that needs one)
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=26,$($pl.a)"   # (step6_a.txt's 26 s, after its Earthwake at 20 s)
 $envB = "$both;TOTK_COOP_TEST_TRAVEL=21,$($pl.b)"   # (step6_b.txt's 21 s: B's clock runs 3 to 6 s behind A's)
+# (-ExtraA, -ExtraB: settings for one game only, as tools\coop\survey.ps1's strike setting, timed to each game's swings)
+if ($ExtraA) { $envA += ";$ExtraA" }
+if ($ExtraB) { $envB += ";$ExtraB" }
 # Pictures, 480x270, one a world second from 5 s to 85 s in each game (runtime/boot.c series_shot), and four a second
 # about the Earthwakes and each pause: whether the puts landed, and what each game shows of the fight
 $shots = "$keepRel\shots"

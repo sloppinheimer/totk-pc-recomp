@@ -107,6 +107,12 @@ foreach ($x in $todo) {
                    '-Seconds', "$Seconds", '-BDir', $BDir)
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
         if ($x.env) { $args6 += @('-GameEnv', $x.env) }
+        # (each Link put before each of its scripted swings beside the nearest of the family's enemies, facing it:
+        # TOTK_COOP_TEST_STRIKE, coop_notices.c strike_test; 0.2 s before survey_a.txt's taps from 66 s and
+        # survey_b.txt's from 62 s, one every 0.8 s)
+        $pfx6 = @($(if ($x.counted) { $x.counted } else { $line6 }) -split ',' | Where-Object { $_ }) -join '|'
+        $reach = if ($x.reach) { $x.reach } else { '1.8' }
+        $args6 += @('-ExtraA', "TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6", '-ExtraB', "TOTK_COOP_TEST_STRIKE=61.8,80,800,$reach,$pfx6")
         if ($Rejudge) { $args6 += '-Rejudge' }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
         # would end the capture at the first such line)
@@ -207,6 +213,31 @@ foreach ($x in $todo) {
             $standing = $x.stands
         }
     }
+    # (what the fight exercised, from check.py's "Survey counts" lines, by the family's names: at least 2 blows of each
+    # game's own Link landed on them in that game, at least 1 blow of theirs on a Link, and, for a family whose enemies
+    # die within the swings ("dies"), one death seen in both games. Short of it, NOT JUDGED, never PASS: the ninth
+    # survey's swings landed no blow in any family, so no run had judged a player's hit on the other game's enemy)
+    function CountOf($line, $part) {
+        $n = 0
+        if ($line -and $line -match $part) {
+            foreach ($kv in ($Matches[1] -split ', ')) { if ($kv -match '^(\S+)=(\d+)$') { $k = $Matches[1]; $v = [int]$Matches[2]; if (@($prefixes | Where-Object { $_ -and $k.StartsWith($_) }).Count) { $n += $v } } }
+        }
+        $n
+    }
+    $landedLine = @($checkTxt | Where-Object { $_ -match "^Survey counts: Link blows landed" }) | Select-Object -First 1
+    $hitA = CountOf $landedLine 'A: (.*?); B: '
+    $hitB = CountOf $landedLine '; B: (.*)$'
+    $onLink = CountOf (@($checkTxt | Where-Object { $_ -match '^Survey counts: enemy blows on a Link' }) | Select-Object -First 1) 'on a Link: (.*)$'
+    $deaths = CountOf (@($checkTxt | Where-Object { $_ -match '^Survey counts: deaths seen' }) | Select-Object -First 1) 'both games: (.*)$'
+    $fightNote = "fight: A's Link landed $hitA, B's $hitB, the family on a Link $onLink, deaths in both games $deaths"
+    if ($landedLine) {
+        $short = @()
+        if ($hitA -lt 2) { $short += "A's Link landed $hitA blows on the family (2 asked)" }
+        if ($hitB -lt 2) { $short += "B's Link landed $hitB blows on the family (2 asked)" }
+        if ($onLink -lt 1) { $short += 'no blow of the family on a Link' }
+        if ($x.dies -and $deaths -lt 1) { $short += 'no death of the family seen in both games' }
+        if ($short) { $nj += "the fight: $($short -join ', ')$(if ($x.nofight) { " ($($x.nofight))" })" }
+    } else { $nj += 'the fight: no counts from the checker' }
     $last = ($out | Where-Object { $_ -match '^(PASS|FAIL|NOT JUDGED)' } | Select-Object -Last 1)
     $why = @($out | Where-Object { $_ -match 'Cannot|error|exception|stopped' } | Select-Object -First 1) + @($out | Where-Object { $_.Trim() } | Select-Object -Last 1)
     $verdict = if (-not $last) { "NOT JUDGED (the run did not finish: $($why[0].Trim()))" }
@@ -219,7 +250,7 @@ foreach ($x in $todo) {
                else { "NOT JUDGED ($last; nothing of the family's named)" }
     if ($x.env) { $notes += "run with $($x.env)" }
     if ($notes) { $verdict += " [$(($notes | Select-Object -Unique) -join '; ')]" }
-    $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal"
+    $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote"
     Add-Content $summary $line
     "  $line"
 }

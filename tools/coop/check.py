@@ -1253,6 +1253,7 @@ def main():
     ndp = sum(1 for E in (EA, EB) for e in E if e['w'] in 'dp')
     nblow = sum(1 for E in (EA, EB) for e in E if e['w'] == 'h')
     print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
+    hits_judged(args, (SA, SB), (EA, EB), names, me_ids, fail)
     # (effects by key: only AI nodes and a few engine paths start them, so a fight may have none; that measure alone is
     # then not judged, and says so, while the run is judged on the rest)
     # (no armed frame, but every blow on a Link a shot: the fight was there and its attacks are shots, which no arming
@@ -1305,6 +1306,95 @@ def main():
         return 2
     print('PASS')
     return 0
+
+
+HIT_SENT = re.compile(r'coop: en: hit: this player took (\d+) life from the copy of (\S+) ([0-9a-f]{16}) \(hit \d+\): sent to its owner(?: \((.*)\))?$')
+HIT_TAKEN = re.compile(r"coop: en: hit: another player's hits take (\d+) life from (\S+) ([0-9a-f]{16}): (-?\d+) -> (-?\d+)")
+HIT_DYING = re.compile(r'coop: en: own: (\S+) ([0-9a-f]{16})/\d+ epoch \d+ (?:dying|dead) ')
+
+
+def hits_judged(args, snaps, events, names, me_ids, fail):
+    """The hits of a Link on the other game's enemies, and the survey's counts of what the fight exercised.
+
+    A blow on a copy is applied in the striker's game, and the life the copy lost goes to the owner as a HIT
+    (coop_enemy_hit.c en_hit_phase0, its line "this player took N life from the copy of ..."); the owner takes it from
+    its enemy ("another player's hits take N life from ..."). The life check above cannot show a lost or a doubled hit:
+    the copy's life is written from its owner's, so both games agree again within 1.5 s either way. So here, per enemy:
+    the life all games sent for it against the life its owners took. Less taken is a lost hit (a FAIL), unless the
+    enemy died, after which a hit is not applied by design. More taken than sent is an owner's own damage and is not
+    judged here. A sent loss with no blow of that player's in the 2 s before (the hit line says so) is listed as a
+    likely double: the element sync's burning or freezing of the copy, or the copy's own world (PLAN.md, the eighth
+    survey's follow-ups). The flinch, ragdoll and death of the copy after the hit are the per-second checks above
+    ("ragdoll", "dead", "anim")."""
+    sent, taken, dbl, died = defaultdict(int), defaultdict(int), defaultdict(int), set()
+    nm = {}
+    for d in args:
+        for line in log_lines(d):
+            m = HIT_SENT.search(line)
+            if m:
+                k = m.group(3)
+                sent[k] += int(m.group(1)); nm[k] = m.group(2)
+                if m.group(4) and m.group(4).startswith(('no blow', 'no contact')):
+                    dbl[k] += int(m.group(1))
+                continue
+            m = HIT_TAKEN.search(line)
+            if m:
+                taken[m.group(3)] += int(m.group(1)); nm[m.group(3)] = m.group(2)
+                continue
+            m = HIT_DYING.search(line)
+            if m:
+                died.add(m.group(2))
+    print('Hits of a Link on the other game\'s enemies (the life a copy lost, sent to its owner, against what its owners took):')
+    if not sent:
+        print('  none sent')
+    for k in sorted(sent):
+        lost = sent[k] - taken.get(k, 0)
+        note = ''
+        if lost > 0 and k in died:
+            note = f'; {lost} not taken, the enemy having died (not judged)'
+        elif lost > 0:
+            fail.append(f'{nm[k]} {k}: {lost} of the {sent[k]} life its copies lost to a Link were never taken from it by its owner (a lost hit)')
+            note = f'; {lost} LOST'
+        if dbl[k]:
+            note += f"; {dbl[k]} of it sent with no blow of that player's in the 2 s before (the element sync's double or the copy's own world, the written follow-ups)"
+        print(f'  {nm[k]} {k}: {sent[k]} sent, {taken.get(k, 0)} taken{note}')
+    # The survey's counts (tools/coop/survey.ps1 asks each family for them, by its names): landed blows of each game's
+    # own Link on an enemy in that game, one per swing; blows of an enemy on a Link, in either game; enemies whose death
+    # word was valid in both games' records.
+    landed = [defaultdict(int), defaultdict(int)]
+    for g in (0, 1):
+        own, last = (f'L{me_ids[g]}' if me_ids[g] is not None else None), {}
+        for e in events[g]:
+            if e['w'] != 'h' or e['by'] != own or str(e['a']).startswith(('L', 'a')) or e.get('cls', 0) != 0:
+                continue
+            k = (e['a'], e['by'], e.get('aid'))
+            if k in last and e['t'] - last[k] < 1.0:
+                continue
+            last[k] = e['t']
+            landed[g][names.get(e['a'], e['a'])] += 1
+    on_link, last = defaultdict(int), {}
+    for g in (0, 1):
+        for e in events[g]:
+            if e['w'] != 'h' or not str(e['a']).startswith('L') or str(e['by']).startswith(('L', 'a')):
+                continue
+            k = (g, e['a'], e['by'], e.get('aid'))
+            if k in last and e['t'] - last[k] < 1.0:
+                continue
+            last[k] = e['t']
+            on_link[names.get(e['by'], e['by'])] += 1
+    dead_in = [set(), set()]
+    for g in (0, 1):
+        for x in snaps[g]:
+            for a in x.get('a', []):
+                if (a.get('ds') or 0) & 1:
+                    dead_in[g].add(a['id'])
+    deaths = defaultdict(int)
+    for i in dead_in[0] & dead_in[1]:
+        deaths[names.get(i, i)] += 1
+    fmt = lambda c: ', '.join(f'{k}={v}' for k, v in sorted(c.items())) or 'none'
+    print(f"Survey counts: Link blows landed in their player's own game: A: {fmt(landed[0])}; B: {fmt(landed[1])}")
+    print(f'Survey counts: enemy blows on a Link: {fmt(on_link)}')
+    print(f'Survey counts: deaths seen in both games: {fmt(deaths)}')
 
 
 def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {}), eq_held=({}, {}),

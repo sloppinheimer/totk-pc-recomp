@@ -2339,6 +2339,30 @@ changed (below); not run again.
   20; `TOTK_COOP_ELEM=1` and no `TOTK_COOP_EN_*`, the family's own survey setting only with `-SurveySettings`), prints
   what to try there, and keeps the play's records in `build/sessions/<start time>` with both reports. The places are
   the survey's own table, `tools/coop/survey_places.ps1`, which survey.ps1 reads too.
+- **The fight (since the tenth run):** the swings landed nothing before (the tester's and the lead's reading of the ninth run): every family's record said "Link
+  on an enemy, in its player's own game: none", the put leaving each Link facing +z, and in six families no enemy
+  struck a Link either. So no run had judged a player's blow on the other game's enemy (its damage, flinch, ragdoll,
+  death and kill across the games). Each Link is now put beside the nearest of the family's enemies, facing it, 0.2 s
+  before each of its scripted swings (`TOTK_COOP_TEST_STRIKE`, A from 65.8 s and B from 61.8 s, every 0.8 s, at the
+  family's `reach`, 1.8 m when not given), rather than locked on with ZL: a lock-on takes whichever enemy is nearest,
+  of any family, and leaves the closing to the stick, and neither could be checked without a run. A run is NOT JUDGED,
+  never PASS, unless check.py's "Survey counts" show, by the family's names: at least 2 blows of each game's own Link
+  landed in its own game, at least 1 blow of the family on a Link, and for a family marked `dies` one death seen in
+  both games. The summary line ends with those counts ("fight: ..."). Families whose enemies fly or swim under the
+  sand (`nofight`: Keese, Toby, Wizzrobe, Zombie_Boss's Moth Gibdos, Sandworm) can land blows only when they come down,
+  so the line says why when theirs are missing [guess: whether they land is for the next run to show]. The `reach`
+  and `dies` values are guesses from the bodies' size and the small enemies' life, not read.
+- **A player's hits judged:** check.py's per-second life check cannot show a lost or a doubled hit: a copy's life is
+  written from its owner's, so both games agree again within 1.5 s either way. It now keeps a ledger per enemy: the
+  life all games sent for it as their players' hits ("this player took N life from the copy of ...") against the life
+  its owners took ("another player's hits take N life from ..."). Less taken is a lost hit, a FAIL, unless the enemy
+  died (a hit after the death is not applied, by design). A sent loss with no blow of that player's in the 2 s before is
+  listed as such (the element sync's double or the copy's own world, the written follow-ups). The copy's flinch, ragdoll and death after a
+  hit are the per-second "ragdoll", "dead" and "anim" checks, and a kill shows in "deaths seen in both games". Judged
+  on four eighth-run records, the ledger balances (a captain construct's 3 and 6, a Lizalfos's 10, a Guard Bokoblin's
+  3), and all 68 kept records of the first to eighth runs read no Link blow landed in either game.
+- **Needs a rebuild of both exes** for the strike setting (`coop_notices.c`, `coop_enemy_copy.c`; no hook-list change),
+  syntax-checked, not built or run; the survey's runs need it. check.py and the harness need none.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
