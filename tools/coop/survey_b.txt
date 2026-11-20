@@ -1,8 +1,6 @@
 # The enemy survey's run, game B (the guest, player 2), with survey_a.txt in game A (tools\coop\survey.ps1). The camp
 # save. World seconds of this game (its clock runs some 3 to 6 s behind A's):
-#   8     R held 1 s and let go: the sword drawn (as step6_b.txt)
-#   11    Y held 2 s: an Earthwake on the start spot, unnoticed, A watching
-#   (about 14 to 17: A's Earthwake there, its 20 s)
+#   (no Earthwake before the put: survey_a.txt says why; it comes after the swings, below)
 #   21    (TOTK_COOP_TEST_TRAVEL) put by the family's group, some 4 m farther from it than A's spot (A is put at its
 #         26 s, a second or two after)
 #   (about 26 to 29: A's first pause, its 32 s: this game takes the enemies A offers)
@@ -11,7 +9,10 @@
 #         the group's -z side [guess: the put leaves this Link facing +z (its rotation is the identity) and the
 #         camera behind it, as the camp save's start does; not read]. A is 4 m or more nearer, so the fight comes
 #         whether or not this walk heads at the group
-#   62    Y tapped every 0.8 s for 18 s
+#   62    Y tapped every 0.8 s for 18 s, the sword still in its sheath (survey_a.txt says why), each 0.2 s after this
+#         Link is put beside the nearest of the family's enemies (TOTK_COOP_TEST_STRIKE)
+#   81    R held 1 s and let go: the sword thrown; 83 Y held 2 s: an Earthwake, ending about 85, A watching (A's comes
+#         at its 85 to 89 s)
 #   (about 84 to 87: A's second pause, its 90 s: this game takes the enemies A offers)
 #   114   the inventory opened again for 2.5 s: this game's second pause, after the fight, some 26 s after it took A's
 #         enemies; A takes what this game runs. In the survey's first run this game's first pause ran none of the
@@ -24,8 +25,6 @@
 700 A 4
 880 A 4
 1080 A 4
-@8000 R 1000
-@11000 Y 2000
 @50000 PLUS 150
 @52500 PLUS 150
 @60000 LSTICK 0 32767 1200
@@ -52,5 +51,7 @@
 @78000 Y 150
 @78800 Y 150
 @79600 Y 150
+@81000 R 1000
+@83000 Y 2000
 @114000 PLUS 150
 @116500 PLUS 150

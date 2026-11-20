@@ -2352,6 +2352,22 @@ changed (below); not run again.
   sand (`nofight`: Keese, Toby, Wizzrobe, Zombie_Boss's Moth Gibdos, Sandworm) can land blows only when they come down,
   so the line says why when theirs are missing [guess: whether they land is for the next run to show]. The `reach`
   and `dies` values are guesses from the bodies' size and the small enemies' life, not read.
+- **The strike check (one Bokoblin run on 23f0dbf5, the lead's; read from its record):** the strike puts worked (a put
+  1.8 m from a Bokoblin, facing it, every 0.8 s in both games), yet no Link blow landed (A none, B none; the family on a
+  Link 76). Both Links were bare-handed: the Earthwake's set-up, R held 1 s at A's 17 s and B's 8 s, throws the sword
+  (the audit's hands read 5, then gear slot 0 "-" from A's 18.8 s and B's 9.5 s, for the rest of the run), as the
+  Earthwake, the unarmed special attack, needs the empty hand. Each later tap of Y then began an unarmed Earthwake
+  charge ("this Link's AS command is DotonCharge" at each tap, then "not a Doton one") and swung nothing; the stand-ins'
+  frame records carry no weapon all run. A Link's blow is recorded in its own game whether the enemy is a copy there or
+  its own (the hand plays' records: blows on copies and owners alike, with the sword drawn, hands 5). So
+  survey_a.txt and survey_b.txt no longer throw the sword before the put: the taps from 66 s and 62 s find it sheathed,
+  the first draws it and each swings [the draw by Y is the game's control, not shown by a record yet]. The Earthwake
+  comes after the swings (R at A's 85 s and B's 81 s, Y held 2 s two seconds later), before A's second pause; one
+  broken off beside the enemies is listed in the verdict, not asked (a burst whose grave the other game did not shoot
+  is still a FAIL). What the next run shows if the blows land: no "DotonCharge" in the swing windows, the audit's
+  hands 4 or 5 with Weapon_Sword_168 in gear slot 0 through them, "contact on the copy of ... kept: attacker
+  Player... (this Link)" lines and "this player took N life from the copy of ... (a contact kept on it ...)", and
+  check.py's "Survey counts: Link blows landed ...: A: Enemy_...=N; B: Enemy_...=N".
 - **A player's hits judged:** check.py's per-second life check cannot show a lost or a doubled hit: a copy's life is
   written from its owner's, so both games agree again within 1.5 s either way. It now keeps a ledger per enemy: the
   life all games sent for it as their players' hits ("this player took N life from the copy of ...") against the life

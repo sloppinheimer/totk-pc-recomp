@@ -1,8 +1,8 @@
 # The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
 # sync is today, judged by the reports step6_run.ps1 already runs (check.py for the enemies, sync_audit.py for the
 # Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
-# survey_a.txt and survey_b.txt: one Earthwake each on the camp save's start spot, both Links put by the group, a
-# pause each, B walking in, both swinging, and a second pause each after the fight (so each game pauses once while it
+# survey_a.txt and survey_b.txt: both Links put by the group, a pause each, B walking in, both swinging with the sword
+# beside the family's enemies, an Earthwake each after the swings, and a second pause each after the fight (so each game pauses once while it
 # runs the place's enemies, whichever game claimed them first). Each pause comes 20 s or more after the take-over
 # before it (survey_a.txt says why). About 3.2 minutes a family.
 #   powershell -ExecutionPolicy Bypass -File tools\coop\survey.ps1 [-Family Lizalfos] [-Plan] [-Rejudge] [-Seconds 160] [-BDir build\v143b]
@@ -21,8 +21,8 @@
 #   | refused calls | FATAL
 # A finding counts when it names one of the family's names (the entry's prefixes), as step6_run.ps1 counts the
 # Bokoblin line's; another family's finding at the place is that family's, listed in its run.txt. A run that did not
-# exercise the family (a put that gave up or fell, no judged copy of the family, no pause judged, an Earthwake broken
-# off) is NOT JUDGED, not FAIL: that says the place or the script missed, not the sync. So is a run where a Link fell
+# exercise the family (a put that gave up or fell, no judged copy of the family, no pause judged, too few
+# blows in the fight) is NOT JUDGED (an Earthwake broken off is listed, not asked), not FAIL: that says the place or the script missed, not the sync. So is a run where a Link fell
 # off the place (step6_run.ps1's FELL line): its counted findings are listed in the verdict, not judged, as step6_run.ps1
 # lists them (a fall from that game's 85 s on, after the swings, step6_run.ps1 judges on the record before it). A family with "stands" (it stays on its spot as the game runs it: a Like Like) is judged
 # without a copy that moved: check.py's NOT JUDGED for that alone ("no enemy copy moved enough") gives "PASS standing"
@@ -164,6 +164,9 @@ foreach ($x in $todo) {
             if ($m -match '^(both Links put|the put in|a judged copy of|a pause judged)' -or $m -match "no 'this Link is paused'") { $nj += $m.Substring(0, [math]::Min(70, $m.Length)) }
             else { $fail += "missing $($m.Substring(0, [math]::Min(70, $m.Length)))" }
         }
+        # (an Earthwake broken off before its burst: the survey's comes after the swings, beside the enemies, where a blow
+        # can break it; listed, not asked. A burst whose grave the other game did not shoot stays a FAIL above)
+        elseif ($l -match "^  NOT JUDGED (player \d's Earthwake.*)") { $notes += 'an Earthwake broken off' }
         elseif ($l -match '^  NOT JUDGED (.*)') { $nj += $Matches[1].Substring(0, [math]::Min(70, $Matches[1].Length)) }
         elseif ($l -match '^  FELL ') { $nj += $l.Trim() }
         elseif ($l -match "^  ([AB])'s Link died") { $notes += "$($Matches[1])'s Link died" }   # (listed, as step6_run.ps1 lists it: a case it cut short is MISSING there)
@@ -245,6 +248,7 @@ foreach ($x in $todo) {
                elseif ($nj) { "NOT JUDGED ($(($nj | Select-Object -Unique) -join '; '))" }
                elseif ($standing) { "PASS standing (lag and stutter not measured: $standing)" }
                elseif ($rc -eq 0) { 'PASS' }
+               elseif ($last -match '^PASS on the rest; NOT JUDGED: (.*)' -and -not @($Matches[1] -split '; ' | Where-Object { $_ -notmatch "^player \d's Earthwake" }).Count) { 'PASS' }
                elseif ($last -match '^PASS on the rest; NOT JUDGED: (.*)') { "NOT JUDGED ($($Matches[1]))" }
                elseif ($last -match '^FAIL' -and $dropped) { "PASS (step6_run.ps1's FAIL was $(($dropped | Select-Object -Unique) -join ', '))" }
                else { "NOT JUDGED ($last; nothing of the family's named)" }

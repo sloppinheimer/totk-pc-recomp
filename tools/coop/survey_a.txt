@@ -1,17 +1,21 @@
 # The enemy survey's run, game A (the host, player 1), with survey_b.txt in game B; tools\coop\survey.ps1 runs both
 # for each family through step6_run.ps1, which says what each case must log. The camp save. World seconds of this game
 # (B's clock runs some 3 to 6 s behind):
-#   (about 14 to 17: B's Earthwake on the start spot, its survey_b.txt 11 s)
-#   17    R held 1 s and let go: the sword drawn (as step6_a.txt; without it a 2 s hold of Y made no Earthwake)
-#   20    Y held 2 s: an Earthwake on the camp save's start spot, unnoticed (as step6_a.txt: put among the enemies,
-#         both Links were struck before a cast burst)
+#   (no Earthwake before the put: R held 1 s throws the sword, and the Earthwake, the unarmed special attack, needs
+#   that empty hand; with the sword thrown at 17 s each later tap of Y began an unarmed Earthwake charge, "AS command
+#   is DotonCharge", and no swing, so no Link blow landed in any family (the strike check on 23f0dbf5, the audit's
+#   hands 5 at 17.8 s and its gear slot 0 "-" from 18.8 s). The Earthwake now comes after the swings, below)
 #   26    (TOTK_COOP_TEST_TRAVEL) put by the family's group, 4 to 15 m from the placement survey.ps1 names; B is put
 #         at its 21 s, a second or two before
 #   32    the inventory opened for 2.5 s: this game's first pause. Its world stands and it offers every enemy it
 #         runs, and B takes them. Before any blow (step6_a.txt says why)
 #   (about 53 to 56: B's first pause, its 50 s, 21 to 24 s after this one: this game takes back what B runs)
 #   (about 63 to 66: B walks in, its 60 s)
-#   66    Y tapped every 0.8 s for 18 s: blows at whatever stands in front, some 10 s after this game took B's enemies
+#   66    Y tapped every 0.8 s for 18 s, the sword still in its sheath: the first tap draws it and each swings (the hand
+#         plays' Y landed on owners and copies alike). Each tap 0.2 s after this Link is put beside the nearest of the
+#         family's enemies, facing it (TOTK_COOP_TEST_STRIKE, survey.ps1), some 10 s after this game took B's enemies
+#   85    R held 1 s and let go: the sword thrown; 87 Y held 2 s: an Earthwake, ending about 89, before the pause at
+#         90 (an enemy's blow can break it off: the survey then lists it, not asking it)
 #   90    the inventory opened again for 2.5 s: this game's second pause, after the fight; B takes what this game runs.
 #         In the survey's first run (on bf7ae5cb) this game's first pause held none of the place's enemies at eight
 #         places: B had claimed them, and this game offered none, or only enemies away from the place that B's world
@@ -28,8 +32,6 @@
 700 A 4
 880 A 4
 1080 A 4
-@17000 R 1000
-@20000 Y 2000
 @32000 PLUS 150
 @34500 PLUS 150
 @66000 Y 150
@@ -55,5 +57,7 @@
 @82000 Y 150
 @82800 Y 150
 @83600 Y 150
+@85000 R 1000
+@87000 Y 2000
 @90000 PLUS 150
 @92500 PLUS 150
