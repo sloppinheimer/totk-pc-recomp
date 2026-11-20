@@ -3327,6 +3327,63 @@ change; syntax-checked, not built or run. In a run:
   flags (+0x90), so a shield that does not burn shows whether it has a burnable element there and took the request. A
   runtime rebuild of both exes (the statement's new bytes), no hook-list change; syntax-checked, not built or run.
 
+### Element damage on copies, and the suppressions to convert (2026-11-20, the tester's rule)
+
+The tester's standing rule: when a copy does something its owner did not, the fix sends what happened in the owner's
+game so the copy shows it; a block stays only as a logged safety net beside the real sync.
+
+**Element damage in one game (written, not run).** A copy enemy's elements take no reaction of its own world (eset,
+S 5.4): its burning, freezing and shock are its owner's, given by the owner's statement. Two faults followed, and both
+are now sent instead of left:
+- **The double.** A copy burning or frozen as its owner's lost life in its own game, and that life went to the owner
+  as this player's blow while the owner's enemy took the same element's damage (the eighth survey's captain construct,
+  Lizalfos and Guard Bokoblin). The element sync now notes when a copy's element last burned, froze or carried a charge
+  or its condition said so (Thing.hot_frame), and a copy's life lost within a second of that with no blow of this
+  player's is not sent: "lost N life burning, frozen or charged as its owner's ... not sent" (coop_enemy_hit.c).
+- **This player's element lost.** A reaction of this world into a copy (a fire arrow's flame, a frost blade's cold, a
+  shock) was dropped at the copy's element, and the owner's game had only the hit's damage. It is now told to the
+  enemy's owner (ElmAsk, type 94, as a strike in eight slots, each five times over a second), who asks its own enemy's
+  element the same by the game's request (ask_do): "a reaction of this world into the copy ... told to player N as ask
+  K" and "player N's world reacted into its copy of X element E (ask K): asked here the same". So one game applies the
+  element and its damage, and the copy shows both by its owner's states. What it asks is read from the reaction's
+  source element (burning: ignite; frozen: freeze; charged: charge) [guess: a reaction carries its source's element].
+- **Not covered (a gap):** a reaction with no source actor found, a burning ground cell or warm air. This player's
+  fire on the ground under another game's enemy reaches that game as copied cells, and a copied cell's fire lights
+  nothing there (FN_CONTACT). Whether the owner's enemy then burns is not read; to read first.
+`TOTK_COOP_ELEM_ASK=0` leaves both out. A runtime rebuild of both exes (coop_elem.c, coop_enemy_hit.c, coop_enemy.c),
+no hook-list change; syntax-checked, not built or run. The test: a fire arrow at a copy; the hit ledger (check.py)
+balances with no "no blow" line, and both games' element lines show the burn starting in the owner's game.
+
+**Suppressions to convert** [read: coop_enemy*.c, coop_players.c, coop_contact.c, their comments and log lines].
+Each: what it blocks, the owner's truth, how that is sent, and whether the block is a net beside a sync or a gap.
+
+| Where | What it blocks on a copy or stand-in | The owner's truth, and how it is sent | Net or gap |
+| --- | --- | --- | --- |
+| `en_copy_hook` lift check | a lift of a copy body, a lift by a copy lifter | body: handed to the lifter's game (ENM_LIFT, above); lifter: its owner lifts, its states sent | net (converted) |
+| the switch (`is_off`, runner entries turned away) | the copy's own AI and physics calc | the owner's place, clips, actions, verbs and target by STATE and ACT | net (the design) |
+| `en_act_refuse` | a copy action's creates, drops, throws, removes, pick-ups, lifter throws, shots, sleeps, death requests, placementSetDead, Bool64 writes, noises | each is made in the owner's game and carried: EQUIP, the throw, shots and sleeps (coop_enemy_shot.c), DEATH, loot | net, but a noise is not sent: **gap** (the owner's enemy's noise is heard only in its game) |
+| `coop_enemy_act_deny.inc` (278 lines) | a copy action's node classes that act on the world | as above, by the owner's game | net; each class's carrier is not checked one by one: **to read** |
+| ragdoll start on a copy | the copy's own partial or full ragdoll | the owner's ragdoll as bones (coop_enemy_pose.c) | net |
+| brain verb and target reset of a held brain | a held copy's own verb and target changes at a take-over | the owner's verb and target (brain_hold) | net |
+| death switches (`d`) | a copy's own drops and death requests | DEATH, the drop by the owner's game | net |
+| step 5's left-out replays (`a`, `f`, `s`) for the layer's names | arm queue, keyed effects, shown byte made by the replay | the copy's own action makes them; the draw (`d`) is now the replay's (badf885b) | **gap to check**: a layer copy's arming and effects follow its own graph, which missed one-frame triggers for the draw |
+| held effect not made again (fx) | a stated held effect the copy's own node also started | the owner's statement; the copy's own node already shows it | net |
+| shot whose text points into its owner's memory | a copy's shot with a foreign text pointer | `texts_inline` sends the texts in the block | net |
+| equip: slots held otherwise, let go | a copy's held thing its owner does not hold | EQUIP and the gear follow | net |
+| kill counters of a copy | this game's count of a copy's death | the owner's game counts it; nothing tells this game's | **gap** (this player's kills of another game's enemy are not counted here) |
+| spawner auto placement not asked | this game's own spawn where another game's stands | the spawn sync's copy of the other's | net |
+| contact filter: stand-in contacts | blows on a stand-in counted here | the stand-in's owner's game counts them on its Link | net |
+| contact filter: another enemy, a followed device, another player's object on a copy | those contacts here | the game that runs the struck one (or the device, or that player) counts them and sends the hit | net |
+| hit: lost life with no blow (`k`, off) | sending a copy's life lost to its own world | the owner's | gap when on (the Aerocuda's carried barrel, not read); off by default |
+| hit: lost life while hot (new) | sending a copy's element damage | the owner's element damage, this player's element by ElmAsk | net (converted) |
+| element: eset (copies' and stand-ins' elements) | this world's reactions into a copy, a stand-in and what it holds | the owner's element states (THINGS, LINK); into a copy enemy they now go to its owner (ElmAsk) | net; **gap** for a stand-in: this world's fire on another player's stand-in does not reach that player's Link |
+| element: shown-only sources | a mirrored shot's, a stand-in's, a shown strike's reactions into this world | the source's owner's game makes them | net |
+| element: copied cells light nothing | a copied burning cell's fire here | the cell's game's fire | **gap**: what it does to an enemy that game does not run (above) |
+| stand-in held items take no reaction | this world's fire on a stand-in's items | the owner's items' elements (ElmLink, 8decf596) | net (converted) |
+| stand-in item life hold (off) | wear here | the owner's item, its break by the gear | off; read first whether the item is tied to this pouch |
+| stand-in re-make | an item the slot lost here | the gear follow | net, logged |
+| stand-in shock wave not shown | an owner's PlayerShockWave whose stand-in lacks what it needs | the owner's wave | **gap** where its line names what is lacking |
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

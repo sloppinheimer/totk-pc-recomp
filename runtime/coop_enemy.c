@@ -396,6 +396,14 @@ static struct {
 static uint64_t load_end_ns;
 static uint32_t n_out_full;
 
+// The player id of the game that runs the enemy this actor is a copy of, 0 when it is no copy here (coop_elem.c: a
+// reaction of this world into a copy is told to that game).
+int en_owner_id_of(uint64_t actor) {
+    EnCell *m = actor ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load(&m->state) != EM_COPY) return 0;
+    int16_t ei = atomic_load(&m->en);
+    return ei >= 0 && en_tab[ei].used ? en_peer_id(en_tab[ei].owner) : 0;
+}
 int en_peer_id(uint64_t inc) {
     for (int id = 1; inc && id <= COOP_MAX_PLAYERS; id++) if (peer[id].inc == inc) return id;
     return 0;

@@ -302,6 +302,21 @@ void en_hit_phase0(void) {
             uint64_t coop_contact_kept_ns(uint64_t copy), coop_contact_link_blow_ns(void);
             uint64_t kn = e->actor ? coop_contact_kept_ns(e->actor) : 0, lb = coop_contact_link_blow_ns();
             int kept = kn && now >= kn && now - kn < 2 * SEC, blow = lb && now >= lb && now - lb < 2 * SEC;
+            // A copy's life lost while it burned, froze or carried a charge (coop_elem_hot_recently: given by its
+            // owner's statement, as a copy's elements take no reaction here) with no blow of this player's: its
+            // owner's game takes that element's damage itself, and sent it counted twice (the eighth survey's captain
+            // construct, Lizalfos and Guard Bokoblin, each just after the element sync's "asks ... to ignite" or "to
+            // freeze"). This player's own fire, ice or shock reaches the owner as an element request instead
+            // (coop_elem.c react_forward). TOTK_COOP_ELEM_ASK=0 sends it as before.
+            int coop_elem_hot_recently(uint64_t actor);   // coop_elem.c
+            static int ask_on = -1;
+            if (ask_on < 0) { const char *v = cfg_get("TOTK_COOP_ELEM_ASK"); ask_on = !(v && *v == '0'); }
+            if (!kept && !blow && ask_on && e->actor && coop_elem_hot_recently(e->actor)) {
+                static _Atomic int said_hot;
+                if (atomic_fetch_add(&said_hot, 1) < 60)
+                    rt_log("coop: en: hit: the copy of %s %016llx lost %d life burning, frozen or charged as its owner's, with no blow of this player's: its owner's game takes that damage, not sent", e->name, (unsigned long long)e->id.a, d);
+                continue;
+            }
             if (!kept && !blow && en_test_skip('k')) {
                 static _Atomic int said_nk;
                 if (atomic_fetch_add(&said_nk, 1) < 60)

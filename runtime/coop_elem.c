@@ -71,7 +71,10 @@ static float rdf(uint64_t a) { float f = 0; coop_rd(a, &f, 4); return f; }
 static uint8_t rd8(uint64_t a) { uint8_t b = 0; coop_rd(a, &b, 1); return b; }
 
 // ---- messages (S 3) ----------------------------------------------------------------------------------------------
-enum { ELM_CELLS = 90, ELM_THINGS = 91, ELM_STRIKE = 92, ELM_LINK = 93 };
+enum { ELM_CELLS = 90, ELM_THINGS = 91, ELM_STRIKE = 92, ELM_LINK = 93, ELM_ASK = 94 };
+// A reaction of this world into a copy enemy's element (a fire arrow's flame, a frost blade's cold, a shock), told to
+// the enemy's owner, who asks its own enemy the same by the game's request (asks_phase0). 32 bytes; slot = serial % 8.
+typedef struct { uint64_t slot; uint32_t serial; uint8_t to, i, what, pad; uint64_t hash; uint64_t zero; } ElmAsk;
 // 24 bytes: this game's own Link; held: the first two elements of its weapon, bow and shield (EL_NONE: none)
 typedef struct { uint64_t zero; uint8_t n, el[7], ice, cond, held[3][2]; } ElmLink;
 typedef struct { uint64_t slot; uint32_t serial; float pos[3]; uint8_t level, sage, pad[2]; } ElmStrike;   // 28 bytes; slot = serial % 8
@@ -398,6 +401,7 @@ typedef struct {
     uint8_t cond, cond_wanted;    // an enemy's condition (burn 1, shock 2, wet 4, frozen 8) as read; as its owner states it
     uint32_t cond_asked, cond_ended;   // the frames its shock was last written, and last ended
     uint8_t ice, ice_wanted, ice_put;   // an enemy's ice look (0..255) as read; as its owner states it; whether this game wrote it
+    uint32_t hot_frame;           // the frame an element of it last burned, froze or carried a charge, or its condition said so
     float pos[3];
 } Thing;
 static Thing things[THING_N];
@@ -668,6 +672,12 @@ static int comp_hook(Cpu *c) {
         }
         t->n = (uint8_t)n, t->seen = frame, t->enemy = es != EM_FREE;
         memcpy(t->cur, cur, sizeof cur);
+        {   // (hot: an element burning, frozen or charged, or an enemy's condition burn, shock or frozen)
+            int hot = 0;
+            for (int i = 0; i < n; i++) hot |= cur[i] != EL_NONE && ((cur[i] & 7) == 1 || (cur[i] & 7) == 2 || (cur[i] & EL_ELEC));
+            if (es != EM_FREE) hot |= (cond_read(actor) & 0xb) != 0;
+            if (hot) t->hot_frame = frame ? frame : 1;
+        }
         coop_rd(actor + COOP_ACTOR_POS, t->pos, 12);
         // (wetness is stated but is no claim: rain in one game would make every wet thing there a copy elsewhere)
         for (int i = 0; i < n; i++) if ((cur[i] ^ t->rest[i]) & ~EL_WET) t->differs_frame = frame;
@@ -714,10 +724,130 @@ static int comp_hook(Cpu *c) {
     return 0;
 }
 
+// Element damage on copies, in one game (the tester's rule, 2026-11-20: send what happened, block only as a logged net).
+// A copy enemy's elements take no reaction of this world (eset, S 5.4): its burning, freezing and shock are its
+// owner's, given by the owner's statement, and what they cost in life the owner's game takes, so a copy's life lost
+// while hot is not sent as this player's blow (coop_elem_hot_recently, coop_enemy_hit.c). But a reaction of this
+// world into a copy is often this player's doing, a fire arrow's flame or a frost blade's cold, and dropped it was
+// lost: the owner's game had only the hit's damage. So it is told to the owner (ElmAsk), who asks its own enemy's
+// element the same by the game's own request, and the copy then shows it by the owner's statement: one game applies
+// the element and its damage. What it asks is read from the reaction's source: an element of the source burning
+// asks an ignite, frozen a freeze, charged a charge [guess: a reaction carries its source's element; its own kind
+// field is not read]. Not told: a source that is shown only (a mirrored shot, a stand-in or what it holds, a shown
+// strike's blast), a copy, or one with no actor found (a burning ground cell, warm air: what this player's fire on
+// the ground does to another game's enemy is the cells' sync's, and not read) [the gap is written in PLAN]. Each
+// (enemy, element, request) at most once in half a second. TOTK_COOP_ELEM_ASK=0 leaves it out.
+#define ASKS 8
+static struct { uint64_t hash; uint8_t to, i, what; uint32_t frame; } ask_out[16];
+static int ask_out_n;
+static struct { uint64_t hash; uint8_t i, what; uint32_t frame; } ask_recent[32];
+static void react_forward(Cpu *c) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_ELEM_ASK"); on = !(e && *e == '0'); }
+    if (!on) return;
+    int coop_standin_item(uint64_t actor), en_owner_id_of(uint64_t actor);
+    uint64_t to = coop_rd_ptr(c->x[0] + 0x60), tc = to ? coop_rd_ptr(to + 0x10) : 0, ta = tc ? coop_rd_ptr(tc + 0x18) : 0;
+    if (!ta || comp_of(ta) != tc || en_cell_state(ta) != EM_COPY) return;
+    uint64_t r = c->x[3], q = coop_rd_ptr(r) == MOD_MAIN_BASE + VT_OBJECT ? coop_rd_ptr(r + 0x60) : 0;
+    uint64_t o = q && coop_rd_ptr(q) == MOD_MAIN_BASE + VT_SOURCE ? coop_rd_ptr(q + 0x60) : 0, sc = o ? coop_rd_ptr(o + 0x10) : 0;
+    uint64_t sa = sc ? coop_rd_ptr(sc + 0x18) : 0;
+    if (!sa || comp_of(sa) != sc || shown_only(sa) || en_cell_state(sa) == EM_COPY) return;
+    uint64_t sels[EL_MAX], tels[EL_MAX];
+    uint8_t scur[EL_MAX], tcur[EL_MAX];
+    int sn = el_read(sc, sels, scur), what = 0, ti = -1, tn = el_read(tc, tels, tcur);
+    for (int k = 0; k < sn; k++) {
+        if (scur[k] == EL_NONE) continue;
+        if ((scur[k] & 7) == 2) what = (what & ~7) | ASK_IGNITE;
+        else if ((scur[k] & 7) == 1 && !(what & 7)) what |= ASK_FREEZE;
+        if (scur[k] & EL_ELEC) what |= ASK_CHARGE;
+    }
+    for (int k = 0; k < tn; k++) if (tels[k] == c->x[0]) ti = k;
+    int id = en_owner_id_of(ta);
+    uint64_t h = name_of(ta, 1);
+    if (!what || ti < 0 || !id || !h) return;
+    uint32_t frame = coop_sess_frame_no();
+    plat_mutex_lock(&lk);
+    int dup = 0;
+    for (int k = 0; k < 32 && !dup; k++) dup = ask_recent[k].hash == h && ask_recent[k].i == ti && ask_recent[k].what == what && frame - ask_recent[k].frame < 30;
+    if (!dup && ask_out_n < 16) {
+        int k = (int)(frame % 32);
+        for (int j = 0; j < 32; j++) if (frame - ask_recent[j].frame >= 30) { k = j; break; }
+        ask_recent[k].hash = h, ask_recent[k].i = (uint8_t)ti, ask_recent[k].what = (uint8_t)what, ask_recent[k].frame = frame;
+        ask_out[ask_out_n].hash = h, ask_out[ask_out_n].to = (uint8_t)id, ask_out[ask_out_n].i = (uint8_t)ti, ask_out[ask_out_n].what = (uint8_t)what, ask_out[ask_out_n++].frame = frame;
+    }
+    plat_mutex_unlock(&lk);
+}
+// Whether a copy's element burned, froze or was charged, or its condition said so, in the last second (coop_enemy_hit.c:
+// life it then lost with no blow of this player's is its owner's element damage, not sent).
+int coop_elem_hot_recently(uint64_t actor) {
+    if (!actor || !elem_on()) return 0;
+    uint32_t frame = coop_sess_frame_no();
+    int hot = 0;
+    plat_mutex_lock(&lk);
+    for (int i = 0; i < THING_N && !hot; i++) hot = things[i].actor == actor && things[i].hot_frame && frame - things[i].hot_frame < 60;
+    plat_mutex_unlock(&lk);
+    return hot;
+}
+// The asks sent (each five times over a second, in a slot of its own, as a strike) and those of the others taken: an
+// enemy this game runs, of that name, is asked so by the game's own request (ask_do).
+static void asks_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
+    static ElmAsk sent[ASKS];
+    static uint32_t sent_frame[ASKS], serial, played[COOP_MAX_PLAYERS + 1];
+    static int played_any[COOP_MAX_PLAYERS + 1];
+    int me = coop_net_id();
+    plat_mutex_lock(&lk);
+    for (int i = 0; i < ask_out_n; i++) {
+        ElmAsk *m = &sent[++serial % ASKS];
+        memset(m, 0, sizeof *m);
+        m->slot = serial % ASKS, m->serial = serial, m->to = ask_out[i].to, m->i = ask_out[i].i, m->what = ask_out[i].what, m->hash = ask_out[i].hash;
+        sent_frame[serial % ASKS] = frame ? frame : 1;
+        rt_log("coop: elem: a reaction of this world into the copy (hash %llx) element %d: told to player %d as ask %u (%s%s), at %llu ms", (unsigned long long)m->hash, m->i, m->to, serial,
+               (m->what & 7) == ASK_IGNITE ? "ignite" : (m->what & 7) == ASK_FREEZE ? "freeze" : "", m->what & ASK_CHARGE ? " charge" : "", (unsigned long long)(plat_now_ns() / 1000000));
+    }
+    ask_out_n = 0;
+    plat_mutex_unlock(&lk);
+    for (int i = 0; i < ASKS; i++)
+        if (sent_frame[i] && frame - sent_frame[i] < 30 && (frame - sent_frame[i]) % 6 == 0) coop_ctr_send(0, ELM_ASK, 0, &sent[i], sizeof sent[i]);
+    for (int p = 0; p < np; p++) {
+        int id = ids[p];
+        if (id < 1 || id > COOP_MAX_PLAYERS) continue;
+        for (int pass = 0; pass < ASKS; pass++) {
+            ElmAsk best = {0}, m;
+            uint64_t age = 0;
+            int have = 0;
+            for (int k = 0; k < ASKS; k++)
+                if (coop_ctr_latest(id, ELM_ASK, (uint64_t)k, &m, sizeof m, &age) == (int)sizeof m && age < 2000000000ull &&
+                    (!played_any[id] || (int32_t)(m.serial - played[id]) > 0) && (!have || (int32_t)(m.serial - best.serial) < 0)) best = m, have = 1;
+            if (!have) break;
+            played[id] = best.serial, played_any[id] = 1;
+            if (best.to != me || best.i >= EL_MAX) continue;
+            uint64_t comp = 0, actor = 0;
+            plat_mutex_lock(&lk);
+            for (int i = 0; i < THING_N && !comp; i++)
+                if (things[i].hash == best.hash && things[i].enemy && things[i].comp) comp = things[i].comp, actor = things[i].actor;
+            plat_mutex_unlock(&lk);
+            char nm[48];
+            if (!comp || comp_of(actor) != comp || en_cell_state(actor) != EM_OWNED) {
+                rt_log("coop: elem: player %d's ask %u of an enemy (hash %llx): not run here, nothing asked", id, best.serial, (unsigned long long)best.hash);
+                continue;
+            }
+            uint64_t els[EL_MAX];
+            uint8_t cur[EL_MAX];
+            int n = el_read(comp, els, cur);
+            if (best.i >= n) continue;
+            int what = ask_of(cur[best.i], (best.what & 7) == ASK_IGNITE ? 2 : (best.what & 7) == ASK_FREEZE ? 1 : (cur[best.i] & 7)) | (best.what & ASK_CHARGE);
+            if (best.what & ASK_CHARGE && cur[best.i] & EL_ELEC) what &= ~ASK_CHARGE;
+            rt_log("coop: elem: player %d's world reacted into its copy of %s element %d (ask %u): %s, at %llu ms", id, coop_actor_name(actor, nm, sizeof nm), best.i, best.serial,
+                   what ? "asked here the same" : "already so here", (unsigned long long)(plat_now_ns() / 1000000));
+            if (what) ask_do(c, comp, els[best.i], best.i, what);
+        }
+    }
+}
+
 int coop_elem_hook(Cpu *c, uint64_t off) {
     if (!elem_on()) return 0;
     if (off == FN_REACT) {
-        if (eset_has(c->x[0])) { atomic_fetch_add_explicit(&n_react_drop, 1, memory_order_relaxed); return 1; }
+        if (eset_has(c->x[0])) { atomic_fetch_add_explicit(&n_react_drop, 1, memory_order_relaxed); react_forward(c); return 1; }
         // A reaction FROM an actor that is shown only (a mirrored projectile, a shown strike's blast, an inert actor)
         // reaches nothing but this game's own Link: each game decides the hits on its own player, and what the real
         // one did to anything else is stated by its game. Asked per component at most once a frame.
@@ -1347,6 +1477,7 @@ void coop_elem_phase0(Cpu *c) {
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
         if (!here[id]) { if (cell_list[id]) cell_list[id]->n = 0; if (thing_list[id]) thing_list[id]->n = 0; }
     strikes_phase0(c, ids, np, frame);
+    asks_phase0(c, ids, np, frame);
     links_phase0(c, ids, np, frame);
     // The wanted cells: every list, the lower player id first; a place named twice is taken once.
     static Want w[CELLS_MAX * 2];
