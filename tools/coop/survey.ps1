@@ -8,6 +8,26 @@
 #   powershell -ExecutionPolicy Bypass -File tools\coop\survey.ps1 [-Family Lizalfos] [-Plan] [-Rejudge] [-Seconds 160] [-BDir build\v143b]
 # -Family runs that one family (its line in the summary is replaced); -Plan prints the list and the planned time and
 # runs nothing; -Rejudge runs no game and judges each family's kept records again (step6_run.ps1 -Rejudge).
+# Two pairs of games at once (the tester's decision, 2026-11-20: half the time):
+#   -Parallel: the families split in two by run time (each family's last run time, its records' took.txt, else the
+#    planned time; the longest first, each to the half with less), pair 1 on build\v143 and -BDir, relay port 41900, the
+#    top row of windows; pair 2 on build\v143c and build\v143d, port 41910, tag p2, the second row. Pair 2 starts once
+#    pair 1's two games are up and the PC has -NeedGB (32) GB free, of physical memory and of commit alike; short of it,
+#    pair 2's half runs after pair 1's, and the run says so. Each half writes its own summary (summary-pair1.txt,
+#    summary-pair2.txt) and its output (pair1-run.txt, pair2-run.txt) in -Records; the two are merged into -Records'
+#    summary.txt in the families' order at the end.
+#   -Pair 1|2 (or -Half): one half alone, as -Parallel would split them (start both at once, or use -Parallel).
+#   -Families a,b: those families only (with -Parallel: split between the two pairs).
+#   -Records build\survey-x: the records and the summary there instead of build\survey.
+#   -LoadCheck -Families a,b: whether two pairs at once load the PC: the families run three times into -Records' load\
+#    folder, one after another at the game's own graphics (full), one after another at the test run's lower graphics
+#    (low), and the two pairs at once at the lower graphics (parallel), each game with TOTK_TRACE=perf; then a table of
+#    each family's fps, frames over 33 ms, GPU time, memory commit, lag, stutter and phase in each round.
+# Every run's games use run_pair.ps1's lower test graphics (TOTK_OUTPUT_RES 1280x720, TOTK_RENDER_SCALE 50,
+# TOTK_SHADOW_RES 512); -FullQuality leaves all three to the game. -Perf sets TOTK_TRACE=perf in both games (the GPU
+# time per frame in their logs). Each summary line ends with "load: ...": each game's fps and frames over 33 ms (its
+# "coop: perf" lines), GPU time (its "perf: frame ... gpu avg" lines, with -Perf), peak memory commit (run_pair.ps1's
+# memory.txt), and the family's largest lag, stutter and phase p95 (check.txt).
 # The settings of the enemy sync are left at their defaults: no TOTK_COOP_EN_* is set (any in this shell is removed
 # first), so the Bokoblin line runs on the action layer and every other family on its replays. A family with "env"
 # runs with that setting in both games, and its verdict says so: the Lynel and the Zonau_Robot constructs with the
@@ -47,34 +67,159 @@
 # death shows in the run's "Link died" line. The Yiga place is in the Gerudo Highlands at 434 m, its temperature not
 # read. The selection scripts and their output are in the shared notes of the
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
-param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge)
+param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
+      [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
+      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
+# (-Families is the same variable as survey_places.ps1's $families, PowerShell's names having no case: kept apart first,
+# and the parameter has no type, as a [string] one would turn the table into one string)
+$asked = @($Families -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$Records = $Records.TrimEnd('\')
 
 # The places (each family's puts, names and settings) and the families left out: tools\coop\survey_places.ps1.
 . (Join-Path $PSScriptRoot 'survey_places.ps1')
 
 $overhead = 35   # (seconds a run takes beyond -Seconds: the reports and the copying; step6_run.ps1's "about 2.8 minutes" at 135)
-$todo = @($families | Where-Object { -not $Family -or $_.f -eq $Family })
+foreach ($n in $asked) { if (-not @($families | Where-Object { $_.f -eq $n }).Count) { throw "no family '$n' (the families: $(($families | ForEach-Object { $_.f }) -join ', '))" } }
+$todo = @($families | Where-Object { (-not $Family -or $_.f -eq $Family) -and (-not $asked.Count -or $asked -contains $_.f) })
 if (-not $todo) { throw "no family '$Family' (the families: $(($families | ForEach-Object { $_.f }) -join ', '))" }
 $each = if ($Rejudge) { 20 } else { $Seconds + $overhead }
+# (the two pairs' games: folders, relay port, window row, tag; run_pair.ps1 -ADir -BDir -Port -Row -Tag)
+$pairDirs = @{ 1 = @{ a = 'build\v143'; b = $BDir; port = 41900; row = 0; tag = '' }; 2 = @{ a = 'build\v143c'; b = 'build\v143d'; port = 41910; row = 1; tag = 'p2' } }
+$gfx = if ($FullQuality) { @('game', 'game', 'game') } else { @('1280x720', '50', '512') }
+# A family's last run time (its records' took.txt, in -Records or build\survey), else the planned time
+function TookOf($f) {
+    foreach ($d in @($Records, 'build\survey') | Select-Object -Unique) {
+        $t = Join-Path $root "$d\$f\took.txt"; $v = 0
+        if ((Test-Path $t) -and [int]::TryParse("$(Get-Content $t -TotalCount 1)".Trim(), [ref]$v) -and $v -gt 0) { return $v }
+    }
+    return $each
+}
+# The two halves by run time: the longest first, each to the half with less so far; each half in the families' order
+function SplitHalves($list) {
+    $h1 = @(); $h2 = @(); $s1 = 0; $s2 = 0
+    foreach ($x in @($list | Sort-Object { -(TookOf $_.f) })) {
+        if ($s1 -le $s2) { $h1 += $x; $s1 += TookOf $x.f } else { $h2 += $x; $s2 += TookOf $x.f }
+    }
+    $order = @($list | ForEach-Object { $_.f })
+    $h1 = @($h1 | Sort-Object { [array]::IndexOf($order, $_.f) }); $h2 = @($h2 | Sort-Object { [array]::IndexOf($order, $_.f) })
+    return @{ one = $h1; two = $h2; s1 = $s1; s2 = $s2 }
+}
+if ($Pair -and -not $asked.Count -and -not $Family) { $sp = SplitHalves $todo; $todo = @(if ($Pair -eq 1) { $sp.one } else { $sp.two }) }
+if ($Pair -and -not $pairDirs.ContainsKey($Pair)) { throw "-Pair is 1 or 2" }
 $total = $todo.Count * $each
 "Enemy survey: $($todo.Count) famil$(if ($todo.Count -eq 1) { 'y' } else { 'ies' }), about $([math]::Round($each / 60.0, 1)) minutes each, $([math]::Round($total / 60.0)) minutes in all$(if ($Rejudge) { ' (judging kept records, no game run)' })"
 foreach ($x in $todo) { "  $($x.f): $($x.place)$(if ($x.seen) { " [$($x.seen)]" })" }
 "Left out:"
 foreach ($l in $leftOut) { "  $l" }
-if ($Plan) { exit 0 }
+if ($Plan -and -not $Parallel) { exit 0 }
+
+$self = $PSCommandPath
+# One survey.ps1 of its own for a list of families (a half, or a round of the load check), started and not waited for
+function StartChild($pairNo, $list, $outRel, [switch]$Full, [switch]$Trace) {
+    $argl = "-ExecutionPolicy Bypass -File `"$self`" -Pair $pairNo -Families $(($list | ForEach-Object { $_.f }) -join ',') -Records `"$outRel`" -Seconds $Seconds -BDir `"$BDir`""
+    if ($Full) { $argl += ' -FullQuality' }
+    if ($Trace) { $argl += ' -Perf' }
+    if ($Rejudge) { $argl += ' -Rejudge' }
+    New-Item -ItemType Directory -Force (Join-Path $root $outRel) | Out-Null
+    Start-Process powershell -ArgumentList $argl -WorkingDirectory $root -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput (Join-Path $root "$outRel\pair$pairNo-run.txt") -RedirectStandardError (Join-Path $root "$outRel\pair$pairNo-err.txt")
+}
+# The two halves' summaries in one, in the families' order (the header from pair 1's, else pair 2's)
+function MergeSummaries($outRel) {
+    $lines = @(); $head = $null
+    foreach ($n in 1, 2) {
+        $f = Join-Path $root "$outRel\summary-pair$n.txt"
+        if (-not (Test-Path $f)) { continue }
+        foreach ($l in Get-Content $f) { if ($l -match '^#') { if (-not $head) { $head = $l -replace ': family \|', " (two pairs at once): family |" } } else { $lines += $l } }
+    }
+    $order = @($families | ForEach-Object { $_.f })
+    $lines = @($lines | Sort-Object { [array]::IndexOf($order, ($_ -split ' \| ')[0]) })
+    @($(if ($head) { $head }) + $lines) | Set-Content (Join-Path $root "$outRel\summary.txt")
+    $lines
+}
+# This pair's two games, when both are up (by their folders, as run_pair.ps1 stops them)
+function PairGames($pairNo) {
+    $d = $pairDirs[$pairNo]
+    $dirs = @((Join-Path $root $d.a), (Join-Path $root $d.b))
+    @(Get-Process totk -ErrorAction SilentlyContinue | Where-Object { $p = $_.Path; $p -and @($dirs | Where-Object { $p.StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }).Count })
+}
+function FreeGB() {
+    $os = Get-CimInstance Win32_OperatingSystem
+    @{ phys = [double]$os.FreePhysicalMemory * 1KB / 1GB; commit = [double]$os.FreeVirtualMemory * 1KB / 1GB }
+}
+# Both halves at once: pair 2 once pair 1's games are up and there is memory for two more, else after pair 1
+function RunHalves($list, $outRel, [switch]$Full, [switch]$Trace) {
+    $sp = SplitHalves $list
+    "two pairs: pair 1 $(($sp.one | ForEach-Object { $_.f }) -join ', ') (about $([math]::Round($sp.s1 / 60.0)) min); pair 2 $(($sp.two | ForEach-Object { $_.f }) -join ', ') (about $([math]::Round($sp.s2 / 60.0)) min)"
+    foreach ($n in 1, 2) { Remove-Item (Join-Path $root "$outRel\summary-pair$n.txt") -ErrorAction SilentlyContinue }
+    $kids = @()
+    if ($sp.one.Count) { $kids += StartChild 1 $sp.one $outRel -Full:$Full -Trace:$Trace }
+    if ($sp.two.Count) {
+        $late = $false
+        if ($sp.one.Count -and -not $Rejudge) {
+            # (pair 1's two games up, then 60 s for their worlds to load and their commit to grow; 4 minutes at most)
+            $t0 = Get-Date
+            while (((Get-Date) - $t0).TotalSeconds -lt 240 -and (PairGames 1).Count -lt 2 -and -not $kids[0].HasExited) { Start-Sleep 5 }
+            if (-not $kids[0].HasExited) { Start-Sleep 60 }
+            $fr = FreeGB
+            $commits = @(PairGames 1 | ForEach-Object { '{0:N1}' -f ($_.PrivateMemorySize64 / 1GB) }) -join ' and '
+            "memory before pair 2: $('{0:N1}' -f $fr.phys) GB physical and $('{0:N1}' -f $fr.commit) GB of commit free; pair 1's games commit $(if ($commits) { "$commits GB" } else { 'nothing (not up)' }); $NeedGB GB asked"
+            if ($fr.phys -lt $NeedGB -or $fr.commit -lt $NeedGB) {
+                $late = $true
+                "free memory short: one pair at a time, pair 2's half after pair 1's"
+                $kids[0].WaitForExit()
+            }
+        }
+        $kids += StartChild 2 $sp.two $outRel -Full:$Full -Trace:$Trace
+        if ($late) { "pair 2 started after pair 1 (memory)" }
+    }
+    foreach ($k in $kids) { $k.WaitForExit() }
+    foreach ($n in 1, 2) { $e = Join-Path $root "$outRel\pair$n-err.txt"; if ((Test-Path $e) -and (Get-Item $e).Length) { "pair $n wrote to stderr: $outRel\pair$n-err.txt" } }
+    $merged = MergeSummaries $outRel
+    $merged | ForEach-Object { "  $_" }
+    "Summary: $outRel\summary.txt (the halves' output: $outRel\pair1-run.txt, pair2-run.txt)"
+}
+if ($Parallel -and -not $LoadCheck) {
+    if ($Plan) { $sp = SplitHalves $todo; "two pairs: pair 1 $(($sp.one | ForEach-Object { $_.f }) -join ', ') (about $([math]::Round($sp.s1 / 60.0)) min); pair 2 $(($sp.two | ForEach-Object { $_.f }) -join ', ') (about $([math]::Round($sp.s2 / 60.0)) min)"; exit 0 }
+    RunHalves $todo $Records -Full:$FullQuality -Trace:$Perf
+    exit 0
+}
+if ($LoadCheck) {
+    if ($todo.Count -lt 2) { throw "-LoadCheck runs two families or more (-Families a,b)" }
+    $base = "$Records\load"
+    foreach ($round in @(@{n = 'full'; full = $true}, @{n = 'low'; full = $false})) {
+        "load check, round '$($round.n)': $(($todo | ForEach-Object { $_.f }) -join ', ') one after another$(if ($round.full) { ', the game''s own graphics' } else { ', the lower test graphics' })"
+        $k = StartChild 1 $todo "$base\$($round.n)" -Full:$round.full -Trace
+        $k.WaitForExit()
+        Copy-Item (Join-Path $root "$base\$($round.n)\summary-pair1.txt") (Join-Path $root "$base\$($round.n)\summary.txt") -ErrorAction SilentlyContinue
+    }
+    "load check, round 'parallel': two pairs at once, the lower test graphics"
+    RunHalves $todo "$base\parallel" -Trace
+    "load check: each family's load line by round"
+    foreach ($x in $todo) {
+        "  $($x.f)"
+        foreach ($r in 'full', 'low', 'parallel') {
+            $f = Join-Path $root "$base\$r\summary.txt"
+            $l = if (Test-Path $f) { @(Get-Content $f | Where-Object { $_ -like "$($x.f) | *" }) | Select-Object -First 1 } else { $null }
+            "    ${r}: $(if ($l -and $l -match '\| (load: .*)$') { $Matches[1] } elseif ($l) { '(no load line)' } else { '(no run)' })"
+        }
+    }
+    exit 0
+}
 
 # (the sync's defaults: no TOTK_COOP_EN_* reaches the games from this shell)
 Get-ChildItem Env: | Where-Object { $_.Name -like 'TOTK_COOP_EN_*' } | ForEach-Object { "  removed $($_.Name) from this shell (the survey runs at the defaults)"; Remove-Item "Env:$($_.Name)" }
 
-$outDir = Join-Path $root 'build\survey'
+$outDir = Join-Path $root $Records
 New-Item -ItemType Directory -Force $outDir | Out-Null
-$summary = Join-Path $outDir 'summary.txt'
+$summary = Join-Path $outDir $(if ($Pair) { "summary-pair$Pair.txt" } else { 'summary.txt' })   # (a half's own: -Parallel merges them)
+$pd = $pairDirs[$(if ($Pair) { $Pair } else { 1 })]
 $head = "# enemy survey on $(git -C $root rev-parse --short HEAD 2>$null), started $(Get-Date -Format 'yyyy-MM-dd HH:mm'): family | place | verdict | counted findings by kind | other families' findings | refused | FATAL"
 # (a full run starts the summary again; -Family replaces its own line in it)
-$kept = if ($Family -and (Test-Path $summary)) { @(Get-Content $summary | Where-Object { $_ -notmatch "^$([regex]::Escape($Family)) \| " }) } else { @($head) }
+$kept = if ($Family -and -not $Pair -and (Test-Path $summary)) { @(Get-Content $summary | Where-Object { $_ -notmatch "^$([regex]::Escape($Family)) \| " }) } else { @($head) }
 Set-Content $summary $kept
 
 # The kind of one counted finding line of step6_run.ps1's output ("checker findings on the layer's names (counted)")
@@ -97,16 +242,19 @@ $line6 = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark,
 $i = 0
 foreach ($x in $todo) {
     $i++
-    $rel = "build\survey\$($x.f)"
-    "[$i/$($todo.Count)] $($x.f) at $($x.place) ($(Get-Date -Format 'HH:mm'))"
-    $out = @(); $rc = -1
+    $rel = "$Records\$($x.f)"
+    "[$i/$($todo.Count)] $($x.f) at $($x.place) ($(Get-Date -Format 'HH:mm'))$(if ($Pair) { ", pair $Pair" })"
+    $out = @(); $rc = -1; $t0 = Get-Date
     try {
         $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $x.a, '-PutB', $x.b, '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', 'tools\coop\survey_a.txt', '-ScriptB', 'tools\coop\survey_b.txt',
                    '-ShotsA', 'w5-125:1,w13-24:0.25,w31-36:0.25,w89-94:0.25', '-ShotsB', 'w5-125:1,w7-15:0.25,w49-58:0.25,w113-118:0.25',
-                   '-Seconds', "$Seconds", '-BDir', $BDir)
+                   '-Seconds', "$Seconds", '-BDir', $pd.b, '-ADir', $pd.a, '-Port', "$($pd.port)", '-Row', "$($pd.row)",
+                   '-OutputRes', $gfx[0], '-RenderScale', $gfx[1], '-ShadowRes', $gfx[2])
+        if ($pd.tag) { $args6 += @('-Tag', $pd.tag) }
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
-        if ($x.env) { $args6 += @('-GameEnv', $x.env) }
+        $genv = @(@($x.env, $(if ($Perf) { 'TOTK_TRACE=perf' })) | Where-Object { $_ }) -join ';'   # (-Perf: the GPU time per frame in each log)
+        if ($genv) { $args6 += @('-GameEnv', $genv) }
         # (each Link put before each of its scripted swings beside the nearest of the family's enemies, facing it:
         # TOTK_COOP_TEST_STRIKE, coop_notices.c strike_test; 0.2 s before survey_a.txt's taps from 66 s and
         # survey_b.txt's from 62 s, one every 0.8 s)
@@ -123,6 +271,7 @@ foreach ($x in $todo) {
     } catch { $out += "survey: the run stopped: $($_.Exception.Message)" }
     New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
     $out | Set-Content (Join-Path $root "$rel\run.txt")
+    if (-not $Rejudge) { "$([int]((Get-Date) - $t0).TotalSeconds)" | Set-Content (Join-Path $root "$rel\took.txt") }   # (its run time, for the next split)
 
     # (the verdict, from step6_run.ps1's lines: a fault of the sync is a FAIL; a run that did not exercise the family
     # is NOT JUDGED with its reason)
@@ -254,8 +403,32 @@ foreach ($x in $todo) {
                else { "NOT JUDGED ($last; nothing of the family's named)" }
     if ($x.env) { $notes += "run with $($x.env)" }
     if ($notes) { $verdict += " [$(($notes | Select-Object -Unique) -join '; ')]" }
-    $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote"
+    # (the load: each game's fps and frames over 33 ms, GPU time and peak commit; the family's largest lag, stutter, phase)
+    $load = @()
+    foreach ($g in 'A', 'B') {
+        $lg = Join-Path $root "$rel\$g\totk.log"
+        $ms = @(); $over = 0; $gpu = @()
+        if (Test-Path $lg) {
+            foreach ($m in Select-String -Path $lg -Pattern 'coop: perf: \d+ frames in 10 s: mean ([0-9.]+) ms, longest \d+ ms, (\d+) over 33 ms') { $ms += [double]$m.Matches[0].Groups[1].Value; $over += [int]$m.Matches[0].Groups[2].Value }
+            foreach ($m in Select-String -Path $lg -Pattern 'perf: frame \d+: gpu avg ([0-9.]+) ms') { $gpu += [double]$m.Matches[0].Groups[1].Value }
+        }
+        $fps = if ($ms.Count) { '{0:N1}' -f (1000.0 / (($ms | Measure-Object -Average).Average)) } else { '?' }
+        $gt = if ($gpu.Count) { '{0:N2} ms' -f ($gpu | Measure-Object -Average).Average } else { '?' }
+        $mf = Join-Path $root "$rel\$g\memory.txt"
+        $cm = if ((Test-Path $mf) -and ("$(Get-Content $mf -TotalCount 1)" -match 'peak commit ([0-9.]+) GB')) { "$($Matches[1]) GB" } else { '?' }
+        $load += "$g fps $fps ($over over 33 ms), gpu $gt, commit $cm"
+    }
+    $lagMax = $null; $stMax = $null; $phMax = $null; $ours = $false
+    foreach ($l in $checkTxt) {
+        if ($l -match '^  (Enemy_\S+) p[0-9a-f]+ \(run by [AB]\): lag (\d+) ms, .*stutter ([0-9.]+)x') {
+            $n = $Matches[1]; $ours = @($prefixes | Where-Object { $_ -and $n.StartsWith($_) }).Count -gt 0
+            if ($ours) { if ($null -eq $lagMax -or [int]$Matches[2] -gt $lagMax) { $lagMax = [int]$Matches[2] }; if ($null -eq $stMax -or [double]$Matches[3] -gt $stMax) { $stMax = [double]$Matches[3] } }
+        } elseif ($ours -and $l -match 'phase p95 ([0-9.]+) s') { if ($null -eq $phMax -or [double]$Matches[1] -gt $phMax) { $phMax = [double]$Matches[1] }; $ours = $false }
+        elseif ($l -match '^  \S') { $ours = $false }
+    }
+    $load += "lag max $(if ($null -ne $lagMax) { "$lagMax ms" } else { '?' }), stutter max $(if ($null -ne $stMax) { "$($stMax)x" } else { '?' }), phase p95 max $(if ($null -ne $phMax) { "$phMax s" } else { '?' })"
+    $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
     Add-Content $summary $line
     "  $line"
 }
-"Summary: build\survey\summary.txt"
+"Summary: $($summary.Substring($root.Length + 1))"

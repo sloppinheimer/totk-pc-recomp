@@ -2424,6 +2424,16 @@ changed (below); not run again.
   3), and all 68 kept records of the first to eighth runs read no Link blow landed in either game.
 - **Needs a rebuild of both exes** for the strike setting (`coop_notices.c`, `coop_enemy_copy.c`; no hook-list change),
   syntax-checked, not built or run; the survey's runs need it. check.py and the harness need none.
+- **Two pairs at once** (the tester's decision, 2026-11-20): `survey.ps1 -Parallel` splits the families by their last
+  run time (`took.txt`) between pair 1 (`build143`, `build143b`, port 41900) and pair 2 (`build143c`,
+  `build143d`, port 41910, tag p2), starts pair 2 once pair 1's games are up and 32 GB are free (physical and
+  commit; else after pair 1, said so), and merges the halves' `summary-pair1.txt` and `summary-pair2.txt` into
+  `summary.txt`. `-Pair 1|2` runs one half. Every survey run's games use lower test graphics (`run_pair.ps1`:
+  1280x720, render scale 50, shadow map 512; `-FullQuality` the game's own; the frame limit untouched), and each line
+  ends with "load: ..." (fps, frames over 33 ms, GPU time with `-Perf`, peak commit, the family's largest lag,
+  stutter and phase). `-LoadCheck -Families a,b` runs the families one after another at full and at low graphics and
+  then in two pairs at low, with TOTK_TRACE=perf, and prints each family's load line per round, before the split is
+  trusted. Not run yet.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
