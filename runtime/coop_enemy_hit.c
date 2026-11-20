@@ -165,8 +165,35 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
     // life in the calc after the damage step that found it (two-game run: the life did not change inside the step).
     int32_t hp = m->show_hp, cur = en_hp_of(actor);
     if (m->hp_written > 0 && cur >= 0 && cur < m->hp_written) {
-        atomic_fetch_add(&m->hit_dmg, m->hp_written - cur);
-        m->hit_hp = cur, m->hit_ns = en_now();
+        // Not life of this game's player's when the copy burned, froze or was charged as its owner's (the element sync
+        // gives a copy its owner's element state) and no blow of this player's on it came in the 2 s before: the game's own
+        // element tick took it, while the owner's enemy, burning too, takes the same in its own game. In the
+        // thirteenth survey's Bokoblin run B owned a Moriblin_Junior that burned, its life 62, 52, 42, 32, 22, 12 at 10
+        // a tick, and A's copy, burning by B's statement, took the same ticks of its own; held at its own lower life for
+        // 1.5 s after each as if this player had struck it, it read 10 below its owner at each tick, check.py's "life"
+        // (A 42 B 52) [read: both records and logs]. Such a loss is neither counted nor held: the copy's life is its
+        // owner's again in this same frame, by the write below. (The game's tick still takes it for that one frame: what
+        // applies element damage, L+0x1230 and the condition bits L+0x1780, is not read, so it is not stopped there.)
+        // TOTK_COOP_EN_HOT_SEND=1 counts it as before.
+        uint64_t coop_contact_kept_ns(uint64_t copy), coop_contact_link_blow_ns(void);
+        int coop_elem_hot_recently(uint64_t actor);   // coop_elem.c
+        static int hot_send = -1;
+        if (hot_send < 0) { const char *v = cfg_get("TOTK_COOP_EN_HOT_SEND"); hot_send = v && *v == '1'; }
+        // (for a hot copy only a contact kept on this copy is this player's: this Link's blow on anything, which counts
+        // for an enemy's part such as a weak point, is near every burn tick in a fight)
+        uint64_t now = en_now(), kn = coop_contact_kept_ns(actor);
+        (void)coop_contact_link_blow_ns;
+        int mine = kn && now >= kn && now - kn < 2 * SEC;
+        if (!mine && !hot_send && coop_elem_hot_recently(actor)) {
+            static _Atomic int said_own;
+            int16_t ei = atomic_load(&m->en);
+            if (atomic_fetch_add(&said_own, 1) < 60)
+                rt_log("coop: en: hit: the copy of %s %016llx lost %d life burning, frozen or charged as its owner's, with no blow of this player's: its own world's tick, put back to its owner's %d",
+                       ei >= 0 ? en_tab[ei].name : "?", ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, m->hp_written - cur, hp);
+        } else {
+            atomic_fetch_add(&m->hit_dmg, m->hp_written - cur);
+            m->hit_hp = cur, m->hit_ns = now;
+        }
     }
     if (en_now() - m->hit_ns < 3 * SEC / 2 && m->hit_hp < hp) hp = m->hit_hp;
     if (hp >= 0 && !en_test_skip('h')) hp_write(actor, hp), m->hp_written = hp;

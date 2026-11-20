@@ -3511,6 +3511,31 @@ Whether the Ultrahand glue effect between parts shows the same in both games is 
 
 ### Weak points and riding a Lynel (2026-11-20, from the moves reader's notes)
 
+**Survey 13's "life" findings (2026-11-20, on b08183e1) [read: the Bokoblin, Moriblin and Zombie records and logs,
+copied].**
+- **Bokoblin's three and Moriblin's one: a burning copy's own world's tick.** B owned a Moriblin_Junior that burned
+  (both games asked "ignite" as it changed hands at 16318.6): B's life 62, 52, 42, 32, 22, 12, 10 a tick, so the owner
+  burns and takes its element damage itself and none is lost. A's copy, burning by B's statement, took the same ticks
+  of its own game; the hit sync held a copy at its own lowered life for 1.5 s after any loss, as for this player's
+  blow, so A read 10 below B at each tick (A 42 B 52). The ledger's "50 life its copies lost while hot ... not sent" was
+  that, and so were the Bokoblin Juniors' 3 and the Moriblin_Middle's 30. **Fixed (coop_enemy_hit.c en_hit_precalc):**
+  such a loss (the copy hot as its owner's, no contact of this player's kept on it in the 2 s before) is neither counted
+  nor held, and the copy's life is its owner's again in the same frame. Only a contact kept on that copy counts as this
+  player's when it is hot (this Link's blow on anything, which counts for a weak point, is near every tick in a fight).
+  The game's tick still takes the life for that one frame: what applies element damage (L+0x1230, the condition bits
+  L+0x1780) is not read, so it is not stopped there. `TOTK_COOP_EN_HOT_SEND=1` counts it as before. A runtime rebuild,
+  no hook-list change; syntax-checked, not built or run. A run shows "... its own world's tick, put back to its
+  owner's N" lines and no "life" finding for a burning copy.
+- **Zombie (A 57 B 56, then A 54 B 55): a hit across a take-over.** The ledger balances (8 sent, 8 taken). B's blow came
+  as the Zombie passed to A (17485), and A took it about 1.2 s after B sent it, while B's copy showed it at once by the
+  hold; a second later A was ahead by its own player's hits, not yet on B's copy. Not lost; left.
+- **Moriblin's copy ragdoll (B 2, its owner none, 16690): a hand-over seam.** B owned the Moriblin_Middle, offered it to
+  A at 16689.75, and in that moment applied a hit of A's player with its flinch, a partial ragdoll (state 2); it became
+  a copy 50 ms later still in it ("became a copy ... ragdoll state 2"). The switch ends a copy's own full ragdoll and
+  get-up (rag_end), not a partial one, which its own update ends in about 0.5 s. A, the new owner, flinched at its own
+  application of B's hit at 16690.48. Not fixed: whether writing state 0 ends a partial ragdoll safely is not read;
+  the follow-up is to pass a hit that comes between an offer and its claim to the taker instead of applying it.
+
 **Weak points: blows whole (written, not run)** [research enemy/gaps/R40-hit-entry-inject.md, R41-weak-points.md].
 - What was lost [read: coop_enemy_hit.c MHit; moves/INDEX.md C2]: a blow of the player whose game shows a copy reached
   the owner as the life the copy lost, written into the life word; the owner's damage calculator and reaction selector
