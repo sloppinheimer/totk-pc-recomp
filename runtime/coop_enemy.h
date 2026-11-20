@@ -65,6 +65,7 @@ typedef struct {
     uint32_t node_due[EN_SLOT_N];     // until this frame a slot's clip nodes are put at its clock after a play at a written clock (nodes_follow)
     uint8_t node_said;                // node moves of this copy logged (nodes_follow)
     _Atomic uint64_t lift_ask_ns;     // (a copy) when a lifter of this game last asked to lift it: its owner is asked for it (own_pass)
+    _Atomic uint64_t blow_ns;         // (a copy) when this game's player's blow on it was last sent whole (coop_enemy_hit.c)
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint32_t was_cmd[EN_SLOT_N]; float was_clk[EN_SLOT_N];   // (a copy) the owner's command and current clock slots_apply last took per slot: a clock that falls under the same command is a new play of it
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
@@ -227,6 +228,8 @@ void en_rot_of_quat(const float q[4], float r[9]);
 // Message types (60 to 89, through coop_msg.c), the horse and animal sync's (coop_mount.c) among them. Free: 81, 85.
 // ENM_LIFT (73): a lifter of the sender's game would lift this game's enemy; it is offered to the sender (own_pass).
 #define ENM_LIFT 73
+// ENM_BLOW (81): a blow of the sender's player on its copy of this game's enemy, whole (coop_enemy_hit.c, "Blows whole").
+#define ENM_BLOW 81
 enum {
     ENM_STATE = 60, ENM_ARM = 61, ENM_DECL = 62, ENM_PLAY = 63, ENM_SHS = 64, ENM_HIT = 65, ENM_ACT = 66,
     ENM_OUTCOME = 67, ENM_DEATH = 68, ENM_DEATH_END = 69, ENM_MOUNT = 70, ENM_TOMBS = 71, ENM_CLAIM = 72,

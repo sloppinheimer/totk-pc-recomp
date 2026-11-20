@@ -191,8 +191,9 @@ static void contacts_filter(uint64_t dc) {
                     continue;
                 }
                 if (victim_copy) {   // (what a copy keeps: this game's Link's blows and its world's own things; 40 lines)
-                    void coop_contact_kept_note(uint64_t copy);
+                    void coop_contact_kept_note(uint64_t copy), coop_blow_out(uint64_t copy, uint64_t entry);
                     coop_contact_kept_note(a);
+                    if (ct_is_link(by) == 1) coop_blow_out(a, e);   // (this Link's blow: to its owner whole, coop_enemy_hit.c)
                     static _Atomic int said_k;
                     char an[48], bn[48], wn[48];
                     if (atomic_fetch_add(&said_k, 1) < 40) rt_log("coop: contact on the copy of %s kept: attacker %s (%s), striking object %s", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-",
@@ -226,6 +227,8 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 }
 void coop_hit_update(Cpu *c) {
     void coop_check_hits(uint64_t dc);   // coop_check.c: the mismatch checker's record, before any is taken out
+    void coop_blow_add(Cpu *c, uint64_t dc);   // coop_enemy_hit.c: another player's blows on this game's enemy, whole
     coop_check_hits(c->x[0]);
     contacts_filter(c->x[0]);
+    coop_blow_add(c, c->x[0]);   // (after the filter, which takes a stand-in's contacts out)
 }

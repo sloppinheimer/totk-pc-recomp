@@ -1311,6 +1311,9 @@ def main():
 HIT_SENT = re.compile(r'coop: en: hit: this player took (\d+) life from the copy of (\S+) ([0-9a-f]{16}) \(hit \d+\): sent to its owner(?: \((.*)\))?$')
 HIT_TAKEN = re.compile(r"coop: en: hit: another player's hits take (\d+) life from (\S+) ([0-9a-f]{16}): (-?\d+) -> (-?\d+)")
 HIT_DYING = re.compile(r'coop: en: own: (\S+) ([0-9a-f]{16})/\d+ epoch \d+ (?:dying|dead) ')
+HIT_WHOLE = re.compile(r"coop: en: hit: this player's blow on the copy of (\S+) ([0-9a-f]{16}) \(blow (\d+)\): .*sent whole")
+HIT_ADDED = re.compile(r"coop: en: hit: player (\d+)'s blow (\d+) added to ")
+HIT_TOOK = re.compile(r"coop: en: hit: player (\d+)'s blow (\d+) took (\d+) life from (\S+) ([0-9a-f]{16})")
 HIT_HOT = re.compile(r'coop: en: hit: the copy of (\S+) ([0-9a-f]{16}) lost (\d+) life burning, frozen or charged as its owner\'s')
 
 
@@ -1328,6 +1331,9 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
     survey's follow-ups). The flinch, ragdoll and death of the copy after the hit are the per-second checks above
     ("ragdoll", "dead", "anim")."""
     sent, taken, dbl, died, hot = defaultdict(int), defaultdict(int), defaultdict(int), set(), defaultdict(int)
+    # (a blow sent whole, coop_enemy_hit.c "Blows whole": the striker's line names the enemy and the blow's number, the
+    # owner's lines the number when it is added and the life it took)
+    whole, added, took = defaultdict(set), set(), defaultdict(int)
     nm = {}
     for d in args:
         for line in log_lines(d):
@@ -1349,12 +1355,33 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
             # (a copy's life lost while hot, as its owner's, not sent: coop_enemy_hit.c leaves it to the owner's own
             # element damage. Listed against what the owner took, which this ledger cannot split by cause: a blast or a
             # fire with no kept contact on a burning copy is withheld too, the `k` question narrowed, not closed)
+            m = HIT_WHOLE.search(line)
+            if m:
+                whole[m.group(2)].add(int(m.group(3))); nm[m.group(2)] = m.group(1)
+                continue
+            m = HIT_ADDED.search(line)
+            if m:
+                added.add(int(m.group(2)))
+                continue
+            m = HIT_TOOK.search(line)
+            if m:
+                took[m.group(5)] += int(m.group(3)); nm[m.group(5)] = m.group(4)
+                continue
             m = HIT_HOT.search(line)
             if m:
                 hot[m.group(2)] += int(m.group(3)); nm[m.group(2)] = m.group(1)
     print('Hits of a Link on the other game\'s enemies (the life a copy lost, sent to its owner, against what its owners took):')
     if not sent:
         print('  none sent')
+    for k in sorted(whole):
+        lost_b = sorted(b for b in whole[k] if b not in added)
+        note = ''
+        if lost_b and k in died:
+            note = f'; {len(lost_b)} never added, the enemy having died (not judged)'
+        elif lost_b:
+            fail.append(f'{nm[k]} {k}: {len(lost_b)} of the {len(whole[k])} blows sent whole were never added to it by its owner (a lost hit)')
+            note = f'; {len(lost_b)} LOST (blows {lost_b[:6]})'
+        print(f'  {nm[k]} {k}: {len(whole[k])} blows sent whole, {len(whole[k]) - len(lost_b)} added, {took.get(k, 0)} life taken by its owner{note}')
     for k in sorted(hot):
         print(f"  {nm[k]} {k}: {hot[k]} life its copies lost while hot as their owner's, not sent (its owner's element damage); its owners took {taken.get(k, 0)} of players' hits")
     for k in sorted(sent):

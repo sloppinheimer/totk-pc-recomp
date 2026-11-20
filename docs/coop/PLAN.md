@@ -3511,6 +3511,44 @@ Whether the Ultrahand glue effect between parts shows the same in both games is 
 
 ### Weak points and riding a Lynel (2026-11-20, from the moves reader's notes)
 
+**Weak points: blows whole (written, not run)** [research enemy/gaps/R40-hit-entry-inject.md, R41-weak-points.md].
+- What was lost [read: coop_enemy_hit.c MHit; moves/INDEX.md C2]: a blow of the player whose game shows a copy reached
+  the owner as the life the copy lost, written into the life word; the owner's damage calculator and reaction selector
+  never saw it, so no weak-point, critical, stealth or type-and-intensity reaction (the Hinox's fall on its eye, the
+  Lynel's stagger, a Lizalfos's head-shot smash) happened in the owner's game. No record shows it [seen: none landed].
+- Where a weak point lives [read, R41]: the Hinox's eye, the Lynel's and a Lizalfos's head are entries of the enemy's
+  own head-shot list (bones Eyeball, Head); the struck enemy decides: main+0x1cd263c masks the blow's attribute bits
+  11 to 13 and main+0x1cd0514 sets bit 11 again from the hit's place and direction against those bones, and
+  main+0x1cd20f0 multiplies the damage on it. (So facts/enemies.md 7.4 and 7.5 are corrected: bit 11 is the victim's
+  verdict, and there is a head-shot multiplier.) The reactions: the Hinox interruptweakpointhit (interruptsmash with
+  element 8), the Lizalfos interruptsmash, the Lynel interruptweakpointhit. The Talus's ore is an actor of its own,
+  Enemy_Golem_WeakPoint on bone Point_A, whose hit list the Talus's damage step pulls in; what marks that hit is open.
+- **Written:** this Link's contact kept on a copy is sent to the owner whole with the copy's pose (ENM_BLOW, type 81),
+  and the owner adds it to its own enemy's hit list in its next hit update, after the contact filter: the plain fields
+  as sent, the hit's place and direction moved into the owner's enemy's frame, both handles the striker's stand-in by
+  the game's link assign (main+0x1b0614), the body the owner's enemy's main body, a fresh id, guard class 0, the
+  stealth id for a stealth blow; only in a free slot, and a damage entry not behind a native one of the same frame;
+  released a frame on if the game left it. The striker then does not send that blow's life as a number. The owner's own
+  calculator decides the weak point, the damage and the reaction, and the copy shows them by its owner's states
+  [read for the fields and the game's add and release; that +0x40 is a place and +0x4c a direction, the link layout
+  (vtable from main+0x395d8c8, the reference, its id, hold 1) and the recipe as a whole are guesses].
+- The old whole-contact route (9aeb444e, removed in 6284b032) launched the struck enemy into the sky; its cause is
+  still open (R40 section 5). Its first suspect, the body pointer built from the striker's heap offset, is gone (the
+  owner's main body here); the second, the stand-in's own place and velocity steering the knock-back, remains. R40
+  section 6 gives the log that settles it. `TOTK_COOP_EN_BLOW=0` sends the life number as before.
+- Not covered: the Talus's ore (its blow is kept as before: the ore's hit list in the owner's game would have to be
+  named by its index in the Talus's weak-point list, R41); the guard class from the owner's own defender state (the
+  classifier main+0x1a54430 is not run; a blow is a hit).
+- check.py's hit ledger: a blow sent whole ("... (blow K): ... sent whole") that its owner never added ("player N's blow
+  K added to X's hits") is a lost hit, a FAIL, unless the enemy died; the life each took ("player N's blow K took M
+  life from X") is listed.
+- **The tests:** (1) any place with the hand-over off (`TOTK_COOP_EN_HANDOVER=0`, as the Lynel place runs), so the
+  striker stays a non-owner: its blows on copies log "sent whole", the owner "added" and "took", the ledger balances,
+  the owner's enemy plays its own damage reaction and the copy shows it ("command same"), and no enemy flies (check.py's
+  teleport and place checks; a launch is the R40 question). (2) A weak point: an aimed blow is needed, so a bow at the
+  Hinox's eye or the Lynel's head (an input script that aims is not written; the tester in a play: shoot the eye of a
+  Hinox the other player's game runs, with the hand-over off, and the Hinox must fall in both games).
+
 **Riding a Lynel (written, not run)** [research enemy/gaps/R42-lynel-mount.md].
 - How a mount starts [read: data, graphs, decompile]: the Lynel's `Lynel_Ride` attention needs only place and line of
   sight (a box over its back and a 4 m fan); its do-action flag is off in an interrupt and on again after, and its

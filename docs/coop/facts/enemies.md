@@ -718,8 +718,10 @@ The hit delivery main+0x31dbc0 builds these bytes (its full byte map: research e
 dmg = floor(M * (bonus + power)); then a minimum for some victim classes (a fraction of maximum life); then
 max(1, dmg - defence). M multiplies the entry's rate, a per-type rate, per-attribute rates and special rates (critical,
 stealth, shatter, impact, ...). Several attribute bits are re-derived from the victim, so the same entry gives the same
-damage in another game only with the same victim state. No separate guard, headshot or weak-point multiplier is in
-this path. **read** (enemy-system "Hits and damage")
+damage in another game only with the same victim state. No separate guard multiplier is in this path. **read**
+(enemy-system "Hits and damage") A head-shot (weak-point) multiplier is: main+0x1cd20f0 multiplies the damage when
+bit 11 is set **read** (research enemy/gaps/R41; that it is the data's 2.0 damage ratio is **inferred**; corrects the
+earlier "no headshot or weak-point multiplier").
 
 ### 7.5 Reactions
 
@@ -728,6 +730,11 @@ this path. **read** (enemy-system "Hits and damage")
   (entry +0x90, kept at L+0x253) and intensity (+0x91, L+0x254) as `<Type>___<Intensity>`. Overrides: stealth (attribute
   bit 13), critical (bit 12), weak point (bit 11), broken armour (bit 27), fall. The damage amount is not in the key.
   **read**
+- The weak-point bit is the victim's verdict, not the attack's: main+0x1cd263c masks the entry's bits 11 to 13, and
+  main+0x1cd0514 sets bit 11 again from the hit's place and direction (+0x40, +0x4c) against the bones of the enemy's
+  head-shot list (a Hinox's Eyeball, a Lynel's and a Lizalfos's Head); the attack's own bit 11 only allows the test.
+  **read** (research enemy/gaps/R41) A Talus's ore is an actor of its own (Enemy_Golem_WeakPoint on bone Point_A),
+  whose hit list the Talus's damage step pulls in as a weak-point source; what then marks the hit is **open**.
 - Reaction verb ids: 0x97 small, 0x98 medium, 0x99 huge, 0x9a smash, 0x9e helmet, 0x9f die, 0xa0 guard, 0xa2 guard
   break, 0xa4 just repelled, 0xa5 weapon drop, 0xa6 repelled, 0xb1 drown, 0xbc down. Conditions from the same selector:
   burn 0xa7, frozen 0xa8, frozen break 0xbd, paralyse 0xa9, wet 0xab. **read**
