@@ -5,10 +5,9 @@
 #         26 s, a second or two after)
 #   (about 26 to 29: A's first pause, its 32 s: this game takes the enemies A offers)
 #   50    the inventory opened for 2.5 s: this game's first pause, 21 to 24 s after A's; A takes what this game runs
-#   60    the stick forward 1.2 s: this Link walks in, some 4 to 5 m. Toward the group only where survey.ps1 puts it on
-#         the group's -z side [guess: the put leaves this Link facing +z (its rotation is the identity) and the
-#         camera behind it, as the camp save's start does; not read]. A is 4 m or more nearer, so the fight comes
-#         whether or not this walk heads at the group
+#   (no walk at 60 s: the stick forward 1.2 s, which brought this Link in before the strike puts, took it off the
+#   Great Sky Island ledge at the Zonau_Golem place in the eleventh survey, 14 m down between its 61 s and 61.9 s, so
+#   every strike put after was refused, the constructs 14 m above; the strike puts from 61.8 s bring it in)
 #   62    Y tapped every 0.8 s for 18 s, the sword still in its sheath (survey_a.txt says why), each 0.2 s after this
 #         Link is put beside the nearest of the family's enemies (TOTK_COOP_TEST_STRIKE)
 #   81    R held 1 s and let go: the sword thrown; 83 Y held 2 s: an Earthwake, ending about 85, A watching (A's comes
@@ -27,7 +26,6 @@
 1080 A 4
 @50000 PLUS 150
 @52500 PLUS 150
-@60000 LSTICK 0 32767 1200
 @62000 Y 150
 @62800 Y 150
 @63600 Y 150
