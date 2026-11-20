@@ -155,7 +155,9 @@ function MergeSummaries($outRel) {
     }
     $order = @($families | ForEach-Object { $_.f })
     $lines = @($lines | Sort-Object { [array]::IndexOf($order, ($_ -split ' \| ')[0]) })
-    @($(if ($head) { $head }) + $lines) | Set-Content (Join-Path $root "$outRel\$(if ($Cases) { 'summary-specials.txt' } else { 'summary.txt' })")
+    # (an array of lines, the header first: "header" + @(lines) would be one string, every line joined onto the header's)
+    $all = @(); if ($head) { $all += $head }; $all += $lines
+    $all | Set-Content (Join-Path $root "$outRel\$(if ($Cases) { 'summary-specials.txt' } else { 'summary.txt' })")
     $lines
 }
 # This pair's two games, when both are up (by their folders, as run_pair.ps1 stops them)
