@@ -19,6 +19,9 @@
 #   -Pair 1|2 (or -Half): one half alone, as -Parallel would split them (start both at once, or use -Parallel).
 #   -Families a,b: those families only (with -Parallel: split between the two pairs).
 #   -Records build\survey-x: the records and the summary there instead of build\survey.
+#   -Cases lynel-charge,talus-ore (or all): the special moves forced for certain (survey_places.ps1's $specials), each
+#    at its family's place with its settings, judged on its proof too; records in -Records\special-<name>, the lines in
+#    summary-specials.txt.
 #   -LoadCheck -Families a,b: whether two pairs at once load the PC: the families run three times into -Records' load\
 #    folder, one after another at the game's own graphics (full), one after another at the test run's lower graphics
 #    (low), and the two pairs at once at the lower graphics (parallel), each game with TOTK_TRACE=perf; then a table of
@@ -69,7 +72,7 @@
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
-      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32)
+      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -82,6 +85,20 @@ $Records = $Records.TrimEnd('\')
 . (Join-Path $PSScriptRoot 'survey_places.ps1')
 
 $overhead = 35   # (seconds a run takes beyond -Seconds: the reports and the copying; step6_run.ps1's "about 2.8 minutes" at 135)
+# (-Cases: each case as a family of its own (a parameter named -Specials would be the table's own variable), its place's fields with its own over them)
+if ($Cases) {
+    $want = @($Cases -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    $chosen = @($specials | Where-Object { $want -contains 'all' -or $want -contains $_.s })
+    foreach ($n in $want) { if ($n -ne 'all' -and -not @($specials | Where-Object { $_.s -eq $n }).Count) { throw "no special case '$n' (the cases: $(($specials | ForEach-Object { $_.s }) -join ', '))" } }
+    $families = @(foreach ($sp in $chosen) {
+        $base = @($families | Where-Object { $_.f -eq $sp.of })[0]
+        if (-not $base) { throw "special case '$($sp.s)': no family '$($sp.of)'" }
+        $x = @{}; foreach ($k in $base.Keys) { $x[$k] = $base[$k] }
+        foreach ($k in $sp.Keys) { if ($k -notin 's', 'of') { $x[$k] = $sp[$k] } }
+        $x.f = "special-$($sp.s)"; $x.special = $sp.s; $x.place = "$($base.place) [special: $($sp.note)]"
+        $x
+    })
+}
 foreach ($n in $asked) { if (-not @($families | Where-Object { $_.f -eq $n }).Count) { throw "no family '$n' (the families: $(($families | ForEach-Object { $_.f }) -join ', '))" } }
 $todo = @($families | Where-Object { (-not $Family -or $_.f -eq $Family) -and (-not $asked.Count -or $asked -contains $_.f) })
 if (-not $todo) { throw "no family '$Family' (the families: $(($families | ForEach-Object { $_.f }) -join ', '))" }
@@ -123,6 +140,7 @@ function StartChild($pairNo, $list, $outRel, [switch]$Full, [switch]$Trace) {
     if ($Full) { $argl += ' -FullQuality' }
     if ($Trace) { $argl += ' -Perf' }
     if ($Rejudge) { $argl += ' -Rejudge' }
+    if ($Cases) { $argl += " -Cases $Cases" }   # (the special cases: the child makes the same table)
     New-Item -ItemType Directory -Force (Join-Path $root $outRel) | Out-Null
     Start-Process powershell -ArgumentList $argl -WorkingDirectory $root -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $root "$outRel\pair$pairNo-run.txt") -RedirectStandardError (Join-Path $root "$outRel\pair$pairNo-err.txt")
@@ -137,7 +155,7 @@ function MergeSummaries($outRel) {
     }
     $order = @($families | ForEach-Object { $_.f })
     $lines = @($lines | Sort-Object { [array]::IndexOf($order, ($_ -split ' \| ')[0]) })
-    @($(if ($head) { $head }) + $lines) | Set-Content (Join-Path $root "$outRel\summary.txt")
+    @($(if ($head) { $head }) + $lines) | Set-Content (Join-Path $root "$outRel\$(if ($Cases) { 'summary-specials.txt' } else { 'summary.txt' })")
     $lines
 }
 # This pair's two games, when both are up (by their folders, as run_pair.ps1 stops them)
@@ -215,7 +233,7 @@ Get-ChildItem Env: | Where-Object { $_.Name -like 'TOTK_COOP_EN_*' } | ForEach-O
 
 $outDir = Join-Path $root $Records
 New-Item -ItemType Directory -Force $outDir | Out-Null
-$summary = Join-Path $outDir $(if ($Pair) { "summary-pair$Pair.txt" } else { 'summary.txt' })   # (a half's own: -Parallel merges them)
+$summary = Join-Path $outDir $(if ($Pair) { "summary-pair$Pair.txt" } elseif ($Cases) { 'summary-specials.txt' } else { 'summary.txt' })   # (a half's own: -Parallel merges them)
 $pd = $pairDirs[$(if ($Pair) { $Pair } else { 1 })]
 $head = "# enemy survey on $(git -C $root rev-parse --short HEAD 2>$null), started $(Get-Date -Format 'yyyy-MM-dd HH:mm'): family | place | verdict | counted findings by kind | other families' findings | refused | FATAL"
 # (a full run starts the summary again; -Family replaces its own line in it)
@@ -260,7 +278,10 @@ foreach ($x in $todo) {
         # survey_b.txt's from 62 s, one every 0.8 s)
         $pfx6 = @($(if ($x.counted) { $x.counted } else { $line6 }) -split ',' | Where-Object { $_ }) -join '|'
         $reach = if ($x.reach) { $x.reach } else { '1.8' }
-        $args6 += @('-ExtraA', "TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6", '-ExtraB', "TOTK_COOP_TEST_STRIKE=61.8,80,800,$reach,$pfx6")
+        $up = if ($x.up) { ",$($x.up)" } else { '' }   # (a special case's Link put on the enemy's back)
+        $exA = @(@("TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6$up", $x.extra, $x.extraA) | Where-Object { $_ }) -join ';'
+        $exB = @(@("TOTK_COOP_TEST_STRIKE=61.8,80,800,$reach,$pfx6$up", $x.extra, $x.extraB) | Where-Object { $_ }) -join ';'
+        $args6 += @('-ExtraA', $exA, '-ExtraB', $exB)
         if ($Rejudge) { $args6 += '-Rejudge' }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
         # would end the capture at the first such line)
@@ -427,6 +448,30 @@ foreach ($x in $todo) {
         elseif ($l -match '^  \S') { $ours = $false }
     }
     $load += "lag max $(if ($null -ne $lagMax) { "$lagMax ms" } else { '?' }), stutter max $(if ($null -ne $stMax) { "$($stMax)x" } else { '?' }), phase p95 max $(if ($null -ne $phMax) { "$phMax s" } else { '?' })"
+    # (a special case: its proof, from both logs: the forced calls, the move's commands by the owner in one game and by the
+    # copy in the other, and its log lines; short of the proof the case is NOT JUDGED, never PASS)
+    if ($x.special) {
+        $pr = @{}; $forced = 0; $answered = 0; $logHit = $false
+        foreach ($g in 'A', 'B') {
+            $lg = Join-Path $root "$rel\$g\totk.log"
+            $pr[$g] = @{ o = @(); c = @() }
+            if (-not (Test-Path $lg)) { continue }
+            foreach ($m in Select-String -Path $lg -Pattern 'coop: test: verb: .* asked for verb .*: the call answered (\d+)') { $forced++; if ($m.Matches[0].Groups[1].Value -eq '1') { $answered++ } }
+            if ($x.logproof -and (Select-String -Path $lg -Pattern $x.logproof -Quiet)) { $logHit = $true }
+            foreach ($m in Select-String -Path $lg -Pattern 'coop: en: pos: \S+ \S+ ([oc]) (?:\S+ ){7}(\S+) ') {
+                $cmd = $m.Matches[0].Groups[2].Value
+                if ($x.proof -and $cmd -match $x.proof) { $pr[$g][$m.Matches[0].Groups[1].Value] += $cmd }
+            }
+        }
+        $byOwner = @('A', 'B' | Where-Object { $pr[$_].o.Count }); $byCopy = @('A', 'B' | Where-Object { $pr[$_].c.Count })
+        $both = @($byOwner | Where-Object { $o = $_; @($byCopy | Where-Object { $_ -ne $o }).Count }).Count -gt 0
+        $shown = @(foreach ($g in 'A', 'B') { foreach ($r in 'o', 'c') { if ($pr[$g][$r].Count) { "$g $(if ($r -eq 'o') { 'owner' } else { 'copy' }) $(($pr[$g][$r] | Select-Object -Unique) -join '/') x$($pr[$g][$r].Count)" } } }) -join ', '
+        $ok = (-not $x.proof -or $both) -and (-not $x.logproof -or $logHit)
+        $specNote = "special $($x.special): forced $forced times (answered 1: $answered); the move /$($x.proof)/ $(if ($shown) { $shown } else { 'not played' })$(if ($x.logproof) { "; its log proof $(if ($logHit) { 'found' } else { 'not found' })" }): $(if ($ok) { 'proved' } else { 'NOT PROVED' })"
+        if (-not $ok) { $verdict = if ($verdict -match '^PASS') { "NOT JUDGED (the special move not proved)" } else { $verdict } }
+        $notes += $specNote
+        if ($verdict -notmatch '\[') { $verdict += " [$specNote]" } else { $verdict = $verdict -replace '\]$', "; $specNote]" }
+    }
     $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
     Add-Content $summary $line
     "  $line"

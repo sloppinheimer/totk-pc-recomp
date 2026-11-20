@@ -2459,6 +2459,21 @@ changed (below); not run again.
   stutter and phase). `-LoadCheck -Families a,b` runs the families one after another at full and at low graphics and
   then in two pairs at low, with TOTK_TRACE=perf, and prints each family's load line per round, before the split is
   trusted. Not run yet.
+- **Special moves forced** (the tester's list, 2026-11-20; `survey.ps1 -Cases <names|all>`, `survey_places.ps1`
+  `$specials`): each case runs at its family's place with its settings and is NOT JUDGED, never PASS, unless its proof
+  holds: the move's commands (a regex of the "coop: en: pos:" lines) played by the enemy's owner in one game and by its
+  copy in the other, and for some a log line. `TOTK_COOP_TEST_VERB` (`coop_enemy_act.c en_test_verb`) asks the game that
+  runs an enemy for an action verb with the game's own request, from its pre-calc; `TOTK_COOP_TEST_STRIKE` takes
+  `,<up m>` to put a Link on an enemy's back. The cases: **lynel-charge** (RushAttack 0x85; proof RushAttack),
+  **horriblin-hang** (JumpToCeiling 0x10; proof WaitRoof: proved on the eleventh run's kept record by a re-judge, owner
+  and copy in both games), **talus-ore** (each Link put 9 m up, on its back; proof a damage command and the life its
+  copies lost) [guess: the ore stands there], **likelike-swallow** (a Like Like made between the Links' spots at the
+  Aerocuda place, each Link put 1.5 m in front; proof any Eat command past EatSearch, EatAttackStart and EatAttackFail)
+  [guess: the ground there and the swallow's names], **molduga-bomb** (three Zonai time bombs beside A's Link, then
+  RushAttack; proof Eat, InsideBomb, Confus or Down) [guess: that a time bomb is what it eats]. Not forced: the Hinox's
+  eye (no setting chooses a blow's kind, and a sword does not reach the eye). Whether a forced verb holds against the
+  scheduler's own request of the frame is not read. These cases show the move happens and both games show it; that the
+  move is carried right (a swallow's seat, an ore hit's reaction) is what each run then reads.
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.

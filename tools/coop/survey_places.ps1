@@ -48,3 +48,30 @@ $leftOut = @(
     'Dragon_*: the four dragons, placed in DeepHole, not fought'
     'Bosses (DungeonBoss*, MiddleBoss*, Ganondorf, PhantomGanon) and enemy parts (arms, heads, weak points, bullets): out of the first pass'
 )
+
+# The special moves forced for certain (tools\coop\survey.ps1 -Cases <names|all>; the tester's list, 2026-11-20). Each
+# runs as a family does, at the place of "of" (its puts, names, reach and settings), with "extra" in both games and
+# "extraA" in game A only, and is judged on its proof as well: "proof", a regex of the animation commands ("coop: en:
+# pos:" lines) the move plays, must be played by the enemy's owner in one game and by its copy in the other; "logproof",
+# a regex of log lines, must be in either game's log. A case short of its proof is NOT JUDGED, never PASS.
+# TOTK_COOP_TEST_VERB (coop_enemy_act.c en_test_verb) asks the enemy's own game for an action verb
+# (build\re\enemy\verbs\action_verbs_ids.tsv). The verbs, the commands' names and the spots are from the moves reader's
+# notes (the research repository's enemy\moves) and the eleventh survey's records; where one is a guess it says so.
+$specials = @(
+    @{s = 'lynel-charge'; of = 'Lynel'; extra = 'TOTK_COOP_TEST_VERB=40,84,8000,1500,Enemy_Lynel,0x85'; proof = 'RushAttack';
+      note = 'verb RushAttack 0x85 every 8 s; the charge plays RushAttackStart/End (the moves notes, seen in an earlier run)'}
+    @{s = 'horriblin-hang'; of = 'Horablin'; extra = 'TOTK_COOP_TEST_VERB=40,84,12000,1000,Enemy_Horablin,0x10'; proof = 'WaitRoof|Ceiling|Hanging|Roof';
+      note = 'verb JumpToCeiling 0x10 every 12 s; the hang plays WaitRoof (seen 272 frames in the eleventh run) [guess: that the verb sends a landed one back up]'}
+    @{s = 'talus-ore'; of = 'Golem'; up = '9.0'; reach = '0.5'; proof = 'Damage|Down'; logproof = 'took \d+ life from the copy of Enemy_Golem|another player.s hits take \d+ life from Enemy_Golem';
+      note = 'each Link put 9 m above the Talus, its back, before each swing (TOTK_COOP_TEST_STRIKE with <up>) [guess: the ore stands there; the Junior is 8.8 m tall]; a blow is its ore''s (no contact of a Link on a Talus is recorded), shown by the life it lost'}
+    @{s = 'likelike-swallow'; of = 'Toby'; names = 'Enemy_LikeLike_*'; counted = 'Enemy_LikeLike_'; reach = '1.5';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_LikeLike_Plane@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
+      proof = '^Eat(?!Search|AttackStart|AttackFail)|Spit|Digest';
+      note = 'a Like Like made between the two Links'' spots at the Aerocuda place (flat ground both stood on in every run) [guess: the ground between them], each Link put 1.5 m in front of it before each swing; the swallow is any Eat command past EatSearch, EatAttackStart and EatAttackFail [guess: its names]'}
+    @{s = 'molduga-bomb'; of = 'Sandworm'; extraA = 'TOTK_COOP_TEST_SPAWN=SpObj_TimerBomb_A_01+SpObj_TimerBomb_A_01+SpObj_TimerBomb_A_01@50';
+      extra = 'TOTK_COOP_TEST_VERB=52,72,5000,1500,Enemy_Sandworm,0x85'; proof = 'Eat|InsideBomb|Confus|Down';
+      note = 'three Zonai time bombs beside A''s Link from 50 s, 4 s apart (its ActorHolder TimerBomb), and verb RushAttack 0x85 every 5 s, as its charge eats what it hits (the moves notes) [guess: that a time bomb is what it eats]'}
+)
+# Not forced: the Hinox's eye. No setting chooses a blow's kind (a made-up hit is points only, TOTK_COOP_EN_TEST_HIT), and
+# a sword does not reach an eye some 9 m up; a bow aimed by an input script is not tried. Its weak-point reaction from the
+# other player's blow is not carried either (the owner gets points only, coop_enemy_hit.c): a hit-kind message first.
