@@ -3259,17 +3259,28 @@ second in the audits:
   t 5696, 2 s before player 2's broke (5698), as A's own Link was being struck. Those two are the audits' link-gear
   and link-hands (Bokoblin x67, Bokoblin_Bone x2).
 Neither the in-hand guard (gear_in_hand) nor the old-item delete took them: no delete, drop or old item is logged then,
-and the in-hand query ran on, finding nothing in the slot. What took them is not read [guess: this game's own wear of
-the stand-in's item, each being this game's actor with a life of its own; that both came as this game's own Link was
-struck is unexplained]. The gear follow gives an item only when the owner's gear changes, so a lost one stayed lost.
-**Fixed (coop_players.c):** an item the owner holds that the stand-in's slot has lost is made again, 2 s after the last
-give at the earliest (`TOTK_COOP_STANDIN_REMAKE=0` leaves it). Written, off by default: the item's life put back to its
-maximum each tick (item_life_hold, `TOTK_COOP_STANDIN_ITEM_LIFE=1`: the Life component at comps+0x2f8 [guess: a weapon's
-life is that component]). It stays off until it is read whether a stand-in's item is tied to this game's pouch (the
-create's Equipment_IsCreatedAsPouchActor, from the holder's +0x5ac), whose own shield the write would then refill. A
-runtime rebuild, no hook-list change; syntax-checked, not built or run. In a run:
-  - "stand-in: slot N: gear slot K holds nothing, its owner ...: made again" once per loss: the net working, the cause
-    still this game's own;
+and the in-hand query ran on, finding nothing in the slot; the slot's actor had gone to the states 7 to 11 the row test
+reads as empty (gear_row_actor), the game's own removal.
+**Cause [read: both games' element lines, audits and life lines]: the wooden Weapon_Shield_004 burned up in this game.**
+- Bokoblin_Bone: both Links burned from about t 5680 and 5688 to 5703 and 5705 (2 life a second), and the element sync
+  put each owner's flame on its stand-in ("player N's Link burns: the flame is put on its stand-in"). All four shields
+  went: each Link's own in its own game (A t 5697, B 5698) and each stand-in's in the other (5696, 5697), each burning
+  on its own clock, one 2 s before its owner's.
+- Bokoblin: B's own grass burned under B's stand-in of player 1 (cells -446.3 618.2, -446.3 620.1, -444.3 618.2 from
+  t 5335.7, the stand-in at -445.6 621.2), and its shield went at t 5338, while player 1, in A's world, kept its own.
+- The coincidence with this game's own Link being struck was the same fight, not the cause.
+**Fixed (coop_elem.c, coop_players.c):** a stand-in's weapon, bow and shield take no reaction in this game, as a copy's
+elements take none (comp_hook, `coop_standin_item`: the items each stand-in held at its last tick); the stand-in itself
+still burns as its owner does [guess: the fire reaches a held item by a reaction into its element; the burn is not
+logged]. `TOTK_COOP_STANDIN_ITEM_BURN=1` lets them burn as before. The owner's own break still comes through its gear.
+Kept as a logged safety net: an item the owner holds that the stand-in's slot has lost is made again, 2 s after the
+last give at the earliest (`TOTK_COOP_STANDIN_REMAKE=0` leaves it). Written, off by default: the item's life put back
+to its maximum each tick (item_life_hold, `TOTK_COOP_STANDIN_ITEM_LIFE=1`), off until it is read whether a stand-in's
+item is tied to this game's pouch (the create's Equipment_IsCreatedAsPouchActor). A runtime rebuild, no hook-list
+change; syntax-checked, not built or run. In a run:
+  - with a Link burning or standing in fire, no "made again" line and no link-gear finding: the burn kept off;
+  - "stand-in: slot N: gear slot K holds nothing, its owner ...: made again" once per loss: something else took it, to
+    be read;
   - the same line every 2 s for one slot: something keeps taking the item, to be read;
   - with the hold on, "its ...'s life ... put back" lines and no loss: wear was the cause.
 

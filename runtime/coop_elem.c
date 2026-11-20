@@ -568,6 +568,19 @@ static int comp_hook(Cpu *c) {
     // (coop_enemy_shot.c): it is shown only, so it is inert here as an actor named to coop_elem_inert is)
     int coop_enemy_shot_mirror(uint64_t proj);
     int mirror = coop_enemy_shot_mirror(actor), in = mirror || is_inert(actor) || strike_blast(actor), es = in ? EM_FREE : en_cell_state(actor);
+    // A stand-in's weapon, bow or shield takes no reaction here, as a copy's elements take none: it is shown only, and
+    // what its owner's real one does it does in its owner's game. Let burn, a stand-in's wooden shield burned up in this
+    // game alone: in the eleventh survey's Bokoblin_Bone run each Link burned (from t 5680 and 5688 to 5703 and
+    // 5705), the flame was put on each stand-in ("the flame is put on its stand-in"), and the four Weapon_Shield_004
+    // went, each Link's own in its own game and each stand-in's in the other, the stand-ins' at t 5696 and 5697, one 2 s
+    // before its owner's; in the Bokoblin run B's grass burned under B's stand-in of player 1 (cells at -446.3 618.2 and
+    // around from t 5335.7, the stand-in at -445.6 621.2), and its shield went at t 5338 while player 1 kept its own to
+    // the end [read: both games' logs and audits; that the fire reaches a held item by a reaction into its element, which
+    // this drops as it does a copy's, is a guess: the burn itself is not logged]. The stand-in itself still burns as its
+    // owner does (the flame put on it); only what it holds is kept out, and so its shield does not show its owner's
+    // burning. TOTK_COOP_STANDIN_ITEM_BURN=1 lets it burn as before.
+    int coop_standin_item(uint64_t actor);   // coop_players.c
+    int held = !in && es == EM_FREE && coop_standin_item(actor);
     {   // Test (TOTK_COOP_ELEM_TEST_LOG=1): each kind of actor without a placement hash whose component is updated, once,
         // with what the enemy sync says of it as a projectile
         static int log = -1;
@@ -660,7 +673,7 @@ static int comp_hook(Cpu *c) {
             if (es == EM_COPY && (t->want_from ? t->ice_wanted : 0) != t->ice && (t->want_from || t->ice_put))
                 ice_now = t->want_from ? t->ice_wanted : 0, ice_set = 1, t->ice_put = ice_now != 0;
         }
-        copy = in || es == EM_COPY || (!t->enemy && t->want_from);
+        copy = in || es == EM_COPY || (!t->enemy && t->want_from) || held;
         if (es == EM_COPY && !t->want_from) memset(t->wanted, 0, sizeof t->wanted);   // an enemy copy nobody states is at rest
         ask = (es == EM_COPY || t->want_from) && !in;
         memcpy(wanted, t->wanted, sizeof wanted);
