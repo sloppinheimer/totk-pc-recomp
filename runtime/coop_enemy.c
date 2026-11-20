@@ -278,7 +278,7 @@ static EnCell *map_touch(uint64_t actor) {
         // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
-        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
+        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
@@ -1304,6 +1304,7 @@ int coop_enemy_calc(Cpu *c) {
     if (!m) return 0;
     atomic_store_explicit(&m->frame, coop_sess_frame_no(), memory_order_relaxed);
     en_copy_precalc(c, actor, m);
+    { void en_test_verb(Cpu *c, uint64_t actor, EnCell *m); en_test_verb(c, actor, m); }   // (TOTK_COOP_TEST_VERB, coop_enemy_act.c)
     return 0;
 }
 

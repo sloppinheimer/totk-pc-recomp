@@ -2459,6 +2459,34 @@ changed (below); not run again.
   stutter and phase). `-LoadCheck -Families a,b` runs the families one after another at full and at low graphics and
   then in two pairs at low, with TOTK_TRACE=perf, and prints each family's load line per round, before the split is
   trusted. Not run yet.
+- **Special moves forced** (the tester's list, 2026-11-20; `survey.ps1 -Cases <names|all>`, `survey_places.ps1`
+  `$specials`): each case runs at its family's place with its settings and is NOT JUDGED, never PASS, unless its proof
+  holds: the move's commands (a regex of the "coop: en: pos:" lines) played by the enemy's owner in one game and by its
+  copy in the other, and for some a log line. `TOTK_COOP_TEST_VERB` (`coop_enemy_act.c en_test_verb`) asks the game that
+  runs an enemy for an action verb with the game's own request, from its pre-calc; `TOTK_COOP_TEST_STRIKE` takes
+  `,<up m>` to put a Link on an enemy's back. The cases: **lynel-charge** (RushAttack 0x85; proof RushAttack),
+  **horriblin-hang** (JumpToCeiling 0x10; proof WaitRoof: proved on the eleventh run's kept record by a re-judge, owner
+  and copy in both games), **talus-ore** (each Link put 9 m up, on its back; proof a damage command and the life its
+  copies lost) [guess: the ore stands there], **likelike-swallow** (a Like Like made between the Links' spots at the
+  Aerocuda place, each Link put 1.5 m in front; proof any Eat command past EatSearch, EatAttackStart and EatAttackFail)
+  [guess: the ground there and the swallow's names], **molduga-bomb** (three Zonai time bombs beside A's Link, then
+  RushAttack; proof Eat, InsideBomb, Confus or Down) [guess: that a time bomb is what it eats]. Not forced: the Hinox's
+  eye (no setting chooses a blow's kind, and a sword does not reach the eye). Whether a forced verb holds against the
+  scheduler's own request of the frame is not read. These cases show the move happens and both games show it; that the
+  move is carried right (a swallow's seat, an ore hit's reaction) is what each run then reads.
+- **The Horriblin's early arm** (read by a reader, research enemy/moves Horriblin-hang-arming; the eleventh and twelfth
+  runs' records): not the hang. The Horriblin struck from the floor, and its copy armed another clip, 0.57 s before
+  its owner: the owner Attack_Lsword's window (TwoHandWeaponBasic, type 17, clock 38 to 43), the copy the upside-down jab
+  (ThrustWeaponBasic, 20, at 19 to 24) [the jab a guess: the only clip with that window]. The clip of a command is picked by
+  the animation blackboard's HorablinMovingType, which only an AI node sets (OneShotHorablinChangeMoveType,
+  main+0x25394a8, with the form beside it) [read]; a copy runs no AI, and in every failing attack the copy's game had last
+  run the enemy on the ceiling. Fixed, not built or run (`coop_enemy_copy.c` mv_of, mv_write): the game that runs a
+  Horriblin states the value (EnState.mv, read back from its form: 0 default, 1 Hanging, 2 Creeping, 3
+  HangingUpsideDown), and the copy's game sets it on its copy with the node's own setter before its clips are played, and
+  on an enemy it takes over. Its log: "coop: en: move type: ... given its owner's HorablinMovingType N". The 10.5 m jump is
+  the copy's first frame, made at the placement while the owner's had already dropped 7 to 12 m at its load: a checker
+  count (`error max`), not a sync fault [seen]. The checker does not compare an armed window's type (open: it would have
+  named this at once).
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.
@@ -3456,7 +3484,17 @@ sync that exists states it; nothing to convert), **protocol** (an ownership refu
    So for constructs the call to read is the game's fuse of an existing actor to a held weapon (not read). The same
    run's A gave its stand-in's shield that flamethrower as its fused material ("proxy: slot 0: its shield's fused
    SpObj_FlameThrower_A_01 (1d6ab6f38)", the construct's actor): the shield's fused-material read takes other actors
-   bound to it, the written follow-up. Until then the by-name path stays, logged.
+   bound to it, the written follow-up. **Written, off by default, not built or run** (`coop_enemy_copy.c`, "A placed
+   device"; research enemy/moves captain-attach.md, read by a reader): the captain fuses the placed device itself, through
+   the device's own update (state 2, main+0x1b22a7c, then 3, which calls main+0x4fd1bc(C, W) with C its component
+   [[D+0x228]+0x120] and W the weapon; the weapon's attachment link is written a frame or two later). The game that runs
+   the construct states the mirror's name of the object fused to its slot-0 weapon (EnState.ato, ati); the copy's game,
+   whose copy holds that weapon with nothing fused, finds its own actor of it and makes the same call in the copy's
+   pre-calc after the read checks, then checks the weapon's link a second on: three tries, then the by-name remake again.
+   `TOTK_COOP_EN_ATTACH=1` turns it on. Off by default because that the call is safe outside the device's own update is
+   [likely], with a race on the component's fields named by the reader; a scripted run at a captain's place with it on
+   decides (its lines: "coop: en: attach: ... given this game's SpObj_... by the device's fuse call" and "... its link
+   gives the device (fused)"). Not read: the sender of the message that starts a captain's take (0x09ab0034).
 3. **The effect products each game makes on its own** (`deny_pre`: `Expand*` fields, `ElectricWaterBall`,
    `IceWall_Piece`, `SmokeBomb_Smoke`). Checked on the eleventh survey's logs, by the plat clock both games share
    (`coop: clock: ... t`), each game's own wakes ("coop: effect: this game's ... woke"), paired within 2 s by name:

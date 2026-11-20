@@ -270,6 +270,14 @@ static void read_text(uint64_t p, char *out, size_t n) {
     for (char *q = out; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
 }
 // An actor's form key as text, the default one as "".
+static void form_of(uint64_t bsa, char out[32]);
+int en_form_text(uint64_t actor, char out[32]) {   // (for coop_enemy_copy.c mv_of: an enemy's form key's text, '' default)
+    uint64_t bsa = en_bsa(actor);
+    out[0] = 0;
+    if (!bsa) return 0;
+    form_of(bsa, out);
+    return 1;
+}
 static void form_of(uint64_t bsa, char out[32]) {
     read_text(coop_rd_ptr(bsa + 0x2628), out, 32);
     if (!strcmp(out, "cReservedDefaultFormChangeKey")) out[0] = 0;
@@ -692,6 +700,91 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         }
     }
     return run;
+}
+
+// ---- TOTK_COOP_TEST_VERB=<from s>,<to s>,<period ms>,<hold ms>,<prefix>,<verb>[,<slot>] (a test, the enemy survey's
+// forced moves, tools/coop/survey.ps1 -Cases). From world second <from> to <to>, every <period>, each enemy this
+// game runs whose name begins with <prefix> and stands within 40 m of this game's Link is asked for action verb <verb>
+// (a number, 0x.. or decimal; build/re/enemy/verbs/action_verbs_ids.tsv: RushAttack 0x85, Eat 0x27, JumpToCeiling 0x10)
+// on slot <slot> (0 Main, the default) with the game's own call, main+0x50ad74(BSA, request, mode), from its pre-calc,
+// as the action layer asks a copy for its owner's requests (en_act_precalc): the first call of each period with mode 1
+// and the force bit (flags bit 8), then each frame for <hold> ms with mode 0, so the scheduler's own request does not
+// take the slot back at once [guess: that ours, made in the pre-calc, comes before the scheduler's of the frame]. The
+// request is the game's own fill's shape (stop_req: the vectors NaN, +0x24 2 for Main and 4 for the others, +0x28 None,
+// +0x34 0x12), with the verb at +0x4c: no aim is given, so the action takes the target its brain has. None of the
+// existing settings chooses what an enemy does; this one does, for the survey's cases that a plain fight leaves to the
+// scheduler (a Lynel's charge, a Like Like's swallow, a Horriblin's jump to the ceiling). Only the enemy's own game
+// asks it (a copy's requests are its owner's). Logged: each first call, its answer and the slot's root before and after.
+static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; } tv[16];
+void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
+    static _Atomic int parsed;   // (0 not yet, 1 parsing, 2 on, 3 off: the calcs run on several threads)
+    static double from_s, to_s, period_ms, hold_ms;
+    static char prefix[64];
+    static uint32_t verb, slot;
+    int ps = atomic_load(&parsed);
+    if (ps == 3) return;
+    if (ps != 2) {
+        int want = 0;
+        if (!atomic_compare_exchange_strong(&parsed, &want, 1)) return;   // (another thread parses it)
+        const char *v = cfg_get("TOTK_COOP_TEST_VERB");
+        char vb[24] = "", px[64] = "";
+        int n = v ? sscanf(v, "%lf,%lf,%lf,%lf,%63[^,],%23[^,],%u", &from_s, &to_s, &period_ms, &hold_ms, px, vb, &slot) : 0;
+        if (n < 6) slot = 0;
+        if (!v || n < 6 || period_ms < 100 || !px[0]) {
+            if (v) rt_log("coop: test: verb: TOTK_COOP_TEST_VERB=%s is not <from>,<to>,<period ms>,<hold ms>,<prefix>,<verb>[,<slot>]: off", v);
+            atomic_store(&parsed, 3);
+            return;
+        }
+        verb = (uint32_t)strtoul(vb, NULL, 0), slot = slot > 4 ? 0 : slot;
+        memcpy(prefix, px, sizeof prefix);
+        rt_log("coop: test: verb: from %.1f s to %.1f s, every %.0f ms for %.0f ms, %s* this game runs within 40 m of its Link: verb %u (%#x) on slot %u",
+               from_s, to_s, period_ms, hold_ms, prefix, verb, verb, slot);
+        atomic_store(&parsed, 2);
+    }
+    int st = atomic_load_explicit(&m->state, memory_order_relaxed);
+    if (st == EM_COPY || st == EM_NEW || st == EM_FREE) return;   // (only an enemy this game runs)
+    int64_t now = frame_step_world_us();
+    if (now < (int64_t)(from_s * 1e6) || now > (int64_t)(to_s * 1e6)) return;
+    char nm[48];
+    if (strncmp(coop_actor_name(actor, nm, sizeof nm), prefix, strlen(prefix))) return;
+    uint64_t me = coop_player_actor();
+    float p[3], q[3];
+    if (!me || !coop_rd(actor + COOP_ACTOR_POS, p, 12) || !coop_rd(me + COOP_ACTOR_POS, q, 12)) return;
+    float d2 = (p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]);
+    if (d2 > 40.f * 40.f) return;
+    int k = -1, free = -1;
+    for (int i = 0; i < 16 && k < 0; i++) {
+        uint64_t a = atomic_load(&tv[i].actor);
+        if (a == actor) k = i;
+        else if (free < 0 && !a) free = i;
+    }
+    if (k < 0) {
+        uint64_t zero = 0;
+        if (free < 0 || !atomic_compare_exchange_strong(&tv[free].actor, &zero, actor)) return;
+        k = free, tv[k].next_us = now, tv[k].hold_us = 0;
+    }
+    int first = now >= tv[k].next_us;
+    if (!first && now > tv[k].hold_us) return;
+    uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * slot) : 0, ctrl = sl ? coop_rd_ptr(sl + 0x70) : 0;
+    uint64_t ip = ctrl ? coop_rd_ptr(ctrl + 0x20) : 0;
+    if (!ip || !coop_rd_ptr(ip) || !atomic_load_explicit(&m->warm, memory_order_relaxed)) return;   // (as en_act_precalc: a slot ready to take it)
+    if (first) {
+        while (tv[k].next_us <= now) tv[k].next_us += (int64_t)(period_ms * 1e3);
+        tv[k].hold_us = now + (int64_t)(hold_ms * 1e3);
+    }
+    static __thread _Alignas(16) uint8_t req[0x60];
+    stop_req(req, slot);
+    memcpy(req + 0x4c, &verb, 4);
+    uint16_t fl = first ? 0x100 : 0;
+    memcpy(req + 0x50, &fl, 2);
+    int32_t root0 = -1, root1 = -1;
+    coop_rd(ctrl + 0x19c, &root0, 4);
+    uint64_t ret = coop_guest_call(c, MOD_MAIN_BASE + FN_ACT, bsa, (uint64_t)(uintptr_t)req, first ? 1 : 0, 0);
+    coop_rd(ctrl + 0x19c, &root1, 4);
+    static _Atomic int said;
+    if (first && atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: test: verb: %s %llx (run here) asked for verb %u (%#x) on slot %u at %.1f s: the call answered %u, the slot's root %d -> %d",
+               nm, (unsigned long long)actor, verb, verb, slot, now / 1e6, (unsigned)(ret & 0xffffffffu), root0, root1);
 }
 
 // A cell's queues let go of (cell + 1): its copy thinks again, or the cell starts for another actor (coop_enemy.c
