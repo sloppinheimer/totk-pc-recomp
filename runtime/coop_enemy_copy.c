@@ -452,6 +452,98 @@ static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: move type: %llx given its owner's HorablinMovingType %u (%s)", (unsigned long long)actor, (unsigned)(want & 0x7f), why);
 }
+// ---- A placed device a construct fuses to its weapon (the eleventh survey's Chuchu and Zonau_Golem audits: the
+// owner's captain carried the placed flamethrower, its copy carried a new one made by name or none, and the copy's game
+// kept its own placed one lying where it was). Read by a research reader (research enemy/moves captain-attach.md,
+// sections 1 to 7) [read unless marked]: the captain fuses the placed device itself, not a new one. The device's own
+// update (main+0x473ac0, a state machine at [[D+0x228]+0x120]+0x420) goes to state 2 (main+0x1b22a7c), then 3, which
+// calls main+0x4fd1bc(C, W), C = [[D+0x228]+0x120]: that sets C+0x2f0 to the weapon W, C+0x320 to its holder and the
+// state to 4, and queues message 0x75e90007 to the holder; the holder's equipment user then records it, and the weapon's
+// own update writes its attachment link ([[W+0x228]+0x208]+0xb0) a frame or two later (main+0x456674). So the game that
+// runs the construct states which object of the mirror is fused to its slot-0 weapon (EnState.ato, ati: coop_obj_ident,
+// as the pick-up's message names its weapon), and the copy's game, when its copy holds the same weapon with nothing fused,
+// finds its own actor of that object (coop_obj_find, in phase 0) and makes the same call, main+0x4fd1bc(C, W), in the
+// copy's pre-calc, after the checks the reader read: the device awake (state 2 to 6), its +0x28 bits 17 and 21 clear,
+// C's state not 2 to 4, no one holding it (main+0x1b22a04(C) answers 0), the weapon's component there with its link
+// empty. [likely: that the call is safe outside the device's own update; the reader names a race with that update on
+// C's fields, so it is OFF by default: TOTK_COOP_EN_ATTACH=1 turns it on.] Then, a second on, whether the weapon's link
+// gives that device: three tries 2 s apart, then the by-name remake below takes over again, logged.
+static int att_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ATTACH"); on = e && *e == '1'; }
+    return on;
+}
+static uint64_t link_actor(uint64_t link) {   // (an ActorLink: +8 its reference, the actor [ref+0x40] while [ref+0x48] is the link's id +0x10)
+    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
+    uint32_t id = ~0u, rid = 0;
+    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
+    return coop_rd_ptr(ref + 0x40);
+}
+static uint64_t slot0_weapon(uint64_t actor) {
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    return eu ? link_actor(eu + 0x20) : 0;
+}
+// (the owner, phase 0) what the mirror calls the thing fused to slot 0's weapon
+static void att_owner_read(uint64_t actor, int32_t *ato, uint32_t *ati) {
+    *ato = 0, *ati = 0;
+    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0, a = wc ? link_actor(wc + 0xb0) : 0;
+    char nm[48];
+    if (!a || strncmp(coop_actor_name(a, nm, sizeof nm), "SpObj_", 6)) return;   // (a placed Zonai device only)
+    int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);   // coop_players.c
+    int o = 0;
+    uint32_t id = 0;
+    if (coop_obj_ident(a, &o, &id)) *ato = o, *ati = id;
+}
+// (the copy, phase 0) this game's own actor of the device its owner's weapon has fused, when the copy's has none
+static void att_phase0(EnCell *m, uint64_t actor, const EnState *sl) {
+    if (!att_on() || m->att_gave_up || !sl->ati) { atomic_store(&m->att_dev, 0); return; }
+    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0;
+    if (!wc || link_actor(wc + 0xb0)) { atomic_store(&m->att_dev, 0); return; }   // (no weapon, or something fused already)
+    uint64_t coop_obj_find(int owner, uint32_t id, const char *name);   // coop_players.c
+    const char *an = sl->att[0] ? name_of(sl->att[0]) : NULL;
+    uint64_t d = an ? coop_obj_find(sl->ato, sl->ati, an) : 0;
+    atomic_store(&m->att_dev, d);
+    static int said;
+    if (!d && said++ < 20) rt_log("coop: en: attach: the copy %llx's weapon: its owner's has %s (object %d/%08x) fused, none of it found here", (unsigned long long)actor, an ? an : "?", sl->ato, sl->ati);
+}
+// (the copy, its pre-calc) the device's own fuse call on this game's device and the copy's weapon
+static void att_precalc(Cpu *c, uint64_t actor, EnCell *m) {
+    uint64_t d = atomic_load(&m->att_dev);
+    uint32_t fr = coop_sess_frame_no();
+    if (!d || m->att_gave_up) return;
+    uint64_t w = slot0_weapon(actor), wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0;
+    if (m->att_tries && !m->att_checked && fr - m->att_frame >= 60) {   // (a second after the call: the weapon's link?)
+        m->att_checked = 1;
+        uint64_t got = wc ? link_actor(wc + 0xb0) : 0;
+        rt_log("coop: en: attach: the copy %llx's weapon after the fuse call: its link gives %s", (unsigned long long)actor, got == d ? "the device (fused)" : got ? "another actor" : "nothing");
+        if (got == d) { atomic_store(&m->att_dev, 0); return; }
+        if (m->att_tries >= 3) {
+            m->att_gave_up = 1;
+            rt_log("coop: en: attach: the copy %llx: three fuse calls left the weapon without the device: the remake by name takes over", (unsigned long long)actor);
+            return;
+        }
+    }
+    if (m->att_tries && fr - m->att_frame < 120) return;
+    int32_t st = 0;
+    uint32_t f28 = 0;
+    uint64_t cmp = coop_rd_ptr(en_comps(d) + 0x120);
+    int32_t cs = -1;
+    if (!wc || link_actor(wc + 0xb0) || !coop_rd(d + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(d + 0x28, &f28, 4) || (f28 & (1u << 17 | 1u << 21)) ||
+        !cmp || !coop_rd(cmp + 0x420, &cs, 4) || (cs >= 2 && cs <= 4) || (coop_guest_call(c, MOD_MAIN_BASE + 0x1b22a04, cmp, 0, 0, 0) & 1)) {
+        static int said;
+        if (said++ < 20) rt_log("coop: en: attach: the copy %llx: not fused now (device state %d, flags %08x, its component %llx in state %d)", (unsigned long long)actor, (int)st, f28, (unsigned long long)cmp, (int)cs);
+        m->att_frame = fr, m->att_tries++, m->att_checked = 1;
+        if (m->att_tries >= 3) m->att_gave_up = 1;
+        return;
+    }
+    coop_guest_call(c, MOD_MAIN_BASE + 0x4fd1bc, cmp, w, 0, 0);
+    int32_t cs2 = -1;
+    coop_rd(cmp + 0x420, &cs2, 4);
+    m->att_frame = fr, m->att_tries++, m->att_checked = 0;
+    char dn[48];
+    rt_log("coop: en: attach: the copy %llx's weapon %llx given this game's %s %llx by the device's fuse call (try %u): its state %d -> %d", (unsigned long long)actor,
+           (unsigned long long)w, coop_actor_name(d, dn, sizeof dn), (unsigned long long)d, m->att_tries, (int)cs, (int)cs2);
+}
 static uint8_t mem_read(uint64_t actor) {
     uint64_t bb = mem_bb(actor), vals = bb ? coop_rd_ptr(bb + 0x198 + 8) : 0;
     uint8_t out = 0x80;
@@ -1959,6 +2051,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 rt_log("coop: en: equip: the copy %llx throws its %s (slot %d), as its owner's enemy did (the call answered %llx)", (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), slot, (unsigned long long)r);
             }
         }
+        att_precalc(c, actor, m);   // (a placed device fused to its weapon, when on: "A placed device")
         uint8_t drop = atomic_exchange_explicit(&m->eq_drop, 0, memory_order_relaxed);
         for (int k = 0; drop && k < EN_EQ_N; k++) {
             // What the owner's enemy no longer holds (dropped, broken, knocked away) the copy's is rid of: the held actor is
@@ -2148,6 +2241,7 @@ void en_copy_phase0(Cpu *c) {
             for (int k = 0; k < s->nslot; k++) if (s->sl[k].cmd != cmds[k]) e->send_burst = 3;
             { uint32_t eq[EN_EQ_N]; equip_read(e->actor, eq, 1); if (memcmp(eq, s->eq, sizeof eq)) e->send_burst = 3; memcpy(s->eq, eq, sizeof eq); }
             { uint32_t att[EN_EQ_N]; uint8_t eqs[EN_EQ_N]; equip_read_more(e->actor, att, eqs, 1); if (memcmp(att, s->att, sizeof att) || memcmp(eqs, s->eqs, sizeof eqs)) e->send_burst = 3; memcpy(s->att, att, sizeof att), memcpy(s->eqs, eqs, sizeof eqs); }
+            { int32_t ao; uint32_t ai; att_owner_read(e->actor, &ao, &ai); if (ai != s->ati) e->send_burst = 3; s->ato = ao, s->ati = ai; }   // (a placed device fused to its weapon: "A placed device")
             { uint64_t rg = coop_rd_ptr(en_comps(e->actor) + 0x3e8); int32_t rs = 0; if (rg) coop_rd(rg + 0x20, &rs, 4); if ((uint8_t)rs != s->rag) { e->send_burst = 3; rt_log("coop: en: rag: %s %016llx ragdoll state %d -> %d", e->name, (unsigned long long)e->id.a, s->rag, (int)rs); } s->rag = (uint8_t)rs; }
             {   // the model's hidden mask and the actor's fallback bit (test: logged when they change)
                 uint64_t gmc = coop_rd_ptr(en_comps(e->actor) + 0x280);
@@ -2500,7 +2594,9 @@ void en_copy_phase0(Cpu *c) {
                 uint32_t att[EN_EQ_N];
                 uint8_t eqs[EN_EQ_N], drop = 0;
                 equip_read_more(e->actor, att, eqs, 0);
-                for (int k = 0; k < EN_EQ_N; k++) if (eq[k] && sl->att[k] && !att[k] && m->eq_att_tries[k] < 2) drop |= (uint8_t)(1u << k), m->eq_att_tries[k]++;
+                att_phase0(m, e->actor, sl);   // (its own placed device fused by the device's own call, when on: "A placed device")
+                int fuse_k0 = att_on() && sl->ati && !m->att_gave_up;   // (slot 0 then not let go of to be made again by name)
+                for (int k = 0; k < EN_EQ_N; k++) if (eq[k] && sl->att[k] && !att[k] && m->eq_att_tries[k] < 2 && !(k == 0 && fuse_k0)) drop |= (uint8_t)(1u << k), m->eq_att_tries[k]++;
                 if (drop && ++e->eq_att_off >= 3) {
                     atomic_store(&m->eq_drop, drop), e->eq_att_off = 0;
                     for (int k = 0; k < EN_EQ_N; k++) if (drop >> k & 1) m->eq_try_frame[k] = frame;

@@ -3484,7 +3484,17 @@ sync that exists states it; nothing to convert), **protocol** (an ownership refu
    So for constructs the call to read is the game's fuse of an existing actor to a held weapon (not read). The same
    run's A gave its stand-in's shield that flamethrower as its fused material ("proxy: slot 0: its shield's fused
    SpObj_FlameThrower_A_01 (1d6ab6f38)", the construct's actor): the shield's fused-material read takes other actors
-   bound to it, the written follow-up. Until then the by-name path stays, logged.
+   bound to it, the written follow-up. **Written, off by default, not built or run** (`coop_enemy_copy.c`, "A placed
+   device"; research enemy/moves captain-attach.md, read by a reader): the captain fuses the placed device itself, through
+   the device's own update (state 2, main+0x1b22a7c, then 3, which calls main+0x4fd1bc(C, W) with C its component
+   [[D+0x228]+0x120] and W the weapon; the weapon's attachment link is written a frame or two later). The game that runs
+   the construct states the mirror's name of the object fused to its slot-0 weapon (EnState.ato, ati); the copy's game,
+   whose copy holds that weapon with nothing fused, finds its own actor of it and makes the same call in the copy's
+   pre-calc after the read checks, then checks the weapon's link a second on: three tries, then the by-name remake again.
+   `TOTK_COOP_EN_ATTACH=1` turns it on. Off by default because that the call is safe outside the device's own update is
+   [likely], with a race on the component's fields named by the reader; a scripted run at a captain's place with it on
+   decides (its lines: "coop: en: attach: ... given this game's SpObj_... by the device's fuse call" and "... its link
+   gives the device (fused)"). Not read: the sender of the message that starts a captain's take (0x09ab0034).
 3. **The effect products each game makes on its own** (`deny_pre`: `Expand*` fields, `ElectricWaterBall`,
    `IceWall_Piece`, `SmokeBomb_Smoke`). Checked on the eleventh survey's logs, by the plat clock both games share
    (`coop: clock: ... t`), each game's own wakes ("coop: effect: this game's ... woke"), paired within 2 s by name:
