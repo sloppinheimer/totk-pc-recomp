@@ -184,14 +184,17 @@ Before each calc, `en_copy_precalc`:
   +0x178, vector +0x1a0) is copied into the held body's Liftable (+0x120 to +0x168; mode +0x12c, throw kind +0x130) by
   the start of the Liftable state that follows a bound one (main+0x1ce015c), in the held body's own calc; what ends the
   bound state on a fall request is still not read.
-- **No lift of a copy, and none by a copy** (`en_copy_hook`, PLAN.md step 6.2). The lift check main+0x1ba6dec(lifter,
+- **No lift of a copy by this game until it is handed here, and none by a copy** (`en_copy_hook`, PLAN.md step 6.2). The lift check main+0x1ba6dec(lifter,
   &body, reference, by purpose), which every lift entry makes first, answers false when the body is an enemy that is a
   copy here, whoever the lifter is, and when the lifter ([lifter+0x18]) is a copy here; the entry then writes nothing,
   as for a body that cannot be lifted. Logged
   (`coop: en: lift: the lift of ... refused`). The body's owner's game never lifted it: in step 6.2's
   plateau run a Moblin game B ran lifted B's copy of a Middle game A ran, held it 15 m off its owner's place and threw
   it. A lift with lifter and body run in one game is left to the game; the other game sees the body only by its
-  owner's states.
+  owner's states. **A copy body is handed to the lifter's game at the lift** (PLAN.md 6.2's design item): its setup
+  is let through, the body's owner is asked for it (ENM_LIFT) and offers it as a hand-over does, and by the lift itself
+  the body is this game's; one still a copy then is refused and the lift module cancels its setup. No hand-over by
+  distance while the body is lifted, carried or thrown.
 - **A thrown copy's attack** (`lift_let_go`, PLAN.md step 6.2). A copy whose Liftable is in the thrown state (6) while
   its owner states a Liftable that is not (`show_lift`, from STATE's `lift`, taken only as 0x80 | 0 to 15) has its
   thrown attack ended once, by the game's own main+0x1ba5718(liftable), the call the thrown state's end makes. The
@@ -534,7 +537,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_LOG_KEY=<key>` | every action line ("told to its copies", the copy's per-call and per-second lines) and blow line of the one enemy with that key (16 hex digits, as the logs print it), past their caps (`coop_enemy.c coop_enemy_log_all`) |
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
 | `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a), `f` the effects started by key and the held effects (B.17a, B.23a), `s` a slot's shown byte (B.34), `d` the draw and put-away (B.11; read only with `TOTK_COOP_EN_TEST_SKIP=w`, as the replay is made for every copy since the seventh survey) |
-| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `e` a slot its owner emptied removed, `k` (the other way round: turns a rule on) a copy's lost life with no blow of this player's left unsent, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline), `w` the draw word followed by a copy whose actions the layer runs (its own Drawn and Sheathed actions draw instead, as before the seventh survey), `f` a new copy's draws its owner stated before it appeared, `c` the pace a clock runs on at past the newest state (the stated rate instead) |
+| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `e` a slot its owner emptied removed, `k` (the other way round: turns a rule on) a copy's lost life with no blow of this player's left unsent, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline), `w` the draw word followed by a copy whose actions the layer runs (its own Drawn and Sheathed actions draw instead, as before the seventh survey), `f` a new copy's draws its owner stated before it appeared, `c` the pace a clock runs on at past the newest state (the stated rate instead), `g` a copy body's owner asked for it when a lifter here would lift it (the lift refused as before) |
 | `TOTK_COOP_WALL_STAMP=1` | the frame stamp is the performance counter at phase 0, not paced by the game's step (coop_sess.c coop_sess_phase0) |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |

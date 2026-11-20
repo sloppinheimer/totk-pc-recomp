@@ -273,7 +273,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
         atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0);   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0;
-        m->node_said = 0;
+        m->node_said = 0, atomic_store(&m->lift_ask_ns, 0);
         // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
         // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
@@ -432,6 +432,17 @@ typedef struct { Enid id; } MNeed;
 typedef struct { uint32_t life_no, count; } MSyncEnd;
 typedef struct { uint64_t key; uint32_t count, hash; } MIndex;
 typedef struct { uint64_t hash; uint8_t why, pad[7]; } MUnsynced;
+typedef struct { Enid id; uint32_t epoch, pad; } MLift;
+
+// An enemy's Liftable state (its component [comps+0x300]: +0x30 bit 0 on, +0x34 the state; 6 thrown), -1 none or off.
+static int lift_state_of(uint64_t a) {
+    uint64_t lb = a ? coop_rd_ptr(en_comps(a) + 0x300) : 0;
+    uint8_t on = 0;
+    int32_t ls = -1;
+    if (!lb || !coop_rd(lb + 0x30, &on, 1) || !(on & 1)) return -1;
+    coop_rd(lb + 0x34, &ls, 4);
+    return ls;
+}
 _Static_assert(sizeof(MClaim) <= 1100 && sizeof(MRows) <= 1100 && sizeof(MTombs) <= 1100 && sizeof(MDecl) <= 1100, "enemy messages fit one transport payload");
 
 static void claim_send(int id, const En *e) {   // id 0: everyone
@@ -721,6 +732,9 @@ static void handover(En *e, uint64_t now) {
     // Nor while it is not drawn: a Wizzrobe handed over in its unseen flight stayed in it for good in the game that
     // took it (its graphs there started from nothing in the middle of the warp; a play session, 2026-11-16).
     if (e->cur.hide) return;
+    // Nor while it is lifted, carried or thrown (its Liftable state above 0): its lift is this game's lifter's, and its
+    // copies follow it by this game's states (ENM_LIFT gave it here for that).
+    if (lift_state_of(e->actor) > 0) return;
     e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
     row_send(to, ENM_OFFER, e, 0);
     rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm);
@@ -798,6 +812,18 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 en_log_own(e, "offered", e->cell < 0 ? "this game's actor is gone" : "this game no longer runs it");
             }
             continue;   // (the offer's end is the net tick's: it also comes in a load)
+        }
+        if (e->life == EN_LIVE && e->cell >= 0 && e->owner != me) {   // (a lifter here would lift this copy: its owner is asked for it)
+            uint64_t ask = atomic_load(&en_map[e->cell].lift_ask_ns);
+            int to = en_peer_id(e->owner);
+            if (ask && now - ask < SEC / 2 && (!e->lift_sent_ns || now - e->lift_sent_ns >= SEC) && to && peer[to].ready) {
+                MLift l;
+                memset(&l, 0, sizeof l);
+                l.id = e->id, l.epoch = e->epoch;
+                en_send(to, ENM_LIFT, &l, sizeof l);
+                e->lift_sent_ns = now;
+                rt_log("coop: en: own: %s %016llx/%u epoch %u: a lifter of this game would lift it: player %d asked for it", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to);
+            }
         }
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
@@ -928,6 +954,33 @@ static void take_msg(const CoopCtrMsg *m) {
                 en_free(e);
             }
         }
+        break;
+    }
+    case ENM_LIFT: {   // another game's lifter would lift this game's enemy (PLAN.md 6.2's design item): offered to that game
+        const MLift *l = (const MLift *)m->d;
+        if (m->len != (int)sizeof *l) break;
+        En *e = en_find(l->id);
+        if (!e || e->owner != me || e->epoch != l->epoch || e->life != EN_LIVE || e->cell < 0) { n_dropped++; break; }
+        // (given up only as the hand-over gives one: not lifted, carried or thrown here (Liftable state 0 or none), no
+        // hit, flinch or ragdoll under way, drawn, not mid-interrupt; and not to a game paused or loading)
+        int ls = lift_state_of(e->actor);
+        uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8), bsa = en_bsa(e->actor);
+        int32_t rs = 0;
+        uint8_t rq = 0, status = 0;
+        if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
+        if (bsa) coop_rd(bsa + 0x26a8, &status, 1);
+        const char *no = ls > 0 ? "it is lifted, carried or thrown here" : e->pend_dmg || atomic_load(&en_map[e->cell].flinch) || (rq & 1) || rs ? "a hit, flinch or ragdoll is under way here" :
+                         e->cur.hide ? "it is not drawn" : status == 1 || status == 2 ? "it is in an interrupt action" :
+                         coop_sess_peer(from) != COOP_SESS_RUNS ? "that game does not run" : coop_mount_keep(e) ? "this game's Link sits on it" : NULL;
+        if (no) {
+            static int said_no;
+            if (said_no++ < 40) rt_log("coop: en: own: %s %016llx/%u epoch %u: player %d's lifter would lift it: kept (%s)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, from, no);
+            break;
+        }
+        if (e->offered && e->offer_to == peer[from].inc) break;
+        e->offered = 1, e->offer_all = 0, e->offer_to = peer[from].inc, e->offer_ns = now, e->hit_by_ns = 0;
+        row_send(from, ENM_OFFER, e, 0);
+        rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d, whose lifter would lift it (Liftable state %d)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, from, ls);
         break;
     }
     case ENM_TOMBS: {

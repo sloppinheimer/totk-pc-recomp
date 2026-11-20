@@ -825,13 +825,32 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         int body_copy = mb && atomic_load_explicit(&mb->state, memory_order_relaxed) == EM_COPY;
         int lifter_copy = ml && atomic_load_explicit(&ml->state, memory_order_relaxed) == EM_COPY;
         if (!body_copy && !lifter_copy) return 0;
+        // A copy body lifted by a lifter this game runs: the body's owner is asked for it (coop_enemy.c own_pass sends
+        // ENM_LIFT, the owner offers it here as a hand-over does, PLAN.md 6.2's design item), and the lift waits for it.
+        // The setup (main+0x1ba70c0, by key main+0x1ba6bb4: the check returns to +0x40 and +0x10c) is let through: the
+        // Bokoblin lift module asks the setup on Enter and the lift itself (OneShotLifterRequestLifting, main+0x1ba6a20)
+        // at its pickup clip's trigger, 0.46 to 0.53 s later in step 6.2's runs (the body's Liftable 1 to 2, seen), time
+        // for the owner's offer and this game's take; if the body is still a copy then, the lift is refused and the
+        // module's failure branch cancels the setup (OneShotLifterTryRequestSetupLiftCancel, node 14) [read: the
+        // graph, Bokoblin.action.lift.module]. The lift at once (main+0x1ba75d0) has no setup before it: refused,
+        // asked all the same. TOTK_COOP_EN_TEST_SKIP=g refuses as before (no ask).
+        int setup = c->x[30] - MOD_MAIN_BASE == 0x1ba7100 || c->x[30] - MOD_MAIN_BASE == 0x1ba6cc0;
+        int ask = body_copy && !lifter_copy && !en_test_skip('g');
+        if (ask) atomic_store(&mb->lift_ask_ns, en_now());
         static _Atomic int said;
         char bn[48], ln[48];
+        if (ask && setup) {
+            if (atomic_fetch_add(&said, 1) < 40)
+                rt_log("coop: en: lift: the setup of the lift of the copy %s %llx by %s %llx let through, its owner asked for it, from main+%#llx",
+                       coop_actor_name(body, bn, sizeof bn), (unsigned long long)body, la > 0x10000 ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la,
+                       (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+            return 0;
+        }
         if (atomic_fetch_add(&said, 1) < 40)
             rt_log("coop: en: lift: the lift of %s%s %llx by %s%s %llx refused (%s), from main+%#llx",
                    body_copy ? "the copy " : "", body > 0x10000 ? coop_actor_name(body, bn, sizeof bn) : "?", (unsigned long long)body,
                    lifter_copy ? "the copy " : "", la > 0x10000 ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la,
-                   body_copy ? "its owner's game runs the body" : "the lifter's owner's game lifts",
+                   ask ? "its owner's game runs the body; asked for it" : body_copy ? "its owner's game runs the body" : "the lifter's owner's game lifts",
                    (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
         c->x[0] = 0;
         return 1;

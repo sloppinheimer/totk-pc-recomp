@@ -2273,11 +2273,33 @@ the body's ownership to the lifter's game at the lift's start:
 - To read first: whether a Bokoblin taken over mid-fight starts its brain well enough to be lifted at once (the
   take-over risk below); the latency of the ask (the body's Liftable went from 1 to 2 in 0.46 to 0.53 s in the runs, seen); and what the
   lifter's AI does with a refused check (`Bokoblin.action.lift`'s failure branch, its node 53 a debug log of category
-  Game.Lifter [read]; what it then picks is not read). Not written.
+  Game.Lifter [read]; what it then picks is not read).
+- **Written (2026-11-20, the tester's rule: send what happened, block only as a logged net).** The three reads:
+  - A refused check: the lift module asks the setup on Enter (OneShotAttentionLifterRequestSetupLift) and the lift
+    (OneShotLifterRequestLifting) at its pickup clip's trigger; a lifter not then bound to the body ends the action in
+    Failure and cancels the setup (node 14: OneShotLifterTryRequestSetupLiftCancel and the Game.Lifter log) [read: the
+    graph]. What the AI picks next is not read.
+  - The latency: the setup to the lift is 0.46 to 0.53 s (the body's Liftable 1 to 2, seen); the ask, the offer and the
+    take are two message passes and two phase-0 passes [guess: about 0.1 s between two games on one network].
+  - A body taken over mid-fight: the take-over runs as the hand-over's does (its brain kept, B.37) [guess: well enough
+    to be lifted; the survey's hand-overs by distance mid-fight went on fighting].
+  So the check lets a setup through for a copy body (the check returns to main+0x1ba7100 and 0x1ba6cc0) and marks the
+  copy (`lift_ask_ns`); the next phase-0 pass asks its owner (ENM_LIFT, type 73); the owner gives it as a hand-over
+  does (a targeted offer), unless it is lifted, carried or thrown there, a hit, flinch or ragdoll is under way, it is
+  not drawn or mid-interrupt, or the asker does not run; the lifter's game takes it, and by the lift itself it is this
+  game's, which the check passes. A body still a copy at the lift is refused as before, and the module cancels its setup.
+  The lift at once (main+0x1ba75d0) has no setup: refused, the owner asked all the same. A lifter that is a copy still
+  never lifts: its lift is its owner's, and the copy shows it by its owner's states. No hand-over by distance while the
+  body is lifted, carried or thrown (handover). Logged: "a lifter of this game would lift it: player N asked for it",
+  "offered to player N, whose lifter would lift it", "... kept (why)", "the setup of the lift of the copy ... let
+  through". `TOTK_COOP_EN_TEST_SKIP=g` refuses as before. A runtime rebuild of both exes, no hook-list change;
+  syntax-checked, not built or run. The test: the moblin or seniors place with the camp split between the two games
+  (a Moblin of one game, its Bokoblins of the other); the throw is in both games' records, its body run by the lifter's
+  game from the lift on.
 
 **6.2's follow-ups.**
-- A Moblin and a Bokoblin run by different games: the Moblin may not lift it now. Handing the body to the lifter's
-  game at the lift would keep the throw; not written.
+- A Moblin and a Bokoblin run by different games: written (the body handed to the lifter's game at the lift, above),
+  not run.
 - An owned lifter holding a body that a hand-over then makes a copy is not let go (only a copy lifter is).
 - The dying copy's tail and the new owner's unarmed swing (the runs above); round 4's item 4 for the reading.
 - The object mirror's rock (both seniors runs) and the spawn sync's 2 s settle for run-time spawns (round 4).

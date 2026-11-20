@@ -64,6 +64,7 @@ typedef struct {
     uint32_t slot_try[EN_SLOT_N];     // the frame a play of a slot's command last did not take (asked again 12 frames on)
     uint32_t node_due[EN_SLOT_N];     // until this frame a slot's clip nodes are put at its clock after a play at a written clock (nodes_follow)
     uint8_t node_said;                // node moves of this copy logged (nodes_follow)
+    _Atomic uint64_t lift_ask_ns;     // (a copy) when a lifter of this game last asked to lift it: its owner is asked for it (own_pass)
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint32_t was_cmd[EN_SLOT_N]; float was_clk[EN_SLOT_N];   // (a copy) the owner's command and current clock slots_apply last took per slot: a clock that falls under the same command is a new play of it
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
@@ -135,6 +136,7 @@ typedef struct {
     uint64_t made_ns, hold_until_ns, notrun_ns, offer_ns, no_offer_until_ns, offer_seen_ns, my_hit_ns, need_ns, state_ns, owner_ns;
     uint64_t offer_to;                // the game an offer is for (0: any that runs it)
     uint64_t remake_ns;               // (made at run time, another game's, no actor here) when this game last asked the spawn sync to make it again
+    uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
     uint64_t hit_by_ns; int hit_by;   // when another game's player last struck this game's enemy, and that player's id
     uint32_t decl_no, changes, hit_serial; int32_t pend_dmg; uint8_t send_burst;
     uint32_t death_word;              // (another game's) the death word its owner's DEATH stated, checked; 0 none
@@ -222,7 +224,9 @@ void en_pose_of(uint64_t actor, float pose[7]);
 void en_quat_of_rot(const float r[9], float q[4]);
 void en_rot_of_quat(const float q[4], float r[9]);
 
-// Message types (60 to 89, through coop_msg.c), the horse and animal sync's (coop_mount.c) among them. Free: 73, 81, 85.
+// Message types (60 to 89, through coop_msg.c), the horse and animal sync's (coop_mount.c) among them. Free: 81, 85.
+// ENM_LIFT (73): a lifter of the sender's game would lift this game's enemy; it is offered to the sender (own_pass).
+#define ENM_LIFT 73
 enum {
     ENM_STATE = 60, ENM_ARM = 61, ENM_DECL = 62, ENM_PLAY = 63, ENM_SHS = 64, ENM_HIT = 65, ENM_ACT = 66,
     ENM_OUTCOME = 67, ENM_DEATH = 68, ENM_DEATH_END = 69, ENM_MOUNT = 70, ENM_TOMBS = 71, ENM_CLAIM = 72,
