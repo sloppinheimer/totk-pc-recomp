@@ -93,12 +93,17 @@
 param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered, [switch]$Moblin,
       [string]$PutA = '', [string]$PutB = '', [string]$Names = '', [string]$Label = '', [string]$Keep = '', [string]$Counted = '',
       [string]$ScriptA = 'tools\coop\step6_a.txt', [string]$ScriptB = 'tools\coop\step6_b.txt',
-      [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge, [string]$GameEnv = '', [string]$ExtraA = '', [string]$ExtraB = '')
+      [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge, [string]$GameEnv = '', [string]$ExtraA = '', [string]$ExtraB = '',
+      [string]$ADir = 'build\v143', [string]$Tag = '', [int]$Port = 41900, [int]$Row = 0,
+      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $py = Join-Path $root '.venv\Scripts\python.exe'
-$aDir = Join-Path $root 'build\v143'; $bPath = Join-Path $root $BDir
+# (-ADir, -BDir, -Tag, -Port, -Row: a pair of its own beside another, tools\coop\survey.ps1 -Parallel; run_pair.ps1 says how.
+# -OutputRes, -RenderScale, -ShadowRes: the test run's graphics, run_pair.ps1's, 'game' for the game's own)
+# ($aDir is the same variable as the parameter $ADir, PowerShell's names having no case: the folder as given is kept apart)
+$aRel = $ADir; $aDir = Join-Path $root $aRel; $bPath = Join-Path $root $BDir
 if ($PutA -and -not ($PutB -and $Label -and $Names)) { throw "-PutA needs -PutB, -Label and -Names" }
 $where_ = if ($PutA) { $Label } else { $Place }
 $keepRel = if ($Keep) { $Keep } else { "build\step6\$where_" }
@@ -108,7 +113,7 @@ if ($Rejudge) {
     foreach ($g in 'A', 'B') {
         $to = Join-Path $stage "$g\logs"
         New-Item -ItemType Directory -Force $to | Out-Null
-        foreach ($f in 'totk.log', 'audit.jsonl', 'check.jsonl') { Copy-Item (Join-Path $root "$keepRel\$g\$f") $to -ErrorAction SilentlyContinue }
+        foreach ($f in 'totk.log', 'audit.jsonl', 'check.jsonl', 'memory.txt') { Copy-Item (Join-Path $root "$keepRel\$g\$f") $to -ErrorAction SilentlyContinue }
     }
     $aDir = Join-Path $stage 'A'; $bPath = Join-Path $stage 'B'
 }
@@ -158,11 +163,13 @@ if ($ExtraB) { $envB += ";$ExtraB" }
 # about the Earthwakes and each pause: whether the puts landed, and what each game shows of the fight
 $shots = "$keepRel\shots"
 if (-not $Rejudge) {
-    foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl') -ErrorAction SilentlyContinue }
+    foreach ($d in $aDir, $bPath) { Remove-Item (Join-Path $d 'logs\totk.log'), (Join-Path $d 'logs\audit.jsonl'), (Join-Path $d 'logs\memory.txt') -ErrorAction SilentlyContinue }
     Remove-Item -Recurse -Force (Join-Path $root $shots) -ErrorAction SilentlyContinue
-    powershell -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'run_pair.ps1') -Seconds $Seconds -Profile 'build\profile-v143-camp' `
-        -ScriptA $ScriptA -ScriptB $ScriptB -EnvA $envA -EnvB $envB -BDir $BDir `
-        -ShotsA $ShotsA -ShotsB $ShotsB -ShotsDir $shots -ShotsSmall | Out-Null
+    $rp = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'run_pair.ps1'), '-Seconds', "$Seconds", '-Profile', 'build\profile-v143-camp',
+            '-ScriptA', $ScriptA, '-ScriptB', $ScriptB, '-EnvA', $envA, '-EnvB', $envB, '-BDir', $BDir, '-ADir', $aRel, '-Port', "$Port", '-Row', "$Row",
+            '-OutputRes', $OutputRes, '-RenderScale', $RenderScale, '-ShadowRes', $ShadowRes, '-ShotsA', $ShotsA, '-ShotsB', $ShotsB, '-ShotsDir', $shots, '-ShotsSmall')
+    if ($Tag) { $rp += @('-Tag', $Tag) }
+    powershell @rp | Out-Null
 }
 
 function Lines($g, $pat) { if (Test-Path $logs[$g]) { @(Select-String -Path $logs[$g] -Pattern $pat) } else { @() } }
@@ -503,7 +510,7 @@ foreach ($g in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
     if ($Rejudge) { break }   # (the records came from there)
     $to = Join-Path $keep $g.k
     New-Item -ItemType Directory -Force $to | Out-Null
-    Copy-Item (Join-Path $g.d 'logs\totk.log'), (Join-Path $g.d 'logs\audit.jsonl'), (Join-Path $g.d 'logs\check.jsonl') $to -ErrorAction SilentlyContinue
+    Copy-Item (Join-Path $g.d 'logs\totk.log'), (Join-Path $g.d 'logs\audit.jsonl'), (Join-Path $g.d 'logs\check.jsonl'), (Join-Path $g.d 'logs\memory.txt') $to -ErrorAction SilentlyContinue
 }
 New-Item -ItemType Directory -Force $keep | Out-Null
 $audit | Set-Content (Join-Path $keep 'audit.txt'); $check | Set-Content (Join-Path $keep 'check.txt')

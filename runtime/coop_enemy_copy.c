@@ -672,6 +672,21 @@ uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float 
     if (above && best && high_d >= bd) *above = 0;   // (said only when a higher one was nearer than the one found)
     return best;
 }
+// Every live enemy actor this game has of a listed kind whose name begins with prefix (for coop_players.c, the objects
+// fixed to an enemy): up to max, their count.
+int coop_enemy_list_named(const char *prefix, uint64_t *out, int max) {
+    int n = 0;
+    size_t pl = prefix ? strlen(prefix) : 0;
+    if (!coop_enemy_new() || !pl) return 0;
+    for (int i = 0; i < EN_MAP_N && n < max; i++) {
+        uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
+        int32_t st = 0;
+        char nm[48];
+        if (a <= 1 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+        if (!strncmp(coop_actor_name(a, nm, sizeof nm), prefix, pl)) out[n++] = a;
+    }
+    return n;
+}
 // The projectiles an actor's Shooter component keeps ready ([comps+0x448]: slots of 0x38 at +0x20, count +0x2c, each
 // with a count at +8 and records of 0xf8 at +0x10; a record's projectile is the link at +0x20) belong to the enemy
 // that actor is or is held by: a flame from a rod's ruby has no link back to anyone in a copy's game.

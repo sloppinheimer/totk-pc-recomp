@@ -27,10 +27,18 @@
 #    shows its first enemy copy 5 m east of where its owner has it, for 8 s; the report must list it
 #   -Row 1: the two windows placed side by side on that row of a 2x2 grid (A left, B right; row 0 at the top), so two
 #    pairs can be watched at once
+#   -OutputRes 1280x720 -RenderScale 50 -ShadowRes 512 (the defaults: a test run's lower graphics, so two pairs fit on
+#    one PC; the tester's decision, 2026-11-20): TOTK_OUTPUT_RES (1280x720 is the least runtime/resolution.c takes),
+#    TOTK_RENDER_SCALE and TOTK_SHADOW_RES for both games; 'game' leaves one to the game's own. TOTK_FPS_LIMIT is not
+#    touched: the checks measure against 60 fps. play_two.ps1 and play_family.ps1, the tester's own play, set none.
+#   Each game's memory commit (its private bytes) is sampled every second and the free memory of the PC every 5 s;
+#    each game's logs\memory.txt gets its peak and last commit and the PC's least free memory, and a "memory:" line
+#    is printed
 param([int]$Seconds = 90, [string]$ScriptA = "tools\coop\walk.txt", [string]$ScriptB = "tools\coop\idle.txt", [string]$FakeGearA = "", [string]$FakeDyeA = "", [string]$FakeHandA = "",
       [string]$ShotsA = "", [string]$ShotsB = "", [string]$ShotsDir = "", [int]$QuitBAfter = 0, [string]$FakeAtA = "", [string]$SpawnA = "", [string]$SpawnB = "", [string]$Profile = "build\profile-v143", [switch]$ShotsSmall, [string]$BDir = "build\v143b",
       [string]$MarkShotsA = "", [string]$MarkShotsB = "", [switch]$MarkSelf, [string]$EnvA = "", [string]$EnvB = "", [int]$Port = 41900,
-      [string]$StopWhen = "", [int]$StopGrace = 3, [string]$ADir = "build\v143", [string]$Tag = "", [int]$Row = 0, [string]$Nudge = "")
+      [string]$StopWhen = "", [int]$StopGrace = 3, [string]$ADir = "build\v143", [string]$Tag = "", [int]$Row = 0, [string]$Nudge = "",
+      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -58,6 +66,10 @@ foreach ($d in $a, $b) { Remove-Item -Force (Join-Path $d 'logs\check.jsonl') -E
 . (Join-Path $PSScriptRoot 'quiet.ps1')   # no consoles, no mouse capture, the windows stay behind
 $relayLog = "build\relay$Tag.log"
 $relay = Start-Quiet (Join-Path $root '.venv\Scripts\pythonw.exe') "server\coop_relay.py --port $Port --log $relayLog" $root
+# (the test run's graphics, for both games: 'game' is the game's own; nothing else of the picture changes)
+foreach ($gs in @(@('TOTK_OUTPUT_RES', $OutputRes), @('TOTK_RENDER_SCALE', $RenderScale), @('TOTK_SHADOW_RES', $ShadowRes))) {
+    if ($gs[1] -and $gs[1] -ne 'game') { Set-Item "Env:$($gs[0])" $gs[1] } else { Remove-Item "Env:$($gs[0])" -ErrorAction SilentlyContinue }
+}
 $games = @()
 foreach ($g in @(@{dir = $a; prof = "build\prof-coop-a$Tag"; script = $ScriptA; name = 'A'; input = 'none'},
                  @{dir = $b; prof = "build\prof-coop-b$Tag"; script = $ScriptB; name = 'B'; input = 'none'})) {
@@ -94,12 +106,19 @@ Add-Type -Namespace W -Name Pos -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool GetWindowRect(System.IntPtr h, int[] r);
 '@ -ErrorAction SilentlyContinue
 $placed = @($false, $false)
+$peak = @(0, 0); $lastCommit = @(0, 0); $freeLeast = [double]::MaxValue; $memTick = 0
 $deadline = (Get-Date).AddSeconds($Seconds)
 $bStart = Get-Date
 $stops = @($StopWhen -split '\|\|' | Where-Object { $_ -match '^[AB]:' })
 $logs = @{ A = (Join-Path $a 'logs\totk.log'); B = (Join-Path $b 'logs\totk.log') }
 while ((Get-Date) -lt $deadline -and ($games | Where-Object { -not $_.HasExited })) {
     Start-Sleep 1
+    for ($i = 0; $i -lt 2; $i++) {   # (each game's commit, its private bytes, every second)
+        try { $games[$i].Refresh(); if (-not $games[$i].HasExited) { $lastCommit[$i] = $games[$i].PrivateMemorySize64; if ($lastCommit[$i] -gt $peak[$i]) { $peak[$i] = $lastCommit[$i] } } } catch { }
+    }
+    if (($memTick++ % 5) -eq 0) {   # (the PC's free memory: the least of physical and of commit left, every 5 s)
+        try { $os = Get-CimInstance Win32_OperatingSystem; $f = [math]::Min([double]$os.FreePhysicalMemory, [double]$os.FreeVirtualMemory) * 1KB; if ($f -lt $freeLeast) { $freeLeast = $f } } catch { }
+    }
     for ($i = 0; $i -lt 2; $i++) {   # (each window once it exists: A left, B right, on this pair's row; not activated)
         if ($placed[$i]) { continue }
         $games[$i].Refresh()
@@ -123,6 +142,15 @@ while ((Get-Date) -lt $deadline -and ($games | Where-Object { -not $_.HasExited 
 }
 $games | Where-Object { -not $_.HasExited } | Stop-Process -Force
 Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
+$gb = { param($v) '{0:N1}' -f ($v / 1GB) }
+$freeText = if ($freeLeast -lt [double]::MaxValue) { "$(& $gb $freeLeast) GB" } else { '?' }
+foreach ($k in 0, 1) {
+    $d = @($a, $b)[$k]
+    "peak commit $(& $gb $peak[$k]) GB, last $(& $gb $lastCommit[$k]) GB (private bytes, sampled each second); the PC's least free memory $freeText (the lower of physical and commit left)" |
+        Set-Content (Join-Path $d 'logs\memory.txt')
+}
+"memory: A peak commit $(& $gb $peak[0]) GB, B $(& $gb $peak[1]) GB; the PC's least free memory $freeText$(if ($Tag) { " (pair $Tag)" })"
+
 Start-Sleep 1
 foreach ($d in $a, $b) {
     "=== $d"

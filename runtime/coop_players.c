@@ -1452,6 +1452,7 @@ static int copies_live[COOP_MAX_PLAYERS];   // per slot, its copies in state 3 (
 // (a paraglider's went away by itself) and give its memory to another; one not checked was still placed, woken and
 // deleted (code review, 2026-11-06).
 static int deny_name(const char *nm);   // below, with prop_skip
+static int fix_kind(const char *nm);    // ("Objects fixed to an enemy", below)
 // At most 32 copies asked for per player and second: another game could list 256 new objects again and again, and
 // each is a create request of this game's actor manager.
 static int create_budget(const Slot *s) {
@@ -1785,7 +1786,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
     }
     for (int j = 0; j < COOP_OBJS; j++) {   // new arrows, and where each one is now
         const CoopObj *o = &s->objs_want[j];
-        if (!o->id || ((o->id & COOP_OBJ_KEYED) && !key_missing(o->id))) continue;   // keyed: this game's own is moved
+        if (!o->id || (o->flags & COOP_OBJ_ONENEMY) || ((o->id & COOP_OBJ_KEYED) && !key_missing(o->id))) continue;   // keyed: this game's own is moved (fixed to an enemy: fix_receive)
         if (was_taken(s->net_id, o->id)) {   // picked up here: the owner deletes its own
             // (a hand-over's old number: kept from being made again while its old owner still sends it, up to its cap;
             // 10 s alone was short for an owner in a menu, review 2 finding 14)
@@ -2285,12 +2286,10 @@ static int prop_skip(const char *nm) {
     // this Link, so the others see it struck: The tester's list, 2026-11-06. Its copy runs its own update, copy_place.)   // chests: each player's own
     if (deny_name(nm)) return 1;
     if (strstr(nm, "Arrow")) return 1;
-    // A fort Talus's two wooden boards: each placement's Phive ConstraintLink fixes it (Type Fixed, not breakable) to
-    // its Golem_Fort_A placement (Refer), so every game's Talus carries its own as it gets up and walks. Sent as moved,
-    // the other game held its boards to this one's place against its own Talus (the enemy survey's Golem_Fort run,
-    // 2026-11-19: 1.46 m off while both Taluses got up). These 12 placements are the map's only constraint links to an
-    // enemy (the Banc files of 1.4.3's MainField), and the only placements of the name.
-    if (!strcmp(nm, "Obj_ShieldFenceWood_A_M_04")) return 1;
+    // An object fixed to an enemy (a fort Talus's board, "Objects fixed to an enemy" below) goes by its enemy, in its
+    // frame, never as a world object: kept here as the safety net, so no game ever sends it by key or makes a copy of
+    // it by name (a key is the name and the place this game first saw it run, and differs where the Taluses moved apart).
+    if (fix_kind(nm) >= 0) return 1;
     if (!strncmp(nm, "Weapon_", 7)) {   // gear still worn by this Link or given to a co-op Link
         for (int k = 0; k < 3; k++) if (!strcmp(nm, my_gear[k])) return 1;
         for (int i = 0; i < COOP_MAX_PLAYERS; i++)
@@ -2830,6 +2829,180 @@ static float near2_any(const float *q, const float *me_p) {   // squared distanc
     }
     return best;
 }
+// ---- Objects fixed to an enemy. A fort Talus's two wooden boards (Obj_ShieldFenceWood_A_M_04): each placement's Phive
+// ConstraintLink fixes it (Type Fixed, not breakable) to its Golem_Fort_A placement (Refer), and the Talus links to
+// both (RespawnFlagSyncLink). These 12 placements are the map's only constraint links to an enemy (the Banc files of
+// 1.4.3's MainField), and the only placements of the name. So each game's Talus carries its own boards: right in the
+// copy's game only while the copy's body is where its owner's is. Sent as plain moved objects they were held to the
+// sending game's place against the other's Talus (the enemy survey's Golem_Fort run, 2026-11-19: 1.46 m off while both
+// Taluses got up), and a keyed send cannot name a board alike in both games (its key is where each game first saw it
+// run). So the game that runs the Talus states each board's pose in the Talus's frame (its place and rotation, the
+// actor's), named by the Talus's identity (coop_enemy_key) and the board's side (the lower or higher x in that frame);
+// the game with the copy holds its own board there, in its copy's frame (set_driven, force_to). Which body of the Talus
+// the constraint binds, so whether holding a board fights it, is not read [open]; the hold uses force_to's speed, as
+// for a placed object another player moves. TOTK_COOP_FIXED=0: none of it, each Talus left with its own boards.
+static const struct { const char *obj, *enemy; } fix_kinds[] = {{"Obj_ShieldFenceWood_A_M_04", "Enemy_Golem_Fort"}};
+#define FIX_N 8
+static struct { uint64_t enemy; uint32_t fold; uint64_t board[2]; int nb, kind, scan_tick, said_send, said_hold; } fixes[FIX_N];
+static struct { uint64_t board; uint32_t id; int from, last; char name[48]; } fix_held[FIX_N * 2];   // (for the audit's "held")
+static void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]);   // (below, with the placed objects)
+static int fix_kind(const char *nm) {
+    for (size_t i = 0; i < sizeof fix_kinds / sizeof *fix_kinds; i++) if (!strcmp(nm, fix_kinds[i].obj)) return (int)i;
+    return -1;
+}
+static int fix_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_FIXED"); on = !(e && *e == '0'); }
+    return on;
+}
+static void local_of(uint64_t frame, uint64_t a, float lp[3], float lr[9]) {   // a's pose in frame's (R^T (p - P), R^T S)
+    float p[3], r[9], q[3], s9[9];
+    memset(lp, 0, 12), memset(lr, 0, 36);
+    if (!coop_rd(frame + COOP_ACTOR_POS, p, 12) || !coop_rd(frame + COOP_ACTOR_ROT, r, 36) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+        !coop_rd(a + COOP_ACTOR_ROT, s9, 36)) return;
+    float d[3] = {q[0] - p[0], q[1] - p[1], q[2] - p[2]};
+    for (int j = 0; j < 3; j++) lp[j] = r[0 * 3 + j] * d[0] + r[1 * 3 + j] * d[1] + r[2 * 3 + j] * d[2];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) lr[i * 3 + j] = r[0 * 3 + i] * s9[0 * 3 + j] + r[1 * 3 + i] * s9[1 * 3 + j] + r[2 * 3 + i] * s9[2 * 3 + j];
+}
+typedef struct { const char *name; float at[3]; uint64_t found[4]; int n; } FixFind;
+static void fix_find_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
+    (void)key;
+    FixFind *ff = arg;
+    float q[3];
+    if (ff->n >= 4 || strcmp(nm, ff->name) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return;
+    float d2 = (q[0] - ff->at[0]) * (q[0] - ff->at[0]) + (q[1] - ff->at[1]) * (q[1] - ff->at[1]) + (q[2] - ff->at[2]) * (q[2] - ff->at[2]);
+    if (d2 < 15.f * 15.f) ff->found[ff->n++] = a;   // (9 m above, 6 m beside it on the map)
+}
+static int fix_board_ok(uint64_t a, const char *nm) {
+    int32_t st = 0;
+    char n2[48];
+    return a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && !strcmp(coop_actor_name(a, n2, sizeof n2), nm);
+}
+// Each tick: the enemies of each kind this game has, and their boards (looked for among every actor, at rest too,
+// every 2 s until two are found).
+static void fix_tick(void) {
+    if (!fix_on()) return;
+    int coop_enemy_list_named(const char *prefix, uint64_t *out, int max);   // coop_enemy_copy.c
+    int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b);             // coop_enemy.c
+    for (int f = 0; f < FIX_N; f++) {   // (gone, or another actor in its memory: let go)
+        char nm[48];
+        int32_t st = 0;
+        if (fixes[f].enemy && (!coop_rd(fixes[f].enemy + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
+                               strncmp(coop_actor_name(fixes[f].enemy, nm, sizeof nm), fix_kinds[fixes[f].kind].enemy, strlen(fix_kinds[fixes[f].kind].enemy))))
+            memset(&fixes[f], 0, sizeof fixes[f]);
+        for (int k = 0; k < fixes[f].nb; k++)
+            if (!fix_board_ok(fixes[f].board[k], fix_kinds[fixes[f].kind].obj)) fixes[f].nb = 0, fixes[f].scan_tick = 0;
+    }
+    for (size_t kd = 0; kd < sizeof fix_kinds / sizeof *fix_kinds; kd++) {
+        uint64_t en[FIX_N];
+        int n = coop_enemy_list_named(fix_kinds[kd].enemy, en, FIX_N);
+        for (int i = 0; i < n; i++) {
+            int f = -1, free = -1;
+            for (int k = 0; k < FIX_N && f < 0; k++) {
+                if (fixes[k].enemy == en[i]) f = k;
+                else if (free < 0 && !fixes[k].enemy) free = k;
+            }
+            if (f < 0 && (f = free) < 0) continue;
+            if (!fixes[f].enemy) memset(&fixes[f], 0, sizeof fixes[f]), fixes[f].enemy = en[i], fixes[f].kind = (int)kd;
+            uint64_t ha = 0;
+            uint32_t hb = 0;
+            fixes[f].fold = coop_enemy_key(en[i], &ha, &hb) ? (uint32_t)(ha ^ ha >> 32) & 0x3fffffffu : 0;
+            if (fixes[f].nb >= 2 || (fixes[f].scan_tick && prop_tick - fixes[f].scan_tick < 120)) continue;
+            fixes[f].scan_tick = prop_tick | 1;
+            FixFind ff = {fix_kinds[kd].obj, {0, 0, 0}, {0}, 0};
+            if (!coop_rd(en[i] + COOP_ACTOR_POS, ff.at, 12)) continue;
+            void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
+            coop_actors_all(fix_find_fn, &ff);
+            if (ff.n > 2) ff.n = 2;   // (two on each fort Talus on the map)
+            float x[2] = {0, 0}, lr[9], lp[3];
+            for (int k = 0; k < ff.n; k++) local_of(en[i], ff.found[k], lp, lr), x[k] = lp[0];
+            int swap = ff.n == 2 && x[1] < x[0];   // side 0: the lower x in the enemy's frame
+            for (int k = 0; k < ff.n; k++) fixes[f].board[k] = ff.found[swap ? 1 - k : k];
+            fixes[f].nb = ff.n;
+            static int said;
+            if (said++ < 12) rt_log("coop: fixed: %s %llx (identity %08x): %d of its %s found here (x %.2f and %.2f in its frame)", fix_kinds[kd].enemy,
+                                    (unsigned long long)en[i], fixes[f].fold, ff.n, fix_kinds[kd].obj, swap ? x[1] : x[0], swap ? x[0] : x[1]);
+        }
+    }
+}
+// The game that runs the enemy: its boards, each in the enemy's frame, while within 20 m of a Link.
+static int fix_report(const float me_p[3], CoopObj *out, int max) {
+    int coop_enemy_role(uint64_t actor);   // coop_enemy.c: 1 run here
+    int n = 0;
+    if (!fix_on()) return 0;
+    for (int f = 0; f < FIX_N && n < max; f++) {
+        if (!fixes[f].enemy || !fixes[f].fold || coop_enemy_role(fixes[f].enemy) != 1) continue;
+        for (int k = 0; k < fixes[f].nb && n < max; k++) {
+            float q[3], lp[3], lr[9];
+            if (!coop_rd(fixes[f].board[k] + COOP_ACTOR_POS, q, 12) || near2_any(q, me_p) > 400) continue;
+            local_of(fixes[f].enemy, fixes[f].board[k], lp, lr);
+            CoopObj *o = &out[n++];
+            memset(o, 0, sizeof *o);
+            o->id = COOP_OBJ_KEYED | fixes[f].fold << 1 | (uint32_t)k;
+            snprintf(o->name, sizeof o->name, "%s", fix_kinds[fixes[f].kind].obj);
+            o->flags = COOP_OBJ_ONENEMY;
+            memcpy(o->pos, lp, 12);
+            mat_quat(lr, o->q);
+            if (!fixes[f].said_send++)
+                rt_log("coop: fixed: %s %08x side %d sent in its %s's frame (%.2f %.2f %.2f): this game runs the enemy", o->name, fixes[f].fold, k,
+                       fix_kinds[fixes[f].kind].enemy, lp[0], lp[1], lp[2]);
+        }
+    }
+    return n;
+}
+// The game with the copy: its own board held where the owner's is in the copy's frame.
+static void fix_receive(Cpu *c) {
+    if (!fix_on()) return;
+    int coop_enemy_role(uint64_t actor);
+    static int said_none;
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        if (slots[i].state != LIVE || slots[i].source != SRC_NET) continue;
+        for (int j = 0; j < COOP_OBJS; j++) {
+            const CoopObj *o = &slots[i].objs_want[j];
+            if (!(o->flags & COOP_OBJ_ONENEMY) || !(o->id & COOP_OBJ_KEYED)) continue;
+            uint32_t fold = o->id >> 1 & 0x3fffffffu;
+            int side = (int)(o->id & 1), f = -1;
+            for (int k = 0; k < FIX_N && f < 0; k++) if (fixes[k].enemy && fixes[k].fold == fold && !strcmp(fix_kinds[fixes[k].kind].obj, o->name)) f = k;
+            if (f < 0 || side >= fixes[f].nb || coop_enemy_role(fixes[f].enemy) != 2) {
+                if (said_none++ < 20)
+                    rt_log("coop: fixed: player %d's %s %08x side %d not held here: %s", slots[i].net_id, o->name, fold, side,
+                           f < 0 ? "no enemy of that identity here" : side >= fixes[f].nb ? "its board not found here" : "the enemy is not a copy here");
+                continue;
+            }
+            float p[3], r[9], lr[9], w[9], at[3];
+            uint64_t b = fixes[f].board[side];
+            if (!coop_rd(fixes[f].enemy + COOP_ACTOR_POS, p, 12) || !coop_rd(fixes[f].enemy + COOP_ACTOR_ROT, r, 36)) continue;
+            quat_mat(o->q, lr);
+            for (int a = 0; a < 3; a++) {
+                at[a] = p[a] + r[a * 3 + 0] * o->pos[0] + r[a * 3 + 1] * o->pos[1] + r[a * 3 + 2] * o->pos[2];
+                for (int k = 0; k < 3; k++) w[a * 3 + k] = r[a * 3 + 0] * lr[0 * 3 + k] + r[a * 3 + 1] * lr[1 * 3 + k] + r[a * 3 + 2] * lr[2 * 3 + k];
+            }
+            float wq[4];
+            mat_quat(w, wq);
+            set_driven(b);
+            force_to(c, b, at, wq);
+            int h = -1, free = 0;
+            for (int k = 0; k < FIX_N * 2 && h < 0; k++) {
+                if (fix_held[k].board == b) h = k;
+                else if (fix_held[k].last < fix_held[free].last) free = k;
+            }
+            if (h < 0) h = free;
+            fix_held[h].board = b, fix_held[h].id = o->id, fix_held[h].from = slots[i].net_id, fix_held[h].last = prop_tick;
+            snprintf(fix_held[h].name, sizeof fix_held[h].name, "%s", o->name);
+            if (!fixes[f].said_hold++)
+                rt_log("coop: fixed: player %d's %s %08x side %d held here in its copy %llx's frame, at %.2f %.2f %.2f", slots[i].net_id, o->name, fold, side,
+                       (unsigned long long)fixes[f].enemy, at[0], at[1], at[2]);
+        }
+    }
+}
+// (audit) the world place of a board this game sends, by its id (0: none)
+static uint64_t fix_board_of(uint32_t id) {
+    uint32_t fold = id >> 1 & 0x3fffffffu;
+    for (int f = 0; f < FIX_N; f++)
+        if (fixes[f].enemy && fixes[f].fold == fold && (int)(id & 1) < fixes[f].nb) return fixes[f].board[id & 1];
+    return 0;
+}
 static int report_props(uint64_t me, CoopObj *out, int max) {
     void coop_actors_keyed(void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg);   // coop_world.c
     prop_tick++;
@@ -2837,6 +3010,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
     memset(&ps, 0, sizeof ps);
     if (!coop_rd(me + COOP_ACTOR_POS, ps.me, 12)) return 0;
     coop_actors_keyed(prop_fn, &ps);
+    fix_tick();   // (the objects fixed to an enemy, above)
     const float *me_p = ps.me;
     // More at once: a load or a streamed-in area, the world's own. A glider made 6+ at once (its parts): 20. And none
     // for 10 s after this Link moved more than 30 m in a tick or became another actor (a warp or a load: the area
@@ -2959,6 +3133,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         }
         n++;
     }
+    n += fix_report(me_p, out + n, max - n);   // (the objects fixed to an enemy this game runs, in its frame)
     return n;
 }
 // The objects every game has that co-op players move: this game's own goes where theirs is.
@@ -3191,11 +3366,12 @@ static void props_receive(Cpu *c) {
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         if (slots[i].state != LIVE || slots[i].source != SRC_NET) continue;
         for (int j = 0; j < COOP_OBJS; j++)
-            if (slots[i].objs_want[j].id & COOP_OBJ_KEYED) {
+            if ((slots[i].objs_want[j].id & COOP_OBJ_KEYED) && !(slots[i].objs_want[j].flags & COOP_OBJ_ONENEMY)) {   // (fixed to an enemy: fix_receive)
                 want[kf.n] = &slots[i].objs_want[j], want_from[kf.n] = slots[i].net_id;
                 kf.key[kf.n] = slots[i].objs_want[j].id & ~COOP_OBJ_KEYED, kf.actor[kf.n] = 0, kf.name[kf.n] = slots[i].objs_want[j].name, kf.n++;
             }
     }
+    fix_receive(c);   // (the objects fixed to an enemy another game runs)
     // (props_hold runs after this tick's reports, at the end: run first, it put each reported object at the place of
     // the report before, and the new report was then dropped as the same world time; code review, 2026-11-06)
     if (!kf.n) { props_hold(c); return; }
@@ -4596,7 +4772,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     // the objects this game sends, at their real place
     fputs("],\"sent\":[", f);
     for (int i = 0; i < n_sent; i++) {
-        uint64_t a = made_actor(sent[i].id);
+        uint64_t a = (sent[i].flags & COOP_OBJ_ONENEMY) ? fix_board_of(sent[i].id) : made_actor(sent[i].id);   // (a board: its world place)
         float q[3];
         memcpy(q, sent[i].pos, 12);
         if (a) coop_rd(a + COOP_ACTOR_POS, q, 12);
@@ -4668,6 +4844,15 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
         fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", key_found[k].from, COOP_OBJ_KEYED | key_found[k].key);
         first = 0;
         audit_str(f, key_found[k].name);
+        audit_vec(f, "p", q);
+        fputc('}', f);
+    }
+    for (int k = 0; k < FIX_N * 2; k++) {   // (and the boards held here in an enemy copy's frame: fix_receive)
+        float q[3];
+        if (!fix_held[k].board || prop_tick - fix_held[k].last > 60 || !coop_rd(fix_held[k].board + COOP_ACTOR_POS, q, 12)) continue;
+        fprintf(f, "%s{\"owner\":%d,\"id\":%u,\"name\":", first ? "" : ",", fix_held[k].from, fix_held[k].id);
+        first = 0;
+        audit_str(f, fix_held[k].name);
         audit_vec(f, "p", q);
         fputc('}', f);
     }
