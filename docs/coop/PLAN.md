@@ -3509,6 +3509,39 @@ Whether the Ultrahand glue effect between parts shows the same in both games is 
 
 **Design (the tester's decision):** `TBox_`, chests, each player's own.
 
+### Weak points and riding a Lynel (2026-11-20, from the moves reader's notes)
+
+**Riding a Lynel (written, not run)** [research enemy/gaps/R42-lynel-mount.md].
+- How a mount starts [read: data, graphs, decompile]: the Lynel's `Lynel_Ride` attention needs only place and line of
+  sight (a box over its back and a 4 m fan); its do-action flag is off in an interrupt and on again after, and its
+  weak-point stagger turns it on. The Player's seat claim is the horse's: main+0x58f700 -> main+0x1d034c0 or
+  main+0x1d03620 -> main+0x502e60(rider, handle, type 1, seat 0), for a seat 0 RidableType in mask 0x101b, which holds
+  Lynel (3) with Horse, LargeHorse, Bear and Deer [read; the type numbers inferred from the order of the enum's name
+  table]. Ridden by a Player, the Lynel's brain goes to `rodeo`, whose `Struggle` plays the bucking clips, arms an
+  attack and sets seat-word bits (main+0x83bd00; 1 the throw, 0x10 the last attack) [read]; what the rider does on each
+  bit is open.
+- Whose game runs it: the rider's [guess, as for a horse]. coop_mount.c's horse rules have no kind check: the game
+  whose Link sits on an entry takes it (coop_mount_claim, own_pass), keeps it while ridden (coop_mount_keep), states the
+  rider and its place in the mount's frame (MOUNT), and the other game puts the rider's stand-in there
+  (coop_mount_place) and refuses its own seat claim on it (the ride hook, coop_ent_id.c) [read]. They were off with
+  TOTK_COOP_MOUNTS, and the rider was stated only for horses and animals.
+- **Written:** the riding rules run for an enemy with a seat on their own setting, `TOTK_COOP_RIDE_ENEMY` (on unless
+  0; a Lynel by name, `Enemy_Lynel*`); the owner states the Lynel's rider; with TOTK_COOP_MOUNTS off nothing else of the
+  mounts runs (what an enemy rides, the gaits, the tack, the herds). The Lynel's rodeo and struggle are its brain's, in
+  the rider's game, and its clips reach the other game by STATE. A runtime rebuild of both exes, no hook-list change;
+  syntax-checked, not built or run.
+- Open: the copy's do-action byte (its attention +0x64) is one past the 0x40 attention bytes the sync states, so the
+  mount prompt may not show on a copy whose owner's stagger turned it on [guess]; a non-owner then cannot mount by the
+  button. The seat claim on a copy by the test hook below does not need the prompt.
+- **The test** (the survey's Lynel place, `TOTK_COOP_EN_HANDOVER=0` as it runs, A owning the Lynel): game B gets
+  `TOTK_COOP_TEST_RIDE=40,Enemy_Lynel`, so from 40 s its Link claims seat 0 of the Lynel copy within 6 m by the game's
+  own seat call (five tries a second apart). It passes when: B logs "this Link claims seat 0 of Enemy_Lynel_... (a copy
+  here ...): the seat claim answered 1, this Link sits on it"; B takes the Lynel ("taken over by this game (this game's
+  actor sits on it)"); B states the rider ("rider 0 -> N"); A logs "its owner states rider N" and its stand-in of B
+  stands at the stated seat place; check.py's "command same" holds for the Struggle clips; both games' life agrees;
+  and at the end the rider goes back to 0. Whether the Player enters its ride state after a claim it did not make
+  itself is not read, so a claim that answers 1 with the Link not riding is the run's first question.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
