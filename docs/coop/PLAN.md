@@ -2394,6 +2394,19 @@ changed (below); not run again.
     with 0 and 0): the two Chuchus beside the Links died by 36 s; the four left were 45 to 67 m off. **Sandworm**: no Molduga
     stood within the search's 25 m at 33 of the 46 strike times (it swims under the sand), and 4 more found it above. These stay NOT JUDGED, never PASS, as the
     survey's rule says.
+  - *attack-effect-missing in 11 families* (each a Link's PlayerShockWave not shown about its stand-in): the stand-in
+    made none. The Player's EquipmentUser shoots the wave (facts/player.md 8, "The shockwave"), and the waves read came
+    as a Link landed after a strike put lifted it 0.3 m mid-swing [likely an airborne attack's landing wave, which a
+    player gets from any jump attack; the capture now logs its caller]. `coop_players.c` "The shockwave": the owner
+    notes each shoot request on its Link's Shooter for the PlayerShockWave row (the Shooter hook main+0x1bfbaa4,
+    already on the enemy list: no hook-list change) and sends the latest with a count (NetState.wave_*, 24 bytes); the
+    other game makes the same EquipmentUser call on the stand-in, with the owner's scale and attack type, only when the
+    stand-in's Shooter has the row and its EquipmentUser and slot-0 weapon have what the call reads unchecked. The
+    stand-in's wave is told from this Link's own by its pool in the audit, and its hits on enemies are taken out like
+    the grave's. `TOTK_COOP_WAVE=0` turns it off. Not built or run. What shows it working in the next run: "coop: wave:
+    this Link's PlayerShockWave N at ..." in the owner's log, "its owner's PlayerShockWave shot from its stand-in ...
+    (answered 1)" in the other's, and no attack-effect-missing for PlayerShockWave; a "not shown: ..." line names
+    what the stand-in lacked.
 - **A player's hits judged:** check.py's per-second life check cannot show a lost or a doubled hit: a copy's life is
   written from its owner's, so both games agree again within 1.5 s either way. It now keeps a ledger per enemy: the
   life all games sent for it as their players' hits ("this player took N life from the copy of ...") against the life
