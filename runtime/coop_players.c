@@ -650,6 +650,12 @@ int coop_players_gear(Cpu *c, uint64_t addr) {
     char name[32] = "";
     if (np) coop_rd(np, name, sizeof name - 1);
     if (owner == me) {   // this PC's Link: its gear is read from its table, its armor's dye here
+        // A dye read here is newer than one kept for this EquipmentUser while its Player was not known: that one is
+        // dropped, so match_my_eq does not put it back. (A save's load builds the armor twice on the same
+        // EquipmentUser, first undyed, before the player's field points at it: match_my_eq then wrote that -1 over
+        // the dye 10 read here, and the other game drew this Link's armor undyed; the play session of 2026-11-20.)
+        if (k > 2 && addr == MOD_MAIN_BASE + 0xc4961c)
+            for (int i = 0; i < 16; i++) if (unplaced_eq[i] == eq) unplaced_dye_set[i] &= (uint8_t)~(1 << k);
         if (k > 2 && addr == MOD_MAIN_BASE + 0xc4961c && (int8_t)(int32_t)c->x[3] != my_dye[k]) {
             my_dye[k] = (int8_t)(int32_t)c->x[3];
             rt_log("coop: my gear slot %d (%s) has dye %d", coop_gear_slot[k], name, my_dye[k]);
