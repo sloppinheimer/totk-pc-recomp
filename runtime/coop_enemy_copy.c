@@ -420,6 +420,38 @@ static uint64_t mem_bb(uint64_t actor) {
     uint64_t c0 = coop_rd_ptr(en_comps(actor));
     return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
 }
+// A Horriblin's way of moving (the eleventh survey's Horablin FAIL; research enemy/moves Horriblin-hang-arming). Its
+// animation tree picks the clip of a command by the animation blackboard's int HorablinMovingType: 0 the clips on the
+// ground (MeleeWeaponAttack's Attack_Lsword, armed at clock 38 to 43 as TwoHandWeaponBasic, type 17), other values the
+// ceiling and creeping ones (the upside-down jab, ThrustWeaponBasic, type 20, at 19 to 24) [read]. Only an AI node writes
+// it, OneShotHorablinChangeMoveType (main+0x25394a8): [[G+0x40]] vt+0x30(G+0x40, &name, v), with the form it sets beside
+// it, the default for 0, "Hanging" for 1, "Creeping" for 2, "HangingUpsideDown" for 3 [read]. A copy runs no AI, so its
+// value stayed the one its own AI last set when its game ran the enemy, and in every failing attack that game had last run
+// it on the ceiling: the copy armed the jab's window 0.57 s before its owner armed the sword's [seen: the arm records of
+// two runs]. So the game that runs a Horriblin states the value (EnState.mv, read back from the form the same node sets),
+// and the copy's game gives it to its copy with the node's own setter before its clips are played, and to an enemy it
+// takes over (mv_write). Not read: whether the tree reads it only as a command starts or every frame.
+static uint8_t mv_of(uint64_t actor, const char *name) {
+    if (strncmp(name, "Enemy_Horablin", 14)) return 0;
+    int en_form_text(uint64_t actor, char out[32]);   // coop_enemy_act.c
+    char f[32];
+    if (!en_form_text(actor, f)) return 0;
+    uint8_t v = !strcmp(f, "Hanging") ? 1 : !strcmp(f, "Creeping") ? 2 : !strcmp(f, "HangingUpsideDown") ? 3 : 0;
+    return (uint8_t)(0x80 | v);
+}
+static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
+    uint8_t want = m->show_mv;
+    if (!(want & 0x80) || m->mv_done == want) return;
+    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18), b = g ? coop_rd_ptr(g + 0x40) : 0;
+    uint64_t set = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x30) : 0;
+    if (!set) return;
+    static __thread const char *nm;
+    nm = "HorablinMovingType";
+    coop_guest_call(c, set, b, (uint64_t)(uintptr_t)&nm, (uint64_t)(want & 0x7f), 0);
+    m->mv_done = want;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: move type: %llx given its owner's HorablinMovingType %u (%s)", (unsigned long long)actor, (unsigned)(want & 0x7f), why);
+}
 static uint8_t mem_read(uint64_t actor) {
     uint64_t bb = mem_bb(actor), vals = bb ? coop_rd_ptr(bb + 0x198 + 8) : 0;
     uint8_t out = 0x80;
@@ -1658,6 +1690,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (st == EM_OWNED && m->show_verb && !en_test_skip('b')) {   // this game runs it from here: its brain goes on where its owner's was
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
+            mv_write(c, actor, m, "the enemy taken over");
             brain_hold(c, actor, m, "taken over");
             tl_grace_bsa = brain_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
         }
@@ -1722,6 +1755,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             put(c, actor, pos, quat);
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
+        mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
         slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
         coop_mount_precalc(c, actor, m);
         for (int k = 0; k < EN_EQ_N; k++) {
@@ -2219,6 +2253,9 @@ void en_copy_phase0(Cpu *c) {
             { uint8_t wx = frame - m->wx_frame < 10 ? m->wx_type : 0; if (wx != s->wx) e->send_burst = 3; s->wx = wx; }   // (the magic weather its graph asks for: coop_enemy_fx.c)
             if (!((frame + (uint32_t)i) & 7)) attn_owner(e);
             {   // its AI memory (B.2)
+                uint8_t mv = mv_of(e->actor, e->name);   // (a Horriblin's way of moving: mv_of)
+                if (mv != s->mv) e->send_burst = 3;
+                s->mv = mv;
                 uint8_t mm = mem_read(e->actor);
                 if (mm != s->mem) { e->send_burst = 3; if (s->mem) rt_log("coop: en: memory: %s %016llx (run here) %02x -> %02x (bit 0 IsMagicWeather, 1 IsShootMagicObj)", e->name, (unsigned long long)e->id.a, s->mem, mm); }
                 s->mem = mm;
@@ -2358,7 +2395,7 @@ void en_copy_phase0(Cpu *c) {
         // The owner's enemy began a flinch (a partial ragdoll, by its own player's blow or anything else): the copy's is
         // asked of its own ragdoll component, unless this game's player just struck it and it flinched here already.
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];

@@ -2474,6 +2474,19 @@ changed (below); not run again.
   eye (no setting chooses a blow's kind, and a sword does not reach the eye). Whether a forced verb holds against the
   scheduler's own request of the frame is not read. These cases show the move happens and both games show it; that the
   move is carried right (a swallow's seat, an ore hit's reaction) is what each run then reads.
+- **The Horriblin's early arm** (read by a reader, research enemy/moves Horriblin-hang-arming; the eleventh and twelfth
+  runs' records): not the hang. The Horriblin struck from the floor, and its copy armed another clip, 0.57 s before
+  its owner: the owner Attack_Lsword's window (TwoHandWeaponBasic, type 17, clock 38 to 43), the copy the upside-down jab
+  (ThrustWeaponBasic, 20, at 19 to 24) [the jab a guess: the only clip with that window]. The clip of a command is picked by
+  the animation blackboard's HorablinMovingType, which only an AI node sets (OneShotHorablinChangeMoveType,
+  main+0x25394a8, with the form beside it) [read]; a copy runs no AI, and in every failing attack the copy's game had last
+  run the enemy on the ceiling. Fixed, not built or run (`coop_enemy_copy.c` mv_of, mv_write): the game that runs a
+  Horriblin states the value (EnState.mv, read back from its form: 0 default, 1 Hanging, 2 Creeping, 3
+  HangingUpsideDown), and the copy's game sets it on its copy with the node's own setter before its clips are played, and
+  on an enemy it takes over. Its log: "coop: en: move type: ... given its owner's HorablinMovingType N". The 10.5 m jump is
+  the copy's first frame, made at the placement while the owner's had already dropped 7 to 12 m at its load: a checker
+  count (`error max`), not a sync fault [seen]. The checker does not compare an armed window's type (open: it would have
+  named this at once).
 - **Records:** `build/survey/<family>`, with step6_run's output as `run.txt`. One line per family goes to
   `build/survey/summary.txt`: place, verdict, counted findings by kind, other families' findings, refused calls,
   FATAL.

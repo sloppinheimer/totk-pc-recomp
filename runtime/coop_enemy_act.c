@@ -270,6 +270,14 @@ static void read_text(uint64_t p, char *out, size_t n) {
     for (char *q = out; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
 }
 // An actor's form key as text, the default one as "".
+static void form_of(uint64_t bsa, char out[32]);
+int en_form_text(uint64_t actor, char out[32]) {   // (for coop_enemy_copy.c mv_of: an enemy's form key's text, '' default)
+    uint64_t bsa = en_bsa(actor);
+    out[0] = 0;
+    if (!bsa) return 0;
+    form_of(bsa, out);
+    return 1;
+}
 static void form_of(uint64_t bsa, char out[32]) {
     read_text(coop_rd_ptr(bsa + 0x2628), out, 32);
     if (!strcmp(out, "cReservedDefaultFormChangeKey")) out[0] = 0;
