@@ -268,10 +268,11 @@ void coop_blow_out(uint64_t copy, uint64_t entry) {   // (a hit update's thread)
     if (blow_qn < 8) {
         MBlow *b = &blow_q[blow_qn++];
         memset(b, 0, sizeof *b);
-        b->id = en_tab[ei].id, b->epoch = en_tab[ei].epoch, b->serial = ++blow_serial;
+        if (++blow_serial > 0xffffffu) blow_serial = 1;   // (24 bits: the number rides in MHit's pad above the pass-on count)
+        b->id = en_tab[ei].id, b->epoch = en_tab[ei].epoch, b->serial = blow_serial;
         en_pose_of(copy, b->pose);
         coop_rd(entry, b->e, sizeof b->e);
-        atomic_store(&m->blow_ns, en_now());
+        atomic_store(&m->blow_ns, en_now()), atomic_store(&m->blow_serial, b->serial & 0xffffffu);
     }
     plat_mutex_unlock(&blow_lk);
 }
@@ -293,8 +294,22 @@ static void blow_flush(void) {   // (phase 0)
     }
 }
 // (an owner's: the blows waiting for their enemy's hit update, those added and not yet cleared, and the life they took)
-static struct { int used, from; uint32_t serial; uint64_t dc, at_ns; float pose[7]; uint8_t e[0x1c0]; } blow_in[8];
-static struct { uint64_t dc, actor; int slot, from; uint32_t id, serial, frame; int32_t hp; } blow_added[8];
+static struct { int used, from; uint32_t serial; int32_t dmg; Enid id; uint64_t dc, at_ns; float pose[7]; uint8_t e[0x1c0]; } blow_in[8];
+static struct { int from; uint32_t serial; } blow_done[32];   // (blows added, the latest 32)
+static uint32_t blow_done_w;
+static struct { int from; uint32_t serial; int32_t dmg; Enid id; } blow_fall[8];   // (dropped blows whose number came: taken in phase 0)
+static int blow_fall_n;
+static _Atomic int blow_waiting;
+// What became of player from's blow serial: 1 added, 2 still waiting (its number dmg kept for a drop), 0 neither
+static int blow_state(int from, uint32_t serial, int32_t dmg) {
+    int st = 0;
+    plat_mutex_lock(&blow_lk);
+    for (int k = 0; k < 32 && !st; k++) if (blow_done[k].from == from && blow_done[k].serial == serial) st = 1;
+    for (int k = 0; k < 8 && !st; k++) if (blow_in[k].used && blow_in[k].from == from && blow_in[k].serial == serial) blow_in[k].dmg = dmg, st = 2;
+    plat_mutex_unlock(&blow_lk);
+    return st;
+}
+static struct { uint64_t dc, actor; int slot, from; uint32_t id, serial, frame; int32_t hp; float at[3]; } blow_added[8];
 static void blow_take(const MBlow *b, int from) {   // (the net tick)
     En *e = NULL;
     for (int i = 0; i < EN_N && !e; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, b->id)) e = &en_tab[i];
@@ -309,7 +324,8 @@ static void blow_take(const MBlow *b, int from) {   // (the net tick)
     int k = 0;
     for (; k < 8 && blow_in[k].used; k++) {}
     if (k < 8) {
-        blow_in[k].used = 1, blow_in[k].from = from, blow_in[k].serial = b->serial, blow_in[k].dc = dc, blow_in[k].at_ns = en_now();
+        blow_in[k].used = 1, blow_in[k].from = from, blow_in[k].serial = b->serial, blow_in[k].dc = dc, blow_in[k].at_ns = en_now(), blow_in[k].dmg = 0, blow_in[k].id = b->id;
+        atomic_fetch_add(&blow_waiting, 1);
         memcpy(blow_in[k].pose, b->pose, sizeof b->pose), memcpy(blow_in[k].e, b->e, sizeof b->e);
     }
     plat_mutex_unlock(&blow_lk);
@@ -338,8 +354,9 @@ static uint64_t ref_of(uint64_t a) {   // an actor's reference object: [ref+0x40
     }
     return 0;
 }
+static _Atomic int any;
 void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damage component dc's, before its step)
-    static _Atomic int any;
+    if (!atomic_load_explicit(&blow_waiting, memory_order_relaxed) && !atomic_load_explicit(&any, memory_order_relaxed)) return;
     uint32_t fr = coop_sess_frame_no();
     uint64_t list = coop_rd_ptr(coop_rd_ptr(dc + 0x1910) + 0x50);
     // (an added entry the game did not clear since: released, so a frame the game skipped does not count it twice)
@@ -365,8 +382,11 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     plat_mutex_lock(&blow_lk);
     for (int i = 0; i < 8 && k < 0; i++) if (blow_in[i].used && blow_in[i].dc == dc) k = i;
     if (k >= 0 && en_now() - blow_in[k].at_ns > SEC) {
-        rt_log("coop: en: hit: player %d's blow %u dropped: its enemy ran no hit update with room for it in 1 s", blow_in[k].from, blow_in[k].serial);
-        blow_in[k].used = 0, k = -1;
+        rt_log("coop: en: hit: player %d's blow %u dropped: its enemy ran no hit update with room for it in 1 s%s", blow_in[k].from, blow_in[k].serial,
+               blow_in[k].dmg ? "; its life is taken as a number" : "");
+        if (blow_in[k].dmg && blow_fall_n < 8)
+            blow_fall[blow_fall_n].from = blow_in[k].from, blow_fall[blow_fall_n].serial = blow_in[k].serial, blow_fall[blow_fall_n].dmg = blow_in[k].dmg, blow_fall[blow_fall_n++].id = blow_in[k].id;
+        blow_in[k].used = 0, k = -1, atomic_fetch_sub(&blow_waiting, 1);
     }
     uint8_t e[0x1c0];
     float pose[7];
@@ -382,10 +402,15 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     if (e[0x0a] == 1)
         for (int j = 0; j < cnt; j++) { uint8_t kd = 0; if (coop_rd(base + (uint64_t)j * 0x1c0 + 0x0a, &kd, 1) && kd == 1) return; }   // (the frame's damage entry is a native one: next frame)
     plat_mutex_lock(&blow_lk);
-    blow_in[k].used = 0;
+    if (blow_in[k].dmg) {   // (its number came first: it is the calculator's now)
+        rt_log("coop: en: hit: player %d's %d life of blow %u: its blow is added, not taken again", from, blow_in[k].dmg, serial);
+    }
+    blow_in[k].used = 0, atomic_fetch_sub(&blow_waiting, 1);
+    blow_done[blow_done_w % 32].from = from, blow_done[blow_done_w++ % 32].serial = serial;
     plat_mutex_unlock(&blow_lk);
     uint64_t slot = base + (uint64_t)cnt * 0x1c0;
     coop_guest_call(c, MOD_MAIN_BASE + 0x1a550d4, slot, 0, 0, 0);   // (clean, as the game starts one)
+    memset((void *)(uintptr_t)(slot + 0x90), 0, 0x1c0 - 0x90);   // (and +0x90 on: what the release leaves is not read, R40 section 3)
     float me7[7], v[3];
     en_pose_of(a, me7);
     uint8_t *w = (uint8_t *)(uintptr_t)slot;
@@ -428,14 +453,18 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     for (int j = 0; j < 8; j++)
         if (!blow_added[j].id && (!blow_added[j].dc || blow_added[j].hp < 0)) {
             blow_added[j].dc = dc, blow_added[j].actor = a, blow_added[j].slot = cnt - 1, blow_added[j].from = from, blow_added[j].id = id, blow_added[j].serial = serial;
-            blow_added[j].frame = fr, blow_added[j].hp = en_hp_of(a);
+            blow_added[j].frame = fr, blow_added[j].hp = en_hp_of(a), memcpy(blow_added[j].at, me7, 12);
             atomic_store(&any, 1);
             break;
         }
     plat_mutex_unlock(&blow_lk);
     char nm[48];
-    rt_log("coop: en: hit: player %d's blow %u added to %s's hits (type %u, intensity %u, attributes %016llx, slot %d), at %llu ms", from, serial,
-           coop_actor_name(a, nm, sizeof nm), e[0x90], e[0x91], (unsigned long long)attr, cnt - 1, (unsigned long long)(plat_now_ns() / 1000000));
+    float sv[3] = {0};
+    coop_rd(sa + 0x320, sv, 12);
+    rt_log("coop: en: hit: player %d's blow %u added to %s's hits (type %u, intensity %u, knock-back %u/%u, attributes %016llx, slot %d; body %llx; "
+           "its stand-in at %.2f %.2f %.2f moving %.2f %.2f %.2f, the enemy at %.2f %.2f %.2f), at %llu ms", from, serial,
+           coop_actor_name(a, nm, sizeof nm), e[0x90], e[0x91], e[0x92], e[0x93], (unsigned long long)attr, cnt - 1, (unsigned long long)body, sp[0], sp[1], sp[2],
+           sv[0], sv[1], sv[2], me7[0], me7[1], me7[2], (unsigned long long)(plat_now_ns() / 1000000));
 }
 // The life each added blow took (phase 0, 3 frames on; the enemy's other damage in those frames counts with it)
 static void blow_life(void) {
@@ -444,12 +473,15 @@ static void blow_life(void) {
     for (int j = 0; j < 8; j++) {
         if (!blow_added[j].dc || blow_added[j].hp < 0 || fr - blow_added[j].frame < 3) continue;
         int32_t now = en_hp_of(blow_added[j].actor), took = blow_added[j].hp - now;
+        float p[3] = {0};
+        coop_rd(blow_added[j].actor + COOP_ACTOR_POS, p, 12);
         char nm[48];
         int16_t ei = -1;
         EnCell *m = en_cell_of(blow_added[j].actor);
         if (m) ei = atomic_load(&m->en);
-        rt_log("coop: en: hit: player %d's blow %u took %d life from %s %016llx: %d -> %d", blow_added[j].from, blow_added[j].serial, took < 0 ? 0 : took,
-               coop_actor_name(blow_added[j].actor, nm, sizeof nm), ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, blow_added[j].hp, now);
+        rt_log("coop: en: hit: player %d's blow %u took %d life from %s %016llx: %d -> %d; it moved %.2f %.2f %.2f in 3 frames", blow_added[j].from, blow_added[j].serial, took < 0 ? 0 : took,
+               coop_actor_name(blow_added[j].actor, nm, sizeof nm), ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, blow_added[j].hp, now,
+               p[0] - blow_added[j].at[0], p[1] - blow_added[j].at[1], p[2] - blow_added[j].at[2]);
         blow_added[j].hp = -1, blow_added[j].dc = 0;
     }
     plat_mutex_unlock(&blow_lk);
@@ -458,6 +490,20 @@ static void blow_life(void) {
 void en_hit_phase0(void) {
     uint64_t me = coop_ctr_me(), now = en_now();
     blow_flush(), blow_life();
+    {   // (a blow dropped before it was added, whose number came: taken as a number, as before blows went whole)
+        plat_mutex_lock(&blow_lk);
+        int n = blow_fall_n;
+        __typeof__(blow_fall[0]) f[8];
+        memcpy(f, blow_fall, sizeof f), blow_fall_n = 0;
+        plat_mutex_unlock(&blow_lk);
+        for (int k = 0; k < n; k++)
+            for (int i = 0; i < EN_N; i++)
+                if (en_tab[i].used && enid_eq(en_tab[i].id, f[k].id) && en_tab[i].owner == me && en_tab[i].life == EN_LIVE) {
+                    en_tab[i].pend_dmg += f[k].dmg;
+                    rt_log("coop: en: hit: player %d's %d life of dropped blow %u taken from %s as a number", f[k].from, f[k].dmg, f[k].serial, en_tab[i].name);
+                    break;
+                }
+    }
     {   // Test (TOTK_COOP_EN_TEST_KILL=<s>): that long after this game first ran an enemy, its one nearest this Link
         // loses all its life as if to another player's hit.
         static int at = -1, done;
@@ -551,14 +597,12 @@ void en_hit_phase0(void) {
             // (coop_elem.c react_forward). This narrows the `k` question, it does not close it: a blast or a fire
             // with no kept contact on a copy that burns is now unsent too, and whether those make a contact is not
             // read; check.py lists these lines against the owner's own loss. TOTK_COOP_EN_HOT_SEND=1 sends it as before.
-            {   // (the blow went whole: its owner's calculator takes its life, "Blows whole" above)
-                uint64_t bn = e->cell >= 0 ? atomic_load(&m->blow_ns) : 0;
-                if (blow_on() && kept && bn && now >= bn && now - bn < 3 * SEC / 2) {
-                    static _Atomic int said_w;
-                    if (atomic_fetch_add(&said_w, 1) < 60)
-                        rt_log("coop: en: hit: the copy of %s %016llx lost %d life to this player's blow sent whole: not sent as a number", e->name, (unsigned long long)e->id.a, d);
-                    continue;
-                }
+            // (the blow went whole: the life it took is sent all the same, with the blow's number in pad's upper bits, and
+            // the owner takes it only when that blow never reached its hit list; "Blows whole" above)
+            uint32_t whole = 0;
+            {
+                uint64_t bn = atomic_load(&m->blow_ns);
+                if (blow_on() && kept && bn && now >= bn && now - bn < 3 * SEC / 2) whole = atomic_load(&m->blow_serial);
             }
             int coop_elem_hot_recently(uint64_t actor);   // coop_elem.c
             static int hot_send = -1;
@@ -575,13 +619,14 @@ void en_hit_phase0(void) {
                     rt_log("coop: en: hit: the copy of %s %016llx lost %d life with no blow of this player's in the 2 s before: not sent (TOTK_COOP_EN_TEST_SKIP=k)", e->name, (unsigned long long)e->id.a, d);
                 continue;
             }
-            MHit h = { e->id, e->epoch, ++e->hit_serial, d, 0 };
+            MHit h = { e->id, e->epoch, ++e->hit_serial, d, whole << 8 };
             en_send(en_peer_id(e->owner), ENM_HIT, &h, sizeof h);
             e->my_hit_ns = now, n_hits_sent++;
             char kw[64];
             if (kept) snprintf(kw, sizeof kw, "a contact kept on it %.2f s before", (now - kn) / 1e9);
             else if (blow) snprintf(kw, sizeof kw, "this Link struck something %.2f s before", (now - lb) / 1e9);
             else snprintf(kw, sizeof kw, "no blow of this player's in the 2 s before: k would not send it");
+            if (whole) snprintf(kw + strlen(kw), sizeof kw - strlen(kw), "; blow %u sent whole", whole);
             rt_log("coop: en: hit: this player took %d life from the copy of %s %016llx (hit %u): sent to its owner (%s)", d, e->name, (unsigned long long)e->id.a, h.serial, kw);
             continue;
         }
@@ -670,7 +715,7 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
         for (int i = 0; i < EN_N; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, h->id)) e = &en_tab[i];
         // A hit that was on its way when the enemy changed owner: passed on to the game that runs it now (at most twice;
         // `pad` counts), so it is not lost. The new owner may be the game that sent it.
-        if (e && e->owner != me && e->owner && e->life == EN_LIVE && h->dmg > 0 && h->dmg <= 100000 && h->pad < 2) {
+        if (e && e->owner != me && e->owner && e->life == EN_LIVE && h->dmg > 0 && h->dmg <= 100000 && (h->pad & 0xff) < 2) {
             MHit f = *h;
             f.pad++;
             en_send(en_peer_id(e->owner), ENM_HIT, &f, sizeof f);
@@ -678,8 +723,17 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
             break;
         }
         if (!e || e->owner != me || e->life != EN_LIVE || h->dmg <= 0 || h->dmg > 100000) { n_hits_lost++; break; }
-        e->pend_dmg += h->dmg, n_hits_taken++;
         e->hit_by = from, e->hit_by_ns = en_now();
+        if (h->pad >> 8) {   // (a blow sent whole: its own life is the calculator's once added, the number's when it never was)
+            int st = blow_state(from, h->pad >> 8, h->dmg);
+            if (st) {
+                rt_log("coop: en: hit: player %d's %d life on %s %016llx is its blow %u's, %s", from, h->dmg, e->name, (unsigned long long)e->id.a, h->pad >> 8,
+                       st == 1 ? "added to its hits: not taken again" : "still waiting: taken only if it is dropped");
+                n_hits_taken++;
+                break;
+            }
+        }
+        e->pend_dmg += h->dmg, n_hits_taken++;
         break;
     }
     case ENM_DEATH: case ENM_DEATH_END: {

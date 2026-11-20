@@ -402,27 +402,33 @@ void coop_mount_phase0(Cpu *c) {
     rt_log("coop: mount: this Link is put off its horse: another player's game runs it with that player on it");
 }
 
-// Test (TOTK_COOP_TEST_RIDE=<s>,<name prefix>, e.g. 40,Enemy_Lynel): at that world time this Link claims seat 0 of the
-// nearest enemy of that name within 6 m by the game's own seat call main+0x502e60 (this Link's rider, a link to the
-// enemy built as a copy rider's is, type 1, seat 0), as the Player's own claim makes it (research enemy/gaps/R42 1.2)
-// [guess: whether the Player then goes into its ride state by itself, as after its own claim, is not read]. The ride hook
-// judges it as any claim; the line says the answer and whether this Link then sits on it. Tried once a second, 5 times.
+// Test (TOTK_COOP_TEST_RIDE=<s>,<name prefix>[,<player>], e.g. 40,Enemy_Lynel,2): at that world time the game of that
+// player (any game when it is left out) has its Link claim seat 0 of the nearest enemy of that name within 60 m by
+// the game's own seat call main+0x502e60 (this Link's rider, a link to the enemy built as a copy rider's is, type 1,
+// seat 0), as the Player's own claim makes it (research enemy/gaps/R42 1.2) [guess: that the claim needs the Link at
+// no distance, and whether the Player then goes into its ride state by itself, as after its own claim, are not read].
+// The ride hook judges it as any claim; the line says the answer and whether this Link then sits on it. Tried once a
+// second, 5 times. The survey's places put the Links 8 m from the Lynel, so the player selector keeps the owner's game
+// from claiming its own Lynel first when the place's settings reach both games.
 static void ride_test(Cpu *c) {
     static double at = -2;
     static char pre[40];
-    static int tries;
+    static int tries, who;
     static uint32_t last;
     if (at < -1) {
         const char *e = cfg_get("TOTK_COOP_TEST_RIDE"), *k = e ? strchr(e, ',') : NULL;
         at = e ? atof(e) : -1;
         snprintf(pre, sizeof pre, "%s", k ? k + 1 : "Enemy_Lynel");
+        char *c2 = strchr(pre, ',');
+        if (c2) who = atoi(c2 + 1), *c2 = 0;
     }
+    if (who && coop_net_id() != who) return;
     int64_t frame_step_world_us(void);
     uint32_t fr = coop_sess_frame_no();
     if (at < 0 || tries >= 5 || frame_step_world_us() / 1e6 < at || fr - last < 60) return;
     last = fr;
     uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0, best = 0;
-    float lp[3], bd = 6.f;
+    float lp[3], bd = 60.f;
     if (!r || !coop_rd(link + COOP_ACTOR_POS, lp, 12)) return;
     if (mount_of_rider(r, NULL, NULL)) { tries = 5; return; }   // (it sits on something already)
     for (int i = 0; i < EN_N; i++) {
@@ -434,7 +440,7 @@ static void ride_test(Cpu *c) {
         if (d < bd) bd = d, best = e->actor;
     }
     tries++;
-    if (!best) { rt_log("coop: mount: test: no %s within 6 m of this Link to ride (try %d)", pre, tries); return; }
+    if (!best) { rt_log("coop: mount: test: no %s within 60 m of this Link to ride (try %d)", pre, tries); return; }
     uint32_t id = 0;
     uint64_t ref = 0;
     coop_rd(best + 0x10, &id, 4);

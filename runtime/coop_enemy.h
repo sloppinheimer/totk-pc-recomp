@@ -66,6 +66,7 @@ typedef struct {
     uint8_t node_said;                // node moves of this copy logged (nodes_follow)
     _Atomic uint64_t lift_ask_ns;     // (a copy) when a lifter of this game last asked to lift it: its owner is asked for it (own_pass)
     _Atomic uint64_t blow_ns;         // (a copy) when this game's player's blow on it was last sent whole (coop_enemy_hit.c)
+    _Atomic uint32_t blow_serial;     // (a copy) that blow's number, carried on the life it then lost (MHit pad)
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint32_t was_cmd[EN_SLOT_N]; float was_clk[EN_SLOT_N];   // (a copy) the owner's command and current clock slots_apply last took per slot: a clock that falls under the same command is a new play of it
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line

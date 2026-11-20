@@ -1335,7 +1335,8 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
     # owner's lines the number when it is added and the life it took)
     whole, added, took = defaultdict(set), set(), defaultdict(int)
     nm = {}
-    for d in args:
+    for g, d in enumerate(args):
+        striker = me_ids[g] if g < len(me_ids) else None   # (a blow's number is its striker's game's own: keyed with the striker)
         for line in log_lines(d):
             m = HIT_SENT.search(line)
             if m:
@@ -1357,11 +1358,11 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
             # fire with no kept contact on a burning copy is withheld too, the `k` question narrowed, not closed)
             m = HIT_WHOLE.search(line)
             if m:
-                whole[m.group(2)].add(int(m.group(3))); nm[m.group(2)] = m.group(1)
+                whole[m.group(2)].add((striker, int(m.group(3)))); nm[m.group(2)] = m.group(1)
                 continue
             m = HIT_ADDED.search(line)
             if m:
-                added.add(int(m.group(2)))
+                added.add((int(m.group(1)), int(m.group(2))))
                 continue
             m = HIT_TOOK.search(line)
             if m:
@@ -1380,7 +1381,7 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
             note = f'; {len(lost_b)} never added, the enemy having died (not judged)'
         elif lost_b:
             fail.append(f'{nm[k]} {k}: {len(lost_b)} of the {len(whole[k])} blows sent whole were never added to it by its owner (a lost hit)')
-            note = f'; {len(lost_b)} LOST (blows {lost_b[:6]})'
+            note = f'; {len(lost_b)} LOST (blows {[b for _, b in lost_b[:6]]})'
         print(f'  {nm[k]} {k}: {len(whole[k])} blows sent whole, {len(whole[k]) - len(lost_b)} added, {took.get(k, 0)} life taken by its owner{note}')
     for k in sorted(hot):
         print(f"  {nm[k]} {k}: {hot[k]} life its copies lost while hot as their owner's, not sent (its owner's element damage); its owners took {taken.get(k, 0)} of players' hits")

@@ -3528,26 +3528,34 @@ Whether the Ultrahand glue effect between parts shows the same in both games is 
   as sent, the hit's place and direction moved into the owner's enemy's frame, both handles the striker's stand-in by
   the game's link assign (main+0x1b0614), the body the owner's enemy's main body, a fresh id, guard class 0, the
   stealth id for a stealth blow; only in a free slot, and a damage entry not behind a native one of the same frame;
-  released a frame on if the game left it. The striker then does not send that blow's life as a number. The owner's own
+  released a frame on if the game left it; the slot zeroed from +0x90 on before it is filled. The life the copy lost
+  is still sent as a number, with the blow's number in MHit's pad (above the pass-on count): the owner takes it only
+  when that blow never reached its hit list (not run there, no room in 1 s), and keeps it as the striker's hit for the
+  struck hand-over either way ("... is its blow K's, added to its hits: not taken again"). The owner's own
   calculator decides the weak point, the damage and the reaction, and the copy shows them by its owner's states
   [read for the fields and the game's add and release; that +0x40 is a place and +0x4c a direction, the link layout
   (vtable from main+0x395d8c8, the reference, its id, hold 1) and the recipe as a whole are guesses].
 - The old whole-contact route (9aeb444e, removed in 6284b032) launched the struck enemy into the sky; its cause is
   still open (R40 section 5). Its first suspect, the body pointer built from the striker's heap offset, is gone (the
   owner's main body here); the second, the stand-in's own place and velocity steering the knock-back, remains. R40
-  section 6 gives the log that settles it. `TOTK_COOP_EN_BLOW=0` sends the life number as before.
+  section 6 gives the log that settles it; the add's line now says the body, the knock-back rule and class, the
+  stand-in's place and velocity (+0x320) and the enemy's place, and the life line how far the enemy moved in the 3
+  frames after. `TOTK_COOP_EN_BLOW=0` sends the life number as before.
+- A gap: within 1.5 s of a blow sent whole, any other life the copy loses with a contact kept (a blast just after an
+  arrow) rides on the same blow's number and is not taken when that blow was added.
 - Not covered: the Talus's ore (its blow is kept as before: the ore's hit list in the owner's game would have to be
   named by its index in the Talus's weak-point list, R41); the guard class from the owner's own defender state (the
   classifier main+0x1a54430 is not run; a blow is a hit).
 - check.py's hit ledger: a blow sent whole ("... (blow K): ... sent whole") that its owner never added ("player N's blow
-  K added to X's hits") is a lost hit, a FAIL, unless the enemy died; the life each took ("player N's blow K took M
-  life from X") is listed.
+  K added to X's hits") is a lost hit, a FAIL, unless the enemy died; blows are keyed by their striker and number; the
+  life each took ("player N's blow K took M life from X") is listed.
 - **The tests:** (1) any place with the hand-over off (`TOTK_COOP_EN_HANDOVER=0`, as the Lynel place runs), so the
   striker stays a non-owner: its blows on copies log "sent whole", the owner "added" and "took", the ledger balances,
   the owner's enemy plays its own damage reaction and the copy shows it ("command same"), and no enemy flies (check.py's
   teleport and place checks; a launch is the R40 question). (2) A weak point: an aimed blow is needed, so a bow at the
-  Hinox's eye or the Lynel's head (an input script that aims is not written; the tester in a play: shoot the eye of a
-  Hinox the other player's game runs, with the hand-over off, and the Hinox must fall in both games).
+  Hinox's eye or the Lynel's head: a play test, not a survey one (an input script that aims is not written). The
+  tester shoots the eye of a Hinox the other player's game runs, with the hand-over off, and the Hinox must fall in
+  both games, with "added to Enemy_Giant_...'s hits" and its attributes' bit 11 (0x800) in the owner's log.
 
 **Riding a Lynel (written, not run)** [research enemy/gaps/R42-lynel-mount.md].
 - How a mount starts [read: data, graphs, decompile]: the Lynel's `Lynel_Ride` attention needs only place and line of
@@ -3571,9 +3579,11 @@ Whether the Ultrahand glue effect between parts shows the same in both games is 
 - Open: the copy's do-action byte (its attention +0x64) is one past the 0x40 attention bytes the sync states, so the
   mount prompt may not show on a copy whose owner's stagger turned it on [guess]; a non-owner then cannot mount by the
   button. The seat claim on a copy by the test hook below does not need the prompt.
-- **The test** (the survey's Lynel place, `TOTK_COOP_EN_HANDOVER=0` as it runs, A owning the Lynel): game B gets
-  `TOTK_COOP_TEST_RIDE=40,Enemy_Lynel`, so from 40 s its Link claims seat 0 of the Lynel copy within 6 m by the game's
-  own seat call (five tries a second apart). It passes when: B logs "this Link claims seat 0 of Enemy_Lynel_... (a copy
+- **The test** (the survey's Lynel place, `TOTK_COOP_EN_HANDOVER=0` as it runs, A owning the Lynel):
+  `TOTK_COOP_TEST_RIDE=40,Enemy_Lynel,2` (the third field the player whose game claims, so the place's settings may
+  reach both games), so from 40 s game B's Link claims seat 0 of the Lynel copy within 60 m by the game's own seat
+  call (five tries a second apart; the Links stand 8 m off then, and whether the claim needs the Link near is not
+  read). It passes when: B logs "this Link claims seat 0 of Enemy_Lynel_... (a copy
   here ...): the seat claim answered 1, this Link sits on it"; B takes the Lynel ("taken over by this game (this game's
   actor sits on it)"); B states the rider ("rider 0 -> N"); A logs "its owner states rider N" and its stand-in of B
   stands at the stated seat place; check.py's "command same" holds for the Struggle clips; both games' life agrees;
