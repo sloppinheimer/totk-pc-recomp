@@ -3297,7 +3297,16 @@ sync that exists states it; nothing to convert), **protocol** (an ownership refu
    seen after its Talus moved is keyed apart in each game, and the receiver would make a loose copy by name; and which
    body the Fixed constraint binds (the Talus's root or a bone's body), so whether holding the board fights the
    constraint, is not read. So the boards go by their enemy: the enemy's identity (`coop_enemy_key`) and the board's
-   side in its frame, not a key.
+   side in its frame, not a key. **Converted, not built or run** (`coop_players.c`, "Objects fixed to an enemy"): the
+   game that runs a fort Talus sends each of its two boards in the Talus's frame (`COOP_OBJ_ONENEMY`, the id the
+   Talus's identity folded and the board's side, the lower or higher x in its frame), and the game with the copy holds
+   its own board at that pose in its copy's frame (`force_to`), never sending it nor making one by name (`prop_skip`
+   keeps the name, the safety net). `TOTK_COOP_FIXED=0` turns it off. The audit gets the board's world place in the
+   sender's "sent" and in the holder's "held", so its object check compares them. What shows it in a Golem_Fort run:
+   "coop: fixed: ... 2 of its Obj_ShieldFenceWood_A_M_04 found here" in both games, "sent in its Enemy_Golem_Fort's
+   frame" in the game that runs it, "held here in its copy ...'s frame" in the other, and no object mismatch for the
+   boards. Still open: whether holding the board fights its Fixed constraint (the copy's Talus body is posed from its
+   owner's bones).
 2. **Objects a construct carries** (Chuchu, Zonau_Golem audits: a flamethrower, a sharp rock). The copy is given what
    its owner's construct holds by name (`coop_enemy_copy.c`, the held-things rule, `eq_make`), so its game makes a new
    one and keeps its own placed one where it lay. A weapon an enemy picks up from the ground goes the same way: the
