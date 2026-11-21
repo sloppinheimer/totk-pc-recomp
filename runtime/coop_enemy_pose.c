@@ -111,7 +111,10 @@ static uint64_t enemy_skeleton(uint64_t a) {
 
 // ---- An enemy's bones, packed and put -------------------------------------------------------------------------------------
 // The skeleton's local records as epose_pack sends them: u16 bones, then 12 bytes a bone (the rotation's smallest three
-// quaternion components and the translation in 1/4096 m). 0: no skeleton, or it does not fit.
+// quaternion components and the translation in 1/512 m, POSE_TSCALE). 0: no skeleton, or it does not fit.
+// (1/512 m, +-64 m: a Molduga's Skl_Root stands 8 to 30 m from Root, its sand offset in it [seen: b3dd753b's records],
+// which 1/4096 m, +-8 m, clamped: its streamed copy stood 0.2 m off at every bone)
+#define POSE_TSCALE 512.0f
 #define POSE_ROOT 30   // u16 bones, the actor's place (3 floats) and turn (a quaternion)
 static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
@@ -138,7 +141,7 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
         int16_t v[6];
         for (int k = 0, j = 0; k < 4; k++) if (k != big) v[j++] = q16(q[k] * sign, 32767.0f);
         v[0] = (int16_t)((v[0] & ~3) | big);
-        v[3] = q16(f[20], 4096), v[4] = q16(f[21], 4096), v[5] = q16(f[22], 4096);
+        v[3] = q16(f[20], POSE_TSCALE), v[4] = q16(f[21], POSE_TSCALE), v[5] = q16(f[22], POSE_TSCALE);
         memcpy(out + POSE_ROOT + b * POSE_BONE, v, POSE_BONE);
     }
     return POSE_ROOT + n * POSE_BONE;
@@ -154,7 +157,7 @@ static void bone_unpack(const uint8_t *in, float q[4], float t[3]) {
             s += q[k] * q[k], j++;
         }
     q[big] = s < 1 ? sqrtf(1 - s) : 0;
-    for (int k = 0; k < 3; k++) t[k] = (float)v[3 + k] / 4096.0f;
+    for (int k = 0; k < 3; k++) t[k] = (float)v[3 + k] / POSE_TSCALE;
 }
 // Two packed poses blended (f from the first to the second) and written over the actor's skeleton, then the model's push
 // (main+0x24cc30), as the stand-ins' poses are put. 0: the skeleton here has another number of bones.
@@ -287,7 +290,10 @@ _Static_assert(POSE_ROOT + PUP_BONES * POSE_BONE <= POSE_MAX, "a pose of PUP_BON
 #define POSE_KEY 0x706f7365ull
 // One part: the pose's whole length (len), this part's place in it (off) and length (plen); the latest-only key of
 // part k is the pose's key with k in its top byte, so the parts do not take each other's place.
-typedef struct { uint64_t key; Enid id; uint32_t seq; uint16_t len, off, plen; uint8_t part, nparts; uint8_t d[POSE_PART]; } MPose;
+// ns: the owner's frame stamp of the pose (coop_sess_frame_ns, the clock its states' s.ns are on), so the copy shows the
+// pose of its owner's instant T, as it shows the states (en_pose_T).
+typedef struct { uint64_t key; int64_t ns; Enid id; uint32_t seq; uint16_t len, off, plen; uint8_t part, nparts; uint8_t d[POSE_PART]; } MPose;
+#define POSE_RING 6   // poses a copy keeps: a state's delay (50 to 80 ms) is three to five poses at 30 a second
 _Static_assert(sizeof(MPose) <= COOP_CTR_PAYLOAD, "a pose's part fits one transport payload");
 static uint64_t part_key(Enid id, int k) { return (en_state_key(id) ^ POSE_KEY) ^ ((uint64_t)k << 56); }
 typedef struct {
@@ -298,11 +304,14 @@ typedef struct {
     uint16_t out_len;
     uint8_t out[POSE_MAX];
     int out_new, said_big;
-    uint8_t in[2][POSE_MAX];        // the copy's side: the two newest poses and when each came
-    uint64_t in_ns[2];
+    uint8_t in[POSE_RING][POSE_MAX];   // the copy's side: the newest poses, their owner's stamps, when the newest came
+    int64_t in_t[POSE_RING];
+    uint64_t in_ns[POSE_RING], in_last;
     uint32_t in_seq;
-    int in_n;
+    int in_n;                       // poses taken (the ring holds the last POSE_RING)
 } PoseSlot;
+static _Atomic int64_t pose_T[4096];   // per cell: the owner's instant its copy shows this frame (coop_enemy_copy.c pass 2)
+void en_pose_T(int cell, int64_t T) { atomic_store_explicit(&pose_T[cell & 4095], T, memory_order_relaxed); }
 static PoseSlot slots[POSE_SLOTS];
 static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
@@ -331,12 +340,27 @@ static int pose_off(void) {
     return v;
 }
 
-// The owner's enemy, at the start of its calc: its bones kept for phase 0 to send while it is a ragdoll.
+// ---- A kind whose whole pose is always sent: the Molduga (cause A; research enemy/moves Molduga.md round 6) ----------
+// Its copy drew its clip's pose, the owner's Skl_Root record over it (bone_req_put), and still stood up to 4.95 m apart
+// at its rear body in the lunge (Turn, SwimFast, JumpAttack), with the same command and clock and at the copy's lag
+// [seen: b3dd753b's Sandworm repro, check.py's drawn-pose tail]. Nothing but the clips poses those bones on the owner
+// (no ragdoll, look, constraint or ASB bone node; the owner's rear curve is the same to 0.1 m in each phase of every run
+// [read and seen: round 6]); the copy samples its clips differently, at a command's blend-in, a clock a little behind
+// and on coming back into view. So its owner's pose itself is sent, as a ragdoll's is (every other frame, every bone's
+// record after the model phase), and put over the copy's after its model phase. TOTK_COOP_EN_POSE_STREAM=0 turns it off.
+static int pose_stream(EnCell *m) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_STREAM"); on = !(e && *e == '0'); }
+    int16_t ei = m ? atomic_load_explicit(&m->en, memory_order_relaxed) : -1;
+    return on && ei >= 0 && ei < EN_N && en_tab[ei].used && !strncmp(en_tab[ei].name, "Enemy_Sandworm", 14);
+}
+// The owner's enemy, after its model phase: its bones kept for phase 0 to send while it is a ragdoll, or always for a
+// kind whose pose is streamed (pose_stream).
 void en_pose_precalc(uint64_t actor, EnCell *m) {
     uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t rs = 0;
     int16_t ei = atomic_load(&m->en);
-    if (pose_off() || !rg || !coop_rd(rg + 0x20, &rs, 4) || !rs || ei < 0 || (coop_sess_frame_no() & 1)) return;
+    if (pose_off() || ei < 0 || (coop_sess_frame_no() & 1) || (!pose_stream(m) && (!rg || !coop_rd(rg + 0x20, &rs, 4) || !rs))) return;
     // (called after the actor's model phase: the bodies have just been read back into the records)
     plat_mutex_lock(&pose_lk);
     PoseSlot *s = slot_of((int)(m - en_map), 1);
@@ -369,7 +393,11 @@ void en_pose_phase0(void) {
             for (int k = 0; k < np; k++) {
                 int off = k * POSE_PART, pl = s->out_len - off < POSE_PART ? s->out_len - off : POSE_PART;
                 memset(&out, 0, offsetof(MPose, d));
-                out.key = part_key(s->out_id, k), out.id = s->out_id, out.seq = s->out_seq, out.len = s->out_len;
+                // (stamped now, at the phase 0 after its model phase: a state stamped at a phase 0 holds the place the
+                // calc before it left, so the pose of that calc goes with this stamp; stamped at its own frame's phase 0,
+                // the copy's pose stood one frame ahead of its root, best matched 50 ms back against the root's 70 ms
+                // [seen: the Sandworm repro, 2026-11-21])
+                out.key = part_key(s->out_id, k), out.ns = (int64_t)coop_sess_frame_ns(), out.id = s->out_id, out.seq = s->out_seq, out.len = s->out_len;
                 out.off = (uint16_t)off, out.plen = (uint16_t)pl, out.part = (uint8_t)k, out.nparts = (uint8_t)np;
                 memcpy(out.d, s->out + off, (size_t)pl);
                 coop_ctr_send(0, ENM_POSE, 0, &out, (int)offsetof(MPose, d) + pl);
@@ -380,7 +408,7 @@ void en_pose_phase0(void) {
         En *e = &en_tab[i];
         if (!e->used || e->owner == me || !e->owner || e->cell < 0 || e->life == EN_UNSYNCED) continue;
         uint8_t rag = en_map[e->cell].show_rag;
-        if (!rag) continue;
+        if (!rag && !pose_stream(&en_map[e->cell])) continue;
         int id = en_peer_id(e->owner);
         static MPose in;
         static uint8_t whole[POSE_MAX];
@@ -391,6 +419,7 @@ void en_pose_phase0(void) {
         int len = coop_ctr_latest(id, ENM_POSE, part_key(e->id, 0), &in, sizeof in, &age), np = 0, plen0 = 0;
         if (len < (int)offsetof(MPose, d) + 30 || !enid_eq(in.id, e->id) || age > 300000000ull) continue;
         uint32_t seq = in.seq;
+        int64_t pt = in.ns;
         uint16_t total = in.len;
         np = in.nparts, plen0 = in.plen;
         if (!np || np > POSE_PARTS || total > POSE_MAX || total < POSE_ROOT || in.off || plen0 != len - (int)offsetof(MPose, d) || (np == 1 ? plen0 != total : plen0 != POSE_PART)) continue;
@@ -412,9 +441,8 @@ void en_pose_phase0(void) {
         }
         PoseSlot *s = slot_of(e->cell, 1);
         if (!s || (s->in_n && s->in_seq == seq)) continue;
-        if (s->in_n) memcpy(s->in[0], s->in[1], POSE_MAX), s->in_ns[0] = s->in_ns[1];
-        memcpy(s->in[1], whole, total), s->in_ns[1] = now, s->in_seq = seq;
-        if (!s->in_n) memcpy(s->in[0], s->in[1], POSE_MAX), s->in_ns[0] = now;
+        int w = s->in_n % POSE_RING;
+        memcpy(s->in[w], whole, total), s->in_t[w] = pt, s->in_ns[w] = s->in_last = now, s->in_seq = seq;
         s->in_n++;
         atomic_fetch_add(&n_taken, 1);
     }
@@ -422,7 +450,7 @@ void en_pose_phase0(void) {
     static uint64_t said_ns;
     if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put))) {
         said_ns = now;
-        rt_log("coop: en: pose: %u ragdoll poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies",
+        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies",
                atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put));
     }
 }
@@ -694,6 +722,44 @@ static int look_put(Cpu *c, uint64_t a, EnCell *m) {
     return 1;
 }
 
+static int pose_fresh(EnCell *m, uint64_t now) {   // a pose of its owner's taken under 0.3 s ago
+    plat_mutex_lock(&pose_lk);
+    PoseSlot *s = pose_init ? slot_of((int)(m - en_map), 0) : NULL;
+    int ok = s && s->in_n && now - s->in_last < 300000000ull;
+    plat_mutex_unlock(&pose_lk);
+    return ok;
+}
+// (test, TOTK_COOP_EN_TEST_POSE=1) Where a copy's drawn bones come from: per cell, this frame's entries into its model
+// phase (all, and those this hook ran and put over), the last frame a pose or a record was put, and bone 5 from bone 0
+// (world axes, coop_enemy_drawn's measure) right after that put. coop_check.c's once-a-second line carries them, to
+// tell a put that something later in the frame undid from a put that did not happen.
+typedef struct { uint32_t frame, calls, wrapped, put_frame; float put5[3]; } PhaseDiag;
+static PhaseDiag phase_diag[4096];
+static void diag_enter(EnCell *m) {
+    if (!m || !pose_test()) return;
+    PhaseDiag *d = &phase_diag[(m - en_map) & 4095];
+    uint32_t fr = coop_sess_frame_no();
+    if (d->frame != fr) d->frame = fr, d->calls = d->wrapped = 0;
+    d->calls++;
+}
+static void diag_put(uint64_t actor, EnCell *m) {
+    if (!m || !pose_test()) return;
+    PhaseDiag *d = &phase_diag[(m - en_map) & 4095];
+    d->wrapped++, d->put_frame = coop_sess_frame_no();
+    if (!coop_enemy_bone_world(actor, 5, d->put5)) d->put5[0] = d->put5[1] = d->put5[2] = 0;
+}
+int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3]) {
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    if (!m || !pose_test()) return 0;
+    const PhaseDiag *d = &phase_diag[(m - en_map) & 4095];
+    out[0] = d->frame, out[1] = d->calls, out[2] = d->wrapped, out[3] = d->put_frame;
+    memcpy(put5, d->put5, 12);
+    uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
+    uint16_t nb = 0;
+    r3[0] = r3[1] = r3[2] = 0;
+    if (recs && coop_rd(sk + 0x48, &nb, 2) && nb > 3) coop_rd(recs + 3 * 0x60 + 20 * 4, r3, 12);
+    return 1;
+}
 // The actor's model phase (main+0x245030, x0 the actor): for a copy with a fresh pose the phase runs, then the pose
 // goes over what it made. 1: the phase was run here.
 int en_pose_phase(Cpu *c, uint64_t addr) {
@@ -702,10 +768,11 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     if (deep || addr != MOD_MAIN_BASE + 0x245030 || !coop_enemy_new() || pose_off()) return 0;
     uint64_t actor = c->x[0], now = plat_now_ns();
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    diag_enter(m);
     if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) {   // this game's own: the phase, then its bones are kept to send
         uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
         int32_t rs = 0;
-        int rag = rg && coop_rd(rg + 0x20, &rs, 4) && rs;
+        int rag = (rg && coop_rd(rg + 0x20, &rs, 4) && rs) || pose_stream(m);
         if (!rag && look_off()) return 0;
         deep = 1, c->pc = addr;
         rt_dispatch(c);
@@ -717,7 +784,8 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         return 1;
     }
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
-    if (!m->show_rag) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
+    int strm = !m->show_rag && pose_stream(m) && pose_fresh(m, now);   // (its owner's whole pose came: put as a ragdoll's)
+    if (!m->show_rag && !strm) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
         int cell = (int)(m - en_map), fresh = 0;
         // (the request applied needs its kind's unit let run, TOTK_COOP_EN_BB_UNIT; the owner's record of its bone does not:
         // it is put whenever the owner stated one)
@@ -734,6 +802,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         uint64_t r0 = c->x[0];
         if (unit) bm_apply(c, actor, m);
         if (brec) bone_req_put(c, actor, m);
+        if (brec || unit) diag_put(actor, m);
         if (fresh) look_put(c, actor, m);
         c->x[0] = r0;
         return 1;
@@ -743,11 +812,34 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     uint32_t seq = 0;
     plat_mutex_lock(&pose_lk);
     PoseSlot *s = pose_init ? slot_of((int)(m - en_map), 0) : NULL;
-    if (s && s->in_n && now - s->in_ns[1] < 300000000ull) {
-        uint64_t span = s->in_ns[1] - s->in_ns[0];
-        memcpy(pa, s->in[0], POSE_MAX), memcpy(pb, s->in[1], POSE_MAX);
-        f = span ? (float)((double)(now - s->in_ns[1]) / (double)span) : 1;   // (shown one interval late, so it is always between two)
+    if (s && s->in_n && now - s->in_last < 300000000ull && !strm) {
+        // (a ragdoll's: its two newest, shown one interval late, so it is always between two, as since the ragdoll put
+        // was measured at 2.3 cm [enemy-sync.md "Ragdoll"])
+        int ib = (s->in_n - 1) % POSE_RING, ia = s->in_n > 1 ? (s->in_n - 2) % POSE_RING : ib;
+        uint64_t span = s->in_ns[ib] - s->in_ns[ia];
+        memcpy(pa, s->in[ia], POSE_MAX), memcpy(pb, s->in[ib], POSE_MAX);
+        f = span ? (float)((double)(now - s->in_ns[ib]) / (double)span) : 1;
         if (f > 1) f = 1;
+        have = 1, seq = s->in_seq;
+    } else if (s && s->in_n && now - s->in_last < 300000000ull) {
+        // (a streamed kind's: the two poses around the owner's instant T its copy shows, as the states are blended; past
+        // the newest, the newest; before the oldest kept, the oldest. Shown by arrival, as a ragdoll's, the Molduga's
+        // copy stood a steady 0.2 to 0.3 m off its owner at its lag [seen: the Sandworm repros, 2026-11-21])
+        int64_t T = atomic_load_explicit(&pose_T[(m - en_map) & 4095], memory_order_relaxed);
+        int n = s->in_n < POSE_RING ? s->in_n : POSE_RING, ia = -1, ib = -1, io = -1, inw = -1;
+        for (int k = 0; k < n; k++) {
+            int64_t t = s->in_t[k];
+            if (t <= T && (ia < 0 || t > s->in_t[ia])) ia = k;
+            if (t > T && (ib < 0 || t < s->in_t[ib])) ib = k;
+            if (io < 0 || t < s->in_t[io]) io = k;
+            if (inw < 0 || t > s->in_t[inw]) inw = k;
+        }
+        if (!T || (ia >= 0 && ib < 0)) ia = ib = inw;
+        else if (ia < 0) ia = ib = io;
+        memcpy(pa, s->in[ia], POSE_MAX), memcpy(pb, s->in[ib], POSE_MAX);
+        f = ib != ia && s->in_t[ib] > s->in_t[ia] ? (float)((double)(T - s->in_t[ia]) / (double)(s->in_t[ib] - s->in_t[ia])) : 1;
+        if (f > 1) f = 1;
+        if (f < 0) f = 0;
         have = 1, seq = s->in_seq;
     }
     plat_mutex_unlock(&pose_lk);
@@ -756,7 +848,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     rt_dispatch(c);
     deep = 0;
     uint64_t r0 = c->x[0];
-    if (coop_enemy_bones_put(c, actor, pa, pb, f)) atomic_fetch_add(&n_put, 1), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0);
+    if (coop_enemy_bones_put(c, actor, pa, pb, f)) atomic_fetch_add(&n_put, 1), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else atomic_fetch_add(&n_miss, 1);
     c->x[0] = r0;
     return 1;

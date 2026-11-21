@@ -545,6 +545,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_BOSS_ORDER` | on (`0` off) | a Boss Bokoblin's actor-blackboard ReservedBossOrderType stated and stored into its copy's before its clips: the branch its horn commands take (`coop_enemy_copy.c` bord_write) |
 | `TOTK_COOP_EN_LOOK` | on (`0` off) | an owner's looks (LookIK: the bones its look controllers turn, as its model phase left them) stated and written over its copy's after the copy's model phase (`coop_enemy_pose.c`, "An owner's looks"; PLAN.md, the twist) |
 | `TOTK_COOP_EN_POSE` | on (`0` off) | ragdoll poses (in up to four parts of 89 bones each: a Lynel's or a Hinox's skeleton is more than one message) |
+| `TOTK_COOP_EN_POSE_STREAM` | on (`0` off) | the Molduga's whole pose sent always, as a ragdoll's, stamped with its owner's frame and shown at its copy's T (`coop_enemy_pose.c pose_stream`); with it the copy's drawn pose p95 0.05 to 0.12 m, without it 1.2 to 14 m |
 | `TOTK_COOP_EN_RIDE_DECK` | on (`0` off) | an enemy standing on another enemy stated and put in its platform body's frame, against the deck as drawn this frame (PLAN.md, riders on a fort Talus) |
 | `TOTK_COOP_EN_BOARD_DECK` | on (`0` off) | a fort Talus's boards stated and held in its deck body's frame, not its actor's |
 | `TOTK_COOP_EN_BOARD_KF` | on (`0` off) | a board held on a copy's deck made keyframed while held, so its own constraint does not pull it off its owner's place (coop_players.c fix_held_release) |
