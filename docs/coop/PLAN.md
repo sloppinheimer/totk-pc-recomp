@@ -4410,6 +4410,14 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   | every family IsEndConfuseBattle, IsContactConfusionInInterrupt, IsUnReachableToTarget, IsDirectChangeToSleep, IsEndReturnFromDamage | 0 % of about 88,000 each | | no: no fault |
   | Talus HasRightArm, HasLeftArm, IsFort | not in the Golem_Junior's actor blackboard there | | no |
 
+  The three take-over keys, written, at eight more places (2026-11-21, one pair alone at each survey place, the pass
+  condition written before the runs: at most 2 % of frames not the owner's, 3 % for PathFindingResultToTargetMain, at
+  most 1 frame after a write with the owner's unchanged, and the full families' own key as before): the Hinox, Talus and
+  Stalkoblin (the families the tester played), the Boss Bokoblin, Gibdo and captain (EN_BK_N full: their own key 0 %
+  differing, none after a write, so the three new keys pushed nothing out), the Lizalfos and the Moblin. Every
+  (enemy, key) row of 100 frames or more, with the other families met there (Keese, Chuchu, Like Like, Wizzrobe,
+  Octorok and others), differed on 0 to 2 % of its frames, none after a write. Frame rates 59 to 60 fps at the Hinox and
+  the Talus's game A, 23 to 48 fps elsewhere (1% low 14 to 29), with the GPU 71 % busy when no game ran: shared.
   Written, no frame differed again after this game's write with its owner's unchanged: nothing on a copy writes these
   back. The AS list takes floats, ints (the getter and setter by name vt+0x168, vt+0x30) and bools (the getter by name
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
