@@ -4058,8 +4058,12 @@ What changes in the work:
   189 frames; twist.py: the hand 0.9 m lower at p50, no yaw), then SleepEnd 1.08, Move_Normal 1.01 m; A's copy (B
   owns) hand 0.67, head 0.31, cloth 0.19 m, worst AttackHorn 0.69 m, then Move_Normal 0.33, AttackHand_L 0.25 m. What
   is left is not a turn; not read. The Boss camp's Armor_Dark head (R54 4: the copy turning its head toward the
-  stand-in at the Head look's 60-degree limit) is the same mechanism and is covered by this, not yet rerun; the looks
-  are on for every family and were judged on the Hinox only.
+  stand-in at the Head look's 60-degree limit) is the same mechanism. **Boss camp rerun** (Bokoblin_Boss place,
+  TOTK_COOP_EN_TEST_POSE=1, looks on, one pair alone at 44 to 50 fps, 1% low 27 to 29, below a pair alone: contended;
+  the pose check does not depend on timing): Armor_Dark p95 0.33 and 0.26 m (0.9 m in R54's records, an earlier
+  build), the other Bokoblins 0.14 to 0.43 m but one Middle 2.02 m (command 7c4ef971, B's copy), Boss_Middle unchanged at
+  4.55 and 3.04 m (f142e605 and 0e446332 its worst commands: R54 4's horn-hand height, not the twist). Every one still
+  FAILs the 0.15 m gate; no same-build run with the looks off was made here.
 - **Cause A** (R50): one AS-blackboard mirror does not answer all three: the Hinox slide is AS keys (but see above), the
   Talus arms are model material bits and actor-blackboard bools (HasRightArm, HasLeftArm are in no ASB), the shock
   arrows an equipment-user step. Four mechanisms: AS keys by a per-family list from the ASB census, written by one path
