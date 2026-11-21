@@ -452,6 +452,94 @@ static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: move type: %llx given its owner's HorablinMovingType %u (%s)", (unsigned long long)actor, (unsigned)(want & 0x7f), why);
 }
+// ---- What an enemy's model shows of its parts (the tester's Talus and Stalkoblin plays, 2026-11-20: a Talus bare of
+// its arms in one game and armed in the other; a Stalkoblin's head off in one game and on in the other). A Talus's arm
+// on its body is its own model's material, Mt_Rock_R or Mt_Rock_L, and its _Seal form, which the AI node
+// Golem.OneshotPhysicsSetArmVisibility turns at a throw and at RepairArm_R/L; a Stal body's head is its material Mt_Head,
+// which its separation turns off and its carry graph on again [read: research enemy/moves Talus-arms.md and
+// parts-and-rain.md]. A copy runs no AI node, so its body kept what its own game last set. So the game that runs the
+// enemy states which of its kind's part materials its model shows, read from the model's visibility bits, and the
+// copy's game sets its copy's the same with the model's own setter before the copy's clips are played: the model unit
+// U = [[[[actor+0x228]+8]+0x28]+0x28] (main+0xba8854 gives [[actor+0x228]+8]+0x28), a material's index by name
+// main+0x2843cc8(U, &name) (-1 none), its bit at [U+0xe8] (bit index&31 of word index>>5), and main+0x284444c(U, index,
+// visible) sets it and rebuilds the shapes drawn [read: their code]. Unit 0 for both [read for the Talus's node
+// (ModelAccessIndex 0); guess for the Stal body, whose BodyModelUnitAccessIndex default is not read: a name not found
+// there is not stated, and the copy is left as it is]. Not done here: the arm's rigid bodies and the Stal head's eye
+// and horn materials (their names not read), which the nodes turn too. TOTK_COOP_EN_PART_MATS=0 leaves it out.
+static const char *const mat_talus[4] = {"Mt_Rock_R", "Mt_Rock_L", "Mt_Rock_R_Seal", "Mt_Rock_L_Seal"};
+static const char *const mat_stal[4] = {"Mt_Head", 0, 0, 0};
+static const char *const *mat_kind(const char *n) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_PART_MATS"); on = !(e && *e == '0'); }
+    if (!on) return NULL;
+    if (!strncmp(n, "Enemy_Golem", 11) && strncmp(n, "Enemy_Golem_Little", 18) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint")) return mat_talus;
+    if (strstr(n, "_Bone_") && !strstr(n, "_Head")) return mat_stal;
+    return NULL;
+}
+static int mat_look(Cpu *c, uint64_t actor, EnCell *m, const char *const *k) {   // this actor's material indices, once (1: any found)
+    uint64_t h = coop_guest_call(c, MOD_MAIN_BASE + 0xba8854, actor, 0, 0, 0), arr = h ? coop_rd_ptr(h + 0x28) : 0, U = arr ? coop_rd_ptr(arr) : 0;
+    if (m->mat_looked && m->mat_unit == U) return U != 0;
+    m->mat_looked = 1, m->mat_unit = U;
+    int any = 0;
+    for (int i = 0; i < 4; i++) {
+        m->mat_idx[i] = -1;
+        if (!U || !k[i] || !coop_rd_ptr(U + 0xd8)) continue;
+        static __thread const char *nm;
+        nm = k[i];
+        int32_t ix = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x2843cc8, U, (uint64_t)(uintptr_t)&nm, 0, 0);
+        if (ix >= 0 && ix < 4096) m->mat_idx[i] = (int16_t)ix, any = 1;
+    }
+    char an[48];
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 20)
+        rt_log("coop: en: part materials: %s %llx: unit %llx, %s %d, %s %d, %s %d, %s %d", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, (unsigned long long)U,
+               k[0], m->mat_idx[0], k[1] ? k[1] : "-", m->mat_idx[1], k[2] ? k[2] : "-", m->mat_idx[2], k[3] ? k[3] : "-", m->mat_idx[3]);
+    return any;
+}
+static int mat_bit(uint64_t U, int ix) {
+    uint64_t bits = coop_rd_ptr(U + 0xe8);
+    uint32_t w = 0;
+    if (!bits || ix < 0 || !coop_rd(bits + (uint64_t)(ix >> 5) * 4, &w, 4)) return -1;
+    return (int)(w >> (ix & 31) & 1);
+}
+// (the game that runs it, phase 0) 0x80 | its part materials shown, 0 not a kind with them or not all found
+static uint8_t mat_read(Cpu *c, uint64_t actor, const char *name, EnCell *m) {
+    const char *const *k = mat_kind(name);
+    if (!k || !mat_look(c, actor, m, k)) return 0;
+    uint8_t v = 0x80;
+    for (int i = 0; i < 4; i++) {
+        if (!k[i]) continue;
+        int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
+        if (b < 0) return 0;   // (a material of its kind not found: not stated)
+        v |= (uint8_t)(b << i);
+    }
+    return v;
+}
+// (the mismatch checker's record, coop_check.c) what this actor's model shows of its part materials, from the indices
+// looked up before (no call): bit k shown, bit 4 + k that material found; -1 not looked up
+int coop_enemy_mat_shown(const EnCell *m) {
+    if (!m || !m->mat_looked || !m->mat_unit) return -1;
+    int v = 0;
+    for (int i = 0; i < 4; i++) {
+        int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
+        if (b >= 0) v |= b << i | 1 << (4 + i);
+    }
+    return v;
+}
+// (the copy, its pre-calc) its owner's part materials, by the model's own setter, those that differ
+static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
+    uint8_t want = m->show_mat;
+    const char *const *k = (want & 0x80) ? mat_kind(name) : NULL;
+    if (!k || !mat_look(c, actor, m, k)) return;
+    for (int i = 0; i < 4; i++) {
+        if (!k[i] || m->mat_idx[i] < 0) continue;
+        int is = mat_bit(m->mat_unit, m->mat_idx[i]), w = want >> i & 1;
+        if (is < 0 || is == w) continue;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x284444c, m->mat_unit, (uint64_t)(uint32_t)m->mat_idx[i], (uint64_t)w, 0);
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: part materials: the copy %s %llx's %s %s, as its owner's", name, (unsigned long long)actor, k[i], w ? "shown" : "hidden");
+    }
+}
 // ---- A placed device a construct fuses to its weapon (the eleventh survey's Chuchu and Zonau_Golem audits: the
 // owner's captain carried the placed flamethrower, its copy carried a new one made by name or none, and the copy's game
 // kept its own placed one lying where it was). Read by a research reader (research enemy/moves captain-attach.md,
@@ -1877,6 +1965,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
+        { char an[48]; mat_write(c, actor, m, coop_actor_name(actor, an, sizeof an)); }   // (its owner's part materials: an arm, a head)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
         coop_mount_precalc(c, actor, m);
@@ -2380,6 +2469,12 @@ void en_copy_phase0(Cpu *c) {
                 uint8_t mv = mv_of(e->actor, e->name);   // (a Horriblin's way of moving: mv_of)
                 if (mv != s->mv) e->send_burst = 3;
                 s->mv = mv;
+                uint8_t mt = mat_read(c, e->actor, e->name, m);   // (what its model shows of its parts: mat_read)
+                if (mt != s->mat) {
+                    e->send_burst = 3;
+                    if (s->mat && mt) rt_log("coop: en: part materials: %s %016llx (run here) %02x -> %02x", e->name, (unsigned long long)e->id.a, s->mat, mt);
+                }
+                s->mat = mt;
                 // (its head-shot mask: which of its weak points its AI turned off, coop_enemy_hit.c en_hsm_copy)
                 uint64_t life = coop_rd_ptr(en_comps(e->actor) + 0x2f8);
                 uint8_t hsm = 0;
@@ -2549,7 +2644,7 @@ void en_copy_phase0(Cpu *c) {
         // The owner's enemy began a flinch (a partial ragdoll, by its own player's blow or anything else): the copy's is
         // asked of its own ragdoll component, unless this game's player just struck it and it flinched here already.
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];

@@ -138,7 +138,13 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     }
     fputs("],\"sh\":[", f);   // (each slot's visible byte, B.34: 1 shown, 0 hidden, -1 nothing held; since 2026-11-18)
     for (int i = 0; i < EN_EQ_N; i++) fprintf(f, "%s%d", i ? "," : "", shown[i]);
-    fputs("]}", f);
+    fputc(']', f);
+    {   // (what its model shows of its part materials, a Talus's arms, a Stal body's head: coop_enemy_copy.c; since 2026-11-20)
+        int coop_enemy_mat_shown(const EnCell *m);
+        int mt = coop_enemy_mat_shown(m);
+        if (mt >= 0) fprintf(f, ",\"mat\":%d", mt);
+    }
+    fputc('}', f);
 }
 
 // ---- What the enemies do, seen where the game does it (any thread): attacks armed, effects and sounds by key, blows

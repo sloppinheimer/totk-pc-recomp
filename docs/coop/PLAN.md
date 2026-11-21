@@ -3574,7 +3574,11 @@ two games' rain agrees, which leaves the wetness of things the rain does not rea
 guest's fade was the host's to the third decimal every second, 0>3 from 0.011 to 1.000, while its rain jumped to 1.72
 at fade 0.686 and 2.0 some 8 s later, the host's rising from 0.05 to 0.9 over 30 s [seen: both logs' probe lines];
 `weather-state` failed it (rain 1.67 against 0.05). [guess: the setter's bit 33, "instant", sent each second, sets the
-rain at its end.] Asked of a reader: how the rain ramps, and whether a pinned fade holds without bit 33.
+rain at its end.] Read since (research enemy/moves parts-and-rain.md section 3): the rain's ramp, main+0x231420, takes
+its instant flag from bit 33 in the forced branch, and the pinned branch applies from, type and fade without it.
+**Fixed, not built or run:** only the first pin goes through the setter; each later one writes the request's three
+pinned fields without bit 33, so the rain ramps at its own rate from fade 0.65 on as the host's. Not read: the other
+writers of the instant flag (args byte 0, the climate word's bit 0x400, args+1).
 
 **An enemy's parts go with their enemy (the tester's Talus and Stalkoblin plays, 2026-11-20; the survey builder).**
 Read (research enemy/moves Talus-arms.md): a Talus's four arms are its own Shooter's actors, made once and slept and
@@ -3589,10 +3593,17 @@ the one keyed, a SPAWN or a re-make of it finds this game's own (asleep or not),
 Talus of this game is within 40 m; and a part (a Talus's arm or weak point, a Stal head: `coop_enemy.c en_part_of`,
 its enemy found by name and place) is never offered by itself, and the game that runs its enemy claims it.
 `TOTK_COOP_EN_PARTS=0` turns the second off. check.py fails `parts-count`, `parts-double`, `part-stuck` and
-`part-owner` (both plays' records fail them). **Not done yet, asked of a reader:** what the copy's own body shows. A
-Talus's arm on its body is its own model's material and rigid bodies, set by Golem.OneshotPhysicsSetArmVisibility and
-the blackboard's HasRightArm/HasLeftArm, an AI node a copy does not run (the play's bare body against the body with
-arms); and how a Stal body shows its head, and how the rejoin attaches it.
+`part-owner` (both plays' records fail them). **What the copy's own body shows (read since, parts-and-rain.md):** a
+Talus's arm on its body is its model's material (Mt_Rock_R/L and its _Seal form) and rigid bodies, set by an AI node a
+copy does not run; a Stal body's head is its material Mt_Head (with eye and horn materials), turned off at the
+separation and on again when the body carries the head back, which it connects into its BoneHead holder slot and puts
+to sleep, not deleted. **Fixed, not built or run:** the game that runs the enemy states which of those materials its
+model shows (EnState.mat, read from the model's visibility bits), and the copy's game sets its copy's the same by the
+model's own setter, main+0x284444c, before its clips (`TOTK_COOP_EN_PART_MATS=0` off); the record has "mat" and
+check.py fails `parts-shown` (a made-up record of the Talus play's bare and armed bodies fails it). Not done: the
+arm's rigid bodies (main+0xb58168 gets one, main+0x4ed2c4 adds, main+0x1cb230 removes; which Atk condition is which
+side is not read), the Stal head's eye and horn materials (their names not read), and the Stal body's model unit
+index (unit 0 is a guess: a name not found there is not stated).
 
 **Delegated (a sync states it):** `Player`, `Armor_`, `Accessory_`, the gear and fused materials of a Link (the
 stand-in's gear); `Enemy_` and what an enemy holds (the enemy sync); `Horse_` parts and horses (`coop_mount.c`);

@@ -37,6 +37,9 @@ Nothing is compared in the first 10 s after both games are in the world.
 
 An enemy's parts made at run time (PARTS: a Talus's four arms, a Stal enemy's head), once a second, per enemy shown in
 both games:
+  parts-shown what an enemy's own model shows of its parts (the record's "mat": a Talus's arm materials Mt_Rock_R/L
+              and their _Seal forms, a Stal body's Mt_Head), of the materials both games found, differing: a Talus
+              bare of its arms in one game and armed in the other, a head off in one and on in the other
   part-owner  a part run by another game than its enemy (the tester's Stalkoblin play, 2026-11-20: a head knocked off
               was handed over by distance on its own, and the two games showed it on and off its body)
   parts-count the parts of an enemy (within PART_NEAR of it, asleep or awake) number differently in the two games
@@ -1455,6 +1458,14 @@ def parts_check(SA, SB, names, report):
                             report('parts-double', pi, sec, f"game {'AB'[g]} has {len(ids)} {n} about it ({', '.join(sorted(ids))})")
                 if counts[0] != counts[1]:
                     report('parts-count', pi, sec, f'its parts number {counts[0]} in A and {counts[1]} in B')
+            # what an enemy's model shows of its parts, of the materials found in both games
+            for pi in parents:
+                ma, mb = acts[0][pi].get('mat'), acts[1][pi].get('mat')
+                if ma is None or mb is None:
+                    continue
+                found = (ma >> 4) & (mb >> 4) & 0xf
+                if (ma ^ mb) & found:
+                    report('parts-shown', pi, sec, f'its part materials shown: A {ma & 0xf:04b}, B {mb & 0xf:04b} (found in both {found:04b})')
             # a copy of a part that stays where it was first shown while its owner's moves
             for g in (0, 1):
                 for i, a in acts[g].items():
@@ -1525,7 +1536,7 @@ def main():
     for (kind, i), occ in held.items():
         kinds[kind].append((i, occ))
     order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'equip', 'shown',
-             'parts-count', 'parts-double', 'part-stuck', 'part-owner']
+             'parts-count', 'parts-double', 'part-stuck', 'part-owner', 'parts-shown']
     for kind in order:
         for i, occ in sorted(kinds.get(kind, []), key=lambda x: x[1][0][0]):
             print(f'  {kind:8} {names.get(i, "?")} {i}: {len(occ)} s from {occ[0][0]}: {occ[0][1]}')

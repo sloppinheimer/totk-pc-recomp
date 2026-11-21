@@ -528,6 +528,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_ENEMY` | on (`0` off) | the whole enemy sync; every game in the session must agree |
 | `TOTK_COOP_EN_HANDOVER` | on (`0` off) | the hand-over by nearness and by a blow |
 | `TOTK_COOP_EN_PARTS` | on (`0` off) | an enemy's parts (a Talus's arms and weak point, a Stal head) go with their enemy's owner, never handed over by themselves (`coop_enemy.c en_part_of`) |
+| `TOTK_COOP_EN_PART_MATS` | on (`0` off) | a copy's model shows its owner's part materials: a Talus's arms (`Mt_Rock_R/L` and `_Seal`), a Stal body's head (`Mt_Head`) (`coop_enemy_copy.c mat_read`, `mat_write`) |
 | `TOTK_COOP_SPAWN_SYNC` | on (`0` off) | enemies made at run time made in the other games |
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
