@@ -3092,7 +3092,7 @@ void en_copy_phase0(Cpu *c) {
                     if (bn != s->bbn) e->send_burst = 3;
                     s->bbn = bn;
                     int en_bone_req_read(uint64_t actor, float out[16]), en_bone_rec_on(void);   // coop_enemy_pose.c
-                    s->brn = bn && en_bone_rec_on() ? (int16_t)en_bone_req_read(e->actor, s->brv) : -1;
+                    s->brn = en_bone_rec_on() ? (int16_t)en_bone_req_read(e->actor, s->brv) : -1;   // (-1 unless its bone modifier holds a request)
                     memcpy(s->bbv, bv, sizeof bv);
                 }
                 // (its head-shot mask: which of its weak points its AI turned off, coop_enemy_hit.c en_hsm_copy)

@@ -529,6 +529,7 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
     uint16_t nb = 0;
     if (bone < 0 || !recs || !model || !coop_rd(sk + 0x48, &nb, 2) || bone >= nb) return;
     for (int k = 0; k < 16; k++) if (!isfinite(m->show_brv[k])) return;
+    if (fabsf(m->show_brv[0]) + fabsf(m->show_brv[1]) + fabsf(m->show_brv[2]) < 0.5f) return;   // (no rotation column: a state never filled)
     uint64_t r = recs + (uint64_t)bone * 0x60;
     static _Atomic uint64_t said_ns;
     uint64_t now = plat_now_ns(), was = atomic_load_explicit(&said_ns, memory_order_relaxed);
@@ -715,18 +716,21 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     if (!m->show_rag) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
         int cell = (int)(m - en_map), fresh = 0;
-        int unit = atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) && (bm_on() || en_bone_rec_on());
+        // (the request applied needs its kind's unit let run, TOTK_COOP_EN_BB_UNIT; the owner's record of its bone does not:
+        // it is put whenever the owner stated one)
+        int unit = atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) && bm_on(), brec = en_bone_rec_on() && m->show_brn >= 0;
         if (!look_off()) {
             plat_mutex_lock(&lk_lk);
             fresh = lk_in[cell & 4095].n && now - lk_in[cell & 4095].ns < 300000000ull;
             plat_mutex_unlock(&lk_lk);
         }
-        if (!fresh && !unit) return 0;
+        if (!fresh && !unit && !brec) return 0;
         deep = 1, c->pc = addr;
         rt_dispatch(c);
         deep = 0;
         uint64_t r0 = c->x[0];
-        if (unit) bm_apply(c, actor, m), bone_req_put(c, actor, m);
+        if (unit) bm_apply(c, actor, m);
+        if (brec) bone_req_put(c, actor, m);
         if (fresh) look_put(c, actor, m);
         c->x[0] = r0;
         return 1;
