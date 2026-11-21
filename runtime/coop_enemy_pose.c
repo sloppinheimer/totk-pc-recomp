@@ -324,6 +324,7 @@ static PoseSlot slots[POSE_SLOTS];
 static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
 static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put;
+static uint64_t pose_bytes;   // (phase 0 only) the bytes of poses sent, for its line once in 5 s
 
 static PoseSlot *slot_of(int cell, int make) {   // (under pose_lk)
     uint32_t frame = coop_sess_frame_no();
@@ -462,6 +463,7 @@ void en_pose_phase0(void) {
                 out.off = (uint16_t)off, out.plen = (uint16_t)pl, out.part = (uint8_t)k, out.nparts = (uint8_t)np;
                 memcpy(out.d, s->out + off, (size_t)pl);
                 coop_ctr_send(0, ENM_POSE, 0, &out, (int)offsetof(MPose, d) + pl);
+                pose_bytes += (uint64_t)offsetof(MPose, d) + (uint64_t)pl;
             }
             atomic_fetch_add(&n_sent, 1);
         }
@@ -508,11 +510,13 @@ void en_pose_phase0(void) {
         atomic_fetch_add(&n_taken, 1);
     }
     plat_mutex_unlock(&pose_lk);
-    static uint64_t said_ns;
+    static uint64_t said_ns, bytes_was;
     if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put))) {
+        double span = said_ns ? (double)(now - said_ns) / 1e9 : 5.0;
         said_ns = now;
-        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies",
-               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put));
+        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies; %.1f KB/s of poses sent in the last %.0f s",
+               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), (double)(pose_bytes - bytes_was) / 1024.0 / span, span);
+        bytes_was = pose_bytes;
     }
 }
 
