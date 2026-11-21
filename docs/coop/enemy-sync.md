@@ -527,6 +527,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 |---|---|---|
 | `TOTK_COOP_ENEMY` | on (`0` off) | the whole enemy sync; every game in the session must agree |
 | `TOTK_COOP_EN_HANDOVER` | on (`0` off) | the hand-over by nearness and by a blow |
+| `TOTK_COOP_EN_HAND_TIE_M` | 1.5 | metres the striker's Link must be nearer the enemy than this game's Link for a blow to hand it over (`coop_enemy.c hand_tie_m`; PLAN.md, the hand play's cause D) |
 | `TOTK_COOP_SPAWN_SYNC` | on (`0` off) | enemies made at run time made in the other games |
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
@@ -555,6 +556,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |
 | `TOTK_COOP_EN_TEST_HIT=<s>[,<points>]` | a made-up hit on the first copy |
 | `TOTK_COOP_EN_TEST_OUTCOME=<s>[,<class>]` | made-up outcomes sent to an owner |
+| `TOTK_COOP_EN_TEST_EYE=1` | (in the copy's game) this Link's blow kept on a copy is put on the copy's weak point 0, at its hit centre, before the weak-point verdict, so a scripted swing makes the case an aimed arrow at a Hinox's eye makes (`coop_enemy_hit.c`; the lines "weak point 0 here" and the owner's "this game's test finds 0") |
 | `TOTK_COOP_EN_TEST_POSE=1`, `TOTK_COOP_EN_TEST_POSEROOT=1` | bone place log; write the root from the pose (known to throw copies into the sky) |
 | `TOTK_COOP_EN_TEST_GMC=<prefix>` | model controller dumps (read per cell inside `held_rebuild`) |
 | `TOTK_COOP_EN_TEST_SHOTS=1` | log Shooter entries |
