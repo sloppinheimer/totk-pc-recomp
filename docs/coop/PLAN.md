@@ -4147,8 +4147,23 @@ offset is below bone 0). Read since (Molduga.md round 3): the requests are appli
 (main+0x34aa60 -> main+0x450d8c -> main+0x295d83c), which a copy's reduced body never reaches. Applying them after the
 copy's model phase by main+0x295d83c and a push was tried: applied about once a frame, the bones still 8 m high in most
 seconds (once matching); why the write does not hold to the draw is not read, so that write is off by default
-(TOTK_COOP_EN_BONE_REQ=1). **Not fixed.** Next read: where the copy's reduced body or cheap animation step sets the
-skeleton after the model phase, or what keeps a copy out of the reduced body for this family.
+(TOTK_COOP_EN_BONE_REQ=1).
+**Fixed since, by the owner's pose (2026-11-21).** The request's bone is Skl_Root (body record 3) in pose-skeleton
+numbering; written as that record (9a828560, on), the copy's drawn pose went from p50 8.01 / p95 8.76 m to 0.11 /
+1.19 m. The rest was the copy's own clip sampling (Molduga.md round 6: nothing but the clips poses the owner's rear
+body), so the owner's whole skeleton is streamed (a51d26f4, TOTK_COOP_EN_POSE_STREAM, on): each pose stamped at the
+phase 0 that sends it, translations at 1/512 m (Skl_Root stands 8 to 30 m from Root), the copy blending the two poses
+around its T. Clean runs, p95 owned by A / by B: 0.046 / 0.045 m (mold8), 0.068 / 0.117 m (mold11), 0.075 / 0.041 m
+(mold17), 0.107 m (mold18, by check.py's per-second delay, 9bcc4adc); stream off 14.0 / 1.7 m.
+**Parked, two stretches** (lead, 2026-11-21): mold14 (owned by A, 0.68 m, a 2 s dive: the copy's rear body 1.7 m lower,
+sideways the same, no delay fitting it, p50 0.57 m at the best) and mold16 (owned by B, 0.26 m after the per-second
+delay). Known: they are not the pose's timing against the root (each frame's put lies between its two poses, the root
+and the pose share one delay to 2 ms in every clean run, and that delay moves with the peer's clock, 63 to 81 ms); a
+30-a-second stream misses the frame between two poses at the switch into JumpAttack (1.3 m for two frames), and sending
+every frame did not remove the tails (tried, reverted, 683c7e12). Not read: what bends the copy's rear body in those
+two dives when its pose is its owner's at that moment. The per-frame put record (TOTK_COOP_EN_TEST_POSE=1, the probe's
+fields 10 to 13) is there for the next such stretch. Under a shared GPU the switch miss grows: at 24 fps (mold19) the
+stream is about 12 poses a second, and the lunge switches read 1.9 to 3.9 m for 7 to 16 frames, p95 0.44 / 1.48 m.
 
 Not yet read, so not placed: whether the Ice Lizalfos's balls are drawn in both games (no pictures).
 
