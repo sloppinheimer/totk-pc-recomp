@@ -515,9 +515,20 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
 // The owner reads each by the AS blackboard's float getter by name (vt+0x170, the value in s0) and the copy's game sets
 // it by the setter by name (vt+0xa8, the value in s0) before its clips, every frame, as gear_write does StickX.
 // TOTK_COOP_EN_AS_KEYS=0 turns it off. [guess: that a node-written key's setter is safe on a copy each frame]
-typedef struct { const char *prefix, *key; } AkKey;
-static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name: R62-data asb_bb.txt; RollRate left out, its reader not found)
-    {"Enemy_Treant_Broadleaf", "AttackDirectionAngle"},
+typedef struct { const char *prefix, *key; int is_int; } AkKey;   // (is_int: 0 a float, 1 an int, 2 a bool)
+static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name: R50-data and R62-data asb_bb.txt; RollRate left out, its reader not found)
+    {"Enemy_Treant_Broadleaf", "AttackDirectionAngle", 0},
+    // (the cause-A table's stale AS keys of the families played, all unbound, flag 00 [read: asb_bb.txt], kept by the key
+    // test: not written, the copy's value was not its owner's on 59 to 69 % of its frames (a Lizalfos Middle or Ice; a Guard
+    // or Fire 0 %), 93 to 100 % (a Moblin Middle; a Dark or a Lookout 0 %), 59 to 100 % (NextDrawnWeaponType), 99 to 100 %
+    // (GroundNormal); written, 0 to 6 frames in 1,700 to 5,000, GroundNormal 39 to 45 % as its owner's changes each frame,
+    // 1 to 14 frames in 3,400 after this game's write with its owner's unchanged [seen: the key repros of 2026-11-21]. Left
+    // out, never different: the Horriblin's SubsTgHitHeight, the Lizalfos's ShieldEquip, the fort Talus's HasFort and
+    // IsSomeoneOnFort.)
+    {"Enemy_Lizalfos", "SubsTgHitHeight", 0},
+    {"Enemy_Moriblin", "SubsTgHitHeight", 0},
+    {"Enemy_Lynel", "NextDrawnWeaponType", 1},
+    {"Enemy_Lynel", "GroundNormal", 0},
 };
 #define AK_N ((int)(sizeof ak_keys / sizeof *ak_keys))
 static int ak_on(void) {
@@ -528,18 +539,22 @@ static int ak_on(void) {
 static void ak_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (the owner) its kind's floats
     s->akm = 0;
     if (!ak_on()) return;
-    uint64_t b = 0, get_f = 0;
+    uint64_t b = 0, get_f = 0, get_i = 0, get_b = 0;
     for (int i = 0, k = 0; i < AK_N && k < EN_AK_N; i++) {
         if (strncmp(name, ak_keys[i].prefix, strlen(ak_keys[i].prefix))) continue;
-        if (!b) { b = anim_bb(actor); uint64_t vt = b ? coop_rd_ptr(b) : 0; get_f = vt ? coop_rd_ptr(vt + 0x170) : 0; if (!get_f) return; }
+        if (!b) { b = anim_bb(actor); uint64_t vt = b ? coop_rd_ptr(b) : 0; get_f = vt ? coop_rd_ptr(vt + 0x170) : 0; get_i = vt ? coop_rd_ptr(vt + 0x168) : 0; get_b = vt ? coop_rd_ptr(vt + 0x178) : 0; if (!get_f || !get_i || !get_b) return; }
         static __thread const char *nm;
         nm = ak_keys[i].key;
-        __uint128_t v0 = c->v[0];
-        coop_guest_call(c, get_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);
-        uint32_t bits = (uint32_t)c->v[0];
-        c->v[0] = v0;
         float f;
-        memcpy(&f, &bits, 4);
+        if (ak_keys[i].is_int == 2) f = (uint8_t)coop_guest_call(c, get_b, b, (uint64_t)(uintptr_t)&nm, 0, 0) ? 1.f : 0.f;   // (the bool getter by name, vt+0x178: research R64 1)
+        else if (ak_keys[i].is_int) f = (float)(int32_t)(uint32_t)coop_guest_call(c, get_i, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+        else {
+            __uint128_t v0 = c->v[0];
+            coop_guest_call(c, get_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+            uint32_t bits = (uint32_t)c->v[0];
+            c->v[0] = v0;
+            memcpy(&f, &bits, 4);
+        }
         if (isfinite(f) && fabsf(f) < 1e6f) s->akv[k] = f, s->akm |= (uint8_t)(1u << k);
         k++;
     }
@@ -552,19 +567,37 @@ static void ak_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before
     if (!m->show_akm || !ak_on()) return;
     char name[48];
     coop_actor_name(actor, name, sizeof name);
-    uint64_t b = 0, set_f = 0, get_f = 0;
+    uint64_t b = 0, set_f = 0, get_f = 0, set_i = 0, get_i = 0, set_b = 0, get_b = 0;
     for (int i = 0, k = 0; i < AK_N && k < EN_AK_N; i++) {
         if (strncmp(name, ak_keys[i].prefix, strlen(ak_keys[i].prefix))) continue;
         int kk = k++;
         float f = m->show_akv[kk];
         if (!(m->show_akm >> kk & 1) || !isfinite(f) || !(fabsf(f) < 1e6f)) continue;   // (another game's number: checked)
-        if (!b) { b = anim_bb(actor); uint64_t vt = b ? coop_rd_ptr(b) : 0; set_f = vt ? coop_rd_ptr(vt + 0xa8) : 0; get_f = vt ? coop_rd_ptr(vt + 0x170) : 0; if (!set_f || !get_f) return; }
+        if (!b) {
+            b = anim_bb(actor);
+            uint64_t vt = b ? coop_rd_ptr(b) : 0;
+            set_f = vt ? coop_rd_ptr(vt + 0xa8) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0, set_i = vt ? coop_rd_ptr(vt + 0x30) : 0, get_i = vt ? coop_rd_ptr(vt + 0x168) : 0;
+            set_b = vt ? coop_rd_ptr(vt + 0xb0) : 0, get_b = vt ? coop_rd_ptr(vt + 0x178) : 0;
+            if (!set_f || !get_f || !set_i || !get_i || !set_b || !get_b) return;
+        }
         static __thread const char *nm;
         nm = ak_keys[i].key;
+        float own;
+        if (ak_keys[i].is_int == 2) {   // (a bool: the getter by name vt+0x178 and the setter vt+0xb0, w2 the value: research R64 1)
+            own = (uint8_t)coop_guest_call(c, get_b, b, (uint64_t)(uintptr_t)&nm, 0, 0) ? 1.f : 0.f;
+            kc_note(m, EN_BK_N + kk, ak_keys[i].key, own, f != 0 ? 1.f : 0.f, !keys_nowrite());
+            if (!keys_nowrite() && (own != 0) != (f != 0)) coop_guest_call(c, set_b, b, (uint64_t)(uintptr_t)&nm, f != 0, 0);
+            continue;
+        }
+        if (ak_keys[i].is_int) {   // (an int: the getter and setter by name, vt+0x168 and vt+0x30, as RequestGear's)
+            own = (float)(int32_t)(uint32_t)coop_guest_call(c, get_i, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+            kc_note(m, EN_BK_N + kk, ak_keys[i].key, own, f, !keys_nowrite());
+            if (!keys_nowrite()) coop_guest_call(c, set_i, b, (uint64_t)(uintptr_t)&nm, (uint64_t)(uint32_t)(int32_t)f, 0);
+            continue;
+        }
         __uint128_t v0 = c->v[0];
         coop_guest_call(c, get_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);   // (its own, for the test: kc_note)
         uint32_t ob = (uint32_t)c->v[0];
-        float own;
         memcpy(&own, &ob, 4);
         c->v[0] = v0;
         kc_note(m, EN_BK_N + kk, ak_keys[i].key, own, f, !keys_nowrite());

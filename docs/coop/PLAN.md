@@ -4367,9 +4367,17 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   | Captain ZonauGolemForm | 5 to 37 % (a Dark captain 91 to 100 %) | 1 to 4 in 1,100 to 7,000 | yes |
   | Captain WeaponRangeRate | 0 % of 9,500 | 0 | no: no fault |
   | Evermean AttackDirectionAngle | 89 to 97 % | 6 to 12 in 5,100 to 7,600 | yes |
+  | Lizalfos SubsTgHitHeight (Middle, Ice) | 40 to 91 % (Guard, Fire 0 %) | 0 to 6 in 2,300 to 4,400 | yes |
+  | Moblin SubsTgHitHeight (Middle) | 93 to 100 % (Dark, Lookout 0 %) | 1 in 1,800 to 5,000 | yes |
+  | Horriblin SubsTgHitHeight | 0 % of 11,800 | | no: no fault |
+  | Lynel NextDrawnWeaponType | 59 to 100 % | 0 to 1 in 3,400 | yes |
+  | Lynel GroundNormal | 99 to 100 % | 39 to 45 % (its owner's changes every frame), 1 to 14 after this game's write with its owner's unchanged | yes |
+  | Lizalfos ShieldEquip | 0 % of 16,500 | | no: no fault |
+  | Fort Talus HasFort, IsSomeoneOnFort | 0 % of 6,800 | | no: no fault |
 
   Written, no frame differed again after this game's write with its owner's unchanged: nothing on a copy writes these
-  back. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
+  back. The AS list takes floats, ints (the getter and setter by name vt+0x168, vt+0x30) and bools (the getter by name
+  vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
 - **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
