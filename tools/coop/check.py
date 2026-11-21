@@ -1991,13 +1991,18 @@ def main():
             r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who])
             # (the owner's own steadiness, judged only where the other game's Link was within 40 m: one near its own Link
             # only, its game may thin as it would alone; research R47)
-            seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
+            seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0
+                        and not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]   # (nor in its own game's menu or load stand, where its world stands)
             r['own_uneven'] = clip_uneven(seen_own)[0]
             # (and the copy over the same window: within 40 m of its own game's Link, and in frames its game draws when the
             # record says (view class 2 or 3); the copy was judged up to OWN_NEAR, 120 m, against an owner judged within
             # 40 m, and the Boss Bokoblin repro's two copy FAILs were that, the copies outside every camera's view: R55)
+            # (and, as motion() takes them, none in either game's menu or load stand: the copy's world stands there and only
+            # the hard writes move its clock, one jump in 3 to 5 frames; left in, a copy's own game's two inventory pauses
+            # were nearly all of its held steps in the Boss Bokoblin repro on 00ab4866, 230 of Armor_Dark's 253)
             seen_cop = [x for x in sorted(cop, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0
-                        and not (len(x) > 8 and x[8] and len(x[8]) > 9 and x[8][9] < 2)]
+                        and not (len(x) > 8 and x[8] and len(x[8]) > 9 and x[8][9] < 2)
+                        and not any(t0 <= x[0] <= t1 for t0, t1 in stood[1 - who]) and not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]
             r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop)
             if not r.get('frames'):
                 continue
