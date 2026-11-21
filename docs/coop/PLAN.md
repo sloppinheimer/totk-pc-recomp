@@ -4423,6 +4423,34 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
+- **Cause A, the copy's own clip sampling: the drawn clip nodes** (coop_enemy_copy.c, "The drawn clip nodes"; research
+  enemy/gaps/R53 1 and 4 B, R63 1; written 2026-11-21, not built or run). Read from the survey gate's batch 1 on main
+  d4018200 (Bokoblin, Bokoblin_Bone, Bokoblin_Boss, Moriblin, Moriblin_Bone; every kind FAILed the drawn pose):
+  - 95 % of the copies' frames over 0.15 m were at the same command and clock as their owner's at the lag [seen].
+  - Of those, 18 to 41 % fit any owner frame of that command within 0.4 s under 0.1 m, and those within a frame (median
+    11 to 20 ms): no phase of the clock. The rest, 59 to 82 %, a pose the owner never drew at that command [seen].
+  - Their worst bone is n/4, the right hand (Finger_A_1_R in a Bokoblin's 76 bones and the Boss's 85; Finger_B_2_L in a
+    Stalkoblin's 46), in 55 to 77 % of those frames; one yaw about the root fits 1 to 5 %; the copy's weapon and hold
+    state (eq, sh) are its owner's in all but 0.2 %; the share over 0.15 m is 33 to 48 % in a command's first 0.1 s
+    and 10 to 29 % after its first second, the command before it the same in both games [seen].
+  - What the model draws is each active clip node's own time, not the controller clock (R53 1 [read]); a copy steered
+    only the clock and moved nodes only with a written jump. A node at another time than the clock (an arm layer, the
+    command a cross-fade leaves) draws a pose the owner never shows [guess: the mechanism; the records keep slot 0's
+    clock and three bones, not node times].
+  - The fix: the owner states its slots' active nodes (index, own time, length; slot 0's first, 10 in all; EnState
+    grows to 1040 bytes); the copy, before its calc, puts each active node of the same slot and index at its owner's
+    time at T (the stated time plus the node's speed x the slot's clock at T less the clock stated with it, wrapped when
+    it loops), through the clock's band, its time before the step one step behind and its time played moved with it; a
+    node of another length, or not stated, is left to the clock and counted. nodes_shift now wraps a looping node
+    instead of dropping its shift (R53 1). The controllers' weights are compared, not written (where they are set is not
+    read); the motion line gives nodes put, paired and unpaired, the largest node error and the weights' difference.
+    TOTK_COOP_EN_NODES=0 turns the put off. Both games need the build: the state's layout changed.
+  - **Pass condition for its run** (written before it; the survey's Bokoblin and Bokoblin_Boss places, one pair alone,
+    TOTK_COOP_EN_TEST_POSE=1, then the same with TOTK_COOP_EN_NODES=0 as the control): the copies' drawn-pose p95 at
+    the same command and clock falls under the control's by half or more for most Bokoblins, and the share of frames
+    over 0.15 m with no owner frame within 0.4 s falls under 20 % (from 59 to 82 %); nodes paired on 90 % or more of
+    the copies' frames with stated nodes (the motion line); no drawn-pose regression in a kind the gate passed. If the
+    weights line shows the copies' weights off by more than 0.1 in those frames, the fades need their weights too.
 - **A thinned owner's pace, and the hold's reach** (research enemy/gaps/R55-copy-side-thinning.md 4; coop_enemy_copy.c
   en_copy_phase0 pass 2, slots_apply, en_copy_precalc; check.py): a copy follows its owner's clip at the pace its owner's
   game moved it (the state's slot pace) between two states as well as past the newest, so a copy of an owner its own
