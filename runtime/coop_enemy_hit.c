@@ -701,6 +701,10 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     if (e[0x0a] == 1)
         for (int j = 0; j < cnt; j++) { uint8_t kd = 0; if (coop_rd(base + (uint64_t)j * 0x1c0 + 0x0a, &kd, 1) && kd == 1) return; }   // (the frame's damage entry is a native one: next frame)
     plat_mutex_lock(&blow_lk);
+    if (!blow_in[k].used || blow_in[k].from != from || blow_in[k].serial != serial) {   // (freed meanwhile: dropped in phase 0 or passed on with a hand-over)
+        plat_mutex_unlock(&blow_lk);
+        return;
+    }
     if (blow_in[k].dmg) {   // (its number came first: it is the calculator's now)
         rt_log("coop: en: hit: player %d's %d life of blow %u: its blow is added, not taken again", from, blow_in[k].dmg, serial);
     }

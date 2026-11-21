@@ -4467,7 +4467,11 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     the new owner as its number after its life was set to the old owner's (596 -> 600, then 600 -> 596); 40 life sent,
     24 covered by blows added and 16 taken as numbers. No lost hit and no hit taken twice in either. Their FAILs are the
     test's own: the churn it forces, and the copy one blow below its owner while its Link strikes it (its own hold
-    against an owner that takes each blow 600 ms late). Not exercised: a hand-over in a load, and any third game.
+    against an owner that takes each blow 600 ms late). coop_blow_add then re-checks its slot after the re-lock, as phase 0
+    and a hand-over now free slots too; a plain run on that build (59.9 and 60 fps): 12 blows sent whole and added, 68
+    life sent and covered, each take-over at its old owner's life. Not exercised: the first record's own case, a stand
+    with a blow waiting (no run logged the phase 0 expiry, so it and the stand's hold are [read]), a hand-over in a
+    load, and any third game.
 - **Cause D** (R52): the game has no single safe "restart the AI" call; its scheduler's own stop then start
   (main+0xafb858, main+0xa12ba4 on BSA+0x1a88) starts the verb's container afresh whatever the change flag says, and
   replaces R43's same-verb force (kept as the mid-interrupt fallback). R52 also corrects R43: the calc's write of
