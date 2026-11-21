@@ -35,7 +35,10 @@ sync's key for one made at run time). A difference counts when it holds in two p
               both games (a record from 2026-11-18 on: "sh")
 Nothing is compared in the first 10 s after both games are in the world.
 
-An enemy's parts made at run time (PARTS: a Talus's four arms), once a second, per enemy shown in both games:
+An enemy's parts made at run time (PARTS: a Talus's four arms, a Stal enemy's head), once a second, per enemy shown in
+both games:
+  part-owner  a part run by another game than its enemy (the tester's Stalkoblin play, 2026-11-20: a head knocked off
+              was handed over by distance on its own, and the two games showed it on and off its body)
   parts-count the parts of an enemy (within PART_NEAR of it, asleep or awake) number differently in the two games
   parts-double more than one part of one name about one enemy in a game: a second set (the tester's Talus play,
               2026-11-20: after a regrow each game had its own four arms and the other's four)
@@ -1388,7 +1391,17 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
 # An enemy's parts made at run time: (the enemy's names, the parts' names, at most one part of each name). A Talus's arms
 # are Shooter-made actors of their own (research enemy/moves Talus.md), keyed by the spawn sync, so the once-a-second
 # compare pairs them by key and cannot see a second set (each game's own and its copies of the other's all pair).
-PARTS = [(re.compile(r'^Enemy_Golem(?!_Little)(?!.*_Arm_[LR]$)(?!.*WeakPoint)'), re.compile(r'^Enemy_Golem.*_(Upper|Lower)_Arm_[LR]$'))]
+# A part's enemy: the nearest one within PART_NEAR that the parent pattern matches and, for a Stal head, whose name is the
+# head's without "_Head" (a head finds a body at run time, research enemy/gaps/R5).
+PARTS = [(re.compile(r'^Enemy_Golem(?!_Little)(?!.*_Arm_[LR]$)(?!.*WeakPoint)'), re.compile(r'^Enemy_Golem.*_(Upper|Lower)_Arm_[LR]$')),
+         (re.compile(r'^Enemy_\w+_Bone_(?!.*_Head)'), re.compile(r'^Enemy_\w+_Bone_\w*_Head\w*$'))]
+
+
+def part_parent(part_name, parent_name):
+    """whether parent_name can be the enemy of a part of that name"""
+    if '_Head' in part_name:
+        return parent_name == part_name.replace('_Head', '')
+    return True
 PART_NEAR = 25.0   # m: a part this near its enemy is counted as its
 PART_STILL = 0.5   # m from where its game first showed it: a copy standing there
 
@@ -1406,12 +1419,33 @@ def parts_check(SA, SB, names, report):
                 first_at[g].setdefault(i, a['p'])
         for pre, part in PARTS:
             parents = [i for i in acts[0] if i in acts[1] and pre.match(acts[0][i]['n'])]
+            # (each part shown in both games against its enemy, by game 0's places: run by the same game or a FAIL)
+            for i, a in acts[0].items():
+                if not part.match(a['n']) or i not in acts[1]:
+                    continue
+                near = [(dist(acts[0][pi]['p'], a['p']), pi) for pi in parents if part_parent(a['n'], acts[0][pi]['n'])]
+                near = [x for x in near if x[0] <= PART_NEAR]
+                if not near:
+                    continue
+                pi = min(near)[1]
+                po = [g for g in (0, 1) if acts[g][i].get('r') == 'o']
+                eo = [g for g in (0, 1) if acts[g][pi].get('r') == 'o']
+                if len(po) == 1 and len(eo) == 1 and po != eo:
+                    names[i] = a['n']
+                    report('part-owner', i, sec, f"run by game {'AB'[po[0]]}, its enemy {acts[0][pi]['n']} {pi} by game {'AB'[eo[0]]}")
             for pi in parents:
                 names[pi] = acts[0][pi]['n']
                 counts = []
                 for g in (0, 1):
                     pp = acts[g][pi]['p']
-                    mine = [a for a in acts[g].values() if part.match(a['n']) and dist(a['p'], pp) <= PART_NEAR]
+                    # (each part counted for its nearest enemy only: Stal bodies of one name stand together)
+                    mine = []
+                    for a in acts[g].values():
+                        if not part.match(a['n']) or dist(a['p'], pp) > PART_NEAR:
+                            continue
+                        rivals = [dist(acts[g][q]['p'], a['p']) for q in parents if q != pi and q in acts[g] and part_parent(a['n'], acts[g][q]['n'])]
+                        if part_parent(a['n'], acts[g][pi]['n']) and all(dist(a['p'], pp) <= r for r in rivals):
+                            mine.append(a)
                     counts.append(len(mine))
                     per = defaultdict(list)
                     for a in mine:
@@ -1491,7 +1525,7 @@ def main():
     for (kind, i), occ in held.items():
         kinds[kind].append((i, occ))
     order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'equip', 'shown',
-             'parts-count', 'parts-double', 'part-stuck']
+             'parts-count', 'parts-double', 'part-stuck', 'part-owner']
     for kind in order:
         for i, occ in sorted(kinds.get(kind, []), key=lambda x: x[1][0][0]):
             print(f'  {kind:8} {names.get(i, "?")} {i}: {len(occ)} s from {occ[0][0]}: {occ[0][1]}')
