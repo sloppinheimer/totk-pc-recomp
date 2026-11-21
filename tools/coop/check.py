@@ -2188,7 +2188,7 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
     for k in sorted(sent):
         # (owed as a number: every number sent, but those of blows the owner added, whose life its own calculator took
         # instead, listed with the blows above; a blow dropped there leaves its number owed, and the owner takes it)
-        covered = sum(n for b, n in tagged.get(k, []) if b in added)
+        covered = sum(n for b, n in tagged.get(k, []) if b in natively)   # (added to a hit list: a blow taken as its number is in `taken`)
         lost = sent[k] - covered - taken.get(k, 0)
         note = ''
         if lost > 0 and k in died:
@@ -2204,7 +2204,7 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
         if dbl[k]:
             note += f"; {dbl[k]} of it sent with no blow of that player's in the 2 s before (the element sync's double or the copy's own world, the written follow-ups)"
         print(f'  {nm[k]} {k}: {sent[k]} sent, {taken.get(k, 0)} taken'
-              + (f', {covered} of it by {len([1 for b, _ in tagged[k] if b in added])} blows sent whole and added' if covered else '') + note)
+              + (f', {covered} of it by {len([1 for b, _ in tagged[k] if b in natively])} blows sent whole and added' if covered else '') + note)
     # The survey's counts (tools/coop/survey.ps1 asks each family for them, by its names): landed blows of each game's
     # own Link on an enemy in that game, one per swing; blows of an enemy on a Link, in either game; enemies whose death
     # word was valid in both games' records.

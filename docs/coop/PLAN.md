@@ -4451,8 +4451,23 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   blow made to wait 600 ms (TOTK_COOP_EN_TEST_BLOW_WAIT=600) 14 blows sent whole, 14 added, 80 life taken and 80 sent;
   without, 12, 12, 56 and 56; no number dropped on a copy; each take-over set its life from the old owner's "given up"
   line (all at 600 life with nothing lost since the claim: the take-overs came before the blows). The hold itself is
-  NOT JUDGED: no offer met a waiting blow in either run. Not exercised: a blow passed on by a hand-over that could not
-  wait, a take-over with life lost since its claim, and any third game.
+  NOT JUDGED: no offer met a waiting blow in either run.
+  - After a review: a waiting blow also expires in phase 0 (no hit update runs while the world stands, so the hold
+    would have lasted the whole menu); an offer also waits for a blow added whose life its calc has not yet taken; the
+    life given up is read only from a bound live actor, taken only from the game it came from, bounded, and the loss
+    since the claim clamped at 0; a number whose blow this game added before the change is not passed on; the struck
+    rule's striker is the blow's, never this game's own player; check.py counted a blow taken as its number both as
+    covered and as taken, and now covers only blows added to a hit list (a made-up log pair: no FAIL for a blow taken
+    as its number, a FAIL for one added and taken as a number, and for one never taken).
+  - **Repro 2** (the same place, 55 to 60 fps; pass condition written before the build), with TOTK_COOP_EN_TEST_HAND_STRUCK=1
+    (a struck Hinox offered to the striker's game at once) and TOTK_COOP_EN_TEST_BLOW_WAIT=600: every struck offer
+    waited for its blow ("a blow waiting 1", then offered), no blow passed on, 10 blows sent whole, 10 added, 40 life
+    sent and covered; one take-over set the life 564 -> 560, its old owner having taken a hit it had not yet stated.
+    With `,nohold` the offers went with a blow waiting: four blows passed on with their hand-over, each taken once by
+    the new owner as its number after its life was set to the old owner's (596 -> 600, then 600 -> 596); 40 life sent,
+    24 covered by blows added and 16 taken as numbers. No lost hit and no hit taken twice in either. Their FAILs are the
+    test's own: the churn it forces, and the copy one blow below its owner while its Link strikes it (its own hold
+    against an owner that takes each blow 600 ms late). Not exercised: a hand-over in a load, and any third game.
 - **Cause D** (R52): the game has no single safe "restart the AI" call; its scheduler's own stop then start
   (main+0xafb858, main+0xa12ba4 on BSA+0x1a88) starts the verb's container afresh whatever the change flag says, and
   replaces R43's same-verb force (kept as the mid-interrupt fallback). R52 also corrects R43: the calc's write of

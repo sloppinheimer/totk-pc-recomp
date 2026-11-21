@@ -369,13 +369,24 @@ static void hit_pass(En *e, int by, uint32_t blow, int32_t dmg, const char *why)
     rt_log("coop: en: hit: player %d's %d life%s on %s %016llx passed on to player %d, which runs it now (%s)", by, dmg, bl, e->name,
            (unsigned long long)e->id.a, en_peer_id(e->owner), why);
 }
-int en_blow_owed(Enid id) {   // 1: a blow sent whole waits here for that enemy's hit update
+// 1: a blow sent whole waits here for that enemy's hit update, or was added and its life is not yet taken (its calc
+// takes it after the hit update that added it: blow_life looks 3 frames on)
+static _Atomic int any;   // (blows added and not yet cleared: coop_blow_add)
+int en_blow_owed(Enid id, uint64_t actor) {
     int r = 0;
-    if (!atomic_load_explicit(&blow_waiting, memory_order_relaxed)) return 0;
+    if (!atomic_load_explicit(&blow_waiting, memory_order_relaxed) && !atomic_load_explicit(&any, memory_order_relaxed)) return 0;
     plat_mutex_lock(&blow_lk);
     for (int k = 0; k < 8 && !r; k++) r = blow_in[k].used && enid_eq(blow_in[k].id, id);
+    for (int k = 0; k < 8 && !r && actor; k++) r = blow_added[k].dc && blow_added[k].hp >= 0 && blow_added[k].actor == actor;
     plat_mutex_unlock(&blow_lk);
     return r;
+}
+// Test (TOTK_COOP_EN_TEST_BLOW_WAIT=<ms>[,nohold]): see coop_blow_add; nohold: the offers do not wait for a blow (so a
+// hand-over passes it on: en_hit_hand_over)
+int en_blow_hold_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_BLOW_WAIT"); v = !(e && strstr(e, "nohold")); }
+    return v;
 }
 // (this game gave e up: e->owner is the game that took it) what it owed the enemy goes there, and its life then
 void en_hit_hand_over(En *e) {
@@ -400,12 +411,25 @@ void en_hit_hand_over(En *e) {
         hit_pass(e, e->hit_by, 0, e->pend_dmg, "its hit waited here when this game gave it up");
         e->pend_dmg = 0;
     }
-    int32_t hp = e->actor ? en_hp_of(e->actor) : -1;
-    if (hp < 0) hp = e->hp;
+    // (its actor's life, read only while bound and alive: in a load the pointer may be stale; else the life as last read
+    // in the ownership pass)
+    int32_t hp = e->cell >= 0 && en_alive(e->actor, e->gen) ? en_hp_of(e->actor) : -1;
+    if (hp <= 0) hp = e->hp;
+    if (hp <= 0 || hp > 1000000) {
+        rt_log("coop: en: hit: %s %016llx given up with no life read here: none sent", e->name, (unsigned long long)e->id.a);
+        return;
+    }
     MHit l = { e->id, e->epoch, 0, 0, 0, 0, hp };
     en_send(en_peer_id(e->owner), ENM_HIT, &l, sizeof l);
     rt_log("coop: en: hit: %s %016llx given up at %d life to player %d%s", e->name, (unsigned long long)e->id.a, hp, en_peer_id(e->owner),
            unnumbered ? " (a blow waited here with its number still to come: passed on when it comes)" : "");
+}
+// (blow_lk held) a blow not added in 1 s: dropped, its number (come or to come) taken instead
+static void blow_drop_locked(int k, const char *why) {
+    rt_log("coop: en: hit: player %d's blow %u dropped: %s%s", blow_in[k].from, blow_in[k].serial, why, blow_in[k].dmg ? "; its life is taken as a number" : "");
+    if (blow_in[k].dmg && blow_fall_n < 8)
+        blow_fall[blow_fall_n].from = blow_in[k].from, blow_fall[blow_fall_n].serial = blow_in[k].serial, blow_fall[blow_fall_n].dmg = blow_in[k].dmg, blow_fall[blow_fall_n++].id = blow_in[k].id;
+    blow_in[k].used = 0, atomic_fetch_sub(&blow_waiting, 1);
 }
 // (phase 0, an enemy this game took over) its life: the old owner's at the hand-over, less what it lost here since
 static void en_hit_take_life(En *e) {
@@ -421,10 +445,12 @@ static void en_hit_take_life(En *e) {
     }
     e->take_wait = 0;
     if (cur <= 0 || e->take_c0 <= 0) return;   // (dead here already, or no life read at the claim)
-    int32_t to = e->take_last - (e->take_c0 - cur);
+    int32_t lost = e->take_c0 - cur;
+    if (lost < 0) lost = 0;   // (a life above the claim's, an actor bound again: nothing lost)
+    int32_t to = e->take_last - lost;
     if (to < 0) to = 0;
     rt_log("coop: en: hit: %s %016llx taken over: its life %d -> %d (its old owner's %d at the hand-over, less %d lost here since; its own at the claim %d)",
-           e->name, (unsigned long long)e->id.a, cur, to, e->take_last, e->take_c0 - cur, e->take_c0);
+           e->name, (unsigned long long)e->id.a, cur, to, e->take_last, lost, e->take_c0);
     if (to == cur) return;
     hp_write(e->actor, to);
     if (!to && e->cell >= 0) atomic_store(&en_map[e->cell].kill_req, 1);
@@ -627,7 +653,6 @@ void en_hsm_copy(uint64_t actor, EnCell *m) {
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: hit: the copy %llx's head-shot mask %02x -> %02x, its owner's", (unsigned long long)actor, now, m->show_hsm);
 }
-static _Atomic int any;
 void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damage component dc's, before its step)
     if (!atomic_load_explicit(&blow_waiting, memory_order_relaxed) && !atomic_load_explicit(&any, memory_order_relaxed)) return;
     uint32_t fr = coop_sess_frame_no();
@@ -654,13 +679,7 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     int k = -1;
     plat_mutex_lock(&blow_lk);
     for (int i = 0; i < 8 && k < 0; i++) if (blow_in[i].used && blow_in[i].dc == dc) k = i;
-    if (k >= 0 && en_now() - blow_in[k].at_ns > SEC) {
-        rt_log("coop: en: hit: player %d's blow %u dropped: its enemy ran no hit update with room for it in 1 s%s", blow_in[k].from, blow_in[k].serial,
-               blow_in[k].dmg ? "; its life is taken as a number" : "");
-        if (blow_in[k].dmg && blow_fall_n < 8)
-            blow_fall[blow_fall_n].from = blow_in[k].from, blow_fall[blow_fall_n].serial = blow_in[k].serial, blow_fall[blow_fall_n].dmg = blow_in[k].dmg, blow_fall[blow_fall_n++].id = blow_in[k].id;
-        blow_in[k].used = 0, k = -1, atomic_fetch_sub(&blow_waiting, 1);
-    }
+    if (k >= 0 && en_now() - blow_in[k].at_ns > SEC) blow_drop_locked(k, "its enemy ran no hit update with room for it in 1 s"), k = -1;
     uint8_t e[0x1c0];
     float pose[7], wo[3] = {0}, wd[3] = {0}, wlen = 0;
     int from = 0, wp = -1;
@@ -783,6 +802,12 @@ static void blow_life(void) {
 void en_hit_phase0(void) {
     uint64_t me = coop_ctr_me(), now = en_now();
     blow_flush(), blow_life();
+    if (atomic_load_explicit(&blow_waiting, memory_order_relaxed)) {   // (a blow waiting 1 s: dropped here too, as no hit update runs while the world stands)
+        plat_mutex_lock(&blow_lk);
+        for (int k = 0; k < 8; k++)
+            if (blow_in[k].used && now - blow_in[k].at_ns > SEC) blow_drop_locked(k, "its enemy ran no hit update with room for it in 1 s (phase 0)");
+        plat_mutex_unlock(&blow_lk);
+    }
     {   // (a blow dropped before it was added, whose number came: taken as a number, as before blows went whole)
         plat_mutex_lock(&blow_lk);
         int n = blow_fall_n;
@@ -1013,8 +1038,13 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
         En *e = NULL;
         for (int i = 0; i < EN_N; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, h->id)) e = &en_tab[i];
         int by = h->by > 0 && h->by <= COOP_MAX_PLAYERS ? h->by : from;   // (the striking player, whoever passed it on)
+        if (h->last < 0 && (h->pad >> 8) && e && e->owner != me && blow_state(by, h->pad >> 8, 0) == 1) {   // (its blow was added here while this game ran it: its life is in the life given up)
+            rt_log("coop: en: hit: player %d's %d life on %s %016llx is its blow %u's, added here before the change of owner: not passed on", by, h->dmg, e->name, (unsigned long long)e->id.a, h->pad >> 8);
+            n_hits_taken++;
+            break;
+        }
         if (h->last >= 0) {   // (the old owner's life as it gave the enemy up: "A hand-over's life")
-            if (e && e->owner == me && e->epoch == h->epoch && e->take_wait) e->take_last = h->last, e->take_wait = 2;
+            if (e && e->owner == me && e->epoch == h->epoch && e->take_wait == 1 && from == e->take_from && h->last > 0 && h->last <= 1000000) e->take_last = h->last, e->take_wait = 2;
             else rt_log("coop: en: hit: player %d's life %d of %s at its hand-over came for no take-over waiting here", from, h->last, e ? e->name : "an enemy not here");
             break;
         }
@@ -1028,7 +1058,7 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
             break;
         }
         if (!e || e->owner != me || e->life != EN_LIVE || h->dmg <= 0 || h->dmg > 100000) { n_hits_lost++; break; }
-        e->hit_by = from, e->hit_by_ns = en_now();
+        if (by != coop_net_id()) e->hit_by = by, e->hit_by_ns = en_now();   // (not this game's own player's blow, passed back)
         if (h->pad >> 8) {   // (a blow sent whole: its own life is the calculator's once added, the number's when it never was)
             int st = blow_state(by, h->pad >> 8, h->dmg);
             if (st) {
