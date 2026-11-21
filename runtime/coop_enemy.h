@@ -180,6 +180,7 @@ typedef struct {
     int16_t part_of;                  // that enemy's entry index + 1, 0 none (not a part, or its enemy not here)
     uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it
     uint32_t decl_no, changes, hit_serial; int32_t pend_dmg; uint8_t send_burst;
+    uint8_t take_wait; int take_from; int32_t take_c0, take_last; uint64_t take_ns;   // (taken over here) 1 waiting for its old owner's life, 2 come; its own at the claim; the old owner's (coop_enemy_hit.c, "A hand-over's life")
     uint32_t death_word;              // (another game's) the death word its owner's DEATH stated, checked; 0 none
     // motion and animation (coop_enemy_copy.c)
     EnState st[EN_SNAP_N]; uint32_t snap_w; uint8_t teleports, tele_seen;
@@ -247,6 +248,9 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m);       // a copy makes t
 
 // coop_enemy_hit.c
 void en_hit_phase0(void);                                      // hits sent and applied, deaths seen
+int en_blow_owed(Enid id, uint64_t actor);                     // a blow sent whole waits here for that enemy, or its life is not yet taken
+int en_blow_hold_on(void);                                     // the offers wait for it (TOTK_COOP_EN_TEST_BLOW_WAIT ...,nohold: not)
+void en_hit_hand_over(En *e);                                  // this game gave e up: what it owed goes to its new owner
 void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off);   // life, death and the put-away on the actor's thread
 void en_hit_leave(uint64_t actor, EnCell *m);                  // a copy thinks again: its death switches as they were
 int en_tomb_add(uint64_t hash, uint32_t no, int flag);
