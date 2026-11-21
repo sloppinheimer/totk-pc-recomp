@@ -3899,6 +3899,25 @@ Talus play's logs].
   which also calls main+0x1b75888, would prepare arrows of its own on a copy; when main+0xe24bc4 clears bit 33; and the
   object mirror's destroy watch, which tells the other game of each fruit's burst and could delete the copy's next
   reserved fruit once copies carry them (coop_players.c destroy_watch should skip an enemy's held attachment).
+- Read (research enemy/gaps/R61-archer-fruit-at-shoot.md): fefb6daf's archer case was inconclusive because its Guard
+  had lost its bow before it shot (its one "arrow" a thrown rock); and our shoot-time read missed fruit that was there:
+  at the Boss camp the owner's electric Guard made a field with 23 of its 25 arrows, all logged "with -", while its
+  copy made one with 16 of 25, one where its owner's had none (the copy's own equipment-user update woke its own
+  fruit). The fruit is woken at the EU's arrow prepare main+0x1b75888, not at the shoot [read].
+- **Fixed** (coop_enemy_shot.c, "The fruit on an arrow"; a NEW HOOK on main+0x1b75888, a hook-list change): the owner's
+  game runs that prepare, reads the woken fruit and marks the prepare captured inside it (MShot.fruit) and notes the
+  fruit for its record's shoot line; a copy's own call is refused; the replay of a prepare with a fruit calls it in
+  place of the bare prepare when the game's own conditions hold (the gate main+0x1b7be9c, the bow drawn), with the
+  owner's record index given to the Shooter's prepare inside it (main+0x1bf8df4, its v3 hook) and bit 33 cleared;
+  else the bare prepare. Each woken fruit is kept out of the object mirror's destroy watch and its destroy apply
+  (the first run with copies carrying fruit set off five of game B's own fruits from game A's bursts).
+  TOTK_COOP_EN_ARROW_FRUIT=0 turns it off. **Repro** (Bokoblin_Boss place, one pair alone, 58 to 59 fps): the shoot
+  lines name the fruit in both games; paired by record and order, the copy's arrow ended in a field when and only when
+  its owner's did on 14 of 15 arrows (the one miss a field in A, none in B), with the copy's own prepares refused 6 to
+  8 times a game; dropped shots 2 a game as before, the plain archers' arrows equal owner to copy. Rerun with the
+  destroy-watch skip: 2 arrows, both matched, no fruit destroy line. The same-build run with it off had one paired
+  arrow, a mismatch. [guess: that the woken fruit is the one on the arrow; the game-data int the EU's own update also
+  tests is not tested]
 
 
 **Enemies stuttered while the other player looked at them** (the tester's Boss Bokoblin camp play: "when one player's

@@ -50,7 +50,8 @@ typedef struct {
     uint32_t index_arg;           // prepare's third argument
     uint64_t actor, q_addr;       // capture: the enemy; where the block stood in the owner's game
     Enid id; int64_t ns;
-    int cell, tries;              // copy: the cell it is due on; prepares the game refused
+    int cell, tries, eu_tries;    // copy: the cell it is due on; prepares the game refused; frames its EU prepare waited
+    uint8_t fruit;                // a prepare: its owner's equipment user woke the arrow's fruit with it (en_eu_prep_hook)
     uint64_t taken_ns;            // copy: when it was taken from the owner
     float va[3], vb[3];
     uint8_t q[Q_SZ];
@@ -59,7 +60,7 @@ typedef struct {
 static Shot shots[SHOT_N];
 static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss;
 
-typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, pad, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len, pad2[3]; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
+typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len, pad2[3]; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
 _Static_assert(sizeof(MShot) <= COOP_CTR_PAYLOAD, "a shot fits one transport payload");
 
 // This game's lasting text of a bone name (a record keeps the pointer while its projectile is held; the few names in
@@ -278,6 +279,143 @@ static void arrow_say(EnCell *m, uint32_t key, int32_t idx, int copy, const char
     else
         rt_log("coop: en: shot: arrow: the copy %s %016llx shoots %08x/%d with %s", en_tab[ei].name, (unsigned long long)en_tab[ei].id.a, key, (int)idx, att);
 }
+// ---- The fruit on an arrow (research enemy/gaps/R61-archer-fruit-at-shoot.md, R46) ----------------------------------
+// The equipment user's arrow prepare main+0x1b75888(EU) refuses when a record of its arrow key (EU+0x3ef8) is already
+// prepared or held (main+0x1bfb2bc), else builds a prepare block (block+0x14 the record index, -1 to pick one) and runs
+// the Shooter's prepare main+0x1bf8df4 (which, given an index, prepares that record, main+0x1bf92cc, else picks one;
+// both reach the prepare our shot sync captures, main+0x1bf9af8), keeps the index at EU+0x3efc, moves a ready fruit
+// request (EU+0x15d8, state 3) into the link EU+0x15c0 unless EU+0x4600 bit 33 drops it, wakes the fruit
+// (main+0x9d5414) and asks for the next one (main+0xc48d68) [read: the function and its callees]. Its only caller is
+// the equipment user's own per-frame update (main+0x1b6e898), behind the gate main+0x1b7be9c (no equipment create in
+// flight, the weapon at EU+0x68 not mid-request, EU+0x4600 bit 45 clear) and the bow drawn (main+0x3e322c(EU, 3)) [read,
+// R61 4]; and that update runs on a copy too, so a copy prepared records of its own and woke its own fruit (16 of 25
+// copy arrows at the Boss camp made a field, one where its owner's had none), while our read at the shoot found every
+// owner's link empty (23 of its 25 arrows made a field, all logged "with -") [seen, R61].
+// So (a NEW HOOK on main+0x1b75888, a hook-list change): the game that runs the enemy runs it, then reads the link and
+// marks the prepare captured inside it (tl_cap) as woken with a fruit (MShot.fruit) and notes the fruit for the record's
+// shoot line; a copy's own call is refused (0: its caller ignores the answer) unless our replay makes it; and the
+// replay of a prepare with a fruit calls it in place of the bare prepare when the game's own conditions hold, with the
+// owner's record index given to the Shooter's prepare inside it (en_eu_force, from the v3 hook on main+0x1bf8df4) and
+// bit 33 cleared, so the copy's own reserved fruit is woken for the same record; otherwise the bare prepare, as before.
+// TOTK_COOP_EN_ARROW_FRUIT=0 turns it all off. [guess: that the woken fruit is the one that ends on the arrow (R61);
+// a game-data int the per-frame update also tests, not read, is not tested here]
+#define FN_EU_PREP 0x1b75888
+static __thread int tl_in_eu, tl_eu_ours;
+static __thread Shot *tl_cap;
+static __thread uint64_t tl_force_s;
+static __thread int32_t tl_force_idx;
+static int fruit_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_ARROW_FRUIT"); on = !(v && *v == '0'); }
+    return on;
+}
+// A woken fruit is its enemy's, in each game its own: the object mirror's destroy watch saw a game's fruit burst and the
+// other game set off its own fruit of the same key, five times in the first repro with copies carrying fruit
+// ("player 1 destroyed ElectricalFruit ...: set off here too") [seen]. So each fruit woken here, owner's or copy's, is
+// kept 20 s in a small set the mirror asks (coop_enemy_arrow_fruit, coop_players.c dwatch_fn and destroy_apply).
+static _Atomic uint64_t fr_set[64], fr_ns[64];
+static _Atomic uint32_t fr_n;
+static void fruit_mark(uint64_t actor) {
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x15c0 + 8) : 0, a = 0;
+    uint32_t id = ~0u, rid = 0;
+    if (ref && coop_rd(eu + 0x15c0 + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
+    if (a < 0x10000) return;
+    uint32_t k = atomic_fetch_add(&fr_n, 1) % 64;
+    atomic_store(&fr_ns[k], plat_now_ns()), atomic_store(&fr_set[k], a);
+}
+int coop_enemy_arrow_fruit(uint64_t a) {
+    uint64_t now = plat_now_ns();
+    for (int k = 0; k < 64; k++) if (atomic_load_explicit(&fr_set[k], memory_order_relaxed) == a && now - atomic_load_explicit(&fr_ns[k], memory_order_relaxed) < 20000000000ull) return 1;
+    return 0;
+}
+static PlatMutex fn_lk = PLAT_MUTEX_INIT;
+static struct { uint32_t key; int32_t idx; char name[32]; } fn_tab[4096][2];   // (per cell: the fruit noted at a record's prepare)
+static void fruit_note(EnCell *m, uint32_t key, int32_t idx, const char *name) {
+    int cell = (int)(m - en_map) & 4095;
+    plat_mutex_lock(&fn_lk);
+    int k = fn_tab[cell][0].key == key && fn_tab[cell][0].idx == idx ? 0 : fn_tab[cell][1].key == key && fn_tab[cell][1].idx == idx ? 1 : -1;
+    if (k < 0) fn_tab[cell][1] = fn_tab[cell][0], k = 0;
+    fn_tab[cell][k].key = key, fn_tab[cell][k].idx = idx;
+    snprintf(fn_tab[cell][k].name, sizeof fn_tab[cell][k].name, "%s", name);
+    plat_mutex_unlock(&fn_lk);
+}
+static void fruit_noted(EnCell *m, uint32_t key, int32_t idx, char *out, int n) {
+    int cell = (int)(m - en_map) & 4095;
+    snprintf(out, (size_t)n, "-");
+    plat_mutex_lock(&fn_lk);
+    for (int k = 0; k < 2; k++) if (fn_tab[cell][k].key == key && fn_tab[cell][k].idx == idx && fn_tab[cell][k].name[0]) { snprintf(out, (size_t)n, "%s", fn_tab[cell][k].name); fn_tab[cell][k].key = 0; break; }
+    plat_mutex_unlock(&fn_lk);
+}
+// (the v3 hook on main+0x1bf8df4, coop_life.c) the copy's replay of an EU prepare: the owner's record index
+void en_eu_force(Cpu *c) {
+    if (!tl_force_s || c->x[0] != tl_force_s || c->x[1] < 0x10000 || tl_force_idx < 0) return;
+    memcpy((void *)(uintptr_t)(c->x[1] + 0x14), &tl_force_idx, 4);
+}
+// (en_copy_hook, main+0x1b75888 at its entry; off: the actor is a copy here) 1: run or refused here
+int en_eu_prep_hook(Cpu *c, EnCell *m, int off) {
+    static __thread int deep;
+    uint64_t eu = c->x[0], actor = eu > 0x10000 ? coop_rd_ptr(eu + 0x18) : 0;
+    if (deep || !m || !fruit_on() || atomic_load_explicit(&m->actor, memory_order_relaxed) != actor) return 0;
+    static _Atomic int said;
+    if (off) {   // (a copy's own: its arrows and fruit are its owner's, made by the shot replay)
+        if (tl_eu_ours) return 0;
+        if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: fruit: the copy %llx's own arrow prepare refused (its owner's comes by the shot replay)", (unsigned long long)actor);
+        c->x[0] = 0;
+        return 1;
+    }
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+    deep = 1, tl_in_eu = 1, tl_cap = NULL, c->pc = MOD_MAIN_BASE + FN_EU_PREP;
+    rt_dispatch(c);
+    deep = 0, tl_in_eu = 0;
+    uint64_t ret = c->x[0];
+    char nm[48];
+    int b33 = -1;
+    const char *f = eu_ready(actor, nm, sizeof nm, &b33);
+    uint32_t key = 0;
+    int32_t idx = -1;
+    coop_rd(eu + 0x3ef8, &key, 4), coop_rd(eu + 0x3efc, &idx, 4);
+    int fr = (ret & 1) && strcmp(f, "-");
+    if (tl_cap) tl_cap->fruit = (uint8_t)fr;
+    if (ret & 1) fruit_note(m, key, idx, f);
+    if (fr) fruit_mark(actor);
+    if ((ret & 1) && atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: en: shot: fruit: %llx (run here) prepares %08x/%d with %s (bit 33 %d)%s", (unsigned long long)actor, key, (int)idx, f, b33, tl_cap ? "" : "; no prepare captured inside it");
+    tl_cap = NULL;
+    c->x[0] = ret;
+    return 1;
+}
+// (the copy's replay of a prepare whose owner woke a fruit) 1 made by the EU prepare (*ret its answer), 2 wait a frame,
+// 0 not made (the bare prepare follows)
+static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, uint64_t *ret) {
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+    uint32_t key = 0;
+    static _Atomic int said;
+    if (!eu || !coop_rd_ptr(eu + 0x1620) || !coop_rd(eu + 0x3ef8, &key, 4) || key != h->key) return 0;
+    if (rt_call(c, MOD_MAIN_BASE + 0x1bfb2bc, 2, s, (uint64_t)h->key, 0, 0) & 1) {   // (a record of the key still prepared or held)
+        if (h->eu_tries++ < 30) return 2;
+        if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: fruit: the copy %llx's arrow %08x/%d: a record still prepared after 30 frames: the bare prepare, no fruit", (unsigned long long)actor, h->key, (int)h->idx);
+        return 0;
+    }
+    if (!(rt_call(c, MOD_MAIN_BASE + 0x1b7be9c, 1, eu, 0, 0, 0) & 1) || !(rt_call(c, MOD_MAIN_BASE + 0x3e322c, 2, eu, 3, 0, 0) & 1)) {
+        if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: fruit: the copy %llx's arrow %08x/%d: its equipment user not ready (the gate or the drawn bow): the bare prepare, its owner's fruit not woken", (unsigned long long)actor, h->key, (int)h->idx);
+        return 0;
+    }
+    uint64_t w = 0;
+    if (coop_rd(eu + 0x4600, &w, 8) && (w >> 33 & 1)) w &= ~(1ull << 33), memcpy((void *)(uintptr_t)(eu + 0x4600), &w, 8);
+    tl_eu_ours = 1, tl_force_s = s, tl_force_idx = h->idx;
+    *ret = rt_call(c, MOD_MAIN_BASE + FN_EU_PREP, 1, eu, 0, 0, 0);
+    tl_eu_ours = 0, tl_force_s = 0;
+    int32_t got = -1;
+    coop_rd(eu + 0x3efc, &got, 4);
+    char nm[48];
+    int b33 = -1;
+    const char *f = eu_ready(actor, nm, sizeof nm, &b33);
+    if (*ret & 1) fruit_note(m, h->key, got, f);
+    if ((*ret & 1) && strcmp(f, "-")) fruit_mark(actor);
+    if (atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: en: shot: fruit: the copy %llx prepares %08x/%d by its equipment user (its owner's %d): %s, with %s", (unsigned long long)actor, h->key, (int)got, (int)h->idx, (*ret & 1) ? "made" : "refused", f);
+    return (*ret & 1) && got == h->idx ? 1 : 0;
+}
 int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     static __thread int deep;
     if (deep || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
@@ -299,7 +437,12 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     }
     char att[48] = "-";
     int b33 = -1;
-    if (off == FN_SHOOT && !via) { char nm[48]; snprintf(att, sizeof att, "%s", eu_ready(actor, nm, sizeof nm, &b33)); }   // (before the shoot drops it)
+    if (off == FN_SHOOT && !via) {   // (the fruit its equipment user woke at this record's prepare: fruit_noted; the link is empty by the shoot)
+        char nm[48];
+        uint32_t k0 = 0; int32_t i0 = 0;
+        eu_ready(actor, nm, sizeof nm, &b33);
+        if (rec_where(s, r, &k0, &i0)) fruit_noted(m, k0, i0, att, sizeof att);
+    }
     deep = 1, c->pc = MOD_MAIN_BASE + off;
     rt_dispatch(c);
     deep = 0;
@@ -317,6 +460,8 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     if (!h) return 1;
     if (!(off == FN_SHOOT || (c->x[0] & 1)) || !rec_where(s, r, &h->key, &h->idx)) { atomic_store(&h->state, 0); return 1; }   // (a prepare the game refused is not stated)
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = via, h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns();
+    h->fruit = 0;
+    if (h->kind == 1 && tl_in_eu) tl_cap = h;   // (made inside the equipment user's arrow prepare: en_eu_prep_hook marks its fruit)
     if (h->kind == 2 && !via) arrow_say(m, h->key, h->idx, 0, att, b33);
     memcpy(h->va, va, 12), memcpy(h->vb, vb, 12);
     h->cell = -1;
@@ -389,7 +534,7 @@ void en_shot_phase0(void) {
             if (ei >= 0 && en_tab[ei].used && en_tab[ei].owner == me) {
                 static MShot ms;
                 memset(&ms, 0, offsetof(MShot, z));
-                ms.id = en_tab[ei].id, ms.ns = h->ns, ms.key = h->key, ms.idx = h->idx, ms.index_arg = h->index_arg, ms.kind = h->kind, ms.flag = h->flag, ms.via = h->via, ms.q_addr = h->q_addr;
+                ms.id = en_tab[ei].id, ms.ns = h->ns, ms.key = h->key, ms.idx = h->idx, ms.index_arg = h->index_arg, ms.kind = h->kind, ms.fruit = h->fruit, ms.flag = h->flag, ms.via = h->via, ms.q_addr = h->q_addr;
                 memcpy(ms.va, h->va, 12), memcpy(ms.vb, h->vb, 12), memcpy(ms.bone, h->bone, BONE_SZ);
                 // The block's named parameters: a list header (capacity u32, pointer to the cells, count i32) at Q+8 in a
                 // shoot's block and at Q+0x18 in a prepare's, then 32 cells of 0xc8 bytes (type u32 +0, pointer to the name
@@ -468,9 +613,9 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
         at += z + lit, n += 4 + lit;
     }
     if (!ok) { atomic_store(&h->state, 0); return 1; }
-    h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr;
+    h->actor = 0, h->id = ms->id, h->ns = ms->ns, h->key = ms->key, h->idx = ms->idx, h->index_arg = ms->index_arg, h->kind = ms->kind, h->fruit = ms->fruit, h->flag = ms->flag, h->via = ms->via, h->q_addr = ms->q_addr;
     memcpy(h->va, ms->va, 12), memcpy(h->vb, ms->vb, 12), memcpy(h->bone, ms->bone, BONE_SZ), h->bone[BONE_SZ - 1] = 0;
-    h->cell = -1, h->tries = 0, h->taken_ns = en_now();
+    h->cell = -1, h->tries = 0, h->eu_tries = 0, h->taken_ns = en_now();
     atomic_fetch_add(&n_taken, 1);
     atomic_store(&h->state, 2);
     return 1;
@@ -535,8 +680,15 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 memcpy(x, c->x, sizeof x);
                 char att[48] = "-";
                 int b33 = -1;
-                if (h->kind == 2 && !h->via) { char nm[48]; snprintf(att, sizeof att, "%s", eu_ready(actor, nm, sizeof nm, &b33)); }   // (what the copy's link holds as it shoots)
-                if (h->kind == 1) ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, here);
+                if (h->kind == 2 && !h->via) { char nm[48]; eu_ready(actor, nm, sizeof nm, &b33); fruit_noted(m, h->key, h->idx, att, sizeof att); }   // (the fruit its own EU prepare woke for this record)
+                int eu_done = 0;
+                if (h->kind == 1 && h->fruit && !h->via && fruit_on()) {   // (its owner's woke a fruit: the equipment user's own prepare, which wakes the copy's)
+                    int w = eu_prep_copy(c, actor, m, s, h, &ret);
+                    if (w == 2) { memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc; continue; }   // (a record of the key still prepared: tried again next frame)
+                    eu_done = w == 1;
+                }
+                if (eu_done) {}
+                else if (h->kind == 1) ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, here);
                 else ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
                 if (h->kind == 1 && !(ret & 1) && h->tries < 150) {
                     // Refused: the record's projectile is not there to wake. Arrows and thrown things are made on request
