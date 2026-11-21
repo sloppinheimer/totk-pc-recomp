@@ -4423,6 +4423,22 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
+- **A thinned owner's pace, and the hold's reach** (research enemy/gaps/R55-copy-side-thinning.md 4; coop_enemy_copy.c
+  en_copy_phase0 pass 2, slots_apply, en_copy_precalc; check.py): a copy follows its owner's clip at the pace its owner's
+  game moved it (the state's slot pace) between two states as well as past the newest, so a copy of an owner its own
+  LOD thinned plays a steady slow clip, not its owner's staircase (TOTK_COOP_EN_TEST_SKIP=y: the stated rate between
+  states, as before); the LOD hold is set within 40 m of a stand-in and let go past 45 m (LOD_FAR_M), not at 40 m both
+  ways; check.py judges a copy's clip steps within 40 m of its own game's Link and in frames its game draws, the
+  owner's window. **Repro** (the Bokoblin_Boss place, one pair alone, 58.7 to 59.9 fps, TOTK_COOP_EN_TEST_POSE=1; the
+  pass condition written before the runs; P0 the same with SKIP=y): the hold at most once set and let go per enemy in
+  any 5 s in both games (31 to 40 such lines a run), with 89 to 130 copy-and-Link seconds at 38 to 45 m: passes. No
+  owner was thinned (1 to 5 % of its steps held), so the pace part is not judged; the copies' own held-or-jumped shares
+  stay 6 to 13 % (P0 8 to 15 %) against their owners' 1 to 5 %, the copy-side class of R55, not this one, and still
+  FAILs. The spear spin there (R63 1a): the one 1a copy whose owner is B that spun, Armor_Dark p3284944, drew p95 0.43
+  m over 90 frames in SpearSpinAttackWalkSecondRound (7c4ef971) against R63's 1.21 m at 38 to 51 fps: the phase case
+  passes the written bound (0.5 m) at 59 fps; P0 drew no 7c4ef971 among its worst commands, so whether the pace or the
+  free GPU did it is not told apart. R63 1b stays: Middle pe2dc375's copy 2.57 m p95 over 138 frames, its cause unread
+  (the per-node probe).
 - **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
   enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
   LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10

@@ -1993,6 +1993,12 @@ def main():
             # only, its game may thin as it would alone; research R47)
             seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
             r['own_uneven'] = clip_uneven(seen_own)[0]
+            # (and the copy over the same window: within 40 m of its own game's Link, and in frames its game draws when the
+            # record says (view class 2 or 3); the copy was judged up to OWN_NEAR, 120 m, against an owner judged within
+            # 40 m, and the Boss Bokoblin repro's two copy FAILs were that, the copies outside every camera's view: R55)
+            seen_cop = [x for x in sorted(cop, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0
+                        and not (len(x) > 8 and x[8] and len(x[8]) > 9 and x[8][9] < 2)]
+            r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop)
             if not r.get('frames'):
                 continue
             measured += 1

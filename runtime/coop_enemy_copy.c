@@ -2352,7 +2352,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         int cur = 0;
         uint64_t ctx = anim_ctx(s, &cur);
         if (!ctx || o->cur >= EN_CTRL_N) continue;
-        float local = 0, rate = o->rate, wantc = o->c[o->cur].clock;
+        float local = 0, rate = o->rate * (o->pace && !en_test_skip('y') ? (o->pace - 1) / 254.f : 1.f), wantc = o->c[o->cur].clock;   // (the rate its owner's game plays it at: pass 2 above)
         coop_rd(ctx + 0x68, &local, 4);
         if ((int32_t)(m->node_due[i] - frame) > 0 && !played) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
         float e = wantc - (local + 0.5f * rate);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
@@ -2745,6 +2745,7 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
 // [guess: the 40 m, until the copy's game reports its own view of the copy; the cost: one full calc a frame per held
 // enemy.] TOTK_COOP_EN_TEST_SKIP=m: not held.
 #define LOD_HOLD_N 0x10
+#define LOD_FAR_M 45.f   // (a hold is let go past this: CLIP_NEAR_M to it is the band that keeps it from flickering [guess: 5 m])
 static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
     uint64_t lod = coop_rd_ptr(en_comps(actor) + 0xb0);
     if (!lod || want == m->lod_held) return;
@@ -2900,8 +2901,11 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             float p[3], lp[COOP_MAX_PLAYERS + 1][3];
             int nst = 0;
             clip_links(lp, &nst);
+            // (held within CLIP_NEAR_M, let go past LOD_FAR_M: at one edge the hold was set and let go again and again as
+            // the stand-in stood 40.1 to 43.3 m off, and the owner slowed each time; research R55)
+            float reach = m->lod_held ? LOD_FAR_M : CLIP_NEAR_M;
             if (coop_rd(actor + COOP_ACTOR_POS, p, 12))
-                for (int i = 0; i < nst && !want; i++) want = (p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= CLIP_NEAR_M * CLIP_NEAR_M;
+                for (int i = 0; i < nst && !want; i++) want = (p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= reach * reach;
         }
         if (want != m->lod_held) {
             uint64_t x1 = c->x[1];   // (clip_drive reads the calc's own x1 after this)
@@ -3854,10 +3858,15 @@ void en_copy_phase0(Cpu *c) {
             // each controller's clock at T: the stated one plus the rate times the time since (30ths of a second)
             // (not for a clip its owner's game held still: see the branch above; run on past the newest state, at the
             // pace its owner's game moved it, slots_pace)
+            // (and between two states too, at the pace its owner's game moves it: an owner its own game slowed (its LOD,
+            // one step in 3 to 7 frames) stated its rate 1 while its clock crept, so the clock at T ran ahead of its next
+            // state and the copy's ahead-cut held it at rate 0 for 2 to 5 frames after each step, its owner's staircase:
+            // the copies held 12 to 39 times a second in the Boss Bokoblin repro (research enemy/gaps R55). TOTK_COOP_EN_
+            // TEST_SKIP=y: the stated rate between states, as before)
             double rate = sl->sl[k].rate;
-            if (run_on && sl->sl[k].pace) {
+            if (sl->sl[k].pace && (run_on || !en_test_skip('y'))) {
                 rate *= (sl->sl[k].pace - 1) / 254.0;
-                if (!k) e->st_paced++, e->st_pace = sl->sl[k].pace;
+                if (!k && run_on) e->st_paced++, e->st_pace = sl->sl[k].pace;
             }
             if (!(k < 32 && stood >> k & 1))
                 for (int j = 0; j < EN_CTRL_N; j++) m->show_slot[k].c[j].clock += (float)(rate * ahead * 30.0);
