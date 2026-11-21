@@ -132,6 +132,7 @@ SETTLE = 10.0
 NOMINAL_LAG = 0.07   # a copy's usual delay behind its owner, seconds (60 to 80 ms measured, research R34 1)
 CLIP_RATE = 60.0     # clip clock units a second, when the record has no frames to measure it from
 CLIP_JUMP = 2.5          # a clip's frame step this many times its stretch's median is a jump
+POSE_P95 = 0.15          # the drawn pose's p95 bone distance, owner against copy, metres (set from the first repro runs)
 CLIP_UNEVEN = 0.05       # a copy's held or jumped steps over its owner's share by this much fail
 CLIP_UNEVEN_OWN = 0.10   # an owner's own held or jumped steps over this share fail
 
@@ -1312,7 +1313,8 @@ def series(frames):
             s = out[a[0]]
             if fr is not None and s and s[-1][6] == fr:
                 continue
-            s.append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None, fr, a[11] if len(a) > 11 else None))
+            s.append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None, fr, a[11] if len(a) > 11 else None,
+                      a[12] if len(a) > 12 else None))   # (the drawn pose, three bones in the root frame: TOTK_COOP_EN_TEST_POSE=1)
     return out
 
 
@@ -1565,6 +1567,29 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # about 0.1 s, and a copy follows it, so the copy is judged against its owner: its share over the owner's by
     # CLIP_UNEVEN; the owner's own over CLIP_UNEVEN_OWN, the game thinning the update of an enemy it runs.
     (res['clip_uneven'], res['clip_steps']), (res['own_uneven'], _) = clip_uneven(cop), clip_uneven(own)
+    # The drawn pose (cause E of the hand play: the reports compared what is sent, not what is drawn): each copy frame's
+    # three bones (from bone 0, in its root frame) against its owner's frame at the copy's lag, the largest of the three
+    # distances; p95 over POSE_P95 is a FAIL. Only frames with the probe in both (TOTK_COOP_EN_TEST_POSE=1), and drawn in
+    # both (its view class, the probe's 10th value, 3: a skeleton a game does not draw stands; an older probe of 9
+    # values is taken as drawn).
+    lag = (res.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
+    pd = []
+    for r in cop:
+        if len(r) < 9 or not r[8] or (len(r[8]) > 9 and r[8][9] != 3):
+            continue
+        j = bisect.bisect_left(ts, r[0] - lag)
+        best = None
+        for q in (j - 1, j):
+            if 0 <= q < len(own) and len(own[q]) > 8 and own[q][8] and (len(own[q][8]) < 10 or own[q][8][9] == 3) and abs(own[q][0] - (r[0] - lag)) <= 0.02:
+                if best is None or abs(own[q][0] - (r[0] - lag)) < abs(best[0] - (r[0] - lag)):
+                    best = own[q]
+        if best is None:
+            continue
+        a, b = r[8], best[8]
+        pd.append(max(math.dist(a[k:k + 3], b[k:k + 3]) for k in (0, 3, 6)))
+    res['pose_n'] = len(pd)
+    res['pose_p50'] = pct(pd, 0.5) if len(pd) >= 30 else None
+    res['pose_p95'] = pct(pd, 0.95) if len(pd) >= 30 else None
     return res
 
 
@@ -2456,6 +2481,10 @@ def report_motion(i, who, r, names, fail):
               f"stutter {r['stutter']:.2f}x" if r['stutter'] is not None else f"  {tag}: lag {r['lag_ms']} ms, error p95 {r['err_p95']:.2f} m, stutter not measured")
     cs = r.get('cmd_share')
     ph = r.get('phase_p95')
+    if r.get('pose_p95') is not None:
+        print(f"      drawn pose (three bones in the root frame, the copy at its lag against its owner): p50 {r['pose_p50']:.3f} p95 {r['pose_p95']:.3f} m over {r['pose_n']} frames")
+        if r['pose_p95'] > POSE_P95:
+            fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): drawn pose p95 {r['pose_p95']:.2f} m over {POSE_P95} m")
     cu, ou = r.get('clip_uneven'), r.get('own_uneven')
     if cu is not None or ou is not None:
         print(f"      clip steps held or jumped: the copy {cu * 100:.1f} %" if cu is not None else '      clip steps: the copy not measured',

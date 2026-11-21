@@ -222,6 +222,36 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
     }
     return 1;
 }
+// The drawn pose, for the mismatch checker (the hand play's cause E: the reports compared what is sent, not what is
+// drawn; PLAN.md "The hand play's shared causes"): with TOTK_COOP_EN_TEST_POSE=1, three bones of every enemy near a
+// Link each frame, in both games: bones n/4, n/2 and 3n/4 of its skeleton (the same skeleton in both games), each from
+// bone 0 by the skeleton's world matrices (their origin is each game's own: only differences compare), turned into the
+// actor's root frame (so the root's own turn is left to the root's checks), and its view class in this game (the LOD
+// component's +0xad, the best over this game's cameras: 3 visible, 2 occluded, 1 outside; research enemy/gaps/R51): a
+// skeleton this game does not draw is not posed, its bones stand (the first repro's copy, asleep, 11 m off its owner's
+// at one clock), so check.py compares only frames drawn in both games. coop_check.c writes them into the frame line;
+// check.py compares owner and copy at the copy's lag. 0: none (no skeleton, or the setting off).
+int coop_enemy_pose_probe(uint64_t a, float out[10]) {
+    if (!pose_test()) return 0;
+    uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
+    uint16_t n = 0;
+    float m0[16], m[16], r[9];
+    if (!wmx || !coop_rd(sk + 0x48, &n, 2) || n < 8 || n > 1024 || !coop_rd(wmx, m0, sizeof m0) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
+    const int bones[3] = {n / 4, n / 2, 3 * n / 4};
+    for (int k = 0; k < 3; k++) {
+        if (!coop_rd(wmx + (uint64_t)bones[k] * 0x40, m, sizeof m)) return 0;
+        float d[3] = {m[12] - m0[12], m[13] - m0[13], m[14] - m0[14]};
+        for (int j = 0; j < 3; j++) {
+            out[k * 3 + j] = r[0 * 3 + j] * d[0] + r[1 * 3 + j] * d[1] + r[2 * 3 + j] * d[2];
+            if (!isfinite(out[k * 3 + j])) return 0;
+        }
+    }
+    uint64_t lod = coop_rd_ptr(en_comps(a) + 0xb0);
+    uint8_t view = 0;
+    if (lod) coop_rd(lod + 0xad, &view, 1);
+    out[9] = view;
+    return 3;
+}
 // (test: where a bone is, from the actor's place, by the skeleton's world matrices; coop_enemy_pose.c lays the two games' side by side)
 static int coop_enemy_bone_world(uint64_t a, int bone, float out[3]) {
     uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
