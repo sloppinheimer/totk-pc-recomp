@@ -3912,16 +3912,15 @@ Talus play's logs].
   else the bare prepare. Each woken fruit is kept out of the object mirror's destroy watch and its destroy apply
   (the first run with copies carrying fruit set off five of game B's own fruits from game A's bursts).
   TOTK_COOP_EN_ARROW_FRUIT=0 turns it off. **Repro** (Bokoblin_Boss place, one pair alone, 58 to 59 fps): the shoot
-  lines name the fruit in both games; paired by record and order, the copy's arrow ended in a field when and only when
-  its owner's did on 14 of 15 arrows (the one miss a field in A, none in B: the copy's arrow carried its fruit), the
-  copy's own prepares refused (the log, capped, showed 6 to 8 lines a game; the shots line counts them since); dropped
-  shots 2 a game as before, the plain archers' arrows equal owner to copy. Reruns with the destroy-watch skip: 2 arrows,
-  both matched; then 3 arrows, 2 matched (record 2: a field in A, none in B); no fruit destroy line. The same-build runs
-  with it off had one paired arrow each, both mismatches. **Open: the owner's own field rate.** With the fix on, its
-  owner's arrows made a field on 8 of 20 across three runs; R61's records (an earlier build, at 49 fps, the GPU
-  shared) had 23 of 25; the two runs with it off had 2 of 2. Too few arrows to say whether the owner's rate dropped;
-  a run with ten or more owner arrows on each setting is needed. An EU prepare that makes another record than its
-  owner's is no longer followed by the bare prepare (it would leave two prepared). [guess: that the woken fruit is the one on the arrow; the game-data int the EU's own update also
+  lines name the fruit in both games. Counted arrow by arrow up to the Guard's next shoot (research R61 5,
+  R61-data arrow_fields2.py; the first count looked only 60 log lines on and missed the fields of arrows that flew on
+  toward the Links, 0.36 to 0.86 s later): the owner's arrows made a field on 20 of 20 across three runs, and its
+  copy's on 19 of 20 (the miss, repro-fruit3-on record 2, a field in A and none in B); with it off, both runs' owner
+  arrows made a field and neither copy arrow did. R61's own records recount as 24 of 25 (the miss an arrow that
+  stuck and never made one). The copy's own prepares are refused (the shots line counts them since); dropped shots 2
+  a game as before. The owner's rate did not drop: the first count's 8 of 20 was the counter's window. An EU prepare
+  that makes another record than its owner's is no longer followed by the bare prepare (it would leave two
+  prepared). [guess: that the woken fruit is the one on the arrow; the game-data int the EU's own update also
   tests is not tested]
 
 
