@@ -2954,10 +2954,17 @@ static void local_of(uint64_t frame, uint64_t a, float lp[3], float lr[9]) {   /
 // which the board's constraint fixes it (research enemy/gaps/R48-rider-support-body.md 0.2: the Talus's actor frame, used
 // first, moved 1.1 to 4.9 m against the deck in one turn), as the enemy sync finds it (coop_enemy_copy.c
 // coop_enemy_deck_frame: the Talus's kinematic body nearest the board); the actor's frame when none is found.
+// (off by default until its repro passes: in the fort Talus repro the owner sent the boards in the actor's frame and
+// the two boards picked different bodies; TOTK_COOP_EN_BOARD_DECK=1 turns it on, in both games)
+static int board_deck_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOARD_DECK"); on = v && *v == '1'; }
+    return on;
+}
 static int deck_of(uint64_t talus, uint64_t board, float P[3], float R[9]) {
     int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float r[9]);   // coop_enemy_copy.c
     float q[3];
-    if (coop_rd(board + COOP_ACTOR_POS, q, 12) && coop_enemy_deck_frame(talus, q, P, R)) return 1;
+    if (board_deck_on() && coop_rd(board + COOP_ACTOR_POS, q, 12) && coop_enemy_deck_frame(talus, q, P, R)) return 1;
     return coop_rd(talus + COOP_ACTOR_POS, P, 12) && coop_rd(talus + COOP_ACTOR_ROT, R, 36) ? 0 : -1;
 }
 static void local_in(const float P[3], const float R[9], uint64_t a, float lp[3], float lr[9]) {   // a's pose in (P, R)

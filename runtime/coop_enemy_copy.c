@@ -1424,8 +1424,15 @@ static void rider_say(Cpu *c, En *e, uint64_t plat, int k, Enid pid, int copy) {
     }
     rt_log("coop: en: rider: %s %016llx (%s) on %016llx body %d at %.3f %.3f %.3f in its frame; the body at %.2f %.2f %.2f in the platform's", e->name, (unsigned long long)e->id.a, copy ? "copy" : "run here", (unsigned long long)pid.a, k, lp[0], lp[1], lp[2], bl[0], bl[1], bl[2]);
 }
+// (off by default until its repro passes: the fort Talus repro failed the rider check in the seconds after an owner
+// change; TOTK_COOP_EN_RIDE_DECK=1 turns it on, in the game that runs the rider)
+static int ride_deck_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RIDE_DECK"); on = v && *v == '1'; }
+    return on;
+}
 static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
-    if (en_test_skip('i')) { s->sup_on = 0; return; }
+    if (en_test_skip('i') || !ride_deck_on()) { s->sup_on = 0; return; }
     if ((frame + (uint32_t)e->cell) % 3 == 0) {
         uint64_t body = 0, A = support_of(c, e->actor, &body);
         int k = -1;
