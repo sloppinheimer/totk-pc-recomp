@@ -4197,8 +4197,17 @@ What changes in the work:
     main+0x1c857d8 before each calc and at a take-over. Repro (Bokoblin_Boss place, TOTK_COOP_EN_TEST_POSE=1, one pair
     alone, 57 to 60 fps): the copies' orders followed their owners' (logged: 0 to 1, 2 to 0, 1 to 2, 5 to 2), and
     Boss_Middle's drawn pose stayed p95 4.23 and 4.39 m in the same horn commands (f142e605, 0e446332). So the AS key
-    does not read the order object's +8 [seen]; where its table binding reads from is the next read. Not committed
-    (the patch is kept, buildord_copy.diff and buildord_h.diff).
+    does not read the order object's +8 [seen]; that was a separate field, the custom key BossOrderData.
+  - **Fixed** (coop_enemy_copy.c bord_write; research enemy/gaps/R60-anim-branch-sources.md 1): the key is bound
+    (flag 0x80, the ASB's file reference 0, the Bokoblin_Boss blackboard table) to the actor blackboard's S32 of the
+    same name, which the AS reads through its link table on every read, and which only the Boss's Main and brain
+    graphs set; its three selectors read it once, as the command's tree is entered [read]. So the owner states that int
+    (EnState bord) and the copy's game stores it into its own actor blackboard before its clips each frame and at a
+    take-over (the bare store, minding the lock and bumping the change counter). TOTK_COOP_EN_BOSS_ORDER=0 turns it
+    off. **Repro** (the same place and setting, one pair alone, 58 to 59 fps): the copies' values followed their
+    owners' (0, 1 and 5 logged), and Boss_Middle's drawn pose fell from p95 4.23 and 4.39 m (the order-object try,
+    the same base) to 0.70 and 0.54 m, its horn commands f142e605 from 4.81 to 0.70 m and 0e446332 from 3.67 to 0.39
+    m. It still FAILs the 0.15 m gate (worst now 40a653eb, 3.24 m over 34 frames, and b8da3ab8, 1.14 m).
   - The Hinox's AttackHorn: a hand IK the copy never runs. The AI node ExecuteForestGiantHornAttackControlHandIK casts a
     ray 6 m about each hand and drives the IK controller at the look set's +0x138 (targets main+0x2959e28, weight
     main+0x29583b0) [read]; from ground contact only the hand is off, 0.3 to 0.6 m [seen]. Fix: state its two targets,
@@ -4267,7 +4276,7 @@ OnlyApplyArrowDamage, FirstDead, FirstLightDead; the Frox's IsFedStunDamage. **A
 IsEndConfuseBattle, TemporaryReturnState, IsContactConfusionInInterrupt, PathFindingResultToTargetMain,
 IsUnReachableToTarget, IsReturnedHome, IsDirectChangeToSleep, IsEndReturnFromDamage; the Talus's HasRightArm,
 HasLeftArm, IsFort; the Horriblin's CurrentHorablinMovingType (from `mv`); the Gleeok's DrakePhase; the Yiga's
-NowLifeMode; the Boss Bokoblin's ReservedBossOrderType (its order object followed on the copy did not move the horn: above). Corrections:
+NowLifeMode; the Boss Bokoblin's ReservedBossOrderType (stated since: bord_write, above). Corrections:
 IsShootMagicObj in mem_keys is dead (every setter writes the graph's own blackboard; no actor table declares it); and
 Enemy_Sandworm is the Molduga, Enemy_Mogurudo the Frox, so R50's and this table's "Molduga" keys (DirectionAngle,
 StickX, IsBattleMovement) are the Frox's. Recipe (R59): `mem` grows to 15 bools (IsMagicWeather, the six shared brain

@@ -539,6 +539,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
+| `TOTK_COOP_EN_BOSS_ORDER` | on (`0` off) | a Boss Bokoblin's actor-blackboard ReservedBossOrderType stated and stored into its copy's before its clips: the branch its horn commands take (`coop_enemy_copy.c` bord_write) |
 | `TOTK_COOP_EN_LOOK` | on (`0` off) | an owner's looks (LookIK: the bones its look controllers turn, as its model phase left them) stated and written over its copy's after the copy's model phase (`coop_enemy_pose.c`, "An owner's looks"; PLAN.md, the twist) |
 | `TOTK_COOP_EN_POSE` | on (`0` off) | ragdoll poses (in up to four parts of 89 bones each: a Lynel's or a Hinox's skeleton is more than one message) |
 | `TOTK_COOP_EN_RIDE_DECK` | on (`0` off) | an enemy standing on another enemy stated and put in its platform body's frame, against the deck as drawn this frame (PLAN.md, riders on a fort Talus) |

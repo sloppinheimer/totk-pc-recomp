@@ -656,6 +656,50 @@ static int bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) {
     }
     return -1;
 }
+// A boss's order (the Boss Bokoblin camp: research enemy/gaps/R58-hand-pose-sources.md, R60-anim-branch-sources.md).
+// The Boss's UseHorn and DrawHorn pick their branch by an int selector on the AS key ReservedBossOrderType (1 Defense, 2
+// NearAttack, 3 FarAttack), and in all nine horn episodes of the Boss repro the copy showed the branch its own game last
+// chose as owner, the horn hand 2.3 to 2.9 m off at p50 [seen: R54 4, R58]. The key is bound (flag 0x80, the ASB's file
+// reference 0, the Bokoblin_Boss blackboard table) to the actor blackboard's S32 of the same name (murmur3 0x5e068a9c),
+// which the AS reads through its link table on every read (main+0x4e24c8), and which only the Boss's Main and brain
+// graphs set (60 actor-blackboard S32 sets, and one native reset to 0) [read, R60]. Its three selectors read it in the
+// 0x8 form, once, as the command's tree is entered [read, R60]. So the owner states that int (EnState bord), and the
+// copy's game stores it into its own actor blackboard before its clips are played each frame, and at a take-over, as
+// the bare store with the lock and the change counter (bb_write's int, mem_write's bools). A first try set the order
+// object main+0x1c85c0c's +8 instead, a separate field (the custom key BossOrderData): the copies' orders followed and
+// the horn did not (PLAN.md). TOTK_COOP_EN_BOSS_ORDER=0 turns it off.
+static int bord_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOSS_ORDER"); on = !(v && *v == '0'); }
+    return on;
+}
+#define BORD_HASH 0x5e068a9cu   // (murmur3 of "ReservedBossOrderType")
+static uint8_t bord_of(Cpu *c, uint64_t actor, const char *name) {   // (the owner) 0x80 | its ReservedBossOrderType, 0 none
+    (void)c;
+    if (!bord_on() || strncmp(name, "Enemy_Bokoblin_Boss", 19)) return 0;
+    uint64_t bb = mem_bb(actor);
+    int ix = bb ? bb_idx(bb, bb_sec(BBT_S32), BORD_HASH) : -1;
+    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + bb_sec(BBT_S32) + 8) : 0;
+    int32_t v = -1;
+    if (!vals || !coop_rd(vals + 4ull * (uint64_t)ix, &v, 4) || v < 0 || v > 0x7f) return 0;
+    return (uint8_t)(0x80 | v);
+}
+static void bord_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {   // (the copy, and a take-over) its owner's value
+    (void)c;
+    uint8_t want = m->show_bord;
+    if (!(want & 0x80) || !bord_on()) return;
+    uint64_t bb = mem_bb(actor);
+    uint32_t sec = bb_sec(BBT_S32);
+    int ix = bb ? bb_idx(bb, sec, BORD_HASH) : -1;
+    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0, locks = vals ? coop_rd_ptr(bb + sec + 0x48) : 0, counts = vals ? coop_rd_ptr(bb + sec + 0x58) : 0;
+    int32_t is = -1, w = want & 0x7f;
+    uint8_t lock = 0, cn = 0;
+    if (!vals || !coop_rd(vals + 4ull * (uint64_t)ix, &is, 4) || is == w || (locks && coop_rd(locks + (uint64_t)ix, &lock, 1) && (lock & 1))) return;
+    memcpy((void *)(uintptr_t)(vals + 4ull * (uint64_t)ix), &w, 4);
+    if (counts && coop_rd(counts + (uint64_t)ix, &cn, 1)) cn++, memcpy((void *)(uintptr_t)(counts + (uint64_t)ix), &cn, 1);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: boss order: %llx (%s) ReservedBossOrderType %d -> %d, its owner's", (unsigned long long)actor, why, (int)is, (int)w);
+}
 // (the owner, phase 0) its kind's values; the mask of those found
 static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
     const BbKind *k = bb_kind(name);
@@ -2519,6 +2563,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
             mv_write(c, actor, m, "the enemy taken over");
+            bord_write(c, actor, m, "the enemy taken over");
             // The verb is asked with force even when the brain already holds it (the tester's Lynel play on 0c71f55f;
             // research enemy/gaps/R43-lynel-takeover-stall.md). A verb asked of a copy reaches its brain (BSA+0x58)
             // while this game's scheduler is turned away, and the scheduler's action-sequence tick (main+0x46edd4)
@@ -2634,6 +2679,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); bb_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
+        bord_write(c, actor, m, "the copy, before its clips");   // (a boss's order: the branch its horn takes)
         slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
         coop_mount_precalc(c, actor, m);
         for (int k = 0; k < EN_EQ_N; k++) {
@@ -3026,6 +3072,7 @@ void en_copy_phase0(Cpu *c) {
             {   // (its looks' bones as its last model phase left them: coop_enemy_pose.c, "An owner's looks")
                 int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
+                s->bord = bord_of(c, e->actor, e->name);   // (a boss's order: bord_write)
             }
             {   // (within 60 m of a Link: what it stands on, riders; a fort Talus's bodies cached for its boards)
                 float lp0[3];
@@ -3349,7 +3396,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bord = sl->bord, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];
