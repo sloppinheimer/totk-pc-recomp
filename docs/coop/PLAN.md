@@ -3984,9 +3984,21 @@ records].
     platform's frame, B's owner lines 37546 to 37549), and the rider and the board are put against the deck's pose
     read in phase 0, the end of the previous frame: a frame of that motion is 0.15 m at 45 fps. A's copy Talus was
     also at another phase of that motion than its owner just after A's pause (its body at 3.10 where B's was at -2.93,
-    second 550): the drawn-pose gap of a copy after its game stood, not the riders'. Next: put the rider and hold the
-    board against the deck's pose of this frame (the body's velocity, +0xf8, or after the Talus's own tracking), then
-    rerun.
+    second 550): the drawn-pose gap of a copy after its game stood, not the riders'.
+  - Read (research enemy/gaps/R57-deck-pose-frame-order.md): +0x98 is the body's last transform, written after each
+    physics step; a deck tracks its bone from the slot-50 pass, and a copy's is teleported there each slot 50 with no
+    velocity (its root's put sets Ctl+0x188 bit 0, and the warp handler sets the tracked bodies' transforms). Where the
+    step runs against phase 0 and slot 50 was not found, but read as the game reads a body's next pose
+    (main+0xa14d78: a pending set transform's matrix at [[body+0x60]+8] while that block's +0xd4 bit 6 is set, else
+    +0x98), the deck in phase 0 is the bone pose of the frame before in either order; bare +0x98 is one frame or two
+    behind. **Fixed** (coop_enemy_copy.c deck_now): the copy's rider put and board hold use that pose carried a frame
+    on from this game's own previous sample (p + (p - p_prev), R R_prev^T R; TOTK_COOP_EN_TEST_SKIP=z: not carried),
+    and the record lines measure the copy's place before this frame's put against the deck as last drawn.
+  - Fourth repro (the fix; one pair alone, 45 to 50 fps, contended): the riders pass, on 8 paired seconds each, one
+    second over (0.34 and 0.54 m) at a hand-over; the boards FAIL in game A (two seconds running, up to 0.86 m), at
+    its first seconds as the copy and at 914 to 915 (0.27 to 0.34 m, along the deck's z), and game B's side 1 sat 0.18
+    to 0.20 m off in z for many seconds, which no frame of lag makes [guess: the hold against the board's own Fixed
+    constraint, R48 0.4]. Both stay off. Open: the boards' hold against their constraint; the riders' coverage.
 - **check.py** (riders_judged): each game logs once a second a rider's place in its platform body's frame ("en: rider:
   ... (run here|copy) on P body k at x y z ...; the body at ... in the platform's") with the body's place in the
   platform's root frame, so a different body in the two games shows; two adjacent seconds more than 0.15 m apart is a
@@ -4160,6 +4172,23 @@ What changes in the work:
   build), the other Bokoblins 0.14 to 0.43 m but one Middle 2.02 m (command 7c4ef971, B's copy), Boss_Middle unchanged at
   4.55 and 3.04 m (f142e605 and 0e446332 its worst commands: R54 4's horn-hand height, not the twist). Every one still
   FAILs the 0.15 m gate; no same-build run with the looks off was made here.
+- **What is left of the Hinox's and the Boss's drawn pose: three causes, not one** (research enemy/gaps/R58-hand-pose-
+  sources.md, read; no run):
+  - The Boss's UseHorn and DrawHorn take a branch of an int selector on the AS key ReservedBossOrderType (1 Defense, 2
+    NearAttack, 3 FarAttack), which only the brain's order nodes change (OneShotEnemyBossSetOrderType, main+0x1c857d8)
+    [read]; in all nine horn episodes the copy showed the branch its own game last chose as owner [seen]. This
+    corrects R50 (bound, right on a copy) and R54 (per game). Fix: state it, one byte, and write it on the copy
+    before its calc (the setter by name or main+0x1c857d8 on its own order object; which one the key follows is
+    unread).
+  - The Hinox's AttackHorn: a hand IK the copy never runs. The AI node ExecuteForestGiantHornAttackControlHandIK casts a
+    ray 6 m about each hand and drives the IK controller at the look set's +0x138 (targets main+0x2959e28, weight
+    main+0x29583b0) [read]; from ground contact only the hand is off, 0.3 to 0.6 m [seen]. Fix: state its two targets,
+    weights and on bit (about 30 bytes while on) and replay the node's three calls on the copy before its model phase.
+  - The Hinox's WaitChance: its root is a 0.5 and 0.5 choice between Wait_Chance_Loop and Wait_Chance_Hungry_Loop, a
+    random pick in each game [read; guess: that node type 14 is a random selector]; the error is 0 at the loop's ends
+    and up to 3.2 m mid-loop [seen, one episode]. Fix: state the owner's active clip node per slot; where the AS keeps
+    its pick is unread, and it matters for the sixteen random selectors of a Bokoblin's BeLazy too.
+  - SleepEnd and Move_Normal: R53's clip-node phase, not a new source.
 - **Cause A** (R50): one AS-blackboard mirror does not answer all three: the Hinox slide is AS keys (but see above), the
   Talus arms are model material bits and actor-blackboard bools (HasRightArm, HasLeftArm are in no ASB), the shock
   arrows an equipment-user step. Four mechanisms: AS keys by a per-family list from the ASB census, written by one path

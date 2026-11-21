@@ -1602,6 +1602,59 @@ static int body_pose(uint64_t body, float p[3], float r[9]) {   // a body's last
     for (int i = 0; i < 3; i++) { p[i] = m[i * 4 + 3]; for (int j = 0; j < 3; j++) r[i * 3 + j] = m[i * 4 + j]; }
     return 1;
 }
+// A platform's deck as it is drawn this frame, for the game that puts a rider on it or holds a board to it (research
+// enemy/gaps/R57-deck-pose-frame-order.md 3). Read in phase 0, a deck's pose is the target its last slot 50 set, the
+// bone pose of the frame before, in either order of the physics step against our phase 0 and the slot-50 pass, when it
+// is read as the game reads a body's next pose (main+0xa14d78: the matrix at [[body+0x60]+8] while that block's +0xd4
+// bit 6 is set, a pending set transform; otherwise +0x98, the body's last transform) [read]; bare +0x98 lags one frame
+// or two. A copy's deck is teleported to its bone each slot 50 with no velocity (its root is put, which sets Ctl+0x188
+// bit 0; the warp handler main+0x269b88 sets each tracked body's transform) [read, R57 3.3], so the frame left is taken
+// from this game's own two samples: p + (p - p_prev), R R_prev^T R, when the last sample is from the frame before and
+// the deck moved under 2 m in it. In the fort Talus repro the deck rose and fell about 7 m against the Talus's root in
+// a second, a frame of it 0.15 m at 45 fps, and the copy's riders were 0.27 to 0.30 m off in those seconds.
+// TOTK_COOP_EN_TEST_SKIP=z: the next pose only, not carried a frame on. 1: read; pn, rn the next pose (where the deck
+// was drawn last frame), pe, re this frame's.
+static int body_next(uint64_t body, float p[3], float r[9]) {
+    uint64_t req = coop_rd_ptr(body + 0x60);
+    uint32_t fl = 0;
+    float m[12];
+    if (!req || !coop_rd(req + 0xd4, &fl, 4) || !(fl >> 6 & 1) || !coop_rd(req + 8, m, sizeof m)) return body_pose(body, p, r);
+    for (int i = 0; i < 12; i++) if (!isfinite(m[i])) return body_pose(body, p, r);
+    for (int i = 0; i < 3; i++) { p[i] = m[i * 4 + 3]; for (int j = 0; j < 3; j++) r[i * 3 + j] = m[i * 4 + j]; }
+    return 1;
+}
+static PlatMutex dk_lk = PLAT_MUTEX_INIT;
+static struct { uint64_t body; uint32_t fr, fr0; float p[3], r[9], p0[3], r0[9]; } dk[32];
+static int deck_now(uint64_t body, float pe[3], float re[9], float pn[3], float rn[9]) {
+    uint32_t fr = coop_sess_frame_no();
+    float p[3], r[9];
+    int k = -1, old = 0;
+    plat_mutex_lock(&dk_lk);
+    for (int i = 0; i < 32 && k < 0; i++) {
+        if (dk[i].body == body) k = i;
+        else if (fr - dk[i].fr > fr - dk[old].fr) old = i;
+    }
+    if (k < 0) k = old, memset(&dk[k], 0, sizeof dk[k]), dk[k].body = body;
+    if (dk[k].fr != fr || !dk[k].fr) {
+        if (!body_next(body, p, r)) { plat_mutex_unlock(&dk_lk); return 0; }
+        if (dk[k].fr && dk[k].fr == fr - 1) dk[k].fr0 = dk[k].fr, memcpy(dk[k].p0, dk[k].p, 12), memcpy(dk[k].r0, dk[k].r, 36);
+        else dk[k].fr0 = 0;
+        dk[k].fr = fr | (fr ? 0 : 1), memcpy(dk[k].p, p, 12), memcpy(dk[k].r, r, 36);
+    }
+    memcpy(pn, dk[k].p, 12), memcpy(rn, dk[k].r, 36), memcpy(pe, pn, 12), memcpy(re, rn, 36);
+    float d2 = 0;
+    for (int j = 0; j < 3; j++) d2 += (dk[k].p[j] - dk[k].p0[j]) * (dk[k].p[j] - dk[k].p0[j]);
+    if (dk[k].fr0 && dk[k].fr0 == dk[k].fr - 1 && d2 < 2.f * 2.f && !en_test_skip('z')) {
+        float t[9], u[9], q[4];
+        const float *R = dk[k].r, *R0 = dk[k].r0;
+        for (int j = 0; j < 3; j++) pe[j] = 2 * dk[k].p[j] - dk[k].p0[j];
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) t[i * 3 + j] = R[i * 3 + 0] * R0[j * 3 + 0] + R[i * 3 + 1] * R0[j * 3 + 1] + R[i * 3 + 2] * R0[j * 3 + 2];   // R R0^T
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) u[i * 3 + j] = t[i * 3 + 0] * R[0 * 3 + j] + t[i * 3 + 1] * R[1 * 3 + j] + t[i * 3 + 2] * R[2 * 3 + j];   // (R R0^T) R
+        en_quat_of_rot(u, q), en_rot_of_quat(q, re);   // (made a rotation again)
+    }
+    plat_mutex_unlock(&dk_lk);
+    return 1;
+}
 static uint64_t body_actor(uint64_t body) { return body ? link_actor(coop_rd_ptr(body + 0x110) + 0x18) : 0; }
 // (the owner) the listed enemy whose body enemy E stands on: its actor and that body, 0 none
 static uint64_t support_of(Cpu *c, uint64_t E, uint64_t *body_out) {
@@ -1666,6 +1719,9 @@ static void rider_say(Cpu *c, En *e, uint64_t plat, int k, Enid pid, int copy) {
     if (k < 0 || k >= n || !body_pose(b[k], bp, br) || !coop_rd(e->actor + COOP_ACTOR_POS, ep, 12)) return;
     float d[3] = {ep[0] - bp[0], ep[1] - bp[1], ep[2] - bp[2]};
     for (int j = 0; j < 3; j++) lp[j] = br[0 * 3 + j] * d[0] + br[1 * 3 + j] * d[1] + br[2 * 3 + j] * d[2];
+    // (the copy: where its last put left it on the deck it was drawn on, taken in rider_copy before this frame's put;
+    // read here, after the put, it would be this frame's place against last frame's deck)
+    if (copy && e->cp_have) memcpy(lp, e->cp_lp, 12);
     float ap[3], ar[9], bl[3] = {0, 0, 0};   // (and the body's place in its platform's own root frame: the same body in both games, or not)
     if (coop_rd(plat + COOP_ACTOR_POS, ap, 12) && coop_rd(plat + COOP_ACTOR_ROT, ar, 36)) {
         float e2[3] = {bp[0] - ap[0], bp[1] - ap[1], bp[2] - ap[2]};
@@ -1727,8 +1783,17 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
     for (int i = 0; i < EN_N && !A; i++) if (en_tab[i].used && en_tab[i].cell >= 0 && enid_eq(en_tab[i].id, x->sup_id)) A = en_tab[i].actor;
     uint64_t bl[64];
     int n = A ? bodies_cached(c, A, bl, 64) : 0, why = !A ? 1 : x->sup_k >= n ? 2 : 0;
-    float bp[3], br[9], lr[9], w[9], at[3];
-    if (!why && !body_pose(bl[x->sup_k], bp, br)) why = 3;
+    float bp[3], br[9], lr[9], w[9], at[3], np[3], nr[9];
+    if (!why && !deck_now(bl[x->sup_k], bp, br, np, nr)) why = 3;
+    if (!why) {   // (the measure, for the record line: the copy where last frame's put left it, on the deck as last drawn)
+        float ep[3];
+        e->cp_have = 0;
+        if (e->cp_actor == A && e->cp_k == x->sup_k && coop_rd(e->actor + COOP_ACTOR_POS, ep, 12)) {
+            float d[3] = {ep[0] - np[0], ep[1] - np[1], ep[2] - np[2]};
+            for (int j = 0; j < 3; j++) e->cp_lp[j] = nr[0 * 3 + j] * d[0] + nr[1 * 3 + j] * d[1] + nr[2 * 3 + j] * d[2];
+            e->cp_have = 1;
+        }
+    }
     if (!why) {
         en_rot_of_quat(lq, lr);
         for (int i = 0; i < 3; i++) {
@@ -1739,7 +1804,7 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
         if (!(dd <= 20.f * 20.f)) why = 4;
     }
     if (why) {
-        e->cp_actor = 0;
+        e->cp_actor = 0, e->cp_have = 0;
         if (!e->said_ride++) rt_log("coop: en: rider: the copy %s %016llx is put by the world: %s", e->name, (unsigned long long)e->id.a,
                                     why == 1 ? "its platform has no actor here" : why == 2 ? "its platform's body is not here" : why == 3 ? "its platform's body has no pose" : "its platform's body is over 20 m from its place");
         return 0;
@@ -1769,7 +1834,13 @@ int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float
                ok ? "kinematic, used" : n <= FORT_DECK ? "too few bodies, not used" : "not kinematic or no pose, not used");
     return ok ? 1 : 0;
 }
-void coop_enemy_fort_bodies(Cpu *c, uint64_t talus) { uint64_t bb[64]; bodies_cached(c, talus, bb, 64); }   // (either role: its boards' frame)
+void coop_enemy_fort_bodies(Cpu *c, uint64_t talus) { uint64_t bb[64]; bodies_cached(c, talus, bb, 64); }
+// (the copy's game, a board held: its deck as drawn this frame, pe re, and as drawn last frame, pn rn: deck_now) 1 found
+int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn[3], float rn[9]) {
+    uint64_t b[64];
+    int n = bodies_cached(NULL, talus, b, 64);
+    return n > FORT_DECK && body_type(b[FORT_DECK]) == 1 && deck_now(b[FORT_DECK], pe, re, pn, rn);
+}   // (either role: its boards' frame)
 static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]) {
     float r[9];
     en_rot_of_quat(quat, r);

@@ -154,7 +154,7 @@ typedef struct {
     Enid id;
     uint64_t owner; uint32_t epoch;
     char name[48];
-    uint64_t sup_actor, sup_ns; Enid sup_id; int8_t sup_k; uint8_t said_ride; uint64_t cp_actor; int8_t cp_k;   // (riders: the owner's support held, coop_enemy_copy.c rider_owner; the copy's line said)
+    uint64_t sup_actor, sup_ns; Enid sup_id; int8_t sup_k; uint8_t said_ride; uint64_t cp_actor; int8_t cp_k; uint8_t cp_have; float cp_lp[3];   // (cp_lp: the copy's place on its deck as last put, measured against the deck it was drawn on: rider_copy)   // (riders: the owner's support held, coop_enemy_copy.c rider_owner; the copy's line said)
     uint64_t actor; uint32_t gen; int16_t cell;   // this game's actor for it (cell -1: none)
     int32_t hp; float pose[7];        // as last read (owned) or stated
     uint64_t made_ns, hold_until_ns, notrun_ns, offer_ns, no_offer_until_ns, offer_seen_ns, my_hit_ns, need_ns, state_ns, owner_ns;

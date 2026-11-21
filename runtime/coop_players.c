@@ -3131,9 +3131,14 @@ static void fix_receive(Cpu *c) {
                            f < 0 ? "no enemy of that identity here" : side >= fixes[f].nb ? "its board not found here" : "the enemy is not a copy here");
                 continue;
             }
-            float p[3], r[9], lr[9], w[9], at[3];
+            float p[3], r[9], lr[9], w[9], at[3], pn[3], rn[9];
             uint64_t b = fixes[f].board[side];
             int deck = deck_of(fixes[f].enemy, b, p, r);   // (the frame it was stated in: the copy's own deck body, or the actor's)
+            memcpy(pn, p, 12), memcpy(rn, r, 36);
+            if (deck == 1) {   // (held to the deck as drawn this frame; measured against it as drawn last frame: coop_enemy_copy.c deck_now)
+                int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn[3], float rn[9]);
+                if (!coop_enemy_deck_frame_now(fixes[f].enemy, p, r, pn, rn)) memcpy(p, pn, 12), memcpy(r, rn, 36);
+            }
             if (deck < 0 || (deck == 1) != !!(o->flags & COOP_OBJ_ONDECK)) {   // (another frame than the one stated: not held, rather than held wrong)
                 static int said_frame;
                 if (deck >= 0 && said_frame++ < 20) rt_log("coop: fixed: player %d's %s %08x side %d not held here: stated in its %s frame, which this game %s", slots[i].net_id, o->name, fold, side,
@@ -3153,7 +3158,7 @@ static void fix_receive(Cpu *c) {
                 if (deck == 1 && fixes[f].said_s[side] != sec) {
                     float cp[3], cr[9];
                     fixes[f].said_s[side] = sec;
-                    local_in(p, r, b, cp, cr);
+                    local_in(pn, rn, b, cp, cr);
                     rt_log("coop: fixed: board: %08x side %d (copy) at %.3f %.3f %.3f in its deck frame, its owner's %.3f %.3f %.3f", fold, side, cp[0], cp[1], cp[2], o->pos[0], o->pos[1], o->pos[2]);
                 }
             }
