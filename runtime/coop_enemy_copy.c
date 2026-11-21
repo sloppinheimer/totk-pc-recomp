@@ -788,10 +788,13 @@ static void hitb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   
 // The owner states its device's on state, the device's own blackboard bool SpecialParts_IsOn (coop_ctn.c part_on), in
 // EnState.devon (0x80 | on; 0 no device); the copy's game, when its own device differs, sends that device the same
 // message the builds' devices are switched with (coop_ctn.c dev_msg), at most once in 15 frames. The device is the
-// attachment of the weapon in slot 0. TOTK_COOP_EN_DEVON=0 turns it off.
+// attachment of the weapon in slot 0. OFF by default (TOTK_COOP_EN_DEVON=1 turns it on): in the Zonau_Golem repro of
+// 2026-11-21 the owner's Dark captain stated its flamethrower on and off 7 times, and the copy's own fused flamethrower
+// took none of the messages sent it (its SpecialParts_IsOn stayed off: sent again each 15 frames); why the message does
+// not take on a fused device is not read. At most 3 tries per change of its owner's state, then none.
 static int devon_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DEVON"); on = !(e && *e == '0'); }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DEVON"); on = e && *e == '1'; }
     return on;
 }
 static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon in slot 0, 0 none
@@ -811,8 +814,9 @@ static void devon_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {  
     if (!(want & 0x80) || !devon_on() || strncmp(name, "Enemy_Zonau_Golem", 17)) return;
     uint64_t d = slot0_device(actor);
     uint32_t fr = coop_sess_frame_no();
-    if (!d || coop_ctn_dev_on(d) == (want & 1) || fr - m->devon_frame < 15) return;
-    m->devon_frame = fr;
+    if (want != m->devon_want) m->devon_want = want, m->devon_tries = 0;
+    if (!d || coop_ctn_dev_on(d) == (want & 1) || fr - m->devon_frame < 15 || m->devon_tries >= 3) return;
+    m->devon_frame = fr, m->devon_tries++;
     coop_ctn_dev_switch(c, d, want & 1);
     static _Atomic int said;
     char dn[48];
@@ -1137,11 +1141,13 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // copy's pre-calc, after the checks the reader read: the device awake (state 2 to 6), its +0x28 bits 17 and 21 clear,
 // C's state not 2 to 4, no one holding it (main+0x1b22a04(C) answers 0), the weapon's component there with its link
 // empty. [likely: that the call is safe outside the device's own update; the reader names a race with that update on
-// C's fields, so it is OFF by default: TOTK_COOP_EN_ATTACH=1 turns it on.] Then, a second on, whether the weapon's link
+// C's fields.] ON by default since the Zonau_Golem repro of 2026-11-21 (one pair alone at 59 fps): the Dark captain's copy
+// was given this game's own flamethrower by the device's fuse call at the first try (its state 0 -> 4), with no finding
+// on it; TOTK_COOP_EN_ATTACH=0 turns it off. Then, a second on, whether the weapon's link
 // gives that device: three tries 2 s apart, then the by-name remake below takes over again, logged.
 static int att_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ATTACH"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ATTACH"); on = !(e && *e == '0'); }
     return on;
 }
 static uint64_t link_actor(uint64_t link) {   // (an ActorLink: +8 its reference, the actor [ref+0x40] while [ref+0x48] is the link's id +0x10)

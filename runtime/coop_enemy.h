@@ -159,7 +159,7 @@ typedef struct {
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
     uint64_t hb_actor, hb_body[3];    // the actor they were looked up for, and its Tgt bodies TgtArm, TgtTail, TgtArmWait (0 none)
     uint32_t hb_frame[3];             // (copy) the frame each was last asked to be added or removed
-    uint8_t show_devon;               // (copy) its owner's EnState.devon
+    uint8_t show_devon, devon_want, devon_tries;   // (copy) its owner's EnState.devon; the state the tries are for, and how many
     uint32_t devon_frame;             // (copy) the frame its device was last switched
 } EnCell;
 
