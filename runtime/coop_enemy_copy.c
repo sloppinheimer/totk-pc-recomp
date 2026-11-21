@@ -788,22 +788,25 @@ static void hitb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   
 // The owner states its device's on state, the device's own blackboard bool SpecialParts_IsOn (coop_ctn.c part_on), in
 // EnState.devon (0x80 | on; 0 no device); the copy's game, when its own device differs, sends that device the same
 // message the builds' devices are switched with (coop_ctn.c dev_msg), at most once in 15 frames. The device is the
-// attachment of the weapon in slot 0. OFF by default (TOTK_COOP_EN_DEVON=1 turns it on): in the Zonau_Golem repro of
-// 2026-11-21 the owner's Dark captain stated its flamethrower on and off 7 times, and the copy's own fused flamethrower
-// took none of the messages sent it (its SpecialParts_IsOn stayed off: sent again each 15 frames); why the message does
-// not take on a fused device is not read. At most 3 tries per change of its owner's state, then none.
+// attachment of the weapon in slot 0, a Zonai device (SpObj_*: a fused rock has no on or off). The message goes as the
+// captain's own node sends it (research enemy/gaps R66): from the copy enemy's queue, to the id word of its weapon's
+// attachment link [D+0x10]; sent as the builds' devices are (from the device's queue to [D+0x380], another word: 0x3b7
+// against 0x15b8 for one flamethrower [seen]) none took. ON by default (TOTK_COOP_EN_DEVON=0 turns it off): in the repro
+// at the Chuchu place (build/survey-cap5) the copy's fused flamethrower followed its owner's off, off, on, off, off at
+// the first try each; the first on, 3 s after its fuse, took none of three. At most 6 tries per change, then none.
 static int devon_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DEVON"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DEVON"); on = !(e && *e == '0'); }
     return on;
 }
 static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon in slot 0, 0 none
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
-    uint64_t wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0;
-    return aref ? coop_rd_ptr(aref + 0x40) : 0;
+    uint64_t wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, d = aref ? coop_rd_ptr(aref + 0x40) : 0;
+    char dn[48] = "";
+    return d && !strncmp(coop_actor_name(d, dn, sizeof dn), "SpObj_", 6) ? d : 0;   // (a Zonai device: a fused rock has no on or off)
 }
 int coop_ctn_dev_on(uint64_t a);   // coop_ctn.c
-void coop_ctn_dev_switch(Cpu *c, uint64_t a, int on);
+void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char *why, size_t n);
 static uint8_t devon_read(uint64_t actor, const char *name) {   // (the owner)
     if (!devon_on() || strncmp(name, "Enemy_Zonau_Golem", 17)) return 0;
     uint64_t d = slot0_device(actor);
@@ -811,16 +814,31 @@ static uint8_t devon_read(uint64_t actor, const char *name) {   // (the owner)
 }
 static void devon_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the copy, its pre-calc)
     uint8_t want = m->show_devon;
+    {   // Test (TOTK_COOP_EN_TEST_DEVON=<s>): from that long after the first copy's write, each copy's fused device is
+        // asked on as if its owner had stated it so: whether the message takes on a fused device, without waiting for a
+        // captain to use its own.
+        static int at = -1;
+        static uint64_t t0;
+        if (at < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_DEVON"); at = v ? atoi(v) : 0; }
+        if (at && !t0) t0 = plat_now_ns();
+        if (at && plat_now_ns() - t0 >= (uint64_t)at * 1000000000ull) want = 0x81;
+    }
     if (!(want & 0x80) || !devon_on() || strncmp(name, "Enemy_Zonau_Golem", 17)) return;
     uint64_t d = slot0_device(actor);
     uint32_t fr = coop_sess_frame_no();
     if (want != m->devon_want) m->devon_want = want, m->devon_tries = 0;
-    if (!d || coop_ctn_dev_on(d) == (want & 1) || fr - m->devon_frame < 15 || m->devon_tries >= 3) return;
+    if (d && coop_ctn_dev_on(d) == (want & 1) && m->devon_tries && m->devon_tries <= 6) {   // (it took: said once)
+        static _Atomic int said_ok;
+        if (atomic_fetch_add(&said_ok, 1) < 60) rt_log("coop: en: device: the copy %llx's device is %s now, as its owner's, after %u tries", (unsigned long long)actor, want & 1 ? "on" : "off", m->devon_tries);
+        m->devon_tries = 7;
+    }
+    if (!d || coop_ctn_dev_on(d) == (want & 1) || fr - m->devon_frame < 15 || m->devon_tries >= 6) return;
     m->devon_frame = fr, m->devon_tries++;
-    coop_ctn_dev_switch(c, d, want & 1);
+    char why[200] = "";
+    coop_ctn_dev_switch_from(c, actor, d, want & 1, why, sizeof why);   // (as the captain's own node sends it: research R66)
     static _Atomic int said;
     char dn[48];
-    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: device: the copy %llx's %s %llx switched %s, as its owner's", (unsigned long long)actor, coop_actor_name(d, dn, sizeof dn), (unsigned long long)d, want & 1 ? "on" : "off");
+    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: device: the copy %llx's %s %llx asked %s, as its owner's (try %u; %s)", (unsigned long long)actor, coop_actor_name(d, dn, sizeof dn), (unsigned long long)d, want & 1 ? "on" : "off", m->devon_tries, why);
 }
 static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     uint8_t want = m->show_mat;
