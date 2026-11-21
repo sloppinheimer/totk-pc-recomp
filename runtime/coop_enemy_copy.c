@@ -2047,8 +2047,43 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
                coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (int)ph, (unsigned long long)ref, (unsigned long long)(r & 1), (int)mode0, (int)mode1, (int)ph1);
 }
 
+// The owner's LOD held for another player's view (the hand play's cause C; research enemy/gaps/R51-lod-viewer.md): the
+// LOD manager (main+0x63de50) marks an enemy past its near area to skip its calc when no viewer of this game sees it, and
+// its viewers are this game's own cameras, never the other player's. Any bit of LOD+0x90 keeps the LOD out of that skip
+// pass, so it is not thinned (its calc, AI, sensors and clip all run): the game's own "keep this actor updated" hold,
+// set by main+0x4e6a4c(LOD, n) as bit n+3 and cleared by main+0x2b244fc(LOD, n), both atomic and called from component
+// updates [read there]. So an enemy this game runs within CLIP_NEAR_M of another player's stand-in is held with a reason
+// number the game passes nowhere (LOD_HOLD_N, 0x10: the game's immediates are 1 to 0xf [read], three calls pass a
+// register [guess that none is 0x10]), and let go when no stand-in is near or this game stops running it. Takes effect at
+// the manager's next update. clip_drive's owner branch stays as the fallback (it acts only when a gate still holds).
+// [guess: the 40 m, until the copy's game reports its own view of the copy; the cost: one full calc a frame per held
+// enemy.] TOTK_COOP_EN_TEST_SKIP=m: not held.
+#define LOD_HOLD_N 0x10
+static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
+    uint64_t lod = coop_rd_ptr(en_comps(actor) + 0xb0);
+    if (!lod || want == m->lod_held) return;
+    coop_guest_call(c, MOD_MAIN_BASE + (want ? 0x4e6a4c : 0x2b244fc), lod, LOD_HOLD_N, 0, 0);
+    m->lod_held = (uint8_t)want;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: lod: %llx %s (LOD+0x90 bit %d)", (unsigned long long)actor, want ? "held for another player's view: a stand-in is near" : "let go", LOD_HOLD_N + 3);
+}
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
+    {   // (the owner's LOD held while another player's stand-in is near; let go otherwise and in every other role)
+        int want = 0;
+        if (st == EM_OWNED && !en_test_skip('m')) {
+            float p[3], lp[COOP_MAX_PLAYERS + 1][3];
+            int nst = 0;
+            clip_links(lp, &nst);
+            if (coop_rd(actor + COOP_ACTOR_POS, p, 12))
+                for (int i = 0; i < nst && !want; i++) want = (p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= CLIP_NEAR_M * CLIP_NEAR_M;
+        }
+        if (want != m->lod_held) {
+            uint64_t x1 = c->x[1];   // (clip_drive reads the calc's own x1 after this)
+            lod_hold(c, actor, m, want);
+            c->x[1] = x1;
+        }
+    }
     if (st == EM_COPY) clip_drive(c, actor, m, 0), lift_let_go(c, actor, m);   // (clip_drive first: it reads the calc's own x1)
     else {   // (an enemy this game runs: driven too when another player's stand-in is near, clip_drive; its calc entries counted there)
         if (st == EM_OWNED && !en_test_skip('u')) clip_drive(c, actor, m, 1);
@@ -2162,15 +2197,31 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (rec) coop_rd(rec + 0x11a, &rv, 1);
             // (only after a verb forced on the copy since this game last ran it, as R43's take-overs that stood: the
             // others went on at once, and their running record is this game's own)
-            int forced = m->verb_forced;
-            tl_brain_same = forced && !en_test_skip('j');
+            int forced = m->verb_forced, restarted = 0;
+            // The scheduler's own stop, then start (research enemy/gaps/R52-ai-restart.md, layer 3; the hand play's cause
+            // D: a take-over as the game's own restart, not one more restore): main+0xafb858(BSA+0x1a88) leaves and nulls
+            // the running record and clears the status bytes BSA+0x26a8..+0x26ac, and main+0xa12ba4(BSA+0x1a88) starts
+            // it again, so the next action-sequence tick (main+0x46edd4), finding no record, enters the brain's verb's
+            // container afresh whatever the change flag says, and the record's start re-roots the interrupt graph
+            // [read there; not run]. It replaces R43's same-verb force (kept only as the fallback below) and makes the
+            // root restore above moot. Only after a verb was forced on the copy since this game last ran it (the
+            // take-overs that stood, R43 3: the others went on at once with this game's own record), with the graph
+            // started and no interrupt action under way (BSA+0x26a8 0: a stop mid-interrupt would leave it half run
+            // [guess]). The container's Leave and Enter run again and the move control plans anew [read there].
+            // TOTK_COOP_EN_TEST_SKIP=j: neither.
+            if (forced && bsa && m->graph_started && st6a8 == 0 && !en_test_skip('j')) {
+                coop_guest_call(c, MOD_MAIN_BASE + 0xafb858, bsa + 0x1a88, 0, 0, 0);
+                coop_guest_call(c, MOD_MAIN_BASE + 0xa12ba4, bsa + 0x1a88, 0, 0, 0);
+                restarted = 1;
+            }
+            tl_brain_same = forced && !restarted && !en_test_skip('j');   // (the fallback: mid-interrupt, the same verb asked with force)
             brain_hold(c, actor, m, "taken over");
             tl_brain_same = 0, m->verb_forced = 0;
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
             static _Atomic int said_t;
             if (atomic_fetch_add(&said_t, 1) < 60)
                 rt_log("coop: en: brain: %llx taken over: verb %u (its owner's %u)%s, BSA+0x24 %08x -> %08x, +0x26a8 %u; the scheduler's running record %llx of verb %u, its status %u",
-                       (unsigned long long)actor, vb, m->show_verb, forced ? ", a verb forced on the copy since: asked again" : "", f24a, f24b, st6a8, (unsigned long long)rec, rv, rs);
+                       (unsigned long long)actor, vb, m->show_verb, restarted ? ", a verb forced on the copy since: its scheduler stopped and started again" : forced ? ", a verb forced on the copy since: asked again" : "", f24a, f24b, st6a8, (unsigned long long)rec, rv, rs);
             tl_grace_bsa = brain_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
         }
         {   // It is drawn again, with what it holds: the game that takes an enemy over when its owner left or paused may get

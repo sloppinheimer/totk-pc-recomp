@@ -3991,6 +3991,42 @@ What changes in the work:
   read of the diff. From here a runtime merge comes with a scripted repro at its kept spot and a written pass
   condition, run before the tester plays it.
 
+
+**The shared causes, first fixes and the done gate (2026-11-20, on this branch; each run one pair alone at 58 to 60 fps,
+1% low 41 to 53 fps)** [read: research enemy/gaps R50 to R52; seen: the repro records under build\repro-*].
+- **Cause E, the drawn-pose check** (check.py, with TOTK_COOP_EN_TEST_POSE=1; 7758b625): three bones per enemy per
+  frame in both games, from bone 0 in the root frame, with the LOD's view class; a copy's against its owner's at its
+  lag, in frames drawn in both, over 0.15 m at p95 is a FAIL. It FAILs the Hinox (survey place, 3.4 to 3.9 m, with or
+  without the walk keys' write) and the Molduga (p50 8.0, p95 9.7 m, its root within 7 cm): the gate holds. The
+  Hinox's read: the gear keys matched their owner's even unwritten (so R45's keys are not the slide); matched by clip
+  clock its bones still differ (Move_Normal p50 2.7 m, BattleTurn 3.4 m, AttackHorn 0.9 m), and for 1.7 s after a
+  copy came up its skeleton stood unposed. [guess, a reader out: the blend trees' inner clip nodes keep times of their
+  own, which the copy's controller clock does not set]
+- **Cause A** (R50): one AS-blackboard mirror does not answer all three: the Hinox slide is AS keys (but see above), the
+  Talus arms are model material bits and actor-blackboard bools (HasRightArm, HasLeftArm are in no ASB), the shock
+  arrows an equipment-user step. Four mechanisms: AS keys by a per-family list from the ASB census, written by one path
+  (to replace gear_write's keys and mv_write; not written yet), material visibility (Talus arms, a Stal's head), the
+  actor blackboard's bools (mem_keys), the arrow's wake (R46). R50's left-running list, ranked: stale AS keys (Golem_Fort
+  IsSomeoneOnFort and HasFort, the Lynel's NextDrawnWeaponType and GroundNormal, ShieldEquip, SubsTgHitHeight, the
+  Molduga's DirectionAngle, StickX, IsBattleMovement), material visibility, the LOD, battle info, elements, node-driven
+  bodies, weak points on the copy's bones, the look-at target.
+- **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
+  enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
+  LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10
+  (main+0x4e6a4c / main+0x2b244fc), let go otherwise. SKIP=m. **Repro (Bokoblin_Boss place):** with the hold and the
+  owner drive off (SKIP=mu) owners held or jumped in 18 to 84 % of their clip steps and copies in 42 to 84 %, 13
+  findings; with them on, owners 1 to 8 %, copies 0 to 2 % but two (11, 16 %, beside steady owners: the copy-side
+  class), 2 findings. Passes.
+- **Cause D** (R52): the game has no single safe "restart the AI" call; its scheduler's own stop then start
+  (main+0xafb858, main+0xa12ba4 on BSA+0x1a88) starts the verb's container afresh whatever the change flag says, and
+  replaces R43's same-verb force (kept as the mid-interrupt fallback). R52 also corrects R43: the calc's write of
+  BSA+0x24 clears only bit 3. Made at a take-over after a verb forced on the copy, with no interrupt under way.
+  **Repro (Lynel-handover, SKIP=j against on): inconclusive**: each run had one such take-over, and neither stood; the
+  one in-place stretch (B, 11.4 s, with it on) came 12.6 s after the last owner change, another case, not read. The
+  struck rule's margin (1.5 m, TOTK_COOP_EN_HAND_TIE_M): no tie offer in either run (every gap 1.8 m or more), but the
+  churn stays (7 and 4 hand-overs to a nearer player inside 60 s: the Lynel pushes the Links apart); a longer hold
+  after a take-over, not a margin, is what would end it [guess].
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

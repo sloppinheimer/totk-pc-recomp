@@ -278,7 +278,7 @@ static EnCell *map_touch(uint64_t actor) {
         // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
-        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
+        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
@@ -688,7 +688,7 @@ static void gone(En *e, const char *why) {
 // HAND_M of it and HAND_GAIN_M nearer to it than this game's: not in its first HAND_HOLD s with this game, not in the
 // middle of an interrupt action (S 4.6), and not again for 10 s when that game did not take it. A player who strikes
 // it gets it sooner: for 5 s after another player's hit the enemy is offered to that player's game when its Link is
-// nearer than this game's at all, or this game's is over HAND_FAR_M away, after 3 s with this game; so an enemy turns
+// nearer than this game's by HAND_STRUCK_GAIN_M, or this game's is over HAND_FAR_M away, after 3 s with this game; so an enemy turns
 // on the player who attacks it while its owner's player stands off. Never while a hit or a flinch is under way here:
 // the flinch is the game's native partial ragdoll (facts/enemies.md 8), not an interrupt action, and it plays only on
 // the actor of the game that applies the hit. Offered in the pass that applies the striker's hit, it played in the
@@ -700,6 +700,16 @@ static void gone(En *e, const char *why) {
 #define HAND_M 35.f
 #define HAND_GAIN_M 6.f
 #define HAND_HOLD 6
+// The struck rule's margin (the hand play's cause D: the distance hand-over makes many take-overs, each a set of
+// restores): the striker's Link must be nearer than this game's by this much. With "nearer at all" two Links striking
+// from the same distance passed the enemy back and forth: the Lynel play's offers "its Link is 2.0 m from it, this
+// game's 2.0 m", and the Hinox's five changes in 13 s at 4.0 m each [seen]. TOTK_COOP_EN_HAND_TIE_M overrides it.
+#define HAND_STRUCK_GAIN_M 1.5f
+static float hand_tie_m(void) {
+    static float v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_HAND_TIE_M"); v = e ? (float)atof(e) : HAND_STRUCK_GAIN_M; if (!(v >= 0)) v = HAND_STRUCK_GAIN_M; }
+    return v;
+}
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
 static void handover(En *e, uint64_t now) {
@@ -718,7 +728,7 @@ static void handover(En *e, uint64_t now) {
         if (struck ? hand_ids[i] == struck : d < best) best = d, to = hand_ids[i];
     }
     if (!to || !peer[to].ready || best >= (struck ? 80.f : HAND_M) || coop_sess_peer(to) != COOP_SESS_RUNS) return;   // (a blow from afar counts: an arrow)
-    if (struck ? !(best < dm || dm > HAND_FAR_M) : best + HAND_GAIN_M >= dm) return;
+    if (struck ? !(best + hand_tie_m() < dm || dm > HAND_FAR_M) : best + HAND_GAIN_M >= dm) return;
     uint8_t status = 0;
     uint64_t bsa = en_bsa(e->actor);
     if (bsa && coop_rd(bsa + 0x26a8, &status, 1) && (status == 1 || status == 2)) return;
