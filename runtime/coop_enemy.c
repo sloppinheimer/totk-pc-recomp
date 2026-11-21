@@ -669,6 +669,55 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     claim_send(0, e), decl_send(0, e);
 }
 
+// ---- An enemy's parts follow their enemy (the tester's Talus and Stalkoblin plays, 2026-11-20). A Talus's four arms and
+// its weak point, and a Stal enemy's head, are actors of their own with entries of their own, and each was handed over
+// by distance by itself: a Talus run by one game had its arms run by the other, and a Stalkoblin's head came off in the
+// game that ran the head while its body, run by the other, lifted it back on [seen: both plays' logs]. The arm is the
+// Talus's own Shooter's actor, made once and slept and woken again for each throw [read: research enemy/moves
+// Talus-arms.md], so a part belongs to its enemy for its whole life. Its enemy: a Talus arm's or weak point's the nearest
+// entry of a Talus (Enemy_Golem, not a Pebblit) within 40 m; a Stal head's the nearest of its body's name (the head's
+// without "_Head") within 25 m [guess: by name and place; no field naming the body is read]. Looked for once a second.
+// A part is then never offered by itself (handover, the "no longer runs it" offer), and the game that runs its enemy
+// claims it (own_pass), at most once a second and only when that enemy is 2 m nearer to it than any other it could be
+// (part_sure: two games that each took another of three Stal bodies of one name for the head's would claim it from each
+// other every second). TOTK_COOP_EN_PARTS=0 leaves parts to the distance rules as before.
+static int parts_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_PARTS"); on = !(v && *v == '0'); }
+    return on;
+}
+static int talus_body(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strncmp(n, "Enemy_Golem_Little", 18) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint"); }
+static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
+    if (!parts_on()) return -1;
+    if (e->part_ns && now - e->part_ns < SEC) {
+        int k = e->part_of - 1;
+        return k >= 0 && en_tab[k].used ? k : -1;
+    }
+    e->part_ns = now, e->part_of = 0, e->part_sure = 0;
+    const char *n = e->name;
+    char body[64] = "";
+    float near = 0;
+    if (!strncmp(n, "Enemy_Golem", 11) && (strstr(n, "_Arm_") || strstr(n, "WeakPoint"))) near = 40;
+    else if (strstr(n, "_Bone_") && strstr(n, "_Head")) {
+        const char *h = strstr(n, "_Head");
+        snprintf(body, sizeof body, "%.*s%s", (int)(h - n), n, h + 5);
+        near = 25;
+    }
+    if (!near) return -1;
+    int best = -1;
+    float bd = near * near, second = 1e30f;
+    for (int i = 0; i < EN_N; i++) {
+        En *b = &en_tab[i];
+        if (!b->used || b == e || b->life != EN_LIVE || !b->name[0] || (body[0] ? strcmp(b->name, body) : !talus_body(b->name))) continue;
+        float d = 0;
+        for (int k = 0; k < 3; k++) d += (b->pose[k] - e->pose[k]) * (b->pose[k] - e->pose[k]);
+        if (d < bd) second = bd < near * near ? bd : second, bd = d, best = i;
+        else if (d < second) second = d;
+    }
+    e->part_of = (int16_t)(best + 1);
+    e->part_sure = best >= 0 && (second >= 1e29f || sqrtf(second) - sqrtf(bd) >= 2.0f);
+    return best;
+}
 static void take(En *e, const char *why, uint64_t now) {
     if (!en_apply_owner(e->id, coop_ctr_me(), e->epoch + 1, why)) return;
     e->have_decl = 1, e->hold_until_ns = 0;
@@ -706,6 +755,7 @@ static void handover(En *e, uint64_t now) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HANDOVER"); on = !(v && *v == '0'); }
     int struck = e->hit_by_ns && now - e->hit_by_ns < 5 * SEC ? e->hit_by : 0;
+    if (en_part_of(e, now) >= 0) return;   // (a part goes with its enemy: "An enemy's parts follow their enemy")
     if (!on || !hand_have_me || !hand_n || now - e->owner_ns < (struck ? 3 : HAND_HOLD) * SEC || (!struck && now < e->no_offer_until_ns)) return;
     float dm = 0, best = 1e30f;
     int to = 0;
@@ -800,6 +850,10 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 }
                 continue;   // (withdrawn when this game runs it again; with nobody taking it in 2 s it rests: the net tick)
             }
+            if (en_part_of(e, now) >= 0) {   // (a part: never offered by itself; the game that runs its enemy claims it, below)
+                if (e->offered && !e->offer_all) e->offered = 0, e->offer_to = 0, en_log_own(e, "offer withdrawn", "a part goes with its enemy");
+                continue;
+            }
             if (r) {
                 e->notrun_ns = 0;
                 if (e->offered && !e->offer_all && !e->offer_to) e->offered = 0, en_log_own(e, "offer withdrawn", "this game runs it again");
@@ -832,6 +886,14 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 e->lift_sent_ns = now;
                 rt_log("coop: en: own: %s %016llx/%u epoch %u: a lifter of this game would lift it: player %d asked for it", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to);
             }
+        }
+        {   // (a part of an enemy this game runs: claimed for it, whatever runs the part: "An enemy's parts follow their enemy")
+            int pk = e->life == EN_LIVE && e->cell >= 0 ? en_part_of(e, now) : -1;
+            if (pk >= 0 && e->part_sure && en_tab[pk].owner == me && en_tab[pk].life == EN_LIVE) {
+                if (!e->part_take_ns || now - e->part_take_ns >= SEC) e->part_take_ns = now, take(e, "its enemy is this game's: a part goes with its enemy", now);
+                continue;
+            }
+            if (pk >= 0) continue;   // (its enemy is another game's: that game claims it, not this one by distance or offer)
         }
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)

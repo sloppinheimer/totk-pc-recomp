@@ -204,6 +204,50 @@ static void far_copy_test(Cpu *c) {
 // copy of another's (made here for a player, or handed over to this game). From the create queues (born) and, since
 // those never handed over an enemy in play (TOTK_COOP_TEST_BORN: only effects and prefab sets; a Keese in one game only,
 // A play session, 2026-11-07), from the scan of the live enemies too (spawn_scan).
+// A Talus arm's key: its Talus's identity in the enemy sync and the arm's name, the same in every game. Each game's Talus
+// makes its four arms once, slept and woken for each throw [read: research enemy/moves Talus-arms.md, sections 1, 2
+// and 5], and each was keyed where this game first saw it run: an arm the key let go of (keyed_prune, at its sleep)
+// came back under a new key at its next wake, the other games made a new arm for it by name, and each game came to
+// show four arms of its own and four of the other's (the tester's Talus play, 2026-11-20; and the ids of the Fort records
+// [seen]). Keyed by its Talus, this game's arm and every other game's arm of that Talus and name are one: a SPAWN of it
+// finds this game's own (spawn_make), and a key let go of is given back the same. Its Talus: the nearest live
+// Enemy_Golem body (not a Pebblit) within 40 m that the enemy sync knows [guess: by place; the update-dependency edge to
+// it comes only at the arm's first prepare, research Talus-arms.md section 4]. 0: not an arm, or no Talus known.
+static uint32_t part_key(uint64_t a, const char *nm) {
+    if (strncmp(nm, "Enemy_Golem", 11) || !strstr(nm, "_Arm_")) return 0;
+    float p[3];
+    if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) return 0;
+    int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b);   // coop_enemy.c
+    uint64_t best = 0, ha = 0;
+    uint32_t hb = 0;
+    float bd = 40;
+    for (int i = 0; i < coop_world_n_enemies; i++) {
+        uint64_t t = coop_world_enemies[i];
+        char tn[48];
+        float q[3], d;
+        int32_t st = 0;
+        coop_actor_name(t, tn, sizeof tn);
+        if (strncmp(tn, "Enemy_Golem", 11) || !strncmp(tn, "Enemy_Golem_Little", 18) || strstr(tn, "_Arm_") || strstr(tn, "WeakPoint")) continue;
+        if (!coop_rd(t + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(t + COOP_ACTOR_POS, q, 12) || (d = dist3(p, q)) > bd) continue;
+        uint64_t xa = 0;
+        uint32_t xb = 0;
+        if (!coop_enemy_key(t, &xa, &xb)) continue;
+        best = t, bd = d, ha = xa, hb = xb;
+    }
+    if (!best) return 0;
+    uint32_t h = 2166136261u ^ 0x41u;   // (FNV-1a of the Talus's identity and the arm's name)
+    for (int b = 0; b < 8; b++) h = (h ^ (uint8_t)(ha >> (8 * b))) * 16777619u;
+    for (int b = 0; b < 4; b++) h = (h ^ (uint8_t)(hb >> (8 * b))) * 16777619u;
+    for (const char *q = nm; *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    return h ? h : 1;
+}
+typedef struct { const char *name; uint32_t key; uint64_t found; } ArmFind;
+static void arm_find_fn(uint64_t a, const char *nm, uint32_t wkey, void *arg) {   // (coop_actors_all: this game's arm of that key)
+    ArmFind *f = arg;
+    (void)wkey;
+    if (f->found || strcmp(nm, f->name) || part_key(a, nm) != f->key || (keyed_of(a) && keyed_of(a) != f->key)) return;
+    f->found = a;
+}
 static int spawn_send(uint64_t a, const char *nm) {
     if (coop_actor_placed(a)) return 0;   // placed in the map: every game has it
     if (keyed_of(a)) return 0;         // known by a key already (sent, a copy, or taken over)
@@ -215,7 +259,12 @@ static int spawn_send(uint64_t a, const char *nm) {
     for (int k = 0; k < 32 && !ours; k++)
         if (made[k].state == 1 && !strcmp(made[k].name, nm) && dist3(made[k].pos, p) < 2) ours = 1, made[k].actor = a;
     if (ours) return 0;
-    SpawnPacket sp = {.key = coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
+    uint32_t pkey = part_key(a, nm);   // (a Talus arm: its Talus's and its name's, above)
+    // (an arm whose Talus the enemy sync does not know yet is not sent under a place key: the next scan that sees it run,
+    // or a SPAWN of it, keys it by its Talus)
+    if (!pkey && !strncmp(nm, "Enemy_Golem", 11) && strstr(nm, "_Arm_")) return 0;
+    SpawnPacket sp = {.key = pkey ? pkey : coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
+
     // This game's own actor where a copy made here for another game stands, of its key or its name within 3 m: that
     // game sent its own first, and this one is the same enemy made here by this game's own spawner. It takes the copy's
     // key and the copy goes; sent, both would carry the key (the enemy survey's Bone Moblin run: B made A's Evermean
@@ -228,6 +277,7 @@ static int spawn_send(uint64_t a, const char *nm) {
         if (!b || b == a || strcmp(made_held[k].name, nm) || keyed_of(b) != made_held[k].key || !coop_rd(b + COOP_ACTOR_STATE, &st, 4) ||
             st < 2 || st > 6)
             continue;
+        if (pkey && made_held[k].key != pkey) continue;   // (an arm takes only its own key's copy)
         if (made_held[k].key != sp.key && (!coop_rd(b + COOP_ACTOR_POS, q, 12) || dist3(q, p) > 3)) continue;
         uint32_t key = made_held[k].key;
         int from = made_held[k].from;
@@ -410,6 +460,33 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
         int32_t st = 0;
         if (made[k].key != key || !made[k].state) continue;
         if (made[k].state == 1 || (made[k].actor && coop_rd(made[k].actor + COOP_ACTOR_STATE, &st, 4) && st < 7)) return;   // (being made, or made and not going away)
+    }
+    // A Talus arm: this game's own arm of that Talus and name, wherever it stands and asleep or not (part_key, over every
+    // actor: a slept arm runs no calc and is in no live list), takes the key; none is made by name while a Talus of this
+    // game is within 40 m (its own arm is that one, made by its Talus, and is keyed when it next runs). For the enemy
+    // sync's re-make too: the arm's key names its Talus and its name exactly, and the re-make had made a second arm
+    // ("lives on in player 2's game and has no actor here: made again here", the tester's Talus play).
+    if (!strncmp(name, "Enemy_Golem", 11) && strstr(name, "_Arm_")) {
+        void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
+        ArmFind af = {name, key, 0};
+        coop_actors_all(arm_find_fn, &af);
+        if (af.found) {
+            keyed_set(af.found, key);
+            rt_log("coop: spawn sync: %s %08x %s: this game's own arm of that Talus takes its key", name, key, why);
+            return;
+        }
+        for (int i = 0; i < coop_world_n_enemies; i++) {
+            uint64_t t = coop_world_enemies[i];
+            char tn[48];
+            float q[3];
+            coop_actor_name(t, tn, sizeof tn);
+            if (strncmp(tn, "Enemy_Golem", 11) || !strncmp(tn, "Enemy_Golem_Little", 18) || strstr(tn, "_Arm_") || strstr(tn, "WeakPoint") ||
+                !coop_rd(t + COOP_ACTOR_POS, q, 12) || dist3(q, pos) > 40)
+                continue;
+            static int said;
+            if (said++ < 20) rt_log("coop: spawn sync: %s %08x %s: not made by name: this game's own %s here makes its own arms (keyed when one runs)", name, key, why, tn);
+            return;
+        }
     }
     // This game's own spawner made one of that name at that place (both games run the same spawners): that one
     // takes the key, no second is made.

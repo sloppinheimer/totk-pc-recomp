@@ -3570,6 +3570,29 @@ and when the climb handed it over both games' lines went "wet -> normal" within 
 copy needs its owner's wetness written, and what writes an element's wetness each step (the rain factor of the cells'
 step) is not read, so writing it could fight the game's own rain on the copy every frame. With the weather pinned the
 two games' rain agrees, which leaves the wetness of things the rain does not reach (water, a pot thrown).
+**But the pin's rain is wrong (the lead's fort play on 19480123, which has the pin, build\overnight\fort-play-1):** the
+guest's fade was the host's to the third decimal every second, 0>3 from 0.011 to 1.000, while its rain jumped to 1.72
+at fade 0.686 and 2.0 some 8 s later, the host's rising from 0.05 to 0.9 over 30 s [seen: both logs' probe lines];
+`weather-state` failed it (rain 1.67 against 0.05). [guess: the setter's bit 33, "instant", sent each second, sets the
+rain at its end.] Asked of a reader: how the rain ramps, and whether a pinned fade holds without bit 33.
+
+**An enemy's parts go with their enemy (the tester's Talus and Stalkoblin plays, 2026-11-20; the survey builder).**
+Read (research enemy/moves Talus-arms.md): a Talus's four arms are its own Shooter's actors, made once and slept and
+woken for each throw; the game makes no replacement arms. The "new arms" of the Talus play were the spawn sync's: an
+arm keyed where its game first saw it run was keyed again after its sleep under a new key, the other game made a new
+arm by name for that key, and the enemy sync's re-make made another ("lives on in player 2's game ... made again
+here"), so each game showed its own four and the other's four, the copies of game 1's at the Talus's spawn spot. And
+each arm, its weak point and a Stal head were handed over by distance by themselves: a Stalkoblin's head was run by
+game 1 while game 2 ran its body as the body lifted the head back on. **Fixed, not built or run:** a Talus arm's key is
+its Talus's identity and its name (`coop_spawn_sync.c part_key`), the same in every game, so each game's own arm is
+the one keyed, a SPAWN or a re-make of it finds this game's own (asleep or not), and none is made by name while a
+Talus of this game is within 40 m; and a part (a Talus's arm or weak point, a Stal head: `coop_enemy.c en_part_of`,
+its enemy found by name and place) is never offered by itself, and the game that runs its enemy claims it.
+`TOTK_COOP_EN_PARTS=0` turns the second off. check.py fails `parts-count`, `parts-double`, `part-stuck` and
+`part-owner` (both plays' records fail them). **Not done yet, asked of a reader:** what the copy's own body shows. A
+Talus's arm on its body is its own model's material and rigid bodies, set by Golem.OneshotPhysicsSetArmVisibility and
+the blackboard's HasRightArm/HasLeftArm, an AI node a copy does not run (the play's bare body against the body with
+arms); and how a Stal body shows its head, and how the rejoin attaches it.
 
 **Delegated (a sync states it):** `Player`, `Armor_`, `Accessory_`, the gear and fused materials of a Link (the
 stand-in's gear); `Enemy_` and what an enemy holds (the enemy sync); `Horse_` parts and horses (`coop_mount.c`);

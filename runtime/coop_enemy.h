@@ -148,6 +148,9 @@ typedef struct {
     uint64_t remake_ns;               // (made at run time, another game's, no actor here) when this game last asked the spawn sync to make it again
     uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
     uint64_t hit_by_ns; int hit_by;   // when another game's player last struck this game's enemy, and that player's id
+    uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
+    int16_t part_of;                  // that enemy's entry index + 1, 0 none (not a part, or its enemy not here)
+    uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it
     uint32_t decl_no, changes, hit_serial; int32_t pend_dmg; uint8_t send_burst;
     uint32_t death_word;              // (another game's) the death word its owner's DEATH stated, checked; 0 none
     // motion and animation (coop_enemy_copy.c)
