@@ -3477,8 +3477,9 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     Slot *cs;
     int ck;
     int coop_contraption_made(uint64_t a);   // (a part made here from another player's record is theirs, not this game's)
+    int coop_enemy_arrow_fruit(uint64_t a);   // (an enemy's arrow fruit is its enemy's in each game: coop_enemy_shot.c)
     if (coop_ent_is(a) || prop_skip(nm) || is_beam(nm) || !strncmp(nm, "Parasail", 8) || copy_of(a, &cs, &ck) || coop_is_resident(a) || old_item(a) ||
-        coop_contraption_made(a) || is_preview(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
+        coop_contraption_made(a) || is_preview(a) || coop_enemy_arrow_fruit(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
     if ((p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]) > 400) return;
     for (int i = 0; i < 32; i++) if (my_arrows[i].actor == a) return;
     int free = -1;
@@ -3572,7 +3573,8 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     // (never a Link's gear or a stand-in's, nor one of a name their gear has: a fused stick deleted in the other game
     // was told as destroyed, and the stand-in's held stick of that name broke here)
     float ap[3] = {0};
-    if (!a || strcmp(coop_actor_name(a, nm, sizeof nm), o->name) || coop_is_resident(a) || !strncmp(nm, "Parasail", 8) || fuse_on_held(a) ||
+    int coop_enemy_arrow_fruit(uint64_t a);
+    if (!a || strcmp(coop_actor_name(a, nm, sizeof nm), o->name) || coop_is_resident(a) || !strncmp(nm, "Parasail", 8) || fuse_on_held(a) || coop_enemy_arrow_fruit(a) ||
         !coop_rd(a + COOP_ACTOR_POS, ap, 12) || !near_sender(from, ap, 40.0f)) {
         rt_log("coop: player %d destroyed %s (key %08x): not here (or one not to destroy)", from, o->name, o->id & ~COOP_OBJ_KEYED);
         return;

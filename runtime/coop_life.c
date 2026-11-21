@@ -617,6 +617,7 @@ int coop_life_v3(Cpu *c, uint64_t off) {
     }
     if (off == 0x1bf8df4) {
         // (the Shooter's prepare asked by a copy's action: refused with -1, coop_enemy_act.c; the owner's comes by the shot replay)
+        { void en_eu_force(Cpu *c); en_eu_force(c); }   // (the copy's replay of an EU arrow prepare: its owner's index, coop_enemy_shot.c)
         if (tl_act_actor && en_act_refuse(c, off)) return 1;
         if (!in_follow_cannon) return 0;
         atomic_fetch_add(&shots_kept, 1);
