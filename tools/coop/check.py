@@ -2660,8 +2660,8 @@ def report_motion(i, who, r, names, fail):
               + '; the worst commands: ' + ', '.join(f'{c} p95 {v:.2f} m ({n})' for v, c, n in r.get('pose_cmds', [])))
         for n, p50, mx, k in r.get('pose_tail', []):
             print(f'        over {POSE_P95} m: {n} frames, p50 {p50:.2f} max {mx:.2f} m: {k}')
-        for n, t0, t1, mx, cs in r.get('pose_runs', []):
-            print(f'        the stretch {t0:.1f} to {t1:.1f}: {n} frames over {POSE_P95} m, max {mx:.2f} m, the copy playing {", ".join(cs)}')
+        for n, t0, t1, mx, played in r.get('pose_runs', []):
+            print(f'        the stretch {t0:.1f} to {t1:.1f}: {n} frames over {POSE_P95} m, max {mx:.2f} m, the copy playing {", ".join(played)}')
         if r['pose_p95'] > POSE_P95:
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): drawn pose p95 {r['pose_p95']:.2f} m over {POSE_P95} m")
     cu, ou = r.get('clip_uneven'), r.get('own_uneven')
