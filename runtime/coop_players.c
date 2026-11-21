@@ -257,6 +257,44 @@ static int32_t weather_now = -1;   // the weather at this PC's Link, read once a
 static int32_t weather_forced = -1;   // the host's weather this game was told to show (-1: the forecast's own)
 static double weather_forced_at = -1;   // the world second weather_forced last changed (a force or a let-go), -1 never
 static int weather_unsure = 1;         // weather_now is not to be sent: no read since this Link last jumped (weather_to_send)
+// ---- The weather's state (the tester's Talus play, 2026-11-20: the rocks gray in the guest's full rain, brown in the
+// host's sun). The host's world was still fading into rain, its forecast climate object [W+0x248] 0>2 at 0.625 with
+// no rain falling, while the guest showed full rain: it was forced to the host's type 2 with a fade (flag 0), and its
+// time of day set to the host's a moment later ended that fade at once, 0.002 to 1.000 and the rain 0 to 1 between
+// two probe lines, as facts/engine.md 11.2 has it [seen: the guest's log]. Sending the type alone, the guest can only
+// be forced to the end of a change. So each game reads where its weather stands, the forecast climate object's from
+// and to types (+0x2c, +0x30) and the fade (+0x34) [read: weather/W1 section 1; a forecast change fades [W+0x248]
+// alone, measured 2026-11-18] and the rainfall (W's virtual +0x1f0, 0x15) [read], sends them, and the guest is pinned
+// to the host's: main+0x21d08ac(s0 fade, x0 wm, x1 from, x2 type) writes the request's from (+0xce0), type (+0xcd8)
+// and fade (+0xcdc) and its bit 33 [read: its code], and a force with a from and a fade both 0 or more sets the
+// climate objects to them straight away (main+0x22f840, weather/W1 section 2.6) [read]. Pinned again each read (a
+// second), so a time-of-day set or the game's own fade cannot run the guest ahead. Let go with main+0x21d0954(wm),
+// which clears the type, the from and the fade, so no pin is left behind for a later force [read: its code]; that
+// release is instant (bit 33). The rainfall is not pinned: the game makes it from the climate objects [guess], and
+// the sync audit compares it.
+#define WX_PIN 0x21d08ac
+#define WX_UNPIN 0x21d0954
+static int8_t wx_from = -1, wx_to = -1;
+static float wx_fade = -1, wx_rain = -1;
+static int wx_have;
+static int wx_pinned;   // this game's weather is pinned to the host's state (WX_PIN), not only forced to its type
+static void weather_state_read(Cpu *c, uint64_t wm) {
+    uint64_t W = coop_rd_ptr(wm + 0xd0), vt = W ? coop_rd_ptr(W) : 0, o = W ? coop_rd_ptr(W + 0x248) : 0;
+    int32_t from = -1, to = -1;
+    float fade = -1, rain = -1;
+    wx_have = 0;
+    if (!vt || !o || !coop_rd(o + 0x2c, &from, 4) || !coop_rd(o + 0x30, &to, 4) || !coop_rd(o + 0x34, &fade, 4)) return;
+    uint64_t rfn = coop_rd_ptr(vt + 0x1f0);
+    if (rfn) {   // (a float result in s0; the vector register is put back, as weather_probe does)
+        __uint128_t v0 = c->v[0];
+        coop_guest_call(c, rfn, W, 0x15, 0, 0);
+        uint32_t bits = (uint32_t)c->v[0];
+        memcpy(&rain, &bits, 4);
+        c->v[0] = v0;
+    }
+    if (from < -1 || from > 100 || to < -1 || to > 100 || !(fade >= 0 && fade <= 1)) return;
+    wx_from = (int8_t)from, wx_to = (int8_t)to, wx_fade = fade, wx_rain = rain, wx_have = 1;
+}
 
 // (record, TOTK_COOP_DEBUG=1) What the weather is made of here, once a second from the first ready read, so the
 // cause of the guest's rain while it read 0 can be told (research weather/W1 section 5, what each value settles is in
@@ -365,6 +403,7 @@ static void read_weather(Cpu *c, uint64_t me) {
     int32_t w = ctx ? (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + WX_AT, ctx, 0, 0, 0) : -1;
     if (w != weather_now) rt_log("coop: weather here is now %d", w);
     weather_now = w;
+    weather_state_read(c, wx);   // (the weather's state, above)
     weather_unsure = t - jumped_at <= 30;   // (a read within 30 ticks of a jump may still give the place left: below)
     if (coop_debug()) weather_probe(c, wx, ctx, w);
 }
@@ -379,12 +418,43 @@ static void read_weather(Cpu *c, uint64_t me) {
 // near keeps what it was set to (coop_players_tick, the weather follow).
 static int32_t weather_to_send(void) { return weather_unsure ? -1 : weather_now; }
 
+static uint64_t guest_call6f(Cpu *c, uint64_t fn, float f0, float f1, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5);
+// The guest pinned to the host's weather state (above), once a second as the host's state comes: 1 pinned.
+static int pin_host_weather(Cpu *c, const NetState *h) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_WEATHER_PIN"); on = !(e && *e == '0'); }   // (0: the type alone, as before)
+    uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
+    if (!on || !wx || !h->wx_have || h->wx_to < 0 || h->wx_from < 0 || !(h->wx_fade >= 0 && h->wx_fade <= 1)) return 0;
+    static int8_t f0 = -9, t0 = -9;
+    static float d0 = -9;
+    static uint64_t last_ms;
+    uint64_t now_ms = plat_now_ns() / 1000000;
+    if (wx_pinned && h->wx_from == f0 && h->wx_to == t0 && fabsf(h->wx_fade - d0) < 0.001f && now_ms - last_ms < 1000) return 1;
+    guest_call6f(c, MOD_MAIN_BASE + WX_PIN, h->wx_fade, 0, wx, (uint64_t)(uint32_t)(int32_t)h->wx_from, (uint64_t)(uint32_t)(int32_t)h->wx_to, 0, 0, 0);
+    static int said;
+    if (said < 40 && (h->wx_to != t0 || h->wx_from != f0 || !wx_pinned || (h->wx_fade < 1 && fabsf(h->wx_fade - d0) >= 0.1f)))
+        said++, rt_log("coop: weather: pinned to the host's: %d>%d at %.3f (its rain %.2f; here %d>%d at %.3f, rain %.2f)", h->wx_from, h->wx_to,
+                       h->wx_fade, h->wx_rain, wx_from, wx_to, wx_fade, wx_rain);
+    if (!wx_pinned || weather_forced != h->wx_to) weather_forced_at = frame_step_world_us() / 1e6;   // (the sync audit's allowance)
+    f0 = h->wx_from, t0 = h->wx_to, d0 = h->wx_fade, last_ms = now_ms, wx_pinned = 1, weather_forced = h->wx_to;
+    return 1;
+}
 // Set again every 2 s while the weather here is not the host's: set once, it went back to this game's forecast (it
 // read 0, 3, 1, 0 and 2 while the host's stayed 7).
 static void follow_host_weather(Cpu *c, int32_t host) {   // host -1: no host (alone, or it left)
     uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
     static uint64_t last_ms;
     uint64_t now_ms = plat_now_ns() / 1000000;
+    if (wx && host < 0 && wx_pinned) {   // (a pin is let go of with the from and fade too: none left for a later force)
+        rt_log("coop: weather back to this game's forecast (the pin let go of, at once)");
+        coop_guest_call(c, MOD_MAIN_BASE + WX_UNPIN, wx, 0, 0, 0);
+        wx_pinned = 0, weather_forced = -1, weather_forced_at = frame_step_world_us() / 1e6;
+        return;
+    }
+    if (wx && host >= 0 && wx_pinned) {   // (pinned before, the host's state not sent now: the type alone from here)
+        coop_guest_call(c, MOD_MAIN_BASE + WX_UNPIN, wx, 0, 0, 0);
+        wx_pinned = 0, weather_forced = -1;
+    }
     int again = host >= 0 && host == weather_forced && weather_now >= 0 && weather_now != host && now_ms - last_ms > 2000;
     if (!wx || (host == weather_forced && !again)) return;
     last_ms = now_ms;
@@ -4749,6 +4819,9 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     // (what this game was told to show and since when: the audit judges a guest's weather only once a force has had
     // its fade, tools/coop/sync_audit.py)
     fprintf(f, ",\"wx_forced\":%d,\"wx_forced_at\":%.2f", weather_forced, weather_forced_at);
+    // (the weather's state here, as sent: the forecast climate object's from, to and fade, and the rainfall; whether this
+    // game is pinned to the host's: tools/coop/sync_audit.py "weather-state")
+    if (wx_have) fprintf(f, ",\"wx\":[%d,%d,%.3f,%.3f],\"wx_pinned\":%d", wx_from, wx_to, wx_fade, wx_rain, wx_pinned);
     fprintf(f, ",\"me\":{\"life\":%d,\"max\":%d,\"hands\":%u", coop_life_of(me), coop_life_max_of(me), (st->flags >> 8) & 7);
     audit_vec(f, "p", p);
     audit_gear(f, "gear", my_gear, COOP_GEAR_SLOTS);
@@ -5590,6 +5663,7 @@ void coop_players_tick(Cpu *c) {
         st.day_seconds = day_seconds();
         read_weather(c, me);
         st.weather = weather_to_send();
+        st.wx_have = (uint8_t)(wx_have && !weather_unsure), st.wx_from = wx_from, st.wx_to = wx_to, st.wx_fade = wx_fade, st.wx_rain = wx_rain;
         st.ride_owner = (uint8_t)ride_owner_now, st.ride_id = ride_id_now, memcpy(st.ride_off, ride_off_now, 12);
         const char *fw = cfg_get("TOTK_COOP_FAKEWEATHER");   // test: report this weather type instead
         if (fw && *fw) st.weather = atoi(fw);
@@ -5614,6 +5688,8 @@ void coop_players_tick(Cpu *c) {
     float host_time = -1;
     int32_t host_weather = -1;
     int have_host = 0, host_far = 0;
+    NetState host_st;   // (the host's latest state: its weather's from, to, fade and rain)
+    memset(&host_st, 0, sizeof host_st);
 
     // Remote players in, slots for new ones, let go of the ones that left.
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
@@ -5634,7 +5710,7 @@ void coop_players_tick(Cpu *c) {
         }
         if (s) s->leaving = 0;   // back before its Player came
         if (id < host_id && age < 2000000000ull) {
-            host_id = id, host_time = st.day_seconds, host_weather = st.weather, have_host = 1;
+            host_id = id, host_time = st.day_seconds, host_weather = st.weather, have_host = 1, host_st = st;
             // The weather is the place's: the host's only within 300 m of the host's Link. Followed from afar, a
             // Link warped away kept the cold of where the host stood and lost life to it.
             float mp[3];
@@ -5786,7 +5862,7 @@ void coop_players_tick(Cpu *c) {
     world_role = !coop_net_on() || !coop_net_id() ? 0 : have_host ? 2 : others ? 1 : 0;
     if (host_time >= 0) follow_host_time(c, host_time);
     else if (!have_host) own_time_back(c);
-    if (have_host && host_weather >= 0) follow_host_weather(c, host_weather);
+    if (have_host && host_weather >= 0 && !pin_host_weather(c, &host_st)) follow_host_weather(c, host_weather);
     // (let go when the host left, is far, or this game is the host; not for a moment the host's weather is unknown,
     // its load or a menu: let go then, this game went back to its forecast and changed again a few seconds later,
     // the sync audit, 2026-11-06)

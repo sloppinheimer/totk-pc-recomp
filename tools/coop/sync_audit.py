@@ -52,6 +52,14 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               host's weather, and shows it once that set has had its fade (WEATHER_FADE_S). Judged: a guest within
               300 m set to another weather than the host's, or showing another one a fade after it was set to the
               host's. An older record without the guest's "wx_forced" compares the two within 300 m
+  weather-state
+              the weather's state (the records' "wx": the forecast climate object's from and to types and its fade, and
+              the rainfall), the host's against a guest's within 300 m that is set to it: the from or the to type
+              differing, the fade more than WX_FADE_TOL apart, or the rain more than WX_RAIN_TOL, once WX_STATE_S has
+              passed since the guest was set (it is pinned to the host's state once a second, coop_players.c "The
+              weather's state"). In such records "weather" allows WX_STATE_S too, not the 20 s fade: the tester's Talus
+              play (2026-11-20) had the host fading into rain at 0.625 with none falling while the guest, set to type 2,
+              showed full rain, and both read "weather 2"
 Nothing is checked in the first 10 s after both games have an id (the Links are being made). A mismatch is counted
 when it holds in two snapshots in a row (one-off timing is not), except attack-effect-missing. Places allow for
 movement: 0.75 m plus a quarter second of the owner's speed. Prints each kind with its first time and example, then
@@ -221,6 +229,9 @@ def check_way(own, own_prev, view, view_prev, report):
 
 _clock = {'stood_until': -1.0, 'guest_stood_until': -1.0}
 _tod_guest_stood = []   # the snapshot times the time of day was not judged since the guest's own clock stood
+WX_STATE_S = 3.0    # s from a guest's set to its showing the host's state: pinned once a second, the records a second apart
+WX_FADE_TOL = 0.1   # the fade (0 to 1) of a guest pinned to the host's, a second's change of a 21 s fade apart from it
+WX_RAIN_TOL = 0.25  # the rainfall (0 to 2), not pinned: made by each game from its climate objects [guess]
 _wx_fading = []   # the snapshot times a guest showed another weather than the host's while its set to it still faded
 
 
@@ -253,10 +264,17 @@ def check_pair(a, a_prev, b, b_prev, report):
     if apart < 300 and host['weather'] >= 0 and 'wx_forced' in guest:
         # (the runtime's rule: within 300 m the guest is set to the host's weather, and its fade is let run)
         f, since = guest['wx_forced'], guest['world'] - guest.get('wx_forced_at', -1)
+        fade_s = WX_STATE_S if 'wx' in host and 'wx' in guest else WEATHER_FADE_S   # (pinned to the host's state: no fade to wait out)
+        if 'wx' in host and 'wx' in guest and f >= 0 and since >= WX_STATE_S:
+            (hf, ht, hd, hr), (gf, gt, gd, gr) = host['wx'], guest['wx']
+            if hf != gf or ht != gt or abs(hd - gd) > WX_FADE_TOL or (hr >= 0 and gr >= 0 and abs(hr - gr) > WX_RAIN_TOL):
+                report('weather-state', 'w', t, f"the host's weather {hf}>{ht} at {hd:.3f}, rain {hr:.2f}; the guest's {gf}>{gt} at "
+                       f"{gd:.3f}, rain {gr:.2f} ({'pinned' if guest.get('wx_pinned') else 'set to the type only'}, {since:.0f} s after its set, "
+                       f"{apart:.0f} m apart)")
         if f != host['weather']:
             report('weather', 'w', t, f"the host shows weather {host['weather']}, the guest is set to "
                    f"{'its own forecast' if f < 0 else f}, {apart:.0f} m apart")
-        elif guest['weather'] >= 0 and guest['weather'] != f and since >= WEATHER_FADE_S:
+        elif guest['weather'] >= 0 and guest['weather'] != f and since >= fade_s:
             report('weather', 'w', t, f"weather {host['weather']} on the host, {guest['weather']} on the guest {since:.0f} s "
                    f"after it was set to the host's, {apart:.0f} m apart")
         elif guest['weather'] >= 0 and guest['weather'] != f:
@@ -409,7 +427,8 @@ NOT_CHECKED = ('Not checked here: enemies and their blows (tools/coop/check.py);
                'out once shown; the animations and ride a Link sends against what its stand-in plays (recorded, not '
                'compared); an object\'s rotation; fire, wetness and the other element state (coop_elem.c); Zonai '
                'contraptions (the record\'s "ents", "loose" and "bonds" are not compared); a guest\'s weather in the '
-               f'{WEATHER_FADE_S:.0f} s after it is set to the host\'s, while it fades (counted above); sounds; what a '
+               f'{WEATHER_FADE_S:.0f} s after it is set to the host\'s, while it fades, in a record without the weather\'s '
+               'state (counted above); sounds; what a '
                'player sees on screen (the pictures are for that).')
 
 
@@ -469,7 +488,7 @@ def main():
     print(f'{pairs} paired snapshots ({len(A)} and {len(B)}), players {A[-1]["id"]} and {B[-1]["id"]}')
     failures = 0
     order = ['link', 'link-place', 'link-still', 'link-life', 'link-gear', 'link-hands', 'link-fuse', 'link-dye', 'object', 'object-place', 'stale', 'dup', 'dead',
-             'ghost', 'long-lived-effect', 'attack-effect-missing', 'loot-missing', 'time', 'weather']
+             'ghost', 'long-lived-effect', 'attack-effect-missing', 'loot-missing', 'time', 'weather', 'weather-state']
     for kind in order:
         if kind not in kinds:
             continue

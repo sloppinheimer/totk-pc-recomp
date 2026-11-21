@@ -3551,6 +3551,26 @@ it fails the Hinox play's logs and the survey's Keese, Zonau_Golem and others, a
 survey family with a kill, both games' "noted drop <n> ... is this game's object" lines and no loot-missing, and a
 Hinox kill (`survey.ps1 -Families Giant`) the same.
 
+**The weather's state, and a copy's wetness (the tester's Talus play, 2026-11-20; the survey builder).** The rocks
+were gray in the guest and brown in the host. Read from the logs (build\overnight\talus-play-2): the host's
+forecast climate object faded 0>2 at 0.625 with no rain yet, while the guest, forced to type 2 with a fade, had its
+fade ended at once by its own time-of-day set to the host's (0.002 to 1.000 and its rain 0 to 1 between two probe
+lines, the effect facts/engine.md 11.2 records), and both records read "weather 2". **Fixed, not built or run:** each
+game sends its forecast climate object's from, to and fade and its rainfall (NetState.wx_*), and the guest is pinned
+to the host's once a second by the game's own setter of a pinned fade, main+0x21d08ac (from, type, fade; read in its
+code), which the force branch applies straight away (weather/W1 2.6); let go with main+0x21d0954, at once. The audit
+records "wx" and `sync_audit.py` fails `weather-state` on a from, to, fade (0.1) or rain (0.25) difference held past
+3 s; such records allow "weather" 3 s too, not the 20 s fade. `TOTK_COOP_WEATHER_PIN=0` forces the type alone as
+before. Not read: whether the rain follows a pinned fade (the audit's rain compare shows it), and the other two
+climate objects ([W+0x240], [W+0x250]), which the force sets to the same values while the host's own stay as they
+are. **A copy's wetness is its own game's:** `coop_elem.c` states each element's wet bit but asks a copy for no change
+of it (`ask_of` has no wet case; the comment "wetness is stated but is no claim"), so a copy in its own game's rain
+gets wet there whatever its owner's is. In the play the Talus was wet in the guest's rain and dry in the host's sun,
+and when the climb handed it over both games' lines went "wet -> normal" within 131 ms. **Not converted yet:** the
+copy needs its owner's wetness written, and what writes an element's wetness each step (the rain factor of the cells'
+step) is not read, so writing it could fight the game's own rain on the copy every frame. With the weather pinned the
+two games' rain agrees, which leaves the wetness of things the rain does not reach (water, a pot thrown).
+
 **Delegated (a sync states it):** `Player`, `Armor_`, `Accessory_`, the gear and fused materials of a Link (the
 stand-in's gear); `Enemy_` and what an enemy holds (the enemy sync); `Horse_` parts and horses (`coop_mount.c`);
 arrows (`report_arrows`); a build's parts and followed devices (the contraption core; `coop_ent_hooks.c` skips a
