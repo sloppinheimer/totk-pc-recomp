@@ -4095,7 +4095,7 @@ enemy/gaps/R3-data q1_child_actors.tsv), by family:
 | Drake (Gleeok) | Head_Attention (holder) | by the relation |
 | Keese swarm | Keese_AllDays, Keese_Cadaver (holder) | by the relation, its children made by its AI announced by their relation key |
 | Wizzrobe | Chuchu, Keese summons (holder) | by the relation (made by the owner's AI, announced by their relation key, made by name in the other game); seen keyed in the census run of 2026-11-21 (holder slots Chuchu and Keese) |
-| Treant | the real Treant (its Dummy's holder Real) | **not by the relation**: the holder is the Dummy, no enemy entry, and the relation walks only enemies' holders. The Real is made by each game's own Dummy and paired by name and adoption; a Dummy made at run time (seen at the Treant place) is sent by key; at its death the Dummy is tombed for the other games (51180e59) |
+| Treant | the real Treant (its Dummy's holder Real) | by the relation since 72577d52: its Dummies are walked too, under the Dummy's placement hash or spawn-sync key; a copy made by name before the game's own Dummy woke its Real gives way to that Real (a doubled Evermean in game A before); at its death the Dummy is tombed for the other games (51180e59) |
 | CaveMaster, Zombie, LikeLike, Octarock, MiddleBoss, Dragon, dungeon bosses | bullets, tar, thorns, tornadoes (Shooter, some holder) | own-table reserves and holder children by the relation; no enemy's shootables come from the system pool (R65) |
 | Assassin, Kohga, LikeLike, Mogurudo, Octarock, Sandworm | holder slots with no named child (riding, KeepActor, EatActor, Keep_Weapon, TimerBomb) | by the relation when an enemy fills them |
 
@@ -4116,15 +4116,15 @@ dependency edge survives its sleep.
 shared, so only the keys and owners judged).** Keyed by the relation, seen: the Keese swarm's members (Keese_AllDay and
 Keese_Cadaver, holder slots), the Moth Gibdo's Enemy_Zombie_Bullet (Shooter reserve), the Wizzrobe's summoned Chuchu
 and Keese (holder slots), the fort Talus's arms. Not by the relation:
-- **The Evermean's Real** (above): paired by name; a fix would key it by its Dummy's identity (its placement hash, or
-  its spawn-sync key for one made at run time) and the slot Real, which needs the relation to walk spawn-synced Dummies'
-  holders too. Not built.
-- **The fort Talus's Enemy_Golem_Fort_WeakPoint**: made in each game and sent by name ("made here: sent to the
-  others"), not keyed by its fort (a played family; listed here as it is at most of the census places).
-- **A summoned Keese remade three times before one stood** (the Wizzrobe place): game A's own summon, keyed by its
-  relation, went; A remade it at its owner's place three times ("lives on ... made again here"), and it was missing
-  in A for 24 s, 6 m from A's Link. Why the first two remakes did not stand is not read (a 26 fps run).
-- Not seen in any run: a Like Like's EatActor child, an Aerocuda's carried barrel.
+- **The Evermean's Real** and **a Talus's weak point** (its WeakPointUser's actor, [comps+0x500]): keyed by their
+  relation since 72577d52 (both games the same keys at the Treant and Golem_Fort places; no key twice in a frame
+  record after the give-way).
+- **A summoned Keese remade three times before one stood** (the Wizzrobe place, a 26 fps run): not seen again in a
+  49 fps run of the same place, where the summons were keyed and none was remade.
+- **A Like Like's EatActor child and an Aerocuda's barrel** (survey.ps1 -Cases likelike-swallow; -Families Toby with
+  TOTK_COOP_TEST_VERB=50,80,15000,800,Enemy_Toby,0xd4, both 59.9 fps): the swallow played in both games
+  (EatAttackLoop, Resisted, DigestLoopWeapon) and the Aerocuda lifted (Catch_Rock); neither holds an enemy part (a
+  Link or its weapon; a world object the object mirror has), and neither run had a part or lift finding.
 The captain construct's fused device (an attachment): fused on the copy by the device's own call (TOTK_COOP_EN_ATTACH,
 on, 0a35e09e) and switched on and off as its owner's (TOTK_COOP_EN_DEVON, on, c881f6e1). The talus-throw run's 176 s of left arms "with no animation update" were checker noise: a thrown
 arm has no animation player (69fed086).
