@@ -136,6 +136,10 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     {   // (its element generators on, bit k the k-th; -1 none: coop_enemy_copy.c chg_of, check.py's element touches)
         int coop_enemy_chg_bits(uint64_t actor);
         fprintf(f, ",\"chg\":%d", coop_enemy_chg_bits(a));
+        uint32_t coop_enemy_cnd_bits(uint64_t actor);   // (its Condition slots' touch bits: coop_enemy_copy.c cnd_bits; check.py's element touches)
+        fprintf(f, ",\"cnd\":%u", coop_enemy_cnd_bits(a));
+        uint32_t coop_enemy_cnd_armed(uint64_t actor);   // (its slots its Condition update armed: cnd_armed)
+        fprintf(f, ",\"cna\":%u", coop_enemy_cnd_armed(a));
     }
     char cmd[EN_SLOT_N][40];
     float clk[EN_SLOT_N];

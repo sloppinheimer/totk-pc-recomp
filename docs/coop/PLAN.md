@@ -4452,6 +4452,27 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
+- **An element enemy's touch, from R68** (coop_enemy_copy.c "An element enemy's touch"; coop_check.c, check.py; built,
+  TOTK_COOP_EN_COND=1 on, off by default). The touch is an attack the enemy's own Condition update (main+0x269400, in the
+  model phase main+0x245030) arms on its "Condition" sensors while a slot's state bit for its element is on (slot+0x2c
+  bit 0 fire, 7 ice, 6 electric), and disarms when off [read: research enemy/gaps/R68-element-touch-gate.md]. A copy's
+  bits follow its own elements, its owner's follow the AI's switch bytes too. Now the owner states each slot's three
+  bits (EnState cdw), and the copy's slots hold them for the length of its model phase, then get their own back, so the
+  copy's slot update never meets them. The once-a-second actor record gains "cnd" (either role's own bits), and check.py
+  judges a copy's element touch by its owner's bit for that element in that second or the next to it, a FAIL when it
+  was off (unjudged without "cnd"). Why the touches log attack id 0: not answered by the read (R68 3.1; the end of frame
+  main+0x2765e0 zeroes a slot's id when no switched-on sensor of the AT group points to it, a [guess] for these).
+  - **Pass condition for its run** (written before it; the survey's Chuchu place, one pair alone, each game at 58 fps or
+    more, TOTK_COOP_EN_COND=1): in each copy's game, every element touch of a copy on that game's Link comes in a second
+    when its owner's Condition bit for that element was on (check.py's element line: 0 "while it was off"), and the
+    copy's touches start and stop with the owner's bit: none in a run of 2 s or more with the owner's bit off. Its
+    "cond" summary line shows copies' phases run with owner's bits, and check.py's arming line ("cna", the slots each
+    game's Condition update armed, slot+0x24 0x200) has a copy's seconds alike with its owner's except at edges (at most
+    1 s each). With TOTK_COOP_EN_TEST_COND_OFF=20,8 the owner states its first Chuchu's bits off for 8 s from its 20 s:
+    that copy's touches and arming stop from 0.2 s after the window opens to its end and come back after, while its
+    owner's arming goes on. No new effect, blow or hp finding on copies against the control (the copy's burning bit is
+    held through its whole model phase). NOT JUDGED when the "cond" line shows 0 slot words changed all run and the test
+    window never opened, or no copy touches a Link. The control is the same with the setting off.
 - **Runs of 2026-11-21 after the survey gate** (this branch at e4b4c2b4, one pair alone, 59 to 60 fps in every game):
   - **The drawn clip nodes: they remove nothing.** At the Bokoblin and Lynel places, the control (the default, measured
     only) against TOTK_COOP_EN_NODES=1, TOTK_COOP_EN_TEST_POSE=1: the Bokoblins' frames over 0.15 m at the same command
