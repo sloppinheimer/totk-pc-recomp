@@ -17,7 +17,7 @@
 #define EN_SLOT_N 6       // animation slots stated
 #define EN_PK_N 6         // random picks stated (coop_enemy_copy.c, "A random pick")
 typedef struct { uint16_t node; uint8_t slot, child, seq, pad; } EnPick;   // a random selector's pick: its node index in the slot's tree, the slot, the child, its game's pick count then
-#define EN_LK_N 6         // look bones stated
+#define EN_LK_N 12        // look bones stated (a Like Like's Doubt look turns nine: research R63)
 #define EN_BK_N 4         // bound actor-blackboard keys stated (coop_enemy_copy.c bk_keys)
 #define EN_AK_N 3         // node-written animation-blackboard floats stated (coop_enemy_copy.c ak_keys) (coop_enemy_pose.c, "An owner's looks")
 #define EN_CTRL_N 4       // blend controllers of a slot

@@ -4345,8 +4345,8 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
 | Aerocuda (Toby_Junior) | 1.76 and 2.76 m (190485cd, f9648b81, 227bfa82) | the hit bodies TgtArm, TgtTail, TgtArmWait added and removed by nodes; the perch's hide through the drawn bit; RollRate and IsLifting node-written AS keys |
 | Soldier construct (Zonau_Robot_Middle) | 0.08 to 0.39 m | its head and horn no-hit, set by TgtHead nodes |
 | Captain construct (Zonau_Golem_Junior) | 0.04 to 0.74 m (50fbeef8 0.6 to 2.3 m) | ZonauGolemForm (bound, 20 reads) and WeaponRangeRate (node-written); SpecialPartsControl messages to its fused device never reach a copy |
-| Fire Like Like (at the Keese place) | 2.99 to 5.00 m, standing in one command (892ac8f5) | being read (R63) |
-| Bokoblins at the Boss camp (seen there) | the copies whose owner is game B: 1.2 to 2.5 m in SpearSpinAttackWalkSecondRound (7c4ef971) | being read (R63) |
+| Fire Like Like (at the Keese place) | 2.99 to 5.00 m, standing in one command (892ac8f5); **fixed**: 0.025 and 0.035 m | its Doubt look turns nine bones in one solver (Spine_1 to Mouth, up to 179 degrees), each game aiming at its own point [read, seen: R63]; look_find dropped solvers of more than 8 bones and stated 6: now 16 and 12 (EN_LK_N) |
+| Bokoblins at the Boss camp (seen there) | the copies whose owner is game B: 1.2 to 2.5 m in SpearSpinAttackWalkSecondRound (7c4ef971) | one clip, no selector, not one yaw [read, seen: R63]: a phase (the copy 30 to 90 ms behind, from B's whole-world stops and the copy's hard clock writes; the recipe: state the active clip nodes' own times), and a pose the owner never shows (the hand swinging 75 degrees back where the owner's goes round), not read |
 
 - **Fixed, a blind spot of the check** (coop_enemy_pose.c is_skeleton): the skeleton test asked for 20 bones or more,
   and the probe saw none of a Keese's 19,000 frames a game; from 4 (the arrays' sizes and the shared pointer still
