@@ -1052,7 +1052,7 @@ def owner_changes(owner, names, fail, offers_to=({}, {})):
     return n
 
 
-POSE_LINE = re.compile(r'coop: en: pose: (\d+) ragdoll poses sent, (\d+) taken, (\d+) put on copies')
+POSE_LINE = re.compile(r'coop: en: pose: (\d+) ragdoll poses sent, (\d+) taken, (\d+) put on copies, (\d+) not put')
 POSE_BIG = re.compile(r"coop: en: pose: (\S+)'s skeleton of (\d+) bones is not sent")
 
 
@@ -1064,12 +1064,12 @@ def poses_judged(args, S, names, fail):
     other game's copy knelt in its Die clip, with no "en: pose:" line in either game (a pose did not fit its message).
     FAIL: a game ran an enemy in a ragdoll state for a second or more and sent no pose, or the other game listed that
     enemy as its copy in those seconds and put none. Returns the count."""
-    sent, put, big = [0, 0], [0, 0], [[], []]
+    sent, put, miss, big = [0, 0], [0, 0], [0, 0], [[], []]
     for g, d in enumerate(args):
         for l in log_lines(d):
             m = POSE_LINE.search(l)
             if m:
-                sent[g], put[g] = max(sent[g], int(m.group(1))), max(put[g], int(m.group(3)))
+                sent[g], put[g], miss[g] = max(sent[g], int(m.group(1))), max(put[g], int(m.group(3))), max(miss[g], int(m.group(4)))
             m = POSE_BIG.search(l)
             if m and (m.group(1), m.group(2)) not in big[g]:
                 big[g].append((m.group(1), m.group(2)))
@@ -1091,6 +1091,13 @@ def poses_judged(args, S, names, fail):
         print(f'  {"AB"[g]} ran enemies in a ragdoll state ({ids}): it sent {sent[g]} poses, {"AB"[1 - g]} put {put[1 - g]}')
         for nm, nb in big[g]:
             print(f'    {"AB"[g]}: {nm}\'s skeleton of {nb} bones was not sent')
+        # (the totals are the game's, every enemy's: one that sent nothing beside one that sent is told by its own line)
+        if big[g]:
+            n += 1
+            fail.append(f'{"AB"[g]} could not send the pose of {len(big[g])} enemies in a ragdoll (their skeletons too large)')
+        if miss[1 - g]:
+            n += 1
+            fail.append(f'{"AB"[1 - g]} could not put {miss[1 - g]} poses (another number of bones)')
         if not sent[g]:
             n += 1
             fail.append(f'{"AB"[g]} ran enemies in a ragdoll state and sent no pose of them')
@@ -1099,6 +1106,90 @@ def poses_judged(args, S, names, fail):
             fail.append(f'{"AB"[1 - g]} showed copies of enemies {"AB"[g]} ran in a ragdoll and put no pose on them')
     if not any(rag):
         print('  no enemy was run in a ragdoll state')
+    return n
+
+
+GEAR_LINE = re.compile(r'coop: en: gear: ([0-9a-f]{16}) \(copy\): RequestGear (\d+) \(its owner\'s (\d+)\), StickX (-?[\d.]+) \(its owner\'s (-?[\d.]+)\)')
+GEAR_STICK = 0.05   # StickX within this of its owner's (the blend's ranges overlap by about 0.1, research R45)
+
+
+def gear_judged(args, names, fail):
+    """A quadruped copy's walk (research enemy/gaps/R45): its Move_Normal picks the walk or the run by the animation
+    blackboard's RequestGear and its curve by StickX, which only its owner's AI writes; the copy's game writes its
+    owner's before each calc, and once a second logs what the copy's blackboard holds after it ("en: gear:"). Two
+    seconds running with another RequestGear, or StickX off by more than GEAR_STICK, is a FAIL (the tester's Hinox play on
+    0c71f55f, the copy sliding as it walked). Returns the count."""
+    n = 0
+    print('Quadruped gear and turn (a copy\'s RequestGear and StickX after its calc, against its owner\'s):')
+    seen = False
+    for g, d in enumerate(args):
+        run, worst = defaultdict(int), defaultdict(int)
+        lines = 0
+        for l in log_lines(d):
+            m = GEAR_LINE.search(l)
+            if not m:
+                continue
+            lines += 1
+            k = m.group(1)
+            off = m.group(2) != m.group(3) or abs(float(m.group(4)) - float(m.group(5))) > GEAR_STICK
+            run[k] = run[k] + 1 if off else 0
+            worst[k] = max(worst[k], run[k])
+        for k in sorted(worst):
+            seen = True
+            bad = worst[k] >= 2
+            n += bad
+            print(f'  {"off " if bad else ""}{names.get("p" + k, "?")} {k} in {"AB"[g]}: at most {worst[k]} seconds running off its owner\'s')
+            if bad:
+                fail.append(f'{names.get("p" + k, "?")} {k} in {"AB"[g]}: the copy\'s RequestGear or StickX off its owner\'s {worst[k]} seconds running')
+    if not seen:
+        print('  no quadruped copy logged its gear')
+    return n
+
+
+ARROW_OWN = re.compile(r"coop: en: shot: arrow: (\S+) ([0-9a-f]{16}) \(run here\) prepares ([0-9a-f]{8})/(-?\d+) with (\S+) ready \(EU\+0x4600 bit 33 (-?\d)\)")
+ARROW_COPY = re.compile(r"coop: en: shot: arrow: the copy (\S+) ([0-9a-f]{16}) prepares ([0-9a-f]{8})/(-?\d+): woken (\S+) \((\S+) ready here\)")
+
+
+def arrows_judged(args, names, fail):
+    """An enemy arrow's attachment (research enemy/gaps/R46): the owner's prepare that had a fruit ready (and bit 33
+    clear) gives its arrow that fruit; its copy's replayed prepare of the same record must give its arrow the same.
+    Paired by enemy and record in order (each game's log; the copy's comes about 70 ms later), stamped by the "coop:
+    clock:" lines. FAIL: an owner arrow with an attachment whose copy's was another or none, within 2 s; an owner arrow
+    no copy line answers is listed (that game may not have shown it). Returns the count."""
+    own, cop = [], []
+    for g, d in enumerate(args):
+        t = None
+        for l in log_lines(d):
+            m = CLOCK_LINE.search(l)
+            if m:
+                t = float(m.group(1))
+                continue
+            if t is None:
+                continue
+            m = ARROW_OWN.search(l)
+            if m and m.group(5) != '-' and m.group(6) != '1':
+                own.append((t, g, m.group(2), m.group(3), m.group(4), m.group(5), m.group(1)))
+                continue
+            m = ARROW_COPY.search(l)
+            if m:
+                cop.append((t, g, m.group(2), m.group(3), m.group(4), m.group(5)))
+    n, unanswered = 0, 0
+    used = set()
+    bad = defaultdict(int)
+    for t, g, k, key, idx, att, nm in own:
+        j = next((j for j, c in enumerate(cop) if j not in used and c[1] != g and c[2] == k and c[3] == key and c[4] == idx and -0.5 <= c[0] - t <= 2.0), None)
+        if j is None:
+            unanswered += 1
+            continue
+        used.add(j)
+        if cop[j][5] != att:
+            bad[(nm, k, att, cop[j][5])] += 1
+    print(f'Enemy arrows\' attachments (the owner\'s fruit against its copy\'s): {len(own)} owner arrows with one, {unanswered} with no copy line within 2 s')
+    for (nm, k, att, ca), c in sorted(bad.items()):
+        n += c
+        print(f'  {nm} {k}: {c} arrows with {att} in its owner\'s game, {ca} on the copy')
+    if n:
+        fail.append(f'{n} enemy arrows carried their owner\'s attachment there and another or none on the copy')
     return n
 
 
@@ -1614,6 +1705,8 @@ def main():
     clip_idle(args, (SA, SB), stood, names, fail)
     owner_changes(owner, names, fail, [offers_to_of(log_lines(d)) for d in args])
     poses_judged(args, (SA, SB), names, fail)
+    gear_judged(args, names, fail)
+    arrows_judged(args, names, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')

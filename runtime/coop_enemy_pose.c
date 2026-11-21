@@ -250,7 +250,7 @@ typedef struct {
     uint32_t out_seq;
     uint16_t out_len;
     uint8_t out[POSE_MAX];
-    int out_new;
+    int out_new, said_big;
     uint8_t in[2][POSE_MAX];        // the copy's side: the two newest poses and when each came
     uint64_t in_ns[2];
     uint32_t in_seq;
@@ -297,12 +297,12 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
         int len = coop_enemy_bones_pack(actor, s->out, sizeof s->out);
         if (len) s->out_id = en_tab[ei].id, s->out_seq++, s->out_len = (uint16_t)len, s->out_new = 1;
         if (len) pose_say("sent", actor, s->out_seq, m);
-        else {
-            static _Atomic int said;
+        else if (!s->said_big) {   // (once per enemy and ragdoll slot: check.py fails on this line)
             uint64_t sk = enemy_skeleton(actor);
             uint16_t n = 0;
             if (sk) coop_rd(sk + 0x48, &n, 2);
-            if (atomic_fetch_add(&said, 1) < 10) rt_log("coop: en: pose: %s's skeleton of %u bones is not sent (at most %d bones a pose)", en_tab[ei].name, (unsigned)n, PUP_BONES);
+            s->said_big = 1;
+            rt_log("coop: en: pose: %s's skeleton of %u bones is not sent (at most %d bones a pose)", en_tab[ei].name, (unsigned)n, PUP_BONES);
         }
     }
     plat_mutex_unlock(&pose_lk);

@@ -3717,7 +3717,8 @@ copied].**
   N ragdoll poses sent ... put" lines in a Hinox or Lynel fight and the copy lying as its owner lies.
 - **check.py** (poses_judged): a game that ran an enemy in a ragdoll state (its seconds' line "rag" above 0, role "o")
   and sent no pose is a FAIL, and so is the other game when it listed that enemy as its copy then and put none. The
-  per-second compare reads the copy's own ragdoll state, which a copy never enters, so the dead path passed. Judged
+  per-second compare reads the copy's own ragdoll state, which a copy never enters, so the dead path passed. Any
+  "skeleton ... not sent" line (now once per enemy) and any pose not put are FAILs too, as the counts are every enemy's. Judged
   again, both Hinox plays and the Lynel play FAIL on it; the kept survey records keep their verdicts (their big
   families had no ragdoll, their Bokoblins sent and put).
 
@@ -3730,13 +3731,14 @@ copied].**
   units a second for 8.6, 15.3 and 25.3 s). Judged again, it also finds the stall in kept survey records that passed:
   the third survey's Lynel (B, 6.9 and 13.6 s, 10 s after a take-over), its Treant (9.7 s, 0.3 s after one), the sixth's
   Zombie_Junior (46.8 s, 11 s after one) and the eighth's Bokoblin place (a Junior 2.0 s, a Moriblin 12.7 s) [seen;
-  each not read further: they are the take-over stall's test cases].
+  whether each is the same stall is not read].
 - *No animation update* (clip_idle): an "en: clip:" second with "AS_update runs 0" for an enemy within 40 m of a Link
   listed by its game, whose calc was entered 30 times or more that second, outside that game's stands (its audit's
   menu seconds, or between "this Link is paused" and "runs") is a FAIL. The game that runs an enemy now logs the line
   too, "(run here)", with its calc entries, body type, level speed and brain verb (coop_enemy_copy.c, the owner's part
   of the copy pass). In the Lynel play every 0-run second was a copy in its own game's pause, so none counts; the
-  owner's lines were not logged then.
+  owner's lines were not logged then, so the owner's side of this check has not met a record yet (an owner parked by
+  the 0xc4 masks near a Link, or in a death ragdoll, may be its first FAIL to read).
 - *Owner churn* (owner_changes): the changes a hand-over to one nearer player made (its old owner's "offered to player
   N" in the 3 s before) are counted per enemy; more than 3 inside any 60 s is a FAIL, and all changes are listed by
   family. The pauses the survey scripts hand enemies over by design and are not counted. The Lynel play: 14 changes, 7
@@ -3768,8 +3770,9 @@ research enemy/gaps/R43-lynel-takeover-stall.md, the play's records].
   each that stood came after a verb forced on that game's copy since its scheduler last ran a record of its own, and
   each without one went on at once; epoch 10's stand ended when an arrow's stun changed the verb [seen, R43 3]. Who
   clears bit 2 on a copy is not read.
-- **Fixed** (coop_enemy_copy.c, the take-over in en_copy_precalc): the owner's verb is asked with force there even when
-  the brain already holds it (main+0xad9844), which sets the change flag (research R10 1c), so the new owner's first
+- **Fixed** (coop_enemy_copy.c, the take-over in en_copy_precalc): after a verb was asked with force of this game's copy
+  since this game last ran the enemy (EnCell verb_forced, set by brain_hold's copy hold), the owner's verb is asked with
+  force at the take-over even when the brain already holds it (main+0xad9844), which sets the change flag (research R10 1c), so the new owner's first
   tick starts that verb's sequences afresh. Only for a graph that started (brain_hold's check). Logged: "brain: X taken
   over: verb V (its owner's V), BSA+0x24 a -> b, +0x26a8 s; the scheduler's running record R of verb v, its status
   r"; the owner's per-second "en: clip: ... (run here)" line gives BSA+0x24 and the record's verb and status too.
@@ -3813,6 +3816,52 @@ seen: the Hinox play's second records].
   build); syntax-checked, not built or run. [guess: that the test's calls have no side effects beyond the query and the
   index; R44 did not open main+0x1cd0b14.] The test: the tester's shots at the eye of a Hinox the other game runs: both
   games take the same life for each arrow, the add's line finding the point, a guarded eye saying "masked" in both.
+
+
+**A Hinox's copy slid as it walked** [read: research enemy/gaps/R45-move-blend-input.md; seen: the Hinox play's second
+records].
+- Seen: from 22511.0 to 22512.1 both games played Move_Normal (6917315e), the copy's clock 2.5 frames behind, both moving
+  4.3 to 5.2 m/s; the copy's legs did not match its ground speed.
+- Read (R45): Move_Normal is no blend on a speed. Its root node (Enemy_Giant.root.asb node 65) picks by the animation
+  blackboard's int RequestGear (1 the walk, 2 the run) and, inside, blends its curve clips by the float StickX (-1 to
+  1). StickX is the quadruped component's curve rate (Q = [comps+0x3e0], Q+0xe4), written only by the AI nodes
+  ExecuteQuadrupedUpdateASInput*, and the gear fields Q+0x20..+0x2c and +0x30 only by ExecuteQuadrupedRequestGear; a copy
+  runs no AI, so it kept what its own AI last wrote. The Lynel's graphs have the same keys; Bokoblins and Moriblins
+  do not.
+- **Fixed** (coop_enemy_copy.c gear_of, gear_write): the game that runs a Hinox or a Lynel states its RequestGear and
+  StickX (the blackboard's getters by name, vt+0x168 and vt+0x170) and the five gear fields (EnState gq, g30, rgear,
+  stx); the copy's game writes them before each calc of the copy, every frame (the int and float setters by name, vt+0x30
+  and vt+0xa8, and Q+0xe4 and the gear fields plainly), so a copy taken over also starts from its owner's gear.
+  TOTK_COOP_EN_TEST_SKIP=o: not written. [guess: what natively writes RequestGear for a Hinox; that the setters are
+  safe on a copy each frame; what Move_Normal shows for another gear]
+- **check.py** (gear_judged): once a second the copy's game logs what its copy's blackboard holds after its calc
+  against its owner's ("en: gear: ..."); two seconds running with another RequestGear, or StickX more than 0.05 off,
+  is a FAIL. No kept record has the line, so none is judged by it yet.
+
+**An enemy's shock arrows were plain on its copy** [read: research enemy/gaps/R46-enemy-arrow-element.md; seen: the
+Talus play's logs].
+- Seen (R46): the reverse of the first report: whichever game ran the Bokoblin_Guard_Middle cdd92863e86f0854 had its
+  fruits burst, shock fields appear and its own Link shocked; the copy's game had none. At the tester's mark (game 1
+  running it, epoch 8) game 1's picture shows the nocked arrow glowing, game 2's copy nothing. Every flight in both logs
+  is NormalArrow 669e0164.
+- Read: the element is a second actor, an ElectricalFruit from the Guard's placement key EquipmentUser_Attachment_Arrow
+  (hash 0xd43f7fbf), held ready in the equipment user's link EU+0x15c0 (main+0xc48d68 asks for it; no random roll). The
+  EU's arrow prepare main+0x1b75888 runs the Shooter's prepare (main+0x1bf8df4, which answers the record index) and,
+  only when that took, wakes the held fruit (main+0x9d5414) and asks for the next; EU+0x4600 bit 33 (set by the owner's
+  utility graph, OneShotInvalidateArrowAttachment; cleared by main+0xe24bc4) drops it instead. The fruit fuses itself to
+  the arrow in its own attachment update (main+0x473ac0, main+0x4fd1bc). The copy's shot replay calls the bare prepare
+  main+0x1bf9af8 (coop_enemy_shot.c en_shot_precalc), so its arrow is never given a fruit.
+- **Written: the statement and the check.** The owner logs, at each arrow prepare, the fruit its EU holds ready and bit
+  33 ("en: shot: arrow: X (run here) prepares K/I with N ready (EU+0x4600 bit 33 b)"), the copy at each replayed
+  prepare what its EU holds ready and that none is woken. check.py (arrows_judged) pairs them by enemy and record
+  within 2 s and FAILs an owner arrow with an attachment whose copy's was none or another: it fails today by design.
+- **Not done: the copy's wake.** R46 5 prefers running main+0x1b75888 whole on the copy with the owner's record index
+  written into its block's +0x14 under a mod flag (main+0x1bf8df4, already hooked in coop_life.c, then prepares that
+  exact index through main+0x1bf92cc), over making the wake's calls by hand, whose block is partly unread. Open before
+  writing it: who puts the arrow into the fruit's component (C+0x2f0); whether the EU's per-frame update main+0x1b6e898,
+  which also calls main+0x1b75888, would prepare arrows of its own on a copy; when main+0xe24bc4 clears bit 33; and the
+  object mirror's destroy watch, which tells the other game of each fruit's burst and could delete the copy's next
+  reserved fruit once copies carry them (coop_players.c destroy_watch should skip an enemy's held attachment).
 
 ## Open risks
 

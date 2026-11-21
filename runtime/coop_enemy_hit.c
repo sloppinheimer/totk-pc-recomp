@@ -582,13 +582,13 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     memcpy(v, e + 0x40, 12), reframe(pose, me7, v, 1), memcpy(w + 0x40, v, 12);   // the hit's place, in this enemy's frame
     memcpy(v, e + 0x4c, 12), reframe(pose, me7, v, 0), memcpy(w + 0x4c, v, 12);   // its direction
     char wpl[200] = "";
-    if (wp >= 0) wp_place(c, dc, a, w, wp, wo, wd, wlen, wpl, sizeof wpl);   // (on the weak point the copy's game found, on this enemy's own bone)
     memset(w + 0x18, 0, 8), memset(w + 0x28, 0, 8);    // the contact copies' first words (zero: none)
     memcpy(w + 0x90, e + 0x90, 4);
     memcpy(w + 0x96, e + 0x96, 0x1a);                  // +0x96..+0xaf
     memcpy(w + 0xbc, e + 0xbc, 0xe8);
     memcpy(w + 0x1b0, e + 0x1b0, 0x10);                // the attribute bits, the attack hash
     memcpy(w + 0x3c, e + 0x3c, 4);                     // its priority
+    if (wp >= 0) wp_place(c, dc, a, w, wp, wo, wd, wlen, wpl, sizeof wpl);   // (on the weak point the copy's game found, on this enemy's own bone; after the attribute bits, which its test reads)
     uint32_t id = 0x40000000u | (serial & 0x3fffffffu);
     memcpy(w + 0x38, &id, 4);
     w[0x0b] = 0;                                       // the guard class: a hit

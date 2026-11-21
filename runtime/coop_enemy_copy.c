@@ -439,6 +439,66 @@ static uint8_t mv_of(uint64_t actor, const char *name) {
     uint8_t v = !strcmp(f, "Hanging") ? 1 : !strcmp(f, "Creeping") ? 2 : !strcmp(f, "HangingUpsideDown") ? 3 : 0;
     return (uint8_t)(0x80 | v);
 }
+// ---- A quadruped's gear and turn (the tester's Hinox play on 0c71f55f: "right window, walking", the copy slid) -------
+// Read by a research reader (research enemy/gaps/R45-move-blend-input.md) [read unless marked]: a Hinox's (and a Lynel's)
+// Move_Normal is no blend on a speed. Its root node picks by the animation blackboard's int RequestGear (1 the walk, 2
+// the run) and, inside, blends its left, straight and right curve clips by the float StickX (-1 to 1). StickX is the
+// quadruped component's curve rate (Q = [comps+0x3e0], Q+0xe4), written to the blackboard only by the AI nodes
+// ExecuteQuadrupedUpdateASInput*; the gear fields Q+0x20 (type), +0x24 (gear), +0x28, +0x2c (the request; 6 and 5
+// none) and the float +0x30 are filled by ExecuteQuadrupedRequestGear. A copy runs no AI, so both kept the values its
+// own AI last wrote, and its clip (the same command, the same clock) played another stride than its owner's. So the
+// game that runs a quadruped states its RequestGear and StickX (blackboard getters by name, vt+0x168 an int, vt+0x170 a
+// float) and the five gear fields; the copy's game writes them before each calc of the copy, every frame (its own
+// component writes after its update): RequestGear by the int setter by name (vt+0x30, as mv_write), StickX by the float
+// setter by name (vt+0xa8, the value in s0; facts/enemies.md 5.4) and into Q+0xe4, the gear fields plainly, so a copy
+// taken over also starts from its owner's gear. Only for the Hinox and Lynel families, whose graphs have the keys
+// (Bokoblins and Moriblins do not). [guess: the native writer of RequestGear for a Hinox is not read; that the setters
+// are safe on a copy each frame; what Move_Normal shows for another gear (node 66)]
+static int gear_family(const char *name) { return !strncmp(name, "Enemy_Giant", 11) || !strncmp(name, "Enemy_Lynel", 11); }
+static uint64_t anim_bb(uint64_t actor) {
+    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);
+    return g ? coop_rd_ptr(g + 0x40) : 0;
+}
+// (the owner, phase 0)
+static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
+    s->gon = 0;
+    uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0), b = anim_bb(actor);
+    if (!gear_family(name) || !q || !b) return;
+    uint64_t vt = coop_rd_ptr(b), get_i = vt ? coop_rd_ptr(vt + 0x168) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0;
+    if (!get_i || !get_f) return;
+    static __thread const char *nm;
+    nm = "RequestGear";
+    uint32_t rg = (uint32_t)coop_guest_call(c, get_i, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+    nm = "StickX";
+    __uint128_t v0 = c->v[0];
+    coop_guest_call(c, get_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+    uint32_t bits = (uint32_t)c->v[0];
+    c->v[0] = v0;
+    float sx;
+    memcpy(&sx, &bits, 4);
+    if (!coop_rd(q + 0x20, s->gq, 4) || !coop_rd(q + 0x30, &s->g30, 4) || !isfinite(sx) || !isfinite(s->g30)) return;
+    s->rgear = (uint8_t)(rg < 0xff ? rg : 0xff), s->stx = sx > 1.f ? 1.f : sx < -1.f ? -1.f : sx, s->gon = 1;
+}
+// (the copy, before its calc: every frame)
+static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!m->show_gon || en_test_skip('o')) return;
+    uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0), b = anim_bb(actor);
+    if (!q || !b) return;
+    uint64_t vt = coop_rd_ptr(b), set_i = vt ? coop_rd_ptr(vt + 0x30) : 0, set_f = vt ? coop_rd_ptr(vt + 0xa8) : 0;
+    if (!set_i || !set_f) return;
+    static __thread const char *nm;
+    nm = "RequestGear";
+    coop_guest_call(c, set_i, b, (uint64_t)(uintptr_t)&nm, m->show_rgear, 0);
+    nm = "StickX";
+    __uint128_t v0 = c->v[0];
+    uint32_t bits;
+    memcpy(&bits, &m->show_stx, 4);
+    c->v[0] = bits;
+    coop_guest_call(c, set_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+    c->v[0] = v0;
+    memcpy((void *)(uintptr_t)(q + 0xe4), &m->show_stx, 4);
+    memcpy((void *)(uintptr_t)(q + 0x20), m->show_gq, 4), memcpy((void *)(uintptr_t)(q + 0x30), &m->show_g30, 4);
+}
 static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
     uint8_t want = m->show_mv;
     if (!(want & 0x80) || m->mv_done == want) return;
@@ -671,6 +731,7 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
         tl_brain_mine = 0;
         memcpy((void *)(uintptr_t)(bsa + 0x5c), &zero, 4);
         asked = 1;
+        if (!strcmp(when, "a copy")) m->verb_forced = 1;   // (asked of a copy, whose scheduler is turned away: the take-over asks again)
     }
     if (filled || asked) {
         char an[48] = "", tn[48] = "";
@@ -1805,14 +1866,17 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint8_t st6a8 = 0, rv = 0, rs = 0;
             if (bsa) coop_rd(bsa + 0x24, &f24a, 4), coop_rd(bsa + 0x58, &vb, 4), coop_rd(bsa + 0x26a8, &st6a8, 1), coop_rd(sched + 0xc26, &rs, 1);
             if (rec) coop_rd(rec + 0x11a, &rv, 1);
-            tl_brain_same = !en_test_skip('j');
+            // (only after a verb forced on the copy since this game last ran it, as R43's take-overs that stood: the
+            // others went on at once, and their running record is this game's own)
+            int forced = m->verb_forced;
+            tl_brain_same = forced && !en_test_skip('j');
             brain_hold(c, actor, m, "taken over");
-            tl_brain_same = 0;
+            tl_brain_same = 0, m->verb_forced = 0;
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
             static _Atomic int said_t;
             if (atomic_fetch_add(&said_t, 1) < 60)
-                rt_log("coop: en: brain: %llx taken over: verb %u (its owner's %u), BSA+0x24 %08x -> %08x, +0x26a8 %u; the scheduler's running record %llx of verb %u, its status %u",
-                       (unsigned long long)actor, vb, m->show_verb, f24a, f24b, st6a8, (unsigned long long)rec, rv, rs);
+                rt_log("coop: en: brain: %llx taken over: verb %u (its owner's %u)%s, BSA+0x24 %08x -> %08x, +0x26a8 %u; the scheduler's running record %llx of verb %u, its status %u",
+                       (unsigned long long)actor, vb, m->show_verb, forced ? ", a verb forced on the copy since: asked again" : "", f24a, f24b, st6a8, (unsigned long long)rec, rv, rs);
             tl_grace_bsa = brain_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
         }
         {   // It is drawn again, with what it holds: the game that takes an enemy over when its owner left or paused may get
@@ -1878,6 +1942,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
+        gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
         coop_mount_precalc(c, actor, m);
         for (int k = 0; k < EN_EQ_N; k++) {
@@ -2377,6 +2442,11 @@ void en_copy_phase0(Cpu *c) {
             { uint8_t wx = frame - m->wx_frame < 10 ? m->wx_type : 0; if (wx != s->wx) e->send_burst = 3; s->wx = wx; }   // (the magic weather its graph asks for: coop_enemy_fx.c)
             if (!((frame + (uint32_t)i) & 7)) attn_owner(e);
             {   // its AI memory (B.2)
+                {   // (a Hinox's or a Lynel's gear and turn: gear_of; a change of gear sends at once)
+                    uint8_t g0 = s->gon, r0 = s->rgear;
+                    gear_of(c, e->actor, e->name, s);
+                    if (s->gon != g0 || s->rgear != r0) e->send_burst = 3;
+                }
                 uint8_t mv = mv_of(e->actor, e->name);   // (a Horriblin's way of moving: mv_of)
                 if (mv != s->mv) e->send_burst = 3;
                 s->mv = mv;
@@ -2549,7 +2619,7 @@ void en_copy_phase0(Cpu *c) {
         // The owner's enemy began a flinch (a partial ragdoll, by its own player's blow or anything else): the copy's is
         // asked of its own ragdoll component, unless this game's player just struck it and it flinched here already.
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];
@@ -2685,6 +2755,13 @@ void en_copy_phase0(Cpu *c) {
                    atomic_exchange(&m->n_soft, 0), atomic_exchange(&m->n_off, 0));
             e->st_used = e->st_held = e->st_stood = e->st_paced = 0, e->st_gap_ms = e->st_pass_ms = 0;
             m->own_have = 0;   // (the owner's line counts afresh when this game runs it again)
+            if (m->show_gon && coop_debug()) {   // (a quadruped's gear and turn as the copy's blackboard holds them after its calc, against its owner's: check.py "gear")
+                static EnState gs;
+                gear_of(c, e->actor, e->name, &gs);
+                if (gs.gon)
+                    rt_log("coop: en: gear: %016llx (copy): RequestGear %u (its owner's %u), StickX %.3f (its owner's %.3f), gear %u/%u (its owner's %u/%u)",
+                           (unsigned long long)e->id.a, gs.rgear, m->show_rgear, gs.stx, m->show_stx, gs.gq[0], gs.gq[1], m->show_gq[0], m->show_gq[1]);
+            }
             if (coop_debug()) {   // (record, research R32 5.4: which gate held a copy's AS_update this second)
                 uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;
                 uint64_t c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, lod = comps ? coop_rd_ptr(comps + 0xb0) : 0, gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));

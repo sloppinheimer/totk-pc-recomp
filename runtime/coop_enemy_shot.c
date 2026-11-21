@@ -248,6 +248,38 @@ void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip) {
 
 // ---- The owner: a prepare or a shoot of an enemy this game runs is made, then captured ---------------------------------
 // From en_copy_hook, at the function's entry. 1: the function was run here.
+// ---- An arrow's attachment (the tester's Talus play on 0c71f55f: a Bokoblin_Guard_Middle's arrows glowed electric in
+// the game that ran it and were plain in the other; research enemy/gaps/R46-enemy-arrow-element.md) [read there] --------
+// The arrow is always NormalArrow; the element is a second actor, an ElectricalFruit from the enemy's placement key
+// EquipmentUser_Attachment_Arrow, held ready in the equipment user's link EU+0x15c0 (EU = [comps+0x230]; main+0xc48d68
+// asks for it). The EU's arrow prepare main+0x1b75888 runs the Shooter's prepare and, only when that took, wakes the
+// held fruit (main+0x9d5414) and asks for the next one; EU+0x4600 bit 33 (set by the owner's utility graph,
+// OneShotInvalidateArrowAttachment) drops it instead. The fruit fuses itself to the arrow in its own attachment update.
+// No random roll. A copy's shot replay calls the bare prepare main+0x1bf9af8, so its arrow is never given its fruit.
+// Stated here so far (the record and check.py; the copy's wake is NOT done, see PLAN.md): the owner logs, at each
+// prepare it makes, the fruit its EU holds ready and bit 33 (the fruit main+0x1b75888 then wakes), and the copy, at each
+// prepare it replays, what its own EU holds ready and that none is woken. check.py pairs them.
+static const char *eu_ready(uint64_t actor, char *nm, int n, int *b33) {
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x15c0 + 8) : 0, a = 0, w = 0;
+    uint32_t id = ~0u, rid = 0;
+    *b33 = eu && coop_rd(eu + 0x4600, &w, 8) ? (int)(w >> 33 & 1) : -1;
+    if (ref && coop_rd(eu + 0x15c0 + 0x10, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
+    if (!a) return "-";
+    return coop_actor_name(a, nm, n);
+}
+static void arrow_say(uint64_t actor, EnCell *m, uint32_t key, int32_t idx, int copy) {
+    char nm[48];
+    int b33 = -1;
+    const char *att = eu_ready(actor, nm, sizeof nm, &b33);
+    int16_t ei = atomic_load(&m->en);
+    if (ei < 0 || !strcmp(att, "-")) { if (!copy) return; }
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) >= 400) return;
+    if (!copy)
+        rt_log("coop: en: shot: arrow: %s %016llx (run here) prepares %08x/%d with %s ready (EU+0x4600 bit 33 %d)", ei >= 0 ? en_tab[ei].name : "?", ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, key, (int)idx, att, b33);
+    else
+        rt_log("coop: en: shot: arrow: the copy %s %016llx prepares %08x/%d: woken none (%s ready here)", ei >= 0 ? en_tab[ei].name : "?", ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, key, (int)idx, att);
+}
 int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     static __thread int deep;
     if (deep || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
@@ -284,6 +316,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     if (!h) return 1;
     if (!(off == FN_SHOOT || (c->x[0] & 1)) || !rec_where(s, r, &h->key, &h->idx)) { atomic_store(&h->state, 0); return 1; }   // (a prepare the game refused is not stated)
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = via, h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns();
+    if (h->kind == 1 && !via) arrow_say(actor, m, h->key, h->idx, 0);   // (the fruit main+0x1b75888 wakes after this prepare)
     memcpy(h->va, va, 12), memcpy(h->vb, vb, 12);
     h->cell = -1;
     atomic_fetch_add(&n_cap, 1);
@@ -511,6 +544,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     continue;
                 }
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+                if (h->kind == 1 && !h->via) arrow_say(actor, m, h->key, h->idx, 1);
                 if (h->kind == 2) watch_add(r, h->key, 1);
                 atomic_fetch_add(&n_done, 1);
             } else atomic_fetch_add(&n_miss, 1);
