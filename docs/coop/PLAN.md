@@ -4439,6 +4439,17 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   passes the written bound (0.5 m) at 59 fps; P0 drew no 7c4ef971 among its worst commands, so whether the pace or the
   free GPU did it is not told apart. R63 1b stays: Middle pe2dc375's copy 2.57 m p95 over 138 frames, its cause unread
   (the per-node probe).
+  - **The copies' FAIL was the checker's** (78f22e73): the held-or-jumped steps came in bursts at the same seconds for
+    every copy of one game, that game's own two inventory pauses, where its world stands and only the hard writes move a
+    copy's clock (one jump of 2 to 2.5 units after 3 or 4 frames standing); the new same-window share took them, as
+    motion() does not. Rejudged, the copies stand at 0 to 0.7 % (P0 0 to 1.3 %) and no copy FAILs: no copy-side gate
+    thins them [seen: their AS update ran on every calc entry, none in the reduced body or through the pause mask].
+  - **1b, what it is not** (read from these records, no run): not a ragdoll or a blow of the copy's own player (rag 0
+    in both games, no blow of B's on pe2dc375 in 62062 to 62067), not the weapon's class (pe2dc375 holds a Lsword_108,
+    R63's other 1b copy p3fa7962 a one-handed Sword_109, as do the clean 1a copies), not the pace (it was off in R63's
+    record) and not a GPU stop (59 fps here). The copy's command and clock match its owner's at its lag. What bends the
+    hand stays unread: the records keep slot 0's clock and three bones only, so R63's probe (slot 0's active nodes' own
+    times and weights, the spine's local rotations, both games) is the next step, and it needs a run at the Boss camp.
 - **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
   enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
   LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10
