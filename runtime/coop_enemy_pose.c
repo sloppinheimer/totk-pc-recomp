@@ -435,6 +435,38 @@ static void bm_apply(Cpu *c, uint64_t actor, EnCell *m) {
     static _Atomic int said;
     if (n > 1 && atomic_fetch_add(&said, 1) < 10) rt_log("coop: en: unit: the copy %llx's bone modifier holds %u requests: the first applied, the others not", (unsigned long long)actor, n);
 }
+// ---- A bone a request moves (the Molduga, cause A; research enemy/moves Molduga.md round 4). The bone modifier's
+// requests are written into the physics side's pose [M+0x10], and the game's own route to the model is its pose binder
+// X = [[CS+0x158]+0x150]: pull the animation's pose into it (main+0x47b1c0), apply the requests, push it back into the
+// model's bone records (main+0x289620), all inside the calc's full body, which a copy's reduced body never reaches; the
+// model phase's main+0x24cc30 then makes the finals from the model's records [read]. So applying the request on the copy
+// (bm_apply) changed only the physics pose, and the copy drew its clip's pose 8 m high. What is drawn is the record, so
+// the owner's own record of the bone the request moves (the request's bone index, rec+0x2c of M's first record) is
+// stated as its model phase left it, and the copy's game writes it over its copy's record of that bone after its model
+// phase and pushes the model, as a ragdoll's pose is put (coop_enemy_bones_put). The owner's ~70 ms old, as the
+// copy's root is. Floats 8 to 23 of the 0x60-byte record (its rotation columns and translation, as the put writes them).
+int en_bone_req_read(uint64_t actor, float out[16]) {   // the bone index, -1 none
+    uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+    uint32_t n = 0;
+    if (!M || !coop_rd(M + 0x58, &n, 4) || !n) return -1;
+    uint64_t node = coop_rd_ptr(M + 0x50), rec = node ? coop_rd_ptr(node + 0x10) : 0;
+    int16_t bone = -1;
+    uint64_t sk = enemy_skeleton(actor), recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
+    uint16_t nb = 0;
+    if (!rec || !coop_rd(rec + 0x2c, &bone, 2) || bone < 0 || !recs || !coop_rd(sk + 0x48, &nb, 2) || bone >= nb) return -1;
+    if (!coop_rd(recs + (uint64_t)bone * 0x60 + 8 * 4, out, 16 * 4)) return -1;
+    return bone;
+}
+static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
+    int16_t bone = m->show_brn;
+    uint64_t sk = enemy_skeleton(actor), recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(actor);
+    uint16_t nb = 0;
+    if (bone < 0 || !recs || !model || !coop_rd(sk + 0x48, &nb, 2) || bone >= nb) return;
+    for (int k = 0; k < 16; k++) if (!isfinite(m->show_brv[k])) return;
+    memcpy((void *)(uintptr_t)(recs + (uint64_t)bone * 0x60 + 8 * 4), m->show_brv, 16 * 4);
+    ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    atomic_fetch_add_explicit(&m->bm_applied, 1, memory_order_relaxed);
+}
 // The actor's model phase (main+0x245030, x0 the actor): for a copy with a fresh pose the phase runs, then the pose
 // goes over what it made. 1: the phase was run here.
 int en_pose_phase(Cpu *c, uint64_t addr) {
@@ -461,6 +493,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         deep = 0;
         uint64_t r0 = c->x[0];
         bm_apply(c, actor, m);
+        bone_req_put(c, actor, m);   // (its owner's record of the bone the request moves: above)
         c->x[0] = r0;
         return 1;
     }

@@ -84,6 +84,10 @@ $specials = @(
       note = 'a Like Like made between the two Links'' spots at the Aerocuda place (flat ground both stood on in every run) [guess: the ground between them], each Link put 1.5 m in front of it before each swing; the swallow is any Eat command past EatSearch, EatAttackStart and EatAttackFail [guess: its names]'}
     # (the parts repro, 2026-11-20: a Talus throws its arms and repairs them; the cause-B fix passes when check.py has no
     # parts-count, parts-double, part-stuck, part-owner or parts-shown finding and both games play the throw and the repair)
+    # (the weather repro, 2026-11-20: the host's weather fades to rain from 45 s; the guest pinned to it passes when
+    # sync_audit.py has no weather-state or weather finding, its rain within 0.25 of the host's at every second)
+    @{s = 'weather-change'; of = 'Bokoblin'; extraA = 'TOTK_COOP_TEST_WEATHER=45,2'; logproof = 'weather: pinned to the host.s: \d+>2 at 0\.[0-9]';
+      note = 'the host (game A) asks for rain (type 2) with a fade at 45 s by the game''s own request (TOTK_COOP_TEST_WEATHER); the guest is pinned to its fade and shown its rainfall'}
     @{s = 'talus-throw'; of = 'Golem'; extra = 'TOTK_COOP_TEST_VERB=40,110,9000,1500,Enemy_Golem,0x8a'; proof = 'Throw_R|Throw_L|RepairArm';
       note = 'verb RangedAttack 0x8a every 9 s (its arm throw, research enemy/moves Talus.md), the Links put 9 m off: the verb is never answered, and the Talus throws by itself at range (153 throw and repair commands with the Links 15 m off, none at the family''s 4 m; at 15 m both Links fell 165 m off the place); the throw plays Throw_R or Throw_L and the regrow RepairArm_R or RepairArm_L'; reach = '9'}
     @{s = 'molduga-bomb'; of = 'Sandworm'; extraA = 'TOTK_COOP_TEST_SPAWN=SpObj_TimerBomb_A_01+SpObj_TimerBomb_A_01+SpObj_TimerBomb_A_01@50';

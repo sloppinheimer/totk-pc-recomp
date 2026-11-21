@@ -430,6 +430,28 @@ static int32_t weather_to_send(void) { return weather_unsure ? -1 : weather_now;
 
 static uint64_t guest_call6f(Cpu *c, uint64_t fn, float f0, float f1, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5);
 // The guest pinned to the host's weather state (above), once a second as the host's state comes: 1 pinned.
+// Test (TOTK_COOP_TEST_WEATHER=<world s>,<type>): at that world second the host, a game with no host above it, forces
+// its own weather to that type with a fade (WX_FORCE, flag 0: the game's own request, as the flowchart node makes it),
+// so a scripted run has a weather change for the guest's pin to follow and the sync audit's weather-state to judge.
+static void weather_test(Cpu *c, int have_host) {
+    static int done;
+    static double at = -1;
+    static int type = -1;
+    if (done) return;
+    if (at < 0) {
+        const char *v = cfg_get("TOTK_COOP_TEST_WEATHER");
+        if (!v || !*v) { done = 1; return; }
+        at = atof(v);
+        const char *cm = strchr(v, ',');
+        type = cm ? atoi(cm + 1) : 2;
+    }
+    if (have_host || frame_step_world_us() / 1e6 < at) return;
+    uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
+    if (!wx || !(coop_guest_call(c, MOD_MAIN_BASE + WX_READY, wx, 0, 0, 0) & 1)) return;
+    done = 1;
+    coop_guest_call(c, MOD_MAIN_BASE + WX_FORCE, wx, (uint64_t)(uint32_t)type, 0, 0);
+    rt_log("coop: test: weather: this game (the host) asks for weather %d with a fade at world %.1f s", type, frame_step_world_us() / 1e6);
+}
 static int pin_host_weather(Cpu *c, const NetState *h) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_WEATHER_PIN"); on = !(e && *e == '0'); }   // (0: the type alone, as before)
@@ -5892,6 +5914,7 @@ void coop_players_tick(Cpu *c) {
     world_role = !coop_net_on() || !coop_net_id() ? 0 : have_host ? 2 : others ? 1 : 0;
     if (host_time >= 0) follow_host_time(c, host_time);
     else if (!have_host) own_time_back(c);
+    weather_test(c, have_host);   // (test: the host's weather changed at a set second)
     if (have_host && host_weather >= 0 && !pin_host_weather(c, &host_st)) follow_host_weather(c, host_weather);
     // (let go when the host left, is far, or this game is the host; not for a moment the host's weather is unknown,
     // its load or a menu: let go then, this game went back to its forecast and changed again a few seconds later,

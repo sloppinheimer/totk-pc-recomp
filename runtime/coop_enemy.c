@@ -278,7 +278,7 @@ static EnCell *map_touch(uint64_t actor) {
         // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
-        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
+        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
@@ -850,6 +850,20 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (e->cell >= 0 && atomic_load(&en_map[e->cell].state) == EM_HELD && now >= e->hold_until_ns) atomic_store(&en_map[e->cell].state, EM_OWNED);
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
             if (e->life == EN_DYING && e->cell < 0) { en_dead(e, "its actor is gone"); continue; }
+            {   // A holder or reserve child's death ends in sleep, not in its going: a Talus's thrown arm asks its own death
+                // and its death table puts it back to sleep for its next throw (research enemy/moves Talus-arms.md 5), so
+                // its actor never went and DEATH_END never came, and each copy of it waited at its death's third phase,
+                // awake, its calc entered every frame and no clip updated (the survey's talus-throw run: 136 seconds of
+                // "no animation update", all of them arms' copies). Asleep after its death, its death is over.
+                int32_t ast = 0;
+                int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
+                uint64_t xa = 0;
+                uint32_t xb = 0;
+                if (e->life == EN_DYING && e->actor && coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) && ast == 6 && coop_enemy_rel_parent(e->actor, &xa, &xb)) {
+                    en_dead(e, "its actor sleeps: a reserve child back in its reserve");
+                    continue;
+                }
+            }
             if (e->life != EN_LIVE) continue;
             if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
                 // sits on, whose rider is in the menu: coop_mount.c). Not held for a ragdoll: one does not move on
