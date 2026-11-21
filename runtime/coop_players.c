@@ -3123,6 +3123,13 @@ static int fix_report(const float me_p[3], CoopObj *out, int max) {
 // made keyframed, as a copy's main body is made static (main+0xae4300, the game's own motion-type call), which a
 // constraint does not move and which follows the hold's velocities exactly; its own type comes back once it is not
 // held (the enemy this game's again, or no longer stated). TOTK_COOP_EN_BOARD_KF=0 leaves the body's type alone.
+// Any type but keyframed is made keyframed, a static body too, and a hold that finds its body not keyframed makes it so
+// again whatever this game did before: in the survey gate's fort Talus record (batch 3, main d4018200) each game that
+// became a copy again after a change of owner held its boards off its owner's place by 1.2 m (A, 17 s) and 0.7 to 3.6
+// m (B, 5 and 7 s), with no "held keyframed" line, where its first copy spells had made them keyframed and held them
+// within centimetres: the hold drove a body whose Fixed constraint pulled it back [seen: the records; read: this file,
+// where only a dynamic body was made keyframed and only once per hold entry, and the release cleared the entry silently
+// when the body was no longer keyframed]. The body's type is in the once-a-second board line.
 static int board_kf_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOARD_KF"); on = !(v && *v == '0'); }
@@ -3133,11 +3140,14 @@ static void fix_held_release(Cpu *c) {
     for (int k = 0; k < FIX_N * 2; k++) {
         if (!fix_held[k].kf || prop_tick - fix_held[k].last <= 2) continue;
         char nm[48];
-        if (fix_board_ok(fix_held[k].board, fix_held[k].name) && coop_enemy_body_type(fix_held[k].body) == 1) {
+        int ok = fix_board_ok(fix_held[k].board, fix_held[k].name), ty = ok ? coop_enemy_body_type(fix_held[k].body) : -1;
+        static int said;
+        if (ok && ty == 1) {
             coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, fix_held[k].body, (uint64_t)(fix_held[k].kf - 1), 0, 0);
-            static int said;
-            if (said++ < 12) rt_log("coop: fixed: %s %llx not held: its body's type %d again", coop_actor_name(fix_held[k].board, nm, sizeof nm), (unsigned long long)fix_held[k].board, fix_held[k].kf - 1);
-        }
+            if (said++ < 24) rt_log("coop: fixed: %s %llx not held: its body's type %d again", coop_actor_name(fix_held[k].board, nm, sizeof nm), (unsigned long long)fix_held[k].board, fix_held[k].kf - 1);
+        } else if (said++ < 24)   // (its type changed by something else meanwhile, or the board gone: left as it is)
+            rt_log("coop: fixed: %s %llx not held: its body's type was %d already (%s), left", ok ? coop_actor_name(fix_held[k].board, nm, sizeof nm) : "a board", (unsigned long long)fix_held[k].board, ty,
+                   ok ? "not keyframed" : "no longer a board here");
         fix_held[k].kf = 0;
     }
 }
@@ -3185,10 +3195,15 @@ static void fix_receive(Cpu *c) {
                 // against where its owner's stands there; check.py boards_judged)
                 uint64_t sec = plat_now_ns() / 1000000000ull;
                 if (deck == 1 && fixes[f].said_s[side] != sec) {
+                    int coop_enemy_body_type(uint64_t body);
                     float cp[3], cr[9];
                     fixes[f].said_s[side] = sec;
                     local_in(pn, rn, b, cp, cr);
-                    rt_log("coop: fixed: board: %08x side %d (copy) at %.3f %.3f %.3f in its deck frame, its owner's %.3f %.3f %.3f", fold, side, cp[0], cp[1], cp[2], o->pos[0], o->pos[1], o->pos[2]);
+                    uint64_t ph0 = coop_rd_ptr(coop_rd_ptr(b + 0x228) + 0x50), ct0 = ph0 ? coop_rd_ptr(ph0 + 0x20) : 0, bd0 = ct0 ? coop_rd_ptr(ct0 + 0x150) : 0;
+                    int hk = -1;
+                    for (int k = 0; k < FIX_N * 2 && hk < 0; k++) if (fix_held[k].board == b) hk = k;
+                    rt_log("coop: fixed: board: %08x side %d (copy) at %.3f %.3f %.3f in its deck frame, its owner's %.3f %.3f %.3f; its body's type %d, %s", fold, side, cp[0], cp[1], cp[2], o->pos[0], o->pos[1], o->pos[2],
+                           coop_enemy_body_type(bd0), hk >= 0 && fix_held[hk].kf ? "made keyframed here" : "not made keyframed here");
                 }
             }
             set_driven(b);
@@ -3201,15 +3216,16 @@ static void fix_receive(Cpu *c) {
             if (h < 0) h = free;
             if (fix_held[h].board != b) fix_held[h].kf = 0;
             fix_held[h].board = b, fix_held[h].id = o->id, fix_held[h].from = slots[i].net_id, fix_held[h].last = prop_tick;
-            if (deck == 1 && board_kf_on() && !fix_held[h].kf) {   // (keyframed while held: above)
+            if (deck == 1 && board_kf_on()) {   // (keyframed while held: above; again whenever its body is found not keyframed)
                 int coop_enemy_body_type(uint64_t body);
                 uint64_t ph = coop_rd_ptr(coop_rd_ptr(b + 0x228) + 0x50), ct = ph ? coop_rd_ptr(ph + 0x20) : 0, bd = ct ? coop_rd_ptr(ct + 0x150) : 0;
                 int ty = coop_enemy_body_type(bd);
-                if (ty == 2) {
+                if (ty == 0 || ty == 2) {
                     coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, bd, 1, 0, 0);
-                    fix_held[h].body = bd, fix_held[h].kf = ty + 1;
+                    if (!fix_held[h].kf || fix_held[h].body != bd) fix_held[h].kf = ty + 1;   // (its own type, put back once it is not held: the first one found)
+                    fix_held[h].body = bd;
                     static int said;
-                    if (said++ < 12) rt_log("coop: fixed: %s %08x side %d held keyframed (its body's type was %d)", o->name, fold, side, ty);
+                    if (said++ < 24) rt_log("coop: fixed: %s %08x side %d held keyframed (its body's type was %d)", o->name, fold, side, ty);
                 }
             }
             snprintf(fix_held[h].name, sizeof fix_held[h].name, "%s", o->name);

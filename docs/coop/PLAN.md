@@ -4452,6 +4452,25 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
+- **The survey gate's batch 3, read** (build/gate/b3 in the survey's worktree, main d4018200; no run):
+  - **Fort Talus boards** (coop_players.c fix_receive, fix_held_release): every stretch of a board off its owner's place
+    began when a game became a copy again after a change of owner (A: 1.2 m for 17 s from its epoch 5, after its stand
+    offer; B: 0.7 m for 3 s from epoch 4, 3.6 m at epoch 6), while its first copy spells (epochs 1 to 3) held both
+    boards within centimetres, each with "held keyframed (its body's type was 2)". The later spells logged no keyframe:
+    only a dynamic body was made keyframed, once per hold entry, and the release cleared that entry silently when it
+    found the body no longer keyframed, so a body that something else had turned back was held by velocity against its
+    Fixed constraint [seen: the records; read: the code; what turned it back is not read]. Now any type but keyframed
+    is made keyframed whenever a hold finds it so (its first type put back when not held), the release says when it
+    finds the type changed, and the board line gives the body's type. 7d2c2624's run passed with no change of owner
+    after the first. Not run.
+  - **Fort Talus arm** (Enemy_Golem_Lower_Arm_L, error 1.32 m): game A made the arm again at its owner's place 56 m
+    from A's actor ("lives on in player 2's game and has no actor here") 4 s before the fort's take-over took it as a
+    part; for those 4 s it stood 1.32 m off. That is the parts relation's making-again (survey-builder's), handed there.
+  - **Talus effects** (check.py, effects by key): all 14 AttackHit_Left starts in each game had the other game's within
+    14 to 35 ms, every copy's "as its owner's graph did"; the two counted extra were at B's stand (2167.66 and 2167.69),
+    where the owner's was left out unjudged and its copy's then counted as made alone. check.py now counts a copy's
+    start as extra only if no unmatched owner start of that key lies in the window (one owner start excuses one copy
+    start): rejudged, 0 of 14 and 0 of 8.
 - **Cause A, the copy's own clip sampling: the drawn clip nodes** (coop_enemy_copy.c, "The drawn clip nodes"; research
   enemy/gaps/R53 1 and 4 B, R63 1; written 2026-11-21, not built or run). Read from the survey gate's batch 1 on main
   d4018200 (Bokoblin, Bokoblin_Bone, Bokoblin_Boss, Moriblin, Moriblin_Bone; every kind FAILed the drawn pose):

@@ -2409,6 +2409,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     by_kind[e['w']][0] += 1
                     pool = [x for x in E[o] if x['w'] == e['w'] and x['a'] == i]
                     if take(pool, e['t'], lambda x: x['key'] == e['key']):
+                        e['found'] = 1
                         fx[(i, ow)][1] += 1
                         by_kind[e['w']][1] += 1
                     else:
@@ -2424,6 +2425,15 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     continue
                 if appearing(g, e):
                     at_load[0] += 1
+                    continue
+                # (not one its owner made in the window, judged or not: an owner's event left out above, at the edge of the
+                # copy's game's 40 m or its stand, left its copy's match to be counted as made by the copy alone. The
+                # survey gate's Talus record (batch 3): each of its 14 AttackHit_Left starts in either game had the other
+                # game's within 14 to 35 ms, and the two "extra" were those at B's stand, 2167.66 and 2167.69)
+                ox = next((x for x in E[ow] if not x.get('found') and not x.get('paired') and x['w'] == e['w'] and x['a'] == e['a'] and x['key'] == e['key']
+                           and e['t'] - MATCH_S <= x['t'] <= e['t'] + 0.3), None)   # (one owner's event for one copy's: a second start is still extra)
+                if ox:
+                    ox['paired'] = 1
                     continue
                 fx[(e['a'], ow)][2] += 1
                 fx[(e['a'], ow)][3] += 1
