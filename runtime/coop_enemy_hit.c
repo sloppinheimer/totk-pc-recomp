@@ -407,6 +407,7 @@ static uint64_t ref_of(uint64_t a) {   // an actor's reference object: [ref+0x40
 #define WP_LIST_OF 0x1979130
 #define WP_LIST 0x1ccef90
 #define WP_ENTRY 0x80192c
+#define WP_COUNT 0x21e70c
 static uint64_t call7(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6) {
     uint64_t saved_x[31], sp0 = c->sp;
     memcpy(saved_x, c->x, sizeof saved_x);
@@ -437,7 +438,9 @@ static int wp_centres(Cpu *c, uint64_t L, int i, float C[3], float H[3]) {
     uint64_t p2 = coop_rd_ptr(L + 0x1940);
     if (!p2) return 0;
     uint64_t lst = coop_guest_call(c, MOD_MAIN_BASE + WP_LIST, coop_guest_call(c, MOD_MAIN_BASE + WP_LIST_OF, p2, 0, 0, 0), 0, 0, 0);
-    uint64_t ent = lst ? coop_guest_call(c, MOD_MAIN_BASE + WP_ENTRY, lst, (uint64_t)i, 0, 0) : 0;
+    int32_t cnt = lst ? (int32_t)coop_guest_call(c, MOD_MAIN_BASE + WP_COUNT, lst, 0, 0, 0) : 0;   // (the list's count, as the test reads it)
+    if (i < 0 || i >= cnt) return 0;   // (another game's index: within this enemy's own list)
+    uint64_t ent = coop_guest_call(c, MOD_MAIN_BASE + WP_ENTRY, lst, (uint64_t)i, 0, 0);
     if (!ent) return 0;
     for (int k = 0; k < 4; k++) cc[k] = hh[k] = ff[k] = NAN;
     uint64_t r = call7(c, MOD_MAIN_BASE + WP_CENTRES, L + 0x190, ent, (uint64_t)(uintptr_t)cc, (uint64_t)(uintptr_t)hh, (uint64_t)(uintptr_t)ff, 0, (uint64_t)i);
@@ -481,6 +484,9 @@ void en_blow_verdict(Cpu *c, uint64_t dc) {
 // (the owner's add) the place and direction of a blow on weak point i of the copy, on this enemy's own bone i
 static void wp_place(Cpu *c, uint64_t L, uint64_t a, uint8_t *w, int i, const float wo[3], const float wd[3], float wlen, char *say, int n) {
     float me7[7], r[9], C[3], H[3], p[3], d[3];
+    for (int k = 0; k < 3; k++)   // (another game's numbers: a place a few metres from the hit centre, a unit direction)
+        if (!isfinite(wo[k]) || fabsf(wo[k]) > 20.f || !isfinite(wd[k]) || fabsf(wd[k]) > 1.01f) { snprintf(say, (size_t)n, "; the copy's weak point %d with a bad offset: left", i); return; }
+    if (!isfinite(wlen) || wlen > 1e4f) wlen = 1.0f;
     en_pose_of(a, me7), q_rot(me7 + 3, r);
     uint8_t mask = 0;
     coop_rd(L + 0x114a, &mask, 1);
@@ -582,13 +588,13 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     memcpy(v, e + 0x40, 12), reframe(pose, me7, v, 1), memcpy(w + 0x40, v, 12);   // the hit's place, in this enemy's frame
     memcpy(v, e + 0x4c, 12), reframe(pose, me7, v, 0), memcpy(w + 0x4c, v, 12);   // its direction
     char wpl[200] = "";
-    if (wp >= 0) wp_place(c, dc, a, w, wp, wo, wd, wlen, wpl, sizeof wpl);   // (on the weak point the copy's game found, on this enemy's own bone)
     memset(w + 0x18, 0, 8), memset(w + 0x28, 0, 8);    // the contact copies' first words (zero: none)
     memcpy(w + 0x90, e + 0x90, 4);
     memcpy(w + 0x96, e + 0x96, 0x1a);                  // +0x96..+0xaf
     memcpy(w + 0xbc, e + 0xbc, 0xe8);
     memcpy(w + 0x1b0, e + 0x1b0, 0x10);                // the attribute bits, the attack hash
     memcpy(w + 0x3c, e + 0x3c, 4);                     // its priority
+    if (wp >= 0) wp_place(c, dc, a, w, wp, wo, wd, wlen, wpl, sizeof wpl);   // (on the weak point the copy's game found, on this enemy's own bone; after the attribute bits, which its test reads)
     uint32_t id = 0x40000000u | (serial & 0x3fffffffu);
     memcpy(w + 0x38, &id, 4);
     w[0x0b] = 0;                                       // the guard class: a hit

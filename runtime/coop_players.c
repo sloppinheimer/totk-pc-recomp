@@ -2995,6 +2995,32 @@ static void local_of(uint64_t frame, uint64_t a, float lp[3], float lr[9]) {   /
     for (int i = 0; i < 3; i++)
         for (int j = 0; j < 3; j++) lr[i * 3 + j] = r[0 * 3 + i] * s9[0 * 3 + j] + r[1 * 3 + i] * s9[1 * 3 + j] + r[2 * 3 + i] * s9[2 * 3 + j];
 }
+// The frame a board is fixed in: its Talus's RigidBody_Fort, a kinematic body that follows the Talus's Fort bone and to
+// which the board's constraint fixes it (research enemy/gaps/R48-rider-support-body.md 0.2: the Talus's actor frame, used
+// first, moved 1.1 to 4.9 m against the deck in one turn), as the enemy sync finds it (coop_enemy_copy.c
+// coop_enemy_deck_frame: the Talus's kinematic body nearest the board); the actor's frame when none is found.
+// (off by default until its repro passes: in the fort Talus repro the owner sent the boards in the actor's frame and
+// the two boards picked different bodies; TOTK_COOP_EN_BOARD_DECK=1 turns it on, in both games)
+static int board_deck_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOARD_DECK"); on = v && *v == '1'; }
+    return on;
+}
+static int deck_of(uint64_t talus, uint64_t board, float P[3], float R[9]) {
+    int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float r[9]);   // coop_enemy_copy.c
+    float q[3];
+    if (board_deck_on() && coop_rd(board + COOP_ACTOR_POS, q, 12) && coop_enemy_deck_frame(talus, q, P, R)) return 1;
+    return coop_rd(talus + COOP_ACTOR_POS, P, 12) && coop_rd(talus + COOP_ACTOR_ROT, R, 36) ? 0 : -1;
+}
+static void local_in(const float P[3], const float R[9], uint64_t a, float lp[3], float lr[9]) {   // a's pose in (P, R)
+    float q[3], s9[9];
+    memset(lp, 0, 12), memset(lr, 0, 36);
+    if (!coop_rd(a + COOP_ACTOR_POS, q, 12) || !coop_rd(a + COOP_ACTOR_ROT, s9, 36)) return;
+    float d[3] = {q[0] - P[0], q[1] - P[1], q[2] - P[2]};
+    for (int j = 0; j < 3; j++) lp[j] = R[0 * 3 + j] * d[0] + R[1 * 3 + j] * d[1] + R[2 * 3 + j] * d[2];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) lr[i * 3 + j] = R[0 * 3 + i] * s9[0 * 3 + j] + R[1 * 3 + i] * s9[1 * 3 + j] + R[2 * 3 + i] * s9[2 * 3 + j];
+}
 typedef struct { const char *name; float at[3]; uint64_t found[4]; int n; } FixFind;
 static void fix_find_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     (void)key;
@@ -3046,12 +3072,14 @@ static void fix_tick(void) {
             coop_actors_all(fix_find_fn, &ff);
             if (ff.n > 2) ff.n = 2;   // (two on each fort Talus on the map)
             float x[2] = {0, 0}, lr[9], lp[3];
-            for (int k = 0; k < ff.n; k++) local_of(en[i], ff.found[k], lp, lr), x[k] = lp[0];
-            int swap = ff.n == 2 && x[1] < x[0];   // side 0: the lower x in the enemy's frame
+            // (side 0: the lower z in the enemy's frame; by x, as first written, the two differ by 7 cm and could be sorted
+            // the other way round in the other game: research R48 0.7)
+            for (int k = 0; k < ff.n; k++) local_of(en[i], ff.found[k], lp, lr), x[k] = lp[2];
+            int swap = ff.n == 2 && x[1] < x[0];
             for (int k = 0; k < ff.n; k++) fixes[f].board[k] = ff.found[swap ? 1 - k : k];
             fixes[f].nb = ff.n;
             static int said;
-            if (said++ < 12) rt_log("coop: fixed: %s %llx (identity %08x): %d of its %s found here (x %.2f and %.2f in its frame)", fix_kinds[kd].enemy,
+            if (said++ < 12) rt_log("coop: fixed: %s %llx (identity %08x): %d of its %s found here (z %.2f and %.2f in its frame)", fix_kinds[kd].enemy,
                                     (unsigned long long)en[i], fixes[f].fold, ff.n, fix_kinds[kd].obj, swap ? x[1] : x[0], swap ? x[0] : x[1]);
         }
     }
@@ -3066,17 +3094,20 @@ static int fix_report(const float me_p[3], CoopObj *out, int max) {
         for (int k = 0; k < fixes[f].nb && n < max; k++) {
             float q[3], lp[3], lr[9];
             if (!coop_rd(fixes[f].board[k] + COOP_ACTOR_POS, q, 12) || near2_any(q, me_p) > 400) continue;
-            local_of(fixes[f].enemy, fixes[f].board[k], lp, lr);
+            float P[3], R[9];
+            int deck = deck_of(fixes[f].enemy, fixes[f].board[k], P, R);
+            if (deck < 0) continue;
+            local_in(P, R, fixes[f].board[k], lp, lr);
             CoopObj *o = &out[n++];
             memset(o, 0, sizeof *o);
             o->id = COOP_OBJ_KEYED | fixes[f].fold << 1 | (uint32_t)k;
             snprintf(o->name, sizeof o->name, "%s", fix_kinds[fixes[f].kind].obj);
-            o->flags = COOP_OBJ_ONENEMY;
+            o->flags = COOP_OBJ_ONENEMY | (deck == 1 ? COOP_OBJ_ONDECK : 0);
             memcpy(o->pos, lp, 12);
             mat_quat(lr, o->q);
             if (!fixes[f].said_send++)
-                rt_log("coop: fixed: %s %08x side %d sent in its %s's frame (%.2f %.2f %.2f): this game runs the enemy", o->name, fixes[f].fold, k,
-                       fix_kinds[fixes[f].kind].enemy, lp[0], lp[1], lp[2]);
+                rt_log("coop: fixed: %s %08x side %d sent in its %s's %s frame (%.2f %.2f %.2f): this game runs the enemy", o->name, fixes[f].fold, k,
+                       fix_kinds[fixes[f].kind].enemy, deck == 1 ? "deck body's" : "actor's", lp[0], lp[1], lp[2]);
         }
     }
     return n;
@@ -3102,7 +3133,12 @@ static void fix_receive(Cpu *c) {
             }
             float p[3], r[9], lr[9], w[9], at[3];
             uint64_t b = fixes[f].board[side];
-            if (!coop_rd(fixes[f].enemy + COOP_ACTOR_POS, p, 12) || !coop_rd(fixes[f].enemy + COOP_ACTOR_ROT, r, 36)) continue;
+            int deck = deck_of(fixes[f].enemy, b, p, r);   // (the frame it was stated in: the copy's own deck body, or the actor's)
+            if (deck < 0 || (deck == 1) != !!(o->flags & COOP_OBJ_ONDECK)) {   // (another frame than the one stated: not held, rather than held wrong)
+                if (deck >= 0 && said_none++ < 20) rt_log("coop: fixed: player %d's %s %08x side %d not held here: stated in its %s frame, which this game %s", slots[i].net_id, o->name, fold, side,
+                                                          o->flags & COOP_OBJ_ONDECK ? "deck body's" : "actor's", o->flags & COOP_OBJ_ONDECK ? "does not find" : "would not use");
+                continue;
+            }
             quat_mat(o->q, lr);
             for (int a = 0; a < 3; a++) {
                 at[a] = p[a] + r[a * 3 + 0] * o->pos[0] + r[a * 3 + 1] * o->pos[1] + r[a * 3 + 2] * o->pos[2];

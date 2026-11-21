@@ -33,6 +33,7 @@ typedef struct {
 #define COOP_OBJ_ONLINK 8  // pos and q are in the owner's Link's frame (its paraglider)
 #define COOP_OBJ_ONENEMY 16 // an object fixed to an enemy (a fort Talus's board): pos and q in that enemy's frame, the id
                             // COOP_OBJ_KEYED | the enemy's identity folded, shifted by 1 | the object's side (coop_players.c)
+#define COOP_OBJ_ONDECK 32  // with ONENEMY: pos and q in the frame of that enemy's deck body (a fort Talus's RigidBody_Fort), not its actor's
 // One slot of a Link's animation player (TotK Online sends seven to its stand-in; read for behaviour only; sixteen
 // here: a two-handed weapon's hold, clip 459 at weight 1 on the upper-body mask, moves between slots 7 and 10 as other
 // layers come and go, and with seven or ten the stand-in lost it and its left hand left the stick; a play session,

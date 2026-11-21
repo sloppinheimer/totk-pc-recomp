@@ -3751,7 +3751,8 @@ copied].**
   N ragdoll poses sent ... put" lines in a Hinox or Lynel fight and the copy lying as its owner lies.
 - **check.py** (poses_judged): a game that ran an enemy in a ragdoll state (its seconds' line "rag" above 0, role "o")
   and sent no pose is a FAIL, and so is the other game when it listed that enemy as its copy then and put none. The
-  per-second compare reads the copy's own ragdoll state, which a copy never enters, so the dead path passed. Judged
+  per-second compare reads the copy's own ragdoll state, which a copy never enters, so the dead path passed. Any
+  "skeleton ... not sent" line (now once per enemy) and any pose not put are FAILs too, as the counts are every enemy's. Judged
   again, both Hinox plays and the Lynel play FAIL on it; the kept survey records keep their verdicts (their big
   families had no ragdoll, their Bokoblins sent and put).
 
@@ -3764,13 +3765,14 @@ copied].**
   units a second for 8.6, 15.3 and 25.3 s). Judged again, it also finds the stall in kept survey records that passed:
   the third survey's Lynel (B, 6.9 and 13.6 s, 10 s after a take-over), its Treant (9.7 s, 0.3 s after one), the sixth's
   Zombie_Junior (46.8 s, 11 s after one) and the eighth's Bokoblin place (a Junior 2.0 s, a Moriblin 12.7 s) [seen;
-  each not read further: they are the take-over stall's test cases].
+  whether each is the same stall is not read].
 - *No animation update* (clip_idle): an "en: clip:" second with "AS_update runs 0" for an enemy within 40 m of a Link
   listed by its game, whose calc was entered 30 times or more that second, outside that game's stands (its audit's
   menu seconds, or between "this Link is paused" and "runs") is a FAIL. The game that runs an enemy now logs the line
   too, "(run here)", with its calc entries, body type, level speed and brain verb (coop_enemy_copy.c, the owner's part
   of the copy pass). In the Lynel play every 0-run second was a copy in its own game's pause, so none counts; the
-  owner's lines were not logged then.
+  owner's lines were not logged then, so the owner's side of this check has not met a record yet (an owner parked by
+  the 0xc4 masks near a Link, or in a death ragdoll, may be its first FAIL to read).
 - *Owner churn* (owner_changes): the changes a hand-over to one nearer player made (its old owner's "offered to player
   N" in the 3 s before) are counted per enemy; more than 3 inside any 60 s is a FAIL, and all changes are listed by
   family. The pauses the survey scripts hand enemies over by design and are not counted. The Lynel play: 14 changes, 7
@@ -3802,8 +3804,9 @@ research enemy/gaps/R43-lynel-takeover-stall.md, the play's records].
   each that stood came after a verb forced on that game's copy since its scheduler last ran a record of its own, and
   each without one went on at once; epoch 10's stand ended when an arrow's stun changed the verb [seen, R43 3]. Who
   clears bit 2 on a copy is not read.
-- **Fixed** (coop_enemy_copy.c, the take-over in en_copy_precalc): the owner's verb is asked with force there even when
-  the brain already holds it (main+0xad9844), which sets the change flag (research R10 1c), so the new owner's first
+- **Fixed** (coop_enemy_copy.c, the take-over in en_copy_precalc): after a verb was asked with force of this game's copy
+  since this game last ran the enemy (EnCell verb_forced, set by brain_hold's copy hold), the owner's verb is asked with
+  force at the take-over even when the brain already holds it (main+0xad9844), which sets the change flag (research R10 1c), so the new owner's first
   tick starts that verb's sequences afresh. Only for a graph that started (brain_hold's check). Logged: "brain: X taken
   over: verb V (its owner's V), BSA+0x24 a -> b, +0x26a8 s; the scheduler's running record R of verb v, its status
   r"; the owner's per-second "en: clip: ... (run here)" line gives BSA+0x24 and the record's verb and status too.
@@ -3834,7 +3837,8 @@ seen: the Hinox play's second records].
   place from that point's hit centre and its direction, in the copy's root frame (MBlow wp, wo, wd, wlen). The owner
   puts the place at its own bone's hit centre plus that offset, its direction turned by its own root, asks the same
   test, and, when that misses and its mask leaves the point on, puts the place on the hit centre (within by the test's
-  own rule). A point its mask turns off is left as its own "no". The owner states its mask (EnState.hsm) and the copy's
+  own rule). A point its mask turns off is left as its own "no". The point sent is checked against the owner's own list
+  (its count, main+0x21e70c) and the offsets for finite, bounded numbers before anything is written. The owner states its mask (EnState.hsm) and the copy's
   game writes it into its copy's Life+0x114a (en_hsm_copy), so the copy's verdict and its shown life follow the owner's
   AI. The add's line ends "; on the copy's weak point i (mask m, x m from its check centre, y from its hit centre; this
   game's test finds j)", or says the point is masked; the striker's "sent whole" line gives the point found there.
@@ -3848,6 +3852,146 @@ seen: the Hinox play's second records].
   index; R44 did not open main+0x1cd0b14.] The test: the tester's shots at the eye of a Hinox the other game runs: both
   games take the same life for each arrow, the add's line finding the point, a guarded eye saying "masked" in both.
 
+
+**A Hinox's copy slid as it walked** [read: research enemy/gaps/R45-move-blend-input.md; seen: the Hinox play's second
+records].
+- Seen: from 22511.0 to 22512.1 both games played Move_Normal (6917315e), the copy's clock 2.5 frames behind, both moving
+  4.3 to 5.2 m/s; the copy's legs did not match its ground speed.
+- Read (R45): Move_Normal is no blend on a speed. Its root node (Enemy_Giant.root.asb node 65) picks by the animation
+  blackboard's int RequestGear (1 the walk, 2 the run) and, inside, blends its curve clips by the float StickX (-1 to
+  1). StickX is the quadruped component's curve rate (Q = [comps+0x3e0], Q+0xe4), written only by the AI nodes
+  ExecuteQuadrupedUpdateASInput*, and the gear fields Q+0x20..+0x2c and +0x30 only by ExecuteQuadrupedRequestGear; a copy
+  runs no AI, so it kept what its own AI last wrote. The Lynel's graphs have the same keys; Bokoblins and Moriblins
+  do not.
+- **Fixed** (coop_enemy_copy.c gear_of, gear_write): the game that runs a Hinox or a Lynel states its RequestGear and
+  StickX (the blackboard's getters by name, vt+0x168 and vt+0x170) and the five gear fields (a byte at each of Q+0x20,
+  +0x24, +0x28, +0x2c, and the float +0x30: EnState gq, g30, rgear,
+  stx); the copy's game writes them before each calc of the copy, every frame (the int and float setters by name, vt+0x30
+  and vt+0xa8, and Q+0xe4 and the gear fields plainly), so a copy taken over also starts from its owner's gear.
+  TOTK_COOP_EN_TEST_SKIP=o: not written. [guess: what natively writes RequestGear for a Hinox; that the setters are
+  safe on a copy each frame; what Move_Normal shows for another gear]
+- **check.py** (gear_judged): once a second the copy's game logs what its copy's blackboard holds after its calc
+  against its owner's ("en: gear: ..."); two seconds running with another RequestGear, or StickX more than 0.05 off,
+  is a FAIL. No kept record has the line, so none is judged by it yet.
+
+**An enemy's shock arrows were plain on its copy** [read: research enemy/gaps/R46-enemy-arrow-element.md; seen: the
+Talus play's logs].
+- Seen (R46): the reverse of the first report: whichever game ran the Bokoblin_Guard_Middle cdd92863e86f0854 had its
+  fruits burst, shock fields appear and its own Link shocked; the copy's game had none. At the tester's mark (game 1
+  running it, epoch 8) game 1's picture shows the nocked arrow glowing, game 2's copy nothing. Every flight in both logs
+  is NormalArrow 669e0164.
+- Read: the element is a second actor, an ElectricalFruit from the Guard's placement key EquipmentUser_Attachment_Arrow
+  (hash 0xd43f7fbf), held ready in the equipment user's link EU+0x15c0 (main+0xc48d68 asks for it; no random roll). The
+  EU's arrow prepare main+0x1b75888 runs the Shooter's prepare (main+0x1bf8df4, which answers the record index) and,
+  only when that took, wakes the held fruit (main+0x9d5414) and asks for the next; EU+0x4600 bit 33 (set by the owner's
+  utility graph, OneShotInvalidateArrowAttachment; cleared by main+0xe24bc4) drops it instead. The fruit fuses itself to
+  the arrow in its own attachment update (main+0x473ac0, main+0x4fd1bc). The copy's shot replay calls the bare prepare
+  main+0x1bf9af8 (coop_enemy_shot.c en_shot_precalc), so its arrow is never given a fruit.
+- **Written: the statement and the check.** The owner logs, at each arrow it shoots, what its EU's link holds just
+  before the shoot drops it, the fruit its prepare woke, and bit 33 ("en: shot: arrow: X (run here) shoots K/I with N
+  (EU+0x4600 bit 33 b)"); the copy at each replayed shoot what its own link holds (at the inner prepare the link is
+  still empty, the ready fruit in its handle EU+0x15d8: the first version read it there). check.py (arrows_judged) pairs them by enemy and record
+  within 2 s and FAILs an owner arrow with an attachment whose copy's was none or another: it fails today by design.
+- **Not done: the copy's wake.** R46 5 prefers running main+0x1b75888 whole on the copy with the owner's record index
+  written into its block's +0x14 under a mod flag (main+0x1bf8df4, already hooked in coop_life.c, then prepares that
+  exact index through main+0x1bf92cc), over making the wake's calls by hand, whose block is partly unread. Open before
+  writing it: who puts the arrow into the fruit's component (C+0x2f0); whether the EU's per-frame update main+0x1b6e898,
+  which also calls main+0x1b75888, would prepare arrows of its own on a copy; when main+0xe24bc4 clears bit 33; and the
+  object mirror's destroy watch, which tells the other game of each fruit's burst and could delete the copy's next
+  reserved fruit once copies carry them (coop_players.c destroy_watch should skip an enemy's held attachment).
+
+
+**Enemies stuttered while the other player looked at them** (the tester's Boss Bokoblin camp play: "when one player's
+camera is facing away and the other is looking") [read: research enemy/gaps/R47-view-lod-animation.md; seen: its
+records].
+- Seen: the roots did not step (check.py's "stutter", the root's, read 0.1 to 0.97x); the clips did. Game A's copies
+  bent their rate 50 to 56 times a second and wrote their clock up to 7. Measured from the records: a copy's slot-0 clock
+  held or jumped in 61 % (A) and 59 % (B) of its frame steps in the seconds its own game updated it under 20 times, 45 and
+  39 % at 20 to 49, and still 23 and 27 % at 50 and more.
+- Read and seen (R47): the owner's own game thins the animation of an enemy it does not attend to. Its pre-calc
+  (main+0x2e27b0) sets a named mask (key 0x69eb5887) from its LOD component's +0xbc, whose bit 4 carries 0x40, gate C;
+  the logged actor+0x3fc values break down into those parts. Thinned, the owner's clock stepped one frame in 3 to 7,
+  half a unit each, with no catch-up (the clip at 0.13 to 0.35 of its speed), in 437 (A) and 746 (B) owner-seconds of
+  battle clips, 136 of 447 of them with the other player's Link within 20 m; the copy followed that clip (its clock 1.03x
+  its owner's: 62 % of its frames held, the rest stepped or bent). Not read: who writes LOD+0xbc and whether by the
+  camera, which key sets the reduced body (bit 0).
+- **Fixed** (coop_enemy_copy.c clip_drive, both roles; R47's option (a)): an enemy this game runs, in the reduced body
+  or under gate C held 0.25 s, within 40 m of another player's stand-in, gets this game's own AS update in each frame
+  its game makes none (with the calc's step, G+0xe0 1), as a copy near a Link already did; the arm poll only in the
+  reduced body. One near this game's own Link only is left to the game. Each player then sees an enemy at its speed. The
+  frame rule for both roles: the update is made when the entry finds the reduced body or the held mask and either the
+  previous calc made none or the previous entry found the full body; with the first alone, the first masked frame
+  after a full one was lost (driven copies 46 to 48 updates a second, R47). R47's option (b), a copy at its own steady
+  rate, drifts or plays the owner's slow motion; not taken. The owner's "en: clip: ... (run here)" line gives its runs,
+  ours, and its reduced-body and masked entries. TOTK_COOP_EN_TEST_SKIP=u: owners not driven. A runtime rebuild, no
+  hook-list change; syntax-checked, not built or run. [guess: that LOD+0xbc's mask is the camera's; that our update of an
+  owner in the reduced body has no cost the game meant to save beyond its frame time.]
+- **check.py**: the clip's steadiness (clip_uneven), per enemy and role: of a clip's frame steps (one command, frames 8
+  to 25 ms apart, its mean step above 0), the share that holds or jumps (over 2.5 times its median moving step, or
+  back). The owner's own share is taken over its frames within 40 m of the other game's Link, a FAIL over 10 %; the
+  copy's is a FAIL over its owner's by 5 %. The first version keyed on the median of all steps and left out a thinned
+  owner (median 0). The Boss Bokoblin play: owners up to 76 % (the first six judged: 2 to 76 %), copies alike. Judged again, 35 of the 51 kept survey
+  records fail it: 228 owner findings (thinned near the other game's Link: what the owner drive above addresses), 27
+  copies beside a thinned owner, and 62 copies beside a steady owner (10 % or less). Those 62 are the copy's own: its
+  game's thinning of the copy (the new frame rule raises a driven copy to one update a frame) and the catch-up's rate
+  cuts and clock writes (slots_apply), which this commit does not change: open, for the next survey's numbers.
+- Also fixed with it (a review): the owner's clip line's new format was not read by clip_idle; a doubled update (more
+  runs than calc entries, over 60 by 6) is a FAIL; an owner is driven through gate C only for its LOD's thinning mask
+  (LOD+0xb8 bit 0x40), not for any other pause of its own game.
+
+
+**Riders on a fort Talus** (the tester's fort Talus play: the lookout Bokoblins looked perched or floating on the copy)
+[read: research enemy/gaps/R48-rider-support-body.md; seen: build\overnight\fort-play-1, from the frame records].
+- Seen (R48): in the Talus's root frame the copy riders matched their owners' (median 0.07 m; MARK 1 +-5 s, p95 0.17
+  m), except when the Talus and its riders had different owners (from 25841: up to 1.98 m) and a 0.1 s spike of 1.26 m at
+  the turn's clip change. What drifted was the rider against the copy's boards: 1.5 to 2.0 m at 25821 to 25822, about
+  1.3 m at 25842 to 25844. At MARK 1 no board was synced at all (about 30 m from both Links, past fix_report's 20 m).
+- Read (R48): the deck is the Talus's body RigidBody_Fort, a kinematic body that follows its Fort bone, and the boards'
+  constraint fixes them to that body, not to the actor; the actor's frame moved 1.1 to 4.9 m against the deck in one
+  turn in the owner's own game. So d0076aec's board frame was the wrong one. No field holds "the body I stand on"; the
+  character controller's contact list does, walked as the game's node main+0x26dc5ec walks it.
+- **Fixed** (coop_enemy_copy.c, "A rider on a moving enemy"): the game that runs an enemy within 60 m of a Link reads,
+  every third frame, from its contact list (the game's getter main+0x298f9cc and iterator main+0x525574, whose result
+  goes through x8, as the node calls them [read: the lifted call site]), the listed enemy whose body it touches (the most upward contact normal, either sign), that body's
+  index in the platform's bodies (coop_life.c all_bodies) and its place and turn in that body's frame (+0x98), held
+  0.3 s (EnState sup_*); the copy's game puts its copy at its own copy platform's body times that offset, whatever its
+  role, at the same T, or by the world place when that body is not here or would move it over 20 m, logged.
+  TOTK_COOP_EN_TEST_SKIP=i: not stated. The boards (coop_players.c fix_report, fix_receive) are stated and held in the
+  Talus's kinematic body nearest the board, never its main body, whose type a copy's game changes (coop_enemy_copy.c
+  coop_enemy_deck_frame; the pick logged in each game), with COOP_OBJ_ONDECK; a board stated in a frame the other game
+  cannot find is not held; the two sides are told apart by z, not x (7 cm apart, R48 0.7). Another game's offsets and
+  body index are bounded before they are used. [guess: that the bodies come in the same order in
+  both games; that the kinematic body nearest a board is RigidBody_Fort; the contact normal's sign; that a rider's
+  controller runs the game's ground carry; the deck body's pose read in phase 0 is a frame old]
+- **check.py** (riders_judged): each game logs once a second a rider's place in its platform body's frame ("en: rider:
+  ... (run here|copy) on P body k at x y z ...; the body at ... in the platform's") with the body's place in the
+  platform's root frame, so a different body in the two games shows; two seconds running more than 0.15 m apart is a
+  FAIL. No kept record has the line yet. [open: the copy put by the world, its line absent, is not judged]
+
+**A Link's lift of a copy enemy** (the tester at the Pebblits on main 19480123: "the player that does not own the
+Pebblit cannot pick it up") [read: research enemy/gaps/R49-player-lift-of-copy.md; seen: build\overnight\pebblit-play-1].
+- Seen: game A refused eight setups ("the lift of the copy Enemy_Golem_Little ... by Player ... refused (its owner's game
+  runs the body), from main+0x1ba6cc0"), 0.10 to 0.52 s apart; game B, the owner, lifted and threw the same Pebblit.
+- Read (R49): the lift check asked the owner only for an enemy lifter this game runs; this game's Link has no cell.
+  The Link's node ExecutePlayerLift asks the setup by key at its enter (main+0x23f43dc), then at the pick-up's trigger the
+  request lifting main+0x1ba7388 and the request lifted main+0x1ba7504, neither of which calls the check: simply letting
+  the setup through would lift the copy anyway, as in step 6.2's plateau run. The same hole was there for enemy lifters
+  (OneShotLifterRequestLifting, main+0x254146c, calls main+0x1ba7388, not main+0x1ba6a20 as the code's comment and this
+  plan said). A refusal at main+0x1ba7388 cancels cleanly: the node fails and its leave calls the setup cancel
+  main+0x1ba722c, which puts the lifter back to phase 0. 8 frames (133 ms) from the Link's setup to its request [seen, one
+  sample]; a take on one PC about a frame.
+- **Fixed** (coop_enemy_copy.c en_copy_hook): this game's own Link is this game's lifter too; at a setup of a copy body
+  the setup is let through, the owner asked, and (lifter, body, time) kept; the request lifting (a NEW HOOK,
+  main+0x1ba7388, COOP_HOOKED_EN: a hook-list change, a full rebuild) is refused while that body is still a copy here and
+  the lifter in phase 1, and otherwise let run, its line giving the time since the setup. Every check entry drops the
+  lifter's record first. [guess: that the request's flags bit 0 needs no cancel of ours (the callers' leave cancels); a
+  slow link may refuse the first press, its next finds the body this game's]
+- What the other game shows: the copy followed the owner's own lift and throw state by state in the play [seen, R49], by
+  the state sync as it is.
+- **check.py** (lifts_judged): each refused lift of a copy by this game's Link, at the setup or at the request, a setup
+  let through whose body did not become this game's within 2 s, and a lifting let run with the body still a copy, are
+  FAILs.
+  The Pebblit play fails it eight times.
 ### The hand play's shared causes (2026-11-20, the tester's rule: treat the cause, not the symptom)
 
 The tester's hand play of eleven families on 0c71f55f and 19480123 found more than twenty faults that both reports had
@@ -3942,6 +4086,54 @@ What changes in the work:
 - **Small merges, each run.** 19480123 carried a weak-point fix that always missed and a rain jump, both passed by a
   read of the diff. From here a runtime merge comes with a scripted repro at its kept spot and a written pass
   condition, run before the tester plays it.
+
+
+**The shared causes, first fixes and the done gate (2026-11-20, on this branch; each run one pair alone at 58 to 60 fps,
+1% low 41 to 53 fps)** [read: research enemy/gaps R50 to R52; seen: the repro records under build\repro-*].
+- **Cause E, the drawn-pose check** (check.py, with TOTK_COOP_EN_TEST_POSE=1; 7758b625): three bones per enemy per
+  frame in both games, from bone 0 in the root frame, with the LOD's view class; a copy's against its owner's at its
+  lag, in frames drawn in both, over 0.15 m at p95 is a FAIL. It FAILs the Hinox (survey place, 3.4 to 3.9 m, with or
+  without the walk keys' write) and the Molduga (p50 8.0, p95 9.7 m, its root within 7 cm): the gate holds, and it has
+  passed nothing yet (every family fails 0.15 m: Bokoblins 0.2 to 0.9, the Lynel 1.0 to 1.4; matched asleep frames
+  agree to 1 cm). The Hinox, by bone: the hand and the head carry it (p95 3.5 to 3.9 and 2.9 m), the waist 0.1 to
+  0.6 m. Read by a reader (research enemy/gaps/R53-blend-node-phase.md): what is drawn comes from each active clip node's
+  own time (+4), which the copy's controller clock write does not move (only nodes_follow does), and two causes make the
+  gap: a twist, the hand and head turned by one yaw of up to about 32 degrees with the waist matched, following game
+  A's own Link (an upper-body look-at or IK: the look arbiter [comps+0x318], LookIK, CommandUseIK, not read yet); and a
+  phase, B's copy walking 6.2 clock units behind its owner after B's world stood. Corrected for both in the records,
+  p95 3.87 to 0.83 m. nodes_shift drops a looping clip's shift past its length instead of wrapping it (a defect, R53).
+  Withdrawn: "the gear write does not answer the slide" (it rested on p95; p50 fell 2.52 to 0.14 m and 3.02 to 0.86
+  m), and "1.7 s unposed after the copy came up" (B's own pause, 30155 to 30158). The weak-point add was not exercised:
+  the survey's swings hit no weak point (all 24 blows "weak point -1").
+- **Cause A** (R50): one AS-blackboard mirror does not answer all three: the Hinox slide is AS keys (but see above), the
+  Talus arms are model material bits and actor-blackboard bools (HasRightArm, HasLeftArm are in no ASB), the shock
+  arrows an equipment-user step. Four mechanisms: AS keys by a per-family list from the ASB census, written by one path
+  (to replace gear_write's keys and mv_write; not written yet), material visibility (Talus arms, a Stal's head), the
+  actor blackboard's bools (mem_keys), the arrow's wake (R46). R50's left-running list, ranked: stale AS keys (Golem_Fort
+  IsSomeoneOnFort and HasFort, the Lynel's NextDrawnWeaponType and GroundNormal, ShieldEquip, SubsTgHitHeight, the
+  Molduga's DirectionAngle, StickX, IsBattleMovement), material visibility, the LOD, battle info, elements, node-driven
+  bodies, weak points on the copy's bones, the look-at target.
+- **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
+  enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
+  LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10
+  (main+0x4e6a4c / main+0x2b244fc), let go otherwise. SKIP=m. **Repro (Bokoblin_Boss place):** with the hold and the
+  owner drive off (SKIP=mu) owners held or jumped in 18 to 84 % of their clip steps and copies in 42 to 84 %, 13
+  findings; with them on, owners 1 to 8 %, copies 0 to 2 % but two (11, 16 %, beside steady owners: the copy-side
+  class), 2 findings. Passes; the hold did it, not the drive (the drive made 1 and 3 updates in all the owner-seconds,
+  the game's own updates 91 % of the calc entries).
+- **Cause D** (R52): the game has no single safe "restart the AI" call; its scheduler's own stop then start
+  (main+0xafb858, main+0xa12ba4 on BSA+0x1a88) starts the verb's container afresh whatever the change flag says, and
+  replaces R43's same-verb force (kept as the mid-interrupt fallback). R52 also corrects R43: the calc's write of
+  BSA+0x24 clears only bit 3. Made at a take-over after a verb forced on the copy, with no interrupt under way.
+  First made only after a verb forced on the copy (R43's discriminant): the Lynel-handover repro then stood 11.4 s
+  after an unforced take-over (B, 30711.4), its owner running its animation 61 times a second at 0.00 m/s with the
+  scheduler's record of the brain's own verb 12, status 17, the change flag clear [seen]: a record that runs and never
+  moves on, whatever its verb. **Now made at every take-over** (graph started, no interrupt under way). **Repro, two
+  Lynel-handover runs with it:** 22 take-overs, each "its scheduler stopped and started again", no in-place stretch
+  (against one stand in 10 take-overs without it): passes, on two runs only. The
+  struck rule's margin (1.5 m, TOTK_COOP_EN_HAND_TIE_M): no tie offer in either run (every gap 1.8 m or more), but the
+  churn stays (7 and 4 hand-overs to a nearer player inside 60 s: the Lynel pushes the Links apart); a longer hold
+  after a take-over, not a margin, is what would end it [guess].
 
 ## Open risks
 

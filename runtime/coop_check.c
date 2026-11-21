@@ -443,8 +443,15 @@ void coop_check_frame(void) {
         if (ns && !isfinite(clk[0])) clk[0] = -1;
         uint32_t h = 2166136261u;
         for (const char *t = cmd[0]; ns && *t; t++) h = (h ^ (uint8_t)*t) * 16777619u;
-        fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u,%u]", fn++ ? "," : "", id,
+        fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u,%u", fn++ ? "," : "", id,
                        pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], ns && cmd[0][0] ? h : 0u, ns ? clk[0] : 0.f, arm_mask(a), liftable_of(a));
+        {   // (the drawn pose, TOTK_COOP_EN_TEST_POSE=1: three bones from bone 0 in the root frame, the 13th element: coop_enemy_pose.c)
+            int coop_enemy_pose_probe(uint64_t a, float out[10]);
+            float bp[10];
+            if (coop_enemy_pose_probe(a, bp) == 3)
+                fo += snprintf(fl + fo, sizeof fl - fo, ",[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d]", bp[0], bp[1], bp[2], bp[3], bp[4], bp[5], bp[6], bp[7], bp[8], (int)bp[9]);
+        }
+        fo += snprintf(fl + fo, sizeof fl - fo, "]");
     }
     if (!fn || fo >= (int)sizeof fl - 4) return;
     fo += snprintf(fl + fo, sizeof fl - fo, "]");

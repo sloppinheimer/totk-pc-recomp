@@ -1,0 +1,58 @@
+# A repro of a Link's lift of a copy enemy (survey.ps1 -ScriptB tools\coop\survey_b_lift.txt, at the Golem_Little
+# place): survey_b.txt with A tapped where it taps Y, from 62 s, each 0.2 s after this Link is put beside the nearest
+# Pebblit (TOTK_COOP_TEST_STRIKE), which A runs then (this game's pause at 50 s gave it back): A picks it up.
+# The enemy survey's run, game B (the guest, player 2), with survey_a.txt in game A (tools\coop\survey.ps1). The camp
+# save. World seconds of this game (its clock runs some 3 to 6 s behind A's):
+#   (no Earthwake before the put: survey_a.txt says why; it comes after the swings, below)
+#   21    (TOTK_COOP_TEST_TRAVEL) put by the family's group, some 4 m farther from it than A's spot (A is put at its
+#         26 s, a second or two after)
+#   (about 26 to 29: A's first pause, its 32 s: this game takes the enemies A offers)
+#   50    the inventory opened for 2.5 s: this game's first pause, 21 to 24 s after A's; A takes what this game runs
+#   (no walk at 60 s: the stick forward 1.2 s, which brought this Link in before the strike puts, took it off the
+#   Great Sky Island ledge at the Zonau_Golem place in the eleventh survey, 14 m down between its 61 s and 61.9 s, so
+#   every strike put after was refused, the constructs 14 m above; the strike puts from 61.8 s bring it in)
+#   62    Y tapped every 0.8 s for 18 s, the sword still in its sheath (survey_a.txt says why), each 0.2 s after this
+#         Link is put beside the nearest of the family's enemies (TOTK_COOP_TEST_STRIKE)
+#   81    R held 1 s and let go: the sword thrown; 83 Y held 2 s: an Earthwake, ending about 85, A watching (A's comes
+#         at its 85 to 89 s)
+#   (about 84 to 87: A's second pause, its 90 s: this game takes the enemies A offers)
+#   114   the inventory opened again for 2.5 s: this game's second pause, after the fight, some 26 s after it took A's
+#         enemies; A takes what this game runs. In the survey's first run this game's first pause ran none of the
+#         enemies at the Zombie and Zombie_Boss places (A had claimed what there was); after A's second pause this
+#         game runs them (survey_a.txt says the same of A's). Each game so pauses once while it runs the place's
+#         enemies, whichever claimed them first, and step6_run.ps1 judges each game's case on either of its two pauses.
+# Each pause comes 20 s or more after the take-over before it (survey_a.txt says why), and the fight some 10 s after one.
+# Not run yet: as survey_a.txt says.
+480 A 4
+700 A 4
+880 A 4
+1080 A 4
+@50000 PLUS 150
+@52500 PLUS 150
+@62000 A 150
+@62800 A 150
+@63600 A 150
+@64400 A 150
+@65200 A 150
+@66000 A 150
+@66800 A 150
+@67600 A 150
+@68400 A 150
+@69200 A 150
+@70000 A 150
+@70800 A 150
+@71600 A 150
+@72400 A 150
+@73200 A 150
+@74000 A 150
+@74800 A 150
+@75600 A 150
+@76400 A 150
+@77200 A 150
+@78000 A 150
+@78800 A 150
+@79600 A 150
+@81000 R 1000
+@83000 Y 2000
+@114000 PLUS 150
+@116500 PLUS 150

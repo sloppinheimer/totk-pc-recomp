@@ -19,6 +19,10 @@
 #   -Pair 1|2 (or -Half): one half alone, as -Parallel would split them (start both at once, or use -Parallel).
 #   -Families a,b: those families only (with -Parallel: split between the two pairs).
 #   -Records build\survey-x: the records and the summary there instead of build\survey.
+#   -ExtraEnv 'A=1;B=2': settings for both games on top of each family's (a repro: TOTK_COOP_EN_TEST_POSE=1 for the
+#    drawn-pose record, a fix left out by TOTK_COOP_EN_TEST_SKIP).
+#   -ScriptB tools\coop\survey_b_lift.txt: game B's input script instead of survey_b.txt (a repro: the lift one taps A
+#    where survey_b.txt taps Y); -ScriptA tools\coop\survey_a_lift.txt likewise for game A.
 #   -Cases lynel-charge,talus-ore (or all): the special moves forced for certain (survey_places.ps1's $specials), each
 #    at its family's place with its settings, judged on its proof too; records in -Records\special-<name>, the lines in
 #    summary-specials.txt.
@@ -75,7 +79,7 @@
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
-      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '')
+      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -155,6 +159,9 @@ function StartChild($pairNo, $list, $outRel, [switch]$Full, [switch]$Trace) {
     if ($Trace) { $argl += ' -Perf' }
     if ($Rejudge) { $argl += ' -Rejudge' }
     if ($Cases) { $argl += " -Cases $Cases" }   # (the special cases: the child makes the same table)
+    if ($ExtraEnv) { $argl += " -ExtraEnv `"$ExtraEnv`"" }
+    if ($ScriptB -ne 'tools\coop\survey_b.txt') { $argl += " -ScriptB `"$ScriptB`"" }
+    if ($ScriptA -ne 'tools\coop\survey_a.txt') { $argl += " -ScriptA `"$ScriptA`"" }
     New-Item -ItemType Directory -Force (Join-Path $root $outRel) | Out-Null
     Start-Process powershell -ArgumentList $argl -WorkingDirectory $root -WindowStyle Hidden -PassThru `
         -RedirectStandardOutput (Join-Path $root "$outRel\pair$pairNo-run.txt") -RedirectStandardError (Join-Path $root "$outRel\pair$pairNo-err.txt")
@@ -281,13 +288,15 @@ foreach ($x in $todo) {
     $out = @(); $rc = -1; $t0 = Get-Date
     try {
         $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $x.a, '-PutB', $x.b, '-Names', $x.names, '-Label', $x.f,
-                   '-Keep', $rel, '-ScriptA', 'tools\coop\survey_a.txt', '-ScriptB', 'tools\coop\survey_b.txt',
+                   '-Keep', $rel, '-ScriptA', $ScriptA, '-ScriptB', $ScriptB,
                    '-ShotsA', 'w5-125:1,w13-24:0.25,w31-36:0.25,w89-94:0.25', '-ShotsB', 'w5-125:1,w7-15:0.25,w49-58:0.25,w113-118:0.25',
                    '-Seconds', "$Seconds", '-BDir', $pd.b, '-ADir', $pd.a, '-Port', "$($pd.port)", '-Row', "$($pd.row)",
                    '-OutputRes', $gfx[0], '-RenderScale', $gfx[1], '-ShadowRes', $gfx[2])
         if ($pd.tag) { $args6 += @('-Tag', $pd.tag) }
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
-        $genv = @(@($x.env, $(if ($Perf) { 'TOTK_TRACE=perf' })) | Where-Object { $_ }) -join ';'   # (-Perf: the GPU time per frame in each log)
+        # (-ExtraEnv 'A=1;B=2': settings for both games on top of the family's, a repro's switches: the drawn-pose record
+        # TOTK_COOP_EN_TEST_POSE=1, or a fix left out by TOTK_COOP_EN_TEST_SKIP)
+        $genv = @(@($x.env, $(if ($Perf) { 'TOTK_TRACE=perf' }), $ExtraEnv) | Where-Object { $_ }) -join ';'   # (-Perf: the GPU time per frame in each log)
         if ($genv) { $args6 += @('-GameEnv', $genv) }
         # (each Link put before each of its scripted swings beside the nearest of the family's enemies, facing it:
         # TOTK_COOP_TEST_STRIKE, coop_notices.c strike_test; 0.2 s before survey_a.txt's taps from 66 s and

@@ -146,6 +146,7 @@ SETTLE = 10.0
 NOMINAL_LAG = 0.07   # a copy's usual delay behind its owner, seconds (60 to 80 ms measured, research R34 1)
 CLIP_RATE = 60.0     # clip clock units a second, when the record has no frames to measure it from
 CLIP_JUMP = 2.5          # a clip's frame step this many times its stretch's median is a jump
+POSE_P95 = 0.15          # the drawn pose's p95 bone distance, owner against copy, metres (set from the first repro runs)
 CLIP_UNEVEN = 0.05       # a copy's held or jumped steps over its owner's share by this much fail
 CLIP_UNEVEN_OWN = 0.10   # an owner's own held or jumped steps over this share fail
 
@@ -935,7 +936,7 @@ def running_in_place(ser, S, owner, takeovers, stood, names, fail, crate=CLIP_RA
 
 
 CLIP_LINE = re.compile(r'coop: en: clip: ([0-9a-f]{16}) [0-9a-f]+( \(run here\))?: AS_update runs (\d+) \((?:\d+ of them ours\), '
-                       r'.*?\(of (\d+) calc entries|of (\d+) calc entries\))')
+                       r'.*?\(of (\d+) calc entries|of (\d+) calc entries[,)])')
 CLOCK_LINE = re.compile(r'coop: clock: \S+ t ([\d.]+) ')
 PAUSED = re.compile(r'coop: this Link is paused ')
 RUNS = re.compile(r'coop: this Link runs ')
@@ -951,7 +952,7 @@ def clip_idle(args, S, stood, names, fail):
     that game's world stood (its audit's menu seconds, or between its "this Link is paused" and "runs" lines), or with
     the enemy beyond CLIP_IDLE_NEAR of every Link listed in that game's second's line. Stamped by the game's "coop:
     clock:" lines (the PC clock the records use). Returns the count."""
-    found = []
+    found, doubled = [], []
     for g, d in enumerate(args):
         snaps = {int(s['t']): s for s in S[g]}
         t = None
@@ -970,8 +971,12 @@ def clip_idle(args, S, stood, names, fail):
                 paused.append((p0 - 1, t + 1)); p0 = None
                 continue
             m = CLIP_LINE.search(l)
-            if m and t is not None and int(m.group(3)) == 0:
-                rows.append((t, m.group(1), bool(m.group(2)), int(m.group(4) or m.group(5) or 0)))
+            if m and t is not None:
+                runs, calls = int(m.group(3)), int(m.group(4) or m.group(5) or 0)
+                if runs == 0:
+                    rows.append((t, m.group(1), bool(m.group(2)), calls))
+                elif calls >= CLIP_IDLE_CALLS and runs > max(calls, 60) + 6:   # (an update made twice in a frame: ours on top of the game's, R47; a second whose calc was hardly entered counts from a stale mark)
+                    doubled.append((t, g, m.group(1), bool(m.group(2)), runs, calls))
         if p0 is not None:
             paused.append((p0 - 1, float('inf')))
         for t, k, own, calls in rows:
@@ -998,6 +1003,10 @@ def clip_idle(args, S, stood, names, fail):
         print('  none')
     if n:
         fail.append(f'{n} seconds with no animation update of an enemy near a Link that its game runs or copies')
+    for t, g, k, own, runs, calls in doubled[:10]:
+        print(f'  twice: {names.get("p" + k, "?")} {k} in {"AB"[g]} ({"run here" if own else "a copy"}) at {t:.1f}: {runs} updates in {calls} calc entries')
+    if doubled:
+        fail.append(f'{len(doubled)} seconds of an enemy updated more often than its calc was entered (an update made twice in a frame)')
     return n
 
 
@@ -1066,7 +1075,7 @@ def owner_changes(owner, names, fail, offers_to=({}, {})):
     return n
 
 
-POSE_LINE = re.compile(r'coop: en: pose: (\d+) ragdoll poses sent, (\d+) taken, (\d+) put on copies')
+POSE_LINE = re.compile(r'coop: en: pose: (\d+) ragdoll poses sent, (\d+) taken, (\d+) put on copies, (\d+) not put')
 POSE_BIG = re.compile(r"coop: en: pose: (\S+)'s skeleton of (\d+) bones is not sent")
 
 
@@ -1078,12 +1087,12 @@ def poses_judged(args, S, names, fail):
     other game's copy knelt in its Die clip, with no "en: pose:" line in either game (a pose did not fit its message).
     FAIL: a game ran an enemy in a ragdoll state for a second or more and sent no pose, or the other game listed that
     enemy as its copy in those seconds and put none. Returns the count."""
-    sent, put, big = [0, 0], [0, 0], [[], []]
+    sent, put, miss, big = [0, 0], [0, 0], [0, 0], [[], []]
     for g, d in enumerate(args):
         for l in log_lines(d):
             m = POSE_LINE.search(l)
             if m:
-                sent[g], put[g] = max(sent[g], int(m.group(1))), max(put[g], int(m.group(3)))
+                sent[g], put[g], miss[g] = max(sent[g], int(m.group(1))), max(put[g], int(m.group(3))), max(miss[g], int(m.group(4)))
             m = POSE_BIG.search(l)
             if m and (m.group(1), m.group(2)) not in big[g]:
                 big[g].append((m.group(1), m.group(2)))
@@ -1105,6 +1114,13 @@ def poses_judged(args, S, names, fail):
         print(f'  {"AB"[g]} ran enemies in a ragdoll state ({ids}): it sent {sent[g]} poses, {"AB"[1 - g]} put {put[1 - g]}')
         for nm, nb in big[g]:
             print(f'    {"AB"[g]}: {nm}\'s skeleton of {nb} bones was not sent')
+        # (the totals are the game's, every enemy's: one that sent nothing beside one that sent is told by its own line)
+        if big[g]:
+            n += 1
+            fail.append(f'{"AB"[g]} could not send the pose of {len(big[g])} enemies in a ragdoll (their skeletons too large)')
+        if miss[1 - g]:
+            n += 1
+            fail.append(f'{"AB"[1 - g]} could not put {miss[1 - g]} poses (another number of bones)')
         if not sent[g]:
             n += 1
             fail.append(f'{"AB"[g]} ran enemies in a ragdoll state and sent no pose of them')
@@ -1113,6 +1129,197 @@ def poses_judged(args, S, names, fail):
             fail.append(f'{"AB"[1 - g]} showed copies of enemies {"AB"[g]} ran in a ragdoll and put no pose on them')
     if not any(rag):
         print('  no enemy was run in a ragdoll state')
+    return n
+
+
+GEAR_LINE = re.compile(r'coop: en: gear: ([0-9a-f]{16}) \(copy\): RequestGear (\d+) \(its owner\'s (\d+)\), StickX (-?[\d.]+) \(its owner\'s (-?[\d.]+)\)')
+GEAR_STICK = 0.05   # StickX within this of its owner's (the blend's ranges overlap by about 0.1, research R45)
+
+
+def gear_judged(args, names, fail):
+    """A quadruped copy's walk (research enemy/gaps/R45): its Move_Normal picks the walk or the run by the animation
+    blackboard's RequestGear and its curve by StickX, which only its owner's AI writes; the copy's game writes its
+    owner's before each calc, and once a second logs what the copy's blackboard holds after it ("en: gear:"). Two
+    seconds running with another RequestGear, or StickX off by more than GEAR_STICK, is a FAIL (the tester's Hinox play on
+    0c71f55f, the copy sliding as it walked). Returns the count."""
+    n = 0
+    print('Quadruped gear and turn (a copy\'s RequestGear and StickX after its calc, against its owner\'s):')
+    seen = False
+    for g, d in enumerate(args):
+        run, worst = defaultdict(int), defaultdict(int)
+        lines = 0
+        for l in log_lines(d):
+            m = GEAR_LINE.search(l)
+            if not m:
+                continue
+            lines += 1
+            k = m.group(1)
+            off = m.group(2) != m.group(3) or abs(float(m.group(4)) - float(m.group(5))) > GEAR_STICK
+            run[k] = run[k] + 1 if off else 0
+            worst[k] = max(worst[k], run[k])
+        for k in sorted(worst):
+            seen = True
+            bad = worst[k] >= 2
+            n += bad
+            print(f'  {"off " if bad else ""}{names.get("p" + k, "?")} {k} in {"AB"[g]}: at most {worst[k]} seconds running off its owner\'s')
+            if bad:
+                fail.append(f'{names.get("p" + k, "?")} {k} in {"AB"[g]}: the copy\'s RequestGear or StickX off its owner\'s {worst[k]} seconds running')
+    if not seen:
+        print('  no quadruped copy logged its gear')
+    return n
+
+
+ARROW_OWN = re.compile(r"coop: en: shot: arrow: (\S+) ([0-9a-f]{16}) \(run here\) shoots ([0-9a-f]{8})/(-?\d+) with (\S+) \(EU\+0x4600 bit 33 (-?\d)\)")
+ARROW_COPY = re.compile(r"coop: en: shot: arrow: the copy (\S+) ([0-9a-f]{16}) shoots ([0-9a-f]{8})/(-?\d+) with (\S+)$")
+
+
+def arrows_judged(args, names, fail):
+    """An enemy arrow's attachment (research enemy/gaps/R46): the owner's prepare that had a fruit ready (and bit 33
+    clear) gives its arrow that fruit; its copy's replayed prepare of the same record must give its arrow the same.
+    Paired by enemy and record in order (each game's log; the copy's comes about 70 ms later), stamped by the "coop:
+    clock:" lines. FAIL: an owner arrow with an attachment whose copy's was another or none, within 2 s; an owner arrow
+    no copy line answers is listed (that game may not have shown it). Returns the count."""
+    own, cop = [], []
+    for g, d in enumerate(args):
+        t = None
+        for l in log_lines(d):
+            m = CLOCK_LINE.search(l)
+            if m:
+                t = float(m.group(1))
+                continue
+            if t is None:
+                continue
+            m = ARROW_OWN.search(l)
+            if m and m.group(5) != '-' and m.group(6) != '1':
+                own.append((t, g, m.group(2), m.group(3), m.group(4), m.group(5), m.group(1)))
+                continue
+            m = ARROW_COPY.search(l)
+            if m:
+                cop.append((t, g, m.group(2), m.group(3), m.group(4), m.group(5)))
+    n, unanswered = 0, 0
+    used = set()
+    bad = defaultdict(int)
+    for t, g, k, key, idx, att, nm in own:
+        j = next((j for j, c in enumerate(cop) if j not in used and c[1] != g and c[2] == k and c[3] == key and c[4] == idx and -0.5 <= c[0] - t <= 2.0), None)
+        if j is None:
+            unanswered += 1
+            continue
+        used.add(j)
+        if cop[j][5] != att:
+            bad[(nm, k, att, cop[j][5])] += 1
+    print(f'Enemy arrows\' attachments (the owner\'s fruit against its copy\'s): {len(own)} owner arrows with one, {unanswered} with no copy line within 2 s')
+    for (nm, k, att, ca), c in sorted(bad.items()):
+        n += c
+        print(f'  {nm} {k}: {c} arrows with {att} in its owner\'s game, {ca} on the copy')
+    if n:
+        fail.append(f'{n} enemy arrows carried their owner\'s attachment there and another or none on the copy')
+    return n
+
+
+LIFT_REFUSED = re.compile(r'coop: en: lift: the lift(?:ing)? of the copy (\S+) [0-9a-f]+ by (Player) [0-9a-f]+ refused (?:at its request )?\(([^)]*)\)')
+
+
+LIFT_LET = re.compile(r'coop: en: lift: the setup of the lift of the copy (\S+) ([0-9a-f]+) by Player ')
+LIFT_GO = re.compile(r'coop: en: lift: the lifting of (\S+) ([0-9a-f]+) by Player [0-9a-f]+ goes on: the body (is this game\'s|is still a copy)')
+
+
+def lifts_judged(args, fail):
+    """A Link's lift of an enemy that is a copy in its game (the tester at the Pebblits on main 19480123: "the player
+    that does not own the Pebblit cannot pick it up"): its game's lift check (coop_enemy_copy.c en_copy_hook) refused
+    it, as the body is its owner's, and the player's lift came to nothing. Every such refusal is a FAIL: the body is to
+    be asked of its owner and taken over in time for the lift. Returns the count."""
+    n = 0
+    per = defaultdict(int)
+    for g, d in enumerate(args):
+        t, waiting = None, {}
+        for l in log_lines(d):
+            mc = CLOCK_LINE.search(l)
+            if mc:
+                t = float(mc.group(1))
+                for k, t0 in list(waiting.items()):   # (a let-through setup whose body never became this game's in 2 s)
+                    if t - t0 > 2.0:
+                        per[("AB"[g], k[0], 'its setup let through, the body not this game\'s within 2 s')] += 1
+                        del waiting[k]
+                continue
+            m = LIFT_REFUSED.search(l)
+            if m:
+                per[("AB"[g], m.group(1), m.group(3))] += 1
+                continue
+            m = LIFT_LET.search(l)
+            if m and t is not None:
+                waiting[(m.group(1), m.group(2))] = t
+                continue
+            m = LIFT_GO.search(l)
+            if m:
+                waiting.pop((m.group(1), m.group(2)), None)
+                if m.group(3) == 'is still a copy':
+                    per[("AB"[g], m.group(1), 'lifted while still a copy here (the lifter not in phase 1)')] += 1
+    print('Lifts of a copy enemy by a Link (each refusal a FAIL):')
+    for (g, nm, why), c in sorted(per.items()):
+        n += c
+        print(f'  {g}: {c} lifts of the copy {nm} refused ({why})')
+    if not per:
+        print('  none refused')
+    if n:
+        fail.append(f'{n} lifts of a copy enemy by a Link refused')
+    return n
+
+
+RIDER_LINE = re.compile(r'coop: en: rider: (\S+) ([0-9a-f]{16}) \((copy|run here)\) on ([0-9a-f]{16}) body (\d+) at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) in its frame')
+RIDER_M = 0.15   # a rider's place in its platform's body frame within this of its owner's (research R48: p95 0.17 m in one game)
+
+
+def riders_judged(args, names, fail):
+    """An enemy standing on another enemy (a fort Talus's lookout Bokoblins; research enemy/gaps/R48): each game logs
+    once a second the rider's place in the frame of the platform body it stands on, the owner's game from its contact,
+    the copy's where its copy stands on its own copy of that body. Paired by rider and second (the "coop: clock:" lines),
+    while the rider stands on its deck (its owner's place there within 0.2 m of the seconds either side, the same owner);
+    two seconds running more than RIDER_M apart is a FAIL: the rider floats or sinks on the copy's deck. Returns the
+    count."""
+    rows = [defaultdict(dict), defaultdict(dict)]   # role 0 owner, 1 copy: id -> {second: (plat, k, xyz)}
+    for g, d in enumerate(args):
+        t = None
+        for l in log_lines(d):
+            m = CLOCK_LINE.search(l)
+            if m:
+                t = float(m.group(1))
+                continue
+            m = RIDER_LINE.search(l)
+            if m and t is not None:
+                rows[1 if m.group(3) == 'copy' else 0][m.group(2)][int(t)] = (m.group(4), m.group(5), tuple(float(m.group(q)) for q in (6, 7, 8)), m.group(1), "AB"[g])
+    n = 0
+    print(f'Riders on another enemy (the rider\'s place in its platform body\'s frame, the copy against its owner, within {RIDER_M} m):')
+    seen = False
+    for k in sorted(rows[0]):
+        run = worst = 0
+        dmax, pairs = 0.0, 0
+        own_s = rows[0][k]
+        for s, (plat, bk, p, nm, g) in sorted(own_s.items()):
+            # (a rider standing on its deck only: each game logs its line once a second at its own moment, so a walking
+            # rider's two lines are up to a second apart, and a second either side of an owner change is the hand-over's
+            # own; in the first fort repro such pairs read up to 8.65 m while standing riders agreed within cm)
+            pr, nx = own_s.get(s - 1), own_s.get(s + 1)
+            if not pr or not nx or pr[4] != g or nx[4] != g or dist(pr[2], p) > 0.2 or dist(nx[2], p) > 0.2:
+                continue
+            c = rows[1][k].get(s) or rows[1][k].get(s + 1)
+            if not c or c[0] != plat or c[1] != bk:
+                continue
+            pairs += 1
+            dd = dist(p, c[2])
+            dmax = max(dmax, dd)
+            run = run + 1 if dd > RIDER_M else 0
+            worst = max(worst, run)
+        if not pairs:
+            continue
+        seen = True
+        nm = next(iter(rows[0][k].values()))[3]
+        bad = worst >= 2
+        n += bad
+        print(f'  {"off " if bad else ""}{nm} {k}: {pairs} seconds paired, at most {dmax:.2f} m apart, {worst} seconds running over')
+        if bad:
+            fail.append(f'{nm} {k}: a rider off its owner\'s place on its platform by more than {RIDER_M} m, {worst} seconds running')
+    if not seen:
+        print('  no rider logged in both games')
     return n
 
 
@@ -1128,7 +1335,8 @@ def series(frames):
             s = out[a[0]]
             if fr is not None and s and s[-1][6] == fr:
                 continue
-            s.append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None, fr, a[11] if len(a) > 11 else None))
+            s.append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None, fr, a[11] if len(a) > 11 else None,
+                      a[12] if len(a) > 12 else None))   # (the drawn pose, three bones in the root frame: TOTK_COOP_EN_TEST_POSE=1)
     return out
 
 
@@ -1380,22 +1588,37 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # share that holds (no step) or jumps (over CLIP_JUMP times the median, or back). A hit-stop holds an owner's clip
     # about 0.1 s, and a copy follows it, so the copy is judged against its owner: its share over the owner's by
     # CLIP_UNEVEN; the owner's own over CLIP_UNEVEN_OWN, the game thinning the update of an enemy it runs.
-    def uneven(rows):
-        n = bad = 0
-        k = 1
-        while k < len(rows):
-            j = k   # (a stretch of one command, frame by frame)
-            while j < len(rows) and rows[j][3] == rows[k - 1][3] and rows[j][3] != '00000000' and 0.008 <= rows[j][0] - rows[j - 1][0] <= 0.025:
-                j += 1
-            steps = [rows[q][4] - rows[q - 1][4] for q in range(k, j)]
-            if len(steps) >= 20:
-                med = sorted(steps)[len(steps) // 2]
-                if med > 1e-3:
-                    n += len(steps)
-                    bad += sum(1 for x in steps if abs(x) < 1e-4 or x > CLIP_JUMP * med or x < -1e-3)
-            k = j + 1
-        return (bad / n, n) if n >= 60 else (None, n)
-    (res['clip_uneven'], res['clip_steps']), (res['own_uneven'], _) = uneven(cop), uneven(own)
+    (res['clip_uneven'], res['clip_steps']), (res['own_uneven'], _) = clip_uneven(cop), clip_uneven(own)
+    # The drawn pose (cause E of the hand play: the reports compared what is sent, not what is drawn): each copy frame's
+    # three bones (from bone 0, in its root frame) against its owner's frame at the copy's lag, the largest of the three
+    # distances; p95 over POSE_P95 is a FAIL. Only frames with the probe in both (TOTK_COOP_EN_TEST_POSE=1), and drawn in
+    # both (its view class, the probe's 10th value, 3: a skeleton a game does not draw stands; an older probe of 9
+    # values is taken as drawn).
+    lag = (res.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
+    pd, pbone, pcmd = [], [[], [], []], defaultdict(list)
+    for r in cop:
+        if len(r) < 9 or not r[8] or (len(r[8]) > 9 and r[8][9] != 3):
+            continue
+        j = bisect.bisect_left(ts, r[0] - lag)
+        best = None
+        for q in (j - 1, j):
+            if 0 <= q < len(own) and len(own[q]) > 8 and own[q][8] and (len(own[q][8]) < 10 or own[q][8][9] == 3) and abs(own[q][0] - (r[0] - lag)) <= 0.02:
+                if best is None or abs(own[q][0] - (r[0] - lag)) < abs(best[0] - (r[0] - lag)):
+                    best = own[q]
+        if best is None:
+            continue
+        a, b = r[8], best[8]
+        per = [math.dist(a[k:k + 3], b[k:k + 3]) for k in (0, 3, 6)]
+        pd.append(max(per))
+        for k in range(3):
+            pbone[k].append(per[k])
+        pcmd[r[3]].append(max(per))
+    res['pose_n'] = len(pd)
+    # (where it is: each bone's p95, and the commands of the copy's frames with the largest p95, for the read of a cause)
+    res['pose_bones'] = [pct(x, 0.95) if len(x) >= 30 else None for x in pbone]
+    res['pose_cmds'] = sorted(((pct(v, 0.95), c, len(v)) for c, v in pcmd.items() if len(v) >= 30), reverse=True)[:4]
+    res['pose_p50'] = pct(pd, 0.5) if len(pd) >= 30 else None
+    res['pose_p95'] = pct(pd, 0.95) if len(pd) >= 30 else None
     return res
 
 
@@ -1659,6 +1882,10 @@ def main():
             if not own or not cop:
                 continue
             r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who])
+            # (the owner's own steadiness, judged only where the other game's Link was within 40 m: one near its own Link
+            # only, its game may thin as it would alone; research R47)
+            seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
+            r['own_uneven'] = clip_uneven(seen_own)[0]
             if not r.get('frames'):
                 continue
             measured += 1
@@ -1686,6 +1913,10 @@ def main():
     clip_idle(args, (SA, SB), stood, names, fail)
     owner_changes(owner, names, fail, [offers_to_of(log_lines(d)) for d in args])
     poses_judged(args, (SA, SB), names, fail)
+    gear_judged(args, names, fail)
+    arrows_judged(args, names, fail)
+    lifts_judged(args, fail)
+    riders_judged(args, names, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
@@ -2308,6 +2539,26 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     return unjudged_blows
 
 
+def clip_uneven(rows):
+    n = bad = 0
+    k = 1
+    while k < len(rows):
+        j = k   # (a stretch of one command, frame by frame)
+        while j < len(rows) and rows[j][3] == rows[k - 1][3] and rows[j][3] != '00000000' and 0.008 <= rows[j][0] - rows[j - 1][0] <= 0.025:
+            j += 1
+        steps = [rows[q][4] - rows[q - 1][4] for q in range(k, j)]
+        # (a clip running on: its mean step above 0; the step it should make, the median of its steps that moved. A
+        # thinned owner's median step is 0, its clock moving one frame in 3 to 7: research R47, which the first
+        # version of this measure, keyed on the median of all steps, left out)
+        mov = sorted(x for x in steps if x > 1e-4)
+        if len(steps) >= 20 and mov and sum(steps) / len(steps) > 1e-3:
+            ref = mov[len(mov) // 2]
+            n += len(steps)
+            bad += sum(1 for x in steps if abs(x) < 1e-4 or x > CLIP_JUMP * ref or x < -1e-3)
+        k = j + 1
+    return (bad / n, n) if n >= 60 else (None, n)
+
+
 def report_motion(i, who, r, names, fail):
     tag = f"{names.get(i, '?')} {i} (run by {'AB'[who]})"
     if r.get('lag_ms') is None:
@@ -2317,6 +2568,13 @@ def report_motion(i, who, r, names, fail):
               f"stutter {r['stutter']:.2f}x" if r['stutter'] is not None else f"  {tag}: lag {r['lag_ms']} ms, error p95 {r['err_p95']:.2f} m, stutter not measured")
     cs = r.get('cmd_share')
     ph = r.get('phase_p95')
+    if r.get('pose_p95') is not None:
+        print(f"      drawn pose (three bones in the root frame, the copy at its lag against its owner): p50 {r['pose_p50']:.3f} p95 {r['pose_p95']:.3f} m over {r['pose_n']} frames")
+        bones = r.get('pose_bones') or []
+        print('        by bone (n/4, n/2, 3n/4): ' + ', '.join(f'{x:.2f}' if x is not None else '-' for x in bones)
+              + '; the worst commands: ' + ', '.join(f'{c} p95 {v:.2f} m ({n})' for v, c, n in r.get('pose_cmds', [])))
+        if r['pose_p95'] > POSE_P95:
+            fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): drawn pose p95 {r['pose_p95']:.2f} m over {POSE_P95} m")
     cu, ou = r.get('clip_uneven'), r.get('own_uneven')
     if cu is not None or ou is not None:
         print(f"      clip steps held or jumped: the copy {cu * 100:.1f} %" if cu is not None else '      clip steps: the copy not measured',
