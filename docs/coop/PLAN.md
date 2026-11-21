@@ -4361,8 +4361,17 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   runs on its own overlaps (the other player's Link pushed in that player's game, where a copy's blows on a Link are made
   too). TOTK_COOP_EN_SWEEP=0 turns it off. **Repro** (Evermean place, one pair alone, 59 fps): the owners told their
   requests on the three sets (Attack, Attack_cct, AntiOverlap: StartNoHit, then SweepOutAndEnd) and each copy made them,
-  its record holding the request bit (01, 04) and in state 0 or 1 right after; whether it then reaches the push-out
-  states (2, 3) was not logged, so the push is not seen.
+  its record holding the request bit (01, 04) and in state 0 or 1 right after.
+  - Safeguards after a review (a lost or late end would leave a copy's Body and Head no-hit, unhittable): the requests
+    are made in the order they came and only for a set the copy's table holds; the owner states which of its sets are
+    on (EnState swh), and a set on in the copy that its owner's has not had on for 0.5 s, or still on when the copy is
+    taken over, is ended with the game's own force end (main+0x1c183b8). A first guard ending any set after 3 s ended
+    the brain's AntiOverlap 11 times a minute while its owner's stayed on, so it went. Only the Evermean so far (225
+    sweep-out node instances are in the AI pack; the action-layer Bokoblins' copies run their own action graphs).
+  - **Repro 2** (the same place, one pair alone, 59 fps): 60 requests told, 60 made, none dropped, none of an unknown
+    set; each copy record went through its cycle, off to no-hit (1), to the push-out state (3), and off again (0); one
+    set ended for its owner's off for 0.5 s, five at a copy's end. That the push-out moves the other player's Link
+    (message 0x8e50015) is still [guess].
 - **Decided by the key test, and fixed** (coop_enemy_copy.c bk_keys, ak_keys, kc_note; check.py keys_judged): R62's
   per-kind bound-key list (bord_write generalized) and an AS float list, each judged by the key itself, not the run's
   pose: in the copy's game, each listed key's own value before the write against its owner's stated one, every frame,
