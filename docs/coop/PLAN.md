@@ -4188,9 +4188,13 @@ What changes in the work:
   - The Boss's UseHorn and DrawHorn take a branch of an int selector on the AS key ReservedBossOrderType (1 Defense, 2
     NearAttack, 3 FarAttack), which only the brain's order nodes change (OneShotEnemyBossSetOrderType, main+0x1c857d8)
     [read]; in all nine horn episodes the copy showed the branch its own game last chose as owner [seen]. This
-    corrects R50 (bound, right on a copy) and R54 (per game). Fix: state it, one byte, and write it on the copy
-    before its calc (the setter by name or main+0x1c857d8 on its own order object; which one the key follows is
-    unread).
+    corrects R50 (bound, right on a copy) and R54 (per game). **Tried, and it does not answer**: the owner stated
+    its order object's type (main+0x1c85c0c(actor), +8) and the copy's game set its own with the game's setter
+    main+0x1c857d8 before each calc and at a take-over. Repro (Bokoblin_Boss place, TOTK_COOP_EN_TEST_POSE=1, one pair
+    alone, 57 to 60 fps): the copies' orders followed their owners' (logged: 0 to 1, 2 to 0, 1 to 2, 5 to 2), and
+    Boss_Middle's drawn pose stayed p95 4.23 and 4.39 m in the same horn commands (f142e605, 0e446332). So the AS key
+    does not read the order object's +8 [seen]; where its table binding reads from is the next read. Not committed
+    (the patch is kept, buildord_copy.diff and buildord_h.diff).
   - The Hinox's AttackHorn: a hand IK the copy never runs. The AI node ExecuteForestGiantHornAttackControlHandIK casts a
     ray 6 m about each hand and drives the IK controller at the look set's +0x138 (targets main+0x2959e28, weight
     main+0x29583b0) [read]; from ground contact only the hand is off, 0.3 to 0.6 m [seen]. Fix: state its two targets,
@@ -4259,7 +4263,7 @@ OnlyApplyArrowDamage, FirstDead, FirstLightDead; the Frox's IsFedStunDamage. **A
 IsEndConfuseBattle, TemporaryReturnState, IsContactConfusionInInterrupt, PathFindingResultToTargetMain,
 IsUnReachableToTarget, IsReturnedHome, IsDirectChangeToSleep, IsEndReturnFromDamage; the Talus's HasRightArm,
 HasLeftArm, IsFort; the Horriblin's CurrentHorablinMovingType (from `mv`); the Gleeok's DrakePhase; the Yiga's
-NowLifeMode; the Boss Bokoblin's ReservedBossOrderType (its order: bord_write, built, its repro running). Corrections:
+NowLifeMode; the Boss Bokoblin's ReservedBossOrderType (its order object followed on the copy did not move the horn: above). Corrections:
 IsShootMagicObj in mem_keys is dead (every setter writes the graph's own blackboard; no actor table declares it); and
 Enemy_Sandworm is the Molduga, Enemy_Mogurudo the Frox, so R50's and this table's "Molduga" keys (DirectionAngle,
 StickX, IsBattleMovement) are the Frox's. Recipe (R59): `mem` grows to 15 bools (IsMagicWeather, the six shared brain
