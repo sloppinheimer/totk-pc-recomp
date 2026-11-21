@@ -1683,11 +1683,44 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # distances; p95 over POSE_P95 is a FAIL. Only frames with the probe in both (TOTK_COOP_EN_TEST_POSE=1), and drawn in
     # both (its view class, the probe's 10th value, 3: a skeleton a game does not draw stands; an older probe of 9
     # values is taken as drawn).
-    lag = (res.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
+    lag0 = (res.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
+    # (the copy's delay where it stands: the lag its root fits best over each second, so a pose is judged against the
+    # owner's moment the copy's root shows; the copy's delay moves with its game's clock, 63 ms in a stretch of a run
+    # whose fit said 80, root and pose together [seen: the Sandworm repro build/survey-mold18, 2026-11-21]. The run's
+    # lag where the owner's root moved under 0.5 m in that second, as a still root fits any lag.)
+    cts = [x[0] for x in cop]
+    def near_own(t):
+        k = bisect.bisect_left(ts, t)
+        q = min((x for x in (k - 1, k) if 0 <= x < len(own)), key=lambda x: abs(ts[x] - t), default=None)
+        return own[q] if q is not None and abs(ts[q] - t) <= 0.02 else None
+    lag_at = {}
+    def local_lag(t):
+        sec = int(t)
+        if sec in lag_at:
+            return lag_at[sec]
+        frames = cop[bisect.bisect_left(cts, sec - 0.5):bisect.bisect_left(cts, sec + 1.5)]
+        ow = own[bisect.bisect_left(ts, sec - 0.7):bisect.bisect_left(ts, sec + 1.5)]
+        moved = sum(math.dist(ow[k][1], ow[k - 1][1]) for k in range(1, len(ow))) if len(ow) > 1 else 0
+        best = lag0
+        if moved >= 0.5 and len(frames) >= 10:
+            fits = []
+            for step in range(2, 13):   # (33 to 200 ms, a frame apart)
+                lg, err, n = step / 60.0, 0.0, 0
+                for x in frames:
+                    o = near_own(x[0] - lg)
+                    if o is not None:
+                        err += math.dist(x[1], o[1]); n += 1
+                if n >= len(frames) // 2:
+                    fits.append((err / n, lg))
+            if fits:
+                best = min(fits)[1]
+        lag_at[sec] = best
+        return best
     pd, pbone, pcmd, ptail = [], [[], [], []], defaultdict(list), []
     for r in cop:
         if len(r) < 9 or not r[8] or (len(r[8]) > 9 and r[8][9] != 3):
             continue
+        lag = local_lag(r[0])
         j = bisect.bisect_left(ts, r[0] - lag)
         best = None
         for q in (j - 1, j):
