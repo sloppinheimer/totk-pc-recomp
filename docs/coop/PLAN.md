@@ -4490,10 +4490,16 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     1), while a copy steered only the controller clock; slot 0's own fade (S+0x180, stepped by S+0x188 x dt while S+0x18c
     is under 1, eased into S+0x184), the cross-fade's progress; and the controllers' weights (ctx+0x6c), stated but never
     applied. Which of the three makes the off frames is not shown: the records keep slot 0's clock and three bones.
-  - Where an active entry's node index (+0x1a) comes from is not read (the full update rebuilds the active list each
-    update; neither it nor main+0x43712c writes +0x1a): whether the same node has the same index in both games is a
-    [guess], tested by the run (a pair that is wrong is off in every frame).
-  - The change (written, syntax-checked, not built or run): the owner states its slots' active nodes (index, own time,
+  - An active entry's node index (+0x1a) is handed out at run time, so it is not the pairing key [read]: a clip node
+    that enters takes the lowest free record of its slot's fixed pool (its enter main+0x8e0fe4 scans S+0x178 for the
+    first record with flag bit 0 clear and puts the index in the instance's +0x96, which the clip calc copies into
+    +0x1a); the pool's size is fixed at the slot's build; a play leaves the old child before the new one enters, and a
+    mode-2 play cross-fades, keeping the outgoing nodes' records until their weight (+0x6c) reaches 0, so the incoming
+    nodes' records hang on what played before (research enemy/gaps/R65-data/index-assignment.md, a reader's read). The
+    pairing key is the node's definition: the entry's instance (+0x20) holds it at +0 (main+0x57c2c4 [read]), and its
+    u16 at +0xa is its index in the ASB's node table (main+0x46ddf0, the reader's [read]). The n-th active node of a
+    definition in a slot pairs with its owner's n-th (one command replayed in a fade has two), its length matching.
+  - The change (written, syntax-checked, not built or run): the owner states its slots' active nodes (definition, own time,
     length; slot 0's first, 10 in all) and slot 0's fade (progress, speed); EnState grows to 1048 bytes. A copy's slot
     whose nodes pair (same slot, index and length) is steered by its nodes' median error, in clock units, with the
     clock's own band, cut and bend, one rate for both; at the hard write (1.5 units behind, 3 ahead, a play) each paired
@@ -4511,8 +4517,8 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       frames (node times), or the fade off by more than 0.1 (the fade), or the weights off by more than 0.1 (the
       weights). If none is, the cause is elsewhere (the looks' residual, a bone written from outside the AS) and the
       change is not judged on the pose.
-    - The index assumption holds: in the control, paired nodes within half a unit on 80 % or more of the frames where
-      the copy's pose is within 0.15 m of its owner's.
+    - The pairing by definition holds: in the control, paired nodes within half a unit on 80 % or more of the frames
+      where the copy's pose is within 0.15 m of its owner's.
     - With the change, if the control named node times: the share of off frames with no owner frame within 0.4 s
       falls under 20 % (from 59 to 82 %), and the copies' drawn-pose p95 at the same command and clock falls by half or
       more for most Bokoblins.

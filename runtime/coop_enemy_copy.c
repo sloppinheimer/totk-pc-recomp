@@ -211,9 +211,13 @@ static uint64_t anim_ctx(uint64_t s, int *cur) {
 // same band, cut and bend as the clock had, and at its hard write (1.5 units behind, 3 ahead, or a play) each paired node
 // is put at its owner's time, the clock at its own. The clock is kept within its band beside them by a write of its
 // own, which moves no node. A slot whose nodes do not pair (none stated, or another length) keeps the clock's rule and
-// nodes_follow, as before. [guess: that a slot's node records are in the same order in both games, the same ASB built
-// the same way; the length check refuses some pairs that are not, and the motion line's share of paired nodes within
-// half a unit tells the rest, as a node paired wrongly is off in every frame.] Compared, not written: the controllers'
+// nodes_follow, as before. Paired by the node's definition, not its record: a node that enters takes the lowest free
+// record of its slot's fixed pool (the clip node's enter main+0x8e0fe4 scans S+0x178 for the first record with flag bit
+// 0 clear and puts its index in the instance's +0x96, which the clip calc copies into the entry's +0x1a [read]), so in a
+// cross-fade the records hang on what played before; the entry's instance (+0x20) holds its definition at +0 (the
+// instance's init main+0x57c2c4 [read]), whose u16 at +0xa is its index in the ASB's node table (main+0x46ddf0 [read by
+// the reader, research enemy/gaps/R65-data/index-assignment.md]). The n-th active node of a definition in a slot pairs
+// with its owner's n-th (one command replayed in a fade has two), and the length must match. Compared, not written: the controllers'
 // weights (ctx+0x6c, a controller present in both games) and slot 0's own fade (S+0x180, stepped by S+0x188 x dt in the
 // cheap step main+0x348680 while S+0x18c is under 1 [read]), whose setting is not read; the motion line gives how far
 // the copy's are off. Measured only, writing and steering nothing, unless TOTK_COOP_EN_NODES=1, until a run shows the
@@ -234,16 +238,16 @@ static uint32_t node_list(uint64_t g, uint64_t *arr) {
     if (!coop_rd(lst + (mode ? 0x10 : 0), &n, 4) || !*arr || n > 256) return 0;
     return n;
 }
-// (an entry of that list) its node record, slot and index; 0 not an active one
-static uint64_t node_rec(uint64_t g, uint64_t e, int *slot, int *idx) {
-    uint16_t ef = 0;
+// (an entry of that list) its node record, slot and definition index; 0 not an active one or no definition read
+static uint64_t node_rec(uint64_t g, uint64_t e, int *slot, int *def) {
+    uint16_t ef = 0, dx = 0xffff;
     int16_t ix = -1;
     int8_t sl = -1;
     if (!e || !coop_rd(e + 0x18, &ef, 2) || !(ef & 0x40) || !coop_rd(e + 0x1a, &ix, 2) || ix < 0 || !coop_rd(e + 0x1c, &sl, 1) || sl < 0 || sl >= EN_SLOT_N) return 0;
-    uint64_t S = anim_slot(g, sl), nodes = S ? coop_rd_ptr(S + 0x178) : 0;
+    uint64_t S = anim_slot(g, sl), nodes = S ? coop_rd_ptr(S + 0x178) : 0, inst = coop_rd_ptr(e + 0x20), dp = inst ? coop_rd_ptr(inst) : 0;
     uint32_t cnt = 0;
-    if (!nodes || !coop_rd(S + 0x170, &cnt, 4) || (uint32_t)ix >= cnt) return 0;
-    *slot = sl, *idx = ix;
+    if (!nodes || !coop_rd(S + 0x170, &cnt, 4) || (uint32_t)ix >= cnt || !dp || !coop_rd(dp + 0xa, &dx, 2) || dx == 0xffff) return 0;
+    *slot = sl, *def = dx;
     return nodes + (uint64_t)ix * 0x44;
 }
 static float node_wrap(float t, float len, int loops) {
@@ -265,7 +269,7 @@ static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' ac
             float t = 0, len = 0;
             if (!nd || (pass == 0) != (sl == 0) || !coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, &t, 4) || !coop_rd(nd + 0x14, &len, 4) || !isfinite(t)) continue;
             EnNode *o = &st->nd[st->ndn++];
-            o->idx = (int16_t)ix, o->slot = (uint8_t)sl, o->fl = (uint8_t)((nf & 2) ? 1 : 0), o->t = t, o->len = len;
+            o->def = (uint16_t)ix, o->slot = (uint8_t)sl, o->fl = (uint8_t)((nf & 2) ? 1 : 0), o->t = t, o->len = len;
         }
 }
 // (the copy, before its calc) slot `slot`'s active nodes against its owner's at T. clock: the slot's clock at T; rate:
@@ -285,9 +289,14 @@ static int nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate, 
         float t = 0, sp = 0, len = 0, played = 0;
         if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, &t, 4) || !coop_rd(nd + 0xc, &sp, 4) || !coop_rd(nd + 0x14, &len, 4) ||
             !coop_rd(nd + 0x20, &played, 4) || !(sp > 0) || !isfinite(t)) continue;
+        int nth = 0;   // (this is the nth active node of its definition in the slot, counted in the list's order)
+        for (uint32_t q = 0; q < k; q++) {
+            int s2 = -1, d2 = -1;
+            if (node_rec(g, coop_rd_ptr(arr + 8ull * q), &s2, &d2) && s2 == slot && d2 == ix) nth++;
+        }
         const EnNode *o = NULL;
         for (int j = 0; j < m->show_ndn && j < EN_ND_N && !o; j++)
-            if (m->show_nd[j].slot == slot && m->show_nd[j].idx == ix) o = &m->show_nd[j];
+            if (m->show_nd[j].slot == slot && m->show_nd[j].def == ix && nth-- == 0) o = &m->show_nd[j];
         if (!o || fabsf(o->len - len) > 0.01f) { atomic_fetch_add_explicit(&m->n_nd_miss, 1, memory_order_relaxed); continue; }
         float step = sp * 0.5f * rate;   // (what this calc's step adds: half a 30th per 60th of a second, as for the clock)
         float want = node_wrap(o->t + sp * dc, len, o->fl & 1), err = want - (t + step);

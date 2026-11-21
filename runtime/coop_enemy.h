@@ -22,7 +22,7 @@ typedef struct { uint16_t node; uint8_t slot, child, seq, pad; } EnPick;   // a 
 #define EN_AK_N 3         // node-written animation-blackboard floats stated (coop_enemy_copy.c ak_keys) (coop_enemy_pose.c, "An owner's looks")
 #define EN_CTRL_N 4       // blend controllers of a slot
 #define EN_ND_N 10        // active clip nodes stated (coop_enemy_copy.c, "The drawn clip nodes")
-typedef struct { int16_t idx; uint8_t slot, fl; float t, len; } EnNode;   // an active clip node: its index in its slot's node records, its slot, fl bit 0 looping, its own time (+4) and length (+0x14)
+typedef struct { uint16_t def; uint8_t slot, fl; float t, len; } EnNode;   // an active clip node: its definition's index in its ASB's node table (the same in both games), its slot, fl bit 0 looping, its own time (+4) and length (+0x14)
 
 typedef struct { uint64_t a; uint32_t b, zero; } Enid;   // placed: (placement hash, life number); made at run time: (the spawn sync's key, EN_RT)
 #define EN_RT 0x80000001u
