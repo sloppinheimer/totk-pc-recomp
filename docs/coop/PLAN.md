@@ -4452,6 +4452,22 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
+- **The survey gate's batch 4, read: an element enemy's touch** (coop_enemy_copy.c, "An enemy's element generators";
+  coop_check.c, check.py; no run). The 613 blows in the Chuchu record were game A's copy of B's ice Chuchu touching A's
+  Link: entries of kind 11, power 0, level 0, many a second, from the Chuchu's own body; the fire, electric Chuchus,
+  electric Keese, Wizzrobe and Gibdo make the same with kinds 10 and 12 [seen: every such contact line in the gate].
+  Whose contact strikes the Link in each game [read: contacts_filter]: in the Link's own game, its copy of the enemy's,
+  as for every blow of an enemy on a Link, because the owner's game has only its stand-in, which takes no contact (the
+  owner's game logged none on its stand-in here, at the same 0.6 m). So the copy's touch is the only route; the element
+  sync (coop_elem.c) states the element status of things, and no route carries an owner's touch to the other Link. What
+  makes it the owner's truth is that the copy's body gives what its owner's gives: its Chemical's generators, switched
+  by AI nodes (OneShotChemicalSwitchGenerator: main+0x1b2fcfc sets bit 0 of [element+0x298]+0x50 [read]), which a copy
+  kept as its standup left them (R62 3). Now the owner states its generators (EnState chg) and the copy's game switches
+  its own to match by the same call before the copy's calc; the Chuchu's IsChemicalOnFromAI joins the stated keys (not
+  yet kept by the key test). Not stated: the Condition slots' switch, which only sets request bytes whose resulting state
+  is not read. check.py judges a copy's element touch (the record's new "ty", 10 to 12) by its owner's generators in that
+  second (the record's new "chg") instead of the arming an aura never has, a FAIL when they were off; an older record is
+  judged as before. Whether B's generator was off during the 613 is not recorded.
 - **The survey gate's batch 3, read** (build/gate/b3 in the survey's worktree, main d4018200; no run):
   - **Fort Talus boards** (coop_players.c fix_receive, fix_held_release): every stretch of a board off its owner's place
     began when a game became a copy again after a change of owner (A: 1.2 m for 17 s from its epoch 5, after its stand

@@ -2054,9 +2054,11 @@ def main():
                 listed[g].setdefault(a['id'], s['t'])
                 if a.get('eq'):
                     eq_held[g][a['id']].append((s['t'], [x[0] if isinstance(x, list) else x for x in a['eq']]))
+    # (each enemy's element generators by second, as each game's record has them: element touches, compare_events)
+    chg_by = [{(a['id'], int(x['t'])): a['chg'] for x in S for a in x.get('a', []) if isinstance(a, dict) and 'chg' in a} for S in (SA, SB)]
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
-                                    [takes_of(log_lines(d), any_pos=True) for d in args])
+                                    [takes_of(log_lines(d), any_pos=True) for d in args], chg_by)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
     stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
@@ -2289,7 +2291,7 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
 
 
 def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {}), eq_held=({}, {}),
-                   takes=({}, {}), takes_at=({}, {})):
+                   takes=({}, {}), takes_at=({}, {}), chg_by=({}, {})):
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
     E = [EA, EB]
     shown = [{i: [r[0] for r in s] for i, s in ser[g].items()} for g in (0, 1)]
@@ -2513,6 +2515,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # arming. The record says so since 2026-11-18 ("shot", coop_check.c coop_check_hits); for an older record the
     # same game's contact line nearest in time says what struck (contact_lines).
     phantom, backed, unjudged, shots, stood_out, thrown = [], 0, 0, [], [], []
+    elem_on, elem_off, elem_unj = 0, [], 0   # (element touches: a copy's fire, ice or electric touch on a Link, judged by its owner's generators)
 
     lifts_known = all(any(r[7] is not None for rows in ser[gg].values() for r in rows[:1]) for gg in (0, 1))
     def thrower_of(e, c):
@@ -2590,6 +2593,19 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             if through_stand(ser[g].get(en, []), stood[g], e['t']):
                 stood_out.append((g, e, ow))
                 continue
+            # (a fire, ice or electric touch, entry kind 10 to 12 (the record's "ty", since 2026-11-21): its body's
+            # element, no armed attack. It is its owner's when the owner's element generators were on in that second
+            # (coop_enemy_copy.c chg_of; the record's "chg"); a record with no "chg" is judged by the arming, as before)
+            if e.get('ty') in (10, 11, 12):
+                b = next((chg_by[ow][(en, int(e['t']) + d)] for d in (0, -1, 1) if (en, int(e['t']) + d) in chg_by[ow]), None)
+                if b is not None:
+                    if b > 0:
+                        elem_on += 1
+                    elif b == 0:
+                        elem_off.append((g, e, ow))
+                    else:
+                        elem_unj += 1
+                    continue
             s_ = ser[ow].get(en, [])
             tss = [r[0] for r in s_]
             j0, j1 = bisect.bisect_left(tss, e['t'] - 0.4), bisect.bisect_right(tss, e['t'] + 0.1)
@@ -2606,6 +2622,13 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     for g, e, ow in phantom[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its owner ({'AB'[ow]}) had no attack armed")
+    if elem_on or elem_off or elem_unj:
+        print(f"  element touches of a copy on a Link (fire, ice or electric, its body's): {elem_on} while its owner's generators were on, "
+              f"{len(elem_off)} while they were off, {elem_unj} of an enemy with none")
+    for g, e, ow in elem_off[:6]:
+        print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}; its owner's ({'AB'[ow]}) generators off")
+    if elem_off:
+        fail.append(f'{len(elem_off)} element touches of a copy on a Link while its owner\'s element generators were off')
     for g, e, ow in stood_out[:12]:
         print(f"    left out: in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its clip began before game {'AB'[g]} stood (its owner {'AB'[ow]})")

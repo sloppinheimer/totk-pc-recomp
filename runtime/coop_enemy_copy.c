@@ -319,6 +319,60 @@ static int nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate, 
     }
     return np;
 }
+// ---- An enemy's element generators (the survey gate's batch 4, its ice Chuchu) -----------------------------------------
+// An element enemy's touch gives a Link its element: contacts of type 10 (fire), 11 (ice) or 12 (electric) at power 0
+// and level 0, many a second, from its fire or ice Chuchu, electric Chuchu, Keese, Wizzrobe or Gibdo [seen: every such
+// contact line in the gate's records]. A Link is touched in its own game by the copy there, as for every blow of an
+// enemy on a Link (the owner's game has only its stand-in, which takes no contact: contacts_filter). What its body
+// gives is its Chemical's generators: AI nodes switch them (OneShotChemicalSwitchGenerator, main+0x250efb0, calls
+// main+0x1b2fcfc(Chemical, enable, index -1 all) on [comps+0x180], which sets bit 0 of [element+0x298]+0x50 for each
+// element of the Chemical's list, count +0x50, first +0x48, the entries' offset +0x54, and marks it +0x94 |= 2
+// [read]), in standup, die and the brain (research R62 3), and a copy, which runs no AI, kept what its standup left. In
+// the gate's Chuchu record A's copy of B's ice Chuchu froze A's Link 613 times while B's had no attack armed [seen;
+// whether B's generator was off then is not recorded]. So the game that runs it states which generators are on, and
+// the copy's game switches its own to match, by the same call, before the copy's calc. The Condition slots' switch
+// (OneShotEnemyAllChemicalSwitch, main+0x25224dc) only sets request bytes (+0x54 on, +0x55 off, from -1 to 0 [read]),
+// whose resulting state is not read: not stated. TOTK_COOP_EN_CHEM=0 turns it off.
+static int chg_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_CHEM"); v = !(e && *e == '0'); }
+    return v;
+}
+// (an actor's Chemical) its elements' enabled bits, bit k the k-th, up to 7; -1 none
+static int chg_bits(uint64_t actor, uint64_t *chem) {
+    uint64_t ch = coop_rd_ptr(en_comps(actor) + 0x180), head = ch + 0x40, it = ch ? coop_rd_ptr(ch + 0x48) : 0;
+    uint32_t n = 0;
+    int32_t off = 0;
+    *chem = ch;
+    if (!ch || !coop_rd(ch + 0x50, &n, 4) || !n || n > 64 || !coop_rd(ch + 0x54, &off, 4)) return -1;
+    int bits = 0;
+    for (uint32_t k = 0; k < n && k < 7 && it && it != head; k++) {
+        uint64_t node = it - (uint64_t)(int64_t)off, el = coop_rd_ptr(node + 0x10), g = el ? coop_rd_ptr(el + 0x298) : 0;
+        uint8_t b = 0;
+        if (!g || !coop_rd(g + 0x50, &b, 1)) return -1;
+        bits |= (b & 1) << k;
+        it = coop_rd_ptr(it + 8);
+    }
+    return bits;
+}
+int coop_enemy_chg_bits(uint64_t actor) { uint64_t ch; return chg_bits(actor, &ch); }   // (coop_check.c's record, either role)
+static void chg_of(uint64_t actor, EnState *s) {   // (the owner)
+    uint64_t ch;
+    int b = chg_on() ? chg_bits(actor, &ch) : -1;
+    s->chg = b < 0 ? 0 : (uint8_t)(0x80 | b);
+}
+static void chg_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
+    if (!chg_on() || !(m->show_chg & 0x80)) return;
+    uint64_t ch;
+    int b = chg_bits(actor, &ch), want = m->show_chg & 0x7f;
+    if (b < 0 || b == want) return;
+    for (int k = 0; k < 7; k++) {
+        if (((b ^ want) >> k & 1) == 0) continue;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x1b2fcfc, ch, (uint64_t)(want >> k & 1), (uint64_t)k, 0);
+    }
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: chem: the copy %llx's element generators %02x -> %02x, its owner's", (unsigned long long)actor, b, want);
+}
 static void slots_read(uint64_t actor, EnState *st, int learn) {
     uint64_t g = anim_g(actor);
     int n = anim_count(g);
@@ -1100,6 +1154,9 @@ static const BkKey bk_keys[] = {
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
+    // (the Chuchu's element on, as its AI last set it: read by the damage step, main+0x1cc061c, so a Link's blow on a
+    // copy takes the element its owner's has; research R59 V. Not yet kept by the key test: added with chg_of below)
+    {"Enemy_Chuchu", "IsChemicalOnFromAI", BBT_BOOL},
     // (research R59's actor-blackboard keys that steer a new owner's first decisions after a take-over, in every family:
     // node memory a copy's AI never reads, so stated for the take-over. Kept by the key test: not written, the copy's value
     // was not its owner's on 61 % of its frames (IsReturnedHome: Bokoblins, Lizalfos, Lynel, Moblin up to 100 %), 16 %
@@ -3340,6 +3397,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
+        chg_write(c, actor, m);   // (its owner's element generators: what its body's touch gives a Link here)
         ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
         slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
         coop_mount_precalc(c, actor, m);
@@ -3735,6 +3793,7 @@ void en_copy_phase0(Cpu *c) {
                 int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
                 bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
+                chg_of(e->actor, s);   // (its element generators: chg_write)
                 ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)
                 { void en_sweep_state(uint64_t actor, const char *name, EnState *s); en_sweep_state(e->actor, e->name, s); }   // (its sweep-out sets on: coop_enemy_arm.c)
                 pick_state(e->actor, e->cell, s);   // (its animation's random picks: pick_hook)
@@ -4073,7 +4132,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_chg = sl->chg, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
