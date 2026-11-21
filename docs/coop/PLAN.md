@@ -4094,8 +4094,8 @@ enemy/gaps/R3-data q1_child_actors.tsv), by family:
 | Giant (Hinox, Stal Hinox) | Eye and Leg_Attention (holder); Bone_Arm_L, Chin, Rib (Shooter) | holder children by the relation; the Stal Hinox's thrown bones in its own table, by the relation (no enemy's shootables come from the system pool: research R65) |
 | Drake (Gleeok) | Head_Attention (holder) | by the relation |
 | Keese swarm | Keese_AllDays, Keese_Cadaver (holder) | by the relation, its children made by its AI announced by their relation key |
-| Wizzrobe | Chuchu, Keese summons (holder) | by the relation (made by the owner's AI, announced by their relation key, made by name in the other game) |
-| Treant | the real Treant (holder Real) | by the relation |
+| Wizzrobe | Chuchu, Keese summons (holder) | by the relation (made by the owner's AI, announced by their relation key, made by name in the other game); seen keyed in the census run of 2026-11-21 (holder slots Chuchu and Keese) |
+| Treant | the real Treant (its Dummy's holder Real) | **not by the relation**: the holder is the Dummy, no enemy entry, and the relation walks only enemies' holders. The Real is made by each game's own Dummy and paired by name and adoption; a Dummy made at run time (seen at the Treant place) is sent by key; at its death the Dummy is tombed for the other games (51180e59) |
 | CaveMaster, Zombie, LikeLike, Octarock, MiddleBoss, Dragon, dungeon bosses | bullets, tar, thorns, tornadoes (Shooter, some holder) | own-table reserves and holder children by the relation; no enemy's shootables come from the system pool (R65) |
 | Assassin, Kohga, LikeLike, Mogurudo, Octarock, Sandworm | holder slots with no named child (riding, KeepActor, EatActor, Keep_Weapon, TimerBomb) | by the relation when an enemy fills them |
 
@@ -4111,7 +4111,22 @@ its key is its relation's whatever it slept. `TOTK_COOP_EN_REL=0` turns the rela
 a name up in its own table first, and the system pool's list (Game/ShootGlobalParam/Default) holds only
 SmokeBomb_Smoke and Confusion_Effect; every surveyed shooter's shootables are its own table's [read: research enemy/gaps
 R65]. 889980ef, which followed them behind TOTK_COOP_EN_REL_POOL=1, is reverted. Not read: whether a child's
-dependency edge survives its sleep. The talus-throw run's 176 s of left arms "with no animation update" were checker noise: a thrown
+dependency edge survives its sleep.
+**The census for the families not yet played (the survey builder, 2026-11-21; runs at their places, one pair alone, GPU
+shared, so only the keys and owners judged).** Keyed by the relation, seen: the Keese swarm's members (Keese_AllDay and
+Keese_Cadaver, holder slots), the Moth Gibdo's Enemy_Zombie_Bullet (Shooter reserve), the Wizzrobe's summoned Chuchu
+and Keese (holder slots), the fort Talus's arms. Not by the relation:
+- **The Evermean's Real** (above): paired by name; a fix would key it by its Dummy's identity (its placement hash, or
+  its spawn-sync key for one made at run time) and the slot Real, which needs the relation to walk spawn-synced Dummies'
+  holders too. Not built.
+- **The fort Talus's Enemy_Golem_Fort_WeakPoint**: made in each game and sent by name ("made here: sent to the
+  others"), not keyed by its fort (a played family; listed here as it is at most of the census places).
+- **A summoned Keese remade three times before one stood** (the Wizzrobe place): game A's own summon, keyed by its
+  relation, went; A remade it at its owner's place three times ("lives on ... made again here"), and it was missing
+  in A for 24 s, 6 m from A's Link. Why the first two remakes did not stand is not read (a 26 fps run).
+- Not seen in any run: a Like Like's EatActor child, an Aerocuda's carried barrel.
+The captain construct's fused device (an attachment): fused on the copy by the device's own call (TOTK_COOP_EN_ATTACH,
+on, 0a35e09e) and switched on and off as its owner's (TOTK_COOP_EN_DEVON, on, c881f6e1). The talus-throw run's 176 s of left arms "with no animation update" were checker noise: a thrown
 arm has no animation player (69fed086).
 
 **Cause A, the rain (the survey builder).** The guest's rain was its own derivation of the host's fade: the ramp
