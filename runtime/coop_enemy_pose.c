@@ -472,30 +472,56 @@ static void bm_apply(Cpu *c, uint64_t actor, EnCell *m) {
 // model's bone records (main+0x289620), all inside the calc's full body, which a copy's reduced body never reaches; the
 // model phase's main+0x24cc30 then makes the finals from the model's records [read]. So applying the request on the copy
 // (bm_apply) changed only the physics pose, and the copy drew its clip's pose 8 m high. What is drawn is the record, so
-// the owner's own record of the bone the request moves (the request's bone index, rec+0x2c of M's first record) is
+// the owner's own record of the bone the request moves (the body record of the request's pose bone: req_body_record) is
 // stated as its model phase left it, and the copy's game writes it over its copy's record of that bone after its model
 // phase and pushes the model, as a ragdoll's pose is put (coop_enemy_bones_put). The owner's ~70 ms old, as the
 // copy's root is. Floats 8 to 23 of the 0x60-byte record (its rotation columns and translation, as the put writes them).
 // OFF by default (TOTK_COOP_EN_BONE_REC=1): in the survey's Sandworm run (GPU-contended, 2026-11-20) the record was put
 // about once a frame and drawn-pose still failed at 9.8 m; what the binder's push writes into the record, and where the
-// sand offset lives in what is drawn, is not read.
+// sand offset lives in what is drawn, is not read. Round 5 of that read: the run had written body record rec+0x2c, a
+// pose-skeleton bone number, so another bone; the 8 m is in Skl_Root's local translation (floats 20 to 22).
 int en_bone_rec_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BONE_REC"); on = e && *e == '1'; }
     return on;
 }
-int en_bone_req_read(uint64_t actor, float out[16]) {   // the bone index, -1 none
+// The request's bone (rec+0x2c) is a bone of the pose skeleton Q = [[M+0x10]+8], resolved by name, not a body record
+// number: the pose bone maps to (unit, record) at [Q+0x10] + 4 * bone, the unit's skeleton [[[[Q+0x28]+0x28]+unit*8]]+0x110,
+// as the looks map theirs (look_find) [read: research enemy/moves Molduga.md round 5]. For the Molduga the request is
+// Skl_Root, body bone 3 under Root: read as the body's record number, an earlier try moved another bone (bone 0 agreed
+// and the bones under Skl_Root stood 8 m off whatever was written). The body record found, or -1.
+static int req_body_record(uint64_t actor, uint64_t sk, int16_t *pose_bone) {
     uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
     uint32_t n = 0;
     if (!M || !coop_rd(M + 0x58, &n, 4) || !n) return -1;
     uint64_t node = coop_rd_ptr(M + 0x50), rec = node ? coop_rd_ptr(node + 0x10) : 0;
-    int16_t bone = -1;
-    uint64_t sk = enemy_skeleton(actor), recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
-    uint16_t nb = 0;
-    if (!rec || !coop_rd(rec + 0x2c, &bone, 2) || bone < 0 || !recs || !coop_rd(sk + 0x48, &nb, 2) || bone >= nb) return -1;
-    if (!coop_rd(recs + (uint64_t)bone * 0x60 + 8 * 4, out, 16 * 4)) return -1;
-    return bone;
+    uint64_t Q = coop_rd_ptr(coop_rd_ptr(M + 0x10) + 8), map = Q ? coop_rd_ptr(Q + 0x10) : 0, units = Q ? coop_rd_ptr(coop_rd_ptr(Q + 0x28) + 0x28) : 0;
+    int16_t pb = -1, ub[2] = {-1, -1};
+    int32_t qn = 0;
+    uint16_t nbones = 0;
+    if (!rec || !map || !units || !coop_rd(rec + 0x2c, &pb, 2) || !coop_rd(Q + 8, &qn, 4) || pb < 0 || pb >= qn || qn > 2048 ||
+        !coop_rd(map + (uint64_t)pb * 4, ub, 4) || ub[0] < 0 || ub[0] > 15 || ub[1] < 0 || !coop_rd(sk + 0x48, &nbones, 2) || ub[1] >= nbones)
+        return -1;
+    uint64_t uo = coop_rd_ptr(coop_rd_ptr(units + (uint64_t)ub[0] * 8)), so = uo ? coop_rd_ptr(uo + 0x110) : 0;
+    if (so != sk) return -1;   // (another unit's skeleton: not the body's)
+    *pose_bone = pb;
+    return ub[1];
 }
+int en_bone_req_read(uint64_t actor, float out[16]) {   // the body record of the request's bone, -1 none
+    uint64_t sk = enemy_skeleton(actor), recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
+    int16_t pb = -1;
+    int r = recs ? req_body_record(actor, sk, &pb) : -1;
+    if (r < 0 || !coop_rd(recs + (uint64_t)r * 0x60 + 8 * 4, out, 16 * 4)) return -1;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) % 600 == 0 && atomic_load(&said) < 6000)
+        rt_log("coop: en: unit: %llx (run here): its request's pose bone %d is body record %d, its translation %.2f %.2f %.2f", (unsigned long long)actor, pb, r, out[12], out[13], out[14]);
+    return r;
+}
+// The copy writes the owner's record by body record number (the same model in both games), clears the record's first
+// word's bits 24 to 27 as the game's push main+0x289620 does (their meaning is not read), and pushes the model
+// [read: research enemy/moves Molduga.md R5.2]. Once a second it logs its own request's mapping and the bone modifier's
+// gates on the copy (M+0x20 bit 0, S+0x158 bit 6, S+0x160 bit 5; R5.3): a gate that fails there is why the copy's game
+// does not apply its own request, which would make this write unneeded.
 static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
     if (!en_bone_rec_on()) return;
     int16_t bone = m->show_brn;
@@ -503,7 +529,23 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
     uint16_t nb = 0;
     if (bone < 0 || !recs || !model || !coop_rd(sk + 0x48, &nb, 2) || bone >= nb) return;
     for (int k = 0; k < 16; k++) if (!isfinite(m->show_brv[k])) return;
-    memcpy((void *)(uintptr_t)(recs + (uint64_t)bone * 0x60 + 8 * 4), m->show_brv, 16 * 4);
+    uint64_t r = recs + (uint64_t)bone * 0x60;
+    static _Atomic uint64_t said_ns;
+    uint64_t now = plat_now_ns(), was = atomic_load_explicit(&said_ns, memory_order_relaxed);
+    if (now - was > 1000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now)) {
+        uint64_t S = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158), M = S ? coop_rd_ptr(S + 0x148) : 0;
+        uint32_t m20 = 0, s158 = 0, s160 = 0;
+        if (M) coop_rd(M + 0x20, &m20, 4);
+        if (S) coop_rd(S + 0x158, &s158, 4), coop_rd(S + 0x160, &s160, 4);
+        int16_t pb = -1;
+        int own = req_body_record(actor, sk, &pb);
+        float t[3] = {0};
+        coop_rd(r + 20 * 4, t, sizeof t);
+        rt_log("coop: en: unit: the copy %llx: its own request's pose bone %d is body record %d; the owner's record %d written, its translation %.2f %.2f %.2f over %.2f %.2f %.2f; gates M+0x20 bit0 %u, S+0x158 bit6 %u, S+0x160 bit5 %u",
+               (unsigned long long)actor, pb, own, bone, m->show_brv[12], m->show_brv[13], m->show_brv[14], t[0], t[1], t[2], m20 & 1, (s158 >> 6) & 1, (s160 >> 5) & 1);
+    }
+    memcpy((void *)(uintptr_t)(r + 8 * 4), m->show_brv, 16 * 4);
+    ST32(r, LD32(r) & 0xf0ffffffu);
     ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
     atomic_fetch_add_explicit(&m->bm_applied, 1, memory_order_relaxed);
 }
