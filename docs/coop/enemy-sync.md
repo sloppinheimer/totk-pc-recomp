@@ -532,6 +532,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
+| `TOTK_COOP_EN_LOOK` | on (`0` off) | an owner's looks (LookIK: the bones its look controllers turn, as its model phase left them) stated and written over its copy's after the copy's model phase (`coop_enemy_pose.c`, "An owner's looks"; PLAN.md, the twist) |
 | `TOTK_COOP_EN_POSE` | on (`0` off) | ragdoll poses (in up to four parts of 89 bones each: a Lynel's or a Hinox's skeleton is more than one message) |
 | `TOTK_COOP_EN_RIDE_DECK` | off (`1` on) | an enemy standing on another enemy stated and put in its platform body's frame (PLAN.md, riders on a fort Talus): off until its repro passes |
 | `TOTK_COOP_EN_BOARD_DECK` | off (`1` on) | a fort Talus's boards stated and held in its deck body's frame, not its actor's: off until its repro passes |

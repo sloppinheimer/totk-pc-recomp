@@ -4040,6 +4040,26 @@ What changes in the work:
   Withdrawn: "the gear write does not answer the slide" (it rested on p95; p50 fell 2.52 to 0.14 m and 3.02 to 0.86
   m), and "1.7 s unposed after the copy came up" (B's own pause, 30155 to 30158). The weak-point add was not exercised:
   the survey's swings hit no weak point (all 24 blows "weak point -1").
+- **The twist, fixed by the owner's looks** (cause A: research enemy/gaps/R54-upper-body-twist.md, R56-lookik-bone-
+  index.md; coop_enemy_pose.c, "An owner's looks"): the twist is the game's LookIK. The Hinox's battle verb's start
+  procs switch on its Head, Waist (Spine_1, 30 degrees each side) and Eyeball looks, aimed at its target slot 16; a
+  copy's forced verb runs those procs too, and aims at its own slots, never stated [read]. The bones each look turns
+  are held by its solvers, already resolved to pose bones, which the pose skeleton's map turns into the body
+  skeleton's records [read, R56]; the looks are applied inside the model phase main+0x245030, before the records and
+  the final matrices [read]. So the owner's game reads, after each model phase of an enemy it runs, the rotations
+  its looks left on those records (found once per actor: a Hinox 3, 50, 38, Spine_1, Eyeball and Head; a Bokoblin 2
+  and 27 [seen]) and states them (EnState lkq, lkb, lkn); the copy's game blends its two states at its T and writes
+  them over its own records after its own phase, marks the model changed and pushes it, as a ragdoll's pose is put.
+  TOTK_COOP_EN_LOOK=0 turns it off. **Repro (Giant place, one pair alone, the same build both runs, 51 to 56 fps, 1%
+  low 28 to 32)**: with it off, the Hinox's drawn pose p50 1.19 and 1.60 m, p95 4.26 and 2.76 m (by its owner A and
+  B); on, p50 0.15 and 0.17, p95 1.05 and 0.68 m. The best single yaw over hand and head (R54-data twist.py, its own
+  pairing by command and nearest clock) is p50 0 degrees in both copies (up to 32 before, R53). The gate still FAILs,
+  by its own pairing: B's copy (A owns) hand 0.97, head 0.58, cloth 0.23 m at p95, worst in WaitChance (p95 3.21 m,
+  189 frames; twist.py: the hand 0.9 m lower at p50, no yaw), then SleepEnd 1.08, Move_Normal 1.01 m; A's copy (B
+  owns) hand 0.67, head 0.31, cloth 0.19 m, worst AttackHorn 0.69 m, then Move_Normal 0.33, AttackHand_L 0.25 m. What
+  is left is not a turn; not read. The Boss camp's Armor_Dark head (R54 4: the copy turning its head toward the
+  stand-in at the Head look's 60-degree limit) is the same mechanism and is covered by this, not yet rerun; the looks
+  are on for every family and were judged on the Hinox only.
 - **Cause A** (R50): one AS-blackboard mirror does not answer all three: the Hinox slide is AS keys (but see above), the
   Talus arms are model material bits and actor-blackboard bools (HasRightArm, HasLeftArm are in no ASB), the shock
   arrows an equipment-user step. Four mechanisms: AS keys by a per-family list from the ASB census, written by one path

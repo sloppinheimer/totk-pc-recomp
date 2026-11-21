@@ -2700,6 +2700,10 @@ void en_copy_phase0(Cpu *c) {
             uint32_t cmds[EN_SLOT_N];
             for (int k = 0; k < EN_SLOT_N; k++) cmds[k] = s->sl[k].cmd;
             slots_read(e->actor, s, 1);
+            {   // (its looks' bones as its last model phase left them: coop_enemy_pose.c, "An owner's looks")
+                int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
+                s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
+            }
             {   // (within 60 m of a Link: what it stands on, riders; a fort Talus's bodies cached for its boards)
                 float lp0[3];
                 int nearl = 0;
@@ -2993,6 +2997,11 @@ void en_copy_phase0(Cpu *c) {
         if (a && b && b->s.teleports == a->s.teleports && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) rider_copy(c, e, a, b, (double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns), pos, quat);
         else rider_copy(c, e, a ? a : b, NULL, 0, pos, quat);   // (a rider on its own platform's body, as its owner stands on its own: rider_copy)
         if (!strncmp(e->name, "Enemy_Golem_Fort", 16)) coop_enemy_fort_bodies(c, e->actor);   // (its boards' frame: coop_enemy_deck_frame)
+        {   // (its owner's looks at the same T, for its model phase: coop_enemy_pose.c, "An owner's looks")
+            void coop_enemy_look_set(int cell, const EnState *a, const EnState *b, float f);
+            if (a && b && b->s.ns > a->s.ns && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) coop_enemy_look_set(e->cell, a, b, (float)((double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns)));
+            else coop_enemy_look_set(e->cell, a ? a : b, NULL, 0);
+        }
         coop_check_nudge(e->actor, e->id.a, pos);   // (a test of the mismatch checker, TOTK_COOP_TEST_NUDGE: coop_check.c)
         uint32_t s0 = atomic_load(&m->seq);
         atomic_store_explicit(&m->seq, s0 + 1, memory_order_release);
