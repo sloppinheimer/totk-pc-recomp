@@ -476,13 +476,14 @@ static void bm_apply(Cpu *c, uint64_t actor, EnCell *m) {
 // stated as its model phase left it, and the copy's game writes it over its copy's record of that bone after its model
 // phase and pushes the model, as a ragdoll's pose is put (coop_enemy_bones_put). The owner's ~70 ms old, as the
 // copy's root is. Floats 8 to 23 of the 0x60-byte record (its rotation columns and translation, as the put writes them).
-// OFF by default (TOTK_COOP_EN_BONE_REC=1): in the survey's Sandworm run (GPU-contended, 2026-11-20) the record was put
+// ON by default (TOTK_COOP_EN_BONE_REC=0 turns it off), since b3dd753b's Sandworm repro: the drawn pose from p50 8.01 and
+// p95 8.76 m to p50 0.11 and p95 1.19 m, still over the 0.15 m gate. Before: in the survey's Sandworm run (GPU-contended, 2026-11-20) the record was put
 // about once a frame and drawn-pose still failed at 9.8 m; what the binder's push writes into the record, and where the
 // sand offset lives in what is drawn, is not read. Round 5 of that read: the run had written body record rec+0x2c, a
 // pose-skeleton bone number, so another bone; the 8 m is in Skl_Root's local translation (floats 20 to 22).
 int en_bone_rec_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BONE_REC"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BONE_REC"); on = !(e && *e == '0'); }
     return on;
 }
 // The request's bone (rec+0x2c) is a bone of the pose skeleton Q = [[M+0x10]+8], resolved by name, not a body record

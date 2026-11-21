@@ -147,6 +147,7 @@ NOMINAL_LAG = 0.07   # a copy's usual delay behind its owner, seconds (60 to 80 
 CLIP_RATE = 60.0     # clip clock units a second, when the record has no frames to measure it from
 CLIP_JUMP = 2.5          # a clip's frame step this many times its stretch's median is a jump
 POSE_P95 = 0.15          # the drawn pose's p95 bone distance, owner against copy, metres (set from the first repro runs)
+POSE_CLOCK_APART = 1.0   # clip clock units (a frame is about 0.5 at 30 a second): the tail's frames are split by it
 CLIP_UNEVEN = 0.05       # a copy's held or jumped steps over its owner's share by this much fail
 CLIP_UNEVEN_OWN = 0.10   # an owner's own held or jumped steps over this share fail
 
@@ -1660,7 +1661,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # both (its view class, the probe's 10th value, 3: a skeleton a game does not draw stands; an older probe of 9
     # values is taken as drawn).
     lag = (res.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
-    pd, pbone, pcmd = [], [[], [], []], defaultdict(list)
+    pd, pbone, pcmd, ptail = [], [[], [], []], defaultdict(list), []
     for r in cop:
         if len(r) < 9 or not r[8] or (len(r[8]) > 9 and r[8][9] != 3):
             continue
@@ -1678,7 +1679,25 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         for k in range(3):
             pbone[k].append(per[k])
         pcmd[r[3]].append(max(per))
+        if max(per) > POSE_P95:
+            ptail.append((r[0], max(per), r[3], best[3], r[4] - best[4]))
     res['pose_n'] = len(pd)
+    # (the tail, the frames over POSE_P95, by what differs: the command the two games play, their clip clocks over
+    # POSE_CLOCK_APART units apart in one command, or neither (the same command and clock: a pose the clip does not
+    # give, a bone a request or a look moves); and its stretches, frames under 0.2 s apart, for the moments)
+    cats = defaultdict(list)
+    for t, v, cc, oc, dc in ptail:
+        k = f'commands differ ({cc} on the copy, {oc} on the owner)' if cc != oc else             f'{cc}, clocks over {POSE_CLOCK_APART:g} units apart' if abs(dc) > POSE_CLOCK_APART else f'{cc}, same command and clock'
+        cats[k].append(v)
+    res['pose_tail'] = sorted(((len(v), pct(v, 0.5), max(v), k) for k, v in cats.items()), reverse=True)[:8]
+    runs, cur = [], []
+    for x in ptail:
+        if cur and x[0] - cur[-1][0] >= 0.2:
+            runs.append(cur); cur = []
+        cur.append(x)
+    if cur:
+        runs.append(cur)
+    res['pose_runs'] = sorted(((len(u), u[0][0], u[-1][0], max(x[1] for x in u), sorted({x[2] for x in u})) for u in runs), reverse=True)[:6]
     # (where it is: each bone's p95, and the commands of the copy's frames with the largest p95, for the read of a cause)
     res['pose_bones'] = [pct(x, 0.95) if len(x) >= 30 else None for x in pbone]
     res['pose_cmds'] = sorted(((pct(v, 0.95), c, len(v)) for c, v in pcmd.items() if len(v) >= 30), reverse=True)[:4]
@@ -2639,6 +2658,10 @@ def report_motion(i, who, r, names, fail):
         bones = r.get('pose_bones') or []
         print('        by bone (n/4, n/2, 3n/4): ' + ', '.join(f'{x:.2f}' if x is not None else '-' for x in bones)
               + '; the worst commands: ' + ', '.join(f'{c} p95 {v:.2f} m ({n})' for v, c, n in r.get('pose_cmds', [])))
+        for n, p50, mx, k in r.get('pose_tail', []):
+            print(f'        over {POSE_P95} m: {n} frames, p50 {p50:.2f} max {mx:.2f} m: {k}')
+        for n, t0, t1, mx, cs in r.get('pose_runs', []):
+            print(f'        the stretch {t0:.1f} to {t1:.1f}: {n} frames over {POSE_P95} m, max {mx:.2f} m, the copy playing {", ".join(cs)}')
         if r['pose_p95'] > POSE_P95:
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): drawn pose p95 {r['pose_p95']:.2f} m over {POSE_P95} m")
     cu, ou = r.get('clip_uneven'), r.get('own_uneven')
