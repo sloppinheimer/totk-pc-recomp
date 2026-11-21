@@ -235,6 +235,21 @@ static int coop_enemy_bone_world(uint64_t a, int bone, float out[3]) {
     return 1;
 }
 
+// (the mismatch checker's record, coop_check.c: what is drawn, PLAN.md "The hand play's shared causes", cause E) bones 5,
+// 20 and 40 from bone 0 (as pose_say: each game's finals have an origin of its own, so only differences compare), and
+// bone 0's final place, in its model's space: the body's offset from its model, which a Molduga's sand offset moves
+// (research enemy/moves Molduga.md, Q1). (The survey's talus-throw run read bone 0's final less the model's matrix place
+// as minus the actor's world place in both games: the finals are in the model's space.) Returns how many bones were read.
+int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]) {
+    static const int bones[3] = {5, 20, 40};
+    int n = 0;
+    for (int k = 0; k < 3; k++) if (coop_enemy_bone_world(a, bones[k], br[k])) n = k + 1; else break;
+    uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
+    float m0[16];
+    b0off[0] = b0off[1] = b0off[2] = 0;
+    if (wmx && coop_rd(wmx, m0, sizeof m0)) b0off[0] = m0[12], b0off[1] = m0[13], b0off[2] = m0[14];
+    return n;
+}
 _Static_assert(POSE_ROOT + PUP_BONES * POSE_BONE <= POSE_MAX, "a pose of PUP_BONES bones fits its parts");
 #define POSE_SLOTS 8
 #define POSE_KEY 0x706f7365ull

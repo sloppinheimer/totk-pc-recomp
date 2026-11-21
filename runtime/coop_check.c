@@ -144,6 +144,14 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         int mt = coop_enemy_mat_shown(m);
         if (mt >= 0) fprintf(f, ",\"mat\":%d", mt);
     }
+    {   // (what its body draws: three bones from bone 0, and bone 0 from its model's place: coop_enemy_pose.c coop_enemy_drawn)
+        int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]);
+        float br[3][3], bo[3];
+        int nb = coop_enemy_drawn(a, br, bo);
+        fprintf(f, ",\"b0\":[%.3f,%.3f,%.3f],\"bn\":[", bo[0], bo[1], bo[2]);
+        for (int k = 0; k < nb; k++) fprintf(f, "%s[%.3f,%.3f,%.3f]", k ? "," : "", br[k][0], br[k][1], br[k][2]);
+        fputc(']', f);
+    }
     fputc('}', f);
 }
 

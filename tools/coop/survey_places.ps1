@@ -82,6 +82,10 @@ $specials = @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_LikeLike_Plane@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       proof = '^Eat(?!Search|AttackStart|AttackFail)|Spit|Digest';
       note = 'a Like Like made between the two Links'' spots at the Aerocuda place (flat ground both stood on in every run) [guess: the ground between them], each Link put 1.5 m in front of it before each swing; the swallow is any Eat command past EatSearch, EatAttackStart and EatAttackFail [guess: its names]'}
+    # (the parts repro, 2026-11-20: a Talus throws its arms and repairs them; the cause-B fix passes when check.py has no
+    # parts-count, parts-double, part-stuck, part-owner or parts-shown finding and both games play the throw and the repair)
+    @{s = 'talus-throw'; of = 'Golem'; extra = 'TOTK_COOP_TEST_VERB=40,110,9000,1500,Enemy_Golem,0x8a'; proof = 'Throw_R|Throw_L|RepairArm';
+      note = 'verb RangedAttack 0x8a every 9 s (its arm throw, research enemy/moves Talus.md), the Links put 9 m off: the verb is never answered, and the Talus throws by itself at range (153 throw and repair commands with the Links 15 m off, none at the family''s 4 m; at 15 m both Links fell 165 m off the place); the throw plays Throw_R or Throw_L and the regrow RepairArm_R or RepairArm_L'; reach = '9'}
     @{s = 'molduga-bomb'; of = 'Sandworm'; extraA = 'TOTK_COOP_TEST_SPAWN=SpObj_TimerBomb_A_01+SpObj_TimerBomb_A_01+SpObj_TimerBomb_A_01@50';
       extra = 'TOTK_COOP_TEST_VERB=52,72,5000,1500,Enemy_Sandworm,0x85'; proof = 'Eat|InsideBomb|Confus|Down';
       note = 'three Zonai time bombs beside A''s Link from 50 s, 4 s apart (its ActorHolder TimerBomb), and verb RushAttack 0x85 every 5 s, as its charge eats what it hits (the moves notes) [guess: that a time bomb is what it eats]'}

@@ -248,6 +248,15 @@ static void arm_find_fn(uint64_t a, const char *nm, uint32_t wkey, void *arg) { 
     if (f->found || strcmp(nm, f->name) || part_key(a, nm) != f->key || (keyed_of(a) && keyed_of(a) != f->key)) return;
     f->found = a;
 }
+static int reserve_child_name(const char *nm) {
+    if (!strncmp(nm, "Enemy_Golem", 11) && strstr(nm, "_Arm_")) return 1;
+    if (strstr(nm, "_Bone_") && strstr(nm, "_Head")) return 1;
+    // (holder children only besides the arms: a shootable may come from the Shooter's global pool, which the relation does
+    // not walk, so bullets, thorns, tornadoes and a Stal Hinox's thrown bones are still sent as before)
+    static const char *const w[] = {"Attention", "Giant_Bone_Eye", "Keese_Cadaver"};
+    for (size_t i = 0; i < sizeof w / sizeof *w; i++) if (strstr(nm, w[i])) return 1;
+    return 0;
+}
 static int spawn_send(uint64_t a, const char *nm) {
     if (coop_actor_placed(a)) return 0;   // placed in the map: every game has it
     if (keyed_of(a)) return 0;         // known by a key already (sent, a copy, or taken over)
@@ -259,10 +268,15 @@ static int spawn_send(uint64_t a, const char *nm) {
     for (int k = 0; k < 32 && !ours; k++)
         if (made[k].state == 1 && !strcmp(made[k].name, nm) && dist3(made[k].pos, p) < 2) ours = 1, made[k].actor = a;
     if (ours) return 0;
-    uint32_t pkey = part_key(a, nm);   // (a Talus arm: its Talus's and its name's, above)
-    // (an arm whose Talus the enemy sync does not know yet is not sent under a place key: the next scan that sees it run,
-    // or a SPAWN of it, keys it by its Talus)
-    if (!pkey && !strncmp(nm, "Enemy_Golem", 11) && strstr(nm, "_Arm_")) return 0;
+    uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c: a holder or reserve child's relation key
+    uint32_t pkey = coop_enemy_rel_key(a);
+    if (!pkey) pkey = part_key(a, nm);   // (a Talus arm before its Talus's tables were walked: its Talus's and its name's, above)
+    // (a reserve or holder child whose relation is not known yet, its parent not walked, is not sent under a place key:
+    // coop_enemy_rel.c keys it by its relation within ten frames of its parent's entry, and a scan that sees it run then
+    // sends it by that key. By name, the census's reserve and holder children (research enemy/gaps/R3-data
+    // q1_child_actors.tsv): a Talus's arms, a Stal head, a Hinox's eye and attention points, a Gleeok's attention, a Keese
+    // swarm's cadavers; summons such as a Wizzrobe's Keese bear ordinary names and are sent once their parent is known)
+    if (!pkey && reserve_child_name(nm)) return 0;
     SpawnPacket sp = {.key = pkey ? pkey : coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
 
     // This game's own actor where a copy made here for another game stands, of its key or its name within 3 m: that
@@ -442,6 +456,18 @@ void spawn_tick(Cpu *c) {
         spawned_mine[k].key = 0, spawned_mine[k].actor = 0, spawned_mine[k].dead = 0;
     }
 }
+// (coop_enemy_rel.c) a holder or reserve child keyed by its relation: an actor of another key here is keyed again (its
+// old key's announcement goes as "gone" on the next tick, spawned_mine), unless that key's copy is one made here for
+// another game (made_held), which stays as it is.
+void coop_spawn_key_child(uint64_t a, uint32_t key) {
+    uint32_t k = keyed_of(a);
+    if (!a || !key || k == key) return;
+    for (int i = 0; i < 64; i++) if (made_held[i].actor == a) return;
+    keyed_set(a, key);
+    static int said;
+    char nm[48];
+    if (said++ < 40) rt_log("coop: spawn sync: %s %llx keyed %08x by its relation to its enemy (was %08x)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, key, k);
+}
 // The create part of a SPAWN, shared by spawn_take and the enemy sync's re-make: nothing when an actor of that key is
 // here or being made; for a SPAWN, this game's own actor of that name within 3 m takes the key; else one is made by
 // name there. A re-make (remake 1) adopts none: it is placed at the owner's live place, which in a camp of enemies of
@@ -460,6 +486,16 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
         int32_t st = 0;
         if (made[k].key != key || !made[k].state) continue;
         if (made[k].state == 1 || (made[k].actor && coop_rd(made[k].actor + COOP_ACTOR_STATE, &st, 4) && st < 7)) return;   // (being made, or made and not going away)
+    }
+    {   // A holder or reserve child: this game's own child of that relation key (coop_enemy_rel.c), asleep or not, takes
+        // it; one this game's parent does not have (a summon its AI made) is made by name below. A re-make too.
+        uint64_t coop_enemy_rel_child(uint32_t key);
+        uint64_t own = coop_enemy_rel_child(key);
+        if (own && (!keyed_of(own) || keyed_of(own) == key)) {
+            keyed_set(own, key);
+            rt_log("coop: spawn sync: %s %08x %s: this game's own child of that relation takes its key", name, key, why);
+            return;
+        }
     }
     // A Talus arm: this game's own arm of that Talus and name, wherever it stands and asleep or not (part_key, over every
     // actor: a slept arm runs no calc and is in no live list), takes the key; none is made by name while a Talus of this

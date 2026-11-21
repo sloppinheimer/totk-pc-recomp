@@ -3863,8 +3863,61 @@ not done. Marks as in the notes: [read], [seen], [guess].
 | D. A take-over is a set of restores found one at a time, and the distance hand-over makes many. | The Lynel stand (14 owner changes), arming after take-overs (four families), draws at take-over, the wet flag at a hand-over | en_copy_precalc's take-over block restores state item by item; R43 adds one more [read]. Offers fire at exact distance ties (2.0 m against 2.0 m) [seen]. No reading yet of whether the game has its own clean way to restart an enemy's AI. |
 | E. The reports compared what is sent, not what is drawn. | Every case above passed check.py and sync_audit.py | The checks compare roots, commands and clocks; a pose, a blend, a material, a part's owner and a held attachment were never compared [read: the checks]. |
 
-Not yet read, so not placed: the Molduga under the sand on one screen, its flicker, its sand wake, and the Link it
-threw (survey builder, reader out); whether the Ice Lizalfos's balls are drawn in both games (no pictures).
+**Cause B, by the relation (the survey builder, 2026-11-20).** The enemy children of the RomFS census (research
+enemy/gaps/R3-data q1_child_actors.tsv), by family:
+
+| Family | Children (holder slot or Shooter reserve) | Covered |
+|---|---|---|
+| Golem (Talus, Fire, Ice) | Upper/Lower_Arm_L/R, Shooter reserves | relation key and owner; the arm on the body (materials); not its rigid bodies |
+| Bokoblin, Moriblin, Lizalfos Bone | the head, holder BoneHead | relation key and owner; the head on the body (Mt_Head); not its eye and horn |
+| Giant (Hinox, Stal Hinox) | Eye and Leg_Attention (holder); Bone_Arm_L, Chin, Rib (Shooter) | holder children by the relation; the Stal Hinox's thrown bones as before (they may come from the global pool) |
+| Drake (Gleeok) | Head_Attention (holder) | by the relation |
+| Keese swarm | Keese_AllDays, Keese_Cadaver (holder) | by the relation, its children made by its AI announced by their relation key |
+| Wizzrobe | Chuchu, Keese summons (holder) | by the relation (made by the owner's AI, announced by their relation key, made by name in the other game) |
+| Treant | the real Treant (holder Real) | by the relation |
+| CaveMaster, Zombie, LikeLike, Octarock, MiddleBoss, Dragon, dungeon bosses | bullets, tar, thorns, tornadoes (Shooter, some holder) | own-table reserves and holder children by the relation; global-pool shootables as before |
+| Assassin, Kohga, LikeLike, Mogurudo, Octarock, Sandworm | holder slots with no named child (riding, KeepActor, EatActor, Keep_Weapon, TimerBomb) | by the relation when an enemy fills them |
+
+**Fixed, not built or run when written:** `coop_enemy_rel.c` walks each enemy the sync knows, its ActorHolder slots
+([comps+0xc8], the tree from +0x28, each slot's key string and entries, the child's link at entry+0x28) and its
+Shooter's own reserve table ([comps+0x448], +0x20, 0x38-byte slots, 0xf8-byte records, the child's link at +0x20)
+[read: parts-and-rain.md round 3], and gives each child a key of its relation (its parent's identity, the slot's key or
+name hash, the index), the same in every game. The spawn sync keys the child by it (`coop_spawn_key_child`), announces
+it by it, takes this game's own child of that key for a SPAWN or a re-make, and sends no reserve child of the census's
+names before its relation is known; a child goes with its parent's owner (`coop_enemy.c en_part_of`, the relation first,
+name and place only for one never seen in a table). The spawn sync no longer gives a woken reserve actor a new key:
+its key is its relation's whatever it slept. `TOTK_COOP_EN_REL=0` turns the relation off. Not read: the Shooter's
+global-pool table ([S+0x30]), whether a child's dependency edge survives its sleep, an owner field of own-table
+shootables.
+
+**Cause A, the rain (the survey builder).** The guest's rain was its own derivation of the host's fade: the ramp
+main+0x231420 rewrites the forecast climate object's +0x2b8 every update and no setter of it exists [read: round 3].
+So the host sends its +0x2b8 itself and the guest writes it into its own each tick while pinned; its own ramp moves it
+one step at most between writes. Not read: where the wetting reads the rain in the frame.
+
+**The Molduga: cause A (the survey builder, 2026-11-20; research enemy/moves Molduga.md).** Its root, commands,
+clocks and drawn bits agree in both games' records [seen: the lead's molduga play]. What a copy does not run:
+- **Its depth under the sand** is a bone offset its AI writes: `Sandworm.utility.nocalcskip.root` runs SandOffsetUpdate,
+  easing the blackboard's CurrentSandOffset (from -8) toward TargetSandOffset, and ExecutePhysicsBoneMatrixControl moves
+  Skl_Root by it through a request in the bone modifier [[[[comps+0x50]+0x20]+0x158]+0x148] [read]. All three sites
+  that tick that unit go through main+0x50b404, the runner the mod turns away on a copy [read], so a copy has no
+  request and stands about 8 m higher, through the sand [inferred], and a former owner keeps its last [guess]; at each
+  of the five hand-overs the new owner resumed from its own stale offset [inferred], a candidate for the flicker.
+- **Its sand wake** is the native TerrainDeform component, which runs on a copy, from three blackboard values
+  (TerrainUpdateType, IsValidTerrainDeformBasePos, TerrainDeformBasePos) only the owner's utility node writes [read];
+  and its 50 m HeightField collision body, placed 15 m behind it each frame by ExecuteSandWormHeightField, stays where
+  a copy's game last put it [inferred].
+- **The Link it threw** was a hit, not a push: game 1 line 1796, attack id 409, power 60, knock-back type 1 level 4, the
+  copy's clip-armed Smash (ForceSuperSmash, impulse 5000) [seen; read]. On a copy its eight attack sensors follow bones
+  that stand up to 8 m higher, at the surface where the Link is [inferred], and the copy lacks the owner's no-hit holds
+  and its seven 80-tonne body parts' collision switch-off during the rush [inferred].
+The fix at the cause: the owner states those blackboard values, and the copy runs the two units that only apply them
+(the NoCalcSkip unit and the wake's and the HeightField's nodes), through the runner gate, for this family; asked of
+the reader (the AI blackboard's setters, how the gate tells a unit). Check: `drawn-pose` (check.py, from the record's
+"b0" and "bn") compares the body's offset from its model and three bones between the games; it needs a run to show
+that the record's "b0" reads the offset [guess: that the bone finals and the model's matrix share an origin].
+
+Not yet read, so not placed: whether the Ice Lizalfos's balls are drawn in both games (no pictures).
 
 What changes in the work:
 - **A finding goes to its cause.** A builder's fix names the cause row it answers and checks the row's other findings

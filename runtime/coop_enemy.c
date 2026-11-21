@@ -278,7 +278,7 @@ static EnCell *map_touch(uint64_t actor) {
         // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
-        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
+        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
@@ -694,6 +694,19 @@ static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
         return k >= 0 && en_tab[k].used ? k : -1;
     }
     e->part_ns = now, e->part_of = 0, e->part_sure = 0;
+    {   // (the game's own relation: a holder slot's or a Shooter reserve's child of its parent, coop_enemy_rel.c)
+        int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);
+        uint64_t pa = 0;
+        uint32_t pb = 0;
+        if (e->actor && coop_enemy_rel_parent(e->actor, &pa, &pb)) {
+            Enid pid = {pa, pb, 0};
+            En *b = en_find(pid);
+            if (b && b != e && b->life == EN_LIVE) {
+                e->part_of = (int16_t)(b - en_tab + 1), e->part_sure = 1;
+                return (int)(b - en_tab);
+            }
+        }
+    }
     const char *n = e->name;
     char body[64] = "";
     float near = 0;
@@ -1346,6 +1359,7 @@ void coop_enemy_phase0(Cpu *c) {
     en_shot_phase0();
     { void en_pose_phase0(void); en_pose_phase0(); }   // coop_enemy_pose.c
     { void en_loot_phase0(Cpu *c); en_loot_phase0(c); }   // coop_enemy_loot.c
+    { void en_rel_phase0(void); en_rel_phase0(); }        // coop_enemy_rel.c: each enemy's holder and reserve children
     { void en_fx_phase0(Cpu *c); en_fx_phase0(c); }       // coop_enemy_fx.c
     out_flush();
     plat_mutex_unlock(&en_lock);
