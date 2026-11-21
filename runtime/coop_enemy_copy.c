@@ -1902,7 +1902,10 @@ int en_copy_hook(Cpu *c, uint64_t off) {
             extern __thread uint32_t tl_act_plays;
             if (!en_act_plays()) { tl_act_plays++; c->x[0] = 1; return 1; }
         }
-    } else if (off == 0x50ad74) { void en_act_owner(Cpu *c); en_act_owner(c); }   // (of an enemy this game runs: told)
+    } else if (off == 0x50ad74) {   // (of an enemy this game runs: the test's rewrite of its own request, then told)
+        void en_test_verb_req(Cpu *c), en_act_owner(Cpu *c);
+        en_test_verb_req(c), en_act_owner(c);
+    }
     uint64_t actor;
     switch (off) {
     case 0x50b404: case 0x2beb80: case 0x42e0c8: actor = coop_rd_ptr(c->x[0] + 0x1f8); break;

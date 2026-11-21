@@ -89,15 +89,15 @@ $specials = @(
     # sync_audit.py has no weather-state or weather finding, its rain within 0.25 of the host's at every second)
     @{s = 'weather-change'; of = 'Bokoblin'; extraA = 'TOTK_COOP_TEST_WEATHER=45,2'; logproof = 'weather: pinned to the host.s: \d+>2 at 0\.[0-9]';
       note = 'the host (game A) asks for rain (type 2) with a fade at 45 s by the game''s own request (TOTK_COOP_TEST_WEATHER); the guest is pinned to its fade and shown its rainfall'}
-    @{s = 'talus-throw'; of = 'Golem'; extra = 'TOTK_COOP_TEST_VERB=40,110,9000,1500,Enemy_Golem,0x8a'; proof = 'Throw_R|Throw_L|RepairArm';
-      note = 'verb RangedAttack 0x8a every 9 s (its arm throw, research enemy/moves Talus.md), the Links put 9 m off: the verb is never answered, and the Talus throws by itself at range (153 throw and repair commands with the Links 15 m off, none at the family''s 4 m; at 15 m both Links fell 165 m off the place); the throw plays Throw_R or Throw_L and the regrow RepairArm_R or RepairArm_L'; reach = '9'}
+    @{s = 'talus-throw'; of = 'Golem'; extra = 'TOTK_COOP_TEST_VERB=40,110,9000,3000,Enemy_Golem,0x8a'; proof = 'Throw_R|Throw_L|RepairArm';
+      note = 'verb RangedAttack 0x8a every 9 s, held 3 s (its arm throw, research enemy/moves Talus.md), the Links put 9 m off: the Talus throws by itself only at 14 m or more, or with its target over 1 m below it, and punches nearer (research enemy/gaps R67 2), so the verb is its own request rewritten to the throw, with this Link''s place as AttackPos; before that rewrite it was never answered, and the Talus throws by itself at range (153 throw and repair commands with the Links 15 m off, none at the family''s 4 m; at 15 m both Links fell 165 m off the place); the throw plays Throw_R or Throw_L and the regrow RepairArm_R or RepairArm_L'; reach = '9'}
     @{s = 'evermean-death'; of = 'Treant'; extra = 'TOTK_COOP_EN_TEST_KILL=60'; logproof = 'part tomb: .*Treant.*Dummy';
       note = 'each game kills the enemy it runs nearest its Link at 60 s (TOTK_COOP_EN_TEST_KILL), an Evermean at this place: its Dummy (the tree) is deleted with it and tombed for the other game (coop_enemy.c "A placed part"); judged by the tomb line and by no Evermean or tree left in one game only'}
     @{s = 'captain-device'; of = 'Chuchu'; extra = 'TOTK_COOP_EN_TEST_DEVON=40'; logproof = 'device: the copy .* device is (on|off) now, as its owner';
       note = 'the Dark captain near the Chuchu place holds a fused flamethrower; the copy is given this game''s own by its fuse call, and its on and off follow its owner''s (TOTK_COOP_EN_DEVON); from 40 s each copy''s device is asked on (TOTK_COOP_EN_TEST_DEVON); judged by a copy''s device taking its owner''s state'}
-    @{s = 'molduga-bomb'; of = 'Sandworm'; extraA = 'TOTK_COOP_TEST_SPAWN=SpObj_TimerBomb_A_01+SpObj_TimerBomb_A_01+SpObj_TimerBomb_A_01@50';
-      extra = 'TOTK_COOP_TEST_VERB=52,72,5000,1500,Enemy_Sandworm,0x85'; proof = 'Eat|InsideBomb|Confus|Down';
-      note = 'three Zonai time bombs beside A''s Link from 50 s, 4 s apart (its ActorHolder TimerBomb), and verb RushAttack 0x85 every 5 s, as its charge eats what it hits (the moves notes) [guess: that a time bomb is what it eats]'}
+    @{s = 'molduga-bomb'; of = 'Sandworm'; extra = 'TOTK_COOP_TEST_SPAWN=SpObj_TimerBomb_A_01+SpObj_TimerBomb_A_01+SpObj_TimerBomb_A_01@66.5'; reach = '10';
+      proof = 'Eat|InsideBomb|Confus|Down';
+      note = 'three Zonai time bombs beside each game''s Link from 66.5 s, each Link put 10 m from the Molduga before each swing: it charges (Tackle) by itself, and only its charge eats, only what its body hits (research enemy/gaps R67 4); in the survey gate the bombs were made in A only and lay 17 m or more off, and the verb RushAttack 0x85 it was asked never took [guess: that a time bomb is what it eats]'}
 )
 # Not forced: the Hinox's eye. No setting chooses a blow's kind (a made-up hit is points only, TOTK_COOP_EN_TEST_HIT), and
 # a sword does not reach an eye some 9 m up; a bow aimed by an input script is not tried. Its weak-point reaction from the
