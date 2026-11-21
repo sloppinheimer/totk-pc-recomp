@@ -39,7 +39,7 @@ typedef struct {
     struct { float clock, weight; } c[EN_CTRL_N];
 } EnSlot;
 #define EN_EQ_N 8         // equipment slots
-typedef struct { EnSnap s; int32_t hp; uint32_t dstate; uint8_t nslot, rag, hide, vis, mem, verb, tgt, wx; uint32_t eq[EN_EQ_N]; uint32_t att[EN_EQ_N]; uint8_t eqs[EN_EQ_N]; uint32_t binfo, binfo2; uint8_t blink, gb, arm[2]; uint8_t cct, lift, dp[2]; float cvel[3]; float look[4]; uint8_t lk[4]; uint8_t mv, mvpad[3]; int32_t ato; uint32_t ati; EnSlot sl[EN_SLOT_N]; } EnState;   // ato, ati: the object mirror's owner and number of what is fused to slot 0's thing (coop_enemy_copy.c "A placed device"), ati 0 none;   // mv: 0x80 | the HorablinMovingType its AI set (coop_enemy_copy.c mv_of), 0 none;   // dp: its AI's draws and put-aways, a 16-bit word (dp[0] the low byte): for equipment slot k, bit 2k turned at each draw or put-away of it and bit 2k + 1 set when the last was a draw (PLAN.md step 6.2);   // lift: its Liftable's state, 0x80 | the state (+0x34; 6 thrown), 0 none or not stated (PLAN.md step 6.2);   // look, lk: its model controller's looks (B.33): floats +0x4c +0x54 +0x58 +0x5c, bytes +0x9b +0x9c +0x9e, lk[3] 1 when stated;   // gb: 0x80 stated, bit 0 its attack is a swift one (B.31);   // eq: the name hash of what each equipment slot holds   // one stated moment of an enemy
+typedef struct { EnSnap s; int32_t hp; uint32_t dstate; uint8_t nslot, rag, hide, vis, mem, verb, tgt, wx; uint32_t eq[EN_EQ_N]; uint32_t att[EN_EQ_N]; uint8_t eqs[EN_EQ_N]; uint32_t binfo, binfo2; uint8_t blink, gb, arm[2]; uint8_t cct, lift, dp[2]; float cvel[3]; float look[4]; uint8_t lk[4]; uint8_t mv, hsm, hsm_on, mvpad; int32_t ato; uint32_t ati; EnSlot sl[EN_SLOT_N]; } EnState;   // ato, ati: the object mirror's owner and number of what is fused to slot 0's thing (coop_enemy_copy.c "A placed device"), ati 0 none;   // mv: 0x80 | the HorablinMovingType its AI set (coop_enemy_copy.c mv_of), 0 none;   // dp: its AI's draws and put-aways, a 16-bit word (dp[0] the low byte): for equipment slot k, bit 2k turned at each draw or put-away of it and bit 2k + 1 set when the last was a draw (PLAN.md step 6.2);   // lift: its Liftable's state, 0x80 | the state (+0x34; 6 thrown), 0 none or not stated (PLAN.md step 6.2);   // look, lk: its model controller's looks (B.33): floats +0x4c +0x54 +0x58 +0x5c, bytes +0x9b +0x9c +0x9e, lk[3] 1 when stated;   // gb: 0x80 stated, bit 0 its attack is a swift one (B.31);   // eq: the name hash of what each equipment slot holds   // one stated moment of an enemy
 // (hide: the model controller's "not drawn" byte, [comps+0x280]+0x9d; vis: actor+0x444 bit 23)
 
 typedef struct {
@@ -70,6 +70,7 @@ typedef struct {
     uint32_t rate_cmd[EN_SLOT_N]; float rate_own[EN_SLOT_N];   // the owner's command and rate slots_apply last stated per slot, put back at a take-over (slots_release)
     uint32_t was_cmd[EN_SLOT_N]; float was_clk[EN_SLOT_N];   // (a copy) the owner's command and current clock slots_apply last took per slot: a clock that falls under the same command is a new play of it
     uint64_t clip_d8, clip_mark;      // its animation player's AS_update count (G+0xd8) at its last calc entry (after our own call), and at the last record line
+    uint64_t own_d8; uint8_t own_have;   // (the owner's record line: G+0xd8 at its last line, and whether that was read while this game ran it)
     uint8_t clip_have; _Atomic uint32_t clip_ours, clip_red, clip_polls;   // since the last record line: the mod's AS_update calls, calcs that took the reduced body, the mod's arm polls (PLAN.md step 3 part 7)
     _Atomic uint32_t clip_maskc, clip_calls, clip_seen_c; uint32_t clip_our_frame, clip_poll_frame;   // since the last record line: calcs driven through the 0xc4 pause mask (gate C), calc entries, entries that read gate C; the frames of the mod's last AS_update and arm poll (PLAN.md step 6.1)
     uint64_t lift_let;   // the held reference (first 8 bytes of Lifter+0xc8) a copy's lifter was asked to let fall, once each (PLAN.md step 6.1's plateau run)
@@ -93,6 +94,7 @@ typedef struct {
     _Atomic uint8_t tgt_back;   // the player (1 + net id) its target slot is to name again: a change too soon after the last (B.22)
     uint8_t show_gb;   // its owner's game-balance bits, as EnState.gb (B.31)
     uint8_t show_mv, mv_done;   // its owner's EnState.mv, and the value last given to this actor (mv_write)
+    uint8_t show_hsm, show_hsm_on;   // its owner's head-shot mask (Life+0x114a) and whether it was stated (coop_enemy_hit.c, weak points)
     // A placed device fused to its owner's slot-0 weapon (att_phase0, att_precalc): this game's own actor of it (phase 0
     // finds it), the tries, the frame of the last, and whether the fuse was checked after it (0 not yet)
     _Atomic uint64_t att_dev;

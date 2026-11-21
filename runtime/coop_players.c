@@ -4002,6 +4002,13 @@ uint64_t coop_player_standin(int net_id) {   // another player's stand-in actor 
     Slot *s = slot_for(SRC_NET, net_id);
     return s && s->state == LIVE ? s->actor : 0;
 }
+// The velocity another player's Link has by its states (what snap_velocity gives its stand-in's body), 0: none
+int coop_player_standin_vel(int net_id, float out[3]) {
+    Slot *s = slot_for(SRC_NET, net_id);
+    if (!s || s->state != LIVE) return 0;
+    for (int k = 0; k < 3; k++) { if (!(s->vel[k] == s->vel[k]) || fabsf(s->vel[k]) > 200) return 0; out[k] = s->vel[k]; }
+    return 1;
+}
 // The player whose stand-in here is this actor or holds it in one of its EquipmentUser's rows (its weapon, bow, shield
 // and the rest), 0 none. The element sync asks it of the actor a lightning strike is aimed at (coop_elem.c, the
 // lightning section): another player's Link and what it holds are struck only in that player's own game.

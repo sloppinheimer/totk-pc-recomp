@@ -37,7 +37,10 @@
 # distance hand-over off, as their blows push a Link 10 to 40 m from the other in the first seconds of the fight and the
 # hand-over then moves them to the nearer Link between the pauses, so a pause found the pausing game running none in
 # four runs and more. The pauses' own hand-over is judged there as everywhere; the distance hand-over is judged at the
-# other families' places.
+# other families' places, and at theirs by a second run of each such family with its setting left out, as the tester
+# plays (its line "<family>-handover", its records in build\survey\<family>-handover): the tester's Lynel play on
+# 0c71f55f, where the hand-over moved the Lynel 14 times and the game that took it over left it standing, was a fight
+# the survey had never run (PLAN.md, the Lynel's take-over stall). -Families Lynel-handover runs one alone.
 # Each family's records (both logs, audits, check.jsonl, the reports, the pictures and step6_run.ps1's output as
 # run.txt) are kept in build\survey\<family>; one line per family goes to build\survey\summary.txt:
 #   family | place | verdict (PASS, FAIL or NOT JUDGED, and why) | counted findings by kind | other families' findings
@@ -83,6 +86,17 @@ $Records = $Records.TrimEnd('\')
 
 # The places (each family's puts, names and settings) and the families left out: tools\coop\survey_places.ps1.
 . (Join-Path $PSScriptRoot 'survey_places.ps1')
+# (each family run with the distance hand-over off gets a second run with it on, the play settings: its env without
+# that setting, after the family in the table)
+$families = @(foreach ($x in $families) {
+    $x
+    if ("$($x.env)" -match 'TOTK_COOP_EN_HANDOVER=0') {
+        $y = @{}; foreach ($k in $x.Keys) { $y[$k] = $x[$k] }
+        $y.env = (@("$($x.env)" -split ';' | Where-Object { $_ -and $_ -notmatch '^TOTK_COOP_EN_HANDOVER=' }) -join ';')
+        $y.f = "$($x.f)-handover"; $y.place = "$($x.place) [the play settings: the distance hand-over on]"
+        $y
+    }
+})
 
 $overhead = 35   # (seconds a run takes beyond -Seconds: the reports and the copying; step6_run.ps1's "about 2.8 minutes" at 135)
 # (-Cases: each case as a family of its own (a parameter named -Specials would be the table's own variable), its place's fields with its own over them)

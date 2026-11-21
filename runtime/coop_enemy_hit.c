@@ -273,10 +273,12 @@ typedef struct { Enid id; uint32_t cls, attack_id; } MOutcome;   // how a copy's
 // and "player N's blow K took M life from X" are the hit ledger's (tools/coop/check.py). TOTK_COOP_EN_BLOW=0 sends the
 // life number as before. Not covered: the Talus's ore, an actor of its own the enemy sync does not list, whose hits
 // the Talus's damage step pulls in (R41): its blow is kept as before.
-typedef struct { Enid id; uint32_t epoch, serial; float pose[7]; uint32_t pad; uint8_t e[0x1c0]; } MBlow;
+typedef struct { Enid id; uint32_t epoch, serial; float pose[7]; int32_t wp; float wo[3], wd[3], wlen; uint8_t e[0x1c0]; } MBlow;   // wp: the weak point the copy's game found (-1 none), wo, wd the hit's place from its hit centre and its direction in the copy's root frame, wlen the direction's length
 uint64_t coop_player_standin(int net_id);   // coop_players.c
 static PlatMutex blow_lk = PLAT_MUTEX_INIT;
 static MBlow blow_q[8];
+static uint64_t blow_q_dc[8];   // (the copy's Life whose hit update kept the blow: its weak-point verdict is made there, en_blow_verdict)
+static int blow_q_wd[8];        // (made)
 static int blow_qn;
 static uint32_t blow_serial;
 static int blow_on(void) {
@@ -296,9 +298,10 @@ void coop_blow_out(uint64_t copy, uint64_t entry) {   // (a hit update's thread)
         MBlow *b = &blow_q[blow_qn++];
         memset(b, 0, sizeof *b);
         if (++blow_serial > 0xffffffu) blow_serial = 1;   // (24 bits: the number rides in MHit's pad above the pass-on count)
-        b->id = en_tab[ei].id, b->epoch = en_tab[ei].epoch, b->serial = blow_serial;
+        b->id = en_tab[ei].id, b->epoch = en_tab[ei].epoch, b->serial = blow_serial, b->wp = -1;
         en_pose_of(copy, b->pose);
         coop_rd(entry, b->e, sizeof b->e);
+        blow_q_dc[blow_qn - 1] = coop_rd_ptr(en_comps(copy) + 0x2f8), blow_q_wd[blow_qn - 1] = 0;
         atomic_store(&m->blow_ns, en_now()), atomic_store(&m->blow_serial, b->serial & 0xffffffu);
     }
     plat_mutex_unlock(&blow_lk);
@@ -309,6 +312,7 @@ static void blow_flush(void) {   // (phase 0)
     plat_mutex_lock(&blow_lk);
     n = blow_qn, memcpy(q, blow_q, sizeof q), blow_qn = 0;
     plat_mutex_unlock(&blow_lk);
+    // (a blow whose verdict was not made, its hit update having gone on without the call, goes as none: the owner adds it as before)
     for (int k = 0; k < n; k++) {
         En *e = NULL;
         for (int i = 0; i < EN_N && !e; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, q[k].id)) e = &en_tab[i];
@@ -316,12 +320,12 @@ static void blow_flush(void) {   // (phase 0)
         en_send(en_peer_id(e->owner), ENM_BLOW, &q[k], sizeof q[k]);
         uint32_t attr = 0;
         memcpy(&attr, q[k].e + 0x1b0, 4);
-        rt_log("coop: en: hit: this player's blow on the copy of %s %016llx (blow %u): type %u, intensity %u, attributes %08x: sent whole to player %d", e->name,
-               (unsigned long long)e->id.a, q[k].serial, q[k].e[0x90], q[k].e[0x91], attr, en_peer_id(e->owner));
+        rt_log("coop: en: hit: this player's blow on the copy of %s %016llx (blow %u): type %u, intensity %u, attributes %08x, weak point %d here: sent whole to player %d", e->name,
+               (unsigned long long)e->id.a, q[k].serial, q[k].e[0x90], q[k].e[0x91], attr, (int)q[k].wp, en_peer_id(e->owner));
     }
 }
 // (an owner's: the blows waiting for their enemy's hit update, those added and not yet cleared, and the life they took)
-static struct { int used, from; uint32_t serial; int32_t dmg; Enid id; uint64_t dc, at_ns; float pose[7]; uint8_t e[0x1c0]; } blow_in[8];
+static struct { int used, from; uint32_t serial; int32_t dmg; Enid id; uint64_t dc, at_ns; float pose[7]; int32_t wp; float wo[3], wd[3], wlen; uint8_t e[0x1c0]; } blow_in[8];
 static struct { int from; uint32_t serial; } blow_done[32];   // (blows added, the latest 32)
 static uint32_t blow_done_w;
 static struct { int from; uint32_t serial; int32_t dmg; Enid id; } blow_fall[8];   // (dropped blows whose number came: taken in phase 0)
@@ -354,6 +358,7 @@ static void blow_take(const MBlow *b, int from) {   // (the net tick)
         blow_in[k].used = 1, blow_in[k].from = from, blow_in[k].serial = b->serial, blow_in[k].dc = dc, blow_in[k].at_ns = en_now(), blow_in[k].dmg = 0, blow_in[k].id = b->id;
         atomic_fetch_add(&blow_waiting, 1);
         memcpy(blow_in[k].pose, b->pose, sizeof b->pose), memcpy(blow_in[k].e, b->e, sizeof b->e);
+        blow_in[k].wp = b->wp, memcpy(blow_in[k].wo, b->wo, 12), memcpy(blow_in[k].wd, b->wd, 12), blow_in[k].wlen = b->wlen;
     }
     plat_mutex_unlock(&blow_lk);
     if (k == 8) rt_log("coop: en: hit: player %d's blow %u on %s dropped: 8 wait already", from, b->serial, e->name);
@@ -380,6 +385,136 @@ static uint64_t ref_of(uint64_t a) {   // an actor's reference object: [ref+0x40
         if (q > 0x10000 && q != a && coop_rd_ptr(q + 0x40) == a && coop_rd(q + 0x48, &rid, 4) && rid == id) return q;
     }
     return 0;
+}
+// ---- Weak points (research enemy/gaps/R44-weak-point-keying.md) [read there unless marked] -----------------------------
+// A blow's weak point is the struck enemy's own verdict, by geometry: main+0x1cd0514(EDC = Life+0x190, [Life+0x1940], q,
+// &i) takes the query q made from the entry's place (+0x40) and direction (+0x4c) and, for each entry i of the enemy's
+// head-shot list not masked by Life+0x114a, the bone's current matrix: a hit when the place is within the check radius of
+// the check centre C and the ray from the place along the direction passes within the hit radius of the hit centre H
+// (main+0x1ccfc90(EDC, entry_i, &C, &H, &F, 0, i)). Moved by the actor's root alone, a copy's eye hit missed the owner's
+// eye, whose place comes from its skeleton: in the Hinox play the copy's game took 28 for an arrow in the eye and the
+// owner, adding the blow, 14 (seven of nine arrows) [seen]. So the copy's game asks the game's test of its own blow
+// (en_blow_verdict, in its hit update) and sends the weak point it found with the hit's place from that point's hit
+// centre and its direction, in the copy's root frame; the owner puts the place at its own bone's hit centre plus that
+// offset, asks the same test, and, when it still misses and the owner's mask leaves that weak point on, puts the place on
+// the hit centre itself (the ray then starts there: always within). A weak point the owner's AI masked (the Hinox's guard
+// arm over the eye, its stun: OneShotDamageCalculatorSetDisableCalcHeadShot writes 0xff to Life+0x114a) stays the
+// owner's "no": that is its verdict, and the copy is given the owner's mask (en_hsm_copy) so its own verdict, and its
+// shown life, agree. [guess: that the test's calls have no side effects beyond q and i (main+0x1cd0b14's option lookup is
+// not opened); that nothing moves the bones between the hit update's entry and the test.]
+#define WP_TEST 0x1cd0514
+#define WP_CENTRES 0x1ccfc90
+#define WP_LIST_OF 0x1979130
+#define WP_LIST 0x1ccef90
+#define WP_ENTRY 0x80192c
+static uint64_t call7(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6) {
+    uint64_t saved_x[31], sp0 = c->sp;
+    memcpy(saved_x, c->x, sizeof saved_x);
+    c->sp = (sp0 - 0x100) & ~0xfull;
+    uint64_t r = rt_call(c, fn, 7, a0, a1, a2, a3, a4, a5, a6);
+    c->sp = sp0;
+    memcpy(c->x, saved_x, sizeof saved_x);
+    return r;
+}
+// The game's own test of a place and a direction (len its length) on Life L: the weak point's index, -1 none.
+static int wp_test(Cpu *c, uint64_t L, const float p[3], const float d[3], float len, uint32_t attr, uint32_t hash) {
+    static __thread _Alignas(16) uint8_t q[0x30];
+    static __thread int32_t idx;
+    uint64_t p2 = coop_rd_ptr(L + 0x1940);
+    if (!p2 || !(len >= 0.01f)) return -1;
+    int one = 1;
+    float zero = 0;
+    memset(q, 0, sizeof q);
+    memcpy(q, &one, 4), memcpy(q + 4, p, 12), memcpy(q + 0x10, d, 12), memcpy(q + 0x1c, &len, 4), memcpy(q + 0x20, &zero, 4);
+    q[0x24] = 1, q[0x25] = (uint8_t)(attr >> 11 & 1), q[0x26] = hash == 0x7c43789cu;
+    idx = -1;
+    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + WP_TEST, L + 0x190, p2, (uint64_t)(uintptr_t)q, (uint64_t)(uintptr_t)&idx);
+    return (r & 1) && idx >= 0 && idx < 64 ? idx : -1;
+}
+// Weak point i's check and hit centres on Life L, now.
+static int wp_centres(Cpu *c, uint64_t L, int i, float C[3], float H[3]) {
+    static __thread _Alignas(16) float cc[4], hh[4], ff[4];
+    uint64_t p2 = coop_rd_ptr(L + 0x1940);
+    if (!p2) return 0;
+    uint64_t lst = coop_guest_call(c, MOD_MAIN_BASE + WP_LIST, coop_guest_call(c, MOD_MAIN_BASE + WP_LIST_OF, p2, 0, 0, 0), 0, 0, 0);
+    uint64_t ent = lst ? coop_guest_call(c, MOD_MAIN_BASE + WP_ENTRY, lst, (uint64_t)i, 0, 0) : 0;
+    if (!ent) return 0;
+    for (int k = 0; k < 4; k++) cc[k] = hh[k] = ff[k] = NAN;
+    uint64_t r = call7(c, MOD_MAIN_BASE + WP_CENTRES, L + 0x190, ent, (uint64_t)(uintptr_t)cc, (uint64_t)(uintptr_t)hh, (uint64_t)(uintptr_t)ff, 0, (uint64_t)i);
+    if (!(r & 1)) return 0;
+    for (int k = 0; k < 3; k++) { if (!isfinite(cc[k]) || !isfinite(hh[k])) return 0; C[k] = cc[k], H[k] = hh[k]; }
+    return 1;
+}
+static void q_rot(const float q[4], float r[9]);
+// (the copy's game, in its hit update after the contact filter) each blow kept for its owner this update gets the
+// game's own verdict here, with the place from its hit centre and the direction, in the copy's root frame
+void en_blow_verdict(Cpu *c, uint64_t dc) {
+    if (!blow_on()) return;
+    for (int k = 0; k < 8; k++) {
+        MBlow b;
+        plat_mutex_lock(&blow_lk);
+        int have = k < blow_qn && blow_q_dc[k] == dc && !blow_q_wd[k];
+        if (have) b = blow_q[k], blow_q_wd[k] = 1;
+        plat_mutex_unlock(&blow_lk);
+        if (!have) continue;
+        float p[3], d[3], C[3], H[3];
+        uint32_t attr = 0, hash = 0;
+        memcpy(p, b.e + 0x40, 12), memcpy(d, b.e + 0x4c, 12), memcpy(&attr, b.e + 0x1b0, 4), memcpy(&hash, b.e + 0x1b8, 4);
+        float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        if (len >= 0.01f) for (int j = 0; j < 3; j++) d[j] /= len;
+        int i = wp_test(c, dc, p, d, len, attr, hash);
+        if (i < 0 || !wp_centres(c, dc, i, C, H)) continue;
+        float r[9], o[3] = {p[0] - H[0], p[1] - H[1], p[2] - H[2]};
+        q_rot(b.pose + 3, r);
+        plat_mutex_lock(&blow_lk);
+        for (int j = 0; j < blow_qn; j++)
+            if (blow_q[j].serial == b.serial) {
+                blow_q[j].wp = i, blow_q[j].wlen = len;
+                for (int a = 0; a < 3; a++) {   // R^T v: the root frame
+                    blow_q[j].wo[a] = r[a] * o[0] + r[3 + a] * o[1] + r[6 + a] * o[2];
+                    blow_q[j].wd[a] = r[a] * d[0] + r[3 + a] * d[1] + r[6 + a] * d[2];
+                }
+            }
+        plat_mutex_unlock(&blow_lk);
+    }
+}
+// (the owner's add) the place and direction of a blow on weak point i of the copy, on this enemy's own bone i
+static void wp_place(Cpu *c, uint64_t L, uint64_t a, uint8_t *w, int i, const float wo[3], const float wd[3], float wlen, char *say, int n) {
+    float me7[7], r[9], C[3], H[3], p[3], d[3];
+    en_pose_of(a, me7), q_rot(me7 + 3, r);
+    uint8_t mask = 0;
+    coop_rd(L + 0x114a, &mask, 1);
+    if (!wp_centres(c, L, i, C, H)) { snprintf(say, (size_t)n, "; the copy's weak point %d, not found here", i); return; }
+    for (int k = 0; k < 3; k++) {
+        p[k] = H[k] + r[3 * k] * wo[0] + r[3 * k + 1] * wo[1] + r[3 * k + 2] * wo[2];
+        d[k] = r[3 * k] * wd[0] + r[3 * k + 1] * wd[1] + r[3 * k + 2] * wd[2];
+    }
+    uint32_t attr = 0, hash = 0;
+    memcpy(&attr, w + 0x1b0, 4), memcpy(&hash, w + 0x1b8, 4);
+    float len = wlen >= 0.01f ? wlen : 1.0f;
+    int j = wp_test(c, L, p, d, len, attr, hash), on_centre = 0;
+    if (j != i && !(i < 8 && (mask >> i & 1))) memcpy(p, H, 12), on_centre = 1, j = wp_test(c, L, p, d, len, attr, hash);
+    if (i < 8 && (mask >> i & 1) && j != i) {   // (masked here: the owner's own "no"; the blow keeps its place by the root)
+        snprintf(say, (size_t)n, "; the copy's weak point %d is masked here (%02x): left", i, mask);
+        return;
+    }
+    float dv[3] = {d[0] * len, d[1] * len, d[2] * len};
+    memcpy(w + 0x40, p, 12), memcpy(w + 0x4c, dv, 12);
+    float dc_ = sqrtf((p[0] - C[0]) * (p[0] - C[0]) + (p[1] - C[1]) * (p[1] - C[1]) + (p[2] - C[2]) * (p[2] - C[2]));
+    float dh = sqrtf((p[0] - H[0]) * (p[0] - H[0]) + (p[1] - H[1]) * (p[1] - H[1]) + (p[2] - H[2]) * (p[2] - H[2]));
+    snprintf(say, (size_t)n, "; on the copy's weak point %d%s (mask %02x, %.2f m from its check centre, %.2f from its hit centre; this game's test finds %d)",
+             i, on_centre ? ", put on its hit centre" : "", mask, dc_, dh, j);
+}
+static void q_rot(const float q[4], float r[9]) { rot_of_q(q, r); }
+// (the copy's pre-calc) the owner's head-shot mask on the copy's Life, so the copy's own verdict follows its owner's AI
+void en_hsm_copy(uint64_t actor, EnCell *m) {
+    if (!m->show_hsm_on) return;
+    uint64_t L = coop_rd_ptr(en_comps(actor) + 0x2f8);
+    uint8_t now = 0;
+    if (!L || !coop_rd(L + 0x114a, &now, 1) || now == m->show_hsm) return;
+    memcpy((void *)(uintptr_t)(L + 0x114a), &m->show_hsm, 1);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: hit: the copy %llx's head-shot mask %02x -> %02x, its owner's", (unsigned long long)actor, now, m->show_hsm);
 }
 static _Atomic int any;
 void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damage component dc's, before its step)
@@ -416,10 +551,11 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
         blow_in[k].used = 0, k = -1, atomic_fetch_sub(&blow_waiting, 1);
     }
     uint8_t e[0x1c0];
-    float pose[7];
-    int from = 0;
+    float pose[7], wo[3] = {0}, wd[3] = {0}, wlen = 0;
+    int from = 0, wp = -1;
     uint32_t serial = 0;
-    if (k >= 0) memcpy(e, blow_in[k].e, sizeof e), memcpy(pose, blow_in[k].pose, sizeof pose), from = blow_in[k].from, serial = blow_in[k].serial;
+    if (k >= 0) memcpy(e, blow_in[k].e, sizeof e), memcpy(pose, blow_in[k].pose, sizeof pose), from = blow_in[k].from, serial = blow_in[k].serial,
+                wp = blow_in[k].wp, memcpy(wo, blow_in[k].wo, 12), memcpy(wd, blow_in[k].wd, 12), wlen = blow_in[k].wlen;
     plat_mutex_unlock(&blow_lk);
     if (k < 0) return;
     uint64_t a = coop_rd_ptr(dc + 0x198), base = list ? coop_rd_ptr(list + 0x10) : 0, sa = coop_player_standin(from), sref = ref_of(sa);
@@ -445,6 +581,8 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     memcpy(w + 0x0c, e + 0x0c, 12);
     memcpy(v, e + 0x40, 12), reframe(pose, me7, v, 1), memcpy(w + 0x40, v, 12);   // the hit's place, in this enemy's frame
     memcpy(v, e + 0x4c, 12), reframe(pose, me7, v, 0), memcpy(w + 0x4c, v, 12);   // its direction
+    char wpl[200] = "";
+    if (wp >= 0) wp_place(c, dc, a, w, wp, wo, wd, wlen, wpl, sizeof wpl);   // (on the weak point the copy's game found, on this enemy's own bone)
     memset(w + 0x18, 0, 8), memset(w + 0x28, 0, 8);    // the contact copies' first words (zero: none)
     memcpy(w + 0x90, e + 0x90, 4);
     memcpy(w + 0x96, e + 0x96, 0x1a);                  // +0x96..+0xaf
@@ -461,6 +599,17 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     memcpy(w + 0x1a4, &sid, 4), memcpy(w + 0x1a8, &one, 4);
     float sp[3];
     if (coop_rd(sa + COOP_ACTOR_POS, sp, 12)) memcpy(w + 0xb0, sp, 12);
+    // The stand-in's velocity (actor+0x320) as its player's states give it, not as its body's physics left it: the game's
+    // per-actor body copy (main+0x257310) writes the body's velocity there, which read (0, -200, 0) at every arrow blow
+    // of the Hinox play, and the damage step copies the attacker's +0x320 (main+0x1cd18d0) into the knock-back of rule 0
+    // (main+0x1cd03f0: the attacker counted 1/30 s back along it, 6.7 m above itself) and the flinch angle (research
+    // enemy/gaps/R44 6) [read there]. [guess: nothing rewrites it between here and the enemy's damage step; 200 a
+    // physics clamp]
+    {
+        int coop_player_standin_vel(int net_id, float out[3]);   // coop_players.c
+        float vel[3];
+        if (coop_player_standin_vel(from, vel)) memcpy((void *)(uintptr_t)(sa + 0x320), vel, 12);
+    }
     uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(a) + 0x50) + 0x20) + 0x150);
     memcpy(w + 0x58, &body, 8);
     {   // both handles the stand-in, by the game's link assign, from a link naming it (vtable, reference, id, hold 1)
@@ -489,9 +638,9 @@ void coop_blow_add(Cpu *c, uint64_t dc) {   // (a hit update's thread: the damag
     float sv[3] = {0};
     coop_rd(sa + 0x320, sv, 12);
     rt_log("coop: en: hit: player %d's blow %u added to %s's hits (type %u, intensity %u, knock-back %u/%u, attributes %016llx, slot %d; body %llx; "
-           "its stand-in at %.2f %.2f %.2f moving %.2f %.2f %.2f, the enemy at %.2f %.2f %.2f), at %llu ms", from, serial,
+           "its stand-in at %.2f %.2f %.2f moving %.2f %.2f %.2f, the enemy at %.2f %.2f %.2f)%s, at %llu ms", from, serial,
            coop_actor_name(a, nm, sizeof nm), e[0x90], e[0x91], e[0x92], e[0x93], (unsigned long long)attr, cnt - 1, (unsigned long long)body, sp[0], sp[1], sp[2],
-           sv[0], sv[1], sv[2], me7[0], me7[1], me7[2], (unsigned long long)(plat_now_ns() / 1000000));
+           sv[0], sv[1], sv[2], me7[0], me7[1], me7[2], wpl, (unsigned long long)(plat_now_ns() / 1000000));
 }
 // The life each added blow took (phase 0, 3 frames on; the enemy's other damage in those frames counts with it)
 static void blow_life(void) {
