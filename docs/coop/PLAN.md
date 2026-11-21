@@ -3999,6 +3999,17 @@ records].
     its first seconds as the copy and at 914 to 915 (0.27 to 0.34 m, along the deck's z), and game B's side 1 sat 0.18
     to 0.20 m off in z for many seconds, which no frame of lag makes [guess: the hold against the board's own Fixed
     constraint, R48 0.4]. Both stay off. Open: the boards' hold against their constraint; the riders' coverage.
+  - **Fixed** (coop_players.c fix_held_release): a board held on a copy's deck is made keyframed while held (the
+    game's own motion-type call, main+0xae4300, as a copy's main body is made static), so its Fixed constraint no longer
+    pulls it toward its own rest while force_to drives it to its owner's place; its type comes back when the hold ends
+    (a take-over, or no statement). TOTK_COOP_EN_BOARD_KF=0 leaves the type alone. [seen, the cause: under the
+    velocity hold, game B's board sat 0.18 to 0.20 m off for many seconds, a gap the hold asks 1 m/s to close]
+  - **Fifth repro (one pair alone, 59 to 60 fps, 1% low 44 to 51: the GPU free then): passes**, and both are on by
+    default since (TOTK_COOP_EN_RIDE_DECK=0, TOTK_COOP_EN_BOARD_DECK=0 turn them off). Riders: 99 to 102 seconds
+    paired, at most 0.03 m. Boards: median 0.03 to 0.04 m in both games, no two seconds running over 0.15 m. One
+    second each over at a change of owner: game B's first second as the copy (0.25 m), and game A's first line as the
+    copy at 40637 (2.85 and 2.95 m: the new owner's first statement had side 0 where side 1 stands and side 1 4.5 m
+    along the deck, its boards just released from their hold) [seen, once; not read].
 - **check.py** (riders_judged): each game logs once a second a rider's place in its platform body's frame ("en: rider:
   ... (run here|copy) on P body k at x y z ...; the body at ... in the platform's") with the body's place in the
   platform's root frame, so a different body in the two games shows; two adjacent seconds more than 0.15 m apart is a

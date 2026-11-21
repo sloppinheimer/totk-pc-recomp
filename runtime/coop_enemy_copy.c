@@ -1729,11 +1729,12 @@ static void rider_say(Cpu *c, En *e, uint64_t plat, int k, Enid pid, int copy) {
     }
     rt_log("coop: en: rider: %s %016llx (%s) on %016llx body %d at %.3f %.3f %.3f in its frame; the body at %.2f %.2f %.2f in the platform's", e->name, (unsigned long long)e->id.a, copy ? "copy" : "run here", (unsigned long long)pid.a, k, lp[0], lp[1], lp[2], bl[0], bl[1], bl[2]);
 }
-// (off by default until its repro passes: the fort Talus repro failed the rider check in the seconds after an owner
-// change; TOTK_COOP_EN_RIDE_DECK=1 turns it on, in the game that runs the rider)
+// (on since its fifth repro at the fort Talus passed, 2026-11-20: riders within 0.03 m over 99 to 102 seconds; the
+// first failed in the seconds after an owner change. TOTK_COOP_EN_RIDE_DECK=0 turns it off, in the game that runs the
+// rider)
 static int ride_deck_on(void) {
     static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RIDE_DECK"); on = v && *v == '1'; }
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RIDE_DECK"); on = !(v && *v == '0'); }
     return on;
 }
 static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
@@ -1835,6 +1836,7 @@ int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float
     return ok ? 1 : 0;
 }
 void coop_enemy_fort_bodies(Cpu *c, uint64_t talus) { uint64_t bb[64]; bodies_cached(c, talus, bb, 64); }
+int coop_enemy_body_type(uint64_t body) { return body ? body_type(body) : -1; }   // (coop_players.c, a held board)
 // (the copy's game, a board held: its deck as drawn this frame, pe re, and as drawn last frame, pn rn: deck_now) 1 found
 int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn[3], float rn[9]) {
     uint64_t b[64];

@@ -2974,7 +2974,7 @@ static float near2_any(const float *q, const float *me_p) {   // squared distanc
 static const struct { const char *obj, *enemy; } fix_kinds[] = {{"Obj_ShieldFenceWood_A_M_04", "Enemy_Golem_Fort"}};
 #define FIX_N 8
 static struct { uint64_t enemy; uint32_t fold; uint64_t board[2]; int nb, kind, scan_tick, said_send, said_hold, sent_deck; uint64_t said_s[2]; } fixes[FIX_N];
-static struct { uint64_t board; uint32_t id; int from, last; char name[48]; } fix_held[FIX_N * 2];   // (for the audit's "held")
+static struct { uint64_t board, body; uint32_t id; int from, last, kf; char name[48]; } fix_held[FIX_N * 2];   // (for the audit's "held"; kf: its body made keyframed while held, its type before + 1)
 static void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]);   // (below, with the placed objects)
 static int fix_kind(const char *nm) {
     for (size_t i = 0; i < sizeof fix_kinds / sizeof *fix_kinds; i++) if (!strcmp(nm, fix_kinds[i].obj)) return (int)i;
@@ -2999,11 +2999,12 @@ static void local_of(uint64_t frame, uint64_t a, float lp[3], float lr[9]) {   /
 // which the board's constraint fixes it (research enemy/gaps/R48-rider-support-body.md 0.2: the Talus's actor frame, used
 // first, moved 1.1 to 4.9 m against the deck in one turn), as the enemy sync finds it (coop_enemy_copy.c
 // coop_enemy_deck_frame: the last of the Talus's bodies, RigidBody_Fort); the actor's frame when none is found.
-// (off by default until its repro passes: in the fort Talus repro the owner sent the boards in the actor's frame and
-// the two boards picked different bodies; TOTK_COOP_EN_BOARD_DECK=1 turns it on, in both games)
+// (on since its fifth repro at the fort Talus passed, 2026-11-20: boards within 0.03 to 0.04 m at the median, no two
+// seconds running over 0.15 m; the first sent them in the actor's frame and picked two limb bodies.
+// TOTK_COOP_EN_BOARD_DECK=0 turns it off, in both games)
 static int board_deck_on(void) {
     static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOARD_DECK"); on = v && *v == '1'; }
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOARD_DECK"); on = !(v && *v == '0'); }
     return on;
 }
 static int deck_of(uint64_t talus, uint64_t board, float P[3], float R[9]) {
@@ -3113,8 +3114,36 @@ static int fix_report(const float me_p[3], CoopObj *out, int max) {
     return n;
 }
 // The game with the copy: its own board held where the owner's is in the copy's frame.
+// A board held on a copy's deck moves as its owner's does only if nothing else moves it: its placement's Fixed
+// constraint binds it to the deck (research R48 0.1), and force_to drives a dynamic body by velocity toward the place,
+// so the constraint and the hold met between the board's own rest and the owner's place [seen: in the fort Talus repro
+// of 2026-11-20, game B's board sat 0.18 to 0.20 m off its owner's place on the deck for many seconds under a hold
+// that asks 1 m/s for that gap; and at each change of owner, the new owner's board stood up to 0.4 m off its earlier
+// place on the deck for a second or two while the copy's stayed at its own]. So while a board is held, its body is
+// made keyframed, as a copy's main body is made static (main+0xae4300, the game's own motion-type call), which a
+// constraint does not move and which follows the hold's velocities exactly; its own type comes back once it is not
+// held (the enemy this game's again, or no longer stated). TOTK_COOP_EN_BOARD_KF=0 leaves the body's type alone.
+static int board_kf_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOARD_KF"); on = !(v && *v == '0'); }
+    return on;
+}
+static void fix_held_release(Cpu *c) {
+    int coop_enemy_body_type(uint64_t body);   // coop_enemy_copy.c
+    for (int k = 0; k < FIX_N * 2; k++) {
+        if (!fix_held[k].kf || prop_tick - fix_held[k].last <= 2) continue;
+        char nm[48];
+        if (fix_board_ok(fix_held[k].board, fix_held[k].name) && coop_enemy_body_type(fix_held[k].body) == 1) {
+            coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, fix_held[k].body, (uint64_t)(fix_held[k].kf - 1), 0, 0);
+            static int said;
+            if (said++ < 12) rt_log("coop: fixed: %s %llx not held: its body's type %d again", coop_actor_name(fix_held[k].board, nm, sizeof nm), (unsigned long long)fix_held[k].board, fix_held[k].kf - 1);
+        }
+        fix_held[k].kf = 0;
+    }
+}
 static void fix_receive(Cpu *c) {
     if (!fix_on()) return;
+    fix_held_release(c);
     int coop_enemy_role(uint64_t actor);
     static int said_none;
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
@@ -3170,7 +3199,19 @@ static void fix_receive(Cpu *c) {
                 else if (fix_held[k].last < fix_held[free].last) free = k;
             }
             if (h < 0) h = free;
+            if (fix_held[h].board != b) fix_held[h].kf = 0;
             fix_held[h].board = b, fix_held[h].id = o->id, fix_held[h].from = slots[i].net_id, fix_held[h].last = prop_tick;
+            if (deck == 1 && board_kf_on() && !fix_held[h].kf) {   // (keyframed while held: above)
+                int coop_enemy_body_type(uint64_t body);
+                uint64_t ph = coop_rd_ptr(coop_rd_ptr(b + 0x228) + 0x50), ct = ph ? coop_rd_ptr(ph + 0x20) : 0, bd = ct ? coop_rd_ptr(ct + 0x150) : 0;
+                int ty = coop_enemy_body_type(bd);
+                if (ty == 2) {
+                    coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, bd, 1, 0, 0);
+                    fix_held[h].body = bd, fix_held[h].kf = ty + 1;
+                    static int said;
+                    if (said++ < 12) rt_log("coop: fixed: %s %08x side %d held keyframed (its body's type was %d)", o->name, fold, side, ty);
+                }
+            }
             snprintf(fix_held[h].name, sizeof fix_held[h].name, "%s", o->name);
             if (!fixes[f].said_hold++)
                 rt_log("coop: fixed: player %d's %s %08x side %d held here in its copy %llx's frame, at %.2f %.2f %.2f", slots[i].net_id, o->name, fold, side,

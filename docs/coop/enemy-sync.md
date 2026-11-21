@@ -540,8 +540,9 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
 | `TOTK_COOP_EN_LOOK` | on (`0` off) | an owner's looks (LookIK: the bones its look controllers turn, as its model phase left them) stated and written over its copy's after the copy's model phase (`coop_enemy_pose.c`, "An owner's looks"; PLAN.md, the twist) |
 | `TOTK_COOP_EN_POSE` | on (`0` off) | ragdoll poses (in up to four parts of 89 bones each: a Lynel's or a Hinox's skeleton is more than one message) |
-| `TOTK_COOP_EN_RIDE_DECK` | off (`1` on) | an enemy standing on another enemy stated and put in its platform body's frame (PLAN.md, riders on a fort Talus): off until its repro passes |
-| `TOTK_COOP_EN_BOARD_DECK` | off (`1` on) | a fort Talus's boards stated and held in its deck body's frame, not its actor's: off until its repro passes |
+| `TOTK_COOP_EN_RIDE_DECK` | on (`0` off) | an enemy standing on another enemy stated and put in its platform body's frame, against the deck as drawn this frame (PLAN.md, riders on a fort Talus) |
+| `TOTK_COOP_EN_BOARD_DECK` | on (`0` off) | a fort Talus's boards stated and held in its deck body's frame, not its actor's |
+| `TOTK_COOP_EN_BOARD_KF` | on (`0` off) | a board held on a copy's deck made keyframed while held, so its own constraint does not pull it off its owner's place (coop_players.c fix_held_release) |
 | `TOTK_COOP_EN_SHS` | on (`0` off) | the Shooter-sleep replay |
 | `TOTK_COOP_EN_ACT` | on for three Bokoblins (`0` off, `1` every enemy) | the action layer (below); every game in the session must agree |
 | `TOTK_COOP_MOUNTS` | off (`1` on) | horses and land animals |
