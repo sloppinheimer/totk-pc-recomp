@@ -4319,7 +4319,8 @@ OnlyApplyArrowDamage, FirstDead, FirstLightDead; the Frox's IsFedStunDamage. **A
 IsEndConfuseBattle, TemporaryReturnState, IsContactConfusionInInterrupt, PathFindingResultToTargetMain,
 IsUnReachableToTarget, IsReturnedHome, IsDirectChangeToSleep, IsEndReturnFromDamage; the Talus's HasRightArm,
 HasLeftArm, IsFort; the Horriblin's CurrentHorablinMovingType (from `mv`); the Gleeok's DrakePhase; the Yiga's
-NowLifeMode; the Boss Bokoblin's ReservedBossOrderType (stated since: bord_write, above). Corrections:
+NowLifeMode; the Boss Bokoblin's ReservedBossOrderType (stated since: bord_write, above); IsReturnedHome,
+TemporaryReturnState and PathFindingResultToTargetMain (stated since, in every family: the key test, below). Corrections:
 IsShootMagicObj in mem_keys is dead (every setter writes the graph's own blackboard; no actor table declares it); and
 Enemy_Sandworm is the Molduga, Enemy_Mogurudo the Frox, so R50's and this table's "Molduga" keys (DirectionAngle,
 StickX, IsBattleMovement) are the Frox's. Recipe (R59): `mem` grows to 15 bools (IsMagicWeather, the six shared brain
@@ -4370,14 +4371,14 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     sweep-out node instances are in the AI pack; the action-layer Bokoblins' copies run their own action graphs).
   - **Repro 2** (the same place, one pair alone, 59 fps): 60 requests told, 60 made, none dropped, none of an unknown
     set; each copy record went through its cycle, off to no-hit (1), to the push-out state (3), and off again (0); one
-    set ended for its owner's off for 0.5 s, five at a copy's end. That the push-out moves the other player's Link
-    (message 0x8e50015) is still [guess].
+    set ended for its owner's off for 0.5 s, five at a copy's end.
   - **The push, by the read** (research R64 5): message 0x8e50015's receiver is the PhysicsRef component (slot +0x90,
     main+0x5660ac, case 0x15). It sets a velocity and never a place: a minimum speed |w| away from the enemy, as a
     ragdoll's body top-up, a skipped controller's body top-up, or the controller's knock-back accumulator, and nothing
-    in the contact list asks whether the actor is a player or a stand-in [read]. So in each game the copy's push moves
-    that game's own Link as its owner's moves its own, as far as the copy stands where its owner does [read for the
-    code; which of the paths Link takes not read]. It also pushes the stand-in in the copy's game, a second push of a
+    in the contact list asks whether the actor is a player or a stand-in [read]. So in each game the copy's push would
+    move that game's own Link as its owner's moves its own, as far as the copy stands where its owner does [guess:
+    that Link passes the delivery's actor gates, takes the default receive and is in the record's contact set, none of
+    them read or logged; which of the paths it takes not read]. It also pushes the stand-in in the copy's game, a second push of a
     Link its own game already pushed; snap() places the stand-in again each tick, so the expected effect is a nudge
     while they overlap [guess]. coop_players.c's "moved by its physics since placed" line would show it; if it does,
     the fix is to drop case 0x15 for a stand-in target. Not run.
