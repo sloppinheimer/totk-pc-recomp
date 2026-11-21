@@ -4433,24 +4433,42 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     Stalkoblin's 46), in 55 to 77 % of those frames; one yaw about the root fits 1 to 5 %; the copy's weapon and hold
     state (eq, sh) are its owner's in all but 0.2 %; the share over 0.15 m is 33 to 48 % in a command's first 0.1 s
     and 10 to 29 % after its first second, the command before it the same in both games [seen].
-  - What the model draws is each active clip node's own time, not the controller clock (R53 1 [read]); a copy steered
-    only the clock and moved nodes only with a written jump. A node at another time than the clock (an arm layer, the
-    command a cross-fade leaves) draws a pose the owner never shows [guess: the mechanism; the records keep slot 0's
-    clock and three bones, not node times].
-  - The fix: the owner states its slots' active nodes (index, own time, length; slot 0's first, 10 in all; EnState
-    grows to 1040 bytes); the copy, before its calc, puts each active node of the same slot and index at its owner's
-    time at T (the stated time plus the node's speed x the slot's clock at T less the clock stated with it, wrapped when
-    it loops), through the clock's band, its time before the step one step behind and its time played moved with it; a
-    node of another length, or not stated, is left to the clock and counted. nodes_shift now wraps a looping node
-    instead of dropping its shift (R53 1). The controllers' weights are compared, not written (where they are set is not
-    read); the motion line gives nodes put, paired and unpaired, the largest node error and the weights' difference.
-    TOTK_COOP_EN_NODES=0 turns the put off. Both games need the build: the state's layout changed.
+  - So the gap is not a phase of the clock: 59 to 82 % of the off frames are a pose its owner never drew at that
+    command. One turn of the hand alone, or of the head alone, about a root axis fits 16 to 37 % (a weak test: such a
+    turn keeps a bone's distance from bone 0, which a turn of Spine_1 does not), so a look's residual is not excluded;
+    the looks were stated and put throughout (7,800 to 39,000 a game) [seen].
+  - Three things on a copy's slot that its sampling reads and nothing sets to its owner's [read: the cheap step
+    main+0x348680 and the full update main+0x432fa0]: each active clip node's own time (+4), which is what is drawn (R53
+    1), while a copy steered only the controller clock; slot 0's own fade (S+0x180, stepped by S+0x188 x dt while S+0x18c
+    is under 1, eased into S+0x184), the cross-fade's progress; and the controllers' weights (ctx+0x6c), stated but never
+    applied. Which of the three makes the off frames is not shown: the records keep slot 0's clock and three bones.
+  - Where an active entry's node index (+0x1a) comes from is not read (the full update rebuilds the active list each
+    update; neither it nor main+0x43712c writes +0x1a): whether the same node has the same index in both games is a
+    [guess], tested by the run (a pair that is wrong is off in every frame).
+  - The change (written, syntax-checked, not built or run): the owner states its slots' active nodes (index, own time,
+    length; slot 0's first, 10 in all) and slot 0's fade (progress, speed); EnState grows to 1048 bytes. A copy's slot
+    whose nodes pair (same slot, index and length) is steered by its nodes' median error, in clock units, with the
+    clock's own band, cut and bend, one rate for both; at the hard write (1.5 units behind, 3 ahead, a play) each paired
+    node over a quarter unit off is put at its owner's time at T (its stated time plus its speed x the slot's clock at T
+    less the clock stated with it, wrapped when it loops), and the clock is kept within its band by a write of its own.
+    A slot whose nodes do not pair keeps the clock's rule and nodes_follow. nodes_shift wraps a looping node instead of
+    dropping its shift (R53 1). Compared, not written: the weights (a controller present in both) and slot 0's fade.
+    TOTK_COOP_EN_NODES=0 measures without writing or steering. The motion line gives nodes put on and back, paired,
+    paired within half a unit, unpaired, the largest node error, and the weights' and fade's largest differences. Both
+    games need the build: the state's layout changed.
   - **Pass condition for its run** (written before it; the survey's Bokoblin and Bokoblin_Boss places, one pair alone,
-    TOTK_COOP_EN_TEST_POSE=1, then the same with TOTK_COOP_EN_NODES=0 as the control): the copies' drawn-pose p95 at
-    the same command and clock falls under the control's by half or more for most Bokoblins, and the share of frames
-    over 0.15 m with no owner frame within 0.4 s falls under 20 % (from 59 to 82 %); nodes paired on 90 % or more of
-    the copies' frames with stated nodes (the motion line); no drawn-pose regression in a kind the gate passed. If the
-    weights line shows the copies' weights off by more than 0.1 in those frames, the fades need their weights too.
+    TOTK_COOP_EN_TEST_POSE=1; first the control, TOTK_COOP_EN_NODES=0, then the change):
+    - The control says which it is: in the copies' off seconds, paired nodes off by more than half a unit on most
+      frames (node times), or the fade off by more than 0.1 (the fade), or the weights off by more than 0.1 (the
+      weights). If none is, the cause is elsewhere (the looks' residual, a bone written from outside the AS) and the
+      change is not judged on the pose.
+    - The index assumption holds: in the control, paired nodes within half a unit on 80 % or more of the frames where
+      the copy's pose is within 0.15 m of its owner's.
+    - With the change, if the control named node times: the share of off frames with no owner frame within 0.4 s
+      falls under 20 % (from 59 to 82 %), and the copies' drawn-pose p95 at the same command and clock falls by half or
+      more for most Bokoblins.
+    - No regression against the control: attacks armed (the copy too, and armed without its owner), effects and sounds
+      by key, blow contacts, and no drawn-pose regression in a kind the gate passed.
 - **A thinned owner's pace, and the hold's reach** (research enemy/gaps/R55-copy-side-thinning.md 4; coop_enemy_copy.c
   en_copy_phase0 pass 2, slots_apply, en_copy_precalc; check.py): a copy follows its owner's clip at the pace its owner's
   game moved it (the state's slot pace) between two states as well as past the newest, so a copy of an owner its own

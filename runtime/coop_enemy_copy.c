@@ -205,14 +205,18 @@ static uint64_t anim_ctx(uint64_t s, int *cur) {
 // them), one yaw fitting 1 to 5 %, twice as many in a command's first 0.3 s as after its first second, and the copy's
 // weapon and hold state its owner's in all but 0.2 %. So the owner states its slots' active nodes (index, own time,
 // length; slot 0's first, EN_ND_N in all) and the copy, before its AS update, puts each of its own active nodes of the
-// same slot and index at its owner's time at T: the stated time plus the node's speed x (the slot's clock at T less the
-// clock stated with it), wrapped by its length when it loops, through the clock's own band (written when more than half
-// a unit of the node's speed off what its step would make), its time before the step one step behind and its time
-// played moved with it. A node of another length, or none stated, is left to the clock (counted). [guess: that a slot's
-// node records are in the same order in both games, the same ASB built the same way; the length check refuses a pair
-// that is not.] The controllers' weights (ctx+0x6c, stated since the first slots) are compared, not written: where the
-// full update sets them is not read (R53), and the motion line says how far the copy's are off. TOTK_COOP_EN_NODES=0
-// turns the put off (the owner still states them).
+// same slot and index on its owner's time at T: the stated time plus the node's speed x (the slot's clock at T less the
+// clock stated with it), wrapped by its length when it loops. One rate steps the slot's nodes and its clock, so the
+// slot's catch-up is steered by the nodes' error once they pair (their median, in clock units), not the clock's: the
+// same band, cut and bend as the clock had, and at its hard write (1.5 units behind, 3 ahead, or a play) each paired node
+// is put at its owner's time, the clock at its own. The clock is kept within its band beside them by a write of its
+// own, which moves no node. A slot whose nodes do not pair (none stated, or another length) keeps the clock's rule and
+// nodes_follow, as before. [guess: that a slot's node records are in the same order in both games, the same ASB built
+// the same way; the length check refuses some pairs that are not, and the motion line's share of paired nodes within
+// half a unit tells the rest, as a node paired wrongly is off in every frame.] Compared, not written: the controllers'
+// weights (ctx+0x6c, a controller present in both games) and slot 0's own fade (S+0x180, stepped by S+0x188 x dt in the
+// cheap step main+0x348680 while S+0x18c is under 1 [read]), whose setting is not read; the motion line gives how far
+// the copy's are off. TOTK_COOP_EN_NODES=0 measures without writing or steering (the control).
 static int nodes_on(void) {
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_NODES"); v = !(e && *e == '0'); }
@@ -246,10 +250,12 @@ static float node_wrap(float t, float len, int loops) {
     if (loops) { t = fmodf(t, len); return t < 0 ? t + len : t; }
     return t < 0 ? 0 : t > len ? len : t;
 }
-static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' active nodes, slot 0's first
+static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' active nodes, slot 0's first, and slot 0's fade
     uint64_t arr = 0;
     uint32_t n = node_list(g, &arr);
-    st->ndn = 0;
+    uint64_t S0 = anim_slot(g, 0);
+    st->ndn = 0, st->fd[0] = st->fd[1] = -1;
+    if (S0) coop_rd(S0 + 0x180, &st->fd[0], 4), coop_rd(S0 + 0x188, &st->fd[1], 4);
     for (int pass = 0; pass < 2; pass++)
         for (uint32_t k = 0; k < n && st->ndn < EN_ND_N; k++) {
             int sl = -1, ix = -1;
@@ -261,15 +267,15 @@ static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' ac
             o->idx = (int16_t)ix, o->slot = (uint8_t)sl, o->fl = (uint8_t)((nf & 2) ? 1 : 0), o->t = t, o->len = len;
         }
 }
-// (the copy, before its calc) slot `slot`'s active nodes at its owner's times at T; clock: the slot's clock at T, rate
-// the rate its calc will step it at. 1: some node of the slot was stated (the clock's jumps then leave the nodes alone)
-static int nodes_put(EnCell *m, uint64_t g, int slot, float clock, float rate) {
-    int stated = 0;
-    for (int j = 0; j < m->show_ndn && j < EN_ND_N; j++) stated |= m->show_nd[j].slot == slot;
-    if (!stated || !nodes_on()) return 0;
+// (the copy, before its calc) slot `slot`'s active nodes against its owner's at T. clock: the slot's clock at T; rate:
+// the rate its calc will step it at. Each paired node's error is in clock units (the node's own over its speed), against
+// where its step would put it; with put, each paired node over a quarter unit off is put at its owner's time (its time
+// before the step one step behind, its time played moved with it). Returns how many paired; *med their median error.
+static int nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate, int put, float *med) {
     uint64_t arr = 0;
     uint32_t n = node_list(g, &arr);
-    float dc = clock - m->show_ndc[slot < EN_SLOT_N ? slot : 0];
+    float dc = clock - m->show_ndc[slot < EN_SLOT_N ? slot : 0], errs[16];
+    int np = 0;
     for (uint32_t k = 0; k < n; k++) {
         int sl = -1, ix = -1;
         uint64_t nd = node_rec(g, coop_rd_ptr(arr + 8ull * k), &sl, &ix);
@@ -282,17 +288,26 @@ static int nodes_put(EnCell *m, uint64_t g, int slot, float clock, float rate) {
         for (int j = 0; j < m->show_ndn && j < EN_ND_N && !o; j++)
             if (m->show_nd[j].slot == slot && m->show_nd[j].idx == ix) o = &m->show_nd[j];
         if (!o || fabsf(o->len - len) > 0.01f) { atomic_fetch_add_explicit(&m->n_nd_miss, 1, memory_order_relaxed); continue; }
-        atomic_fetch_add_explicit(&m->n_nd_pair, 1, memory_order_relaxed);
         float step = sp * 0.5f * rate;   // (what this calc's step adds: half a 30th per 60th of a second, as for the clock)
         float want = node_wrap(o->t + sp * dc, len, o->fl & 1), err = want - (t + step);
         if ((o->fl & 1) && len > 0) { err = fmodf(err, len); if (err > len / 2) err -= len; else if (err < -len / 2) err += len; }
-        if (fabsf(err) > m->nd_err_max) m->nd_err_max = fabsf(err);
-        if (!(fabsf(err) > 0.5f * sp)) continue;
-        float nt = node_wrap(want - step, len, o->fl & 1), ntb = nt - step > 0 ? nt - step : 0, np = played + err > 0 ? played + err : 0;
-        memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &ntb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &np, 4);
-        atomic_fetch_add_explicit(&m->n_nd_put, 1, memory_order_relaxed);
+        float eu = err / sp;
+        if (np < 16) errs[np] = eu;
+        np++;
+        atomic_fetch_add_explicit(&m->n_nd_pair, 1, memory_order_relaxed);
+        if (fabsf(eu) <= 0.5f) atomic_fetch_add_explicit(&m->n_nd_in, 1, memory_order_relaxed);
+        if (fabsf(eu) > m->nd_err_max) m->nd_err_max = fabsf(eu);
+        if (!put || !(fabsf(eu) > 0.25f)) continue;
+        float nt = node_wrap(want - step, len, o->fl & 1), ntb = nt - step > 0 ? nt - step : 0, npl = played + err > 0 ? played + err : 0;
+        memcpy((void *)(uintptr_t)(nd + 4), &nt, 4), memcpy((void *)(uintptr_t)(nd + 8), &ntb, 4), memcpy((void *)(uintptr_t)(nd + 0x20), &npl, 4);
+        atomic_fetch_add_explicit(eu < 0 ? &m->n_nd_back : &m->n_nd_put, 1, memory_order_relaxed);
     }
-    return 1;
+    if (np) {   // (the median of the first 16)
+        int c = np < 16 ? np : 16;
+        for (int a = 1; a < c; a++) for (int b = a; b > 0 && errs[b - 1] > errs[b]; b--) { float x = errs[b]; errs[b] = errs[b - 1], errs[b - 1] = x; }
+        *med = errs[c / 2];
+    }
+    return np;
 }
 static void slots_read(uint64_t actor, EnState *st, int learn) {
     uint64_t g = anim_g(actor);
@@ -2458,10 +2473,19 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         if (!ctx || o->cur >= EN_CTRL_N) continue;
         float local = 0, rate = o->rate * (o->pace && !en_test_skip('y') ? (o->pace - 1) / 254.f : 1.f), wantc = o->c[o->cur].clock;   // (the rate its owner's game plays it at: pass 2 above)
         coop_rd(ctx + 0x68, &local, 4);
-        int have_nd = 0;   // (its owner stated this slot's nodes: they are put at its owner's times below, not moved with the clock)
-        for (int j = 0; nodes_on() && j < m->show_ndn && j < EN_ND_N; j++) have_nd |= m->show_nd[j].slot == i;
+        // (its owner stated this slot's nodes and they paired in the last calc: steered by them, not moved with the clock)
+        int stated = 0;
+        for (int j = 0; j < m->show_ndn && j < EN_ND_N; j++) stated |= m->show_nd[j].slot == i;
+        int have_nd = nodes_on() && stated && i < 8 && (m->nd_ok >> i & 1);
         if ((int32_t)(m->node_due[i] - frame) > 0 && !played && !have_nd) nodes_follow(actor, m, g, i, NAN, local);   // (the play's nodes, made at the update since)
         float e = wantc - (local + 0.5f * rate);   // (the calc that follows advances the clock by half a 30th per 60th of a second)
+        float ne = 0;
+        int np = stated && !hold ? nodes_meet(m, g, i, wantc, rate, 0, &ne) : 0;
+        if (i < 8) m->nd_ok = (uint8_t)(np ? m->nd_ok | 1u << i : m->nd_ok & ~(1u << i));
+        if (have_nd && np) {
+            if (e > 1.5f || e < -1.5f) memcpy((void *)(uintptr_t)(ctx + 0x68), &wantc, 4);   // (the clock kept beside its nodes; no node moved)
+            e = ne;
+        }
         if (hold) {   // no state after T: place and clip stand together
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
             continue;
@@ -2480,7 +2504,8 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             // (its clip nodes with it: at once for a jump of the clip in hand, and for 3 frames after a play, whose
             // nodes the next update makes; back as well as on: nodes_shift)
             if (played) m->node_due[i] = frame + 3;
-            else if (wantc != local && !have_nd) nodes_follow(actor, m, g, i, wantc - local, wantc);
+            else if (have_nd && np) { float x; nodes_meet(m, g, i, wantc, rate, 1, &x); }   // (its paired nodes at their owner's times)
+            else if (wantc != local) nodes_follow(actor, m, g, i, wantc - local, wantc);
         } else if (e < -0.5f && rate > 0) {
             // Ahead of its owner: the next calc's step (half a 30th times the rate per 60th of a second) is cut so the
             // clock lands at the edge of the half-unit band, never run backwards. So when the owner's clip stands (the
@@ -2496,14 +2521,16 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             rate *= 1.f + (k > 0.1f ? 0.1f : k < -0.1f ? -0.1f : k);
             atomic_fetch_add_explicit(&m->n_soft, 1, memory_order_relaxed);
         }
-        if (have_nd) nodes_put(m, g, i, wantc, rate);
-        if (!i && o->n) {   // (its controllers' weights against its owner's: compared, not written)
+        if (!i && o->n) {   // (its controllers' weights and its fade against its owner's: compared, not written)
             uint64_t x = coop_rd_ptr(s + 0x50);
             for (int j = 0; x && j < EN_CTRL_N; j++) {
                 uint64_t cj = coop_rd_ptr(x + 0x28 + 8ull * j);
                 float w = 0;
-                if (cj && coop_rd(cj + 0x6c, &w, 4) && isfinite(w) && fabsf(w - o->c[j].weight) > m->w_err_max) m->w_err_max = fabsf(w - o->c[j].weight);
+                if (!cj || !(o->c[j].clock != 0 || o->c[j].weight != 0)) continue;   // (a controller its owner's slot has: a missing one is stated 0)
+                if (coop_rd(cj + 0x6c, &w, 4) && isfinite(w) && fabsf(w - o->c[j].weight) > m->w_err_max) m->w_err_max = fabsf(w - o->c[j].weight);
             }
+            float f = -1;
+            if (m->show_fd >= 0 && coop_rd(s + 0x180, &f, 4) && isfinite(f) && fabsf(f - m->show_fd) > m->fd_err_max) m->fd_err_max = fabsf(f - m->show_fd);
         }
         memcpy((void *)(uintptr_t)(s + 0xd0), &rate, 4);
     }
@@ -3969,6 +3996,10 @@ void en_copy_phase0(Cpu *c) {
         m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
+        {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
+            float f = sl->fd[0] >= 0 && sl->fd[0] < 1 && sl->fd[1] > 0 ? sl->fd[0] + sl->fd[1] * (float)(ahead * 30.0) : sl->fd[0];
+            m->show_fd = f > 1 ? 1 : f;
+        }
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];
             m->show_ndc[k] = sl->sl[k].cur < EN_CTRL_N ? sl->sl[k].c[sl->sl[k].cur].clock : 0;   // (the clock its nodes were read with, before it is moved on to T)
@@ -4104,11 +4135,11 @@ void en_copy_phase0(Cpu *c) {
                    quat[0], quat[1], quat[2], quat[3], cmd[0] ? cmd : "-", clock, en_hp_of(e->actor), pos[0], pos[1], pos[2]);
         }
         if (rec) {
-            rt_log("coop: en: motion: %016llx %s: delay %.0f ms, %u states taken (the longest gap between two %u ms, between two passes reading them %u ms; %u frames past the newest with a clip its owner's game held still; %u run on at a stated pace, slot 0's last %.2f of its rate), %u frames held; %u plays, %u clocks written, %u rates bent, %u frames not at the pose asked; nodes %u put of %u paired, %u with none or another length, the largest node error %.2f, controller weights off by %.2f at most",
+            rt_log("coop: en: motion: %016llx %s: delay %.0f ms, %u states taken (the longest gap between two %u ms, between two passes reading them %u ms; %u frames past the newest with a clip its owner's game held still; %u run on at a stated pace, slot 0's last %.2f of its rate), %u frames held; %u plays, %u clocks written, %u rates bent, %u frames not at the pose asked; nodes %u put on and %u back, %u paired (%u within half a unit), %u with none or another length, the largest node error %.2f units (%s); controller weights off by %.2f, slot 0's fade by %.2f at most",
                    (unsigned long long)e->id.a, e->name, (double)delay[id] / 1e6, e->st_used, e->st_gap_ms, e->st_pass_ms, e->st_stood, e->st_paced, e->st_pace ? (e->st_pace - 1) / 254.0 : 1.0, e->st_held, atomic_exchange(&m->n_play, 0), atomic_exchange(&m->n_hard, 0),
-                   atomic_exchange(&m->n_soft, 0), atomic_exchange(&m->n_off, 0), atomic_exchange(&m->n_nd_put, 0), atomic_exchange(&m->n_nd_pair, 0), atomic_exchange(&m->n_nd_miss, 0),
-                   (double)m->nd_err_max, (double)m->w_err_max);
-            m->nd_err_max = m->w_err_max = 0;
+                   atomic_exchange(&m->n_soft, 0), atomic_exchange(&m->n_off, 0), atomic_exchange(&m->n_nd_put, 0), atomic_exchange(&m->n_nd_back, 0), atomic_exchange(&m->n_nd_pair, 0), atomic_exchange(&m->n_nd_in, 0), atomic_exchange(&m->n_nd_miss, 0),
+                   (double)m->nd_err_max, nodes_on() ? "steered" : "measured only", (double)m->w_err_max, (double)m->fd_err_max);
+            m->nd_err_max = m->w_err_max = m->fd_err_max = 0;
             e->st_used = e->st_held = e->st_stood = e->st_paced = 0, e->st_gap_ms = e->st_pass_ms = 0;
             m->own_have = 0;   // (the owner's line counts afresh when this game runs it again)
             if (coop_debug() && e->cp_actor && sl->sup_on) rider_say(c, e, e->cp_actor, e->cp_k, sl->sup_id, 1);
