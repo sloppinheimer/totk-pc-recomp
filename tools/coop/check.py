@@ -2054,9 +2054,11 @@ def main():
                 listed[g].setdefault(a['id'], s['t'])
                 if a.get('eq'):
                     eq_held[g][a['id']].append((s['t'], [x[0] if isinstance(x, list) else x for x in a['eq']]))
+    # (each enemy's element generators by second, as each game's record has them: element touches, compare_events)
+    chg_by = [{(a['id'], int(x['t'])): a['chg'] for x in S for a in x.get('a', []) if isinstance(a, dict) and 'chg' in a} for S in (SA, SB)]
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
-                                    [takes_of(log_lines(d), any_pos=True) for d in args])
+                                    [takes_of(log_lines(d), any_pos=True) for d in args], chg_by)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
     stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
@@ -2289,7 +2291,7 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
 
 
 def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=((), ()), listed=({}, {}), eq_held=({}, {}),
-                   takes=({}, {}), takes_at=({}, {})):
+                   takes=({}, {}), takes_at=({}, {}), chg_by=({}, {})):
     """effects and sounds by key: the owner's against the copy's game; blows between an enemy and a Link"""
     E = [EA, EB]
     shown = [{i: [r[0] for r in s] for i, s in ser[g].items()} for g in (0, 1)]
@@ -2409,6 +2411,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     by_kind[e['w']][0] += 1
                     pool = [x for x in E[o] if x['w'] == e['w'] and x['a'] == i]
                     if take(pool, e['t'], lambda x: x['key'] == e['key']):
+                        e['found'] = 1
                         fx[(i, ow)][1] += 1
                         by_kind[e['w']][1] += 1
                     else:
@@ -2424,6 +2427,15 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     continue
                 if appearing(g, e):
                     at_load[0] += 1
+                    continue
+                # (not one its owner made in the window, judged or not: an owner's event left out above, at the edge of the
+                # copy's game's 40 m or its stand, left its copy's match to be counted as made by the copy alone. The
+                # survey gate's Talus record (batch 3): each of its 14 AttackHit_Left starts in either game had the other
+                # game's within 14 to 35 ms, and the two "extra" were those at B's stand, 2167.66 and 2167.69)
+                ox = next((x for x in E[ow] if not x.get('found') and not x.get('paired') and x['w'] == e['w'] and x['a'] == e['a'] and x['key'] == e['key']
+                           and e['t'] - MATCH_S <= x['t'] <= e['t'] + 0.3), None)   # (one owner's event for one copy's: a second start is still extra)
+                if ox:
+                    ox['paired'] = 1
                     continue
                 fx[(e['a'], ow)][2] += 1
                 fx[(e['a'], ow)][3] += 1
@@ -2503,6 +2515,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # arming. The record says so since 2026-11-18 ("shot", coop_check.c coop_check_hits); for an older record the
     # same game's contact line nearest in time says what struck (contact_lines).
     phantom, backed, unjudged, shots, stood_out, thrown = [], 0, 0, [], [], []
+    elem_on, elem_off, elem_unj = 0, [], 0   # (element touches: a copy's fire, ice or electric touch on a Link, judged by its owner's generators)
 
     lifts_known = all(any(r[7] is not None for rows in ser[gg].values() for r in rows[:1]) for gg in (0, 1))
     def thrower_of(e, c):
@@ -2580,6 +2593,14 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             if through_stand(ser[g].get(en, []), stood[g], e['t']):
                 stood_out.append((g, e, ow))
                 continue
+            # (a fire, ice or electric touch, entry kind 10 to 12 (the record's "ty", since 2026-11-21): its body's
+            # element, no armed attack, which owners' own element bodies make on their own game's Link as well. Listed,
+            # not judged: what gates it is not read. The Chemical generators' bit was not it: the Chuchu test run of
+            # 2026-11-21 read it 0 in every second of every Chuchu and Keese, owner and copy, while the ice Chuchu's touch
+            # froze a Link in the gate's batch 4. "chg" is kept in the record)
+            if e.get('ty') in (10, 11, 12):
+                elem_unj += 1
+                continue
             s_ = ser[ow].get(en, [])
             tss = [r[0] for r in s_]
             j0, j1 = bisect.bisect_left(tss, e['t'] - 0.4), bisect.bisect_right(tss, e['t'] + 0.1)
@@ -2596,6 +2617,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     for g, e, ow in phantom[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its owner ({'AB'[ow]}) had no attack armed")
+    if elem_unj:
+        print(f"  element touches of a copy on a Link (fire, ice or electric, its body's): {elem_unj}, not judged (what gates them is not read)")
     for g, e, ow in stood_out[:12]:
         print(f"    left out: in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its clip began before game {'AB'[g]} stood (its owner {'AB'[ow]})")

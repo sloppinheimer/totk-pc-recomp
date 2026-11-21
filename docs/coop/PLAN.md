@@ -4524,6 +4524,76 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
+- **Runs of 2026-11-21 after the survey gate** (this branch at e4b4c2b4, one pair alone, 59 to 60 fps in every game):
+  - **The drawn clip nodes: they remove nothing.** At the Bokoblin and Lynel places, the control (the default, measured
+    only) against TOTK_COOP_EN_NODES=1, TOTK_COOP_EN_TEST_POSE=1: the Bokoblins' frames over 0.15 m at the same command
+    and clock 1,586 against 3,096, the share of them fitting an owner frame within 0.4 s 53 % against 29 %; most copies'
+    p95 higher (the Middle 0.048 against 0.266 m, the Dark 0.055 against 0.274 m); the Lynel's 1,113 against 3,843 frames,
+    its p95 0.91 and 0.57 m against 0.87 and 0.65 m. No arming, effect or blow finding in either. The control's own
+    measure: paired nodes within half a unit of their owner's on 66 to 69 % of frames, the weights never different,
+    slot 0's fade off by more than 0.1 in 465 of 1,203 Bokoblin copy-seconds (over 0.5 in 197) and 27 of 159 Lynel ones.
+    So node times drift but do not draw the gap; the fade remains the candidate; the steer stays off. Not judged: the
+    index-pairing test (it needs the per-frame pose matched to the node lines). [seen: build/repro-nd-*]
+  - **The fort Talus's boards (80493cfe): pass.** At the Golem_Fort place, six changes of owner: no board more than 0.15
+    m off for more than 1 s running (at most 0.16 m), each spell as a copy with its "held keyframed" lines, and in
+    spells where something turned a board's body back to dynamic it was keyframed again [seen: build/repro-r3-Golem_Fort].
+  - **The element generators: not the gate.** At the Chuchu place with TOTK_COOP_EN_TEST_CHEM_OFF=60,5 and its control:
+    every Chuchu's and Keese's generator bits read 0 in every second, owner and copy, in both games, though the ice
+    Chuchu's touch froze a Link in the gate's batch 4; the test's window never opened (neither game ran the Chuchu for
+    60 s from its first second); one element touch in the run. So the bit main+0x1b2fcfc sets does not gate a touch, or
+    this reads another; the generator sync is off by default (TOTK_COOP_EN_CHEM=1), check.py lists element touches
+    unjudged, and what gates them is not read (the Condition slots' state is the next candidate). [seen:
+    build/repro-r3-Chuchu-*]
+- **The survey gate's batch 4, read: an element enemy's touch** (coop_enemy_copy.c, "An enemy's element generators";
+  coop_check.c, check.py; no run). The 613 blows in the Chuchu record were game A's copy of B's ice Chuchu touching A's
+  Link: entries of kind 11, power 0, level 0, many a second, from the Chuchu's own body; the fire, electric Chuchus,
+  electric Keese, Wizzrobe and Gibdo make the same with kinds 10 and 12 [seen: every such contact line in the gate].
+  Whose contact strikes the Link in each game [read: contacts_filter]: in the Link's own game, its copy of the enemy's,
+  as for every blow of an enemy on a Link, because the owner's game has only its stand-in, which takes no contact (the
+  owner's game logged none on its stand-in here, at the same 0.6 m). So the copy's touch is the only route; the element
+  sync (coop_elem.c) states the element status of things, and no route carries an owner's touch to the other Link. What
+  makes it the owner's truth is that the copy's body gives what its owner's gives: its Chemical's generators, switched
+  by AI nodes (OneShotChemicalSwitchGenerator: main+0x1b2fcfc sets bit 0 of [element+0x298]+0x50 [read]), which a copy
+  kept as its standup left them (R62 3). Now the owner states its generators (EnState chg) and the copy's game switches
+  its own to match by the same call before the copy's calc, only below its own element count (the call reads through a
+  null node past the list's count), with a summary line of the switches every 10 s. Not stated: the Condition slots'
+  switch, which only sets request bytes whose resulting state is not read; and the Chuchu's IsChemicalOnFromAI, left for
+  its own key test. Owners' own element bodies touch their own game's Link the same way (the Fire Chuchu Senior's 50
+  lines, the Electric Keese's 10, the Electric Chuchu's 8, "this game decides for it"), so the copy's touches are the
+  enemy's native behaviour, and check.py's arming test was the wrong one for them; that the generator bit is what gates a
+  touch is a [guess] the run settles. coop_elem.c reads the Chemical component but not these bits [read]. check.py judges a copy's element touch (the record's new "ty", 10 to 12) by its owner's generators in that
+  second (the record's new "chg") instead of the arming an aura never has, a FAIL when they were off; an older record is
+  judged as before. Whether B's generator was off during the 613 is not recorded.
+  - **Pass condition for its run** (written before it; the survey's Chuchu place, one pair alone, with
+    TOTK_COOP_EN_TEST_CHEM_OFF=60,5: the game that runs the first Chuchu turns its generators off for 5 s at its 60 s,
+    then back; then the same with TOTK_COOP_EN_CHEM=0 as the control): in the copy's game, that Chuchu's touches (kind
+    10 to 12) on its Link come in the 5 s before the window, none from 0.2 s after the window opens to its end, and come
+    again after it; in the control they go on through the window. NOT JUDGED if no touch comes in the 5 s before. If they
+    go on through the window with the change, the generator bit does not gate the touch, check.py's element test is
+    withdrawn (the touches left unjudged), and the gate is read further (the Condition slots).
+  - **Pass condition for 80493cfe's run** (the fort Talus boards; the survey's Golem_Fort place, one pair alone): no
+    board off its copy deck by more than 0.15 m for more than 2 s running after any change of owner; each spell as a
+    copy shows its boards keyframed (a "held keyframed" line, or the board line's "made keyframed here"); any release
+    that found the body changed says so.
+- **The survey gate's batch 3, read** (build/gate/b3 in the survey's worktree, main d4018200; no run):
+  - **Fort Talus boards** (coop_players.c fix_receive, fix_held_release): every stretch of a board off its owner's place
+    began when a game became a copy again after a change of owner (A: 1.2 m for 17 s from its epoch 5, after its stand
+    offer; B: 0.7 m for 3 s from epoch 4, 3.6 m at epoch 6), while its first copy spells (epochs 1 to 3) held both
+    boards within centimetres, each with "held keyframed (its body's type was 2)". The later spells logged no keyframe:
+    only a dynamic body was made keyframed, once per hold entry, and the release cleared that entry silently when it
+    found the body no longer keyframed, so a body that something else had turned back was held by velocity against its
+    Fixed constraint [seen: the records; read: the code; what turned it back is not read]. Now any type but keyframed
+    is made keyframed whenever a hold finds it so (its first type put back when not held), the release says when it
+    finds the type changed, and the board line gives the body's type. 7d2c2624's run passed with no change of owner
+    after the first. Not run.
+  - **Fort Talus arm** (Enemy_Golem_Lower_Arm_L, error 1.32 m): game A made the arm again at its owner's place 56 m
+    from A's actor ("lives on in player 2's game and has no actor here") 4 s before the fort's take-over took it as a
+    part; for those 4 s it stood 1.32 m off. That is the parts relation's making-again (survey-builder's), handed there.
+  - **Talus effects** (check.py, effects by key): all 14 AttackHit_Left starts in each game had the other game's within
+    14 to 35 ms, every copy's "as its owner's graph did"; the two counted extra were at B's stand (2167.66 and 2167.69),
+    where the owner's was left out unjudged and its copy's then counted as made alone. check.py now counts a copy's
+    start as extra only if no unmatched owner start of that key lies in the window (one owner start excuses one copy
+    start): rejudged, 0 of 14 and 0 of 8.
 - **Cause A, the copy's own clip sampling: the drawn clip nodes** (coop_enemy_copy.c, "The drawn clip nodes"; research
   enemy/gaps/R53 1 and 4 B, R63 1; written 2026-11-21, not built or run). Read from the survey gate's batch 1 on main
   d4018200 (Bokoblin, Bokoblin_Bone, Bokoblin_Boss, Moriblin, Moriblin_Bone; every kind FAILed the drawn pose):
@@ -4543,10 +4613,16 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     1), while a copy steered only the controller clock; slot 0's own fade (S+0x180, stepped by S+0x188 x dt while S+0x18c
     is under 1, eased into S+0x184), the cross-fade's progress; and the controllers' weights (ctx+0x6c), stated but never
     applied. Which of the three makes the off frames is not shown: the records keep slot 0's clock and three bones.
-  - Where an active entry's node index (+0x1a) comes from is not read (the full update rebuilds the active list each
-    update; neither it nor main+0x43712c writes +0x1a): whether the same node has the same index in both games is a
-    [guess], tested by the run (a pair that is wrong is off in every frame).
-  - The change (written, syntax-checked, not built or run): the owner states its slots' active nodes (index, own time,
+  - An active entry's node index (+0x1a) is handed out at run time, so it is not the pairing key [read]: a clip node
+    that enters takes the lowest free record of its slot's fixed pool (its enter main+0x8e0fe4 scans S+0x178 for the
+    first record with flag bit 0 clear and puts the index in the instance's +0x96, which the clip calc copies into
+    +0x1a); the pool's size is fixed at the slot's build; a play leaves the old child before the new one enters, and a
+    mode-2 play cross-fades, keeping the outgoing nodes' records until their weight (+0x6c) reaches 0, so the incoming
+    nodes' records hang on what played before (research enemy/gaps/R65-data/index-assignment.md, a reader's read). The
+    pairing key is the node's definition: the entry's instance (+0x20) holds it at +0 (main+0x57c2c4 [read]), and its
+    u16 at +0xa is its index in the ASB's node table (main+0x46ddf0, the reader's [read]). The n-th active node of a
+    definition in a slot pairs with its owner's n-th (one command replayed in a fade has two), its length matching.
+  - The change (written, syntax-checked, not built or run): the owner states its slots' active nodes (definition, own time,
     length; slot 0's first, 10 in all) and slot 0's fade (progress, speed); EnState grows to 1048 bytes. A copy's slot
     whose nodes pair (same slot, index and length) is steered by its nodes' median error, in clock units, with the
     clock's own band, cut and bend, one rate for both; at the hard write (1.5 units behind, 3 ahead, a play) each paired
@@ -4564,8 +4640,8 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       frames (node times), or the fade off by more than 0.1 (the fade), or the weights off by more than 0.1 (the
       weights). If none is, the cause is elsewhere (the looks' residual, a bone written from outside the AS) and the
       change is not judged on the pose.
-    - The index assumption holds: in the control, paired nodes within half a unit on 80 % or more of the frames where
-      the copy's pose is within 0.15 m of its owner's.
+    - The pairing by definition holds: in the control, paired nodes within half a unit on 80 % or more of the frames
+      where the copy's pose is within 0.15 m of its owner's.
     - With the change, if the control named node times: the share of off frames with no owner frame within 0.4 s
       falls under 20 % (from 59 to 82 %), and the copies' drawn-pose p95 at the same command and clock falls by half or
       more for most Bokoblins.

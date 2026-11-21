@@ -211,9 +211,13 @@ static uint64_t anim_ctx(uint64_t s, int *cur) {
 // same band, cut and bend as the clock had, and at its hard write (1.5 units behind, 3 ahead, or a play) each paired node
 // is put at its owner's time, the clock at its own. The clock is kept within its band beside them by a write of its
 // own, which moves no node. A slot whose nodes do not pair (none stated, or another length) keeps the clock's rule and
-// nodes_follow, as before. [guess: that a slot's node records are in the same order in both games, the same ASB built
-// the same way; the length check refuses some pairs that are not, and the motion line's share of paired nodes within
-// half a unit tells the rest, as a node paired wrongly is off in every frame.] Compared, not written: the controllers'
+// nodes_follow, as before. Paired by the node's definition, not its record: a node that enters takes the lowest free
+// record of its slot's fixed pool (the clip node's enter main+0x8e0fe4 scans S+0x178 for the first record with flag bit
+// 0 clear and puts its index in the instance's +0x96, which the clip calc copies into the entry's +0x1a [read]), so in a
+// cross-fade the records hang on what played before; the entry's instance (+0x20) holds its definition at +0 (the
+// instance's init main+0x57c2c4 [read]), whose u16 at +0xa is its index in the ASB's node table (main+0x46ddf0 [read by
+// the reader, research enemy/gaps/R65-data/index-assignment.md]). The n-th active node of a definition in a slot pairs
+// with its owner's n-th (one command replayed in a fade has two), and the length must match. Compared, not written: the controllers'
 // weights (ctx+0x6c, a controller present in both games) and slot 0's own fade (S+0x180, stepped by S+0x188 x dt in the
 // cheap step main+0x348680 while S+0x18c is under 1 [read]), whose setting is not read; the motion line gives how far
 // the copy's are off. Measured only, writing and steering nothing, unless TOTK_COOP_EN_NODES=1, until a run shows the
@@ -234,16 +238,16 @@ static uint32_t node_list(uint64_t g, uint64_t *arr) {
     if (!coop_rd(lst + (mode ? 0x10 : 0), &n, 4) || !*arr || n > 256) return 0;
     return n;
 }
-// (an entry of that list) its node record, slot and index; 0 not an active one
-static uint64_t node_rec(uint64_t g, uint64_t e, int *slot, int *idx) {
-    uint16_t ef = 0;
+// (an entry of that list) its node record, slot and definition index; 0 not an active one or no definition read
+static uint64_t node_rec(uint64_t g, uint64_t e, int *slot, int *def) {
+    uint16_t ef = 0, dx = 0xffff;
     int16_t ix = -1;
     int8_t sl = -1;
     if (!e || !coop_rd(e + 0x18, &ef, 2) || !(ef & 0x40) || !coop_rd(e + 0x1a, &ix, 2) || ix < 0 || !coop_rd(e + 0x1c, &sl, 1) || sl < 0 || sl >= EN_SLOT_N) return 0;
-    uint64_t S = anim_slot(g, sl), nodes = S ? coop_rd_ptr(S + 0x178) : 0;
+    uint64_t S = anim_slot(g, sl), nodes = S ? coop_rd_ptr(S + 0x178) : 0, inst = coop_rd_ptr(e + 0x20), dp = inst ? coop_rd_ptr(inst) : 0;
     uint32_t cnt = 0;
-    if (!nodes || !coop_rd(S + 0x170, &cnt, 4) || (uint32_t)ix >= cnt) return 0;
-    *slot = sl, *idx = ix;
+    if (!nodes || !coop_rd(S + 0x170, &cnt, 4) || (uint32_t)ix >= cnt || !dp || !coop_rd(dp + 0xa, &dx, 2) || dx == 0xffff) return 0;
+    *slot = sl, *def = dx;
     return nodes + (uint64_t)ix * 0x44;
 }
 static float node_wrap(float t, float len, int loops) {
@@ -265,7 +269,7 @@ static void nodes_read(uint64_t g, EnState *st) {   // (the owner) its slots' ac
             float t = 0, len = 0;
             if (!nd || (pass == 0) != (sl == 0) || !coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, &t, 4) || !coop_rd(nd + 0x14, &len, 4) || !isfinite(t)) continue;
             EnNode *o = &st->nd[st->ndn++];
-            o->idx = (int16_t)ix, o->slot = (uint8_t)sl, o->fl = (uint8_t)((nf & 2) ? 1 : 0), o->t = t, o->len = len;
+            o->def = (uint16_t)ix, o->slot = (uint8_t)sl, o->fl = (uint8_t)((nf & 2) ? 1 : 0), o->t = t, o->len = len;
         }
 }
 // (the copy, before its calc) slot `slot`'s active nodes against its owner's at T. clock: the slot's clock at T; rate:
@@ -285,9 +289,16 @@ static int nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate, 
         float t = 0, sp = 0, len = 0, played = 0;
         if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, &t, 4) || !coop_rd(nd + 0xc, &sp, 4) || !coop_rd(nd + 0x14, &len, 4) ||
             !coop_rd(nd + 0x20, &played, 4) || !(sp > 0) || !isfinite(t)) continue;
+        int nth = 0;   // (this is the nth active node of its definition in the slot, counted in the list's order)
+        for (uint32_t q = 0; q < k; q++) {   // (stepped nodes only, as the owner states them)
+            int s2 = -1, d2 = -1;
+            uint32_t f2 = 0;
+            uint64_t r2 = node_rec(g, coop_rd_ptr(arr + 8ull * q), &s2, &d2);
+            if (r2 && s2 == slot && d2 == ix && coop_rd(r2, &f2, 4) && !(f2 & 0x808)) nth++;
+        }
         const EnNode *o = NULL;
         for (int j = 0; j < m->show_ndn && j < EN_ND_N && !o; j++)
-            if (m->show_nd[j].slot == slot && m->show_nd[j].idx == ix) o = &m->show_nd[j];
+            if (m->show_nd[j].slot == slot && m->show_nd[j].def == ix && nth-- == 0) o = &m->show_nd[j];
         if (!o || fabsf(o->len - len) > 0.01f) { atomic_fetch_add_explicit(&m->n_nd_miss, 1, memory_order_relaxed); continue; }
         float step = sp * 0.5f * rate;   // (what this calc's step adds: half a 30th per 60th of a second, as for the clock)
         float want = node_wrap(o->t + sp * dc, len, o->fl & 1), err = want - (t + step);
@@ -309,6 +320,105 @@ static int nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate, 
         *med = errs[c / 2];
     }
     return np;
+}
+// ---- An enemy's element generators (the survey gate's batch 4, its ice Chuchu) -----------------------------------------
+// An element enemy's touch gives a Link its element: contacts of type 10 (fire), 11 (ice) or 12 (electric) at power 0
+// and level 0, many a second, from its fire or ice Chuchu, electric Chuchu, Keese, Wizzrobe or Gibdo [seen: every such
+// contact line in the gate's records]. A Link is touched in its own game by the copy there, as for every blow of an
+// enemy on a Link (the owner's game has only its stand-in, which takes no contact: contacts_filter). What its body
+// gives is its Chemical's generators: AI nodes switch them (OneShotChemicalSwitchGenerator, main+0x250efb0, calls
+// main+0x1b2fcfc(Chemical, enable, index -1 all) on [comps+0x180], which sets bit 0 of [element+0x298]+0x50 for each
+// element of the Chemical's list, count +0x50, first +0x48, the entries' offset +0x54, and marks it +0x94 |= 2
+// [read]), in standup, die and the brain (research R62 3), and a copy, which runs no AI, kept what its standup left. In
+// the gate's Chuchu record A's copy of B's ice Chuchu froze A's Link 613 times while B's had no attack armed [seen;
+// whether B's generator was off then is not recorded]. So the game that runs it states which generators are on, and
+// the copy's game switches its own to match, by the same call, before the copy's calc. The Condition slots' switch
+// (OneShotEnemyAllChemicalSwitch, main+0x25224dc) only sets request bytes (+0x54 on, +0x55 off, from -1 to 0 [read]),
+// whose resulting state is not read: not stated. Off by default (TOTK_COOP_EN_CHEM=1 on): the Chuchu test run of
+// 2026-11-21 read every Chuchu's and Keese's generator bit 0 in every second, owner and copy, so this bit is not what
+// gates a touch, or not what this reads [seen].
+static int chg_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_CHEM"); v = e && *e == '1'; }   // (off: the run of 2026-11-21 found every generator bit 0, a touch's gate elsewhere)
+    return v;
+}
+// (an actor's Chemical) its elements' enabled bits, bit k the k-th, up to 7; -1 none. *cnt: how many it walked (the
+// game's call takes an index under the list's count only: past it, it reads through a null node)
+static int chg_bits_n(uint64_t actor, uint64_t *chem, int *cnt);
+static int chg_bits(uint64_t actor, uint64_t *chem) { int n; return chg_bits_n(actor, chem, &n); }
+static int chg_bits_n(uint64_t actor, uint64_t *chem, int *cnt) {
+    uint64_t ch = coop_rd_ptr(en_comps(actor) + 0x180), head = ch + 0x40, it = ch ? coop_rd_ptr(ch + 0x48) : 0;
+    uint32_t n = 0;
+    int32_t off = 0;
+    *chem = ch, *cnt = 0;
+    if (!ch || !coop_rd(ch + 0x50, &n, 4) || !n || n > 64 || !coop_rd(ch + 0x54, &off, 4)) return -1;
+    int bits = 0;
+    for (uint32_t k = 0; k < n && k < 7 && it && it != head; k++, (*cnt)++) {
+        uint64_t node = it - (uint64_t)(int64_t)off, el = coop_rd_ptr(node + 0x10), g = el ? coop_rd_ptr(el + 0x298) : 0;
+        uint8_t b = 0;
+        if (!g || !coop_rd(g + 0x50, &b, 1)) return -1;
+        bits |= (b & 1) << k;
+        it = coop_rd_ptr(it + 8);
+    }
+    return bits;
+}
+int coop_enemy_chg_bits(uint64_t actor) { uint64_t ch; return chg_bits(actor, &ch); }   // (coop_check.c's record, either role)
+// Test (TOTK_COOP_EN_TEST_CHEM_OFF=<s>,<d>[,<name prefix>]): that long after this game first ran such an enemy, it turns
+// that enemy's element generators off for d seconds by the game's call, then back as they were; so the run shows
+// whether the copy's touches on the other Link stop and come back with its owner's (and, with TOTK_COOP_EN_CHEM=0, not)
+static void chg_test(Cpu *c, uint64_t actor, const char *name) {
+    static int at = -2, dur;
+    static char pre[40];
+    static uint64_t first_ns, done_actor;
+    static int phase, was;
+    if (at == -2) {
+        const char *v = cfg_get("TOTK_COOP_EN_TEST_CHEM_OFF");
+        at = v ? atoi(v) : -1;
+        const char *k = v ? strchr(v, ',') : NULL, *k2 = k ? strchr(k + 1, ',') : NULL;
+        dur = k ? atoi(k + 1) : 5;
+        snprintf(pre, sizeof pre, "%s", k2 ? k2 + 1 : "Enemy_Chuchu");
+    }
+    if (at < 0 || phase == 3 || strncmp(name, pre, strlen(pre)) || (done_actor && done_actor != actor)) return;
+    uint64_t now = plat_now_ns(), ch;
+    if (!first_ns) first_ns = now;
+    int n = 0, b = chg_bits_n(actor, &ch, &n);
+    if (b < 0 || !n) return;
+    if (phase == 0 && now - first_ns >= (uint64_t)at * 1000000000ull) {
+        done_actor = actor, was = b, phase = 1;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x1b2fcfc, ch, 0, (uint64_t)(int64_t)-1, 0);
+        rt_log("coop: en: test: %s %llx's element generators %02x turned off for %d s", name, (unsigned long long)actor, b, dur);
+    } else if (phase == 1 && now - first_ns >= (uint64_t)(at + dur) * 1000000000ull) {
+        phase = 3;
+        for (int k = 0; k < n; k++) if (was >> k & 1) coop_guest_call(c, MOD_MAIN_BASE + 0x1b2fcfc, ch, 1, (uint64_t)k, 0);
+        rt_log("coop: en: test: %s %llx's element generators back to %02x", name, (unsigned long long)actor, was);
+    }
+}
+static void chg_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (the owner)
+    uint64_t ch;
+    chg_test(c, actor, name);
+    int b = chg_on() ? chg_bits(actor, &ch) : -1;
+    s->chg = b < 0 ? 0 : (uint8_t)(0x80 | b);
+}
+static _Atomic uint32_t n_chg_set, n_chg_copies;   // (switches made on copies, and copies switched, since the summary line)
+static void chg_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
+    if (!chg_on() || !(m->show_chg & 0x80)) return;
+    uint64_t ch;
+    int n = 0, b = chg_bits_n(actor, &ch, &n), want = m->show_chg & 0x7f, mask = (1 << n) - 1;
+    if (b < 0 || !n || (b & mask) == (want & mask)) return;   // (only the copy's own elements: an owner with more lists more)
+    for (int k = 0; k < n; k++) {
+        if (((b ^ want) >> k & 1) == 0) continue;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x1b2fcfc, ch, (uint64_t)(want >> k & 1), (uint64_t)k, 0);
+        atomic_fetch_add_explicit(&n_chg_set, 1, memory_order_relaxed);
+    }
+    atomic_fetch_add_explicit(&n_chg_copies, 1, memory_order_relaxed);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: chem: the copy %llx's element generators %02x -> %02x, its owner's", (unsigned long long)actor, b & mask, want & mask);
+    static uint64_t said_ns;   // (once in 10 s: a fight with another writer would show as a count, not a capped log)
+    uint64_t now = plat_now_ns();
+    if (now - said_ns > 10000000000ull) {
+        said_ns = now;
+        rt_log("coop: en: chem: %u generator switches on copies, %u times a copy was switched, in 10 s", atomic_exchange(&n_chg_set, 0), atomic_exchange(&n_chg_copies, 0));
+    }
 }
 static void slots_read(uint64_t actor, EnState *st, int learn) {
     uint64_t g = anim_g(actor);
@@ -3334,6 +3444,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
+        chg_write(c, actor, m);   // (its owner's element generators: what its body's touch gives a Link here)
         ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
         slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
         coop_mount_precalc(c, actor, m);
@@ -3729,6 +3840,7 @@ void en_copy_phase0(Cpu *c) {
                 int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
                 bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
+                chg_of(c, e->actor, e->name, s);   // (its element generators: chg_write)
                 ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)
                 { void en_sweep_state(uint64_t actor, const char *name, EnState *s); en_sweep_state(e->actor, e->name, s); }   // (its sweep-out sets on: coop_enemy_arm.c)
                 pick_state(e->actor, e->cell, s);   // (its animation's random picks: pick_hook)
@@ -4067,7 +4179,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_chg = sl->chg, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
