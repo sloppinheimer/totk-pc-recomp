@@ -1716,7 +1716,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                 best = min(fits)[1]
         lag_at[sec] = best
         return best
-    pd, pbone, pcmd, ptail = [], [[], [], []], defaultdict(list), []
+    pd, pbone, pcmd, ptail, pd_s, pd_u = [], [[], [], []], defaultdict(list), [], [], []
     for r in cop:
         if len(r) < 9 or not r[8] or (len(r[8]) > 9 and r[8][9] != 3):
             continue
@@ -1732,12 +1732,18 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         a, b = r[8], best[8]
         per = [math.dist(a[k:k + 3], b[k:k + 3]) for k in (0, 3, 6)]
         pd.append(max(per))
+        # (streamed or not: the probe's 14th value, the frames since the owner's streamed pose was last put on this copy,
+        # -1 none in 10 s: coop_enemy_pose.c coop_enemy_pose_probe. 1 is a put in the frame before the record, 2 one
+        # frame missed; the owner streams only the enemies near another player, at most TOTK_COOP_EN_POSE_ALL_N, so a run
+        # holds both)
+        (pd_s if len(a) >= 14 and 1 <= a[13] <= 2 else pd_u).append(max(per))
         for k in range(3):
             pbone[k].append(per[k])
         pcmd[r[3]].append(max(per))
         if max(per) > POSE_P95:
             ptail.append((r[0], max(per), r[3], best[3], r[4] - best[4]))
     res['pose_n'] = len(pd)
+    res['pose_split'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_s, pd_u)] if pd_s else None
     # (the tail, the frames over POSE_P95, by what differs: the command the two games play, their clip clocks over
     # POSE_CLOCK_APART units apart in one command, or neither (the same command and clock: a pose the clip does not
     # give, a bone a request or a look moves); and its stretches, frames under 0.2 s apart, for the moments)
@@ -2760,6 +2766,10 @@ def report_motion(i, who, r, names, fail):
     ph = r.get('phase_p95')
     if r.get('pose_p95') is not None:
         print(f"      drawn pose (three bones in the root frame, the copy at its lag against its owner): p50 {r['pose_p50']:.3f} p95 {r['pose_p95']:.3f} m over {r['pose_n']} frames")
+        if r.get('pose_split'):
+            print('        ' + '; '.join(f"{w}: p95 {p:.3f} m" if p is not None else f"{w}: p95 -"
+                                       for w, (_, p, _) in zip(('streamed (its owner\'s pose put on it the frame before)', 'not streamed'), r['pose_split']))
+                  + ''.join(f"; {w} {n} frames, {k} over {POSE_P95} m" for w, (n, _, k) in zip(('streamed', 'not streamed'), r['pose_split'])))
         bones = r.get('pose_bones') or []
         print('        by bone (n/4, n/2, 3n/4): ' + ', '.join(f'{x:.2f}' if x is not None else '-' for x in bones)
               + '; the worst commands: ' + ', '.join(f'{c} p95 {v:.2f} m ({n})' for v, c, n in r.get('pose_cmds', [])))
