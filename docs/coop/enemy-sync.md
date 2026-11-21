@@ -542,7 +542,8 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
 | `TOTK_COOP_EN_PICK` | on (`0` off) | an animation's random picks (a random selector's child: the Hinox's WaitChance clip) stated by the owner and taken by its copy (`coop_enemy_copy.c`, "A random pick") |
 | `TOTK_COOP_EN_ARROW_FRUIT` | on (`0` off) | an enemy's arrow fruit (an archer's ElectricalFruit) woken on its copy as on its owner: the owner's EU arrow prepare marks the stated prepare, the copy's replay runs its own EU prepare with the owner's record, and a copy's own prepares are refused (`coop_enemy_shot.c`, "The fruit on an arrow") |
-| `TOTK_COOP_EN_BOSS_ORDER` | on (`0` off) | a Boss Bokoblin's actor-blackboard ReservedBossOrderType stated and stored into its copy's before its clips: the branch its horn commands take (`coop_enemy_copy.c` bord_write) |
+| `TOTK_COOP_EN_BOUND_KEYS` | on (`0` off) | animation keys bound to the actor blackboard, stated and stored into the copy's before its clips: the Boss Bokoblin's ReservedBossOrderType, the Gibdo's EnemyDefenseIsTargetNear, the captain construct's ZonauGolemForm (`coop_enemy_copy.c` bk_keys) |
+| `TOTK_COOP_EN_AS_KEYS` | on (`0` off) | animation floats only an AI node writes, stated and set on the copy before its clips: the Evermean's AttackDirectionAngle (`coop_enemy_copy.c` ak_keys) |
 | `TOTK_COOP_EN_LOOK` | on (`0` off) | an owner's looks (LookIK: the bones its look controllers turn, as its model phase left them) stated and written over its copy's after the copy's model phase (`coop_enemy_pose.c`, "An owner's looks"; PLAN.md, the twist) |
 | `TOTK_COOP_EN_POSE` | on (`0` off) | ragdoll poses (in up to four parts of 89 bones each: a Lynel's or a Hinox's skeleton is more than one message) |
 | `TOTK_COOP_EN_POSE_STREAM` | on (`0` off) | the Molduga's whole pose sent always, as a ragdoll's, stamped with its owner's frame and shown at its copy's T (`coop_enemy_pose.c pose_stream`); with it the copy's drawn pose p95 0.05 to 0.12 m, without it 1.2 to 14 m |
@@ -570,6 +571,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |
 | `TOTK_COOP_EN_TEST_HIT=<s>[,<points>]` | a made-up hit on the first copy |
 | `TOTK_COOP_EN_TEST_OUTCOME=<s>[,<class>]` | made-up outcomes sent to an owner |
+| `TOTK_COOP_EN_TEST_KEYS_NOWRITE=1` | the stated keys compared on the copy without being written (`en: key:` lines, check.py keys_judged): a key whose copy never differs has no fault |
 | `TOTK_COOP_EN_TEST_EYE=1` | (in the copy's game) this Link's blow kept on a copy is put on the copy's weak point 0, at its hit centre, before the weak-point verdict, so a scripted swing makes the case an aimed arrow at a Hinox's eye makes (`coop_enemy_hit.c`; the lines "weak point 0 here" and the owner's "this game's test finds 0") |
 | `TOTK_COOP_EN_TEST_POSE=1`, `TOTK_COOP_EN_TEST_POSEROOT=1` | bone place log; write the root from the pose (known to throw copies into the sky) |
 | `TOTK_COOP_EN_TEST_GMC=<prefix>` | model controller dumps (read per cell inside `held_rebuild`) |

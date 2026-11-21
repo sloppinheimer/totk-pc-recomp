@@ -1309,6 +1309,29 @@ def boards_judged(args, fail):
     return n
 
 
+KEY_LINE = re.compile(r"coop: en: key: (\S+) ([0-9a-f]{16}) \(copy\) (\S+): (\d+) frames, (\d+) its own value not its owner's \((\d+) after this game's write, its owner's unchanged\); its own (\S+), its owner's (\S+); (written|not written \(test\))")
+
+
+def keys_judged(args):
+    """A stated key's test (coop_enemy_copy.c kc_note: the bound keys and the animation floats): per game and key, the
+    copy's own value before the write against its owner's stated one, summed over the run's once-a-second lines. With
+    TOTK_COOP_EN_TEST_KEYS_NOWRITE=1 nothing is written: a key whose copy never differs has no fault. Written, a key
+    that differs again after this game's write with its owner's unchanged is written back by something on the copy.
+    Information, not a FAIL."""
+    per = defaultdict(lambda: [0, 0, 0, None])
+    for g, d in enumerate(args):
+        for l in log_lines(d):
+            m = KEY_LINE.search(l)
+            if m:
+                r = per[("AB"[g], m.group(1).rstrip('_0123456789'), m.group(3))]
+                r[0] += int(m.group(4)); r[1] += int(m.group(5)); r[2] += int(m.group(6)); r[3] = m.group(9)
+    if not per:
+        return
+    print('Stated keys on copies (the copy\'s own value before the write against its owner\'s, every frame):')
+    for (g, nm, key), (n, dd, back, how) in sorted(per.items()):
+        print(f'  game {g} {nm} {key} ({how}): {n} frames, {dd} not its owner\'s ({100.0 * dd / n if n else 0:.0f} %), {back} of them after this game\'s write with its owner\'s unchanged')
+
+
 def riders_judged(args, names, fail):
     """An enemy standing on another enemy (a fort Talus's lookout Bokoblins; research enemy/gaps/R48): each game logs
     once a second the rider's place in the frame of the platform body it stands on, the owner's game from its contact,
@@ -2002,6 +2025,7 @@ def main():
     lifts_judged(args, fail)
     riders_judged(args, names, fail)
     boards_judged(args, fail)
+    keys_judged(args)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')

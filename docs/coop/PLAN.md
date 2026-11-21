@@ -4226,7 +4226,7 @@ What changes in the work:
     same name, which the AS reads through its link table on every read, and which only the Boss's Main and brain
     graphs set; its three selectors read it once, as the command's tree is entered [read]. So the owner states that int
     (EnState bord) and the copy's game stores it into its own actor blackboard before its clips each frame and at a
-    take-over (the bare store, minding the lock and bumping the change counter). TOTK_COOP_EN_BOSS_ORDER=0 turns it
+    take-over (the bare store, minding the lock and bumping the change counter). TOTK_COOP_EN_BOUND_KEYS=0 turns it
     off. **Repro** (the same place and setting, one pair alone, 58 to 59 fps): the copies' values followed their
     owners' (0, 1 and 5 logged), and Boss_Middle's drawn pose fell from p95 4.23 and 4.39 m (the order-object try,
     the same base) to 0.70 and 0.54 m, its horn commands f142e605 from 4.81 to 0.70 m and 0e446332 from 3.67 to 0.39
@@ -4352,19 +4352,26 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   and the probe saw none of a Keese's 19,000 frames a game; from 4 (the arrays' sizes and the shared pointer still
   decide), the next run judged one Keese at 0.035 m. The same test gates the ragdoll poses and the looks' bones, so
   those now reach skeletons of 4 to 19 bones too.
-- **Tried, parked (build\bkak_parked.diff, with the then uncommitted pace changes in it)**: R62's recipe of a
-  per-kind bound-key list (bord_write generalized: the Gibdo's two bools, the captain's ZonauGolemForm) and an AS
-  float list (the Evermean's AttackDirectionAngle, the captain's WeaponRangeRate, the Aerocuda's RollRate). Same-build
-  pairs with them on and off did not discriminate: the Evermean's 2b00ed36 read 0.47 to 7.7 m on against 1.4 to 5.7
-  m off (0.95 to 2.9 m in a run with neither), the captain's 50fbeef8 0.61 to 2.31 m on against 1.05 m off, the
-  Aerocuda 0.51 and 1.07 m on against 2.69 m off (one run each). The "bound key: ... 1 -> 2" lines it logged show only
-  that the stated value differed from the copy's before the write, which a copy that tracked its owner shows too at
-  each change of its owner's value. Next, the gate that judges a key and not the whole run's pose (as gear_judged):
-  in the copy's game, each listed key's own value before the write against the stated one, logged once a second, with
-  the setting off too (no write): never different off means no fault, so the key is dropped; different on frames
-  where the stated value did not change means something on the copy writes it back. Then the pose only in the
-  commands that read that key. Before that rerun: each key checked in every ASB its prefix covers (asb_bb.py), and
-  RollRate dropped unless its reader is found.
+- **Decided by the key test, and fixed** (coop_enemy_copy.c bk_keys, ak_keys, kc_note; check.py keys_judged): R62's
+  per-kind bound-key list (bord_write generalized) and an AS float list, each judged by the key itself, not the run's
+  pose: in the copy's game, each listed key's own value before the write against its owner's stated one, every frame,
+  said once a second, with TOTK_COOP_EN_TEST_KEYS_NOWRITE=1 comparing without writing (whole-run pose pairs had not
+  discriminated: the same command differs two to five times between runs). **Key repros** (one pair alone, 49 to 59
+  fps), not written, then written:
+
+  | Key | Copy not its owner's, not written | Written | Kept |
+  |---|---|---|---|
+  | Boss ReservedBossOrderType (the control) | 53 to 66 % | (stated since 4e231ac5) | yes |
+  | Gibdo EnemyDefenseIsTargetNear | 10 to 11 % | 0 to 2 frames in 8,600 to 10,000 | yes |
+  | Gibdo IsCrawlMoving | 0 % of 19,500 | 0 | no: no fault |
+  | Captain ZonauGolemForm | 5 to 37 % (a Dark captain 91 to 100 %) | 1 to 4 in 1,100 to 7,000 | yes |
+  | Captain WeaponRangeRate | 0 % of 9,500 | 0 | no: no fault |
+  | Evermean AttackDirectionAngle | 89 to 97 % | 6 to 12 in 5,100 to 7,600 | yes |
+
+  Written, no frame differed again after this game's write with its owner's unchanged: nothing on a copy writes these
+  back. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
+  these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
+  Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
 - **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
   enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
   LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10
