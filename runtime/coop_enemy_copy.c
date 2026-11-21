@@ -781,6 +781,43 @@ static void hitb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: hit bodies: the copy %llx's body %d %s, as its owner's", (unsigned long long)actor, k, want >> k & 1 ? "added" : "removed");
     }
 }
+// ---- A captain's device (research enemy/gaps R62 Constructs 3) ---------------------------------------------------------
+// A captain construct switches the Zonai device fused to its weapon (a flamethrower, a fan) by its nodes
+// OneShotSendMessageSpecialPartsControlOn/Off, which post the device's on and off messages (0x6b510000 / 0x6b510001)
+// [read: R62]; a copy runs no node, so the device fused to the copy's weapon (TOTK_COOP_EN_ATTACH) stayed as it was.
+// The owner states its device's on state, the device's own blackboard bool SpecialParts_IsOn (coop_ctn.c part_on), in
+// EnState.devon (0x80 | on; 0 no device); the copy's game, when its own device differs, sends that device the same
+// message the builds' devices are switched with (coop_ctn.c dev_msg), at most once in 15 frames. The device is the
+// attachment of the weapon in slot 0. TOTK_COOP_EN_DEVON=0 turns it off.
+static int devon_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DEVON"); on = !(e && *e == '0'); }
+    return on;
+}
+static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon in slot 0, 0 none
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    uint64_t wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0;
+    return aref ? coop_rd_ptr(aref + 0x40) : 0;
+}
+int coop_ctn_dev_on(uint64_t a);   // coop_ctn.c
+void coop_ctn_dev_switch(Cpu *c, uint64_t a, int on);
+static uint8_t devon_read(uint64_t actor, const char *name) {   // (the owner)
+    if (!devon_on() || strncmp(name, "Enemy_Zonau_Golem", 17)) return 0;
+    uint64_t d = slot0_device(actor);
+    return d ? (uint8_t)(0x80 | (coop_ctn_dev_on(d) ? 1 : 0)) : 0;
+}
+static void devon_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the copy, its pre-calc)
+    uint8_t want = m->show_devon;
+    if (!(want & 0x80) || !devon_on() || strncmp(name, "Enemy_Zonau_Golem", 17)) return;
+    uint64_t d = slot0_device(actor);
+    uint32_t fr = coop_sess_frame_no();
+    if (!d || coop_ctn_dev_on(d) == (want & 1) || fr - m->devon_frame < 15) return;
+    m->devon_frame = fr;
+    coop_ctn_dev_switch(c, d, want & 1);
+    static _Atomic int said;
+    char dn[48];
+    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: device: the copy %llx's %s %llx switched %s, as its owner's", (unsigned long long)actor, coop_actor_name(d, dn, sizeof dn), (unsigned long long)d, want & 1 ? "on" : "off");
+}
 static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     uint8_t want = m->show_mat;
     const char *const *k = (want & 0x80) ? mat_kind(name) : NULL;
@@ -3109,7 +3146,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); devon_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
@@ -3646,6 +3683,15 @@ void en_copy_phase0(Cpu *c) {
                 }
                 s->mat = mt;
                 { uint8_t hb = hitb_read(c, e->actor, m, e->name); if (hb != s->hitb) e->send_burst = 3; s->hitb = hb; }   // (an Aerocuda's hit bodies)
+                {   // (a captain's device)
+                    uint8_t dv = devon_read(e->actor, e->name);
+                    if (dv != s->devon) {
+                        e->send_burst = 3;
+                        static _Atomic int said;
+                        if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: device: %s %016llx (run here): its device %s", e->name, (unsigned long long)e->id.a, !dv ? "none" : dv & 1 ? "on" : "off");
+                    }
+                    s->devon = dv;
+                }
                 {   // (values its AI sets that a unit of its kind only applies: bb_read)
                     float bv[8][3];
                     uint8_t bn = bb_read(e->actor, e->name, bv);
@@ -3837,7 +3883,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];

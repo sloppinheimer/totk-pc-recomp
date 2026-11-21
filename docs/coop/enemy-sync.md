@@ -551,6 +551,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_AI_HIDE` | on (`0` off) | the owner's AI's last OneShotModelSetVisible request stated as bit 1 of the state's hide byte, ORed into the copy's model "not drawn" byte (the Chuchu's spring-out, the Aerocuda's perch; `coop_enemy_copy.c` "The AI's hide") |
 | `TOTK_COOP_EN_HITB` | on (`0` off) | an Aerocuda's Tgt bodies TgtArm, TgtTail, TgtArmWait in or out of the world as its owner's (`coop_enemy_copy.c` hitb_read, hitb_write) |
 | `TOTK_COOP_EN_PART_TOMB` | on (`0` off) | a placed Dummy its enemy's AI deletes (an Evermean's tree) tombed and deleted in the other games 5 s later (`coop_enemy.c` "A placed part") |
+| `TOTK_COOP_EN_DEVON` | on (`0` off) | a captain construct's fused device on or off as its owner's (its SpecialParts_IsOn), switched on the copy by the device's own on/off message (`coop_enemy_copy.c` "A captain's device"); acts only on a device fused to the copy's weapon (`TOTK_COOP_EN_ATTACH=1`); not yet seen in a run |
 | `TOTK_COOP_EN_RIDE_DECK` | on (`0` off) | an enemy standing on another enemy stated and put in its platform body's frame, against the deck as drawn this frame (PLAN.md, riders on a fort Talus) |
 | `TOTK_COOP_EN_BOARD_DECK` | on (`0` off) | a fort Talus's boards stated and held in its deck body's frame, not its actor's |
 | `TOTK_COOP_EN_BOARD_KF` | on (`0` off) | a board held on a copy's deck made keyframed while held, so its own constraint does not pull it off its owner's place (coop_players.c fix_held_release) |
