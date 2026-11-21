@@ -4524,6 +4524,53 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
+- **Cause A, the copy's own clip sampling: the drawn clip nodes** (coop_enemy_copy.c, "The drawn clip nodes"; research
+  enemy/gaps/R53 1 and 4 B, R63 1; written 2026-11-21, not built or run). Read from the survey gate's batch 1 on main
+  d4018200 (Bokoblin, Bokoblin_Bone, Bokoblin_Boss, Moriblin, Moriblin_Bone; every kind FAILed the drawn pose):
+  - 95 % of the copies' frames over 0.15 m were at the same command and clock as their owner's at the lag [seen].
+  - Of those, 18 to 41 % fit any owner frame of that command within 0.4 s under 0.1 m, and those within a frame (median
+    11 to 20 ms): no phase of the clock. The rest, 59 to 82 %, a pose the owner never drew at that command [seen].
+  - Their worst bone is n/4, the right hand (Finger_A_1_R in a Bokoblin's 76 bones and the Boss's 85; Finger_B_2_L in a
+    Stalkoblin's 46), in 55 to 77 % of those frames; one yaw about the root fits 1 to 5 %; the copy's weapon and hold
+    state (eq, sh) are its owner's in all but 0.2 %; the share over 0.15 m is 33 to 48 % in a command's first 0.1 s
+    and 10 to 29 % after its first second, the command before it the same in both games [seen].
+  - So the gap is not a phase of the clock: 59 to 82 % of the off frames are a pose its owner never drew at that
+    command. One turn of the hand alone, or of the head alone, about a root axis fits 16 to 37 % (a weak test: such a
+    turn keeps a bone's distance from bone 0, which a turn of Spine_1 does not), so a look's residual is not excluded;
+    the looks were stated and put throughout (7,800 to 39,000 a game) [seen].
+  - Three things on a copy's slot that its sampling reads and nothing sets to its owner's [read: the cheap step
+    main+0x348680 and the full update main+0x432fa0]: each active clip node's own time (+4), which is what is drawn (R53
+    1), while a copy steered only the controller clock; slot 0's own fade (S+0x180, stepped by S+0x188 x dt while S+0x18c
+    is under 1, eased into S+0x184), the cross-fade's progress; and the controllers' weights (ctx+0x6c), stated but never
+    applied. Which of the three makes the off frames is not shown: the records keep slot 0's clock and three bones.
+  - Where an active entry's node index (+0x1a) comes from is not read (the full update rebuilds the active list each
+    update; neither it nor main+0x43712c writes +0x1a): whether the same node has the same index in both games is a
+    [guess], tested by the run (a pair that is wrong is off in every frame).
+  - The change (written, syntax-checked, not built or run): the owner states its slots' active nodes (index, own time,
+    length; slot 0's first, 10 in all) and slot 0's fade (progress, speed); EnState grows to 1048 bytes. A copy's slot
+    whose nodes pair (same slot, index and length) is steered by its nodes' median error, in clock units, with the
+    clock's own band, cut and bend, one rate for both; at the hard write (1.5 units behind, 3 ahead, a play) each paired
+    node over a quarter unit off is put at its owner's time at T (its stated time plus its speed x the slot's clock at T
+    less the clock stated with it, wrapped when it loops), and the clock is kept within its band by a write of its own.
+    A slot whose nodes do not pair keeps the clock's rule and nodes_follow. nodes_shift wraps a looping node instead of
+    dropping its shift (R53 1). Compared, not written: the weights (a controller present in both) and slot 0's fade.
+    Off by default, measuring without writing or steering, until a run shows the nodes pair; TOTK_COOP_EN_NODES=1 turns
+    it on. The motion line gives nodes put on and back, paired,
+    paired within half a unit, unpaired, the largest node error, and the weights' and fade's largest differences. Both
+    games need the build: the state's layout changed.
+  - **Pass condition for its run** (written before it; the survey's Bokoblin and Bokoblin_Boss places, one pair alone,
+    TOTK_COOP_EN_TEST_POSE=1; first the control, the default, then the change with TOTK_COOP_EN_NODES=1):
+    - The control says which it is: in the copies' off seconds, paired nodes off by more than half a unit on most
+      frames (node times), or the fade off by more than 0.1 (the fade), or the weights off by more than 0.1 (the
+      weights). If none is, the cause is elsewhere (the looks' residual, a bone written from outside the AS) and the
+      change is not judged on the pose.
+    - The index assumption holds: in the control, paired nodes within half a unit on 80 % or more of the frames where
+      the copy's pose is within 0.15 m of its owner's.
+    - With the change, if the control named node times: the share of off frames with no owner frame within 0.4 s
+      falls under 20 % (from 59 to 82 %), and the copies' drawn-pose p95 at the same command and clock falls by half or
+      more for most Bokoblins.
+    - No regression against the control: attacks armed (the copy too, and armed without its owner), effects and sounds
+      by key, blow contacts, and no drawn-pose regression in a kind the gate passed.
 - **A thinned owner's pace, and the hold's reach** (research enemy/gaps/R55-copy-side-thinning.md 4; coop_enemy_copy.c
   en_copy_phase0 pass 2, slots_apply, en_copy_precalc; check.py): a copy follows its owner's clip at the pace its owner's
   game moved it (the state's slot pace) between two states as well as past the newest, so a copy of an owner its own
@@ -4540,6 +4587,17 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   passes the written bound (0.5 m) at 59 fps; P0 drew no 7c4ef971 among its worst commands, so whether the pace or the
   free GPU did it is not told apart. R63 1b stays: Middle pe2dc375's copy 2.57 m p95 over 138 frames, its cause unread
   (the per-node probe).
+  - **The copies' FAIL was the checker's** (78f22e73): the held-or-jumped steps came in bursts at the same seconds for
+    every copy of one game, that game's own two inventory pauses, where its world stands and only the hard writes move a
+    copy's clock (one jump of 2 to 2.5 units after 3 or 4 frames standing); the new same-window share took them, as
+    motion() does not. Rejudged, the copies stand at 0 to 0.7 % (P0 0 to 1.3 %) and no copy FAILs: no copy-side gate
+    thins them [seen: their AS update ran on every calc entry, none in the reduced body or through the pause mask].
+  - **1b, what it is not** (read from these records, no run): not a ragdoll or a blow of the copy's own player (rag 0
+    in both games, no blow of B's on pe2dc375 in 62062 to 62067), not the weapon's class (pe2dc375 holds a Lsword_108,
+    R63's other 1b copy p3fa7962 a one-handed Sword_109, as do the clean 1a copies), not the pace (it was off in R63's
+    record) and not a GPU stop (59 fps here). The copy's command and clock match its owner's at its lag. What bends the
+    hand stays unread: the records keep slot 0's clock and three bones only, so R63's probe (slot 0's active nodes' own
+    times and weights, the spine's local rotations, both games) is the next step, and it needs a run at the Boss camp.
 - **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
   enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
   LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10
