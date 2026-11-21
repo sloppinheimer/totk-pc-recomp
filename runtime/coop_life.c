@@ -801,6 +801,7 @@ static int all_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
     if (X) ab_list(coop_rd_ptr(X + 8), 0, out, &n, max), ab_list(coop_rd_ptr(X + 0x10), 1, out, &n, max);
     return n;
 }
+int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) { return all_bodies(c, actor, out, max); }   // (the enemy sync's riders, coop_enemy_copy.c)
 // the record holders of every body of an actor, of both physics worlds
 // (of: when given, of[i] is set to `who` for each record added: the actor the log names for it)
 static int actor_holders(Cpu *c, uint64_t a, uint64_t *out, int n, int max, uint64_t *of, uint64_t who) {

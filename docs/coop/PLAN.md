@@ -3905,6 +3905,60 @@ records].
   runs than calc entries, over 60 by 6) is a FAIL; an owner is driven through gate C only for its LOD's thinning mask
   (LOD+0xb8 bit 0x40), not for any other pause of its own game.
 
+
+**Riders on a fort Talus** (the tester's fort Talus play: the lookout Bokoblins looked perched or floating on the copy)
+[read: research enemy/gaps/R48-rider-support-body.md; seen: build\overnight\fort-play-1, from the frame records].
+- Seen (R48): in the Talus's root frame the copy riders matched their owners' (median 0.07 m; MARK 1 +-5 s, p95 0.17
+  m), except when the Talus and its riders had different owners (from 25841: up to 1.98 m) and a 0.1 s spike of 1.26 m at
+  the turn's clip change. What drifted was the rider against the copy's boards: 1.5 to 2.0 m at 25821 to 25822, about
+  1.3 m at 25842 to 25844. At MARK 1 no board was synced at all (about 30 m from both Links, past fix_report's 20 m).
+- Read (R48): the deck is the Talus's body RigidBody_Fort, a kinematic body that follows its Fort bone, and the boards'
+  constraint fixes them to that body, not to the actor; the actor's frame moved 1.1 to 4.9 m against the deck in one
+  turn in the owner's own game. So d0076aec's board frame was the wrong one. No field holds "the body I stand on"; the
+  character controller's contact list does, walked as the game's node main+0x26dc5ec walks it.
+- **Fixed** (coop_enemy_copy.c, "A rider on a moving enemy"): the game that runs an enemy within 60 m of a Link reads,
+  every third frame, from its contact list (the game's getter main+0x298f9cc and iterator main+0x525574, whose result
+  goes through x8, as the node calls them [read: the lifted call site]), the listed enemy whose body it touches (the most upward contact normal, either sign), that body's
+  index in the platform's bodies (coop_life.c all_bodies) and its place and turn in that body's frame (+0x98), held
+  0.3 s (EnState sup_*); the copy's game puts its copy at its own copy platform's body times that offset, whatever its
+  role, at the same T, or by the world place when that body is not here or would move it over 20 m, logged.
+  TOTK_COOP_EN_TEST_SKIP=i: not stated. The boards (coop_players.c fix_report, fix_receive) are stated and held in the
+  Talus's kinematic body nearest the board, never its main body, whose type a copy's game changes (coop_enemy_copy.c
+  coop_enemy_deck_frame; the pick logged in each game), with COOP_OBJ_ONDECK; a board stated in a frame the other game
+  cannot find is not held; the two sides are told apart by z, not x (7 cm apart, R48 0.7). Another game's offsets and
+  body index are bounded before they are used. [guess: that the bodies come in the same order in
+  both games; that the kinematic body nearest a board is RigidBody_Fort; the contact normal's sign; that a rider's
+  controller runs the game's ground carry; the deck body's pose read in phase 0 is a frame old]
+- **check.py** (riders_judged): each game logs once a second a rider's place in its platform body's frame ("en: rider:
+  ... (run here|copy) on P body k at x y z ...; the body at ... in the platform's") with the body's place in the
+  platform's root frame, so a different body in the two games shows; two seconds running more than 0.15 m apart is a
+  FAIL. No kept record has the line yet. [open: the copy put by the world, its line absent, is not judged]
+
+**A Link's lift of a copy enemy** (the tester at the Pebblits on main 19480123: "the player that does not own the
+Pebblit cannot pick it up") [read: research enemy/gaps/R49-player-lift-of-copy.md; seen: build\overnight\pebblit-play-1].
+- Seen: game A refused eight setups ("the lift of the copy Enemy_Golem_Little ... by Player ... refused (its owner's game
+  runs the body), from main+0x1ba6cc0"), 0.10 to 0.52 s apart; game B, the owner, lifted and threw the same Pebblit.
+- Read (R49): the lift check asked the owner only for an enemy lifter this game runs; this game's Link has no cell.
+  The Link's node ExecutePlayerLift asks the setup by key at its enter (main+0x23f43dc), then at the pick-up's trigger the
+  request lifting main+0x1ba7388 and the request lifted main+0x1ba7504, neither of which calls the check: simply letting
+  the setup through would lift the copy anyway, as in step 6.2's plateau run. The same hole was there for enemy lifters
+  (OneShotLifterRequestLifting, main+0x254146c, calls main+0x1ba7388, not main+0x1ba6a20 as the code's comment and this
+  plan said). A refusal at main+0x1ba7388 cancels cleanly: the node fails and its leave calls the setup cancel
+  main+0x1ba722c, which puts the lifter back to phase 0. 8 frames (133 ms) from the Link's setup to its request [seen, one
+  sample]; a take on one PC about a frame.
+- **Fixed** (coop_enemy_copy.c en_copy_hook): this game's own Link is this game's lifter too; at a setup of a copy body
+  the setup is let through, the owner asked, and (lifter, body, time) kept; the request lifting (a NEW HOOK,
+  main+0x1ba7388, COOP_HOOKED_EN: a hook-list change, a full rebuild) is refused while that body is still a copy here and
+  the lifter in phase 1, and otherwise let run, its line giving the time since the setup. Every check entry drops the
+  lifter's record first. [guess: that the request's flags bit 0 needs no cancel of ours (the callers' leave cancels); a
+  slow link may refuse the first press, its next finds the body this game's]
+- What the other game shows: the copy followed the owner's own lift and throw state by state in the play [seen, R49], by
+  the state sync as it is.
+- **check.py** (lifts_judged): each refused lift of a copy by this game's Link, at the setup or at the request, a setup
+  let through whose body did not become this game's within 2 s, and a lifting let run with the body still a copy, are
+  FAILs.
+  The Pebblit play fails it eight times.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

@@ -1201,6 +1201,105 @@ def arrows_judged(args, names, fail):
     return n
 
 
+LIFT_REFUSED = re.compile(r'coop: en: lift: the lift(?:ing)? of the copy (\S+) [0-9a-f]+ by (Player) [0-9a-f]+ refused (?:at its request )?\(([^)]*)\)')
+
+
+LIFT_LET = re.compile(r'coop: en: lift: the setup of the lift of the copy (\S+) ([0-9a-f]+) by Player ')
+LIFT_GO = re.compile(r'coop: en: lift: the lifting of (\S+) ([0-9a-f]+) by Player [0-9a-f]+ goes on: the body (is this game\'s|is still a copy)')
+
+
+def lifts_judged(args, fail):
+    """A Link's lift of an enemy that is a copy in its game (the tester at the Pebblits on main 19480123: "the player
+    that does not own the Pebblit cannot pick it up"): its game's lift check (coop_enemy_copy.c en_copy_hook) refused
+    it, as the body is its owner's, and the player's lift came to nothing. Every such refusal is a FAIL: the body is to
+    be asked of its owner and taken over in time for the lift. Returns the count."""
+    n = 0
+    per = defaultdict(int)
+    for g, d in enumerate(args):
+        t, waiting = None, {}
+        for l in log_lines(d):
+            mc = CLOCK_LINE.search(l)
+            if mc:
+                t = float(mc.group(1))
+                for k, t0 in list(waiting.items()):   # (a let-through setup whose body never became this game's in 2 s)
+                    if t - t0 > 2.0:
+                        per[("AB"[g], k[0], 'its setup let through, the body not this game\'s within 2 s')] += 1
+                        del waiting[k]
+                continue
+            m = LIFT_REFUSED.search(l)
+            if m:
+                per[("AB"[g], m.group(1), m.group(3))] += 1
+                continue
+            m = LIFT_LET.search(l)
+            if m and t is not None:
+                waiting[(m.group(1), m.group(2))] = t
+                continue
+            m = LIFT_GO.search(l)
+            if m:
+                waiting.pop((m.group(1), m.group(2)), None)
+                if m.group(3) == 'is still a copy':
+                    per[("AB"[g], m.group(1), 'lifted while still a copy here (the lifter not in phase 1)')] += 1
+    print('Lifts of a copy enemy by a Link (each refusal a FAIL):')
+    for (g, nm, why), c in sorted(per.items()):
+        n += c
+        print(f'  {g}: {c} lifts of the copy {nm} refused ({why})')
+    if not per:
+        print('  none refused')
+    if n:
+        fail.append(f'{n} lifts of a copy enemy by a Link refused')
+    return n
+
+
+RIDER_LINE = re.compile(r'coop: en: rider: (\S+) ([0-9a-f]{16}) \((copy|run here)\) on ([0-9a-f]{16}) body (\d+) at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) in its frame')
+RIDER_M = 0.15   # a rider's place in its platform's body frame within this of its owner's (research R48: p95 0.17 m in one game)
+
+
+def riders_judged(args, names, fail):
+    """An enemy standing on another enemy (a fort Talus's lookout Bokoblins; research enemy/gaps/R48): each game logs
+    once a second the rider's place in the frame of the platform body it stands on, the owner's game from its contact,
+    the copy's where its copy stands on its own copy of that body. Paired by rider and second (the "coop: clock:" lines);
+    two seconds running more than RIDER_M apart is a FAIL: the rider floats or sinks on the copy's deck. Returns the
+    count."""
+    rows = [defaultdict(dict), defaultdict(dict)]   # role 0 owner, 1 copy: id -> {second: (plat, k, xyz)}
+    for g, d in enumerate(args):
+        t = None
+        for l in log_lines(d):
+            m = CLOCK_LINE.search(l)
+            if m:
+                t = float(m.group(1))
+                continue
+            m = RIDER_LINE.search(l)
+            if m and t is not None:
+                rows[1 if m.group(3) == 'copy' else 0][m.group(2)][int(t)] = (m.group(4), m.group(5), tuple(float(m.group(q)) for q in (6, 7, 8)), m.group(1), "AB"[g])
+    n = 0
+    print(f'Riders on another enemy (the rider\'s place in its platform body\'s frame, the copy against its owner, within {RIDER_M} m):')
+    seen = False
+    for k in sorted(rows[0]):
+        run = worst = 0
+        dmax, pairs = 0.0, 0
+        for s, (plat, bk, p, nm, g) in sorted(rows[0][k].items()):
+            c = rows[1][k].get(s) or rows[1][k].get(s + 1)
+            if not c or c[0] != plat or c[1] != bk:
+                continue
+            pairs += 1
+            dd = dist(p, c[2])
+            dmax = max(dmax, dd)
+            run = run + 1 if dd > RIDER_M else 0
+            worst = max(worst, run)
+        if not pairs:
+            continue
+        seen = True
+        nm = next(iter(rows[0][k].values()))[3]
+        bad = worst >= 2
+        n += bad
+        print(f'  {"off " if bad else ""}{nm} {k}: {pairs} seconds paired, at most {dmax:.2f} m apart, {worst} seconds running over')
+        if bad:
+            fail.append(f'{nm} {k}: a rider off its owner\'s place on its platform by more than {RIDER_M} m, {worst} seconds running')
+    if not seen:
+        print('  no rider logged in both games')
+    return n
+
+
 def series(frames):
     out = defaultdict(list)   # id -> [(t, pos, quat, cmd, clock, armed, frame)]
     # (a record since PLAN.md step 6.2 writes its frame line once a game frame at actor phase 0, stamped with that
@@ -1704,6 +1803,8 @@ def main():
     poses_judged(args, (SA, SB), names, fail)
     gear_judged(args, names, fail)
     arrows_judged(args, names, fail)
+    lifts_judged(args, fail)
+    riders_judged(args, names, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
