@@ -1078,7 +1078,7 @@ def owner_changes(owner, names, fail, offers_to=({}, {})):
     return n
 
 
-POSE_LINE = re.compile(r'coop: en: pose: (\d+) ragdoll poses sent, (\d+) taken, (\d+) put on copies, (\d+) not put')
+POSE_LINE = re.compile(r'coop: en: pose: (\d+) ragdoll (?:\(or streamed\) )?poses sent, (\d+) taken, (\d+) put on copies, (\d+) not put')
 POSE_BIG = re.compile(r"coop: en: pose: (\S+)'s skeleton of (\d+) bones is not sent")
 
 

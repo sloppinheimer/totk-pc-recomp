@@ -4372,6 +4372,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     set; each copy record went through its cycle, off to no-hit (1), to the push-out state (3), and off again (0); one
     set ended for its owner's off for 0.5 s, five at a copy's end. That the push-out moves the other player's Link
     (message 0x8e50015) is still [guess].
+  - **The push, by the read** (research R64 5): message 0x8e50015's receiver is the PhysicsRef component (slot +0x90,
+    main+0x5660ac, case 0x15). It sets a velocity and never a place: a minimum speed |w| away from the enemy, as a
+    ragdoll's body top-up, a skipped controller's body top-up, or the controller's knock-back accumulator, and nothing
+    in the contact list asks whether the actor is a player or a stand-in [read]. So in each game the copy's push moves
+    that game's own Link as its owner's moves its own, as far as the copy stands where its owner does [read for the
+    code; which of the paths Link takes not read]. It also pushes the stand-in in the copy's game, a second push of a
+    Link its own game already pushed; snap() places the stand-in again each tick, so the expected effect is a nudge
+    while they overlap [guess]. coop_players.c's "moved by its physics since placed" line would show it; if it does,
+    the fix is to drop case 0x15 for a stand-in target. Not run.
 - **Decided by the key test, and fixed** (coop_enemy_copy.c bk_keys, ak_keys, kc_note; check.py keys_judged): R62's
   per-kind bound-key list (bord_write generalized) and an AS float list, each judged by the key itself, not the run's
   pose: in the copy's game, each listed key's own value before the write against its owner's stated one, every frame,
@@ -4394,6 +4403,11 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   | Lynel GroundNormal | 99 to 100 % | 39 to 45 % (its owner's changes every frame), 1 to 14 after this game's write with its owner's unchanged | yes |
   | Lizalfos ShieldEquip | 0 % of 16,500 | | no: no fault |
   | Fort Talus HasFort, IsSomeoneOnFort | 0 % of 6,800 | | no: no fault |
+  | every family IsReturnedHome (R59's take-over keys) | 61 % (Bokoblins, Lizalfos, Lynel, Moblin up to 100 %) | 0 to 7 in 550 to 34,000 | yes |
+  | every family PathFindingResultToTargetMain | 16 % (4 to 65 % by enemy) | 0 to 2 % (its owner's changes as it paths), 0 to 1 after this game's write with its owner's unchanged | yes |
+  | every family TemporaryReturnState | 0.1 % (one Moblin 11 %) | 0 | yes |
+  | every family IsEndConfuseBattle, IsContactConfusionInInterrupt, IsUnReachableToTarget, IsDirectChangeToSleep, IsEndReturnFromDamage | 0 % of about 88,000 each | | no: no fault |
+  | Talus HasRightArm, HasLeftArm, IsFort | not in the Golem_Junior's actor blackboard there | | no |
 
   Written, no frame differed again after this game's write with its owner's unchanged: nothing on a copy writes these
   back. The AS list takes floats, ints (the getter and setter by name vt+0x168, vt+0x30) and bools (the getter by name

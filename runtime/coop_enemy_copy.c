@@ -913,6 +913,16 @@ static const BkKey bk_keys[] = {
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
+    // (research R59's actor-blackboard keys that steer a new owner's first decisions after a take-over, in every family:
+    // node memory a copy's AI never reads, so stated for the take-over. Kept by the key test: not written, the copy's value
+    // was not its owner's on 61 % of its frames (IsReturnedHome: Bokoblins, Lizalfos, Lynel, Moblin up to 100 %), 16 %
+    // (PathFindingResultToTargetMain, 4 to 65 % by enemy), 0.1 % (TemporaryReturnState, one Moblin 11 %) [seen: five
+    // places, 2026-11-21]. Left out, never different in about 88,000 frames each: IsEndConfuseBattle,
+    // IsContactConfusionInInterrupt, IsUnReachableToTarget, IsDirectChangeToSleep, IsEndReturnFromDamage; and the Talus's
+    // HasRightArm, HasLeftArm and IsFort, not found in the Golem_Junior's actor blackboard there.)
+    {"Enemy_", "IsReturnedHome", BBT_BOOL},
+    {"Enemy_", "TemporaryReturnState", BBT_S32},
+    {"Enemy_", "PathFindingResultToTargetMain", BBT_S32},
 };
 #define BK_N ((int)(sizeof bk_keys / sizeof *bk_keys))
 static int bk_on(void) {
