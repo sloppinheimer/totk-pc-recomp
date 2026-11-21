@@ -4463,11 +4463,26 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   makes it the owner's truth is that the copy's body gives what its owner's gives: its Chemical's generators, switched
   by AI nodes (OneShotChemicalSwitchGenerator: main+0x1b2fcfc sets bit 0 of [element+0x298]+0x50 [read]), which a copy
   kept as its standup left them (R62 3). Now the owner states its generators (EnState chg) and the copy's game switches
-  its own to match by the same call before the copy's calc; the Chuchu's IsChemicalOnFromAI joins the stated keys (not
-  yet kept by the key test). Not stated: the Condition slots' switch, which only sets request bytes whose resulting state
-  is not read. check.py judges a copy's element touch (the record's new "ty", 10 to 12) by its owner's generators in that
+  its own to match by the same call before the copy's calc, only below its own element count (the call reads through a
+  null node past the list's count), with a summary line of the switches every 10 s. Not stated: the Condition slots'
+  switch, which only sets request bytes whose resulting state is not read; and the Chuchu's IsChemicalOnFromAI, left for
+  its own key test. Owners' own element bodies touch their own game's Link the same way (the Fire Chuchu Senior's 50
+  lines, the Electric Keese's 10, the Electric Chuchu's 8, "this game decides for it"), so the copy's touches are the
+  enemy's native behaviour, and check.py's arming test was the wrong one for them; that the generator bit is what gates a
+  touch is a [guess] the run settles. coop_elem.c reads the Chemical component but not these bits [read]. check.py judges a copy's element touch (the record's new "ty", 10 to 12) by its owner's generators in that
   second (the record's new "chg") instead of the arming an aura never has, a FAIL when they were off; an older record is
   judged as before. Whether B's generator was off during the 613 is not recorded.
+  - **Pass condition for its run** (written before it; the survey's Chuchu place, one pair alone, with
+    TOTK_COOP_EN_TEST_CHEM_OFF=60,5: the game that runs the first Chuchu turns its generators off for 5 s at its 60 s,
+    then back; then the same with TOTK_COOP_EN_CHEM=0 as the control): in the copy's game, that Chuchu's touches (kind
+    10 to 12) on its Link come in the 5 s before the window, none from 0.2 s after the window opens to its end, and come
+    again after it; in the control they go on through the window. NOT JUDGED if no touch comes in the 5 s before. If they
+    go on through the window with the change, the generator bit does not gate the touch, check.py's element test is
+    withdrawn (the touches left unjudged), and the gate is read further (the Condition slots).
+  - **Pass condition for 80493cfe's run** (the fort Talus boards; the survey's Golem_Fort place, one pair alone): no
+    board off its copy deck by more than 0.15 m for more than 2 s running after any change of owner; each spell as a
+    copy shows its boards keyframed (a "held keyframed" line, or the board line's "made keyframed here"); any release
+    that found the body changed says so.
 - **The survey gate's batch 3, read** (build/gate/b3 in the survey's worktree, main d4018200; no run):
   - **Fort Talus boards** (coop_players.c fix_receive, fix_held_release): every stretch of a board off its owner's place
     began when a game became a copy again after a change of owner (A: 1.2 m for 17 s from its epoch 5, after its stand

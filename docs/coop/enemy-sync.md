@@ -577,6 +577,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |
 | `TOTK_COOP_EN_TEST_HIT=<s>[,<points>]` | a made-up hit on the first copy |
 | `TOTK_COOP_EN_TEST_OUTCOME=<s>[,<class>]` | made-up outcomes sent to an owner |
+| `TOTK_COOP_EN_TEST_CHEM_OFF=<s>,<d>[,<prefix>]` | the game that runs the first enemy of that name prefix (default Enemy_Chuchu) turns its element generators off for d seconds at s, then back |
 | `TOTK_COOP_EN_TEST_BLOW_WAIT=<ms>[,nohold]` | a blow sent whole is added only once it has waited that long (under 1000), so an offer meets a waiting blow; `nohold`: the offers do not wait for it, so a hand-over passes it on (`coop_enemy_hit.c`, "A hand-over's life") |
 | `TOTK_COOP_EN_TEST_HAND_STRUCK=1` | an enemy struck by another game's player is offered to that game whatever the distances (`coop_enemy.c` handover) |
 | `TOTK_COOP_EN_TEST_KEYS_NOWRITE=1` | the stated keys compared on the copy without being written (`en: key:` lines, check.py keys_judged): a key whose copy never differs has no fault |

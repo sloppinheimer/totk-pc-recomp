@@ -290,9 +290,11 @@ static int nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate, 
         if (!coop_rd(nd, &nf, 4) || (nf & 0x808) || !coop_rd(nd + 4, &t, 4) || !coop_rd(nd + 0xc, &sp, 4) || !coop_rd(nd + 0x14, &len, 4) ||
             !coop_rd(nd + 0x20, &played, 4) || !(sp > 0) || !isfinite(t)) continue;
         int nth = 0;   // (this is the nth active node of its definition in the slot, counted in the list's order)
-        for (uint32_t q = 0; q < k; q++) {
+        for (uint32_t q = 0; q < k; q++) {   // (stepped nodes only, as the owner states them)
             int s2 = -1, d2 = -1;
-            if (node_rec(g, coop_rd_ptr(arr + 8ull * q), &s2, &d2) && s2 == slot && d2 == ix) nth++;
+            uint32_t f2 = 0;
+            uint64_t r2 = node_rec(g, coop_rd_ptr(arr + 8ull * q), &s2, &d2);
+            if (r2 && s2 == slot && d2 == ix && coop_rd(r2, &f2, 4) && !(f2 & 0x808)) nth++;
         }
         const EnNode *o = NULL;
         for (int j = 0; j < m->show_ndn && j < EN_ND_N && !o; j++)
@@ -338,15 +340,18 @@ static int chg_on(void) {
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_CHEM"); v = !(e && *e == '0'); }
     return v;
 }
-// (an actor's Chemical) its elements' enabled bits, bit k the k-th, up to 7; -1 none
-static int chg_bits(uint64_t actor, uint64_t *chem) {
+// (an actor's Chemical) its elements' enabled bits, bit k the k-th, up to 7; -1 none. *cnt: how many it walked (the
+// game's call takes an index under the list's count only: past it, it reads through a null node)
+static int chg_bits_n(uint64_t actor, uint64_t *chem, int *cnt);
+static int chg_bits(uint64_t actor, uint64_t *chem) { int n; return chg_bits_n(actor, chem, &n); }
+static int chg_bits_n(uint64_t actor, uint64_t *chem, int *cnt) {
     uint64_t ch = coop_rd_ptr(en_comps(actor) + 0x180), head = ch + 0x40, it = ch ? coop_rd_ptr(ch + 0x48) : 0;
     uint32_t n = 0;
     int32_t off = 0;
-    *chem = ch;
+    *chem = ch, *cnt = 0;
     if (!ch || !coop_rd(ch + 0x50, &n, 4) || !n || n > 64 || !coop_rd(ch + 0x54, &off, 4)) return -1;
     int bits = 0;
-    for (uint32_t k = 0; k < n && k < 7 && it && it != head; k++) {
+    for (uint32_t k = 0; k < n && k < 7 && it && it != head; k++, (*cnt)++) {
         uint64_t node = it - (uint64_t)(int64_t)off, el = coop_rd_ptr(node + 0x10), g = el ? coop_rd_ptr(el + 0x298) : 0;
         uint8_t b = 0;
         if (!g || !coop_rd(g + 0x50, &b, 1)) return -1;
@@ -356,22 +361,62 @@ static int chg_bits(uint64_t actor, uint64_t *chem) {
     return bits;
 }
 int coop_enemy_chg_bits(uint64_t actor) { uint64_t ch; return chg_bits(actor, &ch); }   // (coop_check.c's record, either role)
-static void chg_of(uint64_t actor, EnState *s) {   // (the owner)
+// Test (TOTK_COOP_EN_TEST_CHEM_OFF=<s>,<d>[,<name prefix>]): that long after this game first ran such an enemy, it turns
+// that enemy's element generators off for d seconds by the game's call, then back as they were; so the run shows
+// whether the copy's touches on the other Link stop and come back with its owner's (and, with TOTK_COOP_EN_CHEM=0, not)
+static void chg_test(Cpu *c, uint64_t actor, const char *name) {
+    static int at = -2, dur;
+    static char pre[40];
+    static uint64_t first_ns, done_actor;
+    static int phase, was;
+    if (at == -2) {
+        const char *v = cfg_get("TOTK_COOP_EN_TEST_CHEM_OFF");
+        at = v ? atoi(v) : -1;
+        const char *k = v ? strchr(v, ',') : NULL, *k2 = k ? strchr(k + 1, ',') : NULL;
+        dur = k ? atoi(k + 1) : 5;
+        snprintf(pre, sizeof pre, "%s", k2 ? k2 + 1 : "Enemy_Chuchu");
+    }
+    if (at < 0 || phase == 3 || strncmp(name, pre, strlen(pre)) || (done_actor && done_actor != actor)) return;
+    uint64_t now = plat_now_ns(), ch;
+    if (!first_ns) first_ns = now;
+    int n = 0, b = chg_bits_n(actor, &ch, &n);
+    if (b < 0 || !n) return;
+    if (phase == 0 && now - first_ns >= (uint64_t)at * 1000000000ull) {
+        done_actor = actor, was = b, phase = 1;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x1b2fcfc, ch, 0, (uint64_t)(int64_t)-1, 0);
+        rt_log("coop: en: test: %s %llx's element generators %02x turned off for %d s", name, (unsigned long long)actor, b, dur);
+    } else if (phase == 1 && now - first_ns >= (uint64_t)(at + dur) * 1000000000ull) {
+        phase = 3;
+        for (int k = 0; k < n; k++) if (was >> k & 1) coop_guest_call(c, MOD_MAIN_BASE + 0x1b2fcfc, ch, 1, (uint64_t)k, 0);
+        rt_log("coop: en: test: %s %llx's element generators back to %02x", name, (unsigned long long)actor, was);
+    }
+}
+static void chg_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (the owner)
     uint64_t ch;
+    chg_test(c, actor, name);
     int b = chg_on() ? chg_bits(actor, &ch) : -1;
     s->chg = b < 0 ? 0 : (uint8_t)(0x80 | b);
 }
+static _Atomic uint32_t n_chg_set, n_chg_copies;   // (switches made on copies, and copies switched, since the summary line)
 static void chg_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
     if (!chg_on() || !(m->show_chg & 0x80)) return;
     uint64_t ch;
-    int b = chg_bits(actor, &ch), want = m->show_chg & 0x7f;
-    if (b < 0 || b == want) return;
-    for (int k = 0; k < 7; k++) {
+    int n = 0, b = chg_bits_n(actor, &ch, &n), want = m->show_chg & 0x7f, mask = (1 << n) - 1;
+    if (b < 0 || !n || (b & mask) == (want & mask)) return;   // (only the copy's own elements: an owner with more lists more)
+    for (int k = 0; k < n; k++) {
         if (((b ^ want) >> k & 1) == 0) continue;
         coop_guest_call(c, MOD_MAIN_BASE + 0x1b2fcfc, ch, (uint64_t)(want >> k & 1), (uint64_t)k, 0);
+        atomic_fetch_add_explicit(&n_chg_set, 1, memory_order_relaxed);
     }
+    atomic_fetch_add_explicit(&n_chg_copies, 1, memory_order_relaxed);
     static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: chem: the copy %llx's element generators %02x -> %02x, its owner's", (unsigned long long)actor, b, want);
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: chem: the copy %llx's element generators %02x -> %02x, its owner's", (unsigned long long)actor, b & mask, want & mask);
+    static uint64_t said_ns;   // (once in 10 s: a fight with another writer would show as a count, not a capped log)
+    uint64_t now = plat_now_ns();
+    if (now - said_ns > 10000000000ull) {
+        said_ns = now;
+        rt_log("coop: en: chem: %u generator switches on copies, %u times a copy was switched, in 10 s", atomic_exchange(&n_chg_set, 0), atomic_exchange(&n_chg_copies, 0));
+    }
 }
 static void slots_read(uint64_t actor, EnState *st, int learn) {
     uint64_t g = anim_g(actor);
@@ -1154,9 +1199,6 @@ static const BkKey bk_keys[] = {
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
-    // (the Chuchu's element on, as its AI last set it: read by the damage step, main+0x1cc061c, so a Link's blow on a
-    // copy takes the element its owner's has; research R59 V. Not yet kept by the key test: added with chg_of below)
-    {"Enemy_Chuchu", "IsChemicalOnFromAI", BBT_BOOL},
     // (research R59's actor-blackboard keys that steer a new owner's first decisions after a take-over, in every family:
     // node memory a copy's AI never reads, so stated for the take-over. Kept by the key test: not written, the copy's value
     // was not its owner's on 61 % of its frames (IsReturnedHome: Bokoblins, Lizalfos, Lynel, Moblin up to 100 %), 16 %
@@ -3793,7 +3835,7 @@ void en_copy_phase0(Cpu *c) {
                 int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
                 bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
-                chg_of(e->actor, s);   // (its element generators: chg_write)
+                chg_of(c, e->actor, e->name, s);   // (its element generators: chg_write)
                 ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)
                 { void en_sweep_state(uint64_t actor, const char *name, EnState *s); en_sweep_state(e->actor, e->name, s); }   // (its sweep-out sets on: coop_enemy_arm.c)
                 pick_state(e->actor, e->cell, s);   // (its animation's random picks: pick_hook)
