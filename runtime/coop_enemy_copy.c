@@ -131,6 +131,7 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
     (void)from;
     { int en_fx_msg(const CoopCtrMsg *m); if (en_fx_msg(m)) return 1; }   // coop_enemy_fx.c
     { int en_arm_msg(const CoopCtrMsg *m); if (en_arm_msg(m)) return 1; }   // coop_enemy_arm.c
+    { int en_sweep_msg(const CoopCtrMsg *m); if (en_sweep_msg(m)) return 1; }   // coop_enemy_arm.c: a sweep-out request
     { int en_act_msg(const CoopCtrMsg *m); if (en_act_msg(m)) return 1; }   // coop_enemy_act.c
     { int en_shs_msg(const CoopCtrMsg *m); if (en_shs_msg(m)) return 1; }   // coop_enemy_shot.c
     if (m->type == ENM_ATTN) {
@@ -503,6 +504,112 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     for (int k = 0; k < 4; k++) memcpy((void *)(uintptr_t)(q + 0x20 + 4 * (uint64_t)k), &m->show_gq[k], 1);
     memcpy((void *)(uintptr_t)(q + 0x30), &m->show_g30, 4);
 }
+// ---- Animation-blackboard floats an AI node writes (the families not yet played: research enemy/gaps/R62-untested-
+// families.md; R50 3's per-family list) ---------------------------------------------------------------------------------
+// Unbound AS keys (flag 00) that only an AI node writes, so a copy keeps its own last value while its owner's changes:
+// - Evermean: AttackDirectionAngle, set every frame by Treant.action.BasicAttack and read by a float blender: the
+//   swing's direction [read, R62]; its drawn pose in the family repro of 2026-11-21 was p95 0.52 to 2.78 m, nearly all
+//   in one command, 2b00ed36, on bone n/4 [seen].
+// Kept by the key test (kc_note): with nothing written the copy's AttackDirectionAngle was not its owner's on 89 to 97 % of
+// its frames; written, on 6 to 12 in 5,100 to 7,600, none written back [seen]. The captain's WeaponRangeRate (set by
+// thrustattack, read by five float blenders) never differed (0 of 9,500 frames): left out.
+// The owner reads each by the AS blackboard's float getter by name (vt+0x170, the value in s0) and the copy's game sets
+// it by the setter by name (vt+0xa8, the value in s0) before its clips, every frame, as gear_write does StickX.
+// TOTK_COOP_EN_AS_KEYS=0 turns it off. [guess: that a node-written key's setter is safe on a copy each frame]
+typedef struct { const char *prefix, *key; int is_int; } AkKey;   // (is_int: 0 a float, 1 an int, 2 a bool)
+static const AkKey ak_keys[] = {   // (each key read in the ASB its actors name: R50-data and R62-data asb_bb.txt; RollRate left out, its reader not found)
+    {"Enemy_Treant_Broadleaf", "AttackDirectionAngle", 0},
+    // (the cause-A table's stale AS keys of the families played, all unbound, flag 00 [read: asb_bb.txt], kept by the key
+    // test: not written, the copy's value was not its owner's on 59 to 69 % of its frames (a Lizalfos Middle or Ice; a Guard
+    // or Fire 0 %), 93 to 100 % (a Moblin Middle; a Dark or a Lookout 0 %), 59 to 100 % (NextDrawnWeaponType), 99 to 100 %
+    // (GroundNormal); written, 0 to 6 frames in 1,700 to 5,000, GroundNormal 39 to 45 % as its owner's changes each frame,
+    // 1 to 14 frames in 3,400 after this game's write with its owner's unchanged [seen: the key repros of 2026-11-21]. Left
+    // out, never different: the Horriblin's SubsTgHitHeight, the Lizalfos's ShieldEquip, the fort Talus's HasFort and
+    // IsSomeoneOnFort.)
+    {"Enemy_Lizalfos", "SubsTgHitHeight", 0},
+    {"Enemy_Moriblin", "SubsTgHitHeight", 0},
+    {"Enemy_Lynel", "NextDrawnWeaponType", 1},
+    {"Enemy_Lynel", "GroundNormal", 0},
+};
+#define AK_N ((int)(sizeof ak_keys / sizeof *ak_keys))
+static int ak_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_AS_KEYS"); on = !(v && *v == '0'); }
+    return on;
+}
+static void ak_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {   // (the owner) its kind's floats
+    s->akm = 0;
+    if (!ak_on()) return;
+    uint64_t b = 0, get_f = 0, get_i = 0, get_b = 0;
+    for (int i = 0, k = 0; i < AK_N && k < EN_AK_N; i++) {
+        if (strncmp(name, ak_keys[i].prefix, strlen(ak_keys[i].prefix))) continue;
+        if (!b) { b = anim_bb(actor); uint64_t vt = b ? coop_rd_ptr(b) : 0; get_f = vt ? coop_rd_ptr(vt + 0x170) : 0; get_i = vt ? coop_rd_ptr(vt + 0x168) : 0; get_b = vt ? coop_rd_ptr(vt + 0x178) : 0; if (!get_f || !get_i || !get_b) return; }
+        static __thread const char *nm;
+        nm = ak_keys[i].key;
+        float f;
+        if (ak_keys[i].is_int == 2) f = (uint8_t)coop_guest_call(c, get_b, b, (uint64_t)(uintptr_t)&nm, 0, 0) ? 1.f : 0.f;   // (the bool getter by name, vt+0x178: research R64 1)
+        else if (ak_keys[i].is_int) f = (float)(int32_t)(uint32_t)coop_guest_call(c, get_i, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+        else {
+            __uint128_t v0 = c->v[0];
+            coop_guest_call(c, get_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+            uint32_t bits = (uint32_t)c->v[0];
+            c->v[0] = v0;
+            memcpy(&f, &bits, 4);
+        }
+        if (isfinite(f) && fabsf(f) < 1e6f) s->akv[k] = f, s->akm |= (uint8_t)(1u << k);
+        k++;
+    }
+}
+static int keys_nowrite(void);
+static void kc_note(EnCell *m, int k, const char *name, float own, float st, int wrote);
+static void kc_flush(EnCell *m, uint64_t actor);
+static void ak_write(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its clips: every frame) its owner's floats
+    kc_flush(m, actor);
+    if (!m->show_akm || !ak_on()) return;
+    char name[48];
+    coop_actor_name(actor, name, sizeof name);
+    uint64_t b = 0, set_f = 0, get_f = 0, set_i = 0, get_i = 0, set_b = 0, get_b = 0;
+    for (int i = 0, k = 0; i < AK_N && k < EN_AK_N; i++) {
+        if (strncmp(name, ak_keys[i].prefix, strlen(ak_keys[i].prefix))) continue;
+        int kk = k++;
+        float f = m->show_akv[kk];
+        if (!(m->show_akm >> kk & 1) || !isfinite(f) || !(fabsf(f) < 1e6f)) continue;   // (another game's number: checked)
+        if (!b) {
+            b = anim_bb(actor);
+            uint64_t vt = b ? coop_rd_ptr(b) : 0;
+            set_f = vt ? coop_rd_ptr(vt + 0xa8) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0, set_i = vt ? coop_rd_ptr(vt + 0x30) : 0, get_i = vt ? coop_rd_ptr(vt + 0x168) : 0;
+            set_b = vt ? coop_rd_ptr(vt + 0xb0) : 0, get_b = vt ? coop_rd_ptr(vt + 0x178) : 0;
+            if (!set_f || !get_f || !set_i || !get_i || !set_b || !get_b) return;
+        }
+        static __thread const char *nm;
+        nm = ak_keys[i].key;
+        float own;
+        if (ak_keys[i].is_int == 2) {   // (a bool: the getter by name vt+0x178 and the setter vt+0xb0, w2 the value: research R64 1)
+            own = (uint8_t)coop_guest_call(c, get_b, b, (uint64_t)(uintptr_t)&nm, 0, 0) ? 1.f : 0.f;
+            kc_note(m, EN_BK_N + kk, ak_keys[i].key, own, f != 0 ? 1.f : 0.f, !keys_nowrite());
+            if (!keys_nowrite() && (own != 0) != (f != 0)) coop_guest_call(c, set_b, b, (uint64_t)(uintptr_t)&nm, f != 0, 0);
+            continue;
+        }
+        if (ak_keys[i].is_int) {   // (an int: the getter and setter by name, vt+0x168 and vt+0x30, as RequestGear's)
+            own = (float)(int32_t)(uint32_t)coop_guest_call(c, get_i, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+            kc_note(m, EN_BK_N + kk, ak_keys[i].key, own, f, !keys_nowrite());
+            if (!keys_nowrite()) coop_guest_call(c, set_i, b, (uint64_t)(uintptr_t)&nm, (uint64_t)(uint32_t)(int32_t)f, 0);
+            continue;
+        }
+        __uint128_t v0 = c->v[0];
+        coop_guest_call(c, get_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);   // (its own, for the test: kc_note)
+        uint32_t ob = (uint32_t)c->v[0];
+        memcpy(&own, &ob, 4);
+        c->v[0] = v0;
+        kc_note(m, EN_BK_N + kk, ak_keys[i].key, own, f, !keys_nowrite());
+        if (keys_nowrite()) continue;
+        uint32_t bits;
+        memcpy(&bits, &f, 4);
+        c->v[0] = bits;
+        coop_guest_call(c, set_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+        c->v[0] = v0;
+    }
+}
 static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
     uint8_t want = m->show_mv;
     if (!(want & 0x80) || m->mv_done == want) return;
@@ -738,49 +845,141 @@ static int bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) {
     }
     return -1;
 }
-// A boss's order (the Boss Bokoblin camp: research enemy/gaps/R58-hand-pose-sources.md, R60-anim-branch-sources.md).
-// The Boss's UseHorn and DrawHorn pick their branch by an int selector on the AS key ReservedBossOrderType (1 Defense, 2
-// NearAttack, 3 FarAttack), and in all nine horn episodes of the Boss repro the copy showed the branch its own game last
-// chose as owner, the horn hand 2.3 to 2.9 m off at p50 [seen: R54 4, R58]. The key is bound (flag 0x80, the ASB's file
-// reference 0, the Bokoblin_Boss blackboard table) to the actor blackboard's S32 of the same name (murmur3 0x5e068a9c),
-// which the AS reads through its link table on every read (main+0x4e24c8), and which only the Boss's Main and brain
-// graphs set (60 actor-blackboard S32 sets, and one native reset to 0) [read, R60]. Its three selectors read it in the
-// 0x8 form, once, as the command's tree is entered [read, R60]. So the owner states that int (EnState bord), and the
-// copy's game stores it into its own actor blackboard before its clips are played each frame, and at a take-over, as
-// the bare store with the lock and the change counter (bb_write's int, mem_write's bools). A first try set the order
-// object main+0x1c85c0c's +8 instead, a separate field (the custom key BossOrderData): the copies' orders followed and
-// the horn did not (PLAN.md). TOTK_COOP_EN_BOSS_ORDER=0 turns it off.
-static int bord_on(void) {
+// Bound keys (the Boss Bokoblin camp, research enemy/gaps/R60-anim-branch-sources.md 1; the families not yet played,
+// R62-untested-families.md 0). An AS key flagged 0x80 | k is bound to the k-th file of its ASB; where that file is an
+// actor BlackboardParamTable the AS reads the actor blackboard's value of the same name through its link table, on
+// every read [read, R60 1], and only the enemy's own brain or Main graph sets it, which a copy runs neither of. Its
+// selectors read it in the 0x8 form, once, as a command's tree is entered [read, R60 for the Boss; R62 for
+// IsCrawlMoving and ZonauGolemForm]. So for each kind's list below the owner states the values (EnState bkv, bit k
+// of bkm), and the copy's game stores them into its own actor blackboard before its clips each frame and at a
+// take-over, as the bare store minding the lock and bumping the change counter, in the key's own section (S32 at +0xa8,
+// bools at +0x198; vals [+8], locks [+0x48], counts [+0x58] of the section, as mem_write and bb_write store).
+// - Boss Bokoblin: ReservedBossOrderType (S32; 1 Defense, 2 NearAttack, 3 FarAttack, read by UseHorn and DrawHorn's
+//   selectors): the copy showed the branch its own game last chose, the horn hand 2.3 to 2.9 m off at p50; with it
+//   stated, Boss_Middle's drawn pose p95 4.23 and 4.39 m to 0.70 and 0.54 m [seen]. A first try set the order object
+//   main+0x1c85c0c's +8, a separate field (BossOrderData), and did not answer.
+// - Gibdo: EnemyDefenseIsTargetNear (bool, 7 selector reads; set by Zombie.brain.common) [read, R62].
+// Kept by the key test (kc_note, below): with nothing written, the copy's own value was not its owner's on 53 to 66 % of
+// its frames (ReservedBossOrderType), 10 to 11 % (EnemyDefenseIsTargetNear), 5 to 100 % (ZonauGolemForm, a Dark captain
+// 91 to 100 %); written, on 0 to 4 frames in 2,700 to 10,000, none after this game's write with its owner's unchanged
+// [seen: the key repros of 2026-11-21]. IsCrawlMoving never differed (0 of 19,500 frames): left out.
+// - Captain construct: ZonauGolemForm (S32, 20 int-selector reads; set by OneShotZonauGolemChangeForm) [read, R62].
+// TOTK_COOP_EN_BOUND_KEYS=0 turns it off.
+// The test of a stated key (the lead's per-key gate; run spread does not judge it, PLAN.md "The families not yet
+// played"): in the copy's game, each listed key's own value before the write against its owner's stated one, every
+// frame, counted and said once a second per copy and key ("en: key: ... "): frames compared; frames its value was not
+// its owner's; of those, frames this game had written its owner's value the frame before and its owner's had not
+// changed since, so something on the copy wrote it back. TOTK_COOP_EN_TEST_KEYS_NOWRITE=1 compares without writing:
+// a key that never differs then has no fault to fix. check.py keys_judged sums them.
+#define KC_N 8
+static struct { uint64_t actor; uint64_t sec; const char *name[KC_N]; uint16_t n[KC_N], d[KC_N], back[KC_N]; float own[KC_N], st[KC_N], last_st[KC_N]; uint8_t wrote[KC_N]; } kc[4096];
+static int keys_nowrite(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_KEYS_NOWRITE"); v = e && *e == '1'; }
+    return v;
+}
+static void kc_flush(EnCell *m, uint64_t actor) {   // (once a second, a copy's counts said)
+    int cell = (int)(m - en_map) & 4095;
+    uint64_t sec = plat_now_ns() / 1000000000ull;
+    if (kc[cell].actor != actor) { memset(&kc[cell], 0, sizeof kc[cell]); kc[cell].actor = actor, kc[cell].sec = sec; return; }
+    if (kc[cell].sec == sec) return;
+    kc[cell].sec = sec;
+    int16_t ei = atomic_load(&m->en);
+    char nm[48];
+    coop_actor_name(actor, nm, sizeof nm);
+    for (int k = 0; k < KC_N; k++) {
+        if (!kc[cell].n[k]) continue;
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 3000)
+            rt_log("coop: en: key: %s %016llx (copy) %s: %u frames, %u its own value not its owner's (%u after this game's write, its owner's unchanged); its own %.3f, its owner's %.3f; %s", nm,
+                   ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, kc[cell].name[k] ? kc[cell].name[k] : "?", kc[cell].n[k], kc[cell].d[k], kc[cell].back[k], kc[cell].own[k], kc[cell].st[k], keys_nowrite() ? "not written (test)" : "written");
+        kc[cell].n[k] = kc[cell].d[k] = kc[cell].back[k] = 0;
+    }
+}
+static void kc_note(EnCell *m, int k, const char *name, float own, float st, int wrote) {
+    int cell = (int)(m - en_map) & 4095;
+    if (k < 0 || k >= KC_N) return;
+    float tol = 1e-3f * (fabsf(st) > 1.f ? fabsf(st) : 1.f);
+    int diff = !(fabsf(own - st) <= tol);
+    kc[cell].name[k] = name, kc[cell].n[k]++;
+    if (diff) {
+        kc[cell].d[k]++;
+        if (kc[cell].wrote[k] && fabsf(kc[cell].last_st[k] - st) <= tol) kc[cell].back[k]++;
+    }
+    kc[cell].own[k] = own, kc[cell].st[k] = st, kc[cell].last_st[k] = st, kc[cell].wrote[k] = (uint8_t)wrote;
+}
+typedef struct { const char *prefix, *key; int type; } BkKey;
+static const BkKey bk_keys[] = {
+    {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
+    {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
+    {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
+};
+#define BK_N ((int)(sizeof bk_keys / sizeof *bk_keys))
+static int bk_on(void) {
     static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOSS_ORDER"); on = !(v && *v == '0'); }
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BOUND_KEYS"); on = !(v && *v == '0'); }
     return on;
 }
-#define BORD_HASH 0x5e068a9cu   // (murmur3 of "ReservedBossOrderType")
-static uint8_t bord_of(Cpu *c, uint64_t actor, const char *name) {   // (the owner) 0x80 | its ReservedBossOrderType, 0 none
-    (void)c;
-    if (!bord_on() || strncmp(name, "Enemy_Bokoblin_Boss", 19)) return 0;
-    uint64_t bb = mem_bb(actor);
-    int ix = bb ? bb_idx(bb, bb_sec(BBT_S32), BORD_HASH) : -1;
-    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + bb_sec(BBT_S32) + 8) : 0;
-    int32_t v = -1;
-    if (!vals || !coop_rd(vals + 4ull * (uint64_t)ix, &v, 4) || v < 0 || v > 0x7f) return 0;
-    return (uint8_t)(0x80 | v);
+static uint32_t bk_hash(int i) {
+    static uint32_t h[BK_N];
+    if (!h[i]) h[i] = murmur3(bk_keys[i].key);
+    return h[i];
 }
-static void bord_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {   // (the copy, and a take-over) its owner's value
+// (the key's cell: its section's values, locks and counts, and its index) 0: none
+static int bk_cell(uint64_t bb, int i, uint64_t *vals, uint64_t *locks, uint64_t *counts, int *ix) {
+    uint32_t sec = bb_sec(bk_keys[i].type);
+    *ix = bb ? bb_idx(bb, sec, bk_hash(i)) : -1;
+    *vals = *ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
+    if (!*vals) return 0;
+    *locks = coop_rd_ptr(bb + sec + 0x48), *counts = coop_rd_ptr(bb + sec + 0x58);
+    return 1;
+}
+static void bk_of(uint64_t actor, const char *name, EnState *s) {   // (the owner) its kind's values
+    s->bkm = 0;
+    if (!bk_on()) return;
+    uint64_t bb = 0;
+    for (int i = 0, k = 0; i < BK_N && k < EN_BK_N; i++) {
+        if (strncmp(name, bk_keys[i].prefix, strlen(bk_keys[i].prefix))) continue;
+        if (!bb && !(bb = mem_bb(actor))) return;
+        uint64_t vals, locks, counts;
+        int ix;
+        int32_t v = 0;
+        uint8_t b = 0;
+        if (bk_cell(bb, i, &vals, &locks, &counts, &ix)) {
+            if (bk_keys[i].type == BBT_S32 ? coop_rd(vals + 4ull * (uint64_t)ix, &v, 4) && v >= -128 && v <= 127 : coop_rd(vals + (uint64_t)ix, &b, 1))
+                s->bkv[k] = (int8_t)(bk_keys[i].type == BBT_S32 ? v : !!b), s->bkm |= (uint8_t)(1u << k);
+        }
+        k++;
+    }
+}
+static void bk_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {   // (the copy, and a take-over) its owner's values
     (void)c;
-    uint8_t want = m->show_bord;
-    if (!(want & 0x80) || !bord_on()) return;
+    kc_flush(m, actor);
+    if (!m->show_bkm || !bk_on()) return;
+    char name[48];
+    coop_actor_name(actor, name, sizeof name);
     uint64_t bb = mem_bb(actor);
-    uint32_t sec = bb_sec(BBT_S32);
-    int ix = bb ? bb_idx(bb, sec, BORD_HASH) : -1;
-    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0, locks = vals ? coop_rd_ptr(bb + sec + 0x48) : 0, counts = vals ? coop_rd_ptr(bb + sec + 0x58) : 0;
-    int32_t is = -1, w = want & 0x7f;
-    uint8_t lock = 0, cn = 0;
-    if (!vals || !coop_rd(vals + 4ull * (uint64_t)ix, &is, 4) || is == w || (locks && coop_rd(locks + (uint64_t)ix, &lock, 1) && (lock & 1))) return;
-    memcpy((void *)(uintptr_t)(vals + 4ull * (uint64_t)ix), &w, 4);
-    if (counts && coop_rd(counts + (uint64_t)ix, &cn, 1)) cn++, memcpy((void *)(uintptr_t)(counts + (uint64_t)ix), &cn, 1);
-    static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: boss order: %llx (%s) ReservedBossOrderType %d -> %d, its owner's", (unsigned long long)actor, why, (int)is, (int)w);
+    for (int i = 0, k = 0; bb && i < BK_N && k < EN_BK_N; i++) {
+        if (strncmp(name, bk_keys[i].prefix, strlen(bk_keys[i].prefix))) continue;
+        int kk = k++;
+        if (!(m->show_bkm >> kk & 1)) continue;
+        uint64_t vals, locks, counts;
+        int ix;
+        uint8_t lock = 0, cn = 0;
+        if (!bk_cell(bb, i, &vals, &locks, &counts, &ix)) continue;
+        int32_t is = 0, w = m->show_bkv[kk];
+        uint8_t ib = 0;
+        if (bk_keys[i].type == BBT_S32 ? !coop_rd(vals + 4ull * (uint64_t)ix, &is, 4) : !coop_rd(vals + (uint64_t)ix, &ib, 1)) continue;
+        if (bk_keys[i].type != BBT_S32) is = !!ib, w = !!w;
+        int locked = locks && coop_rd(locks + (uint64_t)ix, &lock, 1) && (lock & 1);
+        kc_note(m, kk, bk_keys[i].key, (float)is, (float)w, !keys_nowrite() && !locked);
+        if (keys_nowrite() || locked || is == w) continue;
+        if (bk_keys[i].type == BBT_S32) memcpy((void *)(uintptr_t)(vals + 4ull * (uint64_t)ix), &w, 4);
+        else { uint8_t wb = (uint8_t)w; memcpy((void *)(uintptr_t)(vals + (uint64_t)ix), &wb, 1); }
+        if (counts && coop_rd(counts + (uint64_t)ix, &cn, 1)) cn++, memcpy((void *)(uintptr_t)(counts + (uint64_t)ix), &cn, 1);
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: bound key: %llx (%s) %s %d -> %d, its owner's", (unsigned long long)actor, why, bk_keys[i].key, (int)is, (int)w);
+    }
 }
 // (the owner, phase 0) its kind's values; the mask of those found
 static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
@@ -1566,6 +1765,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         return 0;
     }
     case 0x1bf20cc: { int en_arm_hook(Cpu *c, uint64_t off); return en_arm_hook(c, off); }   // coop_enemy_arm.c
+    case 0x1c18260: case 0x1c182cc: case 0x1c17980: case 0x1c18338: case 0x1c183b8: { int en_sweep_hook(Cpu *c, uint64_t off); return en_sweep_hook(c, off); }   // coop_enemy_arm.c: a sweep-out request
     case FN_PICK: return pick_hook(c);   // an animation's random pick ("A random pick")
     case 0x1b75888: {   // the equipment user's arrow prepare (coop_enemy_shot.c, "The fruit on an arrow")
         uint64_t a0 = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x18) : 0;
@@ -2681,7 +2881,8 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
     plat_mutex_unlock(&pk_lk);
 }
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
-    tl_pick_actor = actor, tl_pick_m = m;   // (a random pick in this calc is this enemy's: pick_hook)
+    tl_pick_actor = actor, tl_pick_m = m;
+    { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     {   // (the owner's LOD held while another player's stand-in is near; let go otherwise and in every other role)
         int want = 0;
@@ -2791,7 +2992,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
             mv_write(c, actor, m, "the enemy taken over");
-            bord_write(c, actor, m, "the enemy taken over");
+            bk_write(c, actor, m, "the enemy taken over");
             // The verb is asked with force even when the brain already holds it (the tester's Lynel play on 0c71f55f;
             // research enemy/gaps/R43-lynel-takeover-stall.md). A verb asked of a copy reaches its brain (BSA+0x58)
             // while this game's scheduler is turned away, and the scheduler's action-sequence tick (main+0x46edd4)
@@ -2911,7 +3112,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
-        bord_write(c, actor, m, "the copy, before its clips");   // (a boss's order: the branch its horn takes)
+        bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
+        ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
         slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
         coop_mount_precalc(c, actor, m);
         for (int k = 0; k < EN_EQ_N; k++) {
@@ -3157,6 +3359,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue);   // coop_enemy_arm.c
                 int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
                 en_arm_precalc(c, actor, m, en_act_replaces(actor, 'a') ? -1 : !m->act_run);
+                { void en_sweep_precalc(Cpu *c, uint64_t actor, EnCell *m); en_sweep_precalc(c, actor, m); }   // (its owner's sweep-out requests: coop_enemy_arm.c)
             }
             { void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m); en_shs_precalc(c, actor, m); }   // coop_enemy_shot.c
             if (m->show_lk[3]) {   // its owner's model looks, each written with its dirty bit as the game's setters do (B.33)
@@ -3304,7 +3507,9 @@ void en_copy_phase0(Cpu *c) {
             {   // (its looks' bones as its last model phase left them: coop_enemy_pose.c, "An owner's looks")
                 int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
-                s->bord = bord_of(c, e->actor, e->name);   // (a boss's order: bord_write)
+                bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
+                ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)
+                { void en_sweep_state(uint64_t actor, const char *name, EnState *s); en_sweep_state(e->actor, e->name, s); }   // (its sweep-out sets on: coop_enemy_arm.c)
                 pick_state(e->actor, e->cell, s);   // (its animation's random picks: pick_hook)
             }
             {   // (within 60 m of a Link: what it stands on, riders; a fort Talus's bodies cached for its boards)
@@ -3632,7 +3837,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bord = sl->bord, m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];

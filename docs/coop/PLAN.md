@@ -4226,7 +4226,7 @@ What changes in the work:
     same name, which the AS reads through its link table on every read, and which only the Boss's Main and brain
     graphs set; its three selectors read it once, as the command's tree is entered [read]. So the owner states that int
     (EnState bord) and the copy's game stores it into its own actor blackboard before its clips each frame and at a
-    take-over (the bare store, minding the lock and bumping the change counter). TOTK_COOP_EN_BOSS_ORDER=0 turns it
+    take-over (the bare store, minding the lock and bumping the change counter). TOTK_COOP_EN_BOUND_KEYS=0 turns it
     off. **Repro** (the same place and setting, one pair alone, 58 to 59 fps): the copies' values followed their
     owners' (0, 1 and 5 logged), and Boss_Middle's drawn pose fell from p95 4.23 and 4.39 m (the order-object try,
     the same base) to 0.70 and 0.54 m, its horn commands f142e605 from 4.81 to 0.70 m and 0e446332 from 3.67 to 0.39
@@ -4341,30 +4341,65 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
 | Chuchu | Fire (at the Keese place) 0.04 to 0.06 m: passes; Ice not judged (drawn in one game at a time) | the spring-out hide through the drawn bit (`vis` stated, never written: the AI's hide request belongs in the copy's +0x9d hide byte, R62); GelEnemy bits (Gel+0x170, its eye, cloth on/off); the element aura (Condition +0x54, the Chemical generator), even with TOTK_COOP_ELEM=1 |
 | Keese | 0.035 m, one Keese, one direction (the probe saw none before: below) | a Fire, Ice or Electric Keese's flame, switched by a node; the swarm component unread |
 | Wizzrobe (Electric) | 0.41 and 0.47 m (6a66a39a 1.05 m) | nothing new (teleport, rod, bone matrix covered) |
-| Evermean (Treant_Broadleaf) | 0.52 to 2.78 m, a later pair 0.22 to 7.25 m, nearly all in 2b00ed36 on bone n/4 | AttackDirectionAngle (AS float, node-written every frame); its attack a SweepOut (off on a copy); the disguise: each game's Dummy wakes its own Evermean, and at death only the owner's Dummy is deleted [guess: a tree stays in the other game]; the gloom shader's disable while it sleeps |
+| Evermean (Treant_Broadleaf) | 0.52 to 2.78 m, a later pair 0.22 to 7.25 m, nearly all in 2b00ed36 on bone n/4 | AttackDirectionAngle (AS float, node-written every frame; stated since); its attack a SweepOut (off on a copy; its requests replayed since, below); the disguise: each game's Dummy wakes its own Evermean, and at death only the owner's Dummy is deleted [guess: a tree stays in the other game]; the gloom shader's disable while it sleeps |
 | Aerocuda (Toby_Junior) | 1.76 and 2.76 m (190485cd, f9648b81, 227bfa82) | the hit bodies TgtArm, TgtTail, TgtArmWait added and removed by nodes; the perch's hide through the drawn bit; RollRate and IsLifting node-written AS keys |
 | Soldier construct (Zonau_Robot_Middle) | 0.08 to 0.39 m | its head and horn no-hit, set by TgtHead nodes |
 | Captain construct (Zonau_Golem_Junior) | 0.04 to 0.74 m (50fbeef8 0.6 to 2.3 m) | ZonauGolemForm (bound, 20 reads) and WeaponRangeRate (node-written); SpecialPartsControl messages to its fused device never reach a copy |
-| Fire Like Like (at the Keese place) | 2.99 to 5.00 m, standing in one command (892ac8f5) | being read (R63) |
-| Bokoblins at the Boss camp (seen there) | the copies whose owner is game B: 1.2 to 2.5 m in SpearSpinAttackWalkSecondRound (7c4ef971) | being read (R63) |
+| Fire Like Like (at the Keese place) | 2.99 to 5.00 m, standing in one command (892ac8f5); **fixed**: 0.025 and 0.035 m | its Doubt look turns nine bones in one solver (Spine_1 to Mouth, up to 179 degrees), each game aiming at its own point [read, seen: R63]; look_find dropped solvers of more than 8 bones and stated 6: now 16 and 12 (EN_LK_N) |
+| Bokoblins at the Boss camp (seen there) | the copies whose owner is game B: 1.2 to 2.5 m in SpearSpinAttackWalkSecondRound (7c4ef971) | one clip, no selector, not one yaw [read, seen: R63]: a phase (the copy 30 to 90 ms behind, from B's whole-world stops and the copy's hard clock writes; the recipe: state the active clip nodes' own times), and a pose the owner never shows (the hand swinging 75 degrees back where the owner's goes round), not read |
 
 - **Fixed, a blind spot of the check** (coop_enemy_pose.c is_skeleton): the skeleton test asked for 20 bones or more,
   and the probe saw none of a Keese's 19,000 frames a game; from 4 (the arrays' sizes and the shared pointer still
   decide), the next run judged one Keese at 0.035 m. The same test gates the ragdoll poses and the looks' bones, so
   those now reach skeletons of 4 to 19 bones too.
-- **Tried, parked (build\bkak_parked.diff, with the then uncommitted pace changes in it)**: R62's recipe of a
-  per-kind bound-key list (bord_write generalized: the Gibdo's two bools, the captain's ZonauGolemForm) and an AS
-  float list (the Evermean's AttackDirectionAngle, the captain's WeaponRangeRate, the Aerocuda's RollRate). Same-build
-  pairs with them on and off did not discriminate: the Evermean's 2b00ed36 read 0.47 to 7.7 m on against 1.4 to 5.7
-  m off (0.95 to 2.9 m in a run with neither), the captain's 50fbeef8 0.61 to 2.31 m on against 1.05 m off, the
-  Aerocuda 0.51 and 1.07 m on against 2.69 m off (one run each). The "bound key: ... 1 -> 2" lines it logged show only
-  that the stated value differed from the copy's before the write, which a copy that tracked its owner shows too at
-  each change of its owner's value. Next, the gate that judges a key and not the whole run's pose (as gear_judged):
-  in the copy's game, each listed key's own value before the write against the stated one, logged once a second, with
-  the setting off too (no write): never different off means no fault, so the key is dropped; different on frames
-  where the stated value did not change means something on the copy writes it back. Then the pose only in the
-  commands that read that key. Before that rerun: each key checked in every ASB its prefix covers (asb_bb.py), and
-  RollRate dropped unless its reader is found.
+- **The Evermean's sweep-out, replayed** (coop_enemy_arm.c, "A sweep-out request"; research enemy/gaps/R64-as-bool-and-
+  sweepout.md 2; NEW HOOKS on the five request functions main+0x1c18260, 0x1c182cc, 0x1c17980, 0x1c18338, 0x1c183b8, a
+  hook-list change): a sweep-out record turns some of the enemy's bodies to no-hit, and once asked to end pushes out what
+  overlaps them [read; guess: the push is the receiver's of message 0x8e50015]; only AI nodes ask for it, so a copy kept
+  its bodies' full collision through the lunge. The game that runs the enemy tells each request {enemy, the set's hash,
+  which}; the copy's game makes the same request once on its own component before the copy's calc, so its own sweep-out
+  runs on its own overlaps (the other player's Link pushed in that player's game, where a copy's blows on a Link are made
+  too). TOTK_COOP_EN_SWEEP=0 turns it off. **Repro** (Evermean place, one pair alone, 59 fps): the owners told their
+  requests on the three sets (Attack, Attack_cct, AntiOverlap: StartNoHit, then SweepOutAndEnd) and each copy made them,
+  its record holding the request bit (01, 04) and in state 0 or 1 right after.
+  - Safeguards after a review (a lost or late end would leave a copy's Body and Head no-hit, unhittable): the requests
+    are made in the order they came and only for a set the copy's table holds; the owner states which of its sets are
+    on (EnState swh), and a set on in the copy that its owner's has not had on for 0.5 s, or still on when the copy is
+    taken over, is ended with the game's own force end (main+0x1c183b8). A first guard ending any set after 3 s ended
+    the brain's AntiOverlap 11 times a minute while its owner's stayed on, so it went. Only the Evermean so far (225
+    sweep-out node instances are in the AI pack; the action-layer Bokoblins' copies run their own action graphs).
+  - **Repro 2** (the same place, one pair alone, 59 fps): 60 requests told, 60 made, none dropped, none of an unknown
+    set; each copy record went through its cycle, off to no-hit (1), to the push-out state (3), and off again (0); one
+    set ended for its owner's off for 0.5 s, five at a copy's end. That the push-out moves the other player's Link
+    (message 0x8e50015) is still [guess].
+- **Decided by the key test, and fixed** (coop_enemy_copy.c bk_keys, ak_keys, kc_note; check.py keys_judged): R62's
+  per-kind bound-key list (bord_write generalized) and an AS float list, each judged by the key itself, not the run's
+  pose: in the copy's game, each listed key's own value before the write against its owner's stated one, every frame,
+  said once a second, with TOTK_COOP_EN_TEST_KEYS_NOWRITE=1 comparing without writing (whole-run pose pairs had not
+  discriminated: the same command differs two to five times between runs). **Key repros** (one pair alone, 49 to 59
+  fps), not written, then written:
+
+  | Key | Copy not its owner's, not written | Written | Kept |
+  |---|---|---|---|
+  | Boss ReservedBossOrderType (the control) | 53 to 66 % | (stated since 4e231ac5) | yes |
+  | Gibdo EnemyDefenseIsTargetNear | 10 to 11 % | 0 to 2 frames in 8,600 to 10,000 | yes |
+  | Gibdo IsCrawlMoving | 0 % of 19,500 | 0 | no: no fault |
+  | Captain ZonauGolemForm | 5 to 37 % (a Dark captain 91 to 100 %) | 1 to 4 in 1,100 to 7,000 | yes |
+  | Captain WeaponRangeRate | 0 % of 9,500 | 0 | no: no fault |
+  | Evermean AttackDirectionAngle | 89 to 97 % | 6 to 12 in 5,100 to 7,600 | yes |
+  | Lizalfos SubsTgHitHeight (Middle, Ice) | 40 to 91 % (Guard, Fire 0 %) | 0 to 6 in 2,300 to 4,400 | yes |
+  | Moblin SubsTgHitHeight (Middle) | 93 to 100 % (Dark, Lookout 0 %) | 1 in 1,800 to 5,000 | yes |
+  | Horriblin SubsTgHitHeight | 0 % of 11,800 | | no: no fault |
+  | Lynel NextDrawnWeaponType | 59 to 100 % | 0 to 1 in 3,400 | yes |
+  | Lynel GroundNormal | 99 to 100 % | 39 to 45 % (its owner's changes every frame), 1 to 14 after this game's write with its owner's unchanged | yes |
+  | Lizalfos ShieldEquip | 0 % of 16,500 | | no: no fault |
+  | Fort Talus HasFort, IsSomeoneOnFort | 0 % of 6,800 | | no: no fault |
+
+  Written, no frame differed again after this game's write with its owner's unchanged: nothing on a copy writes these
+  back. The AS list takes floats, ints (the getter and setter by name vt+0x168, vt+0x30) and bools (the getter by name
+  vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
+  these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
+  Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
 - **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
   enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
   LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10

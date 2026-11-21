@@ -624,7 +624,7 @@ static int look_find(uint64_t a, uint8_t out[EN_LK_N]) {   // the body skeleton'
             uint64_t K = coop_rd_ptr(coop_rd_ptr(karr + (uint64_t)k * 8)), ents = K ? coop_rd_ptr(K + 0xc0) : 0, pose = K ? coop_rd_ptr(K + 0x18) : 0;
             uint64_t Q = pose ? coop_rd_ptr(pose + 8) : 0, map = Q ? coop_rd_ptr(Q + 0x10) : 0, units = Q ? coop_rd_ptr(coop_rd_ptr(Q + 0x28) + 0x28) : 0;
             int32_t nb = 0, qn = 0;
-            if (!ents || !map || !units || !coop_rd(K + 0xb8, &nb, 4) || nb <= 0 || nb > 8 || !coop_rd(Q + 8, &qn, 4) || qn <= 0 || qn > 2048) continue;
+            if (!ents || !map || !units || !coop_rd(K + 0xb8, &nb, 4) || nb <= 0 || nb > 16 || !coop_rd(Q + 8, &qn, 4) || qn <= 0 || qn > 2048) continue;
             for (int j = 0; j < nb; j++) {
                 int16_t pb = -1, ub[2] = {-1, -1};
                 if (!coop_rd(ents + (uint64_t)j * 0x48 + 0x34, &pb, 2) || pb < 0 || pb >= qn || !coop_rd(map + (uint64_t)pb * 4, ub, 4) || ub[0] < 0 || ub[0] > 15 || ub[1] < 0) continue;

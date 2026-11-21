@@ -199,3 +199,193 @@ void en_arm_read(uint64_t actor, uint8_t out[2]) {
     out[0] = 0x16, out[1] = 0;
     if (ac && coop_rd(ac + 0x23, &out[0], 1) && coop_rd(ac + 0x26, &mask, 2)) out[1] = (uint8_t)(0x80 | (mask & 1));
 }
+
+// ---- A sweep-out request (an Evermean's swing push: research enemy/gaps/R64-as-bool-and-sweepout.md 2, R20 2) ---------
+// A sweep-out record of the component [comps+0x4a0] (a table of named sets, the key the name's hash) turns some of the
+// enemy's own bodies to no-hit for a while, and once asked to end, while something overlaps them, sends each overlapping
+// actor a message with a horizontal vector away from the enemy, then puts the collision back [read, R64]. Only AI nodes
+// ask for it (an Evermean's BasicAttack: OneShotSweepOutRequestStartNoHit, SweepOutAndEnd, TryRequest...IfNoHit), so a
+// copy, which runs no AI, kept its bodies' full collision through the lunge and pushed nothing out after it. The request
+// functions take (component, u32 *hash) and OR one request bit into the record [read, R64]: main+0x1c18260 bit 1
+// (StartNoHit), main+0x1c182cc bit 2, main+0x1c17980 bit 4 (SweepOutAndEnd), main+0x1c18338 bit 4 if its state is 1 or 2,
+// main+0x1c183b8 bit 8 (force end). So (NEW HOOKS on the five, a hook-list change): the game that runs an enemy tells
+// each call {enemy, the set's hash, which request}; the copy's game makes the same call, once, on its own component
+// before the copy's calc. Its own sweep-out then runs on its own overlaps, so the other player's Link is pushed in that
+// player's game, where a copy's blows on a Link are made too (enemy-sync.md 4 and 5). The record's state is not sent:
+// when it ends depends on each game's own overlaps. The requests are edges, sent reliably and in order (en_send_all), and
+// made in the order they came. The owner also states which of its sets are on (not state 0: EnState swh), and a set on
+// in the copy that its owner's has not had on for SW_GRACE_NS, or still on when the copy is taken over or stops being a
+// copy, is ended with the game's own force end (main+0x1c183b8): a lost or late end never leaves a copy's bodies no-hit,
+// and a set its owner holds on for long (the brain's AntiOverlap) is not ended early (a first guard, ending any set after
+// 3 s, ended that one 11 times in a minute while its owner's stayed on [seen]). A hash the copy's table does not hold is not asked (another game's number).
+// Only for the Evermean (Enemy_Treant) so far, the one family tested; 225 sweep-out node instances are in the AI pack
+// (R19), and the action-layer Bokoblins' copies run their own action graphs. TOTK_COOP_EN_SWEEP=0 turns it off.
+static const uint32_t sw_fn[5] = {0x1c18260, 0x1c182cc, 0x1c17980, 0x1c18338, 0x1c183b8};
+typedef struct { Enid id; uint32_t hash; uint8_t which, pad[3]; } MSweep;
+#define SWQ 64
+#define SW_GRACE_NS 500000000ull   // (a set on in a copy and not on in its owner's for this long is ended here)
+static struct { _Atomic int cell; uint32_t hash, seq; uint8_t which; } swq[SWQ];   // cell + 1; 0 free, -1 being filled
+static _Atomic uint32_t sw_seq;
+static struct { uint64_t actor; uint32_t hash[4]; uint64_t ns[4], off_ns[4]; int8_t st[4]; } sw_open[4096];   // (per copy: the sets it started, when, since when its owner's is off, their state last seen)
+static _Atomic int n_sw_told, n_sw_made, n_sw_drop, n_sw_forced, n_sw_unknown;
+static __thread int tl_sw_ours;
+static int sweep_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SWEEP"); on = !(e && *e == '0'); }
+    return on;
+}
+int en_sweep_hook(Cpu *c, uint64_t off) {
+    if (!sweep_on() || tl_sw_ours) return 0;
+    int which = -1;
+    for (int k = 0; k < 5; k++) if (sw_fn[k] == (uint32_t)off) which = k;
+    uint64_t comp = c->x[0], actor = comp > 0x10000 ? coop_rd_ptr(comp + 0x18) : 0;
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    uint32_t hash = 0;
+    if (which < 0 || !m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !coop_rd(c->x[1], &hash, 4) || !hash) return 0;
+    {   // (the Evermean only, so far)
+        int16_t e0 = atomic_load(&m->en);
+        if (e0 < 0 || strncmp(en_tab[e0].name, "Enemy_Treant", 12)) return 0;
+    }
+    MSweep w;
+    memset(&w, 0, sizeof w);
+    w.hash = hash, w.which = (uint8_t)which;
+    coop_lock_wait(&en_lock);
+    int16_t ei = atomic_load(&m->en);
+    if (ei >= 0 && en_tab[ei].used) {
+        w.id = en_tab[ei].id;
+        en_send_all(ENM_SWEEP, &w, sizeof w);
+        if (atomic_fetch_add(&n_sw_told, 1) < 60)
+            rt_log("coop: en: sweep: %s %016llx (run here) asks its sweep-out %08x for request %d (main+%#llx), from main+%#llx: told to its copies", en_tab[ei].name, (unsigned long long)en_tab[ei].id.a, hash, which,
+                   (unsigned long long)off, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+    }
+    plat_mutex_unlock(&en_lock);
+    return 0;
+}
+int en_sweep_msg(const CoopCtrMsg *m) {
+    if (m->type != ENM_SWEEP) return 0;
+    const MSweep *w = (const MSweep *)m->d;
+    uint64_t me = coop_ctr_me();
+    if (m->len != (int)sizeof *w || w->which >= 5 || !w->hash) return 1;
+    for (int i = 0; i < EN_N; i++) {
+        if (!en_tab[i].used || !enid_eq(en_tab[i].id, w->id) || en_tab[i].owner == me || en_tab[i].cell < 0) continue;
+        int put = 0;
+        for (int k = 0; k < SWQ && !put; k++) {
+            int z = 0;
+            if (!atomic_compare_exchange_strong(&swq[k].cell, &z, -1)) continue;
+            swq[k].hash = w->hash, swq[k].which = w->which, swq[k].seq = atomic_fetch_add(&sw_seq, 1);
+            atomic_store(&swq[k].cell, en_tab[i].cell + 1);
+            put = 1;
+        }
+        if (!put) atomic_fetch_add(&n_sw_drop, 1);
+    }
+    return 1;
+}
+// (a record of the copy's sweep-out table by its hash: the table at +0x28, capacity +0x34, records of 0x58 keyed at +0;
+// state +0x3d, request bits +0x3b [read: R20 2]) 0: none
+static uint64_t sw_rec(uint64_t comp, uint32_t h) {
+    uint64_t arr = comp ? coop_rd_ptr(comp + 0x28) : 0;
+    uint32_t cap = 0;
+    if (!arr || !coop_rd(comp + 0x34, &cap, 4) || !cap || cap >= 4096) return 0;
+    for (uint32_t j = 0, at = h % cap; j < cap; j++, at = (at + 1) % cap) {
+        uint32_t key = 0;
+        if (!coop_rd(arr + (uint64_t)at * 0x58, &key, 4) || !key) return 0;
+        if (key == h) return arr + (uint64_t)at * 0x58;
+    }
+    return 0;
+}
+static void sw_force_end(Cpu *c, uint64_t actor, uint64_t comp, int cell, int k, const char *why) {
+    static __thread uint32_t h;
+    h = sw_open[cell].hash[k];
+    tl_sw_ours = 1;
+    coop_guest_call(c, MOD_MAIN_BASE + sw_fn[4], comp, (uint64_t)(uintptr_t)&h, 0, 0);
+    tl_sw_ours = 0;
+    sw_open[cell].hash[k] = 0;
+    atomic_fetch_add(&n_sw_forced, 1);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: sweep: the copy %llx's sweep-out %08x ended here (%s)", (unsigned long long)actor, h, why);
+}
+// (the enemy's cell, whenever its pre-calc runs, any role) a set its copy started and left open is ended: at once when it
+// is no longer a copy here, after SW_HOLD_NS while it is
+void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m) {
+    int cell = (int)(m - en_map) & 4095;
+    if (sw_open[cell].actor != actor) { memset(&sw_open[cell], 0, sizeof sw_open[cell]); sw_open[cell].actor = actor; return; }
+    uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0), now = plat_now_ns();
+    int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
+    for (int k = 0; comp && k < 4; k++) {
+        if (!sw_open[cell].hash[k]) continue;
+        uint64_t r = sw_rec(comp, sw_open[cell].hash[k]);
+        uint8_t st = 0;
+        if (r) coop_rd(r + 0x3d, &st, 1);
+        if (r && (int8_t)st != sw_open[cell].st[k]) {   // (each change of its state: 0 off, then the no-hit and push-out states)
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 120) rt_log("coop: en: sweep: the copy %llx's sweep-out %08x: state %d -> %d", (unsigned long long)actor, sw_open[cell].hash[k], sw_open[cell].st[k], (int)st);
+            sw_open[cell].st[k] = (int8_t)st;
+        }
+        if (r && st == 0 && now - sw_open[cell].ns[k] > 100000000ull) { sw_open[cell].hash[k] = 0; continue; }   // (ended by itself)
+        if (!copy) { sw_force_end(c, actor, comp, cell, k, "no longer a copy here"); continue; }
+        int on = 0;   // (its owner's set on, as last stated)
+        for (int j = 0; (m->show_swn & 0x80) && j < (m->show_swn & 7) && j < 4; j++) on |= m->show_swh[j] == sw_open[cell].hash[k];
+        if (on || !(m->show_swn & 0x80)) sw_open[cell].off_ns[k] = 0;
+        else if (!sw_open[cell].off_ns[k]) sw_open[cell].off_ns[k] = now;
+        else if (now - sw_open[cell].off_ns[k] > SW_GRACE_NS) sw_force_end(c, actor, comp, cell, k, "its owner's off for 0.5 s");
+    }
+}
+// The copy's pre-calc: its owner's requests, each made once, in the order they came
+void en_sweep_precalc(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!sweep_on()) return;
+    int cell = (int)(m - en_map) + 1, c4 = (int)(m - en_map) & 4095;
+    uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0);
+    for (;;) {   // (oldest first)
+        int best = -1;
+        for (int k = 0; k < SWQ; k++)
+            if (atomic_load_explicit(&swq[k].cell, memory_order_acquire) == cell && (best < 0 || (int32_t)(swq[k].seq - swq[best].seq) < 0)) best = k;
+        if (best < 0) break;
+        static __thread uint32_t h;
+        h = swq[best].hash;
+        int which = swq[best].which;
+        atomic_store(&swq[best].cell, 0);
+        if (!comp || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) { atomic_fetch_add(&n_sw_drop, 1); continue; }
+        uint64_t r = sw_rec(comp, h);
+        if (!r) { atomic_fetch_add(&n_sw_unknown, 1); continue; }   // (a set this copy has not: another game's number)
+        tl_sw_ours = 1;
+        coop_guest_call(c, MOD_MAIN_BASE + sw_fn[which], comp, (uint64_t)(uintptr_t)&h, 0, 0);
+        tl_sw_ours = 0;
+        uint8_t st = 0xff, bits = 0;
+        coop_rd(r + 0x3d, &st, 1), coop_rd(r + 0x3b, &bits, 1);
+        {   // (a start opens the set for en_sweep_guard; an end keeps it watched until it is off)
+            int k = -1, fr = -1;
+            for (int j = 0; j < 4 && k < 0; j++) { if (sw_open[c4].hash[j] == h) k = j; else if (fr < 0 && !sw_open[c4].hash[j]) fr = j; }
+            if (k < 0) k = fr;
+            if (k >= 0) {
+                if (k == fr) sw_open[c4].st[k] = (int8_t)st;
+                sw_open[c4].hash[k] = h, sw_open[c4].ns[k] = plat_now_ns(), sw_open[c4].off_ns[k] = 0;
+            }
+        }
+        if (atomic_fetch_add(&n_sw_made, 1) < 60)
+            rt_log("coop: en: sweep: the copy %llx makes its owner's request %d of its sweep-out %08x: its record's state %d, requests %02x", (unsigned long long)actor, which, h, st == 0xff ? -1 : (int)st, bits);
+    }
+    static uint64_t said_ns;
+    uint64_t now = plat_now_ns();
+    if (now - said_ns > 10000000000ull && (atomic_load(&n_sw_told) || atomic_load(&n_sw_made))) {
+        said_ns = now;
+        rt_log("coop: en: sweep: %d requests told to copies, %d made on copies, %d dropped (queue full or no copy), %d of a set the copy has not, %d sets ended here",
+               atomic_load(&n_sw_told), atomic_load(&n_sw_made), atomic_load(&n_sw_drop), atomic_load(&n_sw_unknown), atomic_load(&n_sw_forced));
+    }
+}
+
+// (the owner's state) its sweep-out sets that are on, up to four (the Evermean only, as the requests)
+void en_sweep_state(uint64_t actor, const char *name, EnState *s) {
+    s->swn = 0;
+    if (!sweep_on() || strncmp(name, "Enemy_Treant", 12)) return;
+    uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x4a0), arr = comp ? coop_rd_ptr(comp + 0x28) : 0;
+    uint32_t cap = 0;
+    if (!arr || !coop_rd(comp + 0x34, &cap, 4) || !cap || cap >= 4096) return;
+    int n = 0;
+    for (uint32_t j = 0; j < cap && n < 4; j++) {
+        uint32_t key = 0;
+        uint8_t st = 0;
+        if (!coop_rd(arr + (uint64_t)j * 0x58, &key, 4) || !key || !coop_rd(arr + (uint64_t)j * 0x58 + 0x3d, &st, 1) || !st) continue;
+        s->swh[n++] = key;
+    }
+    s->swn = (uint8_t)(0x80 | n);
+}
