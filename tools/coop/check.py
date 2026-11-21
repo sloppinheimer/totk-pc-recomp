@@ -1573,7 +1573,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # both (its view class, the probe's 10th value, 3: a skeleton a game does not draw stands; an older probe of 9
     # values is taken as drawn).
     lag = (res.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
-    pd = []
+    pd, pbone, pcmd = [], [[], [], []], defaultdict(list)
     for r in cop:
         if len(r) < 9 or not r[8] or (len(r[8]) > 9 and r[8][9] != 3):
             continue
@@ -1586,8 +1586,15 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         if best is None:
             continue
         a, b = r[8], best[8]
-        pd.append(max(math.dist(a[k:k + 3], b[k:k + 3]) for k in (0, 3, 6)))
+        per = [math.dist(a[k:k + 3], b[k:k + 3]) for k in (0, 3, 6)]
+        pd.append(max(per))
+        for k in range(3):
+            pbone[k].append(per[k])
+        pcmd[r[3]].append(max(per))
     res['pose_n'] = len(pd)
+    # (where it is: each bone's p95, and the commands of the copy's frames with the largest p95, for the read of a cause)
+    res['pose_bones'] = [pct(x, 0.95) if len(x) >= 30 else None for x in pbone]
+    res['pose_cmds'] = sorted(((pct(v, 0.95), c, len(v)) for c, v in pcmd.items() if len(v) >= 30), reverse=True)[:4]
     res['pose_p50'] = pct(pd, 0.5) if len(pd) >= 30 else None
     res['pose_p95'] = pct(pd, 0.95) if len(pd) >= 30 else None
     return res
@@ -2483,6 +2490,9 @@ def report_motion(i, who, r, names, fail):
     ph = r.get('phase_p95')
     if r.get('pose_p95') is not None:
         print(f"      drawn pose (three bones in the root frame, the copy at its lag against its owner): p50 {r['pose_p50']:.3f} p95 {r['pose_p95']:.3f} m over {r['pose_n']} frames")
+        bones = r.get('pose_bones') or []
+        print('        by bone (n/4, n/2, 3n/4): ' + ', '.join(f'{x:.2f}' if x is not None else '-' for x in bones)
+              + '; the worst commands: ' + ', '.join(f'{c} p95 {v:.2f} m ({n})' for v, c, n in r.get('pose_cmds', [])))
         if r['pose_p95'] > POSE_P95:
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): drawn pose p95 {r['pose_p95']:.2f} m over {POSE_P95} m")
     cu, ou = r.get('clip_uneven'), r.get('own_uneven')

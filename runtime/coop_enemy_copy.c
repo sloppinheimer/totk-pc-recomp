@@ -2203,25 +2203,28 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // the running record and clears the status bytes BSA+0x26a8..+0x26ac, and main+0xa12ba4(BSA+0x1a88) starts
             // it again, so the next action-sequence tick (main+0x46edd4), finding no record, enters the brain's verb's
             // container afresh whatever the change flag says, and the record's start re-roots the interrupt graph
-            // [read there; not run]. It replaces R43's same-verb force (kept only as the fallback below) and makes the
-            // root restore above moot. Only after a verb was forced on the copy since this game last ran it (the
-            // take-overs that stood, R43 3: the others went on at once with this game's own record), with the graph
-            // started and no interrupt action under way (BSA+0x26a8 0: a stop mid-interrupt would leave it half run
-            // [guess]). The container's Leave and Enter run again and the move control plans anew [read there].
+            // [read there]. It replaces R43's same-verb force (kept only as the fallback below) and makes the root
+            // restore above moot. At every take-over with the graph started and no interrupt action under way (BSA+0x26a8
+            // 0: a stop mid-interrupt would leave it half run [guess]): first made only after a verb forced on the copy
+            // (R43 3), the Lynel-handover repro then stood 11.4 s after a take-over with none forced, its owner running
+            // its animation at 61 a second at 0.00 m/s with the scheduler's record of the brain's own verb 12, status
+            // 17, and the change flag clear [seen]: a record that runs and never moves on, whatever its verb. The
+            // container's Leave and Enter run again and the move control plans anew [read there].
             // TOTK_COOP_EN_TEST_SKIP=j: neither.
-            if (forced && bsa && m->graph_started && st6a8 == 0 && !en_test_skip('j')) {
+            if (bsa && m->graph_started && st6a8 == 0 && !en_test_skip('j')) {   // (every take-over: the repro's stall came after one with no verb forced, see below)
                 coop_guest_call(c, MOD_MAIN_BASE + 0xafb858, bsa + 0x1a88, 0, 0, 0);
                 coop_guest_call(c, MOD_MAIN_BASE + 0xa12ba4, bsa + 0x1a88, 0, 0, 0);
                 restarted = 1;
             }
             tl_brain_same = forced && !restarted && !en_test_skip('j');   // (the fallback: mid-interrupt, the same verb asked with force)
+            int tl_brain_same_was = tl_brain_same;
             brain_hold(c, actor, m, "taken over");
             tl_brain_same = 0, m->verb_forced = 0;
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
             static _Atomic int said_t;
             if (atomic_fetch_add(&said_t, 1) < 60)
                 rt_log("coop: en: brain: %llx taken over: verb %u (its owner's %u)%s, BSA+0x24 %08x -> %08x, +0x26a8 %u; the scheduler's running record %llx of verb %u, its status %u",
-                       (unsigned long long)actor, vb, m->show_verb, restarted ? ", a verb forced on the copy since: its scheduler stopped and started again" : forced ? ", a verb forced on the copy since: asked again" : "", f24a, f24b, st6a8, (unsigned long long)rec, rv, rs);
+                       (unsigned long long)actor, vb, m->show_verb, restarted ? ", its scheduler stopped and started again" : forced && tl_brain_same_was ? ", a verb forced on the copy since: asked again" : "", f24a, f24b, st6a8, (unsigned long long)rec, rv, rs);
             tl_grace_bsa = brain_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
         }
         {   // It is drawn again, with what it holds: the game that takes an enemy over when its owner left or paused may get

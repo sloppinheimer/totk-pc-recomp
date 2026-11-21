@@ -3997,11 +3997,18 @@ What changes in the work:
 - **Cause E, the drawn-pose check** (check.py, with TOTK_COOP_EN_TEST_POSE=1; 7758b625): three bones per enemy per
   frame in both games, from bone 0 in the root frame, with the LOD's view class; a copy's against its owner's at its
   lag, in frames drawn in both, over 0.15 m at p95 is a FAIL. It FAILs the Hinox (survey place, 3.4 to 3.9 m, with or
-  without the walk keys' write) and the Molduga (p50 8.0, p95 9.7 m, its root within 7 cm): the gate holds. The
-  Hinox's read: the gear keys matched their owner's even unwritten (so R45's keys are not the slide); matched by clip
-  clock its bones still differ (Move_Normal p50 2.7 m, BattleTurn 3.4 m, AttackHorn 0.9 m), and for 1.7 s after a
-  copy came up its skeleton stood unposed. [guess, a reader out: the blend trees' inner clip nodes keep times of their
-  own, which the copy's controller clock does not set]
+  without the walk keys' write) and the Molduga (p50 8.0, p95 9.7 m, its root within 7 cm): the gate holds, and it has
+  passed nothing yet (every family fails 0.15 m: Bokoblins 0.2 to 0.9, the Lynel 1.0 to 1.4; matched asleep frames
+  agree to 1 cm). The Hinox, by bone: the hand and the head carry it (p95 3.5 to 3.9 and 2.9 m), the waist 0.1 to
+  0.6 m. Read by a reader (research enemy/gaps/R53-blend-node-phase.md): what is drawn comes from each active clip node's
+  own time (+4), which the copy's controller clock write does not move (only nodes_follow does), and two causes make the
+  gap: a twist, the hand and head turned by one yaw of up to about 32 degrees with the waist matched, following game
+  A's own Link (an upper-body look-at or IK: the look arbiter [comps+0x318], LookIK, CommandUseIK, not read yet); and a
+  phase, B's copy walking 6.2 clock units behind its owner after B's world stood. Corrected for both in the records,
+  p95 3.87 to 0.83 m. nodes_shift drops a looping clip's shift past its length instead of wrapping it (a defect, R53).
+  Withdrawn: "the gear write does not answer the slide" (it rested on p95; p50 fell 2.52 to 0.14 m and 3.02 to 0.86
+  m), and "1.7 s unposed after the copy came up" (B's own pause, 30155 to 30158). The weak-point add was not exercised:
+  the survey's swings hit no weak point (all 24 blows "weak point -1").
 - **Cause A** (R50): one AS-blackboard mirror does not answer all three: the Hinox slide is AS keys (but see above), the
   Talus arms are model material bits and actor-blackboard bools (HasRightArm, HasLeftArm are in no ASB), the shock
   arrows an equipment-user step. Four mechanisms: AS keys by a per-family list from the ASB census, written by one path
@@ -4016,13 +4023,18 @@ What changes in the work:
   (main+0x4e6a4c / main+0x2b244fc), let go otherwise. SKIP=m. **Repro (Bokoblin_Boss place):** with the hold and the
   owner drive off (SKIP=mu) owners held or jumped in 18 to 84 % of their clip steps and copies in 42 to 84 %, 13
   findings; with them on, owners 1 to 8 %, copies 0 to 2 % but two (11, 16 %, beside steady owners: the copy-side
-  class), 2 findings. Passes.
+  class), 2 findings. Passes; the hold did it, not the drive (the drive made 1 and 3 updates in all the owner-seconds,
+  the game's own updates 91 % of the calc entries).
 - **Cause D** (R52): the game has no single safe "restart the AI" call; its scheduler's own stop then start
   (main+0xafb858, main+0xa12ba4 on BSA+0x1a88) starts the verb's container afresh whatever the change flag says, and
   replaces R43's same-verb force (kept as the mid-interrupt fallback). R52 also corrects R43: the calc's write of
   BSA+0x24 clears only bit 3. Made at a take-over after a verb forced on the copy, with no interrupt under way.
-  **Repro (Lynel-handover, SKIP=j against on): inconclusive**: each run had one such take-over, and neither stood; the
-  one in-place stretch (B, 11.4 s, with it on) came 12.6 s after the last owner change, another case, not read. The
+  First made only after a verb forced on the copy (R43's discriminant): the Lynel-handover repro then stood 11.4 s
+  after an unforced take-over (B, 30711.4), its owner running its animation 61 times a second at 0.00 m/s with the
+  scheduler's record of the brain's own verb 12, status 17, the change flag clear [seen]: a record that runs and never
+  moves on, whatever its verb. **Now made at every take-over** (graph started, no interrupt under way). **Repro, two
+  Lynel-handover runs with it:** 22 take-overs, each "its scheduler stopped and started again", no in-place stretch
+  (against one stand in 10 take-overs without it): passes, on two runs only. The
   struck rule's margin (1.5 m, TOTK_COOP_EN_HAND_TIE_M): no tie offer in either run (every gap 1.8 m or more), but the
   churn stays (7 and 4 hand-overs to a nearer player inside 60 s: the Lynel pushes the Links apart); a longer hold
   after a take-over, not a margin, is what would end it [guess].
