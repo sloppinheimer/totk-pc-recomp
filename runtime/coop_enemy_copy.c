@@ -596,6 +596,7 @@ static __thread uint8_t tl_grace_verb;
 static __thread int tl_grace_narrow;     // the narrow form of the hold
 static __thread EnCell *tl_grace_cell;
 static __thread int tl_brain_mine;       // inside this file's own call of the verb request
+static __thread int tl_brain_same;       // brain_hold asks the verb with force even when the brain already holds it (a take-over)
 uint64_t coop_player_standin(int net_id);   // coop_players.c
 static uint64_t brain_bsa(uint64_t actor) { return coop_rd_ptr(en_comps(actor) + 0x158); }
 static uint64_t brain_slot(uint64_t actor, int k) {
@@ -663,7 +664,7 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
         } else filled = -2;
     }
     coop_rd(bsa + 0x58, &v, 4);
-    if (m->grace_verb && v != m->grace_verb) {
+    if (m->grace_verb && (v != m->grace_verb || tl_brain_same)) {
         uint32_t zero = 0;
         tl_brain_mine = 1;
         coop_guest_call(c, MOD_MAIN_BASE + FN_BRAIN_VERB, bsa, m->grace_verb, 1, 0);
@@ -1695,7 +1696,10 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_COPY) clip_drive(c, actor, m), lift_let_go(c, actor, m);   // (clip_drive first: it reads the calc's own x1)
-    else m->clip_have = 0, m->clip_c_since = 0, m->lift_let = 0, m->lift_st = -1, m->lift_end = 0, m->dp_seen = 0, m->dp_have = 0, m->dp_mark = atomic_load_explicit(&m->seq, memory_order_relaxed);   // (a copy again later starts its counts afresh, the record line's among them)
+    else {   // (an enemy this game runs: its calc entries are counted for its record line, as a copy's are in clip_drive)
+        if (st == EM_OWNED) atomic_fetch_add_explicit(&m->clip_calls, 1, memory_order_relaxed);
+        m->clip_have = 0, m->clip_c_since = 0, m->lift_let = 0, m->lift_st = -1, m->lift_end = 0, m->dp_seen = 0, m->dp_have = 0, m->dp_mark = atomic_load_explicit(&m->seq, memory_order_relaxed);   // (a copy again later starts its counts afresh, the record line's among them)
+    }
     int off = is_off(st) && !noswitch() && atomic_load_explicit(&en_active, memory_order_relaxed);
     if (!atomic_load_explicit(&m->warm, memory_order_relaxed)) {
         // A new actor thinks until its interrupt graph has started (its instance has a queue count or a bit word), at
@@ -1783,7 +1787,32 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
             mv_write(c, actor, m, "the enemy taken over");
+            // The verb is asked with force even when the brain already holds it (the tester's Lynel play on 0c71f55f;
+            // research enemy/gaps/R43-lynel-takeover-stall.md). A verb asked of a copy reaches its brain (BSA+0x58)
+            // while this game's scheduler is turned away, and the scheduler's action-sequence tick (main+0x46edd4)
+            // changes its running record only on the brain's change flag (BSA+0x24 bit 2) or once that record stops
+            // reporting "running" [read, R43 2]. At the take-over the brain held its owner's verb already, so nothing
+            // was asked and no flag was set: the record of the verb the copy's game last ran itself stayed in charge,
+            // and the Lynel stood for 8 to 25 s with Move_Normal running and no new clip; in all 12 of the play's
+            // take-overs, each that stood came after a verb forced on that game's copy since its scheduler last ran a
+            // record of its own, and each without one went on at once [seen, R43 3]. Asked with force, the same verb
+            // sets the flag (main+0xad9844; research R10 1c [read there, not again]), so this game's first tick as the
+            // owner starts the owner's verb's sequences afresh, as its own game would at a verb change.
+            // [likely: who clears bit 2 on a copy is not read, R43 2; the line below gives BSA+0x24 before and after
+            // the call and the scheduler's running record, which settle it.] TOTK_COOP_EN_TEST_SKIP=j: not asked again.
+            uint64_t bsa = brain_bsa(actor), sched = bsa ? bsa + 0x1a88 : 0, rec = sched ? coop_rd_ptr(sched + 0xb80) : 0;
+            uint32_t f24a = 0, f24b = 0, vb = 0;
+            uint8_t st6a8 = 0, rv = 0, rs = 0;
+            if (bsa) coop_rd(bsa + 0x24, &f24a, 4), coop_rd(bsa + 0x58, &vb, 4), coop_rd(bsa + 0x26a8, &st6a8, 1), coop_rd(sched + 0xc26, &rs, 1);
+            if (rec) coop_rd(rec + 0x11a, &rv, 1);
+            tl_brain_same = !en_test_skip('j');
             brain_hold(c, actor, m, "taken over");
+            tl_brain_same = 0;
+            if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
+            static _Atomic int said_t;
+            if (atomic_fetch_add(&said_t, 1) < 60)
+                rt_log("coop: en: brain: %llx taken over: verb %u (its owner's %u), BSA+0x24 %08x -> %08x, +0x26a8 %u; the scheduler's running record %llx of verb %u, its status %u",
+                       (unsigned long long)actor, vb, m->show_verb, f24a, f24b, st6a8, (unsigned long long)rec, rv, rs);
             tl_grace_bsa = brain_bsa(actor), tl_grace_actor = actor, tl_grace_verb = m->grace_verb;
         }
         {   // It is drawn again, with what it holds: the game that takes an enemy over when its owner left or paused may get
@@ -1848,6 +1877,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
+        { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
         coop_mount_precalc(c, actor, m);
         for (int k = 0; k < EN_EQ_N; k++) {
@@ -2350,6 +2380,10 @@ void en_copy_phase0(Cpu *c) {
                 uint8_t mv = mv_of(e->actor, e->name);   // (a Horriblin's way of moving: mv_of)
                 if (mv != s->mv) e->send_burst = 3;
                 s->mv = mv;
+                // (its head-shot mask: which of its weak points its AI turned off, coop_enemy_hit.c en_hsm_copy)
+                uint64_t life = coop_rd_ptr(en_comps(e->actor) + 0x2f8);
+                uint8_t hsm = 0;
+                if (life && coop_rd(life + 0x114a, &hsm, 1)) { if (hsm != s->hsm || !s->hsm_on) e->send_burst = 3; s->hsm = hsm, s->hsm_on = 1; }
                 uint8_t mm = mem_read(e->actor);
                 if (mm != s->mem) { e->send_burst = 3; if (s->mem) rt_log("coop: en: memory: %s %016llx (run here) %02x -> %02x (bit 0 IsMagicWeather, 1 IsShootMagicObj)", e->name, (unsigned long long)e->id.a, s->mem, mm); }
                 s->mem = mm;
@@ -2376,6 +2410,32 @@ void en_copy_phase0(Cpu *c) {
             uint32_t let = atomic_exchange(&m->passed, 0);
             n_owned++, passed_sum += let;
             gmc_log(e->actor, "run here");
+            if (rec && coop_debug()) {
+                // The owner's animation once a second, as the copy's line below gives it (the tester's Lynel play on
+                // 0c71f55f: an owner after a take-over stood with its clip clock running on, which no line of an owner
+                // showed). check.py reads "AS_update runs 0" of an enemy near a Link as a FAIL, in either role.
+                uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0, body = main_body(a);
+                uint64_t gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));
+                uint32_t a3fc = 0, g124 = 0, calls = atomic_exchange(&m->clip_calls, 0);
+                uint8_t ac9c = 0, gfl = 0, verb = 0, tgt = 0;
+                float ac98 = -1, v = sqrtf(s->s.vel[0] * s->s.vel[0] + s->s.vel[2] * s->s.vel[2]);
+                int have = g && coop_rd(g + 0xd8, &d8, 8);
+                if (g) coop_rd(g + 0x124, &g124, 4);
+                if (ac) coop_rd(ac + 0x98, &ac98, 4), coop_rd(ac + 0x9c, &ac9c, 1);
+                if (gl) coop_rd(gl + 0x48, &gfl, 1);
+                coop_rd(a + 0x3fc, &a3fc, 4);
+                brain_read(a, &verb, &tgt);
+                // (and the brain's change flags and its scheduler's running record: research R43's repro line)
+                uint64_t bsa = brain_bsa(a), rec = bsa ? coop_rd_ptr(bsa + 0x1a88 + 0xb80) : 0;
+                uint32_t f24 = 0;
+                uint8_t rv = 0, rs = 0;
+                if (bsa) coop_rd(bsa + 0x24, &f24, 4), coop_rd(bsa + 0x1a88 + 0xc26, &rs, 1);
+                if (rec) coop_rd(rec + 0x11a, &rv, 1);
+                if (have && m->own_have)
+                    rt_log("coop: en: clip: %016llx %llx (run here): AS_update runs %llu (of %u calc entries) in the last second; G+0x124 %08x, actor+0x3fc %08x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x; body type %d, level speed %.2f m/s; brain verb %u, BSA+0x24 %08x, its scheduler's record of verb %u, status %u",
+                           (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->own_d8), calls, g124, a3fc, ac98, ac9c, gfl, body ? body_type(body) : -1, v, verb, f24, rv, rs);
+                m->own_d8 = d8, m->own_have = (uint8_t)have;
+            }
             if (e->life == EN_LIVE) { uint32_t rf = atomic_load(&m->run_frame); n_think++; if (rf && (!newest_run || (int32_t)(rf - newest_run) > 0)) newest_run = rf; }
             // (ten samples a second; every frame while it moves faster than 4 m/s, so the report can place a fast enemy)
             if (coop_debug() && (now - e->log_ns >= SEC / 10 || s->s.vel[0] * s->s.vel[0] + s->s.vel[1] * s->s.vel[1] + s->s.vel[2] * s->s.vel[2] > 16.f)) {
@@ -2489,7 +2549,7 @@ void en_copy_phase0(Cpu *c) {
         // The owner's enemy began a flinch (a partial ragdoll, by its own player's blow or anything else): the copy's is
         // asked of its own ragdoll component, unless this game's player just struck it and it flinched here already.
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];
@@ -2624,6 +2684,7 @@ void en_copy_phase0(Cpu *c) {
                    (unsigned long long)e->id.a, e->name, (double)delay[id] / 1e6, e->st_used, e->st_gap_ms, e->st_pass_ms, e->st_stood, e->st_paced, e->st_pace ? (e->st_pace - 1) / 254.0 : 1.0, e->st_held, atomic_exchange(&m->n_play, 0), atomic_exchange(&m->n_hard, 0),
                    atomic_exchange(&m->n_soft, 0), atomic_exchange(&m->n_off, 0));
             e->st_used = e->st_held = e->st_stood = e->st_paced = 0, e->st_gap_ms = e->st_pass_ms = 0;
+            m->own_have = 0;   // (the owner's line counts afresh when this game runs it again)
             if (coop_debug()) {   // (record, research R32 5.4: which gate held a copy's AS_update this second)
                 uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;
                 uint64_t c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, lod = comps ? coop_rd_ptr(comps + 0xb0) : 0, gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));

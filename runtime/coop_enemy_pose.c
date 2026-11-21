@@ -7,7 +7,11 @@
 // game sends the skeleton's local records as they stand after the enemy's model phase, every other frame, latest
 // only; the copy's game writes the two newest, blended, over its own skeleton right after the actor's model phase
 // (main+0x245030) and pushes the model, as the stand-ins' poses are put. A copy with no pose newer than 0.3 s shows
-// its own animation again.
+// its own animation again. A pose goes in parts of POSE_PART bytes (89 bones each), one latest-only message a part,
+// and the copy takes it once every part of the same pose has come: one message of 1100 bytes, the transport's
+// datagram, held 89 bones, and a Lynel's or a Hinox's skeleton has more, so their poses were never sent and the other
+// game showed a dead Hinox kneeling in its Die clip while its owner's lay in its ragdoll (the tester's Hinox play on
+// 0c71f55f; no "en: pose:" line in either game, while a Lizalfos's in the same build were sent and put).
 //
 // The records are read after the owner's own model phase (the phase reads the ragdoll's bodies back into the pose,
 // main+0x2752c8, and turns the pose into the records, main+0x289620), with the actor's place and turn of the same
@@ -51,6 +55,9 @@ static void pose_say(const char *who, uint64_t actor, uint32_t seq, EnCell *m) {
     rt_log("coop: en: pose: test: %s pose %u: bone 5 at %.3f %.3f %.3f, bone 20 at %.3f %.3f %.3f, bone 40 at %.3f %.3f %.3f", who, seq, b[0][0], b[0][1], b[0][2], b[1][0], b[1][1], b[1][2], b[2][0], b[2][1], b[2][2]);
 }
 static _Atomic uint32_t put_seq[4096];   // per cell: the number of the pose last put on the copy (0 none)
+#define POSE_PART 1100   // bytes of a pose in one message
+#define POSE_PARTS 4     // parts at most: PUP_BONES bones
+#define POSE_MAX (POSE_PART * POSE_PARTS)
 
 // ---- The skeleton and the small math the bones need (the same as coop_world.c's, which the stand-ins' poses use) -------
 #define POSE_BONE 12
@@ -153,8 +160,8 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(a);
     uint16_t have = 0, na = 0, nb = 0;
     memcpy(&na, pa, 2), memcpy(&nb, pb, 2);
-    // (a pose holds at most (1100 - 30) / 12 = 89 bones: a count above it, from another game, read past the buffers)
-    if (!recs || !coop_rd(sk + 0x48, &have, 2) || have != na || na != nb || na > (1100 - POSE_ROOT) / POSE_BONE) return 0;
+    // (a pose holds at most (POSE_MAX - 30) / 12 bones: a count above it, from another game, read past the buffers)
+    if (!recs || !coop_rd(sk + 0x48, &have, 2) || have != na || na != nb || na > (POSE_MAX - POSE_ROOT) / POSE_BONE) return 0;
     for (int b = 0; b < na; b++) {
         float qa[4], qb[4], q[4], ta[3], tb[3], R[9];
         bone_unpack(pa + POSE_ROOT + b * POSE_BONE, qa, ta), bone_unpack(pb + POSE_ROOT + b * POSE_BONE, qb, tb);
@@ -228,16 +235,21 @@ static int coop_enemy_bone_world(uint64_t a, int bone, float out[3]) {
     return 1;
 }
 
-#define POSE_MAX 1100
-_Static_assert(POSE_MAX == 1100, "coop_enemy_bones_put bounds the bone count by 1100 bytes");
+_Static_assert(POSE_ROOT + PUP_BONES * POSE_BONE <= POSE_MAX, "a pose of PUP_BONES bones fits its parts");
 #define POSE_SLOTS 8
 #define POSE_KEY 0x706f7365ull
-typedef struct { uint64_t key; Enid id; uint32_t seq; uint16_t len, pad; uint8_t d[POSE_MAX]; } MPose;
-_Static_assert(sizeof(MPose) <= COOP_CTR_PAYLOAD, "a pose fits one transport payload");
+// One part: the pose's whole length (len), this part's place in it (off) and length (plen); the latest-only key of
+// part k is the pose's key with k in its top byte, so the parts do not take each other's place.
+typedef struct { uint64_t key; Enid id; uint32_t seq; uint16_t len, off, plen; uint8_t part, nparts; uint8_t d[POSE_PART]; } MPose;
+_Static_assert(sizeof(MPose) <= COOP_CTR_PAYLOAD, "a pose's part fits one transport payload");
+static uint64_t part_key(Enid id, int k) { return (en_state_key(id) ^ POSE_KEY) ^ ((uint64_t)k << 56); }
 typedef struct {
     int cell;                       // -1 free
     uint32_t frame;                 // last use
-    MPose out;                      // the owner's side: the pose to send
+    Enid out_id;                    // the owner's side: the pose to send
+    uint32_t out_seq;
+    uint16_t out_len;
+    uint8_t out[POSE_MAX];
     int out_new;
     uint8_t in[2][POSE_MAX];        // the copy's side: the two newest poses and when each came
     uint64_t in_ns[2];
@@ -282,9 +294,16 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
     plat_mutex_lock(&pose_lk);
     PoseSlot *s = slot_of((int)(m - en_map), 1);
     if (s) {
-        int len = coop_enemy_bones_pack(actor, s->out.d, sizeof s->out.d);
-        if (len) s->out.key = en_state_key(en_tab[ei].id) ^ POSE_KEY, s->out.id = en_tab[ei].id, s->out.seq++, s->out.len = (uint16_t)len, s->out_new = 1;
-        if (len) pose_say("sent", actor, s->out.seq, m);
+        int len = coop_enemy_bones_pack(actor, s->out, sizeof s->out);
+        if (len) s->out_id = en_tab[ei].id, s->out_seq++, s->out_len = (uint16_t)len, s->out_new = 1;
+        if (len) pose_say("sent", actor, s->out_seq, m);
+        else {
+            static _Atomic int said;
+            uint64_t sk = enemy_skeleton(actor);
+            uint16_t n = 0;
+            if (sk) coop_rd(sk + 0x48, &n, 2);
+            if (atomic_fetch_add(&said, 1) < 10) rt_log("coop: en: pose: %s's skeleton of %u bones is not sent (at most %d bones a pose)", en_tab[ei].name, (unsigned)n, PUP_BONES);
+        }
     }
     plat_mutex_unlock(&pose_lk);
 }
@@ -296,8 +315,18 @@ void en_pose_phase0(void) {
     plat_mutex_lock(&pose_lk);
     for (int i = 0; pose_init && i < POSE_SLOTS; i++)
         if (slots[i].cell >= 0 && slots[i].out_new) {
-            slots[i].out_new = 0;
-            coop_ctr_send(0, ENM_POSE, 0, &slots[i].out, (int)offsetof(MPose, d) + slots[i].out.len);
+            PoseSlot *s = &slots[i];
+            static MPose out;
+            s->out_new = 0;
+            int np = (s->out_len + POSE_PART - 1) / POSE_PART;
+            for (int k = 0; k < np; k++) {
+                int off = k * POSE_PART, pl = s->out_len - off < POSE_PART ? s->out_len - off : POSE_PART;
+                memset(&out, 0, offsetof(MPose, d));
+                out.key = part_key(s->out_id, k), out.id = s->out_id, out.seq = s->out_seq, out.len = s->out_len;
+                out.off = (uint16_t)off, out.plen = (uint16_t)pl, out.part = (uint8_t)k, out.nparts = (uint8_t)np;
+                memcpy(out.d, s->out + off, (size_t)pl);
+                coop_ctr_send(0, ENM_POSE, 0, &out, (int)offsetof(MPose, d) + pl);
+            }
             atomic_fetch_add(&n_sent, 1);
         }
     for (int i = 0; i < EN_N; i++) {
@@ -307,21 +336,37 @@ void en_pose_phase0(void) {
         if (!rag) continue;
         int id = en_peer_id(e->owner);
         static MPose in;
+        static uint8_t whole[POSE_MAX];
         uint64_t age = 0;
-        int len = id ? coop_ctr_latest(id, ENM_POSE, en_state_key(e->id) ^ POSE_KEY, &in, sizeof in, &age) : 0;
-        if (len < (int)offsetof(MPose, d) + 30 || !enid_eq(in.id, e->id) || in.len > POSE_MAX || len != (int)offsetof(MPose, d) + in.len || age > 300000000ull) continue;
-        {   // the bones it says it holds are in it, and its root is a place and a turn (another game's packet: checked)
+        if (!id) continue;
+        // (every part of one pose: part 0 says how many there are and the length; each other part of the same pose's
+        // number, at its place, recent; another game's packet: checked)
+        int len = coop_ctr_latest(id, ENM_POSE, part_key(e->id, 0), &in, sizeof in, &age), np = 0, plen0 = 0;
+        if (len < (int)offsetof(MPose, d) + 30 || !enid_eq(in.id, e->id) || age > 300000000ull) continue;
+        uint32_t seq = in.seq;
+        uint16_t total = in.len;
+        np = in.nparts, plen0 = in.plen;
+        if (!np || np > POSE_PARTS || total > POSE_MAX || total < POSE_ROOT || in.off || plen0 != len - (int)offsetof(MPose, d) || (np == 1 ? plen0 != total : plen0 != POSE_PART)) continue;
+        memcpy(whole, in.d, (size_t)plen0);
+        int got = 1;
+        for (int k = 1; k < np && got; k++) {
+            int l = coop_ctr_latest(id, ENM_POSE, part_key(e->id, k), &in, sizeof in, &age), want = total - k * POSE_PART < POSE_PART ? total - k * POSE_PART : POSE_PART;
+            got = l == (int)offsetof(MPose, d) + want && enid_eq(in.id, e->id) && in.seq == seq && in.part == k && in.off == k * POSE_PART && in.plen == want && in.len == total && age <= 300000000ull;
+            if (got) memcpy(whole + k * POSE_PART, in.d, (size_t)want);
+        }
+        if (!got) continue;
+        {   // the bones it says it holds are in it, and its root is a place and a turn
             uint16_t nbones = 0;
             float root[7];
-            memcpy(&nbones, in.d, 2), memcpy(root, in.d + 2, sizeof root);
-            int ok = in.len >= POSE_ROOT + nbones * POSE_BONE;
+            memcpy(&nbones, whole, 2), memcpy(root, whole + 2, sizeof root);
+            int ok = total >= POSE_ROOT + nbones * POSE_BONE;
             for (int k = 0; k < 7; k++) ok &= isfinite(root[k]) && fabsf(root[k]) < 1e5f;
             if (!ok) continue;
         }
         PoseSlot *s = slot_of(e->cell, 1);
-        if (!s || (s->in_n && s->in_seq == in.seq)) continue;
+        if (!s || (s->in_n && s->in_seq == seq)) continue;
         if (s->in_n) memcpy(s->in[0], s->in[1], POSE_MAX), s->in_ns[0] = s->in_ns[1];
-        memcpy(s->in[1], in.d, in.len), s->in_ns[1] = now, s->in_seq = in.seq;
+        memcpy(s->in[1], whole, total), s->in_ns[1] = now, s->in_seq = seq;
         if (!s->in_n) memcpy(s->in[0], s->in[1], POSE_MAX), s->in_ns[0] = now;
         s->in_n++;
         atomic_fetch_add(&n_taken, 1);

@@ -3653,6 +3653,123 @@ copied].**
   and at the end the rider goes back to 0. Whether the Player enters its ride state after a claim it did not make
   itself is not read, so a claim that answers 1 with the Link not riding is the run's first question.
 
+### The tester's Lynel and Hinox plays (2026-11-20, on 0c71f55f)
+
+**A big enemy's ragdoll was never shown on its copy** [read: coop_enemy_pose.c, the play and session logs].
+- The tester's Hinox play: the owner (game 1) started the death ragdoll ("ragdoll state 0 -> 3", from main+0x187c108),
+  the other game's copy played Die and knelt there; no "en: pose:" line in either game, nor in the Lynel play, whose
+  owners flinched (state 2) 27 times in A and 11 in B.
+- Nothing cut the pose path off: every kept session of 2026-11-18 that logged poses ran ragdolls of Bokoblins only, and
+  a Lizalfos's poses were sent and put on the play build itself (build\sessions\20261120-183159: 185 sent, 325 put).
+  A pose went as one message of at most 1100 bytes, the transport's datagram (COOP_CTR_MAX 1200): 30 bytes of root and
+  12 a bone, 89 bones. coop_enemy_bones_pack answered 0 for a larger skeleton and nothing was sent or logged. That
+  the Lynel's and the Hinox's skeletons have more than 89 bones is inferred from that [guess: the counts are not read;
+  the new line below names them].
+- **Fixed:** a pose goes in up to four parts of 1100 bytes, one latest-only message each (the part's number in the
+  key's top byte), each with the pose's number, its whole length and its place in it; the copy's game takes a pose once
+  every part of the same pose number has come within 0.3 s, and checks each against the others. 330 bones fit (the
+  stand-ins' PUP_BONES). A skeleton the pack still refuses is logged ("coop: en: pose: X's skeleton of N bones is not
+  sent"). A runtime rebuild of both exes, no hook-list change; syntax-checked, not built or run. A run shows "en: pose:
+  N ragdoll poses sent ... put" lines in a Hinox or Lynel fight and the copy lying as its owner lies.
+- **check.py** (poses_judged): a game that ran an enemy in a ragdoll state (its seconds' line "rag" above 0, role "o")
+  and sent no pose is a FAIL, and so is the other game when it listed that enemy as its copy then and put none. The
+  per-second compare reads the copy's own ragdoll state, which a copy never enters, so the dead path passed. Judged
+  again, both Hinox plays and the Lynel play FAIL on it; the kept survey records keep their verdicts (their big
+  families had no ragdoll, their Bokoblins sent and put).
+
+**check.py judges owners too** [read: the Lynel play's records; judged again on 51 kept survey records].
+- *Running in place* (running_in_place): an enemy the game runs, standing (under 0.1 m/s over a quarter second) with a
+  moving command (Move, Run, Walk, Dash, Rush) whose clock runs on at a quarter of the clip rate or more, over 1 s, is a
+  FAIL; not counted when a ragdoll or death reads in half its seconds or more, or when the stretch outside that game's
+  stands is 1 s or less. The compare sets a copy against its owner, so both standing so passed; stuck_clips is the
+  reverse. It fails the Lynel play three times (A, 0.1 to 0.3 s after taking it over, Move_Normal running at 20 to 30
+  units a second for 8.6, 15.3 and 25.3 s). Judged again, it also finds the stall in kept survey records that passed:
+  the third survey's Lynel (B, 6.9 and 13.6 s, 10 s after a take-over), its Treant (9.7 s, 0.3 s after one), the sixth's
+  Zombie_Junior (46.8 s, 11 s after one) and the eighth's Bokoblin place (a Junior 2.0 s, a Moriblin 12.7 s) [seen;
+  each not read further: they are the take-over stall's test cases].
+- *No animation update* (clip_idle): an "en: clip:" second with "AS_update runs 0" for an enemy within 40 m of a Link
+  listed by its game, whose calc was entered 30 times or more that second, outside that game's stands (its audit's
+  menu seconds, or between "this Link is paused" and "runs") is a FAIL. The game that runs an enemy now logs the line
+  too, "(run here)", with its calc entries, body type, level speed and brain verb (coop_enemy_copy.c, the owner's part
+  of the copy pass). In the Lynel play every 0-run second was a copy in its own game's pause, so none counts; the
+  owner's lines were not logged then.
+- *Owner churn* (owner_changes): the changes a hand-over to one nearer player made (its old owner's "offered to player
+  N" in the 3 s before) are counted per enemy; more than 3 inside any 60 s is a FAIL, and all changes are listed by
+  family. The pauses the survey scripts hand enemies over by design and are not counted. The Lynel play: 14 changes, 7
+  by distance, 4 inside a minute: FAIL. Judged again, the 13th and 14th surveys' Bokoblin and Moriblin places, the 8th's
+  Lizalfos and Bokoblin places and the 13th's Zombie place fail it too: the churn follow-up (above, "the distance
+  hand-over churns") is now a FAIL wherever it happens.
+
+**The survey runs each family with the hand-over on** [read: survey.ps1]. A family whose "env" turns the distance
+hand-over off (the Lynel, the Zonau_Robot constructs) gets a second run with that setting left out, as the tester
+plays: "<family>-handover", after the family, its records in build\survey\<family>-handover; `-Families
+Lynel-handover` runs it alone. Parse-checked; `-Plan` lists both. Not run.
+
+**The Lynel stood after a take-over ("on one screen it slides around, on the other it runs in place")** [read:
+research enemy/gaps/R43-lynel-takeover-stall.md, the play's records].
+- Seen: game A's take-overs of epochs 4, 6, 8 and 10 left the Lynel standing as A ran it, the same place and turn for 8
+  to 25 s while its slot-0 clock ran on at 30 units a second (AttackOneHandSwordClose_A past 500, Move_Normal 38 to
+  579), no new clip played, its brain verb held (21 ToArms, 12 LandBattle), its graph runners entered; B, the copy's
+  game, showed it so, and check.py passed both. A's take-overs of epochs 12 and 14 and B's of 5, 11, 13 and 15 played
+  new clips at once; B's of epoch 3 stood 2.5 s.
+- Not the animation update: the calc's gates read exactly (main+0x41c9cc..0x41ca34, main+0x42302c): gate A needs bit 1
+  of [[main+0x3989e40]]+0x48, which read 01 throughout, so it was open; AC+0x9c read 01 (no main+0x348680 path); every
+  "AS_update runs 0" second of a copy fell in that game's own pause. The owner's clip ran because the owner updated it.
+  The earlier note that a latched G+0x124 bit 12 stopped it is withdrawn [disproved by the global byte].
+- The cause [likely, R43]: a verb asked of a copy (brain_hold, the owner's verb with force) reaches its brain
+  (BSA+0x58) while this game's scheduler (main+0x44ff30) is turned away; the action-sequence tick (main+0x46edd4)
+  changes its running record only on the brain's change flag (BSA+0x24 bit 2) or once the record stops reporting
+  "running" [read]. At the take-over the brain already held its owner's verb, so brain_hold asked nothing and no flag
+  was set, and the record of the verb that game last ran itself stayed in charge. In all twelve take-overs of the play,
+  each that stood came after a verb forced on that game's copy since its scheduler last ran a record of its own, and
+  each without one went on at once; epoch 10's stand ended when an arrow's stun changed the verb [seen, R43 3]. Who
+  clears bit 2 on a copy is not read.
+- **Fixed** (coop_enemy_copy.c, the take-over in en_copy_precalc): the owner's verb is asked with force there even when
+  the brain already holds it (main+0xad9844), which sets the change flag (research R10 1c), so the new owner's first
+  tick starts that verb's sequences afresh. Only for a graph that started (brain_hold's check). Logged: "brain: X taken
+  over: verb V (its owner's V), BSA+0x24 a -> b, +0x26a8 s; the scheduler's running record R of verb v, its status
+  r"; the owner's per-second "en: clip: ... (run here)" line gives BSA+0x24 and the record's verb and status too.
+  TOTK_COOP_EN_TEST_SKIP=j: not asked again. A runtime rebuild of both exes, no hook-list change; syntax-checked, not
+  built or run. The test: the survey's Lynel-handover run (a pause hands it over and the distance hand-over gives it
+  back), and the stretches the check above found in the kept records: check.py's "in place" list empty, and the
+  take-over line's BSA+0x24 with bit 2 set after the call (bit 2 clear before it and the record's verb another than
+  the brain's is the case R43 names).
+- Also read [R43 4]: main+0x1bdd934 is inside main+0x1bdd810, the plain game's partial-ragdoll start, called by the
+  ragdoll update for a flinch asked or by the automatic hit reaction (main+0x490218): a Lynel gets it from a local
+  Link's blow too. Seen in B's log at 7392: its own Link's arrow, then "ragdoll state 0 -> 2" on the Lynel it ran. The
+  whole blows' flinches are the game's own.
+
+**Eye shots from the copy's game hit the owner's Hinox off its eye** [read: research enemy/gaps/R44-weak-point-keying.md;
+seen: the Hinox play's second records].
+- Seen: game B's arrows at the eye of the Hinox A ran: B's own damage step took 28 (120 in the stun), A added each blow
+  and took 14 (60) in seven of nine; blow 9 took 120 in both, so the added entry can carry a weak point.
+- Read (R44 1, 2): a blow's weak point is the struck enemy's own geometric test, main+0x1cd0514(Life+0x190,
+  [Life+0x1940], q, &i), on a query made from the entry's place +0x40 and direction +0x4c only (not its body, shapes or
+  colliders): for each head-shot entry i not masked by Life+0x114a, the place within the check radius of the bone's
+  check centre and the ray along the direction within the hit radius of its hit centre, from the bone's current matrix
+  (main+0x1ccfc90). The add moved the place by the actor's root alone; the eye's place comes from the skeleton. And
+  Life+0x114a is set whole by the AI node OneShotDamageCalculatorSetDisableCalcHeadShot (0xff: the Hinox's guard arm over
+  its eye, its stun); a copy runs no AI, so its mask stayed 0 and its own verdict said yes where its owner's said no.
+  Which of the two each "no" was is not in the records.
+- **Fixed** (coop_enemy_hit.c, "Weak points"): the copy's game asks the game's own test of each blow it keeps for the
+  owner, in its hit update after the contact filter (en_blow_verdict), and sends the weak point found with the hit's
+  place from that point's hit centre and its direction, in the copy's root frame (MBlow wp, wo, wd, wlen). The owner
+  puts the place at its own bone's hit centre plus that offset, its direction turned by its own root, asks the same
+  test, and, when that misses and its mask leaves the point on, puts the place on the hit centre (within by the test's
+  own rule). A point its mask turns off is left as its own "no". The owner states its mask (EnState.hsm) and the copy's
+  game writes it into its copy's Life+0x114a (en_hsm_copy), so the copy's verdict and its shown life follow the owner's
+  AI. The add's line ends "; on the copy's weak point i (mask m, x m from its check centre, y from its hit centre; this
+  game's test finds j)", or says the point is masked; the striker's "sent whole" line gives the point found there.
+- **The stand-in's velocity at the add** (R44 6): actor+0x320 read (0, -200, 0) at every arrow blow, the stand-in's body
+  velocity after the physics step (the game's body copy main+0x257310), and the damage step takes the attacker's +0x320
+  into rule 0's knock-back (main+0x1cd03f0, the attacker counted 6.7 m above itself) and the flinch angle. It is now
+  written at the add from the stand-in's player's stated velocity (coop_players.c coop_player_standin_vel). [guess:
+  nothing rewrites it before the enemy's damage step]
+- A runtime rebuild of both exes, no hook-list change; the enemy state and the blow message grow (both games the same
+  build); syntax-checked, not built or run. [guess: that the test's calls have no side effects beyond the query and the
+  index; R44 did not open main+0x1cd0b14.] The test: the tester's shots at the eye of a Hinox the other game runs: both
+  games take the same life for each arrow, the add's line finding the point, a guarded eye saying "masked" in both.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
