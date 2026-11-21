@@ -3570,6 +3570,40 @@ and when the climb handed it over both games' lines went "wet -> normal" within 
 copy needs its owner's wetness written, and what writes an element's wetness each step (the rain factor of the cells'
 step) is not read, so writing it could fight the game's own rain on the copy every frame. With the weather pinned the
 two games' rain agrees, which leaves the wetness of things the rain does not reach (water, a pot thrown).
+**But the pin's rain is wrong (the lead's fort play on 19480123, which has the pin, build\overnight\fort-play-1):** the
+guest's fade was the host's to the third decimal every second, 0>3 from 0.011 to 1.000, while its rain jumped to 1.72
+at fade 0.686 and 2.0 some 8 s later, the host's rising from 0.05 to 0.9 over 30 s [seen: both logs' probe lines];
+`weather-state` failed it (rain 1.67 against 0.05). [guess: the setter's bit 33, "instant", sent each second, sets the
+rain at its end.] Read since (research enemy/moves parts-and-rain.md section 3): the rain's ramp, main+0x231420, takes
+its instant flag from bit 33 in the forced branch, and the pinned branch applies from, type and fade without it.
+**Fixed, not built or run:** only the first pin goes through the setter; each later one writes the request's three
+pinned fields without bit 33, so the rain ramps at its own rate from fade 0.65 on as the host's. Not read: the other
+writers of the instant flag (args byte 0, the climate word's bit 0x400, args+1).
+
+**An enemy's parts go with their enemy (the tester's Talus and Stalkoblin plays, 2026-11-20; the survey builder).**
+Read (research enemy/moves Talus-arms.md): a Talus's four arms are its own Shooter's actors, made once and slept and
+woken for each throw; the game makes no replacement arms. The "new arms" of the Talus play were the spawn sync's: an
+arm keyed where its game first saw it run was keyed again after its sleep under a new key, the other game made a new
+arm by name for that key, and the enemy sync's re-make made another ("lives on in player 2's game ... made again
+here"), so each game showed its own four and the other's four, the copies of game 1's at the Talus's spawn spot. And
+each arm, its weak point and a Stal head were handed over by distance by themselves: a Stalkoblin's head was run by
+game 1 while game 2 ran its body as the body lifted the head back on. **Fixed, not built or run:** a Talus arm's key is
+its Talus's identity and its name (`coop_spawn_sync.c part_key`), the same in every game, so each game's own arm is
+the one keyed, a SPAWN or a re-make of it finds this game's own (asleep or not), and none is made by name while a
+Talus of this game is within 40 m; and a part (a Talus's arm or weak point, a Stal head: `coop_enemy.c en_part_of`,
+its enemy found by name and place) is never offered by itself, and the game that runs its enemy claims it.
+`TOTK_COOP_EN_PARTS=0` turns the second off. check.py fails `parts-count`, `parts-double`, `part-stuck` and
+`part-owner` (both plays' records fail them). **What the copy's own body shows (read since, parts-and-rain.md):** a
+Talus's arm on its body is its model's material (Mt_Rock_R/L and its _Seal form) and rigid bodies, set by an AI node a
+copy does not run; a Stal body's head is its material Mt_Head (with eye and horn materials), turned off at the
+separation and on again when the body carries the head back, which it connects into its BoneHead holder slot and puts
+to sleep, not deleted. **Fixed, not built or run:** the game that runs the enemy states which of those materials its
+model shows (EnState.mat, read from the model's visibility bits), and the copy's game sets its copy's the same by the
+model's own setter, main+0x284444c, before its clips (`TOTK_COOP_EN_PART_MATS=0` off); the record has "mat" and
+check.py fails `parts-shown` (a made-up record of the Talus play's bare and armed bodies fails it). Not done: the
+arm's rigid bodies (main+0xb58168 gets one, main+0x4ed2c4 adds, main+0x1cb230 removes; which Atk condition is which
+side is not read), the Stal head's eye and horn materials (their names not read), and the Stal body's model unit
+index (unit 0 is a guess: a name not found there is not stated).
 
 **Delegated (a sync states it):** `Player`, `Armor_`, `Accessory_`, the gear and fused materials of a Link (the
 stand-in's gear); `Enemy_` and what an enemy holds (the enemy sync); `Horse_` parts and horses (`coop_mount.c`);
@@ -4004,8 +4038,70 @@ not done. Marks as in the notes: [read], [seen], [guess].
 | D. A take-over is a set of restores found one at a time, and the distance hand-over makes many. | The Lynel stand (14 owner changes), arming after take-overs (four families), draws at take-over, the wet flag at a hand-over | en_copy_precalc's take-over block restores state item by item; R43 adds one more [read]. Offers fire at exact distance ties (2.0 m against 2.0 m) [seen]. No reading yet of whether the game has its own clean way to restart an enemy's AI. |
 | E. The reports compared what is sent, not what is drawn. | Every case above passed check.py and sync_audit.py | The checks compare roots, commands and clocks; a pose, a blend, a material, a part's owner and a held attachment were never compared [read: the checks]. |
 
-Not yet read, so not placed: the Molduga under the sand on one screen, its flicker, its sand wake, and the Link it
-threw (survey builder, reader out); whether the Ice Lizalfos's balls are drawn in both games (no pictures).
+**Cause B, by the relation (the survey builder, 2026-11-20).** The enemy children of the RomFS census (research
+enemy/gaps/R3-data q1_child_actors.tsv), by family:
+
+| Family | Children (holder slot or Shooter reserve) | Covered |
+|---|---|---|
+| Golem (Talus, Fire, Ice) | Upper/Lower_Arm_L/R, Shooter reserves | relation key and owner; the arm on the body (materials); not its rigid bodies |
+| Bokoblin, Moriblin, Lizalfos Bone | the head, holder BoneHead | relation key and owner; the head on the body (Mt_Head); not its eye and horn |
+| Giant (Hinox, Stal Hinox) | Eye and Leg_Attention (holder); Bone_Arm_L, Chin, Rib (Shooter) | holder children by the relation; the Stal Hinox's thrown bones as before (they may come from the global pool) |
+| Drake (Gleeok) | Head_Attention (holder) | by the relation |
+| Keese swarm | Keese_AllDays, Keese_Cadaver (holder) | by the relation, its children made by its AI announced by their relation key |
+| Wizzrobe | Chuchu, Keese summons (holder) | by the relation (made by the owner's AI, announced by their relation key, made by name in the other game) |
+| Treant | the real Treant (holder Real) | by the relation |
+| CaveMaster, Zombie, LikeLike, Octarock, MiddleBoss, Dragon, dungeon bosses | bullets, tar, thorns, tornadoes (Shooter, some holder) | own-table reserves and holder children by the relation; global-pool shootables as before |
+| Assassin, Kohga, LikeLike, Mogurudo, Octarock, Sandworm | holder slots with no named child (riding, KeepActor, EatActor, Keep_Weapon, TimerBomb) | by the relation when an enemy fills them |
+
+**Fixed, not built or run when written:** `coop_enemy_rel.c` walks each enemy the sync knows, its ActorHolder slots
+([comps+0xc8], the tree from +0x28, each slot's key string and entries, the child's link at entry+0x28) and its
+Shooter's own reserve table ([comps+0x448], +0x20, 0x38-byte slots, 0xf8-byte records, the child's link at +0x20)
+[read: parts-and-rain.md round 3], and gives each child a key of its relation (its parent's identity, the slot's key or
+name hash, the index), the same in every game. The spawn sync keys the child by it (`coop_spawn_key_child`), announces
+it by it, takes this game's own child of that key for a SPAWN or a re-make, and sends no reserve child of the census's
+names before its relation is known; a child goes with its parent's owner (`coop_enemy.c en_part_of`, the relation first,
+name and place only for one never seen in a table). The spawn sync no longer gives a woken reserve actor a new key:
+its key is its relation's whatever it slept. `TOTK_COOP_EN_REL=0` turns the relation off. Not read: the Shooter's
+global-pool table ([S+0x30]), whether a child's dependency edge survives its sleep, an owner field of own-table
+shootables.
+
+**Cause A, the rain (the survey builder).** The guest's rain was its own derivation of the host's fade: the ramp
+main+0x231420 rewrites the forecast climate object's +0x2b8 every update and no setter of it exists [read: round 3].
+So the host sends its +0x2b8 itself and the guest writes it into its own each tick while pinned; its own ramp moves it
+one step at most between writes. Not read: where the wetting reads the rain in the frame.
+
+**The Molduga: cause A (the survey builder, 2026-11-20; research enemy/moves Molduga.md).** Its root, commands,
+clocks and drawn bits agree in both games' records [seen: the lead's molduga play]. What a copy does not run:
+- **Its depth under the sand** is a bone offset its AI writes: `Sandworm.utility.nocalcskip.root` runs SandOffsetUpdate,
+  easing the blackboard's CurrentSandOffset (from -8) toward TargetSandOffset, and ExecutePhysicsBoneMatrixControl moves
+  Skl_Root by it through a request in the bone modifier [[[[comps+0x50]+0x20]+0x158]+0x148] [read]. All three sites
+  that tick that unit go through main+0x50b404, the runner the mod turns away on a copy [read], so a copy has no
+  request and stands about 8 m higher, through the sand [inferred], and a former owner keeps its last [guess]; at each
+  of the five hand-overs the new owner resumed from its own stale offset [inferred], a candidate for the flicker.
+- **Its sand wake** is the native TerrainDeform component, which runs on a copy, from three blackboard values
+  (TerrainUpdateType, IsValidTerrainDeformBasePos, TerrainDeformBasePos) only the owner's utility node writes [read];
+  and its 50 m HeightField collision body, placed 15 m behind it each frame by ExecuteSandWormHeightField, stays where
+  a copy's game last put it [inferred].
+- **The Link it threw** was a hit, not a push: game 1 line 1796, attack id 409, power 60, knock-back type 1 level 4, the
+  copy's clip-armed Smash (ForceSuperSmash, impulse 5000) [seen; read]. On a copy its eight attack sensors follow bones
+  that stand up to 8 m higher, at the surface where the Link is [inferred], and the copy lacks the owner's no-hit holds
+  and its seven 80-tonne body parts' collision switch-off during the rush [inferred].
+The fix at the cause: the owner states those blackboard values, and the copy runs the two units that only apply them
+(the NoCalcSkip unit and the wake's and the HeightField's nodes), through the runner gate, for this family; asked of
+the reader (the AI blackboard's setters, how the gate tells a unit). Check: `drawn-pose` (check.py, from the record's
+"b0" and "bn") compares the body's offset from its model and three bones between the games; it needs a run to show
+that the record's "b0" reads the offset [guess: that the bone finals and the model's matrix share an origin].
+**Run (survey.ps1 -Families Sandworm, one pair alone, 2026-11-20):** the copy's unit ran (about a runner call a frame),
+its bone modifier held one request and its CurrentSandOffset was its owner's to the hundredth, yet `drawn-pose` failed:
+its bones 8 m above its owner's for the whole record ("b0" is bone 0's final in the model's space and agrees; the
+offset is below bone 0). Read since (Molduga.md round 3): the requests are applied only from the calc's full body
+(main+0x34aa60 -> main+0x450d8c -> main+0x295d83c), which a copy's reduced body never reaches. Applying them after the
+copy's model phase by main+0x295d83c and a push was tried: applied about once a frame, the bones still 8 m high in most
+seconds (once matching); why the write does not hold to the draw is not read, so that write is off by default
+(TOTK_COOP_EN_BONE_REQ=1). **Not fixed.** Next read: where the copy's reduced body or cheap animation step sets the
+skeleton after the model phase, or what keeps a copy out of the reduced body for this family.
+
+Not yet read, so not placed: whether the Ice Lizalfos's balls are drawn in both games (no pictures).
 
 What changes in the work:
 - **A finding goes to its cause.** A builder's fix names the cause row it answers and checks the row's other findings

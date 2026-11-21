@@ -514,6 +514,253 @@ static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: move type: %llx given its owner's HorablinMovingType %u (%s)", (unsigned long long)actor, (unsigned)(want & 0x7f), why);
 }
+// ---- What an enemy's model shows of its parts (the tester's Talus and Stalkoblin plays, 2026-11-20: a Talus bare of
+// its arms in one game and armed in the other; a Stalkoblin's head off in one game and on in the other). A Talus's arm
+// on its body is its own model's material, Mt_Rock_R or Mt_Rock_L, and its _Seal form, which the AI node
+// Golem.OneshotPhysicsSetArmVisibility turns at a throw and at RepairArm_R/L; a Stal body's head is its material Mt_Head,
+// which its separation turns off and its carry graph on again [read: research enemy/moves Talus-arms.md and
+// parts-and-rain.md]. A copy runs no AI node, so its body kept what its own game last set. So the game that runs the
+// enemy states which of its kind's part materials its model shows, read from the model's visibility bits, and the
+// copy's game sets its copy's the same with the model's own setter before the copy's clips are played: the model unit
+// U = [[[h+0x28]+index*8]], h from main+0xba8854 (the material node main+0x2545c10 loads it so; a first try with one
+// load less found no material in the survey's talus-throw run), a material's index by name main+0x2843cc8(U, &name)
+// (-1 none), its bit at [U+0xe8] (bit index&31 of word index>>5), and the unit's virtual +0x1c8(U, index, visible)
+// (main+0x284444c) sets it and rebuilds the shapes drawn, as the node calls it [read: their code]. Unit 0 for both [read for the Talus's node
+// (ModelAccessIndex 0); guess for the Stal body, whose BodyModelUnitAccessIndex default is not read: a name not found
+// there is not stated, and the copy is left as it is]. Not done here: the arm's rigid bodies and the Stal head's eye
+// and horn materials (their names not read), which the nodes turn too. TOTK_COOP_EN_PART_MATS=0 leaves it out.
+// (the _Seal forms the node also names are not found by those names in the Junior's or the Fort's unit 0: the
+// survey's talus-throw run, "part materials" lines; with them in the list nothing was stated)
+static const char *const mat_talus[4] = {"Mt_Rock_R", "Mt_Rock_L", 0, 0};
+static const char *const mat_stal[4] = {"Mt_Head", 0, 0, 0};
+static const char *const *mat_kind(const char *n) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_PART_MATS"); on = !(e && *e == '0'); }
+    if (!on) return NULL;
+    if (!strncmp(n, "Enemy_Golem", 11) && strncmp(n, "Enemy_Golem_Little", 18) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint")) return mat_talus;
+    if (strstr(n, "_Bone_") && !strstr(n, "_Head")) return mat_stal;
+    return NULL;
+}
+static int mat_look(Cpu *c, uint64_t actor, EnCell *m, const char *const *k) {   // this actor's material indices, once (1: any found)
+    uint64_t h = coop_guest_call(c, MOD_MAIN_BASE + 0xba8854, actor, 0, 0, 0), arr = h ? coop_rd_ptr(h + 0x28) : 0, u0 = arr ? coop_rd_ptr(arr) : 0, U = u0 ? coop_rd_ptr(u0) : 0;
+    if (m->mat_looked && m->mat_unit == U) return U != 0;
+    m->mat_looked = 1, m->mat_unit = U;
+    int any = 0;
+    for (int i = 0; i < 4; i++) {
+        m->mat_idx[i] = -1;
+        if (!U || !k[i] || !coop_rd_ptr(U + 0xd8)) continue;
+        static __thread const char *nm;
+        nm = k[i];
+        int32_t ix = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x2843cc8, U, (uint64_t)(uintptr_t)&nm, 0, 0);
+        if (ix >= 0 && ix < 4096) m->mat_idx[i] = (int16_t)ix, any = 1;
+    }
+    char an[48];
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 20)
+        rt_log("coop: en: part materials: %s %llx: unit %llx, %s %d, %s %d, %s %d, %s %d", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, (unsigned long long)U,
+               k[0], m->mat_idx[0], k[1] ? k[1] : "-", m->mat_idx[1], k[2] ? k[2] : "-", m->mat_idx[2], k[3] ? k[3] : "-", m->mat_idx[3]);
+    return any;
+}
+static int mat_bit(uint64_t U, int ix) {
+    uint64_t bits = coop_rd_ptr(U + 0xe8);
+    uint32_t w = 0;
+    if (!bits || ix < 0 || !coop_rd(bits + (uint64_t)(ix >> 5) * 4, &w, 4)) return -1;
+    return (int)(w >> (ix & 31) & 1);
+}
+// (the game that runs it, phase 0) 0x80 | its part materials shown, 0 not a kind with them or not all found
+static uint8_t mat_read(Cpu *c, uint64_t actor, const char *name, EnCell *m) {
+    const char *const *k = mat_kind(name);
+    if (!k || !mat_look(c, actor, m, k)) return 0;
+    uint8_t v = 0x80;
+    for (int i = 0; i < 4; i++) {
+        if (!k[i]) continue;
+        int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
+        if (b < 0) return 0;   // (a material of its kind not found: not stated)
+        v |= (uint8_t)(b << i);
+    }
+    return v;
+}
+// (the mismatch checker's record, coop_check.c) what this actor's model shows of its part materials, from the indices
+// looked up before (no call): bit k shown, bit 4 + k that material found; -1 not looked up
+int coop_enemy_mat_shown(const EnCell *m) {
+    if (!m || !m->mat_looked || !m->mat_unit) return -1;
+    int v = 0;
+    for (int i = 0; i < 4; i++) {
+        int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
+        if (b >= 0) v |= b << i | 1 << (4 + i);
+    }
+    return v;
+}
+// (the copy, its pre-calc) its owner's part materials, by the model's own setter, those that differ
+static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
+    uint8_t want = m->show_mat;
+    const char *const *k = (want & 0x80) ? mat_kind(name) : NULL;
+    if (!k || !mat_look(c, actor, m, k)) return;
+    for (int i = 0; i < 4; i++) {
+        if (!k[i] || m->mat_idx[i] < 0) continue;
+        int is = mat_bit(m->mat_unit, m->mat_idx[i]), w = want >> i & 1;
+        if (is < 0 || is == w) continue;
+        uint64_t set = coop_rd_ptr(coop_rd_ptr(m->mat_unit) + 0x1c8);   // (the unit's own setter, as the node calls it)
+        if (!set) continue;
+        coop_guest_call(c, set, m->mat_unit, (uint64_t)(uint32_t)m->mat_idx[i], (uint64_t)w, 0);
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: part materials: the copy %s %llx's %s %s, as its owner's", name, (unsigned long long)actor, k[i], w ? "shown" : "hidden");
+    }
+}
+// ---- Values its owner's AI sets, which a unit that only applies them reads (PLAN.md "The hand play's shared causes",
+// cause A: the Molduga, research enemy/moves Molduga.md rounds 1 and 2). A Molduga's depth under the sand is a bone
+// offset: its unit Sandworm.utility.nocalcskip (unit 7 of the brain's units, [[[BSA+0x1e0]+8]+0x38]) eases the actor
+// blackboard's CurrentSandOffset toward TargetSandOffset (at TargetSandOffsetSpeed while SpeedUpdate) and its
+// ExecutePhysicsBoneMatrixControl moves Skl_Root by it, and the same unit's ExecuteSandWormHeightField puts its sand
+// collision behind it; its wake is the TerrainDeform component, which runs on a copy too, from TerrainUpdateType,
+// IsValidTerrainDeformBasePos and TerrainDeformBasePos, which only its decision unit (utility, unit 6) writes [read].
+// A copy ran none of its units (the runner main+0x50b404 and the node tick main+0x1920 are turned away for it), so it
+// stood about 8 m higher, through the sand, and its wake and collision stayed where its game last put them [inferred].
+// So the owner states those values (EnState.bbv: floats, bools and an int as they are, the wake's base place from the
+// actor's root), the copy's game writes them into its copy's blackboard before its calc by the game's own setters
+// (floats main+0xc3e260, bools main+0xb37cc0, vec3 main+0x2bda14, all (bb, index, &value); the int as a bare store
+// minding its lock byte and bumping its change counter, as the game's sections hold them) [read], and lets that one unit
+// run on the copy: its runner and its nodes' ticks, by the unit's controller, [unit+0x18], with "nocalcskip" in the
+// unit's graph path at [unit+0x28] as the check [read; the path measured for a Bokoblin only]. Its decision unit stays
+// turned away. Off by default: TOTK_COOP_EN_BB_UNIT=1 turns it on.
+#define BBT_F32 0
+#define BBT_BOOL 1
+#define BBT_S32 2
+#define BBT_VEC3 3   // (a place, stated from the actor's root)
+typedef struct { uint32_t hash; uint8_t type; } BbKey;
+typedef struct { const char *prefix; int unit; const char *unit_word; BbKey keys[8]; int nkeys; } BbKind;
+static const BbKind bb_kinds[] = {
+    {"Enemy_Sandworm", 7, "nocalcskip",
+     {{0xb9dca720u, BBT_F32}, {0x8cb3cfe4u, BBT_F32}, {0x5ce9f5f1u, BBT_F32}, {0x8d5cacc4u, BBT_BOOL},   // CurrentSandOffset, TargetSandOffset, TargetSandOffsetSpeed, SpeedUpdate
+      {0x8b010ee9u, BBT_S32}, {0xd5b6f3d3u, BBT_BOOL}, {0x2d501c36u, BBT_VEC3}}, 7},                    // TerrainUpdateType, IsValidTerrainDeformBasePos, TerrainDeformBasePos
+};
+static const BbKind *bb_kind(const char *n) {
+    static int on = -1;   // (OFF by default, TOTK_COOP_EN_BB_UNIT=1: its unit runs and its values match on the copy, but the
+                          // Molduga's drawn depth is not fixed by it, so it waits for that repro: PLAN.md, the Molduga)
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BB_UNIT"); on = e && *e == '1'; }
+    if (!on || !n) return NULL;
+    for (size_t i = 0; i < sizeof bb_kinds / sizeof *bb_kinds; i++) if (!strncmp(n, bb_kinds[i].prefix, strlen(bb_kinds[i].prefix))) return &bb_kinds[i];
+    return NULL;
+}
+static uint32_t bb_sec(int t) { return t == BBT_F32 ? 0x120 : t == BBT_BOOL ? 0x198 : t == BBT_S32 ? 0xa8 : 0x210; }
+static int bb_size(int t) { return t == BBT_BOOL ? 1 : t == BBT_VEC3 ? 12 : 4; }
+static int bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) {
+    uint64_t tab = bb ? coop_rd_ptr(bb + sec + 0x30) : 0;
+    int32_t size = 0, count = 0;
+    if (!tab || !coop_rd(bb + sec + 0x3c, &size, 4) || !coop_rd(bb + sec, &count, 4) || size <= 0 || size > 4096) return -1;
+    uint32_t at = hash % (uint32_t)size;
+    for (int i = 0; i < size; i++, at = (at + 1) % (uint32_t)size) {
+        struct { uint32_t hash; int32_t index; } e;
+        if (!coop_rd(tab + 8 * (uint64_t)at, &e, 8) || !e.hash) return -1;
+        if (e.hash == hash) return e.index >= 0 && e.index < count ? e.index : -1;
+    }
+    return -1;
+}
+// (the owner, phase 0) its kind's values; the mask of those found
+static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
+    const BbKind *k = bb_kind(name);
+    uint64_t bb = k ? mem_bb(actor) : 0;
+    float rp[3];
+    if (!bb || !coop_rd(actor + COOP_ACTOR_POS, rp, 12)) return 0;
+    uint8_t mask = 0;
+    for (int i = 0; i < k->nkeys; i++) {
+        const BbKey *key = &k->keys[i];
+        uint32_t sec = bb_sec(key->type);
+        int ix = bb_idx(bb, sec, key->hash);
+        uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
+        out[i][0] = out[i][1] = out[i][2] = 0;
+        if (!vals) continue;
+        uint8_t raw[12] = {0};
+        if (!coop_rd(vals + (uint64_t)ix * bb_size(key->type), raw, bb_size(key->type))) continue;
+        if (key->type == BBT_BOOL) out[i][0] = raw[0] ? 1.0f : 0.0f;
+        else if (key->type == BBT_S32) { int32_t v; memcpy(&v, raw, 4); out[i][0] = (float)v; }
+        else if (key->type == BBT_F32) memcpy(out[i], raw, 4);
+        else { memcpy(out[i], raw, 12); for (int a = 0; a < 3; a++) out[i][a] -= rp[a]; }
+        mask |= (uint8_t)(1u << i);
+    }
+    {   // (every 2 s, the owner's side of the copy's "unit" line: its bone modifier's request count and its offset)
+        static uint32_t last;
+        uint32_t fr = coop_sess_frame_no();
+        if (fr - last >= 120 && (mask & 1)) {
+            last = fr;
+            uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+            uint32_t n = 0;
+            if (M) coop_rd(M + 0x58, &n, 4);
+            static int said;
+            if (said++ < 40) rt_log("coop: en: unit: %s %llx (run here): bone modifier %llx requests %u; its CurrentSandOffset %.2f", name, (unsigned long long)actor, (unsigned long long)M, n, out[0][0]);
+        }
+    }
+    return mask;
+}
+// (the copy, its pre-calc) its owner's values into its blackboard; and the controller of the unit let run
+static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
+    const BbKind *k = bb_kind(name);
+    if (!k) { atomic_store(&m->unit_ctrl, 0); return; }
+    {   // (the unit: [[[BSA+0x1e0]+8]+8k], its controller +0x18, its graph path +0x28)
+        uint64_t bsa = en_bsa(actor), ua = bsa ? coop_rd_ptr(bsa + 0x1e0) : 0, arr = ua ? coop_rd_ptr(ua + 8) : 0, unit = 0, ctrl = 0;
+        uint32_t n = 0;
+        if (arr && coop_rd(ua, &n, 4) && n > (uint32_t)k->unit) unit = coop_rd_ptr(arr + 8ull * (uint64_t)k->unit);
+        char path[96] = "";
+        uint64_t pp = unit ? coop_rd_ptr(unit + 0x28) : 0;
+        if (pp) coop_rd(pp, path, sizeof path - 1);
+        ctrl = unit && strstr(path, k->unit_word) ? coop_rd_ptr(unit + 0x18) : 0;
+        if (atomic_exchange(&m->unit_ctrl, ctrl) != ctrl) {
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 20)
+                rt_log("coop: en: unit: the copy %s %llx's unit %d (%s) %s, controller %llx", name, (unsigned long long)actor, k->unit, path[0] ? path : "?", ctrl ? "let run" : "not found: none let run", (unsigned long long)ctrl);
+        }
+    }
+    uint8_t want = m->show_bbn;
+    uint64_t bb = want ? mem_bb(actor) : 0;
+    float rp[3];
+    {   // (every 2 s: what got through and what it did: the runner's and nodes' calls, the bone modifier's request count
+        // [M+0x58], M = [[[[comps+0x50]+0x20]+0x158]+0x148], and the blackboard's CurrentSandOffset here against its owner's)
+        static __thread uint32_t last;
+        uint32_t fr = coop_sess_frame_no();
+        if (fr - last >= 120) {
+            last = fr;
+            uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+            uint32_t n = 0;
+            if (M) coop_rd(M + 0x58, &n, 4);
+            float cur = -999;
+            int ix = bb ? bb_idx(bb, 0x120, k->keys[0].hash) : -1;
+            uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + 0x120 + 8) : 0;
+            if (vals) coop_rd(vals + 4ull * (uint64_t)ix, &cur, 4);
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 40)
+                rt_log("coop: en: unit: the copy %s %llx: runner %u and node %u calls let through in 2 s; bone modifier %llx requests %u, %u applied after its model phase; its CurrentSandOffset %.2f, its owner's %.2f (stated %02x)", name,
+                       (unsigned long long)actor, atomic_exchange(&m->unit_runs, 0), atomic_exchange(&m->unit_ticks, 0), (unsigned long long)M, n, atomic_exchange(&m->bm_applied, 0), cur, (want & 1) ? m->show_bbv[0][0] : -999.0f, want);
+        }
+    }
+    if (!bb || !coop_rd(actor + COOP_ACTOR_POS, rp, 12)) return;
+    for (int i = 0; i < k->nkeys; i++) {
+        if (!(want >> i & 1)) continue;
+        const BbKey *key = &k->keys[i];
+        uint32_t sec = bb_sec(key->type);
+        int ix = bb_idx(bb, sec, key->hash);
+        uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
+        if (!vals) continue;
+        static __thread _Alignas(16) float arg[4];
+        static __thread uint8_t barg;
+        const float *v = m->show_bbv[i];
+        if (key->type == BBT_F32) arg[0] = v[0], coop_guest_call(c, MOD_MAIN_BASE + 0xc3e260, bb, (uint64_t)ix, (uint64_t)(uintptr_t)arg, 0);
+        else if (key->type == BBT_VEC3) {
+            for (int a = 0; a < 3; a++) arg[a] = v[a] + rp[a];
+            coop_guest_call(c, MOD_MAIN_BASE + 0x2bda14, bb, (uint64_t)ix, (uint64_t)(uintptr_t)arg, 0);
+        } else if (key->type == BBT_BOOL) {
+            uint8_t is = 0;
+            barg = v[0] != 0;
+            if (coop_rd(vals + (uint64_t)ix, &is, 1) && !!is != barg) coop_guest_call(c, MOD_MAIN_BASE + 0xb37cc0, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&barg, 0);
+        } else {   // (an int: the bare store, minding the lock and bumping the counter, as mem_write does the bools)
+            int32_t is = 0, w = (int32_t)v[0];
+            uint64_t locks = coop_rd_ptr(bb + sec + 0x48), counts = coop_rd_ptr(bb + sec + 0x58);
+            uint8_t lock = 0, cn = 0;
+            if (!coop_rd(vals + 4ull * (uint64_t)ix, &is, 4) || is == w || (locks && coop_rd(locks + (uint64_t)ix, &lock, 1) && (lock & 1))) continue;
+            memcpy((void *)(uintptr_t)(vals + 4ull * (uint64_t)ix), &w, 4);
+            if (counts && coop_rd(counts + (uint64_t)ix, &cn, 1)) cn++, memcpy((void *)(uintptr_t)(counts + (uint64_t)ix), &cn, 1);
+        }
+    }
+}
 // ---- A placed device a construct fuses to its weapon (the eleventh survey's Chuchu and Zonau_Golem audits: the
 // owner's captain carried the placed flamethrower, its copy carried a new one made by name or none, and the copy's game
 // kept its own placed one lying where it was). Read by a research reader (research enemy/moves captain-attach.md,
@@ -1153,6 +1400,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         if (actor != tl_off_actor) return 0;
         EnCell *m = en_cell_of(actor);
         if (!m || !is_off(atomic_load(&m->state)) || !m->sw_on) return 0;
+        if (ctrl && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == ctrl) { atomic_fetch_add_explicit(&m->unit_ticks, 1, memory_order_relaxed); return 0; }   // (a node of its kind's applying unit)
         if (atomic_fetch_add(&m->leaks, 1) < 3)
             rt_log("coop: en: leak: a node of %llx ticked with the switch on (from main+%#llx)", (unsigned long long)actor, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
         return 1;
@@ -1251,6 +1499,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     }
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m) return 0;
+    if (off == 0x50b404 && c->x[0] && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == c->x[0]) { atomic_fetch_add_explicit(&m->unit_runs, 1, memory_order_relaxed); return 0; }   // (its kind's applying unit: "Values its owner's AI sets")
     atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
     if (!is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) || noswitch() || !atomic_load_explicit(&m->warm, memory_order_relaxed)) {
         atomic_fetch_add_explicit(&m->passed, 1, memory_order_relaxed);
@@ -2309,6 +2558,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); bb_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         slots_apply(c, actor, m, slot, nslot, hold, coop_sess_frame_no());
@@ -2830,6 +3080,21 @@ void en_copy_phase0(Cpu *c) {
                 uint8_t mv = mv_of(e->actor, e->name);   // (a Horriblin's way of moving: mv_of)
                 if (mv != s->mv) e->send_burst = 3;
                 s->mv = mv;
+                uint8_t mt = mat_read(c, e->actor, e->name, m);   // (what its model shows of its parts: mat_read)
+                if (mt != s->mat) {
+                    e->send_burst = 3;
+                    if (s->mat && mt) rt_log("coop: en: part materials: %s %016llx (run here) %02x -> %02x", e->name, (unsigned long long)e->id.a, s->mat, mt);
+                }
+                s->mat = mt;
+                {   // (values its AI sets that a unit of its kind only applies: bb_read)
+                    float bv[8][3];
+                    uint8_t bn = bb_read(e->actor, e->name, bv);
+                    if (bn != s->bbn) e->send_burst = 3;
+                    s->bbn = bn;
+                    int en_bone_req_read(uint64_t actor, float out[16]), en_bone_rec_on(void);   // coop_enemy_pose.c
+                    s->brn = bn && en_bone_rec_on() ? (int16_t)en_bone_req_read(e->actor, s->brv) : -1;
+                    memcpy(s->bbv, bv, sizeof bv);
+                }
                 // (its head-shot mask: which of its weak points its AI turned off, coop_enemy_hit.c en_hsm_copy)
                 uint64_t life = coop_rd_ptr(en_comps(e->actor) + 0x2f8);
                 uint8_t hsm = 0;
@@ -3009,7 +3274,9 @@ void en_copy_phase0(Cpu *c) {
         // The owner's enemy began a flinch (a partial ragdoll, by its own player's blow or anything else): the copy's is
         // asked of its own ragdoll component, unless this game's player just struck it and it flinched here already.
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4);
+        memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
+        m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];

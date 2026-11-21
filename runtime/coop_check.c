@@ -138,7 +138,21 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     }
     fputs("],\"sh\":[", f);   // (each slot's visible byte, B.34: 1 shown, 0 hidden, -1 nothing held; since 2026-11-18)
     for (int i = 0; i < EN_EQ_N; i++) fprintf(f, "%s%d", i ? "," : "", shown[i]);
-    fputs("]}", f);
+    fputc(']', f);
+    {   // (what its model shows of its part materials, a Talus's arms, a Stal body's head: coop_enemy_copy.c; since 2026-11-20)
+        int coop_enemy_mat_shown(const EnCell *m);
+        int mt = coop_enemy_mat_shown(m);
+        if (mt >= 0) fprintf(f, ",\"mat\":%d", mt);
+    }
+    {   // (what its body draws: three bones from bone 0, and bone 0 from its model's place: coop_enemy_pose.c coop_enemy_drawn)
+        int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]);
+        float br[3][3], bo[3];
+        int nb = coop_enemy_drawn(a, br, bo);
+        fprintf(f, ",\"b0\":[%.3f,%.3f,%.3f],\"bn\":[", bo[0], bo[1], bo[2]);
+        for (int k = 0; k < nb; k++) fprintf(f, "%s[%.3f,%.3f,%.3f]", k ? "," : "", br[k][0], br[k][1], br[k][2]);
+        fputc(']', f);
+    }
+    fputc('}', f);
 }
 
 // ---- What the enemies do, seen where the game does it (any thread): attacks armed, effects and sounds by key, blows

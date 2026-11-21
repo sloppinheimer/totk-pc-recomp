@@ -265,6 +265,21 @@ static int coop_enemy_bone_world(uint64_t a, int bone, float out[3]) {
     return 1;
 }
 
+// (the mismatch checker's record, coop_check.c: what is drawn, PLAN.md "The hand play's shared causes", cause E) bones 5,
+// 20 and 40 from bone 0 (as pose_say: each game's finals have an origin of its own, so only differences compare), and
+// bone 0's final place, in its model's space: the body's offset from its model, which a Molduga's sand offset moves
+// (research enemy/moves Molduga.md, Q1). (The survey's talus-throw run read bone 0's final less the model's matrix place
+// as minus the actor's world place in both games: the finals are in the model's space.) Returns how many bones were read.
+int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]) {
+    static const int bones[3] = {5, 20, 40};
+    int n = 0;
+    for (int k = 0; k < 3; k++) if (coop_enemy_bone_world(a, bones[k], br[k])) n = k + 1; else break;
+    uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
+    float m0[16];
+    b0off[0] = b0off[1] = b0off[2] = 0;
+    if (wmx && coop_rd(wmx, m0, sizeof m0)) b0off[0] = m0[12], b0off[1] = m0[13], b0off[2] = m0[14];
+    return n;
+}
 _Static_assert(POSE_ROOT + PUP_BONES * POSE_BONE <= POSE_MAX, "a pose of PUP_BONES bones fits its parts");
 #define POSE_SLOTS 8
 #define POSE_KEY 0x706f7365ull
@@ -410,6 +425,88 @@ void en_pose_phase0(void) {
     }
 }
 
+// A copy's bone modifier's requests, applied after its model phase (PLAN.md "The hand play's shared causes", cause A: the
+// Molduga). Its sand unit, let run on the copy (coop_enemy_copy.c "Values its owner's AI sets"), makes its bone request
+// as its owner's does, yet the survey's Sandworm run drew the copy's bones 8 m above its owner's: the requests are
+// applied only from the calc's full body, by the physics pre-update from animation main+0x34aa60 -> main+0x434fb0 ->
+// main+0x450564 -> main+0x450d8c, which walks the bone modifier M's list (M = [[[[comps+0x50]+0x20]+0x158]+0x148], the
+// first node [M+0x50], its record [node+0x10], the count [M+0x58]) and calls main+0x295d83c(M, rec), which writes the
+// request's matrix (rec+0x34) over bone rec+0x2c by main+0x4bdfb0 [read: research enemy/moves Molduga.md round 3], and a
+// copy runs the reduced body or the 0xc4 pause masks, where none of it is reached [inferred]. So for a copy whose kind
+// has such a unit, after its model phase each record is applied by main+0x295d83c and the model pushed, as a ragdoll
+// pose is put. A record that multiplies (rec+0x68 = 1) is applied only in a frame its animation updated (its G+0xd8
+// count moved), so it is never applied twice over one pose. The first node only (the Molduga's list holds one; a longer
+// list is logged and its others not applied: the node's next link is not read). The order against the bone-tracking
+// parts and attack sensors that read the bones is not read.
+// OFF by default (TOTK_COOP_EN_BONE_REQ=1 turns it on): in the survey's Sandworm run with it on, the requests were applied
+// about once a frame and the copy's sand offset was its owner's, yet its bones stood 8 m above its owner's in most
+// seconds of the record (115 s held), once matching; why the write does not hold to the draw is not read.
+static int bm_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BONE_REQ"); on = e && *e == '1'; }
+    return on;
+}
+static void bm_apply(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!bm_on()) return;
+    uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+    uint32_t n = 0;
+    if (!M || !coop_rd(M + 0x58, &n, 4) || !n) return;
+    uint64_t node = coop_rd_ptr(M + 0x50), rec = node ? coop_rd_ptr(node + 0x10) : 0;
+    uint8_t space = 0;
+    if (!rec || !coop_rd(rec + 0x68, &space, 1)) return;
+    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18), d8 = 0;
+    if (space == 1) {
+        if (!g || !coop_rd(g + 0xd8, &d8, 8) || d8 == m->bm_d8) return;
+        m->bm_d8 = d8;
+    }
+    coop_guest_call(c, MOD_MAIN_BASE + 0x295d83c, M, rec, 0, 0);
+    uint64_t model = enemy_model(actor);
+    if (model) ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    atomic_fetch_add_explicit(&m->bm_applied, 1, memory_order_relaxed);
+    static _Atomic int said;
+    if (n > 1 && atomic_fetch_add(&said, 1) < 10) rt_log("coop: en: unit: the copy %llx's bone modifier holds %u requests: the first applied, the others not", (unsigned long long)actor, n);
+}
+// ---- A bone a request moves (the Molduga, cause A; research enemy/moves Molduga.md round 4). The bone modifier's
+// requests are written into the physics side's pose [M+0x10], and the game's own route to the model is its pose binder
+// X = [[CS+0x158]+0x150]: pull the animation's pose into it (main+0x47b1c0), apply the requests, push it back into the
+// model's bone records (main+0x289620), all inside the calc's full body, which a copy's reduced body never reaches; the
+// model phase's main+0x24cc30 then makes the finals from the model's records [read]. So applying the request on the copy
+// (bm_apply) changed only the physics pose, and the copy drew its clip's pose 8 m high. What is drawn is the record, so
+// the owner's own record of the bone the request moves (the request's bone index, rec+0x2c of M's first record) is
+// stated as its model phase left it, and the copy's game writes it over its copy's record of that bone after its model
+// phase and pushes the model, as a ragdoll's pose is put (coop_enemy_bones_put). The owner's ~70 ms old, as the
+// copy's root is. Floats 8 to 23 of the 0x60-byte record (its rotation columns and translation, as the put writes them).
+// OFF by default (TOTK_COOP_EN_BONE_REC=1): in the survey's Sandworm run (GPU-contended, 2026-11-20) the record was put
+// about once a frame and drawn-pose still failed at 9.8 m; what the binder's push writes into the record, and where the
+// sand offset lives in what is drawn, is not read.
+int en_bone_rec_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BONE_REC"); on = e && *e == '1'; }
+    return on;
+}
+int en_bone_req_read(uint64_t actor, float out[16]) {   // the bone index, -1 none
+    uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+    uint32_t n = 0;
+    if (!M || !coop_rd(M + 0x58, &n, 4) || !n) return -1;
+    uint64_t node = coop_rd_ptr(M + 0x50), rec = node ? coop_rd_ptr(node + 0x10) : 0;
+    int16_t bone = -1;
+    uint64_t sk = enemy_skeleton(actor), recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
+    uint16_t nb = 0;
+    if (!rec || !coop_rd(rec + 0x2c, &bone, 2) || bone < 0 || !recs || !coop_rd(sk + 0x48, &nb, 2) || bone >= nb) return -1;
+    if (!coop_rd(recs + (uint64_t)bone * 0x60 + 8 * 4, out, 16 * 4)) return -1;
+    return bone;
+}
+static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!en_bone_rec_on()) return;
+    int16_t bone = m->show_brn;
+    uint64_t sk = enemy_skeleton(actor), recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(actor);
+    uint16_t nb = 0;
+    if (bone < 0 || !recs || !model || !coop_rd(sk + 0x48, &nb, 2) || bone >= nb) return;
+    for (int k = 0; k < 16; k++) if (!isfinite(m->show_brv[k])) return;
+    memcpy((void *)(uintptr_t)(recs + (uint64_t)bone * 0x60 + 8 * 4), m->show_brv, 16 * 4);
+    ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    atomic_fetch_add_explicit(&m->bm_applied, 1, memory_order_relaxed);
+}
 // ---- An owner's looks, on its copies (the Hinox's upper-body twist: research enemy/gaps/R54, R56) ---------------------
 // A copy runs its own look controllers (LookIK: a Hinox's Head, Waist and Eyeball, which its battle verb's start procs
 // switch on) on its own target slots, which its owner's game does not state: in the Giant repro the copy's Spine_1 turned
@@ -574,18 +671,21 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         return 1;
     }
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
-    if (!m->show_rag) {   // (no ragdoll pose: its owner's looks, when stated)
-        if (look_off()) return 0;
-        int cell = (int)(m - en_map), fresh;
-        plat_mutex_lock(&lk_lk);
-        fresh = lk_in[cell & 4095].n && now - lk_in[cell & 4095].ns < 300000000ull;
-        plat_mutex_unlock(&lk_lk);
-        if (!fresh) return 0;
+    if (!m->show_rag) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
+        int cell = (int)(m - en_map), fresh = 0;
+        int unit = atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) && (bm_on() || en_bone_rec_on());
+        if (!look_off()) {
+            plat_mutex_lock(&lk_lk);
+            fresh = lk_in[cell & 4095].n && now - lk_in[cell & 4095].ns < 300000000ull;
+            plat_mutex_unlock(&lk_lk);
+        }
+        if (!fresh && !unit) return 0;
         deep = 1, c->pc = addr;
         rt_dispatch(c);
         deep = 0;
         uint64_t r0 = c->x[0];
-        look_put(c, actor, m);
+        if (unit) bm_apply(c, actor, m), bone_req_put(c, actor, m);
+        if (fresh) look_put(c, actor, m);
         c->x[0] = r0;
         return 1;
     }

@@ -86,7 +86,7 @@ typedef struct {
     float wave_pos[3], wave_scale;    // its Shooter row key (+0x1928), where (+0x1964) and how large (+0x193c)
     int8_t wx_from, wx_to;            // the weather as it stands at the player (coop_players.c, "The weather's state"):
     uint8_t wx_have, pad4;            // its forecast climate object's from and to types and the fade between them,
-    float wx_fade, wx_rain;           // and the rainfall; wx_have 0: not read (the host's is followed)
+    float wx_fade, wx_rain;           // and its rainfall (+0x2b8); wx_have 0: not read (the host's is followed)
 } NetState;
 #define COOP_RIDE_MOUNT 0xfe   // NetState.ride_owner for a horse (no player has this id; an older game rides nothing)
 _Static_assert(sizeof(NetState) == 512 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
