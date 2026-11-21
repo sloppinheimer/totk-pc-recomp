@@ -3899,6 +3899,30 @@ Talus play's logs].
   which also calls main+0x1b75888, would prepare arrows of its own on a copy; when main+0xe24bc4 clears bit 33; and the
   object mirror's destroy watch, which tells the other game of each fruit's burst and could delete the copy's next
   reserved fruit once copies carry them (coop_players.c destroy_watch should skip an enemy's held attachment).
+- Read (research enemy/gaps/R61-archer-fruit-at-shoot.md): fefb6daf's archer case was inconclusive because its Guard
+  had lost its bow before it shot (its one "arrow" a thrown rock); and our shoot-time read missed fruit that was there:
+  at the Boss camp the owner's electric Guard made a field with 23 of its 25 arrows, all logged "with -", while its
+  copy made one with 16 of 25, one where its owner's had none (the copy's own equipment-user update woke its own
+  fruit). The fruit is woken at the EU's arrow prepare main+0x1b75888, not at the shoot [read].
+- **Fixed** (coop_enemy_shot.c, "The fruit on an arrow"; a NEW HOOK on main+0x1b75888, a hook-list change): the owner's
+  game runs that prepare, reads the woken fruit and marks the prepare captured inside it (MShot.fruit) and notes the
+  fruit for its record's shoot line; a copy's own call is refused; the replay of a prepare with a fruit calls it in
+  place of the bare prepare when the game's own conditions hold (the gate main+0x1b7be9c, the bow drawn), with the
+  owner's record index given to the Shooter's prepare inside it (main+0x1bf8df4, its v3 hook) and bit 33 cleared;
+  else the bare prepare. Each woken fruit is kept out of the object mirror's destroy watch and its destroy apply
+  (the first run with copies carrying fruit set off five of game B's own fruits from game A's bursts).
+  TOTK_COOP_EN_ARROW_FRUIT=0 turns it off. **Repro** (Bokoblin_Boss place, one pair alone, 58 to 59 fps): the shoot
+  lines name the fruit in both games; paired by record and order, the copy's arrow ended in a field when and only when
+  its owner's did on 14 of 15 arrows (the one miss a field in A, none in B: the copy's arrow carried its fruit), the
+  copy's own prepares refused (the log, capped, showed 6 to 8 lines a game; the shots line counts them since); dropped
+  shots 2 a game as before, the plain archers' arrows equal owner to copy. Reruns with the destroy-watch skip: 2 arrows,
+  both matched; then 3 arrows, 2 matched (record 2: a field in A, none in B); no fruit destroy line. The same-build runs
+  with it off had one paired arrow each, both mismatches. **Open: the owner's own field rate.** With the fix on, its
+  owner's arrows made a field on 8 of 20 across three runs; R61's records (an earlier build, at 49 fps, the GPU
+  shared) had 23 of 25; the two runs with it off had 2 of 2. Too few arrows to say whether the owner's rate dropped;
+  a run with ten or more owner arrows on each setting is needed. An EU prepare that makes another record than its
+  owner's is no longer followed by the bare prepare (it would leave two prepared). [guess: that the woken fruit is the one on the arrow; the game-data int the EU's own update also
+  tests is not tested]
 
 
 **Enemies stuttered while the other player looked at them** (the tester's Boss Bokoblin camp play: "when one player's
@@ -4197,16 +4221,45 @@ What changes in the work:
     main+0x1c857d8 before each calc and at a take-over. Repro (Bokoblin_Boss place, TOTK_COOP_EN_TEST_POSE=1, one pair
     alone, 57 to 60 fps): the copies' orders followed their owners' (logged: 0 to 1, 2 to 0, 1 to 2, 5 to 2), and
     Boss_Middle's drawn pose stayed p95 4.23 and 4.39 m in the same horn commands (f142e605, 0e446332). So the AS key
-    does not read the order object's +8 [seen]; where its table binding reads from is the next read. Not committed
-    (the patch is kept, buildord_copy.diff and buildord_h.diff).
+    does not read the order object's +8 [seen]; that was a separate field, the custom key BossOrderData.
+  - **Fixed** (coop_enemy_copy.c bord_write; research enemy/gaps/R60-anim-branch-sources.md 1): the key is bound
+    (flag 0x80, the ASB's file reference 0, the Bokoblin_Boss blackboard table) to the actor blackboard's S32 of the
+    same name, which the AS reads through its link table on every read, and which only the Boss's Main and brain
+    graphs set; its three selectors read it once, as the command's tree is entered [read]. So the owner states that int
+    (EnState bord) and the copy's game stores it into its own actor blackboard before its clips each frame and at a
+    take-over (the bare store, minding the lock and bumping the change counter). TOTK_COOP_EN_BOSS_ORDER=0 turns it
+    off. **Repro** (the same place and setting, one pair alone, 58 to 59 fps): the copies' values followed their
+    owners' (0, 1 and 5 logged), and Boss_Middle's drawn pose fell from p95 4.23 and 4.39 m (the order-object try,
+    the same base) to 0.70 and 0.54 m, its horn commands f142e605 from 4.81 to 0.70 m and 0e446332 from 3.67 to 0.39
+    m. It still FAILs the 0.15 m gate (worst now 40a653eb, 3.24 m over 34 frames, and b8da3ab8, 1.14 m).
   - The Hinox's AttackHorn: a hand IK the copy never runs. The AI node ExecuteForestGiantHornAttackControlHandIK casts a
     ray 6 m about each hand and drives the IK controller at the look set's +0x138 (targets main+0x2959e28, weight
     main+0x29583b0) [read]; from ground contact only the hand is off, 0.3 to 0.6 m [seen]. Fix: state its two targets,
     weights and on bit (about 30 bytes while on) and replay the node's three calls on the copy before its model phase.
   - The Hinox's WaitChance: its root is a 0.5 and 0.5 choice between Wait_Chance_Loop and Wait_Chance_Hungry_Loop, a
     random pick in each game [read; guess: that node type 14 is a random selector]; the error is 0 at the loop's ends
-    and up to 3.2 m mid-loop [seen, one episode]. Fix: state the owner's active clip node per slot; where the AS keeps
-    its pick is unread, and it matters for the sixteen random selectors of a Bokoblin's BeLazy too.
+    and up to 3.2 m mid-loop [seen, one episode].
+  - Read (research enemy/gaps/R60-anim-branch-sources.md 2): the pick is main+0x1068608(node, slot, controller set,
+    out byte), type 14's vt+0xf0, called through that slot only; it draws by weight from the global xorshift once, as
+    the selector is entered, and every enemy random selector read (the Hinox's 3, a Bokoblin's 16, the Boss's 6, the
+    Lizalfos's, Moblin's, Horriblin's) keeps its child after. **Fixed** (coop_enemy_copy.c, "A random pick"; a NEW HOOK on
+    main+0x1068608, a hook-list change): the game that runs an enemy keeps its latest pick per (slot, node index) and
+    states up to six (EnState pk); the copy's game returns its owner's child at its own pick of the same slot and node
+    (and sets the out byte as the game does), drawing its own only when none is stated. A pick is taken only for a
+    slot of an enemy this sync knows: the copy's in its pre-calc on that thread, the owner's by its slots' pointers,
+    mapped each frame as its state is built (in the first run no owner's pick came inside its calc's thread mark).
+    TOTK_COOP_EN_PICK=0 turns it off. **Repro** (Giant place, one pair alone, 58 to 59 fps): the owner's pick at
+    WaitChance's root (node 305) was stated and the copy took its child ("takes its owner's child"); that episode's
+    drawn pose is not judged, the owner's game not drawing the Hinox then (view class 1), and the Boss camp's run
+    entered no random selector. A stated child is bounded by the node's child count ([[node+0x18]+0x1c], a byte), a
+    cell's picks are reset when its enemy changes, and each stated pick carries its game's pick count, so a copy takes
+    a pick once and draws its own, logged, if it enters the node again before its owner's next pick is stated.
+    **Repro 2** (Giant place, one pair alone, 58 to 59 fps; WaitChance drawn in both games, 390 frames each): the
+    owner picked twice at the root, the copy took both, and WaitChance's drawn pose in B's copy fell from p50 0.95 and
+    p95 3.21 m (repro-look) to p50 0.05 and p95 0.10 m over 396 frames: **passes the gate**. The Hinox as a whole still
+    FAILs (p95 1.11 and 0.28 m), its worst command now 6f32c5e8, 4.52 m over 118 frames in B's copy, not read. [guess:
+    that a node entered under more than one parent, as in BeLazy, picks alike each time: the latest pick per node is
+    stated, not their order]
   - SleepEnd and Move_Normal: R53's clip-node phase, not a new source.
 - **Cause A** (R50): one AS-blackboard mirror does not answer all three: the Hinox slide is AS keys (but see above), the
   Talus arms are model material bits and actor-blackboard bools (HasRightArm, HasLeftArm are in no ASB), the shock
@@ -4267,7 +4320,7 @@ OnlyApplyArrowDamage, FirstDead, FirstLightDead; the Frox's IsFedStunDamage. **A
 IsEndConfuseBattle, TemporaryReturnState, IsContactConfusionInInterrupt, PathFindingResultToTargetMain,
 IsUnReachableToTarget, IsReturnedHome, IsDirectChangeToSleep, IsEndReturnFromDamage; the Talus's HasRightArm,
 HasLeftArm, IsFort; the Horriblin's CurrentHorablinMovingType (from `mv`); the Gleeok's DrakePhase; the Yiga's
-NowLifeMode; the Boss Bokoblin's ReservedBossOrderType (its order object followed on the copy did not move the horn: above). Corrections:
+NowLifeMode; the Boss Bokoblin's ReservedBossOrderType (stated since: bord_write, above). Corrections:
 IsShootMagicObj in mem_keys is dead (every setter writes the graph's own blackboard; no actor table declares it); and
 Enemy_Sandworm is the Molduga, Enemy_Mogurudo the Frox, so R50's and this table's "Molduga" keys (DirectionAngle,
 StickX, IsBattleMovement) are the Frox's. Recipe (R59): `mem` grows to 15 bools (IsMagicWeather, the six shared brain

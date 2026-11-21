@@ -540,6 +540,9 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
+| `TOTK_COOP_EN_PICK` | on (`0` off) | an animation's random picks (a random selector's child: the Hinox's WaitChance clip) stated by the owner and taken by its copy (`coop_enemy_copy.c`, "A random pick") |
+| `TOTK_COOP_EN_ARROW_FRUIT` | on (`0` off) | an enemy's arrow fruit (an archer's ElectricalFruit) woken on its copy as on its owner: the owner's EU arrow prepare marks the stated prepare, the copy's replay runs its own EU prepare with the owner's record, and a copy's own prepares are refused (`coop_enemy_shot.c`, "The fruit on an arrow") |
+| `TOTK_COOP_EN_BOSS_ORDER` | on (`0` off) | a Boss Bokoblin's actor-blackboard ReservedBossOrderType stated and stored into its copy's before its clips: the branch its horn commands take (`coop_enemy_copy.c` bord_write) |
 | `TOTK_COOP_EN_LOOK` | on (`0` off) | an owner's looks (LookIK: the bones its look controllers turn, as its model phase left them) stated and written over its copy's after the copy's model phase (`coop_enemy_pose.c`, "An owner's looks"; PLAN.md, the twist) |
 | `TOTK_COOP_EN_POSE` | on (`0` off) | ragdoll poses (in up to four parts of 89 bones each: a Lynel's or a Hinox's skeleton is more than one message) |
 | `TOTK_COOP_EN_POSE_STREAM` | on (`0` off) | the Molduga's whole pose sent always, as a ragdoll's, stamped with its owner's frame and shown at its copy's T (`coop_enemy_pose.c pose_stream`); with it the copy's drawn pose p95 0.05 to 0.12 m, without it 1.2 to 14 m |
