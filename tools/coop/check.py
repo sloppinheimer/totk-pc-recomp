@@ -2594,18 +2594,13 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 stood_out.append((g, e, ow))
                 continue
             # (a fire, ice or electric touch, entry kind 10 to 12 (the record's "ty", since 2026-11-21): its body's
-            # element, no armed attack. It is its owner's when the owner's element generators were on in that second
-            # (coop_enemy_copy.c chg_of; the record's "chg"); a record with no "chg" is judged by the arming, as before)
+            # element, no armed attack, which owners' own element bodies make on their own game's Link as well. Listed,
+            # not judged: what gates it is not read. The Chemical generators' bit was not it: the Chuchu test run of
+            # 2026-11-21 read it 0 in every second of every Chuchu and Keese, owner and copy, while the ice Chuchu's touch
+            # froze a Link in the gate's batch 4. "chg" is kept in the record)
             if e.get('ty') in (10, 11, 12):
-                b = next((chg_by[ow][(en, int(e['t']) + d)] for d in (0, -1, 1) if (en, int(e['t']) + d) in chg_by[ow]), None)
-                if b is not None:
-                    if b > 0:
-                        elem_on += 1
-                    elif b == 0:
-                        elem_off.append((g, e, ow))
-                    else:
-                        elem_unj += 1
-                    continue
+                elem_unj += 1
+                continue
             s_ = ser[ow].get(en, [])
             tss = [r[0] for r in s_]
             j0, j1 = bisect.bisect_left(tss, e['t'] - 0.4), bisect.bisect_right(tss, e['t'] + 0.1)
@@ -2622,13 +2617,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     for g, e, ow in phantom[:12]:
         print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its owner ({'AB'[ow]}) had no attack armed")
-    if elem_on or elem_off or elem_unj:
-        print(f"  element touches of a copy on a Link (fire, ice or electric, its body's): {elem_on} while its owner's generators were on, "
-              f"{len(elem_off)} while they were off, {elem_unj} of an enemy with none")
-    for g, e, ow in elem_off[:6]:
-        print(f"    in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}; its owner's ({'AB'[ow]}) generators off")
-    if elem_off:
-        fail.append(f'{len(elem_off)} element touches of a copy on a Link while its owner\'s element generators were off')
+    if elem_unj:
+        print(f"  element touches of a copy on a Link (fire, ice or electric, its body's): {elem_unj}, not judged (what gates them is not read)")
     for g, e, ow in stood_out[:12]:
         print(f"    left out: in {'AB'[g]} at {e['t']:.1f}: {names.get(e['by'], e['by'])} {e['by']} -> {e['a']}, "
               f"{cls_name.get(e['cls'], e['cls'])}; its clip began before game {'AB'[g]} stood (its owner {'AB'[ow]})")

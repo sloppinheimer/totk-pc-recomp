@@ -334,10 +334,12 @@ static int nodes_meet(EnCell *m, uint64_t g, int slot, float clock, float rate, 
 // whether B's generator was off then is not recorded]. So the game that runs it states which generators are on, and
 // the copy's game switches its own to match, by the same call, before the copy's calc. The Condition slots' switch
 // (OneShotEnemyAllChemicalSwitch, main+0x25224dc) only sets request bytes (+0x54 on, +0x55 off, from -1 to 0 [read]),
-// whose resulting state is not read: not stated. TOTK_COOP_EN_CHEM=0 turns it off.
+// whose resulting state is not read: not stated. Off by default (TOTK_COOP_EN_CHEM=1 on): the Chuchu test run of
+// 2026-11-21 read every Chuchu's and Keese's generator bit 0 in every second, owner and copy, so this bit is not what
+// gates a touch, or not what this reads [seen].
 static int chg_on(void) {
     static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_CHEM"); v = !(e && *e == '0'); }
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_CHEM"); v = e && *e == '1'; }   // (off: the run of 2026-11-21 found every generator bit 0, a touch's gate elsewhere)
     return v;
 }
 // (an actor's Chemical) its elements' enabled bits, bit k the k-th, up to 7; -1 none. *cnt: how many it walked (the

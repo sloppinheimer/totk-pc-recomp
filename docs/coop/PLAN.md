@@ -4452,6 +4452,26 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
+- **Runs of 2026-11-21 after the survey gate** (this branch at e4b4c2b4, one pair alone, 59 to 60 fps in every game):
+  - **The drawn clip nodes: they remove nothing.** At the Bokoblin and Lynel places, the control (the default, measured
+    only) against TOTK_COOP_EN_NODES=1, TOTK_COOP_EN_TEST_POSE=1: the Bokoblins' frames over 0.15 m at the same command
+    and clock 1,586 against 3,096, the share of them fitting an owner frame within 0.4 s 53 % against 29 %; most copies'
+    p95 higher (the Middle 0.048 against 0.266 m, the Dark 0.055 against 0.274 m); the Lynel's 1,113 against 3,843 frames,
+    its p95 0.91 and 0.57 m against 0.87 and 0.65 m. No arming, effect or blow finding in either. The control's own
+    measure: paired nodes within half a unit of their owner's on 66 to 69 % of frames, the weights never different,
+    slot 0's fade off by more than 0.1 in 465 of 1,203 Bokoblin copy-seconds (over 0.5 in 197) and 27 of 159 Lynel ones.
+    So node times drift but do not draw the gap; the fade remains the candidate; the steer stays off. Not judged: the
+    index-pairing test (it needs the per-frame pose matched to the node lines). [seen: build/repro-nd-*]
+  - **The fort Talus's boards (80493cfe): pass.** At the Golem_Fort place, six changes of owner: no board more than 0.15
+    m off for more than 1 s running (at most 0.16 m), each spell as a copy with its "held keyframed" lines, and in
+    spells where something turned a board's body back to dynamic it was keyframed again [seen: build/repro-r3-Golem_Fort].
+  - **The element generators: not the gate.** At the Chuchu place with TOTK_COOP_EN_TEST_CHEM_OFF=60,5 and its control:
+    every Chuchu's and Keese's generator bits read 0 in every second, owner and copy, in both games, though the ice
+    Chuchu's touch froze a Link in the gate's batch 4; the test's window never opened (neither game ran the Chuchu for
+    60 s from its first second); one element touch in the run. So the bit main+0x1b2fcfc sets does not gate a touch, or
+    this reads another; the generator sync is off by default (TOTK_COOP_EN_CHEM=1), check.py lists element touches
+    unjudged, and what gates them is not read (the Condition slots' state is the next candidate). [seen:
+    build/repro-r3-Chuchu-*]
 - **The survey gate's batch 4, read: an element enemy's touch** (coop_enemy_copy.c, "An enemy's element generators";
   coop_check.c, check.py; no run). The 613 blows in the Chuchu record were game A's copy of B's ice Chuchu touching A's
   Link: entries of kind 11, power 0, level 0, many a second, from the Chuchu's own body; the fire, electric Chuchus,
