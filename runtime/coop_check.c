@@ -98,6 +98,19 @@ static float near_link(const float p[3], float lp[][3], int nl) {
     return best;
 }
 
+// What an enemy's body draws, as it stood at this frame's phase 0 (coop_check_frame), for the once-a-second line: that
+// line is written in a Link's update, while other actors' calcs run, and an enemy's bones read then can be between its
+// calc's own pose push and its model phase (a Molduga's copy and its owner both read 8 m apart, its sand offset, in up
+// to 84 of 112 seconds while every phase-0 read agreed [seen: the Sandworm repros of 2026-11-21, a read in frame 6418
+// before that frame's model phase, the put of 6417 undone]). Phase 0 stands between frames: what the last frame drew.
+typedef struct { uint32_t frame; int n; float bn[3][3], b0[3]; } DrawnAt0;
+static DrawnAt0 drawn0[EN_MAP_N];
+static int drawn_of(EnCell *m, uint64_t a, float br[3][3], float b0[3]) {
+    int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]);
+    const DrawnAt0 *d = &drawn0[(m - en_map) % EN_MAP_N];
+    if (coop_sess_frame_no() - d->frame <= 2 && d->n) { memcpy(br, d->bn, sizeof d->bn), memcpy(b0, d->b0, sizeof d->b0); return d->n; }
+    return coop_enemy_drawn(a, br, b0);   // (not listed at phase 0 lately: read now)
+}
 static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id, const float pose[7]) {
     char nm[48] = "";
     coop_actor_name(a, nm, sizeof nm);
@@ -145,12 +158,15 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         if (mt >= 0) fprintf(f, ",\"mat\":%d", mt);
     }
     {   // (what its body draws: three bones from bone 0, and bone 0 from its model's place: coop_enemy_pose.c coop_enemy_drawn)
-        int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]);
-        float br[3][3], bo[3];
-        int nb = coop_enemy_drawn(a, br, bo);
+        int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3]);
+        float br[3][3], bo[3], p5[3], r3[3];
+        uint32_t pd[4];
+        int nb = drawn_of(m, a, br, bo);
         fprintf(f, ",\"b0\":[%.3f,%.3f,%.3f],\"bn\":[", bo[0], bo[1], bo[2]);
         for (int k = 0; k < nb; k++) fprintf(f, "%s[%.3f,%.3f,%.3f]", k ? "," : "", br[k][0], br[k][1], br[k][2]);
         fputc(']', f);
+        if (coop_enemy_phase_diag(a, pd, p5, r3))   // (test: this frame's model-phase entries, all and put over, the last put's frame and bone 5 then, Skl_Root's local translation now)
+            fprintf(f, ",\"pd\":[%u,%u,%u,%u,%u],\"p5\":[%.3f,%.3f,%.3f],\"r3\":[%.3f,%.3f,%.3f]", coop_sess_frame_no(), pd[0], pd[1], pd[2], pd[3], p5[0], p5[1], p5[2], r3[0], r3[1], r3[2]);
     }
     fputc('}', f);
 }
@@ -435,6 +451,11 @@ void coop_check_frame(void) {
         en_pose_of(a, pose);
         for (int k = 0; k < 7; k++) if (!isfinite(pose[k])) pose[k] = 0;
         if (near_link(pose, lp, nl) > CHECK_NEAR) continue;
+        {   // (its drawn bones now, for the once-a-second line: drawn_of)
+            int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]);
+            DrawnAt0 *d = &drawn0[i % EN_MAP_N];
+            d->n = coop_enemy_drawn(a, d->bn, d->b0), d->frame = coop_sess_frame_no();
+        }
         char id[24];
         ident(m, a, id, sizeof id);
         char cmd[EN_SLOT_N][40];
