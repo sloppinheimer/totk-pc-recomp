@@ -530,6 +530,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_PARTS` | on (`0` off) | an enemy's parts (a Talus's arms and weak point, a Stal head) go with their enemy's owner, never handed over by themselves (`coop_enemy.c en_part_of`) |
 | `TOTK_COOP_EN_PART_MATS` | on (`0` off) | a copy's model shows its owner's part materials: a Talus's arms (`Mt_Rock_R`, `Mt_Rock_L`), a Stal body's head (`Mt_Head`) (`coop_enemy_copy.c mat_read`, `mat_write`) |
 | `TOTK_COOP_EN_REL` | on (`0` off) | an enemy's holder and reserve children keyed and owned by the game's own relation (`coop_enemy_rel.c`) |
+| `TOTK_COOP_EN_REL_POOL` | off (`1` on) | a shootable lent by a Shooter's global pool (bullets, tornadoes, a Stal Hinox's bones) owned with its shooter, by the lend's link at [comps+0x440]+0x70 (`coop_enemy_rel.c walk_pooled`) |
 | `TOTK_COOP_EN_BB_UNIT` | off (`1` on) | a copy Molduga is given the values its NoCalcSkip unit applies and runs that unit (`coop_enemy_copy.c` "Values its owner's AI sets"); off until its drawn-pose repro passes |
 | `TOTK_COOP_EN_BONE_REQ`, `TOTK_COOP_EN_BONE_REC` | off (`1` on) | with the unit on: the bone modifier's request applied after the copy's model phase, or the owner's record of its bone put there (`coop_enemy_pose.c`); neither has fixed the Molduga's drawn depth |
 | `TOTK_COOP_EN_RESERVE_SLEEP` | off (`1` on) | a holder or reserve child asleep after its death ends that death (`coop_enemy.c`); off until the talus-throw repro shows it |
