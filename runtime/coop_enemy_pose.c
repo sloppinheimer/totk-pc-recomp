@@ -356,12 +356,61 @@ static int pose_off(void) {
 // [read and seen: round 6]); the copy samples its clips differently, at a command's blend-in, a clock a little behind
 // and on coming back into view. So its owner's pose itself is sent, as a ragdoll's is (every other frame, every bone's
 // record after the model phase), and put over the copy's after its model phase. TOTK_COOP_EN_POSE_STREAM=0 turns it off.
-static int pose_stream(EnCell *m) {
+static int pose_stream_molduga(EnCell *m) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_STREAM"); on = !(e && *e == '0'); }
     int16_t ei = m ? atomic_load_explicit(&m->en, memory_order_relaxed) : -1;
     return on && ei >= 0 && ei < EN_N && en_tab[ei].used && !strncmp(en_tab[ei].name, "Enemy_Sandworm", 14);
 }
+// ---- Every family's pose, for the enemies another player sees (PLAN.md "The owner's pose for every family") ---------
+// The survey gate of 2026-11-21 failed drawn-pose in every family whose copy samples its own clips and passed it where
+// the owner's pose is streamed (the Molduga). OFF by default (TOTK_COOP_EN_POSE_ALL=1): the owner streams, as the
+// Molduga's, the enemies it runs within POSE_ALL_M of another player's stand-in here, the nearest first, at most
+// TOTK_COOP_EN_POSE_ALL_N of them (6); chosen twice a second at phase 0. A copy puts any fresh pose it is sent. The clip
+// sync is left as it is: the copy's clips still play its owner's commands and clocks, so its events, arming, effects and
+// sensors come from them; the stream sets only what is drawn, after the model phase. A pose not fresh (none in 0.3 s)
+// leaves the copy its own clip's pose.
+#define POSE_ALL_M 40.0f
+static int pose_all_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_ALL"); on = e && *e == '1'; }
+    return on;
+}
+static _Atomic uint8_t pose_pick[4096];   // (owner) per cell: chosen for the stream this half second
+int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
+static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the owned enemies nearest another player
+    static int n_max = -1;
+    if (n_max < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_ALL_N"); n_max = e ? atoi(e) : 6; if (n_max < 0) n_max = 0; if (n_max > 32) n_max = 32; }
+    uint64_t acts[COOP_MAX_PLAYERS];
+    int ids[COOP_MAX_PLAYERS], na = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
+    float lp[COOP_MAX_PLAYERS][3];
+    int nl = 0;
+    for (int i = 0; i < na; i++) if (coop_rd(acts[i] + COOP_ACTOR_POS, lp[nl], 12)) nl++;
+    struct { float d; int cell; } best[33];   // (kept sorted, nearest first: a nearer one goes in, the farthest out)
+    int nb = 0;
+    uint64_t me = coop_ctr_me();
+    for (int i = 0; i < EN_N && nl && n_max; i++) {
+        En *e = &en_tab[i];
+        float p[3];
+        if (!e->used || e->owner != me || e->life != EN_LIVE || e->cell < 0 || !e->actor || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12)) continue;
+        float d = 1e30f;
+        for (int k = 0; k < nl; k++) { float dx = p[0] - lp[k][0], dz = p[2] - lp[k][2], dd = sqrtf(dx * dx + dz * dz); if (dd < d) d = dd; }
+        if (d > POSE_ALL_M || (nb == n_max && d >= best[nb - 1].d)) continue;
+        int at = nb < n_max ? nb++ : nb - 1;
+        best[at].d = d, best[at].cell = e->cell;
+        for (int k = at; k > 0 && best[k].d < best[k - 1].d; k--) { typeof(best[0]) t = best[k]; best[k] = best[k - 1], best[k - 1] = t; }
+    }
+    for (int i = 0; i < 4096; i++) atomic_store_explicit(&pose_pick[i], 0, memory_order_relaxed);
+    for (int k = 0; k < nb; k++) atomic_store_explicit(&pose_pick[best[k].cell & 4095], 1, memory_order_relaxed);
+    static uint32_t said;
+    if (nb && said++ < 20) rt_log("coop: en: pose: %d enemies chosen for the stream (the nearest %.1f m, the farthest %.1f m from another player)", nb, best[0].d, best[nb - 1].d);
+}
+// (the owner) whether this enemy's pose is sent: the Molduga always, another when chosen (pose_all_pick)
+static int pose_stream(EnCell *m) {
+    return pose_stream_molduga(m) || (pose_all_on() && m && atomic_load_explicit(&pose_pick[(m - en_map) & 4095], memory_order_relaxed));
+}
+// (a copy) whether a pose it is sent is put: the Molduga's, or any with TOTK_COOP_EN_POSE_ALL=1
+static int pose_stream_in(EnCell *m) { return pose_stream_molduga(m) || (pose_all_on() && m); }
 // The owner's enemy, after its model phase: its bones kept for phase 0 to send while it is a ragdoll, or always for a
 // kind whose pose is streamed (pose_stream).
 void en_pose_precalc(uint64_t actor, EnCell *m) {
@@ -394,6 +443,7 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
 void en_pose_phase0(void) {
     uint64_t me = coop_ctr_me(), now = plat_now_ns();
     if (pose_off()) return;
+    if (pose_all_on() && coop_sess_frame_no() % 30 == 0) pose_all_pick();
     plat_mutex_lock(&pose_lk);
     for (int i = 0; pose_init && i < POSE_SLOTS; i++)
         if (slots[i].cell >= 0 && slots[i].out_new) {
@@ -419,7 +469,7 @@ void en_pose_phase0(void) {
         En *e = &en_tab[i];
         if (!e->used || e->owner == me || !e->owner || e->cell < 0 || e->life == EN_UNSYNCED) continue;
         uint8_t rag = en_map[e->cell].show_rag;
-        if (!rag && !pose_stream(&en_map[e->cell])) continue;
+        if (!rag && !pose_stream_in(&en_map[e->cell])) continue;
         int id = en_peer_id(e->owner);
         static MPose in;
         static uint8_t whole[POSE_MAX];
@@ -795,7 +845,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         return 1;
     }
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
-    int strm = !m->show_rag && pose_stream(m) && pose_fresh(m, now);   // (its owner's whole pose came: put as a ragdoll's)
+    int strm = !m->show_rag && pose_stream_in(m) && pose_fresh(m, now);   // (its owner's whole pose came: put as a ragdoll's)
     if (!m->show_rag && !strm) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
         int cell = (int)(m - en_map), fresh = 0;
         // (the request applied needs its kind's unit let run, TOTK_COOP_EN_BB_UNIT; the owner's record of its bone does not:

@@ -4180,6 +4180,78 @@ two dives when its pose is its owner's at that moment. The per-frame put record 
 fields 10 to 13) is there for the next such stretch. Under a shared GPU the switch miss grows: at 24 fps (mold19) the
 stream is about 12 poses a second, and the lunge switches read 1.9 to 3.9 m for 7 to 16 frames, p95 0.44 / 1.48 m.
 
+**The owner's pose for every family (cause A; designed 2026-11-21, a prototype off by default, not run).**
+
+The survey gate of 2026-11-21: 35 runs, all at clean frame times, with no family passing.
+- **The plain reading:** drawn-pose fails in every family whose copy samples its own clips. It passes where the
+  owner's pose is streamed (the Molduga) and in the captain construct.
+- **This is the general form**, if the node-time fix does not close the gap. It extends the Molduga's stream
+  (coop_enemy_pose.c): `TOTK_COOP_EN_POSE_ALL=1`, and `TOTK_COOP_EN_POSE_ALL_N` for the budget.
+
+- **Which enemies.**
+  - The owner streams the enemies it runs within 40 m of another player's stand-in in its game, nearest first, at
+    most N (6), chosen twice a second at phase 0 (`pose_all_pick`).
+  - Whether the copy is drawn in the other game is not known to the owner [guess: 40 m is about the draw range of
+    a humanoid's full skeleton].
+  - A copy puts any fresh pose it is sent.
+- **The packet.** As the Molduga's:
+  - a 30-byte root, then 12 bytes a bone: the rotation's smallest three components at 1/32767, and the translation
+    at 1/512 m in three int16;
+  - a 44-byte message header per part of up to 1,100 bytes (89 bones);
+  - sent every other frame (30 a second at 60 fps).
+- **Bytes per enemy, by its skeleton** (the models' FSKL bone counts):
+
+  | Family | Bones | Bytes a pose | Parts | KB/s |
+  |---|---:|---:|---:|---:|
+  | Keese | 7 | 158 | 1 | 4.7 |
+  | Talus | 22 | 338 | 1 | 10 |
+  | Chuchu | 25 | 374 | 1 | 11 |
+  | fort Talus | 49 | 662 | 1 | 20 |
+  | soldier construct | 55 | 734 | 1 | 22 |
+  | Gibdo | 60 | 794 | 1 | 24 |
+  | Lizalfos | 65 | 854 | 1 | 26 |
+  | Moth Gibdo, Horablin | 67 | 878 | 1 | 26 |
+  | captain | 74 | 962 | 1 | 29 |
+  | Like Like | 75 | 974 | 1 | 29 |
+  | Bokoblin | 76 | 986 | 1 | 30 |
+  | Moblin | 82 | 1,058 | 1 | 32 |
+  | Boss Bokoblin | 85 | 1,094 | 1 | 33 |
+  | Aerocuda | 87 | 1,118 | 1 | 34 |
+  | Wizzrobe | 89 | 1,142 | 1 | 34 |
+  | Hinox, Molduga | 109 | 1,426 | 2 | 43 |
+  | Lynel | 116 | 1,510 | 2 | 45 |
+
+- **Totals per peer.**
+  - A ten-Bokoblin camp would be about 300 KB/s. With the budget of six, about 180 KB/s (1.4 Mbit/s).
+  - Nothing past 6 is sent: the seventh enemy keeps its own clip's pose.
+  - The next saving, not built: send a bone's translation only when it differs from its last sent one, with a
+    per-pose mask. Most bones only rotate, so a Bokoblin's pose would come down to about 76 x 6 + a few
+    translations, about 530 bytes (16 KB/s).
+- **Parts.**
+  - Two parts: the Hinox, the Molduga and the Lynel (over 89 bones).
+  - Everything else fits one part.
+  - POSE_PARTS (4) and PUP_BONES (330) hold any family above.
+- **With the clip sync.**
+  - Left as it is: the copy's clips still play its owner's commands and clocks.
+  - Its events, effects, attack arming and the sensors that follow its bones still come from its own clips.
+  - The stream only writes the drawn bones, after the model phase: the root's records against the copy's own root
+    (`coop_enemy_bones_put`).
+  - Each pose carries the owner's frame stamp. The copy blends the two around its T, the moment its root shows, so
+    pose and root come from one owner moment: in every clean Molduga run they shared a delay to 2 ms.
+  - The ring holds 6 poses (100 ms at 30 a second).
+- **A packet late.**
+  - Past the newest pose, the newest is shown.
+  - With no pose for 0.3 s, the copy's own clip pose is drawn again. That is what it drew before the stream, and the
+    clip sync keeps it near.
+  - A ragdoll keeps its own path: its two newest poses by arrival.
+- **Not built.**
+  - The copy's game asking for the stream only while it draws that copy.
+  - The translation mask.
+  - A per-family bone subset, such as a humanoid's upper body only.
+
+Judged, once moblin-builder's node-time runs are in, against the gate's figures for the same places. Pass condition:
+drawn-pose p95 0.15 m in the families streamed, with no new arming, effects or blow findings.
+
 Not yet read, so not placed: whether the Ice Lizalfos's balls are drawn in both games (no pictures).
 
 What changes in the work:
