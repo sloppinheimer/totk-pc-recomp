@@ -4439,11 +4439,35 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   | every family IsEndConfuseBattle, IsContactConfusionInInterrupt, IsUnReachableToTarget, IsDirectChangeToSleep, IsEndReturnFromDamage | 0 % of about 88,000 each | | no: no fault |
   | Talus HasRightArm, HasLeftArm, IsFort | not in the Golem_Junior's actor blackboard there | | no |
 
+  The three take-over keys, written, at eight more places (2026-11-21, one pair alone at each survey place, the pass
+  condition written before the runs: at most 2 % of frames not the owner's, 3 % for PathFindingResultToTargetMain, at
+  most 1 frame after a write with the owner's unchanged, and the full families' own key as before): the Hinox, Talus and
+  Stalkoblin (the families the tester played), the Boss Bokoblin, Gibdo and captain (EN_BK_N full: their own key 0 %
+  differing, none after a write, so the three new keys pushed nothing out), the Lizalfos and the Moblin. Every
+  (enemy, key) row of 100 frames or more, with the other families met there (Keese, Chuchu, Like Like, Wizzrobe,
+  Octorok and others), differed on 0 to 2 % of its frames, none after a write. Frame rates 59 to 60 fps at the Hinox and
+  the Talus's game A, 23 to 48 fps elsewhere (1% low 14 to 29), with the GPU 71 % busy when no game ran: shared.
   Written, no frame differed again after this game's write with its owner's unchanged: nothing on a copy writes these
   back. The AS list takes floats, ints (the getter and setter by name vt+0x168, vt+0x30) and bools (the getter by name
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
+- **A thinned owner's pace, and the hold's reach** (research enemy/gaps/R55-copy-side-thinning.md 4; coop_enemy_copy.c
+  en_copy_phase0 pass 2, slots_apply, en_copy_precalc; check.py): a copy follows its owner's clip at the pace its owner's
+  game moved it (the state's slot pace) between two states as well as past the newest, so a copy of an owner its own
+  LOD thinned plays a steady slow clip, not its owner's staircase (TOTK_COOP_EN_TEST_SKIP=y: the stated rate between
+  states, as before); the LOD hold is set within 40 m of a stand-in and let go past 45 m (LOD_FAR_M), not at 40 m both
+  ways; check.py judges a copy's clip steps within 40 m of its own game's Link and in frames its game draws, the
+  owner's window. **Repro** (the Bokoblin_Boss place, one pair alone, 58.7 to 59.9 fps, TOTK_COOP_EN_TEST_POSE=1; the
+  pass condition written before the runs; P0 the same with SKIP=y): the hold at most once set and let go per enemy in
+  any 5 s in both games (31 to 40 such lines a run), with 89 to 130 copy-and-Link seconds at 38 to 45 m: passes. No
+  owner was thinned (1 to 5 % of its steps held), so the pace part is not judged; the copies' own held-or-jumped shares
+  stay 6 to 13 % (P0 8 to 15 %) against their owners' 1 to 5 %, the copy-side class of R55, not this one, and still
+  FAILs. The spear spin there (R63 1a): the one 1a copy whose owner is B that spun, Armor_Dark p3284944, drew p95 0.43
+  m over 90 frames in SpearSpinAttackWalkSecondRound (7c4ef971) against R63's 1.21 m at 38 to 51 fps: the phase case
+  passes the written bound (0.5 m) at 59 fps; P0 drew no 7c4ef971 among its worst commands, so whether the pace or the
+  free GPU did it is not told apart. R63 1b stays: Middle pe2dc375's copy 2.57 m p95 over 138 frames, its cause unread
+  (the per-node probe).
 - **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
   enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
   LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10
@@ -4452,6 +4476,47 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   findings; with them on, owners 1 to 8 %, copies 0 to 2 % but two (11, 16 %, beside steady owners: the copy-side
   class), 2 findings. Passes; the hold did it, not the drive (the drive made 1 and 3 updates in all the owner-seconds,
   the game's own updates 91 % of the calc entries).
+- **Cause D, a hand-over's life** (coop_enemy_hit.c, "A hand-over's life"; coop_enemy.c en_apply_owner and the
+  offers): every hit's life is taken once, by whichever game runs the enemy, across a change of owner. Found in the
+  Hinox key run on 3727cb42: player 2's blow 12 (20 life) waited in game A's hit list while A's world stood, A offered
+  the Hinox, B claimed it, and the blow, dropped a second later, was "taken as a number" on what was now A's copy, so not
+  at all; B's life kept the 20 only because B claimed inside its copy's 1.5 s hold of its own lower life (A's last 512,
+  B's 492) [seen]. Now:
+  - an offer (to a nearer player, at a stand, to a lifter) waits while a blow sent whole waits here, as it waits for a
+    hit waiting (R34 5b), so the blow is added by its owner's calculator, flinch and knock-back with it; one not added in
+    1 s is dropped and taken as its number while this game still runs the enemy;
+  - a game that gives an enemy up all the same (a load, a claim without an offer) passes on what it owed: a hit
+    waiting, a blow waiting with its number, a dropped blow's number, each naming its striker (MHit by); a number that
+    comes later is passed on as before. Such a blow is taken as its number: its flinch and knock-back are not made;
+  - the game that takes it over sets its life to the old owner's at the hand-over (MHit last), less what it lost since
+    its claim: its copy's own life was its owner's stated one a few frames old, or its own lower one for 1.5 s after
+    its player's blow, whose number could then come passed on and be taken twice;
+  - check.py: a blow both added and taken as its number, or more life taken than its copies sent, FAILs ("taken twice").
+  **Repro** (Hinox place, one pair alone, 49 to 55 fps; the pass condition written before the build): with every whole
+  blow made to wait 600 ms (TOTK_COOP_EN_TEST_BLOW_WAIT=600) 14 blows sent whole, 14 added, 80 life taken and 80 sent;
+  without, 12, 12, 56 and 56; no number dropped on a copy; each take-over set its life from the old owner's "given up"
+  line (all at 600 life with nothing lost since the claim: the take-overs came before the blows). The hold itself is
+  NOT JUDGED: no offer met a waiting blow in either run.
+  - After a review: a waiting blow also expires in phase 0 (no hit update runs while the world stands, so the hold
+    would have lasted the whole menu); an offer also waits for a blow added whose life its calc has not yet taken; the
+    life given up is read only from a bound live actor, taken only from the game it came from, bounded, and the loss
+    since the claim clamped at 0; a number whose blow this game added before the change is not passed on; the struck
+    rule's striker is the blow's, never this game's own player; check.py counted a blow taken as its number both as
+    covered and as taken, and now covers only blows added to a hit list (a made-up log pair: no FAIL for a blow taken
+    as its number, a FAIL for one added and taken as a number, and for one never taken).
+  - **Repro 2** (the same place, 55 to 60 fps; pass condition written before the build), with TOTK_COOP_EN_TEST_HAND_STRUCK=1
+    (a struck Hinox offered to the striker's game at once) and TOTK_COOP_EN_TEST_BLOW_WAIT=600: every struck offer
+    waited for its blow ("a blow waiting 1", then offered), no blow passed on, 10 blows sent whole, 10 added, 40 life
+    sent and covered; one take-over set the life 564 -> 560, its old owner having taken a hit it had not yet stated.
+    With `,nohold` the offers went with a blow waiting: four blows passed on with their hand-over, each taken once by
+    the new owner as its number after its life was set to the old owner's (596 -> 600, then 600 -> 596); 40 life sent,
+    24 covered by blows added and 16 taken as numbers. No lost hit and no hit taken twice in either. Their FAILs are the
+    test's own: the churn it forces, and the copy one blow below its owner while its Link strikes it (its own hold
+    against an owner that takes each blow 600 ms late). coop_blow_add then re-checks its slot after the re-lock, as phase 0
+    and a hand-over now free slots too; a plain run on that build (59.9 and 60 fps): 12 blows sent whole and added, 68
+    life sent and covered, each take-over at its old owner's life. Not exercised: the first record's own case, a stand
+    with a blow waiting (no run logged the phase 0 expiry, so it and the stand's hold are [read]), a hand-over in a
+    load, and any third game.
 - **Cause D** (R52): the game has no single safe "restart the AI" call; its scheduler's own stop then start
   (main+0xafb858, main+0xa12ba4 on BSA+0x1a88) starts the verb's container afresh whatever the change flag says, and
   replaces R43's same-verb force (kept as the mid-interrupt fallback). R52 also corrects R43: the calc's write of

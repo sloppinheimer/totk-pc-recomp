@@ -2026,6 +2026,12 @@ def main():
             # only, its game may thin as it would alone; research R47)
             seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
             r['own_uneven'] = clip_uneven(seen_own)[0]
+            # (and the copy over the same window: within 40 m of its own game's Link, and in frames its game draws when the
+            # record says (view class 2 or 3); the copy was judged up to OWN_NEAR, 120 m, against an owner judged within
+            # 40 m, and the Boss Bokoblin repro's two copy FAILs were that, the copies outside every camera's view: R55)
+            seen_cop = [x for x in sorted(cop, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0
+                        and not (len(x) > 8 and x[8] and len(x[8]) > 9 and x[8][9] < 2)]
+            r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop)
             if not r.get('frames'):
                 continue
             measured += 1
@@ -2148,6 +2154,8 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
     # (a blow sent whole, coop_enemy_hit.c "Blows whole": the striker's line names the enemy and the blow's number, the
     # owner's lines the number when it is added and the life it took)
     whole, added, took = defaultdict(set), set(), defaultdict(int)
+    as_number, natively = set(), set()   # (blows taken as their number, blows added to a hit list: both is a blow taken twice)
+    test_kill = False
     tagged = defaultdict(list)   # enemy -> [((striker, blow), life)]: numbers sent with a blow sent whole
     nm = {}
     for g, d in enumerate(args):
@@ -2168,7 +2176,10 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
             m = HIT_FALLBACK.search(line)
             if m:
                 added.add((int(m.group(1)), int(m.group(2))))   # (a dropped blow whose number was taken: covered)
+                as_number.add((int(m.group(1)), int(m.group(2))))
                 continue
+            if 'is made to lose all its life' in line:   # (TOTK_COOP_EN_TEST_KILL: its 100000 is no player's hit)
+                test_kill = True
             m = HIT_TAKEN.search(line)
             if m:
                 taken[m.group(3)] += int(m.group(1)); nm[m.group(3)] = m.group(2)
@@ -2187,6 +2198,7 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
             m = HIT_ADDED.search(line)
             if m:
                 added.add((int(m.group(1)), int(m.group(2))))
+                natively.add((int(m.group(1)), int(m.group(2))))
                 continue
             m = HIT_TOOK.search(line)
             if m:
@@ -2207,12 +2219,15 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
             fail.append(f'{nm[k]} {k}: {len(lost_b)} of the {len(whole[k])} blows sent whole were never added to it by its owner (a lost hit)')
             note = f'; {len(lost_b)} LOST (blows {[b for _, b in lost_b[:6]]})'
         print(f'  {nm[k]} {k}: {len(whole[k])} blows sent whole, {len(whole[k]) - len(lost_b)} added, {took.get(k, 0)} life taken by its owner{note}')
+    for b in sorted(as_number & natively):
+        fail.append(f'player {b[0]}\'s blow {b[1]} was both added to a hit list and taken as its number (a hit taken twice)')
+        print(f'  player {b[0]}\'s blow {b[1]}: added and also taken as its number: TAKEN TWICE')
     for k in sorted(hot):
         print(f"  {nm[k]} {k}: {hot[k]} life its copies lost while hot as their owner's, not sent (its owner's element damage); its owners took {taken.get(k, 0)} of players' hits")
     for k in sorted(sent):
         # (owed as a number: every number sent, but those of blows the owner added, whose life its own calculator took
         # instead, listed with the blows above; a blow dropped there leaves its number owed, and the owner takes it)
-        covered = sum(n for b, n in tagged.get(k, []) if b in added)
+        covered = sum(n for b, n in tagged.get(k, []) if b in natively)   # (added to a hit list: a blow taken as its number is in `taken`)
         lost = sent[k] - covered - taken.get(k, 0)
         note = ''
         if lost > 0 and k in died:
@@ -2220,10 +2235,15 @@ def hits_judged(args, snaps, events, names, me_ids, fail):
         elif lost > 0:
             fail.append(f'{nm[k]} {k}: {lost} of the {sent[k]} life its copies lost to a Link were never taken from it by its owner (a lost hit)')
             note = f'; {lost} LOST'
+        elif lost < 0 and not test_kill:
+            # (more taken than sent: a number taken beside its blow, or one taken by two games across a change of owner,
+            # coop_enemy_hit.c "A hand-over's life")
+            fail.append(f'{nm[k]} {k}: its owners took {-lost} life more than its copies lost to a Link (a hit taken twice)')
+            note = f'; {-lost} TAKEN TWICE'
         if dbl[k]:
             note += f"; {dbl[k]} of it sent with no blow of that player's in the 2 s before (the element sync's double or the copy's own world, the written follow-ups)"
         print(f'  {nm[k]} {k}: {sent[k]} sent, {taken.get(k, 0)} taken'
-              + (f', {covered} of it by {len([1 for b, _ in tagged[k] if b in added])} blows sent whole and added' if covered else '') + note)
+              + (f', {covered} of it by {len([1 for b, _ in tagged[k] if b in natively])} blows sent whole and added' if covered else '') + note)
     # The survey's counts (tools/coop/survey.ps1 asks each family for them, by its names): landed blows of each game's
     # own Link on an enemy in that game, one per swing; blows of an enemy on a Link, in either game; enemies whose death
     # word was valid in both games' records.
