@@ -4327,6 +4327,44 @@ bools, HasRightArm, HasLeftArm, IsFort, HasEye, IsChemicalDown, IsChemicalOnFrom
 OnlyApplyArrowDamage), a new int8 bbi[4] (TemporaryReturnState, PathFindingResultToTargetMain, one of the family's
 own), and HeadShoted and DamageLightElement as two bits of the hit message, copy to owner. Not built. [guess, R59: that
 the component tables join the actor blackboard, and that bound graph inputs read it]
+
+**The families not yet played, by the read and the drawn-pose check** (2026-11-21; research
+enemy/gaps/R62-untested-families.md, read; survey runs with TOTK_COOP_EN_TEST_POSE=1, one pair alone, at each place of
+tools/coop/survey_places.ps1). The check compares three bones per enemy, copy against owner, in frames drawn in both
+games; p95 over 0.15 m FAILs. Run-to-run spread is large: the same command differs by a factor of two to five between
+runs of one build, so a single pair of runs does not judge a fix (below). Frame rates: batch 1 56 to 59 fps, batches 2
+and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
+
+| Family | Drawn pose, p95 (worst command) | Found by the read, not visible to the check (R62) |
+|---|---|---|
+| Gibdo (Zombie_Junior) | 0.17 to 1.97 m (7baf43ae 1.84 m, 13f2879a); a later run 0.30 to 0.37 m | IsChemicalDown (the damage step reads it in the striker's game: the burnt-down window's damage); the Zombie_Crawl body and the sleep hit mask; bound keys IsCrawlMoving, EnemyDefenseIsTargetNear (below) |
+| Chuchu | Fire (at the Keese place) 0.04 to 0.06 m: passes; Ice not judged (drawn in one game at a time) | the spring-out hide through the drawn bit (`vis` stated, never written: the AI's hide request belongs in the copy's +0x9d hide byte, R62); GelEnemy bits (Gel+0x170, its eye, cloth on/off); the element aura (Condition +0x54, the Chemical generator), even with TOTK_COOP_ELEM=1 |
+| Keese | 0.035 m, one Keese, one direction (the probe saw none before: below) | a Fire, Ice or Electric Keese's flame, switched by a node; the swarm component unread |
+| Wizzrobe (Electric) | 0.41 and 0.47 m (6a66a39a 1.05 m) | nothing new (teleport, rod, bone matrix covered) |
+| Evermean (Treant_Broadleaf) | 0.52 to 2.78 m, a later pair 0.22 to 7.25 m, nearly all in 2b00ed36 on bone n/4 | AttackDirectionAngle (AS float, node-written every frame); its attack a SweepOut (off on a copy); the disguise: each game's Dummy wakes its own Evermean, and at death only the owner's Dummy is deleted [guess: a tree stays in the other game]; the gloom shader's disable while it sleeps |
+| Aerocuda (Toby_Junior) | 1.76 and 2.76 m (190485cd, f9648b81, 227bfa82) | the hit bodies TgtArm, TgtTail, TgtArmWait added and removed by nodes; the perch's hide through the drawn bit; RollRate and IsLifting node-written AS keys |
+| Soldier construct (Zonau_Robot_Middle) | 0.08 to 0.39 m | its head and horn no-hit, set by TgtHead nodes |
+| Captain construct (Zonau_Golem_Junior) | 0.04 to 0.74 m (50fbeef8 0.6 to 2.3 m) | ZonauGolemForm (bound, 20 reads) and WeaponRangeRate (node-written); SpecialPartsControl messages to its fused device never reach a copy |
+| Fire Like Like (at the Keese place) | 2.99 to 5.00 m, standing in one command (892ac8f5) | being read (R63) |
+| Bokoblins at the Boss camp (seen there) | the copies whose owner is game B: 1.2 to 2.5 m in SpearSpinAttackWalkSecondRound (7c4ef971) | being read (R63) |
+
+- **Fixed, a blind spot of the check** (coop_enemy_pose.c is_skeleton): the skeleton test asked for 20 bones or more,
+  and the probe saw none of a Keese's 19,000 frames a game; from 4 (the arrays' sizes and the shared pointer still
+  decide), the next run judged one Keese at 0.035 m. The same test gates the ragdoll poses and the looks' bones, so
+  those now reach skeletons of 4 to 19 bones too.
+- **Tried, parked (build\bkak_parked.diff, with the then uncommitted pace changes in it)**: R62's recipe of a
+  per-kind bound-key list (bord_write generalized: the Gibdo's two bools, the captain's ZonauGolemForm) and an AS
+  float list (the Evermean's AttackDirectionAngle, the captain's WeaponRangeRate, the Aerocuda's RollRate). Same-build
+  pairs with them on and off did not discriminate: the Evermean's 2b00ed36 read 0.47 to 7.7 m on against 1.4 to 5.7
+  m off (0.95 to 2.9 m in a run with neither), the captain's 50fbeef8 0.61 to 2.31 m on against 1.05 m off, the
+  Aerocuda 0.51 and 1.07 m on against 2.69 m off (one run each). The "bound key: ... 1 -> 2" lines it logged show only
+  that the stated value differed from the copy's before the write, which a copy that tracked its owner shows too at
+  each change of its owner's value. Next, the gate that judges a key and not the whole run's pose (as gear_judged):
+  in the copy's game, each listed key's own value before the write against the stated one, logged once a second, with
+  the setting off too (no write): never different off means no fault, so the key is dropped; different on frames
+  where the stated value did not change means something on the copy writes it back. Then the pose only in the
+  commands that read that key. Before that rerun: each key checked in every ASB its prefix covers (asb_bb.py), and
+  RollRate dropped unless its reader is found.
 - **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
   enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
   LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10

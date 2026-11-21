@@ -95,7 +95,9 @@ static int is_skeleton(uint64_t s) {
     uint64_t w[0xd];
     uint16_t n = 0;
     if (!coop_rd(s, w, sizeof w) || !coop_rd(s + 0x48, &n, 2)) return 0;
-    return n >= 20 && n <= 600 && w[4] && w[4] == w[0xc] && (w[3] - w[4] == (uint64_t)n * 0x40 || w[0xb] - w[4] == (uint64_t)n * 0x40);
+    // (from 4 bones: the arrays' sizes and the shared pointer decide; with 20 the drawn-pose probe saw none of a Keese's
+    // frames in the family repro of 2026-11-21 [seen; guess: its skeleton has fewer bones])
+    return n >= 4 && n <= 600 && w[4] && w[4] == w[0xc] && (w[3] - w[4] == (uint64_t)n * 0x40 || w[0xb] - w[4] == (uint64_t)n * 0x40);
 }
 
 static uint64_t enemy_model(uint64_t a) { return coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x8) + 0x28); }
@@ -236,7 +238,7 @@ int coop_enemy_pose_probe(uint64_t a, float out[10]) {
     uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
     float m0[16], m[16], r[9];
-    if (!wmx || !coop_rd(sk + 0x48, &n, 2) || n < 8 || n > 1024 || !coop_rd(wmx, m0, sizeof m0) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
+    if (!wmx || !coop_rd(sk + 0x48, &n, 2) || n < 4 || n > 1024 || !coop_rd(wmx, m0, sizeof m0) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
     const int bones[3] = {n / 4, n / 2, 3 * n / 4};
     for (int k = 0; k < 3; k++) {
         if (!coop_rd(wmx + (uint64_t)bones[k] * 0x40, m, sizeof m)) return 0;
