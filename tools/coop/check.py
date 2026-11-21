@@ -971,6 +971,8 @@ def clip_idle(args, S, stood, names, fail):
                 paused.append((p0 - 1, t + 1)); p0 = None
                 continue
             m = CLIP_LINE.search(l)
+            if m and 'G+0x11c -1.0000' in l:
+                continue   # (an actor with no animation player, a Talus's thrown arm: no AS_update in either role; builds since leave the line out)
             if m and t is not None:
                 runs, calls = int(m.group(3)), int(m.group(4) or m.group(5) or 0)
                 if runs == 0:

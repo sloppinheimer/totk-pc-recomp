@@ -3427,14 +3427,19 @@ void en_copy_phase0(Cpu *c) {
                 uint32_t a3fc = 0, g124 = 0, l84 = 0;
                 uint16_t c20 = 0;
                 uint8_t ac9c = 0, gfl = 0, lb6 = 0;
-                if (g) coop_rd(g + 0xd8, &d8, 8), coop_rd(g + 0x11c, &g11c, 4), coop_rd(g + 0x124, &g124, 4);
+                // An actor with no animation player (a Talus's thrown arm: no ASRef in its ActorParam, so no G and no
+                // AS_update in either role; research enemy/moves parts-and-rain.md round 4) gives no line, as the
+                // owner's line above needs G's counter: check.py would read its "runs 0" as a copy left unupdated.
+                int have = g && coop_rd(g + 0xd8, &d8, 8);
+                if (have) coop_rd(g + 0x11c, &g11c, 4), coop_rd(g + 0x124, &g124, 4);
                 if (ac) coop_rd(ac + 0x98, &ac98, 4), coop_rd(ac + 0x9c, &ac9c, 1);
                 if (c88) coop_rd(c88 + 0x20, &c20, 2);
                 if (lod) coop_rd(lod + 0xb6, &lb6, 1), coop_rd(lod + 0x84, &l84, 4);
                 if (gl) coop_rd(gl + 0x48, &gfl, 1);
                 coop_rd(a + 0x3fc, &a3fc, 4);
-                rt_log("coop: en: clip: %016llx %llx: AS_update runs %llu (%u of them ours), %u calcs in the reduced body, %u driven through the 0xc4 pause mask (of %u calc entries, %u reading it), %u arm polls of ours in the last second; G+0x11c %.4f, G+0x124 %08x, actor+0x3fc %08x, [comps+0x88]+0x20 %04x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x, LOD +0xb6 %02x +0x84 %08x",
+                if (have) rt_log("coop: en: clip: %016llx %llx: AS_update runs %llu (%u of them ours), %u calcs in the reduced body, %u driven through the 0xc4 pause mask (of %u calc entries, %u reading it), %u arm polls of ours in the last second; G+0x11c %.4f, G+0x124 %08x, actor+0x3fc %08x, [comps+0x88]+0x20 %04x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x, LOD +0xb6 %02x +0x84 %08x",
                        (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->clip_mark), atomic_exchange(&m->clip_ours, 0), atomic_exchange(&m->clip_red, 0), atomic_exchange(&m->clip_maskc, 0), atomic_exchange(&m->clip_calls, 0), atomic_exchange(&m->clip_seen_c, 0), atomic_exchange(&m->clip_polls, 0), g11c, g124, a3fc, c20, ac98, ac9c, gfl, lb6, l84);
+                else atomic_store(&m->clip_ours, 0), atomic_store(&m->clip_red, 0), atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0), atomic_store(&m->clip_polls, 0);
                 m->clip_mark = d8;
             }
         }
