@@ -278,7 +278,7 @@ static EnCell *map_touch(uint64_t actor) {
         // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
-        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
+        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
@@ -332,6 +332,69 @@ int en_tomb_add(uint64_t hash, uint32_t no, int flag) {
 }
 int en_tombed(uint64_t hash) { return tomb_find(hash, life_no) != NULL; }
 
+// ---- A placed part its enemy's AI deletes (an Evermean's disguise tree; research enemy/gaps R62, R64 3) -------------
+// At its death an Evermean's node OneshotActorRequestDeleteCreator deletes its Dummy, the tree that made it (the delete
+// request main+0x63baa8 from main+0x24f49c0) [read: R64 3]. The node runs only where the Evermean is run, and the Dummy
+// is placed and no enemy of the sync (kind_of refuses "Dummy"), so the tree stood on in the other game, where it could
+// wake an Evermean again. So the owner's game tombs the placement (flag 2: a part with no entry) and sends the
+// tombstone; each game deletes its own actor of a tombed part's placement, 5 s after the tombstone (the copy's death
+// plays to its end first: the Evermean depends on its Dummy [read: R64 3]), and again once a second while one is there
+// (a player far off loads the tree later; a join gets the tombstones with the rest). TOTK_COOP_EN_PART_TOMB=0 turns it off.
+#define PART_TOMB 2
+static int part_tomb_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_PART_TOMB"); on = !(e && *e == '0'); }
+    return on;
+}
+static _Atomic uint64_t creator_q[8];   // (any thread -> phase 0) placements of Dummies an enemy's AI here deleted
+static struct { uint64_t hash, ns; } part_t[32];
+static int n_part_t;
+void en_creator_deleted(uint64_t a) {   // (coop_life.c, the delete request from an enemy's node: any thread)
+    char nm[64] = "";
+    if (!part_tomb_on() || a <= 0x10000 || !strstr(coop_actor_name(a, nm, sizeof nm), "Dummy")) return;
+    uint64_t h = en_hash_of(a), z = 0;
+    if (!h) return;
+    for (int i = 0; i < 8; i++) if (atomic_compare_exchange_strong(&creator_q[i], &z, h) || (z = 0)) break;
+    rt_log("coop: en: part tomb: %s %llx (placement %016llx) deleted by its enemy's AI here: tombed for the other games", nm, (unsigned long long)a, (unsigned long long)h);
+}
+static void part_t_add(uint64_t h) {
+    for (int i = 0; i < n_part_t; i++) if (part_t[i].hash == h) return;
+    if (n_part_t < 32) part_t[n_part_t].hash = h, part_t[n_part_t].ns = en_now(), n_part_t++;
+}
+typedef struct { uint64_t hash[32], kill[8]; int nh, nk; } PartScan;
+static void part_scan_one(uint64_t a, const char *name, uint32_t key, void *arg) {
+    (void)key;
+    PartScan *ps = arg;
+    int32_t st = 0;
+    if (ps->nk >= 8 || !name || !strstr(name, "Dummy") || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) return;
+    uint64_t h = en_hash_of(a);
+    for (int i = 0; h && i < ps->nh; i++) if (ps->hash[i] == h) { ps->kill[ps->nk++] = a; return; }
+}
+static void part_tombs_phase0(Cpu *c, uint32_t frame) {   // (phase 0, under en_lock)
+    for (int i = 0; i < 8; i++) {
+        uint64_t h = atomic_exchange(&creator_q[i], 0);
+        if (!h) continue;
+        part_t_add(h);
+        if (!en_tomb_add(h, life_no, PART_TOMB)) continue;
+        static struct { uint8_t n, pad[7]; struct { uint64_t hash; uint32_t life_no; uint8_t flag, pad[3]; } r[1]; } t;
+        t.n = 1, t.r[0].hash = h, t.r[0].life_no = life_no, t.r[0].flag = PART_TOMB;
+        en_send_all(ENM_TOMBS, &t, (int)sizeof t);
+    }
+    if (!n_part_t || frame % 60) return;
+    void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, void *arg), void *arg);   // coop_world.c
+    static PartScan ps;
+    ps.nh = ps.nk = 0;
+    uint64_t now = en_now();
+    for (int i = 0; i < n_part_t; i++) if (now - part_t[i].ns >= 5 * SEC) ps.hash[ps.nh++] = part_t[i].hash;
+    if (!ps.nh) return;
+    coop_actors_all(part_scan_one, &ps);
+    for (int k = 0; k < ps.nk; k++) {
+        char nm[64] = "";
+        rt_log("coop: en: part tomb: %s %llx (placement %016llx) is a tombed part here: deleted, as in the game that runs its enemy", coop_actor_name(ps.kill[k], nm, sizeof nm), (unsigned long long)ps.kill[k], (unsigned long long)en_hash_of(ps.kill[k]));
+        coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, ps.kill[k], 0, 0, 0);
+    }
+}
+
 uint32_t en_life_no(void) { return life_no; }
 static void cell_unbind(En *e) {
     if (e->cell >= 0) {
@@ -369,7 +432,7 @@ static uint64_t moon_ns;
 static void moon_apply(uint32_t no, const char *why) {
     if (no <= life_no) return;
     int tombs = n_tomb, rests = 0, ents = 0;
-    life_no = no, moon_ns = en_now(), n_tomb = 0;
+    life_no = no, moon_ns = en_now(), n_tomb = 0, n_part_t = 0;
     for (int i = 0; i < n_rest;) if (rest[i].id.b != EN_RT && rest[i].id.b < no) rest[i] = rest[--n_rest], rests++; else i++;
     for (int i = 0; i < EN_N; i++) if (en_tab[i].used && en_tab[i].id.b != EN_RT && en_tab[i].id.b < no) en_free(&en_tab[i]), ents++;
     rt_log("coop: en: moon: %s: life number %u now; %d tombstones, %d resting records and %d entries of the life before dropped", why, no, tombs, rests, ents);
@@ -1097,7 +1160,10 @@ static void take_msg(const CoopCtrMsg *m) {
     case ENM_TOMBS: {
         const MTombs *t = (const MTombs *)m->d;
         if (m->len < (int)offsetof(MTombs, r) || t->n > 64 || m->len != (int)(offsetof(MTombs, r) + t->n * sizeof t->r[0])) break;
-        for (int k = 0; k < t->n; k++) en_tomb_add(t->r[k].hash, t->r[k].life_no, t->r[k].flag);
+        for (int k = 0; k < t->n; k++) {
+            en_tomb_add(t->r[k].hash, t->r[k].life_no, t->r[k].flag);
+            if (t->r[k].flag == PART_TOMB && t->r[k].life_no >= life_no && part_tomb_on()) part_t_add(t->r[k].hash);   // (a placed part: its actor here deleted, part_tombs_phase0)
+        }
         break;
     }
     case ENM_NEED: {
@@ -1388,6 +1454,7 @@ void coop_enemy_phase0(Cpu *c) {
     { void en_pose_phase0(void); en_pose_phase0(); }   // coop_enemy_pose.c
     { void en_loot_phase0(Cpu *c); en_loot_phase0(c); }   // coop_enemy_loot.c
     { void en_rel_phase0(void); en_rel_phase0(); }        // coop_enemy_rel.c: each enemy's holder and reserve children
+    part_tombs_phase0(c, coop_sess_frame_no());          // a placed part its enemy's AI deleted (an Evermean's tree)
     { void en_fx_phase0(Cpu *c); en_fx_phase0(c); }       // coop_enemy_fx.c
     out_flush();
     plat_mutex_unlock(&en_lock);

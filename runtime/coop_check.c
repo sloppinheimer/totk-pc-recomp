@@ -123,6 +123,10 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     if (dc) coop_rd(dc + 0x20, &dw, 4);          // the death word (what the sync states as dstate)
     if (rg) coop_rd(rg + 0x20, &rag, 4);         // the ragdoll state
     if (gmc) coop_rd(gmc + 0x9d, &hide, 1);      // the model controller's "not drawn" mask
+    {   // (an owner hidden by its AI shows it by its drawn bit, its copy by this mask: coop_enemy_copy.c "The AI's hide")
+        int coop_enemy_ai_hidden(EnCell *m);
+        if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED && coop_enemy_ai_hidden(m)) hide |= 1;
+    }
     coop_rd(a + 0x444, &fl, 4);                  // bit 23: the actor's own drawn bit
     fprintf(f, "%s{\"id\":\"%s\",\"n\":", first ? "" : ",", id);
     put_str(f, nm);
