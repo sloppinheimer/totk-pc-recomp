@@ -236,7 +236,9 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
 // skeleton this game does not draw is not posed, its bones stand (the first repro's copy, asleep, 11 m off its owner's
 // at one clock), so check.py compares only frames drawn in both games. coop_check.c writes them into the frame line;
 // check.py compares owner and copy at the copy's lag. 0: none (no skeleton, or the setting off).
-int coop_enemy_pose_probe(uint64_t a, float out[10]) {
+// (test) per cell, a streamed pose's last put: its frame, T against the two poses' stamps (ms) and the blend
+static struct { uint32_t frame; float ta_ms, span_ms, f; } put_dbg[4096];
+int coop_enemy_pose_probe(uint64_t a, float out[14]) {
     if (!pose_test()) return 0;
     uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
@@ -255,6 +257,12 @@ int coop_enemy_pose_probe(uint64_t a, float out[10]) {
     uint8_t view = 0;
     if (lod) coop_rd(lod + 0xad, &view, 1);
     out[9] = view;
+    {   // (a streamed pose: T from the older pose's stamp, the two stamps' span, the blend, frames since the put; -1 none)
+        EnCell *m = en_cell_of(a);
+        const typeof(put_dbg[0]) *d = m ? &put_dbg[(m - en_map) & 4095] : NULL;
+        int ok = d && d->frame && coop_sess_frame_no() - d->frame < 600;
+        out[10] = ok ? d->ta_ms : -1, out[11] = ok ? d->span_ms : -1, out[12] = ok ? d->f : -1, out[13] = ok ? (float)(coop_sess_frame_no() - d->frame) : -1;
+    }
     return 3;
 }
 // (test: where a bone is, from the actor's place, by the skeleton's world matrices; coop_enemy_pose.c lays the two games' side by side)
@@ -360,6 +368,9 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
     uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t rs = 0;
     int16_t ei = atomic_load(&m->en);
+    // (every other frame: sent every frame, the Molduga's copy still stood one frame off its root in a dive, its pose
+    // best matched 63 ms back against its root's 80 ms [seen: the Sandworm repro's put record, 2026-11-21], so the
+    // doubled stream is not kept)
     if (pose_off() || ei < 0 || (coop_sess_frame_no() & 1) || (!pose_stream(m) && (!rg || !coop_rd(rg + 0x20, &rs, 4) || !rs))) return;
     // (called after the actor's model phase: the bodies have just been read back into the records)
     plat_mutex_lock(&pose_lk);
@@ -840,6 +851,10 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         f = ib != ia && s->in_t[ib] > s->in_t[ia] ? (float)((double)(T - s->in_t[ia]) / (double)(s->in_t[ib] - s->in_t[ia])) : 1;
         if (f > 1) f = 1;
         if (f < 0) f = 0;
+        if (pose_test()) {
+            typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
+            d->frame = coop_sess_frame_no(), d->ta_ms = (float)((double)(T - s->in_t[ia]) / 1e6), d->span_ms = (float)((double)(s->in_t[ib] - s->in_t[ia]) / 1e6), d->f = f;
+        }
         have = 1, seq = s->in_seq;
     }
     plat_mutex_unlock(&pose_lk);

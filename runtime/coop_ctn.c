@@ -778,6 +778,27 @@ static void dev_msg(Cpu *c, uint64_t actor, int on) {
     memset(msg, 0, sizeof msg), memcpy(msg, &key, 4), memcpy(msg + 4, &id, 4);
     coop_guest_call(c, MOD_MAIN_BASE + 0x2b76c34, actor + 0x378, (uint64_t)(uintptr_t)msg, 0, 0);
 }
+// (coop_enemy_copy.c, a device a captain construct holds fused to its weapon: "A captain's device") its on state, and
+// the message that switches it
+int coop_ctn_dev_on(uint64_t a) { return a > 0x10000 && part_on(a); }
+void coop_ctn_dev_switch(Cpu *c, uint64_t a, int on) { if (a > 0x10000) dev_msg(c, a, on); }
+// A fused device switched as its holder's node switches it (research enemy/gaps R66 1): the holder E's own queue
+// +0x378 posts {the id word of E's weapon's attachment link, [D+0x10]; 0x6b510000 on / 0x6b510001 off; 0}, through
+// main+0x2b76c34, as OneShotSendMessageSpecialPartsControlOn does (main+0x2579604) [read]. The handler (main+0x245c114)
+// drops it when [D+0x5ac] bit 0 is set, the node's +0x98 bit 0 is clear or its bit 1 set [read]; those are logged with
+// the try (test: what a run shows of the gate).
+void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char *why, size_t n) {
+    static _Alignas(16) uint8_t msg[16];
+    uint32_t key = 0, key380 = 0, id = on ? 0x6b510000u : 0x6b510001u, f5ac = 0;
+    if (holder <= 0x10000 || d <= 0x10000 || !coop_rd(d + 0x10, &key, 4)) { snprintf(why, n, "no key"); return; }
+    coop_rd(d + 0x380, &key380, 4), coop_rd(d + 0x5ac, &f5ac, 4);
+    uint64_t node = onoff_node(d);
+    uint8_t f98 = 0, f40 = 0;
+    if (node) coop_rd(node + 0x98, &f98, 1), coop_rd(node + 0x40, &f40, 1);
+    snprintf(why, n, "key [D+0x10] %08x, [D+0x380] %08x, [D+0x5ac] bit0 %u, on/off node %s (+0x98 %02x, +0x40 %02x)", key, key380, f5ac & 1, node ? "found" : "not noted", f98, f40);
+    memset(msg, 0, sizeof msg), memcpy(msg, &key, 4), memcpy(msg + 4, &id, 4);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x2b76c34, holder + 0x378, (uint64_t)(uintptr_t)msg, 0, 0);
+}
 // The wanted states of a build's devices are queued and all sent in one go at actor phase 0 (coop_ctn_phase0), outside
 // the actors' updates. The game keeps a build's devices in one state: while some are on and some are off, its group
 // sender main+0x32eb90 sends "on" to all of them (group flag bits 11 and 21, research notes sync-v3/onoff/c_group.md).

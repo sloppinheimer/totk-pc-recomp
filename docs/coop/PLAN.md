@@ -4091,12 +4091,12 @@ enemy/gaps/R3-data q1_child_actors.tsv), by family:
 |---|---|---|
 | Golem (Talus, Fire, Ice) | Upper/Lower_Arm_L/R, Shooter reserves | relation key and owner; the arm on the body (materials); not its rigid bodies |
 | Bokoblin, Moriblin, Lizalfos Bone | the head, holder BoneHead | relation key and owner; the head on the body (Mt_Head); not its eye and horn |
-| Giant (Hinox, Stal Hinox) | Eye and Leg_Attention (holder); Bone_Arm_L, Chin, Rib (Shooter) | holder children by the relation; the Stal Hinox's thrown bones, when lent by the global pool, with their shooter's owner behind `TOTK_COOP_EN_REL_POOL=1` (off, not run) |
+| Giant (Hinox, Stal Hinox) | Eye and Leg_Attention (holder); Bone_Arm_L, Chin, Rib (Shooter) | holder children by the relation; the Stal Hinox's thrown bones in its own table, by the relation (no enemy's shootables come from the system pool: research R65) |
 | Drake (Gleeok) | Head_Attention (holder) | by the relation |
 | Keese swarm | Keese_AllDays, Keese_Cadaver (holder) | by the relation, its children made by its AI announced by their relation key |
-| Wizzrobe | Chuchu, Keese summons (holder) | by the relation (made by the owner's AI, announced by their relation key, made by name in the other game) |
-| Treant | the real Treant (holder Real) | by the relation |
-| CaveMaster, Zombie, LikeLike, Octarock, MiddleBoss, Dragon, dungeon bosses | bullets, tar, thorns, tornadoes (Shooter, some holder) | own-table reserves and holder children by the relation; global-pool shootables with their shooter's owner behind `TOTK_COOP_EN_REL_POOL=1` (off, not run), keyed as before |
+| Wizzrobe | Chuchu, Keese summons (holder) | by the relation (made by the owner's AI, announced by their relation key, made by name in the other game); seen keyed in the census run of 2026-11-21 (holder slots Chuchu and Keese) |
+| Treant | the real Treant (its Dummy's holder Real) | by the relation since 72577d52: its Dummies are walked too, under the Dummy's placement hash or spawn-sync key; a copy made by name before the game's own Dummy woke its Real gives way to that Real (a doubled Evermean in game A before); at its death the Dummy is tombed for the other games (51180e59) |
+| CaveMaster, Zombie, LikeLike, Octarock, MiddleBoss, Dragon, dungeon bosses | bullets, tar, thorns, tornadoes (Shooter, some holder) | own-table reserves and holder children by the relation; no enemy's shootables come from the system pool (R65) |
 | Assassin, Kohga, LikeLike, Mogurudo, Octarock, Sandworm | holder slots with no named child (riding, KeepActor, EatActor, Keep_Weapon, TimerBomb) | by the relation when an enemy fills them |
 
 **Fixed, not built or run when written:** `coop_enemy_rel.c` walks each enemy the sync knows, its ActorHolder slots
@@ -4107,12 +4107,26 @@ name hash, the index), the same in every game. The spawn sync keys the child by 
 it by it, takes this game's own child of that key for a SPAWN or a re-make, and sends no reserve child of the census's
 names before its relation is known; a child goes with its parent's owner (`coop_enemy.c en_part_of`, the relation first,
 name and place only for one never seen in a table). The spawn sync no longer gives a woken reserve actor a new key:
-its key is its relation's whatever it slept. `TOTK_COOP_EN_REL=0` turns the relation off. A shootable the global pool lends stores its
-shooter as an actor link at +0x70 of [comps+0x440] (main+0x1d1c0f0 -> main+0x1b0e7c4) [read: Talus-arms.md], so with
-`TOTK_COOP_EN_REL_POOL=1` (off by default, no run yet, 889980ef) an enemy entry with that link to another known enemy
-goes with that enemy's owner, its spawn-sync key left as it is (the pool's index is not read). [guess: that
-[comps+0x440] is the Shootable component itself.] Not read: the pool's index, whether a child's dependency edge
-survives its sleep. The talus-throw run's 176 s of left arms "with no animation update" were checker noise: a thrown
+its key is its relation's whatever it slept. `TOTK_COOP_EN_REL=0` turns the relation off. The system pool's shootables are not followed: a Shooter looks
+a name up in its own table first, and the system pool's list (Game/ShootGlobalParam/Default) holds only
+SmokeBomb_Smoke and Confusion_Effect; every surveyed shooter's shootables are its own table's [read: research enemy/gaps
+R65]. 889980ef, which followed them behind TOTK_COOP_EN_REL_POOL=1, is reverted. Not read: whether a child's
+dependency edge survives its sleep.
+**The census for the families not yet played (the survey builder, 2026-11-21; runs at their places, one pair alone, GPU
+shared, so only the keys and owners judged).** Keyed by the relation, seen: the Keese swarm's members (Keese_AllDay and
+Keese_Cadaver, holder slots), the Moth Gibdo's Enemy_Zombie_Bullet (Shooter reserve), the Wizzrobe's summoned Chuchu
+and Keese (holder slots), the fort Talus's arms. Not by the relation:
+- **The Evermean's Real** and **a Talus's weak point** (its WeakPointUser's actor, [comps+0x500]): keyed by their
+  relation since 72577d52 (both games the same keys at the Treant and Golem_Fort places; no key twice in a frame
+  record after the give-way).
+- **A summoned Keese remade three times before one stood** (the Wizzrobe place, a 26 fps run): not seen again in a
+  49 fps run of the same place, where the summons were keyed and none was remade.
+- **A Like Like's EatActor child and an Aerocuda's barrel** (survey.ps1 -Cases likelike-swallow; -Families Toby with
+  TOTK_COOP_TEST_VERB=50,80,15000,800,Enemy_Toby,0xd4, both 59.9 fps): the swallow played in both games
+  (EatAttackLoop, Resisted, DigestLoopWeapon) and the Aerocuda lifted (Catch_Rock); neither holds an enemy part (a
+  Link or its weapon; a world object the object mirror has), and neither run had a part or lift finding.
+The captain construct's fused device (an attachment): fused on the copy by the device's own call (TOTK_COOP_EN_ATTACH,
+on, 0a35e09e) and switched on and off as its owner's (TOTK_COOP_EN_DEVON, on, c881f6e1). The talus-throw run's 176 s of left arms "with no animation update" were checker noise: a thrown
 arm has no animation player (69fed086).
 
 **Cause A, the rain (the survey builder).** The guest's rain was its own derivation of the host's fade: the ramp
@@ -4148,8 +4162,23 @@ offset is below bone 0). Read since (Molduga.md round 3): the requests are appli
 (main+0x34aa60 -> main+0x450d8c -> main+0x295d83c), which a copy's reduced body never reaches. Applying them after the
 copy's model phase by main+0x295d83c and a push was tried: applied about once a frame, the bones still 8 m high in most
 seconds (once matching); why the write does not hold to the draw is not read, so that write is off by default
-(TOTK_COOP_EN_BONE_REQ=1). **Not fixed.** Next read: where the copy's reduced body or cheap animation step sets the
-skeleton after the model phase, or what keeps a copy out of the reduced body for this family.
+(TOTK_COOP_EN_BONE_REQ=1).
+**Fixed since, by the owner's pose (2026-11-21).** The request's bone is Skl_Root (body record 3) in pose-skeleton
+numbering; written as that record (9a828560, on), the copy's drawn pose went from p50 8.01 / p95 8.76 m to 0.11 /
+1.19 m. The rest was the copy's own clip sampling (Molduga.md round 6: nothing but the clips poses the owner's rear
+body), so the owner's whole skeleton is streamed (a51d26f4, TOTK_COOP_EN_POSE_STREAM, on): each pose stamped at the
+phase 0 that sends it, translations at 1/512 m (Skl_Root stands 8 to 30 m from Root), the copy blending the two poses
+around its T. Clean runs, p95 owned by A / by B: 0.046 / 0.045 m (mold8), 0.068 / 0.117 m (mold11), 0.075 / 0.041 m
+(mold17), 0.107 m (mold18, by check.py's per-second delay, 9bcc4adc); stream off 14.0 / 1.7 m.
+**Parked, two stretches** (lead, 2026-11-21): mold14 (owned by A, 0.68 m, a 2 s dive: the copy's rear body 1.7 m lower,
+sideways the same, no delay fitting it, p50 0.57 m at the best) and mold16 (owned by B, 0.26 m after the per-second
+delay). Known: they are not the pose's timing against the root (each frame's put lies between its two poses, the root
+and the pose share one delay to 2 ms in every clean run, and that delay moves with the peer's clock, 63 to 81 ms); a
+30-a-second stream misses the frame between two poses at the switch into JumpAttack (1.3 m for two frames), and sending
+every frame did not remove the tails (tried, reverted, 683c7e12). Not read: what bends the copy's rear body in those
+two dives when its pose is its owner's at that moment. The per-frame put record (TOTK_COOP_EN_TEST_POSE=1, the probe's
+fields 10 to 13) is there for the next such stretch. Under a shared GPU the switch miss grows: at 24 fps (mold19) the
+stream is about 12 poses a second, and the lunge switches read 1.9 to 3.9 m for 7 to 16 frames, p95 0.44 / 1.48 m.
 
 Not yet read, so not placed: whether the Ice Lizalfos's balls are drawn in both games (no pictures).
 

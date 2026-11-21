@@ -900,6 +900,65 @@ static void hitb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: hit bodies: the copy %llx's body %d %s, as its owner's", (unsigned long long)actor, k, want >> k & 1 ? "added" : "removed");
     }
 }
+// ---- A captain's device (research enemy/gaps R62 Constructs 3) ---------------------------------------------------------
+// A captain construct switches the Zonai device fused to its weapon (a flamethrower, a fan) by its nodes
+// OneShotSendMessageSpecialPartsControlOn/Off, which post the device's on and off messages (0x6b510000 / 0x6b510001)
+// [read: R62]; a copy runs no node, so the device fused to the copy's weapon (TOTK_COOP_EN_ATTACH) stayed as it was.
+// The owner states its device's on state, the device's own blackboard bool SpecialParts_IsOn (coop_ctn.c part_on), in
+// EnState.devon (0x80 | on; 0 no device); the copy's game, when its own device differs, sends that device the same
+// message the builds' devices are switched with (coop_ctn.c dev_msg), at most once in 15 frames. The device is the
+// attachment of the weapon in slot 0, a Zonai device (SpObj_*: a fused rock has no on or off). The message goes as the
+// captain's own node sends it (research enemy/gaps R66): from the copy enemy's queue, to the id word of its weapon's
+// attachment link [D+0x10]; sent as the builds' devices are (from the device's queue to [D+0x380], another word: 0x3b7
+// against 0x15b8 for one flamethrower [seen]) none took. ON by default (TOTK_COOP_EN_DEVON=0 turns it off): in the repro
+// at the Chuchu place (build/survey-cap5) the copy's fused flamethrower followed its owner's off, off, on, off, off at
+// the first try each; the first on, 3 s after its fuse, took none of three. At most 6 tries per change, then none.
+static int devon_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DEVON"); on = !(e && *e == '0'); }
+    return on;
+}
+static uint64_t slot0_device(uint64_t actor) {   // the attachment of the weapon in slot 0, 0 none
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    uint64_t wc = w ? coop_rd_ptr(en_comps(w) + 0x208) : 0, aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0, d = aref ? coop_rd_ptr(aref + 0x40) : 0;
+    char dn[48] = "";
+    return d && !strncmp(coop_actor_name(d, dn, sizeof dn), "SpObj_", 6) ? d : 0;   // (a Zonai device: a fused rock has no on or off)
+}
+int coop_ctn_dev_on(uint64_t a);   // coop_ctn.c
+void coop_ctn_dev_switch_from(Cpu *c, uint64_t holder, uint64_t d, int on, char *why, size_t n);
+static uint8_t devon_read(uint64_t actor, const char *name) {   // (the owner)
+    if (!devon_on() || strncmp(name, "Enemy_Zonau_Golem", 17)) return 0;
+    uint64_t d = slot0_device(actor);
+    return d ? (uint8_t)(0x80 | (coop_ctn_dev_on(d) ? 1 : 0)) : 0;
+}
+static void devon_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {   // (the copy, its pre-calc)
+    uint8_t want = m->show_devon;
+    {   // Test (TOTK_COOP_EN_TEST_DEVON=<s>): from that long after the first copy's write, each copy's fused device is
+        // asked on as if its owner had stated it so: whether the message takes on a fused device, without waiting for a
+        // captain to use its own.
+        static int at = -1;
+        static uint64_t t0;
+        if (at < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_DEVON"); at = v ? atoi(v) : 0; }
+        if (at && !t0) t0 = plat_now_ns();
+        if (at && plat_now_ns() - t0 >= (uint64_t)at * 1000000000ull) want = 0x81;
+    }
+    if (!(want & 0x80) || !devon_on() || strncmp(name, "Enemy_Zonau_Golem", 17)) return;
+    uint64_t d = slot0_device(actor);
+    uint32_t fr = coop_sess_frame_no();
+    if (want != m->devon_want) m->devon_want = want, m->devon_tries = 0;
+    if (d && coop_ctn_dev_on(d) == (want & 1) && m->devon_tries && m->devon_tries <= 6) {   // (it took: said once)
+        static _Atomic int said_ok;
+        if (atomic_fetch_add(&said_ok, 1) < 60) rt_log("coop: en: device: the copy %llx's device is %s now, as its owner's, after %u tries", (unsigned long long)actor, want & 1 ? "on" : "off", m->devon_tries);
+        m->devon_tries = 7;
+    }
+    if (!d || coop_ctn_dev_on(d) == (want & 1) || fr - m->devon_frame < 15 || m->devon_tries >= 6) return;
+    m->devon_frame = fr, m->devon_tries++;
+    char why[200] = "";
+    coop_ctn_dev_switch_from(c, actor, d, want & 1, why, sizeof why);   // (as the captain's own node sends it: research R66)
+    static _Atomic int said;
+    char dn[48];
+    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: device: the copy %llx's %s %llx asked %s, as its owner's (try %u; %s)", (unsigned long long)actor, coop_actor_name(d, dn, sizeof dn), (unsigned long long)d, want & 1 ? "on" : "off", m->devon_tries, why);
+}
 static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     uint8_t want = m->show_mat;
     const char *const *k = (want & 0x80) ? mat_kind(name) : NULL;
@@ -1229,11 +1288,13 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // copy's pre-calc, after the checks the reader read: the device awake (state 2 to 6), its +0x28 bits 17 and 21 clear,
 // C's state not 2 to 4, no one holding it (main+0x1b22a04(C) answers 0), the weapon's component there with its link
 // empty. [likely: that the call is safe outside the device's own update; the reader names a race with that update on
-// C's fields, so it is OFF by default: TOTK_COOP_EN_ATTACH=1 turns it on.] Then, a second on, whether the weapon's link
+// C's fields.] ON by default since the Zonau_Golem repro of 2026-11-21 (one pair alone at 59 fps): the Dark captain's copy
+// was given this game's own flamethrower by the device's fuse call at the first try (its state 0 -> 4), with no finding
+// on it; TOTK_COOP_EN_ATTACH=0 turns it off. Then, a second on, whether the weapon's link
 // gives that device: three tries 2 s apart, then the by-name remake below takes over again, logged.
 static int att_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ATTACH"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ATTACH"); on = !(e && *e == '0'); }
     return on;
 }
 static uint64_t link_actor(uint64_t link) {   // (an ActorLink: +8 its reference, the actor [ref+0x40] while [ref+0x48] is the link's id +0x10)
@@ -3266,7 +3327,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); devon_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
@@ -3803,6 +3864,15 @@ void en_copy_phase0(Cpu *c) {
                 }
                 s->mat = mt;
                 { uint8_t hb = hitb_read(c, e->actor, m, e->name); if (hb != s->hitb) e->send_burst = 3; s->hitb = hb; }   // (an Aerocuda's hit bodies)
+                {   // (a captain's device)
+                    uint8_t dv = devon_read(e->actor, e->name);
+                    if (dv != s->devon) {
+                        e->send_burst = 3;
+                        static _Atomic int said;
+                        if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: device: %s %016llx (run here): its device %s", e->name, (unsigned long long)e->id.a, !dv ? "none" : dv & 1 ? "on" : "off");
+                    }
+                    s->devon = dv;
+                }
                 {   // (values its AI sets that a unit of its kind only applies: bb_read)
                     float bv[8][3];
                     uint8_t bn = bb_read(e->actor, e->name, bv);
@@ -3994,7 +4064,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)

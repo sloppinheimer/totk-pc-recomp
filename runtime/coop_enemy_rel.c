@@ -38,7 +38,7 @@ const char *coop_actor_name(uint64_t a, char *out, size_t n);
 #define REL_N 512
 typedef struct {
     _Atomic uint64_t child;
-    _Atomic uint32_t key;   // 0: a parent only (a global-pool shootable: walk_pooled), its spawn-sync key left as it is
+    _Atomic uint32_t key;
     uint64_t parent, pa;
     uint32_t pb, seen, idx, nh;   // nh: the child's name hash when it was found (coop_world_name_hash)
     char kname[32];
@@ -140,44 +140,53 @@ static void walk_shooter(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t fra
         }
     }
 }
-// A shootable lent by the Shooter's global pool (a bullet, a tornado, a Stal Hinox's thrown bone: research enemy/gaps
-// R3-data, the census) is not in its shooter's own table, so walk_shooter does not find it; the lend stores its shooter
-// as an actor link at +0x70 of the shootable's Shootable component [comps+0x440] (main+0x1d1c0f0 -> main+0x1b0e7c4)
-// [read: research enemy/moves Talus-arms.md, "Shootable owner"]. So each enemy entry the sync knows that has such a
-// link to another enemy the sync knows is that enemy's child for its owner (en_part_of), its key left as the spawn
-// sync gave it: several of one name can be lent at once, and their index is not read. [guess: that the component at
-// [comps+0x440] is the Shootable itself; the read names a cast through its virtual +0, not read, so a pointer that is
-// not resolves to no link and nothing is taken]
-// OFF by default (TOTK_COOP_EN_REL_POOL=1) until a run shows it: no survey case has a pooled shootable's owner judged yet.
-static void walk_pooled(En *e, uint32_t frame) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_REL_POOL"); on = v && *v == '1'; }
-    if (!on) return;
-    uint64_t sc = coop_rd_ptr(en_comps(e->actor) + 0x440), p = sc ? link_actor(sc + 0x70) : 0;
-    if (!p || p == e->actor) return;
-    EnCell *pm = en_cell_of(p);
-    int16_t pi = pm ? atomic_load_explicit(&pm->en, memory_order_relaxed) : -1;
-    if (pi < 0 || pi >= EN_N || !en_tab[pi].used) return;
-    char cn[48];
-    if (!coop_enemy_spawn_synced(coop_actor_name(e->actor, cn, sizeof cn))) return;
-    int f = -1, free = -1;
-    for (int i = 0; i < REL_N && f < 0; i++) {
-        uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_relaxed);
-        if (c == e->actor) f = i;
-        else if (free < 0 && !c) free = i;
+// A Talus's weak point (its ore, Enemy_Golem_WeakPoint*, Golem_Fort_WeakPoint) is a separate actor its WeakPointUser
+// component [comps+0x500] lists: 0x20-byte entries, count u32 +0x20, at +0x28; an entry is the weak point's actor link
+// (+8 its reference, +0x10 its id, -1 none), +0x14 0 and +0x15 nonzero for it to count [read: research enemy/gaps R41
+// 2.1, main+0x1c2a5d0]. Not a holder slot or a Shooter reserve, so the fort's was made in each game and sent by name.
+// Keyed here under the slot name "WeakPoint", the index its place. [guess: whether +0x28 holds the entries or a pointer
+// to them; both are tried, and the one that names a live actor is logged]
+static void walk_weakpoints(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t frame) {
+    uint64_t U = coop_rd_ptr(en_comps(parent) + 0x500);
+    uint32_t n = 0;
+    if (!U || !coop_rd(U + 0x20, &n, 4) || !n || n > 8) return;
+    for (int way = 0; way < 2; way++) {
+        uint64_t arr = way ? U + 0x28 : coop_rd_ptr(U + 0x28);
+        int found = 0;
+        for (uint32_t i = 0; arr && i < n; i++) {
+            uint64_t e = arr + 0x20ull * i, c = link_actor(e);
+            uint8_t b14 = 1, b15 = 0;
+            if (!c || c == parent || !coop_rd(e + 0x14, &b14, 1) || !coop_rd(e + 0x15, &b15, 1) || b14 || !b15) continue;
+            rel_put(c, parent, pa, pb, "WeakPoint", 0, i, frame), found = 1;
+        }
+        static int said[2];
+        if (found && !said[way]++) rt_log("coop: en: rel: weak points found with the entries %s +0x28", way ? "at" : "pointed to by");
+        if (found) return;
     }
-    if (f < 0) {
-        if ((f = free) < 0) return;
-        atomic_fetch_add(&rel_n_used, 1);
-        static int said;
-        char pn[48];
-        if (said++ < 40) rt_log("coop: en: rel: %s %llx is lent by %s's Shooter pool: its enemy's owner runs it", cn, (unsigned long long)e->actor, coop_actor_name(p, pn, sizeof pn));
-    } else if (atomic_load_explicit(&rel[f].key, memory_order_relaxed)) return;   // (one of a table: walk_shooter's)
-    Rel *r = &rel[f];
-    r->parent = p, r->pa = en_tab[pi].id.a, r->pb = en_tab[pi].id.b, r->idx = 0, r->seen = frame, r->nh = coop_world_name_hash(e->actor);
-    r->kname[0] = 0;
-    atomic_store_explicit(&r->key, 0, memory_order_relaxed);
-    atomic_store_explicit(&r->child, e->actor, memory_order_release);
+}
+// An Evermean's Real is the child of its Dummy, the tree that makes and wakes it (holder slot Real) [read: research
+// enemy/gaps R62 Evermean 3], and the Dummy is no enemy of the sync, so the relation, which walks enemies, did not key
+// the Real: each game's Dummy made its own, paired by name and adoption. So once a second the Evermeans' Dummies here
+// are walked too, under the Dummy's own identity, the same in every game: its placement's hash, or for one made at
+// run time its spawn-sync key (EN_RT).
+uint32_t coop_world_spawn_key(uint64_t a);   // coop_world.c
+void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, void *arg), void *arg);   // coop_world.c
+typedef struct { uint64_t a[32]; int n; } Dummies;
+static void dummy_one(uint64_t a, const char *name, uint32_t key, void *arg) {
+    (void)key;
+    Dummies *d = arg;
+    if (d->n < 32 && name && !strncmp(name, "Enemy_Treant", 12) && strstr(name, "_Dummy") && alive_st(a)) d->a[d->n++] = a;
+}
+static void walk_dummies(uint32_t frame) {
+    static Dummies d;
+    d.n = 0;
+    coop_actors_all(dummy_one, &d);
+    for (int i = 0; i < d.n; i++) {
+        uint64_t h = en_hash_of(d.a[i]);
+        uint32_t k = h ? 0 : coop_world_spawn_key(d.a[i]);
+        if (h) walk_holder(d.a[i], h, en_life_no(), frame);
+        else if (k) walk_holder(d.a[i], k, EN_RT, frame);
+    }
 }
 // (phase 0, coop_enemy.c, under its lock) each enemy entry with an actor here, once in ten frames
 void en_rel_phase0(void) {
@@ -191,8 +200,10 @@ void en_rel_phase0(void) {
         if (!e->used || e->life != EN_LIVE || e->cell < 0 || !e->actor || !en_alive(e->actor, e->gen)) continue;
         walk_holder(e->actor, e->id.a, e->id.b, frame);
         walk_shooter(e->actor, e->id.a, e->id.b, frame);
-        walk_pooled(e, frame);
+        walk_weakpoints(e->actor, e->id.a, e->id.b, frame);
     }
+    static uint32_t last_d;
+    if (frame - last_d >= 60) last_d = frame, walk_dummies(frame);
     for (int i = 0; i < REL_N; i++) {   // (a child gone, or another actor in its memory: let go of)
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_relaxed);
         if (c && (coop_world_name_hash(c) != rel[i].nh || (!alive_st(c) && frame - rel[i].seen > 60))) atomic_store(&rel[i].child, 0), atomic_fetch_sub(&rel_n_used, 1);
@@ -201,8 +212,7 @@ void en_rel_phase0(void) {
     void coop_spawn_key_child(uint64_t a, uint32_t key);   // coop_spawn_sync.c
     for (int i = 0; i < REL_N; i++) {
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
-        uint32_t k = atomic_load_explicit(&rel[i].key, memory_order_relaxed);
-        if (k && rel_live(&rel[i], c)) coop_spawn_key_child(c, k);
+        if (rel_live(&rel[i], c)) coop_spawn_key_child(c, atomic_load_explicit(&rel[i].key, memory_order_relaxed));
     }
 }
 uint32_t coop_enemy_rel_key(uint64_t child) {   // 0: no relation known
@@ -215,7 +225,7 @@ uint64_t coop_enemy_rel_child(uint32_t key) {   // this game's child of that rel
     if (!key || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++) {
         uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
-        if (c && key && atomic_load_explicit(&rel[i].key, memory_order_relaxed) == key && rel_live(&rel[i], c)) return c;
+        if (c && atomic_load_explicit(&rel[i].key, memory_order_relaxed) == key && rel_live(&rel[i], c)) return c;
     }
     return 0;
 }

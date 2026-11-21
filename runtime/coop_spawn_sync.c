@@ -251,8 +251,13 @@ static void arm_find_fn(uint64_t a, const char *nm, uint32_t wkey, void *arg) { 
 static int reserve_child_name(const char *nm) {
     if (!strncmp(nm, "Enemy_Golem", 11) && strstr(nm, "_Arm_")) return 1;
     if (strstr(nm, "_Bone_") && strstr(nm, "_Head")) return 1;
-    // (holder children only besides the arms: a shootable may come from the Shooter's global pool, which the relation does
-    // not walk, so bullets, thorns, tornadoes and a Stal Hinox's thrown bones are still sent as before)
+    // (a Talus's weak point, its WeakPointUser's actor, and an Evermean's Real, its Dummy's holder child: coop_enemy_rel.c
+    // walk_weakpoints, walk_dummies. A Real whose Dummy has neither a placement nor a spawn key is never sent: each game's
+    // own Dummy makes its own.)
+    if (!strncmp(nm, "Enemy_Golem", 11) && strstr(nm, "WeakPoint")) return 1;
+    if (!strncmp(nm, "Enemy_Treant", 12) && !strstr(nm, "_Dummy")) return 1;
+    // (holder children only besides those: bullets, thorns, tornadoes and a Stal Hinox's thrown bones are still sent as
+    // before, though all come from their Shooter's own table, which the relation walks: research enemy/gaps R65)
     static const char *const w[] = {"Attention", "Giant_Bone_Eye", "Keese_Cadaver"};
     for (size_t i = 0; i < sizeof w / sizeof *w; i++) if (strstr(nm, w[i])) return 1;
     return 0;
@@ -461,8 +466,30 @@ void spawn_tick(Cpu *c) {
 // another game (made_held), which stays as it is.
 void coop_spawn_key_child(uint64_t a, uint32_t key) {
     uint32_t k = keyed_of(a);
-    if (!a || !key || k == key) return;
+    if (!a || !key) return;
     for (int i = 0; i < 64; i++) if (made_held[i].actor == a) return;
+    for (int i = 0; i < 32; i++) if (made[i].state && made[i].actor == a) return;   // (a itself one made here)
+    // (one made here by name for that key before this game's own child had it, e.g. a re-make of an Evermean before its
+    // Dummy here woke its own: this game's own child takes the key and the made one goes, as in spawn_send; else the two
+    // stood under one key, the made one its owner's copy and this game's own running on as its own [seen: the Treant
+    // census run, 2026-11-21])
+    for (int k = 0; k < 64 + 32; k++) {   // (made_held, then made[]: a copy still in made[] is let go of there)
+        uint64_t b = k < 64 ? made_held[k].actor : made[k - 64].actor;
+        uint32_t bk = k < 64 ? made_held[k].key : made[k - 64].key;
+        int32_t st = 0;
+        if (!b || b == a || bk != key || (k >= 64 && made[k - 64].state != 2) || keyed_of(b) != key || !coop_rd(b + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+        for (int i = 0; i < KEYED_N; i++)
+            if (atomic_load(&keyed[i].actor) == b) atomic_store(&keyed[i].actor, 0);
+        if (k < 64) made_held[k].actor = 0;
+        else made[k - 64].state = 0, made[k - 64].actor = 0;
+        for (int i = 0; i < 8; i++) {
+            uint64_t z = 0;
+            if (atomic_compare_exchange_strong(&doomed[i], &z, b)) break;
+        }
+        char nm0[48];
+        rt_log("coop: spawn sync: %s %08x: this game's own child of its relation takes the key of the one made here by name, which goes", coop_actor_name(a, nm0, sizeof nm0), key);
+    }
+    if (k == key) return;   // (keyed already: the check above runs at each call, for a copy whose making ended after)
     keyed_set(a, key);
     static int said;
     char nm[48];
