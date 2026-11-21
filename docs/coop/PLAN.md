@@ -3848,6 +3848,39 @@ seen: the Hinox play's second records].
   index; R44 did not open main+0x1cd0b14.] The test: the tester's shots at the eye of a Hinox the other game runs: both
   games take the same life for each arrow, the add's line finding the point, a guarded eye saying "masked" in both.
 
+### The hand play's shared causes (2026-11-20, the tester's rule: treat the cause, not the symptom)
+
+The tester's hand play of eleven families on 0c71f55f and 19480123 found more than twenty faults that both reports had
+passed. Read against the readers' notes (research enemy/gaps R43 to R48, enemy/moves Talus-arms.md and
+parts-and-rain.md, weather W1), they fall into five causes. A fix for one finding that leaves its cause standing is
+not done. Marks as in the notes: [read], [seen], [guess].
+
+| Cause | Findings it explains | Mechanism, with its mark |
+|---|---|---|
+| A. A copy is a second live simulation steered by a few stated values. What the owner's game decides and does not state, the copy's game decides again for itself or not at all. | Lynel and Hinox stand after a take-over (R43); Hinox walk slide (R45); shock arrows plain on the copy (R46); Talus arms drawn per game (Talus-arms 3); eye shots off the weak point (R44); riders drift on the fort (R48); guest rain (W1, parts-and-rain); the wet flag in the copy's own rain [guess] | R43: the scheduler starts a verb only on the change flag, which a copy's forced verb never set [read]. R45: Move_Normal blends on blackboard floats (UserSpeed and others) that the copy's own game fills [read]. R46: the copy's arrow replays the bare Shooter prepare and skips the equipment user's attachment wake [read]. Talus: the arm on the body is a model material toggled by a node and stated by blackboard HasRightArm and HasLeftArm [read]. R44: the weak point is tested on bones, which the copy poses itself [read]. R48: a rider is carried by its ground body's point velocity, and a copy's body is static, with no velocity [read]. |
+| B. What an enemy holds, reserves or wakes is treated as an enemy or object of its own. | Talus arms doubled (Talus-arms 2); Stal head on in one game, off in the other (parts-and-rain 1); a player cannot lift a copy (the lift check refuses a Player lifter) | Talus: the arms are made once per Talus and reused; the "new" arms were the same actor under a new key from the mod's spawn sync [read]. Stal: the head is a sleeping reserve actor woken at the separation, not made [read]. Each then took its own owner by distance [seen]. |
+| C. The owner's game spares work on what its own player does not attend to, while another player watches it. | Stutter and freezes when one camera looks away (R47); copies' clip steadiness 6 to 25 % against 0 to 5 % for owners in the kept surveys | R47: the LOD component's named pause mask thins the owner's clip to one frame in 3 to 7, and the copy follows it frame by frame [read + seen]. What sets the mask's bit (camera or distance) is not read. |
+| D. A take-over is a set of restores found one at a time, and the distance hand-over makes many. | The Lynel stand (14 owner changes), arming after take-overs (four families), draws at take-over, the wet flag at a hand-over | en_copy_precalc's take-over block restores state item by item; R43 adds one more [read]. Offers fire at exact distance ties (2.0 m against 2.0 m) [seen]. No reading yet of whether the game has its own clean way to restart an enemy's AI. |
+| E. The reports compared what is sent, not what is drawn. | Every case above passed check.py and sync_audit.py | The checks compare roots, commands and clocks; a pose, a blend, a material, a part's owner and a held attachment were never compared [read: the checks]. |
+
+Not yet read, so not placed: the Molduga under the sand on one screen, its flicker, its sand wake, and the Link it
+threw (survey builder, reader out); whether the Ice Lizalfos's balls are drawn in both games (no pictures).
+
+What changes in the work:
+- **A finding goes to its cause.** A builder's fix names the cause row it answers and checks the row's other findings
+  for the same mechanism. Cause A: list the enemy actor's components and blackboard values as stated by the owner,
+  left running on a copy, or off on a copy. The "left running" column is the bug list, found without play sessions.
+  Cause B: an enemy's reserve and holder actors (ShooterParam reserves, ActorHolderParam children, attachments, a
+  lifted body) take their enemy's owner and key, never one of their own. Cause C: the owner's game treats another
+  player's Link as a viewer for its LOD. Cause D: read whether the game has its own restart of an enemy's AI before
+  adding restores, and give the distance hand-over a margin so ties do not churn.
+- **Done is judged on what is drawn.** A drawn-pose check, a few bones per enemy per frame in both games (an extension
+  of TOTK_COOP_EN_TEST_POSE), must fail on 19480123 for the Hinox walk and the Molduga before their fixes count. A
+  family is fixed when that check and the cause rows' checks pass, and then the tester plays it.
+- **Small merges, each run.** 19480123 carried a weak-point fix that always missed and a rain jump, both passed by a
+  read of the diff. From here a runtime merge comes with a scripted repro at its kept spot and a written pass
+  condition, run before the tester plays it.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
