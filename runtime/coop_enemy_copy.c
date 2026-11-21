@@ -2479,7 +2479,8 @@ static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
 static __thread uint64_t tl_pick_actor;
 static __thread EnCell *tl_pick_m;
 static PlatMutex pk_lk = PLAT_MUTEX_INIT;
-static struct { uint8_t n; EnPick p[EN_PK_N]; } pk_own[4096];
+static struct { uint64_t actor; uint8_t n, seq; EnPick p[EN_PK_N]; } pk_own[4096];   // (the owner's: per cell, its actor's)
+static struct { uint64_t actor; uint8_t used[EN_PK_N]; uint16_t node[EN_PK_N]; uint8_t slot[EN_PK_N]; } pk_took[4096];   // (the copy's: the pick counts it took per slot and node)
 static struct { uint64_t S; uint32_t frame; int16_t cell; int8_t slot; } pk_map[512];   // (an owned enemy's animation slot -> its cell)
 static int pk_map_find(uint64_t S, int *slot) {   // (under pk_lk) the cell, -1 none
     uint32_t fr = coop_sess_frame_no();
@@ -2528,34 +2529,56 @@ static int pick_hook(Cpu *c) {
         if (!actor || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
     }
     uint16_t node = 0;
-    if (slot < 0 || !coop_rd(c->x[0] + 0xa, &node, 2)) return 0;
+    uint8_t nchild = 0;   // (the node's child count, [[node+0x18]+0x1c] as the pick reads it [read: f_7001068608])
+    uint64_t body = coop_rd_ptr(c->x[0] + 0x18);
+    if (slot < 0 || !coop_rd(c->x[0] + 0xa, &node, 2) || !body || !coop_rd(body + 0x1c, &nchild, 1) || !nchild) return 0;
     int st = atomic_load_explicit(&m->state, memory_order_relaxed), cell = (int)(m - en_map) & 4095;
     if (st == EM_OWNED) {   // (its own draw, kept to state)
         deep = 1, c->pc = MOD_MAIN_BASE + FN_PICK;
         rt_dispatch(c);
         deep = 0;
         int child = (int)(uint32_t)c->x[0];
-        if (child < 0 || child > 255) return 1;
+        if (child < 0 || child >= nchild) return 1;
         plat_mutex_lock(&pk_lk);
+        if (pk_own[cell].actor != actor) memset(&pk_own[cell], 0, sizeof pk_own[cell]), pk_own[cell].actor = actor;   // (a new enemy in the cell)
         int k = -1;
         for (int i = 0; i < pk_own[cell].n && k < 0; i++) if (pk_own[cell].p[i].slot == slot && pk_own[cell].p[i].node == node) k = i;
         if (k < 0) {
             if (pk_own[cell].n < EN_PK_N) k = pk_own[cell].n++;
             else memmove(pk_own[cell].p, pk_own[cell].p + 1, sizeof(EnPick) * (EN_PK_N - 1)), k = EN_PK_N - 1;
         }
-        pk_own[cell].p[k].slot = (uint8_t)slot, pk_own[cell].p[k].node = node, pk_own[cell].p[k].child = (uint8_t)child;
+        uint8_t seq = ++pk_own[cell].seq ? pk_own[cell].seq : ++pk_own[cell].seq;   // (never 0: 0 is "none taken" on the copy)
+        pk_own[cell].p[k].slot = (uint8_t)slot, pk_own[cell].p[k].node = node, pk_own[cell].p[k].child = (uint8_t)child, pk_own[cell].p[k].seq = seq;
         plat_mutex_unlock(&pk_lk);
         static _Atomic int said_own;
-        if (atomic_fetch_add(&said_own, 1) < 30) rt_log("coop: en: pick: %llx (run here) slot %d node %u picks child %d", (unsigned long long)actor, slot, (unsigned)node, child);
+        if (atomic_fetch_add(&said_own, 1) < 60) rt_log("coop: en: pick: %llx (run here) slot %d node %u picks child %d (pick %u)", (unsigned long long)actor, slot, (unsigned)node, child, (unsigned)seq);
         return 1;
     }
     if (st != EM_COPY) return 0;
     int child = -1;
-    for (int i = 0; i < m->show_pkn && i < EN_PK_N && child < 0; i++) if (m->show_pk[i].slot == slot && m->show_pk[i].node == node) child = m->show_pk[i].child;
+    uint8_t seq = 0;
+    for (int i = 0; i < m->show_pkn && i < EN_PK_N && child < 0; i++) if (m->show_pk[i].slot == slot && m->show_pk[i].node == node) child = m->show_pk[i].child, seq = m->show_pk[i].seq;
     static _Atomic int said;
-    if (child < 0) {
-        if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: pick: the copy %llx's slot %d node %u picks its own (none stated)", (unsigned long long)actor, slot, (unsigned)node);
+    if (child < 0 || child >= nchild) {   // (none stated, or another game's number past this node's children)
+        if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: pick: the copy %llx's slot %d node %u picks its own (%s)", (unsigned long long)actor, slot, (unsigned)node, child < 0 ? "none stated" : "its owner's child past its count");
         return 0;
+    }
+    {   // (a pick its owner made once is taken once: a later entry of this copy before its owner's next pick of the node
+        // is stated draws its own, logged, rather than take the earlier one)
+        int k = -1, fr = -1;
+        plat_mutex_lock(&pk_lk);
+        if (pk_took[cell].actor != actor) memset(&pk_took[cell], 0, sizeof pk_took[cell]), pk_took[cell].actor = actor;
+        for (int i = 0; i < EN_PK_N && k < 0; i++) { if (pk_took[cell].used[i] && pk_took[cell].slot[i] == slot && pk_took[cell].node[i] == node) k = i; else if (fr < 0 && !pk_took[cell].used[i]) fr = i; }
+        int stale = k >= 0 && pk_took[cell].used[k] == seq;
+        if (!stale) {
+            if (k < 0) k = fr >= 0 ? fr : 0;
+            pk_took[cell].used[k] = seq, pk_took[cell].slot[k] = (uint8_t)slot, pk_took[cell].node[k] = node;
+        }
+        plat_mutex_unlock(&pk_lk);
+        if (stale) {
+            if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: pick: the copy %llx's slot %d node %u picks its own (its owner's pick %u taken already)", (unsigned long long)actor, slot, (unsigned)node, (unsigned)seq);
+            return 0;
+        }
     }
     int8_t cur = -1;
     uint8_t same;
@@ -2563,7 +2586,7 @@ static int pick_hook(Cpu *c) {
     same = cur == child;
     if (c->x[3] > 0x10000) memcpy((void *)(uintptr_t)c->x[3], &same, 1);
     c->x[0] = (uint64_t)(uint32_t)child;
-    if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: pick: the copy %llx's slot %d node %u takes its owner's child %d", (unsigned long long)actor, slot, (unsigned)node, child);
+    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: pick: the copy %llx's slot %d node %u takes its owner's child %d (pick %u)", (unsigned long long)actor, slot, (unsigned)node, child, (unsigned)seq);
     return 1;
 }
 static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's state) its latest picks; its slots mapped
@@ -2571,6 +2594,7 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
     if (cell < 0 || !pick_on()) return;
     plat_mutex_lock(&pk_lk);
     pk_map_add(actor, cell);
+    if (pk_own[cell & 4095].actor != actor) { plat_mutex_unlock(&pk_lk); return; }   // (none of this enemy's yet)
     s->pkn = pk_own[cell & 4095].n;
     memcpy(s->pk, pk_own[cell & 4095].p, sizeof s->pk);
     plat_mutex_unlock(&pk_lk);

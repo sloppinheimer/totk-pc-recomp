@@ -58,7 +58,7 @@ typedef struct {
 } Shot;
 #define SHOT_N 16
 static Shot shots[SHOT_N];
-static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss;
+static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare;
 
 typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len, pad2[3]; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
 _Static_assert(sizeof(MShot) <= COOP_CTR_PAYLOAD, "a shot fits one transport payload");
@@ -359,6 +359,7 @@ int en_eu_prep_hook(Cpu *c, EnCell *m, int off) {
     static _Atomic int said;
     if (off) {   // (a copy's own: its arrows and fruit are its owner's, made by the shot replay)
         if (tl_eu_ours) return 0;
+        atomic_fetch_add(&n_eu_refused, 1);
         if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: fruit: the copy %llx's own arrow prepare refused (its owner's comes by the shot replay)", (unsigned long long)actor);
         c->x[0] = 0;
         return 1;
@@ -414,7 +415,12 @@ static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, 
     if ((*ret & 1) && strcmp(f, "-")) fruit_mark(actor);
     if (atomic_fetch_add(&said, 1) < 60)
         rt_log("coop: en: shot: fruit: the copy %llx prepares %08x/%d by its equipment user (its owner's %d): %s, with %s", (unsigned long long)actor, h->key, (int)got, (int)h->idx, (*ret & 1) ? "made" : "refused", f);
-    return (*ret & 1) && got == h->idx ? 1 : 0;
+    if ((*ret & 1) && got != h->idx) {   // (made, but another record: not prepared again by the bare prepare, which would leave two)
+        static _Atomic int said2;
+        if (atomic_fetch_add(&said2, 1) < 200) rt_log("coop: en: shot: fruit: the copy %llx's EU prepare made record %d, not its owner's %d: no bare prepare after it", (unsigned long long)actor, (int)got, (int)h->idx);
+    }
+    if (*ret & 1) atomic_fetch_add(&n_eu_made, 1);
+    return (*ret & 1) ? 1 : 0;
 }
 int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     static __thread int deep;
@@ -592,8 +598,8 @@ void en_shot_phase0(void) {
     uint64_t now = en_now();
     if (now - said >= 10 * SEC && (atomic_load(&n_cap) || atomic_load(&n_taken))) {
         said = now;
-        rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big; %u taken from owners, %u made on copies, %u dropped (no copy here)",
-               atomic_load(&n_cap), atomic_load(&n_sent), atomic_load(&n_big), atomic_load(&n_taken), atomic_load(&n_done), atomic_load(&n_miss));
+        rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big; %u taken from owners, %u made on copies, %u dropped (no copy here); fruit: %u copies' own arrow prepares refused, %u replays by the equipment user, %u by the bare prepare",
+               atomic_load(&n_cap), atomic_load(&n_sent), atomic_load(&n_big), atomic_load(&n_taken), atomic_load(&n_done), atomic_load(&n_miss), atomic_load(&n_eu_refused), atomic_load(&n_eu_made), atomic_load(&n_eu_bare));
     }
 }
 
@@ -686,6 +692,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     int w = eu_prep_copy(c, actor, m, s, h, &ret);
                     if (w == 2) { memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc; continue; }   // (a record of the key still prepared: tried again next frame)
                     eu_done = w == 1;
+                    if (!eu_done) atomic_fetch_add(&n_eu_bare, 1);
                 }
                 if (eu_done) {}
                 else if (h->kind == 1) ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, here);

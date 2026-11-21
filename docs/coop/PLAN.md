@@ -3913,10 +3913,15 @@ Talus play's logs].
   (the first run with copies carrying fruit set off five of game B's own fruits from game A's bursts).
   TOTK_COOP_EN_ARROW_FRUIT=0 turns it off. **Repro** (Bokoblin_Boss place, one pair alone, 58 to 59 fps): the shoot
   lines name the fruit in both games; paired by record and order, the copy's arrow ended in a field when and only when
-  its owner's did on 14 of 15 arrows (the one miss a field in A, none in B), with the copy's own prepares refused 6 to
-  8 times a game; dropped shots 2 a game as before, the plain archers' arrows equal owner to copy. Rerun with the
-  destroy-watch skip: 2 arrows, both matched, no fruit destroy line. The same-build run with it off had one paired
-  arrow, a mismatch. [guess: that the woken fruit is the one on the arrow; the game-data int the EU's own update also
+  its owner's did on 14 of 15 arrows (the one miss a field in A, none in B: the copy's arrow carried its fruit), the
+  copy's own prepares refused (the log, capped, showed 6 to 8 lines a game; the shots line counts them since); dropped
+  shots 2 a game as before, the plain archers' arrows equal owner to copy. Reruns with the destroy-watch skip: 2 arrows,
+  both matched; then 3 arrows, 2 matched (record 2: a field in A, none in B); no fruit destroy line. The same-build runs
+  with it off had one paired arrow each, both mismatches. **Open: the owner's own field rate.** With the fix on, its
+  owner's arrows made a field on 8 of 20 across three runs; R61's records (an earlier build, at 49 fps, the GPU
+  shared) had 23 of 25; the two runs with it off had 2 of 2. Too few arrows to say whether the owner's rate dropped;
+  a run with ten or more owner arrows on each setting is needed. An EU prepare that makes another record than its
+  owner's is no longer followed by the bare prepare (it would leave two prepared). [guess: that the woken fruit is the one on the arrow; the game-data int the EU's own update also
   tests is not tested]
 
 
@@ -4246,9 +4251,15 @@ What changes in the work:
     TOTK_COOP_EN_PICK=0 turns it off. **Repro** (Giant place, one pair alone, 58 to 59 fps): the owner's pick at
     WaitChance's root (node 305) was stated and the copy took its child ("takes its owner's child"); that episode's
     drawn pose is not judged, the owner's game not drawing the Hinox then (view class 1), and the Boss camp's run
-    entered no random selector. So the mechanism is seen, its drawn effect still to judge. [guess: that a node
-    entered under more than one parent, as in BeLazy, picks alike each time: the latest pick per node is stated, not
-    their order]
+    entered no random selector. A stated child is bounded by the node's child count ([[node+0x18]+0x1c], a byte), a
+    cell's picks are reset when its enemy changes, and each stated pick carries its game's pick count, so a copy takes
+    a pick once and draws its own, logged, if it enters the node again before its owner's next pick is stated.
+    **Repro 2** (Giant place, one pair alone, 58 to 59 fps; WaitChance drawn in both games, 390 frames each): the
+    owner picked twice at the root, the copy took both, and WaitChance's drawn pose in B's copy fell from p50 0.95 and
+    p95 3.21 m (repro-look) to p50 0.05 and p95 0.10 m over 396 frames: **passes the gate**. The Hinox as a whole still
+    FAILs (p95 1.11 and 0.28 m), its worst command now 6f32c5e8, 4.52 m over 118 frames in B's copy, not read. [guess:
+    that a node entered under more than one parent, as in BeLazy, picks alike each time: the latest pick per node is
+    stated, not their order]
   - SleepEnd and Move_Normal: R53's clip-node phase, not a new source.
 - **Cause A** (R50): one AS-blackboard mirror does not answer all three: the Hinox slide is AS keys (but see above), the
   Talus arms are model material bits and actor-blackboard bools (HasRightArm, HasLeftArm are in no ASB), the shock
