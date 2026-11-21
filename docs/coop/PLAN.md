@@ -4218,7 +4218,7 @@ sees are left to R50.
 
 | Slot | Component | Copy | What a player can see, and where it stands |
 |---|---|---|---|
-| +0x00 | actor blackboard (node memory) | O+S | `mem`: IsMagicWeather, IsShootMagicObj only (mem_keys). The Talus's HasRightArm, HasLeftArm and every other key stay as the copy last had them, and steer its AI at a take-over. Open: R59's census. |
+| +0x00 | actor blackboard (node memory) | O+S | `mem`: IsMagicWeather and IsShootMagicObj (mem_keys); every other key stays as the copy last had them. R59's census (below): 46 to 215 keys a family, 745 that change at run time. |
 | +0x08 | model units (materials) | O | Material visibility [unit+0xe8], set by OneShotSetMaterialVisible nodes, is not stated: the Talus arm on the body, a Stal's head and eye. Open (mechanism b). |
 | +0x40 | AS (animation) | R+S | `sl[]` commands, rates, clocks, pace; the clip a command plays is chosen from the copy's own AS blackboard (below). The drawn pose's gate FAILs every family (Hinox p95 0.68 to 1.05 m after the looks). |
 | +0x50 | physics | R+S | The main body static, put. Riders in the platform body's frame (`sup_*`) and a fort Talus's boards in its deck's (bba1bb70): built, off by default, the frame order open (R57). Bodies added by nodes (the Talus arms) not stated. |
@@ -4248,6 +4248,25 @@ HasFort (17 reads), the Lynel's NextDrawnWeaponType and GroundNormal, the Lizalf
 the Moblin's SubsTgHitHeight, the Molduga's DirectionAngle, StickX and IsBattleMovement; **per game**: Weather and
 Temperature. The recipe (R50 3): one per-family key list from the ASB census, read by name on the owner and set by name
 on the copy before slots_apply, under 30 bytes an enemy. Not built.
+
+The actor blackboard by family (research enemy/gaps/R59-actor-blackboard-census.md, read; no run): of the 745
+(family, key) rows that change at run time, 6 are stated, 2 are written by the damage step and read by the owner's AI,
+about 25 change what a player sees on a copy, 290 are stale and steer the new owner's AI at a take-over, 146 only an AI
+node reads, and 235 have no reader found. **What a player sees first**: a Stal's HeadShoted and DamageLightElement,
+written by the damage step into the struck copy's blackboard so the owner's AI never sees them; the Stal Hinox's
+HasEye; the Gibdo's IsChemicalDown; the Chuchu's IsChemicalOnFromAI; the Lizalfos's IsTongueAttack; a Stal's
+OnlyApplyArrowDamage, FirstDead, FirstLightDead; the Frox's IsFedStunDamage. **At a take-over**: in every family
+IsEndConfuseBattle, TemporaryReturnState, IsContactConfusionInInterrupt, PathFindingResultToTargetMain,
+IsUnReachableToTarget, IsReturnedHome, IsDirectChangeToSleep, IsEndReturnFromDamage; the Talus's HasRightArm,
+HasLeftArm, IsFort; the Horriblin's CurrentHorablinMovingType (from `mv`); the Gleeok's DrakePhase; the Yiga's
+NowLifeMode; the Boss Bokoblin's ReservedBossOrderType (its order: bord_write, built, its repro running). Corrections:
+IsShootMagicObj in mem_keys is dead (every setter writes the graph's own blackboard; no actor table declares it); and
+Enemy_Sandworm is the Molduga, Enemy_Mogurudo the Frox, so R50's and this table's "Molduga" keys (DirectionAngle,
+StickX, IsBattleMovement) are the Frox's. Recipe (R59): `mem` grows to 15 bools (IsMagicWeather, the six shared brain
+bools, HasRightArm, HasLeftArm, IsFort, HasEye, IsChemicalDown, IsChemicalOnFromAI, IsTongueAttack,
+OnlyApplyArrowDamage), a new int8 bbi[4] (TemporaryReturnState, PathFindingResultToTargetMain, one of the family's
+own), and HeadShoted and DamageLightElement as two bits of the hit message, copy to owner. Not built. [guess, R59: that
+the component tables join the actor blackboard, and that bound graph inputs read it]
 - **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
   enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
   LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10
