@@ -331,6 +331,15 @@ with neither, LifeDepleted with second cause 1. The line "asked of the copy" say
 
 Loot is the owner's: `coop_enemy_loot.c` notes each drop item as the owner's drop makes it, and each weapon an owned
 enemy drops or throws. The object mirror then sends them as this game's objects (`coop_enemy_loot_take`).
+A note is tied to its dropper's death, not to a time: main+0x1c78060's x1 is the dropper, and a waiting death's items
+are made asleep at its start and woken at its end, so a Hinox's loot reached the mirror about 7 s after its ask, past
+the 5 s a note was kept (the tester's Hinox play, 2026-11-20). A note waits while its dropper is there and 10 s after it
+has gone (4 min at most), for an object of its name made at run time within 20 m of the dropper's place at the ask or
+last. The mirror takes an object for one note only, keeps the note until the object is made, makes a noted drop past
+the new-objects gate of a load or warp, and never asks again for an object made for a note (`made_ring`). The lines:
+"coop: en: loot: <dropper>'s drop asks for <item> (noted drop <n>)", "noted drop <n> ... is this game's object <id>",
+and "noted drop <n> ... given up ...: <why>". Each note, made or given up, goes to the audit record ("loot"), which
+`tools/coop/sync_audit.py` judges as `loot-missing`.
 
 When the owner's actor is gone, **DEATH_END** frees the entry everywhere (`en_dead`). A copy still dying ends by
 itself; one whose death has not passed its third phase is first marked (`EnCell.death_sig_frame`, 2 s), and once it

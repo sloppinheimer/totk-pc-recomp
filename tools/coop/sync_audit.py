@@ -1,6 +1,7 @@
 """Compares what two co-op games show, from their logs/audit.jsonl (runtime/coop_players.c, audit_tick).
 
     python tools/coop/sync_audit.py build/v143/logs/audit.jsonl build/v143b/logs/audit.jsonl [--all]
+    python tools/coop/sync_audit.py --loot-logs A/totk.log B/totk.log   (loot-missing alone, from two logs: below)
 
 Each game writes one snapshot a second, at the turn of a second of the PC's performance counter, so the two games'
 lines pair by time (both games on one PC). For each pair, both ways (the owner's game against the other's):
@@ -31,6 +32,17 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               stand-in in the other game within 1 s (that game's "fx_near"); while the other game shows that Link,
               within 200 m of its own. Counted at once, not over two snapshots: each is a moment. An older record
               without "fx" is not judged for it, and says so
+  loot-missing
+              an enemy's drop its owner's game noted (the record's "loot", coop_enemy_loot.c) that the other game never
+              showed: one given up unsent (with the owner's reason: its name never sent, no object of it seen, ...);
+              one made as an object but not sent within 30 s while a Link was within 20 m of it; one sent in 3
+              snapshots or more with no copy of it in the other game while it was sent or 10 s after (not while that
+              game's Link was over 200 m off). Counted at once. Only drops whose dropper is an Enemy_; the others (a
+              tree's, a pot's) are counted and printed. An older record without "loot" is judged by counts from the two
+              logs beside the records (totk.log): each name asked for by a drop against the objects of that name the
+              owner sent as made (its audit, else its "I made" lines) and the copies the other game showed (its audit,
+              else its "a copy of object" lines), and says so. The tester's Hinox play (2026-11-20) and the thirteenth
+              survey's Keese, Zombie_Boss, Zonau_Golem, Moriblin_Bone and Chuchu records fail it that way.
   dup / dead  two copies of one object; a copy whose actor is gone
   time        the time of day: the guest follows the host's (within 180 game seconds, 3 s of real time); not while
               the host's clock stands (its map or a menu: the guest keeps its own then) nor for 5 s after; nor while
@@ -40,6 +52,14 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               host's weather, and shows it once that set has had its fade (WEATHER_FADE_S). Judged: a guest within
               300 m set to another weather than the host's, or showing another one a fade after it was set to the
               host's. An older record without the guest's "wx_forced" compares the two within 300 m
+  weather-state
+              the weather's state (the records' "wx": the forecast climate object's from and to types and its fade, and
+              the rainfall), the host's against a guest's within 300 m that is set to it: the from or the to type
+              differing, the fade more than WX_FADE_TOL apart, or the rain more than WX_RAIN_TOL, once WX_STATE_S has
+              passed since the guest was set (it is pinned to the host's state once a second, coop_players.c "The
+              weather's state"). In such records "weather" allows WX_STATE_S too, not the 20 s fade: the tester's Talus
+              play (2026-11-20) had the host fading into rain at 0.625 with none falling while the guest, set to type 2,
+              showed full rain, and both read "weather 2"
 Nothing is checked in the first 10 s after both games have an id (the Links are being made). A mismatch is counted
 when it holds in two snapshots in a row (one-off timing is not), except attack-effect-missing. Places allow for
 movement: 0.75 m plus a quarter second of the owner's speed. Prints each kind with its first time and example, then
@@ -48,8 +68,10 @@ tools/coop/check.py (the mismatch checker).
 """
 import json
 import math
+import os
+import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 
 def load(path):
@@ -92,10 +114,10 @@ joined_at = {}
 GHOST_SNAPS = 2      # snapshots in a row the owner's own actor may be asleep or out of the live list before its copy
 LONG_EFFECT_S = 10.0  # an effect of the kinds below lives a few seconds
 FX_MATCH_S = 1.0     # an attack effect's showing about the stand-in, before or after the owner's
-INSTANT = {'attack-effect-missing'}   # counted at once (a moment), not over two snapshots
+INSTANT = {'attack-effect-missing', 'loot-missing'}   # counted at once (a moment), not over two snapshots
 _ghost = defaultdict(int)   # (owner, id) -> snapshots in a row its own actor was asleep or out of the live list
 _first_sent = {}            # (owner, id) -> when it was first sent, in this run of sending
-_has = {'st': False, 'fx': False, 'sent': False}   # whether the record has the 2026-11-18 fields (sent: any object sent)
+_has = {'st': False, 'fx': False, 'sent': False, 'loot': False}   # whether the record has the 2026-11-18 fields (sent: any object sent)
 _still = {}   # (owner, viewer) -> (where the viewer last showed the owner's Link move, the owner then, when)
 _in_menu = defaultdict(int)   # viewer id -> snapshots its places were not judged in (a menu or a load)
 STILL_M = 3.0   # the owner moved this far while its Link stood in the other game: link-still
@@ -207,6 +229,9 @@ def check_way(own, own_prev, view, view_prev, report):
 
 _clock = {'stood_until': -1.0, 'guest_stood_until': -1.0}
 _tod_guest_stood = []   # the snapshot times the time of day was not judged since the guest's own clock stood
+WX_STATE_S = 3.0    # s from a guest's set to its showing the host's state: pinned once a second, the records a second apart
+WX_FADE_TOL = 0.1   # the fade (0 to 1) of a guest pinned to the host's, a second's change of a 21 s fade apart from it
+WX_RAIN_TOL = 0.25  # the rainfall (0 to 2), not pinned: made by each game from its climate objects [guess]
 _wx_fading = []   # the snapshot times a guest showed another weather than the host's while its set to it still faded
 
 
@@ -239,10 +264,17 @@ def check_pair(a, a_prev, b, b_prev, report):
     if apart < 300 and host['weather'] >= 0 and 'wx_forced' in guest:
         # (the runtime's rule: within 300 m the guest is set to the host's weather, and its fade is let run)
         f, since = guest['wx_forced'], guest['world'] - guest.get('wx_forced_at', -1)
+        fade_s = WX_STATE_S if 'wx' in host and 'wx' in guest else WEATHER_FADE_S   # (pinned to the host's state: no fade to wait out)
+        if 'wx' in host and 'wx' in guest and f >= 0 and since >= WX_STATE_S:
+            (hf, ht, hd, hr), (gf, gt, gd, gr) = host['wx'], guest['wx']
+            if hf != gf or ht != gt or abs(hd - gd) > WX_FADE_TOL or (hr >= 0 and gr >= 0 and abs(hr - gr) > WX_RAIN_TOL):
+                report('weather-state', 'w', t, f"the host's weather {hf}>{ht} at {hd:.3f}, rain {hr:.2f}; the guest's {gf}>{gt} at "
+                       f"{gd:.3f}, rain {gr:.2f} ({'pinned' if guest.get('wx_pinned') else 'set to the type only'}, {since:.0f} s after its set, "
+                       f"{apart:.0f} m apart)")
         if f != host['weather']:
             report('weather', 'w', t, f"the host shows weather {host['weather']}, the guest is set to "
                    f"{'its own forecast' if f < 0 else f}, {apart:.0f} m apart")
-        elif guest['weather'] >= 0 and guest['weather'] != f and since >= WEATHER_FADE_S:
+        elif guest['weather'] >= 0 and guest['weather'] != f and since >= fade_s:
             report('weather', 'w', t, f"weather {host['weather']} on the host, {guest['weather']} on the guest {since:.0f} s "
                    f"after it was set to the host's, {apart:.0f} m apart")
         elif guest['weather'] >= 0 and guest['weather'] != f:
@@ -278,6 +310,116 @@ def attack_effects(A, B, add):
                     f"stand-in in player {y['id']}'s game")
 
 
+LOOT_SEND_S = 30.0   # a noted drop made as an object is sent within this, while a Link is within 20 m of it
+LOOT_SHOW_S = 10.0   # and shown in the other game while it is sent, or this long after
+LOOT_LATE_S = 260.0  # a note with no end this long after it (coop_enemy_loot.c gives one up after 4 min at most)
+_loot_notes = []     # what loot_drops did not judge, said in the report
+
+
+def _first_id(X):
+    return next((x['id'] for x in reversed(X) if x.get('id', 0) > 0), 0)
+
+
+def loot_drops(A, B, add, logs):
+    """each game's noted drops ("loot") against the copies the other game showed; an older record by counts (above)"""
+    for X, Y, lx, ly in ((A, B, logs[0], logs[1]), (B, A, logs[1], logs[0])):
+        xid, yid = _first_id(X), _first_id(Y)
+        if not any('loot' in x for x in X):
+            loot_by_counts(X, Y, lx, ly, xid, yid, add)
+            continue
+        _has['loot'] = True
+        evs = sorted(((e['t'], e) for x in X for e in x.get('loot', [])), key=lambda v: v[0])
+        ends = {e['n'] for _, e in evs if e['ev'] in ('made', 'lost')}
+        others = 0
+        for t, e in evs:
+            if not e.get('by', '').startswith('Enemy_'):
+                others += e['ev'] == 'noted'
+                continue
+            what = f"player {xid}'s {e['by']} dropped {e['name']} at {e['p'][0]:.1f} {e['p'][1]:.1f} {e['p'][2]:.1f}"
+            subj = f"{xid}/{e['n']}"
+            if e['ev'] == 'lost':
+                add('loot-missing', subj, t, f"{what}: never sent ({e.get('why', '?')}), so player {yid}'s game has none")
+            elif e['ev'] == 'noted' and e['n'] not in ends and X[-1]['t'] - t > LOOT_LATE_S:
+                add('loot-missing', subj, t, f"{what}: noted, and neither made nor given up by the record's end")
+            elif e['ev'] == 'made':
+                sent = [x for x in X if t - 1 <= x['t'] and any(o['id'] == e['id'] for o in x.get('sent', []))]
+                if not sent or sent[0]['t'] - t > LOOT_SEND_S:
+                    near = [x for x in X if t <= x['t'] <= t + LOOT_SEND_S]
+                    yn = [y for y in Y if t <= y['t'] <= t + LOOT_SEND_S]
+                    if any(dist(x['me']['p'], e['p']) < 20 for x in near) or any(dist(y['me']['p'], e['p']) < 20 for y in yn):
+                        add('loot-missing', subj, t, f"{what}: made as its object {e['id']}, not sent within {LOOT_SEND_S:.0f} s "
+                            "though a Link was within 20 m of it")
+                    else:
+                        _loot_notes.append(f"{what}: made as object {e['id']}, not sent while both Links were over 20 m off (not judged)")
+                    continue
+                t0, t1 = sent[0]['t'], sent[-1]['t'] + LOOT_SHOW_S
+                shown = any((c['owner'] == xid and c['id'] == e['id']) for y in Y if t0 - 1 <= y['t'] <= t1
+                            for c in y.get('copies', []) + y.get('held', []))
+                if shown:
+                    continue
+                if len(sent) < 3:
+                    _loot_notes.append(f"{what}: sent as object {e['id']} in {len(sent)} snapshot(s) only (not judged)")
+                    continue
+                if all(dist(y['me']['p'], e['p']) > 200 for y in Y if t0 <= y['t'] <= t1):
+                    _loot_notes.append(f"{what}: player {yid}'s Link over 200 m off while it was sent (not judged)")
+                    continue
+                add('loot-missing', subj, t, f"{what}: sent as its object {e['id']} for {sent[-1]['t'] - t0:.0f} s, and "
+                    f"player {yid}'s game never showed a copy of it")
+        if others:
+            _loot_notes.append(f"player {xid}: {others} noted drop(s) of droppers that are not enemies (not judged)")
+
+
+ASK_RE = re.compile(r"coop: en: loot: (?:a dying enemy's drop|(\S+)'s drop) asks for (\S+?)[: ]")
+MADE_RE = re.compile(r"coop: I made (\S+) \(number ([0-9a-f]+)\)")
+COPY_RE = re.compile(r"coop: slot \d+: a copy of object (\d+) \((\S+)\) is here")
+
+
+def _log_lines(path):
+    if not path or not os.path.exists(path):
+        return []
+    with open(path, encoding='utf-8', errors='replace') as f:
+        return f.readlines()
+
+
+def loot_by_counts(X, Y, lx, ly, xid, yid, add):
+    """an older record: each name a drop asked for (X's log) against the objects of it X sent as made (its audit, else
+    its "I made" lines) and the copies Y showed (its audit, else its "a copy of object" lines). The log lines are capped
+    (40 asks, 60 makes, 20 copies), so counts can miss, never invent, a drop"""
+    lines = _log_lines(lx)
+    asks = Counter()
+    for ln in lines:
+        m = ASK_RE.search(ln)
+        if m and (m.group(1) is None or m.group(1).startswith('Enemy_')):
+            asks[m.group(2)] += 1
+    if not asks:
+        return
+    made = {}
+    for x in X:
+        for o in x.get('sent', []):
+            if not o['id'] & 0x80000000:
+                made.setdefault(o['id'], o['name'])
+    src = 'its audit'
+    if not X:
+        src = 'its log'
+        for ln in lines:
+            m = MADE_RE.search(ln)
+            if m:
+                made.setdefault(int(m.group(2), 16), m.group(1))
+    shown = {c['id'] for y in Y for c in y.get('copies', []) + y.get('held', []) if c['owner'] == xid}
+    if not Y:
+        shown = {int(m.group(1)) for m in (COPY_RE.search(ln) for ln in _log_lines(ly)) if m}
+    t = X[0]['t'] if X else 0.0
+    mc = Counter(made.values())
+    for name, n in sorted(asks.items()):
+        if n > mc.get(name, 0):
+            add('loot-missing', f"{xid}/{name}/asked", t, f"player {xid}'s game asked for {n} {name} by enemies' drops and sent "
+                f"{mc.get(name, 0)} as made objects ({src}; an older record: by counts from the log)")
+        lost = sum(1 for i, nm in made.items() if nm == name and i not in shown)
+        if lost:
+            add('loot-missing', f"{xid}/{name}/shown", t, f"player {xid}'s game sent {lost} {name} as made objects that player "
+                f"{yid}'s game never showed ({'its audit' if Y else 'its log'}; an older record: by counts)")
+
+
 NOT_CHECKED = ('Not checked here: enemies and their blows (tools/coop/check.py); the effect actors no game sends (a '
                'fused material\'s fields and the element system\'s products: each game makes its own or none) beyond '
                '"long-lived-effect"; a loose object\'s copy outliving its owner\'s actor (ghost is judged for effects '
@@ -285,13 +427,28 @@ NOT_CHECKED = ('Not checked here: enemies and their blows (tools/coop/check.py);
                'out once shown; the animations and ride a Link sends against what its stand-in plays (recorded, not '
                'compared); an object\'s rotation; fire, wetness and the other element state (coop_elem.c); Zonai '
                'contraptions (the record\'s "ents", "loose" and "bonds" are not compared); a guest\'s weather in the '
-               f'{WEATHER_FADE_S:.0f} s after it is set to the host\'s, while it fades (counted above); sounds; what a '
+               f'{WEATHER_FADE_S:.0f} s after it is set to the host\'s, while it fades, in a record without the weather\'s '
+               'state (counted above); sounds; what a '
                'player sees on screen (the pictures are for that).')
+
+
+def loot_logs_only(la, lb):
+    """--loot-logs: loot-missing from two games' logs alone (a play whose audit is gone), by counts"""
+    found = []
+    add = lambda kind, subj, t, text: found.append(text)
+    loot_by_counts([], [], la, lb, 'A', 'B', add)
+    loot_by_counts([], [], lb, la, 'B', 'A', add)
+    for text in found:
+        print(f'loot-missing: {text}')
+    print('no mismatches' if not found else f'{len(found)} loot-missing')
+    return 1 if found else 0
 
 
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     show_all = '--all' in sys.argv
+    if '--loot-logs' in sys.argv and len(args) == 2:
+        return loot_logs_only(args[0], args[1])
     if len(args) != 2:
         print(__doc__)
         return 2
@@ -318,6 +475,8 @@ def main():
         pairs += 1
         joined += a.get('id', 0) > 0 and b.get('id', 0) > 0
     attack_effects(A, B, lambda kind, subj, t, text: seen[(kind, subj)].append((-1, t, text)))
+    loot_drops(A, B, lambda kind, subj, t, text: seen[(kind, subj)].append((-1, t, text)),
+               [os.path.join(os.path.dirname(os.path.abspath(a)), 'totk.log') for a in args])
     # held for two pairs in a row
     kinds = defaultdict(list)
     for (kind, subj), hits in seen.items():
@@ -329,7 +488,7 @@ def main():
     print(f'{pairs} paired snapshots ({len(A)} and {len(B)}), players {A[-1]["id"]} and {B[-1]["id"]}')
     failures = 0
     order = ['link', 'link-place', 'link-still', 'link-life', 'link-gear', 'link-hands', 'link-fuse', 'link-dye', 'object', 'object-place', 'stale', 'dup', 'dead',
-             'ghost', 'long-lived-effect', 'attack-effect-missing', 'time', 'weather']
+             'ghost', 'long-lived-effect', 'attack-effect-missing', 'loot-missing', 'time', 'weather', 'weather-state']
     for kind in order:
         if kind not in kinds:
             continue
@@ -365,6 +524,10 @@ def main():
             print('ghost: not judged (neither game sent an effect, an arrow or any other object)')
     if not _has['fx']:
         print('attack-effect-missing: not judged (an older record: no attack effects recorded)')
+    if not _has['loot']:
+        print('loot-missing: an older record (no noted drops recorded): judged by counts from the logs beside it')
+    for note in _loot_notes[:20]:
+        print(f'loot-missing: {note}')
     print()
     print(NOT_CHECKED)
     # Nothing compared is not a pass: two audits that never met in time, or games that never joined, printed

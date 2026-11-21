@@ -3526,6 +3526,50 @@ sync that exists states it; nothing to convert), **protocol** (an ownership refu
    told; one over 20 m from this Link is not watched. A large blast's breakage stays in one game.
 10. **Arrows' fused materials going away** and objects in state 7..11 (`prop_fn`): not sent once going away; their
     set-off is told by `arrow_copies`' own rule (delegated for arrows; for other objects, nothing).
+11. **An enemy's dropped arrows** (`prop_skip`: any name with "Arrow"). A Bokoblin's, Moriblin's or Toby's drop of
+    `Obj_ArrowNormal_A_01` or `Obj_ArrowBundle_A_01` is noted (`coop_enemy_loot.c`) and never sent, so only the owner's
+    game has it: 15 such asks in the thirteenth survey (Bokoblin_Boss, Golem_Fort, Moriblin, Toby), none sent. The rule is the shot-arrow sync's (an "Arrow" copy
+    is kept 300 m under until it is shot, `coop_players.c` audit and `arrow_copies`), so a dropped arrow is not merely
+    let through: it needs to go as a loose object apart from the shot arrows. The audit now fails it as loot-missing
+    ("its name is never sent (prop_skip)").
+12. **An enemy's dropped animals** (`deny_pre`: `Animal_`): a Chuchu's or a ChuchuBoss's `Animal_Insect_*` drop is noted
+    and never sent (the thirteenth survey's CaveMaster, Chuchu and Zombie_Boss). Fails as loot-missing the same way.
+
+**Loot reached one game only (the tester's Hinox play, 2026-11-20; the survey builder).** Read: a note of a drop was
+kept 300 frames (`coop_enemy_loot.c`), and a waiting death's items are made asleep at its start and woken at its end;
+the object mirror sees an actor only once it runs its calc, so the Hinox's eleven drops came 7 s after their asks and
+none was sent. The thirteenth survey misses some short deaths' drops too (Keese 3 of 6, Zonau_Golem 1 of 2,
+Moriblin_Bone 3 of 10, Zombie_Boss 1 of 1, Chuchu 11 of 19, counted from the logs and audits against what each owner
+sent as made), for reasons read in the mirror: a note was used up by any object of its name the
+scan saw, also one already made; a taken object was held to the load-or-warp gate and never asked again; and a note's
+place was any dying enemy's at the ask, before the dropper is dying. Which of these each survey miss was is not read
+(no line said). **Fixed, not built or run:** a note is tied to its dropper (main+0x1c78060's x1) and waits until 10 s
+after it has gone; an object goes to one note and is not asked again once made; a noted drop is made past the gate.
+Each note, made or given up with its reason, is in the audit record ("loot"), and `sync_audit.py` fails a death's drop
+the other game never showed (`loot-missing`; an older record by counts from the logs, `--loot-logs` for two logs alone:
+it fails the Hinox play's logs and the survey's Keese, Zonau_Golem and others, and passes Bokoblin). To prove it: any
+survey family with a kill, both games' "noted drop <n> ... is this game's object" lines and no loot-missing, and a
+Hinox kill (`survey.ps1 -Families Giant`) the same.
+
+**The weather's state, and a copy's wetness (the tester's Talus play, 2026-11-20; the survey builder).** The rocks
+were gray in the guest and brown in the host. Read from the logs (build\overnight\talus-play-2): the host's
+forecast climate object faded 0>2 at 0.625 with no rain yet, while the guest, forced to type 2 with a fade, had its
+fade ended at once by its own time-of-day set to the host's (0.002 to 1.000 and its rain 0 to 1 between two probe
+lines, the effect facts/engine.md 11.2 records), and both records read "weather 2". **Fixed, not built or run:** each
+game sends its forecast climate object's from, to and fade and its rainfall (NetState.wx_*), and the guest is pinned
+to the host's once a second by the game's own setter of a pinned fade, main+0x21d08ac (from, type, fade; read in its
+code), which the force branch applies straight away (weather/W1 2.6); let go with main+0x21d0954, at once. The audit
+records "wx" and `sync_audit.py` fails `weather-state` on a from, to, fade (0.1) or rain (0.25) difference held past
+3 s; such records allow "weather" 3 s too, not the 20 s fade. `TOTK_COOP_WEATHER_PIN=0` forces the type alone as
+before. Not read: whether the rain follows a pinned fade (the audit's rain compare shows it), and the other two
+climate objects ([W+0x240], [W+0x250]), which the force sets to the same values while the host's own stay as they
+are. **A copy's wetness is its own game's:** `coop_elem.c` states each element's wet bit but asks a copy for no change
+of it (`ask_of` has no wet case; the comment "wetness is stated but is no claim"), so a copy in its own game's rain
+gets wet there whatever its owner's is. In the play the Talus was wet in the guest's rain and dry in the host's sun,
+and when the climb handed it over both games' lines went "wet -> normal" within 131 ms. **Not converted yet:** the
+copy needs its owner's wetness written, and what writes an element's wetness each step (the rain factor of the cells'
+step) is not read, so writing it could fight the game's own rain on the copy every frame. With the weather pinned the
+two games' rain agrees, which leaves the wetness of things the rain does not reach (water, a pot thrown).
 
 **Delegated (a sync states it):** `Player`, `Armor_`, `Accessory_`, the gear and fused materials of a Link (the
 stand-in's gear); `Enemy_` and what an enemy holds (the enemy sync); `Horse_` parts and horses (`coop_mount.c`);

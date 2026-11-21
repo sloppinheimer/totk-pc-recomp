@@ -83,10 +83,12 @@ typedef struct {
     uint8_t wave_n, wave_type, pad2;  // this Link's PlayerShockWave shots (coop_players.c, "The shockwave"): their
     uint32_t wave_key;                // count mod 256, and the latest one's attack type (the shot request's +0x1924),
     float wave_pos[3], wave_scale;    // its Shooter row key (+0x1928), where (+0x1964) and how large (+0x193c)
-    uint32_t pad3;
+    int8_t wx_from, wx_to;            // the weather as it stands at the player (coop_players.c, "The weather's state"):
+    uint8_t wx_have, pad4;            // its forecast climate object's from and to types and the fade between them,
+    float wx_fade, wx_rain;           // and the rainfall; wx_have 0: not read (the host's is followed)
 } NetState;
 #define COOP_RIDE_MOUNT 0xfe   // NetState.ride_owner for a horse (no player has this id; an older game rides nothing)
-_Static_assert(sizeof(NetState) == 504 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
+_Static_assert(sizeof(NetState) == 512 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
 #define COOP_GEAR_SLOTS 6
 extern const int coop_gear_slot[COOP_GEAR_SLOTS];   // the EquipmentUser slots they are (coop_players.c)
 

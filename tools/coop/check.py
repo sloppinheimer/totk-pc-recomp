@@ -35,6 +35,15 @@ sync's key for one made at run time). A difference counts when it holds in two p
               both games (a record from 2026-11-18 on: "sh")
 Nothing is compared in the first 10 s after both games are in the world.
 
+An enemy's parts made at run time (PARTS: a Talus's four arms), once a second, per enemy shown in both games:
+  parts-count the parts of an enemy (within PART_NEAR of it, asleep or awake) number differently in the two games
+  parts-double more than one part of one name about one enemy in a game: a second set (the tester's Talus play,
+              2026-11-20: after a regrow each game had its own four arms and the other's four)
+  part-stuck  a copy of a part standing within 0.5 m of where its game first showed it while its owner's is more than
+              3 m from it and moved over 1 m in that second (that play: the copies of game 1's arms lay at the Talus's
+              spawn spot in game 2)
+Held two seconds in a row, as the differences above.
+
 Every frame, for actors within 40 m of a Link, the copy against its owner (the game that runs it; "r" in the record):
   lag         the delay that best lines the copy's path up with the owner's (only while the owner moves 2 s or more;
               otherwise the measures below take a nominal 70 ms, the copy's usual delay)
@@ -1376,6 +1385,56 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     return res
 
 
+# An enemy's parts made at run time: (the enemy's names, the parts' names, at most one part of each name). A Talus's arms
+# are Shooter-made actors of their own (research enemy/moves Talus.md), keyed by the spawn sync, so the once-a-second
+# compare pairs them by key and cannot see a second set (each game's own and its copies of the other's all pair).
+PARTS = [(re.compile(r'^Enemy_Golem(?!_Little)(?!.*_Arm_[LR]$)(?!.*WeakPoint)'), re.compile(r'^Enemy_Golem.*_(Upper|Lower)_Arm_[LR]$'))]
+PART_NEAR = 25.0   # m: a part this near its enemy is counted as its
+PART_STILL = 0.5   # m from where its game first showed it: a copy standing there
+
+
+def parts_check(SA, SB, names, report):
+    """parts-count, parts-double and part-stuck (the docstring above), per paired second"""
+    first_at = [{}, {}]   # (game) part id -> where that game first showed it
+    by_sec = [{int(round(x['t'])): x for x in S} for S in (SA, SB)]
+    prev = [{}, {}]
+    for sec in sorted(set(by_sec[0]) & set(by_sec[1])):
+        snaps = (by_sec[0][sec], by_sec[1][sec])
+        acts = [{a['id']: a for a in x.get('a', []) if alive(a.get('st', 0))} for x in snaps]
+        for g in (0, 1):
+            for i, a in acts[g].items():
+                first_at[g].setdefault(i, a['p'])
+        for pre, part in PARTS:
+            parents = [i for i in acts[0] if i in acts[1] and pre.match(acts[0][i]['n'])]
+            for pi in parents:
+                names[pi] = acts[0][pi]['n']
+                counts = []
+                for g in (0, 1):
+                    pp = acts[g][pi]['p']
+                    mine = [a for a in acts[g].values() if part.match(a['n']) and dist(a['p'], pp) <= PART_NEAR]
+                    counts.append(len(mine))
+                    per = defaultdict(list)
+                    for a in mine:
+                        per[a['n']].append(a['id'])
+                    for n, ids in per.items():
+                        if len(ids) > 1:
+                            report('parts-double', pi, sec, f"game {'AB'[g]} has {len(ids)} {n} about it ({', '.join(sorted(ids))})")
+                if counts[0] != counts[1]:
+                    report('parts-count', pi, sec, f'its parts number {counts[0]} in A and {counts[1]} in B')
+            # a copy of a part that stays where it was first shown while its owner's moves
+            for g in (0, 1):
+                for i, a in acts[g].items():
+                    if a.get('r') != 'c' or not part.match(a['n']) or i not in acts[1 - g] or acts[1 - g][i].get('r') != 'o':
+                        continue
+                    o, op = acts[1 - g][i], prev[1 - g].get(i)
+                    if (dist(a['p'], first_at[g][i]) <= PART_STILL and dist(o['p'], a['p']) > 3 and op is not None
+                            and dist(o['p'], op) > 1):
+                        names[i] = a['n']
+                        report('part-stuck', i, sec, f"game {'AB'[g]}'s copy stands at {', '.join(f'{v:.1f}' for v in a['p'])}, where it "
+                               f"was first shown, its owner's {dist(o['p'], a['p']):.1f} m off and moving")
+        prev = [{i: a['p'] for i, a in acts[g].items()} for g in (0, 1)]
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     show_all = '--all' in sys.argv
@@ -1418,13 +1477,21 @@ def main():
                 t0 = w0 - off[0] + off[1] if off else None
                 nudges.append(dict(game=who, name=m.group(1), key=m.group(2), t0=t0, t1=t0 + ln if t0 else None))
 
+    # (an enemy's parts: held two seconds in a row, as the compare's differences)
+    part_seen = defaultdict(list)
+    parts_check(SA, SB, names, lambda kind, i, sec, text: part_seen[(kind, i)].append((sec, text)))
+    for k, occ in part_seen.items():
+        runs = [o for j, o in enumerate(occ) if (j > 0 and occ[j - 1][0] == o[0] - 1) or (j + 1 < len(occ) and occ[j + 1][0] == o[0] + 1)]
+        if runs:
+            held[k] = runs
     print(f'Once a second: {compared} actor-seconds compared in both games (from {start} on, PC seconds).')
     if not compared:
         fail.append('nothing compared once a second')
     kinds = defaultdict(list)
     for (kind, i), occ in held.items():
         kinds[kind].append((i, occ))
-    order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'equip', 'shown']
+    order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'equip', 'shown',
+             'parts-count', 'parts-double', 'part-stuck']
     for kind in order:
         for i, occ in sorted(kinds.get(kind, []), key=lambda x: x[1][0][0]):
             print(f'  {kind:8} {names.get(i, "?")} {i}: {len(occ)} s from {occ[0][0]}: {occ[0][1]}')
