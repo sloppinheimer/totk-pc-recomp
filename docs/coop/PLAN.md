@@ -4072,6 +4072,46 @@ What changes in the work:
   IsSomeoneOnFort and HasFort, the Lynel's NextDrawnWeaponType and GroundNormal, ShieldEquip, SubsTgHitHeight, the
   Molduga's DirectionAngle, StickX, IsBattleMovement), material visibility, the LOD, battle info, elements, node-driven
   bodies, weak points on the copy's bones, the look-at target.
+
+**The cause-A table** (an enemy actor's components and blackboard values on a copy; research enemy/gaps
+R50-copy-component-table.md, read 2026-11-20, brought up to this branch; the actor blackboard's keys per family are a
+reader's open task, R59). Copy: **S** stated by the owner (its EnState field), **R** left running, its own update
+deciding, **O** off, only AI nodes drive it and a copy runs none; **R+S** and **O+S** with some of its state written
+from the owner's. Component slots are `[actor+0x228] + (registry index + 23) * 8` (R50 1). Rows with nothing a player
+sees are left to R50.
+
+| Slot | Component | Copy | What a player can see, and where it stands |
+|---|---|---|---|
+| +0x00 | actor blackboard (node memory) | O+S | `mem`: IsMagicWeather, IsShootMagicObj only (mem_keys). The Talus's HasRightArm, HasLeftArm and every other key stay as the copy last had them, and steer its AI at a take-over. Open: R59's census. |
+| +0x08 | model units (materials) | O | Material visibility [unit+0xe8], set by OneShotSetMaterialVisible nodes, is not stated: the Talus arm on the body, a Stal's head and eye. Open (mechanism b). |
+| +0x40 | AS (animation) | R+S | `sl[]` commands, rates, clocks, pace; the clip a command plays is chosen from the copy's own AS blackboard (below). The drawn pose's gate FAILs every family (Hinox p95 0.68 to 1.05 m after the looks). |
+| +0x50 | physics | R+S | The main body static, put. Riders in the platform body's frame (`sup_*`) and a fort Talus's boards in its deck's (bba1bb70): built, off by default, the frame order open (R57). Bodies added by nodes (the Talus arms) not stated. |
+| +0x68 | XLink (effects, sounds) | R+S | Native triggers run; node one-shots replayed (en_fx); held node effects not built. |
+| +0xb0 | LOD | R, both roles | The owner's thinning near a stand-in: held by the game's own hold (lod_hold, 547753cd). The copy's own LOD flags stay stale from its empty BSA slots [guess: their effect]. |
+| +0x140 | BattlePresentation | R | `binfo` stated, not written: the life gauge, marks and battle music follow the copy's own state. Open. |
+| +0x158 | BSA (AI) | O+S | Runners turned away; the brain verb and target slot 0 forced (brain_hold); every take-over restarts the scheduler (7c3c8628). |
+| +0x180, +0x1a8 | Chemical, Condition | R (S with TOTK_COOP_ELEM=1) | Burn, ice, shock and wet from the copy's own world: the element sync is off by default. |
+| +0x230 | EquipmentUser | R+S | `eq`, `att`, `eqs`, `dp`: creates, draws, throws replayed. The arrow attachment's wake (R46) not stated: a copy's shock arrows are plain. Open (mechanism d). |
+| +0x280 | model controller (looks) | R+S | `look`, `lk`, `hide`. |
+| +0x2f8 | Life | R+S | `hp`, `hsm`. The weak point is tested on the copy's own bones, the owner rebuilding it on its own (R44; the eye case passes, fefb6daf). |
+| +0x300, +0x308 | Liftable, Lifter | R+S | `lift`; a Link's lift of a copy waits for the take-over (R49). |
+| +0x318 | LookIK arbiter | R+S | Runs on the copy aimed at its own slots; the bones its looks turn are stated and written over the copy's after its model phase (`lkq`, 592a671c). |
+| +0x3e0 | Quadruped | R+S | `gq`, `g30`, RequestGear and StickX (gear_write); UserSpeed follows natively. |
+| +0x3e8 | Ragdoll | O+S | `rag` and the owner's bones (coop_enemy_pose.c). |
+| +0x428 | SensorHit | R+S | Clip arming runs; node arms replayed; `arm`. |
+| +0x440, +0x448 | Shootable, Shooter | R+S | Prepare, shoot and sleep replayed (coop_enemy_shot.c). |
+| +0x4a0 | SweepOut | O | Collision layers set by nodes: a copy keeps the layer it last had. |
+| +0x4b0 | Target | R+S | Slot 0 forced; the other 17 are the copy's own (slot 16 the Hinox's look target, now answered by the looks' bones). |
+| +0x4f8, +0x500 | WeakPoint, WeakPointUser | O+S | The parts' crush and no-hit bits are node-set (R41); `hsm` stated. |
+
+The AS blackboard by family (R50 2): **stated**: HorablinMovingType (`mv`), RequestGear and StickX (the Hinox, the
+Lynel: gear_write); **fed natively** from stated state: UserSpeed; **bound** to the copy's own tables, right as its
+data is: WeaponUser_*, WorldInfo_*, ReservedBossOrderType, ASPlayRate*; **stale on a copy** (no node writes them; their
+native writers not read), each picking or blending clips under the same stated command: Golem_Fort IsSomeoneOnFort and
+HasFort (17 reads), the Lynel's NextDrawnWeaponType and GroundNormal, the Lizalfos's ShieldEquip and SubsTgHitHeight,
+the Moblin's SubsTgHitHeight, the Molduga's DirectionAngle, StickX and IsBattleMovement; **per game**: Weather and
+Temperature. The recipe (R50 3): one per-family key list from the ASB census, read by name on the owner and set by name
+on the copy before slots_apply, under 30 bytes an enemy. Not built.
 - **Cause C, fixed by the game's own hold** (R51; coop_enemy_copy.c lod_hold): the LOD manager (main+0x63de50) marks an
   enemy to skip its calc when no viewer of this game sees it, and its viewers are this game's cameras only. Any bit of
   LOD+0x90 keeps it out of that pass: an owned enemy within 40 m of a stand-in is held with reason 0x10
