@@ -778,6 +778,10 @@ static void dev_msg(Cpu *c, uint64_t actor, int on) {
     memset(msg, 0, sizeof msg), memcpy(msg, &key, 4), memcpy(msg + 4, &id, 4);
     coop_guest_call(c, MOD_MAIN_BASE + 0x2b76c34, actor + 0x378, (uint64_t)(uintptr_t)msg, 0, 0);
 }
+// (coop_enemy_copy.c, a device a captain construct holds fused to its weapon: "A captain's device") its on state, and
+// the message that switches it
+int coop_ctn_dev_on(uint64_t a) { return a > 0x10000 && part_on(a); }
+void coop_ctn_dev_switch(Cpu *c, uint64_t a, int on) { if (a > 0x10000) dev_msg(c, a, on); }
 // The wanted states of a build's devices are queued and all sent in one go at actor phase 0 (coop_ctn_phase0), outside
 // the actors' updates. The game keeps a build's devices in one state: while some are on and some are off, its group
 // sender main+0x32eb90 sends "on" to all of them (group flag bits 11 and 21, research notes sync-v3/onoff/c_group.md).
