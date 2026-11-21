@@ -1,0 +1,65 @@
+# A repro of a Link's lift of a copy enemy (survey.ps1 -ScriptA tools\coop\survey_a_lift.txt, at the Golem_Little
+# place): survey_a.txt with A tapped where it taps Y, from 66 s, each 0.2 s after this Link is put beside the nearest
+# Pebblit (TOTK_COOP_TEST_STRIKE), which game B runs then (as the first lift repro found): A picks up a copy.
+# The enemy survey's run, game A (the host, player 1), with survey_b.txt in game B; tools\coop\survey.ps1 runs both
+# for each family through step6_run.ps1, which says what each case must log. The camp save. World seconds of this game
+# (B's clock runs some 3 to 6 s behind):
+#   (no Earthwake before the put: R held 1 s throws the sword, and the Earthwake, the unarmed special attack, needs
+#   that empty hand; with the sword thrown at 17 s each later tap of Y began an unarmed Earthwake charge, "AS command
+#   is DotonCharge", and no swing, so no Link blow landed in any family (the strike check on 23f0dbf5, the audit's
+#   hands 5 at 17.8 s and its gear slot 0 "-" from 18.8 s). The Earthwake now comes after the swings, below)
+#   26    (TOTK_COOP_TEST_TRAVEL) put by the family's group, 4 to 15 m from the placement survey.ps1 names; B is put
+#         at its 21 s, a second or two before
+#   32    the inventory opened for 2.5 s: this game's first pause. Its world stands and it offers every enemy it
+#         runs, and B takes them. Before any blow (step6_a.txt says why)
+#   (about 53 to 56: B's first pause, its 50 s, 21 to 24 s after this one: this game takes back what B runs)
+#   66    Y tapped every 0.8 s for 18 s, the sword still in its sheath: the first tap draws it and each swings (the hand
+#         plays' Y landed on owners and copies alike). Each tap 0.2 s after this Link is put beside the nearest of the
+#         family's enemies, facing it (TOTK_COOP_TEST_STRIKE, survey.ps1), some 10 s after this game took B's enemies
+#   85    R held 1 s and let go: the sword thrown; 87 Y held 2 s: an Earthwake, ending about 89, before the pause at
+#         90 (an enemy's blow can break it off: the survey then lists it, not asking it)
+#   90    the inventory opened again for 2.5 s: this game's second pause, after the fight; B takes what this game runs.
+#         In the survey's first run (on bf7ae5cb) this game's first pause held none of the place's enemies at eight
+#         places: B had claimed them, and this game offered none, or only enemies away from the place that B's world
+#         no longer held, which B let rest. This game takes the place's enemies at B's first pause or by distance
+#         during the fight, so this pause has them. It comes after both games' taps, so the fight is measured as before
+#   (about 117 to 120: B's second pause, its 114 s: this game takes back what B runs, some 26 s after B took them)
+# Each pause comes 20 s or more after the take-over before it, and the fight 10 s after one: a new owner's first
+# seconds overlap no pause and no blow. In the first run the pauses at this game's 37 s and B's 40 s left B 6 to 9 s
+# with what it took, and the checker measured B's first seconds as the owner there (PLAN.md "Survey", the Bone
+# Moblin's six findings). The run needs about 125 s of this game's clock: survey.ps1's -Seconds is 160.
+# Not run yet: whether each put lands on the ground (the heights come from the placements, survey.ps1), and whether
+# this Link lives through each fight. The log and the pictures show both, and step6_run.ps1 names what is missing.
+480 A 4
+700 A 4
+880 A 4
+1080 A 4
+@32000 PLUS 150
+@34500 PLUS 150
+@66000 A 150
+@66800 A 150
+@67600 A 150
+@68400 A 150
+@69200 A 150
+@70000 A 150
+@70800 A 150
+@71600 A 150
+@72400 A 150
+@73200 A 150
+@74000 A 150
+@74800 A 150
+@75600 A 150
+@76400 A 150
+@77200 A 150
+@78000 A 150
+@78800 A 150
+@79600 A 150
+@80400 A 150
+@81200 A 150
+@82000 A 150
+@82800 A 150
+@83600 A 150
+@85000 R 1000
+@87000 Y 2000
+@90000 PLUS 150
+@92500 PLUS 150

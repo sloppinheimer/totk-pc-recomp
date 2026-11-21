@@ -961,7 +961,7 @@ def clip_idle(args, S, stood, names, fail):
                 runs, calls = int(m.group(3)), int(m.group(4) or m.group(5) or 0)
                 if runs == 0:
                     rows.append((t, m.group(1), bool(m.group(2)), calls))
-                elif runs > max(calls, 60) + 6:   # (an update made twice in a frame: ours on top of the game's, R47)
+                elif calls >= CLIP_IDLE_CALLS and runs > max(calls, 60) + 6:   # (an update made twice in a frame: ours on top of the game's, R47; a second whose calc was hardly entered counts from a stale mark)
                     doubled.append((t, g, m.group(1), bool(m.group(2)), runs, calls))
         if p0 is not None:
             paused.append((p0 - 1, float('inf')))
@@ -1258,7 +1258,8 @@ RIDER_M = 0.15   # a rider's place in its platform's body frame within this of i
 def riders_judged(args, names, fail):
     """An enemy standing on another enemy (a fort Talus's lookout Bokoblins; research enemy/gaps/R48): each game logs
     once a second the rider's place in the frame of the platform body it stands on, the owner's game from its contact,
-    the copy's where its copy stands on its own copy of that body. Paired by rider and second (the "coop: clock:" lines);
+    the copy's where its copy stands on its own copy of that body. Paired by rider and second (the "coop: clock:" lines),
+    while the rider stands on its deck (its owner's place there within 0.2 m of the seconds either side, the same owner);
     two seconds running more than RIDER_M apart is a FAIL: the rider floats or sinks on the copy's deck. Returns the
     count."""
     rows = [defaultdict(dict), defaultdict(dict)]   # role 0 owner, 1 copy: id -> {second: (plat, k, xyz)}
@@ -1278,7 +1279,14 @@ def riders_judged(args, names, fail):
     for k in sorted(rows[0]):
         run = worst = 0
         dmax, pairs = 0.0, 0
-        for s, (plat, bk, p, nm, g) in sorted(rows[0][k].items()):
+        own_s = rows[0][k]
+        for s, (plat, bk, p, nm, g) in sorted(own_s.items()):
+            # (a rider standing on its deck only: each game logs its line once a second at its own moment, so a walking
+            # rider's two lines are up to a second apart, and a second either side of an owner change is the hand-over's
+            # own; in the first fort repro such pairs read up to 8.65 m while standing riders agreed within cm)
+            pr, nx = own_s.get(s - 1), own_s.get(s + 1)
+            if not pr or not nx or pr[4] != g or nx[4] != g or dist(pr[2], p) > 0.2 or dist(nx[2], p) > 0.2:
+                continue
             c = rows[1][k].get(s) or rows[1][k].get(s + 1)
             if not c or c[0] != plat or c[1] != bk:
                 continue
