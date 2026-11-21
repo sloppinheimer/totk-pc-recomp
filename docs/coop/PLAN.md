@@ -4233,8 +4233,22 @@ What changes in the work:
     weights and on bit (about 30 bytes while on) and replay the node's three calls on the copy before its model phase.
   - The Hinox's WaitChance: its root is a 0.5 and 0.5 choice between Wait_Chance_Loop and Wait_Chance_Hungry_Loop, a
     random pick in each game [read; guess: that node type 14 is a random selector]; the error is 0 at the loop's ends
-    and up to 3.2 m mid-loop [seen, one episode]. Fix: state the owner's active clip node per slot; where the AS keeps
-    its pick is unread, and it matters for the sixteen random selectors of a Bokoblin's BeLazy too.
+    and up to 3.2 m mid-loop [seen, one episode].
+  - Read (research enemy/gaps/R60-anim-branch-sources.md 2): the pick is main+0x1068608(node, slot, controller set,
+    out byte), type 14's vt+0xf0, called through that slot only; it draws by weight from the global xorshift once, as
+    the selector is entered, and every enemy random selector read (the Hinox's 3, a Bokoblin's 16, the Boss's 6, the
+    Lizalfos's, Moblin's, Horriblin's) keeps its child after. **Fixed** (coop_enemy_copy.c, "A random pick"; a NEW HOOK on
+    main+0x1068608, a hook-list change): the game that runs an enemy keeps its latest pick per (slot, node index) and
+    states up to six (EnState pk); the copy's game returns its owner's child at its own pick of the same slot and node
+    (and sets the out byte as the game does), drawing its own only when none is stated. A pick is taken only for a
+    slot of an enemy this sync knows: the copy's in its pre-calc on that thread, the owner's by its slots' pointers,
+    mapped each frame as its state is built (in the first run no owner's pick came inside its calc's thread mark).
+    TOTK_COOP_EN_PICK=0 turns it off. **Repro** (Giant place, one pair alone, 58 to 59 fps): the owner's pick at
+    WaitChance's root (node 305) was stated and the copy took its child ("takes its owner's child"); that episode's
+    drawn pose is not judged, the owner's game not drawing the Hinox then (view class 1), and the Boss camp's run
+    entered no random selector. So the mechanism is seen, its drawn effect still to judge. [guess: that a node
+    entered under more than one parent, as in BeLazy, picks alike each time: the latest pick per node is stated, not
+    their order]
   - SleepEnd and Move_Normal: R53's clip-node phase, not a new source.
 - **Cause A** (R50): one AS-blackboard mirror does not answer all three: the Hinox slide is AS keys (but see above), the
   Talus arms are model material bits and actor-blackboard bools (HasRightArm, HasLeftArm are in no ASB), the shock

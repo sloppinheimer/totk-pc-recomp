@@ -28,6 +28,8 @@
 
 #define SEC 1000000000ull
 #define FN_MOTION_TYPE 0xae4300     // (body, 0 static | 1 keyframed | 2 dynamic)
+#define FN_PICK 0x1068608           // (an animation's random selector's pick: "A random pick")
+static int pick_hook(Cpu *c);
 #define FN_PLAY 0x4dc628            // (request, mode)
 
 static int noswitch(void) {
@@ -1483,6 +1485,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         return 0;
     }
     case 0x1bf20cc: { int en_arm_hook(Cpu *c, uint64_t off); return en_arm_hook(c, off); }   // coop_enemy_arm.c
+    case FN_PICK: return pick_hook(c);   // an animation's random pick ("A random pick")
     case 0x1b75888: {   // the equipment user's arrow prepare (coop_enemy_shot.c, "The fruit on an arrow")
         uint64_t a0 = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x18) : 0;
         EnCell *m0 = a0 > 0x10000 ? en_cell_of(a0) : NULL;
@@ -2459,7 +2462,121 @@ static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: lod: %llx %s (LOD+0x90 bit %d)", (unsigned long long)actor, want ? "held for another player's view: a stand-in is near" : "let go", LOD_HOLD_N + 3);
 }
+// ---- A random pick (the Hinox's WaitChance, research enemy/gaps/R58-hand-pose-sources.md, R60-anim-branch-sources.md) --
+// An animation's random selector (node type 14: the Hinox's WaitChance root, 0.5 and 0.5 between Wait_Chance_Loop and
+// Wait_Chance_Hungry_Loop; a Bokoblin's sixteen in BeLazy, the Boss's six) draws its child once, as its tree is entered,
+// by weight from the game's global xorshift: main+0x1068608(node, slot S, controller set X, out byte), its vt+0xf0,
+// which returns the child and sets the out byte to whether it equals (i8)[X+0x94]; the entry keeps it at X+0xa4 [read,
+// R60 2.2]. So each game drew its own: in the Giant repro the copy's hand was 0 m off at the loop's ends and up to 3.2 m
+// mid-loop [seen, R58]. So (a NEW HOOK, a hook-list change) the game that runs an enemy keeps, for each (slot, node
+// index node+0xa), its latest pick, and states them (EnState pk); the copy's game, at its own pick of the same slot and
+// node, returns its owner's child (and sets the out byte as the game does), and draws its own only when none is stated.
+// The pick is called through that vtable slot only [read, R60]; for every actor with an animation, so it is taken only
+// for a slot of an enemy this sync knows: the copy's, in its pre-calc on this thread (tl_pick_actor: its plays are made
+// there, slots_apply), and the owner's by its slots' pointers, mapped each frame as its state is built (pk_map: in the
+// first Giant repro no owner's pick came in its calc's thread mark, only the copy's) [seen]. TOTK_COOP_EN_PICK=0 turns it off. [guess: that a node entered under more than one parent, as in
+// BeLazy, picks alike each time; the latest pick per node is stated, not their order]
+static __thread uint64_t tl_pick_actor;
+static __thread EnCell *tl_pick_m;
+static PlatMutex pk_lk = PLAT_MUTEX_INIT;
+static struct { uint8_t n; EnPick p[EN_PK_N]; } pk_own[4096];
+static struct { uint64_t S; uint32_t frame; int16_t cell; int8_t slot; } pk_map[512];   // (an owned enemy's animation slot -> its cell)
+static int pk_map_find(uint64_t S, int *slot) {   // (under pk_lk) the cell, -1 none
+    uint32_t fr = coop_sess_frame_no();
+    for (int i = 0, at = (int)((S >> 4) & 511); i < 512; i++, at = (at + 1) & 511) {
+        if (!pk_map[at].S) return -1;
+        if (pk_map[at].S == S) { if (fr - pk_map[at].frame > 30) return -1; *slot = pk_map[at].slot; return pk_map[at].cell; }
+    }
+    return -1;
+}
+static void pk_map_add(uint64_t actor, int cell) {   // (under pk_lk)
+    uint32_t fr = coop_sess_frame_no();
+    uint64_t g = anim_g(actor);
+    int n = anim_count(g);
+    for (int i = 0; i < n && i < EN_SLOT_N; i++) {
+        uint64_t S = anim_slot(g, i);
+        if (!S) continue;
+        int at = (int)((S >> 4) & 511), k = -1;
+        for (int j = 0; j < 512 && k < 0; j++, at = (at + 1) & 511)
+            if (!pk_map[at].S || pk_map[at].S == S || fr - pk_map[at].frame > 30) k = at;
+        if (k < 0) return;
+        pk_map[k].S = S, pk_map[k].frame = fr, pk_map[k].cell = (int16_t)cell, pk_map[k].slot = (int8_t)i;
+    }
+}
+static int pick_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_PICK"); on = !(v && *v == '0'); }
+    return on;
+}
+static int pick_hook(Cpu *c) {
+    static __thread int deep;
+    uint64_t actor = tl_pick_actor, S = c->x[1];
+    EnCell *m = tl_pick_m;
+    if (deep || !pick_on()) return 0;
+    int slot = -1;
+    if (actor && m && atomic_load_explicit(&m->actor, memory_order_relaxed) == actor) {   // (in the copy's pre-calc on this thread)
+        uint64_t g = anim_g(actor);
+        int n = anim_count(g);
+        for (int i = 0; i < n && i < EN_SLOT_N && slot < 0; i++) if (anim_slot(g, i) == S) slot = i;
+    }
+    if (slot < 0) {   // (an owned enemy's slot, by its pointer)
+        plat_mutex_lock(&pk_lk);
+        int cl = pk_map_find(S, &slot);
+        plat_mutex_unlock(&pk_lk);
+        if (cl < 0) return 0;
+        m = &en_map[cl], actor = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        if (!actor || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+    }
+    uint16_t node = 0;
+    if (slot < 0 || !coop_rd(c->x[0] + 0xa, &node, 2)) return 0;
+    int st = atomic_load_explicit(&m->state, memory_order_relaxed), cell = (int)(m - en_map) & 4095;
+    if (st == EM_OWNED) {   // (its own draw, kept to state)
+        deep = 1, c->pc = MOD_MAIN_BASE + FN_PICK;
+        rt_dispatch(c);
+        deep = 0;
+        int child = (int)(uint32_t)c->x[0];
+        if (child < 0 || child > 255) return 1;
+        plat_mutex_lock(&pk_lk);
+        int k = -1;
+        for (int i = 0; i < pk_own[cell].n && k < 0; i++) if (pk_own[cell].p[i].slot == slot && pk_own[cell].p[i].node == node) k = i;
+        if (k < 0) {
+            if (pk_own[cell].n < EN_PK_N) k = pk_own[cell].n++;
+            else memmove(pk_own[cell].p, pk_own[cell].p + 1, sizeof(EnPick) * (EN_PK_N - 1)), k = EN_PK_N - 1;
+        }
+        pk_own[cell].p[k].slot = (uint8_t)slot, pk_own[cell].p[k].node = node, pk_own[cell].p[k].child = (uint8_t)child;
+        plat_mutex_unlock(&pk_lk);
+        static _Atomic int said_own;
+        if (atomic_fetch_add(&said_own, 1) < 30) rt_log("coop: en: pick: %llx (run here) slot %d node %u picks child %d", (unsigned long long)actor, slot, (unsigned)node, child);
+        return 1;
+    }
+    if (st != EM_COPY) return 0;
+    int child = -1;
+    for (int i = 0; i < m->show_pkn && i < EN_PK_N && child < 0; i++) if (m->show_pk[i].slot == slot && m->show_pk[i].node == node) child = m->show_pk[i].child;
+    static _Atomic int said;
+    if (child < 0) {
+        if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: pick: the copy %llx's slot %d node %u picks its own (none stated)", (unsigned long long)actor, slot, (unsigned)node);
+        return 0;
+    }
+    int8_t cur = -1;
+    uint8_t same;
+    coop_rd(c->x[2] + 0x94, &cur, 1);
+    same = cur == child;
+    if (c->x[3] > 0x10000) memcpy((void *)(uintptr_t)c->x[3], &same, 1);
+    c->x[0] = (uint64_t)(uint32_t)child;
+    if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: pick: the copy %llx's slot %d node %u takes its owner's child %d", (unsigned long long)actor, slot, (unsigned)node, child);
+    return 1;
+}
+static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's state) its latest picks; its slots mapped
+    s->pkn = 0;
+    if (cell < 0 || !pick_on()) return;
+    plat_mutex_lock(&pk_lk);
+    pk_map_add(actor, cell);
+    s->pkn = pk_own[cell & 4095].n;
+    memcpy(s->pk, pk_own[cell & 4095].p, sizeof s->pk);
+    plat_mutex_unlock(&pk_lk);
+}
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
+    tl_pick_actor = actor, tl_pick_m = m;   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     {   // (the owner's LOD held while another player's stand-in is near; let go otherwise and in every other role)
         int want = 0;
@@ -3079,6 +3196,7 @@ void en_copy_phase0(Cpu *c) {
                 int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
                 s->bord = bord_of(c, e->actor, e->name);   // (a boss's order: bord_write)
+                pick_state(e->actor, e->cell, s);   // (its animation's random picks: pick_hook)
             }
             {   // (within 60 m of a Link: what it stands on, riders; a fort Talus's bodies cached for its boards)
                 float lp0[3];
@@ -3402,7 +3520,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bord = sl->bord, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4);
+        m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bord = sl->bord, m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         for (int k = 0; k < sl->nslot; k++) {
             m->show_slot[k] = sl->sl[k];
