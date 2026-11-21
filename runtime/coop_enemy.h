@@ -77,6 +77,7 @@ typedef struct {
     uint32_t lift_frame; // the frame it was last asked
     int16_t lift_st;     // the copy's Liftable state (+0x34) last logged, -1 none (PLAN.md step 6.1's plateau run)
     uint8_t lift_end;    // in this thrown state of the copy's (PLAN.md step 6.2): bit 0 its thrown attack was ended, bit 1 it was logged as left; 0 again once it leaves the state
+    uint8_t clip_gate_prev;   // the last calc entry found the reduced body or a held gate C (clip_drive's frame rule)
     uint64_t clip_c_since, clip_c_last;   // when (en_now) gate C began to hold at the calc's entry (0: not holding), and when it was last read holding
     _Atomic uint32_t turned, leaks, passed;   // entries the switch turned away; node ticks that got through; entries let through (it thinks)
     _Atomic uint32_t n_play, n_hard, n_soft, n_off;   // plays asked, clocks written, rates bent, frames not at the pose asked

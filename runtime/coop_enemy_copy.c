@@ -1531,26 +1531,45 @@ static void slots_release(uint64_t actor, EnCell *m) {
 #define CLIP_MASK_NS 250000000ull     // held this long, a mask is driven through
 #define CLIP_MASK_GAP_NS 100000000ull // ... and a hold not read for this long begins anew (a hit-stop after a gap)
 #define CLIP_NEAR_M 40.f
-// The Links shown in this game (its own and the stand-ins), read once a frame per calc thread: a calc thread runs many
-// copies' calcs a frame, and the player lookup scans the resident actors by name.
-static int clip_links(float lp[][3]) {
+// The Links shown in this game (the stand-ins first, then its own), read once a frame per calc thread: a calc thread
+// runs many copies' calcs a frame, and the player lookup scans the resident actors by name. *nst: how many of them are
+// stand-ins (another player's Link).
+static int clip_links(float lp[][3], int *nst) {
     static __thread uint32_t at = ~0u;
-    static __thread int n;
+    static __thread int n, ns;
     static __thread float pos[COOP_MAX_PLAYERS + 1][3];
     uint32_t fr = coop_sess_frame_no();
     if (fr != at) {
         int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
         uint64_t acts[COOP_MAX_PLAYERS + 1], link = coop_player_actor();
         int ids[COOP_MAX_PLAYERS], k = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
-        if (link) acts[k++] = link;
         n = 0;
         for (int i = 0; i < k; i++) if (coop_rd(acts[i] + COOP_ACTOR_POS, pos[n], 12)) n++;
+        ns = n;
+        if (link && coop_rd(link + COOP_ACTOR_POS, pos[n], 12)) n++;
         at = fr;
     }
     memcpy(lp, pos, sizeof(float) * 3 * (size_t)n);
+    *nst = ns;
     return n;
 }
-static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
+// An enemy this game runs, too (own 1; the tester's Boss Bokoblin camp play on 0c71f55f, "stuttering really badly ...
+// when one player's camera is facing away and the other is looking"; research enemy/gaps/R47-view-lod-animation.md): the
+// owner's game thins the animation of an enemy it does not attend to by the same gates. Its pre-calc (main+0x2e27b0,
+// vtable +0x180) sets a named mask (key 0x69eb5887, main+0x2e90e0) from its LOD component's +0xbc, whose bit 4 carries
+// 0x40, gate C [read]; who writes LOD+0xbc, and whether by its camera, is not read. Thinned, the owner's slot-0 clock
+// stepped one frame in 3 to 7, half a unit each, the clip at 0.13 to 0.35 of its speed, in 437 and 746 owner-seconds of
+// that play, 136 of 447 of them with the other player's Link within 20 m; its copy showed that slow clip faithfully, 62 %
+// of its frames holding and the catch-up bending the rest [seen, R47]. So an enemy this game runs within CLIP_NEAR_M of
+// another player's stand-in (whom that player sees in the other game) is driven as a copy is, by this game's own AS
+// update in a frame its game makes none: each player sees it at its own speed. One near this game's own Link only is
+// left to the game, which thins it as it would alone. The arm poll is made for an owner only in the reduced body, which
+// skips it (gate C's path reaches its own: R47). TOTK_COOP_EN_TEST_SKIP=u: owners not driven.
+// The frame rule (both roles; R47): the update is made in a frame whose entry finds the reduced body or a held gate C,
+// when the previous calc made none (G+0xd8 unmoved since the last entry) or the previous entry found the full body (the
+// game made that one, and makes none in this): with "unmoved" alone, the first masked frame after a full one was lost, and
+// the driven copies came to 46 to 48 updates a second [seen, R47].
+static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
     uint64_t dtp = c->x[1];
     // Whether the game's AS_update ran for this copy since the previous entry (G+0xd8 counts every run, ours included,
     // and clip_d8 is read after our own call): step 3's fourth gate run showed the game running AS_update 24 to 42
@@ -1582,11 +1601,15 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
     // others, only a gap of CLIP_MASK_GAP_NS without one does)
     if (maskc && (!m->clip_c_since || cns - m->clip_c_last > CLIP_MASK_GAP_NS)) m->clip_c_since = cns;
     if (maskc) m->clip_c_last = cns;
-    if (!red && !(maskc && cns - m->clip_c_since >= CLIP_MASK_NS)) return;   // (the full body, or a short mask: the game's)
+    int gate = red || (maskc && cns - m->clip_c_since >= CLIP_MASK_NS), was_full = !m->clip_gate_prev;
+    m->clip_gate_prev = (uint8_t)gate;
+    if (!gate) return;   // (the full body, or a short mask: the game's)
+    missed |= was_full && m->clip_have;   // (the game made the last frame's update, and makes none in this one)
     atomic_fetch_add_explicit(red ? &m->clip_red : &m->clip_maskc, 1, memory_order_relaxed);
-    {   // near a Link shown here: this game's or another player's stand-in
+    {   // near a Link shown here: this game's or another player's stand-in (an owner: a stand-in only)
         float p[3], lp[COOP_MAX_PLAYERS + 1][3];
-        int n = clip_links(lp), near = 0;
+        int nst = 0, n = clip_links(lp, &nst), near = 0;
+        if (own) n = nst;
         if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
         for (int i = 0; i < n && !near; i++)
             if ((p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= CLIP_NEAR_M * CLIP_NEAR_M) near = 1;
@@ -1654,7 +1677,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m) {
     }
     uint64_t sh = comps ? coop_rd_ptr(comps + 0x428) : 0;
     uint8_t s22 = 0;
-    if (sh && m->clip_poll_frame != cfr && coop_rd(sh + 0x22, &s22, 1) && (s22 & 2)) {
+    if (sh && (!own || red) && m->clip_poll_frame != cfr && coop_rd(sh + 0x22, &s22, 1) && (s22 & 2)) {
         m->clip_poll_frame = cfr;
         coop_guest_call(c, MOD_MAIN_BASE + 0x42ec98, sh, dtp, 0, 0);
         atomic_fetch_add_explicit(&m->clip_polls, 1, memory_order_relaxed);
@@ -1756,10 +1779,11 @@ static void lift_let_go(Cpu *c, uint64_t actor, EnCell *m) {
 
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
-    if (st == EM_COPY) clip_drive(c, actor, m), lift_let_go(c, actor, m);   // (clip_drive first: it reads the calc's own x1)
-    else {   // (an enemy this game runs: its calc entries are counted for its record line, as a copy's are in clip_drive)
-        if (st == EM_OWNED) atomic_fetch_add_explicit(&m->clip_calls, 1, memory_order_relaxed);
-        m->clip_have = 0, m->clip_c_since = 0, m->lift_let = 0, m->lift_st = -1, m->lift_end = 0, m->dp_seen = 0, m->dp_have = 0, m->dp_mark = atomic_load_explicit(&m->seq, memory_order_relaxed);   // (a copy again later starts its counts afresh, the record line's among them)
+    if (st == EM_COPY) clip_drive(c, actor, m, 0), lift_let_go(c, actor, m);   // (clip_drive first: it reads the calc's own x1)
+    else {   // (an enemy this game runs: driven too when another player's stand-in is near, clip_drive; its calc entries counted there)
+        if (st == EM_OWNED && !en_test_skip('u')) clip_drive(c, actor, m, 1);
+        else m->clip_have = 0, m->clip_c_since = 0, m->clip_gate_prev = 0;
+        m->lift_let = 0, m->lift_st = -1, m->lift_end = 0, m->dp_seen = 0, m->dp_have = 0, m->dp_mark = atomic_load_explicit(&m->seq, memory_order_relaxed);   // (a copy again later starts its counts afresh, the record line's among them)
     }
     int off = is_off(st) && !noswitch() && atomic_load_explicit(&en_active, memory_order_relaxed);
     if (!atomic_load_explicit(&m->warm, memory_order_relaxed)) {
@@ -2486,7 +2510,8 @@ void en_copy_phase0(Cpu *c) {
                 // showed). check.py reads "AS_update runs 0" of an enemy near a Link as a FAIL, in either role.
                 uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0, body = main_body(a);
                 uint64_t gl = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3989e40));
-                uint32_t a3fc = 0, g124 = 0, calls = atomic_exchange(&m->clip_calls, 0);
+                uint32_t a3fc = 0, g124 = 0, calls = atomic_exchange(&m->clip_calls, 0), ours = atomic_exchange(&m->clip_ours, 0), red = atomic_exchange(&m->clip_red, 0), maskc = atomic_exchange(&m->clip_maskc, 0);
+                atomic_store(&m->clip_polls, 0), atomic_store(&m->clip_seen_c, 0);
                 uint8_t ac9c = 0, gfl = 0, verb = 0, tgt = 0;
                 float ac98 = -1, v = sqrtf(s->s.vel[0] * s->s.vel[0] + s->s.vel[2] * s->s.vel[2]);
                 int have = g && coop_rd(g + 0xd8, &d8, 8);
@@ -2502,8 +2527,8 @@ void en_copy_phase0(Cpu *c) {
                 if (bsa) coop_rd(bsa + 0x24, &f24, 4), coop_rd(bsa + 0x1a88 + 0xc26, &rs, 1);
                 if (rec) coop_rd(rec + 0x11a, &rv, 1);
                 if (have && m->own_have)
-                    rt_log("coop: en: clip: %016llx %llx (run here): AS_update runs %llu (of %u calc entries) in the last second; G+0x124 %08x, actor+0x3fc %08x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x; body type %d, level speed %.2f m/s; brain verb %u, BSA+0x24 %08x, its scheduler's record of verb %u, status %u",
-                           (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->own_d8), calls, g124, a3fc, ac98, ac9c, gfl, body ? body_type(body) : -1, v, verb, f24, rv, rs);
+                    rt_log("coop: en: clip: %016llx %llx (run here): AS_update runs %llu (of %u calc entries, %u of the runs ours, %u entries in the reduced body, %u driven through the 0xc4 pause mask) in the last second; G+0x124 %08x, actor+0x3fc %08x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x; body type %d, level speed %.2f m/s; brain verb %u, BSA+0x24 %08x, its scheduler's record of verb %u, status %u",
+                           (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->own_d8), calls, ours, red, maskc, g124, a3fc, ac98, ac9c, gfl, body ? body_type(body) : -1, v, verb, f24, rv, rs);
                 m->own_d8 = d8, m->own_have = (uint8_t)have;
             }
             if (e->life == EN_LIVE) { uint32_t rf = atomic_load(&m->run_frame); n_think++; if (rf && (!newest_run || (int32_t)(rf - newest_run) > 0)) newest_run = rf; }

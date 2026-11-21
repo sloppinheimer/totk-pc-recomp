@@ -3863,6 +3863,39 @@ Talus play's logs].
   object mirror's destroy watch, which tells the other game of each fruit's burst and could delete the copy's next
   reserved fruit once copies carry them (coop_players.c destroy_watch should skip an enemy's held attachment).
 
+
+**Enemies stuttered while the other player looked at them** (the tester's Boss Bokoblin camp play: "when one player's
+camera is facing away and the other is looking") [read: research enemy/gaps/R47-view-lod-animation.md; seen: its
+records].
+- Seen: the roots did not step (check.py's "stutter", the root's, read 0.1 to 0.97x); the clips did. Game A's copies
+  bent their rate 50 to 56 times a second and wrote their clock up to 7. Measured from the records: a copy's slot-0 clock
+  held or jumped in 61 % (A) and 59 % (B) of its frame steps in the seconds its own game updated it under 20 times, 45 and
+  39 % at 20 to 49, and still 23 and 27 % at 50 and more.
+- Read and seen (R47): the owner's own game thins the animation of an enemy it does not attend to. Its pre-calc
+  (main+0x2e27b0) sets a named mask (key 0x69eb5887) from its LOD component's +0xbc, whose bit 4 carries 0x40, gate C;
+  the logged actor+0x3fc values break down into those parts. Thinned, the owner's clock stepped one frame in 3 to 7,
+  half a unit each, with no catch-up (the clip at 0.13 to 0.35 of its speed), in 437 (A) and 746 (B) owner-seconds of
+  battle clips, 136 of 447 of them with the other player's Link within 20 m; the copy followed that clip (its clock 1.03x
+  its owner's: 62 % of its frames held, the rest stepped or bent). Not read: who writes LOD+0xbc and whether by the
+  camera, which key sets the reduced body (bit 0).
+- **Fixed** (coop_enemy_copy.c clip_drive, both roles; R47's option (a)): an enemy this game runs, in the reduced body
+  or under gate C held 0.25 s, within 40 m of another player's stand-in, gets this game's own AS update in each frame
+  its game makes none (with the calc's step, G+0xe0 1), as a copy near a Link already did; the arm poll only in the
+  reduced body. One near this game's own Link only is left to the game. Each player then sees an enemy at its speed. The
+  frame rule for both roles: the update is made when the entry finds the reduced body or the held mask and either the
+  previous calc made none or the previous entry found the full body; with the first alone, the first masked frame
+  after a full one was lost (driven copies 46 to 48 updates a second, R47). R47's option (b), a copy at its own steady
+  rate, drifts or plays the owner's slow motion; not taken. The owner's "en: clip: ... (run here)" line gives its runs,
+  ours, and its reduced-body and masked entries. TOTK_COOP_EN_TEST_SKIP=u: owners not driven. A runtime rebuild, no
+  hook-list change; syntax-checked, not built or run. [guess: that LOD+0xbc's mask is the camera's; that our update of an
+  owner in the reduced body has no cost the game meant to save beyond its frame time.]
+- **check.py**: the clip's steadiness (clip_uneven), per enemy and role: of a clip's frame steps (one command, frames 8
+  to 25 ms apart, its mean step above 0), the share that holds or jumps (over 2.5 times its median moving step, or
+  back). The owner's own share is taken over its frames within 40 m of the other game's Link, a FAIL over 10 %; the
+  copy's is a FAIL over its owner's by 5 %. The first version keyed on the median of all steps and left out a thinned
+  owner (median 0). The Boss Bokoblin play: owners up to 76 % (the first six judged: 2 to 76 %), copies alike. Judged again, 35 of the 51 kept survey
+  records fail it (228 enemy findings): a fault the checker had not measured, which this fix and the next survey test.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

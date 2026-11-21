@@ -1457,22 +1457,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # share that holds (no step) or jumps (over CLIP_JUMP times the median, or back). A hit-stop holds an owner's clip
     # about 0.1 s, and a copy follows it, so the copy is judged against its owner: its share over the owner's by
     # CLIP_UNEVEN; the owner's own over CLIP_UNEVEN_OWN, the game thinning the update of an enemy it runs.
-    def uneven(rows):
-        n = bad = 0
-        k = 1
-        while k < len(rows):
-            j = k   # (a stretch of one command, frame by frame)
-            while j < len(rows) and rows[j][3] == rows[k - 1][3] and rows[j][3] != '00000000' and 0.008 <= rows[j][0] - rows[j - 1][0] <= 0.025:
-                j += 1
-            steps = [rows[q][4] - rows[q - 1][4] for q in range(k, j)]
-            if len(steps) >= 20:
-                med = sorted(steps)[len(steps) // 2]
-                if med > 1e-3:
-                    n += len(steps)
-                    bad += sum(1 for x in steps if abs(x) < 1e-4 or x > CLIP_JUMP * med or x < -1e-3)
-            k = j + 1
-        return (bad / n, n) if n >= 60 else (None, n)
-    (res['clip_uneven'], res['clip_steps']), (res['own_uneven'], _) = uneven(cop), uneven(own)
+    (res['clip_uneven'], res['clip_steps']), (res['own_uneven'], _) = clip_uneven(cop), clip_uneven(own)
     return res
 
 
@@ -1678,6 +1663,10 @@ def main():
             if not own or not cop:
                 continue
             r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who])
+            # (the owner's own steadiness, judged only where the other game's Link was within 40 m: one near its own Link
+            # only, its game may thin as it would alone; research R47)
+            seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
+            r['own_uneven'] = clip_uneven(seen_own)[0]
             if not r.get('frames'):
                 continue
             measured += 1
@@ -2327,6 +2316,26 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         print(f"  NOT JUDGED: game {' and '.join(unjudged_blows)} recorded blows on enemies, none by its own Link "
               f"(its id: {[me_ids[0], me_ids[1]]}): the ids do not match, and its Link's blows were not judged")
     return unjudged_blows
+
+
+def clip_uneven(rows):
+    n = bad = 0
+    k = 1
+    while k < len(rows):
+        j = k   # (a stretch of one command, frame by frame)
+        while j < len(rows) and rows[j][3] == rows[k - 1][3] and rows[j][3] != '00000000' and 0.008 <= rows[j][0] - rows[j - 1][0] <= 0.025:
+            j += 1
+        steps = [rows[q][4] - rows[q - 1][4] for q in range(k, j)]
+        # (a clip running on: its mean step above 0; the step it should make, the median of its steps that moved. A
+        # thinned owner's median step is 0, its clock moving one frame in 3 to 7: research R47, which the first
+        # version of this measure, keyed on the median of all steps, left out)
+        mov = sorted(x for x in steps if x > 1e-4)
+        if len(steps) >= 20 and mov and sum(steps) / len(steps) > 1e-3:
+            ref = mov[len(mov) // 2]
+            n += len(steps)
+            bad += sum(1 for x in steps if abs(x) < 1e-4 or x > CLIP_JUMP * ref or x < -1e-3)
+        k = j + 1
+    return (bad / n, n) if n >= 60 else (None, n)
 
 
 def report_motion(i, who, r, names, fail):
