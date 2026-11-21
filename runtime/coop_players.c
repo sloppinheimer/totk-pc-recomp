@@ -2928,7 +2928,7 @@ static float near2_any(const float *q, const float *me_p) {   // squared distanc
 // for a placed object another player moves. TOTK_COOP_FIXED=0: none of it, each Talus left with its own boards.
 static const struct { const char *obj, *enemy; } fix_kinds[] = {{"Obj_ShieldFenceWood_A_M_04", "Enemy_Golem_Fort"}};
 #define FIX_N 8
-static struct { uint64_t enemy; uint32_t fold; uint64_t board[2]; int nb, kind, scan_tick, said_send, said_hold; } fixes[FIX_N];
+static struct { uint64_t enemy; uint32_t fold; uint64_t board[2]; int nb, kind, scan_tick, said_send, said_hold, sent_deck; uint64_t said_s[2]; } fixes[FIX_N];
 static struct { uint64_t board; uint32_t id; int from, last; char name[48]; } fix_held[FIX_N * 2];   // (for the audit's "held")
 static void force_to(Cpu *c, uint64_t a, const float pos[3], const float q[4]);   // (below, with the placed objects)
 static int fix_kind(const char *nm) {
@@ -2953,7 +2953,7 @@ static void local_of(uint64_t frame, uint64_t a, float lp[3], float lr[9]) {   /
 // The frame a board is fixed in: its Talus's RigidBody_Fort, a kinematic body that follows the Talus's Fort bone and to
 // which the board's constraint fixes it (research enemy/gaps/R48-rider-support-body.md 0.2: the Talus's actor frame, used
 // first, moved 1.1 to 4.9 m against the deck in one turn), as the enemy sync finds it (coop_enemy_copy.c
-// coop_enemy_deck_frame: the Talus's kinematic body nearest the board); the actor's frame when none is found.
+// coop_enemy_deck_frame: the last of the Talus's bodies, RigidBody_Fort); the actor's frame when none is found.
 // (off by default until its repro passes: in the fort Talus repro the owner sent the boards in the actor's frame and
 // the two boards picked different bodies; TOTK_COOP_EN_BOARD_DECK=1 turns it on, in both games)
 static int board_deck_on(void) {
@@ -3060,8 +3060,8 @@ static int fix_report(const float me_p[3], CoopObj *out, int max) {
             o->flags = COOP_OBJ_ONENEMY | (deck == 1 ? COOP_OBJ_ONDECK : 0);
             memcpy(o->pos, lp, 12);
             mat_quat(lr, o->q);
-            if (!fixes[f].said_send++)
-                rt_log("coop: fixed: %s %08x side %d sent in its %s's %s frame (%.2f %.2f %.2f): this game runs the enemy", o->name, fixes[f].fold, k,
+            if (fixes[f].said_send < 8 && (fixes[f].said_send == 0 || (fixes[f].sent_deck != (deck == 1) && k == 0)))   // (the first, and each change of frame)
+                fixes[f].said_send++, fixes[f].sent_deck = deck == 1, rt_log("coop: fixed: %s %08x side %d sent in its %s's %s frame (%.2f %.2f %.2f): this game runs the enemy", o->name, fixes[f].fold, k,
                        fix_kinds[fixes[f].kind].enemy, deck == 1 ? "deck body's" : "actor's", lp[0], lp[1], lp[2]);
         }
     }
@@ -3090,7 +3090,8 @@ static void fix_receive(Cpu *c) {
             uint64_t b = fixes[f].board[side];
             int deck = deck_of(fixes[f].enemy, b, p, r);   // (the frame it was stated in: the copy's own deck body, or the actor's)
             if (deck < 0 || (deck == 1) != !!(o->flags & COOP_OBJ_ONDECK)) {   // (another frame than the one stated: not held, rather than held wrong)
-                if (deck >= 0 && said_none++ < 20) rt_log("coop: fixed: player %d's %s %08x side %d not held here: stated in its %s frame, which this game %s", slots[i].net_id, o->name, fold, side,
+                static int said_frame;
+                if (deck >= 0 && said_frame++ < 20) rt_log("coop: fixed: player %d's %s %08x side %d not held here: stated in its %s frame, which this game %s", slots[i].net_id, o->name, fold, side,
                                                           o->flags & COOP_OBJ_ONDECK ? "deck body's" : "actor's", o->flags & COOP_OBJ_ONDECK ? "does not find" : "would not use");
                 continue;
             }
@@ -3101,6 +3102,16 @@ static void fix_receive(Cpu *c) {
             }
             float wq[4];
             mat_quat(w, wq);
+            {   // (once a second, a board held in its deck body's frame: where it is in that frame before this frame's hold,
+                // against where its owner's stands there; check.py boards_judged)
+                uint64_t sec = plat_now_ns() / 1000000000ull;
+                if (deck == 1 && fixes[f].said_s[side] != sec) {
+                    float cp[3], cr[9];
+                    fixes[f].said_s[side] = sec;
+                    local_in(p, r, b, cp, cr);
+                    rt_log("coop: fixed: board: %08x side %d (copy) at %.3f %.3f %.3f in its deck frame, its owner's %.3f %.3f %.3f", fold, side, cp[0], cp[1], cp[2], o->pos[0], o->pos[1], o->pos[2]);
+                }
+            }
             set_driven(b);
             force_to(c, b, at, wq);
             int h = -1, free = 0;

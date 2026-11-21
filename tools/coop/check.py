@@ -1255,6 +1255,43 @@ RIDER_LINE = re.compile(r'coop: en: rider: (\S+) ([0-9a-f]{16}) \((copy|run here
 RIDER_M = 0.15   # a rider's place in its platform's body frame within this of its owner's (research R48: p95 0.17 m in one game)
 
 
+RAG_LINE = re.compile(r'coop: en: rag: \S+ ([0-9a-f]{16}) ragdoll state -?\d+ -> (-?\d+)')
+RAG_GONE = re.compile(r"coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ another game's now")
+
+
+BOARD_LINE = re.compile(r"coop: fixed: board: ([0-9a-f]{8}) side (\d) \(copy\) at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) in its deck frame, its owner's (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)")
+BOARD_M = 0.15
+
+
+def boards_judged(args, fail):
+    """A fort Talus's boards held on the copy's deck (research enemy/gaps/R48): each game with the copy logs once a
+    second, for a board stated in the deck body's frame, where its board stands in its own copy's deck frame before that
+    frame's hold, and its owner's place there. Two seconds running more than BOARD_M apart is a FAIL: the board is off
+    the copy's deck. Returns the count."""
+    per = defaultdict(list)   # (game, board, side) -> [m apart]
+    for g, d in enumerate(args):
+        for l in log_lines(d):
+            m = BOARD_LINE.search(l)
+            if m:
+                v = [float(m.group(q)) for q in range(3, 9)]
+                per[("AB"[g], m.group(1), m.group(2))].append(dist(v[:3], v[3:]))
+    print(f"Boards on a fort Talus's deck (the copy's board in its deck body's frame, against its owner's, within {BOARD_M} m):")
+    n = 0
+    for (g, b, sd), ds in sorted(per.items()):
+        run = worst = 0
+        for x in ds:
+            run = run + 1 if x > BOARD_M else 0
+            worst = max(worst, run)
+        bad = worst >= 2
+        n += bad
+        print(f'  {"off " if bad else ""}game {g} board {b} side {sd}: {len(ds)} seconds, median {sorted(ds)[len(ds) // 2]:.2f} m, at most {max(ds):.2f} m, {worst} seconds running over')
+        if bad:
+            fail.append(f'board {b} side {sd} in game {g}: off its copy deck by more than {BOARD_M} m, {worst} seconds running')
+    if not per:
+        print('  no board held in a deck frame')
+    return n
+
+
 def riders_judged(args, names, fail):
     """An enemy standing on another enemy (a fort Talus's lookout Bokoblins; research enemy/gaps/R48): each game logs
     once a second the rider's place in the frame of the platform body it stands on, the owner's game from its contact,
@@ -1263,12 +1300,28 @@ def riders_judged(args, names, fail):
     two seconds running more than RIDER_M apart is a FAIL: the rider floats or sinks on the copy's deck. Returns the
     count."""
     rows = [defaultdict(dict), defaultdict(dict)]   # role 0 owner, 1 copy: id -> {second: (plat, k, xyz)}
+    rag_s = defaultdict(set)   # rider id -> seconds either game's owner had it in a ragdoll (off its deck: not a rider's)
     for g, d in enumerate(args):
-        t = None
+        t, in_rag = None, {}
         for l in log_lines(d):
             m = CLOCK_LINE.search(l)
             if m:
                 t = float(m.group(1))
+                for k_ in in_rag:
+                    rag_s[k_].add(int(t))
+                continue
+            m = RAG_GONE.search(l)   # (a game logs its ragdoll changes only while it runs the enemy)
+            if m:
+                in_rag.pop(m.group(1), None)
+                continue
+            m = RAG_LINE.search(l)
+            if m and t is not None:
+                if m.group(2) != '0':
+                    in_rag[m.group(1)] = 1
+                    rag_s[m.group(1)].add(int(t))
+                else:
+                    in_rag.pop(m.group(1), None)
+                    rag_s[m.group(1)].add(int(t))
                 continue
             m = RIDER_LINE.search(l)
             if m and t is not None:
@@ -1278,7 +1331,7 @@ def riders_judged(args, names, fail):
     seen = False
     for k in sorted(rows[0]):
         run = worst = 0
-        dmax, pairs = 0.0, 0
+        dmax, pairs, last_s, over = 0.0, 0, None, []
         own_s = rows[0][k]
         for s, (plat, bk, p, nm, g) in sorted(own_s.items()):
             # (a rider standing on its deck only: each game logs its line once a second at its own moment, so a walking
@@ -1287,13 +1340,22 @@ def riders_judged(args, names, fail):
             pr, nx = own_s.get(s - 1), own_s.get(s + 1)
             if not pr or not nx or pr[4] != g or nx[4] != g or dist(pr[2], p) > 0.2 or dist(nx[2], p) > 0.2:
                 continue
+            if any(t_ in rag_s.get(k, ()) for t_ in (s - 1, s, s + 1, s + 2)):
+                continue   # (in a ragdoll, or a second either side of one: off its deck, its place is its bones')
             c = rows[1][k].get(s) or rows[1][k].get(s + 1)
             if not c or c[0] != plat or c[1] != bk:
                 continue
             pairs += 1
-            dd = dist(p, c[2])
+            # (against the nearest of the owner's three lines around it: the two games log at their own moments in the
+            # second and the copy runs its owner's states late, so the copy's line may show what the owner's line of the
+            # second before showed; a standing rider bobs up to 0.2 m, and in the fort repro of 2026-11-20 a 0.18 m bob
+            # read one second late in the copy came as 0.20 m against the same second's owner line)
+            dd = min(dist(q[2], c[2]) for q in (pr, own_s[s], nx))
             dmax = max(dmax, dd)
-            run = run + 1 if dd > RIDER_M else 0
+            run = (run if s - 1 == last_s else 0) + 1 if dd > RIDER_M else 0   # (seconds running: adjacent seconds only)
+            last_s = s
+            if dd > RIDER_M:
+                over.append(f'{s % 1000}: {dd:.2f}')
             worst = max(worst, run)
         if not pairs:
             continue
@@ -1301,7 +1363,8 @@ def riders_judged(args, names, fail):
         nm = next(iter(rows[0][k].values()))[3]
         bad = worst >= 2
         n += bad
-        print(f'  {"off " if bad else ""}{nm} {k}: {pairs} seconds paired, at most {dmax:.2f} m apart, {worst} seconds running over')
+        print(f'  {"off " if bad else ""}{nm} {k}: {pairs} seconds paired, at most {dmax:.2f} m apart, {worst} seconds running over'
+              + (f' (second mod 1000: m apart: {", ".join(over[:8])})' if over else ''))
         if bad:
             fail.append(f'{nm} {k}: a rider off its owner\'s place on its platform by more than {RIDER_M} m, {worst} seconds running')
     if not seen:
@@ -1845,6 +1908,7 @@ def main():
     arrows_judged(args, names, fail)
     lifts_judged(args, fail)
     riders_judged(args, names, fail)
+    boards_judged(args, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
