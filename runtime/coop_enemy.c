@@ -869,7 +869,11 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
                 uint64_t xa = 0;
                 uint32_t xb = 0;
-                if (e->life == EN_DYING && e->actor && coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) && ast == 6 && coop_enemy_rel_parent(e->actor, &xa, &xb)) {
+                // (OFF by default, TOTK_COOP_EN_RESERVE_SLEEP=1: not yet shown in a run, as the Talus threw in neither
+                // contended talus-throw run)
+                static int rs_on = -1;
+                if (rs_on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RESERVE_SLEEP"); rs_on = v && *v == '1'; }
+                if (rs_on && e->life == EN_DYING && e->actor && coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) && ast == 6 && coop_enemy_rel_parent(e->actor, &xa, &xb)) {
                     en_dead(e, "its actor sleeps: a reserve child back in its reserve");
                     continue;
                 }

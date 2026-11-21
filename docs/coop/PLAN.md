@@ -3956,17 +3956,48 @@ records].
   index in the platform's bodies (coop_life.c all_bodies) and its place and turn in that body's frame (+0x98), held
   0.3 s (EnState sup_*); the copy's game puts its copy at its own copy platform's body times that offset, whatever its
   role, at the same T, or by the world place when that body is not here or would move it over 20 m, logged.
-  TOTK_COOP_EN_TEST_SKIP=i: not stated. The boards (coop_players.c fix_report, fix_receive) are stated and held in the
-  Talus's kinematic body nearest the board, never its main body, whose type a copy's game changes (coop_enemy_copy.c
-  coop_enemy_deck_frame; the pick logged in each game), with COOP_OBJ_ONDECK; a board stated in a frame the other game
-  cannot find is not held; the two sides are told apart by z, not x (7 cm apart, R48 0.7). Another game's offsets and
-  body index are bounded before they are used. [guess: that the bodies come in the same order in
-  both games; that the kinematic body nearest a board is RigidBody_Fort; the contact normal's sign; that a rider's
-  controller runs the game's ground carry; the deck body's pose read in phase 0 is a frame old]
+  TOTK_COOP_EN_TEST_SKIP=i: not stated. Not stated while the rider is in any ragdoll state or lifted (off its deck, its
+  place its bones'), and a copy whose owner states a ragdoll is not put on its deck. The boards (coop_players.c
+  fix_report, fix_receive) are stated and held in the Talus's body 10 of its 26 (coop_enemy_copy.c
+  coop_enemy_deck_frame, in either role, logged in each game), with COOP_OBJ_ONDECK; a board stated in a frame the
+  other game cannot find is not held (logged with its own count); the two sides are told apart by z, not x (7 cm apart,
+  R48 0.7). Another game's offsets and body index are bounded before they are used. [guess: that the bodies come in the
+  same order in both games; that body 10 is RigidBody_Fort; the contact normal's sign; that a rider's controller runs
+  the game's ground carry]
+- Both are behind settings, off (TOTK_COOP_EN_RIDE_DECK=1, TOTK_COOP_EN_BOARD_DECK=1), until their repro passes.
+  Three repros at the Golem_Fort place, one pair alone, 2026-11-20 (45 to 50 fps, 1% low 27 to 30, below a pair
+  alone's 52 to 60 on the same GPU: the tester's own game at the time [guess]; the checks here do not depend on timing):
+  - First (the nearest kinematic body as the boards' deck): the rider check failed (8.65 and 5.59 m); the boards were
+    sent in the actor's frame first and picked bodies 1 and 5, limb bodies, while every lookout stood on body 10 in
+    both games. Of its failing pairs, all but one second were the checker's own (two lines a second apart on a rider
+    moving after a take-over, a 0.18 m bob of a standing rider read a second late in the copy, a ragdoll's seconds);
+    the second left, in each lookout, was game B's first second after its own pause ended, both copy lookouts at
+    their places from before the pause.
+  - Second (body 10, the checker as below): passes, on 5 seconds paired a rider (the fight knocked them off and broke
+    a board).
+  - Third (with the boards' line): FAILS both checks, briefly. Every rider 0.27 to 0.30 m off, in y, in game A's
+    copy, at its seconds 547 to 550, the three seconds after A's own pause ended (its world stood 37544 to 37546.7),
+    against cm otherwise (30 seconds paired). The boards: median 0.03 to 0.07 m, up to 0.48 m, two seconds running in
+    game B, at its first seconds as the copy (540 to 541 and 614 to 615) and 0.15 to 0.21 m later, mostly in z.
+  - Reading [guess, consistent with the records]: in those seconds the deck body moved up to about 7 m in height
+    against the Talus's root within a second (the fort Talus's rise and slam: body 10 from y 3.6 to -3.2 in the
+    platform's frame, B's owner lines 37546 to 37549), and the rider and the board are put against the deck's pose
+    read in phase 0, the end of the previous frame: a frame of that motion is 0.15 m at 45 fps. A's copy Talus was
+    also at another phase of that motion than its owner just after A's pause (its body at 3.10 where B's was at -2.93,
+    second 550): the drawn-pose gap of a copy after its game stood, not the riders'. Next: put the rider and hold the
+    board against the deck's pose of this frame (the body's velocity, +0xf8, or after the Talus's own tracking), then
+    rerun.
 - **check.py** (riders_judged): each game logs once a second a rider's place in its platform body's frame ("en: rider:
   ... (run here|copy) on P body k at x y z ...; the body at ... in the platform's") with the body's place in the
-  platform's root frame, so a different body in the two games shows; two seconds running more than 0.15 m apart is a
-  FAIL. No kept record has the line yet. [open: the copy put by the world, its line absent, is not judged]
+  platform's root frame, so a different body in the two games shows; two adjacent seconds more than 0.15 m apart is a
+  FAIL, each copy line against the nearest of its owner's lines of the second before, the same second and the next (the
+  two games log at their own moments and the copy runs late), only while the owner's rider stands (within 0.2 m those
+  seconds, one owner throughout), and not in or a second around a ragdoll its owner's game logged while running it.
+  The seconds over are listed. [open: the copy put by the world, its line absent, is not judged]
+- **check.py** (boards_judged): the game with the copy logs once a second, for a board stated in the deck frame, where
+  its board stands in its own deck frame before that frame's hold, and its owner's place there ("fixed: board: ...");
+  two seconds running more than 0.15 m apart is a FAIL. [open: the line reads before the hold against a place stated
+  up to a frame earlier; the owner's board in its own deck frame is not logged]
 
 **A Link's lift of a copy enemy** (the tester at the Pebblits on main 19480123: "the player that does not own the
 Pebblit cannot pick it up") [read: research enemy/gaps/R49-player-lift-of-copy.md; seen: build\overnight\pebblit-play-1].
@@ -4105,6 +4136,30 @@ What changes in the work:
   Withdrawn: "the gear write does not answer the slide" (it rested on p95; p50 fell 2.52 to 0.14 m and 3.02 to 0.86
   m), and "1.7 s unposed after the copy came up" (B's own pause, 30155 to 30158). The weak-point add was not exercised:
   the survey's swings hit no weak point (all 24 blows "weak point -1").
+- **The twist, fixed by the owner's looks** (cause A: research enemy/gaps/R54-upper-body-twist.md, R56-lookik-bone-
+  index.md; coop_enemy_pose.c, "An owner's looks"): the twist is the game's LookIK. The Hinox's battle verb's start
+  procs switch on its Head, Waist (Spine_1, 30 degrees each side) and Eyeball looks, aimed at its target slot 16; a
+  copy's forced verb runs those procs too, and aims at its own slots, never stated [read]. The bones each look turns
+  are held by its solvers, already resolved to pose bones, which the pose skeleton's map turns into the body
+  skeleton's records [read, R56]; the looks are applied inside the model phase main+0x245030, before the records and
+  the final matrices [read]. So the owner's game reads, after each model phase of an enemy it runs, the rotations
+  its looks left on those records (found once per actor: a Hinox 3, 50, 38, Spine_1, Eyeball and Head; a Bokoblin 2
+  and 27 [seen]) and states them (EnState lkq, lkb, lkn); the copy's game blends its two states at its T and writes
+  them over its own records after its own phase, marks the model changed and pushes it, as a ragdoll's pose is put.
+  TOTK_COOP_EN_LOOK=0 turns it off. **Repro (Giant place, one pair alone, the same build both runs, 51 to 56 fps, 1%
+  low 28 to 32)**: with it off, the Hinox's drawn pose p50 1.19 and 1.60 m, p95 4.26 and 2.76 m (by its owner A and
+  B); on, p50 0.15 and 0.17, p95 1.05 and 0.68 m. The best single yaw over hand and head (R54-data twist.py, its own
+  pairing by command and nearest clock) is p50 0 degrees in both copies (up to 32 before, R53). The gate still FAILs,
+  by its own pairing: B's copy (A owns) hand 0.97, head 0.58, cloth 0.23 m at p95, worst in WaitChance (p95 3.21 m,
+  189 frames; twist.py: the hand 0.9 m lower at p50, no yaw), then SleepEnd 1.08, Move_Normal 1.01 m; A's copy (B
+  owns) hand 0.67, head 0.31, cloth 0.19 m, worst AttackHorn 0.69 m, then Move_Normal 0.33, AttackHand_L 0.25 m. What
+  is left is not a turn; not read. The Boss camp's Armor_Dark head (R54 4: the copy turning its head toward the
+  stand-in at the Head look's 60-degree limit) is the same mechanism. **Boss camp rerun** (Bokoblin_Boss place,
+  TOTK_COOP_EN_TEST_POSE=1, looks on, one pair alone at 44 to 50 fps, 1% low 27 to 29, below a pair alone: contended;
+  the pose check does not depend on timing): Armor_Dark p95 0.33 and 0.26 m (0.9 m in R54's records, an earlier
+  build), the other Bokoblins 0.14 to 0.43 m but one Middle 2.02 m (command 7c4ef971, B's copy), Boss_Middle unchanged at
+  4.55 and 3.04 m (f142e605 and 0e446332 its worst commands: R54 4's horn-hand height, not the twist). Every one still
+  FAILs the 0.15 m gate; no same-build run with the looks off was made here.
 - **Cause A** (R50): one AS-blackboard mirror does not answer all three: the Hinox slide is AS keys (but see above), the
   Talus arms are model material bits and actor-blackboard bools (HasRightArm, HasLeftArm are in no ASB), the shock
   arrows an equipment-user step. Four mechanisms: AS keys by a per-family list from the ASB census, written by one path

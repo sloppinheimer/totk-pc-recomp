@@ -622,7 +622,7 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // minding its lock byte and bumping its change counter, as the game's sections hold them) [read], and lets that one unit
 // run on the copy: its runner and its nodes' ticks, by the unit's controller, [unit+0x18], with "nocalcskip" in the
 // unit's graph path at [unit+0x28] as the check [read; the path measured for a Bokoblin only]. Its decision unit stays
-// turned away. TOTK_COOP_EN_BB_UNIT=0 leaves it out.
+// turned away. Off by default: TOTK_COOP_EN_BB_UNIT=1 turns it on.
 #define BBT_F32 0
 #define BBT_BOOL 1
 #define BBT_S32 2
@@ -635,8 +635,9 @@ static const BbKind bb_kinds[] = {
       {0x8b010ee9u, BBT_S32}, {0xd5b6f3d3u, BBT_BOOL}, {0x2d501c36u, BBT_VEC3}}, 7},                    // TerrainUpdateType, IsValidTerrainDeformBasePos, TerrainDeformBasePos
 };
 static const BbKind *bb_kind(const char *n) {
-    static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BB_UNIT"); on = !(e && *e == '0'); }
+    static int on = -1;   // (OFF by default, TOTK_COOP_EN_BB_UNIT=1: its unit runs and its values match on the copy, but the
+                          // Molduga's drawn depth is not fixed by it, so it waits for that repro: PLAN.md, the Molduga)
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BB_UNIT"); on = e && *e == '1'; }
     if (!on || !n) return NULL;
     for (size_t i = 0; i < sizeof bb_kinds / sizeof *bb_kinds; i++) if (!strncmp(n, bb_kinds[i].prefix, strlen(bb_kinds[i].prefix))) return &bb_kinds[i];
     return NULL;
@@ -1681,6 +1682,13 @@ static int ride_deck_on(void) {
 }
 static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
     if (en_test_skip('i') || !ride_deck_on()) { s->sup_on = 0; return; }
+    {   // (not while it is in a ragdoll or lifted: it is off its deck then, its place its bones', and its support goes at
+        // once, as research R48 recipe 1 says; in the fort Talus repro of 2026-11-20 a lookout knocked into a full
+        // ragdoll was still stated on its deck)
+        uint64_t rg = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
+        int32_t rs = 0;
+        if ((rg && coop_rd(rg + 0x20, &rs, 4) && rs) || s->rag || (s->lift & 0x80 && (s->lift & 0x7f))) { s->sup_on = 0, e->sup_actor = 0; return; }
+    }
     if ((frame + (uint32_t)e->cell) % 3 == 0) {
         uint64_t body = 0, A = support_of(c, e->actor, &body);
         int k = -1;
@@ -1708,7 +1716,7 @@ static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
 // (the copy's game, pass 2) the copy's place on its own platform's body, 0 not
 static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double t, float pos[3], float quat[4]) {
     const EnState *x = a ? a : b;
-    if (!x || !x->sup_on || x->sup_k < 0) return 0;
+    if (!x || !x->sup_on || x->sup_k < 0 || x->rag) return 0;   // (a ragdoll's place is its bones', coop_enemy_pose.c)
     for (int k = 0; k < 4; k++) if (!isfinite(x->sq[k]) || (k < 3 && (!isfinite(x->sp[k]) || fabsf(x->sp[k]) > 100.f))) return 0;   // (another game's numbers)
     float lp[3], lq[4];
     if (a && b && b->sup_on && enid_eq(a->sup_id, b->sup_id) && a->sup_k == b->sup_k) {
@@ -1742,20 +1750,26 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
     return 1;
 }
 // (the boards of a fort Talus, coop_players.c fix_report and fix_receive) the frame they are fixed in: the Talus's
-// kinematic body nearest the board (its RigidBody_Fort, R48 0.2), from the bodies cached here; 0: none (the actor's frame)
+// RigidBody_Fort, to which both boards' Fixed constraints bind them (research R48 0.1). Its controller entity
+// Golem_Fort_Body lists ten tracked units with Fort last (R48 0.1, read in the data), and the body list here
+// (coop_life.c all_bodies, 26 bodies for a fort Talus, built from the same data in both games) has it as body 10
+// [seen: every lookout's support was body 10, about 2.9 m above the Talus's root, in both games of the fort repros of
+// 2026-11-20, while the kinematic body nearest each board, as first written, was body 1 for one board and body 5 for
+// the other, limb bodies; guess: that body 10 is RigidBody_Fort, the body the lookouts stand on].
+// Read from the bodies cached here (each game, either role: coop_enemy_fort_bodies); 0: none (the actor's frame).
+#define FORT_DECK 10
+void coop_enemy_fort_bodies(Cpu *c, uint64_t talus);
 int coop_enemy_deck_frame(uint64_t talus, const float near[3], float p[3], float r[9]) {
-    uint64_t b[64], mainb = main_body(talus);
-    int n = bodies_cached(NULL, talus, b, 64), best = -1;
-    float bd = 12.f * 12.f, bp[3], br[9];
-    for (int i = 0; i < n; i++) {   // (never the main body: a copy's is made static, its owner's is not)
-        if (b[i] == mainb || body_type(b[i]) != 1 || !body_pose(b[i], bp, br)) continue;
-        float d = (bp[0] - near[0]) * (bp[0] - near[0]) + (bp[1] - near[1]) * (bp[1] - near[1]) + (bp[2] - near[2]) * (bp[2] - near[2]);
-        if (d < bd) bd = d, best = i, memcpy(p, bp, 12), memcpy(r, br, 36);
-    }
+    (void)near;
+    uint64_t b[64];
+    int n = bodies_cached(NULL, talus, b, 64), ok = n > FORT_DECK && body_type(b[FORT_DECK]) == 1 && body_pose(b[FORT_DECK], p, r);
     static _Atomic int said;
-    if (best >= 0 && atomic_fetch_add(&said, 1) < 4) rt_log("coop: en: rider: the deck of %llx is its body %d (kinematic, %.2f m from the board)", (unsigned long long)talus, best, sqrtf(bd));
-    return best >= 0 ? best + 1 : 0;
+    if (n && atomic_fetch_add(&said, 1) < 4)
+        rt_log("coop: en: rider: the deck of %llx is its body %d of %d: %s", (unsigned long long)talus, FORT_DECK, n,
+               ok ? "kinematic, used" : n <= FORT_DECK ? "too few bodies, not used" : "not kinematic or no pose, not used");
+    return ok ? 1 : 0;
 }
+void coop_enemy_fort_bodies(Cpu *c, uint64_t talus) { uint64_t bb[64]; bodies_cached(c, talus, bb, 64); }   // (either role: its boards' frame)
 static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]) {
     float r[9];
     en_rot_of_quat(quat, r);
@@ -2936,12 +2950,16 @@ void en_copy_phase0(Cpu *c) {
             uint32_t cmds[EN_SLOT_N];
             for (int k = 0; k < EN_SLOT_N; k++) cmds[k] = s->sl[k].cmd;
             slots_read(e->actor, s, 1);
+            {   // (its looks' bones as its last model phase left them: coop_enemy_pose.c, "An owner's looks")
+                int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]);
+                s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
+            }
             {   // (within 60 m of a Link: what it stands on, riders; a fort Talus's bodies cached for its boards)
                 float lp0[3];
                 int nearl = 0;
                 for (int k = 0; k < nl && !nearl; k++) { float dx = links[k][0] - s->s.pos[0], dz = links[k][2] - s->s.pos[2]; nearl = dx * dx + dz * dz < 60.f * 60.f; }
                 if (nearl) rider_owner(c, e, s, frame); else s->sup_on = 0, e->sup_actor = 0;
-                if (nearl && !strncmp(e->name, "Enemy_Golem_Fort", 16)) { uint64_t bb[64]; bodies_cached(c, e->actor, bb, 64); }
+                if (nearl && !strncmp(e->name, "Enemy_Golem_Fort", 16)) coop_enemy_fort_bodies(c, e->actor);
                 (void)lp0;
             }
             if (!en_test_skip('c')) slots_pace(e, s, dt, frame);
@@ -3073,8 +3091,8 @@ void en_copy_phase0(Cpu *c) {
                     uint8_t bn = bb_read(e->actor, e->name, bv);
                     if (bn != s->bbn) e->send_burst = 3;
                     s->bbn = bn;
-                    int en_bone_req_read(uint64_t actor, float out[16]);   // coop_enemy_pose.c
-                    s->brn = bn ? (int16_t)en_bone_req_read(e->actor, s->brv) : -1;
+                    int en_bone_req_read(uint64_t actor, float out[16]), en_bone_rec_on(void);   // coop_enemy_pose.c
+                    s->brn = bn && en_bone_rec_on() ? (int16_t)en_bone_req_read(e->actor, s->brv) : -1;
                     memcpy(s->bbv, bv, sizeof bv);
                 }
                 // (its head-shot mask: which of its weak points its AI turned off, coop_enemy_hit.c en_hsm_copy)
@@ -3243,7 +3261,12 @@ void en_copy_phase0(Cpu *c) {
         }
         if (a && b && b->s.teleports == a->s.teleports && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) rider_copy(c, e, a, b, (double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns), pos, quat);
         else rider_copy(c, e, a ? a : b, NULL, 0, pos, quat);   // (a rider on its own platform's body, as its owner stands on its own: rider_copy)
-        if (!strncmp(e->name, "Enemy_Golem_Fort", 16)) { uint64_t bb[64]; bodies_cached(c, e->actor, bb, 64); }   // (its boards' frame: coop_enemy_deck_frame)
+        if (!strncmp(e->name, "Enemy_Golem_Fort", 16)) coop_enemy_fort_bodies(c, e->actor);   // (its boards' frame: coop_enemy_deck_frame)
+        {   // (its owner's looks at the same T, for its model phase: coop_enemy_pose.c, "An owner's looks")
+            void coop_enemy_look_set(int cell, const EnState *a, const EnState *b, float f);
+            if (a && b && b->s.ns > a->s.ns && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) coop_enemy_look_set(e->cell, a, b, (float)((double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns)));
+            else coop_enemy_look_set(e->cell, a ? a : b, NULL, 0);
+        }
         coop_check_nudge(e->actor, e->id.a, pos);   // (a test of the mismatch checker, TOTK_COOP_TEST_NUDGE: coop_check.c)
         uint32_t s0 = atomic_load(&m->seq);
         atomic_store_explicit(&m->seq, s0 + 1, memory_order_release);

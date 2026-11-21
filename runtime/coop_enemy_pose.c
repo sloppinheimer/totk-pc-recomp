@@ -304,7 +304,7 @@ typedef struct {
 static PoseSlot slots[POSE_SLOTS];
 static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
-static _Atomic uint32_t n_sent, n_taken, n_put, n_miss;
+static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put;
 
 static PoseSlot *slot_of(int cell, int make) {   // (under pose_lk)
     uint32_t frame = coop_sess_frame_no();
@@ -418,9 +418,10 @@ void en_pose_phase0(void) {
     }
     plat_mutex_unlock(&pose_lk);
     static uint64_t said_ns;
-    if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken))) {
+    if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put))) {
         said_ns = now;
-        rt_log("coop: en: pose: %u ragdoll poses sent, %u taken, %u put on copies, %u not put (another number of bones)", atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss));
+        rt_log("coop: en: pose: %u ragdoll poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies",
+               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put));
     }
 }
 
@@ -475,6 +476,14 @@ static void bm_apply(Cpu *c, uint64_t actor, EnCell *m) {
 // stated as its model phase left it, and the copy's game writes it over its copy's record of that bone after its model
 // phase and pushes the model, as a ragdoll's pose is put (coop_enemy_bones_put). The owner's ~70 ms old, as the
 // copy's root is. Floats 8 to 23 of the 0x60-byte record (its rotation columns and translation, as the put writes them).
+// OFF by default (TOTK_COOP_EN_BONE_REC=1): in the survey's Sandworm run (GPU-contended, 2026-11-20) the record was put
+// about once a frame and drawn-pose still failed at 9.8 m; what the binder's push writes into the record, and where the
+// sand offset lives in what is drawn, is not read.
+int en_bone_rec_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BONE_REC"); on = e && *e == '1'; }
+    return on;
+}
 int en_bone_req_read(uint64_t actor, float out[16]) {   // the bone index, -1 none
     uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
     uint32_t n = 0;
@@ -488,6 +497,7 @@ int en_bone_req_read(uint64_t actor, float out[16]) {   // the bone index, -1 no
     return bone;
 }
 static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!en_bone_rec_on()) return;
     int16_t bone = m->show_brn;
     uint64_t sk = enemy_skeleton(actor), recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(actor);
     uint16_t nb = 0;
@@ -497,6 +507,147 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
     ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
     atomic_fetch_add_explicit(&m->bm_applied, 1, memory_order_relaxed);
 }
+// ---- An owner's looks, on its copies (the Hinox's upper-body twist: research enemy/gaps/R54, R56) ---------------------
+// A copy runs its own look controllers (LookIK: a Hinox's Head, Waist and Eyeball, which its battle verb's start procs
+// switch on) on its own target slots, which its owner's game does not state: in the Giant repro the copy's Spine_1 turned
+// toward this game's own Link up to its 30-degree limit whoever owned it, the other game's never, and the hand and head
+// were 3.4 to 3.9 m apart at p95 (R53, R54). So the owner's game sends what its looks left on the bones they turn, and
+// the copy's game writes that over its own after its model phase: whatever its own looks aimed at, it shows its owner's.
+// The bones [read: R56 1]: the look set S = [[[[actor+0x228]+0x50]+0x20]+0x158] lists its controllers ([S+8] of them
+// at [S+0x10], each C = [entry+0x10]); a controller's solvers K = [[[C+0x68]+k*8]] ([C+0x60]); a solver's driven bones,
+// [K+0xb8] entries of 0x48 bytes at [K+0xc0], each with its pose bone at +0x34; the pose skeleton Q = [[K+0x18]+8] maps a
+// pose bone to (unit, record) at [Q+0x10] + 4 * bone, and the unit's skeleton is [[[[Q+0x28]+0x28]+unit*8]]+0x110]:
+// only the body skeleton's records (enemy_skeleton) are taken. Found once per actor (again each second until found).
+// When [read: R56 2]: the looks write the pose inside the model phase, main+0x245030 (0x34526c -> ... -> 0x485f34), and
+// the phase then turns the pose into the records (0x289620) and those into the final matrices (0x24cc30): read after
+// the phase, a record holds the clip's pose times the look. The owner sends the records' rotations (EnState lkq) each
+// state; the copy blends its two states at its T, writes the rotations after its own phase, marks the model changed and
+// pushes it, as a ragdoll's pose is put (not over a ragdoll's pose, which carries these bones already).
+// TOTK_COOP_EN_LOOK=0 turns it off in both roles. [guess: that the two games' look bones are found in the same order;
+// the copy writes by record number, and the owner's numbers are checked against its own skeleton's size]
+static int look_off(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_LOOK"); v = e && *e == '0'; }
+    return v;
+}
+typedef struct { uint64_t actor; uint32_t tried; int n; uint8_t b[EN_LK_N]; } LookBones;
+static LookBones lk_bones[4096];   // (per cell: the owner's own actor's look bones)
+static struct { uint64_t ns; int n; uint8_t b[EN_LK_N]; int16_t q[EN_LK_N][4]; } lk_out[4096];   // (owner: after its phase)
+static struct { uint64_t ns; int n; uint8_t b[EN_LK_N]; float q[EN_LK_N][4]; } lk_in[4096];      // (copy: its owner's at T)
+static PlatMutex lk_lk = PLAT_MUTEX_INIT;
+
+static int look_find(uint64_t a, uint8_t out[EN_LK_N]) {   // the body skeleton's records the actor's looks turn; 0 none
+    uint64_t sk = enemy_skeleton(a), S = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50) + 0x20) + 0x158), arr;
+    int32_t nc = 0;
+    uint16_t nbones = 0;
+    int n = 0;
+    if (!sk || !S || !coop_rd(sk + 0x48, &nbones, 2) || !coop_rd(S + 8, &nc, 4) || nc <= 0 || nc > 16 || !(arr = coop_rd_ptr(S + 0x10))) return 0;
+    for (int i = 0; i < nc; i++) {
+        uint64_t C = coop_rd_ptr(coop_rd_ptr(arr + (uint64_t)i * 8) + 0x10), karr = C ? coop_rd_ptr(C + 0x68) : 0;
+        int32_t nk = 0;
+        if (!karr || !coop_rd(C + 0x60, &nk, 4) || nk <= 0 || nk > 8) continue;
+        for (int k = 0; k < nk; k++) {
+            uint64_t K = coop_rd_ptr(coop_rd_ptr(karr + (uint64_t)k * 8)), ents = K ? coop_rd_ptr(K + 0xc0) : 0, pose = K ? coop_rd_ptr(K + 0x18) : 0;
+            uint64_t Q = pose ? coop_rd_ptr(pose + 8) : 0, map = Q ? coop_rd_ptr(Q + 0x10) : 0, units = Q ? coop_rd_ptr(coop_rd_ptr(Q + 0x28) + 0x28) : 0;
+            int32_t nb = 0, qn = 0;
+            if (!ents || !map || !units || !coop_rd(K + 0xb8, &nb, 4) || nb <= 0 || nb > 8 || !coop_rd(Q + 8, &qn, 4) || qn <= 0 || qn > 2048) continue;
+            for (int j = 0; j < nb; j++) {
+                int16_t pb = -1, ub[2] = {-1, -1};
+                if (!coop_rd(ents + (uint64_t)j * 0x48 + 0x34, &pb, 2) || pb < 0 || pb >= qn || !coop_rd(map + (uint64_t)pb * 4, ub, 4) || ub[0] < 0 || ub[0] > 15 || ub[1] < 0) continue;
+                uint64_t uo = coop_rd_ptr(coop_rd_ptr(units + (uint64_t)ub[0] * 8)), so = uo ? coop_rd_ptr(uo + 0x110) : 0;
+                if (so != sk || ub[1] >= nbones || ub[1] > 255) continue;   // (another unit's skeleton: not the body's)
+                int dup = 0;
+                for (int x = 0; x < n; x++) dup |= out[x] == (uint8_t)ub[1];
+                if (!dup && n < EN_LK_N) out[n++] = (uint8_t)ub[1];
+            }
+        }
+    }
+    return n;
+}
+static void look_read(uint64_t a, EnCell *m) {   // (owner, after its phase) its look bones' rotations kept to state
+    int cell = (int)(m - en_map);
+    LookBones *L = &lk_bones[cell & 4095];
+    uint32_t fr = coop_sess_frame_no();
+    if (L->actor != a) memset(L, 0, sizeof *L), L->actor = a;
+    if (!L->n && (!L->tried || fr - L->tried > 60)) {
+        L->tried = fr | 1, L->n = look_find(a, L->b);
+        static _Atomic int said;
+        char nm[48];
+        if (L->n && atomic_fetch_add(&said, 1) < 24)
+            rt_log("coop: en: look: %s %llx (run here): %d bones its looks turn, records %d %d %d %d %d %d", coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, L->n,
+                   L->b[0], L->n > 1 ? L->b[1] : -1, L->n > 2 ? L->b[2] : -1, L->n > 3 ? L->b[3] : -1, L->n > 4 ? L->b[4] : -1, L->n > 5 ? L->b[5] : -1);
+    }
+    uint64_t sk = L->n ? enemy_skeleton(a) : 0, recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
+    if (!recs) return;
+    int16_t q16v[EN_LK_N][4];
+    for (int j = 0; j < L->n; j++) {
+        float f[24], q[4];
+        if (!coop_rd(recs + (uint64_t)L->b[j] * 0x60, f, sizeof f)) return;
+        float R[9] = {f[8], f[12], f[16], f[9], f[13], f[17], f[10], f[14], f[18]};
+        mat_quat(R, q);
+        float len = sqrtf(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+        if (!(len > 0.5f && len < 2.f)) return;
+        for (int k = 0; k < 4; k++) q16v[j][k] = q16(q[k] / len, 32767.0f);
+    }
+    plat_mutex_lock(&lk_lk);
+    lk_out[cell & 4095].ns = plat_now_ns(), lk_out[cell & 4095].n = L->n;
+    memcpy(lk_out[cell & 4095].b, L->b, sizeof L->b), memcpy(lk_out[cell & 4095].q, q16v, sizeof q16v);
+    plat_mutex_unlock(&lk_lk);
+}
+// (the owner's state) its looks' bones as its last phase left them, within 0.2 s; the count, 0 none
+int coop_enemy_look_get(int cell, uint8_t b[EN_LK_N], int16_t q[EN_LK_N][4]) {
+    int n = 0;
+    if (look_off() || cell < 0) return 0;
+    plat_mutex_lock(&lk_lk);
+    if (lk_out[cell & 4095].n && plat_now_ns() - lk_out[cell & 4095].ns < 200000000ull)
+        n = lk_out[cell & 4095].n, memcpy(b, lk_out[cell & 4095].b, EN_LK_N), memcpy(q, lk_out[cell & 4095].q, sizeof(int16_t) * EN_LK_N * 4);
+    plat_mutex_unlock(&lk_lk);
+    if (n) atomic_fetch_add(&n_lk_sent, 1);
+    return n;
+}
+// (the copy, at its T) its owner's looks, the two states blended where both state the same bones
+void coop_enemy_look_set(int cell, const EnState *a, const EnState *b, float f) {
+    if (look_off() || cell < 0 || !a) return;
+    int n = a->lkn <= EN_LK_N ? a->lkn : 0;
+    int both = b && b->lkn == a->lkn && !memcmp(a->lkb, b->lkb, (size_t)n);
+    float q[EN_LK_N][4];
+    if (!(f >= 0)) f = 0;
+    if (f > 1) f = 1;
+    for (int j = 0; j < n; j++) {
+        float qa[4], qb[4];
+        for (int k = 0; k < 4; k++) qa[k] = a->lkq[j][k] / 32767.0f, qb[k] = both ? b->lkq[j][k] / 32767.0f : qa[k];
+        qblend(qa, qb, both ? f : 0, q[j]);
+    }
+    plat_mutex_lock(&lk_lk);
+    lk_in[cell & 4095].n = n, lk_in[cell & 4095].ns = plat_now_ns();
+    memcpy(lk_in[cell & 4095].b, a->lkb, EN_LK_N), memcpy(lk_in[cell & 4095].q, q, sizeof q);
+    plat_mutex_unlock(&lk_lk);
+}
+// (the copy, after its phase) its owner's looks written over its own; 1 done
+static int look_put(Cpu *c, uint64_t a, EnCell *m) {
+    int cell = (int)(m - en_map), n = 0;
+    uint8_t b[EN_LK_N];
+    float q[EN_LK_N][4];
+    plat_mutex_lock(&lk_lk);
+    if (lk_in[cell & 4095].n && plat_now_ns() - lk_in[cell & 4095].ns < 300000000ull)
+        n = lk_in[cell & 4095].n, memcpy(b, lk_in[cell & 4095].b, sizeof b), memcpy(q, lk_in[cell & 4095].q, sizeof q);
+    plat_mutex_unlock(&lk_lk);
+    uint64_t sk = n ? enemy_skeleton(a) : 0, recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(a);
+    uint16_t have = 0;
+    if (!recs || !model || !coop_rd(sk + 0x48, &have, 2)) return 0;
+    for (int j = 0; j < n; j++) {
+        float len = sqrtf(q[j][0] * q[j][0] + q[j][1] * q[j][1] + q[j][2] * q[j][2] + q[j][3] * q[j][3]), R[9], u[4];
+        if (b[j] >= have || !(len > 0.5f && len < 2.f)) continue;   // (another game's numbers: checked)
+        for (int k = 0; k < 4; k++) u[k] = q[j][k] / len;
+        quat_mat(u, R);
+        float *rec = (float *)(uintptr_t)(recs + (uint64_t)b[j] * 0x60);
+        for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) rec[8 + cl * 4 + k] = R[k * 3 + cl];
+    }
+    ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    atomic_fetch_add(&n_lk_put, 1);
+    return 1;
+}
+
 // The actor's model phase (main+0x245030, x0 the actor): for a copy with a fresh pose the phase runs, then the pose
 // goes over what it made. 1: the phase was run here.
 int en_pose_phase(Cpu *c, uint64_t addr) {
@@ -508,26 +659,36 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) {   // this game's own: the phase, then its bones are kept to send
         uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
         int32_t rs = 0;
-        if (!rg || !coop_rd(rg + 0x20, &rs, 4) || !rs) return 0;
+        int rag = rg && coop_rd(rg + 0x20, &rs, 4) && rs;
+        if (!rag && look_off()) return 0;
         deep = 1, c->pc = addr;
         rt_dispatch(c);
         deep = 0;
         uint64_t r0 = c->x[0];
-        en_pose_precalc(actor, m);
+        if (rag) en_pose_precalc(actor, m);
+        if (!look_off()) look_read(actor, m);
         c->x[0] = r0;
         return 1;
     }
-    if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY && !m->show_rag && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed)) {
-        deep = 1, c->pc = addr;   // (a copy of a kind with a unit that only applies its owner's values: its bone requests after the phase, bm_apply)
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    if (!m->show_rag) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
+        int cell = (int)(m - en_map), fresh = 0;
+        int unit = atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) && (bm_on() || en_bone_rec_on());
+        if (!look_off()) {
+            plat_mutex_lock(&lk_lk);
+            fresh = lk_in[cell & 4095].n && now - lk_in[cell & 4095].ns < 300000000ull;
+            plat_mutex_unlock(&lk_lk);
+        }
+        if (!fresh && !unit) return 0;
+        deep = 1, c->pc = addr;
         rt_dispatch(c);
         deep = 0;
         uint64_t r0 = c->x[0];
-        bm_apply(c, actor, m);
-        bone_req_put(c, actor, m);   // (its owner's record of the bone the request moves: above)
+        if (unit) bm_apply(c, actor, m), bone_req_put(c, actor, m);
+        if (fresh) look_put(c, actor, m);
         c->x[0] = r0;
         return 1;
     }
-    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !m->show_rag) return 0;
     float f = 1;
     int have = 0;
     uint32_t seq = 0;

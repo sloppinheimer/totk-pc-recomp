@@ -465,6 +465,23 @@ void en_blow_verdict(Cpu *c, uint64_t dc) {
         memcpy(p, b.e + 0x40, 12), memcpy(d, b.e + 0x4c, 12), memcpy(&attr, b.e + 0x1b0, 4), memcpy(&hash, b.e + 0x1b8, 4);
         float len = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
         if (len >= 0.01f) for (int j = 0; j < 3; j++) d[j] /= len;
+        {   // Test (TOTK_COOP_EN_TEST_EYE=1, in the copy's game): this Link's blow kept on a copy is put on the copy's weak
+            // point 0, its place on that point's hit centre (and so in the blow sent), so a scripted swing makes the case
+            // an aimed arrow at a Hinox's eye makes: the striker's verdict 0, the owner's rebuild on its own bone. The
+            // copy's own damage step is not changed. The run's lines: "weak point 0 here" and the owner's "on the copy's
+            // weak point 0 ... this game's test finds 0".
+            static int eye = -1;
+            if (eye < 0) eye = cfg_get("TOTK_COOP_EN_TEST_EYE") != NULL;
+            float C0[3], H0[3];
+            if (eye && wp_centres(c, dc, 0, C0, H0)) {
+                memcpy(p, H0, 12);
+                if (len < 0.01f) d[0] = 0, d[1] = -1, d[2] = 0, len = 1;
+                attr |= 0x800;
+                plat_mutex_lock(&blow_lk);
+                for (int j = 0; j < blow_qn; j++) if (blow_q[j].serial == b.serial) memcpy(blow_q[j].e + 0x40, H0, 12), memcpy(blow_q[j].e + 0x1b0, &attr, 4);
+                plat_mutex_unlock(&blow_lk);
+            }
+        }
         int i = wp_test(c, dc, p, d, len, attr, hash);
         if (i < 0 || !wp_centres(c, dc, i, C, H)) continue;
         float r[9], o[3] = {p[0] - H[0], p[1] - H[1], p[2] - H[2]};
