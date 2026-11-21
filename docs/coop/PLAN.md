@@ -4431,6 +4431,28 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   findings; with them on, owners 1 to 8 %, copies 0 to 2 % but two (11, 16 %, beside steady owners: the copy-side
   class), 2 findings. Passes; the hold did it, not the drive (the drive made 1 and 3 updates in all the owner-seconds,
   the game's own updates 91 % of the calc entries).
+- **Cause D, a hand-over's life** (coop_enemy_hit.c, "A hand-over's life"; coop_enemy.c en_apply_owner and the
+  offers): every hit's life is taken once, by whichever game runs the enemy, across a change of owner. Found in the
+  Hinox key run on 3727cb42: player 2's blow 12 (20 life) waited in game A's hit list while A's world stood, A offered
+  the Hinox, B claimed it, and the blow, dropped a second later, was "taken as a number" on what was now A's copy, so not
+  at all; B's life kept the 20 only because B claimed inside its copy's 1.5 s hold of its own lower life (A's last 512,
+  B's 492) [seen]. Now:
+  - an offer (to a nearer player, at a stand, to a lifter) waits while a blow sent whole waits here, as it waits for a
+    hit waiting (R34 5b), so the blow is added by its owner's calculator, flinch and knock-back with it; one not added in
+    1 s is dropped and taken as its number while this game still runs the enemy;
+  - a game that gives an enemy up all the same (a load, a claim without an offer) passes on what it owed: a hit
+    waiting, a blow waiting with its number, a dropped blow's number, each naming its striker (MHit by); a number that
+    comes later is passed on as before. Such a blow is taken as its number: its flinch and knock-back are not made;
+  - the game that takes it over sets its life to the old owner's at the hand-over (MHit last), less what it lost since
+    its claim: its copy's own life was its owner's stated one a few frames old, or its own lower one for 1.5 s after
+    its player's blow, whose number could then come passed on and be taken twice;
+  - check.py: a blow both added and taken as its number, or more life taken than its copies sent, FAILs ("taken twice").
+  **Repro** (Hinox place, one pair alone, 49 to 55 fps; the pass condition written before the build): with every whole
+  blow made to wait 600 ms (TOTK_COOP_EN_TEST_BLOW_WAIT=600) 14 blows sent whole, 14 added, 80 life taken and 80 sent;
+  without, 12, 12, 56 and 56; no number dropped on a copy; each take-over set its life from the old owner's "given up"
+  line (all at 600 life with nothing lost since the claim: the take-overs came before the blows). The hold itself is
+  NOT JUDGED: no offer met a waiting blow in either run. Not exercised: a blow passed on by a hand-over that could not
+  wait, a take-over with life lost since its claim, and any third game.
 - **Cause D** (R52): the game has no single safe "restart the AI" call; its scheduler's own stop then start
   (main+0xafb858, main+0xa12ba4 on BSA+0x1a88) starts the verb's container afresh whatever the change flag says, and
   replaces R43's same-verb force (kept as the mid-interrupt fallback). R52 also corrects R43: the calc's write of

@@ -615,6 +615,10 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
     if (owner != me) e->need_ns = en_now();
     en_log_own(e, owner == me ? (was ? "taken over by this game" : "claimed by this game") : was == me ? "another game's now: this game's is a copy" : "another game's", why);
+    // (every hit's life taken once across the change: coop_enemy_hit.c, "A hand-over's life")
+    if (owner == me && was && was != me) e->take_wait = 1, e->take_ns = en_now(), e->take_c0 = e->actor && e->cell >= 0 ? en_hp_of(e->actor) : -1;
+    else e->take_wait = 0;
+    if (was == me && owner != me) en_hit_hand_over(e);
     if (was == me && owner != me && e->cell >= 0) {   // (a hit that came between the offer and the claim: a flinch left on the copy, research R34 5b)
         uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
         int32_t rs = 0;
@@ -864,12 +868,13 @@ static void handover(En *e, uint64_t now) {
         uint8_t rq = 0;
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
         int flinch = e->cell >= 0 && atomic_load(&en_map[e->cell].flinch);
-        if (e->pend_dmg || flinch || (rq & 1) || rs) {
+        int owed = en_blow_owed(e->id);   // (a blow sent whole waits here: coop_enemy_hit.c, "A hand-over's life")
+        if (e->pend_dmg || owed || flinch || (rq & 1) || rs) {
             static int said;   // (not again for the enemy and epoch last said: this is asked every frame while a flinch lasts)
             static uint64_t said_id;
             static uint32_t said_ep;
             if ((said_id != e->id.a || said_ep != e->epoch) && said++ < 60)
-                said_id = e->id.a, said_ep = e->epoch, rt_log("coop: en: own: %s %016llx/%u epoch %u not offered to player %d yet: a hit of %d waiting, a flinch asked %d, requested of the ragdoll %d, ragdoll state %d", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, e->pend_dmg, flinch, rq & 1, rs);
+                said_id = e->id.a, said_ep = e->epoch, rt_log("coop: en: own: %s %016llx/%u epoch %u not offered to player %d yet: a hit of %d waiting, a blow waiting %d, a flinch asked %d, requested of the ragdoll %d, ragdoll state %d", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, e->pend_dmg, owed, flinch, rq & 1, rs);
             return;
         }
     }
@@ -918,7 +923,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         // (this game's world stands for this enemy: no runner of it entered since this pass first saw the stand)
         // (and no hit of another game's waiting: it is applied after this pass, en_hit_phase0, and an offer in the
         // pass that applies one left its flinch in the game that gave the enemy away, research R34 5b)
-        int stands = stood_ms >= STAND_OFFER_MS && e->cell >= 0 && !e->pend_dmg && (int32_t)(stand_frame - atomic_load(&en_map[e->cell].run_frame)) > 0;
+        int stands = stood_ms >= STAND_OFFER_MS && e->cell >= 0 && !e->pend_dmg && !en_blow_owed(e->id) && (int32_t)(stand_frame - atomic_load(&en_map[e->cell].run_frame)) > 0;
         if (e->owner == me) {
             if (e->cell >= 0 && atomic_load(&en_map[e->cell].state) == EM_HELD && now >= e->hold_until_ns) atomic_store(&en_map[e->cell].state, EM_OWNED);
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
@@ -1143,7 +1148,7 @@ static void take_msg(const CoopCtrMsg *m) {
         uint8_t rq = 0, status = 0;
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
         if (bsa) coop_rd(bsa + 0x26a8, &status, 1);
-        const char *no = ls > 0 ? "it is lifted, carried or thrown here" : e->pend_dmg || atomic_load(&en_map[e->cell].flinch) || (rq & 1) || rs ? "a hit, flinch or ragdoll is under way here" :
+        const char *no = ls > 0 ? "it is lifted, carried or thrown here" : e->pend_dmg || en_blow_owed(e->id) || atomic_load(&en_map[e->cell].flinch) || (rq & 1) || rs ? "a hit, flinch or ragdoll is under way here" :
                          e->cur.hide ? "it is not drawn" : status == 1 || status == 2 ? "it is in an interrupt action" :
                          coop_sess_peer(from) != COOP_SESS_RUNS ? "that game does not run" : coop_mount_keep(e) ? "this game's Link sits on it" : NULL;
         if (no) {

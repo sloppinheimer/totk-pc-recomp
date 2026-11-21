@@ -575,6 +575,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |
 | `TOTK_COOP_EN_TEST_HIT=<s>[,<points>]` | a made-up hit on the first copy |
 | `TOTK_COOP_EN_TEST_OUTCOME=<s>[,<class>]` | made-up outcomes sent to an owner |
+| `TOTK_COOP_EN_TEST_BLOW_WAIT=<ms>` | a blow sent whole is added only once it has waited that long (under 1000), so an offer meets a waiting blow (`coop_enemy_hit.c`, "A hand-over's life") |
 | `TOTK_COOP_EN_TEST_KEYS_NOWRITE=1` | the stated keys compared on the copy without being written (`en: key:` lines, check.py keys_judged): a key whose copy never differs has no fault |
 | `TOTK_COOP_EN_TEST_EYE=1` | (in the copy's game) this Link's blow kept on a copy is put on the copy's weak point 0, at its hit centre, before the weak-point verdict, so a scripted swing makes the case an aimed arrow at a Hinox's eye makes (`coop_enemy_hit.c`; the lines "weak point 0 here" and the owner's "this game's test finds 0") |
 | `TOTK_COOP_EN_TEST_POSE=1`, `TOTK_COOP_EN_TEST_POSEROOT=1` | bone place log; write the root from the pose (known to throw copies into the sky) |
