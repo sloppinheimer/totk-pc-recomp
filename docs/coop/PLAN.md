@@ -3916,6 +3916,15 @@ The fix at the cause: the owner states those blackboard values, and the copy run
 the reader (the AI blackboard's setters, how the gate tells a unit). Check: `drawn-pose` (check.py, from the record's
 "b0" and "bn") compares the body's offset from its model and three bones between the games; it needs a run to show
 that the record's "b0" reads the offset [guess: that the bone finals and the model's matrix share an origin].
+**Run (survey.ps1 -Families Sandworm, one pair alone, 2026-11-20):** the copy's unit ran (about a runner call a frame),
+its bone modifier held one request and its CurrentSandOffset was its owner's to the hundredth, yet `drawn-pose` failed:
+its bones 8 m above its owner's for the whole record ("b0" is bone 0's final in the model's space and agrees; the
+offset is below bone 0). Read since (Molduga.md round 3): the requests are applied only from the calc's full body
+(main+0x34aa60 -> main+0x450d8c -> main+0x295d83c), which a copy's reduced body never reaches. Applying them after the
+copy's model phase by main+0x295d83c and a push was tried: applied about once a frame, the bones still 8 m high in most
+seconds (once matching); why the write does not hold to the draw is not read, so that write is off by default
+(TOTK_COOP_EN_BONE_REQ=1). **Not fixed.** Next read: where the copy's reduced body or cheap animation step sets the
+skeleton after the model phase, or what keeps a copy out of the reduced body for this family.
 
 Not yet read, so not placed: whether the Ice Lizalfos's balls are drawn in both games (no pictures).
 

@@ -101,6 +101,8 @@ typedef struct {
     uint8_t show_bbn; float show_bbv[8][3];   // its owner's EnState.bbn and bbv
     _Atomic uint64_t unit_ctrl;      // (a copy) the controller of the one AI unit of its kind let run (its NoCalcSkip unit), 0 none
     _Atomic uint32_t unit_runs, unit_ticks;   // its runner's and its nodes' calls let through since the last unit line
+    uint64_t bm_d8;                  // (a copy) its animation's update count when its bone modifier's requests were last applied (coop_enemy_pose.c)
+    _Atomic uint32_t bm_applied;     // the requests applied since the last unit line
     // A placed device fused to its owner's slot-0 weapon (att_phase0, att_precalc): this game's own actor of it (phase 0
     // finds it), the tries, the frame of the last, and whether the fuse was checked after it (0 not yet)
     _Atomic uint64_t att_dev;

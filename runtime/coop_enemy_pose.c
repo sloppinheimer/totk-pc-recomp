@@ -394,6 +394,47 @@ void en_pose_phase0(void) {
     }
 }
 
+// A copy's bone modifier's requests, applied after its model phase (PLAN.md "The hand play's shared causes", cause A: the
+// Molduga). Its sand unit, let run on the copy (coop_enemy_copy.c "Values its owner's AI sets"), makes its bone request
+// as its owner's does, yet the survey's Sandworm run drew the copy's bones 8 m above its owner's: the requests are
+// applied only from the calc's full body, by the physics pre-update from animation main+0x34aa60 -> main+0x434fb0 ->
+// main+0x450564 -> main+0x450d8c, which walks the bone modifier M's list (M = [[[[comps+0x50]+0x20]+0x158]+0x148], the
+// first node [M+0x50], its record [node+0x10], the count [M+0x58]) and calls main+0x295d83c(M, rec), which writes the
+// request's matrix (rec+0x34) over bone rec+0x2c by main+0x4bdfb0 [read: research enemy/moves Molduga.md round 3], and a
+// copy runs the reduced body or the 0xc4 pause masks, where none of it is reached [inferred]. So for a copy whose kind
+// has such a unit, after its model phase each record is applied by main+0x295d83c and the model pushed, as a ragdoll
+// pose is put. A record that multiplies (rec+0x68 = 1) is applied only in a frame its animation updated (its G+0xd8
+// count moved), so it is never applied twice over one pose. The first node only (the Molduga's list holds one; a longer
+// list is logged and its others not applied: the node's next link is not read). The order against the bone-tracking
+// parts and attack sensors that read the bones is not read.
+// OFF by default (TOTK_COOP_EN_BONE_REQ=1 turns it on): in the survey's Sandworm run with it on, the requests were applied
+// about once a frame and the copy's sand offset was its owner's, yet its bones stood 8 m above its owner's in most
+// seconds of the record (115 s held), once matching; why the write does not hold to the draw is not read.
+static int bm_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_BONE_REQ"); on = e && *e == '1'; }
+    return on;
+}
+static void bm_apply(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!bm_on()) return;
+    uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+    uint32_t n = 0;
+    if (!M || !coop_rd(M + 0x58, &n, 4) || !n) return;
+    uint64_t node = coop_rd_ptr(M + 0x50), rec = node ? coop_rd_ptr(node + 0x10) : 0;
+    uint8_t space = 0;
+    if (!rec || !coop_rd(rec + 0x68, &space, 1)) return;
+    uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18), d8 = 0;
+    if (space == 1) {
+        if (!g || !coop_rd(g + 0xd8, &d8, 8) || d8 == m->bm_d8) return;
+        m->bm_d8 = d8;
+    }
+    coop_guest_call(c, MOD_MAIN_BASE + 0x295d83c, M, rec, 0, 0);
+    uint64_t model = enemy_model(actor);
+    if (model) ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    atomic_fetch_add_explicit(&m->bm_applied, 1, memory_order_relaxed);
+    static _Atomic int said;
+    if (n > 1 && atomic_fetch_add(&said, 1) < 10) rt_log("coop: en: unit: the copy %llx's bone modifier holds %u requests: the first applied, the others not", (unsigned long long)actor, n);
+}
 // The actor's model phase (main+0x245030, x0 the actor): for a copy with a fresh pose the phase runs, then the pose
 // goes over what it made. 1: the phase was run here.
 int en_pose_phase(Cpu *c, uint64_t addr) {
@@ -411,6 +452,15 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         deep = 0;
         uint64_t r0 = c->x[0];
         en_pose_precalc(actor, m);
+        c->x[0] = r0;
+        return 1;
+    }
+    if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY && !m->show_rag && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed)) {
+        deep = 1, c->pc = addr;   // (a copy of a kind with a unit that only applies its owner's values: its bone requests after the phase, bm_apply)
+        rt_dispatch(c);
+        deep = 0;
+        uint64_t r0 = c->x[0];
+        bm_apply(c, actor, m);
         c->x[0] = r0;
         return 1;
     }
