@@ -4341,7 +4341,7 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
 | Chuchu | Fire (at the Keese place) 0.04 to 0.06 m: passes; Ice not judged (drawn in one game at a time) | the spring-out hide through the drawn bit (`vis` stated, never written: the AI's hide request belongs in the copy's +0x9d hide byte, R62); GelEnemy bits (Gel+0x170, its eye, cloth on/off); the element aura (Condition +0x54, the Chemical generator), even with TOTK_COOP_ELEM=1 |
 | Keese | 0.035 m, one Keese, one direction (the probe saw none before: below) | a Fire, Ice or Electric Keese's flame, switched by a node; the swarm component unread |
 | Wizzrobe (Electric) | 0.41 and 0.47 m (6a66a39a 1.05 m) | nothing new (teleport, rod, bone matrix covered) |
-| Evermean (Treant_Broadleaf) | 0.52 to 2.78 m, a later pair 0.22 to 7.25 m, nearly all in 2b00ed36 on bone n/4 | AttackDirectionAngle (AS float, node-written every frame); its attack a SweepOut (off on a copy); the disguise: each game's Dummy wakes its own Evermean, and at death only the owner's Dummy is deleted [guess: a tree stays in the other game]; the gloom shader's disable while it sleeps |
+| Evermean (Treant_Broadleaf) | 0.52 to 2.78 m, a later pair 0.22 to 7.25 m, nearly all in 2b00ed36 on bone n/4 | AttackDirectionAngle (AS float, node-written every frame; stated since); its attack a SweepOut (off on a copy; its requests replayed since, below); the disguise: each game's Dummy wakes its own Evermean, and at death only the owner's Dummy is deleted [guess: a tree stays in the other game]; the gloom shader's disable while it sleeps |
 | Aerocuda (Toby_Junior) | 1.76 and 2.76 m (190485cd, f9648b81, 227bfa82) | the hit bodies TgtArm, TgtTail, TgtArmWait added and removed by nodes; the perch's hide through the drawn bit; RollRate and IsLifting node-written AS keys |
 | Soldier construct (Zonau_Robot_Middle) | 0.08 to 0.39 m | its head and horn no-hit, set by TgtHead nodes |
 | Captain construct (Zonau_Golem_Junior) | 0.04 to 0.74 m (50fbeef8 0.6 to 2.3 m) | ZonauGolemForm (bound, 20 reads) and WeaponRangeRate (node-written); SpecialPartsControl messages to its fused device never reach a copy |
@@ -4352,6 +4352,17 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   and the probe saw none of a Keese's 19,000 frames a game; from 4 (the arrays' sizes and the shared pointer still
   decide), the next run judged one Keese at 0.035 m. The same test gates the ragdoll poses and the looks' bones, so
   those now reach skeletons of 4 to 19 bones too.
+- **The Evermean's sweep-out, replayed** (coop_enemy_arm.c, "A sweep-out request"; research enemy/gaps/R64-as-bool-and-
+  sweepout.md 2; NEW HOOKS on the five request functions main+0x1c18260, 0x1c182cc, 0x1c17980, 0x1c18338, 0x1c183b8, a
+  hook-list change): a sweep-out record turns some of the enemy's bodies to no-hit, and once asked to end pushes out what
+  overlaps them [read; guess: the push is the receiver's of message 0x8e50015]; only AI nodes ask for it, so a copy kept
+  its bodies' full collision through the lunge. The game that runs the enemy tells each request {enemy, the set's hash,
+  which}; the copy's game makes the same request once on its own component before the copy's calc, so its own sweep-out
+  runs on its own overlaps (the other player's Link pushed in that player's game, where a copy's blows on a Link are made
+  too). TOTK_COOP_EN_SWEEP=0 turns it off. **Repro** (Evermean place, one pair alone, 59 fps): the owners told their
+  requests on the three sets (Attack, Attack_cct, AntiOverlap: StartNoHit, then SweepOutAndEnd) and each copy made them,
+  its record holding the request bit (01, 04) and in state 0 or 1 right after; whether it then reaches the push-out
+  states (2, 3) was not logged, so the push is not seen.
 - **Decided by the key test, and fixed** (coop_enemy_copy.c bk_keys, ak_keys, kc_note; check.py keys_judged): R62's
   per-kind bound-key list (bord_write generalized) and an AS float list, each judged by the key itself, not the run's
   pose: in the copy's game, each listed key's own value before the write against its owner's stated one, every frame,

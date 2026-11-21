@@ -131,6 +131,7 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
     (void)from;
     { int en_fx_msg(const CoopCtrMsg *m); if (en_fx_msg(m)) return 1; }   // coop_enemy_fx.c
     { int en_arm_msg(const CoopCtrMsg *m); if (en_arm_msg(m)) return 1; }   // coop_enemy_arm.c
+    { int en_sweep_msg(const CoopCtrMsg *m); if (en_sweep_msg(m)) return 1; }   // coop_enemy_arm.c: a sweep-out request
     { int en_act_msg(const CoopCtrMsg *m); if (en_act_msg(m)) return 1; }   // coop_enemy_act.c
     { int en_shs_msg(const CoopCtrMsg *m); if (en_shs_msg(m)) return 1; }   // coop_enemy_shot.c
     if (m->type == ENM_ATTN) {
@@ -1683,6 +1684,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         return 0;
     }
     case 0x1bf20cc: { int en_arm_hook(Cpu *c, uint64_t off); return en_arm_hook(c, off); }   // coop_enemy_arm.c
+    case 0x1c18260: case 0x1c182cc: case 0x1c17980: case 0x1c18338: case 0x1c183b8: { int en_sweep_hook(Cpu *c, uint64_t off); return en_sweep_hook(c, off); }   // coop_enemy_arm.c: a sweep-out request
     case FN_PICK: return pick_hook(c);   // an animation's random pick ("A random pick")
     case 0x1b75888: {   // the equipment user's arrow prepare (coop_enemy_shot.c, "The fruit on an arrow")
         uint64_t a0 = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x18) : 0;
@@ -3271,6 +3273,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 void en_arm_precalc(Cpu *c, uint64_t actor, EnCell *m, int queue);   // coop_enemy_arm.c
                 int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
                 en_arm_precalc(c, actor, m, en_act_replaces(actor, 'a') ? -1 : !m->act_run);
+                { void en_sweep_precalc(Cpu *c, uint64_t actor, EnCell *m); en_sweep_precalc(c, actor, m); }   // (its owner's sweep-out requests: coop_enemy_arm.c)
             }
             { void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m); en_shs_precalc(c, actor, m); }   // coop_enemy_shot.c
             if (m->show_lk[3]) {   // its owner's model looks, each written with its dirty bit as the game's setters do (B.33)

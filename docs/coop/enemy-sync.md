@@ -540,6 +540,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
+| `TOTK_COOP_EN_SWEEP` | on (`0` off) | an owner's sweep-out requests (an Evermean's swing: its bodies no-hit, then the push-out) made on its copy's own component (`coop_enemy_arm.c`, "A sweep-out request") |
 | `TOTK_COOP_EN_PICK` | on (`0` off) | an animation's random picks (a random selector's child: the Hinox's WaitChance clip) stated by the owner and taken by its copy (`coop_enemy_copy.c`, "A random pick") |
 | `TOTK_COOP_EN_ARROW_FRUIT` | on (`0` off) | an enemy's arrow fruit (an archer's ElectricalFruit) woken on its copy as on its owner: the owner's EU arrow prepare marks the stated prepare, the copy's replay runs its own EU prepare with the owner's record, and a copy's own prepares are refused (`coop_enemy_shot.c`, "The fruit on an arrow") |
 | `TOTK_COOP_EN_BOUND_KEYS` | on (`0` off) | animation keys bound to the actor blackboard, stated and stored into the copy's before its clips: the Boss Bokoblin's ReservedBossOrderType, the Gibdo's EnemyDefenseIsTargetNear, the captain construct's ZonauGolemForm (`coop_enemy_copy.c` bk_keys) |
