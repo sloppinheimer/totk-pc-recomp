@@ -4068,12 +4068,12 @@ enemy/gaps/R3-data q1_child_actors.tsv), by family:
 |---|---|---|
 | Golem (Talus, Fire, Ice) | Upper/Lower_Arm_L/R, Shooter reserves | relation key and owner; the arm on the body (materials); not its rigid bodies |
 | Bokoblin, Moriblin, Lizalfos Bone | the head, holder BoneHead | relation key and owner; the head on the body (Mt_Head); not its eye and horn |
-| Giant (Hinox, Stal Hinox) | Eye and Leg_Attention (holder); Bone_Arm_L, Chin, Rib (Shooter) | holder children by the relation; the Stal Hinox's thrown bones as before (they may come from the global pool) |
+| Giant (Hinox, Stal Hinox) | Eye and Leg_Attention (holder); Bone_Arm_L, Chin, Rib (Shooter) | holder children by the relation; the Stal Hinox's thrown bones, when lent by the global pool, with their shooter's owner behind `TOTK_COOP_EN_REL_POOL=1` (off, not run) |
 | Drake (Gleeok) | Head_Attention (holder) | by the relation |
 | Keese swarm | Keese_AllDays, Keese_Cadaver (holder) | by the relation, its children made by its AI announced by their relation key |
 | Wizzrobe | Chuchu, Keese summons (holder) | by the relation (made by the owner's AI, announced by their relation key, made by name in the other game) |
 | Treant | the real Treant (holder Real) | by the relation |
-| CaveMaster, Zombie, LikeLike, Octarock, MiddleBoss, Dragon, dungeon bosses | bullets, tar, thorns, tornadoes (Shooter, some holder) | own-table reserves and holder children by the relation; global-pool shootables as before |
+| CaveMaster, Zombie, LikeLike, Octarock, MiddleBoss, Dragon, dungeon bosses | bullets, tar, thorns, tornadoes (Shooter, some holder) | own-table reserves and holder children by the relation; global-pool shootables with their shooter's owner behind `TOTK_COOP_EN_REL_POOL=1` (off, not run), keyed as before |
 | Assassin, Kohga, LikeLike, Mogurudo, Octarock, Sandworm | holder slots with no named child (riding, KeepActor, EatActor, Keep_Weapon, TimerBomb) | by the relation when an enemy fills them |
 
 **Fixed, not built or run when written:** `coop_enemy_rel.c` walks each enemy the sync knows, its ActorHolder slots
@@ -4084,9 +4084,13 @@ name hash, the index), the same in every game. The spawn sync keys the child by 
 it by it, takes this game's own child of that key for a SPAWN or a re-make, and sends no reserve child of the census's
 names before its relation is known; a child goes with its parent's owner (`coop_enemy.c en_part_of`, the relation first,
 name and place only for one never seen in a table). The spawn sync no longer gives a woken reserve actor a new key:
-its key is its relation's whatever it slept. `TOTK_COOP_EN_REL=0` turns the relation off. Not read: the Shooter's
-global-pool table ([S+0x30]), whether a child's dependency edge survives its sleep, an owner field of own-table
-shootables.
+its key is its relation's whatever it slept. `TOTK_COOP_EN_REL=0` turns the relation off. A shootable the global pool lends stores its
+shooter as an actor link at +0x70 of [comps+0x440] (main+0x1d1c0f0 -> main+0x1b0e7c4) [read: Talus-arms.md], so with
+`TOTK_COOP_EN_REL_POOL=1` (off by default, no run yet, 889980ef) an enemy entry with that link to another known enemy
+goes with that enemy's owner, its spawn-sync key left as it is (the pool's index is not read). [guess: that
+[comps+0x440] is the Shootable component itself.] Not read: the pool's index, whether a child's dependency edge
+survives its sleep. The talus-throw run's 176 s of left arms "with no animation update" were checker noise: a thrown
+arm has no animation player (69fed086).
 
 **Cause A, the rain (the survey builder).** The guest's rain was its own derivation of the host's fade: the ramp
 main+0x231420 rewrites the forecast climate object's +0x2b8 every update and no setter of it exists [read: round 3].
