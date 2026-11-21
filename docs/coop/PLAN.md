@@ -3803,7 +3803,8 @@ seen: the Hinox play's second records].
   place from that point's hit centre and its direction, in the copy's root frame (MBlow wp, wo, wd, wlen). The owner
   puts the place at its own bone's hit centre plus that offset, its direction turned by its own root, asks the same
   test, and, when that misses and its mask leaves the point on, puts the place on the hit centre (within by the test's
-  own rule). A point its mask turns off is left as its own "no". The owner states its mask (EnState.hsm) and the copy's
+  own rule). A point its mask turns off is left as its own "no". The point sent is checked against the owner's own list
+  (its count, main+0x21e70c) and the offsets for finite, bounded numbers before anything is written. The owner states its mask (EnState.hsm) and the copy's
   game writes it into its copy's Life+0x114a (en_hsm_copy), so the copy's verdict and its shown life follow the owner's
   AI. The add's line ends "; on the copy's weak point i (mask m, x m from its check centre, y from its hit centre; this
   game's test finds j)", or says the point is masked; the striker's "sent whole" line gives the point found there.
@@ -3829,7 +3830,8 @@ records].
   runs no AI, so it kept what its own AI last wrote. The Lynel's graphs have the same keys; Bokoblins and Moriblins
   do not.
 - **Fixed** (coop_enemy_copy.c gear_of, gear_write): the game that runs a Hinox or a Lynel states its RequestGear and
-  StickX (the blackboard's getters by name, vt+0x168 and vt+0x170) and the five gear fields (EnState gq, g30, rgear,
+  StickX (the blackboard's getters by name, vt+0x168 and vt+0x170) and the five gear fields (a byte at each of Q+0x20,
+  +0x24, +0x28, +0x2c, and the float +0x30: EnState gq, g30, rgear,
   stx); the copy's game writes them before each calc of the copy, every frame (the int and float setters by name, vt+0x30
   and vt+0xa8, and Q+0xe4 and the gear fields plainly), so a copy taken over also starts from its owner's gear.
   TOTK_COOP_EN_TEST_SKIP=o: not written. [guess: what natively writes RequestGear for a Hinox; that the setters are
@@ -3851,9 +3853,10 @@ Talus play's logs].
   utility graph, OneShotInvalidateArrowAttachment; cleared by main+0xe24bc4) drops it instead. The fruit fuses itself to
   the arrow in its own attachment update (main+0x473ac0, main+0x4fd1bc). The copy's shot replay calls the bare prepare
   main+0x1bf9af8 (coop_enemy_shot.c en_shot_precalc), so its arrow is never given a fruit.
-- **Written: the statement and the check.** The owner logs, at each arrow prepare, the fruit its EU holds ready and bit
-  33 ("en: shot: arrow: X (run here) prepares K/I with N ready (EU+0x4600 bit 33 b)"), the copy at each replayed
-  prepare what its EU holds ready and that none is woken. check.py (arrows_judged) pairs them by enemy and record
+- **Written: the statement and the check.** The owner logs, at each arrow it shoots, what its EU's link holds just
+  before the shoot drops it, the fruit its prepare woke, and bit 33 ("en: shot: arrow: X (run here) shoots K/I with N
+  (EU+0x4600 bit 33 b)"); the copy at each replayed shoot what its own link holds (at the inner prepare the link is
+  still empty, the ready fruit in its handle EU+0x15d8: the first version read it there). check.py (arrows_judged) pairs them by enemy and record
   within 2 s and FAILs an owner arrow with an attachment whose copy's was none or another: it fails today by design.
 - **Not done: the copy's wake.** R46 5 prefers running main+0x1b75888 whole on the copy with the owner's record index
   written into its block's +0x14 under a mod flag (main+0x1bf8df4, already hooked in coop_life.c, then prepares that
@@ -3894,7 +3897,13 @@ records].
   back). The owner's own share is taken over its frames within 40 m of the other game's Link, a FAIL over 10 %; the
   copy's is a FAIL over its owner's by 5 %. The first version keyed on the median of all steps and left out a thinned
   owner (median 0). The Boss Bokoblin play: owners up to 76 % (the first six judged: 2 to 76 %), copies alike. Judged again, 35 of the 51 kept survey
-  records fail it (228 enemy findings): a fault the checker had not measured, which this fix and the next survey test.
+  records fail it: 228 owner findings (thinned near the other game's Link: what the owner drive above addresses), 27
+  copies beside a thinned owner, and 62 copies beside a steady owner (10 % or less). Those 62 are the copy's own: its
+  game's thinning of the copy (the new frame rule raises a driven copy to one update a frame) and the catch-up's rate
+  cuts and clock writes (slots_apply), which this commit does not change: open, for the next survey's numbers.
+- Also fixed with it (a review): the owner's clip line's new format was not read by clip_idle; a doubled update (more
+  runs than calc entries, over 60 by 6) is a FAIL; an owner is driven through gate C only for its LOD's thinning mask
+  (LOD+0xb8 bit 0x40), not for any other pause of its own game.
 
 ## Open risks
 

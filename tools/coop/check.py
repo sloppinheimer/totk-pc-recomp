@@ -921,7 +921,7 @@ def running_in_place(ser, S, owner, takeovers, stood, names, fail, crate=CLIP_RA
 
 
 CLIP_LINE = re.compile(r'coop: en: clip: ([0-9a-f]{16}) [0-9a-f]+( \(run here\))?: AS_update runs (\d+) \((?:\d+ of them ours\), '
-                       r'.*?\(of (\d+) calc entries|of (\d+) calc entries\))')
+                       r'.*?\(of (\d+) calc entries|of (\d+) calc entries[,)])')
 CLOCK_LINE = re.compile(r'coop: clock: \S+ t ([\d.]+) ')
 PAUSED = re.compile(r'coop: this Link is paused ')
 RUNS = re.compile(r'coop: this Link runs ')
@@ -937,7 +937,7 @@ def clip_idle(args, S, stood, names, fail):
     that game's world stood (its audit's menu seconds, or between its "this Link is paused" and "runs" lines), or with
     the enemy beyond CLIP_IDLE_NEAR of every Link listed in that game's second's line. Stamped by the game's "coop:
     clock:" lines (the PC clock the records use). Returns the count."""
-    found = []
+    found, doubled = [], []
     for g, d in enumerate(args):
         snaps = {int(s['t']): s for s in S[g]}
         t = None
@@ -956,8 +956,12 @@ def clip_idle(args, S, stood, names, fail):
                 paused.append((p0 - 1, t + 1)); p0 = None
                 continue
             m = CLIP_LINE.search(l)
-            if m and t is not None and int(m.group(3)) == 0:
-                rows.append((t, m.group(1), bool(m.group(2)), int(m.group(4) or m.group(5) or 0)))
+            if m and t is not None:
+                runs, calls = int(m.group(3)), int(m.group(4) or m.group(5) or 0)
+                if runs == 0:
+                    rows.append((t, m.group(1), bool(m.group(2)), calls))
+                elif runs > max(calls, 60) + 6:   # (an update made twice in a frame: ours on top of the game's, R47)
+                    doubled.append((t, g, m.group(1), bool(m.group(2)), runs, calls))
         if p0 is not None:
             paused.append((p0 - 1, float('inf')))
         for t, k, own, calls in rows:
@@ -984,6 +988,10 @@ def clip_idle(args, S, stood, names, fail):
         print('  none')
     if n:
         fail.append(f'{n} seconds with no animation update of an enemy near a Link that its game runs or copies')
+    for t, g, k, own, runs, calls in doubled[:10]:
+        print(f'  twice: {names.get("p" + k, "?")} {k} in {"AB"[g]} ({"run here" if own else "a copy"}) at {t:.1f}: {runs} updates in {calls} calc entries')
+    if doubled:
+        fail.append(f'{len(doubled)} seconds of an enemy updated more often than its calc was entered (an update made twice in a frame)')
     return n
 
 
@@ -1146,8 +1154,8 @@ def gear_judged(args, names, fail):
     return n
 
 
-ARROW_OWN = re.compile(r"coop: en: shot: arrow: (\S+) ([0-9a-f]{16}) \(run here\) prepares ([0-9a-f]{8})/(-?\d+) with (\S+) ready \(EU\+0x4600 bit 33 (-?\d)\)")
-ARROW_COPY = re.compile(r"coop: en: shot: arrow: the copy (\S+) ([0-9a-f]{16}) prepares ([0-9a-f]{8})/(-?\d+): woken (\S+) \((\S+) ready here\)")
+ARROW_OWN = re.compile(r"coop: en: shot: arrow: (\S+) ([0-9a-f]{16}) \(run here\) shoots ([0-9a-f]{8})/(-?\d+) with (\S+) \(EU\+0x4600 bit 33 (-?\d)\)")
+ARROW_COPY = re.compile(r"coop: en: shot: arrow: the copy (\S+) ([0-9a-f]{16}) shoots ([0-9a-f]{8})/(-?\d+) with (\S+)$")
 
 
 def arrows_judged(args, names, fail):

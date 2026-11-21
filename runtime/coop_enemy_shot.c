@@ -257,8 +257,8 @@ void en_foreign_scan(const char *what, const uint8_t *p, int n, int skip) {
 // OneShotInvalidateArrowAttachment) drops it instead. The fruit fuses itself to the arrow in its own attachment update.
 // No random roll. A copy's shot replay calls the bare prepare main+0x1bf9af8, so its arrow is never given its fruit.
 // Stated here so far (the record and check.py; the copy's wake is NOT done, see PLAN.md): the owner logs, at each
-// prepare it makes, the fruit its EU holds ready and bit 33 (the fruit main+0x1b75888 then wakes), and the copy, at each
-// prepare it replays, what its own EU holds ready and that none is woken. check.py pairs them.
+// arrow it shoots, the fruit its EU's link holds then (the one its prepare woke) and bit 33, and the copy, at each shoot
+// it replays, what its own link holds. check.py pairs them.
 static const char *eu_ready(uint64_t actor, char *nm, int n, int *b33) {
     uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x15c0 + 8) : 0, a = 0, w = 0;
     uint32_t id = ~0u, rid = 0;
@@ -267,18 +267,16 @@ static const char *eu_ready(uint64_t actor, char *nm, int n, int *b33) {
     if (!a) return "-";
     return coop_actor_name(a, nm, n);
 }
-static void arrow_say(uint64_t actor, EnCell *m, uint32_t key, int32_t idx, int copy) {
-    char nm[48];
-    int b33 = -1;
-    const char *att = eu_ready(actor, nm, sizeof nm, &b33);
+// (said at the shoot, with what the link held just before it: after the EU's prepare the fruit it woke is in EU+0x15c0
+// until the shoot drops it, R46 1.3; at the inner prepare the link is still empty, the ready one in its handle)
+static void arrow_say(EnCell *m, uint32_t key, int32_t idx, int copy, const char *att, int b33) {
     int16_t ei = atomic_load(&m->en);
-    if (ei < 0 || !strcmp(att, "-")) { if (!copy) return; }
     static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) >= 400) return;
+    if (ei < 0 || atomic_fetch_add(&said, 1) >= 400) return;
     if (!copy)
-        rt_log("coop: en: shot: arrow: %s %016llx (run here) prepares %08x/%d with %s ready (EU+0x4600 bit 33 %d)", ei >= 0 ? en_tab[ei].name : "?", ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, key, (int)idx, att, b33);
+        rt_log("coop: en: shot: arrow: %s %016llx (run here) shoots %08x/%d with %s (EU+0x4600 bit 33 %d)", en_tab[ei].name, (unsigned long long)en_tab[ei].id.a, key, (int)idx, att, b33);
     else
-        rt_log("coop: en: shot: arrow: the copy %s %016llx prepares %08x/%d: woken none (%s ready here)", ei >= 0 ? en_tab[ei].name : "?", ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, key, (int)idx, att);
+        rt_log("coop: en: shot: arrow: the copy %s %016llx shoots %08x/%d with %s", en_tab[ei].name, (unsigned long long)en_tab[ei].id.a, key, (int)idx, att);
 }
 int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     static __thread int deep;
@@ -299,6 +297,9 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
         if (off != FN_SHOOT) { memcpy(&fp, h->q + 8, 8); for (int k = 0; fp && k < BONE_SZ - 1 && coop_rd(fp + (uint64_t)k, &h->bone[k], 1) && h->bone[k]; k++) {} }
         h->bone[BONE_SZ - 1] = 0;
     }
+    char att[48] = "-";
+    int b33 = -1;
+    if (off == FN_SHOOT && !via) { char nm[48]; snprintf(att, sizeof att, "%s", eu_ready(actor, nm, sizeof nm, &b33)); }   // (before the shoot drops it)
     deep = 1, c->pc = MOD_MAIN_BASE + off;
     rt_dispatch(c);
     deep = 0;
@@ -316,7 +317,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     if (!h) return 1;
     if (!(off == FN_SHOOT || (c->x[0] & 1)) || !rec_where(s, r, &h->key, &h->idx)) { atomic_store(&h->state, 0); return 1; }   // (a prepare the game refused is not stated)
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = via, h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns();
-    if (h->kind == 1 && !via) arrow_say(actor, m, h->key, h->idx, 0);   // (the fruit main+0x1b75888 wakes after this prepare)
+    if (h->kind == 2 && !via) arrow_say(m, h->key, h->idx, 0, att, b33);
     memcpy(h->va, va, 12), memcpy(h->vb, vb, 12);
     h->cell = -1;
     atomic_fetch_add(&n_cap, 1);
@@ -532,6 +533,9 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 memcpy(va, h->va, 12), memcpy(vb, h->vb, 12);
                 uint64_t x[31], sp = c->sp, pc = c->pc;
                 memcpy(x, c->x, sizeof x);
+                char att[48] = "-";
+                int b33 = -1;
+                if (h->kind == 2 && !h->via) { char nm[48]; snprintf(att, sizeof att, "%s", eu_ready(actor, nm, sizeof nm, &b33)); }   // (what the copy's link holds as it shoots)
                 if (h->kind == 1) ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, here);
                 else ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
                 if (h->kind == 1 && !(ret & 1) && h->tries < 150) {
@@ -544,7 +548,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     continue;
                 }
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-                if (h->kind == 1 && !h->via) arrow_say(actor, m, h->key, h->idx, 1);
+                if (h->kind == 2 && !h->via) arrow_say(m, h->key, h->idx, 1, att, b33);
                 if (h->kind == 2) watch_add(r, h->key, 1);
                 atomic_fetch_add(&n_done, 1);
             } else atomic_fetch_add(&n_miss, 1);

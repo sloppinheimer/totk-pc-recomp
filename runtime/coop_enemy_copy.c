@@ -476,7 +476,8 @@ static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
     c->v[0] = v0;
     float sx;
     memcpy(&sx, &bits, 4);
-    if (!coop_rd(q + 0x20, s->gq, 4) || !coop_rd(q + 0x30, &s->g30, 4) || !isfinite(sx) || !isfinite(s->g30)) return;
+    for (int k = 0; k < 4; k++) if (!coop_rd(q + 0x20 + 4 * (uint64_t)k, &s->gq[k], 1)) return;   // (the gear type, gear, requested type and gear: one byte at each of +0x20, +0x24, +0x28, +0x2c)
+    if (!coop_rd(q + 0x30, &s->g30, 4) || !isfinite(sx) || !isfinite(s->g30)) return;
     s->rgear = (uint8_t)(rg < 0xff ? rg : 0xff), s->stx = sx > 1.f ? 1.f : sx < -1.f ? -1.f : sx, s->gon = 1;
 }
 // (the copy, before its calc: every frame)
@@ -497,7 +498,8 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     coop_guest_call(c, set_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);
     c->v[0] = v0;
     memcpy((void *)(uintptr_t)(q + 0xe4), &m->show_stx, 4);
-    memcpy((void *)(uintptr_t)(q + 0x20), m->show_gq, 4), memcpy((void *)(uintptr_t)(q + 0x30), &m->show_g30, 4);
+    for (int k = 0; k < 4; k++) memcpy((void *)(uintptr_t)(q + 0x20 + 4 * (uint64_t)k), &m->show_gq[k], 1);
+    memcpy((void *)(uintptr_t)(q + 0x30), &m->show_g30, 4);
 }
 static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
     uint8_t want = m->show_mv;
@@ -1601,6 +1603,11 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
     // others, only a gap of CLIP_MASK_GAP_NS without one does)
     if (maskc && (!m->clip_c_since || cns - m->clip_c_last > CLIP_MASK_GAP_NS)) m->clip_c_since = cns;
     if (maskc) m->clip_c_last = cns;
+    if (own && maskc) {   // (an owner: only the thinning mask R47 read, 0x40 kept at LOD+0xb8; another pause of its own game is its own)
+        uint64_t lod = coop_rd_ptr(en_comps(actor) + 0xb0);
+        uint32_t b8 = 0;
+        if (!lod || !coop_rd(lod + 0xb8, &b8, 4) || !(b8 & 0x40)) maskc = 0;
+    }
     int gate = red || (maskc && cns - m->clip_c_since >= CLIP_MASK_NS), was_full = !m->clip_gate_prev;
     m->clip_gate_prev = (uint8_t)gate;
     if (!gate) return;   // (the full body, or a short mask: the game's)
@@ -2529,7 +2536,7 @@ void en_copy_phase0(Cpu *c) {
                 if (have && m->own_have)
                     rt_log("coop: en: clip: %016llx %llx (run here): AS_update runs %llu (of %u calc entries, %u of the runs ours, %u entries in the reduced body, %u driven through the 0xc4 pause mask) in the last second; G+0x124 %08x, actor+0x3fc %08x, AC+0x98 %.3f, AC+0x9c %02x, global +0x48 %02x; body type %d, level speed %.2f m/s; brain verb %u, BSA+0x24 %08x, its scheduler's record of verb %u, status %u",
                            (unsigned long long)e->id.a, (unsigned long long)a, (unsigned long long)(d8 - m->own_d8), calls, ours, red, maskc, g124, a3fc, ac98, ac9c, gfl, body ? body_type(body) : -1, v, verb, f24, rv, rs);
-                m->own_d8 = d8, m->own_have = (uint8_t)have;
+                m->own_d8 = d8, m->own_have = (uint8_t)have, m->clip_mark = d8;   // (and the copy line's mark, should it become a copy)
             }
             if (e->life == EN_LIVE) { uint32_t rf = atomic_load(&m->run_frame); n_think++; if (rf && (!newest_run || (int32_t)(rf - newest_run) > 0)) newest_run = rf; }
             // (ten samples a second; every frame while it moves faster than 4 m/s, so the report can place a fast enemy)
@@ -2785,7 +2792,7 @@ void en_copy_phase0(Cpu *c) {
                 gear_of(c, e->actor, e->name, &gs);
                 if (gs.gon)
                     rt_log("coop: en: gear: %016llx (copy): RequestGear %u (its owner's %u), StickX %.3f (its owner's %.3f), gear %u/%u (its owner's %u/%u)",
-                           (unsigned long long)e->id.a, gs.rgear, m->show_rgear, gs.stx, m->show_stx, gs.gq[0], gs.gq[1], m->show_gq[0], m->show_gq[1]);
+                           (unsigned long long)e->id.a, gs.rgear, m->show_rgear, gs.stx, m->show_stx, gs.gq[0], gs.gq[1], m->show_gq[0], m->show_gq[1]);   // (type/gear)
             }
             if (coop_debug()) {   // (record, research R32 5.4: which gate held a copy's AS_update this second)
                 uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;
