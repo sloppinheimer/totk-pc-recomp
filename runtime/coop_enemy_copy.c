@@ -615,6 +615,18 @@ static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
         else { memcpy(out[i], raw, 12); for (int a = 0; a < 3; a++) out[i][a] -= rp[a]; }
         mask |= (uint8_t)(1u << i);
     }
+    {   // (every 2 s, the owner's side of the copy's "unit" line: its bone modifier's request count and its offset)
+        static uint32_t last;
+        uint32_t fr = coop_sess_frame_no();
+        if (fr - last >= 120 && (mask & 1)) {
+            last = fr;
+            uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+            uint32_t n = 0;
+            if (M) coop_rd(M + 0x58, &n, 4);
+            static int said;
+            if (said++ < 40) rt_log("coop: en: unit: %s %llx (run here): bone modifier %llx requests %u; its CurrentSandOffset %.2f", name, (unsigned long long)actor, (unsigned long long)M, n, out[0][0]);
+        }
+    }
     return mask;
 }
 // (the copy, its pre-calc) its owner's values into its blackboard; and the controller of the unit let run
@@ -638,6 +650,25 @@ static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     uint8_t want = m->show_bbn;
     uint64_t bb = want ? mem_bb(actor) : 0;
     float rp[3];
+    {   // (every 2 s: what got through and what it did: the runner's and nodes' calls, the bone modifier's request count
+        // [M+0x58], M = [[[[comps+0x50]+0x20]+0x158]+0x148], and the blackboard's CurrentSandOffset here against its owner's)
+        static __thread uint32_t last;
+        uint32_t fr = coop_sess_frame_no();
+        if (fr - last >= 120) {
+            last = fr;
+            uint64_t M = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x50) + 0x20) + 0x158) + 0x148);
+            uint32_t n = 0;
+            if (M) coop_rd(M + 0x58, &n, 4);
+            float cur = -999;
+            int ix = bb ? bb_idx(bb, 0x120, k->keys[0].hash) : -1;
+            uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + 0x120 + 8) : 0;
+            if (vals) coop_rd(vals + 4ull * (uint64_t)ix, &cur, 4);
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 40)
+                rt_log("coop: en: unit: the copy %s %llx: runner %u and node %u calls let through in 2 s; bone modifier %llx requests %u; its CurrentSandOffset %.2f, its owner's %.2f (stated %02x)", name,
+                       (unsigned long long)actor, atomic_exchange(&m->unit_runs, 0), atomic_exchange(&m->unit_ticks, 0), (unsigned long long)M, n, cur, (want & 1) ? m->show_bbv[0][0] : -999.0f, want);
+        }
+    }
     if (!bb || !coop_rd(actor + COOP_ACTOR_POS, rp, 12)) return;
     for (int i = 0; i < k->nkeys; i++) {
         if (!(want >> i & 1)) continue;
@@ -1247,7 +1278,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         if (actor != tl_off_actor) return 0;
         EnCell *m = en_cell_of(actor);
         if (!m || !is_off(atomic_load(&m->state)) || !m->sw_on) return 0;
-        if (ctrl && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == ctrl) return 0;   // (a node of its kind's applying unit)
+        if (ctrl && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == ctrl) { atomic_fetch_add_explicit(&m->unit_ticks, 1, memory_order_relaxed); return 0; }   // (a node of its kind's applying unit)
         if (atomic_fetch_add(&m->leaks, 1) < 3)
             rt_log("coop: en: leak: a node of %llx ticked with the switch on (from main+%#llx)", (unsigned long long)actor, (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
         return 1;
@@ -1346,7 +1377,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     }
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m) return 0;
-    if (off == 0x50b404 && c->x[0] && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == c->x[0]) return 0;   // (its kind's applying unit: "Values its owner's AI sets")
+    if (off == 0x50b404 && c->x[0] && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == c->x[0]) { atomic_fetch_add_explicit(&m->unit_runs, 1, memory_order_relaxed); return 0; }   // (its kind's applying unit: "Values its owner's AI sets")
     atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
     if (!is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) || noswitch() || !atomic_load_explicit(&m->warm, memory_order_relaxed)) {
         atomic_fetch_add_explicit(&m->passed, 1, memory_order_relaxed);
