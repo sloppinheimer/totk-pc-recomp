@@ -216,10 +216,11 @@ static uint64_t anim_ctx(uint64_t s, int *cur) {
 // half a unit tells the rest, as a node paired wrongly is off in every frame.] Compared, not written: the controllers'
 // weights (ctx+0x6c, a controller present in both games) and slot 0's own fade (S+0x180, stepped by S+0x188 x dt in the
 // cheap step main+0x348680 while S+0x18c is under 1 [read]), whose setting is not read; the motion line gives how far
-// the copy's are off. TOTK_COOP_EN_NODES=0 measures without writing or steering (the control).
+// the copy's are off. Measured only, writing and steering nothing, unless TOTK_COOP_EN_NODES=1, until a run shows the
+// nodes pair (PLAN.md, "the drawn clip nodes").
 static int nodes_on(void) {
     static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_NODES"); v = !(e && *e == '0'); }
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_NODES"); v = e && *e == '1'; }   // (off, measuring only, until a run shows the nodes pair)
     return v;
 }
 // (the active node list [G+0xf8], as nodes_shift reads it) its count and array, 0 none

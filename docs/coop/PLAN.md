@@ -4453,11 +4453,12 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     less the clock stated with it, wrapped when it loops), and the clock is kept within its band by a write of its own.
     A slot whose nodes do not pair keeps the clock's rule and nodes_follow. nodes_shift wraps a looping node instead of
     dropping its shift (R53 1). Compared, not written: the weights (a controller present in both) and slot 0's fade.
-    TOTK_COOP_EN_NODES=0 measures without writing or steering. The motion line gives nodes put on and back, paired,
+    Off by default, measuring without writing or steering, until a run shows the nodes pair; TOTK_COOP_EN_NODES=1 turns
+    it on. The motion line gives nodes put on and back, paired,
     paired within half a unit, unpaired, the largest node error, and the weights' and fade's largest differences. Both
     games need the build: the state's layout changed.
   - **Pass condition for its run** (written before it; the survey's Bokoblin and Bokoblin_Boss places, one pair alone,
-    TOTK_COOP_EN_TEST_POSE=1; first the control, TOTK_COOP_EN_NODES=0, then the change):
+    TOTK_COOP_EN_TEST_POSE=1; first the control, the default, then the change with TOTK_COOP_EN_NODES=1):
     - The control says which it is: in the copies' off seconds, paired nodes off by more than half a unit on most
       frames (node times), or the fade off by more than 0.1 (the fade), or the weights off by more than 0.1 (the
       weights). If none is, the cause is elsewhere (the looks' residual, a bone written from outside the AS) and the
