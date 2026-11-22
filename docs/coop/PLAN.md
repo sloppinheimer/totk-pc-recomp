@@ -2336,6 +2336,52 @@ PASS, and `west` still PASS. No FATAL in any. The rest of the Bokoblin line (Mid
 Guard_Junior_Cliff, Senior, Armor_Senior) runs its own actions by default with its replays out; the forms no
 placement reaches stay off until a copy is judged. Next family: the Moblins (follow-up 1 above first).
 
+#### 6.3 The Chuchus (2026-11-22, net-sim; from the take-over pops)
+
+Why now: a Chuchu taken over mid-attack starts its attack again from the crouch, in the air, and dropped 2.95 m in its
+first own calc (R73 addendum 4; "The take-over pops"). A copy outside the action layer never runs its owner's module,
+so the module restarts at the take-over. A copy inside it runs the module with its owner, so it is already in its
+owner's child and goes on.
+
+1. **What their graphs have beyond the Bokoblin line** [read: R19's census tables, nodes_all_families.tsv and
+   map_part*.tsv, joined with the node table and runtime/coop_enemy_act_deny.inc, 2026-11-22].
+   - The family's four audited names are `Enemy_Chuchu_Electric_Junior` (F12), `_Fire_Junior` (F13), `_Ice_Junior`
+     (F14) and `Enemy_Chuchu_Junior` (F22). They use 67 node classes; 13 are not the Bokoblin line's.
+   - Denied already (four): ExecuteSpringOutEnemyDelete and OneShotGenericDeleteThisActor (actor delete),
+     OneShotChemicalSwitchGenerator (its element generators, stated by the chg sync), and
+     OneShotGameBalanceStartNewAttackInterval (GBClient).
+   - Allowed, as B.41 keeps (nine), all on the copy's own body, clips, arming or effects:
+     - ExecuteChuchuTackle (C1 and C2: its HighJump and JumpAttack plays and the body's flight);
+     - ExecuteIceChuchuLandAttack (N5 and C9: an armed frost attack and its effect by key);
+     - ExecuteSensorHitSetupAttack (N5);
+     - ExecutePrepopup (N4: the body pulled by its velocity);
+     - ExecuteModelChangeDynamicDisplayScale (model scale);
+     - OneShotModelSetVisible (C13);
+     - ExecuteLODHoldDisableCounter, ExecutePhysicsDisableCalcImpactIntensityAutoReset and
+       OneShotConditionSetNoTrigSightDown (LOCAL).
+   - So no new deny row. The interrupt and death modules are the Bokoblin line's shared ones (interruptdie,
+     interruptfrozen).
+2. **The layer on for them under a setting, no code.**
+   - `TOTK_COOP_EN_ACT_FAMILY` lists act_default's eight names and `Enemy_Chuchu`. When set it replaces the default
+     list (coop_enemy_act.c family_listed).
+   - `TOTK_COOP_EN_ACT_VERBS=all`: unset, a name outside act_default is told only 131, 145 and 108.
+   - The Chuchus keep their replays (en_act_replaces is act_default's only); their node-armed queue is left out while
+     their copy runs an action, as for any family.
+3. **Places:** the survey's Chuchu (two Ice Juniors, a Golem_Dark and a Keese swarm near), Zombie_Boss (the cave's
+   Chuchus, an Electric among them) and Keese (a Fire Chuchu near) places.
+4. **Pass condition**, the three places on a GPU slot with tonight's settings (`TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`,
+   `_MODELROOT`, `_EASE`, `TOTK_COOP_EN_TAKE_RESUME`, `TOTK_COOP_EN_HO_EASE`, `TOTK_COOP_EN_TEST_POSE`) and
+   `TOTK_COOP_EN_TAKE_PLACE=1`, judged against the same places without the layer (the survey builder's gate runs):
+   - a Chuchu's first action told and run on its copy ("the first action of a Enemy_Chuchu... is told to its copies");
+   - refusals: no engine call refused under a Chuchu copy's action that nothing carries;
+   - plays: each copy's command the owner's in 95 % or more of frames, and no plays answered that the copy did not
+     make;
+   - arming: 95 % or more with the owner, 5 % or less without;
+   - effects by key: each owner's matched in the copy's game;
+   - drawn pose: no worse than the place's run without the layer;
+   - the take-over: a Chuchu taken over mid-attack continues its owner's child (first_frames.py: no first-frame step
+     over 0.3 m beyond its motion), counted, with none taken mid-attack said so.
+
 ### Survey (2026-11-19): every overworld family as the sync is today
 
 Converting the families one by one, blind, is too slow for some 30 of them. The tester agreed to survey them first:
