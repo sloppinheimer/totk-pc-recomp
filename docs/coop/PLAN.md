@@ -5583,6 +5583,18 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       hand's link to its swarm and its controller unit's mode 2 [guess that both are needed].
     - Open: what arms the hand's Eat (no node in its graphs: its AS or native [guess]); whether the catch is the shape
       cast of phase 15 or the hit; the no-rider timeout; whether damage ends a hold.
+  - **The lead's choice, 2026-11-22: RiderRef on the stand-in**, the owner's game holding its stand-in, the held
+    player's struggle stated; behind the pack switch, the pack of the tester's play left as it is. The switch is
+    make_puppet_pack.py's own --keep RiderRef, off unless given. Its test pack is built apart, build/romfs-patches-rider
+    (a copy of this worktree's romfs-patches, then make_puppet_pack.py --keep RiderRef --out it), told to the games by
+    TOTK_ROMFS_PATCHES: it differs from the default only in Pack/Actor/PlayerPuppet.pack.zs.
+    - **The switch alone, pass condition** (written before its runs; no Gloom; each one pair, each game at 58 fps or
+      more, against the same run with the default pack): (1) the survey's Bokoblin camp, and (2) the survey's Lynel
+      place with TOTK_COOP_TEST_RIDE=40,Enemy_Lynel,2 (player 2's Link claims seat 0 of the Lynel; coop_mount.c: the
+      other game's stand-in then rides its copy of the Lynel). Pass: no FATAL; sync_audit's kinds and check.py's
+      counted findings the same as the default pack's run, or each new one shown to be the runs' spread; in (2) the
+      seat claim's line and the mount sync's lines alike in both runs. The horse is not run: horses are off for play
+      (play_two.ps1), and mount_horse_3rd.txt needs TOTK_COOP_TEST_MOUNT_PUT, which is gone.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
