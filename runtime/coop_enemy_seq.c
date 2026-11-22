@@ -190,24 +190,31 @@ static int owner_at(int cell, uint32_t file, uint16_t node) {
     return -2;   // (its owner does not run this node)
 }
 
-// Flags this file put on a node, put back at its next update (any role): by node pointer.
+// The nodes a copy holds: the flags put on each at its update, put back at its next (any role), and since when it is
+// held. A place is taken only while its node is held and given up as soon as it is not, so the table holds the nodes
+// held at once, not every node ever held; saved flags older than 2 frames are dropped unput (its node may be gone and
+// its memory another's). Found by a scan of all places, so a place given up breaks no search.
 #define HELD_N 64
-static struct { _Atomic uint64_t node; uint32_t saved, frame_in, n_in; int64_t since; } held[HELD_N];   // (a node's slot: by its pointer)
-static int held_slot(uint64_t node, int make) {
-    unsigned h = (unsigned)(node >> 3) & (HELD_N - 1);
-    for (int j = 0; j < HELD_N; j++) {
-        unsigned k = (h + (unsigned)j) & (HELD_N - 1);
-        uint64_t v = atomic_load_explicit(&held[k].node, memory_order_relaxed);
-        if (v == node) return (int)k;
-        if (!v) {
-            if (!make) return -1;
-            uint64_t z = 0;
-            if (atomic_compare_exchange_strong(&held[k].node, &z, node)) { held[k].saved = 0, held[k].since = 0, held[k].n_in = 0; return (int)k; }
-            if (atomic_load(&held[k].node) == node) return (int)k;
+static struct { _Atomic uint64_t node; uint32_t saved, frame; int64_t since; uint32_t frame_in, n_in; } held[HELD_N];
+static int held_find(uint64_t node) {
+    for (int k = 0; k < HELD_N; k++) if (atomic_load_explicit(&held[k].node, memory_order_relaxed) == node) return k;
+    return -1;
+}
+static int held_take(uint64_t node) {
+    int k = held_find(node);
+    if (k >= 0) return k;
+    uint32_t f = coop_sess_frame_no();
+    for (k = 0; k < HELD_N; k++) {
+        // (a free place, or one whose node has had no update for 120 frames: its copy gone mid-hold, say)
+        uint64_t z = atomic_load_explicit(&held[k].node, memory_order_relaxed);
+        if ((z == 0 || f - held[k].frame_in > 120) && atomic_compare_exchange_strong(&held[k].node, &z, node)) {
+            held[k].saved = 0, held[k].frame = 0, held[k].since = 0, held[k].frame_in = 0, held[k].n_in = 0;
+            return k;
         }
     }
     return -1;
 }
+static void held_give_up(int k) { if (k >= 0) held[k].saved = 0, held[k].since = 0, atomic_store_explicit(&held[k].node, 0, memory_order_relaxed); }
 // The running child's result, read as the node's update reads it (R74; the lifted main+0xa82ffc's first lines).
 static int child_result(uint64_t node, int slot) {
     uint64_t inst = coop_rd_ptr(node + 8), g = inst ? coop_rd_ptr(inst + 0x10) : 0;
@@ -233,22 +240,20 @@ int en_seq_hook(Cpu *c) {
     if (!seq_on()) return 0;
     uint64_t node = c->x[0];
     if (node < 0x10000 || coop_rd_ptr(node) != MOD_MAIN_BASE + SEQ_VT) return 0;
-    uint32_t fl = 0;
+    uint32_t fl = 0, f = coop_sess_frame_no();
     if (!coop_rd(node + 0x18, &fl, 4)) return 0;
-    {   // (flags put on at its last update: back as they were, whoever runs it now)
-        int h = held_slot(node, 0);
-        if (h >= 0 && held[h].saved) {
-            uint32_t s = held[h].saved;
-            fl = (fl & ~(FL_NOADV | FL_AGAIN)) | (s & (FL_NOADV | FL_AGAIN));
+    int h = held_find(node);
+    if (h >= 0 && held[h].saved) {   // (flags put on at its last update: back as they were, whoever runs it now)
+        if (f - held[h].frame <= 2) {
+            fl = (fl & ~(FL_NOADV | FL_AGAIN)) | (held[h].saved & (FL_NOADV | FL_AGAIN));
             memcpy((void *)(uintptr_t)(node + 0x18), &fl, 4);
-            held[h].saved = 0;
         }
+        held[h].saved = 0;
     }
     uint64_t inst = coop_rd_ptr(node + 8), ip = inst ? coop_rd_ptr(inst + 8) : 0, actor = ip ? coop_rd_ptr(ip + 0x1f8) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    if (!m) return 0;
-    int st = atomic_load_explicit(&m->state, memory_order_relaxed), cell = (int)(m - en_map) & 4095;
-    if ((st != EM_OWNED && st != EM_COPY) || !listed(cell, actor)) return 0;
+    int st = m ? atomic_load_explicit(&m->state, memory_order_relaxed) : 0, cell = m ? (int)(m - en_map) & 4095 : 0;
+    if (!m || (st != EM_OWNED && st != EM_COPY) || !listed(cell, actor)) { held_give_up(h); return 0; }
     uint8_t slot = 0xff;
     uint16_t idx = 0;
     coop_rd(node + 0x1e, &slot, 1), coop_rd(node + 0x1c, &idx, 2);
@@ -261,39 +266,34 @@ int en_seq_hook(Cpu *c) {
         }
     }
     uint32_t file = file_of(node, NULL, 0);
-    if (!file) return 0;
-    if (st == EM_OWNED) { own_note(cell, file, idx, slot); return 0; }
-    if (slot == 0xff) return 0;   // (not entered: its Enter starts it at its first child, as the owner's)
-    int j = owner_at(cell, file, idx);
-    if (j == -2) return 0;
-    int h = held_slot(node, 1);
-    uint32_t f = coop_sess_frame_no();
-    if (h >= 0) {   // (the loop guard: a node updated many times in one frame is left to the game)
-        if (held[h].frame_in != f) held[h].frame_in = f, held[h].n_in = 0;
-        if (++held[h].n_in > 8) {
-            static _Atomic int said;
-            if (atomic_fetch_add(&n_loop, 1) < 1 || atomic_fetch_add(&said, 1) < 4) rt_log("coop: en: seq: the copy %llx's node %u updated over 8 times in one frame: left to the game", (unsigned long long)actor, idx);
-            return 0;
-        }
-    }
+    if (!file) { held_give_up(h); return 0; }
+    if (st == EM_OWNED) { held_give_up(h); own_note(cell, file, idx, slot); return 0; }
+    int j = slot == 0xff ? -2 : owner_at(cell, file, idx);   // (not entered: its Enter starts it at its first child, as the owner's)
+    if (j == -2) { held_give_up(h); return 0; }
     if (j > slot) {   // its owner is further on: one child on, as the node's own update moves
+        held_give_up(h);
         coop_guest_call(c, MOD_MAIN_BASE + FN_SET_CHILD, node, (uint64_t)slot + 1, 0, 0);
         uint32_t k = atomic_fetch_add(&n_adv, 1);
         if (k < 30 || k % 200 == 0) rt_log("coop: en: seq: the copy %llx's node %u: child %d -> %d, its owner's at %d (%u so far)", (unsigned long long)actor, idx, slot, slot + 1, j, k + 1);
-        if (h >= 0) held[h].since = 0;
         return 0;
     }
     int res = child_result(node, slot);
-    if (res != 2 && res != 3) { if (h >= 0) held[h].since = 0; return 0; }   // (its child still runs: nothing to hold)
-    int64_t now = (int64_t)coop_sess_frame_ns();
-    if (h < 0) return 0;
-    if (!held[h].since) held[h].since = now;
-    if (now - held[h].since > SEQ_HOLD_MAX_NS) {
-        uint32_t k = atomic_fetch_add(&n_letgo, 1);
-        if (k < 20) rt_log("coop: en: seq: the copy %llx's node %u held at child %d for 2 s, its owner's at %d: let go", (unsigned long long)actor, idx, slot, j);
+    if (res != 2 && res != 3) { held_give_up(h); return 0; }   // (its child still runs: nothing to hold)
+    if (h < 0 && (h = held_take(node)) < 0) return 0;   // (no free place: the game's own, this once)
+    if (held[h].frame_in != f) held[h].frame_in = f, held[h].n_in = 0;
+    if (++held[h].n_in > 8) {   // (the loop guard: a node updated many times in one frame is left to the game)
+        if (atomic_fetch_add(&n_loop, 1) < 4) rt_log("coop: en: seq: the copy %llx's node %u updated over 8 times in one frame: left to the game", (unsigned long long)actor, idx);
+        held_give_up(h);
         return 0;
     }
-    held[h].saved = (fl & (FL_NOADV | FL_AGAIN)) | 0x80000000u;   // (the top bit: saved, so a zero is told apart)
+    int64_t now = (int64_t)coop_sess_frame_ns();
+    if (!held[h].since) held[h].since = now;
+    if (now - held[h].since > SEQ_HOLD_MAX_NS) {
+        if (atomic_fetch_add(&n_letgo, 1) < 20) rt_log("coop: en: seq: the copy %llx's node %u held at child %d for 2 s, its owner's at %d: let go", (unsigned long long)actor, idx, slot, j);
+        held_give_up(h);
+        return 0;
+    }
+    held[h].saved = (fl & (FL_NOADV | FL_AGAIN)) | 0x80000000u, held[h].frame = f;   // (the top bit: saved, so a zero is told apart)
     uint32_t nf = (fl | FL_NOADV) & ~FL_AGAIN;
     memcpy((void *)(uintptr_t)(node + 0x18), &nf, 4);
     uint32_t k = atomic_fetch_add(&n_hold, 1);
