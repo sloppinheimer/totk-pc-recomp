@@ -5263,6 +5263,16 @@ weapon followed its own clips.
         - in each game, no copy of a deleted key made after the maker's delete line, or one made then deleted by
           the GONE;
         - none let go unanswered.
+      - **Result** (build/spawn-del, 2026-11-22 15:22, on main with the fix): **the spawn sync's part passes**; the
+        condition as written does not, for the enemy sync's re-make.
+        - No enemy was made from a SPAWN after its GONE: the 3 SPAWNs' first sends were left out and their resends
+          dropped when the GONE went (each game: 6 sent, 3 sent again, 3 answers, the GONEs', none let go).
+        - Every copy of a deleted key made after its delete came by the enemy sync's re-make ("made again for the
+          enemy sync"), not a SPAWN. With both Links beside it, the re-make made it again from its entry, the GONE
+          deleted that, and it was made again later. That is the re-make's own cover for a lost SPAWN (above);
+          in play an enemy made at run time goes away without dying only when unloaded, far from its maker.
+        - The hook deleted each enemy at once, not 0.1 s on: the tick's first stamp read the make as in the future
+          (fixed since; the run's figures stand, the GONE following the SPAWN even sooner).
 - **The Golem_Fort place's 38.6 / 43.2 fps** (survey-builder's gate batch 4, build/gate4 on 844a0989): not the place.
   - Its run went from 13:08 to 13:11 (its log's last write, 183 s). Its "coop: perf" lines read 361 to 411 frames each
     10 s (24 to 28 ms a frame) from the first one on, as slow standing as fighting. My Horablin run (build/horab) held
@@ -6690,8 +6700,22 @@ plays over the internet.
             - Stutter 0.78 and 0.84x. The Lynel's longest gap between two states while it moved: A 122 ms just after
               its first claim, otherwise at most 54 ms; B 166 ms once. From 25471 s its owner's clip stood (its clock
               held at 2.08) and sent a state a second, so A's lines read 1 s gaps there.
-            - Next: a line for each refused state (its enemy, the key it named, the keys held, its owner's last
-              answer's age), then one run to place them.
+            - Placed (build/kack-refuse, the line for each refused state, 59.8 fps): A refused none. B's 5 were all a
+              resting Bokoblin_Guard_Junior's last delta, 2 to 4 s old, read again under the newer keys that had
+              replaced it. The state shown was the newer key's, so nothing was lost; it was counted refused once
+              each. The owners' lines also showed answers naming kept keys four behind their owner's: an unkept key
+              came over a kept one on their shared latest-only slot before the copy read it (the lead's review).
+            - **Fixed so:** a delta older than the key read is not decoded nor counted refused, and an unkept key goes
+              on its own slot (ST_UNKEPT_SLOT), the copy reading both.
+            - **Result** (build/kack-refuse2, 2026-11-22 15:34, 59.9 fps both):
+              - states refused 0 and 0, of 3,190 and 2,817 deltas sent. **Pass.**
+              - bytes a state 280 and 284 against 272 (+3 to +4 %). **Pass.**
+              - the Lynel's longest gap between two states 50 ms in both games. **Pass.**
+              - eased frames 0 and 10.
+              - stutter 0.66x (A's Lynel) and **1.23x (B's), just over the 1.2**. Its state gaps were at most 50 ms,
+                so not them; not placed.
+              - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
+                the 0.6 s): A's copy entry came late. None of them was refused.
 
 ### The survey's forced moves: a Talus's thrown arm and a hanging Horriblin (2026-11-22, the parts-hang builder)
 

@@ -79,7 +79,7 @@ void coop_actor_created(uint64_t a) {   // coop_spawn.c, from the getActor hook 
 }
 static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from;
                 _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];   // the copies being made here (state 1, 2 made)
-static struct { uint32_t key; uint64_t actor; uint8_t dead; } spawned_mine[64];   // enemies this game made at run time and sent; dead: seen at life 0
+static struct { uint32_t key; uint64_t actor; uint8_t dead, test_gone; uint64_t made_ns; } spawned_mine[64];   // enemies this game made at run time and sent; dead: seen at life 0; made_ns, test_gone: TOTK_COOP_TEST_SPAWN_DELETE
 static void sp_send(const SpawnPacket *sp);   // (SPAWN and SPAWN_GONE kept until answered: below, "acknowledged")
 static void sp_resend(void);
 static void sp_acked(const SpawnPacket *a, int from);
@@ -332,7 +332,7 @@ static int spawn_send(uint64_t a, const char *nm) {
     }
     int f = -1;
     for (int k = 0; k < 64 && f < 0; k++) if (!spawned_mine[k].key) f = k;
-    if (f >= 0) spawned_mine[f].key = sp.key, spawned_mine[f].actor = a;   // (full: its going away is not told)
+    if (f >= 0) spawned_mine[f].key = sp.key, spawned_mine[f].actor = a, spawned_mine[f].made_ns = plat_now_ns(), spawned_mine[f].test_gone = 0;   // (full: its going away is not told)
     sp_send(&sp);   // (kept until answered: sp_out)
     rt_log("coop: spawn sync: %s %08x made here at %.1f %.1f %.1f: sent to the others", nm, sp.key, p[0], p[1], p[2]);
     return 1;
@@ -392,6 +392,23 @@ static void foe_drop_test(Cpu *c, uint64_t now) {
     uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, 0, 0, 0);
     rt_log("coop: spawn sync: test: this game's actor %llx of the test enemy %08x is deleted (the request answered %llu)", (unsigned long long)a, k, (unsigned long long)(r & 1));
 }
+// Test (TOTK_COOP_TEST_SPAWN_DELETE=<s>): this game deletes each enemy it made at run time and sent, s seconds after it
+// made it, without its dying, so its SPAWN_GONE follows its SPAWN at once. With TOTK_COOP_TEST_SPAWNDROP=1 every first
+// send is left out, so the SPAWN's resends are still due when the GONE goes: the case where a late SPAWN remade an enemy
+// already gone (sp_send keeps one of the two a key; the lead's review of 3449c799).
+static void spawn_delete_test(Cpu *c) {
+    static double after_s = -1;
+    uint64_t now = plat_now_ns();   // (not the tick's first stamp: an enemy made later in the tick read as made in the future)
+    if (after_s < 0) { const char *e = cfg_get("TOTK_COOP_TEST_SPAWN_DELETE"); after_s = e && *e ? atof(e) : 0; }
+    if (after_s <= 0) return;
+    for (int k = 0; k < 64; k++) {
+        if (!spawned_mine[k].key || spawned_mine[k].test_gone || now < spawned_mine[k].made_ns || (double)(now - spawned_mine[k].made_ns) / 1e9 < after_s) continue;
+        spawned_mine[k].test_gone = 1;
+        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, spawned_mine[k].actor, 0, 0, 0);
+        rt_log("coop: spawn sync: test: %08x deleted here %.2f s after it was made (the request answered %llu)", spawned_mine[k].key,
+               (double)(now - spawned_mine[k].made_ns) / 1e9, (unsigned long long)(r & 1));
+    }
+}
 void spawn_tick(Cpu *c) {
     if (!spawn_on()) return;
     sp_resend();
@@ -422,6 +439,7 @@ void spawn_tick(Cpu *c) {
     spawn_scan();
     remake_tick(c);
     foe_drop_test(c, now);
+    spawn_delete_test(c);
     now = plat_now_ns();   // (again: a create remake_tick asked just now is stamped after the first read, and the made[] loop's
                            // unsigned "given up after 10 s" test wrapped and cancelled it in the same tick: research R36 3)
     for (int k = 0; k < 32; k++) {   // the copies being made; made ones let go of 10 s on (handed over by then)

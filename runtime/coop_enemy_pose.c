@@ -1222,7 +1222,25 @@ static int kack_ref_locked(int ei, int kind, const uint16_t *ids, const uint8_t 
     atomic_fetch_add(&n_kack_none, 1);
     return -2;
 }
-int en_kack_on(void) { return kack_on(); }   // (coop_enemy_copy.c st_send: an epoch's keys go on until answered)
+int en_kack_on(void) { return kack_on(); }
+// (an owner's delta told against its newest key for want of an answer: what each other player last answered for that
+// enemy, its age and the state keys it named, for the state wire's line; coop_enemy_copy.c st_send)
+int en_kack_say(int ei, uint32_t epoch, char *out, int max) {
+    int at = 0;
+    uint64_t now = plat_now_ns();
+    out[0] = 0;
+    plat_mutex_lock(&pose_lk);
+    for (int p = 0; ei >= 0 && ei < EN_N && p < COOP_MAX_PLAYERS && at < max - 64; p++) {
+        const KAckHeld *k = &kack[ei][p];
+        if (!k->peer) continue;
+        at += snprintf(out + at, (size_t)(max - at), "%splayer %d %.0f ms ago, epoch %u%s:", at ? "; " : "", k->peer, (double)(now - k->ns) / 1e6,
+                       k->st_epoch, k->st_epoch == epoch ? "" : " (not this one)");
+        for (int q = 0; q < k->nst && q < KEY_HELD && at < max - 8; q++) at += snprintf(out + at, (size_t)(max - at), " %04x", k->st[q]);
+    }
+    plat_mutex_unlock(&pose_lk);
+    if (!at) snprintf(out, (size_t)max, "no answer from anyone");
+    return at;
+}   // (coop_enemy_copy.c st_send: an epoch's keys go on until answered)
 int en_kack_ref(int ei, int kind, const uint16_t *ids, const uint8_t *ok, uint32_t epoch) {   // (coop_enemy_copy.c st_send)
     plat_mutex_lock(&pose_lk);
     int r = kack_ref_locked(ei, kind, ids, ok, epoch);
