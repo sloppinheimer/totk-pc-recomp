@@ -178,6 +178,17 @@ static int anim_count(uint64_t g) {
     return g && coop_rd(g + 0x18, &n, 4) && n > 0 ? (n > EN_SLOT_N ? EN_SLOT_N : n) : 0;
 }
 static uint64_t anim_slot(uint64_t g, int i) { return coop_rd_ptr(coop_rd_ptr(g + 0x20) + (uint64_t)i * 0x48); }
+// (the frame record's "ct", coop_check.c: a copy's AS_update count, G+0xd8 (every run, ours too: clip_drive), slot 0's
+// rate, S+0xd0, as its last catch-up left it, and G+0x126; 0 none)
+int coop_enemy_clip_trace(uint64_t a, uint32_t *d8, float *rate, uint8_t *g126) {
+    uint64_t g = anim_g(a), s = g ? anim_slot(g, 0) : 0, v = 0;
+    *d8 = 0, *rate = -1, *g126 = 0;
+    if (!g || !coop_rd(g + 0xd8, &v, 8)) return 0;
+    coop_rd(g + 0x126, g126, 1);   // (bits 1 and 2: AS_update returns at once: clip_drive)
+    *d8 = (uint32_t)v;
+    if (s) coop_rd(s + 0xd0, rate, 4);
+    return 1;
+}
 static void anim_cmd(uint64_t s, char *out, size_t n) {
     uint64_t p = s ? coop_rd_ptr(s + 0x10) : 0;
     out[0] = 0;
@@ -363,6 +374,164 @@ static int chg_bits_n(uint64_t actor, uint64_t *chem, int *cnt) {
     return bits;
 }
 int coop_enemy_chg_bits(uint64_t actor) { uint64_t ch; return chg_bits(actor, &ch); }   // (coop_check.c's record, either role)
+// ---- The Gloom Hands' swarm wakes its hands in the copy's game too (research enemy/gaps/R74-gloom-hands.md, round 3) ----
+// A MiasmaSwarm keeps its hands asleep in its kernel's state 6 and wakes them as it leaves it: the kernel ([comps+0x340],
+// its own component) runs a table of 12 states, and main+0x1bba104(kernel+0x250, n) runs the old state's leave, the new
+// state's enter, then stores n; state 6's enter sets each held hand's sleep bit (main+0x55251c), its leave
+// (main+0x1bb4d70) clears it (main+0x9d5414) [read]. The swarm's AI asks those changes, and a copy runs no AI, so in the
+// stage 1 run (build/run-gloom1) the copy's game never had a hand awake [seen: no live hand there]. So the game that runs
+// the swarm states its kernel's state (EnState kst, + 1), and the copy's game makes each change of it through
+// main+0x1bba104 on its own kernel, so each state's leave and enter run there as in the owner's, its own hands sleeping
+// and waking with them. Not into or out of states 7 and 8, the stuck timer's give-up endings (main+0x1bbb964), whose
+// modules are the AI's (they drop and delete) [read: R74 round 2 4; what each other state does is not read]. In stage
+// 1's run the copy's kernel stood at state 0 while its owner's went 6, 2: a rule keyed on state 6 alone would not have
+// woken anything there [seen]. Its hands are its own actors with their own AI
+// (each game's hands grab and let go its own Link). Only for a swarm the enemy sync takes, which today only the test
+// setting TOTK_COOP_EN_KINDS=MiasmaSwarm does (the survey's Gloom place).
+static int8_t swarm_state_of(uint64_t actor, const char *name) {   // (the owner: its kernel's state + 1; 0 not a swarm)
+    if (strncmp(name, "MiasmaSwarm", 11)) return 0;
+    uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
+    int32_t st = -1;
+    return k && coop_rd(k + 0x250, &st, 4) && st >= 0 && st < 12 ? (int8_t)(st + 1) : 0;
+}
+static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
+    if (!m->show_kst) return;
+    int want = m->show_kst - 1;
+    uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
+    int32_t st = -1;
+    if (!k || !coop_rd(k + 0x250, &st, 4) || st < 0 || st >= 12 || st == want || st == 7 || st == 8 || want == 7 || want == 8) return;
+    uint64_t x[31], sp = c->sp, pc = c->pc, lr = c->x[30];
+    memcpy(x, c->x, sizeof x);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x1bba104, k + 0x250, (uint64_t)want, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc, c->x[30] = lr;
+    int32_t now = -1;
+    coop_rd(k + 0x250, &now, 4);
+    if (m->kst_said < 20) m->kst_said++, rt_log("coop: swarm: the copy %llx's kernel from state %d to its owner's %d (now %d): its hands %s", (unsigned long long)actor, st, want, now, want == 6 ? "put to sleep" : st == 6 ? "woken" : "as they were");
+}
+// ---- An element enemy's touch (research enemy/gaps/R68-element-touch-gate.md) ---------------------------------------
+// A fire, ice or electric enemy's touch on a Link (contact type 10, 11 or 12, power 0) is an attack its own Condition
+// component arms. Its update main+0x269400, called from the model phase main+0x245030, walks the Condition slots
+// ([comps+0x1a8], count +0x140, 0x100 bytes each from [+0x148]). For a slot whose static parameter names an element
+// with a touch, it arms when that element's state bit in the slot's word +0x2c is on: bit 0 (burning) for fire, bit 7
+// for ice, bit 6 for electric. The arm goes through main+0x1c4dee0 -> main+0x1bf327c, into the SensorHit's slot 2, on
+// the sensor "Condition", "Condition2" or "Condition3". When the bit is off, main+0x2762cc disarms [read, R68 2].
+// The slot update main+0x322450 sets those bits from the switch bytes the AI's OneShotEnemyAllChemicalSwitch writes
+// (+0x54, +0x55), or from the slot's element when neither is set [read]. A copy runs no AI, so its bits follow its own
+// elements, and its touch can come when its owner's does not, or fail to come when it does.
+// So the game that runs an enemy states each slot's three bits (EnState cdw). In the copy's game, around the copy's
+// model phase, the copy's bits are set to its owner's, so its Condition update arms and disarms as its owner's did. They
+// are put back after, so the copy's own slot update never sees them and switches nothing in its elements:
+// main+0x322450 calls main+0x1b2ff18 into the element when its ice bit changes [read]. That update's one caller,
+// main+0x2ff5d0, is called from the job phase main+0x2f9910 and the phases main+0x194fd7c and main+0x1951200, not from
+// the model phase [read: their callers; an indirect call from the model phase is not ruled out]. The chemical update
+// main+0x255160 runs in the same phase, after the Condition update, and reads the frozen bit, which is not written
+// here (elements/E2 1); what else it reads of the word is not read. Off by default: TOTK_COOP_EN_COND=1 turns it on.
+// Test (TOTK_COOP_EN_TEST_COND_OFF=<s>,<d>[,<name prefix>]): that long after this game first stated such an enemy (name
+// prefix, default Enemy_Chuchu), it states that enemy's touch bits all off for d seconds, so the copy's touches stop
+// for that window while its owner's go on; logged at both edges.
+static int cnd_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_COND"); v = e && *e == '1'; }
+    return v;
+}
+static uint64_t cnd_slots(uint64_t actor, uint32_t *n) {   // (the slots, *n their count up to 8; 0 none)
+    uint64_t t = coop_rd_ptr(actor + 0x228), cc = t ? coop_rd_ptr(t + 0x1a8) : 0, sl = cc ? coop_rd_ptr(cc + 0x148) : 0;
+    *n = 0;
+    if (!sl || !coop_rd(cc + 0x140, n, 4) || !*n) return 0;
+    if (*n > 8) *n = 8;
+    return sl;
+}
+// (an actor's touch bits: 0x80000000 | its slot count << 24 | for slot i, at bit 3i: 1 fire (+0x2c bit 0), 2 ice
+// (bit 7), 4 electric (bit 6); 0 none. Either role: the copy's are its own, read outside its model phase)
+static uint32_t cnd_bits(uint64_t actor) {
+    uint32_t n = 0, w = 0, out = 0;
+    uint64_t sl = cnd_slots(actor, &n);
+    if (!sl) return 0;
+    for (uint32_t i = 0; i < n; i++)
+        if (coop_rd(sl + i * 0x100 + 0x2c, &w, 4)) out |= ((w & 1) | (w >> 6 & 2) | (w >> 4 & 4)) << (3 * i);
+    return 0x80000000u | n << 24 | out;
+}
+uint32_t coop_enemy_cnd_bits(uint64_t actor) { return cnd_bits(actor); }   // (coop_check.c's record)
+// (an actor's slots armed by its Condition update: bit i when slot i's word +0x24 has 0x200, which main+0x269400 sets
+// when main+0x1c4dee0 armed, and clears with bits 8 to 11 each update [read]; 0x80000000 | count << 24; 0 none)
+static uint32_t cnd_armed(uint64_t actor) {
+    uint32_t n = 0, w = 0, out = 0;
+    uint64_t sl = cnd_slots(actor, &n);
+    if (!sl) return 0;
+    for (uint32_t i = 0; i < n; i++) if (coop_rd(sl + i * 0x100 + 0x24, &w, 4) && (w & 0x200)) out |= 1u << i;
+    return 0x80000000u | n << 24 | out;
+}
+uint32_t coop_enemy_cnd_armed(uint64_t actor) { return cnd_armed(actor); }   // (coop_check.c's record)
+static void cnd_of(uint64_t actor, const char *name, EnState *s) {   // (the owner)
+    s->cdw = cnd_on() ? cnd_bits(actor) : 0;
+    static int at = -2, dur, phase;
+    static char pre[40];
+    static uint64_t first_ns, who;
+    if (at == -2) {
+        const char *v = cfg_get("TOTK_COOP_EN_TEST_COND_OFF");
+        at = v ? atoi(v) : -1;
+        const char *k = v ? strchr(v, ',') : NULL, *k2 = k ? strchr(k + 1, ',') : NULL;
+        dur = k ? atoi(k + 1) : 5;
+        snprintf(pre, sizeof pre, "%s", k2 ? k2 + 1 : "Enemy_Chuchu");
+    }
+    if (at < 0 || !s->cdw || phase == 2 || strncmp(name, pre, strlen(pre)) || (who && who != actor)) return;
+    uint64_t now = plat_now_ns();
+    if (!first_ns) first_ns = now, who = actor;
+    if (now - first_ns < (uint64_t)at * 1000000000ull) return;
+    if (now - first_ns >= (uint64_t)(at + dur) * 1000000000ull) {
+        phase = 2;
+        rt_log("coop: en: test: %s %llx's touch bits stated as they are again", name, (unsigned long long)actor);
+        return;
+    }
+    if (!phase) phase = 1, rt_log("coop: en: test: %s %llx's touch bits stated off for %d s (they are %06x)", name, (unsigned long long)actor, dur, s->cdw & 0xffffff);
+    s->cdw &= 0xff000000u;
+}
+static _Atomic uint32_t n_cnd_phase, n_cnd_set;   // (copies' model phases run with their owner's bits, and slot words changed, since the summary)
+// The model phase of a copy whose owner stated its touch bits (coop_spawn.c, before the pose's phase hook): its slots
+// take the owner's three bits, the phase runs with the rest of its hooks, then each slot gets its own bits back, unless
+// the game changed those bits during the phase (then the game's stand). 1: the phase was run here.
+int en_cond_phase(Cpu *c, uint64_t addr) {
+    static __thread int deep;
+    if (deep || addr != MOD_MAIN_BASE + 0x245030 || !cnd_on() || !coop_enemy_new()) return 0;
+    uint64_t actor = c->x[0];
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    uint32_t want = m->show_cdw, n = 0;
+    uint64_t sl = (want & 0x80000000u) ? cnd_slots(actor, &n) : 0;
+    if (!sl) return 0;
+    uint32_t own = want >> 24 & 0xf, k = n < own ? n : own, saved[8], put[8];
+    int changed = 0;
+    for (uint32_t i = 0; i < k; i++) {
+        uint64_t a = sl + i * 0x100 + 0x2c;
+        uint32_t w = 0, b = want >> (3 * i) & 7;
+        if (!coop_rd(a, &w, 4)) { k = i; break; }
+        saved[i] = w, put[i] = (w & ~0xc1u) | (b & 1) | (b & 2) << 6 | (b & 4) << 4;
+        if (put[i] != w) memcpy((void *)(uintptr_t)a, &put[i], 4), changed++;
+    }
+    deep = 1, c->pc = addr;
+    rt_dispatch(c);
+    deep = 0;
+    uint64_t r0 = c->x[0];
+    for (uint32_t i = 0; i < k; i++) {
+        uint64_t a = sl + i * 0x100 + 0x2c;
+        uint32_t w = 0;
+        if (coop_rd(a, &w, 4) && (w & 0xc1u) == (put[i] & 0xc1u) && put[i] != saved[i]) {
+            w = (w & ~0xc1u) | (saved[i] & 0xc1u);
+            memcpy((void *)(uintptr_t)a, &w, 4);
+        }
+    }
+    atomic_fetch_add_explicit(&n_cnd_phase, 1, memory_order_relaxed);
+    if (changed) atomic_fetch_add_explicit(&n_cnd_set, (uint32_t)changed, memory_order_relaxed);
+    static uint64_t said_ns;   // (once in 10 s)
+    uint64_t now = plat_now_ns();
+    if (now - said_ns > 10000000000ull) {
+        said_ns = now;
+        rt_log("coop: en: cond: %u copies' model phases with their owner's touch bits, %u slot words changed for them, in 10 s",
+               atomic_exchange(&n_cnd_phase, 0), atomic_exchange(&n_cnd_set, 0));
+    }
+    c->x[0] = r0;
+    return 1;
+}
 // Test (TOTK_COOP_EN_TEST_CHEM_OFF=<s>,<d>[,<name prefix>]): that long after this game first ran such an enemy, it turns
 // that enemy's element generators off for d seconds by the game's call, then back as they were; so the run shows
 // whether the copy's touches on the other Link stop and come back with its owner's (and, with TOTK_COOP_EN_CHEM=0, not)
@@ -2802,6 +2971,9 @@ static void nodes_follow(uint64_t actor, EnCell *m, uint64_t g, int slot, float 
                                moved == 1 ? "" : "s", isnan(jump) ? "after a play" : "a written clock", isnan(jump) ? 0.0 : (double)jump, clock);
 }
 
+// (slot 0's path through the catch-up below, for the frame record's "ct" (coop_check.c): what held or jumped a copy's
+// clip in a frame, against its AS_update count there)
+enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT_NOCTX };
 // The stated slots on this game's actor (S 7.3). Before its calc, so a command asked now shows this frame.
 static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, uint32_t frame) {
     uint64_t g = anim_g(actor);
@@ -2890,6 +3062,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         }
         int cur = 0;
         uint64_t ctx = anim_ctx(s, &cur);
+        if (!i) m->ct_path = CT_NOCTX, m->ct_e = 0, m->ct_frame = frame;
         if (!ctx || o->cur >= EN_CTRL_N) continue;
         float local = 0, rate = o->rate * (o->pace && !en_test_skip('y') ? (o->pace - 1) / 254.f : 1.f), wantc = o->c[o->cur].clock;   // (the rate its owner's game plays it at: pass 2 above)
         coop_rd(ctx + 0x68, &local, 4);
@@ -2906,6 +3079,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             if (e > 1.5f || e < -1.5f) memcpy((void *)(uintptr_t)(ctx + 0x68), &wantc, 4);   // (the clock kept beside its nodes; no node moved)
             e = ne;
         }
+        if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -0.5f && rate > 0 ? CT_CUT : e > 0.5f || e < -0.5f ? CT_BEHIND : CT_BAND;
         if (hold) {   // no state after T: place and clip stand together
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
             continue;
@@ -3044,21 +3218,22 @@ static void slots_release(uint64_t actor, EnCell *m) {
 #define CLIP_MASK_NS 250000000ull     // held this long, a mask is driven through
 #define CLIP_MASK_GAP_NS 100000000ull // ... and a hold not read for this long begins anew (a hit-stop after a gap)
 #define CLIP_NEAR_M 40.f
-// The Links shown in this game (the stand-ins first, then its own), read once a frame per calc thread: a calc thread
-// runs many copies' calcs a frame, and the player lookup scans the resident actors by name. *nst: how many of them are
-// stand-ins (another player's Link).
+// The players' places (the other players' first, then this game's Link), read once a frame per calc thread: a calc
+// thread runs many copies' calcs a frame. *nst: how many of them are another player's. The others' are their reported
+// places (coop_players.c coop_player_places), not their stand-ins' actor fields: what decides here is whether that
+// player sees the enemy in its own game, and a stand-in's field is placed only when its own update runs, so it stood at
+// the old place for about a second after its player's warp in build/gate-pick (2026-11-21).
 static int clip_links(float lp[][3], int *nst) {
     static __thread uint32_t at = ~0u;
     static __thread int n, ns;
     static __thread float pos[COOP_MAX_PLAYERS + 1][3];
     uint32_t fr = coop_sess_frame_no();
     if (fr != at) {
-        int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
-        uint64_t acts[COOP_MAX_PLAYERS + 1], link = coop_player_actor();
-        int ids[COOP_MAX_PLAYERS], k = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
-        n = 0;
-        for (int i = 0; i < k; i++) if (coop_rd(acts[i] + COOP_ACTOR_POS, pos[n], 12)) n++;
-        ns = n;
+        int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
+        uint64_t acts[COOP_MAX_PLAYERS], link = coop_player_actor();
+        float rots[COOP_MAX_PLAYERS][9];
+        int ids[COOP_MAX_PLAYERS];
+        n = ns = coop_player_places(pos, rots, ids, acts, COOP_MAX_PLAYERS);
         if (link && coop_rd(link + COOP_ACTOR_POS, pos[n], 12)) n++;
         at = fr;
     }
@@ -3455,6 +3630,7 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
 }
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
@@ -4089,6 +4265,8 @@ void en_copy_phase0(Cpu *c) {
                 s->lkn = e->cell >= 0 ? (uint8_t)coop_enemy_look_get(e->cell, s->lkb, s->lkq) : 0;
                 bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
                 chg_of(c, e->actor, e->name, s);   // (its element generators: chg_write)
+                cnd_of(e->actor, e->name, s);   // (its Condition slots' touch bits: en_cond_phase)
+                s->kst = swarm_state_of(e->actor, e->name);   // (a Gloom Hands swarm's kernel state: swarm_follow)
                 ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)
                 { void en_sweep_state(uint64_t actor, const char *name, EnState *s); en_sweep_state(e->actor, e->name, s); }   // (its sweep-out sets on: coop_enemy_arm.c)
                 pick_state(e->actor, e->cell, s);   // (its animation's random picks: pick_hook)
@@ -4434,7 +4612,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_chg = sl->chg, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
