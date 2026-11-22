@@ -1997,7 +1997,12 @@ int en_take_resume_hook(Cpu *c) {
         if (atomic_load_explicit(&resume_tab[i].sched, memory_order_relaxed) != sched) continue;
         uint64_t bsa = sched - 0x1a88;
         uint32_t vb = 0, n = 0;
-        int ok = coop_sess_frame_no() <= resume_tab[i].until && coop_rd(bsa + 0x58, &vb, 4) && vb == resume_tab[i].verb && vb < 0x3a;
+        int late = coop_sess_frame_no() > resume_tab[i].until;
+        // (a pick under another verb is not this one's: kept armed for the pick under its owner's verb, till too late.
+        // A Bokoblin_Guard_Middle's new owner first picked with its brain's verb still 0, which spent the resume before
+        // its owner's verb came: "verb 0, NOT its owner's, step 5 of 0" (the survey's gate batch 3, the Horablin place))
+        if (!late && coop_rd(bsa + 0x58, &vb, 4) && vb != resume_tab[i].verb) break;
+        int ok = !late && vb == resume_tab[i].verb && vb < 0x3a;
         uint64_t cont = ok ? coop_rd_ptr(sched + 0x58 + (uint64_t)vb * 0x30 + 0x20) : 0;
         ok = ok && cont && coop_rd(cont + 0x10, &n, 4) && resume_tab[i].idx < (int)n;
         if (ok) c->x[2] = (uint32_t)resume_tab[i].idx;
