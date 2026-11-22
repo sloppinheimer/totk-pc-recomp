@@ -6713,7 +6713,22 @@ plays over the internet.
               - the Lynel's longest gap between two states 50 ms in both games. **Pass.**
               - eased frames 0 and 10.
               - stutter 0.66x (A's Lynel) and **1.23x (B's), just over the 1.2**. Its state gaps were at most 50 ms,
-                so not them; not placed.
+                so not them. **Placed** (from the records): A made the copy while its owner set off; the first state
+                put on it, 0.5 s later, moved it 1.12 m in one frame onto its owner (26419.08 s, Wait to Move_Normal).
+                That one second holds 36 % of the copy's summed acceleration, so without it the figure is about 1.0x
+                (an estimate). check.py leaves a copy's first-frame snap out only over 1.5 m (TELEPORT_M). In the other
+                runs the Lynel stood while its copy appeared (first steps 0.09 to 0.12 m). Not the key wire: a copy
+                made behind a moving owner.
+          - **The camp** (build/kack-camp, the flip every 7 s, 2026-11-22 15:39): **not judged**, 49.1 / 49.5 fps, as
+            net-builder's pair took the other slot a minute in. Read anyway:
+            - states refused in the on windows 0 of 9,377 and 0 of 4,928, against 1.42 and 1.26 % off;
+            - poses refused in the on windows 28 of 10,236 (0.27 %) and 13 of 6,297 (0.21 %), against 0.90 and
+              1.18 % off: **over the 0.1 %**. The camp's pick changes streams often, and a new stream's first round
+              trip has no answer (the case not covered); that they come there is unverified, as the poses have no
+              line per refusal yet;
+            - pose KB/s on 48.9 and 78.2 against off 54.6 and 83.7; frame time on 19.31 and 19.39 ms against 20.18
+              and 20.15;
+            - unstreamed copy frames 0.2 % on against 0.1 % off.
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 
