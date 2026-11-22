@@ -4427,6 +4427,16 @@ weapon followed its own clips.
       a thing. Sites that need where the stand-in's body stands in this game keep the field: the blow's attacker place
       (coop_enemy_hit.c), things put on it or its shield, the nearest-Link owner of an object made here, riders' weight,
       its burning effect and the name tags. Built, not run.
+    - **Pass condition for its Lynel run** (written before it, 2026-11-22; the Lynel place, one pair alone, each game at
+      58 fps or more, the distance hand-over on as by default): check.py's owner-change line counts no enemy handed to
+      a nearer player more than 3 times inside 60 s, and no finding that the control run (main before 06b38625) lacks.
+      The `en: lod: ... held for another player's view` lines still come while the other Link is within 40 m. Expected
+      beside it: the distance hand-over (coop_enemy.c handover) measures to the reported places already
+      (coop_player_positions_ids), so this change does not touch its input. In the tester's Lynel play
+      (build/sessions/20261122-083744) its 10 offers read places 6 to 40 m apart that the Lynel crossed: 7 to a Link
+      nearer by more than the margins, and 3 under the struck rule to the striker's Link 24.0, 32.3 and 23.9 m off,
+      farther than this game's at 15.2 m (this game's past HAND_FAR_M 15 m). So the churn there is the rules', not
+      the places' [read in its logs].
     - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
       between runs is too wide to judge the change on two runs.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
