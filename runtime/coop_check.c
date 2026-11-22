@@ -525,6 +525,56 @@ void coop_check_frame(void) {
     if (fo < (int)sizeof fl) fq_put(fl, fo);
 }
 
+// The Gloom Hands' swarm, once a second (research enemy/gaps/R74-gloom-hands.md; PLAN.md "The Gloom Hands"): for each live
+// MiasmaSwarm, its role in the enemy sync (o this game runs it, c a copy, - not synced: TOTK_COOP_EN_KINDS=MiasmaSwarm
+// takes it in), its body (kernel +0x134, 0 "Ganondorf" the Phantom Ganon, 1 "Swarm"; kernel [comps+0x340], set by
+// main+0x1bb9974), its BSA form key (BSA+0x2628, BSA [comps+0x158]), the MiasmaTentacle hands within 40 m of it, and how many
+// of those its kernel's five hand slots name (kernel+0x750, 0x58 a slot, +0x18 the hand: what a hand's own
+// OneShotMiasmaTentacleInitialize looks up to set its TentacleInfo). Stage 1's question: does a copy's swarm have hands, and
+// are they linked.
+typedef struct { uint64_t a[16]; float p[16][3]; int n; } SwHands;
+static void sw_hand_fn(uint64_t a, void *arg) {
+    SwHands *h = arg;
+    char nm[48];
+    if (h->n < 16 && !strncmp(coop_actor_name(a, nm, sizeof nm), "MiasmaTentacle", 14) && coop_rd(a + COOP_ACTOR_POS, h->p[h->n], 12)) h->a[h->n++] = a;
+}
+typedef struct { uint64_t a[8]; int n; } SwList;
+static void sw_fn(uint64_t a, void *arg) {
+    SwList *l = arg;
+    char nm[48];
+    if (l->n < 8 && !strncmp(coop_actor_name(a, nm, sizeof nm), "MiasmaSwarm", 11)) l->a[l->n++] = a;
+}
+void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg);   // coop_world.c
+static void swarm_line(void) {
+    SwList l = {0};
+    coop_actors_live(sw_fn, &l);
+    if (!l.n) return;
+    SwHands h = {0};
+    coop_actors_live(sw_hand_fn, &h);
+    for (int i = 0; i < l.n; i++) {
+        uint64_t a = l.a[i], comps = coop_rd_ptr(a + 0x228), k = comps ? coop_rd_ptr(comps + 0x340) : 0, bsa = comps ? coop_rd_ptr(comps + 0x158) : 0;
+        EnCell *m = en_cell_of(a);
+        int st = m ? atomic_load_explicit(&m->state, memory_order_relaxed) : EM_FREE;
+        int32_t body = -1, form = -1, act = -1;
+        float p[3] = {0};
+        if (k) coop_rd(k + 0x134, &body, 4), coop_rd(k + 0x250, &act, 4);
+        if (bsa) coop_rd(bsa + 0x2628, &form, 4);
+        coop_rd(a + COOP_ACTOR_POS, p, 12);
+        int near = 0, linked = 0;
+        for (int j = 0; j < h.n; j++) {
+            float dx = h.p[j][0] - p[0], dy = h.p[j][1] - p[1], dz = h.p[j][2] - p[2];
+            if (dx * dx + dy * dy + dz * dz > 40.f * 40.f) continue;
+            near++;
+            for (int s = 0; k && s < 5; s++)
+                if (coop_rd_ptr(k + 0x750 + (uint64_t)s * 0x58 + 0x18) == h.a[j]) { linked++; break; }
+        }
+        char id[24] = "-";
+        if (m) ident(m, a, id, sizeof id);
+        rt_log("coop: swarm: %s %llx %c: body %d, form %08x, action state %d, %d hands within 40 m, %d of them in its kernel's slots",
+               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, (unsigned)form, act, near, linked);
+    }
+}
+
 void coop_check_tick(Cpu *c, uint64_t me) {
     (void)c;
     static int on = -1;
@@ -557,6 +607,7 @@ void coop_check_tick(Cpu *c, uint64_t me) {
     int snap = sec != last_s;
     if (snap) {
         last_s = sec;
+        swarm_line();   // (the Gloom Hands' swarm: once a second, a log line)
         fprintf(f, "{\"k\":\"s\",\"v\":2,\"t\":%.6f,\"me\":%d,\"world\":%.2f,\"links\":[", now / 1e9, coop_net_id(), frame_step_world_us() / 1e6);
         for (int i = 0; i < nl; i++) fprintf(f, "%s[%.3f,%.3f,%.3f]", i ? "," : "", lp[i][0], lp[i][1], lp[i][2]);
         fputs("],\"a\":[", f);

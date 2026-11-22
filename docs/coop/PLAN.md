@@ -4910,6 +4910,41 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     owner's arming goes on. No new effect, blow or hp finding on copies against the control (the copy's burning bit is
     held through its whole model phase). NOT JUDGED when the "cond" line shows 0 slot words changed all run and the test
     window never opened, or no copy touches a Link. The control is the same with the setting off.
+- **The Gloom Hands** (research enemy/gaps/R74-gloom-hands.md, two rounds of reading, 2026-11-22). Not synced today:
+  each game runs its own. What the read found:
+  - MiasmaSwarm is the Phantom Ganon, not its maker: one map actor, 49 placements (a few at night only, 18 behind
+    Presence flags), with two bodies, a hidden Swarm body that holds up to five MiasmaTentacle hands through its
+    ActorHolder and the Gloom Spawn body. The form is a physics body swap another game can set (main+0x1bb9974, kernel
+    +0x134) and a BSA form key (BSA+0x1a88, read back at +0x2628); one model of 193 bones for both, a hand 34 [read].
+  - A hand links itself to its swarm by its own AI (OneShotMiasmaTentacleInitialize, main+0x25447d4: the swarm kernel's
+    slot naming the hand, kernel+0x750, set as TentacleInfo); a hand without it crashes in its search node
+    (main+0x4f2894), which is why a hand copied as an object crashed the other game [read]. Who creates the hands is not
+    found (not a swarm node; the holder's create through main+0x1b12c5c has no swarm caller).
+  - A Link is grabbed by its own AI from a hit it took (main+0x2785b7c seats it on the hand's seat, RidableType 15), and
+    only the hand's AI (its HoldAttack node) ends the ride; no native release was found [read].
+  - The ending's drops, its dead flag (IsRespawn False) and its world request are the AI's, the owner's alone; the
+    defeat counter is native (the limiter holder) [read, part seen in G3].
+  - The design, by stages, each with its pass condition written before its run:
+    1. **Identity and pose.** One game runs the swarm; the other's is its copy, from its states and the pose stream. The
+       hands stay each game's own for now: each game's hands run their own AI against that game's swarm, so a Link is
+       grabbed and let go by its own game's hands as the game does it. That needs a copy's swarm to have linked hands,
+       which the read cannot say. Taken in by the test setting TOTK_COOP_EN_KINDS=MiasmaSwarm only (the survey's
+       "Gloom" place), off for play.
+    2. **The form.** The owner's body and form key stated, set on the copy through main+0x1bb9974 and the form write.
+    3. **The hands**, by what stage 1 shows: if a copy's swarm has linked hands, each hand's life follows its owner's (a
+       hand killed in one game dies in the other: the relation keys them by the kernel's slot); if not, the design is
+       read again before anything is built. A hand is never made by name (it cannot live without its swarm).
+    4. **The ending.** The owner's death and its drops as any enemy's; the dead flag and the world request are the
+       owner's game's; the copy's game gets its death signal (the defeat counter then is its own).
+  - **Stage 1, the question for its run** (written before it; the survey's Gloom place, F-4 127 137 -954, a placement
+    with no PlacementType or Presence flag; one pair alone at 58 fps or more; with the pose stream's candidate settings):
+    the once-a-second "coop: swarm:" line in each game gives the swarm's role, body, form, action state, the
+    MiasmaTentacle hands within 40 m and how many of them its kernel's slots name. Answered when one game runs the swarm
+    and the other has it as a copy for 30 s or more with the swarm awake (hands within 40 m in the owner's game): does
+    the copy's game have hands then, and are they in its kernel's slots? Gate: no FATAL in either log (a crash in
+    main+0x4f2894 in the copy's game answers "the hands need the swarm's AI"), no hand made by name (the spawn sync's
+    and the relation's lines name no MiasmaTentacle), and check.py's lines for the swarm listed. NOT ANSWERED when the
+    swarm never woke, when the put missed the place, or when either game ran under 58 fps.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
