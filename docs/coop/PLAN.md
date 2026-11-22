@@ -4485,8 +4485,18 @@ weapon followed its own clips.
   - Taken too now (build/shapes-slope, the three on, one pair alone at 59.8 and 59.9 fps): every Lynel, Hinox and
     Lizalfos copy's sensors stood 0.0000 m from its drawn bones (p95 and max), over 791 to 3,768 frames each.
   - With the pre-push, every family's measured sensors follow the stream.
-  - A held sword's own blow sensor follows the weapon actor's place, not a holder bone [read: R71]. How the weapon is
-    put on the hand each frame is still not found.
+  - A held sword's own blow sensor follows the weapon actor's place, not a holder bone [read: R71].
+  - **The held weapon on the hand** [read: R71, its last section].
+    - A held weapon places itself in its own model phase: main+0x257310's ModelBind call (main+0x25cf88) reads the
+      holder's hand bone final times the bind's local matrix.
+    - So it follows the finals the stream writes, never the copy's own clip: the same frame if it runs after its
+      holder, else one frame late.
+    - **Measured by** (built, not run; `TOTK_COOP_EN_TEST_POSE=1`): a test hook on main+0x257310 for the held weapon
+      of a streamed copy (`coop_eq_weapon`). It logs the bind (parent id, mode, bone and its name) and whether the
+      weapon was placed before or after its holder's put that frame. It gives the weapon's place against the holder's
+      bone final as drawn times the bind's local matrix, and the same for its blow sensor's target at main+0x24fee0.
+    - **Pass:** at the Bokoblin and Lynel places, with the three on, one pair alone at 58 fps or more, a copy's held
+      weapon and its blow sensor within 0.05 m of the holder's streamed hand times the bind, in the same frame.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the

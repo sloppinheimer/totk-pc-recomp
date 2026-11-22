@@ -919,6 +919,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         }
         return calc_wrap(c, addr);
     }
+    if (addr == MOD_MAIN_BASE + 0x257310) { int en_pose_weapon_hook(Cpu *c, uint64_t addr); if (en_pose_weapon_hook(c, addr)) return 1; }   // (test: a streamed copy's held weapon, coop_enemy_pose.c)
     if (addr == MOD_MAIN_BASE + 0x257310 && coop_puppet_place(c, addr)) return 1;   // coop_players.c: puppet mode
     if (addr == MOD_MAIN_BASE + INPUT_COPY) {
         uint64_t dst = c->x[0];
