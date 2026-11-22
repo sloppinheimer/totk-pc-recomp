@@ -5916,13 +5916,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       made: its probe bones step a median 0.27 m from one frame to the next (the owner's own 0.03 to 0.05 m) but only
       0.07 to 0.09 m over two, so it alternates between two poses frame by frame; and each copy hand is nearest its own
       owner's hand, never another's, so the relation pairs them right. The alternation is the stale pose's ease
-      (TOTK_COOP_EN_POSE_EASE=1, coop_enemy_pose.c en_pose_phase): the stream's share wants 1 only while T is at most
-      33 ms past the newest pose held, and with poses 25 to 58 ms apart (a span of 27 to 59 ms in the probe) T crosses
-      33 ms every other frame, so the share steps 0.875, 1, 0.875, 1 and never holds 1. On each 0.875 frame an eighth
-      of the copy's own clip pose and its own model matrix is drawn; a hand's own clips, with no act layer and no brain
-      at gate A, stand metres from its owner's pose, so that eighth moves its bones 0.3 to 2 m. Other enemies show it
-      far less, their own clips near their owners' (the act layer plays them) [inferred: not measured on them in this
-      run]. The fix is the ease's stale test: stale against the stream's own interval, not a fixed 33 ms.
+      (TOTK_COOP_EN_POSE_EASE=1, coop_enemy_pose.c en_pose_phase): the stream's share steps 0.875, 1, 0.875, 1 and never
+      holds 1, and on each 0.875 frame an eighth of the copy's own clip pose and its own model matrix is drawn; a hand's
+      own clips, with no act layer and no brain at gate A, stand metres from its owner's pose, so that eighth moves its
+      bones 0.3 to 2 m. Its cause is the one main's 08a7529b fixed (the share stepped down while it and its target were
+      both 1), not a target that flaps: after the share first reaches 1, every copy in both games reads 1 and 0.875 in
+      strict turns (1122 and 1124 frames in A, 1159 and 1159 in B), below 0.875 in 1 or 2 frames and 0.875 twice running
+      once; a target that fell to 0 on the frames T passed 33 ms would also give runs and lower shares. (The first
+      reading of this run blamed the fixed 33 ms against poses 25 to 58 ms apart; T stands between two poses held, so
+      its staleness is 0 there.) Gate A runs again on a build with 08a7529b.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
