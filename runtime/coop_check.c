@@ -175,7 +175,14 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         float br[3][3], bo[3], p5[3], r3[3];
         uint32_t pd[4];
         int nb = drawn_of(m, a, br, bo);
-        fprintf(f, ",\"b0\":[%.3f,%.3f,%.3f],\"bn\":[", bo[0], bo[1], bo[2]);
+        // (and its view class, the LOD component's byte +0xad as the pose probe reads it: 3 drawn in a camera, 1 outside
+        // them. A copy this game does not draw is not posed: a Keese's and a Fire Chuchu's copies held bone 0 still for
+        // 3 and 7 s while their actors followed their owners within 0.2 m, check.py's drawn-pose 1.0 to 1.4 m, the survey's
+        // gate batch 1)
+        uint64_t lodc = coop_rd_ptr(en_comps(a) + 0xb0);
+        uint8_t vw = 0;
+        if (lodc) coop_rd(lodc + 0xad, &vw, 1);
+        fprintf(f, ",\"vw\":%u,\"b0\":[%.3f,%.3f,%.3f],\"bn\":[", vw, bo[0], bo[1], bo[2]);
         for (int k = 0; k < nb; k++) fprintf(f, "%s[%.3f,%.3f,%.3f]", k ? "," : "", br[k][0], br[k][1], br[k][2]);
         fputc(']', f);
         if (coop_enemy_phase_diag(a, pd, p5, r3))   // (test: this frame's model-phase entries, all and put over, the last put's frame and bone 5 then, Skl_Root's local translation now)

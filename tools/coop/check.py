@@ -2153,6 +2153,8 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
                 continue
             if (i, sec) in framed:   # (judged every frame there, the copy at its lag: drawn pose below)
                 continue
+            if any(x.get('vw', 3) != 3 for x in (a, b)):   # (a game that does not draw it in a camera does not pose it: "vw", the view class)
+                continue
             # (nor a model either game does not draw: asleep (state 6) or hidden (its drawn bit clear, its not-drawn mask
             # set). It is not posed, and its bones stand where it was last drawn: a Talus's arm, asleep between two
             # throws, read bone 0 9 m from its actor in the parts-hang builder's talus-throw run)
