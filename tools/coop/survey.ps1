@@ -19,6 +19,8 @@
 #   -Pair 1|2 (or -Half): one half alone, as -Parallel would split them (start both at once, or use -Parallel).
 #   -Families a,b: those families only (with -Parallel: split between the two pairs).
 #   -Records build\survey-x: the records and the summary there instead of build\survey.
+#   -Net 100,20,1: both games send over a test link, each datagram 100 ms late +-20 ms and 1 % lost, each way
+#    (TOTK_COOP_TEST_NET, runtime/coop_net.c; docs/agents/running.md, "Over a slow link"); added to -ExtraEnv.
 #   -ExtraEnv 'A=1;B=2': settings for both games on top of each family's (a repro: TOTK_COOP_EN_TEST_POSE=1 for the
 #    drawn-pose record, a fix left out by TOTK_COOP_EN_TEST_SKIP).
 #   -ScriptB tools\coop\survey_b_lift.txt: game B's input script instead of survey_b.txt (a repro: the lift one taps A
@@ -79,8 +81,9 @@
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
-      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt')
+      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt')
 $ErrorActionPreference = 'Stop'
+if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 # (-Families is the same variable as survey_places.ps1's $families, PowerShell's names having no case: kept apart first,
