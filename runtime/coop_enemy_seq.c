@@ -182,9 +182,9 @@ void en_seq_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
 
 // Its owner's running child of this node at T: 0..0xfe a slot, -1 its owner had not entered it yet (or not the one
 // after), -2 run as the game's own (its owner not in this node at T, or nothing to go by).
-static int owner_at(int cell, uint32_t file, uint16_t node) {
+static int owner_at_ex(int cell, uint32_t file, uint16_t node, int fresh) {
     uint32_t fr = atomic_load_explicit(&seq_copy[cell].frame, memory_order_acquire);
-    if (coop_sess_frame_no() - fr > 2 || seq_copy[cell].n < 0) return -2;
+    if (!fr || (fresh && coop_sess_frame_no() - fr > 2) || seq_copy[cell].n < 0) return -2;
     int64_t T = seq_copy[cell].T;
     if (T - seq_copy[cell].ns > SEQ_STALE_NS) return -2;   // (its statements stopped well before T)
     for (int i = 0; i < seq_copy[cell].n; i++) {
@@ -197,6 +197,7 @@ static int owner_at(int cell, uint32_t file, uint16_t node) {
     }
     return -2;   // (its owner does not run this node)
 }
+static int owner_at(int cell, uint32_t file, uint16_t node) { return owner_at_ex(cell, file, node, 1); }
 
 // For a take-over (any code that makes this game the owner of a copy it showed): its old owner's running child of the
 // node (file: the FNV-1a hash of its AINB file's name, as file_of reads it; node: its index, node+0x1c) at the T this
@@ -205,6 +206,14 @@ static int owner_at(int cell, uint32_t file, uint16_t node) {
 // 0.5 s of T).
 static int owner_at(int cell, uint32_t file, uint16_t node);
 int en_seq_owner_step(int cell, uint32_t file, uint16_t node) { return cell >= 0 && cell < 4096 ? owner_at(cell, file, node) : -2; }
+// The same from the last statement this game read as a copy, however long ago, with that frame's T: after a take-over
+// the cell is no longer read as a copy's, so en_seq_owner_step turns -2 within 2 frames while this one keeps the old
+// owner's step at the last T this game showed. *T_out, when given, gets that T (0 when none was read).
+int en_seq_last_step(int cell, uint32_t file, uint16_t node, int64_t *T_out) {
+    if (cell < 0 || cell >= 4096) { if (T_out) *T_out = 0; return -2; }
+    if (T_out) *T_out = atomic_load_explicit(&seq_copy[cell].frame, memory_order_acquire) ? seq_copy[cell].T : 0;
+    return owner_at_ex(cell, file, node, 0);
+}
 // The hash file_of gives a node's file, for callers holding a node (en_seq_owner_step's file).
 uint32_t en_seq_file_of(uint64_t node) { return node > 0x10000 ? file_of(node, NULL, 0) : 0; }
 
