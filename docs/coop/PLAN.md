@@ -6173,7 +6173,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         - **The stand-in leaves the hand by itself.** Every other stand-in hold, 7 in the two runs, ended by the
           4-frame stop rule with the stand-in already off the hand, 96 to 184 frames after its catch and before any mash
           (the mash test opens at 3 s); none ended by distance any more, the node at type 0. This game's own Link's holds
-          in the same runs: 458 to 2,784 frames. What takes the stand-in off is R74 round 14's read.
+          in the same runs: 458 to 2,784 frames.
+        - **R74 round 14 (read), the order was the other way:** in all seven the hold node stopped itself first, still in
+          GrabLoop, and the stand-in came off after (no 17 to 18 line; the hand's next phase is a new 14, and six of the
+          seven go on to the hand's Disappear clip). In the five with a brain line after, the hand's brain verb went from 12
+          to 31 at the stop, where a Link's hold keeps 12: the hand's own AI left the hold. And the held stand-in, placed
+          and snapped every frame at its owner's place (its owner's Link stood free in its own game, not seated: gate D is
+          not built), dragged its hand 15.6 to 29 m in three holds, against 0.1 to 3.7 m in a Link's. The hold's node ends
+          itself past 20 m of its catch point. So the stand-in is now left to the seat while it sits on a hand here
+          (f35abf70: no placement, no snap); why the hand's AI leaves verb 12 is round 15's read.
         - Two faults of the build, since fixed (not yet run): the held player's game kept its "held since" per thread, so
           it logged each hold's "held by" three times (the hands' pre-calc runs on more than one thread), now per hand
           under the table's lock; and the rumble skip was keyed on the hold still holding its stand-in, which the let-go
