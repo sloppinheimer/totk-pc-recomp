@@ -58,7 +58,6 @@ $families = @(
     @{f = 'Lizalfos_Dark'; place = 'Depths -3178 -677 -3503 (B-1): Lizalfos_Dark p9c66c85b52702571, a wall-mimic Lizalfos_Dark 12 m off and two Bokoblin_Dark'; a = '-3178.3,-675.1,-3507.1'; b = '-3175.8,-675.1,-3507.1'; names = 'Enemy_Lizalfos_Dark'; counted = 'Enemy_Lizalfos_Dark'}
     @{f = 'Giant_Bone'; place = 'Depths -1093 -380 -47: Giant_Bone_AllDay (Stalnox) p50103a8a84649d4f, alone; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-1092.7,-379.1,-56.5'; b = '-1090.2,-379.1,-56.5'; names = 'Enemy_Giant_Bone_AllDay'; counted = 'Enemy_Giant_Bone_'; reach = '4.0'}
     @{f = 'Assassin_Rider'; place = 'Depths -2419 -308 3514 (a Yiga base): Assassin_Junior_Rider p891bc8a30f631ce3 at the stick of a built vehicle (IsRideNoMoveRidable), a Rider_Bow 45 m off on a rail'; a = '-2419.3,-306.7,3508.1'; b = '-2416.8,-306.7,3508.1'; names = 'Enemy_Assassin_Junior_Rider*'; counted = 'Enemy_Assassin_Junior_Rider'}
-    @{f = 'Assassin_Depths'; place = 'Depths 1801 -524 1226 (a Yiga base): two Assassin_Shooter_Junior (p1a14958cf6dcc621, IsCutAppear) with an Npc_Assassin and a captured construct 6 to 8 m off'; a = '1800.5,-522.8,1221.8'; b = '1803.0,-522.8,1221.8'; names = 'Enemy_Assassin_Shooter_Junior'; counted = 'Enemy_Assassin_'}
     # (the Gleeok: at D-6 its Fire form stood in Wait in all three runs and its flight never started. Its land battle
     # passes to the air battles by SelectorDrakeLandBattleNextPhase, whose one input is a blackboard bool
     # ExternalChangeRequest, and its game parameters hold LandPhaseTime 700 and AirPhaseTime 700 (Enemy_Drake's
@@ -84,11 +83,11 @@ $leftOut = @(
     'Lizalfos_Bone (Stalizalfos): no placement anywhere (a night or Depths spawner makes it): the stalizalfos-night case makes one'
     'Keese_Swarm: the 43 placed swarms are Keese_Swarm_Cave (judged at the Chuchu place); the plain Keese_Swarm has no placement: the keese-swarm-spawn case makes one'
     "Kohga, Assassin_Senior (Master Kohga): his four Depths fights and the two boss vehicles are an event's: each placement has a BSA_ForbidCalcEventName or a StartEvent, and at B-3 an Npc_Assassin_Senior_01 stands on his spot; not reached by a put, and a test spawn of a boss whose fight an event starts is not tried"
-    "Assassin (Yiga) on the surface and in the caves: 136 wait on a DisguiseAssassinLv* flag (Presence), the rest stand with an Npc_Assassin and its event; none stood as an enemy in the runs. The yiga-spawn case makes a footsoldier and a blademaster; the Depths places Assassin_Depths and Assassin_Rider"
+    "Assassin (Yiga) on the surface and in the caves: 136 wait on a DisguiseAssassinLv* flag (Presence), the rest stand with an Npc_Assassin and its event; none stood as an enemy in the runs. The two Depths archers with no Presence (1801 -524 1226, IsCutAppear, by an Npc_Assassin) appeared in neither game in two runs (build\survey-depths3, -depths4). The yiga-spawn and yiga-archer-spawn cases make them; the Depths place Assassin_Rider has the rider"
     'Bee (Enemy_Bee_Swarm): no placement (a BeeHome makes it): the bee-spawn case makes one'
     "CaveMaster (Bubbulfrog): the camp save's cave one at Cave_GerudoDesert_0044 was made in neither game [guess: defeated, as a Bubbulfrog does not come back]: the bubbulfrog-spawn case makes one on that cave's floor"
     "MiasmaSwarm (Gloom Hands): not an Enemy_* name, so coop_enemy.c kind_of leaves it to each game, and the Phantom Ganons it becomes with it: a fix for the sync, not a place"
-    "Drake (Gleeok): at D-6 the Gleeok stood in Wait on its spot in all three runs and shot from there; its flight never started, and what starts it is not read, so the copy was never judged beyond Wait"
+    "Drake (Gleeok) on the surface: at D-6 the Fire Gleeok stood in Wait on its spot in all three runs and shot from there; the King Gleeok of the Depths (Drake_Mix, above) flew and was judged (build\survey-depths3), so the flight is covered there; what starts a surface Gleeok's flight is not read"
     "Zonau_BlockMaster (Flux Construct): it flew, shot its blocks and was judged moving (lag 70 ms in the third run), but no run judged its fight: the checker records an attack armed only at the SensorHit arm call (main+0x1bf20cc), while its attacks are its blocks, swept as rigid bodies (research enemy R19, F18) [guess: they never make that call; only its flying form's shots were seen], and no block struck a Link in three runs. A follow-up for the record, not the place"
     "Octarock (Octorok): the two Forest Octoroks at H-5 stayed hidden (HideWait) for the whole run in four runs with the Links 5 to 9 m and 12 to 18 m off, in front of them (in the sixth run 18 and 28 degrees off their facing, read from their placement); an Octorok that noticed a Link 38 to 53 m off went back into hiding without a shot (sixth run, the Zonau_Robot place). Its waking is a perception search and a territory check made by native code that the graph files do not hold, and its arming is among the 22 not found, so no place could be made certain"
     'Dragon_*: the four dragons, placed in DeepHole, not fought'
@@ -140,9 +139,9 @@ $specials = @(
 # placement; a BeeHome makes it (59 on the surface). Plain Keese_Swarm: no placement (the 43 placed swarms are
 # Keese_Swarm_Cave, judged at the Chuchu place). Lizalfos_Bone: no placement at all (a night or Depths spawner's).
 $specials += @(
-    @{s = 'yiga-spawn'; of = 'Toby'; names = 'Enemy_Assassin_Junior,Enemy_Assassin_Middle'; counted = 'Enemy_Assassin_';
-      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Assassin_Junior+Enemy_Assassin_Middle@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
-      note = 'a Yiga footsoldier and a blademaster made at 30 and 34 s between the two Links'' spots at the Aerocuda place, where likelike-swallow made its Like Like [guess: a Yiga made so stands as an enemy, not disguised]'}
+    @{s = 'yiga-spawn'; of = 'Giant_Bone_Night'; env = ''; names = 'Enemy_Assassin_Junior,Enemy_Assassin_Middle'; counted = 'Enemy_Assassin_';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Assassin_Junior+Enemy_Assassin_Middle@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,108.6';
+      note = 'a Yiga footsoldier and a blademaster made at 30 and 34 s 4 m before the Links in the night Stalnox''s clearing by day (no env: the camp save''s morning, its skeleton lying there); at the Aerocuda place they knocked both Links 23 to 24 m down its drop (build\survey-cand2)'}
     @{s = 'yiga-archer-spawn'; of = 'Toby'; names = 'Enemy_Assassin_Shooter_Junior'; counted = 'Enemy_Assassin_';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Assassin_Shooter_Junior@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       note = 'a Yiga archer (F34) made at 30 s between the Links at the Aerocuda place: the two placed in the Depths with no Presence (Assassin_Depths, IsCutAppear) appeared in neither game in its second run, as an Npc_Assassin''s event brings them [guess]'}
@@ -167,9 +166,9 @@ $specials += @(
     @{s = 'kohga-spawn'; of = 'Toby'; names = 'Enemy_Assassin_Senior'; counted = 'Enemy_Assassin_Senior'; reach = '2.5';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Assassin_Senior@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       note = 'Master Kohga made at 30 s between the Links at the Aerocuda place, with no vehicle'}
-    @{s = 'zonaiboss-spawn'; of = 'Toby'; names = 'Enemy_DungeonBoss_Zonau'; counted = 'Enemy_DungeonBoss_Zonau'; reach = '4.0';
-      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_DungeonBoss_Zonau@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1205.9';
-      note = 'the Spirit Temple''s Seized Construct made at 30 s 6 m from the Links at the Aerocuda place'}
+    @{s = 'zonaiboss-spawn'; of = 'Giant_Bone_Night'; env = ''; names = 'Enemy_DungeonBoss_Zonau'; counted = 'Enemy_DungeonBoss_Zonau'; reach = '4.0';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_DungeonBoss_Zonau@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,112.6';
+      note = 'the Spirit Temple''s Seized Construct made at 30 s 8 m before the Links in the night Stalnox''s clearing by day; at the Aerocuda place it threw both Links 24 m down its drop (build\survey-boss1)'}
     @{s = 'ganondorf-spawn'; of = 'Toby'; names = 'Enemy_Ganondorf'; counted = 'Enemy_Ganondorf'; reach = '2.5';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Ganondorf@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       note = 'Ganondorf made at 30 s between the Links at the Aerocuda place'}

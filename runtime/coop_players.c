@@ -602,8 +602,9 @@ static void time_test(Cpu *c, int have_host) {
     }
     if (have_host || frame_step_world_us() / 1e6 < at || day_seconds() < 0) return;
     done = 1;
+    float was = day_seconds();
     int ok = set_day_seconds(c, day);
-    rt_log("coop: test: time: this game (the host) asks for day second %.0f at world %.1f s (it was %.0f): %s", day, frame_step_world_us() / 1e6, day_seconds(), ok ? "asked" : "no world manager");
+    rt_log("coop: test: time: this game (the host) asks for day second %.0f at world %.1f s (it was %.0f): %s", day, frame_step_world_us() / 1e6, was, ok ? "asked" : "no world manager");
 }
 
 // Which of the synced slots an item belongs to, from its actor name; -1 for the rest (sheath, quiver, devices).
