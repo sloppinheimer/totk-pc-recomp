@@ -6417,6 +6417,37 @@ plays over the internet.
         copies entered on the repeats that followed (the enter on a change of verb, and main's enter after a stop).
       - The camp's own findings: none. The run is FAIL only on one engine call refused under a copy's action, and the
         sync audit.
+      - That call: the copy 15e7912a0, a Bokoblin archer, in verb 169, had "the drop record main+0x1b738e4" refused
+        (from main+0x1b6fa40). It is not the link's: the same copy's Weapon_Bow_003 was let go on its owner's word
+        (EQUIP, "its owner's enemy holds nothing there"). So "nothing carries" may be the checker's list missing EQUIP
+        drops. Routed to the lead.
+- **Two PCs' counters** (the lead's question, 2026-11-22).
+  - **Read.** Every stamp the enemy sync sends is its sender's `coop_sess_frame_ns`, on that PC's counter:
+    - a state's `s.ns`, a pose's `ns`, an action request's `ns`, a shot's `ns`, the node arms' runs and the
+      declaration's `ns` (the last never read).
+    - The receiver compares them only against that sender's T, `coop_sess.c` clock_step: this game's stamp minus the
+      smallest offset of the last 3 s, eased; jumped when 250 ms off for a second.
+      - That covers the states and their blend, the take-over windows' state times, the pose ring and its blend, the
+        arms runs, the ACT queue's due times (en_shot_T_of) and the shots (peer_T).
+      - ACT's newest-time rule compared one sender's stamps only, now reset for another sender (7a298bfb).
+    - The players' stand-ins use the owner's world clock with an offset of their own (`coop_players.c` woff_us), not
+      the counter.
+    - The entity sync, the transport's round trips, the spawn sync and the ground measure local durations only.
+    - Not on the synced clock, by design: the flip test's windows and `TOTK_COOP_EN_TEST_DROP` (test only), and the
+      checker's record, which pairs the games by the PC's counter.
+  - **Test** (`TOTK_COOP_TEST_CLOCK=<offset ms>,<ppm>`, `survey.ps1 -ClockB`): game B's stamp as another PC's counter
+    would read it. The record and the flip test stay on the PC's counter (`coop_sess_frame_pc_ns`). Any comparison of
+    another game's stamp with this PC's raw counter would show under it.
+  - **Pass condition**, the Lynel and the camp over 0,0,0 with `-ClockB 3600000,100` (an hour ahead, 100 ppm fast)
+    on a GPU slot, against build/lan-m1:
+    - B logs the skew;
+    - check.py pairs the games: frames compared within 20 % of lan-m1's;
+    - every copy's lag 70 to 90 ms in both games;
+    - arming 95 % or more with the owner and 5 % or less without;
+    - no owner finding and no request let go of by more than 2 s;
+    - the node arms' "not taken" count 0;
+    - shot replays stated equal to made;
+    - drawn pose and stutter within lan-m1's pass or fail at each place.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
       - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
         exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.

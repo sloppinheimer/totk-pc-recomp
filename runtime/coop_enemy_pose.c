@@ -160,7 +160,7 @@ int en_flip_arms(void) { return flip_which(NULL) == FLIP_ARMS ? coop_enemy_flip_
 int coop_enemy_flip_state(void) {
     double per;
     if (flip_which(&per) == FLIP_NONE) return -1;
-    return (int)((uint64_t)(coop_sess_frame_ns() / 1e9 / per) & 1);
+    return (int)((uint64_t)(coop_sess_frame_pc_ns() / 1e9 / per) & 1);   // (the PC's counter: both games turn together under TOTK_COOP_TEST_CLOCK)
 }
 // (the take-over's resume, TOTK_COOP_EN_TAKE_RESUME=1, or by the flip test's turns with TOTK_COOP_EN_TEST_FLIP=resume:
 // coop_enemy_copy.c, "The take-over resumes the owner's step")
