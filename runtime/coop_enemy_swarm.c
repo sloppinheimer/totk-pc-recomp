@@ -31,6 +31,7 @@
 // own test main+0x1cfbc70(its Link): a button of the pad mask 0x3275 pressed, or the stick swung); and before each of the
 // hold's updates the owner sets or clears bit 26 of the stand-in's Rider word by that answer, so the hold counts what the
 // held player does, and a word left set on a frame the stand-in's own update skipped is not counted again.
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -46,7 +47,7 @@
 
 uint64_t coop_player_standin(int net_id);   // coop_players.c
 
-#define HOLD_N 8
+#define HOLD_N 16   // (the hands this game runs and its copy hands)
 #define HOLD_LOST_FRAMES 4
 #define FN_RIDE 0x502e60      // (rider component, mount link, claim kind, seat)
 #define FN_GET_OFF 0xc448c8   // (rider component, 1, 1)
@@ -71,7 +72,7 @@ int coop_swarm_hold_on(void) {
 // One hold per hand that ran a hold node here lately: its node, its phase after its last update, the frame of that
 // update, and the stand-in it holds (player id and that stand-in's Rider), 0 none. The hooks and the hands' pre-calc
 // run on the game's own threads; the table is taken under its lock.
-typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame; int who, last_who, caught_standin; } Hold;
+typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since; int who, last_who, caught_standin; } Hold;   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
 static Hold holds[HOLD_N];
 static _Atomic int hold_lk;
 static void hl_lock(void) { while (atomic_exchange_explicit(&hold_lk, 1, memory_order_acquire)) { } }
@@ -228,6 +229,20 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
         hl_lock();
         if ((h = hold_of(hand, 0)) != NULL && h->rider) r = h->rider, who = h->who;
         hl_unlock();
+        if (r && rides(r) != hand) {   // (test: a held stand-in found off its hand, before the hold sees it)
+            static _Atomic int said_off;
+            int32_t on = -1, st = -1;
+            uint32_t mid = 0;
+            float hp[3] = {0}, sp[3] = {0};
+            uint64_t sa = coop_rd_ptr(r + 0x18);
+            coop_rd(r + 0x38, &on, 4), coop_rd(r + 0x30, &mid, 4), coop_rd(hand + 0x24, &st, 4);
+            coop_rd(hand + COOP_ACTOR_POS, hp, 12);
+            if (sa) coop_rd(sa + COOP_ACTOR_POS, sp, 12);
+            float dx = hp[0] - sp[0], dy = hp[1] - sp[1], dz = hp[2] - sp[2];
+            if (atomic_fetch_add(&said_off, 1) < 40)
+                rt_log("coop: swarm: hold: hand %llx's stand-in is off it before its update: its Rider riding %d, mount id %08x; the hand's state %d, %.1f m from the stand-in",
+                       (unsigned long long)hand, on, mid, st, sqrtf(dx * dx + dy * dy + dz * dz));
+        }
         if (r) {   // (a Link's type, so the hold ends as a Link's does: above)
             uint32_t ty = 0;
             if (coop_rd(node + 0xf0, &ty, 4) && ty != 0) ST32(node + 0xf0, 0);
@@ -240,7 +255,7 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
     }
     {
         hl_lock();
-        hold_standin = (h = hold_of(hand, 0)) != NULL && h->rider;
+        hold_standin = (h = hold_of(hand, 0)) != NULL && (h->rider || h->caught_standin);   // (its catch was of a stand-in, to its next GrabStart: the rumble plays on the first 18, an update after the let-go unless the struggle ended it)
         hl_unlock();
     }
     hold_deep = 1, c->pc = addr;
@@ -262,7 +277,9 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
                 rt_log("coop: swarm: hold: hand %llx's hold of %s lasted %u frames from its catch to its %s", (unsigned long long)hand,
                        h->caught_standin ? "a stand-in" : "this game's Link", fr - h->catch_frame, ph == 18 ? "GrabEnd" : ph == 19 ? "GrabFailed" : "next GrabStart");
             h->catch_frame = 0;
+            if (ph == 14) h->caught_standin = 0;
         }
+        if (ph == 14) h->caught_standin = 0;
         h->phase = ph, h->frame = fr;
         if (h->rider && (ph == 18 || ph == 19)) o = take_off(h, ph == 18 ? "its GrabEnd" : "its GrabFailed");
         else holding = h->rider != 0;
@@ -291,6 +308,21 @@ int en_swarm_rumble_hook(Cpu *c) {
     return 1;
 }
 
+static int held_rider(uint64_t r) {
+    int any = 0;
+    hl_lock();
+    for (int i = 0; i < HOLD_N && !any; i++) any = holds[i].hand && holds[i].rider == r;
+    hl_unlock();
+    return any;
+}
+void en_swarm_getoff_seen(Cpu *c, uint64_t off) {   // (coop_enemy_hooks.c: the three get-offs, before they run)
+    if (!coop_swarm_hold_on() || !c->x[0] || !held_rider(c->x[0])) return;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: swarm: hold: a held stand-in's Rider %llx is taken off by main+0x%llx, called from main+0x%llx (x1 %llx, x2 %llx)", (unsigned long long)c->x[0],
+               (unsigned long long)off, (unsigned long long)(c->x[30] - MOD_MAIN_BASE), (unsigned long long)c->x[1], (unsigned long long)c->x[2]);
+}
+
 // Each frame, for a hand in the sync (coop_enemy_copy.c en_copy_precalc): a hold that holds a stand-in and has stopped
 // (its update not run for HOLD_LOST_FRAMES), or a hand no longer run here, puts the stand-in off.
 // (test: TOTK_COOP_TEST_MASH=<a>,<b>: the held player's game answers "mashes" from a s to a + b s after it learns of a
@@ -304,26 +336,30 @@ static int mash_test(uint32_t held_frames) {
     return s >= a && s < a + b;
 }
 static void held_answer(Cpu *c, uint64_t hand, EnCell *m) {   // (a copy hand: is this game's player held by it?)
-    static __thread uint64_t held_by;
-    static __thread uint32_t held_since;
     MHold q, r = {0};
     int owner = 0;
     uint64_t age = ~0ull;
     if (!hand_id(m, &r.id, &r.epoch, &owner) || owner <= 0) return;
     int len = coop_ctr_latest(owner, ENM_HOLD, en_state_key(r.id) ^ HOLD_KEY, &q, sizeof q, &age);
     int held = len == (int)sizeof q && q.kind == 1 && q.epoch == r.epoch && age < 200000000ull && q.who == coop_net_id() && coop_net_id() > 0;
-    uint32_t fr = coop_sess_frame_no();
-    if (held && held_by != hand) {
-        held_by = hand, held_since = fr;
-        rt_log("coop: swarm: hold: this game's player is held by hand %llx, its owner's (player %d) word, phase %u", (unsigned long long)hand, owner, q.phase);
+    uint32_t fr = coop_sess_frame_no(), since = 0, was = 0;
+    hl_lock();
+    Hold *h = hold_of(hand, held);
+    if (h) {
+        was = h->held_since;
+        if (held && !was) h->held_since = fr;
+        if (!held) h->held_since = 0;
+        since = h->held_since;
     }
+    hl_unlock();
+    if (held && !was) rt_log("coop: swarm: hold: this game's player is held by hand %llx, its owner's (player %d) word, phase %u", (unsigned long long)hand, owner, q.phase);
     if (!held) {
-        if (held_by == hand) rt_log("coop: swarm: hold: this game's player is let go by hand %llx after %u frames (its owner's word%s)", (unsigned long long)hand, fr - held_since, len == (int)sizeof q && q.kind == 1 && q.who == 0 ? "" : " gone");
-        if (held_by == hand) held_by = 0;
+        if (was) rt_log("coop: swarm: hold: this game's player is let go by hand %llx after %u frames (its owner's word%s)", (unsigned long long)hand, fr - was, len == (int)sizeof q && q.kind == 1 && q.who == 0 ? "" : " gone");
         return;
     }
+    if (!h) return;   // (no room in the table: not answered)
     uint64_t link = coop_player_actor();
-    int t = mash_test(fr - held_since);
+    int t = mash_test(fr - since);
     r.key = en_state_key(r.id) ^ MASH_KEY, r.kind = 2, r.who = (uint8_t)coop_net_id();
     r.mash = (uint8_t)(t >= 0 ? t : link ? (int)(coop_guest_call(c, MOD_MAIN_BASE + FN_MASH, link, 0, 0, 0) & 1) : 0);
     coop_ctr_send(owner, ENM_HOLD, 0, &r, sizeof r);
@@ -344,6 +380,21 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
     hl_unlock();
     put_off(c, &o);
     if (tail && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) hold_say(m, 0, 0);
+}
+
+// Whether this actor is a stand-in a hand here holds, sitting on it: its place is then the seat's, which its own Rider
+// gives it each frame (research R74 round 14: the Rider's pass seats its actor at the seat matrix times its own local
+// rows), not its owner's reported place, which before gate D is that of a Link standing free in its own game; placed
+// there and its body moved there every frame, the held stand-in dragged its hand 15 to 29 m (build/gate-c1, -c2).
+// coop_players.c leaves it to the seat while so.
+int coop_swarm_holds_standin(uint64_t actor) {
+    if (!coop_swarm_hold_on() || !actor) return 0;
+    uint64_t r = rider_of(actor), hand = 0;
+    if (!r) return 0;
+    hl_lock();
+    for (int i = 0; i < HOLD_N && !hand; i++) if (holds[i].hand && holds[i].rider == r) hand = holds[i].hand;
+    hl_unlock();
+    return hand && rides(r) == hand;
 }
 
 // Whether a hand this game runs is in a hold now (phases 14 to 18, its update run in the last HOLD_LOST_FRAMES): the

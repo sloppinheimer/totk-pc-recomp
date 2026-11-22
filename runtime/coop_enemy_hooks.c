@@ -25,6 +25,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0x46f770) { int en_take_resume_hook(Cpu *c); return en_take_resume_hook(c); }   // (the action-sequence picker: a take-over resumes its owner's step, coop_enemy_copy.c)
     if (off == 0x2afa920) { int en_pose_phys_hook(Cpu *c); return en_pose_phys_hook(c); }   // (test: the physics-to-actor method's pose rebuild on a streamed copy, coop_enemy_pose.c)
     if (off == 0x24fee0) { int en_pose_target(Cpu *c); return en_pose_target(c); }   // (a sensor aimed at its bone in the model phase: measured on a streamed copy, R70)
+    if (off == 0xc448c8 || off == 0xc44508 || off == 0xe2f758) { void en_swarm_getoff_seen(Cpu *c, uint64_t off); en_swarm_getoff_seen(c, off); }   // (test: what takes a held stand-in off its hand, coop_enemy_swarm.c; the call runs)
     if (off == 0x2b6bb6c) { int en_swarm_rumble_hook(Cpu *c); return en_swarm_rumble_hook(c); }   // (a stand-in's hold's GrabEnd rumble, not played in the hand's owner's game: coop_enemy_swarm.c)
     if (off == 0x237326c) { int en_swarm_hold_hook(Cpu *c, uint64_t off); return en_swarm_hold_hook(c, off); }   // (a Gloom hand's hold: its stand-in seated and typed, coop_enemy_swarm.c)
     if (off == 0x243e81c || off == 0x243eb0c) { int en_test_eat_hook(Cpu *c, uint64_t off); return en_test_eat_hook(c, off); }   // (test: the Molduga's eat node, coop_enemy_act.c)

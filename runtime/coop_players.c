@@ -1201,6 +1201,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     }
     Slot *s = slot_of_actor(c->x[0]);
     if (!s || s->state != LIVE || s->source != SRC_NET || !s->have_want) return 0;
+    { int coop_swarm_holds_standin(uint64_t actor); if (coop_swarm_holds_standin(c->x[0])) return 0; }   // (held by a Gloom hand here: the seat places it, coop_enemy_swarm.c)
     static int place = -1;   // TOTK_COOP_PUPPET_PLACE: bit 0 the actor's transform, bit 1 the model's (default 3; 0 off)
     if (place < 0) { const char *e = cfg_get("TOTK_COOP_PUPPET_PLACE"); place = e ? atoi(e) : 3; }
     if (!place) return 0;
@@ -6319,7 +6320,9 @@ void coop_players_tick(Cpu *c) {
                 if (coop_debug() && s->have_body && said_body++ % 300 == 0)
                     rt_log("coop: puppet: slot %d body %.2f %.2f %.2f, owner %.2f %.2f %.2f, rotation off %.3f", i, bp[0], bp[1], bp[2],
                            om[3], om[7], om[11], rd);
-                if ((!s->have_phys && !s->have_body) || dx * dx + dy * dy + dz * dz > lim * lim || rd > 0.02f) snap(c, s), s->since_snap = 0;
+                int coop_swarm_holds_standin(uint64_t actor);   // (held by a Gloom hand here: the seat places it, coop_enemy_swarm.c)
+                if (coop_swarm_holds_standin(s->actor)) s->since_snap++;
+                else if ((!s->have_phys && !s->have_body) || dx * dx + dy * dy + dz * dz > lim * lim || rd > 0.02f) snap(c, s), s->since_snap = 0;
                 else s->since_snap++;
                 static int said_snap;
                 if (!said_snap++) rt_log("coop: puppet: slot %d follows its owner every tick", i);

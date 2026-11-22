@@ -6165,6 +6165,22 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         frames with its player's mash (the let-go line's count over 0), their median shorter than in (1), the Links'
         own holds as in (1). Both: no FATAL, no hand made by name, no swarm offered while a hand holds. NOT JUDGED with
         no stand-in hold or under 58 fps.
+      - **Its first two runs, 2026-11-22: NOT JUDGED** (build/gate-c1 and -c2, 4b6a0e83, the test sets, one slot by the
+        lead's tool; 52.1 to 56.0 fps, under 58; no FATAL). What they show:
+        - **The struggle reaches the hold.** In c2 (TOTK_COOP_TEST_MASH=3,60) one stand-in hold took 61 frames of its
+          player's mash and ended at its GrabEnd after 253 frames, the stand-in sitting on the hand to then, and its
+          rumble was not played in the owner's game ("not played here").
+        - **The stand-in leaves the hand by itself.** Every other stand-in hold, 7 in the two runs, ended by the
+          4-frame stop rule with the stand-in already off the hand, 96 to 184 frames after its catch and before any mash
+          (the mash test opens at 3 s); none ended by distance any more, the node at type 0. This game's own Link's holds
+          in the same runs: 458 to 2,784 frames. What takes the stand-in off is R74 round 14's read.
+        - Two faults of the build, since fixed (not yet run): the held player's game kept its "held since" per thread, so
+          it logged each hold's "held by" three times (the hands' pre-calc runs on more than one thread), now per hand
+          under the table's lock; and the rumble skip was keyed on the hold still holding its stand-in, which the let-go
+          of a hold not ended by the struggle clears one update before its GrabEnd's rumble, now on the hold having
+          caught a stand-in, to its next GrabStart. The table holds 16 hands (this game's and its copies).
+        - Not a baseline: without the mash test the held player's game answers by its pad, and a scripted Link's
+          buttons may read as a mash; a run with the test set never to open (TOTK_COOP_TEST_MASH=999,1) is the cap run.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
