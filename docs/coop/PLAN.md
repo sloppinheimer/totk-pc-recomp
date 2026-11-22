@@ -6923,6 +6923,107 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
   bone constraints its owner's AI turns off in the collapse, so they fall and lie where its own world puts them]. Not
   read: what writes those bones on the copy's other frames. Pass condition when fixed: the collapse's frames under
   0.15 m at p95. Until then RAGT makes a Stal's collapse worse; its owner (the pose builder) should know.
+- **Not the pre-push** (build/stal-prepush, TOTK_COOP_EN_TEST_FLIP=prepush,10, 53.4 and 54.6 fps): p611e's copy p95 3.40 m
+  with the put at the push's entry, 4.31 m with it after the phase, and the bad frames alternate in both (288 and 274
+  alternating pairs in one 10 s window each). So what writes them comes after the whole model phase.
+- **The writer, a reading** [read: main+0x2afa920, the method a vtable slot at main+0x39465b0 holds, on the actor (its
+  place at +0x2b4, its components at +0x228)]: it calls main+0x257310 (the physics to the actor's place, which the mod
+  already hooks) and then main+0x290b90 on [comps+0x50], which reads the ragdoll's bodies back into the pose
+  (main+0x2752c8, skipped when its object's +0x10 bit 11 is set or its +0x16 is 0xffff) and rebuilds it; it also tests
+  the actor's +0x3fc against 0xc4, the LOD pause mask. [guess: that it runs once a physics step, 30 a second, after the
+  model phase: so on one frame in two the copy's own ragdoll bodies, which nothing drives, are read back over the
+  stream; their sequence drifting down fits bodies falling]. Not read: who calls the method and when, and what the
+  copy's ragdoll bodies' motion is (dynamic, keyframed) while its own ragdoll is not started. The fix to try: hold a
+  streamed copy's ragdoll bodies keyframed to the stream while its owner states a ragdoll, or keep this readback off
+  for it.
+- **One model phase, put over** [seen: the once-a-second "pd" of build/stal-head2]: every Stal copy's frames had one
+  model-phase entry and one put over it, the collapse's too; so no second phase writes the pose. Pose builder's reading
+  (2026-11-22): our code writes nothing after the put and never touches a copy's ragdoll bodies.
+- **The measure** (`TOTK_COOP_EN_TEST_POSE=1`, a test hook on main+0x2afa920, `coop_enemy_pose.c en_pose_phys_hook`):
+  on a streamed copy, per run of that method, the frame, the LOD pause mask, the copy's ragdoll state, its slot 0 clip,
+  the readback object's skip bits, and how far bones 5, 20 and 40 move in the call. **The question:** does it run on
+  exactly the bad frames of a copy in its owner's full ragdoll, and does its rebuild move the copy's bones from its own
+  clip or from its ragdoll's bodies? The fix follows: a streamed copy's pose wins over that rebuild (put after it, or
+  the rebuild kept off a streamed copy), never the frames hidden.
+- **What the measures settled** (Bokoblin_Bone, tonight's settings, 2026-11-22; the timing judgements left aside, the
+  frame-by-frame pattern not timing's):
+  - main+0x2afa920 never ran in either game (build/stal-phys2: its hook's count line never came): **not the writer**.
+  - Every bad frame was already bad at the end of the copy's own model phase, the probe there equal to the next phase
+    0's (build/stal-phase: 533 of 533 and 72 of 72): **nothing writes the bones after the put; the put draws a bad
+    pose.** Not tied to its blend weight or its path (bad at f 0 as at 1, pre-push and after the phase alike).
+  - The owner's records are what it draws on every frame of its full ragdoll, both parities (build/stal-rebuild3, the
+    rebuild test made every frame in a full ragdoll: 0.000 m in 662 frames); its every-30-frames "sent" test, the
+    pose packed and unpacked, read 0.010 m at most (build/stal-rebuild).
+  - Not the wire format: with TOTK_COOP_EN_POSE_PACK=0 the copy still read p95 3.11 m, alternating (build/stal-nopack).
+  - Left: between the owner's pack after its phase and the pose the copy takes into its ring (the send, the receive,
+    or which poses the copy pairs). [guess: some poses the copy holds are not the owner's pose of their stamp]. The next
+    measure: the owner logs a checksum of each pose it sends with its stamp, the copy one of each it takes and of the
+    two it blends, per frame of a collapse.
+- **The cause: the stale-pose ease, fixed on main in 08a7529b** (2026-11-22).
+  - **Checksums** (build/stal-csum, 7d574c43, TOTK_COOP_EN_POSE_PACK=0, 55.6 and 52.6 fps). The checksum of a pose is
+    taken where the owner sends it (en_pose_precalc, the one sender), where the copy takes it into its ring, and for
+    the two poses each put blends.
+    - Every pose taken was the one sent under its number and stamp: 873 of 873.
+    - Every half of every put was a sent pose: 2116 of 2116.
+    - So the bad frames were not in transit, the ring or the pairing.
+    - The same stamp drew a bad frame and then a good one in 18 of 46 cases: the cause lay in the copy's own frame.
+  - **The ease share.** The probe's ease share was 0.875 on 209 of the 304 bad frames, against 63 of the 239 good ones.
+    This is the ease's flapping (1, 0.875 frame by frame) that main fixed in 08a7529b, which this branch lacked.
+    Each flapped frame mixed an eighth of the copy's own clip pose and model matrix into the stream's. In a full
+    ragdoll a Stal's pieces stand up to 47 m from bone 0, so an eighth of them is metres.
+  - **The rerun** (build/stal-ease, main merged at bedaf1e2, tonight's settings, 51.9 and 50.3 fps: the timing not
+    judged).
+    - Every streamed frame's share was 1, outside one ease-in of 7 frames.
+    - The alternation is gone. p611e's copy: p50 0.037 m, p95 0.58 m over 1187 frames, against p95 3.1 to 5.4 m and
+      one bad frame in two before. The Stal Moblin's copies: p95 0.54 and 0.36 m.
+    - The 70 frames over 0.5 m are short runs at the collapse's sharpest moves (4523 to 4529), not alternating.
+  - **Left.**
+    - The 0.15 m pass condition, at 58 fps or more.
+    - Whether TOTK_COOP_EN_POSE_RAGT still makes a Stal's collapse worse: its flip runs predate the fix.
+
+### Drops in both games wherever they lie (2026-11-22, the parts-hang builder; net-builder's build\net-stop)
+
+The tester's first complaint was drops seen by one player only. In net-builder's build\net-stop (its worktree), a
+Bokoblin archer run by B was shocked and let go of its Weapon_Bow_003 (B's log: "lets go of its Weapon_Bow_003").
+- **The hand was carried.** The copy's own drop record was refused, as a copy's drop is its owner's to make. The
+  owner's let-go reached the copy by EQUIP, and A deleted its copy's bow.
+  - The FAIL was step6_run.ps1's "refused ... that nothing carries", which counted no drop record as carried.
+  - Fixed in 5dd38c51: a refused drop or throw record is carried when the same copy let go of or threw its held
+    thing as its owner's.
+- **The loose bow never reached A.** B never sent it as an object: it is not in B's audit "sent". Both Links stood 35
+  to 39 m from the archer [seen: the audits' me.p].
+  - The object mirror (coop_players.c report_props) sends a made object at rest only within 20 m of a Link, and
+    says it "gone" past that. coop_enemy_loot.c says a noted drop and a let-go weapon are sent "wherever they are".
+  - The Bokoblin_Dark's dropped sword in the same run was let go at about 22997 s and first sent at 23005 s, when a
+    Link came near.
+  - Nothing judged a let-go weapon. sync_audit's loot-missing covers noted drops only, and skips a made drop "not sent
+    while both Links were over 20 m off".
+- **The fix (the owner's truth: a drop exists in both games wherever it lies within the enemy sync's range).**
+  - A made object the mirror took as a noted drop or a let-go weapon is sent while within 100 m of a Link. That is
+    the pose stream's reach (POSE_ALL_M), toward what a player sees. Other made objects keep 20 m.
+  - A let-go weapon gets the loot record's events, as a noted drop has: noted at the let-go, made with its object's
+    number, or lost with why. A made drop that is not sent says once why: held by an enemy, or out of range.
+  - sync_audit judges both kinds: a made drop must be sent within 5 s while a Link is within 100 m of it, and shown
+    in the other game while it is sent.
+- **Pass condition** (the survey case `drops-far`, at the Bokoblin_Boss place, one slot; states, so not tied to 58 fps):
+  - Both Links are put 35 to 39 m from the camp and stay there (nostrike).
+  - The camp's boss is killed at 15 s by the game that runs it (TOTK_COOP_EN_TEST_KILL with a name).
+  - Every drop of an enemy, noted item or let-go weapon, that its game made as an object is in that game's "sent"
+    within 5 s and shown as a copy in the other game while sent, with both Links over 20 m from it.
+  - sync_audit has no loot-missing finding, and no drop is left "not judged" for range.
+- **The run** (build/drops-far, 46.0 and 47.5 fps; the states judged): **passes.**
+  - B ran the boss and killed it at 15 s. It noted six items and let go of its Weapon_Lsword_113.
+  - All seven were made as B's objects and first sent 0.4 to 2.0 s after.
+  - Every one was shown as a copy in A in every second that both Links stood over 20 m from it: 89 s for each item,
+    67 s for the sword. The old mirror would have said each "gone" once it came to rest there.
+  - sync_audit: no mismatches, no loot note.
+  - The boss walked toward the Links before its death, so its drops lay 14 to 22 m from the nearest Link at their
+    nearest.
+  - The sword's 2 s: the mirror logged it "listed as held by the enemy Enemy_Bokoblin_Boss_Middle" just after its
+    let-go. A dying enemy's slot still holds its let-go weapon for a moment. The Bokoblin_Dark's sword in
+    build\net-stop waited 7.7 s, by the same rule or by range [guess: not told apart there].
+  - The survey line's FAIL is other findings: four Bokoblins' stutter, one draw, and a copy's refused Shooter prepare.
+    They are not drops.
 
 ## Open risks
 
