@@ -166,6 +166,13 @@ static void spawn(Cpu *c, int k) {
             at[0] = sp[0] + 3 * sr[2], at[1] = sp[1] + 0.5f, at[2] = sp[2] + 3 * sr[8];
             back = 1;
             rt_log("coop: spawn %s 3 m in front of player %d's stand-in at %.1f %.1f %.1f", names[k], ids[0], sp[0], sp[1], sp[2]);
+        } else if (e && !strncmp(e, "enemy,", 6)) {   // =enemy,<prefix>,<d>[,<command>]: ahead of that enemy (coop_enemy_act.c)
+            char px[48] = "", cm[24] = "";
+            float d = 5;
+            sscanf(e + 6, "%47[^,],%f,%23s", px, &d, cm);
+            int coop_enemy_spawn_ahead(const char *prefix, float d, const char *cmd, float at[3]);
+            if (!coop_enemy_spawn_ahead(px, d, cm, at)) { rt_log("coop: spawn %s: no %s run here ahead of which to put it", names[k], px); return; }
+            rt_log("coop: spawn %s %.1f m ahead of the front of the %s this game runs%s%s", names[k], d, px, cm[0] ? ", in its " : "", cm);
         } else if (e && !strncmp(e, "side,", 5)) {
             // =side,<d>: d m to this Link's left and right in turn, at its feet's height plus 0.4 m (the molduga-bomb
             // special's cannonballs, NoGravity, so they stay where they are made; research enemy/moves Molduga.md, "The
@@ -1094,7 +1101,20 @@ void coop_tick(struct Cpu *c) {
         // name@t spawns one actor at t world seconds; name1+name2+...@t one after the other, 4 s apart (a test of
         // several actors in one run: the character sets, tools/coop/charmod.py).
         static int test_next;
-        if (k == 1 && at && !test_spawned && frame_step_world_us() / 1e6 >= atof(at + 1) + 4.0 * test_next) {
+        int ahead_ready = 1;
+        {   // (=enemy,...: the spawn waits for its enemy's moment, the next spawn 4 s after it)
+            const char *sa = cfg_get("TOTK_COOP_TEST_SPAWN_AT");
+            if (k == 1 && sa && !strncmp(sa, "enemy,", 6)) {
+                char px[48] = "", cm[24] = "";
+                float d = 5, tmp[3];
+                sscanf(sa + 6, "%47[^,],%f,%23s", px, &d, cm);
+                int coop_enemy_spawn_ahead(const char *prefix, float d, const char *cmd, float at[3]);
+                ahead_ready = coop_enemy_spawn_ahead(px, d, cm, tmp);
+            }
+        }
+        static double test_after;
+        if (k == 1 && at && !test_spawned && ahead_ready && frame_step_world_us() / 1e6 >= atof(at + 1) + 4.0 * test_next && frame_step_world_us() / 1e6 >= test_after) {
+            test_after = frame_step_world_us() / 1e6 + 4.0;
             static char nm[64];
             const char *p = ts;
             for (int i = 0; i < test_next && p && p < at; i++) p = strchr(p, '+'), p = p && p < at ? p + 1 : NULL;

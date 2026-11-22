@@ -1760,8 +1760,12 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # probe's 15th and 16th values are how many bone targets the copy's sensors, bodies and equipment read after the put
     # in its last phase, and the largest gap between a target's bone then and as drawn; coop_enemy_pose.c en_pose_target,
     # research enemy/gaps R69. A copy frame alone, no owner needed: its blows come from where it is drawn when the gap is 0)
+    # (measured with the stream put before the push and, since the put after it is measured too, without: the flip
+    # test's on and off apart when it runs)
     tg = [r[8][15] for r in cop if len(r) > 8 and r[8] and len(r[8]) >= 16 and r[8][14] > 0]
     res['shape_gap'] = (len(tg), pct(tg, 0.95), max(tg)) if len(tg) >= 30 else None
+    tgf = [[r[8][15] for r in cop if len(r) > 9 and r[9] == w and r[8] and len(r[8]) >= 16 and r[8][14] > 0] for w in (1, 0)]
+    res['shape_flip'] = [(len(v), pct(v, 0.95), max(v)) if len(v) >= 30 else (len(v), None, None) for v in tgf] if any(tgf) else None
     # (the tail, the frames over POSE_P95, by what differs: the command the two games play, their clip clocks over
     # POSE_CLOCK_APART units apart in one command, or neither (the same command and clock: a pose the clip does not
     # give, a bone a request or a look moves); and its stretches, frames under 0.2 s apart, for the moments)
@@ -2793,7 +2797,10 @@ def report_motion(i, who, r, names, fail):
             print(f"        bone 0 against its own model (root frame, at the copy's lag): p50 {p50:.3f} p95 {p95:.3f} m over {n} frames; the model's own place is the root's error above")
         if r.get('shape_gap'):
             n, p, mx = r['shape_gap']
-            print(f"        its shapes' bone targets read after the stream's put: {n} frames, the gap from the drawn bone p95 {p:.4f} max {mx:.4f} m")
+            print(f"        its shapes' bone targets read in its model phase: {n} frames, the gap from the drawn bone p95 {p:.4f} max {mx:.4f} m")
+            if r.get('shape_flip'):
+                print("        the flip test's shapes: " + '; '.join(f"option {w}: {n} frames, " + (f"gap p95 {p:.4f} max {mx:.4f} m" if p is not None else 'too few')
+                                                             for w, (n, p, mx) in zip(('on', 'off'), r['shape_flip'])))
             if p > SHAPE_GAP:
                 fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): its shapes' bone targets p95 {p:.3f} m off its drawn bones (over {SHAPE_GAP} m): a blow comes from where it is not drawn")
         if r.get('pose_split'):

@@ -115,7 +115,9 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // (1/512 m, +-64 m: a Molduga's Skl_Root stands 8 to 30 m from Root, its sand offset in it [seen: b3dd753b's records],
 // which 1/4096 m, +-8 m, clamped: its streamed copy stood 0.2 m off at every bone)
 #define POSE_TSCALE 512.0f
-#define POSE_ROOT 30   // u16 bones, the actor's place (3 floats) and turn (a quaternion)
+// u16 bones, the actor's place (3 floats) and turn (a quaternion), then its model's matrix against the actor: the place
+// in the actor's frame (3 floats) and the turn (a quaternion), model+0x1f8 as the owner's model phase left it
+#define POSE_ROOT 58
 #define POSE_SCALE_E 8   // a scaled bone after the bones: u16 bone, three int16 scales at 1/4096
 // ---- Test: one option on and off by turns in one run (TOTK_COOP_EN_TEST_FLIP=<prepush|scale>,<s>) -------------------
 // One run per setting could not decide a few percent: the Lynel's streamed frames over 0.15 m went from 33 % to 72 %
@@ -123,7 +125,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
 // their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
 // check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
-enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE };
+enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT };
 static int flip_which(double *period) {
     static int which = -1;
     static double per = 10;
@@ -133,10 +135,10 @@ static int flip_which(double *period) {
         double p = 0;
         which = FLIP_NONE;
         if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
-            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : FLIP_NONE;
+            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : FLIP_NONE;
             per = p;
         }
-        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale>,<seconds>: off" : "on");
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot>,<seconds>: off" : "on");
     }
     if (period) *period = per;
     return which;
@@ -146,6 +148,17 @@ int coop_enemy_flip_state(void) {
     double per;
     if (flip_which(&per) == FLIP_NONE) return -1;
     return (int)((uint64_t)(coop_sess_frame_ns() / 1e9 / per) & 1);
+}
+// TOTK_COOP_EN_POSE_MODELROOT=1: a streamed copy's model matrix is its own actor's times its owner's model against its
+// owner's actor, instead of its own actor's alone. In the owner's game the model phase sets model+0x1f8 from the main
+// body (main+0x257310 at 0x245654, R69 3), and finals built from the stream's records on the actor's matrix missed the
+// owner's drawn ones from bone 0 on, 0.1 to 0.18 m there and up to 0.6 m down the chain, while built on the owner's
+// own matrix they matched to 0.000 m (the rebuild test, build/survey-rebuild2, 2026-11-21): a Lynel's body turns off
+// its actor's turn, which the copy drew as its actor's.
+static int modelroot_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_MODELROOT"); on = e && *e == '1'; }
+    return flip_which(NULL) == FLIP_MODELROOT ? coop_enemy_flip_state() : on;
 }
 static int scale_on(void) {   // TOTK_COOP_EN_POSE_SCALE=1: the bones' scale streamed too (coop_enemy_bones_pack, _put)
     static int on = -1;
@@ -181,6 +194,20 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
         coop_rd(a + COOP_ACTOR_POS, rp, 12), coop_rd(a + COOP_ACTOR_ROT, rr, 36);
         mat_quat(rr, rq);
         memcpy(out + 2, rp, 12), memcpy(out + 14, rq, 16);
+        float mm[12], rel[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1}, rt[3] = {0, 0, 0}, rlq[4];
+        uint64_t model = enemy_model(a);
+        if (model && coop_rd(model + 0x1f8, mm, sizeof mm)) {   // (rel = RA^T RM; rt = RA^T (tM - tA); the rows of model+0x1f8 hold the place in their fourth column)
+            for (int i = 0; i < 3; i++) {
+                for (int j = 0; j < 3; j++) rel[i * 3 + j] = rr[0 * 3 + i] * mm[0 * 4 + j] + rr[1 * 3 + i] * mm[1 * 4 + j] + rr[2 * 3 + i] * mm[2 * 4 + j];
+                rt[i] = rr[0 * 3 + i] * (mm[3] - rp[0]) + rr[1 * 3 + i] * (mm[7] - rp[1]) + rr[2 * 3 + i] * (mm[11] - rp[2]);
+            }
+        }
+        mat_quat(rel, rlq);
+        memcpy(out + 30, rt, 12), memcpy(out + 42, rlq, 16);   // (bytes 30..41 and 42..57: POSE_ROOT 58)
+        static _Atomic int said;   // (test: the model's matrix against the actor's, as the owner packs them; TOTK_COOP_EN_POSE_MODELROOT's first runs)
+        if (modelroot_on() && atomic_fetch_add(&said, 1) < 8)
+            rt_log("coop: en: pose: model root (owner) %llx: actor at %.2f %.2f %.2f rows %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f; model at %.2f %.2f %.2f rows %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f; sent place %.2f %.2f %.2f",
+                   (unsigned long long)a, rp[0], rp[1], rp[2], rr[0], rr[1], rr[2], rr[3], rr[4], rr[5], rr[6], rr[7], rr[8], mm[3], mm[7], mm[11], mm[0], mm[1], mm[2], mm[4], mm[5], mm[6], mm[8], mm[9], mm[10], rt[0], rt[1], rt[2]);
     }
     for (int b = 0; b < n; b++) {
         const float *f = rec[b];
@@ -267,9 +294,29 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
             float ap[3] = {0}, ar[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
             _Alignas(16) float am[12];
             coop_rd(a + COOP_ACTOR_POS, ap, 12), coop_rd(a + COOP_ACTOR_ROT, ar, 36);
+            float R2[9], t2[3];
+            memcpy(R2, ar, sizeof R2), memcpy(t2, ap, sizeof t2);
+            if (modelroot_on()) {   // (times the owner's model against its actor, blended: TOTK_COOP_EN_POSE_MODELROOT)
+                float tA[3], tB[3], qa2[4], qb2[4], qr[4], Rr[9], tr[3];
+                memcpy(tA, pa + 30, 12), memcpy(qa2, pa + 42, 16), memcpy(tB, pb + 30, 12), memcpy(qb2, pb + 42, 16);
+                for (int k = 0; k < 3; k++) tr[k] = tA[k] + (tB[k] - tA[k]) * f;
+                qblend(qa2, qb2, f, qr), quat_mat(qr, Rr);
+                for (int i = 0; i < 3; i++) {
+                    for (int j = 0; j < 3; j++) R2[i * 3 + j] = ar[i * 3 + 0] * Rr[0 * 3 + j] + ar[i * 3 + 1] * Rr[1 * 3 + j] + ar[i * 3 + 2] * Rr[2 * 3 + j];
+                    t2[i] = ap[i] + ar[i * 3 + 0] * tr[0] + ar[i * 3 + 1] * tr[1] + ar[i * 3 + 2] * tr[2];
+                }
+            }
             for (int r = 0; r < 3; r++) {
-                for (int k = 0; k < 3; k++) am[r * 4 + k] = ar[r * 3 + k];
-                am[r * 4 + 3] = ap[r];
+                for (int k = 0; k < 3; k++) am[r * 4 + k] = R2[r * 3 + k];
+                am[r * 4 + 3] = t2[r];
+            }
+            {
+                static _Atomic int said2;   // (test: what the copy's model matrix was before and is made)
+                float was[12];
+                if (modelroot_on() && coop_rd(model + 0x1f8, was, sizeof was) && atomic_fetch_add(&said2, 1) < 8)
+                    rt_log("coop: en: pose: model root (copy) %llx: actor at %.2f %.2f %.2f; the model was at %.2f %.2f %.2f rows %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f, now at %.2f %.2f %.2f rows %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f",
+                           (unsigned long long)a, ap[0], ap[1], ap[2], was[3], was[7], was[11], was[0], was[1], was[2], was[4], was[5], was[6], was[8], was[9], was[10],
+                           am[3], am[7], am[11], am[0], am[1], am[2], am[4], am[5], am[6], am[8], am[9], am[10]);
             }
             memcpy((void *)(uintptr_t)(model + 0x1f8), am, sizeof am);
         }
@@ -398,6 +445,27 @@ int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w
     }
     *dist = best >= 0 ? bd : -1;
     return best;
+}
+// (test, coop_enemy_act.c's spawn ahead) the place of actor a's bone furthest along its facing (its local +Z, the
+// rotation's column 2: for a Molduga in its rush, its head), the finals' grid origin added as coop_enemy_nearest_bone
+// does. 0: no skeleton.
+int coop_enemy_front_point(uint64_t a, float out[3]) {
+    uint64_t sk = enemy_skeleton(a), fins = sk ? coop_rd_ptr(sk + 0x20) : 0, model = enemy_model(a);
+    uint64_t tab = model ? coop_rd_ptr(model + 0x28) : 0, up = tab ? coop_rd_ptr(tab) : 0, unit = up ? coop_rd_ptr(up) : 0;
+    uint16_t n = 0;
+    uint32_t uf = 0;
+    float g[3] = {0, 0, 0}, m[16], p[3], r[9];
+    if (!fins || !coop_rd(sk + 0x48, &n, 2) || n == 0 || n > 1024 || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
+    if (unit && coop_rd(unit + 0x2fc, &uf, 4) && (uf & 0x100)) coop_rd(unit + 0x2e0, g, 12);
+    float best = -1e30f;
+    int got = 0;
+    for (int b = 0; b < n; b++) {
+        if (!coop_rd(fins + (uint64_t)b * 0x40, m, sizeof m)) break;
+        float w[3] = {m[12] + g[0], m[13] + g[1], m[14] + g[2]};
+        float f = (w[0] - p[0]) * r[2] + (w[1] - p[1]) * r[5] + (w[2] - p[2]) * r[8];
+        if (f > best) best = f, memcpy(out, w, 12), got = 1;
+    }
+    return got;
 }
 // (the mismatch checker's record, coop_check.c: what is drawn, PLAN.md "The hand play's shared causes", cause E) bones 5,
 // 20 and 40 from bone 0 (as pose_say: each game's finals have an origin of its own, so only differences compare), and
@@ -576,7 +644,8 @@ void en_pose_phase0(void) {
     {   // (the flip test's windows, as they turn)
         static int was = -2;
         int st = coop_enemy_flip_state();
-        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", flip_which(NULL) == FLIP_PREPUSH ? "prepush" : "scale", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
+        int w = flip_which(NULL);
+        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : "modelroot", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
         was = st;
     }
     plat_mutex_lock(&pose_lk);
@@ -1075,6 +1144,86 @@ static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk) {
     }
 }
 
+// ---- Test: the owner's drawn finals against finals built from the records the stream sends (TOTK_COOP_EN_TEST_REBUILD=1)
+// The streamed Lynel's copy stays 0.2 to 0.7 m off its owner in its bones from bone 0 with the stream put every frame,
+// bone 0 exactly on its model, and the streamed unit the one that fails (build/survey-scale, -flip-prepush). If the
+// owner draws something its records do not hold (a stage after its push that writes finals: R69 2 has the equipment
+// pass main+0x2837c0 writing some), finals built from those records differ from what it draws. In the owner's game,
+// right after its model phase, every 30 frames per streamed enemy: its unit-0 finals are kept, its push main+0x24cc30
+// builds them again from the records as they stand (those the stream packs, before their 1/32767 and 1/512 m steps),
+// the two are compared bone by bone (the place of each final), and the drawn finals are written back.
+static int rebuild_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_REBUILD"); on = e && *e == '1'; }
+    return on;
+}
+// Three kinds, each logged with its own word: "owner" builds from the owner's records as they stand; "sent" from the
+// records the copy receives, the owner's pose packed and unpacked as the stream does (coop_enemy_bones_pack, _put),
+// the owner's own records put back after; "copy" from a streamed copy's records as they stand after its put. The first
+// read 0.000 m at every bone of every Lynel and Bokoblin, the finals cleared before the push (build/survey-rebuild).
+static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
+    if (!rebuild_on() || !m) return;
+    static uint32_t last[3][4096];
+    int cell = (int)(m - en_map) & 4095;
+    uint32_t fr = coop_sess_frame_no();
+    if (fr - last[kind][cell] < 30) return;
+    last[kind][cell] = fr;
+    uint64_t sk = enemy_skeleton(actor), fins = sk ? coop_rd_ptr(sk + 0x20) : 0, recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(actor);
+    uint16_t n = 0;
+    static __thread float drawn[PUP_BONES][16], built[PUP_BONES][16], raw[PUP_BONES][24];
+    static __thread uint8_t pk[POSE_MAX];
+    if (!fins || !recs || !model || !coop_rd(sk + 0x48, &n, 2) || n < 4 || n > PUP_BONES || !coop_rd(fins, drawn, (size_t)n * 0x40)) return;
+    if (kind == 1) {   // (the records as the copy gets them: packed, then put as the stream puts them)
+        if (!coop_rd(recs, raw, (size_t)n * 0x60) || !coop_enemy_bones_pack(actor, pk, sizeof pk)) return;
+        coop_enemy_bones_put(c, actor, pk, pk, 1, 0);
+    }
+    // (the finals cleared first, so a push that did not build them shows as a gap of the whole pose, not as a match:
+    // the first version of this test read 0.000 m at every bone of every enemy, which a skipped push would also give)
+    memset((void *)(uintptr_t)fins, 0, (size_t)n * 0x40);
+    ST8(model + 0x240, LD8(model + 0x240) | 1);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    int ok = coop_rd(fins, built, (size_t)n * 0x40);
+    memcpy((void *)(uintptr_t)fins, drawn, (size_t)n * 0x40);   // (the drawn finals back: the test changes nothing drawn)
+    if (kind == 1) memcpy((void *)(uintptr_t)recs, raw, (size_t)n * 0x60);   // (and the owner's own records)
+    if (!ok) return;
+    float mx = 0;
+    int mb = -1, nover = 0;
+    char over[160] = "";
+    int ol = 0;
+    for (int b = 0; b < n; b++) {
+        float d = sqrtf((drawn[b][12] - built[b][12]) * (drawn[b][12] - built[b][12]) + (drawn[b][13] - built[b][13]) * (drawn[b][13] - built[b][13]) + (drawn[b][14] - built[b][14]) * (drawn[b][14] - built[b][14]));
+        if (d > mx) mx = d, mb = b;
+        if (d > 0.01f) {
+            nover++;
+            if (ol < (int)sizeof over - 24) ol += snprintf(over + ol, sizeof over - (size_t)ol, " %d (%.2f)", b, d);
+        }
+    }
+    float pg[3];
+    for (int k = 0; k < 3; k++) {
+        int b = (k + 1) * n / 4;
+        pg[k] = sqrtf((drawn[b][12] - built[b][12]) * (drawn[b][12] - built[b][12]) + (drawn[b][13] - built[b][13]) * (drawn[b][13] - built[b][13]) + (drawn[b][14] - built[b][14]) * (drawn[b][14] - built[b][14]));
+    }
+    static _Atomic int said[3];
+    static const char *const kn[3] = {"owner", "sent", "copy"};
+    char nm[48];
+    if (atomic_fetch_add(&said[kind], 1) < 80)
+        rt_log("coop: en: pose: rebuild test (%s): %s %llx: its drawn finals against finals built from %s records: largest %.3f m at bone %d, %d of %u bones over 1 cm:%s; the probe's bones %d %d %d: %.3f %.3f %.3f m",
+               kn[kind], coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, kind == 1 ? "the stream's" : "its", mx, mb, nover, n, nover ? over : " none", n / 4, n / 2, 3 * n / 4, pg[0], pg[1], pg[2]);
+    // (the whole record of bone n/2 in the owner's game and in its copy's: the stream writes only floats 8..10, 12..14,
+    // 16..18 and 20..22, so a field the build reads among the others stays the copy's own)
+    static _Atomic int said_rec[3];
+    float rr[24];
+    if (kind != 1 && atomic_fetch_add(&said_rec[kind], 1) < 12 && coop_rd(recs + (uint64_t)(n / 2) * 0x60, rr, sizeof rr)) {
+        char line[600];
+        int l = 0;
+        uint32_t w0;
+        memcpy(&w0, &rr[0], 4);
+        l += snprintf(line + l, sizeof line - (size_t)l, "word 0 %08x;", w0);
+        for (int k = 1; k < 24 && l < (int)sizeof line - 16; k++) l += snprintf(line + l, sizeof line - (size_t)l, " %.4f", rr[k]);
+        rt_log("coop: en: pose: rebuild test (%s): %s bone %d's record: %s", kn[kind], nm, n / 2, line);
+    }
+}
+
 // The actor's model phase (main+0x245030, x0 the actor): for a copy with a fresh pose the phase runs, then the pose
 // goes over what it made. 1: the phase was run here.
 int en_pose_phase(Cpu *c, uint64_t addr) {
@@ -1094,6 +1243,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         deep = 0;
         uint64_t r0 = c->x[0];
         if (rag) en_pose_precalc(actor, m);
+        if (rag && pose_stream(m)) rebuild_test(c, actor, m, 0), rebuild_test(c, actor, m, 1);
         if (!look_off()) look_read(actor, m);
         c->x[0] = r0;
         return 1;
@@ -1165,16 +1315,20 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     if (!have) return 0;
     int pre_on = strm && prepush_on();
     if (pre_on) pre.actor = actor, pre.model = enemy_model(actor), pre.pa = pa, pre.pb = pb, pre.f = f, pre.m = m, pre.done = 0, trk.model = 0;
+    // (the put after the phase, measured too, TOTK_COOP_EN_TEST_POSE=1: the sensors aim at the copy's own finals in the
+    // phase, and what is drawn is the stream put after it; the gap between them is what the pre-push removes)
+    else if (strm && pose_test()) trk.model = enemy_model(actor), trk.n = 0;
     deep = 1, c->pc = addr;
     rt_dispatch(c);
     deep = 0;
     uint64_t r0 = c->x[0];
     int done = pre_on && pre.done;
     pre.model = 0;
-    if (pre_on) trk_judge(m);
     if (done) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush, 1), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else if (coop_enemy_bones_put(c, actor, pa, pb, f, 1)) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush_missed, pre_on ? 1 : 0), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else atomic_fetch_add(&n_miss, 1);
+    trk_judge(m);   // (after the put: the targets read in the phase against the bones as drawn; nothing when not armed)
+    if (strm) rebuild_test(c, actor, m, 2);   // (test: what the copy draws against its records after the put)
     c->x[0] = r0;
     return 1;
 }
