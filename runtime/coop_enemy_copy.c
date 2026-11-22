@@ -2049,7 +2049,10 @@ static uint64_t cct_k(uint64_t actor) {
 // here, as main offsets; another is not called, and said once. The game's own nodes call the slots through the same
 // chain with no test of their own (main+0x26daf74 [read]); this guards against the chain reaching another object. While
 // the list is empty, every vtable seen is said once and let through.)
-static const uint32_t cct_vt_known[] = { 0 };
+// main+0x392b7d8: the one vtable every Bokoblin camp enemy's K had in both games (build/hard1, 2026-11-22); in the data
+// it starts after the two zero words that end the one before it, its +0xc0 (main+0x27820) takes the matrix to its own
+// +0x248, its +0x1f8 (main+0x298f418) returns [K+0x20]+0x238, and its +0x200 (main+0x298f424) is a function [read].
+static const uint32_t cct_vt_known[] = { 0x392b7d8 };
 static int cct_vt_ok(uint64_t vt, const char *what) {
     uint32_t off = vt > MOD_MAIN_BASE && vt - MOD_MAIN_BASE < 0x4000000 ? (uint32_t)(vt - MOD_MAIN_BASE) : 0;
     int listed = 0, any = 0;
