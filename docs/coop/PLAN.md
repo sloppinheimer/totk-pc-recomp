@@ -4469,6 +4469,14 @@ weapon followed its own clips.
     where a count of changes would have let menus keep an enemy on a player 15 to 35 m off for up to 60 s. Its run is
     owed: the pass condition above stands, and the budget is still untested; the tester's Lynel play, replayed against
     the gate alone, leaves 5 offers in about 80 s, so in such play the budget is what keeps the count.
+  - **Its run, 2026-11-22: PASS** (build/run-hand2-lynel, cb95419f with main merged, one pair alone, 59.8 and 59.9 fps;
+    build/run2-procs.txt sampled only this pair's two games): 4 owner changes, 3 by the hand-over, at most 3 inside
+    60 s. Every offer named this game's Link past 15 m (16.2, 18.6, 29.6 m), and the budget held a fourth once ("kept
+    from player 1 for 28 s: offered to one game 3 times in 60 s", this game's Link 15.2 m off, the other's 12.3 m). The
+    Lynel's blows on a Link: 4, all while its owner had an attack armed; its copies held or jumped 0.0 and 0.9 %,
+    command 99 and 100 %, arming 100 %. Its other findings are in Lynel runs before this change: the drawn-pose
+    differences (5), one second with no animation update in both games at once (4800.9; flip-ease's Lynel had 1 and 2),
+    and the audit's PlayerShockWave not shown about a stand-in (pose-pack's and survey-builder's Lynel audits had it).
     - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
       between runs is too wide to judge the change on two runs.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
@@ -5075,7 +5083,8 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   the game's own updates 91 % of the calc entries).
   - **The copy-side class, read 2026-11-22** (records build/repro-pace-p1, the Boss place after 00ab4866; no run). The
     11 and 16 % of R55 were its owners' thinning, answered by the pace (00ab4866). What is left is the copies' own:
-    copies held or jumped 6 to 13 % of their clip steps against owners 0.1 to 4 % that were not thinned. Replayed from
+    copies held or jumped 6 to 13 % of their clip steps against owners 0.1 to 4 % that were not thinned (check.py on
+    00ab4866; judged again today, 0.0 to 0.7 %: the answer below). Replayed from
     the frame rows: of the copies' bad steps, 75 to 90 % are single held frames with no double step after them, 5 to
     20 % a held frame then a double one, and 0 to 5 % jumps. The seconds of 35 to 47 holds are the copy's own game in
     its menu (AS_update 0 of 61 calc entries; check.py leaves those seconds out). In the other seconds AS_update ran on
@@ -5092,6 +5101,17 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     - **Its first run, 2026-11-22: NOT ANSWERED** (build/run-ct-boss, 3f0aacdb): the games ran at 34.6 and 31.8 fps,
       what else loaded the PC then not known, and at that rate no stretch of frames 8 to 25 ms apart was long enough to
       judge a step. The "ct" key was written (2,716 and 2,989 frame lines).
+    - **Answered, 2026-11-22** (build/run-ct2-boss, cb95419f merged with main at 786ec529 and later, one pair alone, 59.3
+      and 59.4 fps; build/run2-procs.txt sampled only this pair's two games): **there is no copy-side class in what is
+      judged.** check.py, as it judges since 78f22e73 (frames the copy's game draws, within 40 m of its Link, outside
+      either game's stands), gives the copies 0.0 to 0.7 % against their owners 0.9 to 3.7 %. Judged again with today's
+      check.py, the records this read started from (repro-pace-p1) give the copies 0.0 to 0.7 % too: their 6 to 13 % was
+      the measure on 00ab4866, which counted the copy's own menu stands and frames no camera drew. Over every frame of
+      the new run, drawn or not and at any distance, the copies' 1,408 bad steps outside the stands were: 955 (68 %)
+      held by the ahead-cut to rate 0, 190 (13 %) with no AS_update that frame, 94 (7 %) held in the band at rate 1, 61
+      written jumps, and the rest scattered. The ahead-cut holding a copy that is ahead of its owner is what it is for;
+      those holds fall in frames nobody sees. No runtime change. The drawn-pose FAILs of that run are the pose stream's
+      (it ran without TOTK_COOP_EN_POSE_ALL).
 - **Cause D, a hand-over's life** (coop_enemy_hit.c, "A hand-over's life"; coop_enemy.c en_apply_owner and the
   offers): every hit's life is taken once, by whichever game runs the enemy, across a change of owner. Found in the
   Hinox key run on 3727cb42: player 2's blow 12 (20 life) waited in game A's hit list while A's world stood, A offered
