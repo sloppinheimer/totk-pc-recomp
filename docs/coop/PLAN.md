@@ -4446,6 +4446,22 @@ weapon followed its own clips.
       frames may carry their own clips' speed; not read;
     - outside the gaps, the stream alone with the ease on against streamed frames with it off: 2.1 % against 9.9 %,
       and 0.7 % against 2.6 %: **pass**.
+  - **The pop, read by the ease's turns** (build/flip-ease, again in build/flip-ease2). The probe's bones are already
+    taken from bone 0 in the actor's root frame, so the step is not the Lynel's travel.
+    - At three of its four turns the step is like any frame's: leaving the stream, reaching the stream, reaching its
+      own clip, medians 0.07 to 0.16 m.
+    - At the fourth, leaving its own clip (the first eased frame after the copy drew its own clips alone), the median
+      is 0.68 to 0.99 m, in 4 to 6 events per copy.
+    - Easing the model matrix from the one the copy's own phase set, not from its actor's, did not change it
+      (build/flip-ease2: 0.68 and 0.73 m). Its cause is not read.
+    - Bokoblin ran at 57.5 fps in A: again not judged. Its own-clip exits were 0.06 to 0.38 m.
+  - **Lizalfos' unstreamed frames outside the pauses** (build/gate-pickonce): most were one copy, the Ice Lizalfos in
+    B, for about 25 s (session seconds 35960 to 35985), with no put for over 60 frames.
+    - Its owner, A, chose and sent it every pick until 35972 (150 poses in 5 s), then dropped it beyond 40 m (40.2 to
+      45.5 m).
+    - B took poses all through, its count rising from 1,979 to 2,585, but none was put on that copy from 35960. Not
+      read why.
+    - A guess to check: the receive keeps a pose under its table entry's cell, the put looks under its actor's.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the

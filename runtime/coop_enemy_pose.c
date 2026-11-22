@@ -328,10 +328,15 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
                     t2[i] = ap[i] + ar[i * 3 + 0] * tr[0] + ar[i * 3 + 1] * tr[1] + ar[i * 3 + 2] * tr[2];
                 }
             }
-            if (put_w < 1) {   // (eased: toward the copy's own actor's matrix, as its own clips draw on)
-                float qo[4], qs[4], qm[4];
-                mat_quat(ar, qo), mat_quat(R2, qs), qblend(qo, qs, put_w, qm), quat_mat(qm, R2);
-                for (int k = 0; k < 3; k++) t2[k] = ap[k] + (t2[k] - ap[k]) * put_w;
+            if (put_w < 1) {   // (eased: toward the model matrix its own phase set from its body this frame, which its own
+                // clips draw on; eased from its actor's matrix instead, the first eased frame after its own clips stepped
+                // a median 0.7 to 1.0 m in the probe's frame, against 0.12 m at the ease's other turns: build/flip-ease)
+                float cur[12], Ro[9], to[3], qo[4], qs[4], qm[4];
+                memcpy(Ro, ar, sizeof Ro), memcpy(to, ap, sizeof to);
+                if (coop_rd(model + 0x1f8, cur, sizeof cur))
+                    for (int r = 0; r < 3; r++) { for (int k = 0; k < 3; k++) Ro[r * 3 + k] = cur[r * 4 + k]; to[r] = cur[r * 4 + 3]; }
+                mat_quat(Ro, qo), mat_quat(R2, qs), qblend(qo, qs, put_w, qm), quat_mat(qm, R2);
+                for (int k = 0; k < 3; k++) t2[k] = to[k] + (t2[k] - to[k]) * put_w;
             }
             for (int r = 0; r < 3; r++) {
                 for (int k = 0; k < 3; k++) am[r * 4 + k] = R2[r * 3 + k];
