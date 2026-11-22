@@ -410,9 +410,11 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
 // at one clock), so check.py compares only frames drawn in both games. coop_check.c writes them into the frame line;
 // check.py compares owner and copy at the copy's lag. 0: none (no skeleton, or the setting off).
 // (test) per cell, a streamed pose's last put: its frame, T against the two poses' stamps (ms) and the blend
-static struct { uint32_t frame; float ta_ms, span_ms, f; } put_dbg[4096];
+// (T_ns: the owner's moment the copy's root shows, pose_T; D_ns: the moment of the pose it drew, its two stamps blended
+// by the put's share; both on the session clock, for the probe's 21st and 22nd values)
+static struct { uint32_t frame; float ta_ms, span_ms, f; int64_t T_ns, D_ns; } put_dbg[4096];
 static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
-int coop_enemy_pose_probe(uint64_t a, float out[20]) {
+int coop_enemy_pose_probe(uint64_t a, float out[22]) {
     if (!pose_test()) return 0;
     uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
@@ -436,6 +438,12 @@ int coop_enemy_pose_probe(uint64_t a, float out[20]) {
         const typeof(put_dbg[0]) *d = m ? &put_dbg[(m - en_map) & 4095] : NULL;
         int ok = d && d->frame && coop_sess_frame_no() - d->frame < 600;
         out[10] = ok ? d->ta_ms : -1, out[11] = ok ? d->span_ms : -1, out[12] = ok ? d->f : -1, out[13] = ok ? (float)(coop_sess_frame_no() - d->frame) : -1;
+        // (the root's moment and the drawn pose's, in ms before this frame line's time, coop_sess_frame_ns: check.py
+        // pairs a streamed frame with its owner's pose at the root's moment; -1 none. A Moblin's bones move 160 mm a
+        // frame, and the checker's whole-frame pairing at a fitted lag read 0.311 m where the pose blended at that
+        // moment read 0.158 m: PLAN.md, the Moblin's FAIL)
+        int64_t now = (int64_t)coop_sess_frame_ns();
+        out[20] = ok && d->T_ns ? (float)((double)(now - d->T_ns) / 1e6) : -1, out[21] = ok && d->D_ns ? (float)((double)(now - d->D_ns) / 1e6) : -1;
         // (the shapes' bone targets in its last phase with the stream put before its push: how many were read, and the
         // largest gap between a target's bone at the read and as drawn; -1 none in the last 2 frames)
         const typeof(trk_diag[0]) *t = m ? &trk_diag[(m - en_map) & 4095] : NULL;
@@ -1990,6 +1998,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         if (pose_test()) {
             typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
             d->frame = coop_sess_frame_no(), d->ta_ms = -2, d->span_ms = (float)((double)span / 1e6), d->f = f;
+            d->T_ns = atomic_load_explicit(&pose_T[(m - en_map) & 4095], memory_order_relaxed), d->D_ns = s->in_t[ia] + (int64_t)((double)(s->in_t[ib] - s->in_t[ia]) * f);
             atomic_fetch_add(&rx_rag[(m - en_map) & 4095], 1);
         }
     } else if (s && s->in_n && (now - s->in_last < 300000000ull || (strm && ease_on() && ease_w[ecell] > 0))) {
@@ -2037,6 +2046,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         if (pose_test()) {
             typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
             d->frame = coop_sess_frame_no(), d->ta_ms = (float)((double)(T - s->in_t[ia]) / 1e6), d->span_ms = (float)((double)(s->in_t[ib] - s->in_t[ia]) / 1e6), d->f = f;
+            d->T_ns = T, d->D_ns = s->in_t[ia] + (int64_t)((double)(s->in_t[ib] - s->in_t[ia]) * f);
             if (m->show_rag) d->span_ms = -1 - d->span_ms;   // (a ragdoll stated, blended at T all the same: TOTK_COOP_EN_POSE_RAGT; -1 - span)
         }
         have = 1, seq = s->in_seq;

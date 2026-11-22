@@ -4697,6 +4697,32 @@ weapon followed its own clips.
           other copy, run by A, at view 3 (22 % and 25.5 % over 0.15 m). So this is the Moblin's own gap, hidden before,
           not a view-1 artifact.
         - build/fix-hyst, pack-flip and pack-keydrop2: the same FAILs. Each copy's judged frames went up by 40 to 160 %.
+      - **The Moblin's FAIL is mostly the checker's pairing** (build/pack-flip3, the copy in A of pb52e6756db02289c;
+        read from the records, 2026-11-22).
+        - check.py pairs a copy frame with the owner's nearest frame at a lag it fits to the root once a second, in
+          whole frames (17 ms steps). The Moblin's probe bones move p50 157 mm a frame, so one frame of mispairing is
+          about 0.16 m.
+        - The same copy frames against the owner's pose blended continuously at a 75 ms lag: 6.0 % over 0.15 m, p95
+          0.158 m. At 60 or 90 ms: 42 and 47 %. At the best moment within 34 ms of the lag: 2.3 %, p95 0.096 m, and
+          that moment's offset is p50 0 ms.
+        - check.py read p95 0.311 m. The copy in B: 3.3 %, p95 0.109 m at the lag; 1.5 % and 0.063 m at its best. A
+          Bokoblin copy, for scale: 1.4 % and 0.068 m, at its best 0.020 m.
+        - So the stream draws the Moblin's pose within about 0.1 m at the moment it shows. The checker's frame-quantized
+          pairing adds the rest.
+      - **The fix, in the checker: pair a streamed copy frame at the moment its root shows.** Two probe values are
+        added, each in ms before the frame line's own time (-1 none):
+        - T, the owner's moment the copy's root shows (`pose_T`, set by coop_enemy_copy.c);
+        - the moment of the pose it drew: the two poses' stamps blended by the put's share; the newest pose's own stamp
+          when T is past it.
+        check.py compares such a frame with the owner's probe bones blended between the owner's two frames around T,
+        instead of the nearest frame at the fitted lag. It also reports, per copy, the drawn moment against T (a stale
+        pose shows there), and the old pairing's numbers beside the new.
+        - **Pass condition:** one run of the Bokoblin camp (with its Moblin), one pair alone at 58 fps or more, the
+          stream's settings as before:
+          - T's lag (the first value) within one frame (17 ms) of check.py's fitted lag at p50, for every streamed copy;
+          - every streamed copy's p95 under the new pairing no more than 0.01 m above the old pairing's;
+          - the Moblin's verdict as the new pairing gives it. If it still fails 0.15 m, the cause is in the stream, and
+            that is read next.
       - **The far case: an enemy streamed far from its owner's own camera** (2026-11-22; read, and the records, no run).
         - **Read** (research enemy/gaps R51 1.4 and 1.5, R47 1.2). The LOD manager sets an enemy's skip bit by its
           own game's cameras:
