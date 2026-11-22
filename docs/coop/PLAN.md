@@ -5908,6 +5908,19 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
   bone constraints its owner's AI turns off in the collapse, so they fall and lie where its own world puts them]. Not
   read: what writes those bones on the copy's other frames. Pass condition when fixed: the collapse's frames under
   0.15 m at p95. Until then RAGT makes a Stal's collapse worse; its owner (the pose builder) should know.
+- **Not the pre-push** (build/stal-prepush, TOTK_COOP_EN_TEST_FLIP=prepush,10, 53.4 and 54.6 fps): p611e's copy p95 3.40 m
+  with the put at the push's entry, 4.31 m with it after the phase, and the bad frames alternate in both (288 and 274
+  alternating pairs in one 10 s window each). So what writes them comes after the whole model phase.
+- **The writer, a reading** [read: main+0x2afa920, the method a vtable slot at main+0x39465b0 holds, on the actor (its
+  place at +0x2b4, its components at +0x228)]: it calls main+0x257310 (the physics to the actor's place, which the mod
+  already hooks) and then main+0x290b90 on [comps+0x50], which reads the ragdoll's bodies back into the pose
+  (main+0x2752c8, skipped when its object's +0x10 bit 11 is set or its +0x16 is 0xffff) and rebuilds it; it also tests
+  the actor's +0x3fc against 0xc4, the LOD pause mask. [guess: that it runs once a physics step, 30 a second, after the
+  model phase: so on one frame in two the copy's own ragdoll bodies, which nothing drives, are read back over the
+  stream; their sequence drifting down fits bodies falling]. Not read: who calls the method and when, and what the
+  copy's ragdoll bodies' motion is (dynamic, keyframed) while its own ragdoll is not started. The fix to try: hold a
+  streamed copy's ragdoll bodies keyframed to the stream while its owner states a ragdoll, or keep this readback off
+  for it.
 
 ## Open risks
 
