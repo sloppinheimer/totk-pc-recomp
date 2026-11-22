@@ -4497,6 +4497,23 @@ weapon followed its own clips.
       bone final as drawn times the bind's local matrix, and the same for its blow sensor's target at main+0x24fee0.
     - **Pass:** at the Bokoblin and Lynel places, with the three on, one pair alone at 58 fps or more, a copy's held
       weapon and its blow sensor within 0.05 m of the holder's streamed hand times the bind, in the same frame.
+    - **Run** (build/weapon-ease, Bokoblin at 58.2 and 59.2 fps, Lynel at 59.9 and 59.8; the ease flipped every 7 s and
+      the sends stopped 1 s in every 5).
+      - Every held sword is bound in mode 0 to its holder's 'Weapon_R' bone (25 on a Bokoblin, 51 on the Lynel).
+      - Its place against the holder's hand times the bind: 0.000 m in every placement measured, thousands at the
+        Bokoblins and hundreds at the Lynel. **Pass.**
+      - Its blow sensor: 0.000 m at the Bokoblins, hundreds a window. **Pass.** The Lynel's sword sensor was not read
+        on that path (none counted).
+      - **The same frame: partly.** A weapon was never placed before its holder's put in a frame. Where its placement
+        came in a frame with no put of its holder yet (40 to 60 % of windows' placements at the Bokoblins, 7 to 17 %
+        at the Lynel), it followed the streamed hand one frame late.
+  - **The ease, judged at both places** (the same run).
+    - Leaving its own clip: Bokoblin medians 0.05 to 0.14 m by copy; Lynel 0.104 and 0.250 m over 3 events each.
+    - In the gaps, eased frames over 0.15 m: Bokoblin 157 of 3,224 (4.9 %) against 862 of 6,034 unstreamed
+      (14.3 %); Lynel 105 of 592 (17.7 %) against 486 of 553 (87.9 %).
+    - The eased frames' step p99 against the stream alone's:
+      - 13 of 17 Bokoblin copies no larger, 4 larger by more than 0.05 m;
+      - Lynel 0.416 against 0.423 m, and 0.856 against 0.559 m.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the
