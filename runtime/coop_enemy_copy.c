@@ -4468,6 +4468,7 @@ static uint64_t key_of(Enid id) {
 #define ST_PARTS 2
 #define ST_KEY_EVERY 6
 #define ST_KEY_NS 250000000ull
+#define ST_KEY_FIRST_NS 200000000ull   // (an epoch's first 0.2 s: every state a key)
 #define ST_KEYSLOT 0x5bd1e995ull
 #define ST_F_NEW 0x80
 #define ST_F_KEY 0x01
@@ -4484,7 +4485,7 @@ static int st_pack_on(void) {
     return f >= 0 ? f : on;
 }
 // (the owner's key per entry, and the copy's two newest per entry, by en_tab index)
-static struct { uint8_t body[ST_BODY_MAX]; uint16_t blen, keyid; uint8_t used; uint32_t since, seq, epoch; uint64_t ns; } st_tx[EN_N];
+static struct { uint8_t body[ST_BODY_MAX]; uint16_t blen, keyid; uint8_t used; uint32_t since, seq, epoch; uint64_t ns, epoch_ns; } st_tx[EN_N];
 static struct { uint8_t used; int peer; uint16_t keyid, blen; uint32_t epoch; uint8_t body[ST_BODY_MAX]; } st_rx[EN_N][2];
 static uint32_t st_rx_refused[EN_N];   // (the copy's: the last state refused, by its number: counted once a state, not once a read)
 static _Atomic uint64_t st_n_key, st_n_delta, st_n_old, st_bytes_new, st_bytes_old, st_n_kept, st_n_refused, st_n_bad;
@@ -4530,7 +4531,12 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
         return;
     }
     const uint8_t *body = (const uint8_t *)&ms->st;
-    int key = !st_tx[ix].used || st_tx[ix].blen != blen || st_tx[ix].epoch != ms->epoch || st_tx[ix].since >= ST_KEY_EVERY || now - st_tx[ix].ns >= ST_KEY_NS;   // (a new epoch: never told against a key of an earlier ownership)
+    // (a new epoch: never told against a key of an earlier ownership; and every state of its first ST_KEY_FIRST_NS a key,
+    // as the other game's copy entry may come a few frames after the change of owner: a new copy waited up to 0.25 s for
+    // its first key, 2 to 8 states refused at each claim and take-over at the Horablin place, build/horab)
+    if (!st_tx[ix].used || st_tx[ix].epoch != ms->epoch) st_tx[ix].epoch_ns = now;
+    int key = !st_tx[ix].used || st_tx[ix].blen != blen || st_tx[ix].epoch != ms->epoch || st_tx[ix].since >= ST_KEY_EVERY || now - st_tx[ix].ns >= ST_KEY_NS
+              || now - st_tx[ix].epoch_ns < ST_KEY_FIRST_NS;
     static __thread uint8_t stream[ST_PARTS * (ST_PART - ST_HDR)];
     int sl = st_stream(body, blen, key ? NULL : st_tx[ix].body, stream);
     if (key) {
