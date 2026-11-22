@@ -125,7 +125,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
 // their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
 // check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
-enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE };
+enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_RESUME };
 static int flip_which(double *period) {
     static int which = -1;
     static double per = 10;
@@ -135,10 +135,10 @@ static int flip_which(double *period) {
         double p = 0;
         which = FLIP_NONE;
         if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
-            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : FLIP_NONE;
+            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "resume") ? FLIP_RESUME : FLIP_NONE;
             per = p;
         }
-        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease>,<seconds>: off" : "on");
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|resume>,<seconds>: off" : "on");
     }
     if (period) *period = per;
     return which;
@@ -148,6 +148,13 @@ int coop_enemy_flip_state(void) {
     double per;
     if (flip_which(&per) == FLIP_NONE) return -1;
     return (int)((uint64_t)(coop_sess_frame_ns() / 1e9 / per) & 1);
+}
+// (the take-over's resume, TOTK_COOP_EN_TAKE_RESUME=1, or by the flip test's turns with TOTK_COOP_EN_TEST_FLIP=resume:
+// coop_enemy_copy.c, "The take-over resumes the owner's step")
+int coop_enemy_resume_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TAKE_RESUME"); on = e && *e == '1'; }
+    return flip_which(NULL) == FLIP_RESUME ? coop_enemy_flip_state() : on;
 }
 // TOTK_COOP_EN_POSE_MODELROOT=1: a streamed copy's model matrix is its own actor's times its owner's model against its
 // owner's actor, instead of its own actor's alone. In the owner's game the model phase sets model+0x1f8 from the main
@@ -399,7 +406,15 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
 // at one clock), so check.py compares only frames drawn in both games. coop_check.c writes them into the frame line;
 // check.py compares owner and copy at the copy's lag. 0: none (no skeleton, or the setting off).
 // (test) per cell, a streamed pose's last put: its frame, T against the two poses' stamps (ms) and the blend
-static struct { uint32_t frame; float ta_ms, span_ms, f; } put_dbg[4096];
+static struct { uint32_t frame; float ta_ms, span_ms, f; int64_t t_ns; } put_dbg[4096];
+// (test) the owner's instant a streamed copy's last put shows, by the session clock its frame lines are stamped on,
+// in seconds; -1 none in the last 2 frames or not a blend of two stamped poses. For a check of the drawn pose against
+// its owner's own frames at that instant, apart from which frames the two games happen to share
+double coop_enemy_pose_shown_at(uint64_t a) {
+    EnCell *m = pose_test() ? en_cell_of(a) : NULL;
+    const typeof(put_dbg[0]) *d = m ? &put_dbg[(m - en_map) & 4095] : NULL;
+    return d && d->frame && d->t_ns > 0 && coop_sess_frame_no() - d->frame <= 2 ? (double)d->t_ns / 1e9 : -1;
+}
 static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
 int coop_enemy_pose_probe(uint64_t a, float out[20]) {
     if (!pose_test()) return 0;
@@ -630,6 +645,36 @@ static int pose_off(void) {
     return v;
 }
 
+// Whether this frame's poses are sent: when waiting one more frame would leave more than TOTK_COOP_EN_POSE_SPAN_MS (36)
+// between two poses, by the session clock. At 60 frames a second that is every other frame, a pose each 33 ms, as the
+// fixed rule (frame number odd or even) was; at 45 it is every frame, 22 ms, where the fixed rule gave 44. Why: a copy
+// blends the two poses around its instant per bone, and a dive's body wave is not a straight line over 40 ms. At 45
+// frames a second the Molduga's dive read p95 0.27 m against its owner's, 0.010 m on the frames that fell on a pose and
+// up to 0.32 m between two, where at 60 it read 0.072 [seen: build/mold-bb2 against build/mold-base, check of the dives
+// by blend weight, 2026-11-22]. 0: the fixed rule. Every enemy's poses go out in the same frames, so this is decided once
+// a frame.
+static int pose_send_frame(void) {
+    static double span = -1;
+    if (span < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_SPAN_MS"); span = e ? atof(e) : 36.0; if (span < 0) span = 0; }
+    if (span == 0) return !(coop_sess_frame_no() & 1);
+    static atomic_flag lk = ATOMIC_FLAG_INIT;
+    static uint32_t fno = ~0u;
+    static int send;
+    static uint64_t prev_ns, last_ns;
+    uint32_t f = coop_sess_frame_no();
+    while (atomic_flag_test_and_set_explicit(&lk, memory_order_acquire)) {}
+    if (f != fno) {
+        uint64_t now = coop_sess_frame_ns();
+        uint64_t dt = prev_ns && now > prev_ns && now - prev_ns < 100000000ull ? now - prev_ns : 16666667ull;
+        send = !last_ns || now < last_ns || (double)(now - last_ns + dt) > span * 1e6;
+        if (send) last_ns = now;
+        prev_ns = now, fno = f;
+    }
+    int r = send;
+    atomic_flag_clear_explicit(&lk, memory_order_release);
+    return r;
+}
+
 // ---- A kind whose whole pose is always sent: the Molduga (cause A; research enemy/moves Molduga.md round 6) ----------
 // Its copy drew its clip's pose, the owner's Skl_Root record over it (bone_req_put), and still stood up to 4.95 m apart
 // at its rear body in the lunge (Turn, SwimFast, JumpAttack), with the same command and clock and at the copy's lag
@@ -744,10 +789,10 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
     uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t rs = 0;
     int16_t ei = atomic_load(&m->en);
-    // (every other frame: sent every frame, the Molduga's copy still stood one frame off its root in a dive, its pose
-    // best matched 63 ms back against its root's 80 ms [seen: the Sandworm repro's put record, 2026-11-21], so the
-    // doubled stream is not kept)
-    if (pose_off() || ei < 0 || (coop_sess_frame_no() & 1) || (!pose_stream(m) && (!rg || !coop_rd(rg + 0x20, &rs, 4) || !rs))) return;
+    // (a pose each 33 ms or so, pose_send_frame: sent every frame at 60 frames a second, the Molduga's copy still stood
+    // one frame off its root in a dive, its pose best matched 63 ms back against its root's 80 ms [seen: the Sandworm
+    // repro's put record, 2026-11-21, before the model root and the pre-push], so the doubled stream is not kept there)
+    if (pose_off() || ei < 0 || !pose_send_frame() || (!pose_stream(m) && (!rg || !coop_rd(rg + 0x20, &rs, 4) || !rs))) return;
     {   // (test: TOTK_COOP_EN_TEST_DROP=<s>: no pose sent for 1 s in every <s> s of the session clock, the gaps the ease is for)
         static double drop = -1;
         if (drop < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_DROP"); drop = e ? atof(e) : 0; }
@@ -1612,7 +1657,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         // probe read no put, its owner's ragdoll stated for part of it)
         if (pose_test()) {
             typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
-            d->frame = coop_sess_frame_no(), d->ta_ms = -2, d->span_ms = (float)((double)span / 1e6), d->f = f;
+            d->frame = coop_sess_frame_no(), d->ta_ms = -2, d->span_ms = (float)((double)span / 1e6), d->f = f, d->t_ns = 0;
             atomic_fetch_add(&rx_rag[(m - en_map) & 4095], 1);
         }
     } else if (s && s->in_n && (now - s->in_last < 300000000ull || (strm && ease_on() && ease_w[ecell] > 0))) {
@@ -1659,7 +1704,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         }
         if (pose_test()) {
             typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
-            d->frame = coop_sess_frame_no(), d->ta_ms = (float)((double)(T - s->in_t[ia]) / 1e6), d->span_ms = (float)((double)(s->in_t[ib] - s->in_t[ia]) / 1e6), d->f = f;
+            d->frame = coop_sess_frame_no(), d->ta_ms = (float)((double)(T - s->in_t[ia]) / 1e6), d->span_ms = (float)((double)(s->in_t[ib] - s->in_t[ia]) / 1e6), d->f = f, d->t_ns = T;
         }
         have = 1, seq = s->in_seq;
     }

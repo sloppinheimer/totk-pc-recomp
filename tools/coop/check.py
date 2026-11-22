@@ -1313,6 +1313,83 @@ def boards_judged(args, fail):
 KEY_LINE = re.compile(r"coop: en: key: (\S+) ([0-9a-f]{16}) \(copy\) (\S+): (\d+) frames, (\d+) its own value not its owner's \((\d+) after this game's write, its owner's unchanged\); its own (\S+), its owner's (\S+); (written|not written \(test\))")
 
 
+BB_PLACE_M = 0.5   # the wake's base place and the sand offset, copy against owner, metres
+BB_SHARE = 0.95    # the share of frames they must match in
+
+
+def bb_judged(SA, SB, FA, FB, fail):
+    """the values an owner states for its kind's unit (TOTK_COOP_EN_BB_UNIT: the Molduga's sand offset and wake), copy
+    against owner, every frame the copy's game runs it as a copy and the other game as its own: the frame line's "x"
+    (runtime coop_check.c coop_check_frame; coop_enemy_copy.c coop_enemy_bb_peek): the current, target and speed of its
+    sand offset, its speed flag, its wake's type and valid flag, and the wake's base place from the root. A copy shows
+    its owner's moment of about one lag before, and the base place moves some metres a second against the root in a
+    swim, so each copy frame is judged against the owner's frame its root fits best over that second (2 to 12 frames
+    back, as the drawn pose's local_lag), not the owner's frame at the same time"""
+    role = []
+    for S in (SA, SB):
+        m = {}
+        for r in S:
+            for e in r.get('a', []):
+                if 'id' in e:
+                    m[(e['id'], int(r['t']))] = (e.get('r'), e.get('n', '?'))
+        role.append(m)
+    rows = []   # per game: id -> [(t, root, values)]
+    for F in (FA, FB):
+        m = defaultdict(list)
+        for r in F:
+            xs = {x[0]: x[1] for x in r.get('x', []) if len(x) > 1 and len(x[1]) >= 9}
+            if not xs:
+                continue
+            for a in r['a']:
+                if a[0] in xs:
+                    m[a[0]].append((r['t'], a[1:4], xs[a[0]]))
+        rows.append(m)
+    pairs = defaultdict(list)
+    for cg in (0, 1):
+        og = 1 - cg
+        for i, cop in rows[cg].items():
+            own = [x for x in rows[og].get(i, []) if (role[og].get((i, int(x[0]))) or ('',))[0] == 'o']
+            cop = [x for x in cop if (role[cg].get((i, int(x[0]))) or ('',))[0] == 'c']
+            if not own or not cop:
+                continue
+            n = (role[cg].get((i, int(cop[0][0]))) or ('', '?'))[1]
+            ts = [x[0] for x in own]
+            def near(t):
+                k = bisect.bisect_left(ts, t)
+                q = min((x for x in (k - 1, k) if 0 <= x < len(own)), key=lambda x: abs(ts[x] - t), default=None)
+                return own[q] if q is not None and abs(ts[q] - t) <= 0.02 else None
+            lag_at = {}
+            for t, root, v in cop:
+                sec = int(t)
+                if sec not in lag_at:
+                    fs = [x for x in cop if sec - 0.5 <= x[0] < sec + 1.5]
+                    fits = []
+                    for step in range(2, 13):
+                        lg = step / 60.0
+                        d = [math.dist(x[1], o[1]) for x in fs for o in (near(x[0] - lg),) if o is not None]
+                        if len(d) >= max(1, len(fs) // 2):
+                            fits.append((sum(d) / len(d), lg))
+                    lag_at[sec] = min(fits)[1] if fits else None
+                lg = lag_at[sec]
+                o = near(t - lg) if lg is not None else None
+                if o is not None:
+                    pairs[(i, n, 'AB'[cg])].append((v, o[2]))
+    if not pairs:
+        return
+    print('The owner-stated unit values on copies (TOTK_COOP_EN_BB_UNIT), every frame, copy against its owner at the copy\'s lag:')
+    for (i, n, g), ps in sorted(pairs.items()):
+        k = len(ps)
+        off = sum(1 for v, o in ps if abs(v[0] - o[0]) <= BB_PLACE_M) / k
+        typ = sum(1 for v, o in ps if v[4] == o[4]) / k
+        val = sum(1 for v, o in ps if v[5] == o[5]) / k
+        bd = sorted(math.dist(v[6:9], o[6:9]) for v, o in ps)
+        base = sum(1 for x in bd if x <= BB_PLACE_M) / k
+        print(f'  {n} {i} (a copy in {g}): {k} frames; sand offset within {BB_PLACE_M} m {off:.0%}, the wake\'s type {typ:.0%}, '
+              f'its valid flag {val:.0%}, its base place within {BB_PLACE_M} m {base:.0%} (p50 {bd[k // 2]:.2f}, p95 {bd[int(0.95 * (k - 1))]:.2f} m)')
+        if k >= 1800 and min(off, typ, val, base) < BB_SHARE:
+            fail.append(f'{n} {i} (a copy in {g}): its stated unit values off its owner\'s (sand offset {off:.0%}, wake type {typ:.0%}, valid {val:.0%}, base {base:.0%}, under {BB_SHARE:.0%})')
+
+
 def keys_judged(args):
     """A stated key's test (coop_enemy_copy.c kc_note: the bound keys and the animation floats): per game and key, the
     copy's own value before the write against its owner's stated one, summed over the run's once-a-second lines. With
@@ -2118,6 +2195,7 @@ def main():
     riders_judged(args, names, fail)
     boards_judged(args, fail)
     keys_judged(args)
+    bb_judged(SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
