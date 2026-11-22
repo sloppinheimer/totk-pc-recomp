@@ -128,6 +128,72 @@ static int state_clean(NetState *st) {
     return 1;
 }
 
+// ---- A test link (TOTK_COOP_TEST_NET=<delay ms>,<jitter ms>,<loss %>; tools/coop/survey.ps1 -Net): every datagram
+// this game sends goes out late, by the delay plus a jitter drawn evenly from -jitter to +jitter, or not at all, one in
+// a hundred per loss percent. Every test ran both games on this PC through a relay on it, where nothing is late or
+// lost; set in both games, each direction has that one-way delay and loss, as an internet link would (the relay adds
+// nothing). Order is kept: a datagram never goes before one sent earlier (one path; a delay drawn shorter waits for
+// the one before). A full queue (NETSIM_N datagrams in flight) drops what comes, counted. Sent by this thread only,
+// each thread with its own queue (a left session's thread may still run beside the new one). Off: sendto as before.
+#define NETSIM_N 2048
+#define NETSIM_MAX 8192
+typedef struct { uint64_t due; int len; uint8_t d[NETSIM_MAX]; } SimPkt;
+typedef struct {
+    int on;
+    double delay_ms, jit_ms, loss_pct;
+    SimPkt *q;
+    int head, n, n_max;
+    uint64_t last_due, said_ns;
+    uint32_t rng, sent, lost, full;
+    double late_sum;
+} NetSim;
+static void netsim_init(NetSim *m) {
+    memset(m, 0, sizeof *m);
+    const char *v = cfg_get("TOTK_COOP_TEST_NET");
+    if (!v || !*v) return;
+    double d = 0, j = 0, l = 0;
+    if (sscanf(v, "%lf,%lf,%lf", &d, &j, &l) < 1 || !(d >= 0) || !(j >= 0) || !(l >= 0) || d > 5000 || j > d || l > 100) {
+        rt_log("coop net: test link: TOTK_COOP_TEST_NET=%s not taken (<delay ms>,<jitter ms up to the delay>,<loss %%>)", v);
+        return;
+    }
+    m->q = malloc(sizeof(SimPkt) * NETSIM_N);
+    if (!m->q) return;
+    m->on = 1, m->delay_ms = d, m->jit_ms = j, m->loss_pct = l;
+    m->rng = (uint32_t)(plat_now_ns() ^ (uint64_t)(uintptr_t)m) | 1;
+    rt_log("coop net: test link: every datagram sent %.0f ms late, +-%.0f ms, %.1f %% lost (TOTK_COOP_TEST_NET)", d, j, l);
+}
+static uint32_t netsim_rnd(NetSim *m) { uint32_t x = m->rng; x ^= x << 13, x ^= x >> 17, x ^= x << 5; return m->rng = x; }
+static void netsim_flush(NetSim *m, Sock s, const struct addrinfo *res) {
+    if (!m->on) return;
+    uint64_t now = plat_now_ns();
+    while (m->n && m->q[m->head].due <= now) {
+        SimPkt *k = &m->q[m->head];
+        sendto(s, (const char *)k->d, k->len, 0, res->ai_addr, (int)res->ai_addrlen);
+        m->late_sum += (double)(now - k->due) / 1e6;
+        m->head = (m->head + 1) % NETSIM_N, m->n--;
+    }
+    if (now - m->said_ns >= 10000000000ull) {
+        if (m->said_ns)
+            rt_log("coop net: test link: in 10 s %u datagrams sent, %u lost, %u dropped for a full queue, at most %d in flight, %.1f ms past due on average",
+                   m->sent, m->lost, m->full, m->n_max, m->sent ? m->late_sum / m->sent : 0.0);
+        m->said_ns = now, m->sent = m->lost = m->full = 0, m->n_max = 0, m->late_sum = 0;
+    }
+}
+static void net_send(NetSim *m, Sock s, const uint8_t *p, int len, const struct addrinfo *res) {
+    if (!m->on) { sendto(s, (const char *)p, len, 0, res->ai_addr, (int)res->ai_addrlen); return; }
+    if (m->loss_pct > 0 && netsim_rnd(m) % 100000u < (uint32_t)(m->loss_pct * 1000)) { m->lost++; return; }
+    if (m->n >= NETSIM_N || len > NETSIM_MAX || len < 0) { m->full++; return; }
+    uint64_t now = plat_now_ns();
+    double late = m->delay_ms + (m->jit_ms > 0 ? ((double)netsim_rnd(m) / 4294967296.0 * 2 - 1) * m->jit_ms : 0);
+    uint64_t due = now + (uint64_t)(late > 0 ? late * 1e6 : 0);
+    if (due < m->last_due) due = m->last_due;
+    m->last_due = due;
+    SimPkt *k = &m->q[(m->head + m->n) % NETSIM_N];
+    k->due = due, k->len = len, memcpy(k->d, p, (size_t)len);
+    if (++m->n > m->n_max) m->n_max = m->n;
+    m->sent++;
+}
+
 static void net_thread(void *arg) {
     int gen = (int)(intptr_t)arg;
     const char *name = my_name;
@@ -168,15 +234,18 @@ static void net_thread(void *arg) {
     int rcvbuf = 1 << 20;   // enemy poses come in bursts of up to a dozen packets a frame (coop_world.c)
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char *)&rcvbuf, sizeof rcvbuf);
     rt_log("coop net: relay %s:%s, name \"%s\"", host, port, name ? name : "Player");
+    NetSim sim;   // (TOTK_COOP_TEST_NET: this thread's late sends; off unless set)
+    netsim_init(&sim);
     uint64_t last_hello = 0, last_state = 0, seq = 0, beat = 0, started_ns = plat_now_ns(), heard_ns = 0;
     int joined = 0;   // a WELCOME came: say bye on leaving
     uint8_t buf[8192];
     while (net_gen == gen) {
+        netsim_flush(&sim, s, res);
         uint64_t now = plat_now_ns();
         if (!my_id && now - last_hello > 1000000000ull) {
             last_hello = now;
             hello(buf, name);
-            sendto(s, (const char *)buf, HEADER + COOP_HELLO_LEN, 0, res->ai_addr, (int)res->ai_addrlen);
+            net_send(&sim, s, buf, HEADER + COOP_HELLO_LEN, res);
         }
         if (my_id && now - last_state >= 16000000ull) {
             last_state = now;
@@ -189,13 +258,13 @@ static void net_thread(void *arg) {
                 st.seq = (uint32_t)++seq;
                 header(buf, STATE);
                 memcpy(buf + HEADER, &st, sizeof st);
-                sendto(s, (const char *)buf, HEADER + (int)sizeof st, 0, res->ai_addr, (int)res->ai_addrlen);
+                net_send(&sim, s, buf, HEADER + (int)sizeof st, res);
             }
             // Once a second (every 60th pass), state or none: keep the relay's seat. (Counted by the states sent, it
             // went once and never again while there was no state, and the relay let the seat go, code review.)
             if (++beat % 60 == 0) {
                 hello(buf, name);
-                sendto(s, (const char *)buf, HEADER + COOP_HELLO_LEN, 0, res->ai_addr, (int)res->ai_addrlen);
+                net_send(&sim, s, buf, HEADER + COOP_HELLO_LEN, res);
             }
         }
         if (my_id) {   // queued hits, as they come
@@ -211,7 +280,7 @@ static void net_thread(void *arg) {
             plat_mutex_lock(&lock);
             if (pose_out_new) memcpy(pp + HEADER, pose_out, pose_out_len), pl = pose_out_len, pose_out_new = 0;
             plat_mutex_unlock(&lock);
-            if (pl) header(pp, POSE), sendto(s, (const char *)pp, HEADER + pl, 0, res->ai_addr, (int)res->ai_addrlen);
+            if (pl) header(pp, POSE), net_send(&sim, s, pp, HEADER + pl, res);
             {   // world objects: every queued packet
                 static __thread uint8_t ob[HEADER + COOP_OBJS_PACKET_MAX];
                 for (;;) {
@@ -223,13 +292,13 @@ static void net_thread(void *arg) {
                     }
                     plat_mutex_unlock(&lock);
                     if (!ol) break;
-                    header(ob, OBJS), sendto(s, (const char *)ob, HEADER + ol, 0, res->ai_addr, (int)res->ai_addrlen);
+                    header(ob, OBJS), net_send(&sim, s, ob, HEADER + ol, res);
                 }
             }
             for (int i = 0; i < nh; i++) {
                 header(w, HIT);
                 memcpy(w + HEADER, hits[i].d, hits[i].len);
-                sendto(s, (const char *)w, HEADER + hits[i].len, 0, res->ai_addr, (int)res->ai_addrlen);
+                net_send(&sim, s, w, HEADER + hits[i].len, res);
             }
             {   // contraption traffic: every queued packet, each to its destination (header byte 7)
                 static __thread uint8_t cp[HEADER + COOP_CTR_MAX];
@@ -244,7 +313,7 @@ static void net_thread(void *arg) {
                     plat_mutex_unlock(&lock);
                     if (!cl) break;
                     header(cp, CTR), cp[7] = (uint8_t)to;
-                    sendto(s, (const char *)cp, HEADER + cl, 0, res->ai_addr, (int)res->ai_addrlen);
+                    net_send(&sim, s, cp, HEADER + cl, res);
                 }
             }
         }
@@ -361,6 +430,7 @@ static void net_thread(void *arg) {
     }
     closesocket(s);
     freeaddrinfo(res);
+    free(sim.q);   // (what was still in flight is lost, as on a link that closes)
     rt_log("coop net: left %s", host);
 }
 
