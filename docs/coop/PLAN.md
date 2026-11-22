@@ -6549,6 +6549,8 @@ plays over the internet.
         - So the checker's take-over measure judges frames the stream does not reach by design (pose_all_pick, 40 and
           45 m). Whether it should count them apart, or the stream reach further, is the pose builder's and the
           lead's call.
+        - **Covered by af0d7e14** (in main since 7a8458ee, after this run's build): the pick takes enemies at 100 m
+          and lets go at 110 m, the byte budget still capping, so this Lynel at 51 to 54 m would have been streamed.
     - **So two PCs' counters, an hour apart and 100 ppm apart, are read right by every enemy stream.** The only
       misread was the test probe's.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
