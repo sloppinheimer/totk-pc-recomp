@@ -5215,6 +5215,12 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         blows landed, no copy moved enough to compare), so each game's hands grabbing and letting go its own Link is
         not yet seen. The next run puts the Links nearer the hands and records each hand's seat (its rider), with the
         Link's own seat, per game.
+    - **The grab, pass condition for its run** (written before it; the Gloom place with both Links put 3 m from the
+      swarm, one pair alone, each game at 58 fps or more): the record's per-game tail gives this game's Link's distance
+      to the nearest hand and its seat flag (Player+0xb00 bit 0x20000, set when its own AI seats it on a hand). In each
+      game, the copy's game included, its Link is seated on a hand at least once and let go again (the flag 1, then 0),
+      by that game's own hands; no FATAL; no hand made by name; no Link seated for more than 15 s (a ride no AI ends).
+      NOT JUDGED when no hand comes within 2 m of a Link in a game, or a game ran under 58 fps.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for

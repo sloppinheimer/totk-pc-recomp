@@ -582,6 +582,11 @@ static void swarm_line(void) {
         for (int c = 0; form[c]; c++) if ((unsigned char)form[c] < 0x20 || (unsigned char)form[c] > 0x7e) { form[c] = 0; break; }
         uint64_t hands[16];
         int nh = sw_holder_hands(comps, hands, 16), asleep = 0, alive = 0, slotted = 0;
+        extern uint64_t coop_world_me;
+        float lp[3] = {0}, dmin = -1;
+        uint32_t lflags = 0;
+        int have_l = coop_world_me && coop_rd(coop_world_me + COOP_ACTOR_POS, lp, 12);
+        if (coop_world_me) coop_rd(coop_world_me + 0xb00, &lflags, 4);   // (bit 0x20000: seated on a hand, main+0x2785b7c)
         uint32_t ns = 0;
         uint64_t slots = k ? coop_rd_ptr(k + 0x750) : 0;
         if (k) coop_rd(k + 0x748, &ns, 4);
@@ -591,13 +596,18 @@ static void swarm_line(void) {
             uint32_t mask = 0;
             if (coop_rd(hands[j] + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6) alive++;
             if (coop_rd(hands[j] + 0x28, &mask, 4) && (mask & 1)) asleep++;
+            float hp[3];
+            if (have_l && coop_rd(hands[j] + COOP_ACTOR_POS, hp, 12)) {
+                float d = sqrtf((hp[0] - lp[0]) * (hp[0] - lp[0]) + (hp[1] - lp[1]) * (hp[1] - lp[1]) + (hp[2] - lp[2]) * (hp[2] - lp[2]));
+                if (dmin < 0 || d < dmin) dmin = d;
+            }
             for (uint32_t q = 0; slots && q < ns; q++)
                 if (coop_rd_ptr(slots + (uint64_t)q * 0x58 + 0x18) == hands[j]) { slotted++; break; }
         }
         char id[24] = "-";
         if (m) ident(m, a, id, sizeof id);
-        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them",
-               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted);
+        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them; this Link %.1f m from the nearest, seated on one %d",
+               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted, dmin, (lflags >> 17) & 1);
     }
 }
 
