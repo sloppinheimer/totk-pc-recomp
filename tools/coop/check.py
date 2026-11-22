@@ -1940,6 +1940,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         lag_at[sec] = best
         return best
     pd, pbone, pcmd, ptail, pd_s, pd_u, pb0, pd_fon, pd_foff, pd_e = [], [[], [], []], defaultdict(list), [], [], [], [], [], [], []
+    pd_fu = [[0, 0], [0, 0]]   # (the flip test, off and on: the copy's frames judged, and those not streamed)
     pd_ov = {3: [], 1: []}   # (streamed frames by the owner's view class: drawn there, or outside its cameras)
     # (a streamed frame whose probe carries its root's moment T, the probe's 21st value in ms before the line: judged
     # against its owner's bones blended between the owner's two frames around T, not the nearest frame at the fitted lag.
@@ -1999,6 +2000,9 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             pd_ov[1 if len(b) > 9 and b[9] == 1 else 3].append(max(per))
         if streamed and len(a) >= 20 and 0 <= a[19] < 1:   # (eased off or onto the stream, TOTK_COOP_EN_POSE_EASE: the probe's 20th value, its share)
             pd_e.append(max(per))
+        if len(r) > 9 and r[9] is not None:   # (the flip test: the copy's frames by window, and how many not streamed)
+            pd_fu[r[9] and 1 or 0][0] += 1
+            pd_fu[r[9] and 1 or 0][1] += not streamed
         if streamed and len(r) > 9 and r[9] is not None:   # (the flip test: the copy's streamed frames with the option on and off)
             (pd_fon if r[9] else pd_foff).append(max(per))
         for k in range(3):
@@ -2024,6 +2028,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             steps[kind].append(st)
         prev = r
     res['pose_steps'] = {k: (len(v), pct(v, 0.99)) for k, v in steps.items() if len(v) >= 30}
+    res['pose_flip_u'] = (pd_fu[1], pd_fu[0]) if pd_fu[0][0] or pd_fu[1][0] else None
     res['pose_flip'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_fon, pd_foff)] if pd_fon or pd_foff else None
     res['pose_split'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_s, pd_u)] if pd_s else None
     res['pose_exact'] = ((len(pd_old), pct(pd_old, 0.95), sum(1 for x in pd_old if x > POSE_P95), pct(pd_new, 0.95), sum(1 for x in pd_new if x > POSE_P95)), pct(lag_dt, 0.5), (pct(drawn_dt, 0.05), pct(drawn_dt, 0.5), sum(1 for x in drawn_dt if x < -33))) if len(pd_old) >= 30 and drawn_dt else None
@@ -3140,6 +3145,8 @@ def report_motion(i, who, r, names, fail):
             print('        the flip test, streamed frames: ' + '; '.join(
                 f"option {w}: {n} frames, {k} over {POSE_P95} m, p95 " + (f'{p:.3f} m' if p is not None else '-')
                 for w, (n, p, k) in zip(('on', 'off'), r['pose_flip'])))
+            if r.get('pose_flip_u'):
+                print('        the flip test, frames not streamed: ' + '; '.join(f"option {w}: {u} of {n} ({u / n * 100 if n else 0:.1f} %)" for w, (n, u) in zip(('on', 'off'), r['pose_flip_u'])))
         if r.get('pose_b0'):
             n, p50, p95 = r['pose_b0']
             print(f"        bone 0 against its own model (root frame, at the copy's lag): p50 {p50:.3f} p95 {p95:.3f} m over {n} frames; the model's own place is the root's error above")
