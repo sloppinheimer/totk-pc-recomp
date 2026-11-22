@@ -5203,6 +5203,18 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       change and its hands' sleep count falls to 0, as the owner's does; no FATAL in either game; no hand made by name.
       If the copy's game's holder has no hands at all in those seconds, the hands are not made there and the design is
       read again (NOT a fail of this step's code). NOT ANSWERED when the swarm never woke or a game ran under 58 fps.
+    - **Its run, 2026-11-22: PASS** (build/run-gloom2, b1af324c, 59.6 and 59.7 fps with another pair beside it,
+      build/run4-procs.txt; no FATAL in either game; no line of the spawn sync or the relation names a MiasmaTentacle).
+      Both games' holders had the swarm's 5 hands from the first record, asleep, all 5 in their kernel's slots: stage
+      1's "no hand" in the copy's game was the record's (live actors only). At 9441 the owner's kernel (B) left state 6
+      for 1, the copy's game logged the same change on its own kernel that second ("its hands woken"), and its hands'
+      sleep count went 5 to 0 with the owner's; it followed to 2 at 9445, and both stayed at 2 with 5 hands awake to the
+      end, across 4 changes of owner. The copy's BSA form key read "cReservedDefaultFormCha..." for its first seconds,
+      "Swarm" after: the form, stage 2, is not yet stated.
+      - Not shown: no hand reached a Link in either game (no blow or contact on a Link, the survey's NOT JUDGED: no
+        blows landed, no copy moved enough to compare), so each game's hands grabbing and letting go its own Link is
+        not yet seen. The next run puts the Links nearer the hands and records each hand's seat (its rider), with the
+        Link's own seat, per game.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
