@@ -5255,7 +5255,27 @@ degrees apart, with different draw masks.
     fit a drawn bit of 1 for drawn, and an AI hide stated the other way round for this node: the owner's log says "asks
     to be drawn" as its arm is held and "hidden" as it is thrown. If so, the copy's game draws the held arm beside the
     body's own and hides the thrown one. Not settled: the pictures did not show the Talus, and the Chuchu and Aerocuda
-    readings of the hide's polarity (research enemy/gaps R62, R64) disagree. Not changed here.
+    readings of the hide's polarity (research enemy/gaps R62, R64) disagree.
+  - **Found and fixed** (b017078e): the AI's hide read OneShotModelSetVisible's input from the wrong place. The calc
+    (main+0x2545e18) reads IsVisible as the byte that [node+0x20] points to, and sets the drawn bit for nonzero [read];
+    the hook read the byte at node+0x20 itself, the low byte of the pointer, a fixed and arbitrary value per node
+    instance. Every enemy on screen in the run read the drawn bit set, in both games [seen]. This changes the Chuchu's
+    spring-out and the Aerocuda's perch too, whose earlier readings rested on that byte.
+- **Control** (build/talus-control: main's exe at 3968e578, the same case and place, beside another pair, 59.9 fps;
+  proved): `dead` 68 and 70 s, `part-owner` 61 s twice, `parts-count` 22 s. The fault reproduces without the fix.
+- **Run on b017078e** (build/parts-talus2, beside another pair, 59.5 and 59.6 fps; proved: Throw_L and RepairArm_L
+  as owner and copy in both games, 180 to 217 frames each):
+  - no `dead`, `part-owner` or `parts-count` finding; no arm `drawn-pose` (by the corrected check);
+  - whether an arm is drawn (drawn bit set, no not-drawn mask) agrees between the games in 99 of 113 arm-seconds (88 %),
+    against 53 of 121 on a45f07f5 and 13 of 179 in the control; the 14 left are single seconds at a change of state;
+  - per frame the arms' copies stand p50 0.05 to 0.11 m and p95 0.17 to 0.41 m from their owners (the lower arm's 0.33
+    and 0.41 over the 0.3 m bound, in flight);
+  - the regrowth played in both games. In the a45f07f5 run it did not play at all after the first throw, and in the
+    control none came for 83 s after a throw (8395 to 8478), both with game A running the Talus: not these changes,
+    not read;
+  - left: the upper arm's `pos` 39 s (2.3 m) and `rot` 52 s (32 degrees): asleep, each game's arm lies where its own
+    flight ended; in flight the actors' places stand 2 to 3 m apart while their bone 0 is drawn at the same place;
+    and `drawn` 14 s and 4 s at the changes of state.
 
 **2. The Horriblin's hang (cause A).** In `horriblin-hang` a hanging Horriblin's bone 0 read 8.1 m off its model in one
 game and on it in the other (y 1.15 against 9.24, x and z equal).
@@ -5268,11 +5288,13 @@ game and on it in the other (y 1.15 against 9.24, x and z equal).
     both Horriblins away ("offered (this game's world stands)") and drew them where they had hung for 2 s, while their
     actors followed B's 1.9 m lower; at 22872 B did the same at its pause. A standing game draws its copies as they
     stood, which check.py's drawn pose did not leave out (its place check does).
-- **Fixed in the checker (cause E):** `drawn-pose` takes each game's bone 0 from its own actor's place on the same 10 m
-  steps (a gap over 5 m reads as its remainder), and leaves out a second either game's world stood, as `pos` does.
-  Re-judged on the survey-force3 record: the two Horriblin findings (6 s and 12 s) are gone, a 2 s bones finding of the
-  Dark one at 22945 (its bones 1.9 m apart, bone 0 on its actor in both) is left, and the three Bokoblins' bones
-  findings (2.87 m, their own clips) stay.
+- **Fixed in the checker (cause E):** `drawn-pose` compares the two games' bone 0 places on the record's 10 m steps
+  (a gap over 5 m reads as its remainder), and leaves out a second either game's world stood, as `pos` does, and a
+  model either game does not draw (asleep or hidden: not posed). (A first version took each game's bone 0 against its
+  own actor: a Talus's thrown arm, drawn at the same place in both games, then read 8 to 12 m off, its actors' places 2
+  to 3 m apart in flight.) Re-judged on the survey-force3 record: the two Horriblin findings (6 s and 12 s) are gone;
+  left are two 2 s bones findings, the Junior's JumpSuperStart at 22863 (bones 4.17 m, bone 0 0.49 m) and the Dark one
+  at 22945 (bones 1.90 m, bone 0 0.00 m), and the three Bokoblins' (2.87 m, their own clips).
 - **The tasked check, still run:** one `-Cases horriblin-hang` run with `TOTK_COOP_EN_POSE_ALL=1`,
   `TOTK_COOP_EN_POSE_PREPUSH=1` and `TOTK_COOP_EN_POSE_MODELROOT=1`. Pass: no Horriblin `drawn-pose` finding by the
   corrected check, the move proved, one pair alone at 58 fps or more.

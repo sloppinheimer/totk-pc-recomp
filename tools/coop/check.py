@@ -54,11 +54,12 @@ Held two seconds in a row, as the differences above.
 What is drawn (records from 2026-11-20 on: "b0", "bn"; PLAN.md "The hand play's shared causes", cause E), per enemy
 shown in both games:
   drawn-pose  of the three bones the record has (5, 20 and 40, each from bone 0 in its own game), one more than
-              DRAWN_BONE_M apart between the games; or bone 0's place from its actor's more than DRAWN_ROOT_M
-              apart. The record's "b0" is bone 0's final translation, which reads as its world place less a 10 m
-              step (an enemy at y 431.15 reads 1.15, every listed actor of two survey records within 0.5 m), so each
-              game's offset is taken against its actor's place on the same 10 m steps, and a gap over 5 m reads as
-              its remainder. Not in a second either game had the enemy in a ragdoll (its pose is sent, and judged as
+              DRAWN_BONE_M apart between the games; or bone 0 drawn more than DRAWN_ROOT_M from where the other
+              game draws it. The record's "b0" is bone 0's final translation, which reads as its world place less a
+              10 m step (an enemy at y 431.15 reads 1.15, every listed actor of two survey records within 0.5 m), so
+              the two are compared on those steps, and a gap over 5 m reads as its remainder. (Not against each
+              game's own actor: a Talus's thrown arm was drawn at the same place in both games while its actors' places
+              stood 2 to 3 m apart in flight.) Not in a second either game had the enemy in a ragdoll (its pose is sent, and judged as
               "pos" and "ragdoll"), nor in one either game's world stood (a menu or a load: its copies' bones stand
               with it), nor while either game does not draw it (asleep, or hidden: not posed). Held two seconds in a
               row.
@@ -1840,9 +1841,6 @@ def wrap10(x):
     return x - 10.0 * round(x / 10.0)
 
 
-def b0_offset(a):
-    """bone 0's place from its actor's in that game's record (both on its 10 m steps)"""
-    return [wrap10(a['b0'][k] - math.fmod(a['p'][k], 10.0)) for k in range(3)]
 
 
 def parts_check(SA, SB, names, report, stood=((), ())):
@@ -1915,11 +1913,11 @@ def parts_check(SA, SB, names, report, stood=((), ())):
             if any(x.get('st') == 6 or not x.get('vis', 1) or x.get('hide') for x in (a, b)):
                 continue
             worst = max((dist(x, y) for x, y in zip(a['bn'], b['bn'])), default=0)
-            d0 = dist(b0_offset(a), b0_offset(b)) if 'b0' in a and 'b0' in b else 0.0
+            d0 = math.sqrt(sum(wrap10(a['b0'][k] - b['b0'][k]) ** 2 for k in range(3))) if 'b0' in a and 'b0' in b else 0.0
             if worst > DRAWN_BONE_M or d0 > DRAWN_ROOT_M:
                 names[i] = a['n']
-                report('drawn-pose', i, sec, f"bones from bone 0 up to {worst:.2f} m apart, bone 0 from its actor {d0:.2f} m apart "
-                       f"(A {', '.join(f'{v:.2f}' for v in b0_offset(a))}, B {', '.join(f'{v:.2f}' for v in b0_offset(b))})")
+                report('drawn-pose', i, sec, f"bones from bone 0 up to {worst:.2f} m apart, bone 0 drawn {d0:.2f} m apart "
+                       f"(A {', '.join(f'{v:.2f}' for v in a.get('b0', []))}, B {', '.join(f'{v:.2f}' for v in b.get('b0', []))}, on 10 m steps)")
         for pre, part in PARTS:
             parents = [i for i in acts[0] if i in acts[1] and pre.match(acts[0][i]['n'])]
             # what an enemy's model shows of its parts, of the materials found in both games
