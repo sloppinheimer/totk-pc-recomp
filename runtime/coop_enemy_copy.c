@@ -1277,13 +1277,24 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     uint32_t key = 0;
     uint64_t head = coop_enemy_rel_holder_child(body, "BoneHead", &key);
     int32_t st = 0;
-    if (!head || !key || !coop_rd(head + COOP_ACTOR_STATE, &st, 4)) return;
+    static uint8_t said[4096];   // (per cell: why a head off in its owner's game was not woken here, said once)
+    uint8_t *sd = &said[(m - en_map) & 4095];
+    if (!head || !key || !coop_rd(head + COOP_ACTOR_STATE, &st, 4)) {
+        if (!(m->show_mat & 1) && !(*sd & 1)) *sd |= 1, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head is not found in its BoneHead slot", name, (unsigned long long)body);
+        return;
+    }
+    // (asleep: the holder's own test of a slot's actor takes state 6 or 3, main+0x1b129f0; research parts-and-rain.md 1)
+    int asleep = st == 6 || st == 3;
     static uint32_t tried[4096];   // (per cell, its own pre-calc thread: the frame of the last call, so a refused one is not made every frame)
     uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
     if (*t && fr - *t < 60) return;
     char hn[48];
-    if (!(m->show_mat & 1) && st == 6) {
-        if (coop_enemy_rt_kept_elsewhere(key) != 1) return;   // (its owner's head lives: a live entry another game runs; 2, the lock busy, waits)
+    if (!(m->show_mat & 1) && asleep) {
+        int kept = coop_enemy_rt_kept_elsewhere(key);
+        if (kept != 1) {   // (its owner's head lives: a live entry another game runs; 2, the lock busy, waits)
+            if (!kept && !(*sd & 2)) *sd |= 2, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; no live entry of its head %08x run by another game: not woken", name, (unsigned long long)body, key);
+            return;
+        }
         uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8);
         float p[3];
         if (!holder || !coop_rd(body + COOP_ACTOR_POS, p, 12)) return;
@@ -1300,7 +1311,10 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1b11a5c, holder, (uint64_t)(uintptr_t)&kp, (uint64_t)(uintptr_t)blk, 0);
         rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x): %s", name,
                (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, r ? "woken" : "refused");
-    } else if ((m->show_mat & 1) && st >= 2 && st <= 5) {
+    } else if (!(m->show_mat & 1) && !asleep && !(*sd & 4)) {
+        *sd |= 4;
+        rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head %llx is awake already (state %d)", name, (unsigned long long)body, (unsigned long long)head, st);
+    } else if ((m->show_mat & 1) && !asleep && st >= 2 && st <= 5) {
         EnCell *hm = en_cell_of(head);
         if (!hm || atomic_load(&hm->state) != EM_COPY) return;   // (a head this game runs carries itself back)
         *t = fr;
