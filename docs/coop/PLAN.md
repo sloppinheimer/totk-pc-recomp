@@ -5481,6 +5481,27 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     that holds A's Link in A holds nothing in B. If it fails, the hands' design is the lead's to choose again: hands
     drawn from their owner's (copies with their own grab of their own game's Link kept, which no AI of theirs ends),
     or each game's own as now.]
+  - **The spring-out run, 2026-11-22** (build/run-gloom-spring, 7a0dfa6e on GPU slot 2 at 59.1 and 59.3 fps, the Gloom
+    family with TOTK_COOP_TEST_GLOOM_KILL=50; no FATAL, no hand made by name):
+    - **Stage 3, a hand's death in every game: PASS.** At 15684 the test gave the owner's (B's) five hands life 0; B
+      logged each death and told every game, and A gave its own five hands life 0 the same second (A's record: lives
+      0,0,0,0,0 at 15685), none told back. A life of 0 kills a hand natively: the owner sprang out after it. The hands
+      came back at life 125 in both games two seconds on, the swarm's own [guess: its re-make at half life]. (A's own
+      test fired at 15709 when it ran the swarm again, and B took its word the same second.)
+    - **Stage 2, the body and form: PASS.** At 15687 the owner (B) reached state 5 with body 0 and its form reset; A's
+      copy followed that second, "body from 1 to 0, its form from Swarm to cReservedDef...", its record body 0 and the
+      default form with its owner's. Before it the copy's form read "Swarm" in the swarm seconds (from 15621).
+    - **The same hands in the same places: FAIL**, as written down before the run. Over 95 seconds with the swarm awake
+      in both games, 475 hand pairs by holder index: p50 6.38 m, p95 13.65 m, max 132.8 m; 5 % within 1.5 m. Each
+      game's hands run their own AI after their own Link. The holder-index pairing itself holds by place at the death
+      (the same index nearest the same side of its swarm in both games is not shown: the hands were 2 to 12 m apart).
+    - check.py's counted findings: the swarm's copy's stutter over 1.5x (its body mostly hidden, moving with its
+      hands), its MiasmaArea effect under keys that do not match (as stage 1's), and one stretch of the swarm standing
+      with a moving clip in its owner's game.
+    - **For the lead:** with each game's own hands, the two screens show the hands in different places; matching them
+      means drawing the owner's hands in the other game (their pose stream, or their places stated and put), and then
+      a copy's hand cannot let a Link go by its own AI, so its grab of the other game's Link would need its owner's
+      release stated (the seat is the Link's Rider, R+0x38; the hand's HoldAttack ends it, R74 round 2). Not built.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
