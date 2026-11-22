@@ -158,6 +158,7 @@ typedef struct {
     uint8_t eq_str[2][0x60];          // the strings of that create (the game may read them after the call)
     _Atomic uint8_t dying, kill_req, put_away, flinch;   // asked of pre-calc: the copy's death, the owner's death, the actor of a dead placement put away, a flinch
     _Atomic uint8_t rag_end;          // asked of pre-calc: this game's actor became a copy in its own full ragdoll or get-up, which is to be ended (coop_enemy_hit.c)
+    _Atomic uint8_t woke;             // (a copy of a holder or reserve child) its owner said it woke for its next use: no death is asked of it until a new DEATH comes (coop_enemy_hit.c en_reserve_woke)
     uint8_t put_done, dc_saved, dc_bits, req_tries;
     _Atomic uint32_t death_word;      // (a copy) its owner's death word from DEATH, checked (0 none): the causes its death is asked with until a stated state has a valid word
     _Atomic uint32_t death_sig_frame; // (a copy freed at its owner's DEATH_END) the frame by which a death still waiting at phase 3 is given the signal; 0 none
@@ -212,6 +213,7 @@ extern _Atomic int en_active;        // a session with every peer on this sync, 
 int coop_enemy_new(void);
 int en_test_skip(char what);                        // TOTK_COOP_EN_TEST_SKIP=<letters>: a part of the copy left out, for finding a fault
 EnCell *en_cell_of(uint64_t actor);                 // any thread; NULL when the actor is not of a listed kind
+void en_reserve_prepared(uint64_t child);           // a prepare here woke that Shooter child for its next use (coop_enemy_hit.c)
 int en_cell_state(uint64_t actor);                  // EM_* (EM_FREE: not ours)
 uint64_t en_now(void);
 int en_peer_id(uint64_t inc);

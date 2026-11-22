@@ -269,7 +269,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->act_told = 0, m->clip_have = 0, m->clip_mark = 0, atomic_store(&m->clip_ours, 0), atomic_store(&m->clip_red, 0), atomic_store(&m->clip_polls, 0);
         m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0, m->lift_let = 0, m->lift_st = -1;
         atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
-        atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0);
+        atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
         atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0);   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0;
@@ -753,6 +753,13 @@ static int parts_on(void) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_PARTS"); on = !(v && *v == '0'); }
     return on;
 }
+// A holder slot's or a Shooter reserve's child of an enemy, by the game's own relation (coop_enemy_rel.c).
+static int en_reserve_child(uint64_t actor) {
+    int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
+    uint64_t pa = 0;
+    uint32_t pb = 0;
+    return coop_enemy_rel_parent(actor, &pa, &pb);
+}
 static int talus_body(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strncmp(n, "Enemy_Golem_Little", 18) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint"); }
 static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
     if (!parts_on()) return -1;
@@ -932,23 +939,14 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (e->cell >= 0 && atomic_load(&en_map[e->cell].state) == EM_HELD && now >= e->hold_until_ns) atomic_store(&en_map[e->cell].state, EM_OWNED);
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
             if (e->life == EN_DYING && e->cell < 0) { en_dead(e, "its actor is gone"); continue; }
-            {   // A holder or reserve child's death ends in sleep, not in its going: a Talus's thrown arm asks its own death
-                // and its death table puts it back to sleep for its next throw (research enemy/moves Talus-arms.md 5), so
-                // its actor never went and DEATH_END never came, and each copy of it waited at its death's third phase,
-                // awake, its calc entered every frame and no clip updated (the survey's talus-throw run: 136 seconds of
-                // "no animation update", all of them arms' copies). Asleep after its death, its death is over.
-                int32_t ast = 0;
-                int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
-                uint64_t xa = 0;
-                uint32_t xb = 0;
-                // (OFF by default, TOTK_COOP_EN_RESERVE_SLEEP=1: not yet shown in a run, as the Talus threw in neither
-                // contended talus-throw run)
-                static int rs_on = -1;
-                if (rs_on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RESERVE_SLEEP"); rs_on = v && *v == '1'; }
-                if (rs_on && e->life == EN_DYING && e->actor && coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) && ast == 6 && coop_enemy_rel_parent(e->actor, &xa, &xb)) {
-                    en_dead(e, "its actor sleeps: a reserve child back in its reserve");
-                    continue;
-                }
+            {   // A holder or reserve child's death ends in its sleep, and its next use wakes the same actor: a Talus's
+                // thrown arm asks its own death at its landing, its death table puts it back to sleep, and the next
+                // throw's prepare wakes it (research enemy/moves Talus-arms.md 2 and 5). Awake again with no death word,
+                // it lives again here and in the other games (coop_enemy_hit.c en_reserve_woke). Its entry stayed
+                // "dying" for the rest of the survey's talus-throw run: the copy, woken by the replayed prepare, was
+                // asked its death again and slept while its owner's arm was thrown (PLAN.md "The survey's forced moves").
+                int en_reserve_woke(En *e);   // coop_enemy_hit.c
+                if (e->life == EN_DYING && en_reserve_woke(e)) continue;
             }
             if (e->life != EN_LIVE) continue;
             if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
@@ -1001,7 +999,14 @@ static void own_pass(uint64_t now, uint32_t frame) {
             }
         }
         {   // (a part of an enemy this game runs: claimed for it, whatever runs the part: "An enemy's parts follow their enemy")
-            int pk = e->life == EN_LIVE && e->cell >= 0 ? en_part_of(e, now) : -1;
+            // (and one lying in its reserve after a death, asleep, or woken here for its next use: a Talus's thrown arm
+            // between two throws, which the game that runs its enemy wakes for the next throw, so it runs it from then;
+            // not one still in its death, whose copy waits at its third phase for its owner's: PLAN.md "The survey's
+            // forced moves")
+            int32_t ast = 0;
+            int resting = e->life == EN_DYING && e->cell >= 0 && e->actor && en_reserve_child(e->actor) &&
+                          ((coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) && ast == 6) || atomic_load(&en_map[e->cell].woke));
+            int pk = (e->life == EN_LIVE || resting) && e->cell >= 0 ? en_part_of(e, now) : -1;
             if (pk >= 0 && e->part_sure && en_tab[pk].owner == me && en_tab[pk].life == EN_LIVE) {
                 if (!e->part_take_ns || now - e->part_take_ns >= SEC) e->part_take_ns = now, take(e, "its enemy is this game's: a part goes with its enemy", now);
                 continue;

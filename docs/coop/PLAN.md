@@ -5037,6 +5037,58 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   churn stays (7 and 4 hand-overs to a nearer player inside 60 s: the Lynel pushes the Links apart); a longer hold
   after a take-over, not a margin, is what would end it [guess].
 
+### The survey's forced moves: a Talus's thrown arm and a hanging Horriblin (2026-11-22, the parts-hang builder)
+
+Two findings of the forced-move cases (the survey builder's build/survey-force2 and survey-force3, 2026-11-21).
+
+**1. The Talus's thrown arm (cause B).** In `talus-throw` the throw and the regrowth played in both games, but each
+arm was asleep in one game (state 6, death word 0x930f) and awake in the other (state 4) for 8 to 50 s, 2 to 5 m and 40
+degrees apart, with different draw masks.
+- **What happened** [seen: both games' logs and records]. The arms' owner was the game that ran the Talus at their
+  first throw, and stayed so: the left arms B's, the right arms A's, while the Talus changed owner five times. At its
+  landing an arm's death began; its entry went to "dying" in both games. The game puts a thrown arm back to sleep
+  (its death table's RequestSleep) and wakes the same actor at the next throw's prepare [read: research enemy/moves
+  Talus-arms.md 2 and 5]. So the actor never went and its entry stayed "dying" for the rest of the run: the owner's arm
+  was awake again with no death, while its copy, woken by the replayed prepare (coop_enemy_shot.c), was asked its death
+  again in the same second ("death: asked of the copy ... from its owner's stated state") and slept. And a "dying"
+  part is never claimed for its enemy (coop_enemy.c own_pass), so the arms never went with their Talus.
+- **Fix at the cause.** A holder or reserve child's death ends in its sleep, and its next use is the same life
+  again. The game that runs it sees its actor awake with no death word after a death (`coop_enemy_hit.c
+  en_reserve_woke`): its entry is live again, and it tells the other games (DEATH_END with `woke`), whose copies are
+  live again and are asked no death until a new DEATH comes, whatever a state shown a frame late still says. A copy
+  is taken as woken before that word too, by a prepare of its record in its own game (`en_reserve_prepared`): the
+  replayed prepare comes as early as 50 ms after its owner's, before the owner can see its arm awake. And a part goes
+  with its enemy while it lies in its reserve after a death (asleep, or woken here), so the game that runs the Talus
+  runs its sleeping arms and wakes them itself. The off-by-default TOTK_COOP_EN_RESERVE_SLEEP (free the entry at the sleep),
+  never run, goes.
+- **Pass condition** (`survey.ps1 -Cases talus-throw`, one pair alone at 58 fps or more, the move proved):
+  - no `dead`, `drawn`, `pos` or `rot` finding on an arm longer than 2 s;
+  - no `part-owner` finding, judged now on a sleeping arm too (check.py left out every part with a death word, which
+    hid this one);
+  - no `parts-count` or `parts-shown` finding longer than 2 s;
+  - every forced throw's arms woken and thrown in both games ("prepares its projectile" and "shoots" lines in the copy's
+    game for each throw its owner made), and the arm's entry live again in both after each regrowth ("lives again").
+
+**2. The Horriblin's hang (cause A).** In `horriblin-hang` a hanging Horriblin's bone 0 read 8.1 m off its model in one
+game and on it in the other (y 1.15 against 9.24, x and z equal).
+- **Read from the records** [seen: both games' per-second lines and logs, Horablin_Junior p1018a6af15a3fcbe and
+  Horablin_Dark pb6258f1f846b8464, 22844 to 22874].
+  - The record's "b0" is bone 0's final translation, which reads as its world place less a 10 m step: an enemy at y
+    431.15 reads 1.15, and so does every listed actor of the horriblin-hang and mold-base records (803 of 808 lines
+    within 0.5 m; the five others are below). So 1.15 against 9.24 is 431.15 against 429.24, a gap of 1.9 m, not 8.1.
+  - It is not the hang. Each of those seconds is in a game whose world stood: at 22848 A, at its scripted pause, gave
+    both Horriblins away ("offered (this game's world stands)") and drew them where they had hung for 2 s, while their
+    actors followed B's 1.9 m lower; at 22872 B did the same at its pause. A standing game draws its copies as they
+    stood, which check.py's drawn pose did not leave out (its place check does).
+- **Fixed in the checker (cause E):** `drawn-pose` takes each game's bone 0 from its own actor's place on the same 10 m
+  steps (a gap over 5 m reads as its remainder), and leaves out a second either game's world stood, as `pos` does.
+  Re-judged on the survey-force3 record: the two Horriblin findings (6 s and 12 s) are gone, a 2 s bones finding of the
+  Dark one at 22945 (its bones 1.9 m apart, bone 0 on its actor in both) is left, and the three Bokoblins' bones
+  findings (2.87 m, their own clips) stay.
+- **The tasked check, still run:** one `-Cases horriblin-hang` run with `TOTK_COOP_EN_POSE_ALL=1`,
+  `TOTK_COOP_EN_POSE_PREPUSH=1` and `TOTK_COOP_EN_POSE_MODELROOT=1`. Pass: no Horriblin `drawn-pose` finding by the
+  corrected check, the move proved, one pair alone at 58 fps or more.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
