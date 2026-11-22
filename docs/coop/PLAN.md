@@ -5016,6 +5016,21 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   findings; with them on, owners 1 to 8 %, copies 0 to 2 % but two (11, 16 %, beside steady owners: the copy-side
   class), 2 findings. Passes; the hold did it, not the drive (the drive made 1 and 3 updates in all the owner-seconds,
   the game's own updates 91 % of the calc entries).
+  - **The copy-side class, read 2026-11-22** (records build/repro-pace-p1, the Boss place after 00ab4866; no run). The
+    11 and 16 % of R55 were its owners' thinning, answered by the pace (00ab4866). What is left is the copies' own:
+    copies held or jumped 6 to 13 % of their clip steps against owners 0.1 to 4 % that were not thinned. Replayed from
+    the frame rows: of the copies' bad steps, 75 to 90 % are single held frames with no double step after them, 5 to
+    20 % a held frame then a double one, and 0 to 5 % jumps. The seconds of 35 to 47 holds are the copy's own game in
+    its menu (AS_update 0 of 61 calc entries; check.py leaves those seconds out). In the other seconds AS_update ran on
+    54 to 61 of 54 to 61 calc entries and the motion lines bent 0 to 10 rates, so neither a missed update nor the
+    ahead-cut alone accounts for 3 to 6 held frames a second [seen]. Which does is not in the record: each frame line now
+    carries "ct", per copy its AS_update count (G+0xd8), slot 0's rate and the path slots_apply took with its error
+    (coop_enemy_copy.c CT_*; coop_check.c), built.
+    - **The question for its run** (written before it): at the survey's Bokoblin_Boss place, one pair alone, each game at
+      58 fps or more, for every held or jumped clip step of a copy outside its game's stood seconds, which of these
+      holds: no AS_update since the frame before (G+0xd8 unchanged), the ahead-cut (path 3, rate 0), a written clock
+      (path 2 or 6), or none of them (AS_update ran, a rate over 0, no write). The share of each is the answer; the fix
+      goes to the largest. NOT ANSWERED when the copies' bad steps come to under 200.
 - **Cause D, a hand-over's life** (coop_enemy_hit.c, "A hand-over's life"; coop_enemy.c en_apply_owner and the
   offers): every hit's life is taken once, by whichever game runs the enemy, across a change of owner. Found in the
   Hinox key run on 3727cb42: player 2's blow 12 (20 life) waited in game A's hit list while A's world stood, A offered

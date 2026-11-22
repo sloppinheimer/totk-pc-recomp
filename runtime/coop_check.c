@@ -497,6 +497,26 @@ void coop_check_frame(void) {
     }
     if (!fn || fo >= (int)sizeof fl - 4) return;
     fo += snprintf(fl + fo, sizeof fl - fo, "]");
+    {   // (each copy's clip decision, "ct": {id: [AS_update count since the record began mod 2^16, slot 0's rate, the
+        // catch-up's path (coop_enemy_copy.c CT_*: 1 in the band, 2 written, 3 cut ahead, 4 bent behind, 5 held, 6
+        // played, 7 no clip context), its error]}: which of them held or jumped a copy's clip in a frame its owner's
+        // moved, the copy-side class of PLAN.md's cause C repro)
+        int coop_enemy_clip_trace(uint64_t a, uint32_t *d8, float *rate);
+        int ct = 0;
+        for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 512; i++) {
+            EnCell *m = &en_map[i];
+            uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0, d8 = 0;
+            float rate = -1;
+            if (a <= 1 || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;
+            if (!coop_enemy_clip_trace(a, &d8, &rate)) continue;
+            char id[24];
+            ident(m, a, id, sizeof id);
+            fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%u,%.3f,%u,%.3f]", ct++ ? "," : ",\"ct\":{", id, d8 & 0xffff,
+                           isfinite(rate) ? rate : -1.f, m->ct_path, isfinite(m->ct_e) ? m->ct_e : 0.f);
+        }
+        if (ct) fo += snprintf(fl + fo, sizeof fl - fo, "}");
+    }
     fo += stand_ins_json(fl + fo, (int)sizeof fl - fo);
     fo += snprintf(fl + fo, sizeof fl - fo, "}\n");
     if (fo < (int)sizeof fl) fq_put(fl, fo);

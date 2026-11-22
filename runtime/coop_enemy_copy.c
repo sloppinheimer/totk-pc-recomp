@@ -178,6 +178,16 @@ static int anim_count(uint64_t g) {
     return g && coop_rd(g + 0x18, &n, 4) && n > 0 ? (n > EN_SLOT_N ? EN_SLOT_N : n) : 0;
 }
 static uint64_t anim_slot(uint64_t g, int i) { return coop_rd_ptr(coop_rd_ptr(g + 0x20) + (uint64_t)i * 0x48); }
+// (the frame record's "ct", coop_check.c: a copy's AS_update count, G+0xd8 (every run, ours too: clip_drive), and slot 0's
+// rate, S+0xd0, as its last catch-up left it; 0 none)
+int coop_enemy_clip_trace(uint64_t a, uint32_t *d8, float *rate) {
+    uint64_t g = anim_g(a), s = g ? anim_slot(g, 0) : 0, v = 0;
+    *d8 = 0, *rate = -1;
+    if (!g || !coop_rd(g + 0xd8, &v, 8)) return 0;
+    *d8 = (uint32_t)v;
+    if (s) coop_rd(s + 0xd0, rate, 4);
+    return 1;
+}
 static void anim_cmd(uint64_t s, char *out, size_t n) {
     uint64_t p = s ? coop_rd_ptr(s + 0x10) : 0;
     out[0] = 0;
@@ -2681,6 +2691,9 @@ static void nodes_follow(uint64_t actor, EnCell *m, uint64_t g, int slot, float 
                                moved == 1 ? "" : "s", isnan(jump) ? "after a play" : "a written clock", isnan(jump) ? 0.0 : (double)jump, clock);
 }
 
+// (slot 0's path through the catch-up below, for the frame record's "ct" (coop_check.c): what held or jumped a copy's
+// clip in a frame, against its AS_update count there)
+enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT_NOCTX };
 // The stated slots on this game's actor (S 7.3). Before its calc, so a command asked now shows this frame.
 static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, int nwant, int hold, uint32_t frame) {
     uint64_t g = anim_g(actor);
@@ -2769,6 +2782,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         }
         int cur = 0;
         uint64_t ctx = anim_ctx(s, &cur);
+        if (!i) m->ct_path = CT_NOCTX, m->ct_e = 0;
         if (!ctx || o->cur >= EN_CTRL_N) continue;
         float local = 0, rate = o->rate * (o->pace && !en_test_skip('y') ? (o->pace - 1) / 254.f : 1.f), wantc = o->c[o->cur].clock;   // (the rate its owner's game plays it at: pass 2 above)
         coop_rd(ctx + 0x68, &local, 4);
@@ -2785,6 +2799,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             if (e > 1.5f || e < -1.5f) memcpy((void *)(uintptr_t)(ctx + 0x68), &wantc, 4);   // (the clock kept beside its nodes; no node moved)
             e = ne;
         }
+        if (!i) m->ct_e = e, m->ct_path = played ? CT_PLAYED : hold ? CT_HOLD : e > 1.5f || e < -3.f ? CT_WRITE : e < -0.5f && rate > 0 ? CT_CUT : e > 0.5f || e < -0.5f ? CT_BEHIND : CT_BAND;
         if (hold) {   // no state after T: place and clip stand together
             __atomic_fetch_or((uint32_t *)(uintptr_t)(ctx + 0xa0), 0x400u, __ATOMIC_SEQ_CST);
             continue;
