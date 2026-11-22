@@ -7,7 +7,7 @@
 // caller gets nothing more until that reader has taken some (the transport then waits, as it does when its own inbox
 // is full), and the log says so once.
 //
-// Readers: COOP_MSG_ENT (the entity sync: every type but the enemy sync's) and COOP_MSG_ENEMY (types 60 to 89). A
+// Readers: COOP_MSG_ENT (the entity sync: every type but the enemy sync's) and COOP_MSG_ENEMY (types 60 to 89, and 95). A
 // reader that has not been opened (coop_msg_open) has no queue: its messages are dropped, as an unknown type was
 // before, and its events are not kept.
 #include <stdint.h>
@@ -38,7 +38,10 @@ static PlatMutex lock = PLAT_MUTEX_INIT;
 
 static void lock_take(void) { plat_mutex_lock(&lock); }
 
-static int reader_of(int type) { return type >= 60 && type <= 89 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
+// The types in use: 40 to 55 the entity sync (coop_ent_msg.h), 60 to 89 the enemy sync (coop_enemy.h), 90 to 94 the
+// element sync (coop_elem.c ELM_*, the entity reader's), 95 the Gloom Hands' swarm (coop_enemy.h ENM_SWARM, the enemy
+// reader's). A new type takes a free number and is routed here by its number alone, never by widening a range.
+static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
 
 void coop_msg_open(int reader) {
     if (reader < 0 || reader >= COOP_MSG_READERS) return;

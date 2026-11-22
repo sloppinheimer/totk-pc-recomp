@@ -177,6 +177,8 @@ $specials += @(
     @{s = 'ganondorf-spawn'; of = 'Toby'; names = 'Enemy_Ganondorf'; counted = 'Enemy_Ganondorf'; reach = '2.5';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Ganondorf@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       note = 'Ganondorf made at 30 s between the Links at the Aerocuda place'}
+    @{s = 'gloom-spring'; of = 'Gloom'; extra = 'TOTK_COOP_TEST_GLOOM_KILL=50'; logproof = 'coop: swarm: the copy .* body from 1 to 0';
+      note = 'the Gloom Hands swarm springs out into its Phantom Ganon body: at 50 s the game that runs it gives each of its hands life 0 (PLAN.md, "The Gloom Hands", stage 2); proved when the copy''s game swaps its body to the Ganondorf one with its owner''s state 5'}
     @{s = 'stalizalfos-night'; of = 'Giant_Bone_Night'; names = 'Enemy_Lizalfos_Bone_Junior'; counted = 'Enemy_Lizalfos_Bone_'; reach = '1.8'; dies = 1;
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Lizalfos_Bone_Junior@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,108.6';
       note = 'a Stalizalfos (F72, no placement at all) made at 30 s, 4 m before the Links at the night Stalnox place, at 23:00'}
