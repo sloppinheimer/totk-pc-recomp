@@ -128,6 +128,80 @@ static int state_clean(NetState *st) {
     return 1;
 }
 
+// ---- Test: an internet link simulated on this game's sends (TOTK_COOP_TEST_NET=<delay ms>,<jitter ms>,<loss %>) ----
+// Every test ran both games on one PC, where a packet reaches the other game in well under a millisecond and none is
+// lost. With this set, every packet this game sends (to the relay, so to every other game) is held for <delay> ms plus
+// a jitter drawn evenly from -<jitter> to +<jitter> ms, or dropped with a chance of <loss> percent, before it goes out.
+// Set in both games, each direction gets it once: 100,20,1 is a 200 ms round trip. Packets leave in the order they
+// were sent (a release never comes before the one before it): the receive keeps the latest state and the transport's
+// latest-only slots keep whatever came last, so a real path's rare reordering is not modelled. A release happens at the
+// network thread's next pass, which waits on a receive of at most 4 ms. Unset: no queue is made and every send goes out
+// at once. The queue's 1,024 packets hold over a second of this game's traffic at its busiest (about 200 packets a
+// second); a packet that finds it full is counted as lost.
+#define SIM_Q 1024
+typedef struct { uint64_t due, at; int len; uint8_t d[8192]; } SimPkt;
+typedef struct {
+    SimPkt *q;                         // NULL: off
+    int head, n, peak;
+    uint64_t delay_ns, jitter_ns, last_due, rng, said_ns;
+    double loss;                       // 0..1
+    uint64_t sent, lost, full, added_ns;   // (the last 5 s, for the log line)
+} NetSim;
+static uint64_t sim_rand(NetSim *k) {   // splitmix64
+    uint64_t z = (k->rng += 0x9e3779b97f4a7c15ull);
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull, z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    return z ^ (z >> 31);
+}
+static void sim_init(NetSim *k, const char *name) {
+    memset(k, 0, sizeof *k);
+    const char *e = cfg_get("TOTK_COOP_TEST_NET");
+    if (!e || !*e) return;
+    double d = 0, j = 0, l = 0;
+    if (sscanf(e, "%lf,%lf,%lf", &d, &j, &l) < 1 || !(d >= 0 && d <= 2000 && j >= 0 && j <= 1000 && l >= 0 && l <= 100)) {
+        rt_log("coop net: test: TOTK_COOP_TEST_NET=%s is not <delay ms>,<jitter ms>,<loss %%> (delay to 2000, jitter to 1000, loss to 100): off", e);
+        return;
+    }
+    if (d == 0 && j == 0 && l == 0) { rt_log("coop net: test: simulated link 0,0,0: off"); return; }
+    k->q = malloc(sizeof(SimPkt) * SIM_Q);
+    if (!k->q) { rt_log("coop net: test: no memory for the simulated link: off"); return; }
+    k->delay_ns = (uint64_t)(d * 1e6), k->jitter_ns = (uint64_t)(j * 1e6), k->loss = l / 100.0;
+    k->rng = plat_now_ns() ^ ((uint64_t)(uintptr_t)k << 17);
+    for (const char *c = name ? name : ""; *c; c++) k->rng = k->rng * 31 + (uint8_t)*c;
+    k->said_ns = plat_now_ns();
+    rt_log("coop net: test: simulated link on this game's sends: delay %.0f ms, jitter +-%.0f ms, loss %.2f %% (order kept; seed %016llx)",
+           d, j, l, (unsigned long long)k->rng);
+}
+static void net_send(NetSim *k, Sock s, const uint8_t *p, int len, const struct addrinfo *to) {
+    if (!k->q) { sendto(s, (const char *)p, len, 0, to->ai_addr, (int)to->ai_addrlen); return; }
+    if (len <= 0 || len > (int)sizeof k->q[0].d) return;
+    if (k->loss > 0 && (double)(sim_rand(k) >> 11) * (1.0 / 9007199254740992.0) < k->loss) { k->lost++; return; }
+    if (k->n == SIM_Q) { k->lost++, k->full++; return; }
+    uint64_t now = plat_now_ns();
+    int64_t add = (int64_t)k->delay_ns;
+    if (k->jitter_ns) add += (int64_t)(sim_rand(k) % (2 * k->jitter_ns + 1)) - (int64_t)k->jitter_ns;
+    uint64_t due = now + (uint64_t)(add > 0 ? add : 0);
+    if (due < k->last_due) due = k->last_due;   // (order kept)
+    k->last_due = due;
+    SimPkt *q = &k->q[(k->head + k->n++) % SIM_Q];
+    q->due = due, q->at = now, q->len = len, memcpy(q->d, p, (size_t)len);
+    if (k->n > k->peak) k->peak = k->n;
+}
+// The packets due now go out (each pass of the network thread, before its receive), and the 5 s line.
+static void sim_flush(NetSim *k, Sock s, const struct addrinfo *to) {
+    if (!k->q) return;
+    uint64_t now = plat_now_ns();
+    while (k->n && k->q[k->head].due <= now) {
+        sendto(s, (const char *)k->q[k->head].d, k->q[k->head].len, 0, to->ai_addr, (int)to->ai_addrlen);
+        k->added_ns += now - k->q[k->head].at, k->head = (k->head + 1) % SIM_Q, k->n--, k->sent++;
+    }
+    if (now - k->said_ns >= 5000000000ull) {
+        rt_log("coop net: test: link, the last 5 s: %llu packets sent, %llu lost (%llu of them the queue full), held %.1f ms on average, the queue's peak %d",
+               (unsigned long long)k->sent, (unsigned long long)k->lost, (unsigned long long)k->full,
+               k->sent ? (double)k->added_ns / 1e6 / (double)k->sent : 0.0, k->peak);
+        k->said_ns = now, k->sent = k->lost = k->full = k->added_ns = 0, k->peak = k->n;
+    }
+}
+
 static void net_thread(void *arg) {
     int gen = (int)(intptr_t)arg;
     const char *name = my_name;
@@ -171,12 +245,15 @@ static void net_thread(void *arg) {
     uint64_t last_hello = 0, last_state = 0, seq = 0, beat = 0, started_ns = plat_now_ns(), heard_ns = 0;
     int joined = 0;   // a WELCOME came: say bye on leaving
     uint8_t buf[8192];
+    NetSim sim;   // (per thread: a left session's thread may still run beside the new one's)
+    sim_init(&sim, name);
     while (net_gen == gen) {
+        sim_flush(&sim, s, res);   // (here, before the receive and the continues after it)
         uint64_t now = plat_now_ns();
         if (!my_id && now - last_hello > 1000000000ull) {
             last_hello = now;
             hello(buf, name);
-            sendto(s, (const char *)buf, HEADER + COOP_HELLO_LEN, 0, res->ai_addr, (int)res->ai_addrlen);
+            net_send(&sim, s, buf, HEADER + COOP_HELLO_LEN, res);
         }
         if (my_id && now - last_state >= 16000000ull) {
             last_state = now;
@@ -189,13 +266,13 @@ static void net_thread(void *arg) {
                 st.seq = (uint32_t)++seq;
                 header(buf, STATE);
                 memcpy(buf + HEADER, &st, sizeof st);
-                sendto(s, (const char *)buf, HEADER + (int)sizeof st, 0, res->ai_addr, (int)res->ai_addrlen);
+                net_send(&sim, s, buf, HEADER + (int)sizeof st, res);
             }
             // Once a second (every 60th pass), state or none: keep the relay's seat. (Counted by the states sent, it
             // went once and never again while there was no state, and the relay let the seat go, code review.)
             if (++beat % 60 == 0) {
                 hello(buf, name);
-                sendto(s, (const char *)buf, HEADER + COOP_HELLO_LEN, 0, res->ai_addr, (int)res->ai_addrlen);
+                net_send(&sim, s, buf, HEADER + COOP_HELLO_LEN, res);
             }
         }
         if (my_id) {   // queued hits, as they come
@@ -211,7 +288,7 @@ static void net_thread(void *arg) {
             plat_mutex_lock(&lock);
             if (pose_out_new) memcpy(pp + HEADER, pose_out, pose_out_len), pl = pose_out_len, pose_out_new = 0;
             plat_mutex_unlock(&lock);
-            if (pl) header(pp, POSE), sendto(s, (const char *)pp, HEADER + pl, 0, res->ai_addr, (int)res->ai_addrlen);
+            if (pl) header(pp, POSE), net_send(&sim, s, pp, HEADER + pl, res);
             {   // world objects: every queued packet
                 static __thread uint8_t ob[HEADER + COOP_OBJS_PACKET_MAX];
                 for (;;) {
@@ -223,13 +300,13 @@ static void net_thread(void *arg) {
                     }
                     plat_mutex_unlock(&lock);
                     if (!ol) break;
-                    header(ob, OBJS), sendto(s, (const char *)ob, HEADER + ol, 0, res->ai_addr, (int)res->ai_addrlen);
+                    header(ob, OBJS), net_send(&sim, s, ob, HEADER + ol, res);
                 }
             }
             for (int i = 0; i < nh; i++) {
                 header(w, HIT);
                 memcpy(w + HEADER, hits[i].d, hits[i].len);
-                sendto(s, (const char *)w, HEADER + hits[i].len, 0, res->ai_addr, (int)res->ai_addrlen);
+                net_send(&sim, s, w, HEADER + hits[i].len, res);
             }
             {   // contraption traffic: every queued packet, each to its destination (header byte 7)
                 static __thread uint8_t cp[HEADER + COOP_CTR_MAX];
@@ -244,7 +321,7 @@ static void net_thread(void *arg) {
                     plat_mutex_unlock(&lock);
                     if (!cl) break;
                     header(cp, CTR), cp[7] = (uint8_t)to;
-                    sendto(s, (const char *)cp, HEADER + cl, 0, res->ai_addr, (int)res->ai_addrlen);
+                    net_send(&sim, s, cp, HEADER + cl, res);
                 }
             }
         }
@@ -354,13 +431,15 @@ static void net_thread(void *arg) {
             plat_mutex_unlock(&lock);
         }
     }
-    // Left (coop_net_leave, or a new join): say bye so the others drop this player at once.
+    // Left (coop_net_leave, or a new join): say bye so the others drop this player at once (not held by the simulated
+    // link: the thread ends here).
     if (joined) {
         header(buf, BYE);
         sendto(s, (const char *)buf, HEADER, 0, res->ai_addr, (int)res->ai_addrlen);
     }
     closesocket(s);
     freeaddrinfo(res);
+    free(sim.q);   // (packets still held are dropped with the session)
     rt_log("coop net: left %s", host);
 }
 

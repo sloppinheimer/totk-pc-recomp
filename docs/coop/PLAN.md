@@ -5037,6 +5037,56 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   churn stays (7 and 4 hand-overs to a nearer player inside 60 s: the Lynel pushes the Links apart); a longer hold
   after a take-over, not a margin, is what would end it [guess].
 
+### The pose stream over an internet link (2026-11-22)
+
+Every run so far had both games on one PC: a packet took well under a millisecond and none was lost. The tester
+plays over the internet.
+
+- **The simulator** (`TOTK_COOP_TEST_NET=<delay ms>,<jitter ms>,<loss %>`; `run_pair.ps1 -Net`, `survey.ps1 -Net`).
+  - Each game holds every packet it sends for the delay, plus a jitter drawn evenly within plus or minus the jitter,
+    or drops it by the loss chance (`coop_net.c` net_send). Set in both games, so each direction gets it once:
+    `100,20,1` is a 200 ms round trip.
+  - Packets keep their order: the receive keeps the latest state and the transport's latest-only slots keep whatever
+    came last, so reordering, which a real path does rarely, is not modelled.
+  - Each game logs `coop net: test: link` every 5 s: packets sent, lost, the mean hold and the queue's peak.
+- **What the code predicts** (read, before any run):
+  - **The copy's lag.** The clock estimate (`coop_sess.c` clock_step) takes the smallest offset of the last 3 s,
+    about 80 ms (100 minus the jitter's 20). The delay on top is the deviations' p95 plus two state intervals, about
+    38 + 33 = 71 ms, clamped to 50 to 150 ms. So a copy shows its owner about 150 to 170 ms late, against 70 to 80
+    ms on this PC: about 80 to 100 ms more. That is under check.py's 200 ms lag target, and inside the drawn-pose
+    lag fit's range (33 to 200 ms).
+  - **The pose ring.** A copy's T stands about 30 to 70 ms behind the newest pose it holds. The ring keeps 6 poses,
+    about 165 ms at 30 a second, so it covers T.
+    - A lost pose leaves a 66 ms gap, and a Lynel pose of two parts is lost if either part is (2 %). That can put T
+      past the newest pose by more than the ease's 33 ms, for a few frames.
+    - The 0.3 s tests are by arrival, so the delay alone does not trip them.
+  - **The hand-over.** A claim waits srtt + 4 rttvar + 0.1 s, at most 0.4 s (`coop_sess_hold_s`), about 0.33 to
+    0.4 s at a 200 to 240 ms round trip. That is over the round trip, so two claims should not cross. A lost
+    reliable message is sent again after its RTO (1.5 srtt + 4 rttvar, about 0.35 s).
+- **Runs.** `survey.ps1 -Families Lynel,Bokoblin_Boss` with `TOTK_COOP_EN_POSE_ALL=1`, `_PREPUSH=1`, `_MODELROOT=1`,
+  `_EASE=1` and `TOTK_COOP_EN_TEST_POSE=1`, once with `-Net 0,0,0` (build/net-lan) and once with `-Net 100,20,1`
+  (build/net-100). One pair alone; a run is judged only at 58 fps or more in both games. The Lynel runs with the
+  distance hand-over off (survey_places.ps1), so churn is judged at Bokoblin_Boss only.
+- **Pass condition**, the 100,20,1 run (absolute figures: the Lynel's streamed share moved from 33 % to 72 % between
+  two runs that changed nothing it used, so a difference of a few points between the two runs decides nothing):
+  - The link was on: each game's `link` lines hold 95 to 110 ms on average and lose 0.5 to 1.5 % of packets, with
+    no queue full. The 0,0,0 run shows none.
+  - The lag: each copy's fitted lag is 60 to 130 ms over its 0,0,0 figure and under 250 ms.
+  - The drawn pose:
+    - at Bokoblin_Boss, streamed frames over 0.15 m under 10 % per copy;
+    - at the Lynel, streamed frames over 0.15 m no more than 15 points over the 0,0,0 run's;
+    - eased frames under 10 % of each copy's streamed frames in both places.
+  - Sensors and the held weapon: the shapes' gap p95 under 0.01 m, and the weapon lines' place and blow sensor
+    within 0.05 m, as on this PC.
+  - Arming: the copy armed in 95 % or more of its owner's armed frames, and armed without its owner in 5 % or less of
+    its own.
+  - Blows: every blow a Link landed on a copy is sent whole and added by its owner.
+  - Hand-overs at Bokoblin_Boss: no enemy with more than 3 owner changes inside 60 s, and no more than twice the
+    0,0,0 run's changes.
+  - Both pauses' hand-overs ok, no FATAL, no new kind of finding.
+  - A finding that grows from the 0,0,0 run is read to its cause before it is called the network's or the
+    checker's: for example check.py's LAN constants, `NOMINAL_LAG` 70 ms and the drawn-pose lag fit's 200 ms ceiling.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
