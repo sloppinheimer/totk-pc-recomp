@@ -2045,6 +2045,29 @@ static uint64_t cct_k(uint64_t actor) {
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     return cct ? coop_rd_ptr(cct + 8) : 0;
 }
+// (K's vtable, before its slots +0xc0, +0x1f8 and +0x200 are called: one of the character controllers' vtables listed
+// here, as main offsets; another is not called, and said once. The game's own nodes call the slots through the same
+// chain with no test of their own (main+0x26daf74 [read]); this guards against the chain reaching another object. While
+// the list is empty, every vtable seen is said once and let through.)
+static const uint32_t cct_vt_known[] = { 0 };
+static int cct_vt_ok(uint64_t vt, const char *what) {
+    uint32_t off = vt > MOD_MAIN_BASE && vt - MOD_MAIN_BASE < 0x4000000 ? (uint32_t)(vt - MOD_MAIN_BASE) : 0;
+    int listed = 0, any = 0;
+    for (size_t i = 0; i < sizeof cct_vt_known / sizeof *cct_vt_known; i++) any |= cct_vt_known[i] != 0, listed |= off && cct_vt_known[i] == off;
+    int ok = listed || !any;
+    static _Atomic uint64_t seen[16];
+    for (int i = 0; i < 16; i++) {
+        uint64_t s = atomic_load(&seen[i]);
+        if (s == vt) break;
+        if (!s && atomic_compare_exchange_strong(&seen[i], &s, vt)) {
+            rt_log("coop: en: cct: a character controller's vtable %llx (main+0x%x) at its %s: %s", (unsigned long long)vt, off, what,
+                   listed ? "known" : any ? "NOT known: its slots not called" : "seen (no list yet): called");
+            break;
+        }
+        if (s == vt) break;
+    }
+    return ok;
+}
 // ---- The controller's place at a take-over ---------------------------------------------------------------------------
 // A copy's actor and body are put where its owner's stream says, but its character controller keeps a place of its own
 // (its body made static, its state the air's). Taken over, the new owner's first calc started from that: a Talus that
@@ -2062,7 +2085,7 @@ static void cct_place(Cpu *c, uint64_t actor) {
     uint8_t ci = 0;
     float v[3], pos[3], r[9];
     if (!en_act_cct_read(actor, &ci, v) || !coop_rd(actor + COOP_ACTOR_POS, pos, 12) || !coop_rd(actor + COOP_ACTOR_ROT, r, 36)) return;
-    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt ? coop_rd_ptr(vt + 0xc0) : 0;
+    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt && cct_vt_ok(vt, "place") ? coop_rd_ptr(vt + 0xc0) : 0;
     if (!set) return;
     _Alignas(16) float m12[12] = { r[0], r[1], r[2], pos[0], r[3], r[4], r[5], pos[1], r[6], r[7], r[8], pos[2] };
     uint64_t x[31], sp = c->sp, pc = c->pc;
@@ -2073,22 +2096,21 @@ static void cct_place(Cpu *c, uint64_t actor) {
     if (atomic_fetch_add(&said, 1) < 40)
         rt_log("coop: en: place: %llx taken over: its controller (move state %u) given its drawn place %.2f %.2f %.2f", (unsigned long long)actor, ci & 3, pos[0], pos[1], pos[2]);
 }
+// (asked each time, not kept: it is called from phase 0 under the enemy lock, for the owner's state, and from an
+// actor's own calc thread, leap_write, without it; and a controller freed and another made at its address kept the
+// old answer)
 static int cct_gravity(Cpu *c, uint64_t actor, float g[3]) {
-    static struct { uint64_t k, at; } kept[64];
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
     uint8_t ci = 0;
     float v[3];
     if (!en_act_cct_read(actor, &ci, v)) return 0;   // (a character controller's shape: its state machine and velocity block, a move state 0 to 2)
-    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, fn = vt ? coop_rd_ptr(vt + 0x1f8) : 0;
+    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, fn = vt && cct_vt_ok(vt, "gravity") ? coop_rd_ptr(vt + 0x1f8) : 0;
     if (!fn) return 0;
-    int h = (int)((k >> 4) & 63);
-    if (kept[h].k != k) {
-        uint64_t x[31], sp = c->sp, pc = c->pc;
-        memcpy(x, c->x, sizeof x);
-        kept[h].at = coop_guest_call(c, fn, k, 0, 0, 0), kept[h].k = k;
-        memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-    }
-    return kept[h].at && coop_rd(kept[h].at, g, 12) && isfinite(g[0]) && isfinite(g[1]) && isfinite(g[2]);
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    uint64_t at = coop_guest_call(c, fn, k, 0, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    return at && coop_rd(at, g, 12) && isfinite(g[0]) && isfinite(g[1]) && isfinite(g[2]);
 }
 // (taken over in the air, the frames after its first tick: the jump its action entered afresh in that tick launched or
 // fell from where its copy was, research R73 addenda 2 and 3, so its owner's gravity goes back through the controller's
@@ -2097,7 +2119,7 @@ static void leap_write(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t f = coop_sess_frame_no();
     if (f < m->lp_frame) return;
     m->lp_left--;
-    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt ? coop_rd_ptr(vt + 0x200) : 0;
+    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt && cct_vt_ok(vt, "gravity setter") ? coop_rd_ptr(vt + 0x200) : 0;
     float g0[3] = {0, 0, 0}, v0[3] = {0, 0, 0};
     uint8_t ci = 0;
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
@@ -2138,6 +2160,9 @@ static void resume_arm(uint64_t actor, EnCell *m, uint64_t bsa) {
         return;
     }
     int k = 0;
+    // (an older entry of the same scheduler, a take-over before this one not yet picked or expired, goes: the hook takes
+    // the first entry of its scheduler, which would be the older start)
+    for (int i = 0; i < RESUME_N; i++) if (atomic_load(&resume_tab[i].sched) == bsa + 0x1a88) atomic_store(&resume_tab[i].sched, 0);
     for (int i = 0; i < RESUME_N; i++) if (!atomic_load(&resume_tab[i].sched) || coop_sess_frame_no() > resume_tab[i].until) { k = i; break; }
     resume_tab[k].idx = ix, resume_tab[k].verb = (uint8_t)vb, resume_tab[k].until = coop_sess_frame_no() + 30, resume_tab[k].actor = actor;
     atomic_store(&resume_tab[k].sched, bsa + 0x1a88);
