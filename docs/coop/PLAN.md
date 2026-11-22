@@ -6153,6 +6153,20 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
   exactly the bad frames of a copy in its owner's full ragdoll, and does its rebuild move the copy's bones from its own
   clip or from its ragdoll's bodies? The fix follows: a streamed copy's pose wins over that rebuild (put after it, or
   the rebuild kept off a streamed copy), never the frames hidden.
+- **What the measures settled** (Bokoblin_Bone, tonight's settings, 2026-11-22; the timing judgements left aside, the
+  frame-by-frame pattern not timing's):
+  - main+0x2afa920 never ran in either game (build/stal-phys2: its hook's count line never came): **not the writer**.
+  - Every bad frame was already bad at the end of the copy's own model phase, the probe there equal to the next phase
+    0's (build/stal-phase: 533 of 533 and 72 of 72): **nothing writes the bones after the put; the put draws a bad
+    pose.** Not tied to its blend weight or its path (bad at f 0 as at 1, pre-push and after the phase alike).
+  - The owner's records are what it draws on every frame of its full ragdoll, both parities (build/stal-rebuild3, the
+    rebuild test made every frame in a full ragdoll: 0.000 m in 662 frames); its every-30-frames "sent" test, the
+    pose packed and unpacked, read 0.010 m at most (build/stal-rebuild).
+  - Not the wire format: with TOTK_COOP_EN_POSE_PACK=0 the copy still read p95 3.11 m, alternating (build/stal-nopack).
+  - Left: between the owner's pack after its phase and the pose the copy takes into its ring (the send, the receive,
+    or which poses the copy pairs). [guess: some poses the copy holds are not the owner's pose of their stamp]. The next
+    measure: the owner logs a checksum of each pose it sends with its stamp, the copy one of each it takes and of the
+    two it blends, per frame of a collapse.
 
 ## Open risks
 

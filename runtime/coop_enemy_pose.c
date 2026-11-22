@@ -2071,7 +2071,12 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     static uint32_t last[3][4096];
     int cell = (int)(m - en_map) & 4095;
     uint32_t fr = coop_sess_frame_no();
-    if (fr - last[kind][cell] < 30) return;
+    // (every frame for the owner's own while its ragdoll is full: the every-30 sample saw one parity of frames only, and a
+    // Stal copy is drawn off its owner on one frame in two in a ragdoll; PLAN.md "Stal heads and a Stal body's collapse")
+    int32_t rs = 0;
+    uint64_t rg = kind == 0 ? coop_rd_ptr(en_comps(actor) + 0x3e8) : 0;
+    int every = rg && coop_rd(rg + 0x20, &rs, 4) && rs == 3;
+    if (!every && fr - last[kind][cell] < 30) return;
     last[kind][cell] = fr;
     uint64_t sk = enemy_skeleton(actor), fins = sk ? coop_rd_ptr(sk + 0x20) : 0, recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(actor);
     uint16_t n = 0;
@@ -2122,7 +2127,10 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     static _Atomic int said[3];
     static const char *const kn[3] = {"owner", "sent", "copy"};
     char nm[48];
-    if (atomic_fetch_add(&said[kind], 1) < 80)
+    static _Atomic int said_rag;
+    if (every && atomic_fetch_add(&said_rag, 1) < 600)
+        rt_log("coop: en: pose: rebuild test (owner, ragdoll full, frame %u): %s %llx: largest %.3f m at bone %d, %d of %u bones over 1 cm", fr, coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, mx, mb, nover, n);
+    else if (!every && atomic_fetch_add(&said[kind], 1) < 80)
         rt_log("coop: en: pose: rebuild test (%s): %s %llx: its drawn finals against finals built from %s records: largest %.3f m at bone %d, %d of %u bones over 1 cm:%s; the probe's bones %d %d %d: %.3f %.3f %.3f m; rotation bits %d",
                kn[kind], coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, kind == 1 ? "the stream's" : "its", mx, mb, nover, n, nover ? over : " none", n / 4, n / 2, 3 * n / 4, pg[0], pg[1], pg[2], rq_bits);
     // (the whole record of bone n/2 in the owner's game and in its copy's: the stream writes only floats 8..10, 12..14,
