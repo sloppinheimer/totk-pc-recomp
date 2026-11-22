@@ -4437,6 +4437,21 @@ weapon followed its own clips.
       nearer by more than the margins, and 3 under the struck rule to the striker's Link 24.0, 32.3 and 23.9 m off,
       farther than this game's at 15.2 m (this game's past HAND_FAR_M 15 m). So the churn there is the rules', not
       the places' [read in its logs].
+    - **Its run, 2026-11-22** (build/run-place-lynel, this branch at a3a639b5, 59.9 fps in both games): FAIL on the
+      churn alone, 9 changes, 8 by the distance hand-over, at most 5 inside 60 s. Nothing else new: its 5 differences
+      held two seconds are once-a-second drawn-pose lines that every Lynel run before it had too (1 to 5). The LOD hold's
+      lines came. Of the 8 offers, 5 were made while the offering game's own Link stood 5.5 to 14.8 m from the Lynel.
+- **The distance hand-over in a fight both players stand in** (coop_enemy.c handover, HAND_BUDGET; enemy-sync.md
+  section 7). An offer by distance or by a blow is made only while this game's Link is over 15 m from the enemy, out of
+  the fight, and only to a Link nearer than it by the rule's margin (6 m, or 1.5 m for the striker). The struck rule had
+  also offered to a striker farther off whenever this game's Link stood past 15 m. And an enemy whose owner changed 3
+  times in the last 60 s is not offered by either rule until the oldest of those is 60 s old, unless this game's Link is
+  over 35 m off. The stand's and the lifter's offers are unchanged.
+  - **Pass condition for its run** (written before it): the survey's Lynel-handover, one pair alone, each game at 58 fps
+    or more: check.py's owner-change line counts no enemy handed to a nearer player more than 3 times inside 60 s, with
+    at least one change of owner in the run (else NOT JUDGED: the rule never had to choose), every offer line by
+    distance or blow naming this game's Link over 15 m, and nothing the run above lacks: the Lynel's blows on a Link all
+    while its owner had an attack armed, its copies' clip, command and arming lines no worse than above.
     - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
       between runs is too wide to judge the change on two runs.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or

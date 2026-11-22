@@ -352,10 +352,16 @@ line gives the copy's phase at DEATH_END.
 `coop_enemy.c handover` (on unless `TOTK_COOP_EN_HANDOVER=0`) offers an enemy this game runs to another player's game
 (OFFER to that game) when:
 
-- that player's Link is within 35 m of it and at least 6 m nearer than this game's Link, and this game has had it for
-  at least 6 s, and no offer of it failed in the last 10 s (to any game: `no_offer_until_ns` is the enemy's); or
-- that player struck it in the last 5 s (HIT), this game has had it for at least 3 s, that player's Link is within
-  80 m, and it is nearer than this game's Link or this game's Link is over 15 m away.
+- this game's Link is over 15 m from it (`HAND_FAR_M`: out of the fight), that player's Link is within 35 m of it and
+  at least 6 m nearer than this game's, this game has had it for at least 6 s, and no offer of it failed in the last
+  10 s (to any game: `no_offer_until_ns` is the enemy's); or
+- that player struck it in the last 5 s (HIT), this game has had it for at least 3 s, this game's Link is over 15 m
+  from it, and that player's Link is within 80 m and at least 1.5 m nearer than this game's (`TOTK_COOP_EN_HAND_TIE_M`).
+
+Neither while its owner changed 3 times in the last 60 s by any cause (`HAND_BUDGET`, the times in `En.chg_ns`),
+until the oldest of those is 60 s old, unless this game's Link is over 35 m from it ("kept from player N" says so once
+an epoch). In a fight both players stand in, the enemy stays with its owner: before this, a Lynel that charged from
+one Link to the other changed owner 5 times in 60 s (PLAN.md).
 
 Never in the middle of an interrupt action, never while the enemy is not drawn (a Wizzrobe in its unseen flight), and
 never while a hit or a flinch is under way here: a hit received and not yet applied (`pend_dmg`, applied by

@@ -607,7 +607,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
     e->snap_w = 0, e->tele_seen = 0;   // (the ring of states is the old owner's)
     if (e->life == EN_UNSYNCED) e->life = EN_LIVE;
-    if (was && was != owner) e->changes++, n_changes++;
+    if (was && was != owner) e->changes++, n_changes++, e->chg_ns[e->chg_w++ % 3] = en_now();
     // (nothing of the earlier owner is shown, and the life last written to the actor as a copy is forgotten: kept, a
     // game that became a copy again took the difference to it for its own player's hit, sent it, and the enemy lost
     // that life at every change of owner)
@@ -834,6 +834,18 @@ static void gone(En *e, const char *why) {
 // from the same distance passed the enemy back and forth: the Lynel play's offers "its Link is 2.0 m from it, this
 // game's 2.0 m", and the Hinox's five changes in 13 s at 4.0 m each [seen]. TOTK_COOP_EN_HAND_TIE_M overrides it.
 #define HAND_STRUCK_GAIN_M 1.5f
+// In a fight both players stand in, the owner's player stays in it. The Lynel run of 2026-11-22 (build/run-place-lynel,
+// the survey's Lynel place with the hand-over on; 59.9 fps) made 8 offers in 103 s, 5 inside 60 s, each to a Link 2.8
+// to 20 m nearer while this game's own stood 5.5 to 27.7 m off; the Lynel charges from one Link to the other, so the
+// nearer one changes every few seconds. In the tester's Lynel play (build/sessions/20261122-083744) 3 of 10 went to a
+// striker farther off than this game's Link, which stood past 15 m. Each change is a take-over in the other game, with
+// its restores and, there, a Lynel left standing [seen]. So an offer by distance or by a blow is made only while this
+// game's Link is past HAND_FAR_M, out of the fight, and only to a Link nearer than it by the rule's margin; and an enemy
+// whose owner changed HAND_BUDGET times in the last HAND_BUDGET_S seconds, by any cause, is not offered by either rule
+// until the oldest of those is that old, unless this game's Link is past HAND_M (its player has left the place). The
+// stand's offers (a menu) and the lifter's are not these rules', and go on as before.
+#define HAND_BUDGET 3
+#define HAND_BUDGET_S 60
 static float hand_tie_m(void) {
     static float v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_HAND_TIE_M"); v = e ? (float)atof(e) : HAND_STRUCK_GAIN_M; if (!(v >= 0)) v = HAND_STRUCK_GAIN_M; }
@@ -862,7 +874,23 @@ static void handover(En *e, uint64_t now) {
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
     static int struck_any = -1;
     if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
-    if (!(struck && struck_any) && (struck ? !(best + hand_tie_m() < dm || dm > HAND_FAR_M) : best + HAND_GAIN_M >= dm)) return;
+    if (!(struck && struck_any) && (dm <= HAND_FAR_M || best + (struck ? hand_tie_m() : HAND_GAIN_M) >= dm)) return;   // (this Link out of the fight, the other nearer: above)
+    {   // (the owner's budget of changes: HAND_BUDGET above)
+        uint64_t oldest = ~0ull;
+        int recent = 0;
+        for (int k = 0; k < 3; k++)
+            if (e->chg_ns[k] && now - e->chg_ns[k] < (uint64_t)HAND_BUDGET_S * SEC) { recent++; if (e->chg_ns[k] < oldest) oldest = e->chg_ns[k]; }
+        if (recent >= HAND_BUDGET && dm <= HAND_M) {
+            static int said;   // (once per enemy and epoch, as the held offer's line)
+            static uint64_t said_id;
+            static uint32_t said_ep;
+            if ((said_id != e->id.a || said_ep != e->epoch) && said++ < 60)
+                said_id = e->id.a, said_ep = e->epoch,
+                rt_log("coop: en: own: %s %016llx/%u epoch %u kept from player %d for %.0f s: its owner changed %d times in %d s (its Link %.1f m from it, this game's %.1f m)",
+                       e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, (double)(oldest + (uint64_t)HAND_BUDGET_S * SEC - now) / SEC, recent, HAND_BUDGET_S, best, dm);
+            return;
+        }
+    }
     uint8_t status = 0;
     uint64_t bsa = en_bsa(e->actor);
     if (bsa && coop_rd(bsa + 0x26a8, &status, 1) && (status == 1 || status == 2)) return;
