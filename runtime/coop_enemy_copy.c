@@ -1113,6 +1113,7 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     memcpy((void *)(uintptr_t)(q + 0xe4), &m->show_stx, 4);
     for (int k = 0; k < 4; k++) memcpy((void *)(uintptr_t)(q + 0x20 + 4 * (uint64_t)k), &m->show_gq[k], 1);
     memcpy((void *)(uintptr_t)(q + 0x30), &m->show_g30, 4);
+    m->gear_wrote = 1, m->gear_wrote_rg = m->show_rgear, m->gear_wrote_stx = m->show_stx;
 }
 // ---- Animation-blackboard floats an AI node writes (the families not yet played: research enemy/gaps/R62-untested-
 // families.md; R50 3's per-family list) ---------------------------------------------------------------------------------
@@ -2044,6 +2045,63 @@ static uint64_t cct_k(uint64_t actor) {
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     return cct ? coop_rd_ptr(cct + 8) : 0;
 }
+// ---- The controller's place at a take-over ---------------------------------------------------------------------------
+// A copy's actor and body are put where its owner's stream says, but its character controller keeps a place of its own
+// (its body made static, its state the air's). Taken over, the new owner's first calc started from that: a Talus that
+// stood still dipped 1.01 m in its first own frame and its controller pushed it back up at 60 m/s the next, 0.17 m
+// aside; its old owner's copy showed both (the survey's gate batch 4). So before the first calc the controller is given
+// the actor's place and turn, the one it is drawn at, by its own setter: K's vtable +0xc0 with a Mat34F (rows, the
+// place in the fourth column), as the node OneShotPhysicsCctChangePositionAndRotation calls it (main+0x25540bc, by
+// main+0x298cddc; its input bound as "Mat34F" by main+0xf6fda8) [read]. Only a character controller's shape
+// (en_act_cct_read). TOTK_COOP_EN_TAKE_PLACE=1, off by default; TOTK_COOP_EN_TEST_FLIP=place,<s>.
+// Before the place, the controller is given its owner's move state and velocity (TOTK_COOP_EN_TAKE_STATE, on by
+// default; TOTK_COOP_EN_TEST_FLIP=takestate,<s>). They came only after it, in resume_arm and only with
+// TOTK_COOP_EN_TAKE_RESUME: placed while still in the copy's air state, an enemy taken over mid-move stepped about 1 m
+// in its first own calc (survey build/gate6: a Chuchu_Electric in its Jump 0.97 m, its controller at vy -6.62; a
+// Zonau_Golem_Dark in AttackBeamSwingB 0.99 m, (-0.8, -17, -57) m/s, its controller then vy -16.12, the speed that closes
+// a 1 m gap in a frame), while every take-over placed in the ground's or the hover's state stood (PLAN.md, "The
+// take-over pops"). The controller's block around both writes is logged for the first take-overs from the air's
+// state (its data D = [K+0x18]: the matrix at D+0xa0, rows of four, and the vectors at D+0xf8 and D+0x104; R73).
+int coop_enemy_place_on(void);   // coop_enemy_pose.c
+int coop_enemy_takestate_on(void);   // coop_enemy_pose.c
+static uint64_t cct_k(uint64_t actor);
+static void cct_say(const char *when, uint64_t actor) {
+    uint64_t k = cct_k(actor), d = k ? coop_rd_ptr(k + 0x18) : 0;
+    float mx[12] = {0}, v1[3] = {0}, v2[3] = {0};
+    uint8_t ci = 0;
+    float v[3];
+    int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
+    if (!d || !en_act_cct_read(actor, &ci, v) || !coop_rd(d + 0xa0, mx, sizeof mx) || !coop_rd(d + 0xf8, v1, 12) || !coop_rd(d + 0x104, v2, 12)) return;
+    rt_log("coop: en: place: %llx %s: move state %u; D+0xa0 rows %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f; D+0xf8 %.2f %.2f %.2f; D+0x104 %.2f %.2f %.2f",
+           (unsigned long long)actor, when, ci & 3, mx[0], mx[1], mx[2], mx[3], mx[4], mx[5], mx[6], mx[7], mx[8], mx[9], mx[10], mx[11], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+}
+static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
+    int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
+    uint8_t ci = 0;
+    float v[3], pos[3], r[9];
+    int say = 0;
+    if (coop_enemy_takestate_on() && en_act_cct_read(actor, &ci, v)) {   // (its owner's move state and velocity first)
+        static _Atomic int said_air;
+        say = (ci & 3) == 1 && atomic_fetch_add(&said_air, 1) < 24;
+        if (say) cct_say("taken over from the air's state, before its owner's state", actor);
+        void en_act_cct_put(uint64_t actor, EnCell *m);   // coop_enemy_act.c
+        en_act_cct_put(actor, m);
+        if (say) cct_say("given its owner's state and velocity", actor);
+    }
+    if (!coop_enemy_place_on()) return;
+    if (!en_act_cct_read(actor, &ci, v) || !coop_rd(actor + COOP_ACTOR_POS, pos, 12) || !coop_rd(actor + COOP_ACTOR_ROT, r, 36)) return;
+    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt ? coop_rd_ptr(vt + 0xc0) : 0;
+    if (!set) return;
+    _Alignas(16) float m12[12] = { r[0], r[1], r[2], pos[0], r[3], r[4], r[5], pos[1], r[6], r[7], r[8], pos[2] };
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    coop_guest_call(c, set, k, (uint64_t)(uintptr_t)m12, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: place: %llx taken over: its controller (move state %u) given its drawn place %.2f %.2f %.2f", (unsigned long long)actor, ci & 3, pos[0], pos[1], pos[2]);
+    if (say) cct_say("given its drawn place", actor);
+}
 static int cct_gravity(Cpu *c, uint64_t actor, float g[3]) {
     static struct { uint64_t k, at; } kept[64];
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
@@ -2097,6 +2155,12 @@ static void resume_arm(uint64_t actor, EnCell *m, uint64_t bsa) {
     en_act_cct_put(actor, m);
     if ((m->show_cct & 0x83) == 0x81 && (m->show_cgrav[0] || m->show_cgrav[1] || m->show_cgrav[2]))   // (its owner's in the air: written again after the first tick, below)
         m->lp_frame = coop_sess_frame_no() + 1, m->lp_left = 3;
+    else if ((m->show_cct & 0x80) && (m->show_cct & 3) != 0) {   // (in the air or jumping by its owner's statement, and not written: why)
+        static _Atomic int said_air;
+        if (atomic_fetch_add(&said_air, 1) < 40)
+            rt_log("coop: en: resume: %llx taken over with its owner's controller in move state %u (stated %02x), its gravity stated %.2f %.2f %.2f, its velocity y %.2f: not written after the first tick",
+                   (unsigned long long)actor, m->show_cct & 3, m->show_cct, m->show_cgrav[0], m->show_cgrav[1], m->show_cgrav[2], m->show_cvel[1]);
+    }
     if (ix <= 0 || vb != m->show_verb) {   // (its owner on its first step, none, or another verb: the restart's pick is already that)
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: resume: %llx taken over: its owner's step %d of verb %u, this brain's verb %u: nothing to resume", (unsigned long long)actor, ix, m->show_verb, vb);
@@ -2116,13 +2180,23 @@ int en_take_resume_hook(Cpu *c) {
         if (atomic_load_explicit(&resume_tab[i].sched, memory_order_relaxed) != sched) continue;
         uint64_t bsa = sched - 0x1a88;
         uint32_t vb = 0, n = 0;
-        int ok = coop_sess_frame_no() <= resume_tab[i].until && coop_rd(bsa + 0x58, &vb, 4) && vb == resume_tab[i].verb && vb < 0x3a;
+        int late = coop_sess_frame_no() > resume_tab[i].until;
+        // (a pick under another verb is not this one's: kept armed for the pick under its owner's verb, till too late.
+        // A Bokoblin_Guard_Middle's new owner first picked with its brain's verb still 0, which spent the resume before
+        // its owner's verb came: "verb 0, NOT its owner's, step 5 of 0" (the survey's gate batch 3, the Horablin place))
+        if (!late && coop_rd(bsa + 0x58, &vb, 4) && vb != resume_tab[i].verb) break;
+        int ok = !late && vb == resume_tab[i].verb && vb < 0x3a;
         uint64_t cont = ok ? coop_rd_ptr(sched + 0x58 + (uint64_t)vb * 0x30 + 0x20) : 0;
         ok = ok && cont && coop_rd(cont + 0x10, &n, 4) && resume_tab[i].idx < (int)n;
         if (ok) c->x[2] = (uint32_t)resume_tab[i].idx;
         static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 60)
-            rt_log("coop: en: resume: %llx's first pick after its take-over: verb %u, %s step %d of %u", (unsigned long long)resume_tab[i].actor, vb, ok ? "its owner's" : "NOT its owner's (the verb or the container changed, or too late):", resume_tab[i].idx, n);
+        if (late) coop_rd(bsa + 0x58, &vb, 4);
+        if (atomic_fetch_add(&said, 1) < 60) {
+            if (late)   // (no pick under its owner's verb in the 30 frames: its brain held another, so the restart's pick stood)
+                rt_log("coop: en: resume: %llx's resume expired: no pick under its owner's verb %u in 30 frames after its take-over (its brain's verb %u)", (unsigned long long)resume_tab[i].actor, resume_tab[i].verb, vb);
+            else
+                rt_log("coop: en: resume: %llx's first pick after its take-over: verb %u, %s step %d of %u", (unsigned long long)resume_tab[i].actor, vb, ok ? "its owner's" : "NOT its owner's (the container changed):", resume_tab[i].idx, n);
+        }
         atomic_store(&resume_tab[i].sched, 0);
         break;
     }
@@ -3868,6 +3942,22 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
+    if (st == EM_OWNED && m->tk_probe) {   // (test, TOTK_COOP_EN_TEST_POSE=1: the new owner's first frames, before each calc)
+        // (a new owner's first own frames moved off its old owner's motion: a Talus 1.0 m back, a Lizalfos 3.3 m down in
+        // one frame, the survey's gate batches 2 and 4; its actor, its body and its controller, to tell which moved it)
+        m->tk_probe--;
+        float ap[3] = {0, 0, 0}, bp[3] = {0, 0, 0}, br[9], cv[3] = {0, 0, 0};
+        uint8_t ci = 0;
+        uint64_t body = main_body(actor);
+        int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
+        coop_rd(actor + COOP_ACTOR_POS, ap, 12);
+        int hb = body && body_pose(body, bp, br);
+        en_act_cct_read(actor, &ci, cv);
+        static _Atomic int said_tk;
+        if (atomic_fetch_add(&said_tk, 1) < 240)
+            rt_log("coop: en: take: %llx frame %u after its take-over: actor %.3f %.3f %.3f, body %s%.3f %.3f %.3f, controller state %u vy %.2f, its owner's last stated place %.3f %.3f %.3f",
+                   (unsigned long long)actor, 6u - m->tk_probe, ap[0], ap[1], ap[2], hb ? "" : "(none) ", bp[0], bp[1], bp[2], ci & 3, cv[1], m->show_pos[0], m->show_pos[1], m->show_pos[2]);
+    }
     {   // (the owner's LOD held while another player's stand-in is near; let go otherwise and in every other role)
         int want = 0;
         int coop_enemy_flip_hold(void);   // (coop_enemy_pose.c: TOTK_COOP_EN_TEST_FLIP=hold,<s>, the hold on and off by turns, for its frame time)
@@ -3984,6 +4074,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (!en_test_skip('a')) slots_release(actor, m);   // (its clips at their own rates again, before its first calc as this game's own)
         { void en_act_leave(Cpu *c, uint64_t actor, EnCell *m); en_act_leave(c, actor, m); }   // (its slots 1 to 4 left with None: coop_enemy_act.c)
         if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 2, 0, 0);
+        if (st == EM_OWNED) cct_place(c, actor, m);   // (its controller where it is drawn, before its first calc as this game's: "The controller's place at a take-over")
         if (st == EM_OWNED && m->show_verb && !en_test_skip('b')) {   // this game runs it from here: its brain goes on where its owner's was
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
@@ -4033,6 +4124,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             brain_hold(c, actor, m, "taken over");
             tl_brain_same = 0, m->verb_forced = 0;
             if (restarted && coop_enemy_resume_on()) resume_arm(actor, m, bsa);
+            { static int tp = -1; if (tp < 0) tp = cfg_get("TOTK_COOP_EN_TEST_POSE") != NULL; if (tp) m->tk_probe = 6; }   // (test: the first frames' log above)
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
             static _Atomic int said_t;
             if (atomic_fetch_add(&said_t, 1) < 60)
@@ -5307,12 +5399,15 @@ void en_copy_phase0(Cpu *c) {
             e->st_used = e->st_held = e->st_stood = e->st_paced = 0, e->st_gap_ms = e->st_pass_ms = 0;
             m->own_have = 0;   // (the owner's line counts afresh when this game runs it again)
             if (coop_debug() && e->cp_actor && sl->sup_on) rider_say(c, e, e->cp_actor, e->cp_k, sl->sup_id, 1);
-            if (m->show_gon && coop_debug()) {   // (a quadruped's gear and turn as the copy's blackboard holds them after its calc, against its owner's: check.py "gear")
+            if (m->show_gon && m->gear_wrote && coop_debug()) {   // (a quadruped's gear and turn as the copy's blackboard holds them after its calc, against its owner's as gear_write gave them before it: check.py "gear")
+                // (against what was written before this calc, not this phase's newer state: in a turn StickX moves 0.05
+                // to 0.15 a frame, and the Lynel read off its owner's 2 s running in both games by that frame alone, the
+                // survey's gate batch 3, RequestGear equal every second)
                 static EnState gs;
                 gear_of(c, e->actor, e->name, &gs);
                 if (gs.gon)
-                    rt_log("coop: en: gear: %016llx (copy): RequestGear %u (its owner's %u), StickX %.3f (its owner's %.3f), gear %u/%u (its owner's %u/%u)",
-                           (unsigned long long)e->id.a, gs.rgear, m->show_rgear, gs.stx, m->show_stx, gs.gq[0], gs.gq[1], m->show_gq[0], m->show_gq[1]);   // (type/gear)
+                    rt_log("coop: en: gear: %016llx (copy): RequestGear %u (its owner's %u), StickX %.3f (its owner's %.3f), gear %u/%u (its owner's %u/%u), as written before its calc; its owner's newest StickX %.3f",
+                           (unsigned long long)e->id.a, gs.rgear, m->gear_wrote_rg, gs.stx, m->gear_wrote_stx, gs.gq[0], gs.gq[1], m->show_gq[0], m->show_gq[1], m->show_stx);   // (type/gear)
             }
             if (coop_debug()) {   // (record, research R32 5.4: which gate held a copy's AS_update this second)
                 uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;

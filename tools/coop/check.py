@@ -1562,6 +1562,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
                 continue
             k = ('first pick given its owner\'s step' if 'first pick' in ln and "its owner's step" in ln and 'NOT' not in ln else
                  'first pick NOT given it' if 'NOT its owner' in ln else 'nothing to resume' if 'nothing to resume' in ln else
+                 'expired, its brain on another verb' if 'resume expired' in ln else
                  'the controller written after the first tick' if 'after its first tick' in ln else 'other')
             c[k] += 1
         if c:
@@ -2221,6 +2222,10 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
             continue
         for i, a in acts[0].items():
             b = acts[1].get(i)
+            # (of an enemy one game runs and the other shows as its copy: one no game runs ("r", resting: both Links far,
+            # or parked by the battle LOD manager) or not yet synced ("l") is drawn by each game's own idle, and a camp
+            # 1.6 km from both Links read 1.5 to 2.0 m apart in its WaitAtCamp in one game and Squat in the other:
+            # build/takes-lynel, the tester's play of 2026-11-22)
             if not b or 'bn' not in a or 'bn' not in b or a.get('rag') or b.get('rag') or {a.get('r'), b.get('r')} != {'o', 'c'}:
                 continue
             if (i, sec) in framed:   # (judged every frame there, the copy at its lag: drawn pose below)
@@ -2230,13 +2235,19 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
             # throws, read bone 0 9 m from its actor in the parts-hang builder's talus-throw run)
             if any(x.get('st') == 6 or not x.get('vis', 1) or x.get('hide') for x in (a, b)):
                 continue
+            if any(x.get('vw', 3) != 3 for x in (a, b)):
+                # (nor where either game does not draw it in a camera ("vw", the LOD view class): a copy not drawn is not
+                # posed. A Keese's and a Fire Chuchu's copies held bone 0 still for 3 and 7 s while their actors followed
+                # their owners within 0.2 m, read as 1.0 to 1.4 m, the survey's gate batch 1)
+                continue
             worst = max((dist(x, y) for x, y in zip(a['bn'], b['bn'])), default=0)
-        # (of an enemy one game runs and the other shows as its copy: one no game runs ("r", resting: both Links far, or
-        # parked by the battle LOD manager) or not yet synced ("l") is drawn by each game's own idle, and a camp 1.6 km
-        # from both Links read 1.5 to 2.0 m apart in its WaitAtCamp in one game and Squat in the other: build/takes-lynel,
-        # the tester's play of 2026-11-22)
             d0 = math.sqrt(sum(wrap10(a['b0'][k] - b['b0'][k]) ** 2 for k in range(3))) if 'b0' in a and 'b0' in b else 0.0
-            if worst > DRAWN_BONE_M or d0 > DRAWN_ROOT_M:
+            # (bone 0's place moves with the enemy, and the two samples are each game's own moment, the copy showing its
+            # owner of about 80 ms before: as "pos", a quarter second of the owner's speed more)
+            og = 0 if a.get('r') == 'o' else 1
+            po = prev[og].get(i)
+            spd = dist(acts[og][i]['p'], po) if po is not None else 0.0
+            if worst > DRAWN_BONE_M or d0 > DRAWN_ROOT_M + 0.25 * spd:
                 names[i] = a['n']
                 report('drawn-pose', i, sec, f"bones from bone 0 up to {worst:.2f} m apart, bone 0 drawn {d0:.2f} m apart "
                        f"(A {', '.join(f'{v:.2f}' for v in a.get('b0', []))}, B {', '.join(f'{v:.2f}' for v in b.get('b0', []))}, on 10 m steps)")
