@@ -53,7 +53,9 @@ Held two seconds in a row, as the differences above.
 
 What is drawn (records from 2026-11-20 on: "b0", "bn"; PLAN.md "The hand play's shared causes", cause E), per enemy
 shown in both games:
-  drawn-pose  of the three bones the record has (5, 20 and 40, each from bone 0 in its own game), one more than
+  drawn-pose  of an enemy one game runs and the other shows as its copy (an enemy no game runs, "r", or not
+              yet synced, "l", is drawn by each game's own idle), in a second the frame rows do not judge with
+              the pose probe in both games (those compare it at the copy's lag: "drawn pose" below): of the three bones the record has (5, 20 and 40, each from bone 0 in its own game), one more than
               DRAWN_BONE_M apart between the games; or bone 0 drawn more than DRAWN_ROOT_M from where the other
               game draws it. The record's "b0" is bone 0's final translation, which reads as its world place less a
               10 m step (an enemy at y 431.15 reads 1.15, every listed actor of two survey records within 0.5 m), so
@@ -1412,6 +1414,121 @@ def bb_judged(SA, SB, FA, FB, fail):
             fail.append(f'{n} {i} (a copy in {g}): its stated unit values off its owner\'s (sand offset {off:.0%}, wake type {typ:.0%}, valid {val:.0%}, base {base:.0%}, under {BB_SHARE:.0%})')
 
 
+TAKE_WIN_S = 3.0     # the seconds after a change of owner judged
+TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the Molduga's c)
+TAKE_BACK_M = 1.0    # the old owner's game: its largest step back against its own motion, metres
+
+
+def takeovers_judged(args, SA, SB, FA, FB, fail):
+    """every change of owner of every enemy (the seconds' roles), its TAKE_WIN_S after (PLAN.md "The take-over resumes
+    the owner's step", cause D; judged in every run, cause E):
+    - the copy, now in the game that ran the enemy: its drawn pose (the frame rows' probe, TOTK_COOP_EN_TEST_POSE=1)
+      against its owner's frames at the instant it shows (the frame line's "x", coop_enemy_pose_shown_at) or, without
+      one, at NOMINAL_LAG; p95 over TAKE_POSE_P95 a FAIL;
+    - that game's view: its root's largest step against the motion of its 5 frames before, from 1.2 s before the second
+      the role changed to 1 s after (the old owner's ease, TOTK_COOP_EN_HO_EASE), over TAKE_BACK_M a FAIL; and the
+      frames it held (under a fifth of its median step while it had been moving), shown;
+    - a stand in the new owner's game: its root moved under 0.2 m and its slot 0 command and clock took 3 values or
+      fewer in the TAKE_WIN_S, where in the second before it had moved over 0.2 m or played more (R43): a FAIL;
+    - the resume's log lines (coop_enemy_copy.c en_take_resume_hook, resume_arm, leap_write), counted; a first pick not
+      given its owner's step a FAIL"""
+    role = [defaultdict(dict), defaultdict(dict)]
+    name = {}
+    for g, S in enumerate((SA, SB)):
+        for r in S:
+            for e in r.get('a', []):
+                if 'id' in e:
+                    role[g][e['id']][int(r['t'])] = e.get('r')
+                    name[e['id']] = e.get('n', '?')
+    fr = [defaultdict(list), defaultdict(list)]
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            xs = {x[0]: x for x in r.get('x', []) if len(x) > 3 and isinstance(x[3], (int, float))}
+            for a in r['a']:
+                p = a[12] if len(a) > 12 and isinstance(a[12], list) and len(a[12]) > 9 else None
+                fr[g][a[0]].append((r['t'], a[1:4], a[8], a[9], p, xs[a[0]][3] if a[0] in xs else -1))
+    rows_out, n_ch, bad = [], 0, defaultdict(int)
+    for i in sorted(role[0]):
+        secs = sorted(role[0][i])
+        chg = [s for p, s in zip(secs, secs[1:]) if role[0][i].get(p) and role[0][i].get(s) and role[0][i][p] != role[0][i][s] and 'o' in (role[0][i][p], role[0][i][s])]
+        for n, s0 in enumerate(chg):
+            ng = 0 if role[0][i][s0] == 'o' else 1   # (the new owner's game; the copy is now in the other)
+            og = 1 - ng
+            n_ch += 1
+            # (to the next change of owner at most: after it the roles are the other way round; and only the seconds the
+            # old owner's game states it a copy)
+            end = min(s0 + TAKE_WIN_S, chg[n + 1] if n + 1 < len(chg) else 1e18)
+            own = [r for r in fr[ng][i] if s0 - 1 <= r[0] < end]
+            ts = [r[0] for r in own]
+            dp = []
+            for r in fr[og][i]:
+                if not (s0 <= r[0] < end) or role[og][i].get(int(r[0])) != 'c' or not r[4] or r[4][9] != 3:
+                    continue
+                if len(r[4]) > 13 and r[4][13] != 1:   # (a frame of a copy by its own probe: a stream pose put on it this frame; the seconds' role is coarser)
+                    continue
+                at = r[5] if r[5] > 0 else r[0] - NOMINAL_LAG
+                k = bisect.bisect_left(ts, at)
+                if r[5] > 0 and 0 < k < len(own) and ts[k] - ts[k - 1] <= 0.05 and own[k][4] and own[k - 1][4]:
+                    w = (at - ts[k - 1]) / (ts[k] - ts[k - 1])
+                    ob = [own[k - 1][4][j] + (own[k][4][j] - own[k - 1][4][j]) * w for j in range(9)]
+                else:
+                    q = min((x for x in (k - 1, k) if 0 <= x < len(own)), key=lambda x: abs(ts[x] - at), default=None)
+                    if q is None or abs(ts[q] - at) > 0.02 or not own[q][4]:
+                        continue
+                    ob = own[q][4]
+                dp.append(max(math.dist(r[4][j:j + 3], ob[j:j + 3]) for j in (0, 3, 6)))
+            dp.sort()
+            p95 = pct(dp, 0.95) if len(dp) >= 30 else None
+            view = [r for r in fr[og][i] if s0 - 1.2 <= r[0] < s0 + 1.0]
+            back, held = 0.0, 0
+            for k in range(11, len(view)):
+                st = [view[k][1][x] - view[k - 1][1][x] for x in range(3)]
+                mv = [view[k - 1][1][x] - view[k - 6][1][x] for x in range(3)]
+                mn = math.sqrt(sum(x * x for x in mv))
+                med = sorted(math.dist(view[j][1], view[j - 1][1]) for j in range(k - 10, k))[5]
+                if mn > 1e-3:
+                    back = max(back, -sum(st[x] * mv[x] for x in range(3)) / mn)
+                if med > 0.05 and math.sqrt(sum(x * x for x in st)) < 0.2 * med:
+                    held += 1
+            before = [r for r in fr[ng][i] if s0 - 1 <= r[0] < s0]
+            after = [r for r in fr[ng][i] if s0 <= r[0] < end]
+            moved_b = math.dist(before[0][1], before[-1][1]) if len(before) > 1 else 0
+            played_b = len(set((r[2], round(r[3], 1)) for r in before)) > 3
+            moved_a = max((math.dist(after[0][1], r[1]) for r in after), default=0)
+            clk_a = len(set((r[2], round(r[3], 1)) for r in after))
+            stand = (moved_b > 0.2 or played_b) and moved_a < 0.2 and clk_a <= 3 and len(after) > 30 and end - s0 >= TAKE_WIN_S
+            nm = f'{name.get(i, "?")} {i} at {s0 % 1000} (its new owner {"AB"[ng]})'
+            rows_out.append(f'  {nm}: drawn pose p95 {p95:.3f} m over {len(dp)} frames' if p95 is not None else f'  {nm}: drawn pose not judged ({len(dp)} frames)')
+            rows_out[-1] += f'; the old owner\'s view back {back:.2f} m, held {held} frames; {"STANDS" if stand else "goes on"} (moved {moved_a:.1f} m, {clk_a} clip moments)'
+            if p95 is not None and p95 > TAKE_POSE_P95:
+                bad['pose'] += 1
+                fail.append(f'{nm}: the copy\'s drawn pose p95 {p95:.2f} m in the {TAKE_WIN_S:g} s after a change of owner, over {TAKE_POSE_P95}')
+            if back > TAKE_BACK_M:
+                bad['back'] += 1
+                fail.append(f'{nm}: the old owner\'s view stepped back {back:.2f} m at a change of owner, over {TAKE_BACK_M}')
+            if stand:
+                bad['stand'] += 1
+                fail.append(f'{nm}: it stands after a change of owner (moved {moved_a:.2f} m, its clip at {clk_a} moments in {TAKE_WIN_S:g} s)')
+    if not n_ch:
+        return
+    print(f'Changes of owner, each one\'s {TAKE_WIN_S:g} s after (the copy\'s drawn pose, the old owner\'s view, a stand): {n_ch}')
+    for ln in rows_out[:60]:
+        print(ln)
+    for g, d in enumerate(args):
+        c = defaultdict(int)
+        for ln in log_lines(d):
+            if 'coop: en: resume:' not in ln:
+                continue
+            k = ('first pick given its owner\'s step' if 'first pick' in ln and "its owner's step" in ln and 'NOT' not in ln else
+                 'first pick NOT given it' if 'NOT its owner' in ln else 'nothing to resume' if 'nothing to resume' in ln else
+                 'the controller written after the first tick' if 'after its first tick' in ln else 'other')
+            c[k] += 1
+        if c:
+            print(f'  the resume in {"AB"[g]}: ' + ', '.join(f'{k} {v}' for k, v in sorted(c.items())))
+            if c.get('first pick NOT given it'):
+                fail.append(f'game {"AB"[g]}: {c["first pick NOT given it"]} first picks after a take-over not given the owner\'s step')
+
+
 def keys_judged(args):
     """A stated key's test (coop_enemy_copy.c kc_note: the bound keys and the animation floats): per game and key, the
     copy's own value before the write against its owner's stated one, summed over the run's once-a-second lines. With
@@ -1946,7 +2063,7 @@ def wrap10(x):
 
 
 
-def parts_check(SA, SB, names, report, stood=((), ())):
+def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
     """parts-count, parts-double and part-stuck (the docstring above), per paired second"""
     first_at = [{}, {}]   # (game) part id -> where that game first showed it
     by_sec = [{int(round(x['t'])): x for x in S} for S in (SA, SB)]
@@ -2000,6 +2117,10 @@ def parts_check(SA, SB, names, report, stood=((), ())):
                             report('parts-double', pi, sec, f"game {'AB'[g]} has {len(ids)} {n} about it ({', '.join(sorted(ids))})")
                 if counts[0] != counts[1]:
                     report('parts-count', pi, sec, f'its parts number {counts[0]} in A and {counts[1]} in B')
+        # (of an enemy one game runs and the other shows as its copy: one no game runs ("r", resting: both Links far, or
+        # parked by the battle LOD manager) or not yet synced ("l") is drawn by each game's own idle, and a camp 1.6 km
+        # from both Links read 1.5 to 2.0 m apart in its WaitAtCamp in one game and Squat in the other: build/takes-lynel,
+        # the tester's play of 2026-11-22)
         # what is drawn: bones and the body's offset from its actor (records with "bn"), not in a second either game's
         # world stood: a game in a menu draws its copies as they stood. In the survey's horriblin-hang run each game that
         # had just given its Horriblins away at its own stand ("offered (this game's world stands)") drew them where they
@@ -2008,7 +2129,9 @@ def parts_check(SA, SB, names, report, stood=((), ())):
             continue
         for i, a in acts[0].items():
             b = acts[1].get(i)
-            if not b or 'bn' not in a or 'bn' not in b or a.get('rag') or b.get('rag'):
+            if not b or 'bn' not in a or 'bn' not in b or a.get('rag') or b.get('rag') or {a.get('r'), b.get('r')} != {'o', 'c'}:
+                continue
+            if (i, sec) in framed:   # (judged every frame there, the copy at its lag: drawn pose below)
                 continue
             # (nor a model either game does not draw: asleep (state 6) or hidden (its drawn bit clear, its not-drawn mask
             # set). It is not posed, and its bones stand where it was last drawn: a Talus's arm, asleep between two
@@ -2016,6 +2139,10 @@ def parts_check(SA, SB, names, report, stood=((), ())):
             if any(x.get('st') == 6 or not x.get('vis', 1) or x.get('hide') for x in (a, b)):
                 continue
             worst = max((dist(x, y) for x, y in zip(a['bn'], b['bn'])), default=0)
+        # (of an enemy one game runs and the other shows as its copy: one no game runs ("r", resting: both Links far, or
+        # parked by the battle LOD manager) or not yet synced ("l") is drawn by each game's own idle, and a camp 1.6 km
+        # from both Links read 1.5 to 2.0 m apart in its WaitAtCamp in one game and Squat in the other: build/takes-lynel,
+        # the tester's play of 2026-11-22)
             d0 = math.sqrt(sum(wrap10(a['b0'][k] - b['b0'][k]) ** 2 for k in range(3))) if 'b0' in a and 'b0' in b else 0.0
             if worst > DRAWN_BONE_M or d0 > DRAWN_ROOT_M:
                 names[i] = a['n']
@@ -2089,7 +2216,12 @@ def main():
 
     # (an enemy's parts: held two seconds in a row, as the compare's differences)
     part_seen = defaultdict(list)
-    parts_check(SA, SB, names, lambda kind, i, sec, text: part_seen[(kind, i)].append((sec, text)), [stood_of(d) for d in args])
+    # (the drawn pose of an enemy with a frame row holding the pose probe in both games that second is judged every frame,
+    # the copy against its owner at its lag (poses_judged), so not by the seconds' samples: those are each game's own
+    # moment, about 80 ms apart, and the Lynel's charge read 1.72 m held 4 s where its frames read p95 0.064 m,
+    # build/takes-lynel)
+    framed = set.intersection(*[{(i, int(round(r[0]))) for i, rows in g.items() for r in rows if len(r) > 8 and r[8]} for g in ser])
+    parts_check(SA, SB, names, lambda kind, i, sec, text: part_seen[(kind, i)].append((sec, text)), [stood_of(d) for d in args], framed)
     for k, occ in part_seen.items():
         runs = [o for j, o in enumerate(occ) if (j > 0 and occ[j - 1][0] == o[0] - 1) or (j + 1 < len(occ) and occ[j + 1][0] == o[0] + 1)]
         if runs:
@@ -2269,6 +2401,7 @@ def main():
     boards_judged(args, fail)
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
+    takeovers_judged(args, SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')

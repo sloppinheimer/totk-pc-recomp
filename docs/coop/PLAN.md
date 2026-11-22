@@ -4331,6 +4331,23 @@ mold-bb2 (45.0 / 45.7), mold-bb3 (58.1 / 54.7).
   - The Bokoblin_Boss camp (build/takes-boss, 53.7 / 53.7 fps, not judged for its frame rate, another pair on the GPU):
     37 changes of owner, many at once at the pauses; 27 first picks its owner's step and none refused; no stand; the
     old owner's step back at most 0.25 m; drawn pose p95 at most 0.255 m.
+  - **Judged in every run since** (check.py takeovers_judged, 37cc5324): the copy against its owner's frames at the
+    instant it shows. Rejudged so: the Lynel's 5 changes at most 0.030 m (its 0.315 m above was the first script's
+    pairing at a fixed 80 ms while the copy's delay was 70 ms in a charge: its poses came every frame, 33 ms apart, at
+    70 to 83 ms, and what held four frames at a time was its clip clock, from the states, not what is drawn), the
+    Molduga's 11 at most 0.086 m, the camp's 35 at most 0.038 m; no stand, no step back over 1 m. Without the ease
+    (build/mold-res) it fails 4 steps back of 1.78 to 2.04 m; in the tester's play of 2026-11-22 (before the ease and
+    the resume) 6 of 1.23 to 1.67 m and one window at 0.54 m.
+- **The "differences held two seconds" FAILs** (the tester's play of 2026-11-22: 4; build/takes-lynel: 5) were all the
+  seconds' drawn-pose compare, none the game's:
+  - Bokoblins 1.5 to 2.0 m apart for 2 to 8 s: a camp about 1.6 km from both Links that no game ran (roles "r" and
+    "l"), each game drawing its own idle, WaitAtCamp in one and Squat in the other. That compare now takes only an
+    enemy one game runs and the other shows as its copy.
+  - The Lynel's bone 0 1.55 and 9.01 m apart (47 and 11 s) while its frames read bone 0 against its model 0.000 m:
+    bone 0's final is from each game's grid origin, which main's compare (wrap10, f3bcaabc) now reads on 10 m steps;
+    and its bones 1.72 m apart for 4 s in a charge, two samples about 80 ms apart where its frames read p95 0.064 m. A
+    second whose frame rows hold the pose probe in both games is now left to the per-frame drawn pose.
+  - Rejudged: build/takes-lynel PASS; the tester's play holds none (its FAIL is now its take-over windows above).
 - **The old owner's ease passes** (build/mold-hoease, 59.7 / 59.7 fps, flipped every 7 s): stepped back 0.03 to 0.43 m
   at a take-over on, 0.66 to 0.93 m off (0.8 to 2.0 m in mold-res and mold-act), no stutter finding (0.42x). It still
   holds 1 to 8 frames where the new owner's first states come late: it eases onto the stream and makes no motion of
