@@ -1684,7 +1684,12 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # three bones (from bone 0, in its root frame) against its owner's frame at the copy's lag, the largest of the three
     # distances; p95 over POSE_P95 is a FAIL. Only frames with the probe in both (TOTK_COOP_EN_TEST_POSE=1), and drawn in
     # both (its view class, the probe's 10th value, 3: a skeleton a game does not draw stands; an older probe of 9
-    # values is taken as drawn).
+    # values is taken as drawn). A streamed copy (its owner's pose put on it the frame before) is judged against its
+    # owner's frames at view 1 too, outside the owner's cameras: there the owner still evaluates its pose, which is what
+    # it sends. With the owner at view 1, its copies' bones stepped p50 70 to 102 mm a frame, as at view 3, none
+    # standing, and matched their owner as closely as at view 3, at 2 to 20 m (PLAN.md, the owner's pose for every
+    # family, "answered from the records"; build/fix-ragt, fix-hyst, pack-flip, pack-flip3). Leaving them out left a
+    # Lynel's flinches unjudged whenever its owner's camera looked away. Those frames are split out in the report.
     lag0 = (res.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
     # (the copy's delay where it stands: the lag its root fits best over each second, so a pose is judged against the
     # owner's moment the copy's root shows; the copy's delay moves with its game's clock, 63 ms in a stretch of a run
@@ -1719,14 +1724,16 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         lag_at[sec] = best
         return best
     pd, pbone, pcmd, ptail, pd_s, pd_u, pb0, pd_fon, pd_foff, pd_e = [], [[], [], []], defaultdict(list), [], [], [], [], [], [], []
+    pd_ov = {3: [], 1: []}   # (streamed frames by the owner's view class: drawn there, or outside its cameras)
     for r in cop:
         if len(r) < 9 or not r[8] or (len(r[8]) > 9 and r[8][9] != 3):
             continue
         lag = local_lag(r[0])
         j = bisect.bisect_left(ts, r[0] - lag)
         best = None
+        views = (1, 3) if len(r[8]) >= 14 and 1 <= r[8][13] <= 2 else (3,)   # (a streamed copy: the owner's view 1 as well)
         for q in (j - 1, j):
-            if 0 <= q < len(own) and len(own[q]) > 8 and own[q][8] and (len(own[q][8]) < 10 or own[q][8][9] == 3) and abs(own[q][0] - (r[0] - lag)) <= 0.02:
+            if 0 <= q < len(own) and len(own[q]) > 8 and own[q][8] and (len(own[q][8]) < 10 or own[q][8][9] in views) and abs(own[q][0] - (r[0] - lag)) <= 0.02:
                 if best is None or abs(own[q][0] - (r[0] - lag)) < abs(best[0] - (r[0] - lag)):
                     best = own[q]
         if best is None:
@@ -1745,6 +1752,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         # holds both)
         streamed = len(a) >= 14 and 1 <= a[13] <= 2
         (pd_s if streamed else pd_u).append(max(per))
+        if streamed:
+            pd_ov[1 if len(b) > 9 and b[9] == 1 else 3].append(max(per))
         if streamed and len(a) >= 20 and 0 <= a[19] < 1:   # (eased off or onto the stream, TOTK_COOP_EN_POSE_EASE: the probe's 20th value, its share)
             pd_e.append(max(per))
         if streamed and len(r) > 9 and r[9] is not None:   # (the flip test: the copy's streamed frames with the option on and off)
@@ -1774,6 +1783,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     res['pose_steps'] = {k: (len(v), pct(v, 0.99)) for k, v in steps.items() if len(v) >= 30}
     res['pose_flip'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_fon, pd_foff)] if pd_fon or pd_foff else None
     res['pose_split'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_s, pd_u)] if pd_s else None
+    res['pose_ownview'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_ov[3], pd_ov[1])] if pd_ov[1] else None
     # (the shapes' bone targets: with the stream put before the model phase's own push, TOTK_COOP_EN_POSE_PREPUSH=1, the
     # probe's 15th and 16th values are how many bone targets the copy's sensors, bodies and equipment read after the put
     # in its last phase, and the largest gap between a target's bone then and as drawn; coop_enemy_pose.c en_pose_target,
@@ -2830,6 +2840,9 @@ def report_motion(i, who, r, names, fail):
             print('        ' + '; '.join(f"{w}: p95 {p:.3f} m" if p is not None else f"{w}: p95 -"
                                        for w, (_, p, _) in zip(('streamed (its owner\'s pose put on it the frame before)', 'not streamed'), r['pose_split']))
                   + ''.join(f"; {w} {n} frames, {k} over {POSE_P95} m" for w, (n, _, k) in zip(('streamed', 'not streamed'), r['pose_split'])))
+        if r.get('pose_ownview'):
+            print('        streamed, by the owner\'s view: ' + '; '.join(f"{w}: {n} frames, {k} over {POSE_P95} m, p95 " + (f'{p:.3f} m' if p is not None else '-')
+                                                                  for w, (n, p, k) in zip(('owner drawing it (view 3)', 'owner not drawing it (view 1)'), r['pose_ownview'])))
         bones = r.get('pose_bones') or []
         print('        by bone (n/4, n/2, 3n/4): ' + ', '.join(f'{x:.2f}' if x is not None else '-' for x in bones)
               + '; the worst commands: ' + ', '.join(f'{c} p95 {v:.2f} m ({n})' for v, c, n in r.get('pose_cmds', [])))

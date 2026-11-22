@@ -4672,6 +4672,16 @@ weapon followed its own clips.
         125 frames, 13 over (10.4 %), p95 0.235 m. Blended frames: 3.5 % on, 4.3 % off.
         - **Fails the 5 % bound by 0.8 points,** with half the old branch's share. The 5 % was the blended frames'
           share in the play; in this run they read 2.0 to 4.3 %.
+      - **check.py judges a streamed copy against its owner at view 1 too** (2026-11-22). The report splits those
+        frames out: "streamed, by the owner's view". A copy not streamed is still judged against view 3 only. Re-judged
+        records, the drawn-pose FAIL list against before:
+        - build/fix-ragt: the Lynel copy run by B no longer fails (p95 0.162 m over 660 frames, now 0.110 m over
+          1,945). At view 1, 30 of 1,285 frames are over 0.15 m; at view 3, 39 of 659.
+        - build/pack-flip3: a new FAIL, the Moblin pb52e6756db02289c run by B, p95 0.311 m over 455 frames, every one
+          at view 1. The owner's bones move there (p50 157 mm a frame, none standing). The copy is as far off as the
+          other copy, run by A, at view 3 (22 % and 25.5 % over 0.15 m). So this is the Moblin's own gap, hidden before,
+          not a view-1 artifact.
+        - build/fix-hyst, pack-flip and pack-keydrop2: the same FAILs. Each copy's judged frames went up by 40 to 160 %.
     - **The margin: fails as written** (build/fix-hyst, the range set to 8 m and the drop range 13 m).
       - On windows: 6 drops, 3 of them chosen again within 5 s.
       - Off windows: 10 drops, 10 chosen again within 5 s.
