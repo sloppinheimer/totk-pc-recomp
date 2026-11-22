@@ -5253,6 +5253,16 @@ weapon followed its own clips.
       - The let-go then came on the tick after the fifth send, before its answer could come; it waits until 4 s from the
         first send now. No packet in the run reached it, so the run's figures stand.
       - Not covered: a lost SPAWN_GONE (spawn-ack's two GONE went through the first time), and a lost answer.
+    - **A SPAWN and a GONE of one key** (the lead's review, fixed in main's sp_send: sending one drops the other's
+      resends, so a late SPAWN no longer remakes an enemy already gone, nor a late GONE deletes its key's new copy).
+      - The check: `TOTK_COOP_TEST_SPAWN_DELETE=<s>` (new) has the maker delete each enemy it made at run time s seconds
+        after making it, without its dying, so its GONE follows the SPAWN at once. A kill would not do: a death goes
+        by the enemy sync, with no GONE.
+      - **Pass condition:** the Golem place, four Bokoblin_Junior spawned at 40 s, `TOTK_COOP_TEST_SPAWNDROP=1` (every
+        first send left out, so the SPAWN's resends are still due when the GONE goes) and `_SPAWN_DELETE=0.1`:
+        - in each game, no copy of a deleted key made after the maker's delete line, or one made then deleted by
+          the GONE;
+        - none let go unanswered.
 - **The Golem_Fort place's 38.6 / 43.2 fps** (survey-builder's gate batch 4, build/gate4 on 844a0989): not the place.
   - Its run went from 13:08 to 13:11 (its log's last write, 183 s). Its "coop: perf" lines read 361 to 411 frames each
     10 s (24 to 28 ms a frame) from the first one on, as slow standing as fighting. My Horablin run (build/horab) held
@@ -6603,8 +6613,14 @@ plays over the internet.
         - Over a fast link the answer comes in a frame or two, so about one delta in five after each key is told
           against the key before, 6 to 7 poses old. Over 100 ms most are told against a key 7 to 13 poses old, so
           they grow.
-        - Not covered: a stream's first round trip (no answer yet), and round trips beyond about 0.5 s, where the
-          4 kept keys (0.8 s of poses, 0.3 to 0.4 s of states) and the answers' 0.5 s run out.
+        - Not covered: a stream's first round trip (no answer yet), and slower links. The 4 kept keys span 0.8 s of
+          poses but only 0.33 to 0.44 s of states (60 a second, a key about every 110 ms, build/kack-lynel-on). So
+          past a round trip of about 0.3 s, a state answer names keys the owner no longer keeps, and the deltas go
+          against the newest, as before.
+        - The answers' 0.5 s freshness against that span is safe: the copy lets a kept key go only after 4 newer ones,
+          which its owner kept after it, so a key the owner still keeps is still held (the lead's review of d1da1cbc).
+          kack_send's read of st_rx runs in phase 0 under en_lock, after every st_latest of the frame (en_copy_phase0
+          and remake_pass), on the same thread: no race.
         - `TOTK_COOP_EN_TEST_FLIP=keyack,<s>` flips the owner's choice (on: the held key; off: its newest).
       - **Pass condition**, the stream's settings and `TOTK_COOP_EN_TEST_POSE=1`. Not judged under 58 fps; the camp
         only with the other slot free.
@@ -6644,9 +6660,38 @@ plays over the internet.
           - the Lynel's longest gap between two states taken: 66 ms in A and 57 in B, against 149 and 150 before
             (36 to 43 over 0,0,0). **A is 6 ms over the 60 ms.**
           - poses refused 2 and 2, states 2 and 8 (62, 12 and 22, 26 before).
-        - **What would close the states at a change of owner** (not built): keep the epoch's every-state keys until
-          an answer names one of them, at most 0.6 s. That needs the state's kept keys spaced over a round trip on
-          both sides, as four keys in a row span only 4 frames there.
+        - A's pose bytes +27 % on a lossy link: accepted (the lead, 2026-11-22).
+        - **The states at a change of owner** (the lead's order: the tester watches them). An epoch's first 0.2 s
+          goes as keys, and the first answer naming one of them comes a round trip after its first, about 0.25 s
+          over 100 ms. So the deltas between were told against a key nobody had confirmed.
+          - **The change.**
+            - With the answers on, an epoch's every-state keys go on past 0.2 s until an answer names one of its
+              kept keys, at most 0.6 s.
+            - Only one key in ST_KEY_EVERY of those is kept, by the owner and the copy alike: the owner marks the
+              others ST_F_UNKEPT, and the copy takes them as states without keeping them. So the 4 kept span 0.4 s
+              on both sides, not 4 frames, and an answer a round trip old still names one the owner keeps.
+            - An owner of an older build marks none, so its copies keep every key as before.
+            - The copy's state wire line now comes whenever it took or refused states, not only when it sent some,
+              so each game's refusals can be placed in time.
+          - **Pass condition**, the Lynel over `-Net 100,20,1`, the stream's settings, with it on throughout, at
+            58 fps or more:
+            - no state refused for want of its key in the 1 s after any change of owner, in either game;
+            - states refused at most 0.1 % of those taken over the run;
+            - state KB/s within +20 % of build/kack-lynel-on's.
+          - **Result** (build/kack-epoch, 2026-11-22 15:16, 59.8 / 59.7 fps, moblin-builder's pair in the other slot):
+            **the changes of owner pass; the run's total does not.**
+            - No state refused in the 1 s after any of the Lynel's 5 changes of owner, in either game. **Pass.**
+            - States refused over the run: A 8 of the 1,444 deltas B sent (0.55 %), B 7 of A's 1,624 (0.43 %).
+              That is against 1.8 % before (build/kack-lynel's off windows), but **over the 0.1 %**. A's 5 came 1.2 to
+              2.2 s after the Lynel's first claim, past the 0.6 s; the rest are spread out, one every 5 to 10 s.
+              Deltas told against the newest because no kept key was held by all: 9 in A, 1 in B. So most of the
+              refusals come with no fresh answer at all, and the counters do not say for which enemy.
+            - Bytes a state 271 and 291 against 272 (+0 to +7 %). **Pass.**
+            - Stutter 0.78 and 0.84x. The Lynel's longest gap between two states while it moved: A 122 ms just after
+              its first claim, otherwise at most 54 ms; B 166 ms once. From 25471 s its owner's clip stood (its clock
+              held at 2.08) and sent a state a second, so A's lines read 1 s gaps there.
+            - Next: a line for each refused state (its enemy, the key it named, the keys held, its owner's last
+              answer's age), then one run to place them.
 
 ### The survey's forced moves: a Talus's thrown arm and a hanging Horriblin (2026-11-22, the parts-hang builder)
 
