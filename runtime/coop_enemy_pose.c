@@ -1172,9 +1172,10 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     uint16_t n = 0;
     static __thread float drawn[PUP_BONES][16], built[PUP_BONES][16], raw[PUP_BONES][24];
     static __thread uint8_t pk[POSE_MAX];
+    float mraw[12];
     if (!fins || !recs || !model || !coop_rd(sk + 0x48, &n, 2) || n < 4 || n > PUP_BONES || !coop_rd(fins, drawn, (size_t)n * 0x40)) return;
     if (kind == 1) {   // (the records as the copy gets them: packed, then put as the stream puts them)
-        if (!coop_rd(recs, raw, (size_t)n * 0x60) || !coop_enemy_bones_pack(actor, pk, sizeof pk)) return;
+        if (!coop_rd(recs, raw, (size_t)n * 0x60) || !coop_rd(model + 0x1f8, mraw, sizeof mraw) || !coop_enemy_bones_pack(actor, pk, sizeof pk)) return;
         coop_enemy_bones_put(c, actor, pk, pk, 1, 0);
     }
     // (the finals cleared first, so a push that did not build them shows as a gap of the whole pose, not as a match:
@@ -1184,7 +1185,7 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
     int ok = coop_rd(fins, built, (size_t)n * 0x40);
     memcpy((void *)(uintptr_t)fins, drawn, (size_t)n * 0x40);   // (the drawn finals back: the test changes nothing drawn)
-    if (kind == 1) memcpy((void *)(uintptr_t)recs, raw, (size_t)n * 0x60);   // (and the owner's own records)
+    if (kind == 1) memcpy((void *)(uintptr_t)recs, raw, (size_t)n * 0x60), memcpy((void *)(uintptr_t)(model + 0x1f8), mraw, sizeof mraw);   // (and the owner's own records and model matrix, which the put wrote)
     if (!ok) return;
     float mx = 0;
     int mb = -1, nover = 0;
