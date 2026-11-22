@@ -5838,6 +5838,21 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       as the copy gets them ("sent")? If "owner" differs, the owner draws a stage after its push (the stream must read
       later); if "owner" agrees and "sent" differs, the pack loses the hand's pose; if both agree, the copy's put or
       its unit is the place ("copy"). Answered when each kind logs a hand at least 5 times.
+    - **Its run, 2026-11-22** (build/gate-a-rebuild2, c04c3a6b, one slot by the lead's tool, 43 fps in both games:
+      under 58, so gate A is not judged by it; build/gate-a-rebuild before it is void, another pair's two games joined
+      its relay): **answered, and none of the three is the place.** Each game draws exactly the finals its push builds
+      from its records: "owner" 0.000 m at every bone in 125 of 125 lines, "copy" 0.000 m in 126 of 126, and "sent"
+      (the owner's pose packed, put and built again) within 0.020 m at p95. The copy's frames show where the gap is
+      made: its probe bones step a median 0.27 m from one frame to the next (the owner's own 0.03 to 0.05 m) but only
+      0.07 to 0.09 m over two, so it alternates between two poses frame by frame; and each copy hand is nearest its own
+      owner's hand, never another's, so the relation pairs them right. The alternation is the stale pose's ease
+      (TOTK_COOP_EN_POSE_EASE=1, coop_enemy_pose.c en_pose_phase): the stream's share wants 1 only while T is at most
+      33 ms past the newest pose held, and with poses 25 to 58 ms apart (a span of 27 to 59 ms in the probe) T crosses
+      33 ms every other frame, so the share steps 0.875, 1, 0.875, 1 and never holds 1. On each 0.875 frame an eighth
+      of the copy's own clip pose and its own model matrix is drawn; a hand's own clips, with no act layer and no brain
+      at gate A, stand metres from its owner's pose, so that eighth moves its bones 0.3 to 2 m. Other enemies show it
+      far less, their own clips near their owners' (the act layer plays them) [inferred: not measured on them in this
+      run]. The fix is the ease's stale test: stale against the stream's own interval, not a fixed 33 ms.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
