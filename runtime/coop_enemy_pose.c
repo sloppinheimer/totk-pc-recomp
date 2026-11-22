@@ -2183,7 +2183,10 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         if (ease_on()) {   // (the stream's share steps toward 1 while its pose holds T, toward 0 while it is stale)
             double stale_ms = T > s->in_t[inw] ? (double)(T - s->in_t[inw]) / 1e6 : 0;
             float want = fresh_in && stale_ms <= 33.0 ? 1.f : 0.f, w = ease_w[ecell];
-            w = want > w ? (w + 0.125f > 1 ? 1 : w + 0.125f) : (w - 0.125f < 0 ? 0 : w - 0.125f);
+            // (held where it stands once there: stepped down when want and w were both 1, the share went 1 and 0.875 frame by
+            // frame, and every streamed copy drew 12 % of its own clip every other frame; a Molduga, its own sand offset
+            // metres off, stood 1.0 m off its owner in half its frames, survey-builder's build/gate5/Sandworm, 2026-11-22)
+            w = want > w ? (w + 0.125f > 1 ? 1 : w + 0.125f) : want < w ? (w - 0.125f < 0 ? 0 : w - 0.125f) : w;
             ease_w[ecell] = w;
             if (w <= 0) { plat_mutex_unlock(&pose_lk); return 0; }   // (its own clips alone: the phase as the game runs it)
             put_w = w;
