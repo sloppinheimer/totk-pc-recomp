@@ -2403,6 +2403,24 @@ owner's child and goes on.
      - An Electric copy in A jumped 1.03 m on its first frame at 531, with no take-over logged then. Not read.
    - Kept behind the family setting, not in act_default: two places are unjudged on fps, the Senior's graphs are
      unread, and the old owner's step at a fast take-over is open.
+6. **The open items read, and the two places again** (build/chu-act2, f8926e2e, slot 2, 16:21 to 16:27 EST).
+   - The Fire Senior's graphs: its 20 AI files (the root graph and every module it loads) are byte-identical to the
+     Fire Junior's, which R19 audited (F12 to F14, F22). Nothing new to read or deny.
+   - The Electric copy's 1.03 m at 531: the step is on the copy's first record frame (frames since its put -1, then 1,
+     the frame after "the actor appeared"), with no take-over. It is a new copy's first state put on it while its
+     owner moved, the snap the pose-packet builder is fixing; not the layer's.
+   - Zombie_Boss at 59.4 and 59.5 fps, judged: every copy's command its owner's in 99 to 100 % of frames; streamed
+     pose p95 0.026 to 0.029 m; 24 take-overs, none over 0.3 m; one engine call refused, a Shooter's prepare by an
+     Electric copy in verb 131, which the shot replay carries. **Pass** on these. **Fails on stutter** at three copies
+     in A, each on its first record frame after the actor appeared (two Electrics 1.03 and 1.39 m, a
+     Zombie_Boss_Junior 0.56 m): the same new-copy snap, not the layer's.
+   - Chuchu at 51.1 and 52.6 fps again, as in chu-act (51.9 and 53.8): the place itself runs under 58, so it is read
+     only. Command the owner's in 98 to 100 %; 1 of 6 take-overs over 0.3 m (the Golem_Dark, outside the layer, as
+     before). An Ice Junior copy (p7351dfa, run by B) armed without its owner in all its armed frames, at 29491 to
+     29494, while its owner's 64 armed frames there were left out by the copy's game's stand; the element touch slot
+     disagreed in the same frames. Not read further: the stand that left out the owner's frames may be all of it.
+   - So the layer passes for the Chuchus at the two judged places (Keese, Zombie_Boss); what fails there is the new
+     copy's first-state snap and the old owner's ease at a fast take-over, neither in the layer.
 ### Survey (2026-11-19): every overworld family as the sync is today
 
 Converting the families one by one, blind, is too slow for some 30 of them. The tester agreed to survey them first:
