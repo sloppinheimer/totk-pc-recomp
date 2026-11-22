@@ -4337,9 +4337,37 @@ weapon followed its own clips.
     the probe reads; and unit 1, 3 bones, not streamed. The probe's three bones (29, 58, 87) all fail on unit 0, the
     streamed one, so the gap is not a second unit. The next place to look is where unit 0's finals are built from the
     streamed records.
-  - The Bokoblin run had two Juniors' roots 2.3 and 2.9 m and 105 to 114 degrees off for 3 to 5 s from 28148. That is
-    neither at a flip (28150) nor at a change of owner (28122, 28158). The pre-push writes no actor place, so it is not
-    the cause [inference]; not read further.
+  - **The shapes' other side** (build/survey-flip2, prepush flipping): with the put after the phase, the streamed
+    Bokoblin copies' sensors aim 0.25 to 2.26 m (p95) from the drawn bones. With the pre-push, p95 0.0000 m for every
+    copy with enough frames; the worst frame reaches 1.6 m. So the pre-push is worth having, with pose-all.
+- **The Lynel's gap, found by measurement** (`TOTK_COOP_EN_TEST_REBUILD=1`: in one game, the drawn finals against
+  finals the game's own push builds again, the finals cleared first).
+  - The owner draws exactly its records: 0.000 m at all 116 bones in 130 of 131 checks (build/survey-rebuild2).
+  - A copy draws exactly its records: 0.000 m in 132 checks.
+  - Finals built from the records as the stream packs and puts them miss the owner's by 0.1 to 0.18 m at bone 0,
+    growing to 0.6 m down the chain. Bone 58's record agrees to 2 mm, the 1/512 m step.
+  - So the loss is the model's matrix. The put wrote model+0x1f8 as the copy's actor's place and turn. The owner's
+    model phase sets it from the main body (main+0x257310 at 0x245654), and a Lynel's body turns off its actor's turn
+    [inference: the rebuild's numbers, not read in the code].
+- **The fix (`TOTK_COOP_EN_POSE_MODELROOT=1`, off by default).** The pose's root carries the owner's model matrix
+  against its actor (place in the actor's frame and turn, bytes 30 to 57; `POSE_ROOT` 58). The copy's model matrix is
+  its own actor's times that, so its root stays the stated one. Judged with the flip test (build/survey-flip-mroot2):
+  - Lynel streamed frames over 0.15 m: 50 of 570 with it on (8.8 %), 285 of 382 off (74.6 %). By copy:
+    - the copy in A (run by B): p95 0.074 m on (465 frames), 0.510 m off;
+    - the copy in B (run by A): p95 0.838 m on, over 105 frames in three short windows, 0.579 m off; not read
+      further.
+  - Bokoblin: no change, as their bodies keep their actors' turn: 4.6 % on, 4.9 % off.
+  - The rebuild of the stream's records: median 0.010 m, max 0.85 m, over 89 checks (0.1 to 0.6 m before).
+  - 59.8 to 59.9 fps at the Lynel place. 58.3 to 58.4 at the Bokoblin place, above 58 but contended.
+  - The first run of it was wrong: the turn was written at bytes 46 to 61, over the first bone's, which made the
+    copies 11 m off (build/survey-flip-mroot).
+- **Open finding, not chased** (build/survey-flip-prepush/Bokoblin, check.txt): two Juniors' roots stood off their
+  owners for 3 to 5 s from session second 28148.
+  - pb7e0b287bfe7c1d8: 2.28 m, 114 degrees.
+  - p3bd8cbb6cc5f222c: 2.90 m, 105 degrees.
+  - Each also failed error p95 over 0.3 m and stutter over 1.5x.
+  - That is neither at a flip (28150) nor at a change of owner (28122, 28158). The pre-push writes no actor place, so
+    it is not the cause [inference].
 
 
 Not yet read, so not placed: whether the Ice Lizalfos's balls are drawn in both games (no pictures).

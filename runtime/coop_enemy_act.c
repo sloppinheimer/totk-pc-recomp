@@ -1056,11 +1056,51 @@ static int test_eat_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_EAT"); on = e && *e == '1'; }
     return on;
 }
-static _Atomic uint32_t eat_upd, eat_cand, eat_acc, eat_bits;
+static _Atomic uint32_t eat_upd, eat_cand, eat_acc, eat_bits, eat_frame;   // (eat_frame: the last frame the eat node ran)
 static __thread int eat_deep;
 // (the test spawns' places, coop_spawn.c spawn: a NoGravity cannonball stays where it is made)
 float coop_test_spawn_pt[8][3];
 _Atomic int coop_test_spawn_n;
+// (coop_spawn.c, TOTK_COOP_TEST_SPAWN_AT=enemy,<prefix>,<d>[,<command>]) a place d m ahead of the front of the nearest
+// enemy of that name that this game runs, within 60 m of this Link, along its facing, at its front bone's height plus
+// 0.4 m; with a command, only while that enemy's slot-0 command holds it (the Molduga's rush: Tackle). 0: none now.
+// The molduga-bomb special: its mouth's EatCheck sphere is 6 m, 2 m forward of its head, and balls beside the Link
+// never came within its reach (build/survey-force7, 2026-11-21; research enemy/moves Molduga.md "The eat").
+int coop_enemy_front_point(uint64_t a, float out[3]);   // coop_enemy_pose.c
+static void ahead_why(const char *why) {   // (once in 3 s: why no place yet)
+    static _Atomic int64_t said_us;
+    int64_t now = frame_step_world_us(), was = atomic_load(&said_us);
+    if (now - was > 3000000 && atomic_compare_exchange_strong(&said_us, &was, now)) rt_log("coop: test: spawn ahead: not yet: %s", why);
+}
+int coop_enemy_spawn_ahead(const char *prefix, float d, const char *cmd, float at[3]) {
+    uint64_t me = coop_ctr_me(), lk = coop_player_actor();
+    float lp[3];
+    if (!lk || !coop_rd(lk + COOP_ACTOR_POS, lp, 12)) { ahead_why("no Link"); return 0; }
+    uint64_t best = 0;
+    float bd = 60.f * 60.f;
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        char nm[48];
+        float p[3];
+        if (!e->used || e->owner != me || e->life != EN_LIVE || !e->actor || strncmp(coop_actor_name(e->actor, nm, sizeof nm), prefix, strlen(prefix))) continue;
+        if (!coop_rd(e->actor + COOP_ACTOR_POS, p, 12)) continue;
+        float d2 = (p[0] - lp[0]) * (p[0] - lp[0]) + (p[2] - lp[2]) * (p[2] - lp[2]);
+        if (d2 < bd) bd = d2, best = e->actor;
+    }
+    if (!best) { ahead_why("no enemy of that name run here within 60 m of this Link"); return 0; }
+    if (cmd && !strcmp(cmd, "eatnode")) {   // (the moment its eat node runs, the only frames its mouth can eat: TOTK_COOP_EN_TEST_EAT)
+        uint32_t ef = atomic_load(&eat_frame);
+        if (!ef || coop_sess_frame_no() - ef > 5) { ahead_why(ef ? "its eat node not run in the last 5 frames" : "its eat node never run yet"); return 0; }
+    } else if (cmd && *cmd) {
+        char cmds[EN_SLOT_N][40];
+        float clk[EN_SLOT_N];
+        if (!en_read_anim(best, cmds, clk) || !strstr(cmds[0], cmd)) return 0;
+    }
+    float r[9], fp[3];
+    if (!coop_rd(best + COOP_ACTOR_ROT, r, 36) || !coop_enemy_front_point(best, fp)) return 0;
+    at[0] = fp[0] + d * r[2], at[1] = fp[1] + 0.4f, at[2] = fp[2] + d * r[8];
+    return 1;
+}
 int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w[3]);   // coop_enemy_pose.c
 // (each update, before it runs: the EatCheck entry the node reads and how near the Molduga's bones come to each test
 // spawn) node+0x2c is the index of "EatCheck" in the Molduga's physics list, -1 not found, and then the update does
@@ -1102,7 +1142,7 @@ static void eat_probe(Cpu *c, uint64_t node) {
 int en_test_eat_hook(Cpu *c, uint64_t off) {
     if (eat_deep || !test_eat_on()) return 0;
     uint64_t node = c->x[0], link = c->x[1], addr = MOD_MAIN_BASE + off;
-    if (off == 0x243e81c) eat_probe(c, node);
+    if (off == 0x243e81c) eat_probe(c, node), atomic_store(&eat_frame, coop_sess_frame_no());
     eat_deep = 1, c->pc = addr;
     rt_dispatch(c);
     eat_deep = 0;
