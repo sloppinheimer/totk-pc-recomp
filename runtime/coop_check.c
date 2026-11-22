@@ -454,6 +454,15 @@ void coop_check_frame(void) {
     char fsx[16] = "";
     if (fs >= 0) snprintf(fsx, sizeof fsx, ",\"fo\":%d", fs);
     int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"fr\":%u%s,\"a\":[", coop_sess_frame_ns() / 1e9, coop_sess_frame_no(), fsx), fn = 0;
+    // (the frame's extras, a list of their own, "x", beside the rows, which other readers take by position: per enemy
+    // the values its owner states for its kind's unit (TOTK_COOP_EN_BB_UNIT: coop_enemy_bb_peek, empty when none), and
+    // with TOTK_COOP_EN_TEST_POSE=1 its character controller's move state (0x80 | index, 0 unread) and velocity's y
+    // (coop_enemy_act.c en_act_cct_read), so a take-over's first frames show what moves the body; and a streamed copy's
+    // owner instant shown, -1 none (coop_enemy_pose.c coop_enemy_pose_shown_at); check.py bb_judged)
+    static int xtest = -1;
+    if (xtest < 0) xtest = cfg_get("TOTK_COOP_EN_TEST_POSE") != NULL;
+    static char xb[8 * 1024];
+    int xo = 0, xn = 0;
     for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 256; i++) {
         EnCell *m = &en_map[i];
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
@@ -490,9 +499,24 @@ void coop_check_frame(void) {
                 fo += snprintf(fl + fo, sizeof fl - fo, ",[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.1f,%.1f,%.2f,%d,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f]", bp[0], bp[1], bp[2], bp[3], bp[4], bp[5], bp[6], bp[7], bp[8], (int)bp[9], bp[10], bp[11], bp[12], (int)bp[13], (int)bp[14], bp[15], bp[16], bp[17], bp[18], bp[19], bp[20], bp[21]);
         }
         fo += snprintf(fl + fo, sizeof fl - fo, "]");
+        {   // (the extras: see xb above)
+            int coop_enemy_bb_peek(uint64_t actor, float out[9]);   // coop_enemy_copy.c
+            int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
+            float bv[9], cv[3] = {0, 0, 0};
+            int nv = coop_enemy_bb_peek(a, bv);
+            uint8_t ci = 0;
+            if (xtest && !en_act_cct_read(a, &ci, cv)) ci = 0;
+            if ((nv || xtest) && xo < (int)sizeof xb - 256) {
+                xo += snprintf(xb + xo, sizeof xb - xo, "%s[\"%s\",[", xn++ ? "," : "", id);
+                for (int k = 0; k < nv; k++) xo += snprintf(xb + xo, sizeof xb - xo, "%s%.3f", k ? "," : "", bv[k]);
+                double coop_enemy_pose_shown_at(uint64_t a);   // coop_enemy_pose.c
+                xo += snprintf(xb + xo, sizeof xb - xo, "],[%u,%.3f],%.6f]", ci, isfinite(cv[1]) ? cv[1] : 0.f, xtest ? coop_enemy_pose_shown_at(a) : -1.0);
+            }
+        }
     }
     if (!fn || fo >= (int)sizeof fl - 4) return;
     fo += snprintf(fl + fo, sizeof fl - fo, "]");
+    if (xn && fo + xo + 16 < (int)sizeof fl) fo += snprintf(fl + fo, sizeof fl - fo, ",\"x\":[%.*s]", xo, xb);
     fo += stand_ins_json(fl + fo, (int)sizeof fl - fo);
     fo += snprintf(fl + fo, sizeof fl - fo, "}\n");
     if (fo < (int)sizeof fl) fq_put(fl, fo);

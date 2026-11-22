@@ -54,9 +54,15 @@ Held two seconds in a row, as the differences above.
 What is drawn (records from 2026-11-20 on: "b0", "bn"; PLAN.md "The hand play's shared causes", cause E), per enemy
 shown in both games:
   drawn-pose  of the three bones the record has (5, 20 and 40, each from bone 0 in its own game), one more than
-              DRAWN_BONE_M apart between the games; or bone 0's place from its model's ("b0", the body's offset,
-              in its model's space: a Molduga's sand offset moves it) more than DRAWN_ROOT_M apart. Not in a second either game had the
-              enemy in a ragdoll (its pose is sent, and judged as "pos" and "ragdoll"). Held two seconds in a row.
+              DRAWN_BONE_M apart between the games; or bone 0 drawn more than DRAWN_ROOT_M from where the other
+              game draws it. The record's "b0" is bone 0's final translation, which reads as its world place less a
+              10 m step (an enemy at y 431.15 reads 1.15, every listed actor of two survey records within 0.5 m), so
+              the two are compared on those steps, and a gap over 5 m reads as its remainder. (Not against each
+              game's own actor: a Talus's thrown arm was drawn at the same place in both games while its actors' places
+              stood 2 to 3 m apart in flight.) Not in a second either game had the enemy in a ragdoll (its pose is sent, and judged as
+              "pos" and "ragdoll"), nor in one either game's world stood (a menu or a load: its copies' bones stand
+              with it), nor while either game does not draw it (asleep, or hidden: not posed). Held two seconds in a
+              row.
 
 Every frame, for actors within 40 m of a Link, the copy against its owner (the game that runs it; "r" in the record):
   lag         the delay that best lines the copy's path up with the owner's (only while the owner moves 2 s or more;
@@ -1313,6 +1319,99 @@ def boards_judged(args, fail):
 KEY_LINE = re.compile(r"coop: en: key: (\S+) ([0-9a-f]{16}) \(copy\) (\S+): (\d+) frames, (\d+) its own value not its owner's \((\d+) after this game's write, its owner's unchanged\); its own (\S+), its owner's (\S+); (written|not written \(test\))")
 
 
+BB_PLACE_M = 0.5   # the wake's base place and the sand offset, copy against owner, metres
+BB_SHARE = 0.95    # the share of frames they must match in
+
+
+def bb_judged(SA, SB, FA, FB, fail):
+    """the values an owner states for its kind's unit (TOTK_COOP_EN_BB_UNIT: the Molduga's sand offset and wake), copy
+    against owner, every frame the copy's game runs it as a copy and the other game as its own: the frame line's "x"
+    (runtime coop_check.c coop_check_frame; coop_enemy_copy.c coop_enemy_bb_peek): the current, target and speed of its
+    sand offset, its speed flag, its wake's type and valid flag, and the wake's base place from the root. A copy shows
+    its owner's moment of about one lag before, and the base place moves some metres a second against the root in a
+    swim, so each copy frame is judged against its owner's frames at the instant it shows (the extras' fourth field,
+    with TOTK_COOP_EN_TEST_POSE=1), else against the owner's frame its root fits best over that second (2 to 12 frames
+    back, as the drawn pose's local_lag), not the owner's frame at the same time. The fitted lag, in whole frames, read
+    the base place within 0.5 m in 90 % of a copy's frames where the instant read 99 % (build/mold-res, 2026-11-22)"""
+    role = []
+    for S in (SA, SB):
+        m = {}
+        for r in S:
+            for e in r.get('a', []):
+                if 'id' in e:
+                    m[(e['id'], int(r['t']))] = (e.get('r'), e.get('n', '?'))
+        role.append(m)
+    rows = []   # per game: id -> [(t, root, values)]
+    for F in (FA, FB):
+        m = defaultdict(list)
+        for r in F:
+            xs = {x[0]: x for x in r.get('x', []) if len(x) > 1 and len(x[1]) >= 9}
+            if not xs:
+                continue
+            for a in r['a']:
+                if a[0] in xs:
+                    x = xs[a[0]]
+                    m[a[0]].append((r['t'], a[1:4], x[1], x[3] if len(x) > 3 and isinstance(x[3], (int, float)) else -1))
+        rows.append(m)
+    pairs = defaultdict(list)
+    for cg in (0, 1):
+        og = 1 - cg
+        for i, cop in rows[cg].items():
+            own = [x for x in rows[og].get(i, []) if (role[og].get((i, int(x[0]))) or ('',))[0] == 'o']
+            cop = [x for x in cop if (role[cg].get((i, int(x[0]))) or ('',))[0] == 'c']
+            if not own or not cop:
+                continue
+            n = (role[cg].get((i, int(cop[0][0]))) or ('', '?'))[1]
+            ts = [x[0] for x in own]
+            def near(t):
+                k = bisect.bisect_left(ts, t)
+                q = min((x for x in (k - 1, k) if 0 <= x < len(own)), key=lambda x: abs(ts[x] - t), default=None)
+                return own[q] if q is not None and abs(ts[q] - t) <= 0.02 else None
+            lag_at = {}
+            for t, root, v, T in cop:
+                if T > 0:   # (the owner's instant the copy shows, TOTK_COOP_EN_TEST_POSE=1: its two frames around it, blended)
+                    k = bisect.bisect_left(ts, T)
+                    if 0 < k < len(own) and ts[k] - ts[k - 1] <= 0.05:
+                        w = (T - ts[k - 1]) / (ts[k] - ts[k - 1])
+                        a0, a1 = own[k - 1][2], own[k][2]
+                        ov = [a0[j] + (a1[j] - a0[j]) * w for j in range(9)]
+                        ov[4], ov[5] = (a0[4], a0[5]) if w < 0.5 else (a1[4], a1[5])
+                        pairs[(i, n, 'AB'[cg])].append((v, ov, 1))
+                    continue
+                sec = int(t)
+                if sec not in lag_at:
+                    fs = [x for x in cop if sec - 0.5 <= x[0] < sec + 1.5]
+                    fits = []
+                    for step in range(2, 13):
+                        lg = step / 60.0
+                        d = [math.dist(x[1], o[1]) for x in fs for o in (near(x[0] - lg),) if o is not None]
+                        if len(d) >= max(1, len(fs) // 2):
+                            fits.append((sum(d) / len(d), lg))
+                    lag_at[sec] = min(fits)[1] if fits else None
+                lg = lag_at[sec]
+                o = near(t - lg) if lg is not None else None
+                if o is not None:
+                    pairs[(i, n, 'AB'[cg])].append((v, o[2], 0))
+    if not pairs:
+        return
+    print('The owner-stated unit values on copies (TOTK_COOP_EN_BB_UNIT), every frame, copy against its owner at the copy\'s lag:')
+    for (i, n, g), ps in sorted(pairs.items()):
+        k = len(ps)
+        off = sum(1 for v, o, _ in ps if abs(v[0] - o[0]) <= BB_PLACE_M) / k
+        typ = sum(1 for v, o, _ in ps if v[4] == o[4]) / k
+        val = sum(1 for v, o, _ in ps if v[5] == o[5]) / k
+        bd = sorted(math.dist(v[6:9], o[6:9]) for v, o, _ in ps)
+        base = sum(1 for x in bd if x <= BB_PLACE_M) / k
+        print(f'  {n} {i} (a copy in {g}): {k} frames; sand offset within {BB_PLACE_M} m {off:.0%}, the wake\'s type {typ:.0%}, '
+              f'its valid flag {val:.0%}, its base place within {BB_PLACE_M} m {base:.0%} (p50 {bd[k // 2]:.2f}, p95 {bd[int(0.95 * (k - 1))]:.2f} m)')
+        for how, name in ((1, 'at the instant the copy shows'), (0, 'by the fitted lag (no pose put on it in the last 2 frames, or no instant in the record)')):
+            sub = [math.dist(v[6:9], o[6:9]) for v, o, h in ps if h == how]
+            if sub and len(sub) < k:
+                print(f'    {len(sub)} frames {name}: the base place within {BB_PLACE_M} m {sum(1 for x in sub if x <= BB_PLACE_M) / len(sub):.0%}')
+        if k >= 1800 and min(off, typ, val, base) < BB_SHARE:
+            fail.append(f'{n} {i} (a copy in {g}): its stated unit values off its owner\'s (sand offset {off:.0%}, wake type {typ:.0%}, valid {val:.0%}, base {base:.0%}, under {BB_SHARE:.0%})')
+
+
 def keys_judged(args):
     """A stated key's test (coop_enemy_copy.c kc_note: the bound keys and the animation floats): per game and key, the
     copy's own value before the write against its owner's stated one, summed over the run's once-a-second lines. With
@@ -1866,7 +1965,14 @@ DRAWN_BONE_M = 1.5   # m: a bone's place from bone 0, owner against copy: the se
 DRAWN_ROOT_M = 1.0   # m: bone 0 from the model's place
 
 
-def parts_check(SA, SB, names, report):
+def wrap10(x):
+    """a difference of two places read on 10 m steps (the record's "b0"), to -5..5 m"""
+    return x - 10.0 * round(x / 10.0)
+
+
+
+
+def parts_check(SA, SB, names, report, stood=((), ())):
     """parts-count, parts-double and part-stuck (the docstring above), per paired second"""
     first_at = [{}, {}]   # (game) part id -> where that game first showed it
     by_sec = [{int(round(x['t'])): x for x in S} for S in (SA, SB)]
@@ -1888,8 +1994,11 @@ def parts_check(SA, SB, names, report):
                 if not near:
                     continue
                 pi = min(near)[1]
-                if acts[0][i].get('ds') or acts[1][i].get('ds'):
-                    continue   # (a part dying, a thrown Talus arm: its death is the game's that threw it)
+                if any(acts[g][i].get('ds') and acts[g][i].get('st') != 6 for g in (0, 1)):
+                    continue   # (a part in its death, a thrown Talus arm landed: its death is the game's that threw it)
+                # (asleep after it, the arm between two throws, it is judged: the game that runs its Talus wakes it for
+                # the next throw. Left out with the rest before, the survey's talus-throw run read no part-owner while
+                # its left arms stayed B's and its right arms A's through five changes of the Talus's owner)
                 po = [g for g in (0, 1) if acts[g][i].get('r') == 'o']
                 eo = [g for g in (0, 1) if acts[g][pi].get('r') == 'o']
                 if len(po) == 1 and len(eo) == 1 and po != eo:
@@ -1917,17 +2026,27 @@ def parts_check(SA, SB, names, report):
                             report('parts-double', pi, sec, f"game {'AB'[g]} has {len(ids)} {n} about it ({', '.join(sorted(ids))})")
                 if counts[0] != counts[1]:
                     report('parts-count', pi, sec, f'its parts number {counts[0]} in A and {counts[1]} in B')
-        # what is drawn: bones and the body's offset from its model (records with "bn")
+        # what is drawn: bones and the body's offset from its actor (records with "bn"), not in a second either game's
+        # world stood: a game in a menu draws its copies as they stood. In the survey's horriblin-hang run each game that
+        # had just given its Horriblins away at its own stand ("offered (this game's world stands)") drew them where they
+        # had hung for 2 s while their actors followed the new owner 1.9 m, which read as 8.1 m on the raw 10 m steps
+        if any(x <= snaps[g]['t'] + 0.5 and snaps[g]['t'] - 0.5 <= y for g in (0, 1) for x, y in stood[g]):
+            continue
         for i, a in acts[0].items():
             b = acts[1].get(i)
             if not b or 'bn' not in a or 'bn' not in b or a.get('rag') or b.get('rag'):
                 continue
+            # (nor a model either game does not draw: asleep (state 6) or hidden (its drawn bit clear, its not-drawn mask
+            # set). It is not posed, and its bones stand where it was last drawn: a Talus's arm, asleep between two
+            # throws, read bone 0 9 m from its actor in the parts-hang builder's talus-throw run)
+            if any(x.get('st') == 6 or not x.get('vis', 1) or x.get('hide') for x in (a, b)):
+                continue
             worst = max((dist(x, y) for x, y in zip(a['bn'], b['bn'])), default=0)
-            d0 = dist(a.get('b0', [0, 0, 0]), b.get('b0', [0, 0, 0]))
+            d0 = math.sqrt(sum(wrap10(a['b0'][k] - b['b0'][k]) ** 2 for k in range(3))) if 'b0' in a and 'b0' in b else 0.0
             if worst > DRAWN_BONE_M or d0 > DRAWN_ROOT_M:
                 names[i] = a['n']
-                report('drawn-pose', i, sec, f"bones from bone 0 up to {worst:.2f} m apart, bone 0 from its model {d0:.2f} m apart "
-                       f"(A {', '.join(f'{v:.2f}' for v in a.get('b0', []))}, B {', '.join(f'{v:.2f}' for v in b.get('b0', []))})")
+                report('drawn-pose', i, sec, f"bones from bone 0 up to {worst:.2f} m apart, bone 0 drawn {d0:.2f} m apart "
+                       f"(A {', '.join(f'{v:.2f}' for v in a.get('b0', []))}, B {', '.join(f'{v:.2f}' for v in b.get('b0', []))}, on 10 m steps)")
         for pre, part in PARTS:
             parents = [i for i in acts[0] if i in acts[1] and pre.match(acts[0][i]['n'])]
             # what an enemy's model shows of its parts, of the materials found in both games
@@ -1996,7 +2115,7 @@ def main():
 
     # (an enemy's parts: held two seconds in a row, as the compare's differences)
     part_seen = defaultdict(list)
-    parts_check(SA, SB, names, lambda kind, i, sec, text: part_seen[(kind, i)].append((sec, text)))
+    parts_check(SA, SB, names, lambda kind, i, sec, text: part_seen[(kind, i)].append((sec, text)), [stood_of(d) for d in args])
     for k, occ in part_seen.items():
         runs = [o for j, o in enumerate(occ) if (j > 0 and occ[j - 1][0] == o[0] - 1) or (j + 1 < len(occ) and occ[j + 1][0] == o[0] + 1)]
         if runs:
@@ -2154,6 +2273,7 @@ def main():
     riders_judged(args, names, fail)
     boards_judged(args, fail)
     keys_judged(args)
+    bb_judged(SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')

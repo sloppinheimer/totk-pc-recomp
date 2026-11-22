@@ -73,7 +73,9 @@
 # placement where none are or where that is higher (the Gibdo and Like Like places, set after the first run)
 # [guess: no ground height is read; a put that sinks or falls shows in the run's "FELL" line and its pictures]. The
 # camp save's hour is morning (its audit's tod about 25400 s, 7:03), so the night-only forms are left to their AllDay
-# placements. Desert places (Sandworm, Zombie) are hot by day: a Link without heat gear loses hearts there, and a
+# placements, but for the night Stalnox (Giant_Bone_Night), whose host asks for 23:00 (TOTK_COOP_TEST_TIME). Since the
+# coverage pass (2026-11-22) the Depths (MinusField) have places too: a put reaches them as any put does
+# (survey_places.ps1 says why), and the types no put reaches are made by a test spawn (its spawn cases). Desert places (Sandworm, Zombie) are hot by day: a Link without heat gear loses hearts there, and a
 # death shows in the run's "Link died" line. The Yiga place is in the Gerudo Highlands at 434 m, its temperature not
 # read. The selection scripts and their output are in the shared notes of the
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
@@ -304,6 +306,7 @@ foreach ($x in $todo) {
         $pfx6 = @($(if ($x.counted) { $x.counted } else { $line6 }) -split ',' | Where-Object { $_ }) -join '|'
         $reach = if ($x.reach) { $x.reach } else { '1.8' }
         $up = if ($x.up) { ",$($x.up)" } else { '' }   # (a special case's Link put on the enemy's back)
+        if ($x.radius) { $up = ",$(if ($x.up) { $x.up } else { 0 }),$($x.radius)" }   # (the strike's search that far, not 25 m: a thrown Link)
         # (a case with "nostrike" keeps its Links where -PutA and -PutB put them: the strike's put follows the line to the
         # enemy, which took both Links off the Lynel's plateau once it had walked to the edge, build\survey-force5)
         $strA = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6$up" }
