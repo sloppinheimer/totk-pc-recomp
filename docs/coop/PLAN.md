@@ -6567,6 +6567,76 @@ plays over the internet.
       key. The fix belongs in the packets (not built here; the packets are the pose builder's):
       - send each key twice, a frame apart, which would make a lost key 1 in 10,000;
       - or base the deltas on the key the copy has acknowledged.
+    - **The fix: deltas told against a key the copy holds** (2026-11-22, the pose builder; the lead's order after the
+      pick's range).
+      - **Why not keys twice.** Key poses are about 38 % of the pose stream's bytes: at the Lynel, 62 keys of about
+        850 bytes against 312 deltas of about 280 in 5 s (from the wire line's counts and its 76 bones; an estimate).
+        Twice would add that much on every link. At the camp the budget (180 KB/s) already binds, so it would stream
+        fewer enemies.
+      - **The losses are more than plain loss, too.** At the Lynel A refused 62 poses, about 12 keys of the 225 it
+        took, 5 %, where two parts at 1 % predict 2 %. The latest-only slots keep the newest by arrival
+        (coop_ctr.c `take_unreliable`), and the link's +-20 ms is wider than the 33 ms between two poses, so a later
+        part can be overwritten by an earlier. A repeat helps only the plain loss; a delta told against a key the copy
+        is known to hold is refused for none of them.
+      - **The change.**
+        - Each copy tells its owner, latest-only (ENM_KACK, 98), the newest pose key and state key it holds for each
+          of that owner's enemies, about 30 times a second.
+        - The owner keeps its last 4 keys of each stream. It tells each delta against the newest of them that every
+          player whose answer for that enemy is under 0.5 s old holds. With no such answer (a new copy, an older
+          build), or answers none of which names a key it still keeps, against its newest key, as before. The answers
+          never force a key: over a link slower than the kept keys' span, each forced key would be a new newest no
+          answer named yet, and every pose would go as a key.
+        - The copy keeps its last 4 keys of each stream (2 before), as the key a delta names may be a round trip old.
+        - No wire change in the pose or the state: each already names the key it is told against.
+        - A copy decoding against its last good key was not taken: an unsent bone or word means "as in the named
+          key", so another key gives wrong values.
+        - Over a fast link the answer comes in a frame or two, so about one delta in five after each key is told
+          against the key before, 6 to 7 poses old. Over 100 ms most are told against a key 7 to 13 poses old, so
+          they grow.
+        - Not covered: a stream's first round trip (no answer yet), and round trips beyond about 0.5 s, where the
+          4 kept keys (0.8 s of poses, 0.3 to 0.4 s of states) and the answers' 0.5 s run out.
+        - `TOTK_COOP_EN_TEST_FLIP=keyack,<s>` flips the owner's choice (on: the held key; off: its newest).
+      - **Pass condition**, the stream's settings and `TOTK_COOP_EN_TEST_POSE=1`. Not judged under 58 fps; the camp
+        only with the other slot free.
+        - First, the Lynel over `-Net 0,0,0` with the flip every 7 s and `TOTK_COOP_EN_TEST_KEYDROP=5` (every fifth
+          key pose not sent): in the on windows 0 poses refused for want of their key, in the off windows about 5
+          for each key left out; pose KB/s on within +10 % of off (the fast link's cost).
+          - **Result** (build/kack-drop, 2026-11-22 14:51, 59.8 to 59.9 fps): **passed.**
+            - Poses refused for want of their key: on windows 0 of 826 in A and 1 of 1,218 in B, against off windows
+              144 of 691 and 172 of 853 (93 and 57 keys left out).
+            - Pose KB/s on against off: A 9.4 against 8.6 (+9 %), B 7.1 against 7.8.
+            - Drawn pose, streamed frames: on p95 0.035 and 0.034 m (2 and 8 over 0.15 m), off 0.456 and 0.469 m.
+            - States refused: on 0 and 3, off 1 and 3. B's 3 with it on were not read.
+            - The run's FAILs (drawn pose p95 0.18 and 0.33 m overall, and after the changes of owner) are the off
+              windows' refusals; the on windows have none.
+        - Then over `-Net 100,20,1`:
+        - The Lynel and the Bokoblin camp, the flip every 7 s: in the on windows, poses and states refused for want of
+          their key at most 0.1 % of those taken in both games (a state's "taken" counts the deltas decoded; keys
+          come through their own slots), while the off windows show the old rate. Pose KB/s
+          on within +20 % of off, and frame time within 1 ms. At the camp, unstreamed copy frames on at most 1 point
+          above off.
+        - The Lynel with it on throughout: stutter at most 1.2x (0.83 to 1.11x over 0,0,0); the eased frames' step
+          p99 at most 0.6 m (0.53 over 0,0,0); the longest gap between two states taken at most 60 ms.
+      - **Result over `-Net 100,20,1`** (2026-11-22, the Lynel; the camp not run yet, for want of a free PC): **the
+        poses and the stutter pass; the states at a change of owner, A's pose bytes and A's longest state gap do not.**
+        - The flip run (build/kack-lynel, 59.6 / 59.7 fps, survey-builder's pair in the other slot):
+          - poses refused: on 0 of 844 and 0 of 334, off 14 of 851 (1.65 %) and 5 of 330. **Pass.**
+          - states refused: on 5 of 629 (0.79 %) in A and 0 of 612 in B, off 10 of 551 (1.81 %) and 0 of 742.
+            **Fails in A.** They come 0.1 to 0.7 s after a change of owner, in the epoch's first round trip, before any
+            answer names a key of the new epoch (the case listed as not covered).
+          - pose KB/s on against off: A 3.8 against 3.0 (+27 %), B 7.7 against 6.8 (+13 %). **A fails the +20 %**,
+            on a stream of a few KB/s: the deltas told against keys 7 to 13 poses old are larger, as expected.
+          - frame time 16.73 against 16.76 ms in A, 16.70 against 16.75 in B. **Pass.**
+          - drawn pose, streamed frames: on p95 0.024 and 0.032 m, off 0.044 and 0.176 m.
+        - With it on throughout (build/kack-lynel-on, 58.6 / 58.3 fps, net-builder's pair in the other slot):
+          - stutter 0.90 and 0.80x, against 1.71 and 1.95x before (net-builder's build/net-m1). **Pass.**
+          - eased frames 9 in A and none in B, against 45 and 117 before: too few for a step p99. **Pass.**
+          - the Lynel's longest gap between two states taken: 66 ms in A and 57 in B, against 149 and 150 before
+            (36 to 43 over 0,0,0). **A is 6 ms over the 60 ms.**
+          - poses refused 2 and 2, states 2 and 8 (62, 12 and 22, 26 before).
+        - **What would close the states at a change of owner** (not built): keep the epoch's every-state keys until
+          an answer names one of them, at most 0.6 s. That needs the state's kept keys spaced over a round trip on
+          both sides, as four keys in a row span only 4 frames there.
 
 ### The survey's forced moves: a Talus's thrown arm and a hanging Horriblin (2026-11-22, the parts-hang builder)
 
