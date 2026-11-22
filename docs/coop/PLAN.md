@@ -5421,6 +5421,24 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       with 0 frames after one with some), its gloom rises in the seconds it is held, and no run of seated frames lasts
       over 15 s (900 frames); no FATAL; no hand made by name. NOT JUDGED when no hand comes within 2 m of a Link in a
       game or a game ran under 58 fps.
+  - **R74 round 5 (read):** the form is a name the BSA keeps by pointer, main+0x88d524(BSA+0x1a88, &key, reset), the
+    change clearing BSA+0x24 bit 0x4000, the reset calling main+0x88d794 and setting it; the body swap main+0x1bb9974
+    (kernel, BodyType) touches only the controller's body and kernel+0x134. The owner's graphs swap them where the state
+    changes: the spring-out (state 5) BodyType 0 and a reset form, back to the swarm (state 6) BodyType 1 and "Swarm"
+    [read]; state 5's own enter does not swap. A hand's AI does nothing at its death (kept, likely re-woken [guess]);
+    what marks a dead hand in its kernel's slot and what re-makes one are not found. The death's drops and its world
+    request (the sky) are the owner's AI's; the placement's dead flag and the defeat counter are native.
+  - **Stage 2, the body and form with the state** (coop_enemy_copy.c swarm_body; no new state: the lead's word of
+    2026-11-22, Gloom state goes in its own message, asked for hand deaths). The copy, as it follows its owner into
+    state 5 or 6, swaps its body and form as the owner's graphs do at those states. TOTK_COOP_EN_TEST_SKIP=g leaves them.
+    The test TOTK_COOP_TEST_GLOOM_KILL=<s> (the survey special "gloom-spring") gives each of the owner's hands life 0 at
+    that second, so the owner springs out.
+    - **Pass condition for its run** (written before it; the special gloom-spring, one pair, each game at 58 fps or
+      more): the owner's swarm reaches state 5 with body 0, and within 2 s the copy's game logs its body swapped 1 to 0
+      with that state, its record's body 0 and form no longer "Swarm" while its owner's is the same; no FATAL. NOT
+      JUDGED when the owner never reaches state 5 (the life write did not kill its hands, which says the guess was
+      wrong) or a game ran under 58 fps. Known gap, not judged: the copy's game's own hands are not killed (hand deaths
+      are stage 3), so the copy's Phantom Ganon stands with its hands still out.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for

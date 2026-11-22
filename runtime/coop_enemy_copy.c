@@ -388,20 +388,76 @@ int coop_enemy_chg_bits(uint64_t actor) { uint64_t ch; return chg_bits(actor, &c
 // woken anything there [seen]. Its hands are its own actors with their own AI
 // (each game's hands grab and let go its own Link). Only for a swarm the enemy sync takes, which today only the test
 // setting TOTK_COOP_EN_KINDS=MiasmaSwarm does (the survey's Gloom place).
+// Test (TOTK_COOP_TEST_GLOOM_KILL=<s>; survey_places.ps1's special "gloom-spring"): that long after the game that runs a
+// swarm first states it, each of its hands has its life set to 0, so its swarm springs out (all hands gone) and the copy's
+// follow of state 5 is seen. The life: the hand's life component [comps+0x2f8], its value at [L+0x1830]+8 [guess: R74
+// round 5 names it as the Player's; that a hand dies of it natively is not read].
+static void swarm_kill_test(uint64_t actor) {
+    static int at = -2;
+    static uint64_t first_ns;
+    static int done;
+    if (at == -2) { const char *v = cfg_get("TOTK_COOP_TEST_GLOOM_KILL"); at = v ? atoi(v) : -1; }
+    if (at < 0 || done) return;
+    uint64_t now = plat_now_ns();
+    if (!first_ns) first_ns = now;
+    if (now - first_ns < (uint64_t)at * 1000000000ull) return;
+    int coop_swarm_hands(uint64_t comps, uint64_t *out, int max);   // coop_check.c
+    uint64_t hands[16];
+    int n = coop_swarm_hands(en_comps(actor), hands, 16), k = 0;
+    for (int i = 0; i < n; i++) {
+        uint64_t L = coop_rd_ptr(en_comps(hands[i]) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
+        uint32_t life = 0;
+        if (v && coop_rd(v + 8, &life, 4)) ST32(v + 8, 0), k++;
+    }
+    done = 1;
+    rt_log("coop: swarm: test: the swarm %llx's %d hands given life 0 (%d of %d had a life value)", (unsigned long long)actor, n, k, n);
+}
 static int8_t swarm_state_of(uint64_t actor, const char *name) {   // (the owner: its kernel's state + 1; 0 not a swarm)
     if (strncmp(name, "MiasmaSwarm", 11)) return 0;
+    swarm_kill_test(actor);
     uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
     int32_t st = -1;
     return k && coop_rd(k + 0x250, &st, 4) && st >= 0 && st < 12 ? (int8_t)(st + 1) : 0;
+}
+// The body and form with the state (stage 2; research R74 round 5, read): the owner's AI swaps its body where it changes
+// state, and a copy runs no AI, so the copy takes them from the state it follows. At the spring-out (state 5) the owner
+// sets BodyType 0, "Ganondorf", and resets its BSA form; back to the swarm (state 6) BodyType 1, "Swarm", and the form
+// "Swarm" [read: the graphs; that only these two states carry the swaps is not read]. The body: main+0x1bb9974(kernel,
+// BodyType), the controller's matter body, kernel+0x134, a no-op when it matches. The form: main+0x88d524(BSA+0x1a88,
+// &key, reset), which keeps the key's pointer (so a static one), then for a change clears BSA+0x24 bit 0x4000, for a
+// reset calls main+0x88d794(BSA) and sets it (ChangeForm main+0xd1417c, ResetForm main+0x2502b40) [read]. The model's
+// visibility, ForceNoHit and perception, other nodes of that step, are not made here.
+static const char *const sw_key_swarm = "Swarm", *const sw_key_default = "cReservedDefaultFormChangeKey";
+static void swarm_body(Cpu *c, uint64_t actor, EnCell *m, uint64_t k, int st) {
+    int32_t body = -1;
+    int want_body = st == 5 ? 0 : st == 6 ? 1 : -1;
+    if (want_body < 0 || !coop_rd(k + 0x134, &body, 4) || body == want_body) return;
+    uint64_t bsa = en_bsa(actor);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x1bb9974, k, (uint64_t)want_body, 0, 0);
+    if (bsa) {
+        if (want_body == 1) {
+            coop_guest_call(c, MOD_MAIN_BASE + 0x88d524, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_swarm, 0, 0);
+            ST32(bsa + 0x24, LD32(bsa + 0x24) & ~0x4000u);
+        } else {
+            coop_guest_call(c, MOD_MAIN_BASE + 0x88d524, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_default, 1, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + 0x88d794, bsa, 0, 0, 0);
+            ST32(bsa + 0x24, LD32(bsa + 0x24) | 0x4000u);
+        }
+    }
+    int32_t now = -1;
+    coop_rd(k + 0x134, &now, 4);
+    if (m->kst_said < 20) m->kst_said++, rt_log("coop: swarm: the copy %llx's body from %d to %d (now %d) with its owner's state %d, its form %s", (unsigned long long)actor, body, want_body, now, st, want_body ? "Swarm" : "reset");
 }
 static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
     if (!m->show_kst) return;
     int want = m->show_kst - 1;
     uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
     int32_t st = -1;
-    if (!k || !coop_rd(k + 0x250, &st, 4) || st < 0 || st >= 12 || st == want || st == 7 || st == 8 || want == 7 || want == 8) return;
+    if (!k || !coop_rd(k + 0x250, &st, 4) || st < 0 || st >= 12 || st == 7 || st == 8 || want == 7 || want == 8) return;
     uint64_t x[31], sp = c->sp, pc = c->pc, lr = c->x[30];
     memcpy(x, c->x, sizeof x);
+    if (!en_test_skip('g')) swarm_body(c, actor, m, k, want);   // (TOTK_COOP_EN_TEST_SKIP=g: the body and form left alone)
+    if (st == want) { memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc, c->x[30] = lr; return; }
     coop_guest_call(c, MOD_MAIN_BASE + 0x1bba104, k + 0x250, (uint64_t)want, 0, 0);
     memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc, c->x[30] = lr;
     int32_t now = -1;

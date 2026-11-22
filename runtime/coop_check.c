@@ -608,6 +608,7 @@ static int32_t sw_gloom(uint64_t me) {
     uint32_t g = 0;
     return v && coop_rd(v + 8, &g, 4) ? (int32_t)g : -1;
 }
+int coop_swarm_hands(uint64_t comps, uint64_t *out, int max) { return sw_holder_hands(comps, out, max); }   // (coop_enemy_copy.c's kill test)
 typedef struct { uint64_t a[8]; int n; } SwList;
 static void sw_fn(uint64_t a, void *arg) {
     SwList *l = arg;
