@@ -1323,8 +1323,10 @@ def bb_judged(SA, SB, FA, FB, fail):
     (runtime coop_check.c coop_check_frame; coop_enemy_copy.c coop_enemy_bb_peek): the current, target and speed of its
     sand offset, its speed flag, its wake's type and valid flag, and the wake's base place from the root. A copy shows
     its owner's moment of about one lag before, and the base place moves some metres a second against the root in a
-    swim, so each copy frame is judged against the owner's frame its root fits best over that second (2 to 12 frames
-    back, as the drawn pose's local_lag), not the owner's frame at the same time"""
+    swim, so each copy frame is judged against its owner's frames at the instant it shows (the extras' fourth field,
+    with TOTK_COOP_EN_TEST_POSE=1), else against the owner's frame its root fits best over that second (2 to 12 frames
+    back, as the drawn pose's local_lag), not the owner's frame at the same time. The fitted lag, in whole frames, read
+    the base place within 0.5 m in 90 % of a copy's frames where the instant read 99 % (build/mold-res, 2026-11-22)"""
     role = []
     for S in (SA, SB):
         m = {}
@@ -1337,12 +1339,13 @@ def bb_judged(SA, SB, FA, FB, fail):
     for F in (FA, FB):
         m = defaultdict(list)
         for r in F:
-            xs = {x[0]: x[1] for x in r.get('x', []) if len(x) > 1 and len(x[1]) >= 9}
+            xs = {x[0]: x for x in r.get('x', []) if len(x) > 1 and len(x[1]) >= 9}
             if not xs:
                 continue
             for a in r['a']:
                 if a[0] in xs:
-                    m[a[0]].append((r['t'], a[1:4], xs[a[0]]))
+                    x = xs[a[0]]
+                    m[a[0]].append((r['t'], a[1:4], x[1], x[3] if len(x) > 3 and isinstance(x[3], (int, float)) else -1))
         rows.append(m)
     pairs = defaultdict(list)
     for cg in (0, 1):
@@ -1359,7 +1362,16 @@ def bb_judged(SA, SB, FA, FB, fail):
                 q = min((x for x in (k - 1, k) if 0 <= x < len(own)), key=lambda x: abs(ts[x] - t), default=None)
                 return own[q] if q is not None and abs(ts[q] - t) <= 0.02 else None
             lag_at = {}
-            for t, root, v in cop:
+            for t, root, v, T in cop:
+                if T > 0:   # (the owner's instant the copy shows, TOTK_COOP_EN_TEST_POSE=1: its two frames around it, blended)
+                    k = bisect.bisect_left(ts, T)
+                    if 0 < k < len(own) and ts[k] - ts[k - 1] <= 0.05:
+                        w = (T - ts[k - 1]) / (ts[k] - ts[k - 1])
+                        a0, a1 = own[k - 1][2], own[k][2]
+                        ov = [a0[j] + (a1[j] - a0[j]) * w for j in range(9)]
+                        ov[4], ov[5] = (a0[4], a0[5]) if w < 0.5 else (a1[4], a1[5])
+                        pairs[(i, n, 'AB'[cg])].append((v, ov, 1))
+                    continue
                 sec = int(t)
                 if sec not in lag_at:
                     fs = [x for x in cop if sec - 0.5 <= x[0] < sec + 1.5]
@@ -1373,19 +1385,23 @@ def bb_judged(SA, SB, FA, FB, fail):
                 lg = lag_at[sec]
                 o = near(t - lg) if lg is not None else None
                 if o is not None:
-                    pairs[(i, n, 'AB'[cg])].append((v, o[2]))
+                    pairs[(i, n, 'AB'[cg])].append((v, o[2], 0))
     if not pairs:
         return
     print('The owner-stated unit values on copies (TOTK_COOP_EN_BB_UNIT), every frame, copy against its owner at the copy\'s lag:')
     for (i, n, g), ps in sorted(pairs.items()):
         k = len(ps)
-        off = sum(1 for v, o in ps if abs(v[0] - o[0]) <= BB_PLACE_M) / k
-        typ = sum(1 for v, o in ps if v[4] == o[4]) / k
-        val = sum(1 for v, o in ps if v[5] == o[5]) / k
-        bd = sorted(math.dist(v[6:9], o[6:9]) for v, o in ps)
+        off = sum(1 for v, o, _ in ps if abs(v[0] - o[0]) <= BB_PLACE_M) / k
+        typ = sum(1 for v, o, _ in ps if v[4] == o[4]) / k
+        val = sum(1 for v, o, _ in ps if v[5] == o[5]) / k
+        bd = sorted(math.dist(v[6:9], o[6:9]) for v, o, _ in ps)
         base = sum(1 for x in bd if x <= BB_PLACE_M) / k
         print(f'  {n} {i} (a copy in {g}): {k} frames; sand offset within {BB_PLACE_M} m {off:.0%}, the wake\'s type {typ:.0%}, '
               f'its valid flag {val:.0%}, its base place within {BB_PLACE_M} m {base:.0%} (p50 {bd[k // 2]:.2f}, p95 {bd[int(0.95 * (k - 1))]:.2f} m)')
+        for how, name in ((1, 'at the instant the copy shows'), (0, 'by the fitted lag (no pose put on it in the last 2 frames, or no instant in the record)')):
+            sub = [math.dist(v[6:9], o[6:9]) for v, o, h in ps if h == how]
+            if sub and len(sub) < k:
+                print(f'    {len(sub)} frames {name}: the base place within {BB_PLACE_M} m {sum(1 for x in sub if x <= BB_PLACE_M) / len(sub):.0%}')
         if k >= 1800 and min(off, typ, val, base) < BB_SHARE:
             fail.append(f'{n} {i} (a copy in {g}): its stated unit values off its owner\'s (sand offset {off:.0%}, wake type {typ:.0%}, valid {val:.0%}, base {base:.0%}, under {BB_SHARE:.0%})')
 

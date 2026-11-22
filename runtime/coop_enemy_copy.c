@@ -2570,6 +2570,51 @@ int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn
     int n = bodies_cached(NULL, talus, b, 64);
     return n > FORT_DECK && body_type(b[FORT_DECK]) == 1 && deck_now(b[FORT_DECK], pe, re, pn, rn);
 }   // (either role: its boards' frame)
+// ---- The old owner's ease (cause D; PLAN.md "The take-over resumes the owner's step") ---------------------------------
+// A copy shows its owner of about 80 ms before (its lag). So when another game takes an enemy over, this game, which
+// ran it, goes from its own place to the stream's, its new owner's of 80 ms before: back by 80 ms of motion, and held
+// while the new owner's first states come. The Molduga taken over mid-leap stepped back 1.7 m at 21 m/s and held 3
+// frames (build/mold-act, 318.235; check.py's stutter 4.78x). The new owner's simulation stays the truth; here, in the
+// old owner's game alone and as drawn only, the copy keeps its last own place's offset from the stream's first place
+// and lets it go over HO_EASE_FRAMES, so it slows instead of stepping back. TOTK_COOP_EN_HO_EASE=1, off by default;
+// TOTK_COOP_EN_TEST_FLIP=hoease,<s>.
+#define HO_EASE_FRAMES 12
+int coop_enemy_hoease_on(void);   // coop_enemy_pose.c
+static void qmul(const float a[4], const float b[4], float o[4]) {   // x, y, z, w
+    o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+    o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+    o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+    o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+}
+static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4]) {
+    uint32_t f = coop_sess_frame_no();
+    if (m->ho_arm) {
+        m->ho_arm = 0, m->ho_on = 0;
+        float p0[3], r0[9], q0[4], qi[4] = {-quat[0], -quat[1], -quat[2], quat[3]};
+        if (coop_enemy_hoease_on() && coop_rd(actor + COOP_ACTOR_POS, p0, 12) && coop_rd(actor + COOP_ACTOR_ROT, r0, 36)) {
+            en_quat_of_rot(r0, q0);
+            for (int k = 0; k < 3; k++) m->ho_dp[k] = p0[k] - pos[k];
+            qmul(q0, qi, m->ho_dq);   // (its last own turn = ho_dq times the stream's first)
+            if (m->ho_dq[3] < 0) for (int k = 0; k < 4; k++) m->ho_dq[k] = -m->ho_dq[k];
+            float d = sqrtf(m->ho_dp[0] * m->ho_dp[0] + m->ho_dp[1] * m->ho_dp[1] + m->ho_dp[2] * m->ho_dp[2]);
+            if (d < 30.f) m->ho_on = 1, m->ho_frame = f;
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: ease: %llx taken over by another game: its last own place %.2f m from the stream's first, %s", (unsigned long long)actor, d, m->ho_on ? "eased" : "too far, not eased");
+        }
+    }
+    if (!m->ho_on) return;
+    uint32_t k = f - m->ho_frame;
+    if (k >= HO_EASE_FRAMES) { m->ho_on = 0; return; }
+    float w = 1.0f - (float)k / HO_EASE_FRAMES, dq[4], qo[4];
+    for (int j = 0; j < 3; j++) pos[j] += m->ho_dp[j] * w;
+    for (int j = 0; j < 3; j++) dq[j] = m->ho_dq[j] * w;
+    dq[3] = 1.0f - w + m->ho_dq[3] * w;   // (identity to the offset, normalised: a short turn)
+    float n = sqrtf(dq[0] * dq[0] + dq[1] * dq[1] + dq[2] * dq[2] + dq[3] * dq[3]);
+    if (n > 1e-6f) for (int j = 0; j < 4; j++) dq[j] /= n;
+    qmul(dq, quat, qo);
+    memcpy(quat, qo, 16);
+}
+
 static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]) {
     float r[9];
     en_rot_of_quat(quat, r);
@@ -3527,6 +3572,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
         if (!coop_mount_precalc_ride(c, actor, m)) {   // (a rider seated on a horse here is placed by its seat: coop_mount.c)
+            ho_ease(actor, m, pos, quat);
             put(c, actor, pos, quat);
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
