@@ -4484,11 +4484,28 @@ static int st_pack_on(void) {
     int f = coop_enemy_flip_stpack();
     return f >= 0 ? f : on;
 }
-// (the owner's key per entry, and the copy's two newest per entry, by en_tab index)
-static struct { uint8_t body[ST_BODY_MAX]; uint16_t blen, keyid; uint8_t used; uint32_t since, seq, epoch; uint64_t ns, epoch_ns; } st_tx[EN_N];
-static struct { uint8_t used; int peer; uint16_t keyid, blen; uint32_t epoch; uint8_t body[ST_BODY_MAX]; } st_rx[EN_N][2];
-static uint32_t st_rx_refused[EN_N];   // (the copy's: the last state refused, by its number: counted once a state, not once a read)
-static _Atomic uint64_t st_n_key, st_n_delta, st_n_old, st_bytes_new, st_bytes_old, st_n_kept, st_n_refused, st_n_bad;
+// (the owner's last ST_HELD keys per entry, k[knew] the newest, and the copy's ST_HELD newest per entry, newest first, by
+// en_tab index: a delta is told against the newest key its copies say they hold, which over a slow link is a round trip
+// old, coop_enemy_pose.c "Keys the copies hold")
+#define ST_HELD 4
+typedef struct { uint8_t body[ST_BODY_MAX]; uint16_t blen, keyid; uint8_t used; } StKey;
+static struct { StKey k[ST_HELD]; uint8_t knew, used; uint32_t since, seq, epoch; uint64_t ns, epoch_ns; } st_tx[EN_N];
+static struct { uint8_t used; int peer; uint16_t keyid, blen; uint32_t epoch; uint8_t body[ST_BODY_MAX]; } st_rx[EN_N][ST_HELD];
+static uint32_t st_rx_refused[EN_N], st_rx_took[EN_N];   // (the copy's: the last state refused, and taken, by its number: counted once a state, not once a read)
+static _Atomic uint64_t st_n_key, st_n_delta, st_n_old, st_bytes_new, st_bytes_old, st_n_kept, st_n_refused, st_n_bad, st_n_taken, st_n_older;
+int en_kack_ref(int ei, int kind, const uint16_t *ids, const uint8_t *ok, uint32_t epoch);   // (coop_enemy_pose.c)
+#define KACK_STATE_KIND 1   // (coop_enemy_pose.c KACK_STATE)
+// (the copy's state keys of an entry from player peer, of its newest key's epoch: their ids in ids, that epoch in *epoch;
+// how many, for its answer to the owner)
+int en_st_held(int ix, int peer, uint16_t *ids, uint32_t *epoch) {
+    if (ix < 0 || ix >= EN_N || !st_rx[ix][0].used || st_rx[ix][0].peer != peer) return 0;
+    int n = 0;
+    *epoch = st_rx[ix][0].epoch;
+    for (int j = 0; j < ST_HELD; j++)
+        if (st_rx[ix][j].used && st_rx[ix][j].peer == peer && st_rx[ix][j].epoch == *epoch) ids[n++] = st_rx[ix][j].keyid;
+    return n;
+}
+void en_st_counts(uint64_t *taken, uint64_t *refused) { *taken = atomic_load(&st_n_taken), *refused = atomic_load(&st_n_refused); }
 static _Atomic uint32_t st_key_hist[64];   // (keys' wire sizes, by 32 bytes: the headroom's p99)
 // (a body against ref, ref NULL for zeros: the mask, then the words that differ; the stream's length)
 static int st_stream(const uint8_t *body, int blen, const uint8_t *ref, uint8_t *out) {
@@ -4528,20 +4545,37 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
         coop_ctr_send(0, ENM_STATE, 0, ms, len);
         *bytes += (uint32_t)len, atomic_fetch_add(&st_n_old, 1), atomic_fetch_add(&st_bytes_new, (uint64_t)len);
         st_tx[ix].used = 0;   // (a key first when the wire comes back)
+        for (int j = 0; j < ST_HELD; j++) st_tx[ix].k[j].used = 0;
         return;
     }
     const uint8_t *body = (const uint8_t *)&ms->st;
     // (a new epoch: never told against a key of an earlier ownership; and every state of its first ST_KEY_FIRST_NS a key,
     // as the other game's copy entry may come a few frames after the change of owner: a new copy waited up to 0.25 s for
     // its first key, 2 to 8 states refused at each claim and take-over at the Horablin place, build/horab)
-    if (!st_tx[ix].used || st_tx[ix].epoch != ms->epoch) st_tx[ix].epoch_ns = now;
-    int key = !st_tx[ix].used || st_tx[ix].blen != blen || st_tx[ix].epoch != ms->epoch || st_tx[ix].since >= ST_KEY_EVERY || now - st_tx[ix].ns >= ST_KEY_NS
+    if (!st_tx[ix].used || st_tx[ix].epoch != ms->epoch) {   // (a new epoch's keys only: those kept of an earlier are let go)
+        st_tx[ix].epoch_ns = now;
+        for (int j = 0; j < ST_HELD; j++) st_tx[ix].k[j].used = 0;
+    }
+    StKey *ref = &st_tx[ix].k[st_tx[ix].knew % ST_HELD];
+    int key = !st_tx[ix].used || !ref->used || ref->blen != blen || st_tx[ix].epoch != ms->epoch || st_tx[ix].since >= ST_KEY_EVERY || now - st_tx[ix].ns >= ST_KEY_NS
               || now - st_tx[ix].epoch_ns < ST_KEY_FIRST_NS;
+    if (!key) {   // (told against the newest key its copies say they hold; none answering, the newest)
+        uint16_t ids[ST_HELD];
+        uint8_t ok[ST_HELD];
+        for (int j = 0; j < ST_HELD; j++) {
+            const StKey *q = &st_tx[ix].k[(st_tx[ix].knew + ST_HELD - j) % ST_HELD];
+            ids[j] = q->keyid, ok[j] = q->used && q->blen == blen;
+        }
+        int r = en_kack_ref(ix, KACK_STATE_KIND, ids, ok, ms->epoch);
+        if (r > 0) ref = &st_tx[ix].k[(st_tx[ix].knew + ST_HELD - r) % ST_HELD], atomic_fetch_add(&st_n_older, 1);
+    }
     static __thread uint8_t stream[ST_PARTS * (ST_PART - ST_HDR)];
-    int sl = st_stream(body, blen, key ? NULL : st_tx[ix].body, stream);
+    int sl = st_stream(body, blen, key ? NULL : ref->body, stream);
     if (key) {
-        memcpy(st_tx[ix].body, body, (size_t)blen), st_tx[ix].blen = (uint16_t)blen, st_tx[ix].used = 1, st_tx[ix].since = 0, st_tx[ix].ns = now, st_tx[ix].epoch = ms->epoch;
-        st_tx[ix].keyid = (uint16_t)(coop_sess_frame_no() ^ (uint32_t)(e->id.a >> 40));
+        st_tx[ix].knew = (uint8_t)((st_tx[ix].knew + 1) % ST_HELD), ref = &st_tx[ix].k[st_tx[ix].knew];
+        memcpy(ref->body, body, (size_t)blen), ref->blen = (uint16_t)blen, ref->used = 1;
+        ref->keyid = (uint16_t)(coop_sess_frame_no() ^ (uint32_t)(e->id.a >> 40));
+        st_tx[ix].used = 1, st_tx[ix].since = 0, st_tx[ix].ns = now, st_tx[ix].epoch = ms->epoch;
     } else st_tx[ix].since++;
     st_tx[ix].seq++;
     int per = ST_PART - ST_HDR, np = (sl + per - 1) / per;
@@ -4553,7 +4587,7 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
         int off = k * per, pl = sl - off < per ? sl - off : per;
         memset(&w, 0, ST_HDR);
         w.key = base ^ ((uint64_t)k << 56), w.id = ms->id, w.epoch = ms->epoch, w.life = ms->life, w.flags = (uint8_t)(ST_F_NEW | (key ? ST_F_KEY : 0));
-        w.part = (uint8_t)k, w.nparts = (uint8_t)np, w.keyid = st_tx[ix].keyid, w.len = (uint16_t)len, w.off = (uint16_t)off, w.plen = (uint16_t)pl, w.seq = st_tx[ix].seq;
+        w.part = (uint8_t)k, w.nparts = (uint8_t)np, w.keyid = ref->keyid, w.len = (uint16_t)len, w.off = (uint16_t)off, w.plen = (uint16_t)pl, w.seq = st_tx[ix].seq;
         memcpy(w.d, stream + off, (size_t)pl);
         coop_ctr_send(0, ENM_STATE, 0, &w, ST_HDR + pl);
         wire += ST_HDR + pl;
@@ -4593,8 +4627,10 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
         int blen = h.len - (int)offsetof(MState, st);
         if (blen > 0 && blen <= ST_BODY_MAX && st_unstream(stream, sl, blen, NULL, (uint8_t *)&km.st)) {
             memcpy(&km, &h, offsetof(MState, st)), memset(km.pad, 0, sizeof km.pad), km.key = base, klen = h.len;
-            if (!(st_rx[ix][0].used && st_rx[ix][0].peer == id && st_rx[ix][0].keyid == h.keyid && st_rx[ix][0].epoch == h.epoch)) {
-                st_rx[ix][1] = st_rx[ix][0];
+            int held = 0;
+            for (int j = 0; j < ST_HELD; j++) if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch) held = 1;
+            if (!held) {
+                memmove(&st_rx[ix][1], &st_rx[ix][0], sizeof st_rx[ix][0] * (ST_HELD - 1));
                 st_rx[ix][0].used = 1, st_rx[ix][0].peer = id, st_rx[ix][0].keyid = h.keyid, st_rx[ix][0].blen = (uint16_t)blen, st_rx[ix][0].epoch = h.epoch;
                 memcpy(st_rx[ix][0].body, &km.st, (size_t)blen);
                 atomic_fetch_add(&st_n_kept, 1);
@@ -4610,11 +4646,12 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
         len = 0;
         if (st_gather(id, base, &h, stream, &sl, age) && enid_eq(h.id, e->id)) {
             int blen = h.len - (int)offsetof(MState, st), k = -1;
-            for (int j = 0; j < 2 && k < 0; j++)
+            for (int j = 0; j < ST_HELD && k < 0; j++)
                 if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch && st_rx[ix][j].blen == blen) k = j;
             if (k < 0) { if (st_rx_refused[ix] != h.seq) atomic_fetch_add(&st_n_refused, 1); st_rx_refused[ix] = h.seq; }   // (each state once, however often it is read)
             else if (st_unstream(stream, sl, blen, st_rx[ix][k].body, (uint8_t *)&ms->st)) {
                 memcpy(ms, &h, offsetof(MState, st)), memset(ms->pad, 0, sizeof ms->pad), ms->key = base, len = h.len;
+                if (st_rx_took[ix] != h.seq) st_rx_took[ix] = h.seq, atomic_fetch_add(&st_n_taken, 1);
             } else atomic_fetch_add(&st_n_bad, 1);
         }
     }
@@ -4628,9 +4665,10 @@ static void st_say(void) {   // (once a second with the sent line: the wire's co
     for (int k = 0; k < 64; k++) h[k] = atomic_exchange(&st_key_hist[k], 0), tot += h[k];
     for (int k = 0; k < 64 && tot; k++) { acc += h[k]; if (acc * 100 >= tot * 99) { p99 = (k + 1) * 32; break; } }
     if (nk || nd || no)
-        rt_log("coop: en: state wire: %llu bytes sent, %llu as the old format would have sent the same states; %llu keys (p99 %d bytes or less), %llu others, %llu old format; taken: keys kept %llu, states refused for want of their key %llu, not decoded %llu",
+        rt_log("coop: en: state wire: %llu bytes sent, %llu as the old format would have sent the same states; %llu keys (p99 %d bytes or less), %llu others, %llu old format; taken: keys kept %llu, states refused for want of their key %llu, not decoded %llu; told against an older key %llu",
                (unsigned long long)bn, (unsigned long long)bo, (unsigned long long)nk, p99, (unsigned long long)nd, (unsigned long long)no,
-               (unsigned long long)atomic_load(&st_n_kept), (unsigned long long)atomic_load(&st_n_refused), (unsigned long long)atomic_load(&st_n_bad));
+               (unsigned long long)atomic_load(&st_n_kept), (unsigned long long)atomic_load(&st_n_refused), (unsigned long long)atomic_load(&st_n_bad),
+               (unsigned long long)atomic_load(&st_n_older));
 }
 
 static void quat_slerp(const float a[4], const float b[4], float t, float out[4]) {
