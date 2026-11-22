@@ -5002,6 +5002,33 @@ weapon followed its own clips.
           - Stale poses stay visible: the drawn pose's moment against T was p50 0 ms, and 0 to 17 frames per copy were
             over 33 ms stale.
           - The copies' whole-run drawn-pose lines still mix in the off windows, where the stream was off.
+      - **The pick by bytes, not a count of six** (2026-11-22; survey-builder's gate batch 1: in camps of 10 to 19,
+        the copies past the six picked drew their own clips, the Boss_Middle 84 frames at p95 1.59 m, a Guard_Middle
+        2.09 m for 16 s).
+        - **The design.** The pick still takes the enemies within 40 m of another player, nearest first. It now
+          stops when their estimated bytes would pass a budget, `TOTK_COOP_EN_POSE_ALL_KBS` (default 180 KB/s, the
+          old format's peak with six at the Bokoblin_Boss camp in build/gate-three). The cap on the count rises to
+          `TOTK_COOP_EN_POSE_ALL_N` 32. An enemy's estimate is its own recent bytes a pose (the wire and the headers, a
+          running average), times 30; an enemy not yet sent counts 500 bytes a pose. The game's pose slots go from 32
+          to 64, so a camp both games stream still finds one.
+        - **Measured by** `TOTK_COOP_EN_TEST_FLIP=budget,7`: on, the budget; off, six as before. Each flip window's
+          line also gives this game's KB/s of poses sent. check.py splits the unstreamed copy frames by window.
+        - **Pass condition,** at the Bokoblin_Boss camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`:
+          - unstreamed copy frames: the on windows' share at most half the off windows';
+          - KB/s: the peak 5 s line at most 189 (the budget plus 5 %);
+          - frame time: the on windows' mean within 1 ms of the off windows' in both games;
+          - drawn pose: the streamed frames over 0.15 m in the on windows no more than 2 points above the off windows'.
+          - The camp ran 56.7 and 57.9 fps in build/pack-flip. If it runs under 58 again, the drawn pose is not judged,
+            and the bytes, the unstreamed share and the frame time are still read.
+        - **The run: not judged** (build/budget, 2026-11-22 12:37, 52.0 / 53.5 fps, survey-builder's pair in the other
+          slot throughout).
+          - No copy frame was unstreamed in either window: 0 of 6,268 on, 0 of 7,048 off.
+          - In this fight never more than 8 enemies stood within 40 m of the other player at a pick, mostly 4 to 6. The
+            estimate peaked at 95 KB/s, so the budget never bound.
+          - The gate batch's case, more than six in range, did not come.
+          - Read all the same: peak 5 s line 155.4 KB/s (A) and 117.0 (B), under 189. Frame time 0.46 and 0.6 ms
+            above the off windows on average, with the fight's dips in both.
+          - The budget stays on by default. The camp the tester plays tonight is where more than six come in range.
       - **The far case: an enemy streamed far from its owner's own camera** (2026-11-22; read, and the records, no run).
         - **Read** (research enemy/gaps R51 1.4 and 1.5, R47 1.2). The LOD manager sets an enemy's skip bit by its
           own game's cameras:
