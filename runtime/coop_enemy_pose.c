@@ -1772,6 +1772,56 @@ int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3
     if (recs && coop_rd(sk + 0x48, &nb, 2) && nb > 3) coop_rd(recs + 3 * 0x60 + 20 * 4, r3, 12);
     return 1;
 }
+// ---- Test: the actor method that copies the physics to the actor and rebuilds the pose (TOTK_COOP_EN_TEST_POSE=1) ------
+// The question (PLAN.md "Stal heads and a Stal body's collapse" 2): on a streamed copy in its owner's ragdoll, one frame in
+// two is drawn 1.3 to 4 m off its owner, the frames between within 0.1 m, with the put on every frame and one model phase
+// a frame. main+0x2afa920, an actor method (its vtable slot at main+0x39465b0), calls main+0x257310 and then
+// main+0x290b90 on [comps+0x50], which reads the ragdoll's bodies back into the pose (main+0x2752c8, skipped when the
+// first ragdoll object's +0x10 has bit 11 or its +0x16 is 0xffff) and rebuilds it [read]. Does it run on exactly the bad
+// frames, and does its rebuild move the copy's bones (from its own clip, or from its ragdoll's bodies)? So on a copy that
+// is streamed (a pose put on it in the last 2 frames) it runs as the game runs it, and a line says per run (at most 600):
+// the frame, the actor's +0x3fc & 0xc4 (the LOD pause mask), the copy's ragdoll state, its slot 0 clip and clock, the
+// ragdoll object's skip bits, and how far bones 5, 20 and 40 moved in the call.
+int en_pose_phys_hook(Cpu *c) {
+    static __thread int deep;
+    uint64_t a = c->x[0];
+    EnCell *m = !deep && pose_test() && a > 0x10000 ? en_cell_of(a) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    const typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
+    uint32_t fr = coop_sess_frame_no();
+    if (!d->frame || fr - d->frame > 2) return 0;
+    static _Atomic int said;
+    if (atomic_load(&said) >= 600) return 0;
+    float before[3][3] = {{0}}, after[3][3] = {{0}};
+    static const int bones[3] = {5, 20, 40};
+    for (int k = 0; k < 3; k++) coop_enemy_bone_world(a, bones[k], before[k]);
+    uint64_t comps = en_comps(a), rag = comps ? coop_rd_ptr(comps + 0x3e8) : 0, mc = comps ? coop_rd_ptr(comps + 0x50) : 0;
+    int32_t rs = -1, cnt = 0;
+    uint32_t w10 = 0, fl = 0;
+    uint16_t h16 = 0;
+    if (rag) coop_rd(rag + 0x20, &rs, 4);
+    coop_rd(a + 0x3fc, &fl, 4);
+    uint64_t obj = 0;
+    if (mc && coop_rd(mc + 0xd0, &cnt, 4) && cnt >= 1) { uint64_t p = coop_rd_ptr(mc + 0xd8), q = p ? coop_rd_ptr(p) : 0; obj = q ? coop_rd_ptr(q) : 0; }
+    if (obj) coop_rd(obj + 0x10, &w10, 4), coop_rd(obj + 0x16, &h16, 2);
+    deep = 1, c->pc = MOD_MAIN_BASE + 0x2afa920;
+    rt_dispatch(c);
+    deep = 0;
+    float mv = 0;
+    for (int k = 0; k < 3; k++) {
+        coop_enemy_bone_world(a, bones[k], after[k]);
+        float dx = after[k][0] - before[k][0], dy = after[k][1] - before[k][1], dz = after[k][2] - before[k][2], dd = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (dd > mv) mv = dd;
+    }
+    char cmd[EN_SLOT_N][40];
+    float clk[EN_SLOT_N];
+    int ns = en_read_anim(a, cmd, clk);
+    if (atomic_fetch_add(&said, 1) < 600)
+        rt_log("coop: en: pose: test: phys: frame %u copy %llx: mask %02x, ragdoll state %d, slot 0 %s %.1f, readback object %llx +0x10 %08x (bit 11 %u) +0x16 %04x, its last put frame %u, bones moved %.3f m in the call",
+               fr, (unsigned long long)a, fl & 0xc4, rs, ns > 0 ? cmd[0] : "-", ns > 0 ? clk[0] : -1.f, (unsigned long long)obj, w10, (w10 >> 11) & 1, h16, d->frame, mv);
+    return 1;
+}
+
 // ---- The streamed pose as the copy's pose for everything (research enemy/gaps R69) ----------------------------------------
 // Inside the model phase main+0x245030 its own push main+0x24cc30 (called at 0x245964, returning to 0x245968) builds the
 // finals from the records, and after it the equipment pass (main+0x2837c0), the rigid bodies' bone tracking

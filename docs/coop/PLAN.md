@@ -6144,6 +6144,15 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
   copy's ragdoll bodies' motion is (dynamic, keyframed) while its own ragdoll is not started. The fix to try: hold a
   streamed copy's ragdoll bodies keyframed to the stream while its owner states a ragdoll, or keep this readback off
   for it.
+- **One model phase, put over** [seen: the once-a-second "pd" of build/stal-head2]: every Stal copy's frames had one
+  model-phase entry and one put over it, the collapse's too; so no second phase writes the pose. Pose builder's reading
+  (2026-11-22): our code writes nothing after the put and never touches a copy's ragdoll bodies.
+- **The measure** (`TOTK_COOP_EN_TEST_POSE=1`, a test hook on main+0x2afa920, `coop_enemy_pose.c en_pose_phys_hook`):
+  on a streamed copy, per run of that method, the frame, the LOD pause mask, the copy's ragdoll state, its slot 0 clip,
+  the readback object's skip bits, and how far bones 5, 20 and 40 move in the call. **The question:** does it run on
+  exactly the bad frames of a copy in its owner's full ragdoll, and does its rebuild move the copy's bones from its own
+  clip or from its ragdoll's bodies? The fix follows: a streamed copy's pose wins over that rebuild (put after it, or
+  the rebuild kept off a streamed copy), never the frames hidden.
 
 ## Open risks
 
