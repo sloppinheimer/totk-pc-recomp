@@ -5479,6 +5479,33 @@ degrees apart, with different draw masks.
     the hook read the byte at node+0x20 itself, the low byte of the pointer, a fixed and arbitrary value per node
     instance. Every enemy on screen in the run read the drawn bit set, in both games [seen]. This changes the Chuchu's
     spring-out and the Aerocuda's perch too, whose earlier readings rested on that byte.
+- **The hide fix on the Chuchu and the Aerocuda** (the lead, 2026-11-22: b017078e changes their hide too). One run of
+  each survey place (Chuchu, Toby) with tonight's settings (`TOTK_COOP_EN_POSE_ALL`, `_POSE_PREPUSH`, `_POSE_MODELROOT`,
+  `_POSE_EASE`, `TOTK_COOP_EN_TAKE_RESUME`, `TOTK_COOP_EN_HO_EASE`, `TOTK_COOP_EN_TEST_POSE`, all 1), at 58 fps or more.
+  **Pass:** an AI hide request is seen on an owner of the family ("ai hide: ... asks to be hidden"); on the owner, the
+  drawn bit follows its AI's last request (hidden: 0, drawn: 1) in the seconds after it; whether each enemy of the family
+  is drawn (drawn bit set, no not-drawn mask) agrees between the games in 95 % or more of its paired seconds within
+  20 m of both Links, outside a game's stand; no `drawn` finding of the family longer than 2 s.
+  - **Runs** (build/hide-fix, on f3bcaabc, one slot each beside another pair).
+    - **Aerocuda** (Toby, 59.6 and 59.8 fps): drawn alike in both games in all 104 paired owner and copy seconds, 5 of
+      them within 20 m of both Links; no `drawn` finding. Its owner asked to be hidden and then drawn (B), but before the
+      record listed it: the perch's hidden stretch itself was not compared. **Passes on what was compared; the hide not
+      exercised.**
+    - **Chuchu** (53.9 and 52.6 fps): **not judged**, under 58 beside the other pair. Its owners only asked to be drawn
+      (two Appear springs); no `drawn` finding by check.py; drawn alike in the 4 paired seconds within 20 m. Seen: in
+      12874 to 12877 an owner stood hidden in the ground (drawn bit 0, Wait) while its copy was drawn, with no "asks to
+      be hidden" in its log: the hide was set before the sync knew the enemy (at its load), so no request was stated.
+      Not covered by the fix: an owner states only the requests its hook sees.
+- **The regrowth stall** (read, not settled). Between forced throws the Talus's own brain asked, per forcing: in the
+  26d4e729 record A 4, 138, 57, 57 and B 1, 57, 129, 57, 40; in the control on main A 4, 129, 129, 129, 129 and B 129,
+  57, 129, 129, 129; in the a45f07f5 run A 4, 4, 129, 129, 129, 129 (verbs: 57 Drawn, 129 BasicAttack, 4 Run, 22 Turn,
+  40 Wait; build/re/enemy/verbs). RepairArm is in Golem.action.Drawn (research enemy/moves Talus-arms.md 3), so the
+  newer builds' Talus punches (NoWeaponAttack, even with the arm it threw) instead of regrowing, in both games, and
+  regrows mostly in the first seconds after a take-over, when its scheduler is restarted. Not the owner, the target
+  (B's stand-in in A in both builds), the distance (9 m in both) nor the case's settings (the same). The runtime
+  changes between 26d4e729 and 3968e578 are the pose stream's, off by default. Next: the same case on 26d4e729's
+  build and on main, to tell a build from chance.
+- **The sleeping arms 2 m apart**: left as written above; they are not drawn.
 - **Control** (build/talus-control: main's exe at 3968e578, the same case and place, beside another pair, 59.9 fps;
   proved): `dead` 68 and 70 s, `part-owner` 61 s twice, `parts-count` 22 s. The fault reproduces without the fix.
 - **Run on b017078e** (build/parts-talus2, beside another pair, 59.5 and 59.6 fps; proved: Throw_L and RepairArm_L
