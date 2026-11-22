@@ -5877,11 +5877,33 @@ play.
   `parts-count` finding of a head longer than 2 s; a head carried back sleeps again in both games ("puts this game's
   own head back to sleep"); no head in one game only, and none woken whose owner's head is not live.
 
+- **Runs** (the Bokoblin_Bone place, tonight's settings, one slot beside another pair at 52.9 to 57.6 fps: the states
+  judged, the timing not).
+  - build/stal-head (34d578b3): no wake at all; build/stal-head2 (a72aa24b), with the reasons logged: a head asleep in its
+    slot in state 3 as well as 6 is now taken, and one copy (B) woke its head ("woken"), which was bound as the copy at
+    once ("this game's actor is its copy"), followed its owner at p95 0.02 m and took B's player's blow to its owner (1
+    sent, 1 taken); its `missing` was gone. The other copy (A) did not wake for a head its owner's game struck dead
+    within a second, its entry no longer live: 3 s `missing`.
+  - build/stal-head3 (732e0930, the owner's head live or dying): all three heads knocked off were woken in the copy's
+    game (two in A, one in B); **no head `missing` or `parts-count` finding**, and the three heads died in both games.
+    **Passes on the states.** Not exercised: a head carried back (all three died), so the sleep again is not run.
+  - The run's FAILs are drawn pose, not judged at these frame times: the Stal bodies' collapses (2.1 to 3.4 m, below),
+    the woken heads tumbling (p95 0.57 to 0.60 m), the Chuchu and the Moblin.
+
 **2. A Stal body 3.32 m off its stream (p611e, run by A).** The copy's drawn pose p95 3.317 m over 833 frames, all of it in
 the two collapses (13438 to 13443, 13445 to 13451: SmashDamage, DownWait, UniteStart, Unite), "same command and clock",
 streamed every frame. The owner was in a full ragdoll (state 3) through both, so its pose went by the ragdoll branch.
-Not read yet: why the copy's bones stand 2 to 3 m off the owner's ragdoll pose put on it each frame; the per-frame probe
-(fields 10 to 13) is the next reading. Pass condition when fixed: the collapse's frames under 0.15 m at p95.
+- **Read** [seen: the per-frame probe of build/gate1 and build/stal-head, copy against owner at the copy's lag]. It is
+  not the pairing (p95 3.4 to 3.7 m at every lag from 50 to 150 ms) and not the whole collapse: frame by frame, one frame
+  in two stands within 0.02 to 0.1 m of its owner and the next 1.3 to 4 m off, the bad frames drifting smoothly
+  downward as a sequence of their own, while the copy is put every frame. The other Stal copy (p3cf5, copy in A,
+  build/stal-head): put by the plain stream p95 0.123 m; in its owner's full ragdoll put by the ragdoll's branch p95
+  2.09 m, and blended at T (TOTK_COOP_EN_POSE_RAGT, on by default since 3fac00d2) p95 2.68 m, the bad frames alternating
+  in 250 of 320 cases. With RAGT flipped every 10 s (build/stal-head): p611e's copy p95 2.51 m on against 1.22 m off,
+  p3cf5's 3.53 against 0.78 m. [guess: between two puts the copy's own physics moves the Stal's separated pieces, whose
+  bone constraints its owner's AI turns off in the collapse, so they fall and lie where its own world puts them]. Not
+  read: what writes those bones on the copy's other frames. Pass condition when fixed: the collapse's frames under
+  0.15 m at p95. Until then RAGT makes a Stal's collapse worse; its owner (the pose builder) should know.
 
 ## Open risks
 
