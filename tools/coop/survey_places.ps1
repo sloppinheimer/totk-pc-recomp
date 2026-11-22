@@ -53,12 +53,18 @@ $families = @(
     # 40 m; each put's height 1 m above the median of the objects within 8 m, or above the enemy's own placement where
     # none are [guess: no ground height is read; a put that sinks or falls shows in the FELL line]. The Depths are dark:
     # the pictures show what the game's light shows there.
-    @{f = 'Mogurudo'; place = 'Depths -2253 -478 1975: Mogurudo_Junior (Frox) p26b7746911947d00, alone, buried; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-2252.9,-476.8,1965.2'; b = '-2250.4,-476.8,1965.2'; names = 'Enemy_Mogurudo_Junior'; counted = 'Enemy_Mogurudo_Junior,Enemy_Mogurudo_Middle,Enemy_Mogurudo_Senior'; reach = '4.0'; radius = '60'; seen = 'the first run (build\survey-depths1): both games made it and ran it in turn, it came up under B at its 23 s and threw it 43 m, and A, put at its buried origin by a strike, fell 1892 m through the world at 83 s (the strike now keeps a Link''s height over an enemy 2.5 m below it, and searches 60 m here)'}
+    @{f = 'Mogurudo'; place = 'Depths -2253 -478 1975: Mogurudo_Junior (Frox) p26b7746911947d00, alone, buried; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-2252.9,-476.8,1965.2'; b = '-2250.4,-476.8,1965.2'; names = 'Enemy_Mogurudo_Junior'; counted = 'Enemy_Mogurudo_Junior,Enemy_Mogurudo_Middle,Enemy_Mogurudo_Senior'; reach = '8.0'; radius = '60'; seen = 'the first run (build\survey-depths1): both games made it and ran it in turn, it came up under B at its 23 s and threw it 43 m, and A, put at its buried origin by a strike, fell 1892 m through the world at 83 s (the strike now keeps a Link''s height over an enemy 2.5 m below it, and searches 60 m here); the second (build\survey-depths2): both Links, put 4 m from it, fell through the floor at 71 to 73 s, A 4 m and B 9 m from where it had just dived [guess: its dive opens the ground under its body, which 4 m from its origin is; reach 8 m]'}
     @{f = 'Mogurudo_Baby'; place = 'Depths 4444 -347 -2279: two Mogurudo_Baby_Junior (baby Froxes, p25b10c3e375b41f2) 10 m apart'; a = '4443.5,-348.5,-2282.7'; b = '4446.0,-348.5,-2282.7'; names = 'Enemy_Mogurudo_Baby_Junior'; counted = 'Enemy_Mogurudo_Baby_Junior'; dies = 1}
     @{f = 'Lizalfos_Dark'; place = 'Depths -3178 -677 -3503 (B-1): Lizalfos_Dark p9c66c85b52702571, a wall-mimic Lizalfos_Dark 12 m off and two Bokoblin_Dark'; a = '-3178.3,-675.1,-3507.1'; b = '-3175.8,-675.1,-3507.1'; names = 'Enemy_Lizalfos_Dark'; counted = 'Enemy_Lizalfos_Dark'}
     @{f = 'Giant_Bone'; place = 'Depths -1093 -380 -47: Giant_Bone_AllDay (Stalnox) p50103a8a84649d4f, alone; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-1092.7,-379.1,-56.5'; b = '-1090.2,-379.1,-56.5'; names = 'Enemy_Giant_Bone_AllDay'; counted = 'Enemy_Giant_Bone_'; reach = '4.0'}
     @{f = 'Assassin_Rider'; place = 'Depths -2419 -308 3514 (a Yiga base): Assassin_Junior_Rider p891bc8a30f631ce3 at the stick of a built vehicle (IsRideNoMoveRidable), a Rider_Bow 45 m off on a rail'; a = '-2419.3,-306.7,3508.1'; b = '-2416.8,-306.7,3508.1'; names = 'Enemy_Assassin_Junior_Rider*'; counted = 'Enemy_Assassin_Junior_Rider'}
     @{f = 'Assassin_Depths'; place = 'Depths 1801 -524 1226 (a Yiga base): two Assassin_Shooter_Junior (p1a14958cf6dcc621, IsCutAppear) with an Npc_Assassin and a captured construct 6 to 8 m off'; a = '1800.5,-522.8,1221.8'; b = '1803.0,-522.8,1221.8'; names = 'Enemy_Assassin_Shooter_Junior'; counted = 'Enemy_Assassin_'}
+    # (the Gleeok: at D-6 its Fire form stood in Wait in all three runs and its flight never started. Its land battle
+    # passes to the air battles by SelectorDrakeLandBattleNextPhase, whose one input is a blackboard bool
+    # ExternalChangeRequest, and its game parameters hold LandPhaseTime 700 and AirPhaseTime 700 (Enemy_Drake's
+    # DrakeGameParam; the unit and who sets the bool are not read). The King Gleeok of the Depths is placed 50 m above
+    # the ground of its battle place [read: the map's Banc files], so it starts in the air [guess])
+    @{f = 'Drake_Mix'; place = 'Depths 334 -464 -3122 (F-1): Drake_Mix (King Gleeok) pf337052fe9b2958d, placed 50 m above its battle place''s ground; both Links put on the ground 15 m on its +x side'; a = '348.5,-514.4,-3122.1'; b = '348.5,-514.4,-3119.6'; names = 'Enemy_Drake_Mix'; counted = 'Enemy_Drake_Mix'; reach = '4.0'; nofight = 'the King Gleeok flies 50 m up: a blow lands only when it comes down'}
     # (a temple boss's Depths rematch: each of the four bosses has three Underground placements on a Depths battle
     # ground (MinusObj_BattleGround_A_01, a DarkRevealSphere), with no Presence and no forbidding event; each starts
     # its fight with an event, StartEventNameOnConditionOne Boss_Zora_Underground_TransformBoss [read: the map's Banc
@@ -73,19 +79,20 @@ $families = @(
 )
 # Left out of this pass, and why (PLAN.md "Survey" has the same list).
 $leftOut = @(
-    'Lizalfos_Bone: no placement on the surface or the sky islands'
-    'Giant_Bone: its six surface placements are not AllDay forms, so likely night-only [inferred from the names]; the AllDay ones are in caves and the Depths'
-    'Mogurudo (Frox): placed in the Depths only (MinusField); the Molduga is Sandworm, above'
-    'Keese_Swarm: all 37 surface placements fly a rail (Rails in each); where the swarm goes along it is not read'
-    'Kohga, Assassin_Senior: bosses, placed in the Depths only'
-    "Assassin (Yiga): no placement on the surface, the sky islands or in the caves stood as an enemy in the runs. 130 on the surface and 6 in a cave wait on a DisguiseAssassin flag; the nine at E-6 are the Tribune disguise event's and never appeared (first run); the gatekeepers outside the B-6 hideout never appeared either (second run); the others stand with an Npc_Assassin and the cave's or hideout's event"
-    'Bee (Enemy_Bee_Swarm): no placement on the surface or the sky islands'
-    "CaveMaster (Bubbulfrog): at Cave_GerudoDesert_0044 the CaveMaster_Senior p6d4f284dfe6f6350 was made in neither game in the fifth run, its Links put 4 m from it, nor in that run's Zombie_Boss fight 17 m from it on the cave floor (no record line, no owner line); on the surface place I-4 A fell 582 m into the Depths (second run) [guess: the camp save has it defeated, as a Bubbulfrog does not come back; its flag not read]"
+    # (the coverage pass, 2026-11-22: the Depths' types, the night Stalnox and the types with no reachable placement have
+    # places or spawn cases above; PLAN.md "Survey", the census, lists every type with its status)
+    'Lizalfos_Bone (Stalizalfos): no placement anywhere (a night or Depths spawner makes it): the stalizalfos-night case makes one'
+    'Keese_Swarm: the 43 placed swarms are Keese_Swarm_Cave (judged at the Chuchu place); the plain Keese_Swarm has no placement: the keese-swarm-spawn case makes one'
+    "Kohga, Assassin_Senior (Master Kohga): his four Depths fights and the two boss vehicles are an event's: each placement has a BSA_ForbidCalcEventName or a StartEvent, and at B-3 an Npc_Assassin_Senior_01 stands on his spot; not reached by a put, and a test spawn of a boss whose fight an event starts is not tried"
+    "Assassin (Yiga) on the surface and in the caves: 136 wait on a DisguiseAssassinLv* flag (Presence), the rest stand with an Npc_Assassin and its event; none stood as an enemy in the runs. The yiga-spawn case makes a footsoldier and a blademaster; the Depths places Assassin_Depths and Assassin_Rider"
+    'Bee (Enemy_Bee_Swarm): no placement (a BeeHome makes it): the bee-spawn case makes one'
+    "CaveMaster (Bubbulfrog): the camp save's cave one at Cave_GerudoDesert_0044 was made in neither game [guess: defeated, as a Bubbulfrog does not come back]: the bubbulfrog-spawn case makes one on that cave's floor"
+    "MiasmaSwarm (Gloom Hands): not an Enemy_* name, so coop_enemy.c kind_of leaves it to each game, and the Phantom Ganons it becomes with it: a fix for the sync, not a place"
     "Drake (Gleeok): at D-6 the Gleeok stood in Wait on its spot in all three runs and shot from there; its flight never started, and what starts it is not read, so the copy was never judged beyond Wait"
     "Zonau_BlockMaster (Flux Construct): it flew, shot its blocks and was judged moving (lag 70 ms in the third run), but no run judged its fight: the checker records an attack armed only at the SensorHit arm call (main+0x1bf20cc), while its attacks are its blocks, swept as rigid bodies (research enemy R19, F18) [guess: they never make that call; only its flying form's shots were seen], and no block struck a Link in three runs. A follow-up for the record, not the place"
     "Octarock (Octorok): the two Forest Octoroks at H-5 stayed hidden (HideWait) for the whole run in four runs with the Links 5 to 9 m and 12 to 18 m off, in front of them (in the sixth run 18 and 28 degrees off their facing, read from their placement); an Octorok that noticed a Link 38 to 53 m off went back into hiding without a shot (sixth run, the Zonau_Robot place). Its waking is a perception search and a territory check made by native code that the graph files do not hold, and its arming is among the 22 not found, so no place could be made certain"
     'Dragon_*: the four dragons, placed in DeepHole, not fought'
-    'Bosses (DungeonBoss*, MiddleBoss*, Ganondorf, PhantomGanon) and enemy parts (arms, heads, weak points, bullets): out of the first pass'
+    "Bosses: the temple bosses' own fights, Moragia, Ganondorf and Phantom Ganon are placed only with a Presence on a quest flag and a forbidding event (temples, the castle, the Depths' last battle); the DungeonBoss_Underground place takes one of the twelve Depths rematches, which have neither. Enemy parts (arms, heads, weak points, bullets) are not whole enemies"
 )
 
 # The special moves forced for certain (tools\coop\survey.ps1 -Cases <names|all>; the tester's list, 2026-11-20). Each
