@@ -91,7 +91,7 @@ typedef struct {
     // What pre-calc shows (phase 0 writes it under the sequence, pre-calc reads it whole).
     _Atomic uint32_t seq;
     float show_pos[3], show_quat[4];
-    uint8_t show_on, show_teleport;
+    uint8_t show_on, show_teleport, new_put;   // new_put: its first pre-calc looked for its owner's place (coop_enemy_copy.c new_copy_place)
     EnSlot show_slot[EN_SLOT_N];
     uint8_t show_ndn; EnNode show_nd[EN_ND_N]; float show_ndc[EN_SLOT_N], show_fd;   // its owner's active clip nodes, each slot's current controller clock as stated with them (before pass 2 moves it on to T), and slot 0's fade at T
     uint8_t nd_ok;   // bit k: slot k's nodes paired with its owner's in the last calc (the clock's jumps then leave them alone)

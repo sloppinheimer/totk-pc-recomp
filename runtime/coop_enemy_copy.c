@@ -3248,6 +3248,57 @@ static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4]) {
     memcpy(quat, qo, 16);
 }
 
+static int64_t cp_T[COOP_MAX_PLAYERS + 1];   // (each peer's T as the copy pass last set it, and whether it had one)
+static uint8_t cp_have_t[COOP_MAX_PLAYERS + 1];
+// A placed enemy's new actor, in its first pre-calc (its cell new, EM_NEW): when another game runs its placement's
+// entry, its place and turn at that game's T, from the entry's states (pass 1 reads them before the actor appears).
+// The game made it at its own placement and drew that frame there, and phase 0 binds it as a copy only on the next:
+// put here, it stands where its owner's is from its first draw. 1 put; 0 nothing known (the caller leaves it).
+static int new_copy_place(uint64_t actor, float pos[3], float quat[4]) {
+    uint64_t h = en_hash_of(actor), me = coop_ctr_me();
+    if (!h || !plat_mutex_trylock(&en_lock)) return 0;
+    int ok = 0;
+    for (int i = 0; i < EN_N; i++) {
+        const En *e = &en_tab[i];
+        if (!e->used || e->id.a != h) continue;
+        int id = e->owner && e->owner != me && e->life == EN_LIVE && e->snap_w ? en_peer_id(e->owner) : 0;
+        if (id > 0 && id <= COOP_MAX_PLAYERS && cp_have_t[id]) {
+            uint32_t cnt = e->snap_w < EN_SNAP_N ? e->snap_w : EN_SNAP_N;
+            const EnState *a = NULL, *b = NULL;
+            for (uint32_t k = 0; k < cnt; k++) {   // (newest first, as pass 2)
+                const EnState *s = &e->st[(e->snap_w - 1 - k) % EN_SNAP_N];
+                if (s->s.ns > cp_T[id]) b = s; else { a = s; break; }
+            }
+            if (a && b && b->s.ns > a->s.ns && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) {
+                float t = (float)((double)(cp_T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns));
+                for (int k = 0; k < 3; k++) pos[k] = a->s.pos[k] + (b->s.pos[k] - a->s.pos[k]) * t;
+                quat_slerp(a->s.quat, b->s.quat, t, quat);
+            } else {
+                const EnState *s = a ? a : b;
+                memcpy(pos, s->s.pos, 12), memcpy(quat, s->s.quat, 16);
+            }
+            ok = 1;
+        }
+        break;
+    }
+    plat_mutex_unlock(&en_lock);
+    return ok;
+}
+static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]);
+static void new_copy_put(Cpu *c, uint64_t actor, EnCell *m) {   // (en_copy_precalc, a new cell's first pre-calc)
+    if (m->new_put) return;
+    m->new_put = 1;
+    float p[3], q[4], was[3] = {0, 0, 0};
+    if (!new_copy_place(actor, p, q)) return;
+    coop_rd(actor + COOP_ACTOR_POS, was, 12);
+    put(c, actor, p, q);
+    static _Atomic uint32_t said;
+    if (atomic_fetch_add(&said, 1) < 60) {
+        char nm[48];
+        rt_log("coop: en: place: %s %llx new, another game's: put at its owner's place before its first calc, %.2f m from where the game made it",
+               coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, sqrtf((p[0] - was[0]) * (p[0] - was[0]) + (p[1] - was[1]) * (p[1] - was[1]) + (p[2] - was[2]) * (p[2] - was[2])));
+    }
+}
 static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]) {
     float r[9];
     en_rot_of_quat(quat, r);
@@ -3998,6 +4049,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     }
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
+    if (st == EM_NEW) new_copy_put(c, actor, m);   // (a placed enemy another game runs: at its owner's place from its first draw)
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
     if (st == EM_OWNED && m->tk_probe) {   // (test, TOTK_COOP_EN_TEST_POSE=1: the new owner's first frames, before each calc)
         // (a new owner's first own frames moved off its old owner's motion: a Talus 1.0 m back, a Lizalfos 3.3 m down in
@@ -4930,8 +4982,11 @@ void en_copy_phase0(Cpu *c) {
     // Pass 1: this game's enemies are read and stated; the others' states are taken.
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || e->life == EN_UNSYNCED || e->cell < 0) continue;
-        EnCell *m = &en_map[e->cell];
+        // (an entry another game runs is read before its actor here appears, so its states and keys are there when it
+        // comes: a new copy stood its first frame where the game made it, 1.12 m off a Lynel whose owner had set off,
+        // as nothing was held to put it at, build/kack-refuse2; new_copy_place)
+        if (!e->used || e->life == EN_UNSYNCED || (e->cell < 0 && (e->owner == me || !e->owner))) continue;
+        EnCell *m = e->cell >= 0 ? &en_map[e->cell] : NULL;
         if (e->owner == me) {
             EnState *s = &e->cur;
             float was[3];
@@ -5225,6 +5280,7 @@ void en_copy_phase0(Cpu *c) {
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         if (newest[id]) coop_sess_clock_sample(id, newest[id]);
         have_t[id] = coop_sess_clock(id, 16666667ull, &T[id], &delay[id], &tele[id]);
+        cp_T[id] = T[id], cp_have_t[id] = (uint8_t)have_t[id];   // (for a new copy's first pre-calc: new_copy_place)
         en_shot_T(id, have_t[id] ? T[id] : 0);
     }
 
