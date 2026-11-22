@@ -1817,6 +1817,12 @@ static void resume_arm(uint64_t actor, EnCell *m, uint64_t bsa) {
     en_act_cct_put(actor, m);
     if ((m->show_cct & 0x83) == 0x81 && (m->show_cgrav[0] || m->show_cgrav[1] || m->show_cgrav[2]))   // (its owner's in the air: written again after the first tick, below)
         m->lp_frame = coop_sess_frame_no() + 1, m->lp_left = 3;
+    else if ((m->show_cct & 0x80) && (m->show_cct & 3) != 0) {   // (in the air or jumping by its owner's statement, and not written: why)
+        static _Atomic int said_air;
+        if (atomic_fetch_add(&said_air, 1) < 40)
+            rt_log("coop: en: resume: %llx taken over with its owner's controller in move state %u (stated %02x), its gravity stated %.2f %.2f %.2f, its velocity y %.2f: not written after the first tick",
+                   (unsigned long long)actor, m->show_cct & 3, m->show_cct, m->show_cgrav[0], m->show_cgrav[1], m->show_cgrav[2], m->show_cvel[1]);
+    }
     if (ix <= 0 || vb != m->show_verb) {   // (its owner on its first step, none, or another verb: the restart's pick is already that)
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: resume: %llx taken over: its owner's step %d of verb %u, this brain's verb %u: nothing to resume", (unsigned long long)actor, ix, m->show_verb, vb);
