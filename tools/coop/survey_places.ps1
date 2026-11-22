@@ -144,6 +144,12 @@ $families = @(
     @{f = 'Drake_Mix_S'; place = 'sky -4471 1390 -2275: Drake_Mix pf113be5d455d6956, alone; puts 15 m off, their height from 0 objects within 8 m'; a = '-4470.6,1390.9,-2290.4'; b = '-4468.1,1390.9,-2290.4'; names = 'Enemy_Drake_Mix'; counted = 'Enemy_Drake_Mix'; reach = '4.0'; nofight = 'the King Gleeok flies: a blow lands only when it comes down'}
     @{f = 'CaveMaster_S'; place = 'sky 409 1507 1681: CaveMaster_000 p97bbbc2bc486219d, alone; within 40 m 2 Chuchu_Middle; puts 4 m off, their height from 2 objects within 8 m'; a = '409.0,1511.7,1677.0'; b = '411.5,1511.7,1677.0'; names = 'Enemy_CaveMaster_*'; counted = 'Enemy_CaveMaster_'}
     @{f = 'Wizzrobe_S'; place = 'sky 989 885 2979: Wizzrobe_Electric_Senior p87f6b7bf9e897eb1, alone; puts 4 m off, their height from 3 objects within 8 m'; a = '988.9,882.5,2974.9'; b = '991.4,882.5,2974.9'; names = 'Enemy_Wizzrobe_*'; counted = 'Enemy_Wizzrobe_'; nofight = 'the Wizzrobe floats and blinks away: a blow lands only when it comes down'}
+    # (a buried enemy, for the buried copy's pass (PLAN.md "A buried copy"): a placed Gerudo Canyon pop-up Lizalfos lies
+    # buried until a Link comes near and then springs out (F76, 64 surface placements), its copy's Tgt sensor, Tg sensor and
+    # lock-on taken from its owner's with TOTK_COOP_EN_BURIED=1. Both Links put 12 m off on its -x side, where the ground
+    # objects stand at 286.0 [read: the map's Banc files], so it is buried at first and the strike puts from 62 s bring
+    # the Links to it)
+    @{f = 'Lizalfos_PopUp'; place = 'F-7 -2244 287 1897 (Gerudo Canyon): Lizalfos_Fire_GerudoCanyon_PopUp p1df8312edc713ff3, buried, with another and two Ice pop-ups; both Links put 12 m on its -x side'; a = '-2255.5,287.0,1897.2'; b = '-2255.5,287.0,1899.7'; names = 'Enemy_Lizalfos_Fire_GerudoCanyon_PopUp'; counted = 'Enemy_Lizalfos_'; env = 'TOTK_COOP_EN_BURIED=1'}
     # (the night-only Stalnox, F60: its surface placements are night forms, and the camp save starts at 7:03; at its
     # placement stands a FldObj_Giant_Bone, the skeleton lying there by day [read: the map's Banc files]. The host
     # asks for 23:00 at its world second 8 (TOTK_COOP_TEST_TIME, coop_players.c time_test), before either Link is put,
