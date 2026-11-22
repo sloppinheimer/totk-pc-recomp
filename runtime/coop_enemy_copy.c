@@ -127,8 +127,10 @@ static void attn_copy(Cpu *c, uint64_t actor, En *e) {
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: attention: the copy of %s %016llx is given its owner's client reasons, %d changes now (Sneakstrike awake %02x asleep %02x)", e->name, (unsigned long long)e->id.a, calls, e->attn[0x2c], e->attn[0x2d]);
 }
+static int swarm_msg(const CoopCtrMsg *m);   // (below: a Gloom Hands swarm's hand died)
 int en_copy_msg(const CoopCtrMsg *m, int from) {
     (void)from;
+    if (swarm_msg(m)) return 1;   // (a Gloom Hands swarm's hand died: above)
     { int en_fx_msg(const CoopCtrMsg *m); if (en_fx_msg(m)) return 1; }   // coop_enemy_fx.c
     { int en_arm_msg(const CoopCtrMsg *m); if (en_arm_msg(m)) return 1; }   // coop_enemy_arm.c
     { int en_sweep_msg(const CoopCtrMsg *m); if (en_sweep_msg(m)) return 1; }   // coop_enemy_arm.c: a sweep-out request
@@ -411,6 +413,72 @@ static void swarm_kill_test(uint64_t actor) {
     }
     done = 1;
     rt_log("coop: swarm: test: the swarm %llx's %d hands given life 0 (%d of %d had a life value)", (unsigned long long)actor, n, k, n);
+}
+// ---- A swarm's hands die in every game (PLAN.md "The Gloom Hands", stage 3; ENM_SWARM) ---------------------------------
+// Each game has the swarm's hands as its own actors (its holder's "MiasmaTentacle" entries, in the holder's order, the same
+// in every game [guess: the same placement's data]), and each game's Link strikes its own. So a hand's death is told: the
+// game that runs the swarm, when one of its hands dies, tells every game (kind 1), which gives its own hand of that index
+// life 0; a copy's game, when one of its hands dies where its owner's was not told dead, tells the owner (kind 2), which
+// kills its own and then tells every game. A kind 1 is taken only from the swarm's owner, a kind 2 only by the owner, the
+// index below 16. Dead: the hand's life value 0, its life component [comps+0x2f8], value [L+0x1830]+8 [guess, R74 round
+// 5], counted only once it was seen above 0. A hand that lives again (its swarm re-makes it; not read) is seen alive and
+// may die again.
+typedef struct { Enid id; uint32_t epoch; uint8_t kind, idx, pad[2]; } MSwarm;
+static int sw_hand_life(uint64_t hand, uint32_t *life) {
+    uint64_t L = coop_rd_ptr(en_comps(hand) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
+    return v && coop_rd(v + 8, life, 4);
+}
+static void sw_hand_kill(uint64_t hand) {
+    uint64_t L = coop_rd_ptr(en_comps(hand) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
+    uint32_t life = 0;
+    if (v && coop_rd(v + 8, &life, 4) && life) ST32(v + 8, 0);
+}
+int coop_swarm_hands(uint64_t comps, uint64_t *out, int max);   // coop_check.c
+static void swarm_hands_phase0(void) {   // (phase 0, the enemy sync's lock held)
+    uint64_t me = coop_ctr_me();
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || e->cell < 0 || !e->owner || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
+        uint64_t hands[16];
+        int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
+        for (int k = 0; k < n; k++) {
+            uint32_t life = 0;
+            if (!sw_hand_life(hands[k], &life)) continue;
+            uint16_t bit = (uint16_t)(1u << k);
+            if (life) { e->sw_seen |= bit, e->sw_dead &= (uint16_t)~bit, e->sw_told &= (uint16_t)~bit; continue; }
+            if (!(e->sw_seen & bit) || (e->sw_dead & bit)) continue;
+            e->sw_dead |= bit;
+            if (e->sw_told & bit) continue;   // (its death came by word: not told back)
+            MSwarm m = {e->id, e->epoch, (uint8_t)(e->owner == me ? 1 : 2), (uint8_t)k, {0}};
+            if (e->owner == me) en_send_all(ENM_SWARM, &m, sizeof m);
+            else en_send(en_peer_id(e->owner), ENM_SWARM, &m, sizeof m);
+            e->sw_told |= bit;
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: %s %016llx's hand %d died here: told %s", e->name, (unsigned long long)e->id.a, k, e->owner == me ? "every game" : "its owner");
+        }
+    }
+}
+static int swarm_msg(const CoopCtrMsg *m) {
+    if (m->type != ENM_SWARM) return 0;
+    const MSwarm *q = (const MSwarm *)m->d;
+    if (m->len != (int)sizeof *q || q->idx >= 16 || (q->kind != 1 && q->kind != 2)) return 1;
+    uint64_t me = coop_ctr_me();
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || !enid_eq(e->id, q->id) || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
+        if (q->kind == 1 ? e->owner != m->from : e->owner != me) return 1;   // (a death from its owner; a death asked of the owner only)
+        uint64_t hands[16];
+        int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
+        if (q->idx >= n) return 1;
+        uint16_t bit = (uint16_t)(1u << q->idx);
+        e->sw_told |= bit;   // (killed by word: phase 0 does not tell it back, unless this game runs it and the word was a copy's)
+        if (q->kind == 2) e->sw_told &= (uint16_t)~bit;   // (the owner tells every game of its own hand's death in phase 0)
+        sw_hand_kill(hands[q->idx]);
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: %s %016llx's hand %d given life 0: %s", e->name, (unsigned long long)e->id.a, q->idx, q->kind == 1 ? "its owner's died" : "it died in a copy's game");
+        return 1;
+    }
+    return 1;
 }
 static int8_t swarm_state_of(uint64_t actor, const char *name) {   // (the owner: its kernel's state + 1; 0 not a swarm)
     if (strncmp(name, "MiasmaSwarm", 11)) return 0;
@@ -4217,6 +4285,7 @@ static void quat_slerp(const float a[4], const float b[4], float t, float out[4]
 
 void en_copy_phase0(Cpu *c) {
     coop_mount_phase0(c);
+    swarm_hands_phase0();   // (a Gloom Hands swarm's hands die in every game)
     uint64_t me = coop_ctr_me(), now = en_now(), stamp = coop_sess_frame_ns();
     uint32_t frame = coop_sess_frame_no();
     if (!(frame % 15)) held_rebuild();

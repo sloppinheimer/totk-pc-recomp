@@ -5439,6 +5439,18 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       JUDGED when the owner never reaches state 5 (the life write did not kill its hands, which says the guess was
       wrong) or a game ran under 58 fps. Known gap, not judged: the copy's game's own hands are not killed (hand deaths
       are stage 3), so the copy's Phantom Ganon stands with its hands still out.
+  - **Stage 3, a hand's death in every game** (coop_enemy_copy.c "A swarm's hands die in every game"; ENM_SWARM, type 95,
+    routed to the enemy reader by coop_msg.c reader_of, the lead's word of 2026-11-22: per-game deaths would be a
+    half-measure). Each game's hands stay its own actors; a hand's death is told by its holder index. The game that runs
+    the swarm tells every game when one of its hands dies (kind 1, taken only from the owner), and each gives its own
+    hand of that index life 0; a copy's game tells the owner when one of its hands dies first (kind 2, taken only by the
+    owner), which kills its own and tells every game. Dead is the hand's life value at 0 after it was seen above 0
+    [guess: the life field, R74 round 5].
+    - **Pass condition, with stage 2's, for the gloom-spring run** (written before it): when the test gives the owner's
+      hands life 0, the owner's log says each died and was told to every game, and within 2 s the copy's game logs each
+      of its hands given life 0 by its owner's word, and no hand death told back; then the owner reaches state 5 and the
+      copy follows it with its body swapped (stage 2's condition). In the Gloom run (no kill test), a hand a Link kills
+      in either game dies in the other too, by the lines of both games, if one is killed. NOT JUDGED as above.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for

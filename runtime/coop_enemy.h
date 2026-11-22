@@ -191,6 +191,7 @@ typedef struct {
     uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
     uint64_t hit_by_ns; int hit_by;   // when another game's player last struck this game's enemy, and that player's id
     uint64_t hand_ns[3]; uint8_t hand_w;   // its last three offers to one game, made here or to this game (handover's budget)
+    uint16_t sw_seen, sw_dead, sw_told;   // (a Gloom Hands swarm) its hands by holder index: seen alive, dead now, death told (swarm_hands_phase0)
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
     int16_t part_of;                  // that enemy's entry index + 1, 0 none (not a part, or its enemy not here)
     uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it
@@ -290,6 +291,9 @@ void en_rot_of_quat(const float q[4], float r[9]);
 #define ENM_LIFT 73
 // ENM_BLOW (81): a blow of the sender's player on its copy of this game's enemy, whole (coop_enemy_hit.c, "Blows whole").
 #define ENM_BLOW 81
+// ENM_SWARM (95, outside the enemy range: 90 to 94 are the element sync's; coop_msg.c routes 95 to the enemy reader): a
+// Gloom Hands swarm's hand died (coop_enemy_copy.c "A swarm's hands die in every game").
+#define ENM_SWARM 95
 enum {
     ENM_STATE = 60, ENM_ARM = 61, ENM_DECL = 62, ENM_PLAY = 63, ENM_SHS = 64, ENM_HIT = 65, ENM_ACT = 66,
     ENM_OUTCOME = 67, ENM_DEATH = 68, ENM_DEATH_END = 69, ENM_MOUNT = 70, ENM_TOMBS = 71, ENM_CLAIM = 72,
