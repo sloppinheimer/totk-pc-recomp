@@ -6149,6 +6149,41 @@ plays over the internet.
     - the reliable line's rate under 150 messages a second, and at most 64 waiting;
     - over 0,0,0, arming as before (100 %), the Lynel at 58 fps or more;
     - over both, no new kind of finding against build/net-100b and build/net-lanb.
+  - **The fix's runs.**
+    - build/net-arms (8952956d to 639626f2, 100,20,1, alone at 58.5 to 59.9 fps): the Lynel's copies armed in 100 and
+      100 % of their owner's armed frames (79 and 82 % before). **Pass.**
+    - The camp still overflowed: 332 and 1,054 "not sent (queue full)", 2,048 waiting. The new reliable line named the
+      rest: ENM_ACT (type 66) at 284 to 291 a second, the Bokoblins' Main request told every frame.
+    - build/lan-arms, 0,0,0: the camp armed in 100 % for every copy, with no owner finding. **Pass.** That run's Lynel
+      half was lost: a build linked over its exe.
+    - Main's repeats latest-only too (96c7b83e: ENM_ACTL; coop_enemy_act.c, "Main's repeats streamed"), then main
+      84a67712 merged in (1648675b; the new pose and state packets, version 33). The two runs were build/net-m1 and
+      build/lan-m1, on GPU slot 2. The Lynel ran at 59.6 to 59.7 fps. The camp ran at 50 to 52 fps beside another pair:
+      its pose figures are not judged, its stream's are.
+      - The reliable stream at the camp over 100,20,1: 12 and 23 messages a second, at most 0 waiting, 0 dropped
+        (290 a second, 2,048 waiting and 1,054 dropped before). The busiest types are events. No owner finding.
+        **Pass.**
+      - Arming over 100,20,1: 100 % in both games at the Lynel. **Pass.**
+      - The Lynel's drawn pose over 100,20,1: copy in A p95 0.044 m over 2,846 frames, copy in B 0.299 m over 892.
+        Over 0,0,0: 0.312 and 0.032 m.
+  - **Main's new packets under loss** (asked by the lead; 100,20,1 against 0,0,0, the same build):
+    - Poses refused for want of their key, of those taken: 0.8 to 1.2 % at the camp; at the Lynel 4.7 % in A (62 of
+      1,309) and 0.8 % in B. Over 0,0,0: 0. A Lynel pose is two parts, so a key is lost if either part is, and up to
+      five poses after it go.
+    - The frames the ease covers then are poor:
+      - over 100,20,1: copy in A 45 eased frames, 40 of them over 0.15 m, their step p99 1.11 m against 0.44 m
+        streamed; copy in B 117 eased, 79 over, step p99 0.86 against 0.36 m;
+      - over 0,0,0: 45 and 5 eased frames, step p99 0.53 m.
+    - States refused for want of their key: 0.65 to 1.0 % in both places (0 to 7 over 0,0,0).
+      - The copies' longest gap between two states taken was 149 and 150 ms over 100,20,1, against 50 ms with the
+        unpacked states on the same link (build/net-arms) and 36 to 43 ms over 0,0,0. That is longer than the copy's
+        clock buffer (50 to 150 ms, here about 65 to 85).
+      - Stutter then failed at the Lynel: 1.71 and 1.95x over 100,20,1, against 1.11 and 0.83x over 0,0,0 and 0.79x
+        before the packet.
+    - **A real cost of both packets under 1 % loss, at their cause:** a lost key costs every delta until the next
+      key. The fix belongs in the packets (not built here; the packets are the pose builder's):
+      - send each key twice, a frame apart, which would make a lost key 1 in 10,000;
+      - or base the deltas on the key the copy has acknowledged.
 
 ### The survey's forced moves: a Talus's thrown arm and a hanging Horriblin (2026-11-22, the parts-hang builder)
 
