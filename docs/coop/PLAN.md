@@ -6407,6 +6407,16 @@ plays over the internet.
       - each copy's command matches its owner's in 95 % or more of frames (check.py's command share), with no
         "anim" finding that build/net-m1 did not have;
       - no request let go of by more than 2 s.
+    - **Run** (build/net-stop, 7a298bfb on main 02e8b6f9, slot 1; A 49.8 and B 50.3 fps beside another pair, so by the
+      rule not judged on what is drawn).
+      - Let go of as older: 11 enters and 7 repeats in A, 6 and 6 in B.
+      - The enters were 195 to 388 ms older than a repeat already put in: one resend's wait, the lead's case. The
+        repeats were 17 to 21 ms older, a repeat read after a newer request.
+      - No request was let go of by more than 2 s.
+      - Every copy's command matched its owner's in 97 to 100 % of frames, with no anim or owner finding. So the
+        copies entered on the repeats that followed (the enter on a change of verb, and main's enter after a stop).
+      - The camp's own findings: none. The run is FAIL only on one engine call refused under a copy's action, and the
+        sync audit.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
       - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
         exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.
