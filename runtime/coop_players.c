@@ -585,6 +585,27 @@ static void own_time_back(Cpu *c) {   // the session ended here: this game's own
     if (fabsf(own_offset) >= TIME_FOLLOW_S) set_day_seconds(c, mine + own_offset);
 }
 
+// Test (TOTK_COOP_TEST_TIME=<world s>,<day s>): at that world second the host, a game with no host above it, asks for
+// that time of day (set_day_seconds, the game's own request), and the guest follows it as it follows any host's clock
+// (follow_host_time). The enemy survey's night-only forms (tools/coop/survey_places.ps1, the stal-night case): the camp
+// save starts at about 7:03 (its audit's tod 25400 s), when a night-only Stalnox is not made.
+static void time_test(Cpu *c, int have_host) {
+    static int done;
+    static double at = -1;
+    static float day = -1;
+    if (done) return;
+    if (at < 0) {
+        const char *v = cfg_get("TOTK_COOP_TEST_TIME");
+        const char *cm = v ? strchr(v, ',') : NULL;
+        if (!cm) { done = 1; return; }
+        at = atof(v), day = (float)atof(cm + 1);
+    }
+    if (have_host || frame_step_world_us() / 1e6 < at || day_seconds() < 0) return;
+    done = 1;
+    int ok = set_day_seconds(c, day);
+    rt_log("coop: test: time: this game (the host) asks for day second %.0f at world %.1f s (it was %.0f): %s", day, frame_step_world_us() / 1e6, day_seconds(), ok ? "asked" : "no world manager");
+}
+
 // Which of the synced slots an item belongs to, from its actor name; -1 for the rest (sheath, quiver, devices).
 static int gear_kind(const char *n) {
     size_t len = strlen(n);
@@ -6026,6 +6047,7 @@ void coop_players_tick(Cpu *c) {
     if (host_time >= 0) follow_host_time(c, host_time);
     else if (!have_host) own_time_back(c);
     weather_test(c, have_host);   // (test: the host's weather changed at a set second)
+    time_test(c, have_host);   // (test: the host's time of day set at a set second)
     if (have_host && host_weather >= 0 && !pin_host_weather(c, &host_st)) follow_host_weather(c, host_weather);
     // (let go when the host left, is far, or this game is the host; not for a moment the host's weather is unknown,
     // its load or a menu: let go then, this game went back to its forecast and changed again a few seconds later,
