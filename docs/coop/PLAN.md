@@ -5263,6 +5263,16 @@ weapon followed its own clips.
         - in each game, no copy of a deleted key made after the maker's delete line, or one made then deleted by
           the GONE;
         - none let go unanswered.
+      - **Result** (build/spawn-del, 2026-11-22 15:22, on main with the fix): **the spawn sync's part passes**; the
+        condition as written does not, for the enemy sync's re-make.
+        - No enemy was made from a SPAWN after its GONE: the 3 SPAWNs' first sends were left out and their resends
+          dropped when the GONE went (each game: 6 sent, 3 sent again, 3 answers, the GONEs', none let go).
+        - Every copy of a deleted key made after its delete came by the enemy sync's re-make ("made again for the
+          enemy sync"), not a SPAWN. With both Links beside it, the re-make made it again from its entry, the GONE
+          deleted that, and it was made again later. That is the re-make's own cover for a lost SPAWN (above);
+          in play an enemy made at run time goes away without dying only when unloaded, far from its maker.
+        - The hook deleted each enemy at once, not 0.1 s on: the tick's first stamp read the make as in the future
+          (fixed since; the run's figures stand, the GONE following the SPAWN even sooner).
 - **The Golem_Fort place's 38.6 / 43.2 fps** (survey-builder's gate batch 4, build/gate4 on 844a0989): not the place.
   - Its run went from 13:08 to 13:11 (its log's last write, 183 s). Its "coop: perf" lines read 361 to 411 frames each
     10 s (24 to 28 ms a frame) from the first one on, as slow standing as fighting. My Horablin run (build/horab) held
