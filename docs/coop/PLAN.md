@@ -4682,6 +4682,35 @@ weapon followed its own clips.
           other copy, run by A, at view 3 (22 % and 25.5 % over 0.15 m). So this is the Moblin's own gap, hidden before,
           not a view-1 artifact.
         - build/fix-hyst, pack-flip and pack-keydrop2: the same FAILs. Each copy's judged frames went up by 40 to 160 %.
+      - **The far case: an enemy streamed far from its owner's own camera** (2026-11-22; read, and the records, no run).
+        - **Read** (research enemy/gaps R51 1.4 and 1.5, R47 1.2). The LOD manager sets an enemy's skip bit by its
+          own game's cameras:
+          - its view class: outside every camera, or occluded;
+          - its area class: by distance, from AreaNearDistance;
+          - a forced one-in-N interval.
+          Our hold (coop_enemy_copy.c `lod_hold`, a bit of LOD+0x90) takes the enemy out of that pass, so the skip bit
+          and the pass's cloth, draw and push-job skips are cleared, at any distance and view. The hold is set within
+          40 m of another player's stand-in and let go past 45 m, the stream's own bands. So a streamed enemy is held,
+          however far it stands from its owner's camera.
+        - **Two gaps.**
+          - The hold measures from the stand-ins' actor fields (`clip_links`), while the pick measures from the players'
+            reported places. In build/flip-pick the two stood 2.8 to 4 km apart in a window at the start, before the
+            first report, and within 0 to 2.5 m after it. In such a window a streamed enemy can be unheld and thinned.
+          - Nothing outside the LOD manager that might skip a skeleton by camera distance is read (GameLODParam's
+            `EnableSystemCullingMgr` is a name only).
+        - **The records.** No streamed frame in any record has the owner's own Link past 45 m from the enemy; the
+          tester's Lynel play reaches 42 m. With the owner's Link 20 to 45 m off, 2 and 27 % of the copy's frames
+          stood (a step under 0.5 mm), and the owner moved in 1 of 33 and 40 of 134 of them. Every one of those 41
+          held a stale pose after the stream stopped (span 0, T 25 to 124 ms past the newest: the 6917315e and
+          041c9790 stretches, the pick's drop) or was put by the ragdoll's branch. Both are the causes fixed above. None
+          was a fresh pose standing.
+        - **The run that would show it** (not run): the Lynel place with `TOTK_COOP_EN_HANDOVER=0`, A's Link put 80 to
+          150 m off the Lynel and B's within 20 m, so A runs it and streams it while it stands far past A's camera
+          distance bands. With `TOTK_COOP_EN_TEST_SKIP=m` (no hold) in one run and the hold in another.
+          - The measure: the copy's probe step against its owner's, the share standing while the owner's clip clock
+            moves, and the owner's slot-0 clock steps (R47's thinning: one step in 3 to 7).
+          - Pass with the hold: the owner's clock steps every frame, and the copy stands in no frame its owner moves.
+          - Needs a put for A beyond the place's 8 m layout (survey_places.ps1).
     - **The margin: fails as written** (build/fix-hyst, the range set to 8 m and the drop range 13 m).
       - On windows: 6 drops, 3 of them chosen again within 5 s.
       - Off windows: 10 drops, 10 chosen again within 5 s.
