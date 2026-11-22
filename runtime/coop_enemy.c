@@ -35,8 +35,11 @@ void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 // stood there as a second, unsynced enemy (two baby Froxes, a play session, 2026-11-17).
 static int kind_of(const char *nm);
 int coop_mount_kind(const char *nm);   // coop_mount.c
+int coop_enemy_test_kind(const char *nm);
 int coop_enemy_spawn_synced(const char *nm) {
-    if (strncmp(nm, "Enemy_", 6)) return coop_mount_kind(nm) != 0;   // (a horse or an animal made at run time: coop_mount.c)
+    // (a horse or an animal made at run time: coop_mount.c; or a kind the test setting TOTK_COOP_EN_KINDS takes in by a
+    // name that is no Enemy_ one, the Gloom Hands' MiasmaSwarm and MiasmaTentacle: PLAN.md "The Gloom Hands", gate A)
+    if (strncmp(nm, "Enemy_", 6)) return coop_mount_kind(nm) != 0 || coop_enemy_test_kind(nm);
     return kind_of(nm) || strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") || strstr(nm, "SecretStone");
 }
 
@@ -64,6 +67,10 @@ uint64_t en_now(void) { return plat_now_ns(); }
 
 // ---- Kinds -----------------------------------------------------------------------------------------------------------
 // The Bokoblin shape (S 0): one actor with a character controller and the graph units the switch turns away.
+static int kind_of(const char *nm);
+// A kind the test setting TOTK_COOP_EN_KINDS takes in (kind_of's 100): coop_world.c's enemy list and the spawn sync take
+// it too, whatever its name begins with.
+int coop_enemy_test_kind(const char *nm) { return nm && kind_of(nm) == 100; }
 static int kind_of(const char *nm) {
     // (the first four are one shape; the others were each tried by spawning one beside a Link with a second game
     // watching, and in a tester's session: made in the other game, followed, no leak.)
@@ -471,8 +478,10 @@ int en_peer_id(uint64_t inc) {
     for (int id = 1; inc && id <= COOP_MAX_PLAYERS; id++) if (peer[id].inc == inc) return id;
     return 0;
 }
+static _Atomic uint32_t n_type_sent[256];   // (TOTK_COOP_DEBUG: reliable messages queued by type, for out_flush's 5 s line)
 void en_send(int id, int type, const void *d, int len) {
     if (id < 1 || id > COOP_MAX_PLAYERS || !peer[id].ready || len < 0 || len > (int)sizeof peer[id].out->d) return;
+    atomic_fetch_add_explicit(&n_type_sent[type & 255], 1, memory_order_relaxed);
     if (!peer[id].out) peer[id].out = calloc(OUT_N, sizeof *peer[id].out);
     if (!peer[id].out || peer[id].out_w - peer[id].out_r >= OUT_N) { n_out_full++; return; }
     OutMsg *o = &peer[id].out[peer[id].out_w++ % OUT_N];
@@ -483,12 +492,37 @@ void en_send_all(int type, const void *d, int len) {
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) if (peer[id].ready) en_send(id, type, d, len);
 }
 static void out_flush(void) {
-    for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
+    static uint32_t deepest;   // (the most messages waiting for one player at a pass, for the 5 s line)
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         while (peer[id].out && peer[id].out_r != peer[id].out_w) {
             OutMsg *o = &peer[id].out[peer[id].out_r % OUT_N];
             if (!coop_ctr_send(id, o->type, COOP_CTR_RELIABLE, o->d, o->len)) break;   // (kept, in order, for the next pass)
             peer[id].out_r++;
         }
+        if (peer[id].out && peer[id].out_w - peer[id].out_r > deepest) deepest = peer[id].out_w - peer[id].out_r;
+    }
+    // (TOTK_COOP_DEBUG: what the reliable stream carries, the five busiest types a second over the last 5 s, and how
+    // many messages waited at most: a reliable stream holds 64 in flight per round trip, so a type sent every frame
+    // fills it over a long route; PLAN.md, "The pose stream over an internet link")
+    static uint64_t said_ns;
+    uint64_t now = plat_now_ns();
+    if (coop_debug() && now - said_ns >= 5000000000ull) {
+        double s = said_ns ? (double)(now - said_ns) / 1e9 : 5.0;
+        uint32_t c[256];
+        for (int t = 0; t < 256; t++) c[t] = atomic_exchange_explicit(&n_type_sent[t], 0, memory_order_relaxed);
+        char line[200];
+        int o = 0, total = 0;
+        for (int t = 0; t < 256; t++) total += (int)c[t];
+        for (int k = 0; k < 5; k++) {
+            int best = -1;
+            for (int t = 0; t < 256; t++) if (c[t] && (best < 0 || c[t] > c[best])) best = t;
+            if (best < 0) break;
+            o += snprintf(line + o, sizeof line - (size_t)o, " %d: %.0f/s", best, c[best] / s);
+            c[best] = 0;
+        }
+        if (total || deepest) rt_log("coop: en: reliable: the last %.0f s, %.0f messages a second queued to the players (the busiest types:%s), at most %u waiting", s, total / s, o ? line : " none", deepest);
+        said_ns = now, deepest = 0;
+    }
 }
 
 // ---- Messages ---------------------------------------------------------------------------------------------------------
@@ -850,12 +884,19 @@ static void gone(En *e, const char *why) {
 // game's Link is past HAND_FAR_M, out of the fight: by distance to a Link nearer than it by HAND_GAIN_M, by a blow to the
 // striker wherever it stands within 80 m (an enemy turns on the player who strikes it from afar, an archer: edd71000;
 // those were the play's 3 offers to a farther Link). And an enemy offered to one game HAND_BUDGET times in the last
-// HAND_BUDGET_S seconds is not offered by either rule until the oldest of those is that old, unless this game's Link is
-// past HAND_M (its player has left the place). The count is of offers to one game, each counted by the game that made it
+// HAND_BUDGET_S seconds is not offered by either rule until the oldest of those is HAND_BUDGET_S + HAND_TAKE_S old,
+// unless its player has left the place: this game's Link past HAND_M while the Link it goes to is within HAND_FAR_M, in
+// the fight. (Past HAND_M alone let a roaming enemy through: a Molduga leaping and swimming 20 to 50 m between two Links
+// 20 m apart stood 48.7 and 35.2 m from its owner's unmoved Link, two of five changes in 80 s, the survey's
+// build/pass-lyn/Sandworm, 2026-11-22. With the Links that close, the enemy within HAND_FAR_M of one is never past HAND_M
+// of the other.) The changes are timed where the other game takes the enemy, a moment after the offer; counted from the
+// offers alone, that run's fourth change came 60 s after the first's offer and inside 60 s of its take: HAND_TAKE_S
+// covers the take. The count is of offers to one game, each counted by the game that made it
 // and the game it was for (hand_ns): a stand's offers go to everyone and are not counted, so menus spend none of it; a
 // lifter's are (they are rare). Neither the stand's nor the lifter's offers are held by these rules.
 #define HAND_BUDGET 3
 #define HAND_BUDGET_S 60
+#define HAND_TAKE_S 5
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
 static void handover(En *e, uint64_t now) {
@@ -904,15 +945,16 @@ static void handover(En *e, uint64_t now) {
         uint64_t oldest = ~0ull;
         int recent = 0;
         for (int k = 0; k < 3; k++)
-            if (e->hand_ns[k] && now - e->hand_ns[k] < (uint64_t)HAND_BUDGET_S * SEC) { recent++; if (e->hand_ns[k] < oldest) oldest = e->hand_ns[k]; }
-        if (recent >= HAND_BUDGET && dm <= HAND_M) {
+            if (e->hand_ns[k] && now - e->hand_ns[k] < (uint64_t)(HAND_BUDGET_S + HAND_TAKE_S) * SEC) { recent++; if (e->hand_ns[k] < oldest) oldest = e->hand_ns[k]; }
+        int left = dm > HAND_M && best <= HAND_FAR_M;   // (its player has left the place, the other's in the fight: above)
+        if (recent >= HAND_BUDGET && !left) {
             static int said;   // (once per enemy and epoch, as the held offer's line)
             static uint64_t said_id;
             static uint32_t said_ep;
             if ((said_id != e->id.a || said_ep != e->epoch) && said++ < 60)
                 said_id = e->id.a, said_ep = e->epoch,
                 rt_log("coop: en: own: %s %016llx/%u epoch %u kept from player %d for %.0f s: offered to one game %d times in %d s (its Link %.1f m from it, this game's %.1f m)",
-                       e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, (double)(oldest + (uint64_t)HAND_BUDGET_S * SEC - now) / SEC, recent, HAND_BUDGET_S, best, dm);
+                       e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, (double)(oldest + (uint64_t)(HAND_BUDGET_S + HAND_TAKE_S) * SEC - now) / SEC, recent, HAND_BUDGET_S + HAND_TAKE_S, best, dm);
             return;
         }
     }

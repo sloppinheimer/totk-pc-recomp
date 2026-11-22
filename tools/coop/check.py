@@ -152,6 +152,13 @@ TRAVEL_M = 250.0        # a move of this game's own Link between two seconds' li
 TRAVEL_LOAD_S = 10.0    # ... after which the seconds its line lists no enemy are its load, at most this long
 SETTLE = 10.0
 NOMINAL_LAG = 0.07   # a copy's usual delay behind its owner, seconds (60 to 80 ms measured, research R34 1)
+# The simulated internet link's one-way delay plus its jitter, seconds (TOTK_COOP_TEST_NET, runtime/coop_net.c), the
+# largest either game logged; 0 without it. Every figure above was set with both games on one PC, where a packet takes
+# under a millisecond. Over the link a copy shows its owner that much later as well (and its clock's buffer grows with
+# the jitter), which is the network's, not the sync's: the lag target, the usual lag and the drawn-pose lag fit's
+# range move by it. Set by main from the logs.
+NET_ADDED_S = 0.0
+NET_LINE = re.compile(r'coop net: test link: every datagram sent ([\d.]+) ms late, \+-([\d.]+) ms|coop net: test: simulated link on this game.s sends: delay ([\d.]+) ms, jitter \+-([\d.]+) ms')
 CLIP_RATE = 60.0     # clip clock units a second, when the record has no frames to measure it from
 CLIP_JUMP = 2.5          # a clip's frame step this many times its stretch's median is a jump
 SHAPE_GAP = 0.01         # a streamed copy's shapes' bone targets against its drawn bones, p95, metres (R69: the same finals, so 0 but float noise)
@@ -423,7 +430,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
     `single`); plus 'far' notes and counts. clip_rate: clip clock units a second, for the 'anim' rule. loads: per
     game, the seconds it sat in a load or the stand after one (load_stands): an actor missing there is not judged, and
     the count is returned"""
-    fresh = NOMINAL_LAG * clip_rate   # (a slot clock under this: its command began within the copy's usual delay)
+    fresh = (NOMINAL_LAG + NET_ADDED_S) * clip_rate   # (a slot clock under this: its command began within the copy's usual delay)
     single = set()                    # (kind, id, sec): a difference that counts from that one second
     bysec = [{int(s['t']): s for s in S} for S in (SA, SB)]
     secs = sorted(set(bysec[0]) & set(bysec[1]))
@@ -1770,7 +1777,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             best = None
     # (a copy that moved too little to measure its lag still plays its owner's commands its usual delay late: at lag 0
     # every command change of its owner would count that delay as a mismatch; research R34 1)
-    lag = best[0] / 1000 if best else NOMINAL_LAG
+    lag = best[0] / 1000 if best else NOMINAL_LAG + NET_ADDED_S
     res['lag_ms'] = best[0] if best else None
     errs, same, both, phase = [], 0, 0, []
     for r in cop:
@@ -1832,6 +1839,12 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             j = bisect.bisect_right(allts, t) - 1
             return ends[j] if j >= 0 else t
         need = found = carmed = extra = left = own_left = 0
+        # (the flip test, TOTK_COOP_EN_TEST_FLIP: the owner's armed frames and those the copy armed too, split by the
+        # option's state in the copy's frame, leaving out half a second either side of each turn, when the owner's moment
+        # the copy shows may have been under the other state)
+        flips = [cop_arm[k][0] for k in range(1, len(cop_arm)) if len(cop_arm[k]) > 9 and cop_arm[k][9] is not None
+                 and cop_arm[k - 1][9] is not None and cop_arm[k][9] != cop_arm[k - 1][9]]
+        fl_need, fl_found = [0, 0], [0, 0]
         # (an armed window left out so carries over the copy's next clip's first frames: the attack layer stays on a
         # few hundredths of a second past the command change. In PLAN step 6.1's fourth west run B's copy of a Junior
         # armed late in a clip begun before B stood, and its two first frames of the next clip, begun just after the
@@ -1855,12 +1868,19 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             j = bisect.bisect_right(ts, r[0] - alag)
             if 0 < j < len(ts) and own[j - 1][5]:
                 need += 1
-                found += armed_near(cop_arm, cts, r[0], win, late)   # (the copy may arm later than its lag)
+                got = armed_near(cop_arm, cts, r[0], win, late)   # (the copy may arm later than its lag)
+                found += got
+                if len(r) > 9 and r[9] is not None:
+                    k = bisect.bisect_left(flips, r[0] - 0.5)
+                    if not (k < len(flips) and flips[k] <= r[0] + 0.5):
+                        fl_need[r[9]] += 1
+                        fl_found[r[9]] += got
             if r[5] and r[0] <= carry:   # (the window left out above, carried into a new clip: not judged as an extra)
                 pass
             elif r[5]:
                 carmed += 1
                 extra += not armed_near(own, ts, r[0] - alag, late, win)   # (or stay armed after its owner ended)
+        res['arm_flip'] = (fl_need, fl_found) if flips else None
         res.update(arm_need=need, arm_found=found / need if need else None, arm_extra=extra / carmed if carmed else None,
                    arm_left=left, arm_own_left=own_left)
     rates, top = defaultdict(list), defaultdict(float)   # per command: the owner's clock per second, its highest clock
@@ -1931,7 +1951,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # standing, and matched their owner as closely as at view 3, at 2 to 20 m (PLAN.md, the owner's pose for every
     # family, "answered from the records"; build/fix-ragt, fix-hyst, pack-flip, pack-flip3). Leaving them out left a
     # Lynel's flinches unjudged whenever its owner's camera looked away. Those frames are split out in the report.
-    lag0 = (res.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
+    lag0 = (res.get('lag_ms') or (NOMINAL_LAG + NET_ADDED_S) * 1000) / 1000.0
     # (the copy's delay where it stands: the lag its root fits best over each second, so a pose is judged against the
     # owner's moment the copy's root shows; the copy's delay moves with its game's clock, 63 ms in a stretch of a run
     # whose fit said 80, root and pose together [seen: the Sandworm repro build/survey-mold18, 2026-11-21]. The run's
@@ -1952,7 +1972,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         best = lag0
         if moved >= 0.5 and len(frames) >= 10:
             fits = []
-            for step in range(2, 13):   # (33 to 200 ms, a frame apart)
+            for step in range(2, 13 + round(NET_ADDED_S * 60)):   # (33 to 200 ms a frame apart, and the simulated link's delay beyond)
                 lg, err, n = step / 60.0, 0.0, 0
                 for x in frames:
                     o = near_own(x[0] - lg)
@@ -2266,6 +2286,19 @@ def main():
         return 1
 
     names = {}
+    global NET_ADDED_S
+    for d in args:   # (the simulated link: the lag target and the usual lag move by its one-way delay and jitter)
+        for l in log_lines(d):
+            m = NET_LINE.search(l)
+            if m:
+                d, j = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+                NET_ADDED_S = max(NET_ADDED_S, (float(d) + float(j)) / 1000.0)
+                break
+    if NET_ADDED_S:
+        TARGET['lag_ms'] += round(NET_ADDED_S * 1000)
+        print(f"The simulated link (TOTK_COOP_TEST_NET) adds up to {NET_ADDED_S * 1000:.0f} ms each way: the lag target is "
+              f"{TARGET['lag_ms']} ms, the usual lag {(NOMINAL_LAG + NET_ADDED_S) * 1000:.0f} ms, the drawn-pose lag fit reaches "
+              f"{(12 + round(NET_ADDED_S * 60)) * 1000 / 60:.0f} ms.")
     ser = [series(FA), series(FB)]
     held, far, compared, first, start, rest_old, in_load, in_stand, dying_kept = compare_snaps(
         SA, SB, names, clip_rate(ser), [load_stands(d) | travel_loads(S) for d, S in zip(args, (SA, SB))],
@@ -3236,6 +3269,11 @@ def report_motion(i, who, r, names, fail):
               + (f"; the copy armed without the owner {ax * 100:.0f} % of its armed frames" if ax is not None else '')
               + (f", {left} owner frames left out (a clip through this game's stand)" if left else '')
               + (f", {oleft} copy frames left out (its owner's game stood)" if oleft else ''))
+    if r.get('arm_flip'):
+        (fn, ff) = r['arm_flip']
+        print('        the flip test, attacks armed (half a second about each turn left out): ' + '; '.join(
+            f"option {w}: {fn[k]} owner frames armed, the copy too in {ff[k] / fn[k] * 100:.0f} %" if fn[k] else f"option {w}: none"
+            for k, w in ((1, 'on'), (0, 'off'))))
     for v, ok, msg in ((af, lambda v: v >= TARGET['arm_found'], f"attacks armed with the owner under {TARGET['arm_found'] * 100:.0f} %"),
                        (ax, lambda v: v <= TARGET['arm_extra'], f"attacks armed without the owner over {TARGET['arm_extra'] * 100:.0f} %")):
         if v is not None and not ok(v):
