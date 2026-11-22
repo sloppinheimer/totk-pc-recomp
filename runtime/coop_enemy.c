@@ -825,9 +825,9 @@ static void gone(En *e, const char *why) {
 // player is noticed there. So an enemy this game runs is offered to the game of another player whose Link is within
 // HAND_M of it and HAND_GAIN_M nearer to it than this game's: not in its first HAND_HOLD s with this game, not in the
 // middle of an interrupt action (S 4.6), and not again for 10 s when that game did not take it. A player who strikes
-// it gets it sooner: for 5 s after another player's hit the enemy is offered to that player's game when its Link is
-// nearer than this game's by HAND_STRUCK_GAIN_M, or this game's is over HAND_FAR_M away, after 3 s with this game; so an enemy turns
-// on the player who attacks it while its owner's player stands off. Never while a hit or a flinch is under way here:
+// it gets it sooner: for 5 s after another player's hit the enemy is offered to that player's game while this game's
+// Link is over HAND_FAR_M away, after 3 s with this game; so an enemy turns on the player who attacks it while its
+// owner's player stands off (the rules' gate and budget: below). Never while a hit or a flinch is under way here:
 // the flinch is the game's native partial ragdoll (facts/enemies.md 8), not an interrupt action, and it plays only on
 // the actor of the game that applies the hit. Offered in the pass that applies the striker's hit, it played in the
 // game that gave the enemy away and never in the striker's, where the enemy then ran (research R34 5b). So no offer
@@ -838,16 +838,24 @@ static void gone(En *e, const char *why) {
 #define HAND_M 35.f
 #define HAND_GAIN_M 6.f
 #define HAND_HOLD 6
-// The struck rule's margin (the hand play's cause D: the distance hand-over makes many take-overs, each a set of
-// restores): the striker's Link must be nearer than this game's by this much. With "nearer at all" two Links striking
-// from the same distance passed the enemy back and forth: the Lynel play's offers "its Link is 2.0 m from it, this
-// game's 2.0 m", and the Hinox's five changes in 13 s at 4.0 m each [seen]. TOTK_COOP_EN_HAND_TIE_M overrides it.
-#define HAND_STRUCK_GAIN_M 1.5f
-static float hand_tie_m(void) {
-    static float v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_HAND_TIE_M"); v = e ? (float)atof(e) : HAND_STRUCK_GAIN_M; if (!(v >= 0)) v = HAND_STRUCK_GAIN_M; }
-    return v;
-}
+// (The struck rule had a margin instead, the striker's Link 1.5 m nearer, TOTK_COOP_EN_HAND_TIE_M: with "nearer at
+// all" two Links striking from the same distance passed the enemy back and forth, the Lynel play's offers at 2.0 m and
+// 2.0 m and the Hinox's five changes in 13 s at 4.0 m each [seen]. The gate below holds those: both Links in the fight.)
+// In a fight both players stand in, the owner's player stays in it. The Lynel run of 2026-11-22 (build/run-place-lynel,
+// the survey's Lynel place with the hand-over on; 59.9 fps) made 8 offers in 103 s, 5 inside 60 s, each to a Link 2.8
+// to 20 m nearer while this game's own stood 5.5 to 27.7 m off; the Lynel charges from one Link to the other, so the
+// nearer one changes every few seconds. In the tester's Lynel play (build/sessions/20261122-083744) 3 of 10 went to a
+// striker farther off than this game's Link, which stood past 15 m. Each change is a take-over in the other game, with
+// its restores and, there, a Lynel left standing [seen]. So an offer by distance or by a blow is made only while this
+// game's Link is past HAND_FAR_M, out of the fight: by distance to a Link nearer than it by HAND_GAIN_M, by a blow to the
+// striker wherever it stands within 80 m (an enemy turns on the player who strikes it from afar, an archer: edd71000;
+// those were the play's 3 offers to a farther Link). And an enemy offered to one game HAND_BUDGET times in the last
+// HAND_BUDGET_S seconds is not offered by either rule until the oldest of those is that old, unless this game's Link is
+// past HAND_M (its player has left the place). The count is of offers to one game, each counted by the game that made it
+// and the game it was for (hand_ns): a stand's offers go to everyone and are not counted, so menus spend none of it; a
+// lifter's are (they are rare). Neither the stand's nor the lifter's offers are held by these rules.
+#define HAND_BUDGET 3
+#define HAND_BUDGET_S 60
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
 static void handover(En *e, uint64_t now) {
@@ -891,7 +899,23 @@ static void handover(En *e, uint64_t now) {
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
     static int struck_any = -1;
     if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
-    if (!(struck && struck_any) && (struck ? !(best + hand_tie_m() < dm || dm > HAND_FAR_M) : best + HAND_GAIN_M >= dm)) return;
+    if (!(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) return;   // (this Link out of the fight; by distance the other nearer: above)
+    {   // (the owner's budget of changes: HAND_BUDGET above)
+        uint64_t oldest = ~0ull;
+        int recent = 0;
+        for (int k = 0; k < 3; k++)
+            if (e->hand_ns[k] && now - e->hand_ns[k] < (uint64_t)HAND_BUDGET_S * SEC) { recent++; if (e->hand_ns[k] < oldest) oldest = e->hand_ns[k]; }
+        if (recent >= HAND_BUDGET && dm <= HAND_M) {
+            static int said;   // (once per enemy and epoch, as the held offer's line)
+            static uint64_t said_id;
+            static uint32_t said_ep;
+            if ((said_id != e->id.a || said_ep != e->epoch) && said++ < 60)
+                said_id = e->id.a, said_ep = e->epoch,
+                rt_log("coop: en: own: %s %016llx/%u epoch %u kept from player %d for %.0f s: offered to one game %d times in %d s (its Link %.1f m from it, this game's %.1f m)",
+                       e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, (double)(oldest + (uint64_t)HAND_BUDGET_S * SEC - now) / SEC, recent, HAND_BUDGET_S, best, dm);
+            return;
+        }
+    }
     uint8_t status = 0;
     uint64_t bsa = en_bsa(e->actor);
     if (bsa && coop_rd(bsa + 0x26a8, &status, 1) && (status == 1 || status == 2)) return;
@@ -919,6 +943,7 @@ static void handover(En *e, uint64_t now) {
     if (lift_state_of(e->actor) > 0) return;
     e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
     row_send(to, ENM_OFFER, e, 0);
+    e->hand_ns[e->hand_w++ % 3] = now;   // (the budget's count: HAND_BUDGET)
     rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm);
 }
 
@@ -1157,7 +1182,10 @@ static void take_msg(const CoopCtrMsg *m) {
             if (m->type == ENM_REST) { if (!e && w->id.b >= life_no) rest_add(w->id, w->epoch, w->hp, w->pose); continue; }
             if (!e || e->owner != m->from || e->epoch != w->epoch) { n_dropped++; continue; }
             e->hp = w->hp, memcpy(e->pose, w->pose, 28);
-            if (m->type == ENM_OFFER) { if (!w->to || w->to == me) e->offer_seen_ns = now; }
+            if (m->type == ENM_OFFER) {
+                if (!w->to || w->to == me) e->offer_seen_ns = now;
+                if (w->to == me) e->hand_ns[e->hand_w++ % 3] = now;   // (an offer to this game alone: handover's budget, HAND_BUDGET)
+            }
             else {
                 en_log_own(e, "rests", "its owner let it go");
                 rest_add(e->id, e->epoch, e->hp, e->pose);

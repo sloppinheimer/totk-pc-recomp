@@ -4593,6 +4593,71 @@ weapon followed its own clips.
     - The pick measured its 40 m to the stand-ins' actor positions, which stay where a stand-in was made
       (coop_players.c `coop_player_places`). In one run they stood up to 2.8 to 4 km from their players' places.
     - It now measures to the reported places.
+    - **Correction, 2026-11-21 (the audit of the actor field's readers):** the field does not stay where the stand-in
+      was made. coop_puppet_place writes it each frame the stand-in's update runs [read]. The pick's own line in
+      build/gate-pick read it within 1.6 m of the reported place in most 10 s windows, and 2.8 and 4 km only in the
+      window of the survey's own travel put, when the stand-in stood at the old place for about a second and its error
+      line read up to 4,013 m, back to 0.00 m within a second [seen]. In two windows it read 7.1 and 9.9 m with the
+      world running and no put or hold: the error line had the stand-in up to 7.14 m behind its owner for half a second
+      in a fight (gate-pick2 Moriblin_Bone B at 61.5 s) [seen; why it lags so, not read]. So the pick's change counts
+      at a warp and in such moments; dbd1c115 credits its 22 to 8 % at Moriblin_Bone to the slots.
+    - The other sites that measure how far another player is now take the reported places too: the LOD hold and the
+      owner's clip drive (coop_enemy_copy.c clip_links), the check records' "near a Link" (coop_check.c links_of) and
+      the storm strike's owner (coop_elem.c strike_theirs). The hand-over by distance, the herd, the markers and the
+      far sweep already did; the far sweep also takes the stand-ins' fields, nearest of all, so a stale field only keeps
+      a thing. Sites that need where the stand-in's body stands in this game keep the field: the blow's attacker place
+      (coop_enemy_hit.c), things put on it or its shield, the nearest-Link owner of an object made here, riders' weight,
+      its burning effect and the name tags. Built, not run.
+    - **Pass condition for its Lynel run** (written before it, 2026-11-22; the Lynel place, one pair alone, each game at
+      58 fps or more, the distance hand-over on as by default): check.py's owner-change line counts no enemy handed to
+      a nearer player more than 3 times inside 60 s, and no finding that the control run (main before 06b38625) lacks.
+      The `en: lod: ... held for another player's view` lines still come while the other Link is within 40 m. Expected
+      beside it: the distance hand-over (coop_enemy.c handover) measures to the reported places already
+      (coop_player_positions_ids), so this change does not touch its input. In the tester's Lynel play
+      (build/sessions/20261122-083744) its 10 offers read places 6 to 40 m apart that the Lynel crossed: 7 to a Link
+      nearer by more than the margins, and 3 under the struck rule to the striker's Link 24.0, 32.3 and 23.9 m off,
+      farther than this game's at 15.2 m (this game's past HAND_FAR_M 15 m). So the churn there is the rules', not
+      the places' [read in its logs].
+    - **Its run, 2026-11-22** (build/run-place-lynel, this branch at a3a639b5, 59.9 fps in both games): FAIL on the
+      churn alone, 9 changes, 8 by the distance hand-over, at most 5 inside 60 s. Nothing else new: its 5 differences
+      held two seconds are once-a-second drawn-pose lines that every Lynel run before it had too (1 to 5). The LOD hold's
+      lines came. Of the 8 offers, 5 were made while the offering game's own Link stood 5.5 to 14.8 m from the Lynel.
+- **The distance hand-over in a fight both players stand in** (coop_enemy.c handover, HAND_BUDGET; enemy-sync.md
+  section 7). An offer by distance or by a blow is made only while this game's Link is over 15 m from the enemy, out of
+  the fight, and only to a Link nearer than it by the rule's margin (6 m, or 1.5 m for the striker). The struck rule had
+  also offered to a striker farther off whenever this game's Link stood past 15 m. And an enemy whose owner changed 3
+  times in the last 60 s is not offered by either rule until the oldest of those is 60 s old, unless this game's Link is
+  over 35 m off. The stand's and the lifter's offers are unchanged.
+  - **Pass condition for its run** (written before it): the survey's Lynel-handover, one pair alone, each game at 58 fps
+    or more: check.py's owner-change line counts no enemy handed to a nearer player more than 3 times inside 60 s, with
+    at least one change of owner in the run (else NOT JUDGED: the rule never had to choose), every offer line by
+    distance or blow naming this game's Link over 15 m, and nothing the run above lacks: the Lynel's blows on a Link all
+    while its owner had an attack armed, its copies' clip, command and arming lines no worse than above.
+  - **Its run, 2026-11-22** (build/run-hand-lynel, db3283af; A at 57.9 fps, B at 58.0, so by the 58 fps rule not
+    judged on timing): the churn passes, 5 changes, 4 by the hand-over, at most 3 inside 60 s (FAIL before at 5). Every
+    offer named this game's Link over 15 m off (15.1 to 26.8 m), none to a farther Link. The Lynel's blows on a Link: 3,
+    all while its owner had an attack armed; its copies held or jumped 0.2 and 1.1 % of their clip steps, command 99 %,
+    arming 100 %. Two findings the run before lacked, both in Lynel runs before this change: the Lynel in place with
+    RushAttackStart and RushAttackEnd running in A, its owner, 7.2 and 8.9 s after an owner change (gate-three and
+    shapes-slope had the same, 11.2 and 27.3 s after one), and its copy in B with RequestGear or StickX off its owner's
+    2 seconds running (gate-slots, shapes-slope and four flip runs had it). The budget never fired (no "kept from
+    player" line): the pass is the 15 m gate's alone, at exactly 3 inside 60 s, on one run.
+  - **After a review of that run** (no run since): the struck rule offers again to the striker wherever it stands within
+    80 m once this game's Link is past 15 m, as edd71000 made it (an enemy turns on the player who strikes it from afar);
+    the run's version had asked the striker to be 1.5 m nearer too, which dropped that, and that margin
+    (TOTK_COOP_EN_HAND_TIE_M) is gone, the gate holding what it held (both Links in the fight). The budget counts offers
+    to one game, made here or to this game, not changes of owner: a stand's offers go to every game and spend none of it,
+    where a count of changes would have let menus keep an enemy on a player 15 to 35 m off for up to 60 s. Its run is
+    owed: the pass condition above stands, and the budget is still untested; the tester's Lynel play, replayed against
+    the gate alone, leaves 5 offers in about 80 s, so in such play the budget is what keeps the count.
+  - **Its run, 2026-11-22: PASS** (build/run-hand2-lynel, cb95419f with main merged, one pair alone, 59.8 and 59.9 fps;
+    build/run2-procs.txt sampled only this pair's two games): 4 owner changes, 3 by the hand-over, at most 3 inside
+    60 s. Every offer named this game's Link past 15 m (16.2, 18.6, 29.6 m), and the budget held a fourth once ("kept
+    from player 1 for 28 s: offered to one game 3 times in 60 s", this game's Link 15.2 m off, the other's 12.3 m). The
+    Lynel's blows on a Link: 4, all while its owner had an attack armed; its copies held or jumped 0.0 and 0.9 %,
+    command 99 and 100 %, arming 100 %. Its other findings are in Lynel runs before this change: the drawn-pose
+    differences (5), one second with no animation update in both games at once (4800.9; flip-ease's Lynel had 1 and 2),
+    and the audit's PlayerShockWave not shown about a stand-in (pose-pack's and survey-builder's Lynel audits had it).
     - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
       between runs is too wide to judge the change on two runs.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
@@ -5228,6 +5293,147 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   vt+0x178 and the setter vt+0xb0: research R64 1). The second batch at 58 to 59 fps. Settings TOTK_COOP_EN_BOUND_KEYS=0 (it replaces TOTK_COOP_EN_BOSS_ORDER) and TOTK_COOP_EN_AS_KEYS=0. What
   these keys change in the drawn pose is not judged by this test; the whole-run pose stays noisy (the written runs:
   Gibdo 0.42 to 0.65 m, Evermean 0.17 to 5.10 m, captain 0.15 and 0.39 m).
+- **An element enemy's touch, from R68** (coop_enemy_copy.c "An element enemy's touch"; coop_check.c, check.py; built,
+  TOTK_COOP_EN_COND=1 on, off by default). The touch is an attack the enemy's own Condition update (main+0x269400, in the
+  model phase main+0x245030) arms on its "Condition" sensors while a slot's state bit for its element is on (slot+0x2c
+  bit 0 fire, 7 ice, 6 electric), and disarms when off [read: research enemy/gaps/R68-element-touch-gate.md]. A copy's
+  bits follow its own elements, its owner's follow the AI's switch bytes too. Now the owner states each slot's three
+  bits (EnState cdw), and the copy's slots hold them for the length of its model phase, then get their own back, so the
+  copy's slot update never meets them. The once-a-second actor record gains "cnd" (either role's own bits), and check.py
+  judges a copy's element touch by its owner's bit for that element in that second or the next to it, a FAIL when it
+  was off (unjudged without "cnd"). Why the touches log attack id 0: not answered by the read (R68 3.1; the end of frame
+  main+0x2765e0 zeroes a slot's id when no switched-on sensor of the AT group points to it, a [guess] for these).
+  - **Pass condition for its run** (written before it; the survey's Chuchu place, one pair alone, each game at 58 fps or
+    more, TOTK_COOP_EN_COND=1): in each copy's game, every element touch of a copy on that game's Link comes in a second
+    when its owner's Condition bit for that element was on (check.py's element line: 0 "while it was off"), and the
+    copy's touches start and stop with the owner's bit: none in a run of 2 s or more with the owner's bit off. Its
+    "cond" summary line shows copies' phases run with owner's bits, and check.py's arming line ("cna", the slots each
+    game's Condition update armed, slot+0x24 0x200) has a copy's seconds alike with its owner's except at edges (at most
+    1 s each). With TOTK_COOP_EN_TEST_COND_OFF=20,8 the owner states its first Chuchu's bits off for 8 s from its 20 s:
+    that copy's touches and arming stop from 0.2 s after the window opens to its end and come back after, while its
+    owner's arming goes on. No new effect, blow or hp finding on copies against the control (the copy's burning bit is
+    held through its whole model phase). NOT JUDGED when the "cond" line shows 0 slot words changed all run and the test
+    window never opened, or no copy touches a Link. The control is the same with the setting off.
+- **The Gloom Hands** (research enemy/gaps/R74-gloom-hands.md, two rounds of reading, 2026-11-22). Not synced today:
+  each game runs its own. What the read found:
+  - MiasmaSwarm is the Phantom Ganon, not its maker: one map actor, 49 placements (a few at night only, 18 behind
+    Presence flags), with two bodies, a hidden Swarm body that holds up to five MiasmaTentacle hands through its
+    ActorHolder and the Gloom Spawn body. The form is a physics body swap another game can set (main+0x1bb9974, kernel
+    +0x134) and a BSA form key (BSA+0x1a88, read back at +0x2628); one model of 193 bones for both, a hand 34 [read].
+  - A hand links itself to its swarm by its own AI (OneShotMiasmaTentacleInitialize, main+0x25447d4: the swarm kernel's
+    slot naming the hand, kernel+0x750, set as TentacleInfo); a hand without it crashes in its search node
+    (main+0x4f2894), which is why a hand copied as an object crashed the other game [read]. Who creates the hands is not
+    found (not a swarm node; the holder's create through main+0x1b12c5c has no swarm caller).
+  - A Link is grabbed by its own AI from a hit it took (main+0x2785b7c seats it on the hand's seat, RidableType 15), and
+    only the hand's AI (its HoldAttack node) ends the ride; no native release was found [read].
+  - The ending's drops, its dead flag (IsRespawn False) and its world request are the AI's, the owner's alone; the
+    defeat counter is native (the limiter holder) [read, part seen in G3].
+  - The design, by stages, each with its pass condition written before its run:
+    1. **Identity and pose.** One game runs the swarm; the other's is its copy, from its states and the pose stream. The
+       hands stay each game's own for now: each game's hands run their own AI against that game's swarm, so a Link is
+       grabbed and let go by its own game's hands as the game does it. That needs a copy's swarm to have linked hands,
+       which the read cannot say. Taken in by the test setting TOTK_COOP_EN_KINDS=MiasmaSwarm only (the survey's
+       "Gloom" place), off for play.
+    2. **The form.** The owner's body and form key stated, set on the copy through main+0x1bb9974 and the form write.
+    3. **The hands**, by what stage 1 shows: if a copy's swarm has linked hands, each hand's life follows its owner's (a
+       hand killed in one game dies in the other: the relation keys them by the kernel's slot); if not, the design is
+       read again before anything is built. A hand is never made by name (it cannot live without its swarm).
+    4. **The ending.** The owner's death and its drops as any enemy's; the dead flag and the world request are the
+       owner's game's; the copy's game gets its death signal (the defeat counter then is its own).
+  - **Stage 1, the question for its run** (written before it; the survey's Gloom place, F-4 127 137 -954, a placement
+    with no PlacementType or Presence flag; one pair alone at 58 fps or more; with the pose stream's candidate settings):
+    the once-a-second "coop: swarm:" line in each game gives the swarm's role, body, form, action state, the
+    MiasmaTentacle hands within 40 m and how many of them its kernel's slots name. Answered when one game runs the swarm
+    and the other has it as a copy for 30 s or more with the swarm awake (hands within 40 m in the owner's game): does
+    the copy's game have hands then, and are they in its kernel's slots? Gate: no FATAL in either log (a crash in
+    main+0x4f2894 in the copy's game answers "the hands need the swarm's AI"), no hand made by name (the spawn sync's
+    and the relation's lines name no MiasmaTentacle), and check.py's lines for the swarm listed. NOT ANSWERED when the
+    swarm never woke, when the put missed the place, or when either game ran under 58 fps.
+  - **Stage 1's run, 2026-11-22: answered, no** (build/run-gloom1, 12eeb551 with main at 544d692c, 59.6 fps in both
+    games; another pair ran beside it, build/run3-procs.txt; no FATAL in either game): **a copy's swarm has no hands.**
+    B ran the swarm from its first seconds (action state 6, no hands), and from 8195 to 8201 it woke (action state 2)
+    with 5 MiasmaTentacle hands within 40 m, which it kept to the end, also in the two stretches its swarm was a copy
+    (8219 to 8225 and at 8285, after B's pauses). A had the swarm as a copy from 8195, and ran it twice after those
+    take-overs, at action states 2, 9 and 1, and never had a hand within 40 m. So the hands are made where the swarm's
+    AI wakes it, and a game that takes a woken swarm over does not make them. The kernel-slot count read 0 in both games
+    with B's 5 hands there, so that field is not where a hand's slot names it; the count means nothing. The form key
+    differed between the games throughout (A 02ca8c3a and b3da4b75, B 7c14b1a8), as stage 2 expects. check.py's two
+    counted findings are the swarm's MiasmaArea effect, started in both games under keys that do not match, and its
+    copies' motion was judged too little to compare (lag 70 and 80 ms, error p95 0.01 m).
+  - **What that means for the design**: stage 1's split (the swarm synced, its hands each game's own) leaves the copy's
+    game with no hands at all, so its player can neither see nor be grabbed by them; it stays a test setting, never for
+    play. The hands need either the copy's game making its own by the swarm's own wake step (each game's hands then
+    grab and let go its own Link natively, and their deaths are stated), or copies of the owner's hands, which have no
+    AI and so cannot let a seated Link go. Which, waits on the read of the call that made B's hands at its wake (round 3
+    of R74).
+  - **Round 3 of R74, read (no run):** at the wake the swarm does not make its hands, it wakes them. Its kernel (its
+    own component) runs 12 states through main+0x1bba104(kernel+0x250, n), the old state's leave then the new one's
+    enter; state 6's enter sets each held hand's sleep bit (actor+0x28 bit 0, main+0x55251c) and its leave clears it
+    (main+0x1bb4d70, main+0x9d5414). The record counted live actors only, which leaves sleeping hands out, so A's "no
+    hand" may have been five asleep. The kernel's slots sit behind a pointer (count kernel+0x748, array at
+    [kernel+0x750]), which the record had read in place; the form key is a name. What creates the hands is still not
+    found; they exist when the kernel starts (main+0x1bb5908 slots only actors already there).
+  - **Stage 3, first step: the copy's kernel follows its owner's** (coop_enemy_copy.c swarm_follow; EnState kst). The
+    owner states its kernel's state; the copy's game makes each change of it on its own kernel through
+    main+0x1bba104, never into or out of 7 and 8 (the give-up endings), so the copy's own hands sleep and wake as its
+    owner's do, and each game's hands go on as its own actors (grab and release by their own AI, on their own game's
+    Link). The record now counts the holder's hands, asleep or not, and the ones the kernel's slots name.
+    - **Pass condition for its run** (written before it; the Gloom place, one pair alone, each game at 58 fps or more,
+      the same settings as stage 1): in the copy's game the record shows the swarm's hands (holder entries) in the
+      seconds its owner's are there; within 2 s of the owner's kernel leaving state 6 the copy's game logs its kernel's
+      change and its hands' sleep count falls to 0, as the owner's does; no FATAL in either game; no hand made by name.
+      If the copy's game's holder has no hands at all in those seconds, the hands are not made there and the design is
+      read again (NOT a fail of this step's code). NOT ANSWERED when the swarm never woke or a game ran under 58 fps.
+    - **Its run, 2026-11-22: PASS** (build/run-gloom2, b1af324c, 59.6 and 59.7 fps with another pair beside it,
+      build/run4-procs.txt; no FATAL in either game; no line of the spawn sync or the relation names a MiasmaTentacle).
+      Both games' holders had the swarm's 5 hands from the first record, asleep, all 5 in their kernel's slots: stage
+      1's "no hand" in the copy's game was the record's (live actors only). At 9441 the owner's kernel (B) left state 6
+      for 1, the copy's game logged the same change on its own kernel that second ("its hands woken"), and its hands'
+      sleep count went 5 to 0 with the owner's; it followed to 2 at 9445, and both stayed at 2 with 5 hands awake to the
+      end, across 4 changes of owner. The copy's BSA form key read "cReservedDefaultFormCha..." for its first seconds,
+      "Swarm" after: the form, stage 2, is not yet stated.
+      - Not shown: no hand reached a Link in either game (no blow or contact on a Link, the survey's NOT JUDGED: no
+        blows landed, no copy moved enough to compare), so each game's hands grabbing and letting go its own Link is
+        not yet seen. The next run puts the Links nearer the hands and records each hand's seat (its rider), with the
+        Link's own seat, per game.
+    - **The grab, pass condition for its run** (written before it; the Gloom place with both Links put 3 m from the
+      swarm, one pair alone, each game at 58 fps or more): the record's per-game tail gives this game's Link's distance
+      to the nearest hand and its seat flag (Player+0xb00 bit 0x20000, set when its own AI seats it on a hand). In each
+      game, the copy's game included, its Link is seated on a hand at least once and let go again (the flag 1, then 0),
+      by that game's own hands; no FATAL; no hand made by name; no Link seated for more than 15 s (a ride no AI ends).
+      NOT JUDGED when no hand comes within 2 m of a Link in a game, or a game ran under 58 fps.
+    - **Its run, 2026-11-22: NOT JUDGED by the record, the pictures say the hands act** (build/run-gloom3, ddae9c5e,
+      59.8 fps in both games, no FATAL, no hand made by name). The copy's kernel followed its owner's again (0 to 6, 6 to
+      1, 1 to 2, the hands woken with the owner's), across 5 changes of owner, 5 hands awake in both games, the nearest
+      1.1 to 5.2 m from each game's Link. The seat flag never read 1 in either game, the owner's included, while the
+      pictures show hands holding each game's Link with gloom hearts on its HUD and the sky red in both (A at 56 and
+      76 s, B at 56.8 s, build/run-gloom3/Gloom/shots): so Player+0xb00 bit 0x20000 is not where a seat shows, and the
+      grab is not measured. The record has no blow of a hand either: the check record logs contacts of the enemies the
+      sync knows, and the hands are not among them. The seated field and the Link's gloom are R74's round 4. check.py
+      failed on one once-a-second difference held two seconds, its only finding.
+    - **R74 round 4 (read):** the bit is on the Player component, [[player+0x228]+0x3a8]+0xb00, not the actor, and
+      nothing found clears it; the held state is the Link's Rider component R = [comps+0x410]: R+0x38 1 while seated,
+      R+0x20 the ridden actor's link (a MiasmaTentacle for a hand). The Link's gloom is its life component's break
+      life, u32 [[L+0x1848]+8], L = [comps+0x2f8], quarter hearts. The record now counts this Link's frames seated on a
+      hand each second, the longest run of them, and its gloom.
+    - **The grab, pass condition for its second run** (written before it; as the first, the record's fields as above):
+      in each game, the copy's game included, its Link is seated on a hand for 1 frame or more and let go (a second
+      with 0 frames after one with some), its gloom rises in the seconds it is held, and no run of seated frames lasts
+      over 15 s (900 frames); no FATAL; no hand made by name. NOT JUDGED when no hand comes within 2 m of a Link in a
+      game or a game ran under 58 fps.
+- **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
+  TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
+  75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
+  that element was on, 0 while it was off; the control with the setting off was not run, so "0 while off" has nothing
+  to stand against. Armed slots by second, copy against owner: 403 alike, 4 not. Two of the 4 are p7351's copy in A
+  armed at 2769 and 2770 while its owner's bit in B was off from 2769 (both had armed at 2768): the copy held its arming
+  2 s after its owner let it go; why is not read (a stated word not renewed is the guess). One, 2779 to 2780 of p18bd, is
+  at an edge. The fourth is the test's: the window opened in B on p7351 (actor 1582913a0, stated off from 2782.5 for
+  15 s); its owner armed at 2786 and its copy in A did not, and outside the window the copy armed with it (2768, 2777).
+  So the arming part of the test is shown, once; no copy touched a Link in A in the window, so its touches part is not.
+  The copies' slot words were changed to their owners' bits 690, 504 and 250 times in A's first 30 s, and 220 in one
+  window in B. The audit's two kinds are the weather, as in every Chuchu run before, and loot not sent (three of an ice
+  Chuchu's drops), which none of those runs had, as no Chuchu died in them.
 - **Runs of 2026-11-21 after the survey gate** (this branch at e4b4c2b4, one pair alone, 59 to 60 fps in every game):
   - **The drawn clip nodes: they remove nothing.** At the Bokoblin and Lynel places, the control (the default, measured
     only) against TOTK_COOP_EN_NODES=1, TOTK_COOP_EN_TEST_POSE=1: the Bokoblins' frames over 0.15 m at the same command
@@ -5386,6 +5592,37 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   findings; with them on, owners 1 to 8 %, copies 0 to 2 % but two (11, 16 %, beside steady owners: the copy-side
   class), 2 findings. Passes; the hold did it, not the drive (the drive made 1 and 3 updates in all the owner-seconds,
   the game's own updates 91 % of the calc entries).
+  - **The copy-side class, read 2026-11-22** (records build/repro-pace-p1, the Boss place after 00ab4866; no run). The
+    11 and 16 % of R55 were its owners' thinning, answered by the pace (00ab4866). What is left is the copies' own:
+    copies held or jumped 6 to 13 % of their clip steps against owners 0.1 to 4 % that were not thinned (check.py on
+    00ab4866; judged again today, 0.0 to 0.7 %: the answer below). Replayed from
+    the frame rows: of the copies' bad steps, 75 to 90 % are single held frames with no double step after them, 5 to
+    20 % a held frame then a double one, and 0 to 5 % jumps. The seconds of 35 to 47 holds are the copy's own game in
+    its menu (AS_update 0 of 61 calc entries; check.py leaves those seconds out). In the other seconds AS_update ran on
+    54 to 61 of 54 to 61 calc entries and the motion lines bent 0 to 10 rates, so neither a missed update nor the
+    ahead-cut alone accounts for 3 to 6 held frames a second [seen]. Which does is not in the record: each frame line now
+    carries "ct", per copy its AS_update count (G+0xd8), slot 0's rate, the path slots_apply took with its error, the
+    frames since that catch-up ran (a frame with none would otherwise show the last one's path) and G+0x126 (bits 1 and 2
+    make AS_update return at once, so a count is not a played step) (coop_enemy_copy.c CT_*; coop_check.c), built.
+    - **The question for its run** (written before it): at the survey's Bokoblin_Boss place, one pair alone, each game at
+      58 fps or more, for every held or jumped clip step of a copy outside its game's stood seconds, which of these
+      holds: no AS_update since the frame before (G+0xd8 unchanged), the ahead-cut (path 3, rate 0), a written clock
+      (path 2 or 6), or none of them (AS_update ran, a rate over 0, no write). The share of each is the answer; the fix
+      goes to the largest. NOT ANSWERED when the copies' bad steps come to under 200.
+    - **Its first run, 2026-11-22: NOT ANSWERED** (build/run-ct-boss, 3f0aacdb): the games ran at 34.6 and 31.8 fps,
+      what else loaded the PC then not known, and at that rate no stretch of frames 8 to 25 ms apart was long enough to
+      judge a step. The "ct" key was written (2,716 and 2,989 frame lines).
+    - **Answered, 2026-11-22** (build/run-ct2-boss, cb95419f merged with main at 786ec529 and later, one pair alone, 59.3
+      and 59.4 fps; build/run2-procs.txt sampled only this pair's two games): **there is no copy-side class in what is
+      judged.** check.py, as it judges since 78f22e73 (frames the copy's game draws, within 40 m of its Link, outside
+      either game's stands), gives the copies 0.0 to 0.7 % against their owners 0.9 to 3.7 %. Judged again with today's
+      check.py, the records this read started from (repro-pace-p1) give the copies 0.0 to 0.7 % too: their 6 to 13 % was
+      the measure on 00ab4866, which counted the copy's own menu stands and frames no camera drew. Over every frame of
+      the new run, drawn or not and at any distance, the copies' 1,408 bad steps outside the stands were: 955 (68 %)
+      held by the ahead-cut to rate 0, 190 (13 %) with no AS_update that frame, 94 (7 %) held in the band at rate 1, 61
+      written jumps, and the rest scattered. The ahead-cut holding a copy that is ahead of its owner is what it is for;
+      those holds fall in frames nobody sees. No runtime change. The drawn-pose FAILs of that run are the pose stream's
+      (it ran without TOTK_COOP_EN_POSE_ALL).
 - **Cause D, a hand-over's life** (coop_enemy_hit.c, "A hand-over's life"; coop_enemy.c en_apply_owner and the
   offers): every hit's life is taken once, by whichever game runs the enemy, across a change of owner. Found in the
   Hinox key run on 3727cb42: player 2's blow 12 (20 life) waited in game A's hit list while A's world stood, A offered

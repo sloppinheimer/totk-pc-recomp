@@ -991,9 +991,8 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
     static int n_max = -1;
     if (n_max < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_ALL_N"); n_max = e ? atoi(e) : 6; if (n_max < 0) n_max = 0; if (n_max > 32) n_max = 32; }
     // (the other players' places as they report them, not their stand-ins' actor positions: a stand-in's actor field
-    // stays where it was made while its body is moved (coop_players.c coop_player_places), so the pick measured its
-    // 40 m from there, and in build/gate-slots most frames a copy went unstreamed came with its owner sending nothing
-    // for it, within 40 m of the other Link and within the budget)
+    // is placed only when its own update runs (coop_players.c coop_player_places), so it stays put for about a second
+    // after its player's warp. Outside that, the line below read it within 1.6 m of the place in build/gate-pick)
     uint64_t acts[COOP_MAX_PLAYERS];
     int ids[COOP_MAX_PLAYERS];
     float lp[COOP_MAX_PLAYERS][3], lr[COOP_MAX_PLAYERS][9];
@@ -1017,7 +1016,7 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
         }
         uint32_t fr = coop_sess_frame_no();
         if (fr - said_frame >= 600) {
-            if (said_frame) rt_log("coop: en: pose: pick: the other players' stand-ins' actor fields stood up to %.1f m from their places in the last 10 s (the pick measures from the places)", worst);
+            if (said_frame) rt_log("coop: en: pose: pick: the other players' stand-ins' actor fields stood up to %.1f m from their reported places in the last 10 s (the pick measures from the reported places)", worst);
             said_frame = fr, worst = 0;
         }
     }
