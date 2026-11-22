@@ -164,10 +164,15 @@ static int arms_stream_on(void) {
 static void arms_note(int cell, const uint8_t *p) {
     uint32_t f = coop_sess_frame_no();
     plat_mutex_lock(&arms_lk);
+    // (the run this call goes on: one on, or called in the frame before and not yet stepped; a call after its run
+    // ended starts a new run in a place of its own, so the ended one is still stated for the copy, whose T may still
+    // be inside it; a free place first, else the ended run that ended longest ago)
     int k = -1, free_k = -1;
     for (int i = 0; i < ARMS_N; i++) {
-        if (arms_own[cell].used[i] && !memcmp(arms_own[cell].r[i].p, p, ARM_SZ)) { k = i; break; }
-        if (free_k < 0 && (!arms_own[cell].used[i] || !arms_own[cell].r[i].on)) free_k = i;   // (else an ended run's place)
+        int u = arms_own[cell].used[i];
+        if (u && (arms_own[cell].r[i].on || f - arms_own[cell].frame[i] <= 1) && !memcmp(arms_own[cell].r[i].p, p, ARM_SZ)) { k = i; break; }
+        if (!u) { if (free_k < 0 || arms_own[cell].used[free_k]) free_k = i; }
+        else if (!arms_own[cell].r[i].on && (free_k < 0 || (arms_own[cell].used[free_k] && arms_own[cell].r[i].last_ns < arms_own[cell].r[free_k].last_ns))) free_k = i;
     }
     if (k < 0 && free_k >= 0) {
         k = free_k, arms_own[cell].used[k] = 1;
