@@ -5805,6 +5805,12 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       OneShotMiasmaTentacleInitialize sets it, round 2), so the act layer may run no hand action until it is set; that
       moves to gate D. Gate A runs again without the act layer for the hands (the survey place Gloom-hands), its
       condition the same: the places and no FATAL.
+    - **Its second run, 2026-11-22: FATAL again in both games** (build/gate-a, without the act layer; 49.9 and 45.2
+      fps): the same read at main+0x2375b00, right after a copy hand was taken over ("thinks again"): its own AI then
+      ran its actions with no TentacleInfo, its Initialize having run in no game for it. The relation keyed all five
+      hands in both games by their holder index, and none was made by name. So the copy hands' TentacleInfo is set
+      while they are copies (coop_enemy_copy.c hand_tinfo, 9bac9e19), before any take-over, and gate A runs a third
+      time with it.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
