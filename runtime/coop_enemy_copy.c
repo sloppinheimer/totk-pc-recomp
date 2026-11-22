@@ -3797,6 +3797,8 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
     memcpy(s->pk, pk_own[cell & 4095].p, sizeof s->pk);
     plat_mutex_unlock(&pk_lk);
 }
+static uint32_t lod_own_from[4096];   // (per cell: the frame this game began to run it, for the hold's band at a change of owner)
+static uint8_t lod_was_own[4096];
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
     if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
@@ -3811,11 +3813,19 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             int nst = 0;
             clip_links(lp, &nst);
             // (held within CLIP_NEAR_M, let go past LOD_FAR_M: at one edge the hold was set and let go again and again as
-            // the stand-in stood 40.1 to 43.3 m off, and the owner slowed each time; research R55)
-            float reach = m->lod_held ? LOD_FAR_M : CLIP_NEAR_M;
+            // the stand-in stood 40.1 to 43.3 m off, and the owner slowed each time; research R55. And to LOD_FAR_M for its
+            // first second as this game's: the band carries across a change of owner. A game that took an enemy over at
+            // 43 m from the other player's stand-in held nothing, its camera did not see it, and it stood 11 s, its copy
+            // in the other game too (survey-builder's build/gate3/Horablin, 2026-11-22))
+            int cix = (int)(m - en_map) & 4095;
+            uint32_t frn = coop_sess_frame_no();
+            if (!lod_was_own[cix]) lod_own_from[cix] = frn;
+            lod_was_own[cix] = 1;
+            float reach = m->lod_held || frn - lod_own_from[cix] < 60 ? LOD_FAR_M : CLIP_NEAR_M;
             if (coop_rd(actor + COOP_ACTOR_POS, p, 12))
                 for (int i = 0; i < nst && !want; i++) want = (p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= reach * reach;
         }
+        if (st != EM_OWNED) lod_was_own[(m - en_map) & 4095] = 0;   // (its first second as this game's begins again when it is next)
         if (want != m->lod_held) {
             uint64_t x1 = c->x[1];   // (clip_drive reads the calc's own x1 after this)
             lod_hold(c, actor, m, want);
@@ -4365,7 +4375,10 @@ static void gmc_log(uint64_t actor, const char *role) {
 
 // ---- STATE --------------------------------------------------------------------------------------------------------------
 typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t life, pad[3]; EnState st; } MState;
-_Static_assert(sizeof(MState) <= 1100, "a state fits one transport payload");
+// (MState may grow to 2,000 bytes: the wire sends it in up to two parts, st_encode below. While it still fits one
+// transport payload the old format, MState itself, can be sent too: TOTK_COOP_EN_STATE_PACK=0)
+_Static_assert(sizeof(MState) <= 2000, "a state fits two transport payloads on the wire (st_encode)");
+#define ST_OLD_OK (sizeof(MState) <= 1100)
 
 uint64_t en_state_key(Enid id);
 static uint64_t key_of(Enid id) {
@@ -4373,6 +4386,188 @@ static uint64_t key_of(Enid id) {
     const uint8_t *b = (const uint8_t *)&id;
     for (size_t i = 0; i < sizeof id; i++) h = (h ^ b[i]) * 1099511628211ull;
     return h ? h : 1;
+}
+
+// ---- The state on the wire (TOTK_COOP_EN_STATE_PACK, on by default; PLAN.md "The enemy state on the wire") ----------
+// MState was 1,096 bytes of the transport's 1,100, so no stated field could be added, and an enemy near a player is
+// stated every frame, about 55 KB/s a Lynel. Only the wire changes: the owner fills MState as before, st_encode sends
+// it, and st_latest gives the copy's receive and en_owner_place the same MState back.
+// - The body (MState past its 32-byte header, as far as it is sent: len) is cut into 4-byte words. A key state sends a
+//   mask of its words that are not zero and those words; every other state a mask of the words that differ from its
+//   key's and those words. Keys go every ST_KEY_EVERY sends, or ST_KEY_NS after the last, under their own latest-only
+//   keys (key_of ^ ST_KEYSLOT), so the states after a key do not overwrite it before the copy reads it; the copy keeps
+//   its two newest and refuses a state whose key it lacks (counted), the states until the next key.
+// - A message goes in up to ST_PARTS parts of ST_PART bytes (part k under its key ^ k << 56), so MState may grow.
+// - The first 32 bytes are MState's own header (key, id, epoch, life) with byte 29 (MState's pad, 0 there) the flags:
+//   ST_F_NEW, ST_F_KEY. So the copy reads either format by its own tag.
+#define ST_PART 1100
+#define ST_HDR 44
+#define ST_PARTS 2
+#define ST_KEY_EVERY 6
+#define ST_KEY_NS 250000000ull
+#define ST_KEY_FIRST_NS 200000000ull   // (an epoch's first 0.2 s: every state a key)
+#define ST_KEYSLOT 0x5bd1e995ull
+#define ST_F_NEW 0x80
+#define ST_F_KEY 0x01
+#define ST_BODY_MAX ((int)(sizeof(MState) - offsetof(MState, st)))
+typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t life, flags, part, nparts; uint16_t keyid, len, off, plen; uint32_t seq; uint8_t d[ST_PART - ST_HDR]; } MStW;
+_Static_assert(offsetof(MStW, d) == ST_HDR && ST_PART <= COOP_CTR_PAYLOAD, "the state wire's header, and a part fits one transport payload (only ST_HDR + its length is sent)");
+_Static_assert(ST_PARTS * (ST_PART - ST_HDR) >= (ST_BODY_MAX + 3) / 4 / 8 + 1 + ST_BODY_MAX + 3, "a key state of any MState fits its parts");
+static int st_pack_on(void) {
+    int coop_enemy_flip_stpack(void);   // (coop_enemy_pose.c: TOTK_COOP_EN_TEST_FLIP=state,<s>; -1 not this flip)
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STATE_PACK"); on = !(e && *e == '0'); }
+    if (!ST_OLD_OK) return 1;
+    int f = coop_enemy_flip_stpack();
+    return f >= 0 ? f : on;
+}
+// (the owner's key per entry, and the copy's two newest per entry, by en_tab index)
+static struct { uint8_t body[ST_BODY_MAX]; uint16_t blen, keyid; uint8_t used; uint32_t since, seq, epoch; uint64_t ns, epoch_ns; } st_tx[EN_N];
+static struct { uint8_t used; int peer; uint16_t keyid, blen; uint32_t epoch; uint8_t body[ST_BODY_MAX]; } st_rx[EN_N][2];
+static uint32_t st_rx_refused[EN_N];   // (the copy's: the last state refused, by its number: counted once a state, not once a read)
+static _Atomic uint64_t st_n_key, st_n_delta, st_n_old, st_bytes_new, st_bytes_old, st_n_kept, st_n_refused, st_n_bad;
+static _Atomic uint32_t st_key_hist[64];   // (keys' wire sizes, by 32 bytes: the headroom's p99)
+// (a body against ref, ref NULL for zeros: the mask, then the words that differ; the stream's length)
+static int st_stream(const uint8_t *body, int blen, const uint8_t *ref, uint8_t *out) {
+    int nw = (blen + 3) / 4, mb = (nw + 7) / 8, at = mb;
+    memset(out, 0, (size_t)mb);
+    for (int w = 0; w < nw; w++) {
+        uint32_t v = 0, r = 0;
+        memcpy(&v, body + w * 4, (size_t)(blen - w * 4 < 4 ? blen - w * 4 : 4));
+        if (ref) memcpy(&r, ref + w * 4, (size_t)(blen - w * 4 < 4 ? blen - w * 4 : 4));
+        if (v != r) out[w >> 3] |= (uint8_t)(1 << (w & 7)), memcpy(out + at, &v, 4), at += 4;
+    }
+    return at;
+}
+// (the stream back into body against ref; 0 the stream is not whole)
+static int st_unstream(const uint8_t *in, int ilen, int blen, const uint8_t *ref, uint8_t *body) {
+    int nw = (blen + 3) / 4, mb = (nw + 7) / 8, at = mb;
+    if (ilen < mb) return 0;
+    uint8_t tmp[4 * ((ST_BODY_MAX + 3) / 4)];
+    for (int w = 0; w < nw; w++) {
+        uint32_t v = 0;
+        if (ref) memcpy(&v, ref + w * 4, (size_t)(blen - w * 4 < 4 ? blen - w * 4 : 4));
+        if (in[w >> 3] & (1 << (w & 7))) {
+            if (at + 4 > ilen) return 0;
+            memcpy(&v, in + at, 4), at += 4;
+        }
+        memcpy(tmp + w * 4, &v, 4);
+    }
+    memcpy(body, tmp, (size_t)blen);
+    return 1;
+}
+// The owner's send of one MState (ms, len as the old format's): the old format, or the wire's key or delta in parts.
+static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
+    int ix = (int)(e - en_tab) & (EN_N - 1), blen = len - (int)offsetof(MState, st);
+    uint64_t now = plat_now_ns();
+    atomic_fetch_add(&st_bytes_old, (uint64_t)len);
+    if (!st_pack_on() || blen <= 0 || blen > ST_BODY_MAX) {
+        coop_ctr_send(0, ENM_STATE, 0, ms, len);
+        *bytes += (uint32_t)len, atomic_fetch_add(&st_n_old, 1), atomic_fetch_add(&st_bytes_new, (uint64_t)len);
+        st_tx[ix].used = 0;   // (a key first when the wire comes back)
+        return;
+    }
+    const uint8_t *body = (const uint8_t *)&ms->st;
+    // (a new epoch: never told against a key of an earlier ownership; and every state of its first ST_KEY_FIRST_NS a key,
+    // as the other game's copy entry may come a few frames after the change of owner: a new copy waited up to 0.25 s for
+    // its first key, 2 to 8 states refused at each claim and take-over at the Horablin place, build/horab)
+    if (!st_tx[ix].used || st_tx[ix].epoch != ms->epoch) st_tx[ix].epoch_ns = now;
+    int key = !st_tx[ix].used || st_tx[ix].blen != blen || st_tx[ix].epoch != ms->epoch || st_tx[ix].since >= ST_KEY_EVERY || now - st_tx[ix].ns >= ST_KEY_NS
+              || now - st_tx[ix].epoch_ns < ST_KEY_FIRST_NS;
+    static __thread uint8_t stream[ST_PARTS * (ST_PART - ST_HDR)];
+    int sl = st_stream(body, blen, key ? NULL : st_tx[ix].body, stream);
+    if (key) {
+        memcpy(st_tx[ix].body, body, (size_t)blen), st_tx[ix].blen = (uint16_t)blen, st_tx[ix].used = 1, st_tx[ix].since = 0, st_tx[ix].ns = now, st_tx[ix].epoch = ms->epoch;
+        st_tx[ix].keyid = (uint16_t)(coop_sess_frame_no() ^ (uint32_t)(e->id.a >> 40));
+    } else st_tx[ix].since++;
+    st_tx[ix].seq++;
+    int per = ST_PART - ST_HDR, np = (sl + per - 1) / per;
+    if (np < 1) np = 1;
+    uint64_t base = ms->key ^ (key ? ST_KEYSLOT : 0);
+    static __thread MStW w;
+    int wire = 0;
+    for (int k = 0; k < np; k++) {
+        int off = k * per, pl = sl - off < per ? sl - off : per;
+        memset(&w, 0, ST_HDR);
+        w.key = base ^ ((uint64_t)k << 56), w.id = ms->id, w.epoch = ms->epoch, w.life = ms->life, w.flags = (uint8_t)(ST_F_NEW | (key ? ST_F_KEY : 0));
+        w.part = (uint8_t)k, w.nparts = (uint8_t)np, w.keyid = st_tx[ix].keyid, w.len = (uint16_t)len, w.off = (uint16_t)off, w.plen = (uint16_t)pl, w.seq = st_tx[ix].seq;
+        memcpy(w.d, stream + off, (size_t)pl);
+        coop_ctr_send(0, ENM_STATE, 0, &w, ST_HDR + pl);
+        wire += ST_HDR + pl;
+    }
+    *bytes += (uint32_t)wire, atomic_fetch_add(&st_bytes_new, (uint64_t)wire), atomic_fetch_add(key ? &st_n_key : &st_n_delta, 1);
+    if (key) atomic_fetch_add(&st_key_hist[wire / 32 < 63 ? wire / 32 : 63], 1);
+}
+// (every part of one message under base: 1 whole, its stream in out; 0 none or not whole)
+static int st_gather(int id, uint64_t base, MStW *h, uint8_t *out, int *olen, uint64_t *age) {
+    static __thread MStW w;
+    int l = coop_ctr_latest(id, ENM_STATE, base, &w, sizeof w, age);
+    if (l < ST_HDR || !(w.flags & ST_F_NEW) || w.part != 0 || w.off != 0 || !w.nparts || w.nparts > ST_PARTS || w.plen != l - ST_HDR) return 0;
+    *h = w;
+    memcpy(out, w.d, w.plen);
+    int at = w.plen;
+    for (int k = 1; k < h->nparts; k++) {
+        uint64_t ak;
+        int lk = coop_ctr_latest(id, ENM_STATE, base ^ ((uint64_t)k << 56), &w, sizeof w, &ak);
+        if (lk < ST_HDR || w.seq != h->seq || w.part != k || w.off != at || w.plen != lk - ST_HDR || at + w.plen > ST_PARTS * (ST_PART - ST_HDR)) return 0;
+        memcpy(out + at, w.d, w.plen), at += w.plen;
+    }
+    *olen = at;
+    return 1;
+}
+// The copy's latest MState of an entry from its owner's game (id): the old format as it came, or the wire decoded, the
+// newer of its latest state and its latest key. Its length as coop_ctr_latest's; 0 none.
+static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
+    int ix = (int)(e - en_tab) & (EN_N - 1);
+    uint64_t base = key_of(e->id);
+    static __thread uint8_t stream[ST_PARTS * (ST_PART - ST_HDR)];
+    static __thread MState km;
+    MStW h;
+    int sl = 0, klen = 0;
+    uint64_t kage = 0;
+    // (the key first: kept when it is not one held, and itself a state)
+    if (st_gather(id, base ^ ST_KEYSLOT, &h, stream, &sl, &kage) && (h.flags & ST_F_KEY) && enid_eq(h.id, e->id)) {
+        int blen = h.len - (int)offsetof(MState, st);
+        if (blen > 0 && blen <= ST_BODY_MAX && st_unstream(stream, sl, blen, NULL, (uint8_t *)&km.st)) {
+            memcpy(&km, &h, offsetof(MState, st)), memset(km.pad, 0, sizeof km.pad), km.key = base, klen = h.len;
+            if (!(st_rx[ix][0].used && st_rx[ix][0].peer == id && st_rx[ix][0].keyid == h.keyid && st_rx[ix][0].epoch == h.epoch)) {
+                st_rx[ix][1] = st_rx[ix][0];
+                st_rx[ix][0].used = 1, st_rx[ix][0].peer = id, st_rx[ix][0].keyid = h.keyid, st_rx[ix][0].blen = (uint16_t)blen, st_rx[ix][0].epoch = h.epoch;
+                memcpy(st_rx[ix][0].body, &km.st, (size_t)blen);
+                atomic_fetch_add(&st_n_kept, 1);
+            }
+        } else atomic_fetch_add(&st_n_bad, 1);
+    }
+    static __thread MStW w0;   // (a part may be longer than MState: read into the wire's own size)
+    int len = coop_ctr_latest(id, ENM_STATE, base, &w0, sizeof w0, age);
+    if (len > 0 && !(w0.flags & ST_F_NEW)) {   // (the old format: MState itself)
+        if (len > (int)sizeof *ms) len = 0;
+        else memcpy(ms, &w0, (size_t)len);
+    } else if (len >= ST_HDR) {   // (the wire: told against a key held)
+        len = 0;
+        if (st_gather(id, base, &h, stream, &sl, age) && enid_eq(h.id, e->id)) {
+            int blen = h.len - (int)offsetof(MState, st), k = -1;
+            for (int j = 0; j < 2 && k < 0; j++)
+                if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch && st_rx[ix][j].blen == blen) k = j;
+            if (k < 0) { if (st_rx_refused[ix] != h.seq) atomic_fetch_add(&st_n_refused, 1); st_rx_refused[ix] = h.seq; }   // (each state once, however often it is read)
+            else if (st_unstream(stream, sl, blen, st_rx[ix][k].body, (uint8_t *)&ms->st)) {
+                memcpy(ms, &h, offsetof(MState, st)), memset(ms->pad, 0, sizeof ms->pad), ms->key = base, len = h.len;
+            } else atomic_fetch_add(&st_n_bad, 1);
+        }
+    }
+    if (klen && kage < 2 * SEC && (!len || km.st.s.ns > ms->st.s.ns)) { memcpy(ms, &km, (size_t)klen); *age = kage; len = klen; }   // (the key is the newer)
+    return len;
+}
+static void st_say(void) {   // (once a second with the sent line: the wire's counts)
+    uint64_t nk = atomic_exchange(&st_n_key, 0), nd = atomic_exchange(&st_n_delta, 0), no = atomic_exchange(&st_n_old, 0), bn = atomic_exchange(&st_bytes_new, 0), bo = atomic_exchange(&st_bytes_old, 0);
+    uint32_t h[64], tot = 0, acc = 0;
+    int p99 = 0;
+    for (int k = 0; k < 64; k++) h[k] = atomic_exchange(&st_key_hist[k], 0), tot += h[k];
+    for (int k = 0; k < 64 && tot; k++) { acc += h[k]; if (acc * 100 >= tot * 99) { p99 = (k + 1) * 32; break; } }
+    if (nk || nd || no)
+        rt_log("coop: en: state wire: %llu bytes sent, %llu as the old format would have sent the same states; %llu keys (p99 %d bytes or less), %llu others, %llu old format; taken: keys kept %llu, states refused for want of their key %llu, not decoded %llu",
+               (unsigned long long)bn, (unsigned long long)bo, (unsigned long long)nk, p99, (unsigned long long)nd, (unsigned long long)no,
+               (unsigned long long)atomic_load(&st_n_kept), (unsigned long long)atomic_load(&st_n_refused), (unsigned long long)atomic_load(&st_n_bad));
 }
 
 static void quat_slerp(const float a[4], const float b[4], float t, float out[4]) {
@@ -4623,8 +4818,7 @@ void en_copy_phase0(Cpu *c) {
                 memset(&ms, 0, offsetof(MState, st));
                 ms.key = key_of(e->id), ms.id = e->id, ms.epoch = e->epoch, ms.life = e->life, ms.st = *s;
                 int len = (int)(offsetof(MState, st) + offsetof(EnState, sl) + s->nslot * sizeof s->sl[0]);
-                coop_ctr_send(0, ENM_STATE, 0, &ms, len);
-                st_bytes += (uint32_t)len, st_n++;
+                st_send(e, &ms, len, &st_bytes), st_n++;   // (the old format or the wire: st_send)
                 e->sent_ns = now;
             }
             coop_mount_owner(c, e, due);   // a horse's or an animal's gait, tack and rider, an enemy's horse (coop_mount.c)
@@ -4676,7 +4870,7 @@ void en_copy_phase0(Cpu *c) {
         coop_mount_take(e, id);
         MState ms;
         uint64_t age = 0;
-        int len = coop_ctr_latest(id, ENM_STATE, key_of(e->id), &ms, sizeof ms, &age);
+        int len = st_latest(id, e, &ms, &age);
         {   // (how often this pass reads the copy's state, against how often its owner sends: the longest pass gap)
             int64_t pn = (int64_t)coop_sess_frame_ns();
             if (e->st_pass_ns && pn - e->st_pass_ns > (int64_t)e->st_pass_ms * 1000000) e->st_pass_ms = (uint32_t)((pn - e->st_pass_ns) / 1000000);
@@ -4968,7 +5162,7 @@ void en_copy_phase0(Cpu *c) {
     if (rec && (n_copy || n_held || n_owned))
         rt_log("coop: en: switch: %d copies and %d held: %u runner entries turned away, %u leaks; %d run here: %u runner entries let through",
                n_copy, n_held, turned, leaks, n_owned, passed_sum), passed_sum = 0;
-    if (rec && st_n) rt_log("coop: en: sent: %u states, %u bytes in the last second (to each peer)", st_n, st_bytes), st_n = st_bytes = 0;
+    if (rec && st_n) rt_log("coop: en: sent: %u states, %u bytes in the last second (to each peer)", st_n, st_bytes), st_n = st_bytes = 0, st_say();
 }
 
 uint64_t en_state_key(Enid id) { return key_of(id); }
@@ -4979,7 +5173,7 @@ int en_owner_place(const En *e, float pos[3], float quat[4]) {
     MState ms;
     uint64_t age = 0;
     if (!id) return 0;
-    int len = coop_ctr_latest(id, ENM_STATE, key_of(e->id), &ms, sizeof ms, &age);
+    int len = st_latest(id, e, &ms, &age);
     if (len < (int)(offsetof(MState, st) + offsetof(EnState, sl)) || !enid_eq(ms.id, e->id) || ms.epoch != e->epoch || age >= 2 * SEC) return 0;
     for (int k = 0; k < 3; k++) if (!isfinite(ms.st.s.pos[k]) || fabsf(ms.st.s.pos[k]) > 1e5f) return 0;
     for (int k = 0; k < 4; k++) if (!isfinite(ms.st.s.quat[k]) || fabsf(ms.st.s.quat[k]) > 2.f) return 0;
