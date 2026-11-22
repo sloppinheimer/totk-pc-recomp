@@ -721,8 +721,12 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // it; the call answers only 0, 2 and 3, never 1 [read: research enemy/gaps R67 1; seen: the survey gate's talus-throw
 // and molduga-bomb, where each answer 0 was followed by the enemy's own punches and turns]. The calc entry only marks
 // the period (en_test_verb).
+// With ",both" after the slot, every rewrite in the hold sets the forced verb at +0x28 as well as +0x4c, and flag bit 8:
+// a Lynel's HornAttack branch asks verb 185 each frame and the effective-verb rule reads +0x28 first (facts/enemies.md
+// 3.3), so a rewrite of +0x4c alone, once, was replaced the next frame and the forced RushAttack played HornAttack
+// [read: research enemy/moves Lynel.md, "Correction, 2026-11-21"; seen: build/survey-force3 lynel-charge].
 static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int first; } tv[16];
-static uint32_t tv_verb, tv_slot;
+static uint32_t tv_verb, tv_slot, tv_both;
 void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
     static _Atomic int parsed;   // (0 not yet, 1 parsing, 2 on, 3 off: the calcs run on several threads)
     static double from_s, to_s, period_ms, hold_ms;
@@ -734,19 +738,19 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
         int want = 0;
         if (!atomic_compare_exchange_strong(&parsed, &want, 1)) return;   // (another thread parses it)
         const char *v = cfg_get("TOTK_COOP_TEST_VERB");
-        char vb[24] = "", px[64] = "";
-        int n = v ? sscanf(v, "%lf,%lf,%lf,%lf,%63[^,],%23[^,],%u", &from_s, &to_s, &period_ms, &hold_ms, px, vb, &slot) : 0;
+        char vb[24] = "", px[64] = "", md[8] = "";
+        int n = v ? sscanf(v, "%lf,%lf,%lf,%lf,%63[^,],%23[^,],%u,%7s", &from_s, &to_s, &period_ms, &hold_ms, px, vb, &slot, md) : 0;
         if (n < 6) slot = 0;
         if (!v || n < 6 || period_ms < 100 || !px[0]) {
-            if (v) rt_log("coop: test: verb: TOTK_COOP_TEST_VERB=%s is not <from>,<to>,<period ms>,<hold ms>,<prefix>,<verb>[,<slot>]: off", v);
+            if (v) rt_log("coop: test: verb: TOTK_COOP_TEST_VERB=%s is not <from>,<to>,<period ms>,<hold ms>,<prefix>,<verb>[,<slot>[,both]]: off", v);
             atomic_store(&parsed, 3);
             return;
         }
         verb = (uint32_t)strtoul(vb, NULL, 0), slot = slot > 4 ? 0 : slot;
-        tv_verb = verb, tv_slot = slot;
+        tv_verb = verb, tv_slot = slot, tv_both = n >= 8 && !strcmp(md, "both");
         memcpy(prefix, px, sizeof prefix);
-        rt_log("coop: test: verb: from %.1f s to %.1f s, every %.0f ms for %.0f ms, %s* this game runs within 40 m of its Link: verb %u (%#x) on slot %u",
-               from_s, to_s, period_ms, hold_ms, prefix, verb, verb, slot);
+        rt_log("coop: test: verb: from %.1f s to %.1f s, every %.0f ms for %.0f ms, %s* this game runs within 40 m of its Link: verb %u (%#x) on slot %u%s",
+               from_s, to_s, period_ms, hold_ms, prefix, verb, verb, slot, tv_both ? ", held at +0x28 and +0x4c with flag bit 8 on every request in the hold" : "");
         atomic_store(&parsed, 2);
     }
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
@@ -798,7 +802,7 @@ void en_test_verb_req(Cpu *c) {
     if (!coop_rd(req + 0x48, &s, 4) || s != tv_slot || !coop_rd(req + 0x50, &fl, 2) || (fl & 1) || !coop_rd(req + 0x4c, &v0, 4)) return;   // (another slot, or an interrupt: the game's damage reactions pass)
     static __thread _Alignas(16) uint8_t rq[0x60];
     memcpy(rq, (const void *)(uintptr_t)req, 0x60);
-    uint32_t none = VERB_NONE;
+    uint32_t none = tv_both ? tv_verb : VERB_NONE;
     memcpy(rq + 0x4c, &tv_verb, 4), memcpy(rq + 0x28, &none, 4);
     uint32_t px = 0;
     memcpy(&px, rq, 4);
@@ -807,8 +811,9 @@ void en_test_verb_req(Cpu *c) {
         float lp[3];
         if (me && coop_rd(me + COOP_ACTOR_POS, lp, 12)) memcpy(rq, lp, 12);
     }
+    if (first || tv_both) fl |= 0x100, memcpy(rq + 0x50, &fl, 2);
     if (first) {
-        fl |= 0x100, memcpy(rq + 0x50, &fl, 2), c->x[2] |= 1;
+        c->x[2] |= 1;
         atomic_store(&tv[k].first, 0);
     }
     c->x[1] = (uint64_t)(uintptr_t)rq;
@@ -1034,5 +1039,53 @@ int en_act_refuse(Cpu *c, uint64_t off) {
     case 0x1b55bb4: case 0x2ab6dcc: c->x[0] = 0; break;
     default: break;   // void: the drop and throw records, the remove, mode 0, the drop now, placementSetDead, the noises
     }
+    return 1;
+}
+
+// ---- Test: the Molduga's eat node, named (TOTK_COOP_EN_TEST_EAT=1; the survey's molduga-bomb) ------------------------
+// ExecuteSandwormEatAtHitItem's update main+0x243e81c (x0 the node) walks the hit list of the Molduga's own attack sensor
+// (the set at node+0x2c) and, for each touched actor that resolves and is free, calls the accept test main+0x243eb0c
+// (x0 the node, x1 the touched body's actor link); an accepted one ORs bit 0 into the flag byte node+0x30, then 2 and 4
+// by its two state tests, and 8 when it carries the tag at node+0x20 or node+0x28 (it becomes the held TimerBomb)
+// [read: Ghidra FUN_710243e81c; research enemy/moves Molduga.md "The eat"]. BombNotEat ten times with time bombs and with
+// cannonballs beside both Links (build/survey-force2, -force4, 2026-11-21) does not say which step refused: this names
+// it. Logged: each candidate's accept answer (the first 40), and once in 5 s the updates run, the flag bits seen ORed,
+// the candidates and those accepted. No candidate at all: the mouth's sensor touched nothing that resolved.
+static int test_eat_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_EAT"); on = e && *e == '1'; }
+    return on;
+}
+static _Atomic uint32_t eat_upd, eat_cand, eat_acc, eat_bits;
+static __thread int eat_deep;
+int en_test_eat_hook(Cpu *c, uint64_t off) {
+    if (eat_deep || !test_eat_on()) return 0;
+    uint64_t node = c->x[0], link = c->x[1], addr = MOD_MAIN_BASE + off;
+    eat_deep = 1, c->pc = addr;
+    rt_dispatch(c);
+    eat_deep = 0;
+    if (off == 0x243eb0c) {
+        uint32_t ok = (uint32_t)c->x[0] & 1;
+        atomic_fetch_add(&eat_cand, 1);
+        if (ok) atomic_fetch_add(&eat_acc, 1);
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 40) {
+            char nm[48] = "?";
+            uint64_t a = link ? coop_rd_ptr(link) : 0;
+            if (a > 0x10000) coop_actor_name(a, nm, sizeof nm);
+            rt_log("coop: test: eat: node %llx: a touched actor (link %llx, its first word %llx: %s) %s by the accept test",
+                   (unsigned long long)node, (unsigned long long)link, (unsigned long long)a, nm, ok ? "accepted" : "refused");
+        }
+        return 1;
+    }
+    uint8_t fl = 0;
+    coop_rd(node + 0x30, &fl, 1);
+    atomic_fetch_or(&eat_bits, fl);
+    uint32_t n = atomic_fetch_add(&eat_upd, 1) + 1;
+    static _Atomic int64_t said_us;
+    int64_t now = frame_step_world_us(), was = atomic_load(&said_us);
+    if (now - was > 5000000 && atomic_compare_exchange_strong(&said_us, &was, now))
+        rt_log("coop: test: eat: %u updates of the eat node, flag bits seen %#x, %u touched actors tested, %u accepted (since the start)",
+               n, atomic_load(&eat_bits), atomic_load(&eat_cand), atomic_load(&eat_acc));
     return 1;
 }

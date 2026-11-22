@@ -244,7 +244,7 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
 // (test) per cell, a streamed pose's last put: its frame, T against the two poses' stamps (ms) and the blend
 static struct { uint32_t frame; float ta_ms, span_ms, f; } put_dbg[4096];
 static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
-int coop_enemy_pose_probe(uint64_t a, float out[16]) {
+int coop_enemy_pose_probe(uint64_t a, float out[19]) {
     if (!pose_test()) return 0;
     uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
@@ -273,6 +273,22 @@ int coop_enemy_pose_probe(uint64_t a, float out[16]) {
         const typeof(trk_diag[0]) *t = m ? &trk_diag[(m - en_map) & 4095] : NULL;
         int tk = t && t->frame && coop_sess_frame_no() - t->frame <= 2;
         out[14] = tk ? t->n : -1, out[15] = tk ? t->gap : -1;
+    }
+    {   // (bone 0 against its own model, in the actor's root frame: where the body stands on its model, apart from the
+        // bones' shape (0..8, from bone 0) and from where the model itself is put (the root's checks). The finals are
+        // from the root unit's grid origin when its +0x2fc bit 8 is set (unit+0x2e0..0x2e8), as main+0x469ba0's bone
+        // getter adds back [read: R69 1]; the model's matrix (model+0x1f8, rows with the place in their fourth column)
+        // is in the world.)
+        uint64_t model = enemy_model(a), tab = model ? coop_rd_ptr(model + 0x28) : 0, up = tab ? coop_rd_ptr(tab) : 0, unit = up ? coop_rd_ptr(up) : 0;
+        float mm[12], g[3] = {0, 0, 0}, d[3];
+        uint32_t uf = 0;
+        if (unit && coop_rd(unit + 0x2fc, &uf, 4) && (uf & 0x100)) coop_rd(unit + 0x2e0, g, 12);
+        out[16] = out[17] = out[18] = 0;
+        if (model && coop_rd(model + 0x1f8, mm, sizeof mm)) {
+            d[0] = m0[12] + g[0] - mm[3], d[1] = m0[13] + g[1] - mm[7], d[2] = m0[14] + g[2] - mm[11];
+            for (int j = 0; j < 3; j++) out[16 + j] = r[0 * 3 + j] * d[0] + r[1 * 3 + j] * d[1] + r[2 * 3 + j] * d[2];
+            for (int j = 16; j < 19; j++) if (!isfinite(out[j])) out[j] = 0;
+        }
     }
     return 3;
 }
@@ -445,7 +461,7 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
         if (len) pose_say("sent", actor, s->out_seq, m);
         if (len && prepush_on()) {   // (R69 5's suspects in the game that runs it, against its copy's: en_pose_push)
             static _Atomic uint8_t said[4096];
-            if (atomic_fetch_add(&said[(m - en_map) & 4095], 1) < 2) skel_traits_say("owner", actor, enemy_skeleton(actor));
+            if (atomic_load(&said[(m - en_map) & 4095]) < 2 && atomic_fetch_add(&said[(m - en_map) & 4095], 1) < 2) skel_traits_say("owner", actor, enemy_skeleton(actor));
         }
         if (!len && !s->said_big) {   // (once per enemy and ragdoll slot: check.py fails on this line)
             uint64_t sk = enemy_skeleton(actor);
@@ -873,12 +889,14 @@ int en_pose_push(Cpu *c) {
     {
         static _Atomic uint8_t said[4096];
         int cell = (int)(pre.m - en_map) & 4095;
-        if (atomic_fetch_add(&said[cell], 1) < 2) skel_traits_say("copy", pre.actor, enemy_skeleton(pre.actor));
+        if (atomic_load(&said[cell]) < 2 && atomic_fetch_add(&said[cell], 1) < 2) skel_traits_say("copy", pre.actor, enemy_skeleton(pre.actor));
     }
     return 0;   // (the push runs as the game's, from the stream's records)
 }
-// (the entry of main+0x469ba0, a shape's bone target: x1 its unit record, s16 +4 the model's unit and +6 the bone, x3 the
-// model [read: Ghidra FUN_7100469ba0; R69 1]) inside a streamed copy's phase, after the push: where its bone stood
+// (a shape's bone target: x1 its unit record, s16 +4 the model's unit and +6 the bone, x3 the model, as main+0x469ba0 takes
+// them [read: Ghidra FUN_7100469ba0; R69 1]) inside a streamed copy's phase, after the push: where its bone stood. NOT
+// hooked: on main+0x469ba0 it read no target on any streamed copy (build/survey-prepush, 2026-11-21), so the trackers
+// reach the finals another way, and that getter is hot in every game; it waits for the place they do read.
 int en_pose_target(Cpu *c) {
     if (!trk.model || c->x[3] != trk.model || trk.n >= TRK_N || !c->x[1]) return 0;
     int16_t ui = -1;
