@@ -182,18 +182,18 @@ $specials += @(
     # by spawn if no placement can be reached"). A spawned actor has no placement, so none of its placements' Dynamic
     # (BSA_ForbidCalcEventName, StartEvent...) [read: coop_spawn.c spawn asks the actor manager for the name at a place]; whether each starts its fight
     # without its event is what the run shows [guess])
-    @{s = 'phantomganon-spawn'; of = 'Toby'; names = 'Enemy_PhantomGanon'; counted = 'Enemy_PhantomGanon';
-      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_PhantomGanon@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
-      note = 'a Phantom Ganon (what Gloom Hands become) made at 30 s between the Links at the Aerocuda place'}
+    @{s = 'phantomganon-spawn'; of = 'Giant_Bone_Night'; env = ''; names = 'Enemy_PhantomGanon'; counted = 'Enemy_PhantomGanon';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_PhantomGanon@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,108.6';
+      note = 'a Phantom Ganon (what Gloom Hands become) made at 30 s 4 m before the Links in the night Stalnox''s clearing by day; at the Aerocuda place, with the candidate settings, it knocked both Links 24 m down its drop (build\survey-cand5)'}
     @{s = 'kohga-spawn'; of = 'Toby'; names = 'Enemy_Assassin_Senior'; counted = 'Enemy_Assassin_Senior'; reach = '2.5';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Assassin_Senior@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       note = 'Master Kohga made at 30 s between the Links at the Aerocuda place, with no vehicle'}
     @{s = 'zonaiboss-spawn'; of = 'Giant_Bone_Night'; env = ''; names = 'Enemy_DungeonBoss_Zonau'; counted = 'Enemy_DungeonBoss_Zonau'; reach = '4.0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_DungeonBoss_Zonau@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,112.6';
       note = 'the Spirit Temple''s Seized Construct made at 30 s 8 m before the Links in the night Stalnox''s clearing by day; at the Aerocuda place it threw both Links 24 m down its drop (build\survey-boss1)'}
-    @{s = 'ganondorf-spawn'; of = 'Toby'; names = 'Enemy_Ganondorf'; counted = 'Enemy_Ganondorf'; reach = '2.5';
-      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Ganondorf@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
-      note = 'Ganondorf made at 30 s between the Links at the Aerocuda place'}
+    @{s = 'ganondorf-spawn'; of = 'Giant_Bone_Night'; env = ''; names = 'Enemy_Ganondorf'; counted = 'Enemy_Ganondorf'; reach = '2.5';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Ganondorf@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,108.6';
+      note = 'Ganondorf made at 30 s 4 m before the Links in the night Stalnox''s clearing by day; at the Aerocuda place, with the candidate settings, he knocked both Links 24 m down its drop (build\survey-cand5)'}
     @{s = 'gloom-spring'; of = 'Gloom'; extra = 'TOTK_COOP_TEST_GLOOM_KILL=50'; logproof = 'coop: swarm: the copy .* body from 1 to 0';
       note = 'the Gloom Hands swarm springs out into its Phantom Ganon body: at 50 s the game that runs it gives each of its hands life 0 (PLAN.md, "The Gloom Hands", stage 2); proved when the copy''s game swaps its body to the Ganondorf one with its owner''s state 5'}
     @{s = 'stalizalfos-night'; of = 'Giant_Bone_Night'; names = 'Enemy_Lizalfos_Bone_Junior'; counted = 'Enemy_Lizalfos_Bone_'; reach = '1.8'; dies = 1;
