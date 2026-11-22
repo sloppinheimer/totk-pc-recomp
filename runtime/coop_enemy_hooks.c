@@ -19,6 +19,11 @@ int coop_enemy_shared(Cpu *c, uint64_t off) {
 
 // Every other hook of COOP_HOOKED_EN. Nonzero: the function is not run.
 int coop_enemy_hook(Cpu *c, uint64_t off) {
+    // (the model's push: a streamed copy's pose goes into its records before its model phase's own push; hot, it lets the
+    // function run. coop_enemy_pose.c en_pose_push, R69)
+    if (off == 0x24cc30) { int en_pose_push(Cpu *c); return en_pose_push(c); }
+    if (off == 0x24fee0) { int en_pose_target(Cpu *c); return en_pose_target(c); }   // (a sensor aimed at its bone in the model phase: measured on a streamed copy, R70)
+    if (off == 0x243e81c || off == 0x243eb0c) { int en_test_eat_hook(Cpu *c, uint64_t off); return en_test_eat_hook(c, off); }   // (test: the Molduga's eat node, coop_enemy_act.c)
     // (a Shooter's shoot request: this Link's PlayerShockWave is noted for its stand-in elsewhere, whether or not the
     // enemy sync is on; coop_players.c, "The shockwave")
     if (off == 0x1bfbaa4) { void coop_players_shot_seen(Cpu *c); coop_players_shot_seen(c); }

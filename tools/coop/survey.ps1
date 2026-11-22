@@ -304,8 +304,12 @@ foreach ($x in $todo) {
         $pfx6 = @($(if ($x.counted) { $x.counted } else { $line6 }) -split ',' | Where-Object { $_ }) -join '|'
         $reach = if ($x.reach) { $x.reach } else { '1.8' }
         $up = if ($x.up) { ",$($x.up)" } else { '' }   # (a special case's Link put on the enemy's back)
-        $exA = @(@("TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6$up", $x.extra, $x.extraA) | Where-Object { $_ }) -join ';'
-        $exB = @(@("TOTK_COOP_TEST_STRIKE=61.8,80,800,$reach,$pfx6$up", $x.extra, $x.extraB) | Where-Object { $_ }) -join ';'
+        # (a case with "nostrike" keeps its Links where -PutA and -PutB put them: the strike's put follows the line to the
+        # enemy, which took both Links off the Lynel's plateau once it had walked to the edge, build\survey-force5)
+        $strA = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6$up" }
+        $strB = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=61.8,80,800,$reach,$pfx6$up" }
+        $exA = @(@($strA, $x.extra, $x.extraA) | Where-Object { $_ }) -join ';'
+        $exB = @(@($strB, $x.extra, $x.extraB) | Where-Object { $_ }) -join ';'
         $args6 += @('-ExtraA', $exA, '-ExtraB', $exB)
         if ($Rejudge) { $args6 += '-Rejudge' }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
@@ -481,7 +485,8 @@ foreach ($x in $todo) {
             $lg = Join-Path $root "$rel\$g\totk.log"
             $pr[$g] = @{ o = @(); c = @() }
             if (-not (Test-Path $lg)) { continue }
-            foreach ($m in Select-String -Path $lg -Pattern 'coop: test: verb: .* asked for verb .*: the call answered (\d+)') { $forced++; if ($m.Matches[0].Groups[1].Value -eq '1') { $answered++ } }
+            # (a forced verb is the enemy's own request rewritten to it, coop_enemy_act.c en_test_verb_req: counted by its line)
+            foreach ($m in Select-String -Path $lg -Pattern 'coop: test: verb: .* rewritten to verb') { $forced++; $answered++ }
             if ($x.logproof -and (Select-String -Path $lg -Pattern $x.logproof -Quiet)) { $logHit = $true }
             foreach ($m in Select-String -Path $lg -Pattern 'coop: en: pos: \S+ \S+ ([oc]) (?:\S+ ){7}(\S+) ') {
                 $cmd = $m.Matches[0].Groups[2].Value
@@ -492,7 +497,7 @@ foreach ($x in $todo) {
         $both = @($byOwner | Where-Object { $o = $_; @($byCopy | Where-Object { $_ -ne $o }).Count }).Count -gt 0
         $shown = @(foreach ($g in 'A', 'B') { foreach ($r in 'o', 'c') { if ($pr[$g][$r].Count) { "$g $(if ($r -eq 'o') { 'owner' } else { 'copy' }) $(($pr[$g][$r] | Select-Object -Unique) -join '/') x$($pr[$g][$r].Count)" } } }) -join ', '
         $ok = (-not $x.proof -or $both) -and (-not $x.logproof -or $logHit)
-        $specNote = "special $($x.special): forced $forced times (answered 1: $answered); the move /$($x.proof)/ $(if ($shown) { $shown } else { 'not played' })$(if ($x.logproof) { "; its log proof $(if ($logHit) { 'found' } else { 'not found' })" }): $(if ($ok) { 'proved' } else { 'NOT PROVED' })"
+        $specNote = "special $($x.special): forced $forced times; the move /$($x.proof)/ $(if ($shown) { $shown } else { 'not played' })$(if ($x.logproof) { "; its log proof $(if ($logHit) { 'found' } else { 'not found' })" }): $(if ($ok) { 'proved' } else { 'NOT PROVED' })"
         if (-not $ok) { $verdict = if ($verdict -match '^PASS') { "NOT JUDGED (the special move not proved)" } else { $verdict } }
         $notes += $specNote
         if ($verdict -notmatch '\[') { $verdict += " [$specNote]" } else { $verdict = $verdict -replace '\]$', "; $specNote]" }

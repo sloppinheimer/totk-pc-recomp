@@ -166,6 +166,28 @@ static void spawn(Cpu *c, int k) {
             at[0] = sp[0] + 3 * sr[2], at[1] = sp[1] + 0.5f, at[2] = sp[2] + 3 * sr[8];
             back = 1;
             rt_log("coop: spawn %s 3 m in front of player %d's stand-in at %.1f %.1f %.1f", names[k], ids[0], sp[0], sp[1], sp[2]);
+        } else if (e && !strncmp(e, "enemyat,", 8)) {   // =enemyat,<prefix>,<side>[,<command>]: at that enemy and beside it (coop_enemy_act.c)
+            char px[48] = "", cm[24] = "";
+            float sd = 3;
+            sscanf(e + 8, "%47[^,],%f,%23s", px, &sd, cm);
+            int coop_enemy_spawn_at(const char *prefix, float side, const char *cmd, int peek, float at[3]);
+            if (!coop_enemy_spawn_at(px, sd, cm, 0, at)) { rt_log("coop: spawn %s: no place at the %s yet", names[k], px); return; }
+            rt_log("coop: spawn %s at the %s this game runs, at %.1f %.1f %.1f", names[k], px, at[0], at[1], at[2]);
+        } else if (e && !strncmp(e, "enemy,", 6)) {   // =enemy,<prefix>,<d>[,<command>]: ahead of that enemy (coop_enemy_act.c)
+            char px[48] = "", cm[24] = "";
+            float d = 5;
+            sscanf(e + 6, "%47[^,],%f,%23s", px, &d, cm);
+            int coop_enemy_spawn_ahead(const char *prefix, float d, const char *cmd, float at[3]);
+            if (!coop_enemy_spawn_ahead(px, d, cm, at)) { rt_log("coop: spawn %s: no %s run here ahead of which to put it", names[k], px); return; }
+            rt_log("coop: spawn %s %.1f m ahead of the front of the %s this game runs%s%s", names[k], d, px, cm[0] ? ", in its " : "", cm);
+        } else if (e && !strncmp(e, "side,", 5)) {
+            // =side,<d>: d m to this Link's left and right in turn, at its feet's height plus 0.4 m (the molduga-bomb
+            // special's cannonballs, NoGravity, so they stay where they are made; research enemy/moves Molduga.md, "The
+            // eat, second reading"); rot is row-major with the Link's local +X in column 0
+            static int side;
+            float d = (float)atof(e + 5), sg = (side++ & 1) ? -1.0f : 1.0f;
+            at[0] = pos[0] + sg * d * rot[0], at[1] = pos[1] + 0.4f, at[2] = pos[2] + sg * d * rot[6];
+            rt_log("coop: spawn %s %.1f m to this Link's %s at %.1f %.1f %.1f", names[k], d, sg > 0 ? "right" : "left", pos[0], pos[1], pos[2]);
         } else if (e && !strcmp(e, "self")) {
             at[0] = pos[0] + 3 * rot[2], at[1] = pos[1] + 0.5f, at[2] = pos[2] + 3 * rot[8];
             back = 1;
@@ -180,6 +202,7 @@ static void spawn(Cpu *c, int k) {
     if (rd_ptr((uint64_t)(uintptr_t)handles[k])) coop_handle_release(c, handles[k]);   // (an earlier request's: its record freed, coop_game.h)
     memset(handles[k], 0, sizeof handles[k]);
     uint64_t ok = coop_request_create(c, names[k], at, rot, handles[k]);
+    if (k == 1 && (ok & 1)) { extern float coop_test_spawn_pt[8][3]; extern _Atomic int coop_test_spawn_n; int i = atomic_load(&coop_test_spawn_n); if (i < 8) memcpy(coop_test_spawn_pt[i], at, 12), atomic_store(&coop_test_spawn_n, i + 1); }
     rt_log("coop: spawn %s at %.1f %.1f %.1f (Link %.1f %.1f %.1f, facing %.2f %.2f): request %s", names[k], at[0],
            at[1], at[2], pos[0], pos[1], pos[2], rot[2], rot[8], ok & 1 ? "queued" : "refused");
     last_status[k] = -1;
@@ -1086,7 +1109,35 @@ void coop_tick(struct Cpu *c) {
         // name@t spawns one actor at t world seconds; name1+name2+...@t one after the other, 4 s apart (a test of
         // several actors in one run: the character sets, tools/coop/charmod.py).
         static int test_next;
-        if (k == 1 && at && !test_spawned && frame_step_world_us() / 1e6 >= atof(at + 1) + 4.0 * test_next) {
+        int ahead_ready = 1;
+        {   // (=enemy,...: the spawn waits for its enemy's moment, the next spawn 4 s after it; only once the spawn's own
+            // time has come, as =enemyat fixes its places at the first moment it is asked: asked from the start, it fixed
+            // them at the Molduga's first eat 30 s before the balls were made, 30 m from where it then was, build/survey-force12)
+            const char *sa = cfg_get("TOTK_COOP_TEST_SPAWN_AT");
+            if (k == 1 && at && frame_step_world_us() / 1e6 < atof(at + 1)) ahead_ready = 0;
+            else if (k == 1 && sa && !strncmp(sa, "enemyat,", 8)) {
+                char px[48] = "", cm[24] = "";
+                float sd = 3, tmp[3];
+                sscanf(sa + 8, "%47[^,],%f,%23s", px, &sd, cm);
+                int coop_enemy_spawn_at(const char *prefix, float side, const char *cmd, int peek, float at[3]);
+                ahead_ready = coop_enemy_spawn_at(px, sd, cm, 1, tmp);
+            } else if (k == 1 && sa && !strncmp(sa, "enemy,", 6)) {
+                char px[48] = "", cm[24] = "";
+                float d = 5, tmp[3];
+                sscanf(sa + 6, "%47[^,],%f,%23s", px, &d, cm);
+                int coop_enemy_spawn_ahead(const char *prefix, float d, const char *cmd, float at[3]);
+                ahead_ready = coop_enemy_spawn_ahead(px, d, cm, tmp);
+            }
+        }
+        static double test_after;
+        const char *tg = cfg_get("TOTK_COOP_TEST_SPAWN_GAP");
+        if (k == 1 && at && !test_spawned && ahead_ready && frame_step_world_us() / 1e6 >= atof(at + 1) + (tg ? 0.0 : 4.0 * test_next) && frame_step_world_us() / 1e6 >= test_after) {
+            {   // (TOTK_COOP_TEST_SPAWN_GAP=<s>: the time between one test spawn and the next, 4 s unless set; the first
+                // of a fixed set waits for its moment, the rest follow at this gap)
+                const char *gp = cfg_get("TOTK_COOP_TEST_SPAWN_GAP");
+                double gap = gp ? atof(gp) : 4.0;
+                test_after = frame_step_world_us() / 1e6 + (gap > 0.05 ? gap : 0.05);
+            }
             static char nm[64];
             const char *p = ts;
             for (int i = 0; i < test_next && p && p < at; i++) p = strchr(p, '+'), p = p && p < at ? p + 1 : NULL;

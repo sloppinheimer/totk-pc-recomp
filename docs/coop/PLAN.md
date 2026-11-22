@@ -4180,6 +4180,280 @@ two dives when its pose is its owner's at that moment. The per-frame put record 
 fields 10 to 13) is there for the next such stretch. Under a shared GPU the switch miss grows: at 24 fps (mold19) the
 stream is about 12 poses a second, and the lunge switches read 1.9 to 3.9 m for 7 to 16 frames, p95 0.44 / 1.48 m.
 
+**The owner's pose for every family (cause A; designed 2026-11-21, a prototype off by default, not run).**
+
+The survey gate of 2026-11-21: 35 runs, all at clean frame times, with no family passing.
+- **The plain reading:** drawn-pose fails in every family whose copy samples its own clips. It passes where the
+  owner's pose is streamed (the Molduga) and in the captain construct.
+- **This is the general form**, if the node-time fix does not close the gap. It extends the Molduga's stream
+  (coop_enemy_pose.c): `TOTK_COOP_EN_POSE_ALL=1`, and `TOTK_COOP_EN_POSE_ALL_N` for the budget.
+
+- **Which enemies.**
+  - The owner streams the enemies it runs within 40 m of another player's stand-in in its game, nearest first, at
+    most N (6), chosen twice a second at phase 0 (`pose_all_pick`).
+  - Whether the copy is drawn in the other game is not known to the owner [guess: 40 m is about the draw range of
+    a humanoid's full skeleton].
+  - A copy puts any fresh pose it is sent.
+- **The packet.** As the Molduga's:
+  - a 30-byte root, then 12 bytes a bone: the rotation's smallest three components at 1/32767, and the translation
+    at 1/512 m in three int16;
+  - a 44-byte message header per part of up to 1,100 bytes (89 bones);
+  - sent every other frame (30 a second at 60 fps).
+- **Bytes per enemy, by its skeleton** (the models' FSKL bone counts):
+
+  | Family | Bones | Bytes a pose | Parts | KB/s |
+  |---|---:|---:|---:|---:|
+  | Keese | 7 | 158 | 1 | 4.7 |
+  | Talus | 22 | 338 | 1 | 10 |
+  | Chuchu | 25 | 374 | 1 | 11 |
+  | fort Talus | 49 | 662 | 1 | 20 |
+  | soldier construct | 55 | 734 | 1 | 22 |
+  | Gibdo | 60 | 794 | 1 | 24 |
+  | Lizalfos | 65 | 854 | 1 | 26 |
+  | Moth Gibdo, Horablin | 67 | 878 | 1 | 26 |
+  | captain | 74 | 962 | 1 | 29 |
+  | Like Like | 75 | 974 | 1 | 29 |
+  | Bokoblin | 76 | 986 | 1 | 30 |
+  | Moblin | 82 | 1,058 | 1 | 32 |
+  | Boss Bokoblin | 85 | 1,094 | 1 | 33 |
+  | Aerocuda | 87 | 1,118 | 1 | 34 |
+  | Wizzrobe | 89 | 1,142 | 1 | 34 |
+  | Hinox, Molduga | 109 | 1,426 | 2 | 43 |
+  | Lynel | 116 | 1,510 | 2 | 45 |
+
+- **Totals per peer.**
+  - A ten-Bokoblin camp would be about 300 KB/s. With the budget of six, about 180 KB/s (1.4 Mbit/s).
+  - Nothing past 6 is sent: the seventh enemy keeps its own clip's pose.
+  - The next saving, not built: send a bone's translation only when it differs from its last sent one, with a
+    per-pose mask. Most bones only rotate, so a Bokoblin's pose would come down to about 76 x 6 + a few
+    translations, about 530 bytes (16 KB/s).
+- **Parts.**
+  - Two parts: the Hinox, the Molduga and the Lynel (over 89 bones).
+  - Everything else fits one part.
+  - POSE_PARTS (4) and PUP_BONES (330) hold any family above.
+- **With the clip sync.**
+  - Left as it is: the copy's clips still play its owner's commands and clocks.
+  - Its events, effects, attack arming and the sensors that follow its bones still come from its own clips.
+  - The stream only writes the drawn bones, after the model phase: the root's records against the copy's own root
+    (`coop_enemy_bones_put`).
+  - Each pose carries the owner's frame stamp. The copy blends the two around its T, the moment its root shows, so
+    pose and root come from one owner moment: in every clean Molduga run they shared a delay to 2 ms.
+  - The ring holds 6 poses (100 ms at 30 a second).
+- **A packet late.**
+  - Past the newest pose, the newest is shown.
+  - With no pose for 0.3 s, the copy's own clip pose is drawn again. That is what it drew before the stream, and the
+    clip sync keeps it near.
+  - A ragdoll keeps its own path: its two newest poses by arrival.
+- **Not built.**
+  - The copy's game asking for the stream only while it draws that copy.
+  - The translation mask.
+  - A per-family bone subset, such as a humanoid's upper body only.
+
+Judged, once moblin-builder's node-time runs are in, against the gate's figures for the same places. Pass condition:
+drawn-pose p95 0.15 m in the families streamed, with no new arming, effects or blow findings.
+
+**First run (2026-11-21, build/survey-pall-off and -on, one pair alone).**
+- The Bokoblin camp's frames over 0.15 m went from 1,509 of 11,622 off to 1,417 of 15,345 on. Split by check.py's
+  streamed flag (7c6bfb92), the streamed frames had 505 of 10,613 (4.8 %) and the unstreamed 910 of 3,949 (23 %).
+- The streamed Lynel stayed 0.2 to 0.7 m off its owner at the same command and clock: 423 of 591 frames over 0.15 m,
+  although each frame was put between the two poses around T.
+- About 175 KB/s with six Bokoblins streamed, and 44 KB/s for the Lynel.
+
+**The stream as the copy's pose for everything (cause A; built 2026-11-21, `TOTK_COOP_EN_POSE_PREPUSH=1`, off by
+default).** Research enemy/gaps R69: inside the model phase main+0x245030, the phase's own push main+0x24cc30 builds the
+finals from the copy's records. After it, the sensors, rigid bodies and equipment aim at those finals through
+main+0x469ba0. The stream's put came after the phase, so it was drawn while a streamed copy's blows, bodies and held
+weapon followed its own clips.
+- **The fix.** The stream's records are written at the entry of that push, called from the phase (x30 main+0x245968),
+  for a streamed copy's model only, and no second push is made (`coop_enemy_pose.c` `en_pose_push`). A phase that makes
+  no push keeps the old put after it, counted in the pose line.
+- **The measure.** `en_pose_target` notes each bone target read after the put (main+0x469ba0's unit record and model).
+  The per-frame record gives how many were read, and the largest gap between a target's bone at the read and as drawn.
+- **R69 5's suspects**, logged once per skeleton in both games (the "skeleton (owner)" and "(copy)" lines): bones whose
+  record word 0 has both bits 0x0c000000, the build kind, the [sk+0x50] callback, and the scale. A suspect that differs
+  between the two games is folded in after the run that shows it.
+- **Pass condition**, one pair alone at 58 fps or more, with `TOTK_COOP_EN_POSE_ALL=1`, `TOTK_COOP_EN_POSE_PREPUSH=1`
+  and `TOTK_COOP_EN_TEST_POSE=1`:
+  - at the Lynel place, the streamed frames' drawn-pose p95 is under 0.15 m;
+  - every streamed copy's shapes' bone targets are within 0.01 m of its drawn bones at p95 (check.py
+    `SHAPE_GAP`: every bone target read after the put, the "Weapon" sensors on the holder's own list among them, R69 2);
+  - at the Bokoblin place, the streamed frames over 0.15 m are no more than 4.8 %;
+  - no new arming, effect or blow findings against build/survey-pall-on;
+  - the pose line's puts after the phase stay near 0.
+- **First run (2026-11-21, build/survey-prepush, one pair alone, 59.6 to 59.9 fps): FAIL at the Lynel; the Bokoblins
+  pass.**
+  - Pre-push ran: 2,692 and 3,013 streamed puts went before the phase's own push, and 232 and 148 after it (the phase
+    made none).
+  - Bokoblin camp: 243 of 10,750 streamed frames over 0.15 m (2.3 %, against 4.8 % with the put after the phase).
+    The unstreamed frames: 454 of 3,845.
+  - Lynel: streamed p95 0.36 m (copy in B) and 0.58 m (copy in A), 1,198 of 3,663 frames over 0.15 m (33 %). With the
+    put after the phase it was p95 1.04 and 0.71 m, 72 %. Better, not under 0.15 m.
+  - The shapes' check is **not measured**. Every streamed frame read 0 bone targets: on these copies nothing after the
+    push calls main+0x469ba0 with the copy's model. The trackers reach the finals some other way (R69: the bone getter,
+    unit vtable +0x78, is inlined in main+0x24fee0), so the hook has to move to where they read. Until then the claim
+    that the shapes follow the stream rests on R69's order read alone.
+  - **R69 5's suspects, settled for the Lynel** [seen: the skeleton lines, both games]: no bone with the 0x0c000000
+    record bits, build kind 2 (so no [sk+0x50] callback; object 0, bone -1), and the scale exactly 1. None of the three
+    is the Lynel's gap.
+  - In the Bokoblin and Moblin skeletons the scale moves, up to 0.30 off 1 in both games' records, and the stream does
+    not carry it.
+  - Findings against build/survey-pall-on:
+    - Bokoblin: other=7 and arm-missed=1, against other=8. The arm-missed is one copy armed in 0 of 2 owner frames,
+      with 48 left out. Arming comes from the copy's own clips, which the pre-push does not change [inference]: a
+      count too small to judge.
+    - Lynel: other=4, against other=2 and error=1. Its new lines are 1 s with no animation update, and the copy's
+      RequestGear or StickX off its owner's for 2 s. Its root error over 0.3 m is gone.
+    - No effect or blow finding in either run.
+- **Second run (2026-11-21, build/survey-scale, with `TOTK_COOP_EN_POSE_SCALE=1` as well; 59.7 to 59.9 fps).**
+  - **Where the Lynel's gap is.** Bone 0 against its own model, now in the per-frame record and judged at the copy's
+    lag, is p50 and p95 0.000 m in both games, and the model's place (the root's error) is p95 0.17 to 0.20 m. Its
+    streamed drawn pose is p95 0.56 and 0.59 m. So the gap is in the bones' shape from bone 0, not where the model is
+    put.
+    - The once-a-second line's "bone 0 from its model 1.1 to 1.4 m" is the raw bone-0 final of both games at one
+      instant, with no lag. At a gallop, the lag of a fast mover [inference]; the Bokoblins, standing, read 0.00 there.
+    - The Horriblin's hang (bone 0 8.1 m off its model in one game, x and z equal) is another case.
+  - **Scale streamed: worse, so it stays off** (`TOTK_COOP_EN_POSE_SCALE`, off by default). Only bones whose scale is
+    more than 0.002 off 1 are sent, 8 bytes each, and the copy sets every bone's scale (1 where none is sent).
+    - The Bokoblin camp's streamed frames over 0.15 m: 599 of 11,494 (5.2 %), against 2.3 % without it.
+    - Per copy, the streamed p95's median went from 0.071 to 0.104 m, and the quartiles from 0.043 to 0.107 m to
+      0.077 to 0.141 m.
+    - The Lynel's scale is 1, so the stream sent it nothing new. Yet its streamed frames over 0.15 m went from 33 % to
+      72 % between the two runs: one run per side does not separate a small change from the spread between runs.
+    - Not read: whether record floats 4 to 6 are the scale the build applies (R69 5 names them so).
+- **Within one run (2026-11-21, build/survey-flip-prepush, `TOTK_COOP_EN_TEST_FLIP=prepush,10`: on and off by turns
+  every 10 s in both games, judged apart by check.py; 59.6 to 59.9 fps).**
+  - **Drawing: no change, as designed.** The pre-push moves only when the records are written, not what they hold.
+    - Bokoblin streamed frames over 0.15 m: 268 of 5,891 on (4.5 %), 123 of 3,370 off (3.6 %).
+    - Lynel: 1,129 of 1,826 on (61.8 %), 812 of 1,592 off (51.0 %).
+    - The 4.8 % to 2.3 % of the two single runs was the spread between runs.
+  - **Shapes: they follow the stream** [seen]. Research enemy/gaps R70: on a copy, the calc's own warp clears the put
+    bits before the phase. So after the push, the sensors are aimed by main+0x24fee0, which reads the bone's final
+    itself; the measure moved to its entry (x30 main+0x247040 or 0x2470b0, x2 the unit record, x4 the model).
+    - Bokoblins: 17 copies, 14,408 frames, the sensors' bone targets 0.0000 m from the drawn bones at p95 and max.
+      The pass condition's shapes check passes there.
+    - Lynel: no sensor target read on that path. Its shapes are aimed some other way, not read.
+    - R70's guess holds: at the push, the copy's Ctl+0x188 & 0x403 = 0x400, bits 0 and 1 already clear.
+  - **The Lynel's model has two units** (model+0x28's table): unit 0, its 116-bone body, which the stream writes and
+    the probe reads; and unit 1, 3 bones, not streamed. The probe's three bones (29, 58, 87) all fail on unit 0, the
+    streamed one, so the gap is not a second unit. The next place to look is where unit 0's finals are built from the
+    streamed records.
+  - **The shapes' other side** (build/survey-flip2, prepush flipping): with the put after the phase, the streamed
+    Bokoblin copies' sensors aim 0.25 to 2.26 m (p95) from the drawn bones. With the pre-push, p95 0.0000 m for every
+    copy with enough frames; the worst frame reaches 1.6 m. So the pre-push is worth having, with pose-all.
+- **The Lynel's gap, found by measurement** (`TOTK_COOP_EN_TEST_REBUILD=1`: in one game, the drawn finals against
+  finals the game's own push builds again, the finals cleared first).
+  - The owner draws exactly its records: 0.000 m at all 116 bones in 130 of 131 checks (build/survey-rebuild2).
+  - A copy draws exactly its records: 0.000 m in 132 checks.
+  - Finals built from the records as the stream packs and puts them miss the owner's by 0.1 to 0.18 m at bone 0,
+    growing to 0.6 m down the chain. Bone 58's record agrees to 2 mm, the 1/512 m step.
+  - So the loss is the model's matrix. The put wrote model+0x1f8 as the copy's actor's place and turn. The owner's
+    model phase sets it from the main body (main+0x257310 at 0x245654), and a Lynel's body turns off its actor's turn
+    [inference: the rebuild's numbers, not read in the code].
+- **The fix (`TOTK_COOP_EN_POSE_MODELROOT=1`, off by default).** The pose's root carries the owner's model matrix
+  against its actor (place in the actor's frame and turn, bytes 30 to 57; `POSE_ROOT` 58). The copy's model matrix is
+  its own actor's times that, so its root stays the stated one. Judged with the flip test (build/survey-flip-mroot2):
+  - Lynel streamed frames over 0.15 m: 50 of 570 with it on (8.8 %), 285 of 382 off (74.6 %). By copy:
+    - the copy in A (run by B): p95 0.074 m on (465 frames), 0.510 m off;
+    - the copy in B (run by A): p95 0.838 m on, over 105 frames in three short windows, 0.579 m off; not read
+      further.
+  - Bokoblin: no change, as their bodies keep their actors' turn: 4.6 % on, 4.9 % off.
+  - The rebuild of the stream's records: median 0.010 m, max 0.85 m, over 89 checks (0.1 to 0.6 m before).
+  - 59.8 to 59.9 fps at the Lynel place. 58.3 to 58.4 at the Bokoblin place, above 58 but contended.
+  - The first run of it was wrong: the turn was written at bytes 46 to 61, over the first bone's, which made the
+    copies 11 m off (build/survey-flip-mroot).
+- **A short gate with the three on** (2026-11-21, build/gate-three: `TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`
+  and `TOTK_COOP_EN_TEST_POSE`; one pair alone each; drawn pose split by streamed frames within each run).
+
+  | Family | Streamed over 0.15 m | Unstreamed over 0.15 m | Median copy's streamed p95 | Shapes gap p95 | KB/s peak (mean) | fps A / B |
+  |---|---:|---:|---:|---:|---:|---|
+  | Lynel | 59 of 2,642 (2.2 %) | 44 of 501 (8.8 %) | 0.109 m | none read there | 45 (38) | 59.9 / 59.9 |
+  | Giant | 68 of 1,208 (5.6 %) | none | 0.128 m | none read there | 43 (37) | 59.8 / 59.9 |
+  | Moriblin_Bone | 334 of 8,294 (4.0 %) | 938 of 2,363 (39.7 %) | 0.156 m | 0.0000 m | 100 (43) | 59.7 / 59.9 |
+  | Treant | 132 of 6,100 (2.2 %) | 16 of 23 | 0.048 m | 0.0000 m | 61 (33) | 59.4 / 59.4 |
+  | Bokoblin_Boss | 698 of 10,504 (6.6 %) | 142 of 422 (33.6 %) | 0.165 m | 0.0000 m | 182 (111) | 56.9 / 55.9: not judged |
+  | Bokoblin_Bone | 604 of 4,993 (12.1 %) | 283 of 763 (37.1 %) | 0.283 m | 0.0000 m | 85 (55) | 59.1 / 57.3: not judged |
+  | Lizalfos | 279 of 4,280 (6.5 %) | 239 of 561 (42.6 %) | 0.188 m | 0.0000 m | 113 (68) | 59.8 / 59.9 |
+
+  - Every family still fails on findings of its own, most of them differences held two seconds and drawn-pose lines.
+    The Treant's arming apart from its owner (3 extra, 3 missed) was in the survey gate too (3).
+  - **Why frames go unstreamed** (read from the records: each unstreamed copy frame against its owner's frame then,
+    with the roles from the once-a-second lines).
+    - Past the budget of six: 7 % (Moriblin_Bone) and 16 % (Bokoblin_Boss); in the other camps, none.
+    - The owner's record not holding the enemy (beyond its check range): 12 to 26 %.
+    - The rest, 32 to 88 %: within 40 m of the other Link and within the budget, put earlier, then not for 11 to over 60
+      frames. So the stream to that copy stopped for a while.
+      - Not read: whether the owner's pick, which measures to the stand-in's actor, saw it beyond 40 m.
+    - So a smaller packet to raise the budget is not the main lever. The gaps are.
+  - **The B copy's 0.838 m** in build/survey-flip-mroot2 is the same thing [read from the record]. B's stand-in was
+    carried from the Lynel at about 16 m/s to 167 m, the pick dropped it at 40 m, and the copy drew its newest pose:
+    fresh by arrival, but 151 ms to 1.9 s old by its T (blend 1). With poses arriving, it read p50 0.01 to 0.03 m.
+  - **The streamed tail** (the streamed frames still over 0.15 m, read from the same records at each copy's lag).
+    - None of the moments below explains most of it: 52 to 88 % of the tail falls outside them all.
+    - Within 1 s of a change of owner: 9 to 22 % in most families, 48 % for the Giant.
+    - Within 1 s of the stream resuming: 2 to 15 % (the Lizalfos 15 %).
+    - A pose past the newest: at most 6 %. Fast turns, the owner's yaw over 180 degrees a second: at most 6 %.
+    - The probe bone furthest off is most often n/4 (bone 19 of a Bokoblin's 76, 29 of the Lynel's 116); for the
+      Lizalfos it is n/2. Which bones those are, and what moves them, is not read.
+- **The gaps, by cause** (2026-11-21; build/gate-slots, gate-pick, gate-pick2; one pair alone at 59.7 to 59.9 fps).
+  - **Slots.** Each game held 8 poses for its own enemies and its copies together. A slot was freed only 90 frames after
+    its last use, so a camp both games stream starved. Now 32 (`POSE_SLOTS`).
+    - Moriblin_Bone's unstreamed copy frames went from 22 % (gate-three) to 8 % (gate-slots).
+    - Its streamed frames over 0.15 m went from 4.0 % to 2.5 %, and the median copy's p95 from 0.156 to 0.061 m.
+    - With 32, no pose was ever refused for want of a slot.
+  - **(b) the owner's model phase not run:** small. The pick's own counts per enemy: frames chosen, frames its model
+    phase ran while chosen, poses sent. In nearly every 5 s window they were chosen = phase = 2 x sent. A few windows
+    ran short (65, 40, 20; once 25, 0, 0), near the pauses.
+  - **(c) not taken:** small. The copy's counts, every pose it did not take, and why:
+    - none had parts from two poses, and none lacked a slot;
+    - 170 to 478 were older than 0.3 s;
+    - 7,600 to 8,800 were the same pose again, which is normal.
+  - **(a) the pick:** most of what is left. When the pick chooses an enemy it is sent and taken, so the remaining gaps
+    are frames it was not chosen.
+    - The pick measured its 40 m to the stand-ins' actor positions, which stay where a stand-in was made
+      (coop_players.c `coop_player_places`). In one run they stood up to 2.8 to 4 km from their players' places.
+    - It now measures to the reported places.
+    - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
+      between runs is too wide to judge the change on two runs.
+  - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
+    more. It is the next read, through the pick's own decision per enemy.
+- **molduga-bomb proved** (build/survey-force13).
+  - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
+    y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the
+    fourth reading). They came 1.6 to 4.3 m from the EatCheck sphere's centre.
+  - The owner's graph started BombEat; the three balls were destroyed and the other game told.
+  - It played its bomb's stun, GroggyStart, Loop and End: 315 frames as owner in A, 314 as the copy in B, which also
+    started BombEat as its owner's graph did.
+  - The proof is now the Groggy clips and the BombEat effect; the old pattern, Eat|InsideBomb|Confus|Down, matched
+    none of it.
+  - The first try fixed its places at the Molduga's first eat, 30 s before the balls were made (build/survey-force12):
+    the places now wait for the spawn's own time.
+  - It fails only on the sync audit: a player's attack effect not shown about its stand-in.
+- **Plan: the stale pose eased, not dropped** (not built). Past about 2 frames stale (the copy's T beyond its newest
+  pose by more than 33 ms), the drawn pose eases from that newest pose to the copy's own sampled pose over 8 frames. It
+  eases back over 8 frames when poses come again.
+  - With the pre-push, the copy's records at the push's entry are its own clips' sample. So the ease writes each
+    record as the blend of the two: rotation by slerp, translation linearly.
+  - The model root eases the same way, from the owner's model against its actor to the copy's actor alone.
+  - Nothing switches in one frame.
+  - **Test:** `TOTK_COOP_EN_TEST_DROP=<s>` stops the owner's pose sends for 1 s every `<s>` seconds, so the gaps come
+    in one run, judged with the flip test's split.
+  - **Pass condition** at the Lynel and Bokoblin places, one pair alone at 58 fps or more:
+    - in the gaps' seconds, frames over 0.15 m no worse than the same run's unstreamed frames;
+    - no pop: the copy's largest frame-to-frame probe-bone step in the 8 frames of each ease, p99, no larger than in
+      its ordinary streamed frames;
+    - the streamed frames outside the gaps unchanged against the same run without the ease.
+- **lynel-charge proved** (build/survey-force6, judged again with the Horn clips as its proof): verb 0x85's clips are
+  HornAttackStart, Loop and End, the charge itself; the RushAttack ones belong to 0x89 DashAttack (research enemy/moves
+  Lynel.md, the second correction). Owner and copy played them in both games, 99 to 151 frames each; 3 forcings.
+- **Open finding, not chased** (build/survey-flip-prepush/Bokoblin, check.txt): two Juniors' roots stood off their
+  owners for 3 to 5 s from session second 28148.
+  - pb7e0b287bfe7c1d8: 2.28 m, 114 degrees.
+  - p3bd8cbb6cc5f222c: 2.90 m, 105 degrees.
+  - Each also failed error p95 over 0.3 m and stutter over 1.5x.
+  - That is neither at a flip (28150) nor at a change of owner (28122, 28158). The pre-push writes no actor place, so
+    it is not the cause [inference].
+
+
 Not yet read, so not placed: whether the Ice Lizalfos's balls are drawn in both games (no pictures).
 
 What changes in the work:
