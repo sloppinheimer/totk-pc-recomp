@@ -146,6 +146,7 @@ SETTLE = 10.0
 NOMINAL_LAG = 0.07   # a copy's usual delay behind its owner, seconds (60 to 80 ms measured, research R34 1)
 CLIP_RATE = 60.0     # clip clock units a second, when the record has no frames to measure it from
 CLIP_JUMP = 2.5          # a clip's frame step this many times its stretch's median is a jump
+SHAPE_GAP = 0.01         # a streamed copy's shapes' bone targets against its drawn bones, p95, metres (R69: the same finals, so 0 but float noise)
 POSE_P95 = 0.15          # the drawn pose's p95 bone distance, owner against copy, metres (set from the first repro runs)
 POSE_CLOCK_APART = 1.0   # clip clock units (a frame is about 0.5 at 30 a second): the tail's frames are split by it
 CLIP_UNEVEN = 0.05       # a copy's held or jumped steps over its owner's share by this much fail
@@ -1744,6 +1745,12 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             ptail.append((r[0], max(per), r[3], best[3], r[4] - best[4]))
     res['pose_n'] = len(pd)
     res['pose_split'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_s, pd_u)] if pd_s else None
+    # (the shapes' bone targets: with the stream put before the model phase's own push, TOTK_COOP_EN_POSE_PREPUSH=1, the
+    # probe's 15th and 16th values are how many bone targets the copy's sensors, bodies and equipment read after the put
+    # in its last phase, and the largest gap between a target's bone then and as drawn; coop_enemy_pose.c en_pose_target,
+    # research enemy/gaps R69. A copy frame alone, no owner needed: its blows come from where it is drawn when the gap is 0)
+    tg = [r[8][15] for r in cop if len(r) > 8 and r[8] and len(r[8]) >= 16 and r[8][14] > 0]
+    res['shape_gap'] = (len(tg), pct(tg, 0.95), max(tg)) if len(tg) >= 30 else None
     # (the tail, the frames over POSE_P95, by what differs: the command the two games play, their clip clocks over
     # POSE_CLOCK_APART units apart in one command, or neither (the same command and clock: a pose the clip does not
     # give, a bone a request or a look moves); and its stretches, frames under 0.2 s apart, for the moments)
@@ -2766,6 +2773,11 @@ def report_motion(i, who, r, names, fail):
     ph = r.get('phase_p95')
     if r.get('pose_p95') is not None:
         print(f"      drawn pose (three bones in the root frame, the copy at its lag against its owner): p50 {r['pose_p50']:.3f} p95 {r['pose_p95']:.3f} m over {r['pose_n']} frames")
+        if r.get('shape_gap'):
+            n, p, mx = r['shape_gap']
+            print(f"        its shapes' bone targets read after the stream's put: {n} frames, the gap from the drawn bone p95 {p:.4f} max {mx:.4f} m")
+            if p > SHAPE_GAP:
+                fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): its shapes' bone targets p95 {p:.3f} m off its drawn bones (over {SHAPE_GAP} m): a blow comes from where it is not drawn")
         if r.get('pose_split'):
             print('        ' + '; '.join(f"{w}: p95 {p:.3f} m" if p is not None else f"{w}: p95 -"
                                        for w, (_, p, _) in zip(('streamed (its owner\'s pose put on it the frame before)', 'not streamed'), r['pose_split']))

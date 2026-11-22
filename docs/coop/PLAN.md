@@ -4252,6 +4252,59 @@ The survey gate of 2026-11-21: 35 runs, all at clean frame times, with no family
 Judged, once moblin-builder's node-time runs are in, against the gate's figures for the same places. Pass condition:
 drawn-pose p95 0.15 m in the families streamed, with no new arming, effects or blow findings.
 
+**First run (2026-11-21, build/survey-pall-off and -on, one pair alone).**
+- The Bokoblin camp's frames over 0.15 m went from 1,509 of 11,622 off to 1,417 of 15,345 on. Split by check.py's
+  streamed flag (7c6bfb92), the streamed frames had 505 of 10,613 (4.8 %) and the unstreamed 910 of 3,949 (23 %).
+- The streamed Lynel stayed 0.2 to 0.7 m off its owner at the same command and clock: 423 of 591 frames over 0.15 m,
+  although each frame was put between the two poses around T.
+- About 175 KB/s with six Bokoblins streamed, and 44 KB/s for the Lynel.
+
+**The stream as the copy's pose for everything (cause A; built 2026-11-21, `TOTK_COOP_EN_POSE_PREPUSH=1`, off by
+default).** Research enemy/gaps R69: inside the model phase main+0x245030, the phase's own push main+0x24cc30 builds the
+finals from the copy's records. After it, the sensors, rigid bodies and equipment aim at those finals through
+main+0x469ba0. The stream's put came after the phase, so it was drawn while a streamed copy's blows, bodies and held
+weapon followed its own clips.
+- **The fix.** The stream's records are written at the entry of that push, called from the phase (x30 main+0x245968),
+  for a streamed copy's model only, and no second push is made (`coop_enemy_pose.c` `en_pose_push`). A phase that makes
+  no push keeps the old put after it, counted in the pose line.
+- **The measure.** `en_pose_target` notes each bone target read after the put (main+0x469ba0's unit record and model).
+  The per-frame record gives how many were read, and the largest gap between a target's bone at the read and as drawn.
+- **R69 5's suspects**, logged once per skeleton in both games (the "skeleton (owner)" and "(copy)" lines): bones whose
+  record word 0 has both bits 0x0c000000, the build kind, the [sk+0x50] callback, and the scale. A suspect that differs
+  between the two games is folded in after the run that shows it.
+- **Pass condition**, one pair alone at 58 fps or more, with `TOTK_COOP_EN_POSE_ALL=1`, `TOTK_COOP_EN_POSE_PREPUSH=1`
+  and `TOTK_COOP_EN_TEST_POSE=1`:
+  - at the Lynel place, the streamed frames' drawn-pose p95 is under 0.15 m;
+  - every streamed copy's shapes' bone targets are within 0.01 m of its drawn bones at p95 (check.py
+    `SHAPE_GAP`: every bone target read after the put, the "Weapon" sensors on the holder's own list among them, R69 2);
+  - at the Bokoblin place, the streamed frames over 0.15 m are no more than 4.8 %;
+  - no new arming, effect or blow findings against build/survey-pall-on;
+  - the pose line's puts after the phase stay near 0.
+- **First run (2026-11-21, build/survey-prepush, one pair alone, 59.6 to 59.9 fps): FAIL at the Lynel; the Bokoblins
+  pass.**
+  - Pre-push ran: 2,692 and 3,013 streamed puts went before the phase's own push, and 232 and 148 after it (the phase
+    made none).
+  - Bokoblin camp: 243 of 10,750 streamed frames over 0.15 m (2.3 %, against 4.8 % with the put after the phase).
+    The unstreamed frames: 454 of 3,845.
+  - Lynel: streamed p95 0.36 m (copy in B) and 0.58 m (copy in A), 1,198 of 3,663 frames over 0.15 m (33 %). With the
+    put after the phase it was p95 1.04 and 0.71 m, 72 %. Better, not under 0.15 m.
+  - The shapes' check is **not measured**. Every streamed frame read 0 bone targets: on these copies nothing after the
+    push calls main+0x469ba0 with the copy's model. The trackers reach the finals some other way (R69: the bone getter,
+    unit vtable +0x78, is inlined in main+0x24fee0), so the hook has to move to where they read. Until then the claim
+    that the shapes follow the stream rests on R69's order read alone.
+  - **R69 5's suspects, settled for the Lynel** [seen: the skeleton lines, both games]: no bone with the 0x0c000000
+    record bits, build kind 2 (so no [sk+0x50] callback; object 0, bone -1), and the scale exactly 1. None of the three
+    is the Lynel's gap.
+  - In the Bokoblin and Moblin skeletons the scale moves, up to 0.30 off 1 in both games' records, and the stream does
+    not carry it.
+  - Findings against build/survey-pall-on:
+    - Bokoblin: other=7 and arm-missed=1, against other=8. The arm-missed is one copy armed in 0 of 2 owner frames,
+      with 48 left out. Arming comes from the copy's own clips, which the pre-push does not change [inference]: a
+      count too small to judge.
+    - Lynel: other=4, against other=2 and error=1. Its new lines are 1 s with no animation update, and the copy's
+      RequestGear or StickX off its owner's for 2 s. Its root error over 0.3 m is gone.
+    - No effect or blow finding in either run.
+
 Not yet read, so not placed: whether the Ice Lizalfos's balls are drawn in both games (no pictures).
 
 What changes in the work:
