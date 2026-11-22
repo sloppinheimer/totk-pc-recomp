@@ -4361,6 +4361,56 @@ weapon followed its own clips.
   - 59.8 to 59.9 fps at the Lynel place. 58.3 to 58.4 at the Bokoblin place, above 58 but contended.
   - The first run of it was wrong: the turn was written at bytes 46 to 61, over the first bone's, which made the
     copies 11 m off (build/survey-flip-mroot).
+- **A short gate with the three on** (2026-11-21, build/gate-three: `TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`
+  and `TOTK_COOP_EN_TEST_POSE`; one pair alone each; drawn pose split by streamed frames within each run).
+
+  | Family | Streamed over 0.15 m | Unstreamed over 0.15 m | Median copy's streamed p95 | Shapes gap p95 | KB/s peak (mean) | fps A / B |
+  |---|---:|---:|---:|---:|---:|---|
+  | Lynel | 59 of 2,642 (2.2 %) | 44 of 501 (8.8 %) | 0.109 m | none read there | 45 (38) | 59.9 / 59.9 |
+  | Giant | 68 of 1,208 (5.6 %) | none | 0.128 m | none read there | 43 (37) | 59.8 / 59.9 |
+  | Moriblin_Bone | 334 of 8,294 (4.0 %) | 938 of 2,363 (39.7 %) | 0.156 m | 0.0000 m | 100 (43) | 59.7 / 59.9 |
+  | Treant | 132 of 6,100 (2.2 %) | 16 of 23 | 0.048 m | 0.0000 m | 61 (33) | 59.4 / 59.4 |
+  | Bokoblin_Boss | 698 of 10,504 (6.6 %) | 142 of 422 (33.6 %) | 0.165 m | 0.0000 m | 182 (111) | 56.9 / 55.9: not judged |
+  | Bokoblin_Bone | 604 of 4,993 (12.1 %) | 283 of 763 (37.1 %) | 0.283 m | 0.0000 m | 85 (55) | 59.1 / 57.3: not judged |
+  | Lizalfos | 279 of 4,280 (6.5 %) | 239 of 561 (42.6 %) | 0.188 m | 0.0000 m | 113 (68) | 59.8 / 59.9 |
+
+  - Every family still fails on findings of its own, most of them differences held two seconds and drawn-pose lines.
+    The Treant's arming apart from its owner (3 extra, 3 missed) was in the survey gate too (3).
+  - **Why frames go unstreamed** (read from the records: each unstreamed copy frame against its owner's frame then,
+    with the roles from the once-a-second lines).
+    - Past the budget of six: 7 % (Moriblin_Bone) and 16 % (Bokoblin_Boss); in the other camps, none.
+    - The owner's record not holding the enemy (beyond its check range): 12 to 26 %.
+    - The rest, 32 to 88 %: within 40 m of the other Link and within the budget, put earlier, then not for 11 to over 60
+      frames. So the stream to that copy stopped for a while.
+      - Not read: whether the owner's pick, which measures to the stand-in's actor, saw it beyond 40 m.
+    - So a smaller packet to raise the budget is not the main lever. The gaps are.
+  - **The B copy's 0.838 m** in build/survey-flip-mroot2 is the same thing [read from the record]. B's stand-in was
+    carried from the Lynel at about 16 m/s to 167 m, the pick dropped it at 40 m, and the copy drew its newest pose:
+    fresh by arrival, but 151 ms to 1.9 s old by its T (blend 1). With poses arriving, it read p50 0.01 to 0.03 m.
+  - **The streamed tail** (the streamed frames still over 0.15 m, read from the same records at each copy's lag).
+    - None of the moments below explains most of it: 52 to 88 % of the tail falls outside them all.
+    - Within 1 s of a change of owner: 9 to 22 % in most families, 48 % for the Giant.
+    - Within 1 s of the stream resuming: 2 to 15 % (the Lizalfos 15 %).
+    - A pose past the newest: at most 6 %. Fast turns, the owner's yaw over 180 degrees a second: at most 6 %.
+    - The probe bone furthest off is most often n/4 (bone 19 of a Bokoblin's 76, 29 of the Lynel's 116); for the
+      Lizalfos it is n/2. Which bones those are, and what moves them, is not read.
+- **Plan: the stale pose eased, not dropped** (not built). Past about 2 frames stale (the copy's T beyond its newest
+  pose by more than 33 ms), the drawn pose eases from that newest pose to the copy's own sampled pose over 8 frames. It
+  eases back over 8 frames when poses come again.
+  - With the pre-push, the copy's records at the push's entry are its own clips' sample. So the ease writes each
+    record as the blend of the two: rotation by slerp, translation linearly.
+  - The model root eases the same way, from the owner's model against its actor to the copy's actor alone.
+  - Nothing switches in one frame.
+  - **Test:** `TOTK_COOP_EN_TEST_DROP=<s>` stops the owner's pose sends for 1 s every `<s>` seconds, so the gaps come
+    in one run, judged with the flip test's split.
+  - **Pass condition** at the Lynel and Bokoblin places, one pair alone at 58 fps or more:
+    - in the gaps' seconds, frames over 0.15 m no worse than the same run's unstreamed frames;
+    - no pop: the copy's largest frame-to-frame probe-bone step in the 8 frames of each ease, p99, no larger than in
+      its ordinary streamed frames;
+    - the streamed frames outside the gaps unchanged against the same run without the ease.
+- **lynel-charge proved** (build/survey-force6, judged again with the Horn clips as its proof): verb 0x85's clips are
+  HornAttackStart, Loop and End, the charge itself; the RushAttack ones belong to 0x89 DashAttack (research enemy/moves
+  Lynel.md, the second correction). Owner and copy played them in both games, 99 to 151 frames each; 3 forcings.
 - **Open finding, not chased** (build/survey-flip-prepush/Bokoblin, check.txt): two Juniors' roots stood off their
   owners for 3 to 5 s from session second 28148.
   - pb7e0b287bfe7c1d8: 2.28 m, 114 degrees.
