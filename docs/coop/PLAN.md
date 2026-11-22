@@ -4462,6 +4462,18 @@ weapon followed its own clips.
     - B took poses all through, its count rising from 1,979 to 2,585, but none was put on that copy from 35960. Not
       read why.
     - A guess to check: the receive keeps a pose under its table entry's cell, the put looks under its actor's.
+    - **Read** (build/rx-liz, rx-liz2: per copy, what the receive found each 5 s and the puts it got). The cells
+      agree, and every copy that took poses was put on every frame: the Ice copy took 150 and got 300 puts in each
+      5 s of its 23 s "gap".
+    - The probe's frames since the put were stamped only by the streamed branch. A copy whose owner states its
+      ragdoll is put by the ragdoll branch, by arrival, so it read as unstreamed. That branch stamps it now, marked.
+    - With it counted, the Lizalfos' unstreamed copy frames were 240 of 8,638 (2.8 %), 67 % of them enemies outside
+      the owner's own record.
+    - The copy's ragdoll-branch puts matched the owner's stated ragdoll seconds; none outlasted them in that run.
+  - **The ease's exit from its own clip, a reading** [inference, not measured]. A copy with a weight of 0 and no fresh
+    pose takes the branch that puts its owner's looks and bone record over its own clip. Its first eased frame is on
+    the streamed branch, which puts no looks, so the ease starts from its own clip without the looks it was drawn
+    with a frame before. A Lynel's looks turn its head and upper body.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the
