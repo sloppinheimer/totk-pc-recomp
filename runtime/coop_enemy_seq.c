@@ -62,6 +62,14 @@ static int seq_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SEQ"); on = e && *e == '1'; }
     return on;
 }
+// TOTK_COOP_EN_SEQ_STATE=all: the owner states the Sequentials of every enemy it runs, not only of those the layer
+// runs (a take-over may land any enemy's action at its old owner's step: en_seq_owner_step); the copies still hold
+// and move on only for the layer's.
+static int state_all(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SEQ_STATE"); on = e && !strcmp(e, "all"); }
+    return on;
+}
 
 // Per cell: whether its actor's name is one the layer runs (en_act_runs reads the name: cached by actor).
 static struct { _Atomic uint64_t actor; _Atomic int listed; } listed_of[4096];
@@ -190,6 +198,16 @@ static int owner_at(int cell, uint32_t file, uint16_t node) {
     return -2;   // (its owner does not run this node)
 }
 
+// For a take-over (any code that makes this game the owner of a copy it showed): its old owner's running child of the
+// node (file: the FNV-1a hash of its AINB file's name, as file_of reads it; node: its index, node+0x1c) at the T this
+// game last showed, from the statement read at phase 0. 0..0xfe a slot; -1 its owner had not reached the slot it
+// states; -2 its owner was not in that node at T, or no statement to go by (TOTK_COOP_EN_SEQ off, or none within
+// 0.5 s of T).
+static int owner_at(int cell, uint32_t file, uint16_t node);
+int en_seq_owner_step(int cell, uint32_t file, uint16_t node) { return cell >= 0 && cell < 4096 ? owner_at(cell, file, node) : -2; }
+// The hash file_of gives a node's file, for callers holding a node (en_seq_owner_step's file).
+uint32_t en_seq_file_of(uint64_t node) { return node > 0x10000 ? file_of(node, NULL, 0) : 0; }
+
 // The nodes a copy holds: the flags put on each at its update, put back at its next (any role), and since when it is
 // held. A place is taken only while its node is held and given up as soon as it is not, so the table holds the nodes
 // held at once, not every node ever held; saved flags older than 2 frames are dropped unput (its node may be gone and
@@ -253,7 +271,7 @@ int en_seq_hook(Cpu *c) {
     uint64_t inst = coop_rd_ptr(node + 8), ip = inst ? coop_rd_ptr(inst + 8) : 0, actor = ip ? coop_rd_ptr(ip + 0x1f8) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     int st = m ? atomic_load_explicit(&m->state, memory_order_relaxed) : 0, cell = m ? (int)(m - en_map) & 4095 : 0;
-    if (!m || (st != EM_OWNED && st != EM_COPY) || !listed(cell, actor)) { held_give_up(h); return 0; }
+    if (!m || (st != EM_OWNED && st != EM_COPY) || !(listed(cell, actor) || (st == EM_OWNED && state_all()))) { held_give_up(h); return 0; }
     uint8_t slot = 0xff;
     uint16_t idx = 0;
     coop_rd(node + 0x1e, &slot, 1), coop_rd(node + 0x1c, &idx, 2);
