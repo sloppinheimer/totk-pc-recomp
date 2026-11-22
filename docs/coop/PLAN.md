@@ -4452,6 +4452,14 @@ weapon followed its own clips.
     at least one change of owner in the run (else NOT JUDGED: the rule never had to choose), every offer line by
     distance or blow naming this game's Link over 15 m, and nothing the run above lacks: the Lynel's blows on a Link all
     while its owner had an attack armed, its copies' clip, command and arming lines no worse than above.
+  - **Its run, 2026-11-22** (build/run-hand-lynel, db3283af; A at 57.9 fps, B at 58.0, so by the 58 fps rule not
+    judged on timing): the churn passes, 5 changes, 4 by the hand-over, at most 3 inside 60 s (FAIL before at 5). Every
+    offer named this game's Link over 15 m off (15.1 to 26.8 m), none to a farther Link. The Lynel's blows on a Link: 3,
+    all while its owner had an attack armed; its copies held or jumped 0.2 and 1.1 % of their clip steps, command 99 %,
+    arming 100 %. Two findings the run before lacked, both in Lynel runs before this change: the Lynel in place with
+    RushAttackStart and RushAttackEnd running in A, its owner, 7.2 and 8.9 s after an owner change (gate-three and
+    shapes-slope had the same, 11.2 and 27.3 s after one), and its copy in B with RequestGear or StickX off its owner's
+    2 seconds running (gate-slots, shapes-slope and four flip runs had it).
     - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
       between runs is too wide to judge the change on two runs.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
@@ -4858,6 +4866,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     owner's arming goes on. No new effect, blow or hp finding on copies against the control (the copy's burning bit is
     held through its whole model phase). NOT JUDGED when the "cond" line shows 0 slot words changed all run and the test
     window never opened, or no copy touches a Link. The control is the same with the setting off.
+- **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
+  TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
+  75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
+  that element was on, 0 while it was off. Armed slots by second, copy against owner: 403 alike, 4 not, each at a
+  second's edge (2769, 2770, 2786). The copies' slot words were changed to their owners' bits 690, 504 and 250 times in
+  A's first 30 s, and 220 in one window in B. The test window opened in B (an ice Chuchu stated off from 2782.5 for
+  15 s), but no copy touched a Link in A within 15 s of it on either side, so its part of the pass condition is not
+  shown. The audit's two kinds are the weather, as in every Chuchu run before, and loot not sent (three of an ice
+  Chuchu's drops), which none of those runs had, as no Chuchu died in them.
 - **Runs of 2026-11-21 after the survey gate** (this branch at e4b4c2b4, one pair alone, 59 to 60 fps in every game):
   - **The drawn clip nodes: they remove nothing.** At the Bokoblin and Lynel places, the control (the default, measured
     only) against TOTK_COOP_EN_NODES=1, TOTK_COOP_EN_TEST_POSE=1: the Bokoblins' frames over 0.15 m at the same command
@@ -5031,6 +5048,9 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       holds: no AS_update since the frame before (G+0xd8 unchanged), the ahead-cut (path 3, rate 0), a written clock
       (path 2 or 6), or none of them (AS_update ran, a rate over 0, no write). The share of each is the answer; the fix
       goes to the largest. NOT ANSWERED when the copies' bad steps come to under 200.
+    - **Its first run, 2026-11-22: NOT ANSWERED** (build/run-ct-boss, 3f0aacdb): the games ran at 34.6 and 31.8 fps,
+      what else loaded the PC then not known, and at that rate no stretch of frames 8 to 25 ms apart was long enough to
+      judge a step. The "ct" key was written (2,716 and 2,989 frame lines).
 - **Cause D, a hand-over's life** (coop_enemy_hit.c, "A hand-over's life"; coop_enemy.c en_apply_owner and the
   offers): every hit's life is taken once, by whichever game runs the enemy, across a change of owner. Found in the
   Hinox key run on 3727cb42: player 2's blow 12 (20 life) waited in game A's hit list while A's world stood, A offered
