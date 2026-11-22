@@ -5976,6 +5976,14 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           scale streamed, within the spread of the two halves of a flip that changes nothing (prepush: 4.5 % on, 3.6 %
           off), or worse? Within it, the scale goes on by default; worse, it goes on for the kinds that animate it
           past 0.3 off 1 and the camp's own cause is read.
+        - **Its two runs, 2026-11-22: NOT JUDGED on the rate, alike in both** (build/scale-flip-camp and -camp2,
+          81d3aaf9, one slot by the lead's tool with another pair on the other slot; 53.0 and 53.7 fps, then 55.9 and
+          56.2; no FATAL). Streamed frames over 0.15 m, the camp's 19 to 20 copies together: scale streamed 120 of
+          16,158 (0.74 %) and 48 of 12,122 (0.40 %); not streamed 89 of 12,677 (0.70 %) and 75 of 16,705 (0.45 %). The
+          copies' p95s' median 0.021 m streamed against 0.032 m not, in the second. Two copies read worse streamed in
+          the first (a Moriblin_Junior p95 0.218 against 0.028 m, a Bokoblin_Junior 0.173 against 0.066 m) and not in
+          the second. Within the spread of a flip that changes nothing in both runs; the 58 fps condition is unmet in
+          both.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
