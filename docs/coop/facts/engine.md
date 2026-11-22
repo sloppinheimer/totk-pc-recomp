@@ -507,8 +507,9 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
   record within 0.5 m, and every sampled Molduga line of a Sandworm record; four of the other five were copies drawn as they stood
   while their game sat at its pause [measured 2026-11-22]. So two games' bone 0 compare on those steps; a gap over 5 m
   reads as its remainder.
-- A model that is not drawn (its actor asleep, or hidden) is not posed: a Talus's thrown arm asleep between throws
-  kept bone 0 up to 9 m from its actor [measured 2026-11-22].
+- A Talus's thrown arm, asleep between throws, kept bone 0 up to 9 m from its actor's place, different in the two
+  games [measured 2026-11-22]; that a model not drawn is not posed is a guess. In flight its bone 0 was drawn at the
+  same place in both games while its actors' places stood 2 to 3 m apart [measured 2026-11-22].
 - The records are turned into the final matrices every frame by something outside the actor's calc and slot 50
   (the body top changed in 598 of 600 frames of an actor whose update was stopped) [measured 2026-11-05].
 - Head and hair are bones of the body skeleton, not another skeleton (corrects proxy-plan "What is proven"). The
