@@ -1829,7 +1829,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # In whole frames at a lag fitted to the root, a Moblin whose bones move 160 mm a frame read p95 0.311 m where its
     # pose blended at that moment read 0.158 m (PLAN.md, the Moblin's FAIL). Kept beside it: the old pairing's numbers,
     # T's lag against the fitted one, and the drawn pose's own moment against T, where a stale pose shows)
-    pd_old, lag_dt, drawn_dt = [], [], []
+    pd_old, pd_new, lag_dt, drawn_dt = [], [], [], []
     def own_blend(t):
         k = bisect.bisect_left(ts, t)
         if k <= 0 or k >= len(own): return None
@@ -1865,6 +1865,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             b = best[8]
         per = [math.dist(a[k:k + 3], b[k:k + 3]) for k in (0, 3, 6)]
         pd.append(max(per))
+        if ex is not None and len(pd_new) < len(pd_old):   # (the same frames as pd_old, by the new pairing)
+            pd_new.append(max(per))
         # (bone 0 against its own model, in the root frame, the probe's 17th to 19th values: where the body stands on its
         # model, apart from the bones' shape above and from the model's own place, the root's error; coop_enemy_pose.c
         # coop_enemy_pose_probe)
@@ -1907,7 +1909,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     res['pose_steps'] = {k: (len(v), pct(v, 0.99)) for k, v in steps.items() if len(v) >= 30}
     res['pose_flip'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_fon, pd_foff)] if pd_fon or pd_foff else None
     res['pose_split'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_s, pd_u)] if pd_s else None
-    res['pose_exact'] = ((len(pd_old), pct(pd_old, 0.95), sum(1 for x in pd_old if x > POSE_P95)), pct(lag_dt, 0.5), (pct(drawn_dt, 0.05), pct(drawn_dt, 0.5), sum(1 for x in drawn_dt if x < -33))) if len(pd_old) >= 30 and drawn_dt else None
+    res['pose_exact'] = ((len(pd_old), pct(pd_old, 0.95), sum(1 for x in pd_old if x > POSE_P95), pct(pd_new, 0.95), sum(1 for x in pd_new if x > POSE_P95)), pct(lag_dt, 0.5), (pct(drawn_dt, 0.05), pct(drawn_dt, 0.5), sum(1 for x in drawn_dt if x < -33))) if len(pd_old) >= 30 and drawn_dt else None
     res['pose_ownview'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_ov[3], pd_ov[1])] if pd_ov[1] else None
     # (the shapes' bone targets: with the stream put before the model phase's own push, TOTK_COOP_EN_POSE_PREPUSH=1, the
     # probe's 15th and 16th values are how many bone targets the copy's sensors, bodies and equipment read after the put
@@ -2987,8 +2989,8 @@ def report_motion(i, who, r, names, fail):
                                        for w, (_, p, _) in zip(('streamed (its owner\'s pose put on it the frame before)', 'not streamed'), r['pose_split']))
                   + ''.join(f"; {w} {n} frames, {k} over {POSE_P95} m" for w, (n, _, k) in zip(('streamed', 'not streamed'), r['pose_split'])))
         if r.get('pose_exact'):
-            (n, p, k), dl, (d5, d50, nst) = r['pose_exact']
-            print(f"        streamed frames paired at the moment its root shows (T), its owner blended there; the old pairing of the same {n} frames (the nearest frame at the fitted lag): p95 {p:.3f} m, {k} over {POSE_P95} m; T's lag less the fitted lag p50 {dl:.0f} ms; the drawn pose's moment against T p5 {d5:.0f} p50 {d50:.0f} ms, {nst} frames over 33 ms stale")
+            (n, p, k, pn, kn), dl, (d5, d50, nst) = r['pose_exact']
+            print(f"        streamed frames paired at the moment its root shows (T), its owner blended there: {n} frames, p95 {pn:.3f} m, {kn} over {POSE_P95} m; the old pairing of the same frames (the nearest frame at the fitted lag): p95 {p:.3f} m, {k} over {POSE_P95} m; T's lag less the fitted lag p50 {dl:.0f} ms; the drawn pose's moment against T p5 {d5:.0f} p50 {d50:.0f} ms, {nst} frames over 33 ms stale")
         if r.get('pose_ownview'):
             print('        streamed, by the owner\'s view: ' + '; '.join(f"{w}: {n} frames, {k} over {POSE_P95} m, p95 " + (f'{p:.3f} m' if p is not None else '-')
                                                                   for w, (n, p, k) in zip(('owner drawing it (view 3)', 'owner not drawing it (view 1)'), r['pose_ownview'])))

@@ -4887,6 +4887,39 @@ weapon followed its own clips.
           - every streamed copy's p95 under the new pairing no more than 0.01 m above the old pairing's;
           - the Moblin's verdict as the new pairing gives it. If it still fails 0.15 m, the cause is in the stream, and
             that is read next.
+      - **What the stream costs in frame time** (2026-11-22; survey-builder's gate batch ran the Bokoblin camp at 51.9 and
+        52.9 fps with the stream's settings). `TOTK_COOP_EN_TEST_FLIP=poseall,<s>` turns the whole stream
+        (`TOTK_COOP_EN_POSE_ALL`) on and off by turns.
+        - Each flip window's line gives this game's frames in it: their mean time, the fps, and the count over 33 ms.
+        - It also gives the stream's own work, in ms of thread time a frame, by part: the pick, the pack and encode,
+          the send, the receive and decode, the put (the push's own work included where we push), and the drawn-pose
+          probe (test only).
+        - **The run:** the Bokoblin camp, one pair alone with no build running, `-Perf`, the stream's settings,
+          `TOTK_COOP_EN_TEST_POSE=1`, the flip every 7 s. Its on windows also judge the pairing at T above.
+        - **The question it answers:** does the stream cost real time? It does if the on windows' mean frame time is
+          1 ms or more above the off windows' in either game, or if the on windows fall under 58 fps while the off
+          windows hold 58. If it does, the parts' thread time says where, and that part is fixed next. If it doesn't,
+          the 51.9 fps is somewhere else: the probe's own share, the hold's full calcs, or the load from the other
+          slot.
+        - **The run** (build/frametime, 2026-11-22 12:30, the Bokoblin camp; another pair held the second slot for most
+          of it). **The stream does not cost real time.**
+          - The on windows against the off ones (nine pairs after the first): mean frame time 18.44 ms against 18.28 in
+            A, 18.40 against 18.34 in B, 0.16 and 0.06 ms apart.
+          - The stream's own thread time a frame, at most: pack and encode 0.37 ms, put 0.14, receive and decode 0.04,
+            pick and send under 0.01. The probe (test only) costs 0.10 to 0.11 ms in both windows.
+          - The slow frames: 46 to 54 fps from 15449 to 15505 s (the fight), in on and off windows alike, and 58 to 60
+            fps outside it. So the camp's 51.9 fps comes from the fight in both games, or the other pair, not the
+            stream. The hold's full calcs are the next suspect; they are not measured here.
+        - **The pairing at T, judged in the same run's on windows** (every streamed copy, the same frames by both
+          pairings):
+          - T's lag against the fitted lag: p50 -7 to +7 ms for every copy. **Pass** (within 17 ms).
+          - p95 by the new pairing, then the old: 0.012 to 0.099 m, against 0.053 to 0.389 m. Every copy lower.
+            **Pass.**
+          - The Moblin: 0.061 m (7 of 408 frames over 0.15 m), against 0.324 m (63); and 0.044 m (27 of 1,688), against
+            0.125 m (60). **It passes** by the new pairing.
+          - Stale poses stay visible: the drawn pose's moment against T was p50 0 ms, and 0 to 17 frames per copy were
+            over 33 ms stale.
+          - The copies' whole-run drawn-pose lines still mix in the off windows, where the stream was off.
       - **The far case: an enemy streamed far from its owner's own camera** (2026-11-22; read, and the records, no run).
         - **Read** (research enemy/gaps R51 1.4 and 1.5, R47 1.2). The LOD manager sets an enemy's skip bit by its
           own game's cameras:

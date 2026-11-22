@@ -125,7 +125,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
 // their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
 // check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
-enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_RESUME, FLIP_SPAN, FLIP_HOEASE };
+enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_RESUME, FLIP_SPAN, FLIP_HOEASE, FLIP_POSEALL };
 static int flip_which(double *period) {
     static int which = -1;
     static double per = 10;
@@ -135,14 +135,19 @@ static int flip_which(double *period) {
         double p = 0;
         which = FLIP_NONE;
         if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
-            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "resume") ? FLIP_RESUME : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : FLIP_NONE;
+            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "resume") ? FLIP_RESUME : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "poseall") ? FLIP_POSEALL : FLIP_NONE;
             per = p;
         }
-        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|ragt|pickhyst|resume|span|hoease>,<seconds>: off" : "on");
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|ragt|pickhyst|resume|span|hoease|poseall>,<seconds>: off" : "on");
     }
     if (period) *period = per;
     return which;
 }
+// (the stream's own work, thread time summed over the threads that do it, for the frame-time question: the Bokoblin camp
+// at 51.9 and 52.9 fps with the stream's settings, 2026-11-22. Read with each flip window and in the 5 s pose line)
+enum { TM_PICK, TM_PACK, TM_SEND, TM_RECV, TM_PUT, TM_PROBE, TM_N };
+static _Atomic uint64_t tm_ns[TM_N];
+static const char *const tm_name[TM_N] = {"pick", "pack and encode", "send", "receive and decode", "put", "probe (test)"};
 // (-1: no flip test; else whether its option is on now)
 int coop_enemy_flip_state(void) {
     double per;
@@ -300,7 +305,14 @@ static void bone_unpack(const uint8_t *in, float q[4], float t[3]) {
 // Two packed poses blended (f from the first to the second) and written over the actor's skeleton, then, with push, the
 // model's push (main+0x24cc30), as the stand-ins' poses are put; without it the records are left for the push the model
 // phase is about to make (en_pose_push). 0: the skeleton here has another number of bones.
-static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *pb, float f, int push) {
+static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *pb, float f, int push);
+static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *pb, float f, int push) {   // (timed: TM_PUT, the push's own work included when push)
+    uint64_t t0 = plat_now_ns();
+    int r = bones_put_impl(c, a, pa, pb, f, push);
+    atomic_fetch_add(&tm_ns[TM_PUT], plat_now_ns() - t0);
+    return r;
+}
+static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *pb, float f, int push) {
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(a);
     uint16_t have = 0, na = 0, nb = 0;
     memcpy(&na, pa, 2), memcpy(&nb, pb, 2);
@@ -436,8 +448,15 @@ double coop_enemy_pose_shown_at(uint64_t a) {
     return d && d->frame && d->t_ns > 0 && coop_sess_frame_no() - d->frame <= 2 ? (double)d->t_ns / 1e9 : -1;
 }
 static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
-int coop_enemy_pose_probe(uint64_t a, float out[22]) {
+static int pose_probe_impl(uint64_t a, float out[22]);
+int coop_enemy_pose_probe(uint64_t a, float out[22]) {   // (timed: TM_PROBE)
     if (!pose_test()) return 0;
+    uint64_t t0 = plat_now_ns();
+    int r = pose_probe_impl(a, out);
+    atomic_fetch_add(&tm_ns[TM_PROBE], plat_now_ns() - t0);
+    return r;
+}
+static int pose_probe_impl(uint64_t a, float out[22]) {
     uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
     float m0[16], m[16], r[9];
@@ -979,7 +998,7 @@ static int pickhyst_on(void) {
 static int pose_all_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_ALL"); on = e && *e == '1'; }
-    return on;
+    return flip_which(NULL) == FLIP_POSEALL ? coop_enemy_flip_state() : on;   // (the flip test: the whole stream on and off by turns, for its frame time)
 }
 static _Atomic uint8_t pose_pick[4096];   // (owner) per cell: chosen for the stream this half second
 int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
@@ -1096,6 +1115,7 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
         if (drop >= 2 && fmod(coop_sess_frame_ns() / 1e9, drop) < 1.0) return;
     }
     // (called after the actor's model phase: the bodies have just been read back into the records)
+    uint64_t tm0 = plat_now_ns();
     plat_mutex_lock(&pose_lk);
     PoseSlot *s = slot_of((int)(m - en_map), 1);
     if (!s) atomic_fetch_add(&n_tx_noslot, 1);
@@ -1129,6 +1149,7 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
         }
     }
     plat_mutex_unlock(&pose_lk);
+    atomic_fetch_add(&tm_ns[TM_PACK], plat_now_ns() - tm0);
 }
 
 // (a copy) every part of one pose from its owner's game, its parts under part keys kb + k: part 0 says how many there are
@@ -1180,7 +1201,9 @@ void en_pose_phase0(void) {
         if (pose_all_on() && (fr - last_pick >= 30 || sig != own_sig)) {
             static uint32_t said;
             if (sig != own_sig && fr - last_pick < 30 && said++ < 40) rt_log("coop: en: pose: pick: the enemies run here changed: picked at once, %u frames after the last", fr - last_pick);
+            uint64_t t0 = plat_now_ns();
             last_pick = fr, own_sig = sig, pose_all_pick();
+            atomic_fetch_add(&tm_ns[TM_PICK], plat_now_ns() - t0);
         }
     }
     if (pose_all_on() && pose_test()) {   // (the pick's own count, and once in 5 s the line per enemy it chose)
@@ -1245,14 +1268,33 @@ void en_pose_phase0(void) {
         int st = coop_enemy_flip_state();
         int w = flip_which(NULL);
         static uint64_t wb, wo, wns;   // (the bytes sent and the old format's, at the window's start)
+        {   // (every flip: this game's frames in the window ending, their mean time and those over 33 ms, and the stream's own
+            // work a frame by part; the frames timed from one phase 0 to the next)
+            static uint64_t last_f, wf_n, wf_sum, wf_over, wtm[TM_N];
+            if (last_f) { uint64_t dt = now - last_f; wf_n++, wf_sum += dt, wf_over += dt > 33300000ull; }
+            last_f = now;
+            if (st != was && st >= 0 && was >= 0 && wf_n) {
+                char tl[300];
+                int tlen = 0;
+                for (int k = 0; k < TM_N; k++) {
+                    uint64_t v = atomic_load(&tm_ns[k]);
+                    tlen += snprintf(tl + tlen, sizeof tl - (size_t)tlen, "%s %s %.3f", k ? "," : "", tm_name[k], (double)(v - wtm[k]) / 1e6 / (double)wf_n);
+                    wtm[k] = v;
+                }
+                rt_log("coop: test: flip: window %s ended: %llu frames, mean %.2f ms (%.1f fps), %llu over 33 ms; the stream's work, ms of thread time a frame:%s",
+                       was ? "on" : "off", (unsigned long long)wf_n, (double)wf_sum / 1e6 / (double)wf_n, 1e9 * (double)wf_n / (double)wf_sum, (unsigned long long)wf_over, tl);
+                wf_n = wf_sum = wf_over = 0;
+            } else if (st != was) for (int k = 0; k < TM_N; k++) wtm[k] = atomic_load(&tm_ns[k]);
+        }
         if (st != was && st >= 0 && w == FLIP_PACK && was >= 0 && wns) {
             double sec = (double)(now - wns) / 1e9;
             rt_log("coop: test: flip: pack window %s ended: %.1f KB/s of poses sent, %.1f KB/s as the old format, over %.1f s", was ? "on" : "off", (double)(pose_bytes - wb) / 1024.0 / sec, (double)(pose_bytes_old - wo) / 1024.0 / sec, sec);
         }
         if (st != was && st >= 0) wb = pose_bytes, wo = pose_bytes_old, wns = now;
-        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_RESUME ? "resume" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
+        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_RESUME ? "resume" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : w == FLIP_POSEALL ? "poseall" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
         was = st;
     }
+    uint64_t tm_s0 = plat_now_ns();
     plat_mutex_lock(&pose_lk);
     for (int i = 0; pose_init && i < POSE_SLOTS; i++)
         if (slots[i].cell >= 0 && slots[i].out_new) {
@@ -1286,6 +1328,8 @@ void en_pose_phase0(void) {
             }
             atomic_fetch_add(&n_sent, 1);
         }
+    uint64_t tm_s1 = plat_now_ns();
+    atomic_fetch_add(&tm_ns[TM_SEND], tm_s1 - tm_s0);
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->owner == me || !e->owner || e->cell < 0 || e->life == EN_UNSYNCED) continue;
@@ -1355,6 +1399,7 @@ void en_pose_phase0(void) {
         }
     }
     plat_mutex_unlock(&pose_lk);
+    atomic_fetch_add(&tm_ns[TM_RECV], plat_now_ns() - tm_s1);
     static uint64_t said_ns, bytes_was, old_was;
     if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put))) {
         double span = said_ns ? (double)(now - said_ns) / 1e9 : 5.0;
