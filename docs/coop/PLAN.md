@@ -6194,6 +6194,17 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           Seen too: once the hand is out of the hold with its seat ridden, its utility sets the seat's bit 0 each tick,
           which the Rider's own pass then takes the rider off by [inferred: a RiderParam byte not read], the stand-in's
           let-go after the warp.
+        - **R74 round 16 (read), what places a holding hand:** the hold aims the hand's tip (an IK target, not the
+          actor) at its catch point, made once a seat from the rider's position-calculator point ([[rider+0x228]+0xe0],
+          its kind-4 vec3 at +0x38, the Player's TentacleHoldPositionData on Spine_2 [inferred]; NaN unset, and then the
+          hold stores the world origin) pulled back along a ray from the hand; the hand actor is put at its swarm's
+          per-hand root plus CurrentDiffGroundHeight, eased toward TargetDiffGroundHeight, a 5 m cast down under the root
+          clamped to -4 to 0. The deepest sinks (-4.17, -4.23 m) are that clamp; nothing in the cast reads the rider, so
+          why only stand-in holds sink is not read (the cast's filter, the hand controller's flags). The 25 m drifts fit
+          the old placement, which pushed the held stand-in 11.8 m sideways in one catch. Next run (once the tester's play
+          is over): the Gloom-hold place on f35abf70 and its test log (every 15 frames of each hold, a stand-in's and a
+          Link's: the rider point, the catch point and height goal, the hand's and swarm's places, both ground diffs), to
+          read the sink with the stand-in left to its seat.
         - Two faults of the build, since fixed (not yet run): the held player's game kept its "held since" per thread, so
           it logged each hold's "held by" three times (the hands' pre-calc runs on more than one thread), now per hand
           under the table's lock; and the rumble skip was keyed on the hold still holding its stand-in, which the let-go

@@ -182,6 +182,54 @@ static int struggle_put(EnCell *m, uint64_t rider, int who) {
     return on;
 }
 
+// (test, with the hold: what places a holding hand, research R74 round 16) every 15 frames of a hold past its catch, a
+// stand-in's or this game's Link's: the rider's position-calculator point the hold aims at (apc = [[rider actor+0x228]
+// +0xe0], its cached kind-4 vec3 at apc+0x38; NaN unset), the hold's catch point node+0xa8 and its height goal +0xd8, its
+// per-tick rider point +0xcc, the hand's and its swarm's places, and the hand's blackboard floats TargetDiffGroundHeight
+// and CurrentDiffGroundHeight (its actor blackboard's float table: {hash, index} at [bb+0x150], count bb+0x15c, values
+// [bb+0x128]), which set its height under its root
+static float bb_float(uint64_t bb, uint32_t hash) {
+    uint64_t tab = coop_rd_ptr(bb + 0x150), vals = coop_rd_ptr(bb + 0x128);
+    uint32_t cnt = 0;
+    if (!tab || !vals || !coop_rd(bb + 0x15c, &cnt, 4) || !cnt || cnt > 4096) return NAN;
+    uint32_t k = hash % cnt, start = k;
+    do {
+        uint32_t h = 0, ix = 0;
+        if (!coop_rd(tab + (uint64_t)k * 8, &h, 4) || !h) return NAN;
+        if (h == hash) { float v = NAN; coop_rd(tab + (uint64_t)k * 8 + 4, &ix, 4); coop_rd(vals + (uint64_t)ix * 4, &v, 4); return v; }
+        k = k + 1 < cnt ? k + 1 : 0;
+    } while (k != start);
+    return NAN;
+}
+static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, int standin, uint32_t since) {
+    static _Atomic int said;
+    if (since % 15 || atomic_load(&said) >= 300) return;
+    atomic_fetch_add(&said, 1);
+    float apc[3] = {NAN, NAN, NAN}, a8[3] = {NAN, NAN, NAN}, cc[3] = {NAN, NAN, NAN}, d8 = NAN, hp[3] = {0}, sp[3] = {0}, rp[3] = {0};
+    uint64_t rider = 0;   // (the stand-in held, or this game's Link)
+    hl_lock();
+    Hold *h = hold_of(hand, 0);
+    if (h && h->rider) rider = coop_rd_ptr(h->rider + 0x18);
+    hl_unlock();
+    if (!rider && !standin) rider = coop_player_actor();   // (a hold of this game's Link)
+    uint64_t ap = rider ? coop_rd_ptr(en_comps(rider) + 0xe0) : 0;
+    if (ap) coop_rd(ap + 0x38, apc, 12);
+    if (rider) coop_rd(rider + COOP_ACTOR_POS, rp, 12);
+    coop_rd(node + 0xa8, a8, 12), coop_rd(node + 0xcc, cc, 12), coop_rd(node + 0xd8, &d8, 4);
+    coop_rd(hand + COOP_ACTOR_POS, hp, 12);
+    for (int i = 0; i < EN_N; i++) {   // (its swarm: the one whose kernel names it)
+        En *e = &en_tab[i];
+        if (!e->used || strncmp(e->name, "MiasmaSwarm", 11)) continue;
+        coop_rd(e->actor + COOP_ACTOR_POS, sp, 12);
+        break;
+    }
+    uint64_t bb = coop_guest_call(c, MOD_MAIN_BASE + 0x9f7a78, hand, 0, 0, 0);
+    float td = bb > 0x10000 ? bb_float(bb, 0x621a8dd8u) : NAN, cd = bb > 0x10000 ? bb_float(bb, 0x27d2cc41u) : NAN;
+    rt_log("coop: swarm: hold: place: hand %llx holding %s, phase %u, %u frames in: rider point %.2f %.2f %.2f (the rider at %.2f %.2f %.2f); catch %.2f %.2f %.2f, height goal %.2f, rider point now %.2f %.2f %.2f; the hand at %.2f %.2f %.2f, its swarm at %.2f %.2f %.2f (%+.2f m); ground diff target %.2f, current %.2f",
+           (unsigned long long)hand, standin ? "a stand-in" : "this game's Link", ph, since, apc[0], apc[1], apc[2], rp[0], rp[1], rp[2], a8[0], a8[1], a8[2], d8,
+           cc[0], cc[1], cc[2], hp[0], hp[1], hp[2], sp[0], sp[1], sp[2], hp[1] - sp[1], td, cd);
+}
+
 static __thread int hold_deep, hold_standin;   // (hold_standin: in a hold's update while it holds a stand-in)
 // The hold's update main+0x237326c (x0 the node), for a hand this game runs: the seat before it, the type after it.
 int en_swarm_hold_hook(Cpu *c, uint64_t off) {
@@ -287,6 +335,14 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
     }
     hl_unlock();
     if (say >= 0) hold_say(m, say, ph);
+    {   // (test: the holding hand's place, every 15 frames of a hold)
+        uint32_t cf = 0;
+        int st = 0;
+        hl_lock();
+        if ((h = hold_of(hand, 0)) != NULL) cf = h->catch_frame, st = h->caught_standin;
+        hl_unlock();
+        if (cf && (ph == 16 || ph == 17 || ph == 20)) hold_place_log(c, hand, node, ph, st, fr - cf);
+    }
     if (was != ph) {
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 400)
