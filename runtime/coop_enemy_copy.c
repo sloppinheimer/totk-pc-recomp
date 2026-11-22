@@ -1584,6 +1584,57 @@ static int8_t sidx_of(uint64_t actor) {
     return ix;
 }
 int coop_enemy_resume_on(void);   // coop_enemy_pose.c
+// Its character controller's gravity, by the controller's own getter: K = [cct wrapper+8] (the chain of
+// coop_enemy_act.c en_act_cct_read), its vtable +0x1f8 returning the vector's address, which the node
+// QueryPhysicsCctGetGravity reads (main+0x26daf74); OneShotPhysicsCctSetGravity gives a new one to +0x200 (main+0x2554e30)
+// [read]. The address is asked once per controller and kept. 1: read.
+static uint64_t cct_k(uint64_t actor) {
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    return cct ? coop_rd_ptr(cct + 8) : 0;
+}
+static int cct_gravity(Cpu *c, uint64_t actor, float g[3]) {
+    static struct { uint64_t k, at; } kept[64];
+    int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
+    uint8_t ci = 0;
+    float v[3];
+    if (!en_act_cct_read(actor, &ci, v)) return 0;   // (a character controller's shape: its state machine and velocity block, a move state 0 to 2)
+    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, fn = vt ? coop_rd_ptr(vt + 0x1f8) : 0;
+    if (!fn) return 0;
+    int h = (int)((k >> 4) & 63);
+    if (kept[h].k != k) {
+        uint64_t x[31], sp = c->sp, pc = c->pc;
+        memcpy(x, c->x, sizeof x);
+        kept[h].at = coop_guest_call(c, fn, k, 0, 0, 0), kept[h].k = k;
+        memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    }
+    return kept[h].at && coop_rd(kept[h].at, g, 12) && isfinite(g[0]) && isfinite(g[1]) && isfinite(g[2]);
+}
+// (taken over in the air, the frames after its first tick: the jump its action entered afresh in that tick launched or
+// fell from where its copy was, research R73 addenda 2 and 3, so its owner's gravity goes back through the controller's
+// setter and its owner's velocity after it; the jump's own steps follow the velocity, R73 addendum 3. Three frames.)
+static void leap_write(Cpu *c, uint64_t actor, EnCell *m) {
+    uint32_t f = coop_sess_frame_no();
+    if (f < m->lp_frame) return;
+    m->lp_left--;
+    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt ? coop_rd_ptr(vt + 0x200) : 0;
+    float g0[3] = {0, 0, 0}, v0[3] = {0, 0, 0};
+    uint8_t ci = 0;
+    int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
+    cct_gravity(c, actor, g0), en_act_cct_read(actor, &ci, v0);
+    if (set) {
+        _Alignas(16) float gv[4] = {m->show_cgrav[0], m->show_cgrav[1], m->show_cgrav[2], 0};
+        uint64_t x[31], sp = c->sp, pc = c->pc;
+        memcpy(x, c->x, sizeof x);
+        coop_guest_call(c, set, k, (uint64_t)(uintptr_t)gv, 0, 0);
+        memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    }
+    void en_act_cct_put(uint64_t actor, EnCell *m);   // coop_enemy_act.c
+    en_act_cct_put(actor, m);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 60)
+        rt_log("coop: en: resume: %llx after its first tick: its controller's gravity %.2f %.2f %.2f and velocity y %.2f (move state %u) given its owner's %.2f %.2f %.2f and %.2f",
+               (unsigned long long)actor, g0[0], g0[1], g0[2], v0[1], ci & 3, m->show_cgrav[0], m->show_cgrav[1], m->show_cgrav[2], m->show_cvel[1]);
+}
 #define RESUME_N 8
 static struct { _Atomic uint64_t sched; int8_t idx; uint8_t verb; uint32_t until; uint64_t actor; } resume_tab[RESUME_N];
 static void resume_arm(uint64_t actor, EnCell *m, uint64_t bsa) {
@@ -1592,6 +1643,8 @@ static void resume_arm(uint64_t actor, EnCell *m, uint64_t bsa) {
     uint32_t vb = 0;
     if (!bsa || !coop_rd(bsa + 0x58, &vb, 4)) return;
     en_act_cct_put(actor, m);
+    if ((m->show_cct & 0x83) == 0x81 && (m->show_cgrav[0] || m->show_cgrav[1] || m->show_cgrav[2]))   // (its owner's in the air: written again after the first tick, below)
+        m->lp_frame = coop_sess_frame_no() + 1, m->lp_left = 3;
     if (ix <= 0 || vb != m->show_verb) {   // (its owner on its first step, none, or another verb: the restart's pick is already that)
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: resume: %llx taken over: its owner's step %d of verb %u, this brain's verb %u: nothing to resume", (unsigned long long)actor, ix, m->show_verb, vb);
@@ -3347,6 +3400,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
+    if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
     {   // (the owner's LOD held while another player's stand-in is near; let go otherwise and in every other role)
         int want = 0;
         if (st == EM_OWNED && !en_test_skip('m')) {
@@ -4067,6 +4121,7 @@ void en_copy_phase0(Cpu *c) {
                     if (!en_act_cct_read(e->actor, &ci, cv)) ci = 0;
                     if (ci != s->cct) e->send_burst = 3;
                     s->cct = ci, memcpy(s->cvel, cv, 12);
+                    if (!coop_enemy_resume_on() || !cct_gravity(c, e->actor, s->cgrav)) memset(s->cgrav, 0, 12);   // (only with the resume: the slot is the character controller's getter, not read for other controllers)
                 }
                 {   // its action-sequence scheduler's running record's index under its brain verb ("The take-over
                     // resumes the owner's step")
@@ -4322,7 +4377,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_chg = sl->chg, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_chg = sl->chg, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
