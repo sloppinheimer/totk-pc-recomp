@@ -4514,6 +4514,175 @@ weapon followed its own clips.
     - The eased frames' step p99 against the stream alone's:
       - 13 of 17 Bokoblin copies no larger, 4 larger by more than 0.05 m;
       - Lynel 0.416 against 0.423 m, and 0.856 against 0.559 m.
+- **The pose stream's packet, smaller** (designed 2026-11-22; `coop_enemy_pose.c` `pose_encode`, `pose_decode`; on by
+  default, `TOTK_COOP_EN_POSE_PACK=0` the old one). The stream took 30 KB/s a Bokoblin, 45 a Lynel and 182 KB/s at the
+  Bokoblin_Boss camp (build/gate-three), 12 bytes a bone.
+  - **Only the wire changes.** The owner packs each pose as before. The send encodes it, and the copy decodes what it
+    takes back into the same pose. The ring, the blend around T, the ragdoll's branch, the pre-push and the put are
+    untouched.
+  - **Rotation:** the smallest three components at B bits each, and the largest's index: 2 + 3B bits a bone, against
+    48. B is 10 to 15, by the skeleton's reach from bone 0 as the owner drew it. It is chosen so that the step times the
+    reach is about 2 mm, the translation's own 1/512 m step: a Bokoblin about 11, a Lynel about 12, the Molduga 14 to 15
+    [arithmetic, not measured].
+  - **Translation:** at 1/512 m as before, sent only for a bone whose translation is not its key pose's. Most bones only
+    rotate. A rotation whose code is its key pose's is left out the same way.
+  - **Key poses.** Every 6th pose (0.2 s) carries every bone and becomes the reference; so does the first pose of a
+    stream, of a new skeleton, or after the format was off. It goes under its own latest-only keys. The slots are polled,
+    and a copy's frame over 33 ms skips a pose with nothing lost, so "against the last one sent" would not be safe. Every
+    other pose names its key; the copy keeps its two newest keys and refuses a pose whose key it does not hold, counted.
+    A lost key costs at most the 5 poses until the next one, never a wrong pose.
+  - **Exact as before:** the root's 56 bytes (the actor's place and turn, the model's matrix against it), the message's
+    stamp, the scale list. The first u16 carries the bone count with a flag bit, so each pose is read by its own format,
+    whatever the copy's flip window.
+  - **Measured by:**
+    - `TOTK_COOP_EN_TEST_FLIP=pack,7`, the new packet on and off by turns;
+    - each 5 s pose line and each flip window, the KB/s sent and the KB/s the old format would have sent for the same
+      poses;
+    - the rebuild test's "sent" kind (`TOTK_COOP_EN_TEST_REBUILD=1`), the owner's drawn finals against finals built from
+      the pose as the copy decodes it, which in on windows is the new wire;
+    - `TOTK_COOP_EN_TEST_KEYDROP=<n>`, every n-th key not sent.
+  - **Arithmetic** (the offline round trip, a 116-bone pose with 5 rotations and 3 translations changed against its
+    key): a key 1,283 bytes at B 11 against 1,468, the pose after it 149. A moving enemy changes most rotations, so the
+    real size between keys is about 61 + n x (2 + 3B) / 8 + the masks: a Bokoblin about 420 bytes, a Lynel about 650.
+    Not measured.
+  - **Pass condition.** One run of Bokoblin_Boss and Lynel (survey.ps1), one pair alone, both games at 58 fps or more,
+    with `TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`, `_EASE`, `TOTK_COOP_EN_TEST_POSE=1`,
+    `TOTK_COOP_EN_TEST_REBUILD=1` and `TOTK_COOP_EN_TEST_FLIP=pack,7`. If Bokoblin_Boss runs under 58 fps, as in
+    build/gate-three (56.9 and 55.9), the Bokoblin camp (six streamed) judges the drawn pose in its place.
+    - **Bytes:** in the on windows, the KB/s sent is no more than 60 % of what the old format would have sent for the
+      same poses, at both places. Its peak 5 s window is set against 182 KB/s (Bokoblin_Boss) and 45 KB/s (Lynel).
+    - **The decoded pose:** the rebuild test's "sent" probe bones, p95 within 5 mm of the old format's in the same run's
+      off windows.
+    - **Drawn pose no worse** (check.py's flip split of the streamed frames): with it on, the share of frames over
+      0.15 m no more than 2 percentage points above the off windows at the Bokoblin place, 10 above at the Lynel. Those
+      margins are the spread seen in build/survey-flip-prepush with nothing drawn changed (0.9 and 10.8 points). The
+      p95 no more than 0.02 m above.
+    - **Decoding:** no pose not decoded. Poses refused for want of their key, under 1 % of the poses taken.
+    - A second, short run at the Lynel with `TOTK_COOP_EN_TEST_KEYDROP=3`: after each dropped key, no more than 5 poses
+      refused before the next one decodes (refused at most 5 x keys dropped), and none not decoded.
+  - **First run** (2026-11-22, build/pack-flip, eb0fa2f2; the flip every 7 s).
+
+    | Place | fps A / B | KB/s on (the old format for the same poses) | Peak 5 s window, on / off | Rebuild "sent" probe p95, on / off |
+    |---|---|---|---|---|
+    | Bokoblin_Boss | 56.7 / 57.9: drawn pose not judged | A 31.6 (80.4, 39 %), B 28.7 (70.0, 41 %) | 68.8 / 175.8, 65.1 / 172.2 | 5 / 7 mm, 7 / 7 mm |
+    | Lynel | 59.8 / 59.7 | A 6.5 (17.6, 37 %), B 7.1 (19.3, 37 %) | 17.3 / 45.1, 17.5 / 45.0 | 10 / 9 mm, 10 / 9 mm |
+
+    - **Bytes: pass** at both places. The keys' rotation bits came out at 11 for the Bokoblins, 13 for the
+      Boss_Middle, and 12 and 13 for the Lynel. Between keys, 41 to 45 % of the rotations and 2 to 8 % of the
+      translations differed from their key.
+    - **The decoded pose: pass,** within 1 mm of the old format's at p95.
+    - **Decoding: pass:** no pose refused, none not decoded. 719 to 873 keys were put in the ring as poses.
+    - **Drawn pose at the Lynel** (check.py's flip split):
+      - the copy in A: on 52 of 626 streamed frames over 0.15 m (8.3 %, p95 0.179 m), off 108 of 415 (26.0 %, p95
+        0.375 m);
+      - the copy in B: on 8 of 416 (1.9 %, p95 0.124 m), off 3 of 172 (1.7 %, p95 0.078 m).
+      - The share over 0.15 m passes for both. The p95 bound (0.02 m) **fails for the copy in B**, on 172 off frames.
+        The decoded pose is the old one's to 1 mm, so this is the spread between windows [inference].
+    - **The Bokoblin camp** (build/pack-flip2): 55.2 / 55.3 fps with a second pair running, not judged. Bytes: 42 %
+      of the old format, peak window 62 to 71 KB/s against 150 to 166.
+    - **The key-drop run** (build/pack-keydrop, 59.9 / 59.9 fps): 1,068 and 1,015 poses refused for 89 and 81 keys
+      dropped, about 12 a key against the bound of 5, and none not decoded. The receive decoded the slot's latest pose
+      every frame, before its same-pose check, and a pose stays in the slot about two frames, so each refused pose was
+      counted twice or more. Fixed: the same-pose check comes before the decode, and a pose refused is not tried again
+      until a new key comes. Bytes with every third key lost: peak 14.9 to 15.0 KB/s.
+  - **Second run** (2026-11-22, one pair alone).
+    - **The Bokoblin camp, judged** (build/pack-flip3, 59.1 / 59.5 fps), in Bokoblin_Boss's place.
+      - Bytes: on, A 34.8 KB/s against 83.4 as the old format, B 40.6 against 97.7 (42 %). Peak 5 s window 74.5 and
+        75.6 KB/s on, 173.9 and 178.6 off. **Pass.**
+      - The decoded pose: rebuild "sent" probe p95 7 mm on, 7 mm off. **Pass.**
+      - Drawn pose, all 19 streamed copies: on, 357 of 9,143 frames over 0.15 m (3.9 %); off, 673 of 9,691 (6.9 %).
+        **Pass.** The median copy's p95: 0.127 m on, 0.152 m off. By copy, 3 of 19 more than 0.02 m worse with it
+        on, 8 more than 0.02 m better.
+      - Decoding: 12 poses refused of 13,146 taken in A, all with no key dropped (the flip's turns), 0 in B; none not
+        decoded. **Pass.**
+    - **The key-drop run again** (build/pack-keydrop2, 59.9 / 59.9 fps): 504 refused for 85 keys dropped, 585 for 98,
+      5.9 and 6.0 a key; none not decoded.
+      - The one over 5 is the counter again. The pose told against the lost key is still in the slot when the next
+        key comes, about 33 ms before the pose after that key. Keeping that key cleared the refused mark, so that pose
+        was tried and counted a second time, once a key dropped.
+      - Less that one, 4.9 and 5.0 a key: within the bound [inference: the count, not a run of the fix].
+      - Fixed: a refused pose is tried again only when its own key comes. Not run since.
+    - **Not run on the new packet:** the Molduga. It takes the same encode; its reach should give it 14 or 15 bits
+      [not measured].
+  - **Verdict.** Every place judged passes on bytes, the decoded pose and decoding. The drawn pose passes on the share
+    over 0.15 m. At the Lynel one copy's p95 bound fails (0.124 m on against 0.078 m off, over 172 off frames), while
+    the rebuild test puts the decoded pose within 1 mm of the old one. Bytes for the camps: from 182 KB/s (gate-three)
+    to a peak window of 65 to 76 KB/s. The Lynel: from 45 to 17.5.
+- **The Lynel's streamed gaps in the tester's play, read from the records** (build/sessions/20261122-083744, 2026-11-22;
+  no run). The streamed copies stood p95 0.197 m (in B, run by A) and 0.271 m (in A, run by B) off their owner, and
+  041c9790 reached 1.44 m at the same command and clock.
+  - **Not the stream's rate.** The owner's own unsent frames against the blend of the two sent poses around each: p95
+    0.056 and 0.049 m, 0.8 and 1.0 % over 0.15 m; 041c9790 p95 0.11 m, max 0.19 m. The blend is linear in the probe's
+    places, not per bone, so this is an estimate.
+  - **041c9790's 1.44 m is the stream stopping.** From 1595.108 the copy in B held its newest pose: T past it by 49 to
+    249 ms, its bones standing while its owner's rose 1.4 m. From 1595.342 no put came at all, and it drew its own clip,
+    0.43 to 0.50 m off. A's pick dropped the Lynel then ("beyond 3, nearest 40.0 m"), as its flinch ended. The ease was
+    off in that play.
+  - **The copy in A's excess is the ragdoll's branch.** Its streamed frames by how they were put:
+    - put by the ragdoll's branch in the Lynel's flinches (partial ragdoll, state 2): 413 frames, 41.6 % over 0.15 m,
+      p95 0.330 m;
+    - blended at T: 1,972 frames, 2.0 %, p95 0.089 m;
+    - the newest held past 33 ms: 14 frames, 93 %.
+    - The copy in B, the same split: blended 4.6 % (p95 0.141 m), ragdoll branch 4.8 %, held 88 % (p95 1.28 m).
+    - The ragdoll's branch shows a copy's two newest poses by arrival, one interval late. The copy's root stands at its
+      T, 70 to 80 ms behind, so in each flinch pose and root came from two owner moments.
+- **Two fixes for those gaps** (2026-11-22; `coop_enemy_pose.c`, both on by default).
+  - **A streamed copy blends at T in a ragdoll too** (`TOTK_COOP_EN_POSE_RAGT=0` turns it off). A copy that takes the
+    stream (`pose_stream_in`) shows the two poses around its T whatever its owner's ragdoll state. A copy not streamed
+    keeps the ragdoll's branch. The probe marks such frames with a negative span (-1 - span).
+  - **The pick's range with a margin** (`TOTK_COOP_EN_POSE_PICKHYST=0` turns it off). An enemy is chosen within 40 m,
+    and one streamed is dropped only past 45 m. `TOTK_COOP_EN_POSE_ALL_M=<m>` sets the choosing range for a test, with
+    the drop range 5 m past it. With `TOTK_COOP_EN_TEST_POSE=1`, each choice and drop is logged with its distance and
+    the session clock.
+  - **Pass conditions**, at the Lynel place, one pair alone at 58 fps or more, with the stream's settings as above:
+    - Ragdoll at T: one run with `TOTK_COOP_EN_TEST_FLIP=ragt,7`. The copy frames put in a stated ragdoll, judged
+      against their owner at their lag:
+      - on windows: over 0.15 m at most 5 %, the blended frames' own rate in the play (2.0 and 4.6 %);
+      - off windows: the ragdoll's branch as before.
+      - Not judged if the run has fewer than 100 such frames in each window.
+    - The margin: one run with `TOTK_COOP_EN_POSE_ALL_M=8` and `TOTK_COOP_EN_TEST_FLIP=pickhyst,7`, so that the
+      Links' moves in the fight cross the edge often. An enemy dropped and chosen again within 5 s:
+      - on windows: none;
+      - off windows: counted, as the case the margin is for.
+      - Not judged if the off windows show none either.
+  - **Runs** (2026-11-22, one pair alone, 59.9 / 59.9 fps both).
+    - **Ragdoll at T: not judged** (build/fix-ragt).
+      - The fix ran: 139 copy frames in the on windows were put at T in a stated ragdoll (the probe's negative span),
+        and none by the ragdoll's branch. 125 went by that branch in the off windows.
+      - None of the 139 can be judged: in all of them the owner, A, did not draw the Lynel (view 1, outside its
+        cameras), and the probe compares only frames drawn in both games.
+      - The off windows' ragdoll-branch frames drawn in both: 89 (11.2 % over 0.15 m). Under the 100 the condition asks.
+      - **A question this raises:** what the owner streams while it does not draw the enemy. The probe's rule says a
+        skeleton a game does not draw is not posed; if the owner's records then stood, its copy would draw a standing
+        pose.
+      - **Answered from the records** (build/fix-ragt, fix-hyst, pack-flip, pack-flip3; no new run): they do not
+        stand.
+        - A streamed copy draws the records its owner sends. Its probe bones' step from one frame to the next, by the
+          owner's view class at the copy's lag: Lynel p50 70 to 102 mm a frame with the owner at view 1, against 83 to
+          100 mm at view 3, and no frame standing (under 0.5 mm) at view 1. The camp's copies are the same: p50 17 to
+          89 mm at view 1.
+        - The owner's own probe bones move at view 1 as at view 3: p50 70 to 93 mm.
+        - The copy against its owner at view 1, at the same lag: Lynel 3.5 to 30 % over 0.15 m, against 15 to 25 % at
+          view 3 in the same runs, and the camp's copies 0 to 6 % against 5 to 15 %. So at these distances (2 to 20 m)
+          the owner evaluates an enemy it does not draw, and its bones there are its pose.
+        - The early repro's frozen bones (a copy asleep, 11 m off) were a far, unrendered skeleton. Whether one past the
+          animation's LOD distance stands is not read.
+      - **Judged again with the owner's view-1 frames** (the same records): the copy in B, put at T in a ragdoll in
+        the on windows, 138 frames, 8 over 0.15 m (5.8 %), p95 0.157 m. By the ragdoll's branch in the off windows,
+        125 frames, 13 over (10.4 %), p95 0.235 m. Blended frames: 3.5 % on, 4.3 % off.
+        - **Fails the 5 % bound by 0.8 points,** with half the old branch's share. The 5 % was the blended frames'
+          share in the play; in this run they read 2.0 to 4.3 %.
+    - **The margin: fails as written** (build/fix-hyst, the range set to 8 m and the drop range 13 m).
+      - On windows: 6 drops, 3 of them chosen again within 5 s.
+      - Off windows: 10 drops, 10 chosen again within 5 s.
+      - The drops in the on windows came at 13.9, 13.9, 13.9 and 16.7 m. Two more, at 12.3 and 12.6 m, came below the
+        drop range, near take-overs [guess: the enemy changed owner].
+      - In the off windows, three drops came within 2 m of the 8 m edge (8.6, 8.8, 9.7 m), and none did in the on
+        windows.
+      - At 8 m, the fight itself carries the Lynel 2 to 17 m from the other Link in a few seconds. So "chosen again
+        within 5 s" counts real moves as well as edge churn, and the test cannot tell the two apart.
+      - Judged at the real 40 and 45 m it needs a place where an enemy crosses 40 m, which no survey place has. The
+        tester's play is the place.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the
