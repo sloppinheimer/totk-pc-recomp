@@ -2470,6 +2470,26 @@ owner's child and goes on.
      - Chuchu_Fire does not: A's Link fell 149 m below its put at 41 s (the put is not on the ground there), and both
        games ran at 54 fps. Another Fire place is to be found; the Fire Juniors' basic attack arms by the same tackle
        node as the Ice's, so the Ice place judges the fix.
+   - **The fix** (`runtime/coop_enemy_seq.c`, `TOTK_COOP_EN_SEQ=1`, off by default; message 99 ENM_SEQS, latest-only):
+     at each update of an Element_Sequential node (main+0xa82ffc, hooked) of an enemy the layer runs, the owner notes
+     its running child, and states each such node at phase 0 with the child's slot, the one before and the stamp of
+     the change (as ARMS states its runs). The copy, at its own node's update, with its owner's at T: further on, one
+     child on by the node's own set-child call (main+0x244be0, as its update makes it); its own child finished and its
+     owner's not further on, the update run under flag bit 13 (no move on) with bit 27 clear, both put back at the
+     next update. Its owner not in the node at T, or no statement within 0.5 s of T: the game's own. A hold over 2 s
+     lets go and is logged. [read: R74; the lifted node tick tests bit 27 with bit 21, and the set-child call leaves
+     the old child, writes +0x1e and makes the new one]
+   - **Pass condition** (build/chu-seq, the Chuchu_Ice place, the layer on for the Chuchus as in item 4, at 58 fps or
+     more in both games; the same build with `TOTK_COOP_EN_SEQ` off, then on, at 0,0,0 and at 100,20,1):
+     - the hook works where it should: its first lines name a Chuchu's actor and `ChuchuIce.action.basicattack` (the
+       actor path of R74 5), and with it on the copies' counts show held updates or moves on (a clean run with
+       neither says nothing of the fix);
+     - arming: every Ice copy with its owner armed in 95 % or more of its owner's armed frames and without it in 5 %
+       or less, on, at both links, against off's;
+     - no hold let go (the 2 s line), no loop-guard line, and no FATAL;
+     - plays, pose and take-overs no worse than off's; take-overs mid-attack counted, none said so.
+     - Before act_default takes any name with it on: the Bokoblin west camp with `TOTK_COOP_EN_SEQ=1` no worse than
+       off (their Sequentials ran free when they passed).
 
 
 ### Survey (2026-11-19): every overworld family as the sync is today

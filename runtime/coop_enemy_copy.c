@@ -5148,6 +5148,7 @@ void en_copy_phase0(Cpu *c) {
                 e->sent_ns = now;
             }
             { void en_arm_stream_owner(int cell, Enid id); en_arm_stream_owner(e->cell, e->id); }   // (its node arms stated: coop_enemy_arm.c)
+            { void en_seq_stream_owner(int cell, Enid id); en_seq_stream_owner(e->cell, e->id); }   // (its Sequential nodes' steps stated: coop_enemy_seq.c)
             coop_mount_owner(c, e, due);   // a horse's or an animal's gait, tack and rider, an enemy's horse (coop_mount.c)
             uint32_t let = atomic_exchange(&m->passed, 0);
             n_owned++, passed_sum += let;
@@ -5238,6 +5239,7 @@ void en_copy_phase0(Cpu *c) {
         if (st != EM_COPY || !id || !have_t[id] || !e->snap_w) continue;
         { void en_pose_T(int cell, int64_t T); en_pose_T(e->cell, T[id]); }   // (the owner's instant its pose is shown at: coop_enemy_pose.c)
         { void en_arm_stream_copy(int cell, Enid id, int owner_peer, int64_t T); en_arm_stream_copy(e->cell, e->id, id, T[id]); }   // (its owner's node arms that hold T: coop_enemy_arm.c)
+        { void en_seq_stream_copy(int cell, Enid id, int owner_peer, int64_t T); en_seq_stream_copy(e->cell, e->id, id, T[id]); }   // (its owner's Sequential steps, read with T: coop_enemy_seq.c)
         { void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer); en_act_stream_copy(e->cell, e->id, e->owner, id); }   // (its owner's newest Main repeat: coop_enemy_act.c)
         uint32_t cnt = e->snap_w < EN_SNAP_N ? e->snap_w : EN_SNAP_N;
         const EnState *a = NULL, *b = NULL;
