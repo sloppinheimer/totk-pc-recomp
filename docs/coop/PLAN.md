@@ -5002,6 +5002,89 @@ weapon followed its own clips.
           - Stale poses stay visible: the drawn pose's moment against T was p50 0 ms, and 0 to 17 frames per copy were
             over 33 ms stale.
           - The copies' whole-run drawn-pose lines still mix in the off windows, where the stream was off.
+      - **The pick by bytes, not a count of six** (2026-11-22; survey-builder's gate batch 1: in camps of 10 to 19,
+        the copies past the six picked drew their own clips, the Boss_Middle 84 frames at p95 1.59 m, a Guard_Middle
+        2.09 m for 16 s).
+        - **The design.** The pick still takes the enemies within 40 m of another player, nearest first. It now
+          stops when their estimated bytes would pass a budget, `TOTK_COOP_EN_POSE_ALL_KBS` (default 180 KB/s, the
+          old format's peak with six at the Bokoblin_Boss camp in build/gate-three). The cap on the count rises to
+          `TOTK_COOP_EN_POSE_ALL_N` 32. An enemy's estimate is its own recent bytes a pose (the wire and the headers, a
+          running average), times 30; an enemy not yet sent counts 500 bytes a pose. The game's pose slots go from 32
+          to 64, so a camp both games stream still finds one.
+        - **Measured by** `TOTK_COOP_EN_TEST_FLIP=budget,7`: on, the budget; off, six as before. Each flip window's
+          line also gives this game's KB/s of poses sent. check.py splits the unstreamed copy frames by window.
+        - **Pass condition,** at the Bokoblin_Boss camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`:
+          - unstreamed copy frames: the on windows' share at most half the off windows';
+          - KB/s: the peak 5 s line at most 189 (the budget plus 5 %);
+          - frame time: the on windows' mean within 1 ms of the off windows' in both games;
+          - drawn pose: the streamed frames over 0.15 m in the on windows no more than 2 points above the off windows'.
+          - The camp ran 56.7 and 57.9 fps in build/pack-flip. If it runs under 58 again, the drawn pose is not judged,
+            and the bytes, the unstreamed share and the frame time are still read.
+        - **The run: not judged** (build/budget, 2026-11-22 12:37, 52.0 / 53.5 fps, survey-builder's pair in the other
+          slot throughout).
+          - No copy frame was unstreamed in either window: 0 of 6,268 on, 0 of 7,048 off.
+          - In this fight never more than 8 enemies stood within 40 m of the other player at a pick, mostly 4 to 6. The
+            estimate peaked at 95 KB/s, so the budget never bound.
+          - The gate batch's case, more than six in range, did not come.
+          - Read all the same: peak 5 s line 155.4 KB/s (A) and 117.0 (B), under 189. Frame time 0.46 and 0.6 ms
+            above the off windows on average, with the fight's dips in both.
+          - The budget stays on by default. The camp the tester plays tonight is where more than six come in range.
+      - **What the owner's LOD hold costs in frame time** (2026-11-22). `TOTK_COOP_EN_TEST_FLIP=hold,<s>` turns the hold
+        (coop_enemy_copy.c `lod_hold`) on and off by turns. With it off, the game thins enemies its own camera does not
+        need, and the owner's clip drive still steps a thinned clip. The flip windows' lines give the frame times.
+        - **The run:** the Bokoblin camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`, the flip every 7 s, one pair
+          alone (the report says if the other slot ran).
+        - **The question:** does the hold cost real time? It does if the on windows' mean is 1 ms or more above the off
+          windows' in the fight's stretch, in either game. If it does, read whether the hold can keep only what the
+          stream and the copies need (the model phase and the AI) rather than the whole calc.
+        - **The run** (build/holdflip, 2026-11-22 12:43, 56.3 / 56.9 fps; survey-builder's pair ran in the other slot
+          throughout). **The hold does not cost real time.**
+          - The fight's windows, on against off: A 19.17 ms against 18.77 (+0.40), B 18.80 against 18.24 (+0.56). The
+            largest single pair was +1.6 ms.
+          - The off windows, no hold, also ran 18 to 20 ms in the fight. So the fight's slow frames are the game's own
+            fight, with the other pair's load. No narrower hold is needed for frame time.
+          - 10 enemies were held in each game at the camp.
+          - **The owners' own clips, on and off the hold:** held steps 0.7 % of 26,937 with the hold on, 4.7 % of
+            25,821 off; jumps 0.1 and 0.0 %. Every one of the 20 owner enemies held more often with the hold off. So the
+            hold does keep owners' clips even, its purpose.
+      - **The Lizalfos_Middle whose owner's clip held or jumped in 19 % of its steps** (survey-builder's
+        build/gate2/Lizalfos, p6bcefb771e62ef3c run by A; read from its records, no run). It is not cause C:
+        - 18 of its 115 s are QuickSearch standing for 18 s from 16269.8, when A's element sync logs it frozen
+          ("condition 0 -> 8"). A frozen enemy's clip stands: the game's own freeze.
+        - The rest are 16177.6 to 16180.6 and 16238 to 16240 (SmashDamage, DownWait, DownRecover), where A ran no
+          AS_update for it, with 60 calc entries a second, none of them reading the 0xc4 pause mask and none in the
+          reduced body.
+        - In those same seconds every enemy in A held its clip, the ones A runs and its copies alike (four of four,
+          31 to 52 held steps of about 60 a second), while A's world clock ran on. B's clips ran.
+        - So it is a stop of every enemy's animation in game A alone. It is A's own scripted pauses: tools/coop/
+          survey_a.txt opens the inventory for 2.5 s at A's world 32 s and 90 s, A's world stands, and A offers B
+          what it runs. A's world clock read 31.72 s at 16177 and about 90 s at 16238.5, the two stretches.
+          - The "s" rows' world value went on rising through them, 1 s a second, so the checker did not see the pause
+            there [inference: which clock that value is, not read].
+        - **What is left:** check.py's owner clip check (`clip_uneven` on the owner's rows) counts the owner's own
+          game's pause and a frozen enemy as an uneven clip. Leaving out an owner's frames while its game stands, and
+          while it is frozen (the element condition 8), would leave this Lizalfos at none. Not done.
+      - **The budget overshot at the Bokoblin camp** (the same run): 10 enemies streamed, and the 5 s lines reached
+        187.7, 195.0 and 197.7 KB/s against 180. The estimate was each enemy's bytes a pose times 30, refreshed twice a
+        second, and a ragdoll's poses, sent whatever the pick, were not charged.
+        - **Fixed:** each enemy is charged the larger of that estimate and what it sent since the last pick, a second's
+          worth. The enemies sent though not picked (ragdolls, the Molduga) are charged first.
+        - **Pass condition:** at the Bokoblin camp with `TOTK_COOP_EN_TEST_FLIP=budget,7`:
+          - the on windows' peak 5 s KB/s at most 189;
+          - the unstreamed copy frames in the on windows at most half the off windows' (six there);
+          - the frame time within 1 ms.
+        - **The run** (build/budget2, 2026-11-22 12:49, 49.8 / 50.2 fps, moblin-builder's pair in the other slot: under
+          58, so the drawn pose is read, not judged).
+          - Unstreamed copy frames: 57 of 5,755 on (1.0 %), 348 of 4,222 off (8.2 %). **Pass.**
+          - Peak 5 s lines 175.8 (A) and 177.6 KB/s (B), up to 10 enemies chosen. **Pass.**
+          - Frame time, on against off: +0.5 ms (A) and +0.6 ms (B). **Pass.**
+          - Streamed frames over 0.15 m: 29 of 5,698 on (0.5 %), 39 of 3,874 off (1.0 %).
+      - **check.py leaves an owner's frozen frames out of its clip check** (2026-11-22). Each game's log gives when an
+        enemy it runs was frozen by an element (coop_elem.c's condition lines, bit 8). Those frames are left out of the
+        owner's clip check, by the enemy's name, since the line names no id. The report counts what it left out: the
+        owner's frames in its own game's stands (already left out before) and those frozen.
+        - Re-judged build/gate2/Lizalfos: the Lizalfos_Middle run by A goes from 18.9 % to 0.3 % with 1,029 frozen frames
+          left out, and its FAIL goes. Nothing else in that record changed.
       - **The far case: an enemy streamed far from its owner's own camera** (2026-11-22; read, and the records, no run).
         - **Read** (research enemy/gaps R51 1.4 and 1.5, R47 1.2). The LOD manager sets an enemy's skip bit by its
           own game's cameras:
@@ -5042,6 +5125,84 @@ weapon followed its own clips.
         within 5 s" counts real moves as well as edge churn, and the test cannot tell the two apart.
       - Judged at the real 40 and 45 m it needs a place where an enemy crosses 40 m, which no survey place has. The
         tester's play is the place.
+- **The hold's and the pick's margin across a change of owner** (2026-11-22; survey-builder's build/gate3/Horablin,
+  read from its records).
+  - **The case.** A Bokoblin_Guard_Middle stood for 11 s after B took it over, at 16809. In B: "AS_update runs 0" of
+    51 to 61 calc entries a second, all through the 0xc4 pause mask; no "lod:" line for its actor at all; view 1. It
+    stood 38 to 39 m from B's own Link and 42.8 to 43.7 m from A's stand-in. A had it as a copy at 43.5 m from A's
+    Link and drew it standing still.
+  - **The cause.** The owner's LOD hold (coop_enemy_copy.c `lod_hold`) and the pose pick (`pose_all_pick`) take an
+    enemy within 40 m of another player's stand-in, and keep one already held or streamed to 45 m. A game that has
+    just taken an enemy over has neither held nor streamed it, so the band starts again at 40 m. At 43 m the new owner
+    neither held nor streamed it, and its own camera did not see it, so its LOD paused it.
+  - **The fix.** For its first second as this game's, an enemy is taken to the 45 m band, by the hold and by the pick,
+    as if it had been held and streamed: the band carries across the change of owner. A copy is not held, as before:
+    its own game's camera decides, and a copy that game does not see is not drawn there.
+  - **Pass condition**, at the Horablin place (gate3's, where the case came), one pair, the stream's settings,
+    `TOTK_COOP_EN_TEST_POSE=1`:
+    - every enemy taken over within 45 m of the other player's stand-in is held within 1 s ("lod: ... held");
+    - no owned enemy within 45 m of the other player's stand-in has a second with "AS_update runs 0";
+    - not judged if no take-over comes with an enemy 40 to 45 m from the other player.
+  - **The run: not judged** (build/horab, 2026-11-22 13:08, 45.8 / 44.1 fps, survey-builder's pair in the other slot).
+    - All four take-overs, at 4.6 to 32.9 m, were held within 1 s.
+    - No owned second within 45 m of the other player's stand-in had "AS_update runs 0".
+    - None came 40 to 45 m off, the fix's own case.
+    - The same judge on gate3's records (the old build) gives that case: "c8ce50 owned here at 16808.6, 43.1 m from
+      the stand-in: NOT held within 1 s", then 11 seconds of no update.
+- **The enemy state on the wire, smaller, and room to grow** (designed 2026-11-22; coop_enemy_copy.c `st_encode`,
+  `st_latest`).
+  - **Where it stands.** MState is 1,096 bytes against the transport's 1,100-byte payload: a 32-byte header and EnState
+    1,064, its six clip slots 48 bytes each from byte 776, sent as far as `nslot`. So no builder can add a stated field.
+    An enemy near a player is stated every frame: "60 states, 56,160 bytes in the last second" for one Lynel, about
+    55 KB/s, three times its pose stream.
+  - **Only the wire changes**, as for the pose. The owner fills EnState as now. The send encodes it, and the copy's
+    receive and `en_owner_place` decode it back into the same MState, so every reader of EnState is untouched.
+  - **The form.** The state's body is cut into 4-byte words.
+    - A key state sends a mask of its words that are not zero, and those words.
+    - Every other state sends a mask of the words that differ from its key's, and those words.
+    - A key goes every 6 sends, or at 0.25 s since the last, or on the first send. It goes under its own latest-only
+      keys, so the states after it cannot overwrite it before the copy reads it.
+    - The copy keeps its two newest keys and refuses a state whose key it does not hold (counted), so a lost key costs
+      the states until the next one: 0.1 s near a player, and every state is its own key once a second far away.
+  - **Room to grow.** A message may go in two parts, so MState may reach 2,000 bytes; the assert moves there. The old
+    format (one message, MState itself) stays only while MState fits one payload; once a builder grows it, the old
+    format is gone. `TOTK_COOP_EN_STATE_PACK=0` sends the old one, and `TOTK_COOP_EN_TEST_FLIP=state,<s>` flips it.
+  - **Measured by:** the "en: sent" line, with the old format's bytes for the same states beside it, and the key size
+    at p99; keys kept, states refused for want of their key, states not decoded.
+  - **Pass condition,** at the Bokoblin camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`, the flip every 7 s:
+    - bytes per enemy per second, on windows, at most 50 % of the old format's for the same states;
+    - none not decoded; refused under 1 % of the states taken;
+    - **headroom:** the key's wire size at p99 at most 900 bytes, so one part holds MState with 200 bytes more of
+      stated fields;
+    - copies no worse, on against off, at the moment each copy's root shows (T): the root's error p95 no more than
+      0.02 m above, the command the same in no fewer frames (1 point margin), and the slot-0 clock's phase p95 no more
+      than 10 ms above.
+  - **The run** (build/stpack, 2026-11-22 13:02, the Bokoblin camp, 52.9 / 51.9 fps; parts-hang's pair in the other
+    slot and moblin-builder's build at its start, so the fps is not judged).
+    - Bytes, the seconds sent all on the wire: A 2.38 MB against 9.97 MB as the old format (24 %), B 2.83 against
+      12.75 MB (22 %). **Pass.**
+    - Keys at p99 per second: at most 480 bytes. One part holds MState with 600 bytes more. **Pass.**
+    - Copies at T, on against off: root error p95 0.001 against 0.002 m; the command the same 98.5 against 98.6 %;
+      clock phase p95 27 against 48 ms. **Pass.**
+    - None not decoded. **Pass.**
+    - **Refused: fails as written.** A refused 15 states, B 340, about 2.7 % of A's 12,691 states. All 340 came in
+      B's first second: the count stood at 340 in its first state line and did not move through the run's 30-odd
+      changes of owner. B kept 1,848 of A's 1,849 keys.
+      - So it is the start: each copy entry's first key comes up to 0.25 s after the owner's deltas begin.
+      - The counter counted each read, and the receive and en_owner_place both read, so a state was counted more
+        than once.
+      - Fixed: a refusal is counted once a state. A new epoch also forces a key, so a state is never told against a
+        key of an earlier ownership.
+      - Re-measured in the Horablin run (build/horab, 45.8 / 44.1 fps, another pair running), counted once a state:
+        A refused 20 of B's 1,593 states (1.3 %), B 15 of A's 2,447 (0.6 %). None not decoded.
+        - The refusals came 2 to 8 at a time, at the claims and the changes of owner: a new copy entry waits for its
+          first key, at most 0.25 s.
+        - A's 1.3 % misses the 1 % bound. A refused state is not a wrong one: the copy keeps its older states.
+        - Not done: sending an epoch's first three states as keys, which would shorten that wait.
+      - The same run: bytes 21 % (A) and 20 % (B) of the old format; keys at most 448 bytes; copies at T, root error
+        p95 0.001 m on and off, the command the same 99.2 against 99.1 %. Clock phase p95 50 ms on against 39 off: 1 ms
+        past the 10 ms margin, the other way from the Bokoblin run (27 against 48) [inference: the spread between
+        windows].
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the
@@ -5967,6 +6128,33 @@ degrees apart, with different draw masks.
     the hook read the byte at node+0x20 itself, the low byte of the pointer, a fixed and arbitrary value per node
     instance. Every enemy on screen in the run read the drawn bit set, in both games [seen]. This changes the Chuchu's
     spring-out and the Aerocuda's perch too, whose earlier readings rested on that byte.
+- **The hide fix on the Chuchu and the Aerocuda** (the lead, 2026-11-22: b017078e changes their hide too). One run of
+  each survey place (Chuchu, Toby) with tonight's settings (`TOTK_COOP_EN_POSE_ALL`, `_POSE_PREPUSH`, `_POSE_MODELROOT`,
+  `_POSE_EASE`, `TOTK_COOP_EN_TAKE_RESUME`, `TOTK_COOP_EN_HO_EASE`, `TOTK_COOP_EN_TEST_POSE`, all 1), at 58 fps or more.
+  **Pass:** an AI hide request is seen on an owner of the family ("ai hide: ... asks to be hidden"); on the owner, the
+  drawn bit follows its AI's last request (hidden: 0, drawn: 1) in the seconds after it; whether each enemy of the family
+  is drawn (drawn bit set, no not-drawn mask) agrees between the games in 95 % or more of its paired seconds within
+  20 m of both Links, outside a game's stand; no `drawn` finding of the family longer than 2 s.
+  - **Runs** (build/hide-fix, on f3bcaabc, one slot each beside another pair).
+    - **Aerocuda** (Toby, 59.6 and 59.8 fps): drawn alike in both games in all 104 paired owner and copy seconds, 5 of
+      them within 20 m of both Links; no `drawn` finding. Its owner asked to be hidden and then drawn (B), but before the
+      record listed it: the perch's hidden stretch itself was not compared. **Passes on what was compared; the hide not
+      exercised.**
+    - **Chuchu** (53.9 and 52.6 fps): **not judged**, under 58 beside the other pair. Its owners only asked to be drawn
+      (two Appear springs); no `drawn` finding by check.py; drawn alike in the 4 paired seconds within 20 m. Seen: in
+      12874 to 12877 an owner stood hidden in the ground (drawn bit 0, Wait) while its copy was drawn, with no "asks to
+      be hidden" in its log: the hide was set before the sync knew the enemy (at its load), so no request was stated.
+      Not covered by the fix: an owner states only the requests its hook sees.
+- **The regrowth stall** (read, not settled). Between forced throws the Talus's own brain asked, per forcing: in the
+  26d4e729 record A 4, 138, 57, 57 and B 1, 57, 129, 57, 40; in the control on main A 4, 129, 129, 129, 129 and B 129,
+  57, 129, 129, 129; in the a45f07f5 run A 4, 4, 129, 129, 129, 129 (verbs: 57 Drawn, 129 BasicAttack, 4 Run, 22 Turn,
+  40 Wait; build/re/enemy/verbs). RepairArm is in Golem.action.Drawn (research enemy/moves Talus-arms.md 3), so the
+  newer builds' Talus punches (NoWeaponAttack, even with the arm it threw) instead of regrowing, in both games, and
+  regrows mostly in the first seconds after a take-over, when its scheduler is restarted. Not the owner, the target
+  (B's stand-in in A in both builds), the distance (9 m in both) nor the case's settings (the same). The runtime
+  changes between 26d4e729 and 3968e578 are the pose stream's, off by default. Next: the same case on 26d4e729's
+  build and on main, to tell a build from chance.
+- **The sleeping arms 2 m apart**: left as written above; they are not drawn.
 - **Control** (build/talus-control: main's exe at 3968e578, the same case and place, beside another pair, 59.9 fps;
   proved): `dead` 68 and 70 s, `part-owner` 61 s twice, `parts-count` 22 s. The fault reproduces without the fix.
 - **Run on b017078e** (build/parts-talus2, beside another pair, 59.5 and 59.6 fps; proved: Throw_L and RepairArm_L
@@ -6056,6 +6244,65 @@ In the Depths the host showed weather 0 and its guest beside it was set to 2 (11
     pinned to the host's below-height state at the next read; its getter read 9 once, at a fade of 0.147, and the
     rainfall stayed 0.0000 in every probe line. In 109 snapshots it was pinned to the host's below-height state and
     showed 0 while the host showed 2, then 1; no `weather` or `weather-state` finding. **Passes**, with that one read.
+
+### Stal heads and a Stal body's collapse (2026-11-22, the parts-hang builder; the survey builder's gate batch 1)
+
+Two findings of build/gate1/Bokoblin_Bone in the survey builder's worktree (on 444bf2e0, tonight's settings).
+
+**1. A Stal head missing in one game (cause B).** A Moblin's head (Moriblin_Bone, run by B) was off and awake in B for
+14 s (13462 to 13475) and then back on its body, asleep; a Bokoblin's head (run by A) off for 4 s before it died. In the
+other game the head did not appear: `missing` 52 s and 4 s, `parts-count` 1 against 0. The tester saw the same in a hand
+play.
+- **Read** [seen: both logs and records; read: research enemy/moves parts-and-rain.md 1]. Each game has its own head
+  from the body's load, asleep in the body's BoneHead holder slot and keyed by the relation. The separation wakes it
+  (`OneShotActorHolderTryCancelSleepActor`: main+0x24f39b8 -> main+0x1b11a5c(holder, &key, &block)); the carry back
+  puts it to sleep (main+0x1b11c84 ... main+0x55251c(head, 0)). The owner's head woke and was claimed; in the other game
+  the enemy sync said "has no actor here: made again here" every 10 s (six times for the Moblin's head), and the spawn
+  sync found this game's own head keyed and asleep, counted it as there, and made nothing: a sleeping head runs no calc,
+  so the enemy sync never bound it, and nothing woke it. The body's head material agreed in both games throughout (16
+  off, 17 on): only the loose head was missing.
+- **Fix at the cause** (`coop_enemy_copy.c`, "A Stal head"): a copy body whose owner's body shows its head off, while its
+  owner's head lives (a live entry of the head's key run by another game), wakes this game's own sleeping head with the
+  game's own cancel-sleep, main+0x1b11a5c on the body's holder with the key BoneHead, at the body's place (its owner's head live or dying: one struck dead within a second still falls and dies there); the head then
+  runs, is bound as the copy of the owner's head by its key and follows its owner's place. When the owner's body shows its
+  head again, a copy head that is awake is put back to sleep, main+0x55251c(head, 0), as the carry does (its slot still
+  links it: the wake does not drop the link).
+- **Pass condition** (the Bokoblin_Bone survey place, one slot, 58 fps or more, tonight's settings): every head the
+  owner knocks off appears in the other game within 1 s ("wakes this game's own head" in its log), with no `missing` or
+  `parts-count` finding of a head longer than 2 s; a head carried back sleeps again in both games ("puts this game's
+  own head back to sleep"); no head in one game only, and none woken whose owner's head is not live.
+
+- **Runs** (the Bokoblin_Bone place, tonight's settings, one slot beside another pair at 52.9 to 57.6 fps: the states
+  judged, the timing not).
+  - build/stal-head (34d578b3): no wake at all; build/stal-head2 (a72aa24b), with the reasons logged: a head asleep in its
+    slot in state 3 as well as 6 is now taken, and one copy (B) woke its head ("woken"), which was bound as the copy at
+    once ("this game's actor is its copy"), followed its owner at p95 0.02 m and took B's player's blow to its owner (1
+    sent, 1 taken); its `missing` was gone. The other copy (A) did not wake for a head its owner's game struck dead
+    within a second, its entry no longer live: 3 s `missing`.
+  - build/stal-head3 (732e0930, the owner's head live or dying): all three heads knocked off were woken in the copy's
+    game (two in A, one in B); **no head `missing` or `parts-count` finding**, and the three heads died in both games.
+    **Passes on the states.** Not exercised: a head carried back (all three died), so the sleep again is not run.
+  - build/stal-head-mori (the Moriblin_Bone place, 361a6f28's build, 58.6 and 56.9 fps): B woke three heads (a Stal
+    Bokoblin's and two Stal Moblins'), and no head `missing` or `parts-count` finding came, where the survey builder's
+    gate batch 2 on main had three heads in A only for 66 to 74 s. Its `missing` findings are three Evermeans 24 to 57 m
+    off. **Passes on the states at both places.**
+  - The run's FAILs are drawn pose, not judged at these frame times: the Stal bodies' collapses (2.1 to 3.4 m, below),
+    the woken heads tumbling (p95 0.57 to 0.60 m), the Chuchu and the Moblin.
+
+**2. A Stal body 3.32 m off its stream (p611e, run by A).** The copy's drawn pose p95 3.317 m over 833 frames, all of it in
+the two collapses (13438 to 13443, 13445 to 13451: SmashDamage, DownWait, UniteStart, Unite), "same command and clock",
+streamed every frame. The owner was in a full ragdoll (state 3) through both, so its pose went by the ragdoll branch.
+- **Read** [seen: the per-frame probe of build/gate1 and build/stal-head, copy against owner at the copy's lag]. It is
+  not the pairing (p95 3.4 to 3.7 m at every lag from 50 to 150 ms) and not the whole collapse: frame by frame, one frame
+  in two stands within 0.02 to 0.1 m of its owner and the next 1.3 to 4 m off, the bad frames drifting smoothly
+  downward as a sequence of their own, while the copy is put every frame. The other Stal copy (p3cf5, copy in A,
+  build/stal-head): put by the plain stream p95 0.123 m; in its owner's full ragdoll put by the ragdoll's branch p95
+  2.09 m, and blended at T (TOTK_COOP_EN_POSE_RAGT, on by default since 3fac00d2) p95 2.68 m, the bad frames alternating
+  in 250 of 320 cases. With RAGT flipped every 10 s (build/stal-head): p611e's copy p95 2.51 m on against 1.22 m off,
+  p3cf5's 3.53 against 0.78 m. [guess: between two puts the copy's own physics moves the Stal's separated pieces, whose
+  bone constraints its owner's AI turns off in the collapse, so they fall and lie where its own world puts them]. Not
+  read: what writes those bones on the copy's other frames. Pass condition when fixed: the collapse's frames under
+  0.15 m at p95. Until then RAGT makes a Stal's collapse worse; its owner (the pose builder) should know.
 
 ## Open risks
 

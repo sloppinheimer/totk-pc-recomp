@@ -216,6 +216,30 @@ def stood_of(d):
     return out
 
 
+ELEM_COND = re.compile(r'coop: elem: enemy (\S+) condition (\d+) -> (\d+) \(.*?; (mine|a copy)\), at (\d+) ms')
+
+
+def frozen_of(d):
+    """when an enemy this game runs was frozen by an element (coop_elem.c's condition lines, bit 8, "mine"): {name: [(t0, t1)]}
+    on the session clock, the frame lines' own; a freeze still on at the record's end runs to its end. By name only, as
+    the line names no id: every enemy of that name this game runs is left out of the owner's clip check then. A frozen
+    enemy's clip stands, the game's own freeze: a Lizalfos_Middle frozen 18 s was 19 % "held" (survey-builder's
+    build/gate2/Lizalfos, 2026-11-22)"""
+    out, on = defaultdict(list), {}
+    for l in log_lines(d):
+        m = ELEM_COND.search(l)
+        if not m or m.group(4) != 'mine':
+            continue
+        nm, a, b, t = m.group(1), int(m.group(2)), int(m.group(3)), int(m.group(5)) / 1000.0
+        if b & 8 and not a & 8:
+            on[nm] = t
+        elif a & 8 and not b & 8 and nm in on:
+            out[nm].append((on.pop(nm), t))
+    for nm, t in on.items():
+        out[nm].append((t, 1e12))
+    return out
+
+
 NUDGE = re.compile(r'coop: check: test: nudge: (\S+) ([0-9a-f]{16}) put ([\d.]+) m east from ([\d.]+) s for ([\d.]+) s')
 
 
@@ -1940,6 +1964,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         lag_at[sec] = best
         return best
     pd, pbone, pcmd, ptail, pd_s, pd_u, pb0, pd_fon, pd_foff, pd_e = [], [[], [], []], defaultdict(list), [], [], [], [], [], [], []
+    pd_fu = [[0, 0], [0, 0]]   # (the flip test, off and on: the copy's frames judged, and those not streamed)
     pd_ov = {3: [], 1: []}   # (streamed frames by the owner's view class: drawn there, or outside its cameras)
     # (a streamed frame whose probe carries its root's moment T, the probe's 21st value in ms before the line: judged
     # against its owner's bones blended between the owner's two frames around T, not the nearest frame at the fitted lag.
@@ -1999,6 +2024,9 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             pd_ov[1 if len(b) > 9 and b[9] == 1 else 3].append(max(per))
         if streamed and len(a) >= 20 and 0 <= a[19] < 1:   # (eased off or onto the stream, TOTK_COOP_EN_POSE_EASE: the probe's 20th value, its share)
             pd_e.append(max(per))
+        if len(r) > 9 and r[9] is not None:   # (the flip test: the copy's frames by window, and how many not streamed)
+            pd_fu[r[9] and 1 or 0][0] += 1
+            pd_fu[r[9] and 1 or 0][1] += not streamed
         if streamed and len(r) > 9 and r[9] is not None:   # (the flip test: the copy's streamed frames with the option on and off)
             (pd_fon if r[9] else pd_foff).append(max(per))
         for k in range(3):
@@ -2024,6 +2052,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             steps[kind].append(st)
         prev = r
     res['pose_steps'] = {k: (len(v), pct(v, 0.99)) for k, v in steps.items() if len(v) >= 30}
+    res['pose_flip_u'] = (pd_fu[1], pd_fu[0]) if pd_fu[0][0] or pd_fu[1][0] else None
     res['pose_flip'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_fon, pd_foff)] if pd_fon or pd_foff else None
     res['pose_split'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_s, pd_u)] if pd_s else None
     res['pose_exact'] = ((len(pd_old), pct(pd_old, 0.95), sum(1 for x in pd_old if x > POSE_P95), pct(pd_new, 0.95), sum(1 for x in pd_new if x > POSE_P95)), pct(lag_dt, 0.5), (pct(drawn_dt, 0.05), pct(drawn_dt, 0.5), sum(1 for x in drawn_dt if x < -33))) if len(pd_old) >= 30 and drawn_dt else None
@@ -2330,6 +2359,7 @@ def main():
     crate = clip_rate(ser)
     stood = [stood_of(d) for d in args]   # (when each game's world stood: a copy there is not judged for arming then)
     own_links = [{int(x['t']): x['links'][0] for x in S if x.get('links')} for S in (SA, SB)]   # (each game's own Link a second)
+    frozen = [frozen_of(d) for d in args]   # (each game's enemies frozen by an element, by name: the owner's clip check leaves them out)
     print('Every frame (copy against owner):')
     measured = moved = arm_left_all = 0
     for i in sorted(owner):
@@ -2359,8 +2389,13 @@ def main():
             r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who])
             # (the owner's own steadiness, judged only where the other game's Link was within 40 m: one near its own Link
             # only, its game may thin as it would alone; research R47)
-            seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0
-                        and not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]   # (nor in its own game's menu or load stand, where its world stands)
+            seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
+            n_near = len(seen_own)
+            seen_own = [x for x in seen_own if not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]   # (nor in its own game's menu or load stand, where its world stands)
+            n_stand = n_near - len(seen_own)
+            fz = frozen[who].get(names.get(i, ''), [])
+            seen_own = [x for x in seen_own if not any(t0 <= x[0] <= t1 for t0, t1 in fz)]   # (nor while frozen by an element: its clip stands, the game's freeze)
+            r['own_left'] = (n_stand, n_near - n_stand - len(seen_own))
             r['own_uneven'] = clip_uneven(seen_own)[0]
             # (and the copy over the same window: within 40 m of its own game's Link, and in frames its game draws when the
             # record says (view class 2 or 3); the copy was judged up to OWN_NEAR, 120 m, against an owner judged within
@@ -3140,6 +3175,8 @@ def report_motion(i, who, r, names, fail):
             print('        the flip test, streamed frames: ' + '; '.join(
                 f"option {w}: {n} frames, {k} over {POSE_P95} m, p95 " + (f'{p:.3f} m' if p is not None else '-')
                 for w, (n, p, k) in zip(('on', 'off'), r['pose_flip'])))
+            if r.get('pose_flip_u'):
+                print('        the flip test, frames not streamed: ' + '; '.join(f"option {w}: {u} of {n} ({u / n * 100 if n else 0:.1f} %)" for w, (n, u) in zip(('on', 'off'), r['pose_flip_u'])))
         if r.get('pose_b0'):
             n, p50, p95 = r['pose_b0']
             print(f"        bone 0 against its own model (root frame, at the copy's lag): p50 {p50:.3f} p95 {p95:.3f} m over {n} frames; the model's own place is the root's error above")
@@ -3173,7 +3210,8 @@ def report_motion(i, who, r, names, fail):
     cu, ou = r.get('clip_uneven'), r.get('own_uneven')
     if cu is not None or ou is not None:
         print(f"      clip steps held or jumped: the copy {cu * 100:.1f} %" if cu is not None else '      clip steps: the copy not measured',
-              f", the owner {ou * 100:.1f} %" if ou is not None else ', the owner not measured', f"({r.get('clip_steps', 0)} copy steps)")
+              f", the owner {ou * 100:.1f} %" if ou is not None else ', the owner not measured', f"({r.get('clip_steps', 0)} copy steps)"
+              + (f"; owner frames left out: {r['own_left'][0]} in its own game's stands, {r['own_left'][1]} frozen by an element" if r.get('own_left') and any(r['own_left']) else ''))
         if cu is not None and cu > (ou or 0) + CLIP_UNEVEN:
             fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[who]}): the copy's clip held or jumped in {cu * 100:.0f} % of its frame steps, its owner's in {(ou or 0) * 100:.0f} %")
         if ou is not None and ou > CLIP_UNEVEN_OWN:
