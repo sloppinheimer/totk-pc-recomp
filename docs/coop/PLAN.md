@@ -5168,6 +5168,23 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     main+0x4f2894 in the copy's game answers "the hands need the swarm's AI"), no hand made by name (the spawn sync's
     and the relation's lines name no MiasmaTentacle), and check.py's lines for the swarm listed. NOT ANSWERED when the
     swarm never woke, when the put missed the place, or when either game ran under 58 fps.
+  - **Stage 1's run, 2026-11-22: answered, no** (build/run-gloom1, 12eeb551 with main at 544d692c, 59.6 fps in both
+    games; another pair ran beside it, build/run3-procs.txt; no FATAL in either game): **a copy's swarm has no hands.**
+    B ran the swarm from its first seconds (action state 6, no hands), and from 8195 to 8201 it woke (action state 2)
+    with 5 MiasmaTentacle hands within 40 m, which it kept to the end, also in the two stretches its swarm was a copy
+    (8219 to 8225 and at 8285, after B's pauses). A had the swarm as a copy from 8195, and ran it twice after those
+    take-overs, at action states 2, 9 and 1, and never had a hand within 40 m. So the hands are made where the swarm's
+    AI wakes it, and a game that takes a woken swarm over does not make them. The kernel-slot count read 0 in both games
+    with B's 5 hands there, so that field is not where a hand's slot names it; the count means nothing. The form key
+    differed between the games throughout (A 02ca8c3a and b3da4b75, B 7c14b1a8), as stage 2 expects. check.py's two
+    counted findings are the swarm's MiasmaArea effect, started in both games under keys that do not match, and its
+    copies' motion was judged too little to compare (lag 70 and 80 ms, error p95 0.01 m).
+  - **What that means for the design**: stage 1's split (the swarm synced, its hands each game's own) leaves the copy's
+    game with no hands at all, so its player can neither see nor be grabbed by them; it stays a test setting, never for
+    play. The hands need either the copy's game making its own by the swarm's own wake step (each game's hands then
+    grab and let go its own Link natively, and their deaths are stated), or copies of the owner's hands, which have no
+    AI and so cannot let a seated Link go. Which, waits on the read of the call that made B's hands at its wake (round 3
+    of R74).
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
