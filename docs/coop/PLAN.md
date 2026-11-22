@@ -4412,6 +4412,19 @@ weapon followed its own clips.
     - The pick measured its 40 m to the stand-ins' actor positions, which stay where a stand-in was made
       (coop_players.c `coop_player_places`). In one run they stood up to 2.8 to 4 km from their players' places.
     - It now measures to the reported places.
+    - **Correction, 2026-11-21 (the audit of the actor field's readers):** the field does not stay where the stand-in
+      was made. coop_puppet_place writes it each frame the stand-in's update runs [read]. The pick's own line in
+      build/gate-pick read it within 1.6 m of the reported place in most 10 s windows (7 and 10 m in two), and 2.8 and
+      4 km only in the window of the survey's own travel put, when the stand-in stood at the old place for about a
+      second and its error line read up to 4,013 m, back to 0.00 m within a second [seen]. So the pick's change
+      mattered at the warp only; dbd1c115's 22 to 8 % at Moriblin_Bone came with the slots.
+    - The other sites that measure how far another player is now take the reported places too: the LOD hold and the
+      owner's clip drive (coop_enemy_copy.c clip_links), the check records' "near a Link" (coop_check.c links_of) and
+      the storm strike's owner (coop_elem.c strike_theirs). The hand-over by distance, the herd, the markers and the
+      far sweep already did; the far sweep also takes the stand-ins' fields, nearest of all, so a stale field only keeps
+      a thing. Sites that need where the stand-in's body stands in this game keep the field: the blow's attacker place
+      (coop_enemy_hit.c), things put on it or its shield, the nearest-Link owner of an object made here, riders' weight,
+      its burning effect and the name tags. Built, not run.
     - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
       between runs is too wide to judge the change on two runs.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or

@@ -2923,21 +2923,22 @@ static void slots_release(uint64_t actor, EnCell *m) {
 #define CLIP_MASK_NS 250000000ull     // held this long, a mask is driven through
 #define CLIP_MASK_GAP_NS 100000000ull // ... and a hold not read for this long begins anew (a hit-stop after a gap)
 #define CLIP_NEAR_M 40.f
-// The Links shown in this game (the stand-ins first, then its own), read once a frame per calc thread: a calc thread
-// runs many copies' calcs a frame, and the player lookup scans the resident actors by name. *nst: how many of them are
-// stand-ins (another player's Link).
+// The players' places (the other players' first, then this game's Link), read once a frame per calc thread: a calc
+// thread runs many copies' calcs a frame. *nst: how many of them are another player's. The others' are their reported
+// places (coop_players.c coop_player_places), not their stand-ins' actor fields: what decides here is whether that
+// player sees the enemy in its own game, and a stand-in's field is placed only when its own update runs, so it stood at
+// the old place for about a second after its player's warp in build/gate-pick (2026-11-21).
 static int clip_links(float lp[][3], int *nst) {
     static __thread uint32_t at = ~0u;
     static __thread int n, ns;
     static __thread float pos[COOP_MAX_PLAYERS + 1][3];
     uint32_t fr = coop_sess_frame_no();
     if (fr != at) {
-        int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
-        uint64_t acts[COOP_MAX_PLAYERS + 1], link = coop_player_actor();
-        int ids[COOP_MAX_PLAYERS], k = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
-        n = 0;
-        for (int i = 0; i < k; i++) if (coop_rd(acts[i] + COOP_ACTOR_POS, pos[n], 12)) n++;
-        ns = n;
+        int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
+        uint64_t acts[COOP_MAX_PLAYERS], link = coop_player_actor();
+        float rots[COOP_MAX_PLAYERS][9];
+        int ids[COOP_MAX_PLAYERS];
+        n = ns = coop_player_places(pos, rots, ids, acts, COOP_MAX_PLAYERS);
         if (link && coop_rd(link + COOP_ACTOR_POS, pos[n], 12)) n++;
         at = fr;
     }

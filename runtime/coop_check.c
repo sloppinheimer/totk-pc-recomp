@@ -79,15 +79,16 @@ static char role(EnCell *m) {
     }
 }
 
-// The Links shown here: this game's and the stand-ins of the others'.
+// The players' places: this game's Link, and the others' as they report them (coop_players.c coop_player_places), as
+// the enemy sync measures them (coop_enemy_copy.c clip_links), not their stand-ins' actor fields, which stay put while
+// a stand-in's own update does not run (about a second after its player's warp in build/gate-pick, 2026-11-21).
 static int links_of(uint64_t me, float lp[][3]) {
+    int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
     uint64_t acts[COOP_MAX_PLAYERS];
+    float rots[COOP_MAX_PLAYERS][9];
     int ids[COOP_MAX_PLAYERS], n = 0;
     if (coop_rd(me + COOP_ACTOR_POS, lp[n], 12)) n++;
-    int k = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
-    for (int i = 0; i < k; i++)
-        if (coop_rd(acts[i] + COOP_ACTOR_POS, lp[n], 12)) n++;
-    return n;
+    return n + coop_player_places(lp + n, rots, ids, acts, COOP_MAX_PLAYERS);
 }
 static float near_link(const float p[3], float lp[][3], int nl) {
     float best = 1e30f;

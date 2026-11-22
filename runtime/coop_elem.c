@@ -329,8 +329,10 @@ static int is_standin(uint64_t actor) {
 // stand-in. A strike with an element (the component route, main+0x21c4358: what the element belongs to asked for it)
 // is that player's when the element's actor is the stand-in or something it holds (its owner object +0x60, that
 // object's component +0x10, the component's actor +0x18, checked back). A strike without one (the storm's, main+0x21c3a6c
-// and main+0x21c4074), or one whose actor is not found, is that player's when it falls within STRIKE_NEAR of a stand-in
-// and nearer it than this game's Link: the ground around a player is that player's own storm's.
+// and main+0x21c4074), or one whose actor is not found, is that player's when it falls within STRIKE_NEAR of that
+// player's reported place (coop_players.c coop_player_places, a player with a stand-in here) and nearer it than this
+// game's Link: the ground around a player is that player's own storm's. The reported place, not the stand-in's actor
+// field, which is placed only when the stand-in's own update runs (2026-11-21).
 #define STRIKE_NEAR 12.0f
 static _Atomic uint32_t n_strikes_theirs;
 static uint64_t comp_of(uint64_t actor);
@@ -341,17 +343,18 @@ static int strike_theirs(uint64_t el, const float p[3], float *dist) {
         if (actor && comp_of(actor) == comp) { *dist = -1; return coop_standin_holds(actor); }
     }
     uint64_t link = atomic_load_explicit(&my_link, memory_order_relaxed);
-    float l[3], s[3];
+    float l[3];
     if (!link || !coop_rd(link + COOP_ACTOR_POS, l, 12)) return 0;
     float dl = hypotf(p[0] - l[0], p[2] - l[2]);
-    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
-        uint64_t a = atomic_load_explicit(&standins[i], memory_order_relaxed);
-        if (!a || !coop_rd(a + COOP_ACTOR_POS, s, 12)) continue;
-        float d = hypotf(p[0] - s[0], p[2] - s[2]);
-        if (d < STRIKE_NEAR && d < dl) {
-            int who = coop_standin_holds(a);
-            if (who) { *dist = d; return who; }
-        }
+    int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
+    float pl[COOP_MAX_PLAYERS][3], pr[COOP_MAX_PLAYERS][9];
+    int ids[COOP_MAX_PLAYERS];
+    uint64_t pa[COOP_MAX_PLAYERS];
+    int np = coop_player_places(pl, pr, ids, pa, COOP_MAX_PLAYERS);
+    for (int i = 0; i < np; i++) {
+        if (!pa[i]) continue;   // (no stand-in here yet: as before, none of its storm)
+        float d = hypotf(p[0] - pl[i][0], p[2] - pl[i][2]);
+        if (d < STRIKE_NEAR && d < dl) { *dist = d; return ids[i]; }
     }
     return 0;
 }
