@@ -1545,6 +1545,7 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
                 continue
             k = ('first pick given its owner\'s step' if 'first pick' in ln and "its owner's step" in ln and 'NOT' not in ln else
                  'first pick NOT given it' if 'NOT its owner' in ln else 'nothing to resume' if 'nothing to resume' in ln else
+                 'expired, its brain on another verb' if 'resume expired' in ln else
                  'the controller written after the first tick' if 'after its first tick' in ln else 'other')
             c[k] += 1
         if c:

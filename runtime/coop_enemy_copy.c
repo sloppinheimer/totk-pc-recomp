@@ -2076,8 +2076,13 @@ int en_take_resume_hook(Cpu *c) {
         ok = ok && cont && coop_rd(cont + 0x10, &n, 4) && resume_tab[i].idx < (int)n;
         if (ok) c->x[2] = (uint32_t)resume_tab[i].idx;
         static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 60)
-            rt_log("coop: en: resume: %llx's first pick after its take-over: verb %u, %s step %d of %u", (unsigned long long)resume_tab[i].actor, vb, ok ? "its owner's" : "NOT its owner's (the verb or the container changed, or too late):", resume_tab[i].idx, n);
+        if (late) coop_rd(bsa + 0x58, &vb, 4);
+        if (atomic_fetch_add(&said, 1) < 60) {
+            if (late)   // (no pick under its owner's verb in the 30 frames: its brain held another, so the restart's pick stood)
+                rt_log("coop: en: resume: %llx's resume expired: no pick under its owner's verb %u in 30 frames after its take-over (its brain's verb %u)", (unsigned long long)resume_tab[i].actor, resume_tab[i].verb, vb);
+            else
+                rt_log("coop: en: resume: %llx's first pick after its take-over: verb %u, %s step %d of %u", (unsigned long long)resume_tab[i].actor, vb, ok ? "its owner's" : "NOT its owner's (the container changed):", resume_tab[i].idx, n);
+        }
         atomic_store(&resume_tab[i].sched, 0);
         break;
     }
@@ -3817,6 +3822,22 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
+    if (st == EM_OWNED && m->tk_probe) {   // (test, TOTK_COOP_EN_TEST_POSE=1: the new owner's first frames, before each calc)
+        // (a new owner's first own frames moved off its old owner's motion: a Talus 1.0 m back, a Lizalfos 3.3 m down in
+        // one frame, the survey's gate batches 2 and 4; its actor, its body and its controller, to tell which moved it)
+        m->tk_probe--;
+        float ap[3] = {0, 0, 0}, bp[3] = {0, 0, 0}, br[9], cv[3] = {0, 0, 0};
+        uint8_t ci = 0;
+        uint64_t body = main_body(actor);
+        int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
+        coop_rd(actor + COOP_ACTOR_POS, ap, 12);
+        int hb = body && body_pose(body, bp, br);
+        en_act_cct_read(actor, &ci, cv);
+        static _Atomic int said_tk;
+        if (atomic_fetch_add(&said_tk, 1) < 240)
+            rt_log("coop: en: take: %llx frame %u after its take-over: actor %.3f %.3f %.3f, body %s%.3f %.3f %.3f, controller state %u vy %.2f, its owner's last stated place %.3f %.3f %.3f",
+                   (unsigned long long)actor, 6u - m->tk_probe, ap[0], ap[1], ap[2], hb ? "" : "(none) ", bp[0], bp[1], bp[2], ci & 3, cv[1], m->show_pos[0], m->show_pos[1], m->show_pos[2]);
+    }
     {   // (the owner's LOD held while another player's stand-in is near; let go otherwise and in every other role)
         int want = 0;
         int coop_enemy_flip_hold(void);   // (coop_enemy_pose.c: TOTK_COOP_EN_TEST_FLIP=hold,<s>, the hold on and off by turns, for its frame time)
@@ -3982,6 +4003,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             brain_hold(c, actor, m, "taken over");
             tl_brain_same = 0, m->verb_forced = 0;
             if (restarted && coop_enemy_resume_on()) resume_arm(actor, m, bsa);
+            { static int tp = -1; if (tp < 0) tp = cfg_get("TOTK_COOP_EN_TEST_POSE") != NULL; if (tp) m->tk_probe = 6; }   // (test: the first frames' log above)
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
             static _Atomic int said_t;
             if (atomic_fetch_add(&said_t, 1) < 60)

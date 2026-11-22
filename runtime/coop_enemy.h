@@ -140,7 +140,7 @@ typedef struct {
     int8_t show_sidx;                 // its owner's running action-sequence index under its brain verb, as EnState.sidx (-1 none)
     uint8_t ho_arm, ho_on;            // (this game ran it and another game took it) its last own place to be eased from, and the ease under way (coop_enemy_copy.c, "The old owner's ease")
     uint32_t ho_frame; float ho_dp[3], ho_dq[4];   // the ease's first frame, and the offset of its last own place and turn from the stream's first
-    uint32_t lp_frame; uint8_t lp_left;   // (taken over here) the frame its owner's controller gravity and velocity are written again after its first tick, and how many frames more (coop_enemy_copy.c "The take-over resumes the owner's step")
+    uint32_t lp_frame; uint8_t lp_left, tk_probe;   // tk_probe: (test) frames left of the take-over's first-frames log   // (taken over here) the frame its owner's controller gravity and velocity are written again after its first tick, and how many frames more (coop_enemy_copy.c "The take-over resumes the owner's step")
     uint8_t show_cct; float show_cvel[3], show_cgrav[3];   // its owner's character controller: the move state's index (0x80 stated) and velocity, as EnState.cct and cvel (B.38)
     uint8_t show_arm[2];   // its owner's attack layer override and hit-receive-off bit (0x80 stated), as EnState.arm (B.35)
     float show_look[4]; uint8_t show_lk[4];   // its owner's model looks, as EnState.look and lk (B.33)
