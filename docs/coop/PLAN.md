@@ -6021,6 +6021,21 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         struggle's step]. The Rider pack's camp pair (build/rider-camp-off2 and -on2, the same batch) ran at 54.1 to
         54.3 fps: again under 58, not judged (the default pack's run 1 finding, arm-missed; the Rider pack's 2,
         stutter).
+      - **R74 round 11 (read), why: the stand-in is not PlayerPuppet.** The games make each other player's stand-in
+        from the character sets (tools/coop/charmod.py sets, the mod zz-coop-characters in the mods folder): this run's
+        was PlayerPuppet_LnkV ("stand-in PlayerPuppet_LnkV" in both logs), whose ActorParam has 34 components and no
+        RiderRef, charmod.py dropping its own PLAYER_ONLY list with no switch. The overlay's PlayerPuppet, with RiderRef,
+        was never made. So **the RiderRef switch has not been in any run yet**: the switch-alone runs above (the Lynel
+        seat claim's PASS and the camp pairs) ran the same LnkV stand-in in both packs, and say nothing of it. The
+        Rider's component is made from RiderRef alone, its slot comps+0x410 the same for every actor (the registry's
+        index 107 plus the engine's 23 slots, as Ridable +0x408, PlayerRef +0x3a8, SensorHit +0x428), with no test of
+        category or Player component in its factory or the component loop [read]; whether its own setup takes an
+        actor without PlayerRef or LifeRef is not read, and a run shows it.
+      - **The switch where the stand-in is made:** charmod.py sets takes --keep as make_puppet_pack.py does (none
+        unless given; without it the sets come out byte for byte as the play's, checked against build/v143/mods). The
+        test set is built apart, build/mods-rider (charmod.py sets --mods build/mods-rider --keep RiderRef; its
+        PlayerPuppet_LnkV has 35 components, RiderRef among them), and given to the games as TOTK_MODS_DIR. The
+        switch-alone runs (the Lynel seat and the camp, against the same runs without it) are owed again with it.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
