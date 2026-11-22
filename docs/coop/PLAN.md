@@ -6054,7 +6054,7 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
 Every run so far had both games on one PC: a packet took well under a millisecond and none was lost. The tester
 plays over the internet.
 
-- **The simulator** (`TOTK_COOP_TEST_NET=<delay ms>,<jitter ms>,<loss %>`; `survey.ps1 -Net`, `run_pair.ps1 -Net`;
+- **The simulator** (`TOTK_COOP_TEST_NET=<delay ms>,<jitter ms>,<loss %>`; `survey.ps1 -Net`;
   docs/agents/running.md, "Over a slow link").
   - Each game holds every packet it sends for the delay, plus a jitter drawn evenly within plus or minus the jitter,
     or drops it by the loss chance (`coop_net.c` net_send). Set in both games, so each direction gets it once:

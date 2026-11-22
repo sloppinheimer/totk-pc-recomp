@@ -31,8 +31,6 @@
 #    one PC; the tester's decision, 2026-11-20): TOTK_OUTPUT_RES (1280x720 is the least runtime/resolution.c takes),
 #    TOTK_RENDER_SCALE and TOTK_SHADOW_RES for both games; 'game' leaves one to the game's own. TOTK_FPS_LIMIT is not
 #    touched: the checks measure against 60 fps. play_two.ps1 and play_family.ps1, the tester's own play, set none.
-#   -Net 100,20,1: both games send through a simulated internet link (TOTK_COOP_TEST_NET, runtime/coop_net.c): each
-#    packet held 100 ms plus up to 20 ms of jitter either way, 1 % lost, in each direction (a 200 ms round trip)
 #   Each game's memory commit (its private bytes) is sampled every second and the free memory of the PC every 5 s;
 #    each game's logs\memory.txt gets its peak and last commit and the PC's least free memory, and a "memory:" line
 #    is printed
@@ -40,7 +38,7 @@ param([int]$Seconds = 90, [string]$ScriptA = "tools\coop\walk.txt", [string]$Scr
       [string]$ShotsA = "", [string]$ShotsB = "", [string]$ShotsDir = "", [int]$QuitBAfter = 0, [string]$FakeAtA = "", [string]$SpawnA = "", [string]$SpawnB = "", [string]$Profile = "build\profile-v143", [switch]$ShotsSmall, [string]$BDir = "build\v143b",
       [string]$MarkShotsA = "", [string]$MarkShotsB = "", [switch]$MarkSelf, [string]$EnvA = "", [string]$EnvB = "", [int]$Port = 41900,
       [string]$StopWhen = "", [int]$StopGrace = 3, [string]$ADir = "build\v143", [string]$Tag = "", [int]$Row = 0, [string]$Nudge = "",
-      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512', [string]$Net = '')
+      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -72,7 +70,6 @@ $relay = Start-Quiet (Join-Path $root '.venv\Scripts\pythonw.exe') "server\coop_
 foreach ($gs in @(@('TOTK_OUTPUT_RES', $OutputRes), @('TOTK_RENDER_SCALE', $RenderScale), @('TOTK_SHADOW_RES', $ShadowRes))) {
     if ($gs[1] -and $gs[1] -ne 'game') { Set-Item "Env:$($gs[0])" $gs[1] } else { Remove-Item "Env:$($gs[0])" -ErrorAction SilentlyContinue }
 }
-if ($Net) { $env:TOTK_COOP_TEST_NET = $Net } else { Remove-Item Env:TOTK_COOP_TEST_NET -ErrorAction SilentlyContinue }   # (both games; -EnvA/-EnvB may set it for one)
 $games = @()
 foreach ($g in @(@{dir = $a; prof = "build\prof-coop-a$Tag"; script = $ScriptA; name = 'A'; input = 'none'},
                  @{dir = $b; prof = "build\prof-coop-b$Tag"; script = $ScriptB; name = 'B'; input = 'none'})) {
