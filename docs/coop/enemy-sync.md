@@ -372,8 +372,11 @@ own_pass`), so the game that runs a Talus wakes and throws its sleeping arms its
   afar).
 
 Neither once it was offered to one game 3 times in the last 60 s (`HAND_BUDGET`; `En.hand_ns`, each such offer counted
-by the game that made it and the game it was for), until the oldest of those is 60 s old, unless this game's Link is
-over 35 m from it ("kept from player N" says so once an epoch). A stand's offers go to every game and are not counted;
+by the game that made it and the game it was for), until the oldest of those is 65 s old (60 s and `HAND_TAKE_S`, the
+offer's take: check.py times each change where it is taken), unless its player has left the place: this game's Link
+over 35 m from it while the other Link is within 15 m of it ("kept from player N" says so once an epoch). Over 35 m
+alone let a Molduga that leaps and swims 20 to 50 m between two Links 20 m apart change owner 4 times in 60 s
+(build/pass-lyn/Sandworm in the survey's worktree, 2026-11-22). A stand's offers go to every game and are not counted;
 a lifter's are. In a fight both players stand in, the enemy stays with its owner: before this, a Lynel that charged
 from one Link to the other changed owner 5 times in 60 s (PLAN.md).
 

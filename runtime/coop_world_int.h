@@ -44,6 +44,7 @@ int coop_life_of(uint64_t a);                                           // coop_
 uint32_t coop_world_spawn_key(uint64_t a);   // 0: not an actor the spawn sync announced or made
 #define SPAWN_KIND 0x5053   // "SP"
 #define SPAWN_GONE 0x4753   // "SG"
+#define SPAWN_ACK 0x4153    // "SA": a SPAWN or SPAWN_GONE taken (its kind in .to, its key in .key): coop_spawn_sync.c sp_out
 typedef struct { uint32_t key, to, kind, pad; char name[48]; float pos[3], rot[9]; } SpawnPacket;
 _Static_assert(sizeof(SpawnPacket) <= COOP_HIT_MAX, "SpawnPacket fits a HIT packet");
 void spawn_tick(Cpu *c);

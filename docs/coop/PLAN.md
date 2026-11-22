@@ -4660,6 +4660,28 @@ weapon followed its own clips.
     and the audit's PlayerShockWave not shown about a stand-in (pose-pack's and survey-builder's Lynel audits had it).
     - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
       between runs is too wide to judge the change on two runs.
+  - **The Molduga's churn, 2026-11-22** (survey-builder's build/pass-lyn/Sandworm in its worktree, 26640262 with main
+    84a67712, 59.9 fps; check.py FAIL: 6 changes, 5 by the hand-over, at most 4 inside 60 s). Its leaps and swims carry
+    it 20 to 50 m between two Links about 20 m apart. Two holes in the budget [read: both games' offer lines and
+    check.py's change times]: the "player left the place" exception passed two offers at this game's Link 48.7 and
+    35.2 m off (the second while the budget held, the other Link 26.1 m off), a Link that had not moved; and the
+    budget, held once for 1 s, let the fifth go 60 s after its first's offer, while check.py times each change at its
+    take, so it counted that one inside 60 s. The change: the exception needs this game's Link past HAND_M and the Link
+    it goes to within HAND_FAR_M (with Links 20 m apart that cannot both hold), and the budget's window is
+    HAND_BUDGET_S + HAND_TAKE_S, 65 s.
+    - **Pass condition for its run** (written before it): the survey's Sandworm place with that run's settings
+      (TOTK_COOP_EN_POSE_ALL, PREPUSH, MODELROOT, EASE, BB_UNIT, TAKE_RESUME, HO_EASE=1 and TOTK_COOP_EN_TEST_FLIP=place,7),
+      one pair alone, each game at 58 fps or more: check.py's churn line holds no enemy handed to a nearer player more
+      than 3 times inside 60 s, with at least one change by the hand-over (else NOT JUDGED); every offer made past the
+      budget names the other Link within 15 m; and the Molduga's other findings no worse than that run's.
+    - **Its run, 2026-11-22: the churn PASSES; the rest NOT JUDGED** (build/ho-sandworm, f14277af with main merged,
+      one slot by the lead's tool, 58.8 fps in both games): 4 changes of owner, 2 by the hand-over, at most 1 inside
+      60 s (4 before). Three offers by distance, each with this game's Link 18.7 to 25.8 m off and the other's 12.6 to
+      17.0 m; one withdrawn untaken. The budget never had to hold (no "kept from player" line), so no offer went past
+      it, and the new exception was not met. The run's other finding, a drawn-pose difference held 16 s (bones from
+      bone 0 up to 7.97 m apart), is not compared: this build has no "place" flip (its TOTK_COOP_EN_TEST_FLIP=place,7
+      read "off"), which survey-builder's run had, so the two runs ran different pose code. A Molduga run on a build
+      with both is owed for that half.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
     more. It is the next read, through the pick's own decision per enemy.
 - **The pick's decisions, per enemy** (build/flip-pick, logged once in 5 s with `TOTK_COOP_EN_TEST_POSE=1`).
@@ -5029,7 +5051,34 @@ weapon followed its own clips.
           - Read all the same: peak 5 s line 155.4 KB/s (A) and 117.0 (B), under 189. Frame time 0.46 and 0.6 ms
             above the off windows on average, with the fight's dips in both.
           - The budget stays on by default. The camp the tester plays tonight is where more than six come in range.
-      - **What the owner's LOD hold costs in frame time** (2026-11-22). `TOTK_COOP_EN_TEST_FLIP=hold,<s>` turns the hold
+      - **The pick's range: 100 m in, 110 m out** (2026-11-22; survey-builder's Lynel run on 26640262 had 248 unstreamed copy
+  frames at p95 0.92 m, A's Link 54 m from the Lynel, past the 40 and 45 m and in plain sight).
+  - **The change.** The pick takes the enemies within 100 m of another player, drops one streamed past 110 m, nearest
+    first, and the byte budget (180 KB/s) still caps what is sent. The owner's LOD hold keeps its 40 and 45 m. So past
+    45 m a streamed pose may come from an owner its camera thins: still its owner's motion, not the copy's own clip.
+    `TOTK_COOP_EN_TEST_FLIP=range,<s>` flips it against the old 40 and 45 m.
+  - **Pass condition**, at the Lynel place and the Bokoblin camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`:
+    - unstreamed copy frames, on windows, at most the off windows', and fewer wherever an enemy stands 45 to 110 m off;
+    - KB/s: the peak 5 s line at most 189;
+    - frame time: the on windows' mean within 1 ms of the off windows' in both games;
+    - streamed frames over 0.15 m, on windows, no more than 2 points above the off windows'. Not judged under 58 fps.
+  - **Result** (2026-11-22): **passed at the Lynel; the camp not judged** (it ran at 52 fps beside another pair).
+    - The Lynel (build/range-lynel, 58.8 to 59.0 fps, alone):
+      - frame time on against off: A 17.01 against 16.97 ms, B 16.96 against 16.94;
+      - pose bytes at most 24.1 KB/s;
+      - unstreamed copy frames 0 on against 0 and 1 off;
+      - streamed frames over 0.15 m 0 and 0 on against 1 and 5 off.
+      - B streamed a Bokoblin_Guard_Junior 67 m off in the on windows only.
+      - Its one FAIL, the Lynel copy's RequestGear or StickX off for 2 s, is the state's, not the stream's.
+    - The Bokoblin camp (build/range-bok): 51.4 to 52.4 fps, as survey-builder's pair held the other slot from 14:23 to
+      past the end. It points the same way:
+      - unstreamed copy frames 214 on against 762 off;
+      - the peak 177.1 KB/s;
+      - frame time 0.2 ms lower in the on windows in both games;
+      - streamed frames over 0.15 m 29 on against 47 off.
+    - check.py's unstreamed count has no distance cut: every probed copy frame of each window, the 45 to 110 m band
+      included.
+- **What the owner's LOD hold costs in frame time** (2026-11-22). `TOTK_COOP_EN_TEST_FLIP=hold,<s>` turns the hold
         (coop_enemy_copy.c `lod_hold`) on and off by turns. With it off, the game thins enemies its own camera does not
         need, and the owner's clip drive still steps a thinned clip. The flip windows' lines give the frame times.
         - **The run:** the Bokoblin camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`, the flip every 7 s, one pair
@@ -5180,6 +5229,30 @@ weapon followed its own clips.
       and clears it.
     - A repeated SPAWN needs a read of spawn_make's in-flight guard (its `made[]` list) before it is safe against a
       second create. Not done.
+    - **Fixed so** (2026-11-22, the lead's call: an acknowledged path): SPAWN and SPAWN_GONE stay on the HIT channel,
+      but each is answered with SPAWN_ACK (its kind in `.to`), and the sender keeps it (`sp_out`) and sends it again
+      0.25, 0.5, 1 and 2 s after, until every other player here has answered. 4 s after the first send it is let go,
+      logged.
+      - A repeat is safe: spawn_make makes nothing for a key it holds alive or is making (`made[]` state 1, or an actor
+        not going away), and a GONE deletes only an actor still under its key.
+      - A game without the answer ignores SPAWN_ACK (an unknown kind on the channel).
+    - **Pass condition:** the Golem place (its Talus makes its arms at run time), one pair, `-Net 100,20,10` (10 %
+      loss):
+      - no SPAWN or SPAWN_GONE let go unanswered;
+      - some sent again, the loss at work;
+      - no key made twice in either game ("made here" once a key).
+    - **Result** (2026-11-22, build/spawn-ack3): passed, on a forced loss rather than the simulated link's.
+      - The `-Net 100,20,10` run (build/spawn-ack): B sent 2 SPAWN and 2 SPAWN_GONE (the Talus's arms), all 4
+        answered, none lost, so nothing was sent again (8 datagrams all through at 10 % loss: about 0.43). The test link
+        did drop the HIT queue's other datagrams, 1 or 2 in 10 s. spawn-ack3 ran with no test link: the test hook `TOTK_COOP_TEST_SPAWNDROP=2` leaves out the first send of every second packet; with
+        it, four Bokoblin_Junior spawned in each game at 40 s (`TOTK_COOP_TEST_SPAWN`).
+      - Each game's left-out first send (A's 6fb979b0, B's 70811371) was sent again and answered: A sent 3, 1 again,
+        3 answers; B 2, 1 again, 2 answers; none let go in either.
+      - No key made twice in either game. The other game had made each left-out key through the enemy sync's remake
+        before the repeat came, and the repeat made nothing (`made[]`).
+      - The let-go then came on the tick after the fifth send, before its answer could come; it waits until 4 s from the
+        first send now. No packet in the run reached it, so the run's figures stand.
+      - Not covered: a lost SPAWN_GONE (spawn-ack's two GONE went through the first time), and a lost answer.
 - **The Golem_Fort place's 38.6 / 43.2 fps** (survey-builder's gate batch 4, build/gate4 on 844a0989): not the place.
   - Its run went from 13:08 to 13:11 (its log's last write, 183 s). Its "coop: perf" lines read 361 to 411 frames each
     10 s (24 to 28 ms a frame) from the first one on, as slow standing as fighting. My Horablin run (build/horab) held
@@ -5792,6 +5865,187 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       means drawing the owner's hands in the other game (their pose stream, or their places stated and put), and then
       a copy's hand cannot let a Link go by its own AI, so its grab of the other game's Link would need its owner's
       release stated (the seat is the Link's Rider, R+0x38; the hand's HoldAttack ends it, R74 round 2). Not built.
+  - **The hands as enemies, the lead's design of 2026-11-22** (the hands must match on both screens): the owner's AI
+    decides for all its hands, the other player's stand-in a target as a Link; copies drawn from the owner's pose
+    stream; a copy hand performs its owner's move through the act layer (coop_enemy_act.c), so its grab of its own
+    game's Link happens when the owner's hand grabs that Link's stand-in and ends with the owner's hold. Not for the
+    tester's play of 2026-11-22; behind its setting. **R74 round 6 (read), what it needs:**
+    - The hold (ExecuteMiasmaTentacleHoldAttack, vtable main+0x37805c8, update main+0x237326c) is a phase machine at
+      node+0x80: 14 GrabStart, 15 the reach and catch test, 16 GrabStartCatch, 17 GrabLoop, 18 GrabEnd, 19 GrabFailed.
+      It seats no one: it waits for its seat to read ridden, and with none it runs out to GrabFailed. Held, it copies
+      the rider's pad block each tick and ends at GrabEnd when a struggle bit counts down [guess: the bit], or at a cap
+      of 300 [guess: frames]. No life or heart call is in it: the gloom is the held Link's own [guess].
+    - The way in is the hand's ActionSeq MiasmaTentacle_Battle (verbs 129, 130, 193) and its LargeAttack command; none
+      of the hand's or the swarm's node classes is on coop_enemy_act_deny.inc.
+    - **The stand-in cannot be held as built**: a seat is claimed by the rider's Rider component (main+0x502e60, a
+      method of [comps+0x410]), and tools/coop/make_puppet_pack.py leaves the Player's RiderRef out of PlayerPuppet. With
+      it kept, the owner's game would claim the hand's seat for its stand-in when the hand's Eat reaches it (the hold
+      needs no Player: the sages' variants hold others), and the hold would end at its cap, the stand-in giving no
+      struggle input unless the other player's is stated.
+    - A copy hand needs TentacleInfo, which its brain's OneShotMiasmaTentacleInitialize sets: it can be set by the
+      game's setter main+0x2371a44 (the hand's blackboard, key 0x231c4a98, the kernel slot naming the hand), with the
+      hand's link to its swarm and its controller unit's mode 2 [guess that both are needed].
+    - Open: what arms the hand's Eat (no node in its graphs: its AS or native [guess]); whether the catch is the shape
+      cast of phase 15 or the hit; the no-rider timeout; whether damage ends a hold.
+  - **The lead's choice, 2026-11-22: RiderRef on the stand-in**, the owner's game holding its stand-in, the held
+    player's struggle stated; behind the pack switch, the pack of the tester's play left as it is. The switch is
+    make_puppet_pack.py's own --keep RiderRef, off unless given. Its test pack is built apart, build/romfs-patches-rider
+    (a copy of this worktree's romfs-patches, then make_puppet_pack.py --keep RiderRef --out it), told to the games by
+    TOTK_ROMFS_PATCHES: it differs from the default only in Pack/Actor/PlayerPuppet.pack.zs.
+    - **The switch alone, pass condition** (written before its runs; no Gloom; each one pair, each game at 58 fps or
+      more, against the same run with the default pack): (1) the survey's Bokoblin camp, and (2) the survey's Lynel
+      place with TOTK_COOP_TEST_RIDE=40,Enemy_Lynel,2 (player 2's Link claims seat 0 of the Lynel; coop_mount.c: the
+      other game's stand-in then rides its copy of the Lynel). Pass: no FATAL; sync_audit's kinds and check.py's
+      counted findings the same as the default pack's run, or each new one shown to be the runs' spread; in (2) the
+      seat claim's line and the mount sync's lines alike in both runs. The horse is not run: horses are off for play
+      (play_two.ps1), and mount_horse_3rd.txt needs TOTK_COOP_TEST_MOUNT_PUT, which is gone.
+    - **Its runs, 2026-11-22** (each pair the default pack's run then the RiderRef pack's, one slot by the lead's tool;
+      both RiderRef runs' games logged the overlay build/romfs-patches-rider checked):
+      - **The Lynel seat claim: PASS** (build/rider-ride-off and -on, 59.4 to 59.9 fps, no FATAL): the same one finding
+        in both (stood=1, the place's own), the seat claim answered 1 and the Link sat on the Lynel in both, and the
+        mount sync's lines alike (the owner's rider 0 to 3, the copy stating it).
+      - **The camp: NOT JUDGED** (build/rider-camp-off and -on, 52.4 to 53.8 fps with another pair beside them, under 58).
+        For the record: the default pack's run had 2 findings (anim), the RiderRef run's 4 (two places, a stutter, an
+        anim, all of enemies at 52 fps), none naming a stand-in. To be run again alone.
+  - **R74 round 7 (read):** the hand's Eat is armed by its animation, not a node: the Tongue attack (sensor Punch_R,
+    Eat and GuardPierceAll) from a clip's AtCollision event (main+0x42ec98), so a copy hand playing its owner's clip
+    arms it itself [the clip not read]. The catch is the seat turning ridden (main+0x1beb324 in phase 15), not the
+    cast. The owner's game would seat its stand-in with main+0x502e60(the stand-in's Rider, a link to the hand, 1, 0)
+    on the Eat contact; the Link's own path adds only a bit the hold never reads. **But once seated, the hold types its
+    rider**: a Player component gives target type 0 (a Link), none and no sage record gives type 6, written to the
+    animation as HoldAttackTargetType, which picks the grab clips; what type 6 plays is round 8's. The struggle is a
+    word of the rider's Rider block (+0xf8, bit 26 [guess: the escape input]); the release is no get-off in the hold,
+    and another game unseats its own Link with main+0xc448c8(its Rider, 1, &0) [read: the signature].
+  - **R74 round 8 (read):** a stand-in rider is typed 6 (the check at main+0x2373400 reads the rider's Player component;
+    none and no sage record leaves 6), which plays the RaumiGolem grab clips; the hold otherwise runs as for a Link
+    (GrabLoop, the struggle or the 300 cap), only type 0 adding a call at GrabEnd (main+0x2b6bb6c, not read). The held
+    Link's node is ExecutePlayerReactionEaten (vtable main+0x3798168): its update sets Rider+0xf8 bit 26 when the
+    player mashes (main+0x1cfbc70: pad mask 0x3275 or the stick), the bit the hold counts down; its leave gets the Link
+    off, main+0xc448c8(Rider, 1, 1). What makes the Player's eaten scheduler leave that node is not read.
+  - **The build, by gates** (each gate's run before the next; all behind TOTK_COOP_EN_KINDS, the hands added there, and
+    the RiderRef pack, test settings only):
+    - **A. The hands are the swarm's synced children.** A hand enters the enemy sync with its swarm (the relation keys
+      it by the holder's "MiasmaTentacle" index, the same children in every game; never made by name: a hand cannot
+      live without its swarm), and goes with the swarm's owner. In the copy's game it is a copy: drawn from its owner's
+      pose stream, run through the act layer (its LargeAttack and the hold node, none on the deny list), its
+      TentacleInfo set by the game's setter (main+0x2371a44) from its own swarm's kernel slot, as its AI would. Gate:
+      the hands' places within 0.3 m p95 copy against owner by holder index (the swarm record's offsets), no FATAL.
+    - **B. The owner holds the stand-in.** With the RiderRef pack, when the owner's hand's Eat reaches the other
+      player's stand-in in phase 15, the owner's game claims the hand's seat for it (main+0x502e60), sets the hand's
+      animation HoldAttackTargetType to 0 so the Link clips play and are streamed (the node's own type is left: type 0
+      would also make the GrabEnd call meant for this game's player), and at the hold's end unseats it
+      (main+0xc448c8(its Rider, 1, 1)), the stand-in having no node of its own to.
+    - **C. The struggle stated.** The held player's game, while its Link sits on a hand (Rider+0x38 1, the mount a
+      MiasmaTentacle), sends its Rider+0xf8 bit 26 each frame it is set (the swarm message, a new kind); the owner's
+      game ORs it into the stand-in's Rider+0xf8 before the hand's update.
+    - **D. The copy's grab follows its owner's.** In the held player's game the copy hand's hold node runs by the act
+      layer, its Eat armed by its streamed clip, its own Link seated by that Link's own AI; when the owner's hold ends,
+      the copy's game ends its Link's ride by the eaten node's own call if it is still seated.
+    - **Gate A's first run, 2026-11-22: FATAL in both games** (build/gate-a, 0448d038, with the act layer on for the
+      hands): an access violation reading 0x20 in f_7002375b00, a hand action's enter (main+0x2375b00). It calls the
+      hands' action-base enter (main+0x2370c30), which returns at once when the hand has no TentacleInfo, then reads
+      [[node+0x50]+0x20] with node+0x50 never set [read]. A copy hand has no TentacleInfo (its brain's
+      OneShotMiasmaTentacleInitialize sets it, round 2), so the act layer may run no hand action until it is set; that
+      moves to gate D. Gate A runs again without the act layer for the hands (the survey place Gloom-hands), its
+      condition the same: the places and no FATAL.
+    - **Its second run, 2026-11-22: FATAL again in both games** (build/gate-a, without the act layer; 49.9 and 45.2
+      fps): the same read at main+0x2375b00, right after a copy hand was taken over ("thinks again"): its own AI then
+      ran its actions with no TentacleInfo, its Initialize having run in no game for it. The relation keyed all five
+      hands in both games by their holder index, and none was made by name. So the copy hands' TentacleInfo is set
+      while they are copies (coop_enemy_copy.c hand_tinfo, 9bac9e19), before any take-over, and gate A runs a third
+      time with it.
+    - **Its third run, 2026-11-22: FATAL in the owner's game** (build/gate-a, d34cb6db, 58.0 and 57.4 fps): the copy's
+      game ran (its hands copies, none made by name: its re-make of each was refused, "not made by name"), and the
+      owner's game crashed at the same read when the sync let its own hands think again after their swarm woke: the
+      sync's stop and restart of an owned hand skips the Initialize its game's own wake runs, and no line said the copy
+      hands' TentacleInfo was set (the setter ran only for copies, and said nothing when it found nothing). Now it runs
+      for every hand in the sync, owned or copy, before its calc, and says why when it sets nothing. The camp pair of
+      the RiderRef switch ran again (build/rider-camp2-off and -on) at 55.3 to 56.9 fps, under 58, so NOT JUDGED again:
+      life findings 1 and 2, one other family's in the RiderRef run, none naming a stand-in.
+    - **Its fourth run, 2026-11-22: no FATAL; the hands' places match, their drawn bones do not** (build/gate-a,
+      af8a5468, 59.2 and 59.4 fps). Every hand's TentacleInfo was set in both games ("taken", the owner's hands too),
+      none was made by name, and their lives matched between the games (234, 210, 250, 246, 250). Each hand's root
+      followed its owner's: error p95 0.02 to 0.03 m at a lag of 70 to 80 ms, and the swarm record's places by holder
+      index p50 0.10, p95 0.57 m (once a second, unpaired in time), all within 1.5 m. But check.py's drawn pose, nearly
+      every frame streamed, has each hand's bones 0.67 to 5.07 m off its owner's at p95 (the swarm's own 0.007 m), and
+      1 to 5 m in the 3 s after each change of owner: its 21 counted findings are these. So something moves a hand's 34
+      bones after the stream puts them in the copy's game [guess: a physics chain or its own IK on the tentacle, as
+      research enemy/verify/09 guessed]. Gate A fails on the drawn pose; what drives a hand's bones is the next read.
+    - **R74 round 10 (read):** nothing native bends a hand after the put: its IK (Tentacle_End to Arm_End, driven by the
+      hold and its utility node), its three LookIK nodes, its ragdoll chain read-back and its slope fit all run inside
+      the model phase, before the records and the push; the swarm's per-hand bodies hold a hand only at its root. The
+      run itself shows the copy draws exactly its put (its model-phase bones against its drawn ones, 0.0000 m), and is
+      worse while the owner draws the hand (p95 5.0 m against 2.0 m). **The question for its run** (written before it;
+      the Gloom-hands place with TOTK_COOP_EN_TEST_REBUILD=1, coop_enemy_pose.c rebuild_test): in the owner's game, do a
+      hand's drawn finals equal the finals its push builds again from its own records ("owner"), and from the records
+      as the copy gets them ("sent")? If "owner" differs, the owner draws a stage after its push (the stream must read
+      later); if "owner" agrees and "sent" differs, the pack loses the hand's pose; if both agree, the copy's put or
+      its unit is the place ("copy"). Answered when each kind logs a hand at least 5 times.
+    - **Its run, 2026-11-22** (build/gate-a-rebuild2, c04c3a6b, one slot by the lead's tool, 43 fps in both games:
+      under 58, so gate A is not judged by it; build/gate-a-rebuild before it is void, another pair's two games joined
+      its relay): **answered, and none of the three is the place.** Each game draws exactly the finals its push builds
+      from its records: "owner" 0.000 m at every bone in 125 of 125 lines, "copy" 0.000 m in 126 of 126, and "sent"
+      (the owner's pose packed, put and built again) within 0.020 m at p95. The copy's frames show where the gap is
+      made: its probe bones step a median 0.27 m from one frame to the next (the owner's own 0.03 to 0.05 m) but only
+      0.07 to 0.09 m over two, so it alternates between two poses frame by frame; and each copy hand is nearest its own
+      owner's hand, never another's, so the relation pairs them right. The alternation is the stale pose's ease
+      (TOTK_COOP_EN_POSE_EASE=1, coop_enemy_pose.c en_pose_phase): the stream's share steps 0.875, 1, 0.875, 1 and never
+      holds 1, and on each 0.875 frame an eighth of the copy's own clip pose and its own model matrix is drawn; a hand's
+      own clips, with no act layer and no brain at gate A, stand metres from its owner's pose, so that eighth moves its
+      bones 0.3 to 2 m. Its cause is the one main's 08a7529b fixed (the share stepped down while it and its target were
+      both 1), not a target that flaps: after the share first reaches 1, every copy in both games reads 1 and 0.875 in
+      strict turns (1122 and 1124 frames in A, 1159 and 1159 in B), below 0.875 in 1 or 2 frames and 0.875 twice running
+      once; a target that fell to 0 on the frames T passed 33 ms would also give runs and lower shares. (The first
+      reading of this run blamed the fixed 33 ms against poses 25 to 58 ms apart; T stands between two poses held, so
+      its staleness is 0 there.) Gate A runs again on a build with 08a7529b.
+    - **Gate A's fifth run, 2026-11-22** (build/gate-a5, 14b3bd05 with main merged, so 08a7529b's ease; one slot by
+      the lead's tool; A 57.6 fps, B 57.9, a hair under 58, so not judged on timing): no FATAL; the ease holds 1 on
+      every copy hand (1162 of 1162 frames in A, 97 of 97 in B) and the flicker is gone (a copy's probe steps 0.06 m
+      a frame, 0.11 over two, 0.17 over three: smooth), but every copy hand still stands p95 2.3 to 2.5 m off its
+      owner's, the copy in A a median 1.0 m off at every lag from 0 to 0.67 s: a steady wrong shape, not a lag. Each
+      copy hand is nearest its own owner's hand. **The suspect: the bones' scale.** A hand's records animate scale (floats
+      4..6) up to 0.67 off 1 in the owner's game, and the stream sends none by default (TOTK_COOP_EN_POSE_SCALE, off
+      since the Bokoblin camp's single run, PLAN.md "Scale streamed: worse"), so a copy hand's bones keep its own clips'
+      scale (0.25 to 0.52 off 1 in the skeleton lines) along a 34-bone chain [inferred: that floats 4..6 are the scale
+      the build applies is R69 5's reading].
+      - **The question for its run** (written before it): the Gloom-hands place with TOTK_COOP_EN_TEST_FLIP=scale,10
+        (the scale streamed and not by turns of 10 s in both games, judged apart by check.py), on main merged at net
+        version 34: is a copy hand's drawn pose p95 within 0.3 m while the scale is streamed, and over it while it is
+        not? Both games at 58 fps or more for the gate's own verdict; the flip's two halves compare within the run
+        whatever the rate.
+      - **Its run, 2026-11-22: answered, the scale** (build/gate-a-scale, 66120076 with main merged at net version 34,
+        one slot by the lead's tool, 59.6 fps in both games, no FATAL). Streamed frames, each copy hand in each game,
+        p95: with the scale streamed 0.022 to 0.062 m (5 to 20 of 275 to 1,450 frames over 0.15 m); without it 0.56 to
+        5.19 m (44 to 1,230 of 123 to 1,532 over 0.15 m). So with the scale streamed the hands' drawn pose meets gate A's
+        0.3 m at p95 in every hand and both directions; without it none does. The run's own FAILs are the off halves and
+        four changes of owner (0.72 to 3.15 m in the 3 s after each, which spans both halves). Gate A's pose condition is
+        met with TOTK_COOP_EN_POSE_SCALE=1; it stays off by default on one Bokoblin camp run judged between two runs
+        (Second run above), so the next run is the same flip at the Bokoblin camp, to judge it within one run there.
+        - **The question for that run** (written before it): the survey's Bokoblin place with the pose settings of
+          that run (TOTK_COOP_EN_POSE_ALL, PREPUSH, MODELROOT, EASE and TEST_POSE=1) and TOTK_COOP_EN_TEST_FLIP=scale,10,
+          one pair alone at 58 fps or more: are the camp's copies' streamed frames over 0.15 m and their p95, with the
+          scale streamed, within the spread of the two halves of a flip that changes nothing (prepush: 4.5 % on, 3.6 %
+          off), or worse? Within it, the scale goes on by default; worse, it goes on for the kinds that animate it
+          past 0.3 off 1 and the camp's own cause is read.
+        - **Its two runs, 2026-11-22: NOT JUDGED on the rate, alike in both** (build/scale-flip-camp and -camp2,
+          81d3aaf9, one slot by the lead's tool with another pair on the other slot; 53.0 and 53.7 fps, then 55.9 and
+          56.2; no FATAL). Streamed frames over 0.15 m, the camp's 19 to 20 copies together: scale streamed 120 of
+          16,158 (0.74 %) and 48 of 12,122 (0.40 %); not streamed 89 of 12,677 (0.70 %) and 75 of 16,705 (0.45 %). The
+          copies' p95s' median 0.021 m streamed against 0.032 m not, in the second. Two copies read worse streamed in
+          the first (a Moriblin_Junior p95 0.218 against 0.028 m, a Bokoblin_Junior 0.173 against 0.066 m) and not in
+          the second. Within the spread of a flip that changes nothing in both runs; the 58 fps condition is unmet in
+          both.
+    - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
+      which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
+      by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
+      slot +0x30, the key as a string, the value a u32), and rewrites it every tick while its node's type is 6: for the
+      stand-in it is written to 0 every frame between the hand's update and its animation's. The Eat on the stand-in is
+      in the stand-in's SensorHit received-contact list ([[comps+0x428]+0x50], 0x1c0 entries, the attacker's link at
+      +0x78 or +0x60) [inferred: the puppet keeps SensorHitRef].
+    - **Pass condition for B to D** (written now, before their build): the hands' places within 0.3 m p95; in the held
+      player's game its Link's seat taken within 10 frames of the owner's claim on its stand-in, and let go within 10
+      frames of the owner's hold's end; the gloom rising on the held Link only (the other Link's gloom flat in those
+      seconds); no FATAL; no hand made by name.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
@@ -6175,7 +6429,67 @@ plays over the internet.
           came while its owner had an attack armed (12 and 6). **Pass.**
         - Sensors and held weapons: the shapes' gap 0.0000 m, and the weapon lines 0 over 0.05 m. **Pass.**
           - Not the link's: over 0,0,0 the camp's weapon lines had held weapons 45 to 55 m from the hand times the bind,
-            with none over the link. Not read.
+            with none over the link.
+          - **Read** (build/lan-m1).
+            - In game B's five bad windows, the placements measured were 1,200 plus exactly the ones over 0.05 m: four
+              weapons a full 300 frames on their hands, and one more measured only part of the time, always 45 to 55 m
+              off. Game A had two such windows.
+            - They came after the weapons changed hands. In A the Bokoblins let go of four swords and picked them up
+              again. In B the copies' weapons were deleted and new ones made for them, and B took the enemies over.
+            - The measure's table (`coop_enemy_pose.c` wp_tab) is keyed by the weapon's address. It keeps the holder of
+              that holder's last streamed put and is never cleared. A weapon still bound, but no longer the recorded
+              holder's held one, was measured against that holder's hand: a new weapon at a freed one's address, or
+              one bound to another enemy.
+            - The game places a weapon by its own bind, so what is drawn is not in question [inference: the weapon
+              lines are the only evidence and they compare against the wrong holder].
+          - **Fixed in the measure.** At each placement and sensor read, the recorded holder must still hold that
+            weapon (`coop_eq_weapon`) and have been put within the last 2 frames. Otherwise the entry goes, with a line
+            naming the weapon, its holder and why. The first gaps over 0.05 m are logged with the weapon, its holder,
+            its bind's parent and the holder's own weapon.
+          - **Pass condition**, one run of the camp over 0,0,0 on a GPU slot:
+            - the weapon lines 0 over 0.05 m, sensors included;
+            - the dropped-entry lines name the weapons that went to another holder or were let go;
+            - no other finding changes against build/lan-m1.
+          - **Run** (build/lan-wp, a9ee6b3b on main 1c060021, slot 2; A 53.8 and B 54.6 fps, under 58, so by the rule
+            not judged on what is drawn).
+            - The weapons changed hands again: 11 let go in each game, and 8 and 3 picked up.
+            - The weapon lines: 0 over 0.05 m in every window in both games, the sensors included (B had 51 to 132 a
+              window before).
+            - 22 entries went:
+              - mostly "still holds it but is no longer streamed", the pick's turns;
+              - 5 "holds no weapon": Sword_109, Lsword_108, Sword_106, Sword_108 and Lsword_113, let go;
+              - in A, Weapon_Sword_109 at 1580412a0, the address of an Lsword_108's holder earlier in the run. A freed
+                actor's memory is reused, so a table keyed by address goes stale.
+            - The camp's verdict: PASS, with no findings.
+            - So it was the measure, not the drawing. The cause is the reused and let-go weapons.
+  - **A Main enter after a stop, and the requests' clock** (the lead's review of 96c7b83e; fix in main 6e20cedc).
+    - The case: a stop, then the same verb asked again. The enter goes reliable and its repeats latest-only. A repeat
+      came first, the late enter was let go of as older, and the repeat only cleared the stop, so the copy stayed in
+      the old root. Main now enters on any request after a stop (en_act_precalc).
+    - Read: a request's time is its sender's own session clock (`coop_sess.c` coop_sess_frame_ns), on that PC's
+      counter.
+      - Another game's clock does not continue it: two PCs' counters are apart, and on this PC the two games share
+        one counter, so the runs here could not show it.
+      - It also steps back when 100 ms off its counter.
+      - So the newest-time rule (`en_act_msg` in_ns) now starts again for another sender (`in_from`). A request over
+        2 s older than the newest is taken as a step of that clock, not as a late one: a late reliable request comes at
+        most about 1 s after its repeats.
+      - Each request let go of is counted, enters apart from repeats, and the first 20 are logged with their age.
+    - **Pass condition**, the camp over 100,20,1 on a GPU slot:
+      - the enters let go of are counted;
+      - each copy's command matches its owner's in 95 % or more of frames (check.py's command share), with no
+        "anim" finding that build/net-m1 did not have;
+      - no request let go of by more than 2 s.
+    - **Run** (build/net-stop, 7a298bfb on main 02e8b6f9, slot 1; A 49.8 and B 50.3 fps beside another pair, so by the
+      rule not judged on what is drawn).
+      - Let go of as older: 11 enters and 7 repeats in A, 6 and 6 in B.
+      - The enters were 195 to 388 ms older than a repeat already put in: one resend's wait, the lead's case. The
+        repeats were 17 to 21 ms older, a repeat read after a newer request.
+      - No request was let go of by more than 2 s.
+      - Every copy's command matched its owner's in 97 to 100 % of frames, with no anim or owner finding. So the
+        copies entered on the repeats that followed (the enter on a change of verb, and main's enter after a stop).
+      - The camp's own findings: none. The run is FAIL only on one engine call refused under a copy's action, and the
+        sync audit.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
       - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
         exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.

@@ -80,6 +80,9 @@ void coop_actor_created(uint64_t a) {   // coop_spawn.c, from the getActor hook 
 static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from;
                 _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];   // the copies being made here (state 1, 2 made)
 static struct { uint32_t key; uint64_t actor; uint8_t dead; } spawned_mine[64];   // enemies this game made at run time and sent; dead: seen at life 0
+static void sp_send(const SpawnPacket *sp);   // (SPAWN and SPAWN_GONE kept until answered: below, "acknowledged")
+static void sp_resend(void);
+static void sp_acked(const SpawnPacket *a, int from);
 // The copies made here for another game, after made[] let go of them: deleted once far from every player (coop_far.c),
 // as TotK Online's server disposes of an actor 1000 m from every player and its client deletes a runtime-made one.
 static struct { uint32_t key; uint64_t actor; int from; char name[48]; } made_held[64];
@@ -330,7 +333,7 @@ static int spawn_send(uint64_t a, const char *nm) {
     int f = -1;
     for (int k = 0; k < 64 && f < 0; k++) if (!spawned_mine[k].key) f = k;
     if (f >= 0) spawned_mine[f].key = sp.key, spawned_mine[f].actor = a;   // (full: its going away is not told)
-    coop_net_hit_send(&sp, sizeof sp);
+    sp_send(&sp);   // (kept until answered: sp_out)
     rt_log("coop: spawn sync: %s %08x made here at %.1f %.1f %.1f: sent to the others", nm, sp.key, p[0], p[1], p[2]);
     return 1;
 }
@@ -391,6 +394,7 @@ static void foe_drop_test(Cpu *c, uint64_t now) {
 }
 void spawn_tick(Cpu *c) {
     if (!spawn_on()) return;
+    sp_resend();
     far_copy_test(c);
     far_sweep(c);
     for (int i = 0; i < 8; i++) {   // (copies this game's own actors replaced: spawn_send)
@@ -454,7 +458,7 @@ void spawn_tick(Cpu *c) {
             if (kept) rt_log("coop: spawn sync: %08x gone here, but another game runs it: the others keep theirs", spawned_mine[k].key);
             else {
                 SpawnPacket sp = {.key = spawned_mine[k].key, .kind = SPAWN_GONE};
-                coop_net_hit_send(&sp, sizeof sp);
+                sp_send(&sp);   // (kept until answered: sp_out)
                 rt_log("coop: spawn sync: %08x gone here: the others go too", sp.key);
             }
         }
@@ -500,6 +504,73 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
 // name there. A re-make (remake 1) adopts none: it is placed at the owner's live place, which in a camp of enemies of
 // one name can be within 3 m of an unrelated one of this game's, and that one would then carry the key (no copy made,
 // and a later SPAWN_GONE of the key would delete this game's own enemy).
+// ---- SPAWN and SPAWN_GONE acknowledged (PLAN.md "Every reliable message, audited") -----------------------------------
+// They go on the HIT channel, single datagrams nobody acknowledged, so over a lossy link one in a hundred was lost at
+// 1 %: a lost SPAWN left the other game without the enemy until the enemy sync's re-make, a lost SPAWN_GONE left its
+// copy standing. Each is now kept until every other player here has answered it with SPAWN_ACK, and sent again 0.25,
+// 0.5, 1 and 2 s after: a repeat is safe, as spawn_make makes nothing for a key it holds or is making (made[]), and a
+// GONE deletes only an actor still under its key. Past the last try it is let go, said in the log.
+#define SP_OUT_N 64
+static struct { SpawnPacket p; uint64_t sent_ns; uint32_t acked; uint8_t tries, used; } sp_out[SP_OUT_N];
+static _Atomic uint32_t sp_n_sent, sp_n_resent, sp_n_acked, sp_n_given_up;
+static void sp_send(const SpawnPacket *sp) {
+    {   // (test: TOTK_COOP_TEST_SPAWNDROP=<n>: every n-th packet's first send left out, as a lost one: the resend must carry it)
+        static int drop = -1;
+        static uint32_t k;
+        if (drop < 0) { const char *e = cfg_get("TOTK_COOP_TEST_SPAWNDROP"); drop = e ? atoi(e) : 0; }
+        if (!(drop >= 1 && ++k % (uint32_t)drop == 0)) coop_net_hit_send(sp, sizeof *sp);
+        else rt_log("coop: spawn sync: test: %08x's first send left out", sp->key);
+    }
+    atomic_fetch_add(&sp_n_sent, 1);
+    // (a SPAWN and a GONE of one key are never both kept: the newer replaces the older's resends. Kept side by side, a
+    // SPAWN resent after its enemy's GONE made a copy of an enemy already gone, and a GONE resent after the key was made
+    // again deleted the new copy, which is under that same key: a review of 3449c799)
+    for (int k = 0; k < SP_OUT_N; k++)
+        if (sp_out[k].used && sp_out[k].p.key == sp->key && sp_out[k].p.kind != sp->kind) sp_out[k].used = 0;
+    int f = -1;
+    for (int k = 0; k < SP_OUT_N; k++) {
+        if (sp_out[k].used && sp_out[k].p.key == sp->key && sp_out[k].p.kind == sp->kind) { f = k; break; }   // (the same again: sent anew)
+        if (!sp_out[k].used && f < 0) f = k;
+    }
+    if (f < 0) return;   // (full: sent once, as before)
+    sp_out[f].p = *sp, sp_out[f].sent_ns = plat_now_ns(), sp_out[f].acked = 0, sp_out[f].tries = 0, sp_out[f].used = 1;
+}
+static void sp_acked(const SpawnPacket *a, int from) {
+    for (int k = 0; k < SP_OUT_N; k++)
+        if (sp_out[k].used && sp_out[k].p.key == a->key && sp_out[k].p.kind == a->to && from > 0 && from < 32) {
+            if (!(sp_out[k].acked >> from & 1)) atomic_fetch_add(&sp_n_acked, 1);
+            sp_out[k].acked |= 1u << from;
+        }
+}
+static void sp_resend(void) {   // (from spawn_tick: each kept packet some other player here has not answered)
+    // (from the first send: sent again at 0.25, 0.5, 1 and 2 s, and let go at 4 s, so the last one's answer has 2 s to come)
+    static const uint64_t after[5] = {250000000ull, 500000000ull, 1000000000ull, 2000000000ull, 4000000000ull};
+    int ids[COOP_MAX_PLAYERS];
+    char names[COOP_MAX_PLAYERS][17];
+    int np = coop_net_players(ids, names, COOP_MAX_PLAYERS);
+    uint64_t now = plat_now_ns();
+    for (int k = 0; k < SP_OUT_N; k++) {
+        if (!sp_out[k].used) continue;
+        int all = 1;
+        for (int i = 0; i < np; i++) if (ids[i] > 0 && ids[i] < 32 && !(sp_out[k].acked >> ids[i] & 1)) all = 0;
+        if (all) { sp_out[k].used = 0; continue; }
+        if (now - sp_out[k].sent_ns < after[sp_out[k].tries < 4 ? sp_out[k].tries : 4]) continue;
+        if (sp_out[k].tries >= 4) {
+            sp_out[k].used = 0, atomic_fetch_add(&sp_n_given_up, 1);
+            rt_log("coop: spawn sync: %08x %s not answered after 5 sends: let go", sp_out[k].p.key, sp_out[k].p.kind == SPAWN_GONE ? "gone" : "made");
+            continue;
+        }
+        coop_net_hit_send(&sp_out[k].p, sizeof sp_out[k].p);
+        sp_out[k].tries++, atomic_fetch_add(&sp_n_resent, 1);
+    }
+    static uint64_t said_ns;
+    if (now - said_ns > 5000000000ull && (atomic_load(&sp_n_sent) || atomic_load(&sp_n_resent))) {
+        said_ns = now;
+        rt_log("coop: spawn sync: sent %u SPAWN and SPAWN_GONE, %u sent again, %u answers, %u let go unanswered (since the start)",
+               atomic_load(&sp_n_sent), atomic_load(&sp_n_resent), atomic_load(&sp_n_acked), atomic_load(&sp_n_given_up));
+    }
+}
+
 static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3], const float rot[9], int from, const char *why, int remake) {
     // (An actor of that key, or one made for it, counts until it is going away (state 7 on); one not ready yet counts: the session run's first re-make found
     // the actor just deleted still keyed, and the one made 10 s before still in made[] at state 2, and asked nothing
@@ -523,6 +594,14 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
             rt_log("coop: spawn sync: %s %08x %s: this game's own child of that relation takes its key", name, key, why);
             return;
         }
+    }
+    // A Gloom Hands' actor (MiasmaSwarm, MiasmaTentacle) is never made by name: a hand lives only beside its swarm, which
+    // links it at its first update by its own AI, and one made by name crashed the other game (main+0x4f2894: research
+    // enemy/gaps/R74). Each game's swarm holds its own hands, which take their keys above.
+    if (!strncmp(name, "Miasma", 6)) {
+        static int said;
+        if (said++ < 20) rt_log("coop: spawn sync: %s %08x %s: not made by name (a Gloom hand comes only from its own swarm)", name, key, why);
+        return;
     }
     // A Talus arm: this game's own arm of that Talus and name, wherever it stands and asleep or not (part_key, over every
     // actor: a slept arm runs no calc and is in no live list), takes the key; none is made by name while a Talus of this
@@ -625,6 +704,12 @@ static void remake_tick(Cpu *c) {
 }
 void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
     if (!spawn_on()) return;
+    if (sp->kind == SPAWN_ACK) { sp_acked(sp, from); return; }
+    {   // (each SPAWN and SPAWN_GONE taken is answered, a repeat too: its sender sends it again until every player has
+        // answered, sp_out)
+        SpawnPacket ack = {.key = sp->key, .to = sp->kind, .kind = SPAWN_ACK};
+        if (from > 0) coop_net_hit_send(&ack, sizeof ack);
+    }
     for (int i = 0; i < KEYED_N; i++)
         if (keyed[i].key == sp->key && atomic_load(&keyed[i].actor)) {
             uint64_t a = atomic_load(&keyed[i].actor);
