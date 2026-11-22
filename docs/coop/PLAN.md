@@ -5637,6 +5637,20 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     - **D. The copy's grab follows its owner's.** In the held player's game the copy hand's hold node runs by the act
       layer, its Eat armed by its streamed clip, its own Link seated by that Link's own AI; when the owner's hold ends,
       the copy's game ends its Link's ride by the eaten node's own call if it is still seated.
+    - **Gate A's first run, 2026-11-22: FATAL in both games** (build/gate-a, 0448d038, with the act layer on for the
+      hands): an access violation reading 0x20 in f_7002375b00, a hand action's enter (main+0x2375b00). It calls the
+      hands' action-base enter (main+0x2370c30), which returns at once when the hand has no TentacleInfo, then reads
+      [[node+0x50]+0x20] with node+0x50 never set [read]. A copy hand has no TentacleInfo (its brain's
+      OneShotMiasmaTentacleInitialize sets it, round 2), so the act layer may run no hand action until it is set; that
+      moves to gate D. Gate A runs again without the act layer for the hands (the survey place Gloom-hands), its
+      condition the same: the places and no FATAL.
+    - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
+      which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
+      by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
+      slot +0x30, the key as a string, the value a u32), and rewrites it every tick while its node's type is 6: for the
+      stand-in it is written to 0 every frame between the hand's update and its animation's. The Eat on the stand-in is
+      in the stand-in's SensorHit received-contact list ([[comps+0x428]+0x50], 0x1c0 entries, the attacker's link at
+      +0x78 or +0x60) [inferred: the puppet keeps SensorHitRef].
     - **Pass condition for B to D** (written now, before their build): the hands' places within 0.3 m p95; in the held
       player's game its Link's seat taken within 10 frames of the owner's claim on its stand-in, and let go within 10
       frames of the owner's hold's end; the gloom rising on the held Link only (the other Link's gloom flat in those
