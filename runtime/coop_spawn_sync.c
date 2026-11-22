@@ -522,6 +522,11 @@ static void sp_send(const SpawnPacket *sp) {
         else rt_log("coop: spawn sync: test: %08x's first send left out", sp->key);
     }
     atomic_fetch_add(&sp_n_sent, 1);
+    // (a SPAWN and a GONE of one key are never both kept: the newer replaces the older's resends. Kept side by side, a
+    // SPAWN resent after its enemy's GONE made a copy of an enemy already gone, and a GONE resent after the key was made
+    // again deleted the new copy, which is under that same key: a review of 3449c799)
+    for (int k = 0; k < SP_OUT_N; k++)
+        if (sp_out[k].used && sp_out[k].p.key == sp->key && sp_out[k].p.kind != sp->kind) sp_out[k].used = 0;
     int f = -1;
     for (int k = 0; k < SP_OUT_N; k++) {
         if (sp_out[k].used && sp_out[k].p.key == sp->key && sp_out[k].p.kind == sp->kind) { f = k; break; }   // (the same again: sent anew)
