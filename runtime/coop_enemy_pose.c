@@ -116,6 +116,58 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // which 1/4096 m, +-8 m, clamped: its streamed copy stood 0.2 m off at every bone)
 #define POSE_TSCALE 512.0f
 #define POSE_ROOT 30   // u16 bones, the actor's place (3 floats) and turn (a quaternion)
+#define POSE_SCALE_E 8   // a scaled bone after the bones: u16 bone, three int16 scales at 1/4096
+// ---- Test: one option on and off by turns in one run (TOTK_COOP_EN_TEST_FLIP=<prepush|scale>,<s>) -------------------
+// One run per setting could not decide a few percent: the Lynel's streamed frames over 0.15 m went from 33 % to 72 %
+// between two runs that changed nothing it used (build/survey-prepush, build/survey-scale, 2026-11-21). With this, the
+// option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
+// their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
+// check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
+enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE };
+static int flip_which(double *period) {
+    static int which = -1;
+    static double per = 10;
+    if (which < 0) {
+        const char *e = cfg_get("TOTK_COOP_EN_TEST_FLIP");
+        char nm[16] = "";
+        double p = 0;
+        which = FLIP_NONE;
+        if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
+            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : FLIP_NONE;
+            per = p;
+        }
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale>,<seconds>: off" : "on");
+    }
+    if (period) *period = per;
+    return which;
+}
+// (-1: no flip test; else whether its option is on now)
+int coop_enemy_flip_state(void) {
+    double per;
+    if (flip_which(&per) == FLIP_NONE) return -1;
+    return (int)((uint64_t)(coop_sess_frame_ns() / 1e9 / per) & 1);
+}
+static int scale_on(void) {   // TOTK_COOP_EN_POSE_SCALE=1: the bones' scale streamed too (coop_enemy_bones_pack, _put)
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_SCALE"); on = e && *e == '1'; }
+    return flip_which(NULL) == FLIP_SCALE ? coop_enemy_flip_state() : on;
+}
+// (a pose's scaled bones, read: each bone's scale, 1 where it is not listed; 0 when the list does not fit the pose)
+static int scale_read(const uint8_t *p, int n, float (*sc)[3]) {
+    for (int b = 0; b < n; b++) sc[b][0] = sc[b][1] = sc[b][2] = 1;
+    int at = POSE_ROOT + n * POSE_BONE;
+    uint16_t cnt = 0;
+    if (at + 2 > POSE_MAX) return 0;
+    memcpy(&cnt, p + at, 2);
+    if (at + 2 + cnt * POSE_SCALE_E > POSE_MAX) return 0;
+    for (int k = 0; k < cnt; k++) {
+        uint16_t bi;
+        int16_t v[3];
+        memcpy(&bi, p + at + 2 + k * POSE_SCALE_E, 2), memcpy(v, p + at + 2 + k * POSE_SCALE_E + 2, 6);
+        if (bi < n) for (int j = 0; j < 3; j++) sc[bi][j] = v[j] / 4096.0f;
+    }
+    return 1;
+}
 static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0;
     uint16_t n = 0;
@@ -144,7 +196,23 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
         v[3] = q16(f[20], POSE_TSCALE), v[4] = q16(f[21], POSE_TSCALE), v[5] = q16(f[22], POSE_TSCALE);
         memcpy(out + POSE_ROOT + b * POSE_BONE, v, POSE_BONE);
     }
-    return POSE_ROOT + n * POSE_BONE;
+    // (then the bones whose scale is not 1, TOTK_COOP_EN_POSE_SCALE=1: u16 count, then u16 bone and the three scale floats
+    // 4..6 of its record at 1/4096 in int16; a count of 0 with it off. The Bokoblin and Moblin skeletons animate scale up
+    // to 0.30 off 1 in both games' records, which the copy's own clips gave it [seen: the skeleton lines,
+    // build/survey-prepush, 2026-11-21]; most bones stay at 1, so only those are sent)
+    int at = POSE_ROOT + n * POSE_BONE, cnt = 0, cap = (max - at - 2) / POSE_SCALE_E;
+    if (at + 2 > max) return 0;   // (no room for the count: integer division would not show it)
+    for (int b = 0; b < n && scale_on() && cnt < cap; b++) {
+        const float *f = rec[b];
+        if (fabsf(f[4] - 1) <= 0.002f && fabsf(f[5] - 1) <= 0.002f && fabsf(f[6] - 1) <= 0.002f) continue;
+        uint16_t bi = (uint16_t)b;
+        int16_t v[3] = {q16(f[4], 4096.0f), q16(f[5], 4096.0f), q16(f[6], 4096.0f)};
+        memcpy(out + at + 2 + cnt * POSE_SCALE_E, &bi, 2), memcpy(out + at + 2 + cnt * POSE_SCALE_E + 2, v, 6);
+        cnt++;
+    }
+    uint16_t c16 = (uint16_t)cnt;
+    memcpy(out + at, &c16, 2);
+    return at + 2 + cnt * POSE_SCALE_E;
 }
 static void bone_unpack(const uint8_t *in, float q[4], float t[3]) {
     int16_t v[6];
@@ -168,6 +236,8 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
     memcpy(&na, pa, 2), memcpy(&nb, pb, 2);
     // (a pose holds at most (POSE_MAX - 30) / 12 bones: a count above it, from another game, read past the buffers)
     if (!recs || !coop_rd(sk + 0x48, &have, 2) || have != na || na != nb || na > (POSE_MAX - POSE_ROOT) / POSE_BONE) return 0;
+    static __thread float sca[PUP_BONES][3], scb[PUP_BONES][3];
+    int scl = scale_on() && na <= PUP_BONES && scale_read(pa, na, sca) && scale_read(pb, na, scb);
     for (int b = 0; b < na; b++) {
         float qa[4], qb[4], q[4], ta[3], tb[3], R[9];
         bone_unpack(pa + POSE_ROOT + b * POSE_BONE, qa, ta), bone_unpack(pb + POSE_ROOT + b * POSE_BONE, qb, tb);
@@ -175,6 +245,7 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
         float *rec = (float *)(uintptr_t)(recs + (uint64_t)b * 0x60);
         for (int k = 0; k < 3; k++) rec[20 + k] = ta[k] + (tb[k] - ta[k]) * f;
         for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) rec[8 + cl * 4 + k] = R[k * 3 + cl];
+        if (scl) for (int k = 0; k < 3; k++) rec[4 + k] = sca[b][k] + (scb[b][k] - sca[b][k]) * f;   // (the owner's scale; 1 where it sent none)
     }
     {   // the actor and its model stand where the owner's stood at the pose's instant
         float pA[3], pB[3], qA[4], qB[4], pos[3], q[4], rot[9];
@@ -305,6 +376,29 @@ static int coop_enemy_bone_world(uint64_t a, int bone, float out[3]) {
     return 1;
 }
 
+// (test, coop_enemy_act.c's eat probe) the bone of actor a whose world place is nearest p, and how near; b0w bone 0's
+// world place. The finals are from the root unit's grid origin when its +0x2fc bit 8 is set (unit+0x2e0), else taken
+// as world places [guess: the grid read of coop_enemy_pose_probe; bone 0 against the actor's place shows it]. -1: none.
+int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w[3]) {
+    uint64_t sk = enemy_skeleton(a), fins = sk ? coop_rd_ptr(sk + 0x20) : 0, model = enemy_model(a);
+    uint64_t tab = model ? coop_rd_ptr(model + 0x28) : 0, up = tab ? coop_rd_ptr(tab) : 0, unit = up ? coop_rd_ptr(up) : 0;
+    uint16_t n = 0;
+    uint32_t uf = 0;
+    float g[3] = {0, 0, 0}, m[16];
+    if (!fins || !coop_rd(sk + 0x48, &n, 2) || n == 0 || n > 1024) return -1;
+    if (unit && coop_rd(unit + 0x2fc, &uf, 4) && (uf & 0x100)) coop_rd(unit + 0x2e0, g, 12);
+    int best = -1;
+    float bd = 1e30f;
+    for (int b = 0; b < n; b++) {
+        if (!coop_rd(fins + (uint64_t)b * 0x40, m, sizeof m)) break;
+        float w[3] = {m[12] + g[0], m[13] + g[1], m[14] + g[2]};
+        if (b == 0) memcpy(b0w, w, 12);
+        float d = sqrtf((w[0] - p[0]) * (w[0] - p[0]) + (w[1] - p[1]) * (w[1] - p[1]) + (w[2] - p[2]) * (w[2] - p[2]));
+        if (d < bd) bd = d, best = b;
+    }
+    *dist = best >= 0 ? bd : -1;
+    return best;
+}
 // (the mismatch checker's record, coop_check.c: what is drawn, PLAN.md "The hand play's shared causes", cause E) bones 5,
 // 20 and 40 from bone 0 (as pose_say: each game's finals have an origin of its own, so only differences compare), and
 // bone 0's final place, in its model's space: the body's offset from its model, which a Molduga's sand offset moves
@@ -320,7 +414,7 @@ int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]) {
     if (wmx && coop_rd(wmx, m0, sizeof m0)) b0off[0] = m0[12], b0off[1] = m0[13], b0off[2] = m0[14];
     return n;
 }
-_Static_assert(POSE_ROOT + PUP_BONES * POSE_BONE <= POSE_MAX, "a pose of PUP_BONES bones fits its parts");
+_Static_assert(POSE_ROOT + PUP_BONES * POSE_BONE + 2 <= POSE_MAX, "a pose of PUP_BONES bones and its scale count fit its parts");
 #define POSE_SLOTS 8
 #define POSE_KEY 0x706f7365ull
 // One part: the pose's whole length (len), this part's place in it (off) and length (plen); the latest-only key of
@@ -479,6 +573,12 @@ void en_pose_phase0(void) {
     uint64_t me = coop_ctr_me(), now = plat_now_ns();
     if (pose_off()) return;
     if (pose_all_on() && coop_sess_frame_no() % 30 == 0) pose_all_pick();
+    {   // (the flip test's windows, as they turn)
+        static int was = -2;
+        int st = coop_enemy_flip_state();
+        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", flip_which(NULL) == FLIP_PREPUSH ? "prepush" : "scale", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
+        was = st;
+    }
     plat_mutex_lock(&pose_lk);
     for (int i = 0; pose_init && i < POSE_SLOTS; i++)
         if (slots[i].cell >= 0 && slots[i].out_new) {
@@ -872,7 +972,7 @@ int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3
 static int prepush_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_PREPUSH"); on = e && *e == '1'; }
-    return on;
+    return flip_which(NULL) == FLIP_PREPUSH ? coop_enemy_flip_state() : on;
 }
 // (the thread running a streamed copy's phase: the pose its push takes; the targets its trackers read after that push)
 static __thread struct { uint64_t actor, model; const uint8_t *pa, *pb; float f; EnCell *m; int done; } pre;
@@ -889,19 +989,30 @@ int en_pose_push(Cpu *c) {
     {
         static _Atomic uint8_t said[4096];
         int cell = (int)(pre.m - en_map) & 4095;
-        if (atomic_load(&said[cell]) < 2 && atomic_fetch_add(&said[cell], 1) < 2) skel_traits_say("copy", pre.actor, enemy_skeleton(pre.actor));
+        if (atomic_load(&said[cell]) < 2 && atomic_fetch_add(&said[cell], 1) < 2) {
+            skel_traits_say("copy", pre.actor, enemy_skeleton(pre.actor));
+            // (R70's open guess: whether the put bits 0 and 1 of Ctl+0x188 are clear by the phase, the calc's warp having
+            // run; Ctl = [[actor+0x228]+0x50]+0x20)
+            uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(pre.actor + 0x228) + 0x50) + 0x20);
+            uint32_t f188 = 0;
+            if (ctl) coop_rd(ctl + 0x188, &f188, 4);
+            rt_log("coop: en: pose: the copy %llx's controller set %llx holds +0x188 & 0x403 = %#x at its push", (unsigned long long)pre.actor, (unsigned long long)ctl, f188 & 0x403);
+        }
     }
     return 0;   // (the push runs as the game's, from the stream's records)
 }
-// (a shape's bone target: x1 its unit record, s16 +4 the model's unit and +6 the bone, x3 the model, as main+0x469ba0 takes
-// them [read: Ghidra FUN_7100469ba0; R69 1]) inside a streamed copy's phase, after the push: where its bone stood. NOT
-// hooked: on main+0x469ba0 it read no target on any streamed copy (build/survey-prepush, 2026-11-21), so the trackers
-// reach the finals another way, and that getter is hot in every game; it waits for the place they do read.
+// (the entry of main+0x24fee0, a sensor set's entry aimed at its bone, from the model phase's sensor loop: x30
+// main+0x247040 or main+0x2470b0, x0 the sensor's body, x2 its unit record, s16 +4 the model's unit and +6 the bone, u16
+// +0 bit 3 no bone, x4 the model, x5 the controller set; it reads the bone's final itself [read: research enemy/gaps R70
+// 2, 3]) inside a streamed copy's phase, after the push: where its bone stood. On a copy the calc's own warp
+// (main+0x267504 at 0x4273a4) has cleared the put bit before the phase, so the sensors come here, not through the phase's
+// warp; a hook on main+0x469ba0 read none (build/survey-prepush, 2026-11-21) [read: R70 1].
 int en_pose_target(Cpu *c) {
-    if (!trk.model || c->x[3] != trk.model || trk.n >= TRK_N || !c->x[1]) return 0;
+    uint64_t ra = c->x[30] - MOD_MAIN_BASE;
+    if (!trk.model || (ra != 0x247040 && ra != 0x2470b0) || c->x[4] != trk.model || trk.n >= TRK_N || !c->x[2]) return 0;
     int16_t ui = -1;
     uint16_t bi = 0xffff, fl = 0;
-    if (!coop_rd(c->x[1], &fl, 2) || (fl & 8) || !coop_rd(c->x[1] + 4, &ui, 2) || !coop_rd(c->x[1] + 6, &bi, 2) || ui < 0 || bi == 0xffff) return 0;
+    if (!coop_rd(c->x[2], &fl, 2) || (fl & 8) || !coop_rd(c->x[2] + 4, &ui, 2) || !coop_rd(c->x[2] + 6, &bi, 2) || ui < 0 || bi == 0xffff) return 0;
     uint64_t tab = coop_rd_ptr(trk.model + 0x28), up = tab ? coop_rd_ptr(tab + (uint64_t)ui * 8) : 0, unit = up ? coop_rd_ptr(up) : 0;
     uint64_t sk = unit ? coop_rd_ptr(unit + 0x110) : 0, fins = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t nb = 0;
@@ -946,6 +1057,22 @@ static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk) {
     char nm[48];
     rt_log("coop: en: pose: skeleton (%s) %s %llx: %u bones, %d built as their parent's final (record bits 0x0c000000:%s), build kind %u, callback bone %d object %llx, scale off 1 by up to %.3f",
            who, coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, n, nf, nf ? first : " none", kind & 3, cbb, (unsigned long long)cb, sc);
+    {   // (the model's units: the table at model+0x28 the bone getter takes a unit from, and the count at model+0x30 the push
+        // walks [read: R69 1, 5]; each unit's skeleton [unit+0x110] and its bones, and which is the one the stream writes:
+        // a second unit with bones of its own would be drawn from its own clips)
+        uint64_t model = enemy_model(actor), tab = model ? coop_rd_ptr(model + 0x28) : 0;
+        int32_t nu = 0;
+        if (model) coop_rd(model + 0x30, &nu, 4);
+        char ul[256] = "";
+        int ulen = 0;
+        for (int i = 0; i < nu && i < 8 && tab && ulen < (int)sizeof ul - 48; i++) {
+            uint64_t up = coop_rd_ptr(tab + (uint64_t)i * 8), unit = up ? coop_rd_ptr(up) : 0, usk = unit ? coop_rd_ptr(unit + 0x110) : 0;
+            uint16_t ub = 0;
+            if (usk) coop_rd(usk + 0x48, &ub, 2);
+            ulen += snprintf(ul + ulen, sizeof ul - (size_t)ulen, " %d: %u bones%s;", i, ub, usk == sk ? " (the stream's)" : "");
+        }
+        rt_log("coop: en: pose: skeleton (%s) %llx: its model has %d units:%s", who, (unsigned long long)actor, nu, nu ? ul : " none read");
+    }
 }
 
 // The actor's model phase (main+0x245030, x0 the actor): for a copy with a fresh pose the phase runs, then the pose

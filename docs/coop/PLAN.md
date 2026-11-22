@@ -4304,6 +4304,43 @@ weapon followed its own clips.
     - Lynel: other=4, against other=2 and error=1. Its new lines are 1 s with no animation update, and the copy's
       RequestGear or StickX off its owner's for 2 s. Its root error over 0.3 m is gone.
     - No effect or blow finding in either run.
+- **Second run (2026-11-21, build/survey-scale, with `TOTK_COOP_EN_POSE_SCALE=1` as well; 59.7 to 59.9 fps).**
+  - **Where the Lynel's gap is.** Bone 0 against its own model, now in the per-frame record and judged at the copy's
+    lag, is p50 and p95 0.000 m in both games, and the model's place (the root's error) is p95 0.17 to 0.20 m. Its
+    streamed drawn pose is p95 0.56 and 0.59 m. So the gap is in the bones' shape from bone 0, not where the model is
+    put.
+    - The once-a-second line's "bone 0 from its model 1.1 to 1.4 m" is the raw bone-0 final of both games at one
+      instant, with no lag. At a gallop, the lag of a fast mover [inference]; the Bokoblins, standing, read 0.00 there.
+    - The Horriblin's hang (bone 0 8.1 m off its model in one game, x and z equal) is another case.
+  - **Scale streamed: worse, so it stays off** (`TOTK_COOP_EN_POSE_SCALE`, off by default). Only bones whose scale is
+    more than 0.002 off 1 are sent, 8 bytes each, and the copy sets every bone's scale (1 where none is sent).
+    - The Bokoblin camp's streamed frames over 0.15 m: 599 of 11,494 (5.2 %), against 2.3 % without it.
+    - Per copy, the streamed p95's median went from 0.071 to 0.104 m, and the quartiles from 0.043 to 0.107 m to
+      0.077 to 0.141 m.
+    - The Lynel's scale is 1, so the stream sent it nothing new. Yet its streamed frames over 0.15 m went from 33 % to
+      72 % between the two runs: one run per side does not separate a small change from the spread between runs.
+    - Not read: whether record floats 4 to 6 are the scale the build applies (R69 5 names them so).
+- **Within one run (2026-11-21, build/survey-flip-prepush, `TOTK_COOP_EN_TEST_FLIP=prepush,10`: on and off by turns
+  every 10 s in both games, judged apart by check.py; 59.6 to 59.9 fps).**
+  - **Drawing: no change, as designed.** The pre-push moves only when the records are written, not what they hold.
+    - Bokoblin streamed frames over 0.15 m: 268 of 5,891 on (4.5 %), 123 of 3,370 off (3.6 %).
+    - Lynel: 1,129 of 1,826 on (61.8 %), 812 of 1,592 off (51.0 %).
+    - The 4.8 % to 2.3 % of the two single runs was the spread between runs.
+  - **Shapes: they follow the stream** [seen]. Research enemy/gaps R70: on a copy, the calc's own warp clears the put
+    bits before the phase. So after the push, the sensors are aimed by main+0x24fee0, which reads the bone's final
+    itself; the measure moved to its entry (x30 main+0x247040 or 0x2470b0, x2 the unit record, x4 the model).
+    - Bokoblins: 17 copies, 14,408 frames, the sensors' bone targets 0.0000 m from the drawn bones at p95 and max.
+      The pass condition's shapes check passes there.
+    - Lynel: no sensor target read on that path. Its shapes are aimed some other way, not read.
+    - R70's guess holds: at the push, the copy's Ctl+0x188 & 0x403 = 0x400, bits 0 and 1 already clear.
+  - **The Lynel's model has two units** (model+0x28's table): unit 0, its 116-bone body, which the stream writes and
+    the probe reads; and unit 1, 3 bones, not streamed. The probe's three bones (29, 58, 87) all fail on unit 0, the
+    streamed one, so the gap is not a second unit. The next place to look is where unit 0's finals are built from the
+    streamed records.
+  - The Bokoblin run had two Juniors' roots 2.3 and 2.9 m and 105 to 114 degrees off for 3 to 5 s from 28148. That is
+    neither at a flip (28150) nor at a change of owner (28122, 28158). The pre-push writes no actor place, so it is not
+    the cause [inference]; not read further.
+
 
 Not yet read, so not placed: whether the Ice Lizalfos's balls are drawn in both games (no pictures).
 

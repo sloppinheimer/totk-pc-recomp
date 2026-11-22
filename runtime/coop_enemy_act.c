@@ -1058,9 +1058,51 @@ static int test_eat_on(void) {
 }
 static _Atomic uint32_t eat_upd, eat_cand, eat_acc, eat_bits;
 static __thread int eat_deep;
+// (the test spawns' places, coop_spawn.c spawn: a NoGravity cannonball stays where it is made)
+float coop_test_spawn_pt[8][3];
+_Atomic int coop_test_spawn_n;
+int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w[3]);   // coop_enemy_pose.c
+// (each update, before it runs: the EatCheck entry the node reads and how near the Molduga's bones come to each test
+// spawn) node+0x2c is the index of "EatCheck" in the Molduga's physics list, -1 not found, and then the update does
+// nothing; the list is main+0xc3c734 of main+0x6bc918 of the node, entries at +0x80 (count +0x78), the entry's contact
+// collection at [entry]+8, its mode at +0x98 and its ends at +8 and +0xc [read: Ghidra FUN_710243e81c; which end is the
+// count in each mode is a guess]. The sensor is a 6 m sphere 2 m forward of the Head bone, so a ball is a contact only
+// within 8.375 m of that bone [read: Molduga.md]; the runtime has no bone names, so the nearest of all bones is given.
+static void eat_probe(Cpu *c, uint64_t node) {
+    static _Atomic int said;
+    int32_t idx = -2;
+    coop_rd(node + 0x2c, &idx, 4);
+    uint64_t act = coop_guest_call(c, MOD_MAIN_BASE + 0x6bc918, node, 0, 0, 0);
+    uint64_t L = act ? coop_guest_call(c, MOD_MAIN_BASE + 0xc3c734, act, 0, 0, 0) : 0;
+    int32_t ln = 0, mode = -1, e8 = -1, ec = -1;
+    uint64_t S = 0;
+    if (L && coop_rd(L + 0x78, &ln, 4) && idx >= 0 && idx < ln) {
+        uint64_t ent = coop_rd_ptr(coop_rd_ptr(L + 0x80) + (uint64_t)idx * 8);
+        S = ent ? coop_rd_ptr(ent + 8) : 0;
+        if (S) coop_rd(S + 0x98, &mode, 4), coop_rd(S + 8, &e8, 4), coop_rd(S + 0xc, &ec, 4);
+    }
+    char nm[48] = "?";
+    if (act > 0x10000) coop_actor_name(act, nm, sizeof nm);
+    float ap[3] = {0}, b0[3] = {0};
+    if (act > 0x10000) coop_rd(act + COOP_ACTOR_POS, ap, 12);
+    char balls[200] = "";
+    int nb = atomic_load(&coop_test_spawn_n), bl = 0;
+    for (int i = 0; i < nb && i < 8; i++) {
+        float d = -1;
+        int b = act > 0x10000 ? coop_enemy_nearest_bone(act, coop_test_spawn_pt[i], &d, b0) : -1;
+        bl += snprintf(balls + bl, sizeof balls - (size_t)bl, "%s ball %d at %.1f %.1f %.1f: bone %d %.1f m", i ? ";" : "", i + 1,
+                       coop_test_spawn_pt[i][0], coop_test_spawn_pt[i][1], coop_test_spawn_pt[i][2], b, d);
+        if (bl >= (int)sizeof balls) break;
+    }
+    int has = (mode == 2 ? ec : e8) > 0;
+    if (has || atomic_fetch_add(&said, 1) < 240)
+        rt_log("coop: test: eat: update: EatCheck index %d (of %d), entry mode %d ends %d %d; %s at %.1f %.1f %.1f, bone 0 at %.1f %.1f %.1f;%s",
+               idx, ln, mode, e8, ec, nm, ap[0], ap[1], ap[2], b0[0], b0[1], b0[2], nb ? balls : " no test spawn yet");
+}
 int en_test_eat_hook(Cpu *c, uint64_t off) {
     if (eat_deep || !test_eat_on()) return 0;
     uint64_t node = c->x[0], link = c->x[1], addr = MOD_MAIN_BASE + off;
+    if (off == 0x243e81c) eat_probe(c, node);
     eat_deep = 1, c->pc = addr;
     rt_dispatch(c);
     eat_deep = 0;

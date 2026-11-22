@@ -166,6 +166,14 @@ static void spawn(Cpu *c, int k) {
             at[0] = sp[0] + 3 * sr[2], at[1] = sp[1] + 0.5f, at[2] = sp[2] + 3 * sr[8];
             back = 1;
             rt_log("coop: spawn %s 3 m in front of player %d's stand-in at %.1f %.1f %.1f", names[k], ids[0], sp[0], sp[1], sp[2]);
+        } else if (e && !strncmp(e, "side,", 5)) {
+            // =side,<d>: d m to this Link's left and right in turn, at its feet's height plus 0.4 m (the molduga-bomb
+            // special's cannonballs, NoGravity, so they stay where they are made; research enemy/moves Molduga.md, "The
+            // eat, second reading"); rot is row-major with the Link's local +X in column 0
+            static int side;
+            float d = (float)atof(e + 5), sg = (side++ & 1) ? -1.0f : 1.0f;
+            at[0] = pos[0] + sg * d * rot[0], at[1] = pos[1] + 0.4f, at[2] = pos[2] + sg * d * rot[6];
+            rt_log("coop: spawn %s %.1f m to this Link's %s at %.1f %.1f %.1f", names[k], d, sg > 0 ? "right" : "left", pos[0], pos[1], pos[2]);
         } else if (e && !strcmp(e, "self")) {
             at[0] = pos[0] + 3 * rot[2], at[1] = pos[1] + 0.5f, at[2] = pos[2] + 3 * rot[8];
             back = 1;
@@ -180,6 +188,7 @@ static void spawn(Cpu *c, int k) {
     if (rd_ptr((uint64_t)(uintptr_t)handles[k])) coop_handle_release(c, handles[k]);   // (an earlier request's: its record freed, coop_game.h)
     memset(handles[k], 0, sizeof handles[k]);
     uint64_t ok = coop_request_create(c, names[k], at, rot, handles[k]);
+    if (k == 1 && (ok & 1)) { extern float coop_test_spawn_pt[8][3]; extern _Atomic int coop_test_spawn_n; int i = atomic_load(&coop_test_spawn_n); if (i < 8) memcpy(coop_test_spawn_pt[i], at, 12), atomic_store(&coop_test_spawn_n, i + 1); }
     rt_log("coop: spawn %s at %.1f %.1f %.1f (Link %.1f %.1f %.1f, facing %.2f %.2f): request %s", names[k], at[0],
            at[1], at[2], pos[0], pos[1], pos[2], rot[2], rot[8], ok & 1 ? "queued" : "refused");
     last_status[k] = -1;

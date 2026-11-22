@@ -449,7 +449,11 @@ void coop_check_frame(void) {
     static char fl[64 * 1024];
     float lp[COOP_MAX_PLAYERS + 1][3];
     int nl = links_of(me, lp);
-    int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"fr\":%u,\"a\":[", coop_sess_frame_ns() / 1e9, coop_sess_frame_no()), fn = 0;
+    int coop_enemy_flip_state(void);   // coop_enemy_pose.c: the flip test's option this frame, -1 no test
+    int fs = coop_enemy_flip_state();
+    char fsx[16] = "";
+    if (fs >= 0) snprintf(fsx, sizeof fsx, ",\"fo\":%d", fs);
+    int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"fr\":%u%s,\"a\":[", coop_sess_frame_ns() / 1e9, coop_sess_frame_no(), fsx), fn = 0;
     for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 256; i++) {
         EnCell *m = &en_map[i];
         uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
