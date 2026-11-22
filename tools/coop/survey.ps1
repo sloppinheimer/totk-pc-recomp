@@ -304,6 +304,7 @@ foreach ($x in $todo) {
         $pfx6 = @($(if ($x.counted) { $x.counted } else { $line6 }) -split ',' | Where-Object { $_ }) -join '|'
         $reach = if ($x.reach) { $x.reach } else { '1.8' }
         $up = if ($x.up) { ",$($x.up)" } else { '' }   # (a special case's Link put on the enemy's back)
+        if ($x.radius) { $up = ",$(if ($x.up) { $x.up } else { 0 }),$($x.radius)" }   # (the strike's search that far, not 25 m: a thrown Link)
         # (a case with "nostrike" keeps its Links where -PutA and -PutB put them: the strike's put follows the line to the
         # enemy, which took both Links off the Lynel's plateau once it had walked to the edge, build\survey-force5)
         $strA = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6$up" }

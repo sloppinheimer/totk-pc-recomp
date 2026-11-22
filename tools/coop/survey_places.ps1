@@ -45,23 +45,54 @@ $families = @(
     @{f = 'Toby'; place = 'H-6 2738 224 1193: Toby_Junior (Aerocuda) pcd315cc9ade95df8, alone'; a = '2736.7,225.0,1197.9'; b = '2740.7,225.0,1201.9'; names = 'Enemy_Toby_*'; counted = 'Enemy_Toby_'; dies = 1; nofight = 'the Aerocuda flies: a blow lands only when it swoops to a Link'}
     @{f = 'Zonau_Robot'; place = 'G-7 1984 299 2502: two Zonau_Robot_Middle (constructs, p90760799d59e1297); both Links put 10 to 12 m +x of them, by the placed objects at 1994 to 2003 301 2494 to 2499 (on their -x side blows of the constructs pushed both Links off the -x edge near 1974 in the fifth run, 156 m down; B at 1986 2493 was struck off the -z edge in the third) [guess: the +x edge of the island is not read; the objects stop at 2003]; B 3 m +z of A, where its walk at its 60 s (4 m -x, 1.6 m -z) ended in the seventh run, at A''s spot (from 1996.5 2494 it walked into a hole at 1991 2492 and fell 17 m); since the eleventh run B walks no more and stays at its put until the strike puts'; a = '1993.5,301.6,2497.0'; b = '1995.0,301.8,2500.0'; names = 'Enemy_Zonau_Robot_*'; counted = 'Enemy_Zonau_Robot_'; env = 'TOTK_COOP_EN_HANDOVER=0'}
     @{f = 'Zonau_Golem'; place = 'Great Sky Island 816 1670 1456: two Zonau_Golem_Junior (captain constructs, p84e5b7e44c215358)'; a = '814.7,1671.0,1448.5'; b = '818.7,1671.0,1444.5'; names = 'Enemy_Zonau_Golem_*'; counted = 'Enemy_Zonau_Golem_'; reach = '2.5'}
+    # The Depths (MinusField; the coverage pass, 2026-11-22). A put reaches it as any put does: the game streams the
+    # surface's and the Depths' map cells in one index space (main+0xc9ea34 names a cell: ids under 0x140 are
+    # MainField's, 0x140 to 0x3ff MinusField's), and in the second survey's CaveMaster run A's Link, fallen to y -355,
+    # had the Depths-only Lizalfos_Dark made around it [read: build\overnight\CaveMaster-crash]. Each place: a placement
+    # with no Presence, no IsLevelSensorTarget and no BSA_ForbidCalcEventName, no gloom (Miasma_*, MiasmaSwarm) within
+    # 40 m; each put's height 1 m above the median of the objects within 8 m, or above the enemy's own placement where
+    # none are [guess: no ground height is read; a put that sinks or falls shows in the FELL line]. The Depths are dark:
+    # the pictures show what the game's light shows there.
+    @{f = 'Mogurudo'; place = 'Depths -2253 -478 1975: Mogurudo_Junior (Frox) p26b7746911947d00, alone, buried; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-2252.9,-476.8,1965.2'; b = '-2250.4,-476.8,1965.2'; names = 'Enemy_Mogurudo_Junior'; counted = 'Enemy_Mogurudo_Junior,Enemy_Mogurudo_Middle,Enemy_Mogurudo_Senior'; reach = '8.0'; radius = '60'; seen = 'the first run (build\survey-depths1): both games made it and ran it in turn, it came up under B at its 23 s and threw it 43 m, and A, put at its buried origin by a strike, fell 1892 m through the world at 83 s (the strike now keeps a Link''s height over an enemy 2.5 m below it, and searches 60 m here); the second (build\survey-depths2): both Links, put 4 m from it, fell through the floor at 71 to 73 s, A 4 m and B 9 m from where it had just dived [guess: 4 m from its origin a Link stands inside its body, and its dive takes the Link under the floor]; the third (build\survey-depths3), with the strike at 8 m: neither Link fell, and the fight was judged (FAIL, arm-extra and arm-missed)'}
+    @{f = 'Mogurudo_Baby'; place = 'Depths 4444 -347 -2279: two Mogurudo_Baby_Junior (baby Froxes, p25b10c3e375b41f2) 10 m apart'; a = '4443.5,-348.5,-2282.7'; b = '4446.0,-348.5,-2282.7'; names = 'Enemy_Mogurudo_Baby_Junior'; counted = 'Enemy_Mogurudo_Baby_Junior'; dies = 1}
+    @{f = 'Lizalfos_Dark'; place = 'Depths -3178 -677 -3503 (B-1): Lizalfos_Dark p9c66c85b52702571, a wall-mimic Lizalfos_Dark 12 m off and two Bokoblin_Dark'; a = '-3178.3,-675.1,-3507.1'; b = '-3175.8,-675.1,-3507.1'; names = 'Enemy_Lizalfos_Dark'; counted = 'Enemy_Lizalfos_Dark'}
+    @{f = 'Giant_Bone'; place = 'Depths -1093 -380 -47: Giant_Bone_AllDay (Stalnox) p50103a8a84649d4f, alone; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-1092.7,-379.1,-56.5'; b = '-1090.2,-379.1,-56.5'; names = 'Enemy_Giant_Bone_AllDay'; counted = 'Enemy_Giant_Bone_'; reach = '4.0'}
+    @{f = 'Assassin_Rider'; place = 'Depths -2419 -308 3514 (a Yiga base): Assassin_Junior_Rider p891bc8a30f631ce3 at the stick of a built vehicle (IsRideNoMoveRidable), a Rider_Bow 45 m off on a rail'; a = '-2419.3,-306.7,3508.1'; b = '-2416.8,-306.7,3508.1'; names = 'Enemy_Assassin_Junior_Rider*'; counted = 'Enemy_Assassin_Junior_Rider'}
+    @{f = 'Assassin_Depths'; place = 'Depths 1801 -524 1226 (a Yiga base): two Assassin_Shooter_Junior (p1a14958cf6dcc621, IsCutAppear) with an Npc_Assassin and a captured construct 6 to 8 m off'; a = '1800.5,-522.8,1221.8'; b = '1803.0,-522.8,1221.8'; names = 'Enemy_Assassin_Shooter_Junior'; counted = 'Enemy_Assassin_'}
+    # (the Gleeok: at D-6 its Fire form stood in Wait in all three runs and its flight never started. Its land battle
+    # passes to the air battles by SelectorDrakeLandBattleNextPhase, whose one input is a blackboard bool
+    # ExternalChangeRequest, and its game parameters hold LandPhaseTime 700 and AirPhaseTime 700 (Enemy_Drake's
+    # DrakeGameParam; the unit and who sets the bool are not read). The King Gleeok of the Depths is placed 50 m above
+    # the ground of its battle place [read: the map's Banc files], so it starts in the air [guess])
+    @{f = 'Drake_Mix'; place = 'Depths 334 -464 -3122 (F-1): Drake_Mix (King Gleeok) pf337052fe9b2958d, placed 50 m above its battle place''s ground; both Links put on the ground 15 m on its +x side'; a = '348.5,-514.4,-3122.1'; b = '348.5,-514.4,-3119.6'; names = 'Enemy_Drake_Mix'; counted = 'Enemy_Drake_Mix'; reach = '4.0'; nofight = 'the King Gleeok flies 50 m up: a blow lands only when it comes down'}
+    # (a temple boss's Depths rematch: each of the four bosses has three Underground placements on a Depths battle
+    # ground (MinusObj_BattleGround_A_01, a DarkRevealSphere), with no Presence and no forbidding event; each starts
+    # its fight with an event, StartEventNameOnConditionOne Boss_Zora_Underground_TransformBoss [read: the map's Banc
+    # files; what the event needs is not read, and a run shows whether it starts with two games])
+    @{f = 'DungeonBoss_Underground'; place = 'Depths -1244 -444 -2014 (D-3): DungeonBoss_Zora_Underground (the Mucktorok''s rematch) p382c9d3a1d195e40 on its battle ground; both Links put 12 m on its -x side, B 2.5 m beside A'; a = '-1255.8,-442.7,-2014.3'; b = '-1255.8,-442.7,-2011.8'; names = 'Enemy_DungeonBoss_Zora_Underground'; counted = 'Enemy_DungeonBoss_'; reach = '4.0'}
+    # (the night-only Stalnox, F60: its surface placements are night forms, and the camp save starts at 7:03; at its
+    # placement stands a FldObj_Giant_Bone, the skeleton lying there by day [read: the map's Banc files]. The host
+    # asks for 23:00 at its world second 8 (TOTK_COOP_TEST_TIME, coop_players.c time_test), before either Link is put,
+    # and the guest follows the host's clock [guess: the Stalnox rises at its placement at night])
+    @{f = 'Giant_Bone_Night'; place = 'D-5 -1177 140 115 at night: Giant_Bone (night-only Stalnox) p916c6930c476b79f, alone, where its skeleton lies by day; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-1177.0,140.6,104.6'; b = '-1174.5,140.6,104.6'; names = 'Enemy_Giant_Bone'; counted = 'Enemy_Giant_Bone'; reach = '4.0'; env = 'TOTK_COOP_TEST_TIME=8,82800'}
     @{f = 'Bokoblin_Archer'; place = '3908 219 -2953 (the tester''s Talus play): Bokoblin_Guard_Middle pcdd92863e86f0854 on a lookout, its arrows fused with an ElectricalFruit (its placement''s EquipmentUser_Attachment_Arrow, research enemy/gaps R46); both Links 12 m west of it, put 6 m above its height [guess: the ground under the put is not read; a Link falls to it, and a FELL line says so]'; a = '3896.0,225.4,-2953.3'; b = '3896.0,225.4,-2950.8'; names = 'Enemy_Bokoblin_Guard_Middle'; counted = 'Enemy_Bokoblin_Guard'; nofight = 'an archer on a lookout: its blows on a Link are arrows, and the Links swing at it only if the strike put reaches its lookout'}
 )
 # Left out of this pass, and why (PLAN.md "Survey" has the same list).
 $leftOut = @(
-    'Lizalfos_Bone: no placement on the surface or the sky islands'
-    'Giant_Bone: its six surface placements are not AllDay forms, so likely night-only [inferred from the names]; the AllDay ones are in caves and the Depths'
-    'Mogurudo (Frox): placed in the Depths only (MinusField); the Molduga is Sandworm, above'
-    'Keese_Swarm: all 37 surface placements fly a rail (Rails in each); where the swarm goes along it is not read'
-    'Kohga, Assassin_Senior: bosses, placed in the Depths only'
-    "Assassin (Yiga): no placement on the surface, the sky islands or in the caves stood as an enemy in the runs. 130 on the surface and 6 in a cave wait on a DisguiseAssassin flag; the nine at E-6 are the Tribune disguise event's and never appeared (first run); the gatekeepers outside the B-6 hideout never appeared either (second run); the others stand with an Npc_Assassin and the cave's or hideout's event"
-    'Bee (Enemy_Bee_Swarm): no placement on the surface or the sky islands'
-    "CaveMaster (Bubbulfrog): at Cave_GerudoDesert_0044 the CaveMaster_Senior p6d4f284dfe6f6350 was made in neither game in the fifth run, its Links put 4 m from it, nor in that run's Zombie_Boss fight 17 m from it on the cave floor (no record line, no owner line); on the surface place I-4 A fell 582 m into the Depths (second run) [guess: the camp save has it defeated, as a Bubbulfrog does not come back; its flag not read]"
+    # (the coverage pass, 2026-11-22: the Depths' types, the night Stalnox and the types with no reachable placement have
+    # places or spawn cases above; PLAN.md "Survey", the census, lists every type with its status)
+    'Lizalfos_Bone (Stalizalfos): no placement anywhere (a night or Depths spawner makes it): the stalizalfos-night case makes one'
+    'Keese_Swarm: the 43 placed swarms are Keese_Swarm_Cave (judged at the Chuchu place); the plain Keese_Swarm has no placement: the keese-swarm-spawn case makes one'
+    "Kohga, Assassin_Senior (Master Kohga): his four Depths fights and the two boss vehicles are an event's: each placement has a BSA_ForbidCalcEventName or a StartEvent, and at B-3 an Npc_Assassin_Senior_01 stands on his spot; not reached by a put, and a test spawn of a boss whose fight an event starts is not tried"
+    "Assassin (Yiga) on the surface and in the caves: 136 wait on a DisguiseAssassinLv* flag (Presence), the rest stand with an Npc_Assassin and its event; none stood as an enemy in the runs. The yiga-spawn case makes a footsoldier and a blademaster; the Depths places Assassin_Depths and Assassin_Rider"
+    'Bee (Enemy_Bee_Swarm): no placement (a BeeHome makes it): the bee-spawn case makes one'
+    "CaveMaster (Bubbulfrog): the camp save's cave one at Cave_GerudoDesert_0044 was made in neither game [guess: defeated, as a Bubbulfrog does not come back]: the bubbulfrog-spawn case makes one on that cave's floor"
+    "MiasmaSwarm (Gloom Hands): not an Enemy_* name, so coop_enemy.c kind_of leaves it to each game, and the Phantom Ganons it becomes with it: a fix for the sync, not a place"
     "Drake (Gleeok): at D-6 the Gleeok stood in Wait on its spot in all three runs and shot from there; its flight never started, and what starts it is not read, so the copy was never judged beyond Wait"
     "Zonau_BlockMaster (Flux Construct): it flew, shot its blocks and was judged moving (lag 70 ms in the third run), but no run judged its fight: the checker records an attack armed only at the SensorHit arm call (main+0x1bf20cc), while its attacks are its blocks, swept as rigid bodies (research enemy R19, F18) [guess: they never make that call; only its flying form's shots were seen], and no block struck a Link in three runs. A follow-up for the record, not the place"
     "Octarock (Octorok): the two Forest Octoroks at H-5 stayed hidden (HideWait) for the whole run in four runs with the Links 5 to 9 m and 12 to 18 m off, in front of them (in the sixth run 18 and 28 degrees off their facing, read from their placement); an Octorok that noticed a Link 38 to 53 m off went back into hiding without a shot (sixth run, the Zonau_Robot place). Its waking is a perception search and a territory check made by native code that the graph files do not hold, and its arming is among the 22 not found, so no place could be made certain"
     'Dragon_*: the four dragons, placed in DeepHole, not fought'
-    'Bosses (DungeonBoss*, MiddleBoss*, Ganondorf, PhantomGanon) and enemy parts (arms, heads, weak points, bullets): out of the first pass'
+    "Bosses: the temple bosses' own fights, Moragia, Ganondorf and Phantom Ganon are placed only with a Presence on a quest flag and a forbidding event (temples, the castle, the Depths' last battle); the DungeonBoss_Underground place takes one of the twelve Depths rematches, which have neither. Enemy parts (arms, heads, weak points, bullets) are not whole enemies"
 )
 
 # The special moves forced for certain (tools\coop\survey.ps1 -Cases <names|all>; the tester's list, 2026-11-20). Each
@@ -99,6 +130,52 @@ $specials = @(
     @{s = 'molduga-bomb'; of = 'Sandworm'; extra = 'TOTK_COOP_TEST_SPAWN=Obj_CannonBall_A_01+Obj_CannonBall_A_01+Obj_CannonBall_A_01@62;TOTK_COOP_TEST_SPAWN_AT=enemyat,Enemy_Sandworm,3,eatnode;TOTK_COOP_TEST_SPAWN_GAP=0.2;TOTK_COOP_EN_TEST_EAT=1'; reach = '10';
       env = 'TOTK_COOP_EN_HANDOVER=0'; proof = 'GroggyStart|GroggyLoop|GroggyEnd'; logproof = 'BombEat';
       note = 'three cannonballs at the first eat update from 62 s, in the game that runs the Molduga: at its actor''s x and z and y + 0.4, and 3 m to each side, 0.2 s apart (TOTK_COOP_TEST_SPAWN_AT=enemyat,...; the eat the runs saw is its jump''s, whose rising head passes the actor''s place: research enemy/moves Molduga.md, the fourth reading; 5 m ahead of its front bone, the ball hung 8 m under the sand, build\survey-force11), while its eat node runs, the only frames its mouth can eat (TOTK_COOP_TEST_SPAWN_AT=enemy,...,eatnode; keyed to Tackle, no ball was made: it played SwimNormal, SwimFast, JumpAttack, JumpAttackDive and Turn, build\survey-force8; they have no gravity and stay where made; set 3 m beside the Link, no Molduga bone came within 8.8 m of one, build\survey-force7; the mouth''s EatCheck sensor is a 6 m sphere 2 m before the Head bone, research enemy/moves Molduga.md "The eat, second reading"), the eat probe logging each update''s EatCheck index, contacts and how near the Molduga''s bones come to each ball; each Link put 10 m from the Molduga before each swing, the distance hand-over off so the game that runs the Molduga keeps it with its own cannonballs: it charges (Tackle) by itself, and only its charge eats, only what its mouth''s attack sensor touches that frame, free and accepted (research enemy/gaps R67 4; enemy/moves Molduga.md "The eat"); TOTK_COOP_EN_TEST_EAT logs each touched actor the eat node tests and its answer, so a run that does not eat names the refusing step. The eat shows as its bomb''s stun, GroggyStart, Loop and End (InterruptDown), and the BombEat effect by key: the first run that ate (build\survey-force13) played them in both games, owner and copy, which the old proof Eat|InsideBomb|Confus|Down did not match. The cannonball is the one thing tagged MogurudoEatAsBomb (R67 4, the tags); with Zonai time bombs (tagged MogurudoStunActor only) beside both Links, both games'' Molduga reached its choice ten times and played BombNotEat each time (build\survey-force2, 2026-11-21); in the survey gate the bombs were made in A only and lay 17 m or more off, and the verb RushAttack 0x85 it was asked never took'}
+)
+# Types with no placement a run can reach (the coverage pass, 2026-11-22; PLAN.md "Survey", the census): each made by
+# game A beside both Links (TOTK_COOP_TEST_SPAWN, as likelike-swallow makes its Like Like) at a place both Links stood
+# on, and judged as a family is, on its own names. No proof: the case asks the family's judged copy, blows and fight.
+# The Yiga (F19, F33): every surface and cave placement waits on a DisguiseAssassinLv* flag (Presence) or stands with an
+# Npc_Assassin and its event, and none stood as an enemy in the survey's runs. The Bubbulfrog: the camp save's cave one
+# was made in neither game (it does not come back once defeated [guess: its flag not read]). The bee swarm: no
+# placement; a BeeHome makes it (59 on the surface). Plain Keese_Swarm: no placement (the 43 placed swarms are
+# Keese_Swarm_Cave, judged at the Chuchu place). Lizalfos_Bone: no placement at all (a night or Depths spawner's).
+$specials += @(
+    @{s = 'yiga-spawn'; of = 'Toby'; names = 'Enemy_Assassin_Junior,Enemy_Assassin_Middle'; counted = 'Enemy_Assassin_';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Assassin_Junior+Enemy_Assassin_Middle@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
+      note = 'a Yiga footsoldier and a blademaster made at 30 and 34 s between the two Links'' spots at the Aerocuda place, where likelike-swallow made its Like Like [guess: a Yiga made so stands as an enemy, not disguised]'}
+    @{s = 'yiga-archer-spawn'; of = 'Toby'; names = 'Enemy_Assassin_Shooter_Junior'; counted = 'Enemy_Assassin_';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Assassin_Shooter_Junior@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
+      note = 'a Yiga archer (F34) made at 30 s between the Links at the Aerocuda place: the two placed in the Depths with no Presence (Assassin_Depths, IsCutAppear) appeared in neither game in its second run, as an Npc_Assassin''s event brings them [guess]'}
+    @{s = 'bubbulfrog-spawn'; of = 'Zombie_Boss'; names = 'Enemy_CaveMaster_Senior'; counted = 'Enemy_CaveMaster_';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_CaveMaster_Senior@30;TOTK_COOP_TEST_SPAWN_AT=-2494.1,65.3,3717.5';
+      note = 'a Bubbulfrog made at 30 s on the cave floor between the Links, 19 m below and 19 m from the placed one (p6d4f284dfe6f6350 at -2513 89 3724, made in neither game in the fifth run)'}
+    @{s = 'bee-spawn'; of = 'Toby'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
+      nofight = 'a bee swarm flies about a Link: a sword''s blow on it is not certain';
+      note = 'a bee swarm made at 30 s between the Links at the Aerocuda place (none is placed; a BeeHome makes one)'}
+    @{s = 'keese-swarm-spawn'; of = 'Toby'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
+      nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
+      note = 'a Keese swarm (F41, no placement) made at 30 s, 2 m above the ground between the Links at the Aerocuda place'}
+    # (the bosses whose every placement waits on a quest flag or an event, made by a test spawn instead (the brief: "bosses
+    # by spawn if no placement can be reached"). A spawned actor has no placement, so none of its placements' Dynamic
+    # (BSA_ForbidCalcEventName, StartEvent...) [read: coop_spawn.c spawn asks the actor manager for the name at a place]; whether each starts its fight
+    # without its event is what the run shows [guess])
+    @{s = 'phantomganon-spawn'; of = 'Toby'; names = 'Enemy_PhantomGanon'; counted = 'Enemy_PhantomGanon';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_PhantomGanon@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
+      note = 'a Phantom Ganon (what Gloom Hands become) made at 30 s between the Links at the Aerocuda place'}
+    @{s = 'kohga-spawn'; of = 'Toby'; names = 'Enemy_Assassin_Senior'; counted = 'Enemy_Assassin_Senior'; reach = '2.5';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Assassin_Senior@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
+      note = 'Master Kohga made at 30 s between the Links at the Aerocuda place, with no vehicle'}
+    @{s = 'zonaiboss-spawn'; of = 'Toby'; names = 'Enemy_DungeonBoss_Zonau'; counted = 'Enemy_DungeonBoss_Zonau'; reach = '4.0';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_DungeonBoss_Zonau@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1205.9';
+      note = 'the Spirit Temple''s Seized Construct made at 30 s 6 m from the Links at the Aerocuda place'}
+    @{s = 'ganondorf-spawn'; of = 'Toby'; names = 'Enemy_Ganondorf'; counted = 'Enemy_Ganondorf'; reach = '2.5';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Ganondorf@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
+      note = 'Ganondorf made at 30 s between the Links at the Aerocuda place'}
+    @{s = 'stalizalfos-night'; of = 'Giant_Bone_Night'; names = 'Enemy_Lizalfos_Bone_Junior'; counted = 'Enemy_Lizalfos_Bone_'; reach = '1.8'; dies = 1;
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Lizalfos_Bone_Junior@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,108.6';
+      note = 'a Stalizalfos (F72, no placement at all) made at 30 s, 4 m before the Links at the night Stalnox place, at 23:00'}
 )
 # Not forced: the Hinox's eye. No setting chooses a blow's kind (a made-up hit is points only, TOTK_COOP_EN_TEST_HIT), and
 # a sword does not reach an eye some 9 m up; a bow aimed by an input script is not tried. Its weak-point reaction from the

@@ -640,10 +640,12 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
 // while a copy 1.1 m below it stood 21 m off. Put once each time, not held (a blow that throws this Link is left to
 // the game). With ",<up m>" after the prefixes, this Link is put that much above the enemy's origin instead of at its
 // height, <reach> m off horizontally: a Talus's ore is on its back (the survey's weak-point case, survey.ps1
-// -Specials), which a swing from the ground never reached in 46 swings of the eleventh survey.
+// -Specials), which a swing from the ground never reached in 46 swings of the eleventh survey. With ",<up m>,<radius m>"
+// (up 0 for none) the search reaches that far instead of 25 m: a Frox that comes up under a Link throws it 40 m and more
+// (the first Frox run, build/survey-depths1: B's Link thrown 43 m at its 23 s, and none of its 24 strike puts found one).
 static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     static int parsed, said;
-    static double from_s, to_s, period_ms, reach, up;
+    static double from_s, to_s, period_ms, reach, up, radius = 25;
     static char prefixes[256];
     static int64_t next_us;
     if (!parsed) {
@@ -656,8 +658,12 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
             return;
         }
         snprintf(prefixes, sizeof prefixes, "%s", v + n);
-        char *cm = strchr(prefixes, ',');   // (",<up m>": put above the enemy, its back)
-        if (cm) up = atof(cm + 1), *cm = 0;
+        char *cm = strchr(prefixes, ',');   // (",<up m>": put above the enemy, its back; ",<up m>,<radius m>": searched that far)
+        if (cm) {
+            up = atof(cm + 1), *cm = 0;
+            const char *rm = strchr(cm + 1, ',');
+            if (rm && atof(rm + 1) > 0) radius = atof(rm + 1);
+        }
         next_us = (int64_t)(from_s * 1e6);
     }
     if (from_s < 0 || now < next_us || now > (int64_t)(to_s * 1e6)) return;
@@ -665,12 +671,12 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above);   // coop_enemy_copy.c
     float p[3], q[3], above = 0;
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
-    uint64_t en = coop_enemy_nearest_named(p, prefixes, 25.0f, up > 0 ? 1e9f : 2.5f, q, &above);   // (put on its back: any height)
+    uint64_t en = coop_enemy_nearest_named(p, prefixes, (float)radius, up > 0 ? 1e9f : 2.5f, q, &above);   // (put on its back: any height)
     char nm[48];
     if (!en) {
         if (said++ < 40) {
-            if (above > 0) rt_log("coop: test: strike: the nearest live %s within 25 m of this Link stands %.1f m above it, none lower: not reached at %.1f s", prefixes, above, now / 1e6);
-            else rt_log("coop: test: strike: no live %s within 25 m of this Link at %.1f s", prefixes, now / 1e6);
+            if (above > 0) rt_log("coop: test: strike: the nearest live %s within %.0f m of this Link stands %.1f m above it, none lower: not reached at %.1f s", prefixes, radius, above, now / 1e6);
+            else rt_log("coop: test: strike: no live %s within %.0f m of this Link at %.1f s", prefixes, radius, now / 1e6);
         }
         return;
     }
@@ -679,7 +685,11 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     if (d < 0.01f) dx = 0, dz = 1, d = 1;
     dx /= d, dz /= d;   // (from the enemy toward this Link; this Link faces back along it: its forward is the matrix's third column)
     float fx = -dx, fz = -dz;
-    _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, q[1] + (up > 0 ? (float)up : 0.3f), -fx, 0, fz, q[2] + dz * (float)reach};
+    // (an enemy whose origin is more than 2.5 m below this Link is under the ground or below a ledge: this Link keeps its
+    // own height. A Frox burrows: put at its origin 8 m under the Depths' floor, A's Link fell 1892 m through the
+    // world in the first Frox run, build/survey-depths1)
+    float y = up > 0 ? q[1] + (float)up : q[1] < p[1] - 2.5f ? p[1] + 0.3f : q[1] + 0.3f;
+    _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
     if (said++ < 40) rt_log("coop: test: strike: this Link put %.1f m from %s %llx (it was %.1f m off)%s, facing it, at %.1f s", reach, coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, d,
                             up > 0 ? ", on its back" : "", now / 1e6);
