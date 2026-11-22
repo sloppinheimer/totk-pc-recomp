@@ -4312,7 +4312,10 @@ mold-bb2 (45.0 / 45.7), mold-bb3 (58.1 / 54.7).
   leap's top 162.1 m against its owner's 163.5 (mold-base, three leaps), its fall at most 13.3 m/s; A took it back
   falling at 156.6 m: at most 22.7 m/s (its owner's own leaps 24.6 to 26.0), then the dive at 3.2 m/s as its owner's.
   Off in the same run: Turn and 89.6 and 198.7 m/s. Judged from the games' "en: pos" lines: the frame record held no
-  rows then, the Molduga farther from both Links than the record's reach.
+  rows then, the Molduga farther from both Links than the record's reach. **With the night's settings** (TAKE_RESUME=1
+  and HO_EASE=1, no flip; build/mold-tonight, 59.8 / 59.8 fps, on 35e922aa): five take-overs in the air, each the
+  owner's arc: tops 159.5 to 164.8 m (taken over past the top at 159.5 twice), falls at most 12.0 to 23.8 m/s, each
+  leap ending in its dive on the sand; the old owner's game stepped back at most 0.66 m; no stutter finding.
 - **The old owner's ease passes** (build/mold-hoease, 59.7 / 59.7 fps, flipped every 7 s): stepped back 0.03 to 0.43 m
   at a take-over on, 0.66 to 0.93 m off (0.8 to 2.0 m in mold-res and mold-act), no stutter finding (0.42x). It still
   holds 1 to 8 frames where the new owner's first states come late: it eases onto the stream and makes no motion of
