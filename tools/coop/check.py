@@ -1637,13 +1637,15 @@ def series(frames):
     # None and are judged as before. A second line of one frame is not taken)
     for r in frames:
         fr = r.get('fr')
+        shown = {x[0]: x[3] for x in r.get('x', []) if len(x) > 3 and isinstance(x[3], (int, float))}
         for a in r['a']:
             s = out[a[0]]
             if fr is not None and s and s[-1][6] == fr:
                 continue
             s.append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None, fr, a[11] if len(a) > 11 else None,
                       a[12] if len(a) > 12 else None,   # (the drawn pose, three bones in the root frame: TOTK_COOP_EN_TEST_POSE=1)
-                      r.get('fo')))   # (the flip test's option on or off in this frame, TOTK_COOP_EN_TEST_FLIP; None without it)
+                      r.get('fo'),   # (the flip test's option on or off in this frame, TOTK_COOP_EN_TEST_FLIP; None without it)
+                      shown.get(a[0], -1)))   # (a streamed copy: the owner's instant it shows, -1 none: coop_check.c "x")
     return out
 
 
@@ -1941,20 +1943,37 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         return best
     pd, pbone, pcmd, ptail, pd_s, pd_u, pb0, pd_fon, pd_foff, pd_e = [], [[], [], []], defaultdict(list), [], [], [], [], [], [], []
     pd_ov = {3: [], 1: []}   # (streamed frames by the owner's view class: drawn there, or outside its cameras)
+    n_at_T = 0
     for r in cop:
         if len(r) < 9 or not r[8] or (len(r[8]) > 9 and r[8][9] != 3):
             continue
-        lag = local_lag(r[0])
-        j = bisect.bisect_left(ts, r[0] - lag)
-        best = None
         views = (1, 3) if len(r[8]) >= 14 and 1 <= r[8][13] <= 2 else (3,)   # (a streamed copy: the owner's view 1 as well)
-        for q in (j - 1, j):
-            if 0 <= q < len(own) and len(own[q]) > 8 and own[q][8] and (len(own[q][8]) < 10 or own[q][8][9] in views) and abs(own[q][0] - (r[0] - lag)) <= 0.02:
-                if best is None or abs(own[q][0] - (r[0] - lag)) < abs(best[0] - (r[0] - lag)):
-                    best = own[q]
+        best, b = None, None
+        T = r[10] if len(r) > 10 and r[10] is not None else -1
+        if T > 0 and len(r[8]) >= 14 and r[8][13] == 1:
+            # (a streamed copy put this frame: against its owner's two frames around the instant it shows, blended; the
+            # lag fitted in whole frames below pairs it with the nearer owner frame, up to half a frame off its instant,
+            # which below 60 frames a second, the games' frames out of step, read a fast bone's motion as the copy's error:
+            # the survey's gate batch 1 at 52 to 58 fps read 29 copies over 0.15 m that way and 2 at the instant, the
+            # Molduga's wake base place 90 % against 99 %)
+            k = bisect.bisect_left(ts, T)
+            if 0 < k < len(own) and ts[k] - ts[k - 1] <= 0.05 and own[k][8] and own[k - 1][8] and len(own[k][8]) >= 9 and len(own[k - 1][8]) >= 9:
+                w = (T - ts[k - 1]) / (ts[k] - ts[k - 1])
+                o0, o1 = own[k - 1][8], own[k][8]
+                b = [o0[x] + (o1[x] - o0[x]) * w for x in range(min(len(o0), len(o1)))]
+                best = own[k] if w >= 0.5 else own[k - 1]
+                n_at_T += 1
         if best is None:
-            continue
-        a, b = r[8], best[8]
+            lag = local_lag(r[0])
+            j = bisect.bisect_left(ts, r[0] - lag)
+            for q in (j - 1, j):
+                if 0 <= q < len(own) and len(own[q]) > 8 and own[q][8] and (len(own[q][8]) < 10 or own[q][8][9] in views) and abs(own[q][0] - (r[0] - lag)) <= 0.02:
+                    if best is None or abs(own[q][0] - (r[0] - lag)) < abs(best[0] - (r[0] - lag)):
+                        best = own[q]
+            if best is None:
+                continue
+            b = best[8]
+        a = r[8]
         per = [math.dist(a[k:k + 3], b[k:k + 3]) for k in (0, 3, 6)]
         pd.append(max(per))
         # (bone 0 against its own model, in the root frame, the probe's 17th to 19th values: where the body stands on its
@@ -1980,6 +1999,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         if max(per) > POSE_P95:
             ptail.append((r[0], max(per), r[3], best[3], r[4] - best[4]))
     res['pose_n'] = len(pd)
+    res['pose_at_T'] = n_at_T
     res['pose_b0'] = (len(pb0), pct(pb0, 0.5), pct(pb0, 0.95)) if len(pb0) >= 30 else None
     res['pose_ease'] = (len(pd_e), sum(1 for x in pd_e if x > POSE_P95)) if pd_e else None
     # (pops: the copy's largest step of its three probe bones from one frame to the next, in its root frame, split by the
@@ -2144,7 +2164,13 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
         # from both Links read 1.5 to 2.0 m apart in its WaitAtCamp in one game and Squat in the other: build/takes-lynel,
         # the tester's play of 2026-11-22)
             d0 = math.sqrt(sum(wrap10(a['b0'][k] - b['b0'][k]) ** 2 for k in range(3))) if 'b0' in a and 'b0' in b else 0.0
-            if worst > DRAWN_BONE_M or d0 > DRAWN_ROOT_M:
+            # (bone 0's place moves with the enemy, and the two samples are each game's own moment, the copy showing its
+            # owner of about 80 ms before: as "pos", a quarter second of the owner's speed more. Keese and a Fire Chuchu
+            # flying read 1.0 to 1.4 m held 2 to 10 s with their bones within 0.32 m (the survey's gate batch 1))
+            og = 0 if a.get('r') == 'o' else 1
+            po = prev[og].get(i)
+            spd = dist(acts[og][i]['p'], po) if po is not None else 0.0
+            if worst > DRAWN_BONE_M or d0 > DRAWN_ROOT_M + 0.25 * spd:
                 names[i] = a['n']
                 report('drawn-pose', i, sec, f"bones from bone 0 up to {worst:.2f} m apart, bone 0 drawn {d0:.2f} m apart "
                        f"(A {', '.join(f'{v:.2f}' for v in a.get('b0', []))}, B {', '.join(f'{v:.2f}' for v in b.get('b0', []))}, on 10 m steps)")
