@@ -116,6 +116,7 @@ typedef struct {
     uint64_t bm_d8;                  // (a copy) its animation's update count when its bone modifier's requests were last applied (coop_enemy_pose.c)
     _Atomic uint32_t bm_applied;     // the requests applied since the last unit line
     uint8_t show_gq[4], show_rgear, show_gon; float show_g30, show_stx;   // its owner's EnState gear (gear_write)
+    uint8_t gear_wrote, gear_wrote_rg; float gear_wrote_stx;   // (a copy) the RequestGear and StickX gear_write last wrote before its calc, for its log
     uint8_t show_bkm; int8_t show_bkv[EN_BK_N];   // its owner's EnState bound keys (bk_write)
     uint8_t show_akm; float show_akv[EN_AK_N];   // its owner's EnState animation floats (ak_write)
     uint8_t show_chg;   // its owner's element generators on (0x80 | bit k the k-th; 0 not stated: chg_write)

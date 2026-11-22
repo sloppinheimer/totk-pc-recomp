@@ -1056,6 +1056,7 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     memcpy((void *)(uintptr_t)(q + 0xe4), &m->show_stx, 4);
     for (int k = 0; k < 4; k++) memcpy((void *)(uintptr_t)(q + 0x20 + 4 * (uint64_t)k), &m->show_gq[k], 1);
     memcpy((void *)(uintptr_t)(q + 0x30), &m->show_g30, 4);
+    m->gear_wrote = 1, m->gear_wrote_rg = m->show_rgear, m->gear_wrote_stx = m->show_stx;
 }
 // ---- Animation-blackboard floats an AI node writes (the families not yet played: research enemy/gaps/R62-untested-
 // families.md; R50 3's per-family list) ---------------------------------------------------------------------------------
@@ -4875,12 +4876,15 @@ void en_copy_phase0(Cpu *c) {
             e->st_used = e->st_held = e->st_stood = e->st_paced = 0, e->st_gap_ms = e->st_pass_ms = 0;
             m->own_have = 0;   // (the owner's line counts afresh when this game runs it again)
             if (coop_debug() && e->cp_actor && sl->sup_on) rider_say(c, e, e->cp_actor, e->cp_k, sl->sup_id, 1);
-            if (m->show_gon && coop_debug()) {   // (a quadruped's gear and turn as the copy's blackboard holds them after its calc, against its owner's: check.py "gear")
+            if (m->show_gon && m->gear_wrote && coop_debug()) {   // (a quadruped's gear and turn as the copy's blackboard holds them after its calc, against its owner's as gear_write gave them before it: check.py "gear")
+                // (against what was written before this calc, not this phase's newer state: in a turn StickX moves 0.05
+                // to 0.15 a frame, and the Lynel read off its owner's 2 s running in both games by that frame alone, the
+                // survey's gate batch 3, RequestGear equal every second)
                 static EnState gs;
                 gear_of(c, e->actor, e->name, &gs);
                 if (gs.gon)
-                    rt_log("coop: en: gear: %016llx (copy): RequestGear %u (its owner's %u), StickX %.3f (its owner's %.3f), gear %u/%u (its owner's %u/%u)",
-                           (unsigned long long)e->id.a, gs.rgear, m->show_rgear, gs.stx, m->show_stx, gs.gq[0], gs.gq[1], m->show_gq[0], m->show_gq[1]);   // (type/gear)
+                    rt_log("coop: en: gear: %016llx (copy): RequestGear %u (its owner's %u), StickX %.3f (its owner's %.3f), gear %u/%u (its owner's %u/%u), as written before its calc; its owner's newest StickX %.3f",
+                           (unsigned long long)e->id.a, gs.rgear, m->gear_wrote_rg, gs.stx, m->gear_wrote_stx, gs.gq[0], gs.gq[1], m->show_gq[0], m->show_gq[1], m->show_stx);   // (type/gear)
             }
             if (coop_debug()) {   // (record, research R32 5.4: which gate held a copy's AS_update this second)
                 uint64_t a = e->actor, comps = en_comps(a), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, g = anim_g(a), d8 = 0;
