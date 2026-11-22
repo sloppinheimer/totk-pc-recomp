@@ -3789,7 +3789,8 @@ Whether the Ultrahand glue effect between parts shows the same in both games is 
 `coop_ent_id.c`); `coop_life.c`'s G1 and G4, which keep this game's writes and deaths off parts another game runs
 (that game's state is sent).
 
-**Design (the tester's decision):** `TBox_`, chests, each player's own.
+**Design (the tester's decision):** `TBox_`, chests, each player's own: map chests. A chest an enemy dropped (a boss's
+death chests) is in every game and opened once (coop_chest.c; "A boss's death chests in both games, opened once").
 
 ### Weak points and riding a Lynel (2026-11-20, from the moves reader's notes)
 
@@ -7328,6 +7329,21 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
       - the BoneHead slot's link.
       The question: which of these the owner's head has and the copy's lacks. The fix makes that step on the copy
       head too (as the owner's game does), never hides it.
+- **The eyes and horn left floating** (the tester's Stal play, 2026-11-22, build\sessions\20261122-181854 in the
+  main checkout; no picture). B ran both Stals (its "part materials ... 81 -> 80": its head hidden); A showed the
+  copies and woke its own heads (Bokoblin 1d5e0b650, Moriblin 1d23a2788).
+  - Cause [read]: the separation's nodes (BoneEnemyCommon.SeparateHeadDeadSpinning and .action.interruptsmash; the
+    carry module shows them again) hide three materials of the body's own model, BoneEnemyParam's HeadMaterialName,
+    EyeMaterialName and HornMaterialName. Their defaults, which no Stal's parameter file overrides, are Mt_Head, Mt_Eye
+    and Mt_Horn (main+0x1dc8b20). The copy was given Mt_Head alone (A's "part materials" lines list no other), so its
+    body went on drawing its eyes and horn where its head had been.
+  - **Fixed, built, not run:** the part-material statement carries Mt_Eye and Mt_Horn too, each with a found bit
+    (EnState.mat bits 4..6; no size change), and the copy sets each its owner found. The horn's unit is
+    HornModelUnitAccessIndex, whose default is not read: it is looked up in unit 0, and if not found there it is left
+    out alone (the "part materials" line says). check.py's parts-shown compares the found ones.
+  - The pass: at the next Stal run, A's "part materials" line finds Mt_Eye and Mt_Horn, and when the owner's head
+    comes off its copy logs both hidden, as its owner's. A picture of the copy after a separation shows no eyes or
+    horn on the body.
 
 ### Drops in both games wherever they lie (2026-11-22, the parts-hang builder; net-builder's build\net-stop)
 
@@ -7386,6 +7402,55 @@ Bokoblin archer run by B was shocked and let go of its Weapon_Bow_003 (B's log: 
   - sync_audit's held excuse is kept for let-go weapons alone. A noted item listed as held counts as missing:
     drops-far3 reads loot-missing 1, the horn. **Open.**
     They are not drops.
+
+### A boss's death chests in both games, opened once (2026-11-22, the parts-hang builder; the tester's Molduga play)
+
+The tester killed a Molduga (A ran it) and A showed its two chests while B showed none (both games' mark-009.png).
+- **What the game does** [read: the actor packs; TreasureBox.module and its local module; Ghidra].
+  - The chests are the Molduga's drops: its table Enemy_Sandworm_Normal_02 drops TBox_Field_Iron_Sandworm twice
+    (MaxNumberOfDropChance 2) with DropActorDropTable "Sandworm". A's loot record noted both (drops 8 and 9).
+  - The drop makes each chest with an instance-parameter list at create argument +0x58 holding Drop__DropTable
+    "Sandworm" (main+0x1c78060, list adder main+0xaf2648; requestCreateActor main+0x599670 copies the list in
+    main+0x59a9f0 and main+0x59ec50 before it returns). A list entry is 200 bytes: type at +0 (1 a string), the name
+    pointer at +8, its capacity at +0x10, the name at +0x14, a string's value pointer at +0x98.
+  - A chest decides its content once, when its AI starts (TreasureBox.module, its local module): from its
+    Drop__DropTable when that is set (main+0x2624df0 rolls it), else its Drop__DropActor, else its
+    DefaultDropActorName (Item_Ore_E for this one). The content lives in the graph's own blackboard (Content), which is
+    not read here. A chest made by name has no table, so it would hold the wrong thing.
+  - Opening: pressing at the chest requests the event DmF_SY_Treasurebox with Content as its ContentName; the event's
+    EventTriggerTreasureBoxOpened sets the actor blackboard's IsOpened (a bool, key 0xbf903519) and turns the chest's
+    drop and its open prompt off. While IsOpened (or its placement's IsTreasureBoxOpen) is set, the graph shows the
+    chest opened and gives no prompt.
+  - Why B had none [read: A's log]: the mirror refused both chests by name (prop_skip's "TBox_", the tester's earlier
+    decision for chests) before the loot record could take them. Drop 9's "no object ... within 20 m" was the refused
+    reason going to the first note of the name only (coop_enemy_loot_refused stops at one).
+  - The Molduga's items did reach B [seen: build\sessions\20261122-175834 in the main checkout]: B's audit had live
+    copies of A's objects 66 to 73 (Item_Enemy_210, _24, _25) from world 389.6 s, each within a few millimetres of
+    A's, and B's mark-004 shows them by A's stand-in. In B's mark-003 they stand behind the Yiga and the stand-in.
+    Only the chests were missing.
+- **The design (the owner's truth).**
+  - A chest the loot record took is sent as a made object, as its other drops are. Map chests stay each player's own.
+  - Its owner reads its instance strings (Drop__DropTable, Drop__DropActor) from its blackboard and sends them in a
+    chest record (an OBJS packet of its own kind) with its opened state. The other games make their copy only once
+    that record is in, with the same instance list, so the copy rolls from the same table.
+  - Opened once: the game whose player opens a chest (its IsOpened set by its own event) is the opener. A copy's
+    opener tells the chest's owner; the owner takes the first and sets its own chest opened, and its record carries
+    the state to every copy, which is set opened (IsOpened written by the game's own setter). A second opener after the
+    first is logged as "opened twice".
+  - **Not the owner's truth yet, said plainly:**
+    - The content. Each game rolls its own from the same table, and only the opener's roll is given. The owner's
+      roll is in its graph's blackboard, not read; reading it and passing it as Drop__DropActor would make it exact.
+    - The press. IsOpened is set inside the event, after the press. Two players who press within that time each get
+      a content. Closing that needs the press itself (the open prompt's reserved state, the event request) or one
+      prompt for one game at a time, neither read yet.
+- **Pass condition** (a pair at the Molduga's place; states and pictures, not tied to 58 fps):
+  - The Molduga is killed by the game that runs it. Within 5 s of its chests being made, the other game shows a copy
+    of each within 1 m of the owner's, and its log says each copy was made with the owner's Drop__DropTable.
+  - The other game's player opens one copy: that game's Link is given one item and plays the open; within 2 s the
+    owner's chest shows opened in its picture, and no prompt is offered on it.
+  - The owner's player opens the other chest: within 2 s the copy shows opened and offers no prompt.
+  - No "opened twice". No freeze of either Link's input after an open (the chest test's 2026-11-05 question).
+  - Both press one chest within 100 ms: reported, not passed: the press race above.
 
 ### The take-over pops (2026-11-22, net-sim, from the survey builder's take-over findings)
 

@@ -1247,12 +1247,17 @@ static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
 // (-1 none), its bit at [U+0xe8] (bit index&31 of word index>>5), and the unit's virtual +0x1c8(U, index, visible)
 // (main+0x284444c) sets it and rebuilds the shapes drawn, as the node calls it [read: their code]. Unit 0 for both [read for the Talus's node
 // (ModelAccessIndex 0); guess for the Stal body, whose BodyModelUnitAccessIndex default is not read: a name not found
-// there is not stated, and the copy is left as it is]. Not done here: the arm's rigid bodies and the Stal head's eye
-// and horn materials (their names not read), which the nodes turn too. TOTK_COOP_EN_PART_MATS=0 leaves it out.
+// there is not stated, and the copy is left as it is]. The Stal body's eye and horn are materials of its own too, Mt_Eye
+// and Mt_Horn (BoneEnemyParam's EyeMaterialName and HornMaterialName; their defaults, which no Stal actor's parameter
+// file overrides, set by main+0x1dc8b20 [read]), which the same nodes hide with Mt_Head: the copy kept them shown, and
+// the tester saw a Stal's eyes and horn floating where its head had been (the Stal play, 2026-11-22). The horn's unit
+// is HornModelUnitAccessIndex, whose default is not read: looked up in unit 0 as the others, and a material of the list
+// not found there is left out alone (bits 4..6 of the statement say which of the second to fourth were found; the first
+// must be). Not done here: the arm's rigid bodies. TOTK_COOP_EN_PART_MATS=0 leaves it out.
 // (the _Seal forms the node also names are not found by those names in the Junior's or the Fort's unit 0: the
 // survey's talus-throw run, "part materials" lines; with them in the list nothing was stated)
 static const char *const mat_talus[4] = {"Mt_Rock_R", "Mt_Rock_L", 0, 0};
-static const char *const mat_stal[4] = {"Mt_Head", 0, 0, 0};
+static const char *const mat_stal[4] = {"Mt_Head", "Mt_Eye", "Mt_Horn", 0};
 static const char *const *mat_kind(const char *n) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_PART_MATS"); on = !(e && *e == '0'); }
@@ -1287,7 +1292,8 @@ static int mat_bit(uint64_t U, int ix) {
     if (!bits || ix < 0 || !coop_rd(bits + (uint64_t)(ix >> 5) * 4, &w, 4)) return -1;
     return (int)(w >> (ix & 31) & 1);
 }
-// (the game that runs it, phase 0) 0x80 | its part materials shown, 0 not a kind with them or not all found
+// (the game that runs it, phase 0) 0x80 | its part materials shown (bit k) | which of the second to fourth were found
+// (bit 3 + k, k 1..3); 0 not a kind with them, or its first material not found
 static uint8_t mat_read(Cpu *c, uint64_t actor, const char *name, EnCell *m) {
     const char *const *k = mat_kind(name);
     if (!k || !mat_look(c, actor, m, k)) return 0;
@@ -1295,8 +1301,12 @@ static uint8_t mat_read(Cpu *c, uint64_t actor, const char *name, EnCell *m) {
     for (int i = 0; i < 4; i++) {
         if (!k[i]) continue;
         int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
-        if (b < 0) return 0;   // (a material of its kind not found: not stated)
+        if (b < 0) {
+            if (!i) return 0;   // (its first not found: not stated)
+            continue;           // (another not found: that one left out, its found bit clear)
+        }
         v |= (uint8_t)(b << i);
+        if (i) v |= (uint8_t)(1u << (3 + i));
     }
     return v;
 }
@@ -1459,7 +1469,7 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     const char *const *k = (want & 0x80) ? mat_kind(name) : NULL;
     if (!k || !mat_look(c, actor, m, k)) return;
     for (int i = 0; i < 4; i++) {
-        if (!k[i] || m->mat_idx[i] < 0) continue;
+        if (!k[i] || m->mat_idx[i] < 0 || (i && !(want >> (3 + i) & 1))) continue;   // (one its owner did not find: left as it is)
         int is = mat_bit(m->mat_unit, m->mat_idx[i]), w = want >> i & 1;
         if (is < 0 || is == w) continue;
         uint64_t set = coop_rd_ptr(coop_rd_ptr(m->mat_unit) + 0x1c8);   // (the unit's own setter, as the node calls it)

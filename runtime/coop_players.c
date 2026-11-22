@@ -1654,6 +1654,15 @@ static int copies_live[COOP_MAX_PLAYERS];   // per slot, its copies in state 3 (
 // (a paraglider's went away by itself) and give its memory to another; one not checked was still placed, woken and
 // deleted (code review, 2026-11-06).
 static int deny_name(const char *nm);   // below, with prop_skip
+// A chest an enemy dropped (coop_chest.c): sent as its other drops are, made in the other games with its owner's
+// instance list once its record is in, and opened once. Map chests stay each player's own (prop_skip's "TBox_").
+int coop_chest_name(const char *nm);
+void coop_chest_own(uint64_t a, uint32_t id);
+int coop_chest_known(int owner, uint32_t id);
+int coop_chest_create(Cpu *c, int owner, uint32_t id, const char *name, const float pos[3], const float rot[9], uint8_t *handle);
+void coop_chest_copy_made(int owner, uint32_t id, uint64_t a);
+void coop_chest_receive(Cpu *c, const CoopObj *o, int from);
+void coop_chest_tick(Cpu *c);
 static int fix_kind(const char *nm);    // ("Objects fixed to an enemy", below)
 // At most 32 copies asked for per player and second: another game could list 256 new objects again and again, and
 // each is a create request of this game's actor manager.
@@ -2000,7 +2009,9 @@ static void arrow_copies(Cpu *c, Slot *s) {
         for (int b = 0; b < 16 && !went; b++)
             went = blown[b].key == ((uint64_t)s->net_id << 32 | o->id) && blown[b].until_ms > plat_now_ns() / 1000000;
         if (went) continue;
-        if (deny_name(o->name)) continue;   // (the sender filters too, but a sender's filter is not a check)
+        // (the sender filters too, but a sender's filter is not a check; a chest only once its owner's chest record,
+        // sent for a chest an enemy dropped alone, is in: coop_chest.c)
+        if (deny_name(o->name) && !(coop_chest_name(o->name) && coop_chest_known(s->net_id, o->id))) continue;
         int k = 0;
         while (k < COOP_OBJS && !(s->mir[k].state && s->mir[k].id == o->id)) k++;
         if (k == COOP_OBJS) {
@@ -2043,7 +2054,9 @@ static void arrow_copies(Cpu *c, Slot *s) {
         if (s->mir[k].state == 1 && copy_wait(s, k)) continue;
         if (s->mir[k].state == 1 && !create_budget(s)) continue;
         // An owner's autobuilt device: made as an autobuild makes it with TOTK_COOP_AUTOBUILT=1 (autobuilt_on).
-        if (s->mir[k].state == 1 && ((s->mir[k].flags & COOP_OBJ_AUTOBUILT) && autobuilt_on()
+        if (s->mir[k].state == 1 && (coop_chest_name(s->mir[k].name)
+                                         ? coop_chest_create(c, s->net_id, s->mir[k].id, s->mir[k].name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle)
+                                         : (s->mir[k].flags & COOP_OBJ_AUTOBUILT) && autobuilt_on()
                                          ? coop_request_create_autobuilt(c, s->mir[k].name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle)
                                          : coop_request_create(c, s->mir[k].name, s->mir[k].pos, s->mir[k].rot, s->mir[k].handle)))
             s->mir[k].state = 2;
@@ -2059,6 +2072,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 s->mir[k].state = s->mir[k].actor ? 3 : 0;
                 static int said;
                 if (s->mir[k].actor && said++ < 20) rt_log("coop: slot %d: a copy of object %u (%s) is here", (int)(s - slots), s->mir[k].id, s->mir[k].name);
+                if (s->mir[k].actor && coop_chest_name(s->mir[k].name)) coop_chest_copy_made(s->net_id, s->mir[k].id, s->mir[k].actor);
             }
         } else if (s->mir[k].state == 3 && ++s->mir[k].ticks >= COPY_WARMUP) {
             if (coop_held_here(s->mir[k].actor) && obj_take_over(s, k)) continue;   // (held here: this game's now, plan 44.2 item 3)
@@ -2917,7 +2931,8 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     int coop_contraption_made(uint64_t a);   // coop_autobuild.c: a part of another player's contraption made here
     void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why);   // coop_enemy_loot.c: a noted drop's reason, for its record
     {
-        const char *why = prop_skip(nm) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
+        int coop_enemy_loot_noted(uint64_t a, const char *nm);   // coop_enemy_loot.c
+        const char *why = prop_skip(nm) && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
                           : is_preview(a) ? "a preview" : old_item(a) ? "an old item" : coop_contraption_made(a) ? "a part of another player's contraption"
                           : coop_ent_is(a) ? "the device sync's" : NULL;
         if (why) { coop_enemy_loot_refused(a, nm, why); return; }
@@ -3361,11 +3376,17 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         // (a noted drop as well, a load or a warp or not: it is known to be this game's, coop_enemy_loot.c)
         void coop_enemy_loot_made(uint64_t a, uint32_t id);   // coop_enemy_loot.c
         if (props[e].made) {   // (made already, as this Link's: a drop all the same, its record told)
-            if (ps.cand_loot[i] && !props[e].loot) props[e].loot = 1, coop_enemy_loot_made(props[e].actor, props[e].id);
+            if (ps.cand_loot[i] && !props[e].loot) {
+                props[e].loot = 1, coop_enemy_loot_made(props[e].actor, props[e].id);
+                if (coop_chest_name(props[e].name)) coop_chest_own(props[e].actor, props[e].id);
+            }
             continue;
         }
         if (take_all || ps.cand_loot[i] || !strncmp(props[e].name, "Parasail", 8)) props[e].made = 1, props[e].born = prop_tick, props[e].id = next_arrow_id++;
-        if (ps.cand_loot[i] && props[e].made) props[e].loot = 1, coop_enemy_loot_made(props[e].actor, props[e].id);
+        if (ps.cand_loot[i] && props[e].made) {
+            props[e].loot = 1, coop_enemy_loot_made(props[e].actor, props[e].id);
+            if (coop_chest_name(props[e].name)) coop_chest_own(props[e].actor, props[e].id);
+        }
     }
     int n = 0;
     for (int e = 0; e < PROPS_N && n < max; e++) {
@@ -3406,7 +3427,8 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &est, 4) || est != 4) { props[e].actor = 0; continue; }
         }
         if (props[e].made) {
-            if ((prop_tick - props[e].born < 10 && !is_beam(props[e].name)) || prop_skip(props[e].name)) continue;   // a copy made here is known by now; gear worn again (the beam at once: it is short)
+            if ((prop_tick - props[e].born < 10 && !is_beam(props[e].name)) ||
+                (prop_skip(props[e].name) && !(props[e].loot && coop_chest_name(props[e].name)))) continue;   // a copy made here is known by now; gear worn again (the beam at once: it is short)
             if (copy_of(props[e].actor, &cs, &ck)) { props[e].made = 0; continue; }
             id = props[e].id;
         } else if (props[e].touched)
@@ -4095,6 +4117,14 @@ static void objs_receive(Cpu *c) {
         uint16_t h[2];
         memcpy(h, pk, 4);
         if (h[0] > COOP_OBJS_PER_PACKET || 4 + h[0] * (int)sizeof(CoopObj) > n) continue;
+        if (h[1] == 4) {   // a chest an enemy dropped: its owner's record, or a claim that another player opened it (coop_chest.c)
+            for (int e = 0; e < h[0]; e++) {
+                CoopObj o;
+                memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
+                coop_chest_receive(c, &o, from);
+            }
+            continue;
+        }
         if (h[1] == 3) {   // another player's placed objects destroyed there (destroy_watch)
             for (int e = 0; e < h[0]; e++) {
                 CoopObj o;
@@ -5858,6 +5888,7 @@ void coop_players_tick(Cpu *c) {
         n_objs += report_props(me, cur + n_objs, COOP_OBJS - n_objs);
         objs_send(cur, n_objs);
         objs_receive(c);
+        coop_chest_tick(c);
         // (none when unequipped; copied as a string: 32 bytes copied from "" sent what followed it as the name, code
         // review, 2026-11-06)
         for (int k = 0; k < 3; k++) snprintf(st.fuse[k], sizeof st.fuse[k], "%s", strcmp(my_gear[k], GEAR_NONE) ? my_fuse[k] : "");
