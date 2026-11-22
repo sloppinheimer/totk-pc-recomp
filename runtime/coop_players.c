@@ -2356,7 +2356,12 @@ static void place_copy(Cpu *c, Slot *s, int k) {
 //   report wins.
 // Not checked in a game yet: which actors Ultrahand, autobuild and the Zonai devices move or make; the tester tests it.
 #define PROPS_N 256
-static struct { uint64_t actor; uint32_t key, id; int seen, moved, born, made, touched, near_me, said; float last[3]; char name[48]; } props[PROPS_N];
+// loot: made for a noted drop or a weapon an enemy of this game's let go of (coop_enemy_loot.c), sent while within
+// LOOT_SEND_M of a Link, not 20 m: a drop exists in both games wherever it lies within the enemy sync's reach (PLAN.md
+// "Drops in both games wherever they lie": an archer's bow let go 35 m from both Links was never sent, net-builder's
+// build\net-stop). said_why: the reason it was not sent, said once.
+#define LOOT_SEND_M 100.0f
+static struct { uint64_t actor; uint32_t key, id; int seen, moved, born, made, touched, near_me, said, loot, said_why; float last[3]; char name[48]; } props[PROPS_N];
 static struct { uint64_t actor; int until; } driven[64];   // actors this game forces to another's report
 static int prop_tick;
 // Keys another game moves that this game does not update (an object at rest runs no per-actor calc, so it is not in
@@ -3354,10 +3359,13 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
     for (int i = 0; i < ps.n_cand; i++) {
         int e = ps.cand[i];
         // (a noted drop as well, a load or a warp or not: it is known to be this game's, coop_enemy_loot.c)
-        if (props[e].made) continue;
-        if (take_all || ps.cand_loot[i] || !strncmp(props[e].name, "Parasail", 8)) props[e].made = 1, props[e].born = prop_tick, props[e].id = next_arrow_id++;
         void coop_enemy_loot_made(uint64_t a, uint32_t id);   // coop_enemy_loot.c
-        if (ps.cand_loot[i] && props[e].made) coop_enemy_loot_made(props[e].actor, props[e].id);
+        if (props[e].made) {   // (made already, as this Link's: a drop all the same, its record told)
+            if (ps.cand_loot[i] && !props[e].loot) props[e].loot = 1, coop_enemy_loot_made(props[e].actor, props[e].id);
+            continue;
+        }
+        if (take_all || ps.cand_loot[i] || !strncmp(props[e].name, "Parasail", 8)) props[e].made = 1, props[e].born = prop_tick, props[e].id = next_arrow_id++;
+        if (ps.cand_loot[i] && props[e].made) props[e].loot = 1, coop_enemy_loot_made(props[e].actor, props[e].id);
     }
     int n = 0;
     for (int e = 0; e < PROPS_N && n < max; e++) {
@@ -3377,8 +3385,13 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             if (!coop_rd(props[e].actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 ||
                 strcmp(coop_actor_name(props[e].actor, nm, sizeof nm), props[e].name)) { props[e].actor = 0; continue; }
             if (!props[e].made && is_driven(props[e].actor)) { props[e].touched = 0; continue; }
-            int far = !coop_rd(props[e].actor + COOP_ACTOR_POS, q, 12) || near2_any(q, me_p) > 400;
+            float reach = props[e].loot ? LOOT_SEND_M : 20.0f;
+            int far = !coop_rd(props[e].actor + COOP_ACTOR_POS, q, 12) || near2_any(q, me_p) > reach * reach;
             if (far && !props[e].made) props[e].touched = 0;
+            if (far && props[e].loot && !(props[e].said_why & 1)) {
+                props[e].said_why |= 1;
+                rt_log("coop: drop %s (number %08x) at rest over %.0f m from every Link: not sent while it is", props[e].name, props[e].id, reach);
+            }
             if (far) continue;
         } else if (props[e].seen != prop_tick) continue;
         Slot *cs;
@@ -3413,6 +3426,14 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
             int coop_enemy_holds(uint64_t actor);
             if (coop_enemy_holds(props[e].actor)) {
                 if (!props[e].made) props[e].touched = 0;
+                if (props[e].loot && !(props[e].said_why & 2)) {   // (a drop made here and listed as an enemy's again: by whom)
+                    uint64_t coop_enemy_holder(uint64_t actor);
+                    uint64_t h = coop_enemy_holder(props[e].actor);
+                    char hn[48] = "?";
+                    if (h) coop_actor_name(h, hn, sizeof hn);
+                    props[e].said_why |= 2;
+                    rt_log("coop: drop %s (number %08x) is listed as held by the enemy %s %llx: not sent while it is", props[e].name, props[e].id, hn, (unsigned long long)h);
+                }
                 continue;
             }
         }

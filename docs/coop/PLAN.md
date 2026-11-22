@@ -6805,6 +6805,50 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
     - The 0.15 m pass condition, at 58 fps or more.
     - Whether TOTK_COOP_EN_POSE_RAGT still makes a Stal's collapse worse: its flip runs predate the fix.
 
+### Drops in both games wherever they lie (2026-11-22, the parts-hang builder; net-builder's build\net-stop)
+
+The tester's first complaint was drops seen by one player only. In net-builder's build\net-stop (its worktree), a
+Bokoblin archer run by B was shocked and let go of its Weapon_Bow_003 (B's log: "lets go of its Weapon_Bow_003").
+- **The hand was carried.** The copy's own drop record was refused, as a copy's drop is its owner's to make. The
+  owner's let-go reached the copy by EQUIP, and A deleted its copy's bow.
+  - The FAIL was step6_run.ps1's "refused ... that nothing carries", which counted no drop record as carried.
+  - Fixed in 5dd38c51: a refused drop or throw record is carried when the same copy let go of or threw its held
+    thing as its owner's.
+- **The loose bow never reached A.** B never sent it as an object: it is not in B's audit "sent". Both Links stood 35
+  to 39 m from the archer [seen: the audits' me.p].
+  - The object mirror (coop_players.c report_props) sends a made object at rest only within 20 m of a Link, and
+    says it "gone" past that. coop_enemy_loot.c says a noted drop and a let-go weapon are sent "wherever they are".
+  - The Bokoblin_Dark's dropped sword in the same run was let go at about 22997 s and first sent at 23005 s, when a
+    Link came near.
+  - Nothing judged a let-go weapon. sync_audit's loot-missing covers noted drops only, and skips a made drop "not sent
+    while both Links were over 20 m off".
+- **The fix (the owner's truth: a drop exists in both games wherever it lies within the enemy sync's range).**
+  - A made object the mirror took as a noted drop or a let-go weapon is sent while within 100 m of a Link. That is
+    the pose stream's reach (POSE_ALL_M), toward what a player sees. Other made objects keep 20 m.
+  - A let-go weapon gets the loot record's events, as a noted drop has: noted at the let-go, made with its object's
+    number, or lost with why. A made drop that is not sent says once why: held by an enemy, or out of range.
+  - sync_audit judges both kinds: a made drop must be sent within 5 s while a Link is within 100 m of it, and shown
+    in the other game while it is sent.
+- **Pass condition** (the survey case `drops-far`, at the Bokoblin_Boss place, one slot; states, so not tied to 58 fps):
+  - Both Links are put 35 to 39 m from the camp and stay there (nostrike).
+  - The camp's boss is killed at 15 s by the game that runs it (TOTK_COOP_EN_TEST_KILL with a name).
+  - Every drop of an enemy, noted item or let-go weapon, that its game made as an object is in that game's "sent"
+    within 5 s and shown as a copy in the other game while sent, with both Links over 20 m from it.
+  - sync_audit has no loot-missing finding, and no drop is left "not judged" for range.
+- **The run** (build/drops-far, 46.0 and 47.5 fps; the states judged): **passes.**
+  - B ran the boss and killed it at 15 s. It noted six items and let go of its Weapon_Lsword_113.
+  - All seven were made as B's objects and first sent 0.4 to 2.0 s after.
+  - Every one was shown as a copy in A in every second that both Links stood over 20 m from it: 89 s for each item,
+    67 s for the sword. The old mirror would have said each "gone" once it came to rest there.
+  - sync_audit: no mismatches, no loot note.
+  - The boss walked toward the Links before its death, so its drops lay 14 to 22 m from the nearest Link at their
+    nearest.
+  - The sword's 2 s: the mirror logged it "listed as held by the enemy Enemy_Bokoblin_Boss_Middle" just after its
+    let-go. A dying enemy's slot still holds its let-go weapon for a moment. The Bokoblin_Dark's sword in
+    build\net-stop waited 7.7 s, by the same rule or by range [guess: not told apart there].
+  - The survey line's FAIL is other findings: four Bokoblins' stutter, one draw, and a copy's refused Shooter prepare.
+    They are not drops.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
