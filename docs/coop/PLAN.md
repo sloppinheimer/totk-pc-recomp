@@ -6166,6 +6166,22 @@ plays over the internet.
       - Arming over 100,20,1: 100 % in both games at the Lynel. **Pass.**
       - The Lynel's drawn pose over 100,20,1: copy in A p95 0.044 m over 2,846 frames, copy in B 0.299 m over 892.
         Over 0,0,0: 0.312 and 0.032 m.
+      - The rest of the pass condition over 100,20,1 (the camp's from its 50 fps run: read, not judged):
+        - Ownership: no owner finding at either place. No "offer withdrawn (the nearer player's game did not take
+          it)" in either camp log, against 7 and 4 in build/net-100b, where that race made the two owners.
+        - Hand-overs at the camp: at most 4 changes of one enemy, none to a nearer player inside 60 s; 0,0,0 had 1 to 3.
+        - The lag: 190 to 200 ms, against 70 to 90 ms over 0,0,0 (+110 to 130). **Pass.**
+        - Blows: every blow sent whole was added (6 of 6 and 9 of 9; 17 of 17 over 0,0,0). Every copy's blow on a Link
+          came while its owner had an attack armed (12 and 6). **Pass.**
+        - Sensors and held weapons: the shapes' gap 0.0000 m, and the weapon lines 0 over 0.05 m. **Pass.**
+          - Not the link's: over 0,0,0 the camp's weapon lines had held weapons 45 to 55 m from the hand times the bind,
+            with none over the link. Not read.
+        - Effects by key: each owner's matched in the copy's game. **Pass.**
+      - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
+        exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.
+      - **Builds must match.** A game without these commits paired with one that has them loses its node arms
+        silently, and a Bokoblin copy's Main stops every half second for want of repeats. Both say version 33, so
+        nothing refuses the pair: a version or capability bump at merge is the lead's call.
   - **Main's new packets under loss** (asked by the lead; 100,20,1 against 0,0,0, the same build):
     - Poses refused for want of their key, of those taken: 0.8 to 1.2 % at the camp; at the Lynel 4.7 % in A (62 of
       1,309) and 0.8 % in B. Over 0,0,0: 0. A Lynel pose is two parts, so a key is lost if either part is, and up to
@@ -6179,7 +6195,9 @@ plays over the internet.
         unpacked states on the same link (build/net-arms) and 36 to 43 ms over 0,0,0. That is longer than the copy's
         clock buffer (50 to 150 ms, here about 65 to 85).
       - Stutter then failed at the Lynel: 1.71 and 1.95x over 100,20,1, against 1.11 and 0.83x over 0,0,0 and 0.79x
-        before the packet.
+        before the packet. That the state gaps cause it is an inference: the comparison with 0.79x spans the merge of
+        main, which changed more than the state packet. One Lynel run over 100,20,1 with `TOTK_COOP_EN_STATE_PACK=0`
+        would decide it.
     - **A real cost of both packets under 1 % loss, at their cause:** a lost key costs every delta until the next
       key. The fix belongs in the packets (not built here; the packets are the pose builder's):
       - send each key twice, a frame apart, which would make a lost key 1 in 10,000;
