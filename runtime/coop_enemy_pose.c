@@ -1784,12 +1784,25 @@ int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3
 // ragdoll object's skip bits, and how far bones 5, 20 and 40 moved in the call.
 int en_pose_phys_hook(Cpu *c) {
     static __thread int deep;
+    static _Atomic uint32_t n_all, n_enemy, n_copy, n_strm;
+    static _Atomic uint64_t said_ns;
     uint64_t a = c->x[0];
-    EnCell *m = !deep && pose_test() && a > 0x10000 ? en_cell_of(a) : NULL;
-    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    if (deep || !pose_test()) return 0;
+    atomic_fetch_add(&n_all, 1);
+    {   // (how often it runs, every 10 s: on any actor, on an enemy the sync knows, on a copy, on a streamed copy)
+        uint64_t now = plat_now_ns(), was = atomic_load(&said_ns);
+        if (now - was > 10000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now))
+            rt_log("coop: en: pose: test: phys: main+0x2afa920 ran %u times, %u on known enemies, %u on copies, %u on streamed copies", atomic_load(&n_all), atomic_load(&n_enemy), atomic_load(&n_copy), atomic_load(&n_strm));
+    }
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    if (!m) return 0;
+    atomic_fetch_add(&n_enemy, 1);
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    atomic_fetch_add(&n_copy, 1);
     const typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
     uint32_t fr = coop_sess_frame_no();
     if (!d->frame || fr - d->frame > 2) return 0;
+    atomic_fetch_add(&n_strm, 1);
     static _Atomic int said;
     if (atomic_load(&said) >= 600) return 0;
     float before[3][3] = {{0}}, after[3][3] = {{0}};
@@ -2272,6 +2285,15 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     if (pose_test() && have) wp_note(actor);   // (test: its held weapon, to be measured in its own placement)
     trk_judge(m);   // (after the put: the targets read in the phase against the bones as drawn; nothing when not armed)
     if (strm) rebuild_test(c, actor, m, 2);   // (test: what the copy draws against its records after the put)
+    if (pose_test() && m->show_rag) {   // (test: the probe's bones at the end of this phase, its owner in a ragdoll; the
+        // per-frame line reads the same probe at the next phase 0: equal, nothing wrote them between; apart, something
+        // did. PLAN.md "Stal heads and a Stal body's collapse" 2)
+        static _Atomic int said;
+        float pb_[22];
+        if (atomic_fetch_add(&said, 1) < 3000 && coop_enemy_pose_probe(actor, pb_) == 3)
+            rt_log("coop: en: pose: test: phase end: frame %u copy %llx: %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f (put f %.2f, %s)", coop_sess_frame_no(), (unsigned long long)actor,
+                   pb_[0], pb_[1], pb_[2], pb_[3], pb_[4], pb_[5], pb_[6], pb_[7], pb_[8], f, done ? "pre-push" : "after the phase");
+    }
     c->x[0] = r0;
     return 1;
 }
