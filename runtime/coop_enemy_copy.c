@@ -572,12 +572,17 @@ static int sw_tinfo_index(uint64_t bb) {
     } while (k != start);
     return -1;
 }
-static void hand_tinfo(Cpu *c, uint64_t hand, EnCell *m) {   // (a MiasmaTentacle copy, before its calc)
+static void hand_tinfo(Cpu *c, uint64_t hand, EnCell *m) {   // (a MiasmaTentacle in the sync, copy or owned, before its calc)
     uint64_t bb = coop_guest_call(c, MOD_MAIN_BASE + 0x9f7a78, hand, 0, 0, 0);
     int ix = bb > 0x10000 ? sw_tinfo_index(bb) : -1;
     int32_t n = 0;
     uint64_t vals = bb > 0x10000 ? coop_rd_ptr(bb + 0x290) : 0;
-    if (ix < 0 || !vals || !coop_rd(bb + 0x288, &n, 4) || ix >= n || coop_rd_ptr(vals + (uint64_t)ix * 8)) return;   // (set already, or no such key)
+    static _Atomic int said_why;
+    if (ix < 0 || !vals || !coop_rd(bb + 0x288, &n, 4) || ix >= n) {   // (no such key: said, a few times)
+        if (atomic_fetch_add(&said_why, 1) < 6) rt_log("coop: swarm: hand %llx: no TentacleInfo key on its blackboard (blackboard %llx, index %d, values %llx, count %d)", (unsigned long long)hand, (unsigned long long)bb, ix, (unsigned long long)vals, n);
+        return;
+    }
+    if (coop_rd_ptr(vals + (uint64_t)ix * 8)) return;   // (set already)
     uint64_t slot = 0;
     for (int i = 0; i < EN_N && !slot; i++) {   // (its own game's swarm whose kernel's slot names it)
         En *e = &en_tab[i];
@@ -587,14 +592,17 @@ static void hand_tinfo(Cpu *c, uint64_t hand, EnCell *m) {   // (a MiasmaTentacl
         if (!arr || !coop_rd(k + 0x748, &ns, 4) || ns > 16) continue;
         for (uint32_t s = 0; s < ns && !slot; s++) if (coop_rd_ptr(arr + (uint64_t)s * 0x58 + 0x18) == hand) slot = arr + (uint64_t)s * 0x58;
     }
-    if (!slot) return;
+    if (!slot) {
+        if (atomic_fetch_add(&said_why, 1) < 6) rt_log("coop: swarm: hand %llx: no TentacleInfo, and no swarm kernel slot here names it", (unsigned long long)hand);
+        return;
+    }
     static _Alignas(16) uint64_t val;
     val = slot;
     coop_guest_call(c, MOD_MAIN_BASE + 0x2371a44, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&val, 0);
     int ok = coop_rd_ptr(vals + (uint64_t)ix * 8) == slot;
     static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: swarm: the copy hand %llx's TentacleInfo set to its swarm's slot %llx: %s", (unsigned long long)hand, (unsigned long long)slot, ok ? "taken" : "refused");
-    (void)m;
+    if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: swarm: the hand %llx's TentacleInfo (%s) set to its swarm's slot %llx: %s", (unsigned long long)hand,
+                                                atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY ? "a copy" : "run here", (unsigned long long)slot, ok ? "taken" : "refused");
 }
 static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
     if (!m->show_kst) return;
@@ -3850,10 +3858,12 @@ static uint32_t lod_own_from[4096];   // (per cell: the frame this game began to
 static uint8_t lod_was_own[4096];
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
-    if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) {
+    {
         char hn[24];
-        if (!strncmp(coop_actor_name(actor, hn, sizeof hn), "MiasmaTentacle", 14)) hand_tinfo(c, actor, m);   // (a copy hand's link to its swarm: above)
-        else swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
+        // (a hand's link to its swarm, owned or copy: an owned hand the sync stopped and let think again ran its actions
+        // without it too, its own Initialize not run again: build/gate-a's third run, the owner's game)
+        if (!strncmp(coop_actor_name(actor, hn, sizeof hn), "MiasmaTentacle", 14)) hand_tinfo(c, actor, m);
+        else if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
     }
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);

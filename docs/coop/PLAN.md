@@ -5811,6 +5811,14 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       hands in both games by their holder index, and none was made by name. So the copy hands' TentacleInfo is set
       while they are copies (coop_enemy_copy.c hand_tinfo, 9bac9e19), before any take-over, and gate A runs a third
       time with it.
+    - **Its third run, 2026-11-22: FATAL in the owner's game** (build/gate-a, d34cb6db, 58.0 and 57.4 fps): the copy's
+      game ran (its hands copies, none made by name: its re-make of each was refused, "not made by name"), and the
+      owner's game crashed at the same read when the sync let its own hands think again after their swarm woke: the
+      sync's stop and restart of an owned hand skips the Initialize its game's own wake runs, and no line said the copy
+      hands' TentacleInfo was set (the setter ran only for copies, and said nothing when it found nothing). Now it runs
+      for every hand in the sync, owned or copy, before its calc, and says why when it sets nothing. The camp pair of
+      the RiderRef switch ran again (build/rider-camp2-off and -on) at 55.3 to 56.9 fps, under 58, so NOT JUDGED again:
+      life findings 1 and 2, one other family's in the RiderRef run, none naming a stand-in.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
