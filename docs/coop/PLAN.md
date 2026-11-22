@@ -5900,6 +5900,33 @@ degrees apart, with different draw masks.
     the hook read the byte at node+0x20 itself, the low byte of the pointer, a fixed and arbitrary value per node
     instance. Every enemy on screen in the run read the drawn bit set, in both games [seen]. This changes the Chuchu's
     spring-out and the Aerocuda's perch too, whose earlier readings rested on that byte.
+- **The hide fix on the Chuchu and the Aerocuda** (the lead, 2026-11-22: b017078e changes their hide too). One run of
+  each survey place (Chuchu, Toby) with tonight's settings (`TOTK_COOP_EN_POSE_ALL`, `_POSE_PREPUSH`, `_POSE_MODELROOT`,
+  `_POSE_EASE`, `TOTK_COOP_EN_TAKE_RESUME`, `TOTK_COOP_EN_HO_EASE`, `TOTK_COOP_EN_TEST_POSE`, all 1), at 58 fps or more.
+  **Pass:** an AI hide request is seen on an owner of the family ("ai hide: ... asks to be hidden"); on the owner, the
+  drawn bit follows its AI's last request (hidden: 0, drawn: 1) in the seconds after it; whether each enemy of the family
+  is drawn (drawn bit set, no not-drawn mask) agrees between the games in 95 % or more of its paired seconds within
+  20 m of both Links, outside a game's stand; no `drawn` finding of the family longer than 2 s.
+  - **Runs** (build/hide-fix, on f3bcaabc, one slot each beside another pair).
+    - **Aerocuda** (Toby, 59.6 and 59.8 fps): drawn alike in both games in all 104 paired owner and copy seconds, 5 of
+      them within 20 m of both Links; no `drawn` finding. Its owner asked to be hidden and then drawn (B), but before the
+      record listed it: the perch's hidden stretch itself was not compared. **Passes on what was compared; the hide not
+      exercised.**
+    - **Chuchu** (53.9 and 52.6 fps): **not judged**, under 58 beside the other pair. Its owners only asked to be drawn
+      (two Appear springs); no `drawn` finding by check.py; drawn alike in the 4 paired seconds within 20 m. Seen: in
+      12874 to 12877 an owner stood hidden in the ground (drawn bit 0, Wait) while its copy was drawn, with no "asks to
+      be hidden" in its log: the hide was set before the sync knew the enemy (at its load), so no request was stated.
+      Not covered by the fix: an owner states only the requests its hook sees.
+- **The regrowth stall** (read, not settled). Between forced throws the Talus's own brain asked, per forcing: in the
+  26d4e729 record A 4, 138, 57, 57 and B 1, 57, 129, 57, 40; in the control on main A 4, 129, 129, 129, 129 and B 129,
+  57, 129, 129, 129; in the a45f07f5 run A 4, 4, 129, 129, 129, 129 (verbs: 57 Drawn, 129 BasicAttack, 4 Run, 22 Turn,
+  40 Wait; build/re/enemy/verbs). RepairArm is in Golem.action.Drawn (research enemy/moves Talus-arms.md 3), so the
+  newer builds' Talus punches (NoWeaponAttack, even with the arm it threw) instead of regrowing, in both games, and
+  regrows mostly in the first seconds after a take-over, when its scheduler is restarted. Not the owner, the target
+  (B's stand-in in A in both builds), the distance (9 m in both) nor the case's settings (the same). The runtime
+  changes between 26d4e729 and 3968e578 are the pose stream's, off by default. Next: the same case on 26d4e729's
+  build and on main, to tell a build from chance.
+- **The sleeping arms 2 m apart**: left as written above; they are not drawn.
 - **Control** (build/talus-control: main's exe at 3968e578, the same case and place, beside another pair, 59.9 fps;
   proved): `dead` 68 and 70 s, `part-owner` 61 s twice, `parts-count` 22 s. The fault reproduces without the fix.
 - **Run on b017078e** (build/parts-talus2, beside another pair, 59.5 and 59.6 fps; proved: Throw_L and RepairArm_L
@@ -5989,6 +6016,61 @@ In the Depths the host showed weather 0 and its guest beside it was set to 2 (11
     pinned to the host's below-height state at the next read; its getter read 9 once, at a fade of 0.147, and the
     rainfall stayed 0.0000 in every probe line. In 109 snapshots it was pinned to the host's below-height state and
     showed 0 while the host showed 2, then 1; no `weather` or `weather-state` finding. **Passes**, with that one read.
+
+### Stal heads and a Stal body's collapse (2026-11-22, the parts-hang builder; the survey builder's gate batch 1)
+
+Two findings of build/gate1/Bokoblin_Bone in the survey builder's worktree (on 444bf2e0, tonight's settings).
+
+**1. A Stal head missing in one game (cause B).** A Moblin's head (Moriblin_Bone, run by B) was off and awake in B for
+14 s (13462 to 13475) and then back on its body, asleep; a Bokoblin's head (run by A) off for 4 s before it died. In the
+other game the head did not appear: `missing` 52 s and 4 s, `parts-count` 1 against 0. The tester saw the same in a hand
+play.
+- **Read** [seen: both logs and records; read: research enemy/moves parts-and-rain.md 1]. Each game has its own head
+  from the body's load, asleep in the body's BoneHead holder slot and keyed by the relation. The separation wakes it
+  (`OneShotActorHolderTryCancelSleepActor`: main+0x24f39b8 -> main+0x1b11a5c(holder, &key, &block)); the carry back
+  puts it to sleep (main+0x1b11c84 ... main+0x55251c(head, 0)). The owner's head woke and was claimed; in the other game
+  the enemy sync said "has no actor here: made again here" every 10 s (six times for the Moblin's head), and the spawn
+  sync found this game's own head keyed and asleep, counted it as there, and made nothing: a sleeping head runs no calc,
+  so the enemy sync never bound it, and nothing woke it. The body's head material agreed in both games throughout (16
+  off, 17 on): only the loose head was missing.
+- **Fix at the cause** (`coop_enemy_copy.c`, "A Stal head"): a copy body whose owner's body shows its head off, while its
+  owner's head lives (a live entry of the head's key run by another game), wakes this game's own sleeping head with the
+  game's own cancel-sleep, main+0x1b11a5c on the body's holder with the key BoneHead, at the body's place (its owner's head live or dying: one struck dead within a second still falls and dies there); the head then
+  runs, is bound as the copy of the owner's head by its key and follows its owner's place. When the owner's body shows its
+  head again, a copy head that is awake is put back to sleep, main+0x55251c(head, 0), as the carry does (its slot still
+  links it: the wake does not drop the link).
+- **Pass condition** (the Bokoblin_Bone survey place, one slot, 58 fps or more, tonight's settings): every head the
+  owner knocks off appears in the other game within 1 s ("wakes this game's own head" in its log), with no `missing` or
+  `parts-count` finding of a head longer than 2 s; a head carried back sleeps again in both games ("puts this game's
+  own head back to sleep"); no head in one game only, and none woken whose owner's head is not live.
+
+- **Runs** (the Bokoblin_Bone place, tonight's settings, one slot beside another pair at 52.9 to 57.6 fps: the states
+  judged, the timing not).
+  - build/stal-head (34d578b3): no wake at all; build/stal-head2 (a72aa24b), with the reasons logged: a head asleep in its
+    slot in state 3 as well as 6 is now taken, and one copy (B) woke its head ("woken"), which was bound as the copy at
+    once ("this game's actor is its copy"), followed its owner at p95 0.02 m and took B's player's blow to its owner (1
+    sent, 1 taken); its `missing` was gone. The other copy (A) did not wake for a head its owner's game struck dead
+    within a second, its entry no longer live: 3 s `missing`.
+  - build/stal-head3 (732e0930, the owner's head live or dying): all three heads knocked off were woken in the copy's
+    game (two in A, one in B); **no head `missing` or `parts-count` finding**, and the three heads died in both games.
+    **Passes on the states.** Not exercised: a head carried back (all three died), so the sleep again is not run.
+  - The run's FAILs are drawn pose, not judged at these frame times: the Stal bodies' collapses (2.1 to 3.4 m, below),
+    the woken heads tumbling (p95 0.57 to 0.60 m), the Chuchu and the Moblin.
+
+**2. A Stal body 3.32 m off its stream (p611e, run by A).** The copy's drawn pose p95 3.317 m over 833 frames, all of it in
+the two collapses (13438 to 13443, 13445 to 13451: SmashDamage, DownWait, UniteStart, Unite), "same command and clock",
+streamed every frame. The owner was in a full ragdoll (state 3) through both, so its pose went by the ragdoll branch.
+- **Read** [seen: the per-frame probe of build/gate1 and build/stal-head, copy against owner at the copy's lag]. It is
+  not the pairing (p95 3.4 to 3.7 m at every lag from 50 to 150 ms) and not the whole collapse: frame by frame, one frame
+  in two stands within 0.02 to 0.1 m of its owner and the next 1.3 to 4 m off, the bad frames drifting smoothly
+  downward as a sequence of their own, while the copy is put every frame. The other Stal copy (p3cf5, copy in A,
+  build/stal-head): put by the plain stream p95 0.123 m; in its owner's full ragdoll put by the ragdoll's branch p95
+  2.09 m, and blended at T (TOTK_COOP_EN_POSE_RAGT, on by default since 3fac00d2) p95 2.68 m, the bad frames alternating
+  in 250 of 320 cases. With RAGT flipped every 10 s (build/stal-head): p611e's copy p95 2.51 m on against 1.22 m off,
+  p3cf5's 3.53 against 0.78 m. [guess: between two puts the copy's own physics moves the Stal's separated pieces, whose
+  bone constraints its owner's AI turns off in the collapse, so they fall and lie where its own world puts them]. Not
+  read: what writes those bones on the copy's other frames. Pass condition when fixed: the collapse's frames under
+  0.15 m at p95. Until then RAGT makes a Stal's collapse worse; its owner (the pose builder) should know.
 
 ## Open risks
 

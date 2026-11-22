@@ -1125,6 +1125,20 @@ int coop_enemy_rt_kept_elsewhere(uint32_t key) {
     plat_mutex_unlock(&en_lock);
     return kept;
 }
+// (the same, a dying one counted too: a Stal head knocked off and struck dead within a second still falls and dies in
+// its owner's game, so a copy wakes its own to show it; coop_enemy_copy.c "A Stal head")
+int coop_enemy_rt_shown_elsewhere(uint32_t key) {
+    if (!coop_enemy_new()) return 0;
+    if (!plat_mutex_trylock(&en_lock)) return 2;
+    uint64_t me = coop_ctr_me();
+    int kept = 0;
+    for (int i = 0; i < EN_N && !kept; i++) {
+        const En *e = &en_tab[i];
+        if (e->used && e->id.a == key && e->id.b == EN_RT && (e->life == EN_LIVE || e->life == EN_DYING) && e->owner && e->owner != me) kept = 1;
+    }
+    plat_mutex_unlock(&en_lock);
+    return kept;
+}
 
 // ---- Messages taken (the net tick) --------------------------------------------------------------------------------------
 static void peer_left(uint64_t inc) {
