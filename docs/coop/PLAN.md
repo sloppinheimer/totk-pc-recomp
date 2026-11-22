@@ -5125,6 +5125,15 @@ weapon followed its own clips.
         within 5 s" counts real moves as well as edge churn, and the test cannot tell the two apart.
       - Judged at the real 40 and 45 m it needs a place where an enemy crosses 40 m, which no survey place has. The
         tester's play is the place.
+- **The Golem_Fort place's 38.6 / 43.2 fps** (survey-builder's gate batch 4, build/gate4 on 844a0989): not the place.
+  - Its run went from 13:08 to 13:11 (its log's last write, 183 s). Its "coop: perf" lines read 361 to 411 frames each
+    10 s (24 to 28 ms a frame) from the first one on, as slow standing as fighting. My Horablin run (build/horab) held
+    the other slot from 13:08:25 to 13:11:22, so two pairs ran.
+  - The same place with the stream flipped on and off (build/fort-poseall, 2026-11-22 13:20, `-Perf`): 59.3 / 59.7 fps,
+    GPU 4.7 to 4.9 ms a frame, the on windows 16.66 to 17.93 ms and the off 16.64 to 17.18. The stream's own work was
+    at most 0.25 ms of thread time a frame. Survey-builder's pair ran in the other slot for part of it.
+  - So the fort runs at 59 fps with the stream, its cost under a millisecond. The hold flip and a solo baseline were not
+    run: there is no slowdown left to explain.
 - **The hold's and the pick's margin across a change of owner** (2026-11-22; survey-builder's build/gate3/Horablin,
   read from its records).
   - **The case.** A Bokoblin_Guard_Middle stood for 11 s after B took it over, at 16809. In B: "AS_update runs 0" of
