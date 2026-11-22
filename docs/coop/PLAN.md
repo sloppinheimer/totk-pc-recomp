@@ -5424,6 +5424,151 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   churn stays (7 and 4 hand-overs to a nearer player inside 60 s: the Lynel pushes the Links apart); a longer hold
   after a take-over, not a margin, is what would end it [guess].
 
+### The survey's forced moves: a Talus's thrown arm and a hanging Horriblin (2026-11-22, the parts-hang builder)
+
+Two findings of the forced-move cases (the survey builder's build/survey-force2 and survey-force3, 2026-11-21).
+
+**1. The Talus's thrown arm (cause B).** In `talus-throw` the throw and the regrowth played in both games, but each
+arm was asleep in one game (state 6, death word 0x930f) and awake in the other (state 4) for 8 to 50 s, 2 to 5 m and 40
+degrees apart, with different draw masks.
+- **What happened** [seen: both games' logs and records]. The arms' owner was the game that ran the Talus at their
+  first throw, and stayed so: the left arms B's, the right arms A's, while the Talus changed owner five times. At its
+  landing an arm's death began; its entry went to "dying" in both games. The game puts a thrown arm back to sleep
+  (its death table's RequestSleep) and wakes the same actor at the next throw's prepare [read: research enemy/moves
+  Talus-arms.md 2 and 5]. So the actor never went and its entry stayed "dying" for the rest of the run: the owner's arm
+  was awake again with no death, while its copy, woken by the replayed prepare (coop_enemy_shot.c), was asked its death
+  again in the same second ("death: asked of the copy ... from its owner's stated state") and slept. And a "dying"
+  part is never claimed for its enemy (coop_enemy.c own_pass), so the arms never went with their Talus.
+- **Fix at the cause.** A holder or reserve child's death ends in its sleep, and its next use is the same life
+  again. The game that runs it sees its actor awake with no death word after a death (`coop_enemy_hit.c
+  en_reserve_woke`): its entry is live again, and it tells the other games (DEATH_END with `woke`), whose copies are
+  live again and are asked no death until a new DEATH comes, whatever a state shown a frame late still says. A copy
+  is taken as woken before that word too, by a prepare of its record in its own game (`en_reserve_prepared`): the
+  replayed prepare comes as early as 50 ms after its owner's, before the owner can see its arm awake. And a part goes
+  with its enemy while it lies in its reserve after a death (asleep, or woken here), so the game that runs the Talus
+  runs its sleeping arms and wakes them itself. The off-by-default TOTK_COOP_EN_RESERVE_SLEEP (free the entry at the sleep),
+  never run, goes.
+- **Pass condition** (`survey.ps1 -Cases talus-throw`, one pair alone at 58 fps or more, the move proved):
+  - no `dead`, `drawn`, `pos` or `rot` finding on an arm longer than 2 s;
+  - no `part-owner` finding, judged now on a sleeping arm too (check.py left out every part with a death word, which
+    hid this one);
+  - no `parts-count` or `parts-shown` finding longer than 2 s;
+  - every forced throw's arms woken and thrown in both games ("prepares its projectile" and "shoots" lines in the copy's
+    game for each throw its owner made), and the arm's entry live again in both after each regrowth ("lives again").
+- **Run** (build/parts-talus, on a45f07f5, beside another pair (the GPU slots), 59.6 fps in both games; proved: forced 9 times, Throw_L
+  played as owner and copy in both games, 82 to 165 frames each). **Passes on life and owner; fails on place, turn and
+  mask, all asleep or held.**
+  - No `dead`, `part-owner` or `parts-count` finding (the old record, re-judged with the corrected part-owner: 4, 4 and
+    1). Every second both games list an arm, it is awake in both or asleep in both: it sleeps and wakes in the same
+    second in both, through the Talus's change of owner at 6438, where the left arms' owner went with it.
+  - Per frame, the arms' copies stand p50 0.07 to 0.14 m and p95 0.22 to 0.51 m from their owners (p50 3.0 to 15.4
+    and p95 13.5 to 19.0 m before); the lower arm's 0.48 and 0.51 m at p95 are over the 0.3 m bound, in its flight.
+  - Left: the upper left arm's `pos` (36 s, 2.1 m), `rot` (57 s, 43 degrees) and `drawn` (57 s), the lower one's
+    `drawn` (14 s). 46 of the place seconds are both games' arms asleep: each lies where its own game's flight ended,
+    the copy about 2 m off and 1.6 m higher, as its death is asked on the DEATH message, before its shown state reaches
+    the landing. A sleeping arm's place is not shown (it wakes at the Talus's hand). The rest are held or thrown.
+  - **The draw mask, an open finding (cause A, "The AI's hide").** Held at the Talus's hand, the owner's arm reads
+    drawn bit 0 and its copy 1; thrown, both 1, with the copy's not-drawn mask set by its owner's stated hide. The arm's
+    graph hides it in Sleep and Prepare and shows it in flight (research enemy/moves Talus-arms.md 1), so the readings
+    fit a drawn bit of 1 for drawn, and an AI hide stated the other way round for this node: the owner's log says "asks
+    to be drawn" as its arm is held and "hidden" as it is thrown. If so, the copy's game draws the held arm beside the
+    body's own and hides the thrown one. Not settled: the pictures did not show the Talus, and the Chuchu and Aerocuda
+    readings of the hide's polarity (research enemy/gaps R62, R64) disagree.
+  - **Found and fixed** (b017078e): the AI's hide read OneShotModelSetVisible's input from the wrong place. The calc
+    (main+0x2545e18) reads IsVisible as the byte that [node+0x20] points to, and sets the drawn bit for nonzero [read];
+    the hook read the byte at node+0x20 itself, the low byte of the pointer, a fixed and arbitrary value per node
+    instance. Every enemy on screen in the run read the drawn bit set, in both games [seen]. This changes the Chuchu's
+    spring-out and the Aerocuda's perch too, whose earlier readings rested on that byte.
+- **Control** (build/talus-control: main's exe at 3968e578, the same case and place, beside another pair, 59.9 fps;
+  proved): `dead` 68 and 70 s, `part-owner` 61 s twice, `parts-count` 22 s. The fault reproduces without the fix.
+- **Run on b017078e** (build/parts-talus2, beside another pair, 59.5 and 59.6 fps; proved: Throw_L and RepairArm_L
+  as owner and copy in both games, 180 to 217 frames each):
+  - no `dead`, `part-owner` or `parts-count` finding; no arm `drawn-pose` (by the corrected check);
+  - whether an arm is drawn (drawn bit set, no not-drawn mask) agrees between the games in 99 of 113 arm-seconds (88 %),
+    against 53 of 121 on a45f07f5 and 13 of 179 in the control; the 14 left are single seconds at a change of state;
+  - per frame the arms' copies stand p50 0.05 to 0.11 m and p95 0.17 to 0.41 m from their owners (the lower arm's 0.33
+    and 0.41 over the 0.3 m bound, in flight);
+  - the regrowth played in both games. In the a45f07f5 run it did not play at all after the first throw, and in the
+    control none came for 83 s after a throw (8395 to 8478), both with game A running the Talus: not these changes,
+    not read;
+  - left: the upper arm's `pos` 39 s (2.3 m) and `rot` 52 s (32 degrees): asleep, each game's arm lies where its own
+    flight ended; in flight the actors' places stand 2 to 3 m apart while their bone 0 is drawn at the same place;
+    and `drawn` 14 s and 4 s at the changes of state.
+
+**2. The Horriblin's hang (cause A).** In `horriblin-hang` a hanging Horriblin's bone 0 read 8.1 m off its model in one
+game and on it in the other (y 1.15 against 9.24, x and z equal).
+- **Read from the records** [seen: both games' per-second lines and logs, Horablin_Junior p1018a6af15a3fcbe and
+  Horablin_Dark pb6258f1f846b8464, 22844 to 22874].
+  - The record's "b0" is bone 0's final translation, which reads as its world place less a 10 m step: an enemy at y
+    431.15 reads 1.15, and so does every listed actor of the horriblin-hang and mold-base records (803 of 808 lines
+    within 0.5 m; the five others are below). So 1.15 against 9.24 is 431.15 against 429.24, a gap of 1.9 m, not 8.1.
+  - It is not the hang. Each of those seconds is in a game whose world stood: at 22848 A, at its scripted pause, gave
+    both Horriblins away ("offered (this game's world stands)") and drew them where they had hung for 2 s, while their
+    actors followed B's 1.9 m lower; at 22872 B did the same at its pause. A standing game draws its copies as they
+    stood, which check.py's drawn pose did not leave out (its place check does).
+- **Fixed in the checker (cause E):** `drawn-pose` compares the two games' bone 0 places on the record's 10 m steps
+  (a gap over 5 m reads as its remainder), and leaves out a second either game's world stood, as `pos` does, and a
+  model either game does not draw (asleep or hidden: not posed). (A first version took each game's bone 0 against its
+  own actor: a Talus's thrown arm, drawn at the same place in both games, then read 8 to 12 m off, its actors' places 2
+  to 3 m apart in flight.) Re-judged on the survey-force3 record: the two Horriblin findings (6 s and 12 s) are gone;
+  left are two 2 s bones findings, the Junior's JumpSuperStart at 22863 (bones 4.17 m, bone 0 0.49 m) and the Dark one
+  at 22945 (bones 1.90 m, bone 0 0.00 m), and the three Bokoblins' (2.87 m, their own clips).
+- **The tasked check, still run:** one `-Cases horriblin-hang` run with `TOTK_COOP_EN_POSE_ALL=1`,
+  `TOTK_COOP_EN_POSE_PREPUSH=1` and `TOTK_COOP_EN_POSE_MODELROOT=1`. Pass: no Horriblin `drawn-pose` finding by the
+  corrected check, the move proved, one pair alone at 58 fps or more.
+- **Run** (build/parts-hang, on 9774895a, beside another pair; the three on and `TOTK_COOP_EN_TEST_POSE=1`, 59.6 and 59.7 fps; proved: JumpSuperEndRoof
+  and RoofToCreep 100 and 103 frames, owner in B and copy in A). Bone 0 stood on its actor (0.00 m) in every second of
+  both Horriblins in both games. Per frame, the drawn pose at the copy's lag: p50 0.006 to 0.007 m, p95 0.029, 0.140 and
+  0.077 m by copy (the Junior copied in B, the Dark copied in B and in A). Left: one 2 s once-a-second `drawn-pose` of
+  the Junior at 6992 (bones 1.55 m apart, bone 0 0.00 m), in a MeleeWeaponDoubleAttack whose two samples stood 2 clock
+  units apart (each game's own frame, as DRAWN_BONE_M's note has it): the per-frame check, at the lag, read 0.029 m. The
+  run's FAIL is elsewhere: a draw and put-away found in the copy's game 75 % (under 95 %), two stretches of an enemy
+  standing with a moving clip, and 5 seconds with no animation update. Not chased here.
+
+**3. The weather in the Depths (cause A; the coverage builder's Depths runs, build\survey-depths2 in its worktree).**
+In the Depths the host showed weather 0 and its guest beside it was set to 2 (116 and 19 snapshots of the sync audit).
+- **Read** [seen: both games' probe lines, Mogurudo_Baby; read: main+0x229080, research weather/W1 section 1]. What a
+  game shows is one of W's climate objects, by its place's blends: the cave's [W+0x258], else the below-height one
+  [W+0x250] when W+0xf8 is over 0.5 (1.000 in the Depths), else an area's [W+0x240], else the forecast's [W+0x248]. Each
+  is updated from a cell of its own (W+0x1f4 the forecast's, W+0x208 the below-height one's), so in the Depths the host's
+  [W+0x250] stood 0>0 while its forecast object faded 0>2. The guest was pinned to the host's forecast state, and the
+  request's pin reaches all three objects (main+0x22d964), so its own Depths object was forced 0>2 too and showed 9,
+  CaveRain, rain 0.09 against the host's 0.
+- **Fix at the cause** (`coop_players.c`, "The weather's fields"): each game reads the three forced objects and which
+  one its own place shows; the host sends them (NetState `wx_a_*`, `wx_l_*`); the guest is pinned to the host's state of
+  the object its own place shows: the Depths' in the Depths, an area's in an area, the forecast's on open ground. The
+  rainfall written each tick is the forecast's, only while that is the one pinned. "The place's weather" (within 300 m
+  of the host) is measured level, in x and z: the cells are by x and z, and a Link in the Depths below the host is 400
+  to 900 m from it in y. The sync audit judges the guest against the host's state of the guest's own field.
+- **Pass condition** (one pair alone at 58 fps or more, the profile of the survey runs, whose forecast faded 0>2 at
+  about 28 s in the coverage runs):
+  - both Links in the Depths at the baby Frox place (4444 -348 -2283): no `weather` or `weather-state` finding; the
+    guest's log says it is pinned to the host's below-height state; its getter reads the host's below-height type, not
+    9;
+  - split, the host's Link on the surface above that place (4455 107 -2259) and the guest's in the Depths below it: no
+    `weather` or `weather-state` finding, the guest pinned to the host's below-height state while the host shows its own
+    forecast;
+  - on the surface, no new weather finding in the Horriblin run (the forecast's pin as before).
+- **Runs** (on 9774895a; beside another pair, mean frame 16.7 to 17.0 ms in every 10 s window). Not run: a Link in the
+  sky above the host, and an area's climate object (wx_k 0). That the forecast's and the below-height cells are by x and
+  z, as the area blend's grid is, is a guess; the audit measures level as the runtime does, so it cannot catch a wrong
+  rule.
+  - **Both in the Depths** (build/wx-depths): **passes.** The host's forecast faded 0>2 and then 2>1 while it stood in
+    the Depths (33 and 81 snapshots) and it showed 0 throughout; the guest was pinned to the host's below-height state
+    in 115 snapshots and showed 0 in all; no `weather` or `weather-state` finding (116 and 19 in the coverage runs).
+  - **Split** (build/wx-split1, host on the surface, guest in the Depths below): no `weather` or `weather-state`
+    finding; the host showed 2, then 1, its forecast; the guest, pinned to the host's below-height state, showed 0. But
+    in the tick its Link was put into the Depths it was pinned to the host's forecast, by the field it had read on the
+    surface, and its getter read 9, CaveRain (world 21 to 22 s; the audit's "still fading", not judged). The check.py
+    FAIL of that run is the split itself: enemies of one field only, which the other game never loads (`missing`).
+  - The pin was then made to wait while this Link stands 50 m or more from where its field was read (bdd60f70). **Run
+    again** (build/wx-split, on 2ea1ce34, 16.8 ms a frame): the same, and it is the guest's own game: for two reads after
+    the put its own below-height blend (W+0xf8) still read 0 while the Depths loaded, so its field was still the surface
+    by its own game's reading, and the put's tick moves no place the wait could see. When its blend read 1 it was
+    pinned to the host's below-height state at the next read; its getter read 9 once, at a fade of 0.147, and the
+    rainfall stayed 0.0000 in every probe line. In 109 snapshots it was pinned to the host's below-height state and
+    showed 0 while the host showed 2, then 1; no `weather` or `weather-state` finding. **Passes**, with that one read.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

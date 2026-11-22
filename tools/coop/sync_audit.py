@@ -48,7 +48,7 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               the host's clock stands (its map or a menu: the guest keeps its own then) nor for 5 s after; nor while
               the guest's own clock stands (its menu or a load: it is set to the host's only once it runs) nor for 5 s
               after, which is counted and printed
-  weather     as the guest follows the host (coop_players.c follow_host_weather): within 300 m the guest is set to the
+  weather     as the guest follows the host (coop_players.c follow_host_weather): within 300 m (level, in x and z) the guest is set to the
               host's weather, and shows it once that set has had its fade (WEATHER_FADE_S). Judged: a guest within
               300 m set to another weather than the host's, or showing another one a fade after it was set to the
               host's. An older record without the guest's "wx_forced" compares the two within 300 m
@@ -59,7 +59,10 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               passed since the guest was set (it is pinned to the host's state once a second, coop_players.c "The
               weather's state"). In such records "weather" allows WX_STATE_S too, not the 20 s fade: the tester's Talus
               play (2026-11-20) had the host fading into rain at 0.625 with none falling while the guest, set to type 2,
-              showed full rain, and both read "weather 2"
+              showed full rain, and both read "weather 2". Both judge the guest's field (records from 2026-11-22 on:
+              "wxk", "wxa", "wxl"): the climate object its own place shows, the Depths' below-height one or an area's,
+              against the host's state of that same object, not what the host's own place shows (coop_players.c "The
+              weather's fields"); a rain type in the Depths' object reads as 9, CaveRain
 Nothing is checked in the first 10 s after both games have an id (the Links are being made). A mismatch is counted
 when it holds in two snapshots in a row (one-off timing is not), except attack-effect-missing. Places allow for
 movement: 0.75 m plus a quarter second of the owner's speed. Prints each kind with its first time and example, then
@@ -260,23 +263,38 @@ def check_pair(a, a_prev, b, b_prev, report):
             _tod_guest_stood.append(t)
         elif dt > 180:   # game time runs 60 times as fast: snapshots up to 0.5 s apart and a follower set every few seconds
             report('time', 'tod', t, f"time of day {host['tod']:.0f} s on the host, {guest['tod']:.0f} s on the guest")
-    apart = dist(host['me']['p'], guest['me']['p'])
+    # (level, in x and z, as the runtime measures "the place's" weather: a Link in the Depths below the host is followed)
+    apart = math.hypot(host['me']['p'][0] - guest['me']['p'][0], host['me']['p'][2] - guest['me']['p'][2])
     if apart < 300 and host['weather'] >= 0 and 'wx_forced' in guest:
         # (the runtime's rule: within 300 m the guest is set to the host's weather, and its fade is let run)
         f, since = guest['wx_forced'], guest['world'] - guest.get('wx_forced_at', -1)
         fade_s = WX_STATE_S if 'wx' in host and 'wx' in guest else WEATHER_FADE_S   # (pinned to the host's state: no fade to wait out)
+        # (the field: the climate object the guest's own place shows, the Depths' below-height one, an area's or the
+        # forecast's, and the host's state of that same object; coop_players.c "The weather's fields". The cave's is each
+        # game's own and its forecast's is compared. Records without the fields: the forecast's and the host's shown type)
+        k = guest.get('wxk', -1)
+        fld = 'wxl' if k == 2 else 'wxa' if k == 0 else 'wx'
+        fields = fld != 'wx' and fld in host and fld in guest
+        where = {'wxl': ' (the guest in the Depths: the host\'s below-height climate)', 'wxa': " (the guest in an area: the host's area climate)"}.get(fld, '') if fields else ''
         if 'wx' in host and 'wx' in guest and f >= 0 and since >= WX_STATE_S:
-            (hf, ht, hd, hr), (gf, gt, gd, gr) = host['wx'], guest['wx']
+            if fields:
+                (hf, ht, hd), (gf, gt, gd) = host[fld], guest[fld]
+                hr = gr = -1
+            else:
+                (hf, ht, hd, hr), (gf, gt, gd, gr) = host['wx'], guest['wx']
             if hf != gf or ht != gt or abs(hd - gd) > WX_FADE_TOL or (hr >= 0 and gr >= 0 and abs(hr - gr) > WX_RAIN_TOL):
                 report('weather-state', 'w', t, f"the host's weather {hf}>{ht} at {hd:.3f}, rain {hr:.2f}; the guest's {gf}>{gt} at "
                        f"{gd:.3f}, rain {gr:.2f} ({'pinned' if guest.get('wx_pinned') else 'set to the type only'}, {since:.0f} s after its set, "
-                       f"{apart:.0f} m apart)")
-        if f != host['weather']:
-            report('weather', 'w', t, f"the host shows weather {host['weather']}, the guest is set to "
-                   f"{'its own forecast' if f < 0 else f}, {apart:.0f} m apart")
-        elif guest['weather'] >= 0 and guest['weather'] != f and since >= fade_s:
+                       f"{apart:.0f} m apart){where}")
+        # (what the guest is to be set to: the host's type of the guest's field; with no fields, what the host shows)
+        want = host[fld][1] if fields else host['weather']
+        if f != want:
+            report('weather', 'w', t, f"the host shows weather {host['weather']}{f' ({want} in the guest' + chr(39) + 's field)' if want != host['weather'] else ''}, "
+                   f"the guest is set to {'its own forecast' if f < 0 else f}, {apart:.0f} m apart{where}")
+        elif guest['weather'] >= 0 and guest['weather'] != f and since >= fade_s and not (k == 2 and guest['weather'] == 9 and f in (2, 3, 7, 8)):
+            # (a rain type in the Depths' below-height object reads as 9, CaveRain: research weather/W1 section 0, main+0x22e384)
             report('weather', 'w', t, f"weather {host['weather']} on the host, {guest['weather']} on the guest {since:.0f} s "
-                   f"after it was set to the host's, {apart:.0f} m apart")
+                   f"after it was set to the host's, {apart:.0f} m apart{where}")
         elif guest['weather'] >= 0 and guest['weather'] != f:
             _wx_fading.append(t)   # (not judged: said in the report, with its longest stretch)
     elif apart < 300 and host['weather'] >= 0 and guest['weather'] >= 0 and host['weather'] != guest['weather']:

@@ -463,6 +463,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
                    rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]);
     }
     if (off == FN_SHOOT) { uint32_t k0 = 0; int32_t i0 = 0; if (rec_where(s, r, &k0, &i0)) watch_add(r, k0, 0); }
+    if (off != FN_SHOOT && (c->x[0] & 1)) { uint64_t pref = coop_rd_ptr(r + 0x28); en_reserve_prepared(pref ? coop_rd_ptr(pref + 0x40) : 0); }   // (a child another game still runs, woken here for its next use)
     if (!h) return 1;
     if (!(off == FN_SHOOT || (c->x[0] & 1)) || !rec_where(s, r, &h->key, &h->idx)) { atomic_store(&h->state, 0); return 1; }   // (a prepare the game refused is not stated)
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = via, h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns();
@@ -709,6 +710,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                 if (h->kind == 2 && !h->via) arrow_say(m, h->key, h->idx, 1, att, b33);
                 if (h->kind == 2) watch_add(r, h->key, 1);
+                if (h->kind == 1 && (ret & 1)) { uint64_t pref = coop_rd_ptr(r + 0x28); en_reserve_prepared(pref ? coop_rd_ptr(pref + 0x40) : 0); }   // (its child woken for its next use)
                 atomic_fetch_add(&n_done, 1);
             } else atomic_fetch_add(&n_miss, 1);
             if (r && atomic_load(&n_done) <= 16) {
