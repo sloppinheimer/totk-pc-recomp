@@ -560,6 +560,30 @@ static int sw_holder_hands(uint64_t comps, uint64_t *out, int max) {   // (the h
     }
     return n;
 }
+// (this game's Link on a hand, every frame: its Rider component R = [comps+0x410], R+0x38 1 while seated, R+0x20 the
+// ridden actor's link, a MiasmaTentacle for a hand; and its gloom, the life component's break life u32 [[L+0x1848]+8],
+// L = [comps+0x2f8], quarter hearts: research R74 round 4. Counted per second for the swarm line: frames seated, the
+// longest run of them, and the gloom at the line)
+static uint32_t sw_seat_frames, sw_seat_run, sw_seat_long;
+static int sw_seated(uint64_t me) {
+    uint64_t R = me ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x410) : 0;
+    int32_t on = 0;
+    if (!R || !coop_rd(R + 0x38, &on, 4) || on != 1) return 0;
+    uint64_t ref = coop_rd_ptr(R + 0x28), a = 0;
+    uint32_t id = ~0u, rid = 0;
+    if (ref && coop_rd(R + 0x30, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
+    char nm[48];
+    return a && !strncmp(coop_actor_name(a, nm, sizeof nm), "MiasmaTentacle", 14);
+}
+static void sw_seat_tick(uint64_t me) {
+    if (sw_seated(me)) { sw_seat_frames++; if (++sw_seat_run > sw_seat_long) sw_seat_long = sw_seat_run; }
+    else sw_seat_run = 0;
+}
+static int32_t sw_gloom(uint64_t me) {
+    uint64_t L = me ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x2f8) : 0, v = L ? coop_rd_ptr(L + 0x1848) : 0;
+    uint32_t g = 0;
+    return v && coop_rd(v + 8, &g, 4) ? (int32_t)g : -1;
+}
 typedef struct { uint64_t a[8]; int n; } SwList;
 static void sw_fn(uint64_t a, void *arg) {
     SwList *l = arg;
@@ -584,9 +608,7 @@ static void swarm_line(void) {
         int nh = sw_holder_hands(comps, hands, 16), asleep = 0, alive = 0, slotted = 0;
         extern uint64_t coop_world_me;
         float lp[3] = {0}, dmin = -1;
-        uint32_t lflags = 0;
         int have_l = coop_world_me && coop_rd(coop_world_me + COOP_ACTOR_POS, lp, 12);
-        if (coop_world_me) coop_rd(coop_world_me + 0xb00, &lflags, 4);   // (bit 0x20000: seated on a hand, main+0x2785b7c)
         uint32_t ns = 0;
         uint64_t slots = k ? coop_rd_ptr(k + 0x750) : 0;
         if (k) coop_rd(k + 0x748, &ns, 4);
@@ -606,8 +628,8 @@ static void swarm_line(void) {
         }
         char id[24] = "-";
         if (m) ident(m, a, id, sizeof id);
-        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them; this Link %.1f m from the nearest, seated on one %d",
-               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted, dmin, (lflags >> 17) & 1);
+        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them; this Link %.1f m from the nearest, seated on one %u frames of the last second (the longest %u), gloom %d",
+               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted, dmin, sw_seat_frames, sw_seat_long, sw_gloom(coop_world_me));
     }
 }
 
@@ -641,9 +663,11 @@ void coop_check_tick(Cpu *c, uint64_t me) {
     int nl = links_of(me, lp);
     uint64_t now = plat_now_ns(), sec = now / 1000000000ull;
     int snap = sec != last_s;
+    sw_seat_tick(me);   // (this Link on a Gloom hand: counted every frame, said in the swarm line)
     if (snap) {
         last_s = sec;
         swarm_line();   // (the Gloom Hands' swarm: once a second, a log line)
+        sw_seat_frames = 0, sw_seat_long = sw_seat_run;
         fprintf(f, "{\"k\":\"s\",\"v\":2,\"t\":%.6f,\"me\":%d,\"world\":%.2f,\"links\":[", now / 1e9, coop_net_id(), frame_step_world_us() / 1e6);
         for (int i = 0; i < nl; i++) fprintf(f, "%s[%.3f,%.3f,%.3f]", i ? "," : "", lp[i][0], lp[i][1], lp[i][2]);
         fputs("],\"a\":[", f);

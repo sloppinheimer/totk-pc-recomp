@@ -5230,6 +5230,16 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       grab is not measured. The record has no blow of a hand either: the check record logs contacts of the enemies the
       sync knows, and the hands are not among them. The seated field and the Link's gloom are R74's round 4. check.py
       failed on one once-a-second difference held two seconds, its only finding.
+    - **R74 round 4 (read):** the bit is on the Player component, [[player+0x228]+0x3a8]+0xb00, not the actor, and
+      nothing found clears it; the held state is the Link's Rider component R = [comps+0x410]: R+0x38 1 while seated,
+      R+0x20 the ridden actor's link (a MiasmaTentacle for a hand). The Link's gloom is its life component's break
+      life, u32 [[L+0x1848]+8], L = [comps+0x2f8], quarter hearts. The record now counts this Link's frames seated on a
+      hand each second, the longest run of them, and its gloom.
+    - **The grab, pass condition for its second run** (written before it; as the first, the record's fields as above):
+      in each game, the copy's game included, its Link is seated on a hand for 1 frame or more and let go (a second
+      with 0 frames after one with some), its gloom rises in the seconds it is held, and no run of seated frames lasts
+      over 15 s (900 frames); no FATAL; no hand made by name. NOT JUDGED when no hand comes within 2 m of a Link in a
+      game or a game ran under 58 fps.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
