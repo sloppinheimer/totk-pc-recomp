@@ -879,10 +879,11 @@ int coop_player_positions_ids(float (*out)[3], int *ids, int max) {
 // the player is, for whatever measures how far another player is. A PlayerPuppet stand-in's actor position (+0x2b4) is
 // where it is drawn: coop_puppet_place writes it, with its rotation and its model's matrix, after the stand-in's
 // physics copy main+0x257310, every frame that step runs, at its owner's place TOTK_COOP_PUPPET_DELAY_MS back. So it
-// stays put only while the stand-in's own update does not run: this game in a menu or a load, or about a second after
-// a warp of its player (build/gate-pick, 2026-11-21: within 1.6 m of the reported place in most 10 s windows, 2.8 and
-// 4 km in the window of the survey's own travel; place_watch says when it is held). The stand-in foe test of
-// 2026-11-07 read it 2 km off; why then is not read.
+// stays put while the stand-in's own update does not run (this game in a menu or a load; place_watch says when it is
+// held), and it trails its owner by the delay and more: build/gate-pick, 2026-11-21, read it within 1.6 m of the
+// reported place in most 10 s windows, up to 7 m behind for half a second in a fight, and 2.8 and 4 km for about a
+// second after the survey's own travel put, with no held line then [why it lags after a warp: a guess, not read]. The
+// stand-in foe test of 2026-11-07 read it 2 km off; why then is not read.
 int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max) {
     plat_mutex_lock(&pub_lock);
     int n = pub.n < max ? pub.n : max;

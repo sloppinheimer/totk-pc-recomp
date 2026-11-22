@@ -904,7 +904,7 @@ int coop_elem_hook(Cpu *c, uint64_t off) {
             atomic_fetch_add_explicit(&n_strikes_theirs, 1, memory_order_relaxed);
             if (atomic_fetch_add(&said, 1) < 40)
                 rt_log("coop: elem: lightning at %.1f %.1f %.1f is aimed at player %d (%s %.1f m): not made here, at %llu ms", p[0], p[1], p[2], who,
-                       d < 0 ? "its stand-in or what it holds asked for it," : "nearer its stand-in than this Link, at", d < 0 ? 0.0f : d,
+                       d < 0 ? "its stand-in or what it holds asked for it," : "nearer its player's reported place than this Link, at", d < 0 ? 0.0f : d,
                        (unsigned long long)(plat_now_ns() / 1000000));
             return 1;
         }

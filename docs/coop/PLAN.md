@@ -4414,10 +4414,12 @@ weapon followed its own clips.
     - It now measures to the reported places.
     - **Correction, 2026-11-21 (the audit of the actor field's readers):** the field does not stay where the stand-in
       was made. coop_puppet_place writes it each frame the stand-in's update runs [read]. The pick's own line in
-      build/gate-pick read it within 1.6 m of the reported place in most 10 s windows (7 and 10 m in two), and 2.8 and
-      4 km only in the window of the survey's own travel put, when the stand-in stood at the old place for about a
-      second and its error line read up to 4,013 m, back to 0.00 m within a second [seen]. So the pick's change
-      mattered at the warp only; dbd1c115's 22 to 8 % at Moriblin_Bone came with the slots.
+      build/gate-pick read it within 1.6 m of the reported place in most 10 s windows, and 2.8 and 4 km only in the
+      window of the survey's own travel put, when the stand-in stood at the old place for about a second and its error
+      line read up to 4,013 m, back to 0.00 m within a second [seen]. In two windows it read 7.1 and 9.9 m with the
+      world running and no put or hold: the error line had the stand-in up to 7.14 m behind its owner for half a second
+      in a fight (gate-pick2 Moriblin_Bone B at 61.5 s) [seen; why it lags so, not read]. So the pick's change counts
+      at a warp and in such moments; dbd1c115 credits its 22 to 8 % at Moriblin_Bone to the slots.
     - The other sites that measure how far another player is now take the reported places too: the LOD hold and the
       owner's clip drive (coop_enemy_copy.c clip_links), the check records' "near a Link" (coop_check.c links_of) and
       the storm strike's owner (coop_elem.c strike_theirs). The hand-over by distance, the herd, the markers and the
