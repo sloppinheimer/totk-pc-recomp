@@ -125,7 +125,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
 // their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
 // check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
-enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_RESUME, FLIP_SPAN, FLIP_HOEASE, FLIP_POSEALL, FLIP_BUDGET, FLIP_HOLD, FLIP_STPACK, FLIP_RANGE };
+enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_RESUME, FLIP_SPAN, FLIP_HOEASE, FLIP_POSEALL, FLIP_BUDGET, FLIP_HOLD, FLIP_STPACK, FLIP_ARMS, FLIP_RANGE };
 static int flip_which(double *period) {
     static int which = -1;
     static double per = 10;
@@ -135,10 +135,10 @@ static int flip_which(double *period) {
         double p = 0;
         which = FLIP_NONE;
         if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
-            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "resume") ? FLIP_RESUME : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "poseall") ? FLIP_POSEALL : !strcmp(nm, "budget") ? FLIP_BUDGET : !strcmp(nm, "hold") ? FLIP_HOLD : !strcmp(nm, "state") ? FLIP_STPACK : !strcmp(nm, "range") ? FLIP_RANGE : FLIP_NONE;
+            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "resume") ? FLIP_RESUME : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "poseall") ? FLIP_POSEALL : !strcmp(nm, "budget") ? FLIP_BUDGET : !strcmp(nm, "hold") ? FLIP_HOLD : !strcmp(nm, "state") ? FLIP_STPACK : !strcmp(nm, "arms") ? FLIP_ARMS : !strcmp(nm, "range") ? FLIP_RANGE : FLIP_NONE;
             per = p;
         }
-        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|ragt|pickhyst|resume|span|hoease|poseall|budget|hold|state|range>,<seconds>: off" : "on");
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|ragt|pickhyst|resume|span|hoease|poseall|budget|hold|state|arms|range>,<seconds>: off" : "on");
     }
     if (period) *period = per;
     return which;
@@ -152,7 +152,10 @@ static const char *const tm_name[TM_N] = {"pick", "pack and encode", "send", "re
 // whether the hold is on now)
 int coop_enemy_flip_state(void);
 int coop_enemy_flip_hold(void) { return flip_which(NULL) == FLIP_HOLD ? coop_enemy_flip_state() : -1; }
-int coop_enemy_flip_stpack(void) { return flip_which(NULL) == FLIP_STPACK ? coop_enemy_flip_state() : -1; }   // (the enemy state's wire: coop_enemy_copy.c st_pack_on)
+int coop_enemy_flip_stpack(void) { return flip_which(NULL) == FLIP_STPACK ? coop_enemy_flip_state() : -1; }
+// (the node arms' stream, TOTK_COOP_EN_TEST_FLIP=arms,<s>: -1 not this flip, else whether it is on now; coop_enemy_arm.c
+// arms_stream_on)
+int en_flip_arms(void) { return flip_which(NULL) == FLIP_ARMS ? coop_enemy_flip_state() : -1; }   // (the enemy state's wire: coop_enemy_copy.c st_pack_on)
 // (-1: no flip test; else whether its option is on now)
 int coop_enemy_flip_state(void) {
     double per;
@@ -1349,7 +1352,7 @@ void en_pose_phase0(void) {
             rt_log("coop: test: flip: pack window %s ended: %.1f KB/s of poses sent, %.1f KB/s as the old format, over %.1f s", was ? "on" : "off", (double)(pose_bytes - wb) / 1024.0 / sec, (double)(pose_bytes_old - wo) / 1024.0 / sec, sec);
         }
         if (st != was && st >= 0) wb = pose_bytes, wo = pose_bytes_old, wns = now;
-        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_RESUME ? "resume" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : w == FLIP_POSEALL ? "poseall" : w == FLIP_BUDGET ? "budget" : w == FLIP_HOLD ? "hold" : w == FLIP_STPACK ? "state" : w == FLIP_RANGE ? "range" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
+        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_RESUME ? "resume" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : w == FLIP_POSEALL ? "poseall" : w == FLIP_BUDGET ? "budget" : w == FLIP_HOLD ? "hold" : w == FLIP_STPACK ? "state" : w == FLIP_ARMS ? "arms" : w == FLIP_RANGE ? "range" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
         was = st;
     }
     uint64_t tm_s0 = plat_now_ns();

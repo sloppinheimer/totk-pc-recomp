@@ -590,6 +590,14 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
             return;
         }
     }
+    // A Gloom Hands' actor (MiasmaSwarm, MiasmaTentacle) is never made by name: a hand lives only beside its swarm, which
+    // links it at its first update by its own AI, and one made by name crashed the other game (main+0x4f2894: research
+    // enemy/gaps/R74). Each game's swarm holds its own hands, which take their keys above.
+    if (!strncmp(name, "Miasma", 6)) {
+        static int said;
+        if (said++ < 20) rt_log("coop: spawn sync: %s %08x %s: not made by name (a Gloom hand comes only from its own swarm)", name, key, why);
+        return;
+    }
     // A Talus arm: this game's own arm of that Talus and name, wherever it stands and asleep or not (part_key, over every
     // actor: a slept arm runs no calc and is in no live list), takes the key; none is made by name while a Talus of this
     // game is within 40 m (its own arm is that one, made by its Talus, and is keyed when it next runs). For the enemy

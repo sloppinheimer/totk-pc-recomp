@@ -443,7 +443,7 @@ static void swarm_hands_phase0(void) {   // (phase 0, the enemy sync's lock held
         int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
         for (int k = 0; k < n; k++) {
             uint32_t life = 0;
-            if (!sw_hand_life(hands[k], &life)) continue;
+            if (en_cell_of(hands[k]) || !sw_hand_life(hands[k], &life)) continue;   // (a hand the enemy sync holds: its death is the sync's, gate A)
             uint16_t bit = (uint16_t)(1u << k);
             if (life) { e->sw_seen |= bit, e->sw_dead &= (uint16_t)~bit, e->sw_told &= (uint16_t)~bit, e->sw_ack &= (uint16_t)~bit; continue; }
             if (!(e->sw_seen & bit)) continue;
@@ -480,6 +480,7 @@ static int swarm_msg(const CoopCtrMsg *m) {
         uint64_t hands[16];
         int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
         if (q->idx >= n) return 1;
+        if (en_cell_of(hands[q->idx])) return 1;   // (a hand the enemy sync holds: its death is the sync's; a life written on a copy is taken for a blow)
         uint16_t bit = (uint16_t)(1u << q->idx);
         e->sw_told |= bit;   // (killed by word: phase 0 does not tell it back, unless this game runs it and the word was a copy's)
         if (q->kind == 1) e->sw_ack |= bit;   // (its owner's word: a copy's kind 2 for it is not sent again)
@@ -546,6 +547,62 @@ static void swarm_body(Cpu *c, uint64_t actor, EnCell *m, uint64_t k, int st) {
     fp = bsa ? coop_rd_ptr(bsa + 0x2628) : 0;
     if (fp) coop_rd(fp, form2, sizeof form2 - 1);
     if (m->kst_said < 30) m->kst_said++, rt_log("coop: swarm: the copy %llx's body from %d to %d (now %d), its form from \"%.12s\" to \"%.12s\", with its owner's state %d", (unsigned long long)actor, body, want_body, now, form, form2, st);
+}
+// ---- A copy hand's link to its swarm (PLAN.md "The Gloom Hands", gate D; research R74 rounds 2, 3, 6) ----------------
+// A hand's actions read its TentacleInfo, an actor-blackboard pointer (key 0x231c4a98) to its swarm kernel's slot that
+// names it, which its brain's OneShotMiasmaTentacleInitialize sets (main+0x25447d4) and a copy, whose brain never runs,
+// never has; one of its actions run by the act layer without it read through a null at node+0x50 and crashed both games
+// (main+0x2375b00, build/gate-a). So before a copy hand's action is run, its TentacleInfo is set as the node sets it: the
+// slot of its own game's swarm kernel whose +0x18 is the hand (count kernel+0x748, the slots behind [kernel+0x750], 0x58
+// each), stored by the blackboard's own setter main+0x2371a44(blackboard, index, &value). The blackboard is
+// main+0x9f7a78(hand); the key's index is found as main+0x26b4908 finds it: open addressing over the {hash, index}
+// table at [bb+0x2b8], count at bb+0x2c4, from hash % count; the value's array is [bb+0x290], the index under bb+0x288.
+// [guess: that the Initialize node's other two steps, the hand's link to its swarm and its controller unit's mode 2, are
+// not needed for its actions; the act layer's run says]
+static int sw_tinfo_index(uint64_t bb) {
+    uint64_t tab = coop_rd_ptr(bb + 0x2b8);
+    uint32_t cnt = 0;
+    if (!tab || !coop_rd(bb + 0x2c4, &cnt, 4) || !cnt || cnt > 4096) return -1;
+    uint32_t start = 0x231c4a98u % cnt, k = start;
+    do {
+        uint32_t h = 0, ix = 0;
+        if (!coop_rd(tab + (uint64_t)k * 8, &h, 4) || !h) return -1;
+        if (h == 0x231c4a98u) { coop_rd(tab + (uint64_t)k * 8 + 4, &ix, 4); return (int32_t)ix; }
+        k = k + 1 < cnt ? k + 1 : 0;
+    } while (k != start);
+    return -1;
+}
+static void hand_tinfo(Cpu *c, uint64_t hand, EnCell *m) {   // (a MiasmaTentacle in the sync, copy or owned, before its calc)
+    uint64_t bb = coop_guest_call(c, MOD_MAIN_BASE + 0x9f7a78, hand, 0, 0, 0);
+    int ix = bb > 0x10000 ? sw_tinfo_index(bb) : -1;
+    int32_t n = 0;
+    uint64_t vals = bb > 0x10000 ? coop_rd_ptr(bb + 0x290) : 0;
+    static _Atomic int said_why;
+    if (ix < 0 || !vals || !coop_rd(bb + 0x288, &n, 4) || ix >= n) {   // (no such key: said, a few times)
+        if (atomic_fetch_add(&said_why, 1) < 6) rt_log("coop: swarm: hand %llx: no TentacleInfo key on its blackboard (blackboard %llx, index %d, values %llx, count %d)", (unsigned long long)hand, (unsigned long long)bb, ix, (unsigned long long)vals, n);
+        return;
+    }
+    if (coop_rd_ptr(vals + (uint64_t)ix * 8)) return;   // (set already)
+    uint64_t slot = 0;
+    for (int i = 0; i < EN_N && !slot; i++) {   // (its own game's swarm whose kernel's slot names it)
+        En *e = &en_tab[i];
+        if (!e->used || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
+        uint64_t k = coop_rd_ptr(en_comps(e->actor) + 0x340), arr = k ? coop_rd_ptr(k + 0x750) : 0;
+        uint32_t ns = 0;
+        if (!arr || !coop_rd(k + 0x748, &ns, 4) || ns > 16) continue;
+        for (uint32_t s = 0; s < ns && !slot; s++) if (coop_rd_ptr(arr + (uint64_t)s * 0x58 + 0x18) == hand) slot = arr + (uint64_t)s * 0x58;
+    }
+    if (!slot) {
+        if (atomic_fetch_add(&said_why, 1) < 6) rt_log("coop: swarm: hand %llx: no TentacleInfo, and no swarm kernel slot here names it", (unsigned long long)hand);
+        return;
+    }
+    static _Alignas(16) uint64_t val;
+    val = slot;
+    coop_guest_call(c, MOD_MAIN_BASE + 0x2371a44, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&val, 0);
+    int ok = coop_rd_ptr(vals + (uint64_t)ix * 8) == slot;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: swarm: the hand %llx's TentacleInfo (%s) set to its swarm's slot %llx: %s", (unsigned long long)hand,
+                                                atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY ? "a copy" : "run here", (unsigned long long)slot, ok ? "taken" : "refused");
 }
 static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
     if (!m->show_kst) return;
@@ -3801,7 +3858,13 @@ static uint32_t lod_own_from[4096];   // (per cell: the frame this game began to
 static uint8_t lod_was_own[4096];
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
-    if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
+    {
+        char hn[24];
+        // (a hand's link to its swarm, owned or copy: an owned hand the sync stopped and let think again ran its actions
+        // without it too, its own Initialize not run again: build/gate-a's third run, the owner's game)
+        if (!strncmp(coop_actor_name(actor, hn, sizeof hn), "MiasmaTentacle", 14)) hand_tinfo(c, actor, m);
+        else if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
+    }
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
@@ -4821,6 +4884,7 @@ void en_copy_phase0(Cpu *c) {
                 st_send(e, &ms, len, &st_bytes), st_n++;   // (the old format or the wire: st_send)
                 e->sent_ns = now;
             }
+            { void en_arm_stream_owner(int cell, Enid id); en_arm_stream_owner(e->cell, e->id); }   // (its node arms stated: coop_enemy_arm.c)
             coop_mount_owner(c, e, due);   // a horse's or an animal's gait, tack and rider, an enemy's horse (coop_mount.c)
             uint32_t let = atomic_exchange(&m->passed, 0);
             n_owned++, passed_sum += let;
@@ -4910,6 +4974,8 @@ void en_copy_phase0(Cpu *c) {
         turned += atomic_exchange(&m->turned, 0), leaks += atomic_load(&m->leaks);
         if (st != EM_COPY || !id || !have_t[id] || !e->snap_w) continue;
         { void en_pose_T(int cell, int64_t T); en_pose_T(e->cell, T[id]); }   // (the owner's instant its pose is shown at: coop_enemy_pose.c)
+        { void en_arm_stream_copy(int cell, Enid id, int owner_peer, int64_t T); en_arm_stream_copy(e->cell, e->id, id, T[id]); }   // (its owner's node arms that hold T: coop_enemy_arm.c)
+        { void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer); en_act_stream_copy(e->cell, e->id, e->owner, id); }   // (its owner's newest Main repeat: coop_enemy_act.c)
         uint32_t cnt = e->snap_w < EN_SNAP_N ? e->snap_w : EN_SNAP_N;
         const EnState *a = NULL, *b = NULL;
         for (uint32_t k = 0; k < cnt; k++) {   // newest first
