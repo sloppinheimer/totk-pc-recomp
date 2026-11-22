@@ -65,6 +65,7 @@
 #include <string.h>
 
 #include "cfg.h"
+#include "coop_ctr.h"
 #include "coop_enemy.h"
 #include "coop_sess.h"
 #include "host.h"
@@ -95,6 +96,7 @@ static struct {
     char var[32];
     char form[32]; int64_t form_ns;   // the owner's form key text with the last request taken, and that request's time
     uint32_t verb, frame;
+    int64_t in_ns;      // the newest told request's time put in (an older one that comes after it is let go of)
     uint8_t enter, force, stop, said, have, form_have;
     uint32_t sum_runs, sum_ticks, sum_calls, sum_frame;   // (the prototype's log: a second's worth)
 } actq[ACTQ];
@@ -283,6 +285,43 @@ static void form_of(uint64_t bsa, char out[32]) {
     if (!strcmp(out, "cReservedDefaultFormChangeKey")) out[0] = 0;
 }
 
+// ---- Main's repeats streamed (TOTK_COOP_EN_ACT_STREAM, on by default) ----------------------------------------------
+// Main is told every frame its action sequence runs, and every one went as a reliable message on the enemies' one
+// reliable stream to each player. Over a simulated 100 ms link each way (PLAN.md, "The pose stream over an internet
+// link"; build/net-arms) the Bokoblin_Boss camp's owner told about 290 a second, and the stream, 64 messages in flight
+// a round trip, carried only about 300: its queue reached 2,048 and dropped 332 and 1,054 messages, a claim behind it
+// came seconds late, and two games ran one enemy. A repeat (the same verb, variation and form as the last told on Main,
+// mode 0) only refreshes the running root and keeps the copy's Main alive, so it now goes latest-only, one per enemy,
+// and the copy's game puts the newest it has not put through the same checks into the same queue at its phase 0
+// (en_act_stream_copy). Enters, stops and the other slots' requests stay reliable. A repeat can now come before an
+// enter told earlier, which comes late if its packet was lost: a told request older than the newest put in is let go
+// of (en_act_msg), and the copy enters on a change of verb, variation or form whatever the mode (en_act_precalc), so
+// the repeats that follow a lost enter still enter the new root.
+#define ACTL_KEY 0x6163746c00000000ull
+typedef struct { uint64_t key; MAct a; } MActL;
+_Static_assert(sizeof(MActL) <= COOP_CTR_PAYLOAD, "an action repeat fits one payload");
+uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
+static int act_stream_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACT_STREAM"); on = !(e && *e == '0'); }
+    return on;
+}
+int en_act_msg(const CoopCtrMsg *m);
+// The copy's game at phase 0, under en_lock (coop_enemy_copy.c pass 2): its owner's newest repeat on Main, if not put.
+void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer) {
+    static int64_t put_ns[4096];
+    static CoopCtrMsg m;   // (phase 0 only)
+    MActL l;
+    uint64_t age = 0;
+    if (cell < 0 || cell >= 4096 || !en_act_on()) return;
+    int len = coop_ctr_latest(owner_peer, ENM_ACTL, en_state_key(id) ^ ACTL_KEY, &l, sizeof l, &age);
+    if (len != (int)sizeof l || age > 1000000000ull || !enid_eq(l.a.id, id) || l.a.ns == put_ns[cell]) return;
+    put_ns[cell] = l.a.ns;
+    m.from = owner_inc, m.from_id = owner_peer, m.type = ENM_ACT, m.flags = 0, m.len = (int)sizeof l.a;
+    memcpy(m.d, &l.a, sizeof l.a);
+    en_act_msg(&m);   // (its checks, the owner's word only, into the queue)
+}
+
 // The request's entry in the game that runs the enemy (x0 the BSA, x1 the request, w2 the mode), from en_copy_hook.
 // Told on every slot: whenever the request is a listed one, and once more when it stops being one (a stop). Mode 1
 // (enter) whenever the verb, the variation or the form changed since the last told on that slot: with mode 0 the
@@ -360,7 +399,12 @@ void en_act_owner(Cpu *c) {
     int16_t ei = atomic_load(&m->en);
     if (ei >= 0 && en_tab[ei].used) {
         a.id = en_tab[ei].id;
-        en_send_all(ENM_ACT, &a, sizeof a);
+        if (act_stream_on() && slot == 0 && told && !changed && !a.stop && !a.mode) {   // (a repeat: latest-only, "Main's repeats streamed")
+            MActL l;
+            l.key = en_state_key(a.id) ^ ACTL_KEY, l.a = a;
+            coop_ctr_send(0, ENM_ACTL, 0, &l, sizeof l);
+        } else
+            en_send_all(ENM_ACT, &a, sizeof a);
         if (changed || a.stop) {
             uint64_t sl = coop_rd_ptr(bsa + 0x1f0 + 8ull * slot), ct = sl ? coop_rd_ptr(sl + 0x70) : 0, ipo = ct ? coop_rd_ptr(ct + 0x20) : 0, ino = ipo ? coop_rd_ptr(ipo) : 0;
             int32_t rt = -1;
@@ -454,6 +498,8 @@ int en_act_msg(const CoopCtrMsg *m) {
             actq[k].sum_runs = actq[k].sum_ticks = actq[k].sum_calls = 0, actq[k].sum_frame = coop_sess_frame_no();
             atomic_store(&actq[k].in_w, 0), atomic_store(&actq[k].in_r, 0);
         }
+        if (have >= 0 && !a->stop && a->ns < actq[k].in_ns) return 1;   // (older than one put in already: "Main's repeats streamed")
+        if (have < 0 || a->ns > actq[k].in_ns) actq[k].in_ns = a->ns;
         uint32_t w = atomic_load(&actq[k].in_w);
         if (w - atomic_load(&actq[k].in_r) >= ACT_IN) w--;   // (full: the newest told takes the last place)
         ActIn *in = &actq[k].in[w % ACT_IN];
@@ -654,12 +700,13 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             for (uint32_t r = atomic_load(&actq[k].in_r); r != atomic_load(&actq[k].in_w); atomic_store(&actq[k].in_r, ++r)) {
                 const ActIn *in = &actq[k].in[r % ACT_IN];
                 if (T && T < in->ns && now - in->taken < 1000000000ull) break;
+                int reform = actq[k].have && strncmp(actq[k].form, in->form, sizeof in->form);   // (a change of form: an enter, whatever the mode)
                 memcpy(actq[k].form, in->form, sizeof in->form), actq[k].form_ns = in->ns, actq[k].form_have = 1;
                 if (in->stop) { actq[k].stop = 1; continue; }
                 uint32_t v = verb_of(in->req);
                 uint16_t fl;
                 memcpy(&fl, in->req + 0x50, 2);
-                if (in->mode || v != actq[k].verb) actq[k].enter = 1;
+                if (in->mode || v != actq[k].verb || reform || (actq[k].have && strncmp(actq[k].var, in->var, sizeof in->var))) actq[k].enter = 1;
                 if (fl & 0x100) actq[k].force = 1;
                 memcpy(actq[k].req, in->req, ACT_REQ), memcpy(actq[k].var, in->var, sizeof in->var);
                 actq[k].verb = v, actq[k].stop = 0, actq[k].have = 1;

@@ -6222,6 +6222,160 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   churn stays (7 and 4 hand-overs to a nearer player inside 60 s: the Lynel pushes the Links apart); a longer hold
   after a take-over, not a margin, is what would end it [guess].
 
+### The pose stream over an internet link (2026-11-22)
+
+Every run so far had both games on one PC: a packet took well under a millisecond and none was lost. The tester
+plays over the internet.
+
+- **The simulator** (`TOTK_COOP_TEST_NET=<delay ms>,<jitter ms>,<loss %>`; `survey.ps1 -Net`;
+  docs/agents/running.md, "Over a slow link").
+  - Each game holds every packet it sends for the delay, plus a jitter drawn evenly within plus or minus the jitter,
+    or drops it by the loss chance (`coop_net.c` net_send). Set in both games, so each direction gets it once:
+    `100,20,1` is a 200 ms round trip.
+  - Packets keep their order: the receive keeps the latest state and the transport's latest-only slots keep whatever
+    came last, so reordering, which a real path does rarely, is not modelled.
+  - Two were written the same day, this branch's (b8f09eb4, which the first runs below used) and the Moblin builder's
+    (a3a639b5, merged to main first). Main's is kept; they model the same link, and check.py reads either's log
+    line.
+- **What the code predicts** (read, before any run):
+  - **The copy's lag.** The clock estimate (`coop_sess.c` clock_step) takes the smallest offset of the last 3 s,
+    about 80 ms (100 minus the jitter's 20). The delay on top is the deviations' p95 plus two state intervals, about
+    38 + 33 = 71 ms, clamped to 50 to 150 ms. So a copy shows its owner about 150 to 170 ms late, against 70 to 80
+    ms on this PC: about 80 to 100 ms more. That is under check.py's 200 ms lag target, and inside the drawn-pose
+    lag fit's range (33 to 200 ms).
+  - **The pose ring.** A copy's T stands about 30 to 70 ms behind the newest pose it holds. The ring keeps 6 poses,
+    about 165 ms at 30 a second, so it covers T.
+    - A lost pose leaves a 66 ms gap, and a Lynel pose of two parts is lost if either part is (2 %). That can put T
+      past the newest pose by more than the ease's 33 ms, for a few frames.
+    - The 0.3 s tests are by arrival, so the delay alone does not trip them.
+  - **The hand-over.** A claim waits srtt + 4 rttvar + 0.1 s, at most 0.4 s (`coop_sess_hold_s`), about 0.33 to
+    0.4 s at a 200 to 240 ms round trip. That is over the round trip, so two claims should not cross. A lost
+    reliable message is sent again after its RTO (1.5 srtt + 4 rttvar, about 0.35 s).
+- **Runs.** `survey.ps1 -Families Lynel,Bokoblin_Boss` with `TOTK_COOP_EN_POSE_ALL=1`, `_PREPUSH=1`, `_MODELROOT=1`,
+  `_EASE=1` and `TOTK_COOP_EN_TEST_POSE=1`, once with `-Net 0,0,0` (build/net-lan) and once with `-Net 100,20,1`
+  (build/net-100). One pair alone; a run is judged only at 58 fps or more in both games. The Lynel runs with the
+  distance hand-over off (survey_places.ps1), so churn is judged at Bokoblin_Boss only.
+- **Pass condition**, the 100,20,1 run (absolute figures: the Lynel's streamed share moved from 33 % to 72 % between
+  two runs that changed nothing it used, so a difference of a few points between the two runs decides nothing):
+  - The link was on: each game's `link` lines hold 95 to 110 ms on average and lose 0.5 to 1.5 % of packets, with
+    no queue full. The 0,0,0 run shows none.
+  - The lag: each copy's fitted lag is 60 to 130 ms over its 0,0,0 figure and under 250 ms.
+  - The drawn pose:
+    - at Bokoblin_Boss, streamed frames over 0.15 m under 10 % per copy;
+    - at the Lynel, streamed frames over 0.15 m no more than 15 points over the 0,0,0 run's;
+    - eased frames under 10 % of each copy's streamed frames in both places.
+  - Sensors and the held weapon: the shapes' gap p95 under 0.01 m, and the weapon lines' place and blow sensor
+    within 0.05 m, as on this PC.
+  - Arming: the copy armed in 95 % or more of its owner's armed frames, and armed without its owner in 5 % or less of
+    its own.
+  - Blows: every blow a Link landed on a copy is sent whole and added by its owner.
+  - Hand-overs at Bokoblin_Boss: no enemy with more than 3 owner changes inside 60 s, and no more than twice the
+    0,0,0 run's changes.
+  - Both pauses' hand-overs ok, no FATAL, no new kind of finding.
+  - A finding that grows from the 0,0,0 run is read to its cause before it is called the network's or the
+    checker's: for example check.py's LAN constants, `NOMINAL_LAG` 70 ms and the drawn-pose lag fit's 200 ms ceiling.
+- **First runs** (b8f09eb4, 2026-11-22).
+  - build/net-lan and build/net-100 ran beside other pairs (54 and 31 fps) and are not judged.
+  - build/net-100b and build/net-lanb ran alone. The Lynel ran at 59.8 to 59.9 fps in both. Bokoblin_Boss ran at 48 to
+    56 fps even alone, so by the rule that place is reported, not judged: with the stream on it does not reach
+    58 fps on this PC.
+  - **The link.** Held 110 to 113 ms on average and lost 0.98 to 1.08 % of packets, with no queue full.
+    - The mean is over 100 ms because packets keep their order. In a burst, each packet waits for the slowest drawn
+      before it.
+    - The pass condition's 95 to 110 ms was miscalibrated for that.
+  - **The lag.** Every copy's fitted lag was 180 to 240 ms, against 70 to 80 on one PC.
+    - That is over check.py's 200 ms target, and the drawn-pose lag fit stopped at 200 ms. So every copy failed on lag,
+      and its pose was judged against the wrong owner moment.
+    - Fixed in the checker (4e916946): the lag target, the usual lag and the fit's reach move by the link's logged
+      delay plus jitter.
+  - **The eased share.** It was about half of each streamed copy's frames at the camp on one PC too: the stream's
+    budget of six rotates among its eight enemies. "Eased frames under 10 %" was miscalibrated and is not judged.
+  - **Broken by the link, at its cause: the node arms on the reliable stream.**
+    - An owner's node-armed attack is told every frame it is on (ENM_ARM), each as a reliable message on the
+      enemies' one reliable stream to each player.
+    - That stream keeps 64 messages in flight (`coop_ctr.c` WIN), so at about 220 ms a round trip it carries about 300
+      a second. A camp of armed Bokoblins asked for more.
+    - At Bokoblin_Boss, game B's queue reached 2,048 messages and dropped 541 ("not sent (queue full)" in its table
+      line; 0 on one PC).
+    - A claim behind that backlog came about 10 s late. The Boss Bokoblin was run by both games from 13640 to 13649
+      (check.py's owner finding, roles A o B o), its life differed by 4 and the two showed different clips.
+    - Each lost packet also held the whole stream until it was sent again, about 0.35 s. A copy stops a node's arming
+      4 frames after the last message (`ARM_FRAMES`), so the Lynel's copies armed in only 79 and 82 % of their owner's
+      armed frames, against 100 % on one PC.
+    - The missed frames sat inside the copy's armed windows, with its nearest armed frame 0.1 to 0.2 s away on both
+      sides: holes, not a shift.
+  - **The fix** (`TOTK_COOP_EN_ARM_STREAM`, on by default; `0` the old reliable path; `TOTK_COOP_EN_TEST_FLIP=arms,<s>`
+    by turns in the owner).
+    - The owner states its node arms latest-only, one message per enemy (ENM_ARMS, `coop_enemy_arm.c`, "The node arms
+      streamed"). It goes every second frame while any is on, for 0.3 s after the last ends, and at once at each start
+      or end.
+    - Each request carries the owner's frame stamp of its unbroken run's first frame and of its last frame on.
+    - The copy makes the request while its T is inside that run, so it arms at the owner's moment it shows, whatever
+      the delay, jitter or a lost packet. The copy still takes the old message from a game that sends it.
+    - Each game's TOTK_COOP_DEBUG log now has a `coop: en: reliable:` line every 5 s: the messages a second queued to
+      the players, the five busiest types and the most that waited.
+  - **Its pass condition**, one run with the fix on throughout at both places over 100,20,1, and one over 0,0,0 (a
+    flip would let the old path's backlog spill into the new path's windows at the camp):
+    - over 100,20,1, every copy armed in 95 % or more of its owner's armed frames, and armed without its owner in 5 %
+      or less of its own;
+    - no "not sent (queue full)" and no owner finding (both games owning) at Bokoblin_Boss;
+    - the reliable line's rate under 150 messages a second, and at most 64 waiting;
+    - over 0,0,0, arming as before (100 %), the Lynel at 58 fps or more;
+    - over both, no new kind of finding against build/net-100b and build/net-lanb.
+  - **The fix's runs.**
+    - build/net-arms (8952956d to 639626f2, 100,20,1, alone at 58.5 to 59.9 fps): the Lynel's copies armed in 100 and
+      100 % of their owner's armed frames (79 and 82 % before). **Pass.**
+    - The camp still overflowed: 332 and 1,054 "not sent (queue full)", 2,048 waiting. The new reliable line named the
+      rest: ENM_ACT (type 66) at 284 to 291 a second, the Bokoblins' Main request told every frame.
+    - build/lan-arms, 0,0,0: the camp armed in 100 % for every copy, with no owner finding. **Pass.** That run's Lynel
+      half was lost: a build linked over its exe.
+    - Main's repeats latest-only too (96c7b83e: ENM_ACTL; coop_enemy_act.c, "Main's repeats streamed"), then main
+      84a67712 merged in (1648675b; the new pose and state packets, version 33). The two runs were build/net-m1 and
+      build/lan-m1, on GPU slot 2. The Lynel ran at 59.6 to 59.7 fps. The camp ran at 50 to 52 fps beside another pair:
+      its pose figures are not judged, its stream's are.
+      - The reliable stream at the camp over 100,20,1: 12 and 23 messages a second, at most 0 waiting, 0 dropped
+        (290 a second, 2,048 waiting and 1,054 dropped before). The busiest types are events. No owner finding.
+        **Pass.**
+      - Arming over 100,20,1: 100 % in both games at the Lynel. **Pass.**
+      - The Lynel's drawn pose over 100,20,1: copy in A p95 0.044 m over 2,846 frames, copy in B 0.299 m over 892.
+        Over 0,0,0: 0.312 and 0.032 m.
+      - The rest of the pass condition over 100,20,1 (the camp's from its 50 fps run: read, not judged):
+        - Ownership: no owner finding at either place. No "offer withdrawn (the nearer player's game did not take
+          it)" in either camp log, against 7 and 4 in build/net-100b, where that race made the two owners.
+        - Hand-overs at the camp: at most 4 changes of one enemy, none to a nearer player inside 60 s; 0,0,0 had 1 to 3.
+        - The lag: 190 to 200 ms, against 70 to 90 ms over 0,0,0 (+110 to 130). **Pass.**
+        - Blows: every blow sent whole was added (6 of 6 and 9 of 9; 17 of 17 over 0,0,0). Every copy's blow on a Link
+          came while its owner had an attack armed (12 and 6). **Pass.**
+        - Sensors and held weapons: the shapes' gap 0.0000 m, and the weapon lines 0 over 0.05 m. **Pass.**
+          - Not the link's: over 0,0,0 the camp's weapon lines had held weapons 45 to 55 m from the hand times the bind,
+            with none over the link. Not read.
+        - Effects by key: each owner's matched in the copy's game. **Pass.**
+      - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
+        exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.
+      - **Builds must match.** A game without these commits paired with one that has them loses its node arms
+        silently, and a Bokoblin copy's Main stops every half second for want of repeats. Both say version 33, so
+        nothing refuses the pair: a version or capability bump at merge is the lead's call.
+  - **Main's new packets under loss** (asked by the lead; 100,20,1 against 0,0,0, the same build):
+    - Poses refused for want of their key, of those taken: 0.8 to 1.2 % at the camp; at the Lynel 4.7 % in A (62 of
+      1,309) and 0.8 % in B. Over 0,0,0: 0. A Lynel pose is two parts, so a key is lost if either part is, and up to
+      five poses after it go.
+    - The frames the ease covers then are poor:
+      - over 100,20,1: copy in A 45 eased frames, 40 of them over 0.15 m, their step p99 1.11 m against 0.44 m
+        streamed; copy in B 117 eased, 79 over, step p99 0.86 against 0.36 m;
+      - over 0,0,0: 45 and 5 eased frames, step p99 0.53 m.
+    - States refused for want of their key: 0.65 to 1.0 % in both places (0 to 7 over 0,0,0).
+      - The copies' longest gap between two states taken was 149 and 150 ms over 100,20,1, against 50 ms with the
+        unpacked states on the same link (build/net-arms) and 36 to 43 ms over 0,0,0. That is longer than the copy's
+        clock buffer (50 to 150 ms, here about 65 to 85).
+      - Stutter then failed at the Lynel: 1.71 and 1.95x over 100,20,1, against 1.11 and 0.83x over 0,0,0 and 0.79x
+        before the packet. That the state gaps cause it is an inference: the comparison with 0.79x spans the merge of
+        main, which changed more than the state packet. One Lynel run over 100,20,1 with `TOTK_COOP_EN_STATE_PACK=0`
+        would decide it.
+    - **A real cost of both packets under 1 % loss, at their cause:** a lost key costs every delta until the next
+      key. The fix belongs in the packets (not built here; the packets are the pose builder's):
+      - send each key twice, a frame apart, which would make a lost key 1 in 10,000;
+      - or base the deltas on the key the copy has acknowledged.
+
 ### The survey's forced moves: a Talus's thrown arm and a hanging Horriblin (2026-11-22, the parts-hang builder)
 
 Two findings of the forced-move cases (the survey builder's build/survey-force2 and survey-force3, 2026-11-21).

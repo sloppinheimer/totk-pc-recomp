@@ -506,12 +506,12 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 | No. | Name | Kind | What |
 |---|---|---|---|
 | 60 | STATE | latest per enemy | the owner's state of one enemy (`coop_enemy_copy.c en_copy_phase0`) |
-| 61 | ARM | reliable | a node-armed attack request (`coop_enemy_arm.c`) |
+| 61 | ARM | reliable | a node-armed attack request (`coop_enemy_arm.c`); with `TOTK_COOP_EN_ARM_STREAM` (on) the owner sends ARMS instead, and a copy still takes ARM |
 | 62 | DECL | reliable | name, kind, life, pose of a claimed enemy |
 | 63 | PLAY | reliable | a command or held thing's name for its hash, once per name and peer |
 | 64 | SHS | reliable | a Shooter put to sleep (`coop_enemy_shot.c en_shs_hook`) |
 | 65 | HIT | reliable | life a player's blows took from a copy |
-| 66 | ACT | reliable | the action layer's request (off by default) |
+| 66 | ACT | reliable | the action layer's request: an enter, a stop, a slot 1 to 4 request; Main's repeats go as ACTL with `TOTK_COOP_EN_ACT_STREAM` (on) |
 | 67 | OUTCOME | reliable | how a copy's blow on a Link ended |
 | 68 | DEATH | reliable | the owner's enemy began dying |
 | 69 | DEATH_END | reliable | the owner's actor is gone; with `woke`, its holder or reserve child woke for its next use (live again) |
@@ -532,8 +532,12 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 | 87 | ATTN | reliable | attention reason bytes |
 | 88 | FX | reliable | an effect by key, one-shot, held start or stop |
 | 89 | PICK | reliable | the owner's enemy picked up a weapon: the other games delete their lying one |
+| 96 | ARMS | latest per enemy | its node-armed requests with each run's first and last owner stamps, every second frame while any is on, at once at a start or end, 0.3 s after; the copy makes those whose run holds its T (`coop_enemy_arm.c`, "The node arms streamed") |
+| 97 | ACTL | latest per enemy | a repeat of its Main action request (same verb, variation and form, mode 0), put into the copy's queue through ACT's checks; a told request older than one put in is let go of (`coop_enemy_act.c`, "Main's repeats streamed") |
 
-73, 81 and 85 are free. SPAWN and SPAWN_GONE (the spawn sync) and the contact filter use the HIT channel instead.
+73, 81 and 85 are free; 90 to 94 are the element sync's. Every message sent each frame for an enemy is latest-only: the
+reliable stream keeps 64 messages in flight per round trip, about 300 a second at a 200 ms round trip, and every-frame
+reliable messages filled it at a camp (PLAN.md, "The pose stream over an internet link"). SPAWN and SPAWN_GONE (the spawn sync) and the contact filter use the HIT channel instead.
 
 What a message may do is checked against who sent it: ATTN, EQUIP and PICK are taken only from the game that owns
 that enemy here, DEATH and DEATH_END never from another game than its owner here (an enemy with no entry yet is taken
@@ -560,6 +564,8 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
+| `TOTK_COOP_EN_ARM_STREAM` | on (`0` off: each node arm call told as a reliable message, ENM_ARM) | an owner's node-armed attacks stated latest-only every second frame with each run's first and last stamps, and made on the copy while its T is inside the run (`coop_enemy_arm.c`, "The node arms streamed"); the reliable messages filled the reliable stream over a 200 ms round trip (PLAN.md, "The pose stream over an internet link") |
+| `TOTK_COOP_EN_ACT_STREAM` | on (`0` off: every Main request reliable, ENM_ACT) | Main's repeats (the same verb, variation and form as the last told, mode 0) sent latest-only as ENM_ACTL and put into the copy's queue at its phase 0; enters, stops and slots 1 to 4 stay reliable (`coop_enemy_act.c`, "Main's repeats streamed") |
 | `TOTK_COOP_EN_SWEEP` | on (`0` off) | an owner's sweep-out requests (an Evermean's swing: its bodies no-hit, then the push-out) made on its copy's own component (`coop_enemy_arm.c`, "A sweep-out request") |
 | `TOTK_COOP_EN_PICK` | on (`0` off) | an animation's random picks (a random selector's child: the Hinox's WaitChance clip) stated by the owner and taken by its copy (`coop_enemy_copy.c`, "A random pick") |
 | `TOTK_COOP_EN_ARROW_FRUIT` | on (`0` off) | an enemy's arrow fruit (an archer's ElectricalFruit) woken on its copy as on its owner: the owner's EU arrow prepare marks the stated prepare, the copy's replay runs its own EU prepare with the owner's record, and a copy's own prepares are refused (`coop_enemy_shot.c`, "The fruit on an arrow") |
@@ -574,7 +580,8 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_POSE_ALL` | off (`1` on) | every family's pose streamed as the Molduga's, for the owned enemies within 40 m of another player's stand-in, the nearest `TOTK_COOP_EN_POSE_ALL_N` (6) (`coop_enemy_pose.c pose_all_pick`; PLAN.md "The owner's pose for every family") |
 | `TOTK_COOP_EN_POSE_MODELROOT` | off (`1` on) | a streamed copy's model matrix (model+0x1f8) its own actor's times its owner's model matrix against its owner's actor, carried in the pose's root, instead of its actor's alone: a Lynel's body turns off its actor (PLAN.md, "The Lynel's gap, found by measurement") |
 | `TOTK_COOP_EN_POSE_SCALE` | off (`1` on) | the bones whose scale is off 1 streamed too; worse in its one run (PLAN.md) |
-| `TOTK_COOP_EN_TEST_FLIP` | off | `<prepush\|scale\|modelroot>,<s>`: that option on and off by turns of the session clock in both games, each frame line saying which, judged apart by check.py |
+| `TOTK_COOP_EN_TEST_FLIP` | off | `<prepush\|scale\|modelroot\|pickplace\|ease\|arms>,<s>`: that option on and off by turns of the session clock in both games, each frame line saying which, judged apart by check.py |
+| `TOTK_COOP_TEST_NET` | off | `<delay ms>,<jitter ms>,<loss %>`: a test link on every datagram this game sends, set in both games (`survey.ps1 -Net`): docs/agents/running.md, "Over a slow link"; check.py moves its lag figures by the logged delay and jitter |
 | `TOTK_COOP_EN_TEST_REBUILD` | off | in one game, an enemy's drawn finals against finals its push builds again from its records (owner), from the stream's records (sent) and on a copy (copy), logged |
 | `TOTK_COOP_EN_POSE_PREPUSH` | off (`1` on) | a streamed copy's pose written into its records at the entry of its model phase's own push (main+0x24cc30 from main+0x245968), so its sensors, rigid bodies and equipment follow the stream in the same frame, instead of put after the phase (`coop_enemy_pose.c en_pose_push`; research enemy/gaps R69) |
 | `TOTK_COOP_EN_AI_HIDE` | on (`0` off) | the owner's AI's last OneShotModelSetVisible request stated as bit 1 of the state's hide byte, ORed into the copy's model "not drawn" byte (the Chuchu's spring-out, the Aerocuda's perch; `coop_enemy_copy.c` "The AI's hide") |

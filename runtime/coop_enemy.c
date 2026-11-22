@@ -478,8 +478,10 @@ int en_peer_id(uint64_t inc) {
     for (int id = 1; inc && id <= COOP_MAX_PLAYERS; id++) if (peer[id].inc == inc) return id;
     return 0;
 }
+static _Atomic uint32_t n_type_sent[256];   // (TOTK_COOP_DEBUG: reliable messages queued by type, for out_flush's 5 s line)
 void en_send(int id, int type, const void *d, int len) {
     if (id < 1 || id > COOP_MAX_PLAYERS || !peer[id].ready || len < 0 || len > (int)sizeof peer[id].out->d) return;
+    atomic_fetch_add_explicit(&n_type_sent[type & 255], 1, memory_order_relaxed);
     if (!peer[id].out) peer[id].out = calloc(OUT_N, sizeof *peer[id].out);
     if (!peer[id].out || peer[id].out_w - peer[id].out_r >= OUT_N) { n_out_full++; return; }
     OutMsg *o = &peer[id].out[peer[id].out_w++ % OUT_N];
@@ -490,12 +492,37 @@ void en_send_all(int type, const void *d, int len) {
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) if (peer[id].ready) en_send(id, type, d, len);
 }
 static void out_flush(void) {
-    for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
+    static uint32_t deepest;   // (the most messages waiting for one player at a pass, for the 5 s line)
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         while (peer[id].out && peer[id].out_r != peer[id].out_w) {
             OutMsg *o = &peer[id].out[peer[id].out_r % OUT_N];
             if (!coop_ctr_send(id, o->type, COOP_CTR_RELIABLE, o->d, o->len)) break;   // (kept, in order, for the next pass)
             peer[id].out_r++;
         }
+        if (peer[id].out && peer[id].out_w - peer[id].out_r > deepest) deepest = peer[id].out_w - peer[id].out_r;
+    }
+    // (TOTK_COOP_DEBUG: what the reliable stream carries, the five busiest types a second over the last 5 s, and how
+    // many messages waited at most: a reliable stream holds 64 in flight per round trip, so a type sent every frame
+    // fills it over a long route; PLAN.md, "The pose stream over an internet link")
+    static uint64_t said_ns;
+    uint64_t now = plat_now_ns();
+    if (coop_debug() && now - said_ns >= 5000000000ull) {
+        double s = said_ns ? (double)(now - said_ns) / 1e9 : 5.0;
+        uint32_t c[256];
+        for (int t = 0; t < 256; t++) c[t] = atomic_exchange_explicit(&n_type_sent[t], 0, memory_order_relaxed);
+        char line[200];
+        int o = 0, total = 0;
+        for (int t = 0; t < 256; t++) total += (int)c[t];
+        for (int k = 0; k < 5; k++) {
+            int best = -1;
+            for (int t = 0; t < 256; t++) if (c[t] && (best < 0 || c[t] > c[best])) best = t;
+            if (best < 0) break;
+            o += snprintf(line + o, sizeof line - (size_t)o, " %d: %.0f/s", best, c[best] / s);
+            c[best] = 0;
+        }
+        if (total || deepest) rt_log("coop: en: reliable: the last %.0f s, %.0f messages a second queued to the players (the busiest types:%s), at most %u waiting", s, total / s, o ? line : " none", deepest);
+        said_ns = now, deepest = 0;
+    }
 }
 
 // ---- Messages ---------------------------------------------------------------------------------------------------------
