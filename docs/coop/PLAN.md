@@ -6236,6 +6236,21 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
   The copies' slot words were changed to their owners' bits 690, 504 and 250 times in A's first 30 s, and 220 in one
   window in B. The audit's two kinds are the weather, as in every Chuchu run before, and loot not sent (three of an ice
   Chuchu's drops), which none of those runs had, as no Chuchu died in them.
+- **The element touch, judged again (the lead's word, 2026-11-22).** In the tester's play a copy of a buried Electric
+  Lizalfos shocked the tester's Link 62 times while its owner's touch bits were clear (coverage-builder's read: the
+  owner's cnd 0x81000000 and generators 0, the copy's cnd 0x81000004 and generators 1, ElectricLoop playing on the copy):
+  the copy's own Condition update armed its electric slot by its own bits, which TOTK_COOP_EN_COND (90daa9d1, off) sets to
+  its owner's around its model phase. Its element generators (the ElectricLoop) are TOTK_COOP_EN_CHEM's, also off, and
+  not this setting's: with the touch fixed the copy would still show its owner's generators off as on.
+  - **Pass condition for its runs** (written before them; each one pair alone at 58 fps or more, against the same run
+    with the setting off): (1) the survey special cond-lizalfos (an Electric Lizalfos made in A at 30 s beside the Links
+    at the Lizalfos place) with TOTK_COOP_EN_COND=1: check.py's element-touch lines show the copy's armed slots alike
+    with its owner's in at least 95 % of the seconds both record, and every touch of a copy on a Link in a second its
+    owner's bit for that element was on (0 while off), with at least one touch while on; (2) the Chuchu place with
+    TOTK_COOP_EN_COND=1 and TOTK_COOP_EN_TEST_COND_OFF=20,15: the same, and no touch of that Chuchu's copy inside the
+    window. The runs with the setting off show the fault (a touch while the owner's bit was off, or armed slots unlike);
+    if they show none, the fault is not reproduced there and the pass says only that the setting changes nothing. NOT
+    JUDGED with no touch of a copy on a Link, or under 58 fps.
 - **Runs of 2026-11-21 after the survey gate** (this branch at e4b4c2b4, one pair alone, 59 to 60 fps in every game):
   - **The drawn clip nodes: they remove nothing.** At the Bokoblin and Lynel places, the control (the default, measured
     only) against TOTK_COOP_EN_NODES=1, TOTK_COOP_EN_TEST_POSE=1: the Bokoblins' frames over 0.15 m at the same command

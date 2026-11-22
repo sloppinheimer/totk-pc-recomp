@@ -196,6 +196,12 @@ $specials += @(
     @{s = 'stalizalfos-night'; of = 'Giant_Bone_Night'; names = 'Enemy_Lizalfos_Bone_Junior'; counted = 'Enemy_Lizalfos_Bone_'; reach = '1.8'; dies = 1;
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Lizalfos_Bone_Junior@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,108.6';
       note = 'a Stalizalfos (F72, no placement at all) made at 30 s, 4 m before the Links at the night Stalnox place, at 23:00'}
+    # (the element touch with its owner's Condition state, TOTK_COOP_EN_COND, given as the run's extra setting: in the
+    # tester's play of 2026-11-22 a copy of a buried Electric Lizalfos shocked a Link 62 times while its owner's touch
+    # bits were clear, PLAN.md "The element touch")
+    @{s = 'cond-lizalfos'; of = 'Lizalfos'; names = 'Enemy_Lizalfos_*'; counted = 'Enemy_Lizalfos_';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Lizalfos_Electric@30;TOTK_COOP_TEST_SPAWN_AT=3803.9,435.0,1673.0';
+      note = 'an Electric Lizalfos made in A at 30 s, 2 to 6 m from the Links at the Lizalfos place'}
 )
 # Not forced: the Hinox's eye. No setting chooses a blow's kind (a made-up hit is points only, TOTK_COOP_EN_TEST_HIT), and
 # a sword does not reach an eye some 9 m up; a bow aimed by an input script is not tried. Its weak-point reaction from the
