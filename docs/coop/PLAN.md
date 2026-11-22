@@ -6315,6 +6315,27 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
     or which poses the copy pairs). [guess: some poses the copy holds are not the owner's pose of their stamp]. The next
     measure: the owner logs a checksum of each pose it sends with its stamp, the copy one of each it takes and of the
     two it blends, per frame of a collapse.
+- **The cause: the stale-pose ease, fixed on main in 08a7529b** (2026-11-22).
+  - **Checksums** (build/stal-csum, 7d574c43, TOTK_COOP_EN_POSE_PACK=0, 55.6 and 52.6 fps). The checksum of a pose is
+    taken where the owner sends it (en_pose_precalc, the one sender), where the copy takes it into its ring, and for
+    the two poses each put blends.
+    - Every pose taken was the one sent under its number and stamp: 873 of 873.
+    - Every half of every put was a sent pose: 2116 of 2116.
+    - So the bad frames were not in transit, the ring or the pairing.
+    - The same stamp drew a bad frame and then a good one in 18 of 46 cases: the cause lay in the copy's own frame.
+  - **The ease share.** The probe's ease share was 0.875 on 209 of the 304 bad frames, against 63 of the 239 good ones.
+    This is the ease's flapping (1, 0.875 frame by frame) that main fixed in 08a7529b, which this branch lacked.
+    Each flapped frame mixed an eighth of the copy's own clip pose and model matrix into the stream's. In a full
+    ragdoll a Stal's pieces stand up to 47 m from bone 0, so an eighth of them is metres.
+  - **The rerun** (build/stal-ease, main merged at bedaf1e2, tonight's settings, 51.9 and 50.3 fps: the timing not
+    judged).
+    - Every streamed frame's share was 1, outside one ease-in of 7 frames.
+    - The alternation is gone. p611e's copy: p50 0.037 m, p95 0.58 m over 1187 frames, against p95 3.1 to 5.4 m and
+      one bad frame in two before. The Stal Moblin's copies: p95 0.54 and 0.36 m.
+    - The 70 frames over 0.5 m are short runs at the collapse's sharpest moves (4523 to 4529), not alternating.
+  - **Left.**
+    - The 0.15 m pass condition, at 58 fps or more.
+    - Whether TOTK_COOP_EN_POSE_RAGT still makes a Stal's collapse worse: its flip runs predate the fix.
 
 ## Open risks
 
