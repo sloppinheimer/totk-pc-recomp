@@ -2992,7 +2992,7 @@ and scripts are in the shared notes (`coverage/`), not in the repository.
 | Talus (F09 F40 F67) | 0 | 30 | 7 | 26 | 0 | | Golem, talus-ore, talus-throw | covered (Junior); Middle, Senior, Fire, Ice not run |
 | Battle Talus (F39) | 0 | 18 | 0 | 6 | 0 | | Golem_Fort | covered |
 | Pebblit (F64 F65 F66) | 0 | 220 | 26 | 2 | 2 | | Golem_Little | covered (plain); Fire, Ice not run |
-| Frox (F29) | 0 | 0 | 0 | 40 | 0 | | Mogurudo (Depths) | covered: FAIL (arm-extra, arm-missed) in the third run; blows 4 and 10, the family on a Link 19. In the first two both Links fell through the floor (the place's notes) |
+| Frox (F29) | 0 | 0 | 0 | 40 | 0 | | Mogurudo (Depths) | covered: FAIL (arm-extra, arm-missed) in the third run; blows 4 and 10, the family on a Link 19. In the first a Link fell through the floor, in the second both (below) |
 | Baby Frox (F80) | 0 | 0 | 0 | 52 | 0 | | Mogurudo_Baby (Depths) | covered: FAIL (a stutter); blows 5 and 3, deaths seen in both games 2 |
 | Molduga (F87) | 0 | 4 | 0 | 0 | 0 | rails | Sandworm, molduga-bomb | covered |
 | Like Like (F42 to F46; F71 Tar) | 6 | 57 | 76 | 49 | 15 | | LikeLike, likelike-swallow | covered (Plane, judged standing); Crack, Electric, Fire, Ice not run; Tar is the Zora boss's, with a Presence |
@@ -3018,7 +3018,7 @@ and scripts are in the shared notes (`coverage/`), not in the repository.
 | Moragia, Phantom Ganon, Ganondorf (F79 F86 F58 F59) | 0 | 1 | 0 | 8 | 10 | Presence and events on all | phantomganon-spawn, ganondorf-spawn | Phantom Ganon covered by spawn: FAIL (stutter, arm-extra, other; a Link fell after the fight), blows 1 and 11, the family on a Link 9. Ganondorf covered by spawn: FAIL (other; a Link fell after the fight), blows 0 and 2, the family on a Link 68. Moragia (F79) not run: one placement, inside its quest's Presence and event |
 | Shrine practice construct (F57) | 0 | 0 | 0 | 0 | 12 | shrines | | not covered: shrines are not a survey layer |
 
-By layer, judged runs now stand in all three: the sky islands (the Chuchu and captain construct places, judged before this pass), the surface with its caves (every other family before this pass; the Moth Gibdos in Cave_GerudoDesert_0044; the night Stalnox in this one), and the Depths (this pass: the Frox, baby Froxes, Black-horned Lizalfos, AllDay Stalnox, King Gleeok, the Mucktorok's rematch, the Yiga rider). All at the defaults, about 60 fps in both games, records in the coverage worktree's build\survey-depths1 to 4, survey-night1, survey-spawn1; the candidate settings for tonight (`TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`, `_EASE`, `TOTK_COOP_EN_TEST_POSE`) in survey-cand1.
+By layer, judged runs now stand in all three: the sky islands (the Chuchu and captain construct places, judged before this pass), the surface with its caves (every other family before this pass; the Moth Gibdos in Cave_GerudoDesert_0044; the night Stalnox in this one), and the Depths (this pass: the Frox, baby Froxes, Black-horned Lizalfos, AllDay Stalnox, King Gleeok, the Mucktorok's rematch, the Yiga rider). All at the defaults, about 60 fps in both games, records in the coverage worktree's build\survey-depths1 to 4, survey-night1, survey-spawn1 to 3 and survey-boss1; the candidate settings for tonight (`TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`, `_EASE`, `TOTK_COOP_EN_TEST_POSE`) in survey-cand1.
 
 With tonight's candidate settings on top (`TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`, `_EASE` and `TOTK_COOP_EN_TEST_POSE`; build\survey-cand1 and -cand2, about 60 fps): Frox NOT JUDGED (B's Link fell through the floor, below); baby Frox FAIL (stutter 2); Black-horned Lizalfos FAIL (other 3); AllDay Stalnox FAIL (8: arm-extra 2, error, stutter, missing, pos, rot, other); King Gleeok FAIL (other 2); the Mucktorok's rematch FAIL (checker rc 1, nothing counted); night Stalnox FAIL (7: other 2, arm-extra 2, rot, stutter, error); Stalizalfos FAIL (other 2, missing); the spawned Yiga NOT JUDGED (both Links knocked 23 to 24 m off the Aerocuda place). The defaults' runs are in the table.
 
@@ -3026,7 +3026,7 @@ With tonight's candidate settings on top (`TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `
 
 Not enemies the sync takes, by the census: the Gloom Hands, `MiasmaSwarm` (40 surface, 2 cave and 5 Depths placements,
 with `_DekuTree` and `_LastDungeon`; a BSA, a LifeParam and Phantom Ganon's graphs): not an `Enemy_*` name, so
-coop_enemy.c `kind_of` leaves them to each game, and the Phantom Ganons they become with them. A fix for the sync, not a
+coop_enemy.c `kind_of` leaves them to each game, and with them the Phantom Ganons they become [guess: from the pack's Phantom Ganon graphs]. A fix for the sync, not a
 survey place. The dragons (`Enemy_Dragon_*`, not fought), the army managers (`Enemy_Army_Manager_*`, no BSA) and the
 parts (weak points, heads, eyes, Dummies, bullets) are not whole enemies (`kind_of`'s comment).
 
