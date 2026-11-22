@@ -5221,6 +5221,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       game, the copy's game included, its Link is seated on a hand at least once and let go again (the flag 1, then 0),
       by that game's own hands; no FATAL; no hand made by name; no Link seated for more than 15 s (a ride no AI ends).
       NOT JUDGED when no hand comes within 2 m of a Link in a game, or a game ran under 58 fps.
+    - **Its run, 2026-11-22: NOT JUDGED by the record, the pictures say the hands act** (build/run-gloom3, ddae9c5e,
+      59.8 fps in both games, no FATAL, no hand made by name). The copy's kernel followed its owner's again (0 to 6, 6 to
+      1, 1 to 2, the hands woken with the owner's), across 5 changes of owner, 5 hands awake in both games, the nearest
+      1.1 to 5.2 m from each game's Link. The seat flag never read 1 in either game, the owner's included, while the
+      pictures show hands holding each game's Link with gloom hearts on its HUD and the sky red in both (A at 56 and
+      76 s, B at 56.8 s, build/run-gloom3/Gloom/shots): so Player+0xb00 bit 0x20000 is not where a seat shows, and the
+      grab is not measured. The record has no blow of a hand either: the check record logs contacts of the enemies the
+      sync knows, and the hands are not among them. The seated field and the Link's gloom are R74's round 4. check.py
+      failed on one once-a-second difference held two seconds, its only finding.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
