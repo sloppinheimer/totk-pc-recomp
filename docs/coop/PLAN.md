@@ -7453,6 +7453,43 @@ Molduga's name and life bar and big sand clouds, A showed neither, and A's pictu
   host's about 85 s before the mark. Nothing logged explains A's greenish haze. Not read: the area's environment and
   post effects, or whether B's look is the boss battle's own environment, which A lacked with the bar.
 
+### The tester's Talus play: a slow owner and a death (2026-11-22, pose-pack)
+
+build/sessions/20261122-181507, Enemy_Golem_Junior p4eacdd6cc5cfa8b0; the checker read the drawn pose p95 0.30 m (run by
+A) and 0.15 m (by B), 0.54 and 0.80 m in the 3 s after two changes of owner. The tester saw nothing wrong. All of it is
+on the body's bone 5 (the probe's bones 5, 11, 16 of 22); the arms are actors of their own, outside this measure.
+- **B's first second as owner (36204.7 to 36205.9).** Both games slowed then, B to 39 to 41 ms frames (about 25 fps),
+  A to 27 to 28. The owner still sent a pose each frame (pose_send_frame's 36 ms rule), but the copy's T ran 0 to
+  40 ms past its newest pose while its root ran on past its newest state (A's motion line: "19 run on at a stated
+  pace"), and the pose was held at the newest: drawn up to 40 ms late, then a jump, 0.2 to 1.3 m frame by frame.
+  - **Fix**: past the newest, the pose runs on from the two newest, for 50 ms at most (coop_enemy_pose.c,
+    POSE_RUNON_NS; `TOTK_COOP_EN_POSE_RUNON=0` holds as before). The clock's own delay (coop_sess.c, two state
+    intervals of a fixed 16.7 ms) is unchanged: it moves T 0.25 ms a frame, too slow for a two-second dip.
+  - **Pass condition** (a held slow owner: one pair at the Talus place, the owner's game held at 30 fps by
+    `TOTK_FPS_LIMIT=30` (its lowest; the play's dip was about 25), the copy's at 58 or more; the case covered is an owner whose frames stay
+    slow, and the dip in the play is the same rule over 2 s): the copy's drawn pose p95 under 0.15 m on its streamed
+    frames; the frames whose T is past the newest pose (the probe's span 0) under 5 % of them, against about two thirds
+    in the play's dip; the `run on past the newest pose` count in the pose line above 0; and in a second run with
+    `TOTK_COOP_EN_POSE_RUNON=0` the same window over 0.15 m, so the difference is the run-on's. Not covered: a
+    reversal inside the 50 ms (the run-on overshoots by up to that motion).
+- **The death (36213.9 on, run by A).** The pick dropped the dying Talus ("not live") at 36214.21, and its copy in B
+  eased off and played the death clip alone for 2.2 s, until A's ragdoll poses came at 36216.8: unstreamed, p95
+  1.165 m over 115 frames.
+  - **Fix**: a dying enemy whose actor lives stays in the pick (coop_enemy_pose.c, pose_all_pick;
+    `TOTK_COOP_EN_TEST_SKIP=Y` drops it as before). Its ragdoll's poses go by the same one stream (phase 0 sends a
+    picked enemy and a ragdoll alike), and a dying copy took puts in the play (B, 36216.8).
+  - **Pass condition**: a Talus killed in a pair run (the survey's Golem_Junior place, its death forced as the survey
+    forces it): the copy streamed in 95 % of the frames from its owner's death to its actor's end; its drawn pose p95
+    under 0.15 m over them; with `Y` the unstreamed stretch back, so the difference is the pick's.
+- **What cost the frames.** By frames a second in both records: the Talus with its arms, alive and fighting, ran 56 to
+  61 in both games (36190 to 36203). Every slow second sat on a grass fire from bomb arrows, burning in both games: 46
+  cells at 36204 (A 54 and 38 frames, B 52 and 26, back at 36206 when they went out), and 141, 101 and 39 cell lines at
+  36210 to 36214 (A 40 to 28, B 55 to 22, back at 36215). The Talus died inside the second fire, not before the dip.
+  Not split: the game's fire (its effects on one GPU, two games) against our element sync's work per burning cell,
+  as the minute's frame-cost breakdown was cut by the session's end at 36219. Another load on the PC: this session's
+  greps over the generated code ran at 36212 (23:17:27 UTC), inside the second dip and not the first; other sessions'
+  work then is not known.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

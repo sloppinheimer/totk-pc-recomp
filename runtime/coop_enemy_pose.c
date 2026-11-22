@@ -959,6 +959,13 @@ static PoseSlot *slot_of(int cell, int make) {   // (under pose_lk)
     fr->cell = cell, fr->frame = frame;
     return fr;
 }
+#define POSE_RUNON_NS 50000000ll   // (a streamed copy's pose runs on past its newest this long at most)
+static _Atomic uint64_t n_runon;    // (streamed puts run on past the newest pose)
+static int runon_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_RUNON"); v = !(e && *e == '0'); }
+    return v;
+}
 static int pose_off(void) {
     static int v = -1;
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE"); v = e && *e == '0'; }
@@ -1118,7 +1125,12 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
         float p[3];
         if (!e->used || e->owner != me) continue;
         int pc = e->cell >= 0 ? e->cell & 4095 : -1;
-        if (e->life != EN_LIVE || e->cell < 0 || !e->actor || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12)) { if (pc >= 0) pick_why(pc, PW_UNLIVE, 0); continue; }
+        // (a dying enemy stays in the pick while its actor lives: its death clip is drawn, and its copy's own sampling of
+        // that clip is not its owner's. A Talus dropped at its death played it alone for 2.2 s, until its ragdoll's
+        // poses came, 1.165 m p95 against its owner: the tester's Talus play, build/sessions/20261122-181507, game B.
+        // TOTK_COOP_EN_TEST_SKIP=Y drops it at its death as before)
+        int live = e->life == EN_LIVE || (e->life == EN_DYING && !en_test_skip('Y') && en_alive(e->actor, e->gen));
+        if (!live || e->cell < 0 || !e->actor || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12)) { if (pc >= 0) pick_why(pc, PW_UNLIVE, 0); continue; }
         if (!nl) { pick_why(pc, PW_NOPLACE, 0); continue; }
         float d = 1e30f;
         for (int k = 0; k < nl; k++) { float dx = p[0] - lp[k][0], dz = p[2] - lp[k][2], dd = sqrtf(dx * dx + dz * dz); if (dd < d) d = dd; }
@@ -1772,12 +1784,12 @@ void en_pose_phase0(void) {
         {   // (the wire: the old format's bytes for the same poses; keys and others, their bones, what the others sent)
             uint64_t nk = atomic_exchange(&n_pk_key, 0), nd = atomic_exchange(&n_pk_delta, 0), nbn = atomic_exchange(&n_pk_bones, 0), nr = atomic_exchange(&n_pk_rot, 0),
                      nt = atomic_exchange(&n_pk_tr, 0), nbits = atomic_exchange(&n_pk_bits, 0);
-            rt_log("coop: en: pose: wire: %.1f KB/s sent, %.1f KB/s as the old format would have sent the same poses, in the last %.0f s; %llu key poses (rotation bits %.1f on average), %llu others, their bones %llu, of them rotations sent %llu, translations sent %llu; taken: keys kept %llu, key poses put in the ring %llu, poses refused for want of their key %llu, poses not decoded %llu; key poses dropped by the test %llu; told against an older key %llu, told against the newest as no kept key was held by all %llu, the copies' answers %.1f KB/s; keys as a new stream waited %llu, unkept keys taken %llu",
+            rt_log("coop: en: pose: wire: %.1f KB/s sent, %.1f KB/s as the old format would have sent the same poses, in the last %.0f s; %llu key poses (rotation bits %.1f on average), %llu others, their bones %llu, of them rotations sent %llu, translations sent %llu; taken: keys kept %llu, key poses put in the ring %llu, poses refused for want of their key %llu, poses not decoded %llu; key poses dropped by the test %llu; told against an older key %llu, told against the newest as no kept key was held by all %llu, the copies' answers %.1f KB/s; keys as a new stream waited %llu, unkept keys taken %llu; streamed puts run on past the newest pose %llu",
                    (double)(pose_bytes - bytes_was) / 1024.0 / span, (double)(pose_bytes_old - old_was) / 1024.0 / span, span, (unsigned long long)nk, nk ? (double)nbits / (double)nk : 0.0,
                    (unsigned long long)nd, (unsigned long long)nbn, (unsigned long long)nr, (unsigned long long)nt,
                    (unsigned long long)atomic_load(&n_rx_keys), (unsigned long long)atomic_load(&n_rx_keyput), (unsigned long long)atomic_load(&n_rx_nokey), (unsigned long long)atomic_load(&n_rx_bad), (unsigned long long)atomic_load(&n_tx_keydrop),
                    (unsigned long long)atomic_load(&n_tx_older), (unsigned long long)atomic_load(&n_kack_none), (double)atomic_exchange(&kack_bytes, 0) / 1024.0 / span,
-                   (unsigned long long)atomic_load(&n_tx_waited), (unsigned long long)atomic_load(&n_rx_unkept));
+                   (unsigned long long)atomic_load(&n_tx_waited), (unsigned long long)atomic_load(&n_rx_unkept), (unsigned long long)atomic_load(&n_runon));
         }
         bytes_was = pose_bytes, old_was = pose_bytes_old;
     }
@@ -2587,7 +2599,19 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
             if (io < 0 || t < s->in_t[io]) io = k;
             if (inw < 0 || t > s->in_t[inw]) inw = k;
         }
-        if (!T || (ia >= 0 && ib < 0)) ia = ib = inw;
+        // Past the newest pose, its motion runs on from the two newest, as the root runs on at its stated pace past the
+        // newest state, for at most POSE_RUNON_NS. Held at the newest, a copy whose owner's frames went to 40 ms drew
+        // each pose up to 40 ms late and then jumped to the next, bone 5 of a Talus 0.2 to 1.3 m off frame by frame
+        // while its root ran on (the tester's Talus play, game B's first second as owner at about 25 fps,
+        // build/sessions/20261122-181507: A's motion line "19 run on at a stated pace"). TOTK_COOP_EN_POSE_RUNON=0: held.
+        float f_max = 1;
+        if (T && ia >= 0 && ib < 0 && runon_on() && !m->show_rag) {
+            int i2 = -1;
+            for (int k = 0; k < n; k++) if (k != inw && s->in_t[k] < s->in_t[inw] && (i2 < 0 || s->in_t[k] > s->in_t[i2])) i2 = k;
+            int64_t sp = i2 >= 0 ? s->in_t[inw] - s->in_t[i2] : 0;
+            if (sp > 0 && sp <= 80000000) ia = i2, ib = inw, f_max = 1.f + (float)((double)POSE_RUNON_NS / (double)sp), atomic_fetch_add(&n_runon, 1);
+            else ia = ib = inw;
+        } else if (!T || (ia >= 0 && ib < 0)) ia = ib = inw;
         else if (ia < 0) ia = ib = io;
         memcpy(pa, s->in[ia], POSE_MAX), memcpy(pb, s->in[ib], POSE_MAX);
         f = ib != ia && s->in_t[ib] > s->in_t[ia] ? (float)((double)(T - s->in_t[ia]) / (double)(s->in_t[ib] - s->in_t[ia])) : 1;
@@ -2597,7 +2621,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
             rt_log("coop: en: pose: csum: put %016llx frame %u T %lld a %d ns %lld csum %08x b %d ns %lld csum %08x f %.2f (blend at T)", ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, coop_sess_frame_no(), (long long)T,
                    ia, (long long)s->in_t[ia], la ? pose_csum(pa, la) : 0, ib, (long long)s->in_t[ib], lb ? pose_csum(pb, lb) : 0, f);
         }
-        if (f > 1) f = 1;
+        if (f > f_max) f = f_max;
         if (f < 0) f = 0;
         if (ease_on()) {   // (the stream's share steps toward 1 while its pose holds T, toward 0 while it is stale)
             double stale_ms = T > s->in_t[inw] ? (double)(T - s->in_t[inw]) / 1e6 : 0;
