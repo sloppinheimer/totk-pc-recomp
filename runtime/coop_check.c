@@ -637,6 +637,15 @@ static void swarm_line(void) {
             int32_t hl = en_hp_of(hands[j]);
             lo += snprintf(lives + lo, sizeof lives - (size_t)lo, "%s%d", j ? "," : "", hl);
         }
+        char offs[16 * 24] = "";   // (each hand's place against its swarm's, x y z m, by holder index: the two games' hands compared)
+        int oo = 0;
+        float spos[3] = {0};
+        coop_rd(a + COOP_ACTOR_POS, spos, 12);
+        for (int j = 0; j < nh && oo < (int)sizeof offs - 24; j++) {
+            float hp2[3] = {0};
+            coop_rd(hands[j] + COOP_ACTOR_POS, hp2, 12);
+            oo += snprintf(offs + oo, sizeof offs - (size_t)oo, "%s%.1f/%.1f/%.1f", j ? "," : "", hp2[0] - spos[0], hp2[1] - spos[1], hp2[2] - spos[2]);
+        }
         extern uint64_t coop_world_me;
         float lp[3] = {0}, dmin = -1;
         int have_l = coop_world_me && coop_rd(coop_world_me + COOP_ACTOR_POS, lp, 12);
@@ -659,8 +668,8 @@ static void swarm_line(void) {
         }
         char id[24] = "-";
         if (m) ident(m, a, id, sizeof id);
-        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them; this Link %.1f m from the nearest, seated on one %u frames of the last second (the longest %u), gloom %d; hand lives %s",
-               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted, dmin, sw_seat_frames, sw_seat_long, sw_gloom(coop_world_me), lives[0] ? lives : "-");
+        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them; this Link %.1f m from the nearest, seated on one %u frames of the last second (the longest %u), gloom %d; hand lives %s; hand offsets %s",
+               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted, dmin, sw_seat_frames, sw_seat_long, sw_gloom(coop_world_me), lives[0] ? lives : "-", offs[0] ? offs : "-");
     }
 }
 

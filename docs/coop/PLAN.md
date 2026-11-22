@@ -5472,6 +5472,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     own hold runs about 20 s. The copy's form went from the default to "Swarm" at its first follow. Every hand's life
     stayed 250 (none was struck dead). The checker's one finding is a once-a-second difference held two seconds, and the
     audit's an attack effect not shown about a stand-in, both of kinds earlier runs had.
+  - **The same hands in the same places** (the lead's condition of 2026-11-22: the tester sees both screens side by
+    side). The swarm record now gives each hand's place against its swarm (x y z m, by holder index), once a second in
+    each game. **Pass condition, judged in the spring-out run** (written before it): for every second both games record
+    the swarm awake (state 2 or later, hands awake), each hand's place in the copy's game against the same hand's in the
+    owner's game, the same second, is within 1.5 m at p95 over the run, by holder index. [guess, before the run: it
+    fails. Each game's hands run their own AI, each after its own Link, and nothing states their places, so a hand
+    that holds A's Link in A holds nothing in B. If it fails, the hands' design is the lead's to choose again: hands
+    drawn from their owner's (copies with their own grab of their own game's Link kept, which no AI of theirs ends),
+    or each game's own as now.]
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
