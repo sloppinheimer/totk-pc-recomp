@@ -144,6 +144,13 @@ TRAVEL_M = 250.0        # a move of this game's own Link between two seconds' li
 TRAVEL_LOAD_S = 10.0    # ... after which the seconds its line lists no enemy are its load, at most this long
 SETTLE = 10.0
 NOMINAL_LAG = 0.07   # a copy's usual delay behind its owner, seconds (60 to 80 ms measured, research R34 1)
+# The simulated internet link's one-way delay plus its jitter, seconds (TOTK_COOP_TEST_NET, runtime/coop_net.c), the
+# largest either game logged; 0 without it. Every figure above was set with both games on one PC, where a packet takes
+# under a millisecond. Over the link a copy shows its owner that much later as well (and its clock's buffer grows with
+# the jitter), which is the network's, not the sync's: the lag target, the usual lag and the drawn-pose lag fit's
+# range move by it. Set by main from the logs.
+NET_ADDED_S = 0.0
+NET_LINE = re.compile(r'coop net: test: simulated link on this game.s sends: delay ([\d.]+) ms, jitter \+-([\d.]+) ms')
 CLIP_RATE = 60.0     # clip clock units a second, when the record has no frames to measure it from
 CLIP_JUMP = 2.5          # a clip's frame step this many times its stretch's median is a jump
 SHAPE_GAP = 0.01         # a streamed copy's shapes' bone targets against its drawn bones, p95, metres (R69: the same finals, so 0 but float noise)
@@ -391,7 +398,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
     `single`); plus 'far' notes and counts. clip_rate: clip clock units a second, for the 'anim' rule. loads: per
     game, the seconds it sat in a load or the stand after one (load_stands): an actor missing there is not judged, and
     the count is returned"""
-    fresh = NOMINAL_LAG * clip_rate   # (a slot clock under this: its command began within the copy's usual delay)
+    fresh = (NOMINAL_LAG + NET_ADDED_S) * clip_rate   # (a slot clock under this: its command began within the copy's usual delay)
     single = set()                    # (kind, id, sec): a difference that counts from that one second
     bysec = [{int(s['t']): s for s in S} for S in (SA, SB)]
     secs = sorted(set(bysec[0]) & set(bysec[1]))
@@ -1529,7 +1536,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             best = None
     # (a copy that moved too little to measure its lag still plays its owner's commands its usual delay late: at lag 0
     # every command change of its owner would count that delay as a mismatch; research R34 1)
-    lag = best[0] / 1000 if best else NOMINAL_LAG
+    lag = best[0] / 1000 if best else NOMINAL_LAG + NET_ADDED_S
     res['lag_ms'] = best[0] if best else None
     errs, same, both, phase = [], 0, 0, []
     for r in cop:
@@ -1685,7 +1692,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # distances; p95 over POSE_P95 is a FAIL. Only frames with the probe in both (TOTK_COOP_EN_TEST_POSE=1), and drawn in
     # both (its view class, the probe's 10th value, 3: a skeleton a game does not draw stands; an older probe of 9
     # values is taken as drawn).
-    lag0 = (res.get('lag_ms') or NOMINAL_LAG * 1000) / 1000.0
+    lag0 = (res.get('lag_ms') or (NOMINAL_LAG + NET_ADDED_S) * 1000) / 1000.0
     # (the copy's delay where it stands: the lag its root fits best over each second, so a pose is judged against the
     # owner's moment the copy's root shows; the copy's delay moves with its game's clock, 63 ms in a stretch of a run
     # whose fit said 80, root and pose together [seen: the Sandworm repro build/survey-mold18, 2026-11-21]. The run's
@@ -1706,7 +1713,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         best = lag0
         if moved >= 0.5 and len(frames) >= 10:
             fits = []
-            for step in range(2, 13):   # (33 to 200 ms, a frame apart)
+            for step in range(2, 13 + round(NET_ADDED_S * 60)):   # (33 to 200 ms a frame apart, and the simulated link's delay beyond)
                 lg, err, n = step / 60.0, 0.0, 0
                 for x in frames:
                     o = near_own(x[0] - lg)
@@ -1942,6 +1949,18 @@ def main():
         return 1
 
     names = {}
+    global NET_ADDED_S
+    for d in args:   # (the simulated link: the lag target and the usual lag move by its one-way delay and jitter)
+        for l in log_lines(d):
+            m = NET_LINE.search(l)
+            if m:
+                NET_ADDED_S = max(NET_ADDED_S, (float(m.group(1)) + float(m.group(2))) / 1000.0)
+                break
+    if NET_ADDED_S:
+        TARGET['lag_ms'] += round(NET_ADDED_S * 1000)
+        print(f"The simulated link (TOTK_COOP_TEST_NET) adds up to {NET_ADDED_S * 1000:.0f} ms each way: the lag target is "
+              f"{TARGET['lag_ms']} ms, the usual lag {(NOMINAL_LAG + NET_ADDED_S) * 1000:.0f} ms, the drawn-pose lag fit reaches "
+              f"{(12 + round(NET_ADDED_S * 60)) * 1000 / 60:.0f} ms.")
     ser = [series(FA), series(FB)]
     held, far, compared, first, start, rest_old, in_load, in_stand, dying_kept = compare_snaps(
         SA, SB, names, clip_rate(ser), [load_stands(d) | travel_loads(S) for d, S in zip(args, (SA, SB))],
