@@ -6134,6 +6134,37 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           Bokoblins, the same Dark among them), the arming in rider-camp-off2, the step at a change of owner in
           gate-a-rebuild2. So the switch changes nothing these runs judge [inferred: one run a side; the kinds are of
           enemies, the stand-in's Rider seated nowhere in a camp].
+    - **R74 rounds 12 and 13 (read), what ends a hold.** The hold counts its struggle at the top of each tick: once a
+      delay (node+0x88, HoldAttackWaitGachaFrame) has run out, each tick the rider's Rider word +0xf8 has bit 26 steps
+      node+0x8c (HoldAttackGachaFrame) down, and at 0 it goes to 18. In GrabLoop (17) it also ends at a cap (node+0x84
+      over 300), at a struggle tick (to 20, GrabStruggle, and back to 17 when its clip ends), when the seat no longer
+      reads ridden, and, **for any type but 0, by the hand's distance to its catch point** (within 1.8 m across, or
+      10.5 m or more off with node+0x84 over 10): the cause of the stand-in's short holds. A rider's Rider word is
+      cleared every frame by its own update, and nothing sets bit 26 on a stand-in. Type 0 besides skips those ends,
+      plays the rumble main+0x2b6bb6c at GrabEnd (its handle unused by its caller), and writes three hand-blackboard
+      keys once a catch (IsEnableAttackPos, AttackPos, AttackDir) whose one reader is the swarm's census (main+0x1bbc9fc):
+      it names the holding hand in kernel+0x11c, so another hand whose seat is not ridden ends its hold, and stops the
+      swarm body's chase past 7 m of AttackPos, as with a Link; it reads the rider's Rider record with null checks, and
+      nothing of the camera, sound, HUD, Player or Life reads them. The hold's enter always starts at 14 and resets its
+      counters; the node keeps no rider link, reading seat 0 each tick. The lead's word, 2026-11-22: type 0 for a
+      stand-in's holds, the rumble skipped in the owner's game only (the held player's own game plays it from its own
+      hold, gate D), the keys read first (round 13), the hold's length judged against a Link's in the same run.
+    - **Gate C, built** (coop_enemy_swarm.c, ENM_HOLD 99, latest-only). The owner states each hand's hold every frame
+      it holds a stand-in and 30 frames after (kind 1: whom it holds, its phase); a game whose own player a hand holds
+      answers each frame with whether that player mashes (kind 2, to the hand's owner: the Player's own test
+      main+0x1cfbc70 on its Link; TOTK_COOP_TEST_MASH=<a>,<b> answers "mashes" from a to a + b s into the hold for a
+      scripted run); before each of the hold's updates the owner sets or clears bit 26 of the stand-in's Rider word by
+      the freshest answer under 100 ms, and sets the node's type to 0. The rumble is skipped in this game during a
+      stand-in's hold (an entry hook on main+0x2b6bb6c, its return main+0x2373768). Each hold's length from its catch
+      (16) to its 18, 19 or next 14 is logged, a stand-in's or this game's own Link's.
+      - **Pass condition for C's runs** (written before them; the Gloom-hold place with the test sets, one pair alone,
+        each game at 58 fps or more): (1) without the mash test, the stand-in's holds last as this game's own Link's do
+        in the same run (their median lengths within a quarter of each other, or both ending at the cap), every
+        stand-in GrabEnd with the rumble's "not played here" line, and the held player's game logging "held by" each
+        hold and "let go" after its end; (2) with TOTK_COOP_TEST_MASH=3,60, the stand-in's holds end at GrabEnd after
+        frames with its player's mash (the let-go line's count over 0), their median shorter than in (1), the Links'
+        own holds as in (1). Both: no FATAL, no hand made by name, no swarm offered while a hand holds. NOT JUDGED with
+        no stand-in hold or under 58 fps.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its

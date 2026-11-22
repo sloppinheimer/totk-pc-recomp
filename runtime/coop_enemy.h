@@ -304,6 +304,8 @@ enum {
 };
 // ENM_KACK (98), latest-only: the pose and state keys a copy holds, to its owner (coop_enemy_pose.c, "Keys the copies hold").
 #define ENM_KACK 98
+// ENM_HOLD (99), latest-only: a Gloom hand's hold, the owner's word and the held player's game's answer (coop_enemy_swarm.c).
+#define ENM_HOLD 99
 // ENM_ARMS (96) and ENM_ACTL (97), outside the enemy range as ENM_SWARM is, both latest-only: an owner's node-armed
 // attacks with their runs' stamps (coop_enemy_arm.c, "The node arms streamed"), and a repeat of its Main action request
 // (coop_enemy_act.c, "Main's repeats streamed").

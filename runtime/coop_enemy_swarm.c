@@ -12,11 +12,25 @@
 // its rider: with no Player component a stand-in is type 6, which plays the grab clips meant for other riders, and the
 // hold writes that type to the hand's animation as HoldAttackTargetType every tick (round 9). So after each of its
 // updates while it holds a stand-in, 0 (a Link) is written there, so the Link's clips play and the pose stream carries
-// them; the node's own type is left at 6, as type 0 would also start the GrabEnd rumble meant for this game's player.
+// them. The node's own type (node+0xf0) is set to 0 too, before each update while it holds a stand-in: with any other
+// type its GrabLoop ends the hold by the hand's distance to its catch point (within 1.8 m across, or 10.5 m off), which
+// cut the stand-in's holds to 0.4 to 2.5 s against a Link's 20 s (build/gate-b2; research R74 round 12), so a Link's
+// type is the owner's truth. Type 0 also starts a pad rumble at GrabEnd (main+0x2b6bb6c, "Middle"), meant for the held
+// player, whose own game gives it from its own hold (gate D): in this game it is skipped during a stand-in's hold.
 // The hold has no get-off of its own (a Link's eaten node gets itself off as it leaves), so the stand-in is put off
 // with the game's get-off main+0xc448c8(its Rider, 1, 1) when the hold reaches 18 or 19, when the hold's update has
 // not run for HOLD_LOST_FRAMES (a hold torn down by a death, the swarm's sleep or its spring-out never reaches 18), or
 // when the hand is no longer run here.
+//
+// The struggle (gate C; research R74 round 12): the hold ends at its GrabEnd when its struggle count (node+0x8c, from
+// HoldAttackGachaFrame) has run down, a step each tick the rider's Rider word +0xf8 has bit 26 set; a Link's own eaten
+// node sets that bit each frame its player mashes, and its game clears the word every frame. A stand-in has no player,
+// so the held player's own game says it: each hand this game runs states its hold (whom it holds, its phase) to every
+// game each frame it holds and for HOLD_TAIL_FRAMES after (ENM_HOLD kind 1, latest-only, keyed by the hand); a game whose
+// own player a hand holds answers each frame with whether that player mashes (kind 2, to the hand's owner; the game's
+// own test main+0x1cfbc70(its Link): a button of the pad mask 0x3275 pressed, or the stick swung); and before each of the
+// hold's updates the owner sets or clears bit 26 of the stand-in's Rider word by that answer, so the hold counts what the
+// held player does, and a word left set on a frame the stand-in's own update skipped is not counted again.
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -24,6 +38,7 @@
 
 #include "cfg.h"
 #include "coop_enemy.h"
+#include "coop_ctr.h"
 #include "coop_net.h"
 #include "coop_sess.h"
 #include "host.h"
@@ -37,6 +52,15 @@ uint64_t coop_player_standin(int net_id);   // coop_players.c
 #define FN_GET_OFF 0xc448c8   // (rider component, 1, 1)
 #define FN_NODE_ACTOR 0x6bc918
 #define STR_HOLD_TYPE 0x2c6972b   // "HoldAttackTargetType", the key the hold writes (main+0x2373da0)
+#define FN_MASH 0x1cfbc70         // (the Link actor): 1 while its player mashes (ExecutePlayerReactionEaten's own test)
+#define HOLD_TAIL_FRAMES 30       // (frames a hold's end is still stated)
+#define MASH_FRESH_NS 100000000ull   // (a held player's answer older than this counts as no mash)
+#define HOLD_KEY 0x484f4c4400000000ull   // (ENM_HOLD's latest-only keys: the hand's state key with these)
+#define MASH_KEY 0x4d41534800000000ull
+uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
+// ENM_HOLD (coop_enemy.h): kind 1, the owner's word of a hand's hold (who: the held player's id, 0 none; phase: the
+// hold's); kind 2, the held player's game's answer (mash 1 while that player mashes)
+typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t kind, who, phase, mash; } MHold;
 
 int coop_swarm_hold_on(void) {
     static int on = -1;
@@ -47,7 +71,7 @@ int coop_swarm_hold_on(void) {
 // One hold per hand that ran a hold node here lately: its node, its phase after its last update, the frame of that
 // update, and the stand-in it holds (player id and that stand-in's Rider), 0 none. The hooks and the hands' pre-calc
 // run on the game's own threads; the table is taken under its lock.
-typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame; int who; } Hold;
+typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame; int who, last_who, caught_standin; } Hold;
 static Hold holds[HOLD_N];
 static _Atomic int hold_lk;
 static void hl_lock(void) { while (atomic_exchange_explicit(&hold_lk, 1, memory_order_acquire)) { } }
@@ -112,10 +136,11 @@ static void hold_type_write(Cpu *c, uint64_t hand, uint32_t type) {
     coop_guest_call(c, fn, obj, (uint64_t)(uintptr_t)&name, type, 0);
 }
 // (the game's calls are made with the table's lock let go: a call that reached a hook of this file would wait on it)
-typedef struct { uint64_t hand, rider; int who; uint32_t held; const char *why; } Off;
+typedef struct { uint64_t hand, rider; int who; uint32_t held; const char *why; uint32_t mashed; } Off;
 static Off take_off(Hold *h, const char *why) {   // (under the lock: the hold forgets its stand-in)
-    Off o = {h->hand, h->rider, h->who, coop_sess_frame_no() - h->seat_frame, why};
-    h->rider = 0, h->who = 0;
+    Off o = {h->hand, h->rider, h->who, coop_sess_frame_no() - h->seat_frame, why, h->mashed};
+    h->last_who = h->who, h->end_frame = coop_sess_frame_no();
+    h->rider = 0, h->who = 0, h->mashed = 0;
     return o;
 }
 static void put_off(Cpu *c, const Off *o) {   // (the lock let go)
@@ -124,11 +149,39 @@ static void put_off(Cpu *c, const Off *o) {   // (the lock let go)
     if (was) coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, o->rider, 1, 1, 0);
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 200)
-        rt_log("coop: swarm: hold: hand %llx lets player %d's stand-in go (%s) after %u frames: it %s, and it %s", (unsigned long long)o->hand, o->who, o->why, o->held,
-               was ? "sat on the hand" : "had left the hand already", rides(o->rider) == o->hand ? "still sits on it" : "is off");
+        rt_log("coop: swarm: hold: hand %llx lets player %d's stand-in go (%s) after %u frames, %u of them with that player's mash: it %s, and it %s", (unsigned long long)o->hand, o->who, o->why, o->held,
+               o->mashed, was ? "sat on the hand" : "had left the hand already", rides(o->rider) == o->hand ? "still sits on it" : "is off");
 }
 
-static __thread int hold_deep;
+// The hand's sync identity (its id, epoch and owner's relay id), 0 none
+static int hand_id(EnCell *m, Enid *id, uint32_t *epoch, int *owner_peer) {
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return 0;
+    *id = en_tab[i].id, *epoch = en_tab[i].epoch;
+    if (owner_peer) *owner_peer = en_peer_id(en_tab[i].owner);
+    return 1;
+}
+static void hold_say(EnCell *m, int who, uint32_t phase) {   // (the owner: kind 1 to every game)
+    MHold q = {0};
+    if (!hand_id(m, &q.id, &q.epoch, NULL)) return;
+    q.key = en_state_key(q.id) ^ HOLD_KEY, q.kind = 1, q.who = (uint8_t)who, q.phase = (uint8_t)phase;
+    coop_ctr_send(0, ENM_HOLD, 0, &q, sizeof q);
+}
+// The stand-in's Rider word, bit 26, set or cleared by its player's answer (fresh, and of this hold's epoch); 1 set
+static int struggle_put(EnCell *m, uint64_t rider, int who) {
+    MHold q;
+    Enid id;
+    uint32_t ep = 0, w = 0;
+    uint64_t age = ~0ull;
+    if (!hand_id(m, &id, &ep, NULL) || !coop_rd(rider + 0xf8, &w, 4)) return 0;
+    int len = coop_ctr_latest(who, ENM_HOLD, en_state_key(id) ^ MASH_KEY, &q, sizeof q, &age);
+    int on = len == (int)sizeof q && q.kind == 2 && q.epoch == ep && age < MASH_FRESH_NS && q.mash;
+    uint32_t nw = on ? w | (1u << 26) : w & ~(1u << 26);
+    if (nw != w) ST32(rider + 0xf8, nw);
+    return on;
+}
+
+static __thread int hold_deep, hold_standin;   // (hold_standin: in a hold's update while it holds a stand-in)
 // The hold's update main+0x237326c (x0 the node), for a hand this game runs: the seat before it, the type after it.
 int en_swarm_hold_hook(Cpu *c, uint64_t off) {
     if (hold_deep || !coop_swarm_hold_on()) return 0;
@@ -169,23 +222,54 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
             }
         }
     }
+    {   // (the held player's struggle, before the update counts it)
+        uint64_t r = 0;
+        int who = 0;
+        hl_lock();
+        if ((h = hold_of(hand, 0)) != NULL && h->rider) r = h->rider, who = h->who;
+        hl_unlock();
+        if (r) {   // (a Link's type, so the hold ends as a Link's does: above)
+            uint32_t ty = 0;
+            if (coop_rd(node + 0xf0, &ty, 4) && ty != 0) ST32(node + 0xf0, 0);
+        }
+        if (r && struggle_put(m, r, who)) {
+            hl_lock();
+            if ((h = hold_of(hand, 0)) != NULL && h->rider == r) h->mashed++;
+            hl_unlock();
+        }
+    }
+    {
+        hl_lock();
+        hold_standin = (h = hold_of(hand, 0)) != NULL && h->rider;
+        hl_unlock();
+    }
     hold_deep = 1, c->pc = addr;
     rt_dispatch(c);
-    hold_deep = 0;
+    hold_deep = 0, hold_standin = 0;
     uint32_t ph = 0;
     coop_rd(node + 0x80, &ph, 4);
     Off o = {0};
     uint32_t was = ph;
-    int holding = 0;
+    int holding = 0, say = -1;
     hl_lock();
     h = hold_of(hand, 0);
     if (h) {
         was = h->phase;
+        if (ph == 16 && was != 16) h->catch_frame = fr, h->caught_standin = h->rider != 0;   // (the catch: the hold's start)
+        if ((ph == 18 || ph == 19 || ph == 14) && h->catch_frame && was != ph) {
+            static _Atomic int said_len;
+            if (atomic_fetch_add(&said_len, 1) < 200)
+                rt_log("coop: swarm: hold: hand %llx's hold of %s lasted %u frames from its catch to its %s", (unsigned long long)hand,
+                       h->caught_standin ? "a stand-in" : "this game's Link", fr - h->catch_frame, ph == 18 ? "GrabEnd" : ph == 19 ? "GrabFailed" : "next GrabStart");
+            h->catch_frame = 0;
+        }
         h->phase = ph, h->frame = fr;
         if (h->rider && (ph == 18 || ph == 19)) o = take_off(h, ph == 18 ? "its GrabEnd" : "its GrabFailed");
         else holding = h->rider != 0;
+        say = holding ? h->who : h->end_frame && fr - h->end_frame <= HOLD_TAIL_FRAMES ? 0 : -1;
     }
     hl_unlock();
+    if (say >= 0) hold_say(m, say, ph);
     if (was != ph) {
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 400)
@@ -196,20 +280,70 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
     return 1;
 }
 
+// The rumble main+0x2b6bb6c, called by a type-0 hold at its GrabEnd (from main+0x2373764, returning to main+0x2373768;
+// its 16-byte handle the caller does not read: research R74 round 13 4): skipped in this game while the hold holds a
+// stand-in, whose player's pad is in the other game. 1: skipped.
+int en_swarm_rumble_hook(Cpu *c) {
+    if (!hold_standin || c->x[30] != MOD_MAIN_BASE + 0x2373768) return 0;
+    c->x[0] = 0, c->x[1] = 0;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: swarm: hold: the GrabEnd rumble of a stand-in's hold is not played here (its player's pad is in its own game)");
+    return 1;
+}
+
 // Each frame, for a hand in the sync (coop_enemy_copy.c en_copy_precalc): a hold that holds a stand-in and has stopped
 // (its update not run for HOLD_LOST_FRAMES), or a hand no longer run here, puts the stand-in off.
+// (test: TOTK_COOP_TEST_MASH=<a>,<b>: the held player's game answers "mashes" from a s to a + b s after it learns of a
+// hold, whatever its pad does, so a scripted run can show the struggle ending a hold)
+static int mash_test(uint32_t held_frames) {
+    static int on = -1;
+    static float a, b;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_TEST_MASH"); on = e && sscanf(e, "%f,%f", &a, &b) == 2; }
+    if (!on) return -1;
+    float s = held_frames / 60.f;
+    return s >= a && s < a + b;
+}
+static void held_answer(Cpu *c, uint64_t hand, EnCell *m) {   // (a copy hand: is this game's player held by it?)
+    static __thread uint64_t held_by;
+    static __thread uint32_t held_since;
+    MHold q, r = {0};
+    int owner = 0;
+    uint64_t age = ~0ull;
+    if (!hand_id(m, &r.id, &r.epoch, &owner) || owner <= 0) return;
+    int len = coop_ctr_latest(owner, ENM_HOLD, en_state_key(r.id) ^ HOLD_KEY, &q, sizeof q, &age);
+    int held = len == (int)sizeof q && q.kind == 1 && q.epoch == r.epoch && age < 200000000ull && q.who == coop_net_id() && coop_net_id() > 0;
+    uint32_t fr = coop_sess_frame_no();
+    if (held && held_by != hand) {
+        held_by = hand, held_since = fr;
+        rt_log("coop: swarm: hold: this game's player is held by hand %llx, its owner's (player %d) word, phase %u", (unsigned long long)hand, owner, q.phase);
+    }
+    if (!held) {
+        if (held_by == hand) rt_log("coop: swarm: hold: this game's player is let go by hand %llx after %u frames (its owner's word%s)", (unsigned long long)hand, fr - held_since, len == (int)sizeof q && q.kind == 1 && q.who == 0 ? "" : " gone");
+        if (held_by == hand) held_by = 0;
+        return;
+    }
+    uint64_t link = coop_player_actor();
+    int t = mash_test(fr - held_since);
+    r.key = en_state_key(r.id) ^ MASH_KEY, r.kind = 2, r.who = (uint8_t)coop_net_id();
+    r.mash = (uint8_t)(t >= 0 ? t : link ? (int)(coop_guest_call(c, MOD_MAIN_BASE + FN_MASH, link, 0, 0, 0) & 1) : 0);
+    coop_ctr_send(owner, ENM_HOLD, 0, &r, sizeof r);
+}
 void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
     if (!coop_swarm_hold_on()) return;
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) held_answer(c, hand, m);
     Off o = {0};
+    int tail = 0;
     hl_lock();
     Hold *h = hold_of(hand, 0);
+    uint32_t fr = coop_sess_frame_no();
     if (h && h->rider) {
-        uint32_t fr = coop_sess_frame_no();
         if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) o = take_off(h, "the hand is no longer run here");
         else if (fr - h->frame > HOLD_LOST_FRAMES) o = take_off(h, "its hold stopped without its end");
     }
+    if (h && !h->rider && h->end_frame && fr - h->end_frame <= HOLD_TAIL_FRAMES && fr - h->frame > 1) tail = 1;   // (its end still said, its update not running)
     hl_unlock();
     put_off(c, &o);
+    if (tail && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) hold_say(m, 0, 0);
 }
 
 // Whether a hand this game runs is in a hold now (phases 14 to 18, its update run in the last HOLD_LOST_FRAMES): the
