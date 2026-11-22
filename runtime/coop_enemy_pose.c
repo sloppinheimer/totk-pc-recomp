@@ -648,6 +648,9 @@ _Static_assert(POSE_ROOT + PUP_BONES * POSE_BONE + 2 <= POSE_MAX, "a pose of PUP
 //   then the scale list, as coop_enemy_bones_pack writes it.
 #define PK_FLAG 0x8000
 #define PK_KEY 0x80
+#define PK_UNKEPT 0x40   // (a key pose its owner does not keep, so no delta names it: the copy takes it as a pose only)
+#define POSE_UNKEPT_PART 32   // (an unkept key pose's part k goes under part key k + 32, apart from the kept ones')
+#define POSE_KEY_ANSWER_NS 600000000ull   // (a new stream's poses go as keys until an answer names one, this long at most)
 #define PK_HDR 61
 #define POSE_KEY_EVERY 6   // poses from one key to the next: 0.2 s at 30 a second
 #define POSE_KEY_PART 16   // a key pose's part k goes under part key k + 16
@@ -874,6 +877,9 @@ typedef struct {
     int tx_since;                   // (poses since the last key)
     PoseKey tx_key[KEY_HELD];       // the owner's last keys, tx_key[tx_new] the newest; the copy's last, newest first
     uint8_t tx_new;                 // (a delta is told against the newest one its copies hold: en_kack_ref)
+    uint8_t tx_kept_since;          // (poses since the last kept key: while a new stream waits for an answer, one key in
+                                    // POSE_KEY_EVERY is kept, so the kept span a round trip; the others go PK_UNKEPT)
+    uint64_t tx_on_ns;              // (when this stream began: its keys go on until answered, POSE_KEY_ANSWER_NS at most)
     PoseKey rx_key[KEY_HELD];
     uint32_t rx_refused;            // (the copy's: the number of the last pose refused for want of its key, and that key's id)
     uint16_t rx_refused_key;
@@ -917,6 +923,7 @@ static uint64_t pose_bytes_old;   // (phase 0 only) the bytes the same poses wou
 static _Atomic uint64_t n_rx_keys, n_rx_keyput, n_rx_nokey, n_rx_bad;
 static _Atomic uint64_t n_tx_keydrop;   // (test: key poses not sent, TOTK_COOP_EN_TEST_KEYDROP)
 static _Atomic uint64_t n_tx_older;     // (poses told against an older key than the newest, as their copies held no newer)
+static _Atomic uint64_t n_tx_waited, n_rx_unkept;   // (key poses sent as a new stream waited for an answer; unkept ones taken)
 
 static PoseSlot *slot_of(int cell, int make) {   // (under pose_lk)
     uint32_t frame = coop_sess_frame_no();
@@ -1327,7 +1334,7 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
         if (len) s->out_id = en_tab[ei].id, s->out_seq++, s->out_len = (uint16_t)len, s->out_new = 1;
         if (len) {   // (the wire: a key every POSE_KEY_EVERY poses, at a new stream (the slot made again: tx_on 0), a new
             // skeleton or the format turned back on; else told against the last key; the old format when it is off)
-            int wl = 0, key = 0;
+            int wl = 0, key = 0, unkept = 0;
             uint16_t nb = 0;
             memcpy(&nb, s->out, 2);
             if (pack_on()) {
@@ -1341,12 +1348,46 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
                         ids[j] = q->id, ok[j] = q->used && q->n == nb;
                     }
                     int r = kack_ref_locked(ei, KACK_POSE, ids, ok, 0);
+                    if (r < 0 && kack_on()) {   // (said once a second a cell: the answers it had, to place the copies' refusals)
+                        static uint64_t said_ns[4096];
+                        static uint32_t n_since[4096];
+                        int c = (int)(m - en_map) & 4095;
+                        uint64_t t = plat_now_ns();
+                        n_since[c]++;
+                        if (t - said_ns[c] > 1000000000ull) {
+                            char why[200];
+                            int at = 0;
+                            why[0] = 0;
+                            for (int p = 0; p < COOP_MAX_PLAYERS && at < (int)sizeof why - 64; p++) {
+                                const KAckHeld *k = &kack[ei][p];
+                                if (!k->peer) continue;
+                                at += snprintf(why + at, sizeof why - (size_t)at, "%splayer %d %.0f ms ago:", at ? "; " : "", k->peer, (double)(t - k->ns) / 1e6);
+                                for (int q = 0; q < k->npose && q < KEY_HELD; q++) at += snprintf(why + at, sizeof why - (size_t)at, " %04x", k->pose[q]);
+                            }
+                            rt_log("coop: en: pose: wire: %s (run here, cell %d) %u poses since its key, %u told against its newest key %04x for want of an answer naming a kept one (%s)",
+                                   en_tab[ei].name, c, (unsigned)s->tx_since, n_since[c], ref->id, at ? why : "no answer from anyone");
+                            said_ns[c] = t, n_since[c] = 0;
+                        }
+                    }
                     if (r > 0) ref = &s->tx_key[(s->tx_new + KEY_HELD - r) % KEY_HELD], atomic_fetch_add(&n_tx_older, 1);
+                    // (a new stream's first round trip: no answer names one of its keys yet, so a delta would be told against
+                    // a key sent a pose or two before, and one lost or late cost the poses after it: at the camp the copies
+                    // refused poses only in streams the pick had taken again, build/kack-camp-refuse. Keys go on until one
+                    // is named, POSE_KEY_ANSWER_NS at most; one in POSE_KEY_EVERY of them kept)
+                    if (r < 0 && kack_on() && plat_now_ns() - s->tx_on_ns < POSE_KEY_ANSWER_NS) {
+                        key = 1, unkept = s->tx_kept_since < POSE_KEY_EVERY;
+                        atomic_fetch_add(&n_tx_waited, 1);
+                    }
                 }
-                if (key) s->tx_new = (uint8_t)((s->tx_new + 1) % KEY_HELD), ref = &s->tx_key[s->tx_new];
+                static __thread PoseKey unkept_key;
+                if (key && unkept) ref = &unkept_key, s->tx_kept_since++;
+                else if (key) s->tx_new = (uint8_t)((s->tx_new + 1) % KEY_HELD), ref = &s->tx_key[s->tx_new], s->tx_kept_since = 1;
+                else s->tx_kept_since++;
+                if (!s->tx_on) s->tx_on_ns = plat_now_ns();
                 wl = pose_encode(s->out, len, ref, key, key ? pose_bits(actor) : 0, (uint16_t)coop_sess_frame_no(), s->wire, sizeof s->wire, 1);
+                if (wl > 0 && unkept) s->wire[58] |= PK_UNKEPT;
             }
-            if (wl > 0) s->wire_len = (uint16_t)wl, s->wire_key = (uint8_t)key, s->tx_since = key ? 1 : s->tx_since + 1, s->tx_on = 1;
+            if (wl > 0) s->wire_len = (uint16_t)wl, s->wire_key = (uint8_t)(key ? (unkept ? 2 : 1) : 0), s->tx_since = key && !unkept ? 1 : s->tx_since + 1, s->tx_on = 1;
             else memcpy(s->wire, s->out, (size_t)len), s->wire_len = (uint16_t)len, s->wire_key = 0, s->tx_on = 0;
         }
         if (len && pose_test()) atomic_fetch_add(&pk_sent[(m - en_map) & 4095], 1);
@@ -1547,13 +1588,13 @@ void en_pose_phase0(void) {
             PoseSlot *s = &slots[i];
             static MPose out;
             s->out_new = 0;
-            int np = (s->wire_len + POSE_PART - 1) / POSE_PART, kb = s->wire_key ? POSE_KEY_PART : 0;
+            int np = (s->wire_len + POSE_PART - 1) / POSE_PART, kb = s->wire_key == 2 ? POSE_UNKEPT_PART : s->wire_key ? POSE_KEY_PART : 0;
             {   // (test: TOTK_COOP_EN_TEST_KEYDROP=<n>: every n-th key pose is not sent, as a lost one: the copy refuses
                 // the poses told against it until the next key, pose_decode)
                 static int kd = -1;
                 static uint32_t nkeys;
                 if (kd < 0) { const char *e = cfg_get("TOTK_COOP_EN_TEST_KEYDROP"); kd = e ? atoi(e) : 0; }
-                if (kd >= 2 && s->wire_key && ++nkeys % (uint32_t)kd == 0) { atomic_fetch_add(&n_tx_keydrop, 1); np = 0; }
+                if (kd >= 2 && s->wire_key == 1 && ++nkeys % (uint32_t)kd == 0) { atomic_fetch_add(&n_tx_keydrop, 1); np = 0; }
             }
             for (int k = 0; k < np; k++) {
                 int off = k * POSE_PART, pl = s->wire_len - off < POSE_PART ? s->wire_len - off : POSE_PART;
@@ -1609,7 +1650,7 @@ void en_pose_phase0(void) {
             PoseSlot *s = slot_of(e->cell, 1);
             int held = 0;
             for (int j = 0; s && j < KEY_HELD; j++) if (s->rx_key[j].used && s->rx_key[j].peer == id && s->rx_key[j].id == kid) held = 1;
-            if (s && !held) {
+            if (s && !held && !(wire[58] & PK_UNKEPT)) {
                 knew.used = 0;
                 klen = pose_decode(wire, wl, kwhole, sizeof kwhole, NULL, 0, id, &knew);
                 if (klen > 0 && knew.used) {
@@ -1634,7 +1675,19 @@ void en_pose_phase0(void) {
         if (got == 1) {
             if (wire[1] & (PK_FLAG >> 8)) {   // (the new format, told against a key this copy holds: pose_encode)
                 int dl = pose_decode(wire, wl, whole, sizeof whole, s->rx_key, KEY_HELD, id, NULL);
-                if (dl == -1) atomic_fetch_add(&n_rx_nokey, 1), s->rx_refused = seq, memcpy(&s->rx_refused_key, wire + 59, 2);
+                if (dl == -1) {
+                    atomic_fetch_add(&n_rx_nokey, 1), s->rx_refused = seq, memcpy(&s->rx_refused_key, wire + 59, 2);
+                    static _Atomic uint32_t said;
+                    if (atomic_fetch_add(&said, 1) < 300) {   // (each refused pose: the key it named, the keys held, how new the stream is here)
+                        char held[80];
+                        int at = 0;
+                        held[0] = 0;
+                        for (int j = 0; j < KEY_HELD && at < (int)sizeof held - 24; j++)
+                            if (s->rx_key[j].used) at += snprintf(held + at, sizeof held - (size_t)at, " %04x%s", s->rx_key[j].id, s->rx_key[j].peer == id ? "" : "(another player's)");
+                        rt_log("coop: en: pose: wire: %s (copy, cell %d) pose %u refused: it names key %04x, held:%s; %d poses taken in this slot, its newest %.0f ms ago; this message %.0f ms old",
+                               e->name, e->cell, seq, s->rx_refused_key, at ? held : " none", s->in_n, s->in_n ? (double)(now - s->in_last) / 1e6 : -1.0, (double)age / 1e6);
+                    }
+                }
                 else if (dl <= 0) atomic_fetch_add(&n_rx_bad, 1);
                 total = dl > 0 ? (uint16_t)dl : 0;
             } else memcpy(whole, wire, wl), total = wl;
@@ -1659,6 +1712,26 @@ void en_pose_phase0(void) {
                 atomic_fetch_add(&n_taken, 1), atomic_fetch_add(&n_rx_keyput, 1), atomic_fetch_add(&rx_cnt[rc][RX_TAKEN], 1);
             }
         }
+        {   // (an unkept key pose, under its own part keys: a pose only, put in the ring when newer than every pose held)
+            static uint8_t uwire[POSE_MAX], uwhole[POSE_MAX];
+            uint32_t useq = 0;
+            int64_t upt = 0;
+            uint16_t uwl = 0;
+            uint64_t uage = 0;
+            if (pose_gather(id, e->id, POSE_UNKEPT_PART, uwire, &useq, &upt, &uwl, &uage, 300000000ull) == 1 && (uwire[1] & (PK_FLAG >> 8)) && uwl > 58
+                && (uwire[58] & PK_KEY) && (uwire[58] & PK_UNKEPT)) {
+                PoseSlot *us = s ? s : slot_of(e->cell, 1);
+                int n = us ? (us->in_n < POSE_RING ? us->in_n : POSE_RING) : 0, newer = us != NULL;
+                for (int k = 0; k < n; k++) if (us->in_t[k] >= upt) newer = 0;
+                int ul = newer ? pose_decode(uwire, uwl, uwhole, sizeof uwhole, NULL, 0, id, NULL) : 0;
+                if (ul > 0 && pose_whole(uwhole, (uint16_t)ul)) {
+                    int w = us->in_n % POSE_RING;
+                    memcpy(us->in[w], uwhole, (size_t)ul), us->in_t[w] = upt, us->in_ns[w] = us->in_last = now, us->in_seq = useq;
+                    us->in_n++;
+                    atomic_fetch_add(&n_taken, 1), atomic_fetch_add(&n_rx_unkept, 1), atomic_fetch_add(&rx_cnt[rc][RX_TAKEN], 1);
+                } else if (newer && ul <= 0) atomic_fetch_add(&n_rx_bad, 1);
+            }
+        }
     }
     kack_poll(me);
     if (!(coop_sess_frame_no() & 1)) kack_send(me);
@@ -1675,11 +1748,12 @@ void en_pose_phase0(void) {
         {   // (the wire: the old format's bytes for the same poses; keys and others, their bones, what the others sent)
             uint64_t nk = atomic_exchange(&n_pk_key, 0), nd = atomic_exchange(&n_pk_delta, 0), nbn = atomic_exchange(&n_pk_bones, 0), nr = atomic_exchange(&n_pk_rot, 0),
                      nt = atomic_exchange(&n_pk_tr, 0), nbits = atomic_exchange(&n_pk_bits, 0);
-            rt_log("coop: en: pose: wire: %.1f KB/s sent, %.1f KB/s as the old format would have sent the same poses, in the last %.0f s; %llu key poses (rotation bits %.1f on average), %llu others, their bones %llu, of them rotations sent %llu, translations sent %llu; taken: keys kept %llu, key poses put in the ring %llu, poses refused for want of their key %llu, poses not decoded %llu; key poses dropped by the test %llu; told against an older key %llu, told against the newest as no kept key was held by all %llu, the copies' answers %.1f KB/s",
+            rt_log("coop: en: pose: wire: %.1f KB/s sent, %.1f KB/s as the old format would have sent the same poses, in the last %.0f s; %llu key poses (rotation bits %.1f on average), %llu others, their bones %llu, of them rotations sent %llu, translations sent %llu; taken: keys kept %llu, key poses put in the ring %llu, poses refused for want of their key %llu, poses not decoded %llu; key poses dropped by the test %llu; told against an older key %llu, told against the newest as no kept key was held by all %llu, the copies' answers %.1f KB/s; keys as a new stream waited %llu, unkept keys taken %llu",
                    (double)(pose_bytes - bytes_was) / 1024.0 / span, (double)(pose_bytes_old - old_was) / 1024.0 / span, span, (unsigned long long)nk, nk ? (double)nbits / (double)nk : 0.0,
                    (unsigned long long)nd, (unsigned long long)nbn, (unsigned long long)nr, (unsigned long long)nt,
                    (unsigned long long)atomic_load(&n_rx_keys), (unsigned long long)atomic_load(&n_rx_keyput), (unsigned long long)atomic_load(&n_rx_nokey), (unsigned long long)atomic_load(&n_rx_bad), (unsigned long long)atomic_load(&n_tx_keydrop),
-                   (unsigned long long)atomic_load(&n_tx_older), (unsigned long long)atomic_load(&n_kack_none), (double)atomic_exchange(&kack_bytes, 0) / 1024.0 / span);
+                   (unsigned long long)atomic_load(&n_tx_older), (unsigned long long)atomic_load(&n_kack_none), (double)atomic_exchange(&kack_bytes, 0) / 1024.0 / span,
+                   (unsigned long long)atomic_load(&n_tx_waited), (unsigned long long)atomic_load(&n_rx_unkept));
         }
         bytes_was = pose_bytes, old_was = pose_bytes_old;
     }

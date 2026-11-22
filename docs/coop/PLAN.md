@@ -6729,6 +6729,22 @@ plays over the internet.
             - pose KB/s on 48.9 and 78.2 against off 54.6 and 83.7; frame time on 19.31 and 19.39 ms against 20.18
               and 20.15;
             - unstreamed copy frames 0.2 % on against 0.1 % off.
+          - **The camp's pose refusals placed** (build/kack-camp-refuse, the line for each refused pose, 52 fps, not
+            judged): 51 in A and 18 in B. Nearly all are in a copy slot whose newest pose came 3 to 54 s before: a
+            stream the pick dropped and took again. The owner's slot was made anew, so the stream began again from
+            pose 1 with a new key, then deltas told against it with no answer yet ("no answer from anyone"). Where
+            that key was lost or late, the next five poses were refused (A's cell 969: poses 2 to 6 naming 0c7b,
+            held 0be4 0bde 0bd8 0bcf from the stream before). The states' epoch case, in the poses.
+          - **The fix**, as the states': a new stream's poses go as keys until an answer names one of its kept keys,
+            0.6 s at most. Only one in POSE_KEY_EVERY of those is kept, by the owner and the copy alike; the others
+            are marked PK_UNKEPT (0x40 of the B byte) and go under their own part keys (+32), the copy taking them as
+            poses only.
+            - **Pass condition**, the camp over `-Net 100,20,1` with the flip every 7 s, both slots held
+              (gpu-slot.ps1 -Both), at 58 fps or more:
+              - poses refused in the on windows at most 0.1 % of those taken, in both games;
+              - pose KB/s on within +20 % of off;
+              - unstreamed copy frames on at most 1 point above off;
+              - frame time within 1 ms.
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 
