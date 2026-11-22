@@ -1479,6 +1479,7 @@ def bb_judged(SA, SB, FA, FB, fail):
 
 
 TAKE_WIN_S = 3.0     # the seconds after a change of owner judged
+WARP_STEP_M = 10.0   # a step this long in one frame, in both games together, is a warp, not motion (the take-over step leaves it out)
 TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the Molduga's c)
 TAKE_BACK_M = 1.0    # the old owner's game: its largest step back against its own motion, metres
 
@@ -1544,8 +1545,19 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             dp.sort()
             p95 = pct(dp, 0.95) if len(dp) >= 30 else None
             view = [r for r in fr[og][i] if s0 - 1.2 <= r[0] < s0 + 1.0]
+            # (a warp's frames left out: a step of WARP_STEP_M or more in one frame in both games, the old owner's view
+            # and the new owner's own frames within 0.15 s of each other. A Yiga's warp stands the actor one frame each
+            # at three or four spots 15 to 25 m apart before it lands, in the owner's game and its copy's alike, and
+            # those hops read as "the old owner's view back 25-42 m" at each of its hand-overs in the tester's play of
+            # 2026-11-22, session 20261122-175834; research notes coverage\play-1809-ambush-read.md, section 4)
+            nw = fr[ng][i]
+            big_new = [b[0] for a, b in zip(nw, nw[1:]) if s0 - 1.4 <= b[0] < s0 + 1.2 and math.dist(a[1], b[1]) >= WARP_STEP_M]
+            warp = set(k for k in range(1, len(view)) if math.dist(view[k][1], view[k - 1][1]) >= WARP_STEP_M
+                       and any(abs(view[k][0] - t) < 0.15 for t in big_new))
             back, held = 0.0, 0
             for k in range(11, len(view)):
+                if any(j in warp for j in range(k - 5, k + 1)):
+                    continue
                 st = [view[k][1][x] - view[k - 1][1][x] for x in range(3)]
                 mv = [view[k - 1][1][x] - view[k - 6][1][x] for x in range(3)]
                 mn = math.sqrt(sum(x * x for x in mv))
