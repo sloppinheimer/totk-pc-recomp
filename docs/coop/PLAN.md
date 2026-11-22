@@ -6389,6 +6389,24 @@ plays over the internet.
                 actor's memory is reused, so a table keyed by address goes stale.
             - The camp's verdict: PASS, with no findings.
             - So it was the measure, not the drawing. The cause is the reused and let-go weapons.
+  - **A Main enter after a stop, and the requests' clock** (the lead's review of 96c7b83e; fix in main 6e20cedc).
+    - The case: a stop, then the same verb asked again. The enter goes reliable and its repeats latest-only. A repeat
+      came first, the late enter was let go of as older, and the repeat only cleared the stop, so the copy stayed in
+      the old root. Main now enters on any request after a stop (en_act_precalc).
+    - Read: a request's time is its sender's own session clock (`coop_sess.c` coop_sess_frame_ns), on that PC's
+      counter.
+      - Another game's clock does not continue it: two PCs' counters are apart, and on this PC the two games share
+        one counter, so the runs here could not show it.
+      - It also steps back when 100 ms off its counter.
+      - So the newest-time rule (`en_act_msg` in_ns) now starts again for another sender (`in_from`). A request over
+        2 s older than the newest is taken as a step of that clock, not as a late one: a late reliable request comes at
+        most about 1 s after its repeats.
+      - Each request let go of is counted, enters apart from repeats, and the first 20 are logged with their age.
+    - **Pass condition**, the camp over 100,20,1 on a GPU slot:
+      - the enters let go of are counted;
+      - each copy's command matches its owner's in 95 % or more of frames (check.py's command share), with no
+        "anim" finding that build/net-m1 did not have;
+      - no request let go of by more than 2 s.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
       - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
         exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.
