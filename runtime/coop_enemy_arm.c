@@ -142,7 +142,7 @@ int en_arm_hook(Cpu *c, uint64_t off) {
 #define ARMS_N 4
 #define ARMS_KEY 0x61726d7300000000ull
 #define ARMS_KEEP_NS 300000000ll   // an ended run is still stated this long
-#define ARMS_LEAD_NS 50000000ll    // a run on as of the newest message counts on this long past it (stated every 33 ms)
+#define ARMS_LEAD_NS 100000000ll   // a run on as of the newest message counts on this long past it (stated every 33 ms; a lost statement leaves 66 ms, jitter more)
 #define ARMS_HALF_NS 8333333ll     // half a frame either side of a run's stamps
 typedef struct { uint8_t p[ARM_SZ]; uint8_t on, pad[3]; int64_t since_ns, last_ns; } ArmRun;
 typedef struct { uint64_t key; Enid id; int64_t ns; uint8_t n, pad[7]; ArmRun r[ARMS_N]; } MArmS;
