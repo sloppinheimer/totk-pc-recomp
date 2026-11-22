@@ -2515,6 +2515,28 @@ def main():
             print(f"  element touch arming (Condition slots armed, a copy's second against its owner's): {same} alike, {diff} not")
             for t, g, en, a_, b_ in sorted(dl)[:8]:
                 print(f"    at {t}: {names.get(en, en)} {en} in {'AB'[g]} armed {a_:#x}, its owner {b_:#x}")
+    # (its element generators by second, a copy's against its owner's, both read (-1: none): an element enemy's glow and
+    # loop, ElectricLoop on an Electric Lizalfos, are its generators' (coop_enemy_copy.c chg_write, TOTK_COOP_EN_CHEM))
+    if any(chg_by):
+        same = diff = 0
+        dl = []
+        for g in (0, 1):
+            for (en, t), v in chg_by[g].items():
+                ow = owner.get(en, {}).get(t)
+                if ow is None or ow == g or (en, t) not in chg_by[ow]:
+                    continue
+                w = chg_by[ow][(en, t)]
+                if v < 0 or w < 0:
+                    continue
+                if v == w:
+                    same += 1
+                else:
+                    diff += 1
+                    dl.append((t, g, en, v, w))
+        if same or diff:
+            print(f"  element generators (a copy's second against its owner's): {same} alike, {diff} not")
+            for t, g, en, a_, b_ in sorted(dl)[:8]:
+                print(f"    at {t}: {names.get(en, en)} {en} in {'AB'[g]} has {a_:#x} on, its owner {b_:#x}")
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)

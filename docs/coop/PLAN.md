@@ -6251,6 +6251,11 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     window. The runs with the setting off show the fault (a touch while the owner's bit was off, or armed slots unlike);
     if they show none, the fault is not reproduced there and the pass says only that the setting changes nothing. NOT
     JUDGED with no touch of a copy on a Link, or under 58 fps.
+  - **The glow too (the lead's word, 2026-11-22):** a copy showing ElectricLoop while its owner's generators are off is as
+    wrong as the shock, so TOTK_COOP_EN_CHEM=1 goes into the same runs with TOTK_COOP_EN_COND=1 (both on, against both
+    off), and the pass condition adds: check.py's new "element generators" line (a copy's generators by second against
+    its owner's, coop_check.c's "chg" record) alike in at least 95 % of the seconds both record, the Electric Lizalfos's
+    among them. Checked on build/run-cond-chuchu's records: 407 alike, 0 not.
 - **Runs of 2026-11-21 after the survey gate** (this branch at e4b4c2b4, one pair alone, 59 to 60 fps in every game):
   - **The drawn clip nodes: they remove nothing.** At the Bokoblin and Lynel places, the control (the default, measured
     only) against TOTK_COOP_EN_NODES=1, TOTK_COOP_EN_TEST_POSE=1: the Bokoblins' frames over 0.15 m at the same command
