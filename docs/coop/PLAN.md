@@ -6013,6 +6013,28 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         version 34: is a copy hand's drawn pose p95 within 0.3 m while the scale is streamed, and over it while it is
         not? Both games at 58 fps or more for the gate's own verdict; the flip's two halves compare within the run
         whatever the rate.
+      - **Its run, 2026-11-22: answered, the scale** (build/gate-a-scale, 66120076 with main merged at net version 34,
+        one slot by the lead's tool, 59.6 fps in both games, no FATAL). Streamed frames, each copy hand in each game,
+        p95: with the scale streamed 0.022 to 0.062 m (5 to 20 of 275 to 1,450 frames over 0.15 m); without it 0.56 to
+        5.19 m (44 to 1,230 of 123 to 1,532 over 0.15 m). So with the scale streamed the hands' drawn pose meets gate A's
+        0.3 m at p95 in every hand and both directions; without it none does. The run's own FAILs are the off halves and
+        four changes of owner (0.72 to 3.15 m in the 3 s after each, which spans both halves). Gate A's pose condition is
+        met with TOTK_COOP_EN_POSE_SCALE=1; it stays off by default on one Bokoblin camp run judged between two runs
+        (Second run above), so the next run is the same flip at the Bokoblin camp, to judge it within one run there.
+        - **The question for that run** (written before it): the survey's Bokoblin place with the pose settings of
+          that run (TOTK_COOP_EN_POSE_ALL, PREPUSH, MODELROOT, EASE and TEST_POSE=1) and TOTK_COOP_EN_TEST_FLIP=scale,10,
+          one pair alone at 58 fps or more: are the camp's copies' streamed frames over 0.15 m and their p95, with the
+          scale streamed, within the spread of the two halves of a flip that changes nothing (prepush: 4.5 % on, 3.6 %
+          off), or worse? Within it, the scale goes on by default; worse, it goes on for the kinds that animate it
+          past 0.3 off 1 and the camp's own cause is read.
+        - **Its two runs, 2026-11-22: NOT JUDGED on the rate, alike in both** (build/scale-flip-camp and -camp2,
+          81d3aaf9, one slot by the lead's tool with another pair on the other slot; 53.0 and 53.7 fps, then 55.9 and
+          56.2; no FATAL). Streamed frames over 0.15 m, the camp's 19 to 20 copies together: scale streamed 120 of
+          16,158 (0.74 %) and 48 of 12,122 (0.40 %); not streamed 89 of 12,677 (0.70 %) and 75 of 16,705 (0.45 %). The
+          copies' p95s' median 0.021 m streamed against 0.032 m not, in the second. Two copies read worse streamed in
+          the first (a Moriblin_Junior p95 0.218 against 0.028 m, a Bokoblin_Junior 0.173 against 0.066 m) and not in
+          the second. Within the spread of a flip that changes nothing in both runs; the 58 fps condition is unmet in
+          both.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
