@@ -1313,7 +1313,8 @@ int en_test_eat_hook(Cpu *c, uint64_t off) {
 // its target: A made it 1.6 m from the stand-in and 8 m from A's own Link, and it stayed buried under the stand-in for
 // 166 s while B's copy of it stood in B's own Link (research notes, coverage\play-1809-ambush-read.md). Single-player
 // has one ambush per player; here each game's spawner made its own as well. So an appear place whose base stands on
-// another player's stand-in (within 2 m, and 4 m or more from this game's own Link) is refused: the calc's outputs are
+// another player's stand-in (within 2 m, and 4 m or more from this game's own Link) is refused, for an enemy made at run
+// time only (the director's ambush; a placed hidden enemy springs at either player as before): the calc's outputs are
 // set as its own "no place" path sets them (the base and rotation outputs to their defaults, the found flag 0, the
 // index -1) and the calc is not run. Only this node: the enemies' targeting otherwise is left as it is. What the
 // ambusher does with no place is its own graph's (it waits and asks again; ExecuteSpringOutEnemyDelete may delete it)
@@ -1327,6 +1328,14 @@ static int ambush_own_on(void) {
 int en_appear_hook(Cpu *c) {
     if (!ambush_own_on()) return 0;
     uint64_t node = c->x[0], bp = coop_rd_ptr(node + 0x68) & ~3ull;
+    {   // (an ambush made at run time only, the director's: a placed hidden enemy, an Octorok, a buried Chuchu or Stal,
+        // a sand Lizalfos of the map, still springs out at either player, as only the game that runs it decides. The
+        // node's actor is [[[node+8]+8]+0x1f8], the calc's own getter main+0xb58158 [read]; a run-time enemy is one
+        // with no placement hash and a world spawn key, EnCell.rt, coop_enemy.c)
+        uint64_t n8 = coop_rd_ptr(node + 8), n88 = n8 ? coop_rd_ptr(n8 + 8) : 0, actor = n88 ? coop_rd_ptr(n88 + 0x1f8) : 0;
+        EnCell *m = actor ? en_cell_of(actor) : NULL;
+        if (!m || !m->rt) return 0;
+    }
     float base[3], me_p[3], sp[3];
     uint64_t coop_player_actor(void);   // coop_game.c
     int coop_players_all(uint64_t *out, int max);   // coop_players.c
