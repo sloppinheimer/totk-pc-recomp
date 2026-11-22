@@ -574,6 +574,12 @@ static _Atomic uint64_t n_tx_noslot, n_rx_old, n_rx_parts, n_rx_noslot, n_rx_sam
 // model phase ran while chosen, and the poses sent for it: whether an enemy the pick chose went unsent because its own
 // game did not run its model phase, cause C, or for another reason)
 static _Atomic uint16_t pk_frames[4096], pk_phase[4096], pk_sent[4096];
+// (test, the same: per copy, what the receive found for it each phase 0 (no message under its key, its latest older than
+// 0.3 s, parts of two poses, the same pose again, taken) and its puts, by the receive's cell and by its actor's: whether a
+// copy whose owner sends it takes nothing, or takes and is not put; the Ice Lizalfos in build/gate-pickonce was sent 150
+// poses in 5 s for 25 s, and its copy was never put)
+enum { RX_NONE, RX_OLD, RX_PARTS, RX_SAME, RX_TAKEN, RX_N };
+static _Atomic uint16_t rx_cnt[4096][RX_N], rx_put[4096], rx_rag[4096];   // (rx_rag: puts by the ragdoll's branch, by arrival)
 static uint64_t pose_bytes;   // (phase 0 only) the bytes of poses sent, for its line once in 5 s
 
 static PoseSlot *slot_of(int cell, int make) {   // (under pose_lk)
@@ -798,6 +804,22 @@ void en_pose_phase0(void) {
                 memset(c, 0, sizeof pw_cnt[0]), pw_dmin[i] = 0;
             }
             if (dn) rt_log("coop: en: pose: pick: the last 5 s, decisions per enemy run here:%s", dl);
+            // (the copies here, the same 5 s: what the receive found under each one's key, by its table entry's cell,
+            // and the puts made on it, by its actor's cell; a copy whose entry and actor are in two cells shows its takes
+            // and its puts on two lines)
+            char rl[1400];
+            int rn = 0, rlen = 0;
+            for (int i = 0; i < 4096 && rlen < (int)sizeof rl - 140; i++) {
+                uint16_t c0 = atomic_exchange(&rx_cnt[i][RX_NONE], 0), c1 = atomic_exchange(&rx_cnt[i][RX_OLD], 0), c2 = atomic_exchange(&rx_cnt[i][RX_PARTS], 0),
+                         c3 = atomic_exchange(&rx_cnt[i][RX_SAME], 0), c4 = atomic_exchange(&rx_cnt[i][RX_TAKEN], 0), pu = atomic_exchange(&rx_put[i], 0), pr = atomic_exchange(&rx_rag[i], 0);
+                if (!(c0 | c1 | c2 | c3 | c4 | pu)) continue;
+                uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
+                char nm[48] = "?";
+                if (a > 0x10000) coop_actor_name(a, nm, sizeof nm);
+                rlen += snprintf(rl + rlen, sizeof rl - (size_t)rlen, "%s %s (cell %d): no message %u, old %u, parts %u, same %u, taken %u; put %u, %u of them as a ragdoll's", rn++ ? ";" : "",
+                                 nm + (strncmp(nm, "Enemy_", 6) ? 0 : 6), i, c0, c1, c2, c3, c4, pu, pr);
+            }
+            if (rn) rt_log("coop: en: pose: receive: the last 5 s, per copy here:%s", rl);
             if (nl) rt_log("coop: en: pose: pick: the last 5 s, frames each enemy was chosen, its model phase ran while chosen, and poses sent:%s", line);
         }
     }
@@ -843,7 +865,9 @@ void en_pose_phase0(void) {
         // (every part of one pose: part 0 says how many there are and the length; each other part of the same pose's
         // number, at its place, recent; another game's packet: checked)
         int len = coop_ctr_latest(id, ENM_POSE, part_key(e->id, 0), &in, sizeof in, &age), np = 0, plen0 = 0;
-        if (len >= (int)offsetof(MPose, d) + 30 && enid_eq(in.id, e->id) && age > 300000000ull) atomic_fetch_add(&n_rx_old, 1);
+        int rc = e->cell & 4095;
+        if (len >= (int)offsetof(MPose, d) + 30 && enid_eq(in.id, e->id) && age > 300000000ull) atomic_fetch_add(&n_rx_old, 1), atomic_fetch_add(&rx_cnt[rc][RX_OLD], 1);
+        if (len < (int)offsetof(MPose, d) + 30 || !enid_eq(in.id, e->id)) atomic_fetch_add(&rx_cnt[rc][RX_NONE], 1);
         if (len < (int)offsetof(MPose, d) + 30 || !enid_eq(in.id, e->id) || age > 300000000ull) continue;
         uint32_t seq = in.seq;
         int64_t pt = in.ns;
@@ -857,7 +881,7 @@ void en_pose_phase0(void) {
             got = l == (int)offsetof(MPose, d) + want && enid_eq(in.id, e->id) && in.seq == seq && in.part == k && in.off == k * POSE_PART && in.plen == want && in.len == total && age <= 300000000ull;
             if (got) memcpy(whole + k * POSE_PART, in.d, (size_t)want);
         }
-        if (!got) { atomic_fetch_add(&n_rx_parts, 1); continue; }
+        if (!got) { atomic_fetch_add(&n_rx_parts, 1), atomic_fetch_add(&rx_cnt[e->cell & 4095][RX_PARTS], 1); continue; }
         {   // the bones it says it holds are in it, and its root is a place and a turn
             uint16_t nbones = 0;
             float root[7];
@@ -868,11 +892,11 @@ void en_pose_phase0(void) {
         }
         PoseSlot *s = slot_of(e->cell, 1);
         if (!s) { atomic_fetch_add(&n_rx_noslot, 1); continue; }
-        if (s->in_n && s->in_seq == seq) { atomic_fetch_add(&n_rx_same, 1); continue; }
+        if (s->in_n && s->in_seq == seq) { atomic_fetch_add(&n_rx_same, 1), atomic_fetch_add(&rx_cnt[e->cell & 4095][RX_SAME], 1); continue; }
         int w = s->in_n % POSE_RING;
         memcpy(s->in[w], whole, total), s->in_t[w] = pt, s->in_ns[w] = s->in_last = now, s->in_seq = seq;
         s->in_n++;
-        atomic_fetch_add(&n_taken, 1);
+        atomic_fetch_add(&n_taken, 1), atomic_fetch_add(&rx_cnt[e->cell & 4095][RX_TAKEN], 1);
     }
     plat_mutex_unlock(&pose_lk);
     static uint64_t said_ns, bytes_was;
@@ -1453,6 +1477,14 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         f = span ? (float)((double)(now - s->in_ns[ib]) / (double)span) : 1;
         if (f > 1) f = 1;
         have = 1, seq = s->in_seq;
+        // (test: stamped as the streamed put is, T against the older pose marked -2, so the probe does not read a copy
+        // put by this branch as unstreamed: the Ice Lizalfos' copy in build/rx-liz was put every frame for 23 s while the
+        // probe read no put, its owner's ragdoll stated for part of it)
+        if (pose_test()) {
+            typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
+            d->frame = coop_sess_frame_no(), d->ta_ms = -2, d->span_ms = (float)((double)span / 1e6), d->f = f;
+            atomic_fetch_add(&rx_rag[(m - en_map) & 4095], 1);
+        }
     } else if (s && s->in_n && (now - s->in_last < 300000000ull || (strm && ease_on() && ease_w[ecell] > 0))) {
         // (a streamed kind's: the two poses around the owner's instant T its copy shows, as the states are blended; past
         // the newest, the newest; before the oldest kept, the oldest. Shown by arrival, as a ragdoll's, the Molduga's
@@ -1500,6 +1532,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     uint64_t r0 = c->x[0];
     int done = pre_on && pre.done;
     pre.model = 0;
+    if (pose_test()) atomic_fetch_add(&rx_put[(m - en_map) & 4095], 1);
     if (done) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush, 1), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else if (coop_enemy_bones_put(c, actor, pa, pb, f, 1)) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush_missed, pre_on ? 1 : 0), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else atomic_fetch_add(&n_miss, 1);
