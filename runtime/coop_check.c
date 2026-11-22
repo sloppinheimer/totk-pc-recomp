@@ -525,18 +525,40 @@ void coop_check_frame(void) {
     if (fo < (int)sizeof fl) fq_put(fl, fo);
 }
 
-// The Gloom Hands' swarm, once a second (research enemy/gaps/R74-gloom-hands.md; PLAN.md "The Gloom Hands"): for each live
-// MiasmaSwarm, its role in the enemy sync (o this game runs it, c a copy, - not synced: TOTK_COOP_EN_KINDS=MiasmaSwarm
-// takes it in), its body (kernel +0x134, 0 "Ganondorf" the Phantom Ganon, 1 "Swarm"; kernel [comps+0x340], set by
-// main+0x1bb9974), its BSA form key (BSA+0x2628, BSA [comps+0x158]), the MiasmaTentacle hands within 40 m of it, and how many
-// of those its kernel's five hand slots name (kernel+0x750, 0x58 a slot, +0x18 the hand: what a hand's own
-// OneShotMiasmaTentacleInitialize looks up to set its TentacleInfo). Stage 1's question: does a copy's swarm have hands, and
-// are they linked.
-typedef struct { uint64_t a[16]; float p[16][3]; int n; } SwHands;
-static void sw_hand_fn(uint64_t a, void *arg) {
-    SwHands *h = arg;
-    char nm[48];
-    if (h->n < 16 && !strncmp(coop_actor_name(a, nm, sizeof nm), "MiasmaTentacle", 14) && coop_rd(a + COOP_ACTOR_POS, h->p[h->n], 12)) h->a[h->n++] = a;
+// The Gloom Hands' swarm, once a second (research enemy/gaps/R74-gloom-hands.md, rounds 1 to 3; PLAN.md "The Gloom
+// Hands"): for each live MiasmaSwarm, its role in the enemy sync (o this game runs it, c a copy, - not synced:
+// TOTK_COOP_EN_KINDS=MiasmaSwarm takes it in), its body (kernel +0x134, 0 "Ganondorf" the Phantom Ganon, 1 "Swarm"; kernel
+// [comps+0x340], set by main+0x1bb9974), its BSA form key (a name, at [BSA+0x2628], BSA [comps+0x158]), its kernel's
+// state (+0x250: 6 keeps the hands asleep, its leave wakes them, main+0x1bb4d70), and its hands as its own ActorHolder
+// holds them under "MiasmaTentacle" ([comps+0xc8]; asleep ones too, which the live-actor list leaves out): how many,
+// how many asleep (bit 0 of the hand's sleep mask, actor+0x28: main+0x55251c sets it, main+0x9d5414 clears it), and how
+// many of them the kernel's slots name (u32 count at kernel+0x748, the slots behind the pointer at kernel+0x750, 0x58
+// each, +0x18 the hand; filled at the kernel's start, main+0x1bbc8a4). Stage 1's second question: does a copy's game
+// have its hands asleep, or none at all.
+static uint64_t sw_link_actor(uint64_t link) {   // (an actor link's actor, live: coop_enemy_rel.c link_actor)
+    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
+    uint32_t id = ~0u, rid = 0;
+    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
+    return coop_rd_ptr(ref + 0x40);
+}
+static int sw_holder_hands(uint64_t comps, uint64_t *out, int max) {   // (the holder's "MiasmaTentacle" entries' actors)
+    uint64_t H = comps ? coop_rd_ptr(comps + 0xc8) : 0, root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
+    int sp = 0, visited = 0, n = 0;
+    if (root) stack[sp++] = root;
+    while (sp && visited++ < 64) {
+        uint64_t nd = stack[--sp], l = coop_rd_ptr(nd), r = coop_rd_ptr(nd + 8);
+        if (l && sp < 64) stack[sp++] = l;
+        if (r && sp < 64) stack[sp++] = r;
+        uint64_t kp = coop_rd_ptr(nd + 0x18), arr = coop_rd_ptr(nd + 0x30);
+        uint32_t cnt = 0;
+        char kn[32] = "";
+        if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, "MiasmaTentacle") || !arr || !coop_rd(nd + 0x28, &cnt, 4) || cnt > 16) continue;
+        for (uint32_t i = 0; i < cnt && n < max; i++) {
+            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? sw_link_actor(e + 0x28) : 0;
+            if (c) out[n++] = c;
+        }
+    }
+    return n;
 }
 typedef struct { uint64_t a[8]; int n; } SwList;
 static void sw_fn(uint64_t a, void *arg) {
@@ -548,30 +570,34 @@ void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg);   // co
 static void swarm_line(void) {
     SwList l = {0};
     coop_actors_live(sw_fn, &l);
-    if (!l.n) return;
-    SwHands h = {0};
-    coop_actors_live(sw_hand_fn, &h);
     for (int i = 0; i < l.n; i++) {
         uint64_t a = l.a[i], comps = coop_rd_ptr(a + 0x228), k = comps ? coop_rd_ptr(comps + 0x340) : 0, bsa = comps ? coop_rd_ptr(comps + 0x158) : 0;
         EnCell *m = en_cell_of(a);
         int st = m ? atomic_load_explicit(&m->state, memory_order_relaxed) : EM_FREE;
-        int32_t body = -1, form = -1, act = -1;
-        float p[3] = {0};
+        int32_t body = -1, act = -1;
+        char form[24] = "-";
         if (k) coop_rd(k + 0x134, &body, 4), coop_rd(k + 0x250, &act, 4);
-        if (bsa) coop_rd(bsa + 0x2628, &form, 4);
-        coop_rd(a + COOP_ACTOR_POS, p, 12);
-        int near = 0, linked = 0;
-        for (int j = 0; j < h.n; j++) {
-            float dx = h.p[j][0] - p[0], dy = h.p[j][1] - p[1], dz = h.p[j][2] - p[2];
-            if (dx * dx + dy * dy + dz * dz > 40.f * 40.f) continue;
-            near++;
-            for (int s = 0; k && s < 5; s++)
-                if (coop_rd_ptr(k + 0x750 + (uint64_t)s * 0x58 + 0x18) == h.a[j]) { linked++; break; }
+        uint64_t fp = bsa ? coop_rd_ptr(bsa + 0x2628) : 0;
+        if (fp && !coop_rd(fp, form, sizeof form - 1)) snprintf(form, sizeof form, "?");
+        for (int c = 0; form[c]; c++) if ((unsigned char)form[c] < 0x20 || (unsigned char)form[c] > 0x7e) { form[c] = 0; break; }
+        uint64_t hands[16];
+        int nh = sw_holder_hands(comps, hands, 16), asleep = 0, alive = 0, slotted = 0;
+        uint32_t ns = 0;
+        uint64_t slots = k ? coop_rd_ptr(k + 0x750) : 0;
+        if (k) coop_rd(k + 0x748, &ns, 4);
+        if (ns > 16) ns = 0;
+        for (int j = 0; j < nh; j++) {
+            int32_t ast = 0;
+            uint32_t mask = 0;
+            if (coop_rd(hands[j] + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6) alive++;
+            if (coop_rd(hands[j] + 0x28, &mask, 4) && (mask & 1)) asleep++;
+            for (uint32_t q = 0; slots && q < ns; q++)
+                if (coop_rd_ptr(slots + (uint64_t)q * 0x58 + 0x18) == hands[j]) { slotted++; break; }
         }
         char id[24] = "-";
         if (m) ident(m, a, id, sizeof id);
-        rt_log("coop: swarm: %s %llx %c: body %d, form %08x, action state %d, %d hands within 40 m, %d of them in its kernel's slots",
-               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, (unsigned)form, act, near, linked);
+        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them",
+               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted);
     }
 }
 

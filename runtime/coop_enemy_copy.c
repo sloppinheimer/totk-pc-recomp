@@ -374,6 +374,40 @@ static int chg_bits_n(uint64_t actor, uint64_t *chem, int *cnt) {
     return bits;
 }
 int coop_enemy_chg_bits(uint64_t actor) { uint64_t ch; return chg_bits(actor, &ch); }   // (coop_check.c's record, either role)
+// ---- The Gloom Hands' swarm wakes its hands in the copy's game too (research enemy/gaps/R74-gloom-hands.md, round 3) ----
+// A MiasmaSwarm keeps its hands asleep in its kernel's state 6 and wakes them as it leaves it: the kernel ([comps+0x340],
+// its own component) runs a table of 12 states, and main+0x1bba104(kernel+0x250, n) runs the old state's leave, the new
+// state's enter, then stores n; state 6's enter sets each held hand's sleep bit (main+0x55251c), its leave
+// (main+0x1bb4d70) clears it (main+0x9d5414) [read]. The swarm's AI asks those changes, and a copy runs no AI, so in the
+// stage 1 run (build/run-gloom1) the copy's game never had a hand awake [seen: no live hand there]. So the game that runs
+// the swarm states its kernel's state (EnState kst, + 1), and the copy's game makes each change of it through
+// main+0x1bba104 on its own kernel, so each state's leave and enter run there as in the owner's, its own hands sleeping
+// and waking with them. Not into or out of states 7 and 8, the stuck timer's give-up endings (main+0x1bbb964), whose
+// modules are the AI's (they drop and delete) [read: R74 round 2 4; what each other state does is not read]. In stage
+// 1's run the copy's kernel stood at state 0 while its owner's went 6, 2: a rule keyed on state 6 alone would not have
+// woken anything there [seen]. Its hands are its own actors with their own AI
+// (each game's hands grab and let go its own Link). Only for a swarm the enemy sync takes, which today only the test
+// setting TOTK_COOP_EN_KINDS=MiasmaSwarm does (the survey's Gloom place).
+static int8_t swarm_state_of(uint64_t actor, const char *name) {   // (the owner: its kernel's state + 1; 0 not a swarm)
+    if (strncmp(name, "MiasmaSwarm", 11)) return 0;
+    uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
+    int32_t st = -1;
+    return k && coop_rd(k + 0x250, &st, 4) && st >= 0 && st < 12 ? (int8_t)(st + 1) : 0;
+}
+static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
+    if (!m->show_kst) return;
+    int want = m->show_kst - 1;
+    uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
+    int32_t st = -1;
+    if (!k || !coop_rd(k + 0x250, &st, 4) || st < 0 || st >= 12 || st == want || st == 7 || st == 8 || want == 7 || want == 8) return;
+    uint64_t x[31], sp = c->sp, pc = c->pc, lr = c->x[30];
+    memcpy(x, c->x, sizeof x);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x1bba104, k + 0x250, (uint64_t)want, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc, c->x[30] = lr;
+    int32_t now = -1;
+    coop_rd(k + 0x250, &now, 4);
+    if (m->kst_said < 20) m->kst_said++, rt_log("coop: swarm: the copy %llx's kernel from state %d to its owner's %d (now %d): its hands %s", (unsigned long long)actor, st, want, now, want == 6 ? "put to sleep" : st == 6 ? "woken" : "as they were");
+}
 // ---- An element enemy's touch (research enemy/gaps/R68-element-touch-gate.md) ---------------------------------------
 // A fire, ice or electric enemy's touch on a Link (contact type 10, 11 or 12, power 0) is an attack its own Condition
 // component arms. Its update main+0x269400, called from the model phase main+0x245030, walks the Condition slots
@@ -3351,6 +3385,7 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
 }
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     {   // (the owner's LOD held while another player's stand-in is near; let go otherwise and in every other role)
@@ -3983,6 +4018,7 @@ void en_copy_phase0(Cpu *c) {
                 bk_of(e->actor, e->name, s);   // (its bound keys: bk_write)
                 chg_of(c, e->actor, e->name, s);   // (its element generators: chg_write)
                 cnd_of(e->actor, e->name, s);   // (its Condition slots' touch bits: en_cond_phase)
+                s->kst = swarm_state_of(e->actor, e->name);   // (a Gloom Hands swarm's kernel state: swarm_follow)
                 ak_of(c, e->actor, e->name, s);   // (its node-written animation floats: ak_write)
                 { void en_sweep_state(uint64_t actor, const char *name, EnState *s); en_sweep_state(e->actor, e->name, s); }   // (its sweep-out sets on: coop_enemy_arm.c)
                 pick_state(e->actor, e->cell, s);   // (its animation's random picks: pick_hook)
@@ -4321,7 +4357,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)

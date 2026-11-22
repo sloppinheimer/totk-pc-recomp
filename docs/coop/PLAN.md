@@ -5185,6 +5185,24 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     grab and let go its own Link natively, and their deaths are stated), or copies of the owner's hands, which have no
     AI and so cannot let a seated Link go. Which, waits on the read of the call that made B's hands at its wake (round 3
     of R74).
+  - **Round 3 of R74, read (no run):** at the wake the swarm does not make its hands, it wakes them. Its kernel (its
+    own component) runs 12 states through main+0x1bba104(kernel+0x250, n), the old state's leave then the new one's
+    enter; state 6's enter sets each held hand's sleep bit (actor+0x28 bit 0, main+0x55251c) and its leave clears it
+    (main+0x1bb4d70, main+0x9d5414). The record counted live actors only, which leaves sleeping hands out, so A's "no
+    hand" may have been five asleep. The kernel's slots sit behind a pointer (count kernel+0x748, array at
+    [kernel+0x750]), which the record had read in place; the form key is a name. What creates the hands is still not
+    found; they exist when the kernel starts (main+0x1bb5908 slots only actors already there).
+  - **Stage 3, first step: the copy's kernel follows its owner's** (coop_enemy_copy.c swarm_follow; EnState kst). The
+    owner states its kernel's state; the copy's game makes each change of it on its own kernel through
+    main+0x1bba104, never into or out of 7 and 8 (the give-up endings), so the copy's own hands sleep and wake as its
+    owner's do, and each game's hands go on as its own actors (grab and release by their own AI, on their own game's
+    Link). The record now counts the holder's hands, asleep or not, and the ones the kernel's slots name.
+    - **Pass condition for its run** (written before it; the Gloom place, one pair alone, each game at 58 fps or more,
+      the same settings as stage 1): in the copy's game the record shows the swarm's hands (holder entries) in the
+      seconds its owner's are there; within 2 s of the owner's kernel leaving state 6 the copy's game logs its kernel's
+      change and its hands' sleep count falls to 0, as the owner's does; no FATAL in either game; no hand made by name.
+      If the copy's game's holder has no hands at all in those seconds, the hands are not made there and the design is
+      read again (NOT a fail of this step's code). NOT ANSWERED when the swarm never woke or a game ran under 58 fps.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
