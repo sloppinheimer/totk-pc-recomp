@@ -6953,6 +6953,10 @@ plays over the internet.
       draws and put-aways found 33 % in B's copy, new in this run. The copy's first-state draw lines read the same as
       before the change, so not from it as far as read; not placed.
     - **A moving owner at a copy's coming is still not exercised**: no run of these had one.
+  - **Net-builder's read** (its build/chu-snap at Zombie_Boss, on main e7cc749d, 49 to 51 fps, not judged): 13 puts
+    in A with real gaps, among them an Enemy_Chuchu_Electric_Junior at 1.02 m and another at 0.36 m, and two
+    Zombie_Boss_Junior at 0.23 m; none in B. No first-frame stutter FAIL left, stutter at most 1.14x. Before the put,
+    build/chu-act2 had three such copies at 0.56 to 1.39 m.
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 
