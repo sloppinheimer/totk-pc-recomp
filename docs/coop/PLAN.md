@@ -5561,6 +5561,28 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       means drawing the owner's hands in the other game (their pose stream, or their places stated and put), and then
       a copy's hand cannot let a Link go by its own AI, so its grab of the other game's Link would need its owner's
       release stated (the seat is the Link's Rider, R+0x38; the hand's HoldAttack ends it, R74 round 2). Not built.
+  - **The hands as enemies, the lead's design of 2026-11-22** (the hands must match on both screens): the owner's AI
+    decides for all its hands, the other player's stand-in a target as a Link; copies drawn from the owner's pose
+    stream; a copy hand performs its owner's move through the act layer (coop_enemy_act.c), so its grab of its own
+    game's Link happens when the owner's hand grabs that Link's stand-in and ends with the owner's hold. Not for the
+    tester's play of 2026-11-22; behind its setting. **R74 round 6 (read), what it needs:**
+    - The hold (ExecuteMiasmaTentacleHoldAttack, vtable main+0x37805c8, update main+0x237326c) is a phase machine at
+      node+0x80: 14 GrabStart, 15 the reach and catch test, 16 GrabStartCatch, 17 GrabLoop, 18 GrabEnd, 19 GrabFailed.
+      It seats no one: it waits for its seat to read ridden, and with none it runs out to GrabFailed. Held, it copies
+      the rider's pad block each tick and ends at GrabEnd when a struggle bit counts down [guess: the bit], or at a cap
+      of 300 [guess: frames]. No life or heart call is in it: the gloom is the held Link's own [guess].
+    - The way in is the hand's ActionSeq MiasmaTentacle_Battle (verbs 129, 130, 193) and its LargeAttack command; none
+      of the hand's or the swarm's node classes is on coop_enemy_act_deny.inc.
+    - **The stand-in cannot be held as built**: a seat is claimed by the rider's Rider component (main+0x502e60, a
+      method of [comps+0x410]), and tools/coop/make_puppet_pack.py leaves the Player's RiderRef out of PlayerPuppet. With
+      it kept, the owner's game would claim the hand's seat for its stand-in when the hand's Eat reaches it (the hold
+      needs no Player: the sages' variants hold others), and the hold would end at its cap, the stand-in giving no
+      struggle input unless the other player's is stated.
+    - A copy hand needs TentacleInfo, which its brain's OneShotMiasmaTentacleInitialize sets: it can be set by the
+      game's setter main+0x2371a44 (the hand's blackboard, key 0x231c4a98, the kernel slot naming the hand), with the
+      hand's link to its swarm and its controller unit's mode 2 [guess that both are needed].
+    - Open: what arms the hand's Eat (no node in its graphs: its AS or native [guess]); whether the catch is the shape
+      cast of phase 15 or the hit; the no-rider timeout; whether damage ends a hold.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
