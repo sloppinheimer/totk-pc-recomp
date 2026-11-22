@@ -6964,6 +6964,30 @@ plays over the internet.
     where the game made it, as its owner stood then. No figure worse: stutter 0.76 and 0.81x (1.23 before), drawn
     pose p95 0.17 and 0.25 m. **The moving owner's case was not exercised**; net-builder's build/chu-act Zombie_Boss
     (a Chuchu copy dropped 1.03 m from its placement height in its first put, 6.33x) is the next check.
+  - **Taken out of main for tonight's build** (the lead, 5721bcf4), its review's four points, **fixed so**:
+    - The put is put()'s teleport (main+0x45ce70), read: with no physics component (actor+0x228, then +0x50) or no
+      body record it writes only the actor's two transforms; with them, the body's own setter. Each step tests for
+      none, so an actor whose body is not made yet is safe.
+    - No lock in the pre-calc: phase 0, under en_lock, publishes the places (nc_publish), and the pre-calc reads them
+      by a seqlock. The put is looked for again next frame while the table is being written, and is given up only
+      when the table has nothing for it.
+    - An entry is published only as cell_resolve would bind it: this life (id.b), no live actor of it bound already,
+      its name (the actor's must match), its owner's newest state under 1 s old.
+    - Pass 1 reads an entry whose actor has not appeared one frame in 8, timed: at most 0.17 ms a second in all
+      (build/newcopy-zb, newcopy-ly).
+  - **Result** over `-Net 100,20,1` (2026-11-22 16:40, both runs beside net-builder's pair, 51 and 53 to 56 fps, not
+    judged on frame time):
+    - Zombie_Boss (build/newcopy-zb): six puts, 0.00 to 0.28 m. Net-builder's Chuchu (6.33x in build/chu-act) read
+      1.12 and 0.45x. Its own 1.03 m put did not come in this run. The run's FAILs (element touches with the Condition
+      bit off, 110; differences held) were in net-builder's run before the change too.
+    - The Lynel (build/newcopy-ly): one put, 0.01 m; stutter 0.96 and 1.06x. Its FAILs: error p95 0.41 m in A, and
+      draws and put-aways found 33 % in B's copy, new in this run. The copy's first-state draw lines read the same as
+      before the change, so not from it as far as read; not placed.
+    - **A moving owner at a copy's coming is still not exercised**: no run of these had one.
+  - **Net-builder's read** (its build/chu-snap at Zombie_Boss, on main e7cc749d, 49 to 51 fps, not judged): 13 puts
+    in A with real gaps, among them an Enemy_Chuchu_Electric_Junior at 1.02 m and another at 0.36 m, and two
+    Zombie_Boss_Junior at 0.23 m; none in B. No first-frame stutter FAIL left, stutter at most 1.14x. Before the put,
+    build/chu-act2 had three such copies at 0.56 to 1.39 m.
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 
