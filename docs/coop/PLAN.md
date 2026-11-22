@@ -2397,9 +2397,11 @@ owner's child and goes on.
      - Zombie_Boss: 19 take-overs, none over 0.3 m.
      - The Chuchu place's one over 0.3 m (0.80 m) is its Zonau_Golem_Dark, which is not in the layer.
    - **Fails: stutter at two copies' first frames.**
-     - The Fire Senior's copy in B jumped 0.99 m on its first frame as the old owner, at the take-over at 889. At the
-       tackle's top speed (MaxSpeed 12 m/s), 80 ms of lag is about 1 m, and TOTK_COOP_EN_HO_EASE was on. So it is the
-       old owner's view at a take-over during a fast move, the old owner's ease, the survey builder's.
+     - The Fire Senior's copy in B jumped 0.99 m on its first frame at 889. First read as the old owner's ease at a
+       fast take-over; the survey builder's read corrects it: B has no row of that actor before frame 2741, its log
+       says "this game's actor is its copy (the actor appeared)" after B's world stood, and the next frame put it at
+       the stream 0.99 m off, while A's rows move about 0.02 m a frame. It is a new copy's first state, the same snap
+       as the Electric's below (fixed in main by e7cc749d, a new copy put at its owner's state before its first draw).
      - An Electric copy in A jumped 1.03 m on its first frame at 531, with no take-over logged then. Not read.
    - Kept behind the family setting, not in act_default: two places are unjudged on fps, the Senior's graphs are
      unread, and the old owner's step at a fast take-over is open.
@@ -2429,7 +2431,7 @@ owner's child and goes on.
      - The other Ice Junior (p18bd6337): drawn pose p95 0.15 m, against 0.05 m in chu-act and gate6. Not read.
      - The stretch of an enemy standing with a moving clip is the Zonau_Golem_Dark in A, outside the layer.
    - So the layer passes for the Chuchus at the two judged places (Keese, Zombie_Boss); what fails there is the new
-     copy's first-state snap and the old owner's ease at a fast take-over, neither in the layer. The Ice Juniors are
+     copy's first-state snap (both copies' first-frame steps, the Senior's 0.99 m too), not the layer. The Ice Juniors are
      judged at no place: their one place runs under 58 fps and carries the arming above.
    - The runs let in every name starting `Enemy_Chuchu` (TOTK_COOP_EN_ACT_FAMILY matches prefixes, coop_enemy_act.c
      family_listed), so sizes no run met were let in too; act_default takes exact names, and a name there is told every
