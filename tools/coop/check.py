@@ -914,6 +914,15 @@ def stuck_clips(ser, S, owner, takeovers, takes, names, fail):
 IN_PLACE_S = 1.0       # an owner whose moving clip runs this long while it stands counts
 IN_PLACE_SPEED = 0.1   # standing: under this many metres a second (horizontal), over the last quarter second
 MOVE_CLIPS = ('Move', 'Run', 'Walk', 'Dash', 'Rush')   # the commands whose clip moves its enemy (a prefix of the name)
+# (not a move's start or end, which play where the enemy stands: the Lynel's charge is RushAttackStart, RushAttackLoop,
+# RushAttackEnd, and in tonight's smoke run (build/tonight-smoke2, main 28001f9d) its owner in B stood 2.4 s from
+# 31477.4 in RushAttackEnd's recovery, its copy in A the same to the centimetre: the in-place FAIL. The names the
+# prefixes take in the kept records: Move_Normal, Run, RunCreep, Walk and the three RushAttack ones.)
+MOVE_NOT = ('Start', 'End')
+
+
+def is_move_cmd(name):
+    return name.startswith(MOVE_CLIPS) and not name.endswith(MOVE_NOT)
 
 
 def running_in_place(ser, S, owner, takeovers, stood, names, fail, crate=CLIP_RATE):
@@ -961,7 +970,7 @@ def running_in_place(ser, S, owner, takeovers, stood, names, fail, crate=CLIP_RA
                 return hdist(fr[j][1], fr[k][1]) / (ts[j] - ts[k])
 
             def moving_cmd(r):
-                return cmd_name.get(r[3], '').startswith(MOVE_CLIPS)
+                return is_move_cmd(cmd_name.get(r[3], ''))
             j = 1
             while j < len(fr):
                 k = j - 1   # (a stretch from frame k: one moving command, standing at each frame)
