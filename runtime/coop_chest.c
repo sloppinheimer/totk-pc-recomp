@@ -198,7 +198,7 @@ int coop_chest_create(Cpu *c, int owner, uint32_t id, const char *name, const fl
     if (e->table[0]) param_add(&l, "Drop__DropTable", e->table);
     if (e->drop[0]) param_add(&l, "Drop__DropActor", e->drop);
     snprintf(e->name, sizeof e->name, "%s", name);
-    e->actor = 0, e->wrote = 0, e->claim = 0;
+    e->actor = 0, e->wrote = 0;   // (a claim still unanswered is kept: this game's player opened it)
     return coop_request_create_params(c, name, pos, rot, handle, l.count ? (uint64_t)(uintptr_t)&l : 0);
 }
 // (another game) its copy is in the world
