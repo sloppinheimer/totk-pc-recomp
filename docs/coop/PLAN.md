@@ -4394,6 +4394,40 @@ weapon followed its own clips.
     - A pose past the newest: at most 6 %. Fast turns, the owner's yaw over 180 degrees a second: at most 6 %.
     - The probe bone furthest off is most often n/4 (bone 19 of a Bokoblin's 76, 29 of the Lynel's 116); for the
       Lizalfos it is n/2. Which bones those are, and what moves them, is not read.
+- **The gaps, by cause** (2026-11-21; build/gate-slots, gate-pick, gate-pick2; one pair alone at 59.7 to 59.9 fps).
+  - **Slots.** Each game held 8 poses for its own enemies and its copies together. A slot was freed only 90 frames after
+    its last use, so a camp both games stream starved. Now 32 (`POSE_SLOTS`).
+    - Moriblin_Bone's unstreamed copy frames went from 22 % (gate-three) to 8 % (gate-slots).
+    - Its streamed frames over 0.15 m went from 4.0 % to 2.5 %, and the median copy's p95 from 0.156 to 0.061 m.
+    - With 32, no pose was ever refused for want of a slot.
+  - **(b) the owner's model phase not run:** small. The pick's own counts per enemy: frames chosen, frames its model
+    phase ran while chosen, poses sent. In nearly every 5 s window they were chosen = phase = 2 x sent. A few windows
+    ran short (65, 40, 20; once 25, 0, 0), near the pauses.
+  - **(c) not taken:** small. The copy's counts, every pose it did not take, and why:
+    - none had parts from two poses, and none lacked a slot;
+    - 170 to 478 were older than 0.3 s;
+    - 7,600 to 8,800 were the same pose again, which is normal.
+  - **(a) the pick:** most of what is left. When the pick chooses an enemy it is sent and taken, so the remaining gaps
+    are frames it was not chosen.
+    - The pick measured its 40 m to the stand-ins' actor positions, which stay where a stand-in was made
+      (coop_players.c `coop_player_places`). In one run they stood up to 2.8 to 4 km from their players' places.
+    - It now measures to the reported places.
+    - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
+      between runs is too wide to judge the change on two runs.
+  - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
+    more. It is the next read, through the pick's own decision per enemy.
+- **molduga-bomb proved** (build/survey-force13).
+  - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
+    y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the
+    fourth reading). They came 1.6 to 4.3 m from the EatCheck sphere's centre.
+  - The owner's graph started BombEat; the three balls were destroyed and the other game told.
+  - It played its bomb's stun, GroggyStart, Loop and End: 315 frames as owner in A, 314 as the copy in B, which also
+    started BombEat as its owner's graph did.
+  - The proof is now the Groggy clips and the BombEat effect; the old pattern, Eat|InsideBomb|Confus|Down, matched
+    none of it.
+  - The first try fixed its places at the Molduga's first eat, 30 s before the balls were made (build/survey-force12):
+    the places now wait for the spawn's own time.
+  - It fails only on the sync audit: a player's attack effect not shown about its stand-in.
 - **Plan: the stale pose eased, not dropped** (not built). Past about 2 frames stale (the copy's T beyond its newest
   pose by more than 33 ms), the drawn pose eases from that newest pose to the copy's own sampled pose over 8 frames. It
   eases back over 8 frames when poses come again.
