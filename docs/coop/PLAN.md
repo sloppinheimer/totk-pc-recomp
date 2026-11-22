@@ -7299,10 +7299,35 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
     - The nodes' IsDisconnectActorLink and OverwriteParam values. The research AINB reader does not print those inputs.
     - What the head's model push skips while it is linked.
     - What the player in the copy's game sees: no picture of a woken copy head was taken.
-  - Folded in (the survey builder's final pass, the Moriblin_Bone place, its records not read here yet): game B had
-    two heads for one body (a parts-double finding), and that head's drawn pose stood 0.77 m off all run long. It
-    showed as a failed take-over. [guess: one head woken by stal_head_follow and the other by its own game's AI, the
-    first one collapsed as above].
+  - **Folded in: the Moriblin_Bone "two heads for one body"** (the survey builder's step2-refusals worktree,
+    build/rerun2, read 2026-11-22). The finding: parts-double 4 s, B had 2 Moriblin heads about pb0f19..., and the
+    heads drew 0.72 and 0.77 m off, one as a take-over finding.
+    - They are two bodies' heads. stal_head_follow woke c59adac3 for the copy body 15e93df68 (B line 7509) and
+      14824de6 for the copy body 15f1f04e8 (B line 7854), each from its own BoneHead slot.
+    - check.py assigns a part to its nearest enemy of the kind (part_parent and rivals by distance), and in B both
+      lay nearer pb0f19. So the parts-double is the checker's, not a second head. [guess: the other body's copy stood
+      off its owner's place in B then]. Better: assign a Stal head by its relation key, which the runtime knows.
+    - Both heads in B are collapsed on every frame (310 of 310, 149 of 149). In A, which ran them, neither is. So
+      the 0.72 and 0.77 m are the collapse above, and so is the take-over finding.
+  - **Read further (2026-11-22, no run: the tester's play holds the GPU)**:
+    - The wake itself is the game's. main+0x24f39b8 builds the same block ours does (place +0, rotation +0xc with the
+      byte 7 at +0x48, else 5; velocity +0x30; OverwriteParam +0x40). Both go through main+0x1b11a5c and the entry's
+      wake to main+0x9d5414(head, mask 1, params). That clears sleep reason bit 0 of head+0x28. When no reason is
+      left (0x7ff clear) it calls the actor's virtual +0xf8 for each reason cleared and 0xb for the whole wake.
+    - The game passes OverwriteParam, which ours leaves 0.
+    - With IsDisconnectActorLink it drops the link (main+0x1b113bc, the entry's virtual +0x28).
+    - The head's own graph then runs in the game that runs it. Bone_Head_Common.utility.root's Enter runs
+      OneShotEnemyHandleCreateEffectAndFadeIn and OneShotSetupCctGroundEdgeUnstuckerParam. Its brain root runs
+      OneShotActorHolderDisconnectActorLinkAndRequestResetDependency (main+0x24f2ec8, again main+0x1b113bc).
+    - A copy runs none of these. [guess: the head's model is built only once one of them has run (the fade-in's
+      model start, or the link's drop with its dependency reset), so a copy head keeps its sleeping skeleton].
+    - **Next, a measure when the GPU is free.** For each woken head, in both games, the first frames and once a
+      second:
+      - head+0x28 (the sleep reasons), its state, its model's +0x240 bits and fade;
+      - whether its finals are all zero or only equal;
+      - the BoneHead slot's link.
+      The question: which of these the owner's head has and the copy's lacks. The fix makes that step on the copy
+      head too (as the owner's game does), never hides it.
 
 ### Drops in both games wherever they lie (2026-11-22, the parts-hang builder; net-builder's build\net-stop)
 
