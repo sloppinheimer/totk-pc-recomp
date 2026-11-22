@@ -7001,6 +7001,10 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
     - The nodes' IsDisconnectActorLink and OverwriteParam values. The research AINB reader does not print those inputs.
     - What the head's model push skips while it is linked.
     - What the player in the copy's game sees: no picture of a woken copy head was taken.
+  - Folded in (the survey builder's final pass, the Moriblin_Bone place, its records not read here yet): game B had
+    two heads for one body (a parts-double finding), and that head's drawn pose stood 0.77 m off all run long. It
+    showed as a failed take-over. [guess: one head woken by stal_head_follow and the other by its own game's AI, the
+    first one collapsed as above].
 
 ### Drops in both games wherever they lie (2026-11-22, the parts-hang builder; net-builder's build\net-stop)
 
