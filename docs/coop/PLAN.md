@@ -5316,9 +5316,15 @@ In the Depths the host showed weather 0 and its guest beside it was set to 2 (11
   - **Split** (build/wx-split1, host on the surface, guest in the Depths below): no `weather` or `weather-state`
     finding; the host showed 2, then 1, its forecast; the guest, pinned to the host's below-height state, showed 0. But
     in the tick its Link was put into the Depths it was pinned to the host's forecast, by the field it had read on the
-    surface, and showed 9, CaveRain, for about 2 s (world 21 to 22 s; the audit's "still fading", not judged). **Fixed**:
-    the pin is kept as it is while this Link stands 50 m or more from where its field was last read. The check.py FAIL
-    of that run is the split itself: enemies of one field only, which the other game never loads (`missing`).
+    surface, and its getter read 9, CaveRain (world 21 to 22 s; the audit's "still fading", not judged). The check.py
+    FAIL of that run is the split itself: enemies of one field only, which the other game never loads (`missing`).
+  - The pin was then made to wait while this Link stands 50 m or more from where its field was read (bdd60f70). **Run
+    again** (build/wx-split, on 2ea1ce34, 16.8 ms a frame): the same, and it is the guest's own game: for two reads after
+    the put its own below-height blend (W+0xf8) still read 0 while the Depths loaded, so its field was still the surface
+    by its own game's reading, and the put's tick moves no place the wait could see. When its blend read 1 it was
+    pinned to the host's below-height state at the next read; its getter read 9 once, at a fade of 0.147, and the
+    rainfall stayed 0.0000 in every probe line. In 109 snapshots it was pinned to the host's below-height state and
+    showed 0 while the host showed 2, then 1; no `weather` or `weather-state` finding. **Passes**, with that one read.
 
 ## Open risks
 
