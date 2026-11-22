@@ -2450,6 +2450,18 @@ owner's child and goes on.
    50.8 fps, so not judged. A logged 13 new copies put at their owners' places before their first calc, an Electric
    among them 1.02 m from where its game made it, others 0.00 to 0.36 m; B none. No first-frame stutter finding is
    left (stutter max 1.14x, against chu-act2's three at 0.56 to 1.39 m).
+8. **The copy's module kept to its owner's** (from item 6's Ice arming; the lead chose this, 2026-11-22). The cause:
+   a copy's own module advances on its own frames (its clip's end, its own queries), so it can run a child ahead of
+   its owner's. The fix: the copy's module Sequential does not move past the child its owner's is in, and moves on
+   when its owner's has. Read first (research R74, the Sequential's advance), then built.
+   - **Places** (the Chuchu place runs at 47 to 54 fps): `tools/coop/survey_places.ps1` Chuchu_Fire, F-2 797 280
+     -2374 in the Lost Woods, two Fire Juniors, and Chuchu_Ice, D-7 -1330 250 2010, two Ice Juniors; neither with
+     another enemy within 60 m [read: the map's Banc files].
+   - **The places' check, before the fix** (build/chu-place, this branch, the layer on for the Chuchus as in item 4,
+     the run's question only whether the places serve): each runs at 58 fps or more in both games, and at each a
+     Chuchu copy shows its owner armed (owner armed frames counted for a copy). The copies' arming figures are kept
+     as the before for the fix.
+
 ### Survey (2026-11-19): every overworld family as the sync is today
 
 Converting the families one by one, blind, is too slow for some 30 of them. The tester agreed to survey them first:
