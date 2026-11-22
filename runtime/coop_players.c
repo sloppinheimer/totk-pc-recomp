@@ -305,6 +305,8 @@ typedef struct { int8_t from, to; float fade; } WxObj;
 static WxObj wx_obj[3] = {{-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}};   // [W+0x240] area, [W+0x248] forecast, [W+0x250] below height
 static int wx_k = -1;     // the object this game's place shows: 0 area, 1 forecast, 2 below height (the Depths), 3 cave; -1 not read
 static int wx_pin_k = -1; // the host's object this game is pinned to (by its own wx_k when it was pinned)
+static float wx_k_at[3];  // where this Link stood when wx_k was read
+static int wx_k_have;
 static int wx_obj_read(uint64_t o, WxObj *x) {
     int32_t from = -1, to = -1;
     float fade = -1;
@@ -327,6 +329,8 @@ static void weather_state_read(Cpu *c, uint64_t wm) {
         float bl[3] = {-1, -1, -1};
         wx_obj_read(W ? coop_rd_ptr(W + 0x240) : 0, &wx_obj[0]), wx_obj_read(o, &wx_obj[1]), wx_obj_read(W ? coop_rd_ptr(W + 0x250) : 0, &wx_obj[2]);
         wx_k = W && coop_rd(W + 0xf4, bl, 12) ? bl[2] > 0.1f ? 3 : bl[1] > 0.5f ? 2 : bl[0] > 0.5f ? 0 : 1 : -1;
+        uint64_t me = coop_player_actor();
+        wx_k_have = me && coop_rd(me + COOP_ACTOR_POS, wx_k_at, 12);
     }
     if (!vt || !o || !coop_rd(o + 0x2c, &from, 4) || !coop_rd(o + 0x30, &to, 4) || !coop_rd(o + 0x34, &fade, 4)) return;
     // (the rainfall itself: the forecast climate object's +0x2b8, which W's virtual +0x1f0 gives for 0x15 when no area
@@ -488,6 +492,15 @@ static int pin_host_weather(Cpu *c, const NetState *h) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_WEATHER_PIN"); on = !(e && *e == '0'); }   // (0: the type alone, as before)
     uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
     if (!on || !wx || !h->wx_have) return 0;
+    {   // (this Link 50 m or more from where its place's field was read, a travel or a fall into the Depths: the pin is
+        // kept as it is until the next read. In the first split run the guest, put into the Depths, was pinned in that
+        // same tick to the host's forecast, by the field it had read on the surface, and showed CaveRain for 2 s)
+        uint64_t me = coop_player_actor();
+        float p[3];
+        if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && (!wx_k_have || (p[0] - wx_k_at[0]) * (p[0] - wx_k_at[0]) + (p[1] - wx_k_at[1]) * (p[1] - wx_k_at[1]) +
+                                                          (p[2] - wx_k_at[2]) * (p[2] - wx_k_at[2]) > 50.0f * 50.0f))
+            return 1;
+    }
     // (the host's state of the climate object this game's own place shows: "The weather's fields" above; the forecast's
     // when this place's is not read or is the cave's, which no force reaches)
     int k = wx_k == 0 || wx_k == 2 ? wx_k : 1;

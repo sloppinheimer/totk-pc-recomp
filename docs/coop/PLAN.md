@@ -5068,6 +5068,25 @@ degrees apart, with different draw masks.
   - no `parts-count` or `parts-shown` finding longer than 2 s;
   - every forced throw's arms woken and thrown in both games ("prepares its projectile" and "shoots" lines in the copy's
     game for each throw its owner made), and the arm's entry live again in both after each regrowth ("lives again").
+- **Run** (build/parts-talus, on a45f07f5, one pair alone at 59.6 fps in both games; proved: forced 9 times, Throw_L
+  played as owner and copy in both games, 82 to 165 frames each). **Passes on life and owner; fails on place, turn and
+  mask, all asleep or held.**
+  - No `dead`, `part-owner` or `parts-count` finding (the old record, re-judged with the corrected part-owner: 4, 4 and
+    1). Every second both games list an arm, it is awake in both or asleep in both: it sleeps and wakes in the same
+    second in both, through the Talus's change of owner at 6438, where the left arms' owner went with it.
+  - Per frame, the arms' copies stand p50 0.07 to 0.14 m and p95 0.22 to 0.51 m from their owners (p50 3.0 to 15.4
+    and p95 13.5 to 19.0 m before); the lower arm's 0.48 and 0.51 m at p95 are over the 0.3 m bound, in its flight.
+  - Left: the upper left arm's `pos` (36 s, 2.1 m), `rot` (57 s, 43 degrees) and `drawn` (57 s), the lower one's
+    `drawn` (14 s). 46 of the place seconds are both games' arms asleep: each lies where its own game's flight ended,
+    the copy about 2 m off and 1.6 m higher, as its death is asked on the DEATH message, before its shown state reaches
+    the landing. A sleeping arm's place is not shown (it wakes at the Talus's hand). The rest are held or thrown.
+  - **The draw mask, an open finding (cause A, "The AI's hide").** Held at the Talus's hand, the owner's arm reads
+    drawn bit 0 and its copy 1; thrown, both 1, with the copy's not-drawn mask set by its owner's stated hide. The arm's
+    graph hides it in Sleep and Prepare and shows it in flight (research enemy/moves Talus-arms.md 1), so the readings
+    fit a drawn bit of 1 for drawn, and an AI hide stated the other way round for this node: the owner's log says "asks
+    to be drawn" as its arm is held and "hidden" as it is thrown. If so, the copy's game draws the held arm beside the
+    body's own and hides the thrown one. Not settled: the pictures did not show the Talus, and the Chuchu and Aerocuda
+    readings of the hide's polarity (research enemy/gaps R62, R64) disagree. Not changed here.
 
 **2. The Horriblin's hang (cause A).** In `horriblin-hang` a hanging Horriblin's bone 0 read 8.1 m off its model in one
 game and on it in the other (y 1.15 against 9.24, x and z equal).
@@ -5088,6 +5107,14 @@ game and on it in the other (y 1.15 against 9.24, x and z equal).
 - **The tasked check, still run:** one `-Cases horriblin-hang` run with `TOTK_COOP_EN_POSE_ALL=1`,
   `TOTK_COOP_EN_POSE_PREPUSH=1` and `TOTK_COOP_EN_POSE_MODELROOT=1`. Pass: no Horriblin `drawn-pose` finding by the
   corrected check, the move proved, one pair alone at 58 fps or more.
+- **Run** (build/parts-hang, the three on and `TOTK_COOP_EN_TEST_POSE=1`, 59.6 and 59.7 fps; proved: JumpSuperEndRoof
+  and RoofToCreep 100 and 103 frames, owner in B and copy in A). Bone 0 stood on its actor (0.00 m) in every second of
+  both Horriblins in both games. Per frame, the drawn pose at the copy's lag: p50 0.006 to 0.007 m, p95 0.029, 0.140 and
+  0.077 m by copy (the Junior copied in B, the Dark copied in B and in A). Left: one 2 s once-a-second `drawn-pose` of
+  the Junior at 6992 (bones 1.55 m apart, bone 0 0.00 m), in a MeleeWeaponDoubleAttack whose two samples stood 2 clock
+  units apart (each game's own frame, as DRAWN_BONE_M's note has it): the per-frame check, at the lag, read 0.029 m. The
+  run's FAIL is elsewhere: a draw and put-away found in the copy's game 75 % (under 95 %), two stretches of an enemy
+  standing with a moving clip, and 5 seconds with no animation update. Not chased here.
 
 **3. The weather in the Depths (cause A; the coverage builder's Depths runs, build\survey-depths2 in its worktree).**
 In the Depths the host showed weather 0 and its guest beside it was set to 2 (116 and 19 snapshots of the sync audit).
@@ -5113,6 +5140,16 @@ In the Depths the host showed weather 0 and its guest beside it was set to 2 (11
     `weather` or `weather-state` finding, the guest pinned to the host's below-height state while the host shows its own
     forecast;
   - on the surface, no new weather finding in the Horriblin run (the forecast's pin as before).
+- **Runs** (on 9774895a; one pair alone, mean frame 16.7 to 17.0 ms in every 10 s window).
+  - **Both in the Depths** (build/wx-depths): **passes.** The host's forecast faded 0>2 and then 2>1 while it stood in
+    the Depths (33 and 81 snapshots) and it showed 0 throughout; the guest was pinned to the host's below-height state
+    in 115 snapshots and showed 0 in all; no `weather` or `weather-state` finding (116 and 19 in the coverage runs).
+  - **Split** (build/wx-split1, host on the surface, guest in the Depths below): no `weather` or `weather-state`
+    finding; the host showed 2, then 1, its forecast; the guest, pinned to the host's below-height state, showed 0. But
+    in the tick its Link was put into the Depths it was pinned to the host's forecast, by the field it had read on the
+    surface, and showed 9, CaveRain, for about 2 s (world 21 to 22 s; the audit's "still fading", not judged). **Fixed**:
+    the pin is kept as it is while this Link stands 50 m or more from where its field was last read. The check.py FAIL
+    of that run is the split itself: enemies of one field only, which the other game never loads (`missing`).
 
 ## Open risks
 
