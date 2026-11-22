@@ -706,7 +706,10 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 uint32_t v = verb_of(in->req);
                 uint16_t fl;
                 memcpy(&fl, in->req + 0x50, 2);
-                if (in->mode || v != actq[k].verb || reform || (actq[k].have && strncmp(actq[k].var, in->var, sizeof in->var))) actq[k].enter = 1;
+                // (a request after a stop enters too: the owner's enter after its stop goes reliable while its repeats go
+                // latest-only, so a late enter can be let go of as older than a repeat put in before it, and a repeat of
+                // the same verb, variation and form would then only clear the stop and leave the copy in the old root)
+                if (in->mode || actq[k].stop || v != actq[k].verb || reform || (actq[k].have && strncmp(actq[k].var, in->var, sizeof in->var))) actq[k].enter = 1;
                 if (fl & 0x100) actq[k].force = 1;
                 memcpy(actq[k].req, in->req, ACT_REQ), memcpy(actq[k].var, in->var, sizeof in->var);
                 actq[k].verb = v, actq[k].stop = 0, actq[k].have = 1;
