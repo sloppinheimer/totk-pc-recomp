@@ -5480,6 +5480,87 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       with 0 frames after one with some), its gloom rises in the seconds it is held, and no run of seated frames lasts
       over 15 s (900 frames); no FATAL; no hand made by name. NOT JUDGED when no hand comes within 2 m of a Link in a
       game or a game ran under 58 fps.
+  - **R74 round 5 (read):** the form is a name the BSA keeps by pointer, main+0x88d524(BSA+0x1a88, &key, reset), the
+    change clearing BSA+0x24 bit 0x4000, the reset calling main+0x88d794 and setting it; the body swap main+0x1bb9974
+    (kernel, BodyType) touches only the controller's body and kernel+0x134. The owner's graphs swap them where the state
+    changes: the spring-out (state 5) BodyType 0 and a reset form, back to the swarm (state 6) BodyType 1 and "Swarm"
+    [read]; state 5's own enter does not swap. A hand's AI does nothing at its death (kept, likely re-woken [guess]);
+    what marks a dead hand in its kernel's slot and what re-makes one are not found. The death's drops and its world
+    request (the sky) are the owner's AI's; the placement's dead flag and the defeat counter are native.
+  - **Stage 2, the body and form with the state** (coop_enemy_copy.c swarm_body; no new state: the lead's word of
+    2026-11-22, Gloom state goes in its own message, asked for hand deaths). The copy, as it follows its owner into
+    state 5 or 6, swaps its body and form as the owner's graphs do at those states. TOTK_COOP_EN_TEST_SKIP=g leaves them.
+    The test TOTK_COOP_TEST_GLOOM_KILL=<s> (the survey special "gloom-spring") gives each of the owner's hands life 0 at
+    that second, so the owner springs out.
+    - **Pass condition for its run** (written before it; the special gloom-spring, one pair, each game at 58 fps or
+      more): the owner's swarm reaches state 5 with body 0, and within 2 s the copy's game logs its body swapped 1 to 0
+      with that state, its record's body 0 and form no longer "Swarm" while its owner's is the same; no FATAL. NOT
+      JUDGED when the owner never reaches state 5 (the life write did not kill its hands, which says the guess was
+      wrong) or a game ran under 58 fps. Known gap, not judged: the copy's game's own hands are not killed (hand deaths
+      are stage 3), so the copy's Phantom Ganon stands with its hands still out.
+  - **Stage 3, a hand's death in every game** (coop_enemy_copy.c "A swarm's hands die in every game"; ENM_SWARM, type 95,
+    routed to the enemy reader by coop_msg.c reader_of, the lead's word of 2026-11-22: per-game deaths would be a
+    half-measure). Each game's hands stay its own actors; a hand's death is told by its holder index. The game that runs
+    the swarm tells every game when one of its hands dies (kind 1, taken only from the owner), and each gives its own
+    hand of that index life 0; a copy's game tells the owner when one of its hands dies first (kind 2, taken only by the
+    owner), which kills its own and tells every game. Dead is the hand's life value at 0 after it was seen above 0
+    [guess: the life field, R74 round 5].
+    - **Pass condition, with stage 2's, for the gloom-spring run** (written before it): when the test gives the owner's
+      hands life 0, the owner's log says each died and was told to every game, and within 2 s the copy's game logs each
+      of its hands given life 0 by its owner's word, and no hand death told back; then the owner reaches state 5 and the
+      copy follows it with its body swapped (stage 2's condition). In the Gloom run (no kill test), a hand a Link kills
+      in either game dies in the other too, by the lines of both games, if one is killed. NOT JUDGED as above.
+  - **After a review of stages 2 and 3** (built, before their runs): the life field is the enemy sync's own (en_hp_of
+    and hp_write read and write every enemy's life at [[comps+0x2f8]+0x1830]+8), not only the Player's. The form is now
+    keyed on the form itself (a copy that started at state 6 with the swarm body kept its default form), made at most
+    once in 30 frames and the reset only while BSA+0x24 bit 0x4000 is clear, as ResetForm does. A kind 2 is sent again
+    once a second until its owner's kind 1 for that hand comes (one sent as the owner changed reached a game that no
+    longer runs it), and an owner given a kind 2 for a hand already dead answers with its kind 1. The death lines give
+    each hand's offset from its swarm, so the holder-index pairing can be checked by place; the record gives each
+    hand's life. Judged by the record (hand lives, the owner's state 5, the copy's body and form), not by the "died" and
+    "given life 0" lines, which a write that kills nothing would print too. Stage 2's condition adds: the copy's form
+    reads "Swarm" in the swarm seconds before the spring-out. Known: a hand's own heal calculator (R74 round 5) could
+    raise a written 0 again; the record's lives show it if so. Kind 2 is a non-owner's word (as ENM_BLOW), taken only
+    by the swarm's owner.
+  - **The grab's second run, 2026-11-22: PASS** (build/run-gloom4, e3938bc0 on GPU slot 2 (pair 2) at 59.3 fps in both
+    games, free memory 31.3 GB at the claim against the slot's 32; another pair beside it; no FATAL, no hand made by
+    name). In each game, the copy's game included, its own hands seated its Link and let it go: A, its swarm a copy
+    (14030 to 14042), seated 93 to 121 frames a second, a hold of up to 1,224 frames, its gloom 8 to 36; B, its swarm a
+    copy (14044 to 14054), up to 1,347 frames, gloom 40 to 64; B as owner, 1,242 frames (20.7 s), then let go. The
+    copies' holds are as long as the owner's, and each ended, so the condition's 15 s was too short a guess: the game's
+    own hold runs about 20 s. The copy's form went from the default to "Swarm" at its first follow. Every hand's life
+    stayed 250 (none was struck dead). The checker's one finding is a once-a-second difference held two seconds, and the
+    audit's an attack effect not shown about a stand-in, both of kinds earlier runs had.
+  - **The same hands in the same places** (the lead's condition of 2026-11-22: the tester sees both screens side by
+    side). The swarm record now gives each hand's place against its swarm (x y z m, by holder index), once a second in
+    each game. **Pass condition, judged in the spring-out run** (written before it): for every second both games record
+    the swarm awake (state 2 or later, hands awake), each hand's place in the copy's game against the same hand's in the
+    owner's game, the same second, is within 1.5 m at p95 over the run, by holder index. [guess, before the run: it
+    fails. Each game's hands run their own AI, each after its own Link, and nothing states their places, so a hand
+    that holds A's Link in A holds nothing in B. If it fails, the hands' design is the lead's to choose again: hands
+    drawn from their owner's (copies with their own grab of their own game's Link kept, which no AI of theirs ends),
+    or each game's own as now.]
+  - **The spring-out run, 2026-11-22** (build/run-gloom-spring, 7a0dfa6e on GPU slot 2 at 59.1 and 59.3 fps, the Gloom
+    family with TOTK_COOP_TEST_GLOOM_KILL=50; no FATAL, no hand made by name):
+    - **Stage 3, a hand's death in every game: PASS.** At 15684 the test gave the owner's (B's) five hands life 0; B
+      logged each death and told every game, and A gave its own five hands life 0 the same second (A's record: lives
+      0,0,0,0,0 at 15685), none told back. A life of 0 kills a hand natively: the owner sprang out after it. The hands
+      came back at life 125 in both games two seconds on, the swarm's own [guess: its re-make at half life]. (A's own
+      test fired at 15709 when it ran the swarm again, and B took its word the same second.)
+    - **Stage 2, the body and form: PASS.** At 15687 the owner (B) reached state 5 with body 0 and its form reset; A's
+      copy followed that second, "body from 1 to 0, its form from Swarm to cReservedDef...", its record body 0 and the
+      default form with its owner's. Before it the copy's form read "Swarm" in the swarm seconds (from 15621).
+    - **The same hands in the same places: FAIL**, as written down before the run. Over 95 seconds with the swarm awake
+      in both games, 475 hand pairs by holder index: p50 6.38 m, p95 13.65 m, max 132.8 m; 5 % within 1.5 m. Each
+      game's hands run their own AI after their own Link. The holder-index pairing itself holds by place at the death
+      (the same index nearest the same side of its swarm in both games is not shown: the hands were 2 to 12 m apart).
+    - check.py's counted findings: the swarm's copy's stutter over 1.5x (its body mostly hidden, moving with its
+      hands), its MiasmaArea effect under keys that do not match (as stage 1's), and one stretch of the swarm standing
+      with a moving clip in its owner's game.
+    - **For the lead:** with each game's own hands, the two screens show the hands in different places; matching them
+      means drawing the owner's hands in the other game (their pose stream, or their places stated and put), and then
+      a copy's hand cannot let a Link go by its own AI, so its grab of the other game's Link would need its owner's
+      release stated (the seat is the Link's Rider, R+0x38; the hand's HoldAttack ends it, R74 round 2). Not built.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
