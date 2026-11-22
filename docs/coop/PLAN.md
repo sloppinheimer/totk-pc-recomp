@@ -4237,7 +4237,24 @@ mold-bb2 (45.0 / 45.7), mold-bb3 (58.1 / 54.7).
   leap's top is cut, the controller turning from +22.6 to -12.5 m/s at the take-over (its top 150.9 m against its
   owner's 160 to 163); (3) the copy-action path spoils the copy's drawn pose in a swim: p95 0.489 m, 465 of 3,193
   frames over 0.15 m, a 23 s SwimFast stretch up to 1.07 m with the same command and clock, against 0.153 m without it.
-  So that path is not kept for the Molduga as it stands.
+  So that path is not kept for the Molduga as it stands. Limited to the Jump (verb 13; build/mold-act13, 59.6 / 59.3
+  fps) it launched a second leap when taken over twice in one: a new Enter of the jump module from mid-air (research
+  R73 addendum 2), one leap to 229.7 m.
+- **c passes in the air with the owner's gravity and velocity after the first tick** (build/mold-leap, 59.8 / 59.8 fps,
+  the resume flipped every 7 s, the old owner's ease on). The owner states its controller's gravity as the
+  controller's own getter gives it (K's vtable +0x1f8, which the node QueryPhysicsCctGetGravity reads, main+0x26daf74;
+  EnState.cgrav), and a game that takes it over in the air gives it back through the setter the node
+  OneShotPhysicsCctSetGravity calls (+0x200, main+0x2554e30), with its owner's velocity, in the three frames after its
+  first tick [read]. Its first tick had left it at -126.5 and -40.0 m/s; the owner's +22.6 and -11.9 then held, and
+  the gravity read -19.72 and -15.78 m/s^2 in both games (0.68 and 0.544 of 29). B took it over rising at 149.0 m: the
+  leap's top 162.1 m against its owner's 163.5 (mold-base, three leaps), its fall at most 13.3 m/s; A took it back
+  falling at 156.6 m: at most 22.7 m/s (its owner's own leaps 24.6 to 26.0), then the dive at 3.2 m/s as its owner's.
+  Off in the same run: Turn and 89.6 and 198.7 m/s. Judged from the games' "en: pos" lines: the frame record held no
+  rows then, the Molduga farther from both Links than the record's reach.
+- **The old owner's ease passes** (build/mold-hoease, 59.7 / 59.7 fps, flipped every 7 s): stepped back 0.03 to 0.43 m
+  at a take-over on, 0.66 to 0.93 m off (0.8 to 2.0 m in mold-res and mold-act), no stutter finding (0.42x). It still
+  holds 1 to 8 frames where the new owner's first states come late: it eases onto the stream and makes no motion of
+  its own.
 - **d passes where no take-over is.** Against the owner's own frames at the instant the copy shows (the frame line's
   "x", coop_enemy_pose_shown_at): the dives p95 0.032 m in mold-res's off windows (681 frames), 0.110 m in mold-act's;
   the dives just after a take-over in the air 0.20 to 0.21 m. Under load the older measure read 0.24 to 0.27 m (45 and
