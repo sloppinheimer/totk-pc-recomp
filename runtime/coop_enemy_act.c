@@ -1067,6 +1067,47 @@ _Atomic int coop_test_spawn_n;
 // The molduga-bomb special: its mouth's EatCheck sphere is 6 m, 2 m forward of its head, and balls beside the Link
 // never came within its reach (build/survey-force7, 2026-11-21; research enemy/moves Molduga.md "The eat").
 int coop_enemy_front_point(uint64_t a, float out[3]);   // coop_enemy_pose.c
+// (coop_spawn.c, TOTK_COOP_TEST_SPAWN_AT=enemyat,<prefix>,<side>[,<command>]) three places fixed at the first moment the
+// enemy is ready, as coop_enemy_spawn_ahead's: at its actor's own x and z and its y + 0.4, and <side> m to each side
+// along its own x axis; then handed out one by one. The Molduga's eat seen in the runs is its jump's, which reads no
+// target: its head rises through the actor's place, and a NoGravity ball there is inside the EatCheck sphere's reach
+// for its first 22 updates [read: research enemy/moves Molduga.md, the fourth reading]; a ball at its front bone hung
+// 8 m under the sand (build/survey-force11). peek: whether a place is ready, none handed out.
+static void ahead_why(const char *why);
+int coop_enemy_spawn_at(const char *prefix, float side, const char *cmd, int peek, float at[3]) {
+    static float pts[3][3];
+    static int have, handed;
+    if (!have) {
+        uint64_t me = coop_ctr_me(), lk = coop_player_actor(), best = 0;
+        float lp[3], bd = 60.f * 60.f;
+        if (!lk || !coop_rd(lk + COOP_ACTOR_POS, lp, 12)) return 0;
+        for (int i = 0; i < EN_N; i++) {
+            En *e = &en_tab[i];
+            char nm[48];
+            float p[3];
+            if (!e->used || e->owner != me || e->life != EN_LIVE || !e->actor || strncmp(coop_actor_name(e->actor, nm, sizeof nm), prefix, strlen(prefix))) continue;
+            if (!coop_rd(e->actor + COOP_ACTOR_POS, p, 12)) continue;
+            float d2 = (p[0] - lp[0]) * (p[0] - lp[0]) + (p[2] - lp[2]) * (p[2] - lp[2]);
+            if (d2 < bd) bd = d2, best = e->actor;
+        }
+        if (!best) { ahead_why("no enemy of that name run here within 60 m of this Link"); return 0; }
+        if (cmd && !strcmp(cmd, "eatnode")) {
+            uint32_t ef = atomic_load(&eat_frame);
+            if (!ef || coop_sess_frame_no() - ef > 5) { ahead_why(ef ? "its eat node not run in the last 5 frames" : "its eat node never run yet"); return 0; }
+        }
+        float p[3], r[9];
+        if (!coop_rd(best + COOP_ACTOR_POS, p, 12) || !coop_rd(best + COOP_ACTOR_ROT, r, 36)) return 0;
+        for (int k = 0; k < 3; k++) {
+            float sg = k == 0 ? 0.f : k == 1 ? 1.f : -1.f;
+            pts[k][0] = p[0] + sg * side * r[0], pts[k][1] = p[1] + 0.4f, pts[k][2] = p[2] + sg * side * r[6];
+        }
+        have = 1;
+        rt_log("coop: test: spawn at: three places fixed at %.1f %.1f %.1f and %.1f m to each side, at %.1f s", pts[0][0], pts[0][1], pts[0][2], side, frame_step_world_us() / 1e6);
+    }
+    if (handed >= 3) return 0;
+    if (!peek) memcpy(at, pts[handed++], 12);
+    return 1;
+}
 static void ahead_why(const char *why) {   // (once in 3 s: why no place yet)
     static _Atomic int64_t said_us;
     int64_t now = frame_step_world_us(), was = atomic_load(&said_us);
