@@ -266,7 +266,7 @@ static EnCell *map_touch(uint64_t actor) {
         atomic_store(&m->run_frame, 0), atomic_store(&m->warm, 0);
         m->born_frame = coop_sess_frame_no();
         m->kind = (uint8_t)kind, m->hash_read = 0, m->hash = 0, m->rt = 0, m->retry = 0, m->new_ns = en_now();
-        m->sw_on = m->sw_saved = m->body_static = 0, m->show_on = 0;
+        m->sw_on = m->sw_saved = m->body_static = 0, m->show_on = 0, m->new_put = 0;
         memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
         atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
         for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], 0);
@@ -983,6 +983,9 @@ static void handover(En *e, uint64_t now) {
     // Nor while it is lifted, carried or thrown (its Liftable state above 0): its lift is this game's lifter's, and its
     // copies follow it by this game's states (ENM_LIFT gave it here for that).
     if (lift_state_of(e->actor) > 0) return;
+    // Nor a Gloom Hands swarm while one of its hands is in a hold (TOTK_COOP_EN_SWARM_HOLD): a hold torn across games
+    // would leave its stand-in seated on a hand no game holds it with (coop_enemy_swarm.c).
+    { int coop_swarm_holding(void); if (!strncmp(e->name, "MiasmaSwarm", 11) && coop_swarm_holding()) return; }
     e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
     row_send(to, ENM_OFFER, e, 0);
     e->hand_ns[e->hand_w++ % 3] = now;   // (the budget's count: HAND_BUDGET)

@@ -6155,6 +6155,85 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           the first (a Moriblin_Junior p95 0.218 against 0.028 m, a Bokoblin_Junior 0.173 against 0.066 m) and not in
           the second. Within the spread of a flip that changes nothing in both runs; the 58 fps condition is unmet in
           both.
+        - **The lead's word, 2026-11-22:** no default change today and no further camp run; TOTK_COOP_EN_POSE_SCALE=1
+          goes into the tester's play settings with the rest, that play the judged run, the defaults moving together
+          after it. The Gloom places carry it from now on.
+    - **Gate B, built** (coop_enemy_swarm.c; TOTK_COOP_EN_SWARM_HOLD=1, the survey place Gloom-hold, with the RiderRef
+      pack given as TOTK_ROMFS_PATCHES). An entry hook on the hold's update (main+0x237326c), for a hand this game runs:
+      before it, in phase 15, a stand-in whose SensorHit received-contact list holds this hand's contact with the flag
+      the Player's AI tests (entry+0x1b2 bit 5, round 9 3) is seated as that AI seats its Link (main+0x502e60, its Rider,
+      the contact's link, kind 1, seat 0); after it, while the hand holds a stand-in, its animation's
+      HoldAttackTargetType is written 0. The stand-in is put off (main+0xc448c8(its Rider, 1, 1)) at phase 18 or 19, when
+      the hold's update has not run for 4 frames (a death, the swarm's sleep or its spring-out never reach 18), or when
+      the hand is no longer run here (each hand's pre-calc looks). And the hand-over offers no swarm while one of its
+      hands is in phases 14 to 18 (coop_enemy.c handover), as it offers no lifted enemy. Checked before the build
+      [read]: the stand-in keeps SensorHitRef (make_puppet_pack.py's PLAYER_ONLY does not name it); the seat hooks
+      (coop_mount.c, coop_ent_id.c) refuse only horses and this Link on a stick; the RiderRef pack differs from main's
+      default pack only in PlayerPuppet, and that pack and its tools are unchanged since 2026-11-17 (a comment).
+      - **Seen in gate A's runs, for C and D:** a game's own Link is seated on a hand while its swarm is a copy there
+        (build/gate-a5: A seated in 20 of its 54 copy seconds, a hold up to 1,341 frames; gate-a-scale 6 of 60), with no
+        act layer: so a copy hand's contact already seats this game's Link, by that Link's own AI, and nothing of the
+        copy's ends it but the Link's own eaten node [inferred: the longest run counts across a change of owner].
+      - **Pass condition for B's run, the owner's side** (written before it; the held player's half is C and D's): the
+        Gloom-hold place with the RiderRef pack, one pair alone, each game at 58 fps or more: in a game that runs the
+        swarm, at least one hand's phase-15 catch seats the other player's stand-in (its line "sits on"), that hand's
+        hold goes on to 16 and 17 (not 19), and the stand-in is put off within 10 frames of the hold's 18 or 19 or its
+        stop ("is off"); no stand-in held over 25 s; no FATAL; no hand made by name; no hand-over of the swarm while a
+        hand is in phases 14 to 18. NOT JUDGED when no hand's Eat reaches a stand-in (no "reached" line) or a game ran
+        under 58 fps. What the held Link and its copy hand show in the other game is logged, not judged.
+      - **Its first run, 2026-11-22: NOT JUDGED, the stand-in has no Rider** (build/gate-b1, 8e0eb383, one slot by the
+        lead's tool, 57.1 fps in both games; no FATAL; both games logged the RiderRef overlay checked and its
+        PlayerPuppet added). Every catch window in both games found the other player's stand-in with [comps+0x410] 0
+        ("no Rider (the default pack)"), so nothing was seated, and no "reached" line. The pack does keep RiderRef (its
+        ActorParam has 35 components, RiderRef among them, against the default's 34), so the stand-in's Rider is not
+        made, or not at that slot: why is R74 round 11's read. The hook itself ran as built: the owner's hands' holds of
+        their own game's Link logged their phases (A: 15 to 16 three times, 15 to 19 ten; B: 15 to 16 five times, 17 to
+        18 three), and a phase 20 the read did not list, A's holds going 17, 20, 17, 20 and 20 to 18 [guess: the
+        struggle's step]. The Rider pack's camp pair (build/rider-camp-off2 and -on2, the same batch) ran at 54.1 to
+        54.3 fps: again under 58, not judged (the default pack's run 1 finding, arm-missed; the Rider pack's 2,
+        stutter).
+      - **R74 round 11 (read), why: the stand-in is not PlayerPuppet.** The games make each other player's stand-in
+        from the character sets (tools/coop/charmod.py sets, the mod zz-coop-characters in the mods folder): this run's
+        was PlayerPuppet_LnkV ("stand-in PlayerPuppet_LnkV" in both logs), whose ActorParam has 34 components and no
+        RiderRef, charmod.py dropping its own PLAYER_ONLY list with no switch. The overlay's PlayerPuppet, with RiderRef,
+        was never made. So **the RiderRef switch has not been in any run yet**: the switch-alone runs above (the Lynel
+        seat claim's PASS and the camp pairs) ran the same LnkV stand-in in both packs, and say nothing of it. The
+        Rider's component is made from RiderRef alone, its slot comps+0x410 the same for every actor (the registry's
+        index 107 plus the engine's 23 slots, as Ridable +0x408, PlayerRef +0x3a8, SensorHit +0x428), with no test of
+        category or Player component in its factory or the component loop [read]; whether its own setup takes an
+        actor without PlayerRef or LifeRef is not read, and a run shows it.
+      - **The switch where the stand-in is made:** charmod.py sets takes --keep as make_puppet_pack.py does (none
+        unless given; without it the sets come out byte for byte as the play's, checked against build/v143/mods). The
+        test set is built apart, build/mods-rider (charmod.py sets --mods build/mods-rider --keep RiderRef; its
+        PlayerPuppet_LnkV has 35 components, RiderRef among them), and given to the games as TOTK_MODS_DIR. The
+        switch-alone runs (the Lynel seat and the camp, against the same runs without it) are owed again with it.
+      - **Its second run, 2026-11-22: PASS on the owner's side** (build/gate-b2, 7cd72cde, the test sets by
+        TOTK_MODS_DIR (both games: "1 folders in" build/mods-rider), one slot by the lead's tool, 58.3 fps in both
+        games, no FATAL, no hand made by name). The stand-in's Rider is made (so its setup takes an actor without
+        PlayerRef or LifeRef). 16 holds of the other player's stand-in, 14 in A and 2 in B, each from the hand's Eat
+        contact in the stand-in's list (1 contact each) with the seat claim answering 1 and the stand-in sitting on the
+        hand; every hold went on to 16 and 17, none to 19; 12 ended at the hold's GrabEnd, the stand-in put off the same
+        frame, and 4 by the 4-frame stop rule (the stand-in already off the hand in 3 of them), all within 10 frames;
+        the longest 150 frames, none near 25 s; no swarm offered while a hand held. The run's two findings are a
+        change of owner of a hand (the old owner's view 2.15 m back) and one once-a-second difference.
+        - **Open, for C:** the stand-in's holds are short, 23 to 150 frames (0.4 to 2.5 s), against a Link's own of
+          about 1,200 frames in the earlier runs, and the stand-in left the hand by itself in 3 of the 16. What ends
+          them early is not read: the hold ends at GrabEnd when its struggle bit counts down (round 6, the rider's Rider
+          +0xf8 bit 26 [guess]), so the stand-in's own Rider word may read as a struggle. Gate C makes that word the
+          held player's own: the bit set while that player mashes, and clear otherwise.
+      - **The switch alone, with the switch, 2026-11-22: PASS** (each pair the play's sets then the test sets by
+        TOTK_MODS_DIR, f135257f, one slot by the lead's tool, 59.6 to 59.9 fps in all four runs, no FATAL; both games
+        of each test run read build/mods-rider):
+        - **The Lynel seat claim** (build/rider3-ride-off and -on, TOTK_COOP_TEST_RIDE=40,Enemy_Lynel,2): the seat claim
+          answered 1 and B's Link sat on the Lynel in both, the mount sync's lines alike (the owner's rider 0 to 3, the
+          copy stating 3 then 0), and each run's one finding the same, a once-a-second difference held two seconds.
+        - **The camp** (build/rider3-camp-off and -on): the sync audit "no mismatches" in both. check.py's counted
+          findings: the play's sets 2 (a copy standing with its owner's stand, life), the test sets 6 (stutter over
+          1.5x of three Bokoblins, an arming under 95 %, a 1.20 m step at a change of owner, life). None names a stand-in,
+          and each new kind is in runs without a Rider on any stand-in: stutter over 1.5x in build/rider-camp-on2 (two
+          Bokoblins, the same Dark among them), the arming in rider-camp-off2, the step at a change of owner in
+          gate-a-rebuild2. So the switch changes nothing these runs judge [inferred: one run a side; the kinds are of
+          enemies, the stand-in's Rider seated nowhere in a camp].
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
@@ -6815,7 +6894,78 @@ plays over the internet.
               - the Lynel's longest gap between two states 50 ms in both games. **Pass.**
               - eased frames 0 and 10.
               - stutter 0.66x (A's Lynel) and **1.23x (B's), just over the 1.2**. Its state gaps were at most 50 ms,
-                so not them; not placed.
+                so not them. **Placed** (from the records): A made the copy while its owner set off; the first state
+                put on it, 0.5 s later, moved it 1.12 m in one frame onto its owner (26419.08 s, Wait to Move_Normal).
+                That one second holds 36 % of the copy's summed acceleration, so without it the figure is about 1.0x
+                (an estimate). check.py leaves a copy's first-frame snap out only over 1.5 m (TELEPORT_M). In the other
+                runs the Lynel stood while its copy appeared (first steps 0.09 to 0.12 m). Not the key wire: a copy
+                made behind a moving owner.
+          - **The camp** (build/kack-camp, the flip every 7 s, 2026-11-22 15:39): **not judged**, 49.1 / 49.5 fps, as
+            net-builder's pair took the other slot a minute in. Read anyway:
+            - states refused in the on windows 0 of 9,377 and 0 of 4,928, against 1.42 and 1.26 % off;
+            - poses refused in the on windows 28 of 10,236 (0.27 %) and 13 of 6,297 (0.21 %), against 0.90 and
+              1.18 % off: **over the 0.1 %**. The camp's pick changes streams often, and a new stream's first round
+              trip has no answer (the case not covered); that they come there is unverified, as the poses have no
+              line per refusal yet;
+            - pose KB/s on 48.9 and 78.2 against off 54.6 and 83.7; frame time on 19.31 and 19.39 ms against 20.18
+              and 20.15;
+            - unstreamed copy frames 0.2 % on against 0.1 % off.
+          - **The camp's pose refusals placed** (build/kack-camp-refuse, the line for each refused pose, 52 fps, not
+            judged): 51 in A and 18 in B. Nearly all are in a copy slot whose newest pose came 3 to 54 s before: a
+            stream the pick dropped and took again. The owner's slot was made anew, so the stream began again from
+            pose 1 with a new key, then deltas told against it with no answer yet ("no answer from anyone"). Where
+            that key was lost or late, the next five poses were refused (A's cell 969: poses 2 to 6 naming 0c7b,
+            held 0be4 0bde 0bd8 0bcf from the stream before). The states' epoch case, in the poses.
+          - **The fix**, as the states': a new stream's poses go as keys until an answer names one of its kept keys,
+            0.6 s at most. Only one in POSE_KEY_EVERY of those is kept, by the owner and the copy alike; the others
+            are marked PK_UNKEPT (0x40 of the B byte) and go under their own part keys (+32), the copy taking them as
+            poses only.
+            - **Pass condition**, the camp over `-Net 100,20,1` with the flip every 7 s, both slots held
+              (gpu-slot.ps1 -Both), at 58 fps or more:
+              - poses refused in the on windows at most 0.1 % of those taken, in both games;
+              - pose KB/s on within +20 % of off;
+              - unstreamed copy frames on at most 1 point above off;
+              - frame time within 1 ms.
+            - **Result** (build/kack-camp2, both slots held, 59.1 / 59.4 fps): states pass (refused 0.02 and 0.04 % with
+              the answers on, 1.09 and 1.11 % off), unstreamed frames pass (0.0 % on, 0.1 % off), frame time within
+              0.2 ms. Poses refused with it on 0.30 % in A (28 of 9,344; off 1.01 %) and 0.07 % in B (6 of 8,088):
+              **A fails**. Pose KB/s on 56.5 against 46.1 in A (+23 %, over the +20 %), 66.0 against 58.7 in B.
+              - Every on-window refusal was again a stream taken back after a gap, of 10 to 56 s. This time the
+                owner's slot had lived through the gap, so its stream counted as running and never waited: the
+                copy's only answer was the stale one from before, and the deltas went against the owner's new key.
+                The wait came 9 times in A and none in B.
+              - **Fixed so:** a stream the pick left for more than 0.5 s (POSE_RESUME_NS) begins anew, with a key and
+                the wait.
+            - **Result** (build/kack-camp3, both slots held, 59.5 / 59.4 fps, 2026-11-22 16:10): **passed.**
+              - poses refused with the answers on: 6 of 9,147 in A (0.07 %), 0 of 5,617 in B; off 0.74 and 0.42 %;
+              - states refused with them on: 4 of 12,324 (0.03 %) and 0 of 6,552; off 1.13 and 1.18 %;
+              - pose KB/s on against off: 40.2 against 45.0, 64.6 against 68.3 (lower with the answers on);
+              - unstreamed copy frames 0.1 % on, 0.0 % off;
+              - frame time 16.76 and 16.78 ms on, 16.83 and 16.85 off;
+              - new streams waited for an answer 81 and 67 times; unkept keys taken 63 and 78.
+              - A's 6 left: one Bokoblin_Middle's four poses naming a key not yet come, and two single ones, in
+                steady streams (their newest pose 66 to 244 ms old).
+- **A new copy's first frame** (2026-11-22, the lead's order; build/kack-refuse2's B Lynel, stutter 1.23x).
+  - **Read.** A placed enemy's actor is made by the game when its area loads, at its own placement. Its cell is made
+    in its first calc, EM_NEW, and the game draws that frame where it made it. Phase 0 binds it as a copy only on the
+    next frame, and its pre-calc then puts it at its owner's place. The frame records (written at GameDataMgr::calc,
+    before the enemy pass, so each holds the frame before) show it: frame 2884's record has the game's place, turn
+    and Wait clip at clock 0.5, frame 2885's the owner's place and Move_Normal at 9.0, 1.12 m on.
+  - So a new copy stands one frame where the game made it. Pass 1 also read no states for an entry before its
+    actor was bound (`e->cell < 0`), so there was nothing to put it at sooner. A run-time copy is made at its owner's
+    place (spawn_make, from the SPAWN or the re-make's state), so only placed enemies show it.
+  - **The change.**
+    - Pass 1 reads the states of an entry another game runs before its actor here appears. Its keys and answers are
+      then warm when the actor comes.
+    - A new actor's first pre-calc (EM_NEW), whose placement's entry another game runs, is put at that entry's state
+      at its owner's T before its first calc and draw.
+  - **Pass condition**, the Lynel over `-Net 100,20,1`, the stream's settings: each copy that appears has its first
+    frame record within 0.3 m of its owner at T; the log says each such put; no other change in the run's figures
+    (stutter and drawn pose no worse than build/kack-refuse2, fps 58 or more).
+  - **Result** (build/newcopy, 2026-11-22 16:28, 59.6 fps both): the put came once, A's Lynel copy, **0.00 m** from
+    where the game made it, as its owner stood then. No figure worse: stutter 0.76 and 0.81x (1.23 before), drawn
+    pose p95 0.17 and 0.25 m. **The moving owner's case was not exercised**; net-builder's build/chu-act Zombie_Boss
+    (a Chuchu copy dropped 1.03 m from its placement height in its first put, 6.33x) is the next check.
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 

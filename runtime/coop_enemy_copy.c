@@ -2045,6 +2045,32 @@ static uint64_t cct_k(uint64_t actor) {
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     return cct ? coop_rd_ptr(cct + 8) : 0;
 }
+// (K's vtable, before its slots +0xc0, +0x1f8 and +0x200 are called: one of the character controllers' vtables listed
+// here, as main offsets; another is not called, and said once. The game's own nodes call the slots through the same
+// chain with no test of their own (main+0x26daf74 [read]); this guards against the chain reaching another object. While
+// the list is empty, every vtable seen is said once and let through.)
+// main+0x392b7d8: the one vtable every Bokoblin camp enemy's K had in both games (build/hard1, 2026-11-22); in the data
+// it starts after the two zero words that end the one before it, its +0xc0 (main+0x27820) takes the matrix to its own
+// +0x248, its +0x1f8 (main+0x298f418) returns [K+0x20]+0x238, and its +0x200 (main+0x298f424) is a function [read].
+static const uint32_t cct_vt_known[] = { 0x392b7d8 };
+static int cct_vt_ok(uint64_t vt, const char *what) {
+    uint32_t off = vt > MOD_MAIN_BASE && vt - MOD_MAIN_BASE < 0x4000000 ? (uint32_t)(vt - MOD_MAIN_BASE) : 0;
+    int listed = 0, any = 0;
+    for (size_t i = 0; i < sizeof cct_vt_known / sizeof *cct_vt_known; i++) any |= cct_vt_known[i] != 0, listed |= off && cct_vt_known[i] == off;
+    int ok = listed || !any;
+    static _Atomic uint64_t seen[16];
+    for (int i = 0; i < 16; i++) {
+        uint64_t s = atomic_load(&seen[i]);
+        if (s == vt) break;
+        if (!s && atomic_compare_exchange_strong(&seen[i], &s, vt)) {
+            rt_log("coop: en: cct: a character controller's vtable %llx (main+0x%x) at its %s: %s", (unsigned long long)vt, off, what,
+                   listed ? "known" : any ? "NOT known: its slots not called" : "seen (no list yet): called");
+            break;
+        }
+        if (s == vt) break;
+    }
+    return ok;
+}
 // ---- The controller's place at a take-over ---------------------------------------------------------------------------
 // A copy's actor and body are put where its owner's stream says, but its character controller keeps a place of its own
 // (its body made static, its state the air's). Taken over, the new owner's first calc started from that: a Talus that
@@ -2090,7 +2116,7 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
     }
     if (!coop_enemy_place_on()) return;
     if (!en_act_cct_read(actor, &ci, v) || !coop_rd(actor + COOP_ACTOR_POS, pos, 12) || !coop_rd(actor + COOP_ACTOR_ROT, r, 36)) return;
-    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt ? coop_rd_ptr(vt + 0xc0) : 0;
+    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt && cct_vt_ok(vt, "place") ? coop_rd_ptr(vt + 0xc0) : 0;
     if (!set) return;
     _Alignas(16) float m12[12] = { r[0], r[1], r[2], pos[0], r[3], r[4], r[5], pos[1], r[6], r[7], r[8], pos[2] };
     uint64_t x[31], sp = c->sp, pc = c->pc;
@@ -2102,22 +2128,21 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
         rt_log("coop: en: place: %llx taken over: its controller (move state %u) given its drawn place %.2f %.2f %.2f", (unsigned long long)actor, ci & 3, pos[0], pos[1], pos[2]);
     if (say) cct_say("given its drawn place", actor);
 }
+// (asked each time, not kept: it is called from phase 0 under the enemy lock, for the owner's state, and from an
+// actor's own calc thread, leap_write, without it; and a controller freed and another made at its address kept the
+// old answer)
 static int cct_gravity(Cpu *c, uint64_t actor, float g[3]) {
-    static struct { uint64_t k, at; } kept[64];
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
     uint8_t ci = 0;
     float v[3];
     if (!en_act_cct_read(actor, &ci, v)) return 0;   // (a character controller's shape: its state machine and velocity block, a move state 0 to 2)
-    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, fn = vt ? coop_rd_ptr(vt + 0x1f8) : 0;
+    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, fn = vt && cct_vt_ok(vt, "gravity") ? coop_rd_ptr(vt + 0x1f8) : 0;
     if (!fn) return 0;
-    int h = (int)((k >> 4) & 63);
-    if (kept[h].k != k) {
-        uint64_t x[31], sp = c->sp, pc = c->pc;
-        memcpy(x, c->x, sizeof x);
-        kept[h].at = coop_guest_call(c, fn, k, 0, 0, 0), kept[h].k = k;
-        memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-    }
-    return kept[h].at && coop_rd(kept[h].at, g, 12) && isfinite(g[0]) && isfinite(g[1]) && isfinite(g[2]);
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    uint64_t at = coop_guest_call(c, fn, k, 0, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    return at && coop_rd(at, g, 12) && isfinite(g[0]) && isfinite(g[1]) && isfinite(g[2]);
 }
 // (taken over in the air, the frames after its first tick: the jump its action entered afresh in that tick launched or
 // fell from where its copy was, research R73 addenda 2 and 3, so its owner's gravity goes back through the controller's
@@ -2126,7 +2151,7 @@ static void leap_write(Cpu *c, uint64_t actor, EnCell *m) {
     uint32_t f = coop_sess_frame_no();
     if (f < m->lp_frame) return;
     m->lp_left--;
-    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt ? coop_rd_ptr(vt + 0x200) : 0;
+    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt && cct_vt_ok(vt, "gravity setter") ? coop_rd_ptr(vt + 0x200) : 0;
     float g0[3] = {0, 0, 0}, v0[3] = {0, 0, 0};
     uint8_t ci = 0;
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
@@ -2167,6 +2192,9 @@ static void resume_arm(uint64_t actor, EnCell *m, uint64_t bsa) {
         return;
     }
     int k = 0;
+    // (an older entry of the same scheduler, a take-over before this one not yet picked or expired, goes: the hook takes
+    // the first entry of its scheduler, which would be the older start)
+    for (int i = 0; i < RESUME_N; i++) if (atomic_load(&resume_tab[i].sched) == bsa + 0x1a88) atomic_store(&resume_tab[i].sched, 0);
     for (int i = 0; i < RESUME_N; i++) if (!atomic_load(&resume_tab[i].sched) || coop_sess_frame_no() > resume_tab[i].until) { k = i; break; }
     resume_tab[k].idx = ix, resume_tab[k].verb = (uint8_t)vb, resume_tab[k].until = coop_sess_frame_no() + 30, resume_tab[k].actor = actor;
     atomic_store(&resume_tab[k].sched, bsa + 0x1a88);
@@ -3043,6 +3071,26 @@ static int ride_deck_on(void) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RIDE_DECK"); on = !(v && *v == '0'); }
     return on;
 }
+// ---- Two enemies that touch are not each other's deck ----------------------------------------------------------------
+// support_of takes the contact with the most upright normal, by its size alone (the normal's sign is not read: the
+// game's own node that walks the same contact list, main+0x26dc5ec, reads no normal; its test main+0x26dc9b0 is an
+// angle to the contacted actor's place [read]). So an enemy touching another one above it took that one as its deck. In
+// the survey's cave run (build/gate6, Zombie_Boss) a Moth Gibdo and an Electric Chuchu stood 0.3 m apart, both run by
+// A, and each was stated on the other's body 0; in B each copy was put on the other's body as that body stood, carried
+// a frame ahead by its motion (deck_now), so each put moved the other's deck: the two swung 3.6 m apart and back every
+// frame for 20 frames (B's frames 5278 to 5298, its log's "rider: ... is put on body 0 of its platform"), the stutter
+// over 1.5x of both copies. A deck is under its rider: the rider's root (its feet) not below its deck's root; and two
+// enemies are never each other's: in the game that runs the rider (rider_owner) and in the copy's (rider_copy, where
+// the two may be run by different games).
+// (does enemy p stand on enemy e? The game that runs p: the support it holds; a copy of p here: its newest state)
+static int stands_on(const En *p, const En *e) {
+    EnCell *pm = p->actor ? en_cell_of(p->actor) : NULL;
+    int st = pm ? atomic_load_explicit(&pm->state, memory_order_relaxed) : -1;
+    if (st == EM_OWNED) return p->sup_actor && p->sup_actor == e->actor && en_now() - p->sup_ns <= RIDE_HOLD_NS;
+    if (st != EM_COPY || !p->snap_w) return 0;
+    const EnState *x = &p->st[(p->snap_w - 1) % EN_SNAP_N];
+    return x->sup_on && enid_eq(x->sup_id, e->id);
+}
 static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
     if (en_test_skip('i') || !ride_deck_on()) { s->sup_on = 0; return; }
     {   // (not while it is in a ragdoll or lifted: it is off its deck then, its place its bones', and its support goes at
@@ -3062,7 +3110,11 @@ static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
         }
         EnCell *pm = A ? en_cell_of(A) : NULL;
         int16_t pe = pm ? atomic_load(&pm->en) : (int16_t)-1;
-        if (k >= 0 && k < 128 && pe >= 0 && en_tab[pe].used) e->sup_actor = A, e->sup_k = (int8_t)k, e->sup_id = en_tab[pe].id, e->sup_ns = en_now();
+        float ey[3], ay[3];
+        int under = k >= 0 && pe >= 0 && coop_rd(e->actor + COOP_ACTOR_POS, ey, 12) && coop_rd(A + COOP_ACTOR_POS, ay, 12) && ey[1] >= ay[1];
+        int found = k >= 0 && k < 128 && pe >= 0 && en_tab[pe].used;
+        if (found && under && !stands_on(&en_tab[pe], e)) e->sup_actor = A, e->sup_k = (int8_t)k, e->sup_id = en_tab[pe].id, e->sup_ns = en_now();
+        else if (found && A == e->sup_actor) e->sup_actor = 0;   // (its deck no more: above it, or standing on it)
     }
     s->sup_on = 0;
     if (!e->sup_actor || en_now() - e->sup_ns > RIDE_HOLD_NS) { e->sup_actor = 0; return; }
@@ -3087,9 +3139,11 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
         quat_slerp(a->sq, b->sq, (float)t, lq);
     } else memcpy(lp, x->sp, 12), memcpy(lq, x->sq, 16);
     uint64_t A = 0;
-    for (int i = 0; i < EN_N && !A; i++) if (en_tab[i].used && en_tab[i].cell >= 0 && enid_eq(en_tab[i].id, x->sup_id)) A = en_tab[i].actor;
+    int pi = -1;
+    for (int i = 0; i < EN_N && !A; i++) if (en_tab[i].used && en_tab[i].cell >= 0 && enid_eq(en_tab[i].id, x->sup_id)) A = en_tab[i].actor, pi = i;
     uint64_t bl[64];
     int n = A ? bodies_cached(c, A, bl, 64) : 0, why = !A ? 1 : x->sup_k >= n ? 2 : 0;
+    if (!why && stands_on(&en_tab[pi], e)) why = 5;   // (each on the other: "Two enemies that touch are not each other's deck")
     float bp[3], br[9], lr[9], w[9], at[3], np[3], nr[9];
     if (!why && !deck_now(bl[x->sup_k], bp, br, np, nr)) why = 3;
     if (!why) {   // (the measure, for the record line: the copy where last frame's put left it, on the deck as last drawn)
@@ -3113,7 +3167,7 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
     if (why) {
         e->cp_actor = 0, e->cp_have = 0;
         if (!e->said_ride++) rt_log("coop: en: rider: the copy %s %016llx is put by the world: %s", e->name, (unsigned long long)e->id.a,
-                                    why == 1 ? "its platform has no actor here" : why == 2 ? "its platform's body is not here" : why == 3 ? "its platform's body has no pose" : "its platform's body is over 20 m from its place");
+                                    why == 1 ? "its platform has no actor here" : why == 2 ? "its platform's body is not here" : why == 3 ? "its platform's body has no pose" : why == 5 ? "its platform is stated on it" : "its platform's body is over 20 m from its place");
         return 0;
     }
     memcpy(pos, at, 12), en_quat_of_rot(w, quat);
@@ -3194,6 +3248,57 @@ static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4]) {
     memcpy(quat, qo, 16);
 }
 
+static int64_t cp_T[COOP_MAX_PLAYERS + 1];   // (each peer's T as the copy pass last set it, and whether it had one)
+static uint8_t cp_have_t[COOP_MAX_PLAYERS + 1];
+// A placed enemy's new actor, in its first pre-calc (its cell new, EM_NEW): when another game runs its placement's
+// entry, its place and turn at that game's T, from the entry's states (pass 1 reads them before the actor appears).
+// The game made it at its own placement and drew that frame there, and phase 0 binds it as a copy only on the next:
+// put here, it stands where its owner's is from its first draw. 1 put; 0 nothing known (the caller leaves it).
+static int new_copy_place(uint64_t actor, float pos[3], float quat[4]) {
+    uint64_t h = en_hash_of(actor), me = coop_ctr_me();
+    if (!h || !plat_mutex_trylock(&en_lock)) return 0;
+    int ok = 0;
+    for (int i = 0; i < EN_N; i++) {
+        const En *e = &en_tab[i];
+        if (!e->used || e->id.a != h) continue;
+        int id = e->owner && e->owner != me && e->life == EN_LIVE && e->snap_w ? en_peer_id(e->owner) : 0;
+        if (id > 0 && id <= COOP_MAX_PLAYERS && cp_have_t[id]) {
+            uint32_t cnt = e->snap_w < EN_SNAP_N ? e->snap_w : EN_SNAP_N;
+            const EnState *a = NULL, *b = NULL;
+            for (uint32_t k = 0; k < cnt; k++) {   // (newest first, as pass 2)
+                const EnState *s = &e->st[(e->snap_w - 1 - k) % EN_SNAP_N];
+                if (s->s.ns > cp_T[id]) b = s; else { a = s; break; }
+            }
+            if (a && b && b->s.ns > a->s.ns && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) {
+                float t = (float)((double)(cp_T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns));
+                for (int k = 0; k < 3; k++) pos[k] = a->s.pos[k] + (b->s.pos[k] - a->s.pos[k]) * t;
+                quat_slerp(a->s.quat, b->s.quat, t, quat);
+            } else {
+                const EnState *s = a ? a : b;
+                memcpy(pos, s->s.pos, 12), memcpy(quat, s->s.quat, 16);
+            }
+            ok = 1;
+        }
+        break;
+    }
+    plat_mutex_unlock(&en_lock);
+    return ok;
+}
+static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]);
+static void new_copy_put(Cpu *c, uint64_t actor, EnCell *m) {   // (en_copy_precalc, a new cell's first pre-calc)
+    if (m->new_put) return;
+    m->new_put = 1;
+    float p[3], q[4], was[3] = {0, 0, 0};
+    if (!new_copy_place(actor, p, q)) return;
+    coop_rd(actor + COOP_ACTOR_POS, was, 12);
+    put(c, actor, p, q);
+    static _Atomic uint32_t said;
+    if (atomic_fetch_add(&said, 1) < 60) {
+        char nm[48];
+        rt_log("coop: en: place: %s %llx new, another game's: put at its owner's place before its first calc, %.2f m from where the game made it",
+               coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, sqrtf((p[0] - was[0]) * (p[0] - was[0]) + (p[1] - was[1]) * (p[1] - was[1]) + (p[2] - was[2]) * (p[2] - was[2])));
+    }
+}
 static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]) {
     float r[9];
     en_rot_of_quat(quat, r);
@@ -3936,11 +4041,15 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         char hn[24];
         // (a hand's link to its swarm, owned or copy: an owned hand the sync stopped and let think again ran its actions
         // without it too, its own Initialize not run again: build/gate-a's third run, the owner's game)
-        if (!strncmp(coop_actor_name(actor, hn, sizeof hn), "MiasmaTentacle", 14)) hand_tinfo(c, actor, m);
+        if (!strncmp(coop_actor_name(actor, hn, sizeof hn), "MiasmaTentacle", 14)) {
+            void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m);   // coop_enemy_swarm.c
+            hand_tinfo(c, actor, m), coop_swarm_hand_tick(c, actor, m);   // (and a hold of a stand-in let go once it ends)
+        }
         else if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
     }
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
+    if (st == EM_NEW) new_copy_put(c, actor, m);   // (a placed enemy another game runs: at its owner's place from its first draw)
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
     if (st == EM_OWNED && m->tk_probe) {   // (test, TOTK_COOP_EN_TEST_POSE=1: the new owner's first frames, before each calc)
         // (a new owner's first own frames moved off its old owner's motion: a Talus 1.0 m back, a Lizalfos 3.3 m down in
@@ -4872,8 +4981,11 @@ void en_copy_phase0(Cpu *c) {
     // Pass 1: this game's enemies are read and stated; the others' states are taken.
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || e->life == EN_UNSYNCED || e->cell < 0) continue;
-        EnCell *m = &en_map[e->cell];
+        // (an entry another game runs is read before its actor here appears, so its states and keys are there when it
+        // comes: a new copy stood its first frame where the game made it, 1.12 m off a Lynel whose owner had set off,
+        // as nothing was held to put it at, build/kack-refuse2; new_copy_place)
+        if (!e->used || e->life == EN_UNSYNCED || (e->cell < 0 && (e->owner == me || !e->owner))) continue;
+        EnCell *m = e->cell >= 0 ? &en_map[e->cell] : NULL;
         if (e->owner == me) {
             EnState *s = &e->cur;
             float was[3];
@@ -5167,6 +5279,7 @@ void en_copy_phase0(Cpu *c) {
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         if (newest[id]) coop_sess_clock_sample(id, newest[id]);
         have_t[id] = coop_sess_clock(id, 16666667ull, &T[id], &delay[id], &tele[id]);
+        cp_T[id] = T[id], cp_have_t[id] = (uint8_t)have_t[id];   // (for a new copy's first pre-calc: new_copy_place)
         en_shot_T(id, have_t[id] ? T[id] : 0);
     }
 
