@@ -5125,6 +5125,42 @@ weapon followed its own clips.
         within 5 s" counts real moves as well as edge churn, and the test cannot tell the two apart.
       - Judged at the real 40 and 45 m it needs a place where an enemy crosses 40 m, which no survey place has. The
         tester's play is the place.
+- **Every reliable message, audited** (2026-11-22; net-builder found the reliable stream, 64 in flight, saturated at the
+  Bokoblin_Boss camp over a 100 ± 20 ms, 1 % link, by enemy messages sent every frame). Read from the code; the rates
+  from net-builder's "en: reliable:" lines (build/lan-arms/Bokoblin_Boss, its branch claude/net-sim-6c0199).
+  - **What is reliable** (coop_ctr.c, COOP_CTR_RELIABLE: acknowledged, sent again, in order, the window of 64):
+    - **The enemy queue** (`en_send`, `en_send_all`, coop_enemy.c). At the camp, by type, a second:
+      - ENM_ACT (66): 34 to 293, nearly all of it. Every frame of an action's repeats. **net-builder is moving it to
+        latest-only** (96c7b83e).
+      - ENM_ARM (61): 0 there, already latest-only on net-builder's branch (8952956d, node arms stated with their
+        stamps).
+      - The rest, 0 to 14 a second, all on events: PLAY (63, a clip or gear name learned), ATTN (87), DECL (62), CLAIM
+        (72), HIT (65), OFFER (75), PROJ (80), SHS (64). Also CLAIM, OUTCOME, DEATH, DEATH_END, TOMBS, REST, NEED, LIFT,
+        UNSYNCED, SYNC_END, MOON, SWEEP, FX, PICK, EQUIP, BLOW, SWARM, which were under 1 a second there. None repeats a
+        frame.
+    - **The entity sync** (coop_ent_own.c, coop_ent_rec.c): ENT_ISLAND (a statement, on the bulk channel, sent only
+      when its island is owed: a change of its digest, an attach or a build, not motion); ENT_TAKE, GRANT, REFUSE,
+      REQ_ANS, REQ, NEED, DEATH, OFFER_ALL, INDEX_END, BOND_REQ, BOND_ACK and BOND_NAK, all on events. Not counted in
+      any line: nothing found that repeats a frame.
+  - **Latest-only** (coop_ctr.c slots, the newest kept): ENM_STATE, ENM_POSE, ENM_INDEX, ENM_MOUNT (horses), ENT_INDEX,
+    and the element sync's ELM_ASK and ELM_STRIKE (each five times over a second) and ELM_LINK (every third frame).
+  - **The net layer** (coop_net.c, no acknowledgement and no resend, outside the reliable stream):
+    - the player state NetState and its pose: latest, every tick;
+    - OBJS, the world objects (coop_players.c): queued, each packet once;
+    - HIT, a queue of single datagrams: the gamedata (sent again on its own schedule), the ground (every 100 ms), the
+      notices (every 0.4 s), and **the spawn sync's SPAWN and SPAWN_GONE, each sent once** (coop_spawn_sync.c
+      `spawn_send`, the gone pass).
+  - **So:** only ENM_ACT and ENM_ARM repeated every frame on the reliable stream, and both are net-builder's. Nothing
+    else needs to move to latest-only.
+  - **The other risk on a lossy link** is the other way round: the spawn sync sends a run-time enemy's SPAWN and its
+    SPAWN_GONE once, unacknowledged, so 1 % of them are lost.
+    - A lost SPAWN is covered in part: the enemy sync's remake pass makes the enemy again near this game's Link, from
+      its owner's state.
+    - A lost SPAWN_GONE leaves this game's one in place.
+    - Sending GONE three times over a second is safe as read: the receiver deletes only an actor still under that key
+      and clears it.
+    - A repeated SPAWN needs a read of spawn_make's in-flight guard (its `made[]` list) before it is safe against a
+      second create. Not done.
 - **The Golem_Fort place's 38.6 / 43.2 fps** (survey-builder's gate batch 4, build/gate4 on 844a0989): not the place.
   - Its run went from 13:08 to 13:11 (its log's last write, 183 s). Its "coop: perf" lines read 361 to 411 frames each
     10 s (24 to 28 ms a frame) from the first one on, as slow standing as fighting. My Horablin run (build/horab) held
