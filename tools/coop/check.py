@@ -60,7 +60,8 @@ shown in both games:
               game's offset is taken against its actor's place on the same 10 m steps, and a gap over 5 m reads as
               its remainder. Not in a second either game had the enemy in a ragdoll (its pose is sent, and judged as
               "pos" and "ragdoll"), nor in one either game's world stood (a menu or a load: its copies' bones stand
-              with it). Held two seconds in a row.
+              with it), nor while either game does not draw it (asleep, or hidden: not posed). Held two seconds in a
+              row.
 
 Every frame, for actors within 40 m of a Link, the copy against its owner (the game that runs it; "r" in the record):
   lag         the delay that best lines the copy's path up with the owner's (only while the owner moves 2 s or more;
@@ -1907,6 +1908,11 @@ def parts_check(SA, SB, names, report, stood=((), ())):
         for i, a in acts[0].items():
             b = acts[1].get(i)
             if not b or 'bn' not in a or 'bn' not in b or a.get('rag') or b.get('rag'):
+                continue
+            # (nor a model either game does not draw: asleep (state 6) or hidden (its drawn bit clear, its not-drawn mask
+            # set). It is not posed, and its bones stand where it was last drawn: a Talus's arm, asleep between two
+            # throws, read bone 0 9 m from its actor in the parts-hang builder's talus-throw run)
+            if any(x.get('st') == 6 or not x.get('vis', 1) or x.get('hide') for x in (a, b)):
                 continue
             worst = max((dist(x, y) for x, y in zip(a['bn'], b['bn'])), default=0)
             d0 = dist(b0_offset(a), b0_offset(b)) if 'b0' in a and 'b0' in b else 0.0

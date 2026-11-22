@@ -492,9 +492,10 @@ static int pin_host_weather(Cpu *c, const NetState *h) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_WEATHER_PIN"); on = !(e && *e == '0'); }   // (0: the type alone, as before)
     uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
     if (!on || !wx || !h->wx_have) return 0;
-    {   // (this Link 50 m or more from where its place's field was read, a travel or a fall into the Depths: the pin is
-        // kept as it is until the next read. In the first split run the guest, put into the Depths, was pinned in that
-        // same tick to the host's forecast, by the field it had read on the surface, and showed CaveRain for 2 s)
+    {   // (this Link 50 m or more from where its place's field was read: the pin is kept as it is until the next read.
+        // It does not cover a test put: in both split runs the guest, put into the Depths, was pinned in the put's own
+        // tick, whose place is the old one, and its own game's below-height blend read 0 for two more reads while the
+        // Depths loaded; its getter read 9 once, with no rain falling. PLAN.md "The survey's forced moves" 3)
         uint64_t me = coop_player_actor();
         float p[3];
         if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && (!wx_k_have || (p[0] - wx_k_at[0]) * (p[0] - wx_k_at[0]) + (p[1] - wx_k_at[1]) * (p[1] - wx_k_at[1]) +
@@ -5934,9 +5935,10 @@ void coop_players_tick(Cpu *c) {
             host_id = id, host_time = st.day_seconds, host_weather = st.weather, have_host = 1, host_st = st;
             // The weather is the place's: the host's only within 300 m of the host's Link. Followed from afar, a
             // Link warped away kept the cold of where the host stood and lost life to it. Measured level, in x and z:
-            // the climate objects' cells are by x and z (the forecast's grid, research weather/W1 section 1), and a
-            // Link in the Depths straight below the host is 400 to 900 m from it in y; the guest is then pinned to
-            // the host's state of its own field ("The weather's fields").
+            // a Link in the Depths straight below the host is 400 to 900 m from it in y, and the guest is then pinned
+            // to the host's state of its own field ("The weather's fields"). [read for the area blend's grid, by x and
+            // z (research weather/W1 section 1); guess: that the forecast's and the below-height cells are by x and z
+            // too.] Not run: a Link in the sky above the host, and an area's object (wx_k 0).
             float mp[3];
             if (coop_rd(me + COOP_ACTOR_POS, mp, 12) &&
                 (mp[0] - st.pos[0]) * (mp[0] - st.pos[0]) + (mp[2] - st.pos[2]) * (mp[2] - st.pos[2]) > 300.0f * 300.0f)
