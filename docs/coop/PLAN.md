@@ -6747,6 +6747,16 @@ plays over the internet.
               - pose KB/s on within +20 % of off;
               - unstreamed copy frames on at most 1 point above off;
               - frame time within 1 ms.
+            - **Result** (build/kack-camp2, both slots held, 59.1 / 59.4 fps): states pass (refused 0.02 and 0.04 % with
+              the answers on, 1.09 and 1.11 % off), unstreamed frames pass (0.0 % on, 0.1 % off), frame time within
+              0.2 ms. Poses refused with it on 0.30 % in A (28 of 9,344; off 1.01 %) and 0.07 % in B (6 of 8,088):
+              **A fails**. Pose KB/s on 56.5 against 46.1 in A (+23 %, over the +20 %), 66.0 against 58.7 in B.
+              - Every on-window refusal was again a stream taken back after a gap, of 10 to 56 s. This time the
+                owner's slot had lived through the gap, so its stream counted as running and never waited: the
+                copy's only answer was the stale one from before, and the deltas went against the owner's new key.
+                The wait came 9 times in A and none in B.
+              - **Fixed so:** a stream the pick left for more than 0.5 s (POSE_RESUME_NS) begins anew, with a key and
+                the wait.
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 

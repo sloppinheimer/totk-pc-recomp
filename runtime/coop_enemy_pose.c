@@ -666,6 +666,7 @@ _Static_assert(POSE_ROOT + PUP_BONES * POSE_BONE + 2 <= POSE_MAX, "a pose of PUP
 #define PK_UNKEPT 0x40   // (a key pose its owner does not keep, so no delta names it: the copy takes it as a pose only)
 #define POSE_UNKEPT_PART 32   // (an unkept key pose's part k goes under part key k + 32, apart from the kept ones')
 #define POSE_KEY_ANSWER_NS 600000000ull   // (a new stream's poses go as keys until an answer names one, this long at most)
+#define POSE_RESUME_NS 500000000ull   // (a stream the pick left this long begins anew when taken again: its copies' answers are stale)
 #define PK_HDR 61
 #define POSE_KEY_EVERY 6   // poses from one key to the next: 0.2 s at 30 a second
 #define POSE_KEY_PART 16   // a key pose's part k goes under part key k + 16
@@ -895,6 +896,7 @@ typedef struct {
     uint8_t tx_kept_since;          // (poses since the last kept key: while a new stream waits for an answer, one key in
                                     // POSE_KEY_EVERY is kept, so the kept span a round trip; the others go PK_UNKEPT)
     uint64_t tx_on_ns;              // (when this stream began: its keys go on until answered, POSE_KEY_ANSWER_NS at most)
+    uint64_t tx_last_ns;            // (its last pose encoded: a stream that comes back after POSE_RESUME_NS begins anew)
     PoseKey rx_key[KEY_HELD];
     uint32_t rx_refused;            // (the copy's: the number of the last pose refused for want of its key, and that key's id)
     uint16_t rx_refused_key;
@@ -1353,6 +1355,13 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
             uint16_t nb = 0;
             memcpy(&nb, s->out, 2);
             if (pack_on()) {
+                // (a stream the pick took again after a gap begins anew, a key and the wait for an answer: its slot here
+                // lived through the gap, so its copies' last answers were seconds old and its deltas went against a new
+                // key nobody had named; at the camp over 100,20,1 every refused pose with the answers on came so,
+                // build/kack-camp2)
+                uint64_t tnow = plat_now_ns();
+                if (s->tx_on && tnow - s->tx_last_ns > POSE_RESUME_NS) s->tx_on = 0;
+                s->tx_last_ns = tnow;
                 PoseKey *ref = &s->tx_key[s->tx_new % KEY_HELD];
                 key = !s->tx_on || !ref->used || ref->n != nb || s->tx_since >= POSE_KEY_EVERY;
                 if (!key) {   // (told against the newest key its copies say they hold; none answering, the newest)
