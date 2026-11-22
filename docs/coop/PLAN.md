@@ -4674,6 +4674,14 @@ weapon followed its own clips.
       one pair alone, each game at 58 fps or more: check.py's churn line holds no enemy handed to a nearer player more
       than 3 times inside 60 s, with at least one change by the hand-over (else NOT JUDGED); every offer made past the
       budget names the other Link within 15 m; and the Molduga's other findings no worse than that run's.
+    - **Its run, 2026-11-22: the churn PASSES; the rest NOT JUDGED** (build/ho-sandworm, f14277af with main merged,
+      one slot by the lead's tool, 58.8 fps in both games): 4 changes of owner, 2 by the hand-over, at most 1 inside
+      60 s (4 before). Three offers by distance, each with this game's Link 18.7 to 25.8 m off and the other's 12.6 to
+      17.0 m; one withdrawn untaken. The budget never had to hold (no "kept from player" line), so no offer went past
+      it, and the new exception was not met. The run's other finding, a drawn-pose difference held 16 s (bones from
+      bone 0 up to 7.97 m apart), is not compared: this build has no "place" flip (its TOTK_COOP_EN_TEST_FLIP=place,7
+      read "off"), which survey-builder's run had, so the two runs ran different pose code. A Molduga run on a build
+      with both is owed for that half.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
     more. It is the next read, through the pick's own decision per enemy.
 - **The pick's decisions, per enemy** (build/flip-pick, logged once in 5 s with `TOTK_COOP_EN_TEST_POSE=1`).
