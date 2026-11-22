@@ -1087,6 +1087,60 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: part materials: the copy %s %llx's %s %s, as its owner's", name, (unsigned long long)actor, k[i], w ? "shown" : "hidden");
     }
 }
+// ---- A Stal head (PLAN.md "Stal heads and a Stal body's collapse" 1; research enemy/moves parts-and-rain.md 1) -----------
+// Each game has its own head from the body's load, asleep in the body's BoneHead holder slot. The owner's separation
+// wakes it (OneShotActorHolderTryCancelSleepActor: main+0x24f39b8 calls main+0x1b11a5c(holder, &key, &block), the block
+// the head's place +0, a 3x3 rotation +0xc, a velocity +0x30, a parameter block +0x40 or 0, and the byte 7 at +0x48)
+// and its carry back puts it to sleep (main+0x55251c(head, 0)) [read]. A copy runs neither node, and its head, asleep,
+// runs no calc, so the enemy sync never bound it to its owner's head: in the survey's gate a head knocked off in one game
+// was in that game only, 52 s ("has no actor here: made again here", which made nothing: the spawn sync counted the
+// sleeping head as there) [seen]. So the copy body follows its owner's body: with the head stated off (its Mt_Head,
+// mat_write above) while its owner's head lives, this game's own head is woken by the same call, at this body's place,
+// and is then bound as the copy of its owner's head by its key; with the head stated on again, a copy head awake is put
+// back to sleep. The wake does not drop the slot's link, so the head stays the body's. TOTK_COOP_EN_STAL_HEAD=0 leaves
+// it out.
+static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
+    if (!on || !(m->show_mat & 0x80) || mat_kind(name) != mat_stal) return;
+    uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_t *key);   // coop_enemy_rel.c
+    int coop_enemy_rt_kept_elsewhere(uint32_t key);                                          // coop_enemy.c
+    uint32_t key = 0;
+    uint64_t head = coop_enemy_rel_holder_child(body, "BoneHead", &key);
+    int32_t st = 0;
+    if (!head || !key || !coop_rd(head + COOP_ACTOR_STATE, &st, 4)) return;
+    static uint32_t tried[4096];   // (per cell, its own pre-calc thread: the frame of the last call, so a refused one is not made every frame)
+    uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
+    if (*t && fr - *t < 60) return;
+    char hn[48];
+    if (!(m->show_mat & 1) && st == 6) {
+        if (coop_enemy_rt_kept_elsewhere(key) != 1) return;   // (its owner's head lives: a live entry another game runs; 2, the lock busy, waits)
+        uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8);
+        float p[3];
+        if (!holder || !coop_rd(body + COOP_ACTOR_POS, p, 12)) return;
+        static __thread const char *kp;
+        static __thread _Alignas(16) uint8_t blk[0x50];
+        kp = "BoneHead";
+        memset(blk, 0, sizeof blk);
+        p[1] += 1.0f;   // (about where a body's head stands; its owner's place comes with the first state it is shown)
+        memcpy(blk, p, 12);
+        float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        memcpy(blk + 0xc, rot, 36);
+        blk[0x48] = 7;
+        *t = fr;
+        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1b11a5c, holder, (uint64_t)(uintptr_t)&kp, (uint64_t)(uintptr_t)blk, 0);
+        rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x): %s", name,
+               (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, r ? "woken" : "refused");
+    } else if ((m->show_mat & 1) && st >= 2 && st <= 5) {
+        EnCell *hm = en_cell_of(head);
+        if (!hm || atomic_load(&hm->state) != EM_COPY) return;   // (a head this game runs carries itself back)
+        *t = fr;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x55251c, head, 0, 0, 0);
+        rt_log("coop: en: stal head: the copy %s %llx's head is on in its owner's game: puts this game's own head %s %llx back to sleep", name,
+               (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head);
+    }
+}
+
 // ---- Values its owner's AI sets, which a unit that only applies them reads (PLAN.md "The hand play's shared causes",
 // cause A: the Molduga, research enemy/moves Molduga.md rounds 1 and 2). A Molduga's depth under the sand is a bone
 // offset: its unit Sandworm.utility.nocalcskip (unit 7 of the brain's units, [[[BSA+0x1e0]+8]+0x38]) eases the actor
@@ -3634,7 +3688,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); devon_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); devon_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)

@@ -5596,6 +5596,39 @@ In the Depths the host showed weather 0 and its guest beside it was set to 2 (11
     rainfall stayed 0.0000 in every probe line. In 109 snapshots it was pinned to the host's below-height state and
     showed 0 while the host showed 2, then 1; no `weather` or `weather-state` finding. **Passes**, with that one read.
 
+### Stal heads and a Stal body's collapse (2026-11-22, the parts-hang builder; the survey builder's gate batch 1)
+
+Two findings of build/gate1/Bokoblin_Bone in the survey builder's worktree (on 444bf2e0, tonight's settings).
+
+**1. A Stal head missing in one game (cause B).** A Moblin's head (Moriblin_Bone, run by B) was off and awake in B for
+14 s (13462 to 13475) and then back on its body, asleep; a Bokoblin's head (run by A) off for 4 s before it died. In the
+other game the head did not appear: `missing` 52 s and 4 s, `parts-count` 1 against 0. The tester saw the same in a hand
+play.
+- **Read** [seen: both logs and records; read: research enemy/moves parts-and-rain.md 1]. Each game has its own head
+  from the body's load, asleep in the body's BoneHead holder slot and keyed by the relation. The separation wakes it
+  (`OneShotActorHolderTryCancelSleepActor`: main+0x24f39b8 -> main+0x1b11a5c(holder, &key, &block)); the carry back
+  puts it to sleep (main+0x1b11c84 ... main+0x55251c(head, 0)). The owner's head woke and was claimed; in the other game
+  the enemy sync said "has no actor here: made again here" every 10 s (six times for the Moblin's head), and the spawn
+  sync found this game's own head keyed and asleep, counted it as there, and made nothing: a sleeping head runs no calc,
+  so the enemy sync never bound it, and nothing woke it. The body's head material agreed in both games throughout (16
+  off, 17 on): only the loose head was missing.
+- **Fix at the cause** (`coop_enemy_copy.c`, "A Stal head"): a copy body whose owner's body shows its head off, while its
+  owner's head lives (a live entry of the head's key run by another game), wakes this game's own sleeping head with the
+  game's own cancel-sleep, main+0x1b11a5c on the body's holder with the key BoneHead, at the body's place; the head then
+  runs, is bound as the copy of the owner's head by its key and follows its owner's place. When the owner's body shows its
+  head again, a copy head that is awake is put back to sleep, main+0x55251c(head, 0), as the carry does (its slot still
+  links it: the wake does not drop the link).
+- **Pass condition** (the Bokoblin_Bone survey place, one slot, 58 fps or more, tonight's settings): every head the
+  owner knocks off appears in the other game within 1 s ("wakes this game's own head" in its log), with no `missing` or
+  `parts-count` finding of a head longer than 2 s; a head carried back sleeps again in both games ("puts this game's
+  own head back to sleep"); no head in one game only, and none woken whose owner's head is not live.
+
+**2. A Stal body 3.32 m off its stream (p611e, run by A).** The copy's drawn pose p95 3.317 m over 833 frames, all of it in
+the two collapses (13438 to 13443, 13445 to 13451: SmashDamage, DownWait, UniteStart, Unite), "same command and clock",
+streamed every frame. The owner was in a full ragdoll (state 3) through both, so its pose went by the ragdoll branch.
+Not read yet: why the copy's bones stand 2 to 3 m off the owner's ragdoll pose put on it each frame; the per-frame probe
+(fields 10 to 13) is the next reading. Pass condition when fixed: the collapse's frames under 0.15 m at p95.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
