@@ -301,3 +301,8 @@ enum {
     ENM_REST = 74, ENM_OFFER = 75, ENM_GONE = 76, ENM_NEED = 77, ENM_INDEX = 78, ENM_SYNC_END = 79,
     ENM_PROJ = 80, ENM_EQUIP = 82, ENM_MOON = 83, ENM_UNSYNCED = 84, ENM_SWEEP = 85, ENM_POSE = 86, ENM_ATTN = 87, ENM_FX = 88, ENM_PICK = 89,
 };
+// ENM_ARMS (96) and ENM_ACTL (97), outside the enemy range as ENM_SWARM is, both latest-only: an owner's node-armed
+// attacks with their runs' stamps (coop_enemy_arm.c, "The node arms streamed"), and a repeat of its Main action request
+// (coop_enemy_act.c, "Main's repeats streamed").
+#define ENM_ARMS 96
+#define ENM_ACTL 97
