@@ -6356,7 +6356,39 @@ plays over the internet.
           came while its owner had an attack armed (12 and 6). **Pass.**
         - Sensors and held weapons: the shapes' gap 0.0000 m, and the weapon lines 0 over 0.05 m. **Pass.**
           - Not the link's: over 0,0,0 the camp's weapon lines had held weapons 45 to 55 m from the hand times the bind,
-            with none over the link. Not read.
+            with none over the link.
+          - **Read** (build/lan-m1).
+            - In game B's five bad windows, the placements measured were 1,200 plus exactly the ones over 0.05 m: four
+              weapons a full 300 frames on their hands, and one more measured only part of the time, always 45 to 55 m
+              off. Game A had two such windows.
+            - They came after the weapons changed hands. In A the Bokoblins let go of four swords and picked them up
+              again. In B the copies' weapons were deleted and new ones made for them, and B took the enemies over.
+            - The measure's table (`coop_enemy_pose.c` wp_tab) is keyed by the weapon's address. It keeps the holder of
+              that holder's last streamed put and is never cleared. A weapon still bound, but no longer the recorded
+              holder's held one, was measured against that holder's hand: a new weapon at a freed one's address, or
+              one bound to another enemy.
+            - The game places a weapon by its own bind, so what is drawn is not in question [inference: the weapon
+              lines are the only evidence and they compare against the wrong holder].
+          - **Fixed in the measure.** At each placement and sensor read, the recorded holder must still hold that
+            weapon (`coop_eq_weapon`) and have been put within the last 2 frames. Otherwise the entry goes, with a line
+            naming the weapon, its holder and why. The first gaps over 0.05 m are logged with the weapon, its holder,
+            its bind's parent and the holder's own weapon.
+          - **Pass condition**, one run of the camp over 0,0,0 on a GPU slot:
+            - the weapon lines 0 over 0.05 m, sensors included;
+            - the dropped-entry lines name the weapons that went to another holder or were let go;
+            - no other finding changes against build/lan-m1.
+          - **Run** (build/lan-wp, a9ee6b3b on main 1c060021, slot 2; A 53.8 and B 54.6 fps, under 58, so by the rule
+            not judged on what is drawn).
+            - The weapons changed hands again: 11 let go in each game, and 8 and 3 picked up.
+            - The weapon lines: 0 over 0.05 m in every window in both games, the sensors included (B had 51 to 132 a
+              window before).
+            - 22 entries went:
+              - mostly "still holds it but is no longer streamed", the pick's turns;
+              - 5 "holds no weapon": Sword_109, Lsword_108, Sword_106, Sword_108 and Lsword_113, let go;
+              - in A, Weapon_Sword_109 at 1580412a0, the address of an Lsword_108's holder earlier in the run. A freed
+                actor's memory is reused, so a table keyed by address goes stale.
+            - The camp's verdict: PASS, with no findings.
+            - So it was the measure, not the drawing. The cause is the reused and let-go weapons.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
       - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
         exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.
