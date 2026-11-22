@@ -5125,6 +5125,84 @@ weapon followed its own clips.
         within 5 s" counts real moves as well as edge churn, and the test cannot tell the two apart.
       - Judged at the real 40 and 45 m it needs a place where an enemy crosses 40 m, which no survey place has. The
         tester's play is the place.
+- **The hold's and the pick's margin across a change of owner** (2026-11-22; survey-builder's build/gate3/Horablin,
+  read from its records).
+  - **The case.** A Bokoblin_Guard_Middle stood for 11 s after B took it over, at 16809. In B: "AS_update runs 0" of
+    51 to 61 calc entries a second, all through the 0xc4 pause mask; no "lod:" line for its actor at all; view 1. It
+    stood 38 to 39 m from B's own Link and 42.8 to 43.7 m from A's stand-in. A had it as a copy at 43.5 m from A's
+    Link and drew it standing still.
+  - **The cause.** The owner's LOD hold (coop_enemy_copy.c `lod_hold`) and the pose pick (`pose_all_pick`) take an
+    enemy within 40 m of another player's stand-in, and keep one already held or streamed to 45 m. A game that has
+    just taken an enemy over has neither held nor streamed it, so the band starts again at 40 m. At 43 m the new owner
+    neither held nor streamed it, and its own camera did not see it, so its LOD paused it.
+  - **The fix.** For its first second as this game's, an enemy is taken to the 45 m band, by the hold and by the pick,
+    as if it had been held and streamed: the band carries across the change of owner. A copy is not held, as before:
+    its own game's camera decides, and a copy that game does not see is not drawn there.
+  - **Pass condition**, at the Horablin place (gate3's, where the case came), one pair, the stream's settings,
+    `TOTK_COOP_EN_TEST_POSE=1`:
+    - every enemy taken over within 45 m of the other player's stand-in is held within 1 s ("lod: ... held");
+    - no owned enemy within 45 m of the other player's stand-in has a second with "AS_update runs 0";
+    - not judged if no take-over comes with an enemy 40 to 45 m from the other player.
+  - **The run: not judged** (build/horab, 2026-11-22 13:08, 45.8 / 44.1 fps, survey-builder's pair in the other slot).
+    - All four take-overs, at 4.6 to 32.9 m, were held within 1 s.
+    - No owned second within 45 m of the other player's stand-in had "AS_update runs 0".
+    - None came 40 to 45 m off, the fix's own case.
+    - The same judge on gate3's records (the old build) gives that case: "c8ce50 owned here at 16808.6, 43.1 m from
+      the stand-in: NOT held within 1 s", then 11 seconds of no update.
+- **The enemy state on the wire, smaller, and room to grow** (designed 2026-11-22; coop_enemy_copy.c `st_encode`,
+  `st_latest`).
+  - **Where it stands.** MState is 1,096 bytes against the transport's 1,100-byte payload: a 32-byte header and EnState
+    1,064, its six clip slots 48 bytes each from byte 776, sent as far as `nslot`. So no builder can add a stated field.
+    An enemy near a player is stated every frame: "60 states, 56,160 bytes in the last second" for one Lynel, about
+    55 KB/s, three times its pose stream.
+  - **Only the wire changes**, as for the pose. The owner fills EnState as now. The send encodes it, and the copy's
+    receive and `en_owner_place` decode it back into the same MState, so every reader of EnState is untouched.
+  - **The form.** The state's body is cut into 4-byte words.
+    - A key state sends a mask of its words that are not zero, and those words.
+    - Every other state sends a mask of the words that differ from its key's, and those words.
+    - A key goes every 6 sends, or at 0.25 s since the last, or on the first send. It goes under its own latest-only
+      keys, so the states after it cannot overwrite it before the copy reads it.
+    - The copy keeps its two newest keys and refuses a state whose key it does not hold (counted), so a lost key costs
+      the states until the next one: 0.1 s near a player, and every state is its own key once a second far away.
+  - **Room to grow.** A message may go in two parts, so MState may reach 2,000 bytes; the assert moves there. The old
+    format (one message, MState itself) stays only while MState fits one payload; once a builder grows it, the old
+    format is gone. `TOTK_COOP_EN_STATE_PACK=0` sends the old one, and `TOTK_COOP_EN_TEST_FLIP=state,<s>` flips it.
+  - **Measured by:** the "en: sent" line, with the old format's bytes for the same states beside it, and the key size
+    at p99; keys kept, states refused for want of their key, states not decoded.
+  - **Pass condition,** at the Bokoblin camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`, the flip every 7 s:
+    - bytes per enemy per second, on windows, at most 50 % of the old format's for the same states;
+    - none not decoded; refused under 1 % of the states taken;
+    - **headroom:** the key's wire size at p99 at most 900 bytes, so one part holds MState with 200 bytes more of
+      stated fields;
+    - copies no worse, on against off, at the moment each copy's root shows (T): the root's error p95 no more than
+      0.02 m above, the command the same in no fewer frames (1 point margin), and the slot-0 clock's phase p95 no more
+      than 10 ms above.
+  - **The run** (build/stpack, 2026-11-22 13:02, the Bokoblin camp, 52.9 / 51.9 fps; parts-hang's pair in the other
+    slot and moblin-builder's build at its start, so the fps is not judged).
+    - Bytes, the seconds sent all on the wire: A 2.38 MB against 9.97 MB as the old format (24 %), B 2.83 against
+      12.75 MB (22 %). **Pass.**
+    - Keys at p99 per second: at most 480 bytes. One part holds MState with 600 bytes more. **Pass.**
+    - Copies at T, on against off: root error p95 0.001 against 0.002 m; the command the same 98.5 against 98.6 %;
+      clock phase p95 27 against 48 ms. **Pass.**
+    - None not decoded. **Pass.**
+    - **Refused: fails as written.** A refused 15 states, B 340, about 2.7 % of A's 12,691 states. All 340 came in
+      B's first second: the count stood at 340 in its first state line and did not move through the run's 30-odd
+      changes of owner. B kept 1,848 of A's 1,849 keys.
+      - So it is the start: each copy entry's first key comes up to 0.25 s after the owner's deltas begin.
+      - The counter counted each read, and the receive and en_owner_place both read, so a state was counted more
+        than once.
+      - Fixed: a refusal is counted once a state. A new epoch also forces a key, so a state is never told against a
+        key of an earlier ownership.
+      - Re-measured in the Horablin run (build/horab, 45.8 / 44.1 fps, another pair running), counted once a state:
+        A refused 20 of B's 1,593 states (1.3 %), B 15 of A's 2,447 (0.6 %). None not decoded.
+        - The refusals came 2 to 8 at a time, at the claims and the changes of owner: a new copy entry waits for its
+          first key, at most 0.25 s.
+        - A's 1.3 % misses the 1 % bound. A refused state is not a wrong one: the copy keeps its older states.
+        - Not done: sending an epoch's first three states as keys, which would shorten that wait.
+      - The same run: bytes 21 % (A) and 20 % (B) of the old format; keys at most 448 bytes; copies at T, root error
+        p95 0.001 m on and off, the command the same 99.2 against 99.1 %. Clock phase p95 50 ms on against 39 off: 1 ms
+        past the 10 ms margin, the other way from the Bokoblin run (27 against 48) [inference: the spread between
+        windows].
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the
