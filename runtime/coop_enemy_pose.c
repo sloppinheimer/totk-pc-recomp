@@ -171,6 +171,11 @@ static int ease_on(void) {
     return flip_which(NULL) == FLIP_EASE ? coop_enemy_flip_state() : on;
 }
 static __thread float put_w = 1;   // (the stream's share in the put now: 1 its pose alone, 0 the copy's own)
+// (while easing, the copy's own side of the blend for the bones its owner's looks turn: the looks' rotations, as the
+// branch without the stream puts them over its own clip (look_put), not its clip's alone; a Lynel's first eased frame
+// after its own clips stepped 0.7 to 1.0 m, the looks dropped at once [inference: PLAN.md, the ease's exit])
+static __thread uint8_t ease_lk_on[PUP_BONES];
+static __thread float ease_lk_q[PUP_BONES][4];
 static float ease_w[4096];         // (per cell, the stream's share; stepped by 1/8 a frame)
 static struct { uint32_t frame; float w; } ease_dbg[4096];   // (test: the last share put, for the probe)
 static int scale_on(void) {   // TOTK_COOP_EN_POSE_SCALE=1: the bones' scale streamed too (coop_enemy_bones_pack, _put)
@@ -288,7 +293,9 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
         if (put_w < 1) {   // (eased: the copy's own record, as its clips sampled it, weighted by 1 - put_w)
             float Ro[9], qo[4], qm[4];
             for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) Ro[k * 3 + cl] = rec[8 + cl * 4 + k];
-            mat_quat(Ro, qo), qblend(qo, q, put_w, qm), memcpy(q, qm, sizeof q);
+            mat_quat(Ro, qo);
+            if (b < PUP_BONES && ease_lk_on[b]) memcpy(qo, ease_lk_q[b], sizeof qo);   // (its owner's look there, as drawn without the stream)
+            qblend(qo, q, put_w, qm), memcpy(q, qm, sizeof q);
             for (int k = 0; k < 3; k++) tt[k] = rec[20 + k] + (tt[k] - rec[20 + k]) * put_w;
         }
         quat_mat(q, R);
@@ -1512,6 +1519,20 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
             if (w <= 0) { plat_mutex_unlock(&pose_lk); return 0; }   // (its own clips alone: the phase as the game runs it)
             put_w = w;
             if (pose_test()) ease_dbg[ecell].frame = coop_sess_frame_no(), ease_dbg[ecell].w = w;
+            memset(ease_lk_on, 0, sizeof ease_lk_on);
+            if (w < 1 && !look_off()) {   // (the owner's looks, fresh as look_put takes them)
+                plat_mutex_lock(&lk_lk);
+                int ln = lk_in[ecell].n && plat_now_ns() - lk_in[ecell].ns < 300000000ull ? lk_in[ecell].n : 0;
+                for (int j = 0; j < ln && j < EN_LK_N; j++) {
+                    uint8_t bj = lk_in[ecell].b[j];
+                    const float *qq = lk_in[ecell].q[j];
+                    float len = sqrtf(qq[0] * qq[0] + qq[1] * qq[1] + qq[2] * qq[2] + qq[3] * qq[3]);
+                    if (!(len > 0.5f && len < 2.f)) continue;   // (bj is a byte: always under PUP_BONES)
+                    for (int k = 0; k < 4; k++) ease_lk_q[bj][k] = qq[k] / len;
+                    ease_lk_on[bj] = 1;
+                }
+                plat_mutex_unlock(&lk_lk);
+            }
         }
         if (pose_test()) {
             typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
