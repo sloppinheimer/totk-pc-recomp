@@ -3014,6 +3014,26 @@ static int ride_deck_on(void) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RIDE_DECK"); on = !(v && *v == '0'); }
     return on;
 }
+// ---- Two enemies that touch are not each other's deck ----------------------------------------------------------------
+// support_of takes the contact with the most upright normal, by its size alone (the normal's sign is not read: the
+// game's own node that walks the same contact list, main+0x26dc5ec, reads no normal; its test main+0x26dc9b0 is an
+// angle to the contacted actor's place [read]). So an enemy touching another one above it took that one as its deck. In
+// the survey's cave run (build/gate6, Zombie_Boss) a Moth Gibdo and an Electric Chuchu stood 0.3 m apart, both run by
+// A, and each was stated on the other's body 0; in B each copy was put on the other's body as that body stood, carried
+// a frame ahead by its motion (deck_now), so each put moved the other's deck: the two swung 3.6 m apart and back every
+// frame for 20 frames (B's frames 5278 to 5298, its log's "rider: ... is put on body 0 of its platform"), the stutter
+// over 1.5x of both copies. A deck is under its rider: the rider's root (its feet) not below its deck's root; and two
+// enemies are never each other's: in the game that runs the rider (rider_owner) and in the copy's (rider_copy, where
+// the two may be run by different games).
+// (does enemy p stand on enemy e? The game that runs p: the support it holds; a copy of p here: its newest state)
+static int stands_on(const En *p, const En *e) {
+    EnCell *pm = p->actor ? en_cell_of(p->actor) : NULL;
+    int st = pm ? atomic_load_explicit(&pm->state, memory_order_relaxed) : -1;
+    if (st == EM_OWNED) return p->sup_actor && p->sup_actor == e->actor && en_now() - p->sup_ns <= RIDE_HOLD_NS;
+    if (st != EM_COPY || !p->snap_w) return 0;
+    const EnState *x = &p->st[(p->snap_w - 1) % EN_SNAP_N];
+    return x->sup_on && enid_eq(x->sup_id, e->id);
+}
 static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
     if (en_test_skip('i') || !ride_deck_on()) { s->sup_on = 0; return; }
     {   // (not while it is in a ragdoll or lifted: it is off its deck then, its place its bones', and its support goes at
@@ -3033,7 +3053,11 @@ static void rider_owner(Cpu *c, En *e, EnState *s, uint32_t frame) {
         }
         EnCell *pm = A ? en_cell_of(A) : NULL;
         int16_t pe = pm ? atomic_load(&pm->en) : (int16_t)-1;
-        if (k >= 0 && k < 128 && pe >= 0 && en_tab[pe].used) e->sup_actor = A, e->sup_k = (int8_t)k, e->sup_id = en_tab[pe].id, e->sup_ns = en_now();
+        float ey[3], ay[3];
+        int under = k >= 0 && pe >= 0 && coop_rd(e->actor + COOP_ACTOR_POS, ey, 12) && coop_rd(A + COOP_ACTOR_POS, ay, 12) && ey[1] >= ay[1];
+        int found = k >= 0 && k < 128 && pe >= 0 && en_tab[pe].used;
+        if (found && under && !stands_on(&en_tab[pe], e)) e->sup_actor = A, e->sup_k = (int8_t)k, e->sup_id = en_tab[pe].id, e->sup_ns = en_now();
+        else if (found && A == e->sup_actor) e->sup_actor = 0;   // (its deck no more: above it, or standing on it)
     }
     s->sup_on = 0;
     if (!e->sup_actor || en_now() - e->sup_ns > RIDE_HOLD_NS) { e->sup_actor = 0; return; }
@@ -3058,9 +3082,11 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
         quat_slerp(a->sq, b->sq, (float)t, lq);
     } else memcpy(lp, x->sp, 12), memcpy(lq, x->sq, 16);
     uint64_t A = 0;
-    for (int i = 0; i < EN_N && !A; i++) if (en_tab[i].used && en_tab[i].cell >= 0 && enid_eq(en_tab[i].id, x->sup_id)) A = en_tab[i].actor;
+    int pi = -1;
+    for (int i = 0; i < EN_N && !A; i++) if (en_tab[i].used && en_tab[i].cell >= 0 && enid_eq(en_tab[i].id, x->sup_id)) A = en_tab[i].actor, pi = i;
     uint64_t bl[64];
     int n = A ? bodies_cached(c, A, bl, 64) : 0, why = !A ? 1 : x->sup_k >= n ? 2 : 0;
+    if (!why && stands_on(&en_tab[pi], e)) why = 5;   // (each on the other: "Two enemies that touch are not each other's deck")
     float bp[3], br[9], lr[9], w[9], at[3], np[3], nr[9];
     if (!why && !deck_now(bl[x->sup_k], bp, br, np, nr)) why = 3;
     if (!why) {   // (the measure, for the record line: the copy where last frame's put left it, on the deck as last drawn)
@@ -3084,7 +3110,7 @@ static int rider_copy(Cpu *c, En *e, const EnState *a, const EnState *b, double 
     if (why) {
         e->cp_actor = 0, e->cp_have = 0;
         if (!e->said_ride++) rt_log("coop: en: rider: the copy %s %016llx is put by the world: %s", e->name, (unsigned long long)e->id.a,
-                                    why == 1 ? "its platform has no actor here" : why == 2 ? "its platform's body is not here" : why == 3 ? "its platform's body has no pose" : "its platform's body is over 20 m from its place");
+                                    why == 1 ? "its platform has no actor here" : why == 2 ? "its platform's body is not here" : why == 3 ? "its platform's body has no pose" : why == 5 ? "its platform is stated on it" : "its platform's body is over 20 m from its place");
         return 0;
     }
     memcpy(pos, at, 12), en_quat_of_rot(w, quat);
