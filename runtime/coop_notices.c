@@ -685,10 +685,12 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     if (d < 0.01f) dx = 0, dz = 1, d = 1;
     dx /= d, dz /= d;   // (from the enemy toward this Link; this Link faces back along it: its forward is the matrix's third column)
     float fx = -dx, fz = -dz;
-    // (an enemy whose origin is more than 2.5 m below this Link is under the ground or below a ledge: this Link keeps its
-    // own height. A Frox burrows: put at its origin 8 m under the Depths' floor, A's Link fell 1892 m through the
-    // world in the first Frox run, build/survey-depths1)
-    float y = up > 0 ? q[1] + (float)up : q[1] < p[1] - 2.5f ? p[1] + 0.3f : q[1] + 0.3f;
+    // (this Link is never put lower than it stands: an enemy's origin below it is under the ground, below a ledge or
+    // lower on a slope, and a put at that height lands this Link inside the ground beside it, through which it falls.
+    // A Frox burrows: put at its origin 8 m under the Depths' floor, A's Link fell 1892 m through the world in the first
+    // Frox run, build/survey-depths1; put 8 m from it at its height, on ground about 2 m higher, B's Link sank from its
+    // put at 74.6 s and fell 2116 m, build/survey-cand1)
+    float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 0.3f;
     _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
     if (said++ < 40) rt_log("coop: test: strike: this Link put %.1f m from %s %llx (it was %.1f m off)%s, facing it, at %.1f s", reach, coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, d,

@@ -35,7 +35,7 @@
 // by: the striking player's id when the number is passed on by another game (0: the sender's player); last: the
 // sender's life when it gave the enemy up (-1 none: an ordinary hit, dmg its life; "A hand-over's life" below)
 typedef struct { Enid id; uint32_t epoch, serial; int32_t dmg; uint32_t pad; int32_t by, last; } MHit;
-typedef struct { Enid id; uint32_t dstate; uint8_t kill, end, pad[2]; } MDeath;
+typedef struct { Enid id; uint32_t dstate; uint8_t kill, end, woke, pad; } MDeath;   // woke (with end): a holder or reserve child woke for its next use (en_reserve_woke)
 
 static uint32_t n_hits_sent, n_hits_taken, n_hits_lost, n_deaths;
 
@@ -205,7 +205,9 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
     if (!coop_rd(dc + 0x20, &w, 4) || !coop_rd(dc + 0x2c, &sw, 2)) return;
     if (!m->dc_saved) m->dc_saved = 1, m->dc_bits = (uint8_t)(sw & 0x81);
     if (!(w & 1) && (sw & 0x81) != 0x81 && !en_test_skip('d')) sw |= 0x81, memcpy((void *)(uintptr_t)(dc + 0x2c), &sw, 2);   // no drops, no request but this file's
-    int dying = atomic_load_explicit(&m->dying, memory_order_relaxed) || (want & 1);
+    // (a copy its owner said woke for its next use is asked no death on a state shown a frame or two late, which can
+    // still read the death its owner's actor had before its wake; only a new DEATH asks it: en_reserve_woke)
+    int dying = atomic_load_explicit(&m->dying, memory_order_relaxed) || ((want & 1) && !atomic_load_explicit(&m->woke, memory_order_relaxed));
     if (dying && !(w & 1) && m->req_tries < 60) {
         // The causes: from the owner's stated state shown now when its word is valid; else from the word its DEATH
         // message carried (a copy shows its owner's states about 70 ms late, so it often asks its death before any
@@ -234,6 +236,45 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
 }
 
 // ---- Phase 0 --------------------------------------------------------------------------------------------------------------
+// A holder or reserve child that this game runs, its death begun (EN_DYING): its actor does not go. Its death table
+// puts it to sleep (a Talus's thrown arm, research enemy/moves Talus-arms.md 5), and its parent wakes the same actor for
+// its next use (the arm's next throw: its prepare, Talus-arms.md 2), when the game clears its death word. Awake again
+// (actor state 2 to 5, so not asleep) with no death word, it lives on: its entry is live again here, and the other
+// games are told (DEATH_END with woke), whose entries and copies are live again too. Its "dying" was kept for the rest
+// of the survey's talus-throw run before: its copy, woken by the replayed prepare (coop_enemy_shot.c), was asked its
+// death again in the same second and slept while its owner's arm was thrown (PLAN.md "The survey's forced moves").
+int en_reserve_woke(En *e) {
+    int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
+    uint64_t pa = 0, dc = 0;
+    uint32_t pb = 0, w = 0;
+    int32_t ast = 0;
+    if (e->life != EN_DYING || e->cell < 0 || !e->actor || !en_alive(e->actor, e->gen) || !coop_enemy_rel_parent(e->actor, &pa, &pb)) return 0;
+    if (!(dc = dc_of(e->actor)) || !coop_rd(dc + 0x20, &w, 4) || (w & 1) || !coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 5) return 0;
+    EnCell *m = &en_map[e->cell];
+    e->life = EN_LIVE, e->death_word = 0;
+    atomic_store(&m->dying, 0), atomic_store(&m->death_word, 0), atomic_store(&m->kill_req, 0), m->req_tries = 0;
+    MDeath d;
+    memset(&d, 0, sizeof d);
+    d.id = e->id, d.end = 1, d.woke = 1;
+    en_send_all(ENM_DEATH_END, &d, sizeof d);
+    en_log_own(e, "lives again", "a holder or reserve child woken for its next use: its death ended in its sleep");
+    return 1;
+}
+
+// A prepare in this game of a Shooter record whose child is a copy here (coop_enemy_shot.c: its parent's copy replaying
+// its owner's prepare, or its parent run here waking a child another game still runs): the parent uses that child
+// again, so it is asked no death from now until a new DEATH comes. Its entry may still be "dying" until its owner's
+// word that it woke (en_reserve_woke) arrives, and the replayed prepare comes as early as 50 ms after its owner's: in
+// the survey's talus-throw run the copy's arm, woken so, was asked its death again within the second. (A child's
+// DEATH always comes before the prepare of its next use: one stream from its owner, and seconds apart.)
+void en_reserve_prepared(uint64_t child) {
+    EnCell *m = child ? en_cell_of(child) : NULL;
+    if (!m || atomic_load(&m->state) != EM_COPY || atomic_load(&m->woke)) return;
+    atomic_store(&m->woke, 1), atomic_store(&m->dying, 0), m->req_tries = 0;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: death: the copy %llx is prepared for its next use here: no death asked of it until its owner's next DEATH", (unsigned long long)child);
+}
+
 void en_dead(En *e, const char *why) {
     MDeath d;
     memset(&d, 0, sizeof d);
@@ -897,7 +938,8 @@ void en_hit_phase0(void) {
         if (e->owner != me) {
             int32_t d = atomic_exchange(&m->hit_dmg, 0);
             // (the word before the death: an actor bound after DEATH came gets it here; en_hit_msg ENM_DEATH)
-            if (e->life == EN_DYING) atomic_store(&m->death_word, e->death_word), atomic_store(&m->dying, 1);
+            // (not a holder or reserve child woken here for its next use since its death: en_reserve_prepared)
+            if (e->life == EN_DYING && !atomic_load(&m->woke)) atomic_store(&m->death_word, e->death_word), atomic_store(&m->dying, 1);
             if (d <= 0) continue;
             // Whether this game's player struck it: a contact kept on the copy (coop_contact.c, whose filter leaves in a
             // copy's contacts this Link's blows and its world's own things, whatever the contact names as attacker), or
@@ -1087,6 +1129,20 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
         int other_owner = 0;
         for (int i = 0; i < EN_N && !other_owner; i++) other_owner = en_tab[i].used && enid_eq(en_tab[i].id, d->id) && en_tab[i].owner != m->from;
         if (other_owner) break;
+        if (m->type == ENM_DEATH_END && d->woke) {   // (a holder or reserve child woke for its next use: en_reserve_woke)
+            for (int i = 0; i < EN_N; i++) {
+                En *e = &en_tab[i];
+                if (!e->used || !enid_eq(e->id, d->id) || e->owner != m->from || e->life != EN_DYING) continue;
+                e->life = EN_LIVE, e->death_word = 0;
+                if (e->cell >= 0) {
+                    EnCell *c = &en_map[e->cell];
+                    atomic_store(&c->dying, 0), atomic_store(&c->death_word, 0), atomic_store(&c->death_sig_frame, 0), atomic_store(&c->woke, 1);
+                    c->req_tries = 0;
+                }
+                en_log_own(e, "lives again", "its owner's holder or reserve child woke for its next use");
+            }
+            break;
+        }
         if (d->id.b != EN_RT && d->id.b >= en_life_no()) en_tomb_add(d->id.a, d->id.b, 1);
         for (int i = 0; i < EN_N; i++) {
             En *e = &en_tab[i];
@@ -1096,7 +1152,7 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
                 // fails the check is not used, and the death still is)
                 if (dword_ok(d->dstate) && !e->death_word) e->death_word = d->dstate;
                 if (e->life == EN_LIVE) e->life = EN_DYING, en_log_own(e, "dying", "its death was stated");
-                if (e->cell >= 0) atomic_store(&en_map[e->cell].death_word, e->death_word), atomic_store(&en_map[e->cell].dying, 1);
+                if (e->cell >= 0) atomic_store(&en_map[e->cell].death_word, e->death_word), atomic_store(&en_map[e->cell].dying, 1), atomic_store(&en_map[e->cell].woke, 0);
             } else {
                 // A copy whose death waits here at phase 3, or has not reached it, is given the signal on its own
                 // thread once its entry is freed (death_signal_due, within 2 s); its owner's actor is gone, and its

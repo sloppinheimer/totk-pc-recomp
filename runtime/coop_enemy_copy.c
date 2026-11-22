@@ -931,14 +931,16 @@ int coop_enemy_mat_shown(const EnCell *m) {
 }
 // (the copy, its pre-calc) its owner's part materials, by the model's own setter, those that differ
 // ---- The AI's hide (the Chuchu's spring-out, the Aerocuda's perch; research enemy/gaps R62, R64 1) -------------------
-// The node OneShotModelSetVisible (class vtable main+0x37f7c80, calc main+0x2545e18) sets or clears bit 23 of the
-// actor's +0x444 [read]: set when it asks to be hidden, cleared when it asks to be drawn [seen: the Chuchu and Aerocuda
-// repros of 2026-11-21, each request followed by that change; R64's reading has it the other way]. A copy, running no
-// node, never has it asked: a Chuchu hidden in the ground for its
-// spring-out stood drawn in the other game. The owner keeps the last request (the node's tick, main+0x1920, sees the
-// node in x0; its actor [[[node+8]+8]+0x1f8], its input [node+0x20] [guess: that byte is IsVisible, the node's only
-// input]) and states it as bit 1 of EnState.hide; the copy ORs it into the model controller's "not drawn" byte it
-// already writes from bit 0 (show_hide). The bare drawn bit is not written on a copy: 14 of the game's functions write it
+// The node OneShotModelSetVisible (class vtable main+0x37f7c80, calc main+0x2545e18) sets bit 23 of the actor's +0x444
+// when its input IsVisible is nonzero and clears it when zero [read: research enemy/gaps R64 1.1]; the input is the byte
+// that [node+0x20] points to, not a byte of the node. Read as the byte at node+0x20 itself (the low byte of that
+// pointer) until 2026-11-22, each node instance stated a fixed and arbitrary value: a Talus arm's owner logged "asks to
+// be drawn" as its graph's Prepare hid it and "hidden" as its flight showed it, and its copies drew the held arm and
+// hid the thrown one, while every enemy on screen read bit 23 set in both games (the parts-hang builder's talus-throw
+// run, PLAN.md "The survey's forced moves"). A copy, running no node, never has it asked: a Chuchu hidden in the ground
+// for its spring-out stood drawn in the other game. The owner keeps the last request (the node's tick, main+0x1920,
+// sees the node in x0; its actor [[[node+8]+8]+0x1f8]) and states it as bit 1 of EnState.hide; the copy ORs it into
+// the model controller's "not drawn" byte it already writes from bit 0 (show_hide). The bare drawn bit is not written on a copy: 14 of the game's functions write it
 // too (LOD, draw), and it would be fought [read: R62]. TOTK_COOP_EN_AI_HIDE=0 turns it off.
 static int ai_hide_on(void) {
     static int on = -1;
@@ -949,7 +951,8 @@ static void ai_hide_seen(uint64_t node) {   // (a node's tick, any thread) the r
     uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
     EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
     uint8_t v = 0;
-    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !coop_rd(node + 0x20, &v, 1)) return;
+    uint64_t in = coop_rd_ptr(node + 0x20);   // (a pointer to the IsVisible input's value: R64 1.1)
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !in || !coop_rd(in, &v, 1)) return;
     uint8_t want = (uint8_t)(0x80 | (v & 1)), was = atomic_exchange(&m->ai_vis, want);
     static _Atomic int said;
     char an[48];

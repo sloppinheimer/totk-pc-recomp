@@ -53,12 +53,18 @@ Held two seconds in a row, as the differences above.
 
 What is drawn (records from 2026-11-20 on: "b0", "bn"; PLAN.md "The hand play's shared causes", cause E), per enemy
 shown in both games:
-  drawn-pose  of an enemy one game runs and the other shows as a copy, in a second neither game's frame rows judge it
-              with the pose probe (those compare it at the copy's lag, "drawn pose" below): of the three bones the record has (5, 20 and
-              40, each from bone 0 in its own game), one more than DRAWN_BONE_M apart between the games; or bone 0
-              from its model ("b0", the body's offset in the actor's root frame: a Molduga's sand offset moves it;
-              records of version 3 on) more than DRAWN_ROOT_M apart. Not in a second either game had the enemy in a
-              ragdoll (its pose is sent, and judged as "pos" and "ragdoll"). Held two seconds in a row.
+  drawn-pose  of an enemy one game runs and the other shows as its copy (an enemy no game runs, "r", or not
+              yet synced, "l", is drawn by each game's own idle), in a second the frame rows do not judge with
+              the pose probe in both games (those compare it at the copy's lag: "drawn pose" below): of the three bones the record has (5, 20 and 40, each from bone 0 in its own game), one more than
+              DRAWN_BONE_M apart between the games; or bone 0 drawn more than DRAWN_ROOT_M from where the other
+              game draws it. The record's "b0" is bone 0's final translation, which reads as its world place less a
+              10 m step (an enemy at y 431.15 reads 1.15, every listed actor of two survey records within 0.5 m), so
+              the two are compared on those steps, and a gap over 5 m reads as its remainder. (Not against each
+              game's own actor: a Talus's thrown arm was drawn at the same place in both games while its actors' places
+              stood 2 to 3 m apart in flight.) Not in a second either game had the enemy in a ragdoll (its pose is sent, and judged as
+              "pos" and "ragdoll"), nor in one either game's world stood (a menu or a load: its copies' bones stand
+              with it), nor while either game does not draw it (asleep, or hidden: not posed). Held two seconds in a
+              row.
 
 Every frame, for actors within 40 m of a Link, the copy against its owner (the game that runs it; "r" in the record):
   lag         the delay that best lines the copy's path up with the owner's (only while the owner moves 2 s or more;
@@ -2050,7 +2056,14 @@ DRAWN_BONE_M = 1.5   # m: a bone's place from bone 0, owner against copy: the se
 DRAWN_ROOT_M = 1.0   # m: bone 0 from the model's place
 
 
-def parts_check(SA, SB, names, report, framed=frozenset()):
+def wrap10(x):
+    """a difference of two places read on 10 m steps (the record's "b0"), to -5..5 m"""
+    return x - 10.0 * round(x / 10.0)
+
+
+
+
+def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
     """parts-count, parts-double and part-stuck (the docstring above), per paired second"""
     first_at = [{}, {}]   # (game) part id -> where that game first showed it
     by_sec = [{int(round(x['t'])): x for x in S} for S in (SA, SB)]
@@ -2072,8 +2085,11 @@ def parts_check(SA, SB, names, report, framed=frozenset()):
                 if not near:
                     continue
                 pi = min(near)[1]
-                if acts[0][i].get('ds') or acts[1][i].get('ds'):
-                    continue   # (a part dying, a thrown Talus arm: its death is the game's that threw it)
+                if any(acts[g][i].get('ds') and acts[g][i].get('st') != 6 for g in (0, 1)):
+                    continue   # (a part in its death, a thrown Talus arm landed: its death is the game's that threw it)
+                # (asleep after it, the arm between two throws, it is judged: the game that runs its Talus wakes it for
+                # the next throw. Left out with the rest before, the survey's talus-throw run read no part-owner while
+                # its left arms stayed B's and its right arms A's through five changes of the Talus's owner)
                 po = [g for g in (0, 1) if acts[g][i].get('r') == 'o']
                 eo = [g for g in (0, 1) if acts[g][pi].get('r') == 'o']
                 if len(po) == 1 and len(eo) == 1 and po != eo:
@@ -2101,25 +2117,37 @@ def parts_check(SA, SB, names, report, framed=frozenset()):
                             report('parts-double', pi, sec, f"game {'AB'[g]} has {len(ids)} {n} about it ({', '.join(sorted(ids))})")
                 if counts[0] != counts[1]:
                     report('parts-count', pi, sec, f'its parts number {counts[0]} in A and {counts[1]} in B')
-        # what is drawn: bones and the body's offset from its model (records with "bn"), of an enemy one game runs and
-        # the other shows as its copy: one no game runs ("r", resting: both Links far, or parked by the battle LOD
-        # manager) or not yet synced ("l") is drawn by each game's own idle, and a camp 1.6 km from both Links read 1.5
-        # to 2.0 m apart in its WaitAtCamp in one game and Squat in the other (build/takes-lynel, the tester's play of
-        # 2026-11-22). The body's offset ("b0") from records of version 3 on: before, it was bone 0's final, from each
-        # game's own grid origin (runtime coop_enemy_pose.c coop_enemy_drawn)
-        b0_ok = snaps[0].get('v', 1) >= 3 and snaps[1].get('v', 1) >= 3
+        # (of an enemy one game runs and the other shows as its copy: one no game runs ("r", resting: both Links far, or
+        # parked by the battle LOD manager) or not yet synced ("l") is drawn by each game's own idle, and a camp 1.6 km
+        # from both Links read 1.5 to 2.0 m apart in its WaitAtCamp in one game and Squat in the other: build/takes-lynel,
+        # the tester's play of 2026-11-22)
+        # what is drawn: bones and the body's offset from its actor (records with "bn"), not in a second either game's
+        # world stood: a game in a menu draws its copies as they stood. In the survey's horriblin-hang run each game that
+        # had just given its Horriblins away at its own stand ("offered (this game's world stands)") drew them where they
+        # had hung for 2 s while their actors followed the new owner 1.9 m, which read as 8.1 m on the raw 10 m steps
+        if any(x <= snaps[g]['t'] + 0.5 and snaps[g]['t'] - 0.5 <= y for g in (0, 1) for x, y in stood[g]):
+            continue
         for i, a in acts[0].items():
             b = acts[1].get(i)
             if not b or 'bn' not in a or 'bn' not in b or a.get('rag') or b.get('rag') or {a.get('r'), b.get('r')} != {'o', 'c'}:
                 continue
             if (i, sec) in framed:   # (judged every frame there, the copy at its lag: drawn pose below)
                 continue
+            # (nor a model either game does not draw: asleep (state 6) or hidden (its drawn bit clear, its not-drawn mask
+            # set). It is not posed, and its bones stand where it was last drawn: a Talus's arm, asleep between two
+            # throws, read bone 0 9 m from its actor in the parts-hang builder's talus-throw run)
+            if any(x.get('st') == 6 or not x.get('vis', 1) or x.get('hide') for x in (a, b)):
+                continue
             worst = max((dist(x, y) for x, y in zip(a['bn'], b['bn'])), default=0)
-            d0 = dist(a.get('b0', [0, 0, 0]), b.get('b0', [0, 0, 0])) if b0_ok else 0.0
+        # (of an enemy one game runs and the other shows as its copy: one no game runs ("r", resting: both Links far, or
+        # parked by the battle LOD manager) or not yet synced ("l") is drawn by each game's own idle, and a camp 1.6 km
+        # from both Links read 1.5 to 2.0 m apart in its WaitAtCamp in one game and Squat in the other: build/takes-lynel,
+        # the tester's play of 2026-11-22)
+            d0 = math.sqrt(sum(wrap10(a['b0'][k] - b['b0'][k]) ** 2 for k in range(3))) if 'b0' in a and 'b0' in b else 0.0
             if worst > DRAWN_BONE_M or d0 > DRAWN_ROOT_M:
                 names[i] = a['n']
-                report('drawn-pose', i, sec, f"bones from bone 0 up to {worst:.2f} m apart, bone 0 from its model {d0:.2f} m apart "
-                       f"(A {', '.join(f'{v:.2f}' for v in a.get('b0', []))}, B {', '.join(f'{v:.2f}' for v in b.get('b0', []))})")
+                report('drawn-pose', i, sec, f"bones from bone 0 up to {worst:.2f} m apart, bone 0 drawn {d0:.2f} m apart "
+                       f"(A {', '.join(f'{v:.2f}' for v in a.get('b0', []))}, B {', '.join(f'{v:.2f}' for v in b.get('b0', []))}, on 10 m steps)")
         for pre, part in PARTS:
             parents = [i for i in acts[0] if i in acts[1] and pre.match(acts[0][i]['n'])]
             # what an enemy's model shows of its parts, of the materials found in both games
@@ -2193,7 +2221,7 @@ def main():
     # moment, about 80 ms apart, and the Lynel's charge read 1.72 m held 4 s where its frames read p95 0.064 m,
     # build/takes-lynel)
     framed = set.intersection(*[{(i, int(round(r[0]))) for i, rows in g.items() for r in rows if len(r) > 8 and r[8]} for g in ser])
-    parts_check(SA, SB, names, lambda kind, i, sec, text: part_seen[(kind, i)].append((sec, text)), framed)
+    parts_check(SA, SB, names, lambda kind, i, sec, text: part_seen[(kind, i)].append((sec, text)), [stood_of(d) for d in args], framed)
     for k, occ in part_seen.items():
         runs = [o for j, o in enumerate(occ) if (j > 0 and occ[j - 1][0] == o[0] - 1) or (j + 1 < len(occ) and occ[j + 1][0] == o[0] + 1)]
         if runs:
