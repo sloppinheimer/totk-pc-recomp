@@ -5198,7 +5198,13 @@ weapon followed its own clips.
         - The refusals came 2 to 8 at a time, at the claims and the changes of owner: a new copy entry waits for its
           first key, at most 0.25 s.
         - A's 1.3 % misses the 1 % bound. A refused state is not a wrong one: the copy keeps its older states.
-        - Not done: sending an epoch's first three states as keys, which would shorten that wait.
+        - **Fixed so:** every state of an epoch's first 0.2 s goes as a key (`ST_KEY_FIRST_NS`), so a copy entry that
+          comes a few frames after the change of owner finds one. About 12 keys a take-over, some 3 KB.
+        - **Pass condition:** at the Horablin place, the wire always on, one pair: states refused under 1 % of those
+          taken, in both games.
+        - **The run** (build/horab2, 2026-11-22 13:14, 59.6 / 59.5 fps): A refused 25 of B's 6,327 states (0.40 %), B 18
+          of A's 8,131 (0.22 %), none not decoded. **Pass.** Its take-overs, at 17.7 to 36.3 m, were all held within
+          1 s, with no owned second within 45 m at "AS_update runs 0". None came 40 to 45 m off.
       - The same run: bytes 21 % (A) and 20 % (B) of the old format; keys at most 448 bytes; copies at T, root error
         p95 0.001 m on and off, the command the same 99.2 against 99.1 %. Clock phase p95 50 ms on against 39 off: 1 ms
         past the 10 ms margin, the other way from the Bokoblin run (27 against 48) [inference: the spread between
