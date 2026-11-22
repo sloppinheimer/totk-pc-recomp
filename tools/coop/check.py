@@ -1598,6 +1598,12 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             j = bisect.bisect_right(allts, t) - 1
             return ends[j] if j >= 0 else t
         need = found = carmed = extra = left = own_left = 0
+        # (the flip test, TOTK_COOP_EN_TEST_FLIP: the owner's armed frames and those the copy armed too, split by the
+        # option's state in the copy's frame, leaving out half a second either side of each turn, when the owner's moment
+        # the copy shows may have been under the other state)
+        flips = [cop_arm[k][0] for k in range(1, len(cop_arm)) if len(cop_arm[k]) > 9 and cop_arm[k][9] is not None
+                 and cop_arm[k - 1][9] is not None and cop_arm[k][9] != cop_arm[k - 1][9]]
+        fl_need, fl_found = [0, 0], [0, 0]
         # (an armed window left out so carries over the copy's next clip's first frames: the attack layer stays on a
         # few hundredths of a second past the command change. In PLAN step 6.1's fourth west run B's copy of a Junior
         # armed late in a clip begun before B stood, and its two first frames of the next clip, begun just after the
@@ -1621,12 +1627,19 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             j = bisect.bisect_right(ts, r[0] - alag)
             if 0 < j < len(ts) and own[j - 1][5]:
                 need += 1
-                found += armed_near(cop_arm, cts, r[0], win, late)   # (the copy may arm later than its lag)
+                got = armed_near(cop_arm, cts, r[0], win, late)   # (the copy may arm later than its lag)
+                found += got
+                if len(r) > 9 and r[9] is not None:
+                    k = bisect.bisect_left(flips, r[0] - 0.5)
+                    if not (k < len(flips) and flips[k] <= r[0] + 0.5):
+                        fl_need[r[9]] += 1
+                        fl_found[r[9]] += got
             if r[5] and r[0] <= carry:   # (the window left out above, carried into a new clip: not judged as an extra)
                 pass
             elif r[5]:
                 carmed += 1
                 extra += not armed_near(own, ts, r[0] - alag, late, win)   # (or stay armed after its owner ended)
+        res['arm_flip'] = (fl_need, fl_found) if flips else None
         res.update(arm_need=need, arm_found=found / need if need else None, arm_extra=extra / carmed if carmed else None,
                    arm_left=left, arm_own_left=own_left)
     rates, top = defaultdict(list), defaultdict(float)   # per command: the owner's clock per second, its highest clock
@@ -2875,6 +2888,11 @@ def report_motion(i, who, r, names, fail):
               + (f"; the copy armed without the owner {ax * 100:.0f} % of its armed frames" if ax is not None else '')
               + (f", {left} owner frames left out (a clip through this game's stand)" if left else '')
               + (f", {oleft} copy frames left out (its owner's game stood)" if oleft else ''))
+    if r.get('arm_flip'):
+        (fn, ff) = r['arm_flip']
+        print('        the flip test, attacks armed (half a second about each turn left out): ' + '; '.join(
+            f"option {w}: {fn[k]} owner frames armed, the copy too in {ff[k] / fn[k] * 100:.0f} %" if fn[k] else f"option {w}: none"
+            for k, w in ((1, 'on'), (0, 'off'))))
     for v, ok, msg in ((af, lambda v: v >= TARGET['arm_found'], f"attacks armed with the owner under {TARGET['arm_found'] * 100:.0f} %"),
                        (ax, lambda v: v <= TARGET['arm_extra'], f"attacks armed without the owner over {TARGET['arm_extra'] * 100:.0f} %")):
         if v is not None and not ok(v):

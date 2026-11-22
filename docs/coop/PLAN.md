@@ -5086,6 +5086,54 @@ plays over the internet.
   - Both pauses' hand-overs ok, no FATAL, no new kind of finding.
   - A finding that grows from the 0,0,0 run is read to its cause before it is called the network's or the
     checker's: for example check.py's LAN constants, `NOMINAL_LAG` 70 ms and the drawn-pose lag fit's 200 ms ceiling.
+- **First runs** (b8f09eb4, 2026-11-22).
+  - build/net-lan and build/net-100 ran beside other pairs (54 and 31 fps) and are not judged.
+  - build/net-100b and build/net-lanb ran alone. The Lynel ran at 59.8 to 59.9 fps in both. Bokoblin_Boss ran at 48 to
+    56 fps even alone, so by the rule that place is reported, not judged: with the stream on it does not reach
+    58 fps on this PC.
+  - **The link.** Held 110 to 113 ms on average and lost 0.98 to 1.08 % of packets, with no queue full.
+    - The mean is over 100 ms because packets keep their order. In a burst, each packet waits for the slowest drawn
+      before it.
+    - The pass condition's 95 to 110 ms was miscalibrated for that.
+  - **The lag.** Every copy's fitted lag was 180 to 240 ms, against 70 to 80 on one PC.
+    - That is over check.py's 200 ms target, and the drawn-pose lag fit stopped at 200 ms. So every copy failed on lag,
+      and its pose was judged against the wrong owner moment.
+    - Fixed in the checker (4e916946): the lag target, the usual lag and the fit's reach move by the link's logged
+      delay plus jitter.
+  - **The eased share.** It was about half of each streamed copy's frames at the camp on one PC too: the stream's
+    budget of six rotates among its eight enemies. "Eased frames under 10 %" was miscalibrated and is not judged.
+  - **Broken by the link, at its cause: the node arms on the reliable stream.**
+    - An owner's node-armed attack is told every frame it is on (ENM_ARM), each as a reliable message on the
+      enemies' one reliable stream to each player.
+    - That stream keeps 64 messages in flight (`coop_ctr.c` WIN), so at about 220 ms a round trip it carries about 300
+      a second. A camp of armed Bokoblins asked for more.
+    - At Bokoblin_Boss, game B's queue reached 2,048 messages and dropped 541 ("not sent (queue full)" in its table
+      line; 0 on one PC).
+    - A claim behind that backlog came about 10 s late. The Boss Bokoblin was run by both games from 13640 to 13649
+      (check.py's owner finding, roles A o B o), its life differed by 4 and the two showed different clips.
+    - Each lost packet also held the whole stream until it was sent again, about 0.35 s. A copy stops a node's arming
+      4 frames after the last message (`ARM_FRAMES`), so the Lynel's copies armed in only 79 and 82 % of their owner's
+      armed frames, against 100 % on one PC.
+    - The missed frames sat inside the copy's armed windows, with its nearest armed frame 0.1 to 0.2 s away on both
+      sides: holes, not a shift.
+  - **The fix** (`TOTK_COOP_EN_ARM_STREAM`, on by default; `0` the old reliable path; `TOTK_COOP_EN_TEST_FLIP=arms,<s>`
+    by turns in the owner).
+    - The owner states its node arms latest-only, one message per enemy (ENM_ARMS, `coop_enemy_arm.c`, "The node arms
+      streamed"). It goes every second frame while any is on, for 0.3 s after the last ends, and at once at each start
+      or end.
+    - Each request carries the owner's frame stamp of its unbroken run's first frame and of its last frame on.
+    - The copy makes the request while its T is inside that run, so it arms at the owner's moment it shows, whatever
+      the delay, jitter or a lost packet. The copy still takes the old message from a game that sends it.
+    - Each game's TOTK_COOP_DEBUG log now has a `coop: en: reliable:` line every 5 s: the messages a second queued to
+      the players, the five busiest types and the most that waited.
+  - **Its pass condition**, one run with the fix on throughout at both places over 100,20,1, and one over 0,0,0 (a
+    flip would let the old path's backlog spill into the new path's windows at the camp):
+    - over 100,20,1, every copy armed in 95 % or more of its owner's armed frames, and armed without its owner in 5 %
+      or less of its own;
+    - no "not sent (queue full)" and no owner finding (both games owning) at Bokoblin_Boss;
+    - the reliable line's rate under 150 messages a second, and at most 64 waiting;
+    - over 0,0,0, arming as before (100 %), the Lynel at 58 fps or more;
+    - over both, no new kind of finding against build/net-100b and build/net-lanb.
 
 ## Open risks
 
