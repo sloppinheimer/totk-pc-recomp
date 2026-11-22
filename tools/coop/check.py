@@ -1825,7 +1825,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                 same += 1
                 phase.append((r[3], r[4] - o[2]))
     res.update(err_p50=pct(errs, 0.5), err_p95=pct(errs, 0.95), err_max=max(errs) if errs else float('nan'),
-               cmd_share=same / both if both else None)
+               cmd_share=same / both if both else None, paired=len(errs), copy_frames=len(cop),
+               own_gap=max((b[0] - a[0] for a, b in zip(own, own[1:])), default=0.0))
     # attacks armed: of the copy's frames whose moment the owner had an attack armed (at the lag), the share where the
     # copy had one within 50 ms; of the copy's armed frames, the share the owner had none within 50 ms of
     if cop_arm[0][5] is not None and own[0][5] is not None:
@@ -3260,7 +3261,13 @@ def clip_uneven(rows):
 def report_motion(i, who, r, names, fail):
     tag = f"{names.get(i, '?')} {i} (run by {'AB'[who]})"
     if r.get('lag_ms') is None:
-        print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; error p95 {r.get('err_p95', float('nan')):.2f} m")
+        if r.get('paired'):
+            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; error p95 {r['err_p95']:.2f} m")
+        else:
+            # (no copy frame had its owner's frames on both sides within 0.25 s (at()), so there is no error to give: the
+            # coverage pass's Bubbulfrog, run by A, printed "error p95 nan m". Said with what the record had instead)
+            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; no copy frame paired with its owner's "
+                  f"({r.get('copy_frames', 0)} copy frames, the owner's frames up to {r.get('own_gap', 0):.2f} s apart): no place error")
     else:
         print(f"  {tag}: lag {r['lag_ms']} ms, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, "
               f"stutter {r['stutter']:.2f}x" if r['stutter'] is not None else f"  {tag}: lag {r['lag_ms']} ms, error p95 {r['err_p95']:.2f} m, stutter not measured")
