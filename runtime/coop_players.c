@@ -3423,16 +3423,34 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
         }
         {   // What an enemy holds, or what is fused to that, is its enemy's (coop_enemy_copy.c): not sent while it is, even
             // when it was sent before it was taken into the hand or fused (a new enemy's gem is made a moment before).
+            // A drop (loot) is held only when it is in one of the enemy's slots or fused to what is in one
+            // (coop_enemy_in_hand). The held set also lists the projectiles an enemy's Shooter keeps ready, which no
+            // drop is; one listed only so is sent all the same, and says so once. (In build/drops-far2 and drops-far3
+            // a boss's dropped horn was taken as in the hand, by this test too, of the one archer that had fused an
+            // ElectricalFruit to its arrow and never picked the horn up, and the other game never showed it [guess: a
+            // link left to the fruit, whose memory the horn took]; open, PLAN.md "Drops in both games wherever they lie")
             int coop_enemy_holds(uint64_t actor);
-            if (coop_enemy_holds(props[e].actor)) {
+            uint64_t coop_enemy_holder(uint64_t actor);
+            int coop_enemy_in_hand(uint64_t actor, uint64_t enemy);   // coop_enemy_copy.c
+            uint64_t lh = props[e].loot && coop_enemy_holds(props[e].actor) ? coop_enemy_holder(props[e].actor) : 0;
+            int loot_shot = lh && !coop_enemy_in_hand(props[e].actor, lh);
+            if (loot_shot && !(props[e].said_why & 4)) {
+                char hn[48] = "?";
+                coop_actor_name(lh, hn, sizeof hn);
+                props[e].said_why |= 4;
+                rt_log("coop: drop %s (number %08x) is listed by the enemy %s %llx in no slot (among its Shooter's ready projectiles): sent as a drop all the same",
+                       props[e].name, props[e].id, hn, (unsigned long long)lh);
+            }
+            if (!loot_shot && coop_enemy_holds(props[e].actor)) {
                 if (!props[e].made) props[e].touched = 0;
-                if (props[e].loot && !(props[e].said_why & 2)) {   // (a drop made here and listed as an enemy's again: by whom)
-                    uint64_t coop_enemy_holder(uint64_t actor);
+                if (props[e].loot && !(props[e].said_why & 2)) {   // (a drop made here and in an enemy's hand again: by whom)
                     uint64_t h = coop_enemy_holder(props[e].actor);
                     char hn[48] = "?";
                     if (h) coop_actor_name(h, hn, sizeof hn);
                     props[e].said_why |= 2;
-                    rt_log("coop: drop %s (number %08x) is listed as held by the enemy %s %llx: not sent while it is", props[e].name, props[e].id, hn, (unsigned long long)h);
+                    rt_log("coop: drop %s (number %08x) is held by the enemy %s %llx: not sent while it is", props[e].name, props[e].id, hn, (unsigned long long)h);
+                    void coop_enemy_loot_held(uint64_t a, uint32_t id, const char *nm, const char *holder);   // coop_enemy_loot.c
+                    coop_enemy_loot_held(props[e].actor, props[e].id, props[e].name, hn);
                 }
                 continue;
             }

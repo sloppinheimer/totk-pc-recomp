@@ -7233,6 +7233,31 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
   - **Left.**
     - The 0.15 m pass condition, at 58 fps or more.
     - Whether TOTK_COOP_EN_POSE_RAGT still makes a Stal's collapse worse: its flip runs predate the fix.
+- **The woken head's steady gap (0.57 to 0.77 m, p50 equal to p95): its skeleton is collapsed** [seen: the per-frame
+  probe of build/stal-ease, stal-csum, stal-head3, stal-head-mori].
+  - Every head that stal_head_follow woke has all three probe bones exactly on bone 0 (0.000 m) on every frame. That
+    is 108 of 108, 79 of 79, 263 of 263, up to 4263 of 4263 frames per head, in each of the four runs.
+  - The same head woken by its own game's AI is posed: bones 0.13 to 0.46 m from bone 0, collapsed on 0 frames.
+  - So the steady gap is the head's own size. The copy draws neither its own clip nor the stream.
+  - **Is the head streamed?** Yes: the owner's pick chose it (build/stal-ease A, cell 3038, chosen at 1.4 m). The copy
+    took the stream's pose and pushed it, at share 1, with the pre-push ("skeleton (copy) ... 12 bones" at its push).
+    Its probe stayed 0.000 m through those frames too.
+  - **Does it draw its own clip?** Its clip runs: 28 AS updates a second, on its owner's command 3d692a71. Its bones
+    are collapsed before any put, during the puts and after them. In build/stal-ease they were collapsed even after B
+    came to run the head itself.
+  - **So our wake leaves something unset that the game's wake sets.** The game's node (main+0x24f39b8) passes its
+    OverwriteParam block at +0x40 (the velocity and the FirstDead and spin flags) where ours passes 0. With
+    IsDisconnectActorLink it also drops the holder link: main+0x1b113bc, the entry's virtual +0x28. Ours keeps the
+    link on purpose. [guess: a head still linked to its body's BoneHead slot is drawn as attached, its bones not built
+    or written over by the body's head constraint (HeadConstraintSettingBody Head)].
+  - Not read yet:
+    - The nodes' IsDisconnectActorLink and OverwriteParam values. The research AINB reader does not print those inputs.
+    - What the head's model push skips while it is linked.
+    - What the player in the copy's game sees: no picture of a woken copy head was taken.
+  - Folded in (the survey builder's final pass, the Moriblin_Bone place, its records not read here yet): game B had
+    two heads for one body (a parts-double finding), and that head's drawn pose stood 0.77 m off all run long. It
+    showed as a failed take-over. [guess: one head woken by stal_head_follow and the other by its own game's AI, the
+    first one collapsed as above].
 
 ### Drops in both games wherever they lie (2026-11-22, the parts-hang builder; net-builder's build\net-stop)
 
@@ -7276,6 +7301,20 @@ Bokoblin archer run by B was shocked and let go of its Weapon_Bow_003 (B's log: 
     let-go. A dying enemy's slot still holds its let-go weapon for a moment. The Bokoblin_Dark's sword in
     build\net-stop waited 7.7 s, by the same rule or by range [guess: not told apart there].
   - The survey line's FAIL is other findings: four Bokoblins' stutter, one draw, and a copy's refused Shooter prepare.
+- **The review's checks, rerun** (build/drops-far2 on 0b61a2ae, 37.7 and 38.0 fps; build/drops-far3 with the held
+  test narrowed, 50.0 and 51.1 fps). The other drops pass:
+  - The let-go weapons were sent 1.8 to 2.5 s after their let-go. Each first had the "held" event, its dying enemy's
+    slot still listing it.
+  - Every item but one was sent 0.2 to 1.0 s after it was made, and shown in A in every second both Links stood over
+    20 m from it (81 and 89 s).
+- **One drop missing in both runs.** The boss's horn, Item_Enemy_132, was never sent, and A never showed it.
+  - B's mirror took it as held, within a frame of making it, by the camp's one archer (Guard_Middle) that had fused
+    an ElectricalFruit to its arrow. In drops-far3 this was by coop_enemy_in_hand too: in one of its slots, or fused to
+    what is in one. No pick of it is logged.
+  - [guess: a link the archer keeps to the used fruit (an Item_ actor), whose memory the horn took]. Not read yet:
+    what clears the fruit's link after a shot.
+  - sync_audit's held excuse is kept for let-go weapons alone. A noted item listed as held counts as missing:
+    drops-far3 reads loot-missing 1, the horn. **Open.**
     They are not drops.
 
 ### The take-over pops (2026-11-22, net-sim, from the survey builder's take-over findings)
