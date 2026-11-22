@@ -902,6 +902,7 @@ static struct { uint32_t n, same_after, same_before, earlier, n_gap, n_over, s_n
 static PlatMutex wp_lk = PLAT_MUTEX_INIT;
 static uint64_t pose_bytes;   // (phase 0 only) the bytes of poses sent, for its line once in 5 s
 static float pose_est_b[4096];   // (owner, per cell: its recent bytes a pose on the wire, headers included, a running average; 0 not sent yet)
+static uint32_t pose_sent_b[4096];   // (owner, per cell: the bytes sent since the last pick, for its measured rate)
 static uint64_t pose_bytes_old;   // (phase 0 only) the bytes the same poses would have taken in the old format
 // (the copy's side of the wire: key poses kept, key poses put in the ring, poses refused for want of their key, poses
 // that did not decode)
@@ -1087,10 +1088,24 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
         best[at].d = d, best[at].cell = e->cell;
         for (int k = at; k > 0 && best[k].d < best[k - 1].d; k--) { typeof(best[0]) t = best[k]; best[k] = best[k - 1], best[k - 1] = t; }
     }
-    {   // (the budget: the nearest first, while their bytes a second fit)
+    {   // (the budget: the nearest first, while their bytes a second fit. Each is charged what it sent since the last pick, a
+        // second's worth, when it was streamed then, else its bytes a pose times 30; and first, what the enemies not picked
+        // sent, a ragdoll's pose going out whatever the pick. Charged at its bytes a pose times 30 alone, refreshed twice a
+        // second, the Bokoblin camp ran at a peak of 197.7 KB/s against the 180 (build/holdflip, 2026-11-22))
+        static uint64_t last_ns;
+        uint64_t now_ns = plat_now_ns();
+        double secs = last_ns ? (double)(now_ns - last_ns) / 1e9 : 0;
+        last_ns = now_ns;
+        static float rate[4096];
+        for (int i = 0; i < 4096; i++) {
+            rate[i] = secs > 0.2 && pose_sent_b[i] ? (float)(pose_sent_b[i] / secs) : 0;
+            pose_sent_b[i] = 0;
+        }
+        for (int i = 0; i < 4096; i++) if (rate[i] > 0 && !atomic_load_explicit(&pose_pick[i], memory_order_relaxed)) spent += rate[i];   // (sent though not picked: ragdolls)
         int keep = 0;
         for (int k = 0; k < nb; k++) {
-            float e = pose_est_b[best[k].cell & 4095], bps = (e > 0 ? e : 500.f) * 30.f;
+            int c = best[k].cell & 4095;
+            float e = pose_est_b[c], est = (e > 0 ? e : 500.f) * 30.f, bps = rate[c] > est ? rate[c] : est;
             if (keep && spent + bps > budget) break;   // (the nearest one always goes)
             spent += bps, keep++;
         }
@@ -1352,6 +1367,7 @@ void en_pose_phase0(void) {
                 float b = (float)(s->wire_len + np * (int)offsetof(MPose, d));
                 float *e = &pose_est_b[s->cell & 4095];
                 *e = *e > 0 ? *e * 0.8f + b * 0.2f : b;
+                pose_sent_b[s->cell & 4095] += (uint32_t)b;
             }
             {   // (what the old format would have sent for the same pose: its parts and their headers)
                 int op = (s->out_len + POSE_PART - 1) / POSE_PART;
