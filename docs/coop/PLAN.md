@@ -6010,6 +6010,17 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         stop ("is off"); no stand-in held over 25 s; no FATAL; no hand made by name; no hand-over of the swarm while a
         hand is in phases 14 to 18. NOT JUDGED when no hand's Eat reaches a stand-in (no "reached" line) or a game ran
         under 58 fps. What the held Link and its copy hand show in the other game is logged, not judged.
+      - **Its first run, 2026-11-22: NOT JUDGED, the stand-in has no Rider** (build/gate-b1, 8e0eb383, one slot by the
+        lead's tool, 57.1 fps in both games; no FATAL; both games logged the RiderRef overlay checked and its
+        PlayerPuppet added). Every catch window in both games found the other player's stand-in with [comps+0x410] 0
+        ("no Rider (the default pack)"), so nothing was seated, and no "reached" line. The pack does keep RiderRef (its
+        ActorParam has 35 components, RiderRef among them, against the default's 34), so the stand-in's Rider is not
+        made, or not at that slot: why is R74 round 11's read. The hook itself ran as built: the owner's hands' holds of
+        their own game's Link logged their phases (A: 15 to 16 three times, 15 to 19 ten; B: 15 to 16 five times, 17 to
+        18 three), and a phase 20 the read did not list, A's holds going 17, 20, 17, 20 and 20 to 18 [guess: the
+        struggle's step]. The Rider pack's camp pair (build/rider-camp-off2 and -on2, the same batch) ran at 54.1 to
+        54.3 fps: again under 58, not judged (the default pack's run 1 finding, arm-missed; the Rider pack's 2,
+        stutter).
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
