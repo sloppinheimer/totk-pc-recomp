@@ -6757,6 +6757,15 @@ plays over the internet.
                 The wait came 9 times in A and none in B.
               - **Fixed so:** a stream the pick left for more than 0.5 s (POSE_RESUME_NS) begins anew, with a key and
                 the wait.
+            - **Result** (build/kack-camp3, both slots held, 59.5 / 59.4 fps, 2026-11-22 16:10): **passed.**
+              - poses refused with the answers on: 6 of 9,147 in A (0.07 %), 0 of 5,617 in B; off 0.74 and 0.42 %;
+              - states refused with them on: 4 of 12,324 (0.03 %) and 0 of 6,552; off 1.13 and 1.18 %;
+              - pose KB/s on against off: 40.2 against 45.0, 64.6 against 68.3 (lower with the answers on);
+              - unstreamed copy frames 0.1 % on, 0.0 % off;
+              - frame time 16.76 and 16.78 ms on, 16.83 and 16.85 off;
+              - new streams waited for an answer 81 and 67 times; unkept keys taken 63 and 78.
+              - A's 6 left: one Bokoblin_Middle's four poses naming a key not yet come, and two single ones, in
+                steady streams (their newest pose 66 to 244 ms old).
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 
