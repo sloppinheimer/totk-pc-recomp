@@ -5939,6 +5939,21 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       once; a target that fell to 0 on the frames T passed 33 ms would also give runs and lower shares. (The first
       reading of this run blamed the fixed 33 ms against poses 25 to 58 ms apart; T stands between two poses held, so
       its staleness is 0 there.) Gate A runs again on a build with 08a7529b.
+    - **Gate A's fifth run, 2026-11-22** (build/gate-a5, 14b3bd05 with main merged, so 08a7529b's ease; one slot by
+      the lead's tool; A 57.6 fps, B 57.9, a hair under 58, so not judged on timing): no FATAL; the ease holds 1 on
+      every copy hand (1162 of 1162 frames in A, 97 of 97 in B) and the flicker is gone (a copy's probe steps 0.06 m
+      a frame, 0.11 over two, 0.17 over three: smooth), but every copy hand still stands p95 2.3 to 2.5 m off its
+      owner's, the copy in A a median 1.0 m off at every lag from 0 to 0.67 s: a steady wrong shape, not a lag. Each
+      copy hand is nearest its own owner's hand. **The suspect: the bones' scale.** A hand's records animate scale (floats
+      4..6) up to 0.67 off 1 in the owner's game, and the stream sends none by default (TOTK_COOP_EN_POSE_SCALE, off
+      since the Bokoblin camp's single run, PLAN.md "Scale streamed: worse"), so a copy hand's bones keep its own clips'
+      scale (0.25 to 0.52 off 1 in the skeleton lines) along a 34-bone chain [inferred: that floats 4..6 are the scale
+      the build applies is R69 5's reading].
+      - **The question for its run** (written before it): the Gloom-hands place with TOTK_COOP_EN_TEST_FLIP=scale,10
+        (the scale streamed and not by turns of 10 s in both games, judged apart by check.py), on main merged at net
+        version 34: is a copy hand's drawn pose p95 within 0.3 m while the scale is streamed, and over it while it is
+        not? Both games at 58 fps or more for the gate's own verdict; the flip's two halves compare within the run
+        whatever the rate.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
