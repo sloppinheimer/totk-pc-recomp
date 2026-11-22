@@ -7044,6 +7044,20 @@ Bokoblin archer run by B was shocked and let go of its Weapon_Bow_003 (B's log: 
     let-go. A dying enemy's slot still holds its let-go weapon for a moment. The Bokoblin_Dark's sword in
     build\net-stop waited 7.7 s, by the same rule or by range [guess: not told apart there].
   - The survey line's FAIL is other findings: four Bokoblins' stutter, one draw, and a copy's refused Shooter prepare.
+- **The review's checks, rerun** (build/drops-far2 on 0b61a2ae, 37.7 and 38.0 fps; build/drops-far3 with the held
+  test narrowed, 50.0 and 51.1 fps). The other drops pass:
+  - The let-go weapons were sent 1.8 to 2.5 s after their let-go. Each first had the "held" event, its dying enemy's
+    slot still listing it.
+  - Every item but one was sent 0.2 to 1.0 s after it was made, and shown in A in every second both Links stood over
+    20 m from it (81 and 89 s).
+- **One drop missing in both runs.** The boss's horn, Item_Enemy_132, was never sent, and A never showed it.
+  - B's mirror took it as held, within a frame of making it, by the camp's one archer (Guard_Middle) that had fused
+    an ElectricalFruit to its arrow. In drops-far3 this was by coop_enemy_in_hand too: in one of its slots, or fused to
+    what is in one. No pick of it is logged.
+  - [guess: a link the archer keeps to the used fruit (an Item_ actor), whose memory the horn took]. Not read yet:
+    what clears the fruit's link after a shot.
+  - sync_audit's held excuse is kept for let-go weapons alone. A noted item listed as held counts as missing:
+    drops-far3 reads loot-missing 1, the horn. **Open.**
     They are not drops.
 
 ## Open risks
