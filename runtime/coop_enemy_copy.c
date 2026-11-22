@@ -1273,7 +1273,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
     if (!on || !(m->show_mat & 0x80) || mat_kind(name) != mat_stal) return;
     uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_t *key);   // coop_enemy_rel.c
-    int coop_enemy_rt_kept_elsewhere(uint32_t key);                                          // coop_enemy.c
+    int coop_enemy_rt_shown_elsewhere(uint32_t key);                                         // coop_enemy.c
     uint32_t key = 0;
     uint64_t head = coop_enemy_rel_holder_child(body, "BoneHead", &key);
     int32_t st = 0;
@@ -1290,9 +1290,9 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
     if (*t && fr - *t < 60) return;
     char hn[48];
     if (!(m->show_mat & 1) && asleep) {
-        int kept = coop_enemy_rt_kept_elsewhere(key);
-        if (kept != 1) {   // (its owner's head lives: a live entry another game runs; 2, the lock busy, waits)
-            if (!kept && !(*sd & 2)) *sd |= 2, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; no live entry of its head %08x run by another game: not woken", name, (unsigned long long)body, key);
+        int kept = coop_enemy_rt_shown_elsewhere(key);
+        if (kept != 1) {   // (its owner's head is shown: a live or dying entry another game runs; 2, the lock busy, waits)
+            if (!kept && !(*sd & 2)) *sd |= 2, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; no live or dying entry of its head %08x run by another game: not woken", name, (unsigned long long)body, key);
             return;
         }
         uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8);

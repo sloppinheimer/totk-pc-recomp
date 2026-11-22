@@ -5868,7 +5868,7 @@ play.
   off, 17 on): only the loose head was missing.
 - **Fix at the cause** (`coop_enemy_copy.c`, "A Stal head"): a copy body whose owner's body shows its head off, while its
   owner's head lives (a live entry of the head's key run by another game), wakes this game's own sleeping head with the
-  game's own cancel-sleep, main+0x1b11a5c on the body's holder with the key BoneHead, at the body's place; the head then
+  game's own cancel-sleep, main+0x1b11a5c on the body's holder with the key BoneHead, at the body's place (its owner's head live or dying: one struck dead within a second still falls and dies there); the head then
   runs, is bound as the copy of the owner's head by its key and follows its owner's place. When the owner's body shows its
   head again, a copy head that is awake is put back to sleep, main+0x55251c(head, 0), as the carry does (its slot still
   links it: the wake does not drop the link).
