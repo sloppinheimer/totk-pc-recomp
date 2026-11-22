@@ -4669,12 +4669,141 @@ weapon followed its own clips.
         was tried and counted a second time, once a key dropped.
       - Less that one, 4.9 and 5.0 a key: within the bound [inference: the count, not a run of the fix].
       - Fixed: a refused pose is tried again only when its own key comes. Not run since.
-    - **Not run on the new packet:** the Molduga. It takes the same encode; its reach should give it 14 or 15 bits
+    - **A fault in that fix, found and fixed** (2026-11-22). The refused-mark reset was put between the key-kept
+      test and its else, so the else ran for every key kept. Each key was kept, but its pose went into no ring and was
+      counted as not decoded.
+      - It went to main in 4480bc6a. Survey-builder's Molduga run on 050dc678: 257 keys kept, 0 in the ring, 257 "not
+        decoded". build/fix-ragt and fix-hyst ran with it.
+      - So their copies lost one streamed pose in six, in the flip's on and off windows alike. Their on and off
+        comparisons stand; their shares may read a little high [inference]. The packet's judged runs were built before
+        it: 1,122 keys in the ring, none not decoded in build/pack-flip3.
+      - Fixed: braces around the key-kept branch.
+      - Confirmed (build/keyring, the Lynel with `TOTK_COOP_EN_TEST_KEYDROP=3`, 59.5 / 59.5 fps): 154 of 155 and 186
+        of 186 keys put in the ring, none not decoded. Refused 385 for 79 keys dropped and 460 for 92, 4.9 and 5.0 a
+        key: **within the bound of 5.**
+    - **The Molduga on the new packet** (survey-builder's run on 050dc678, its game logs; the drawn pose not judged
+      here): peak 20.4 to 20.7 KB/s against 42.7 to 43.8 as the old format, about 48 %. 6 and 10 poses refused. It ran
+      with the fault above.
+    - **Not run on the new packet:** the Molduga, before that run. It takes the same encode; its reach should give it 14 or 15 bits
       [not measured].
   - **Verdict.** Every place judged passes on bytes, the decoded pose and decoding. The drawn pose passes on the share
     over 0.15 m. At the Lynel one copy's p95 bound fails (0.124 m on against 0.078 m off, over 172 off frames), while
     the rebuild test puts the decoded pose within 1 mm of the old one. Bytes for the camps: from 182 KB/s (gate-three)
     to a peak window of 65 to 76 KB/s. The Lynel: from 45 to 17.5.
+- **The Lynel's streamed gaps in the tester's play, read from the records** (build/sessions/20261122-083744, 2026-11-22;
+  no run). The streamed copies stood p95 0.197 m (in B, run by A) and 0.271 m (in A, run by B) off their owner, and
+  041c9790 reached 1.44 m at the same command and clock.
+  - **Not the stream's rate.** The owner's own unsent frames against the blend of the two sent poses around each: p95
+    0.056 and 0.049 m, 0.8 and 1.0 % over 0.15 m; 041c9790 p95 0.11 m, max 0.19 m. The blend is linear in the probe's
+    places, not per bone, so this is an estimate.
+  - **041c9790's 1.44 m is the stream stopping.** From 1595.108 the copy in B held its newest pose: T past it by 49 to
+    249 ms, its bones standing while its owner's rose 1.4 m. From 1595.342 no put came at all, and it drew its own clip,
+    0.43 to 0.50 m off. A's pick dropped the Lynel then ("beyond 3, nearest 40.0 m"), as its flinch ended. The ease was
+    off in that play.
+  - **The copy in A's excess is the ragdoll's branch.** Its streamed frames by how they were put:
+    - put by the ragdoll's branch in the Lynel's flinches (partial ragdoll, state 2): 413 frames, 41.6 % over 0.15 m,
+      p95 0.330 m;
+    - blended at T: 1,972 frames, 2.0 %, p95 0.089 m;
+    - the newest held past 33 ms: 14 frames, 93 %.
+    - The copy in B, the same split: blended 4.6 % (p95 0.141 m), ragdoll branch 4.8 %, held 88 % (p95 1.28 m).
+    - The ragdoll's branch shows a copy's two newest poses by arrival, one interval late. The copy's root stands at its
+      T, 70 to 80 ms behind, so in each flinch pose and root came from two owner moments.
+- **Two fixes for those gaps** (2026-11-22; `coop_enemy_pose.c`, both on by default).
+  - **A streamed copy blends at T in a ragdoll too** (`TOTK_COOP_EN_POSE_RAGT=0` turns it off). A copy that takes the
+    stream (`pose_stream_in`) shows the two poses around its T whatever its owner's ragdoll state. A copy not streamed
+    keeps the ragdoll's branch. The probe marks such frames with a negative span (-1 - span).
+  - **The pick's range with a margin** (`TOTK_COOP_EN_POSE_PICKHYST=0` turns it off). An enemy is chosen within 40 m,
+    and one streamed is dropped only past 45 m. `TOTK_COOP_EN_POSE_ALL_M=<m>` sets the choosing range for a test, with
+    the drop range 5 m past it. With `TOTK_COOP_EN_TEST_POSE=1`, each choice and drop is logged with its distance and
+    the session clock.
+  - **Pass conditions**, at the Lynel place, one pair alone at 58 fps or more, with the stream's settings as above:
+    - Ragdoll at T: one run with `TOTK_COOP_EN_TEST_FLIP=ragt,7`. The copy frames put in a stated ragdoll, judged
+      against their owner at their lag:
+      - on windows: over 0.15 m at most 5 %, the blended frames' own rate in the play (2.0 and 4.6 %);
+      - off windows: the ragdoll's branch as before.
+      - Not judged if the run has fewer than 100 such frames in each window.
+    - The margin: one run with `TOTK_COOP_EN_POSE_ALL_M=8` and `TOTK_COOP_EN_TEST_FLIP=pickhyst,7`, so that the
+      Links' moves in the fight cross the edge often. An enemy dropped and chosen again within 5 s:
+      - on windows: none;
+      - off windows: counted, as the case the margin is for.
+      - Not judged if the off windows show none either.
+  - **Runs** (2026-11-22, one pair alone, 59.9 / 59.9 fps both).
+    - **Ragdoll at T: not judged** (build/fix-ragt).
+      - The fix ran: 139 copy frames in the on windows were put at T in a stated ragdoll (the probe's negative span),
+        and none by the ragdoll's branch. 125 went by that branch in the off windows.
+      - None of the 139 can be judged: in all of them the owner, A, did not draw the Lynel (view 1, outside its
+        cameras), and the probe compares only frames drawn in both games.
+      - The off windows' ragdoll-branch frames drawn in both: 89 (11.2 % over 0.15 m). Under the 100 the condition asks.
+      - **A question this raises:** what the owner streams while it does not draw the enemy. The probe's rule says a
+        skeleton a game does not draw is not posed; if the owner's records then stood, its copy would draw a standing
+        pose.
+      - **Answered from the records** (build/fix-ragt, fix-hyst, pack-flip, pack-flip3; no new run): they do not
+        stand.
+        - A streamed copy draws the records its owner sends. Its probe bones' step from one frame to the next, by the
+          owner's view class at the copy's lag: Lynel p50 70 to 102 mm a frame with the owner at view 1, against 83 to
+          100 mm at view 3, and no frame standing (under 0.5 mm) at view 1. The camp's copies are the same: p50 17 to
+          89 mm at view 1.
+        - The owner's own probe bones move at view 1 as at view 3: p50 70 to 93 mm.
+        - The copy against its owner at view 1, at the same lag: Lynel 3.5 to 30 % over 0.15 m, against 15 to 25 % at
+          view 3 in the same runs, and the camp's copies 0 to 6 % against 5 to 15 %. So at these distances (2 to 20 m)
+          the owner evaluates an enemy it does not draw, and its bones there are its pose.
+        - The early repro's frozen bones (a copy asleep, 11 m off) were a far, unrendered skeleton. Whether one past the
+          animation's LOD distance stands is not read.
+      - **Judged again with the owner's view-1 frames** (the same records): the copy in B, put at T in a ragdoll in
+        the on windows, 138 frames, 8 over 0.15 m (5.8 %), p95 0.157 m. By the ragdoll's branch in the off windows,
+        125 frames, 13 over (10.4 %), p95 0.235 m. Blended frames: 3.5 % on, 4.3 % off.
+        - **Fails the 5 % bound by 0.8 points,** with half the old branch's share. The 5 % was the blended frames'
+          share in the play; in this run they read 2.0 to 4.3 %.
+      - **check.py judges a streamed copy against its owner at view 1 too** (2026-11-22). The report splits those
+        frames out: "streamed, by the owner's view". A copy not streamed is still judged against view 3 only. Re-judged
+        records, the drawn-pose FAIL list against before:
+        - build/fix-ragt: the Lynel copy run by B no longer fails (p95 0.162 m over 660 frames, now 0.110 m over
+          1,945). At view 1, 30 of 1,285 frames are over 0.15 m; at view 3, 39 of 659.
+        - build/pack-flip3: a new FAIL, the Moblin pb52e6756db02289c run by B, p95 0.311 m over 455 frames, every one
+          at view 1. The owner's bones move there (p50 157 mm a frame, none standing). The copy is as far off as the
+          other copy, run by A, at view 3 (22 % and 25.5 % over 0.15 m). So this is the Moblin's own gap, hidden before,
+          not a view-1 artifact.
+        - build/fix-hyst, pack-flip and pack-keydrop2: the same FAILs. Each copy's judged frames went up by 40 to 160 %.
+      - **The far case: an enemy streamed far from its owner's own camera** (2026-11-22; read, and the records, no run).
+        - **Read** (research enemy/gaps R51 1.4 and 1.5, R47 1.2). The LOD manager sets an enemy's skip bit by its
+          own game's cameras:
+          - its view class: outside every camera, or occluded;
+          - its area class: by distance, from AreaNearDistance;
+          - a forced one-in-N interval.
+          Our hold (coop_enemy_copy.c `lod_hold`, a bit of LOD+0x90) takes the enemy out of that pass, so the skip bit
+          and the pass's cloth, draw and push-job skips are cleared, at any distance and view. The hold is set within
+          40 m of another player's stand-in and let go past 45 m, the stream's own bands. So a streamed enemy is held,
+          however far it stands from its owner's camera.
+        - **Two gaps.**
+          - The hold measures from the stand-ins' actor fields (`clip_links`), while the pick measures from the players'
+            reported places. In build/flip-pick the two stood 2.8 to 4 km apart in a window at the start, before the
+            first report, and within 0 to 2.5 m after it. In such a window a streamed enemy can be unheld and thinned.
+          - Nothing outside the LOD manager that might skip a skeleton by camera distance is read (GameLODParam's
+            `EnableSystemCullingMgr` is a name only).
+        - **The records.** No streamed frame in any record has the owner's own Link past 45 m from the enemy; the
+          tester's Lynel play reaches 42 m. With the owner's Link 20 to 45 m off, 2 and 27 % of the copy's frames
+          stood (a step under 0.5 mm), and the owner moved in 1 of 33 and 40 of 134 of them. Every one of those 41
+          held a stale pose after the stream stopped (span 0, T 25 to 124 ms past the newest: the 6917315e and
+          041c9790 stretches, the pick's drop) or was put by the ragdoll's branch. Both are the causes fixed above. None
+          was a fresh pose standing.
+        - **The run that would show it** (not run): the Lynel place with `TOTK_COOP_EN_HANDOVER=0`, A's Link put 80 to
+          150 m off the Lynel and B's within 20 m, so A runs it and streams it while it stands far past A's camera
+          distance bands. With `TOTK_COOP_EN_TEST_SKIP=m` (no hold) in one run and the hold in another.
+          - The measure: the copy's probe step against its owner's, the share standing while the owner's clip clock
+            moves, and the owner's slot-0 clock steps (R47's thinning: one step in 3 to 7).
+          - Pass with the hold: the owner's clock steps every frame, and the copy stands in no frame its owner moves.
+          - Needs a put for A beyond the place's 8 m layout (survey_places.ps1).
+    - **The margin: fails as written** (build/fix-hyst, the range set to 8 m and the drop range 13 m).
+      - On windows: 6 drops, 3 of them chosen again within 5 s.
+      - Off windows: 10 drops, 10 chosen again within 5 s.
+      - The drops in the on windows came at 13.9, 13.9, 13.9 and 16.7 m. Two more, at 12.3 and 12.6 m, came below the
+        drop range, near take-overs [guess: the enemy changed owner].
+      - In the off windows, three drops came within 2 m of the 8 m edge (8.6, 8.8, 9.7 m), and none did in the on
+        windows.
+      - At 8 m, the fight itself carries the Lynel 2 to 17 m from the other Link in a few seconds. So "chosen again
+        within 5 s" counts real moves as well as edge churn, and the test cannot tell the two apart.
+      - Judged at the real 40 and 45 m it needs a place where an enemy crosses 40 m, which no survey place has. The
+        tester's play is the place.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the

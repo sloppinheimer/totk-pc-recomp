@@ -125,7 +125,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
 // their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
 // check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
-enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RESUME, FLIP_SPAN, FLIP_HOEASE };
+enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_RESUME, FLIP_SPAN, FLIP_HOEASE };
 static int flip_which(double *period) {
     static int which = -1;
     static double per = 10;
@@ -135,10 +135,10 @@ static int flip_which(double *period) {
         double p = 0;
         which = FLIP_NONE;
         if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
-            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "resume") ? FLIP_RESUME : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : FLIP_NONE;
+            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "resume") ? FLIP_RESUME : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : FLIP_NONE;
             per = p;
         }
-        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|resume|span|hoease>,<seconds>: off" : "on");
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|ragt|pickhyst|resume|span|hoease>,<seconds>: off" : "on");
     }
     if (period) *period = per;
     return which;
@@ -185,6 +185,17 @@ static int ease_on(void) {
     return flip_which(NULL) == FLIP_EASE ? coop_enemy_flip_state() : on;
 }
 static __thread float put_w = 1;   // (the stream's share in the put now: 1 its pose alone, 0 the copy's own)
+// TOTK_COOP_EN_POSE_RAGT (on by default; 0 off): a streamed copy (pose_stream_in) shows the two poses around its T while its
+// owner states a ragdoll too, as it does at any other time. The ragdoll's branch shows its two newest poses by arrival,
+// one interval late, while the copy's root stands at its T, 70 to 80 ms behind: in the tester's Lynel play
+// (build/sessions/20261122-083744) the copy in A's streamed frames over 0.15 m were 41.6 % of the 413 put by that branch,
+// in the Lynel's flinches (a partial ragdoll, state 2), against 2.0 % of its 1,972 blended at T. A copy not streamed
+// keeps the ragdoll's branch.
+static int ragt_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_RAGT"); on = !(e && *e == '0'); }
+    return flip_which(NULL) == FLIP_RAGT ? coop_enemy_flip_state() : on;
+}
 // (while easing, the copy's own side of the blend for the bones its owner's looks turn: the looks' rotations, as the
 // branch without the stream puts them over its own clip (look_put), not its clip's alone; a Lynel's first eased frame
 // after its own clips stepped 0.7 to 1.0 m, the looks dropped at once [inference: PLAN.md, the ease's exit])
@@ -947,6 +958,16 @@ static int pose_stream_molduga(EnCell *m) {
 // sensors come from them; the stream sets only what is drawn, after the model phase. A pose not fresh (none in 0.3 s)
 // leaves the copy its own clip's pose.
 #define POSE_ALL_M 40.0f
+// (an enemy streamed is dropped only past POSE_ALL_DROP_M, TOTK_COOP_EN_POSE_PICKHYST=0 at 40 m as before: in the tester's
+// Lynel play (build/sessions/20261122-083744) the pick dropped the Lynel at 40.0 m as its flinch ended, and its copy drew
+// its newest pose 250 ms stale, 1.44 m off its owner, then its own clip, 0.45 m off. TOTK_COOP_EN_POSE_ALL_M=<m> sets the
+// choosing range for a test, the drop range 5 m past it)
+#define POSE_ALL_DROP_M 45.0f
+static int pickhyst_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_PICKHYST"); on = !(e && *e == '0'); }
+    return flip_which(NULL) == FLIP_PICKHYST ? coop_enemy_flip_state() : on;
+}
 static int pose_all_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_ALL"); on = e && *e == '1'; }
@@ -1000,6 +1021,10 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
             said_frame = fr, worst = 0;
         }
     }
+    static float pick_m = -1;
+    if (pick_m < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_ALL_M"); pick_m = e ? (float)atof(e) : POSE_ALL_M; if (!(pick_m > 0)) pick_m = POSE_ALL_M; }
+    float drop_m = pick_m + (POSE_ALL_DROP_M - POSE_ALL_M);
+    static float d_at[4096];   // (test: each enemy's distance at this pick, for the pick's changes below)
     struct { float d; int cell; } best[33];   // (kept sorted, nearest first: a nearer one goes in, the farthest out)
     int nb = 0;
     uint64_t me = coop_ctr_me();
@@ -1012,15 +1037,30 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
         if (!nl) { pick_why(pc, PW_NOPLACE, 0); continue; }
         float d = 1e30f;
         for (int k = 0; k < nl; k++) { float dx = p[0] - lp[k][0], dz = p[2] - lp[k][2], dd = sqrtf(dx * dx + dz * dz); if (dd < d) d = dd; }
-        if (d > POSE_ALL_M) { pick_why(pc, PW_FAR, d); continue; }
+        d_at[pc] = d;
+        float lim = pickhyst_on() && atomic_load_explicit(&pose_pick[pc], memory_order_relaxed) ? drop_m : pick_m;   // (streamed now: kept to the drop range)
+        if (d > lim) { pick_why(pc, PW_FAR, d); continue; }
         pick_why(pc, PW_NEAR, d);   // (within the 40 m: chosen, or past the budget, settled below)
         if (nb == n_max && d >= best[nb - 1].d) continue;
         int at = nb < n_max ? nb++ : nb - 1;
         best[at].d = d, best[at].cell = e->cell;
         for (int k = at; k > 0 && best[k].d < best[k - 1].d; k--) { typeof(best[0]) t = best[k]; best[k] = best[k - 1], best[k - 1] = t; }
     }
-    for (int i = 0; i < 4096; i++) atomic_store_explicit(&pose_pick[i], 0, memory_order_relaxed);
+    static uint8_t was[4096];
+    for (int i = 0; i < 4096; i++) was[i] = atomic_load_explicit(&pose_pick[i], memory_order_relaxed), atomic_store_explicit(&pose_pick[i], 0, memory_order_relaxed);
     for (int k = 0; k < nb; k++) atomic_store_explicit(&pose_pick[best[k].cell & 4095], 1, memory_order_relaxed), pick_why(best[k].cell & 4095, PW_CHOSEN, best[k].d);
+    if (pose_test()) {   // (test: each enemy chosen or dropped, with its distance and the session clock, for the margin's check)
+        static uint32_t said_ch;
+        for (int i = 0; i < 4096 && said_ch < 2000; i++) {
+            uint8_t now_p = atomic_load_explicit(&pose_pick[i], memory_order_relaxed);
+            if (now_p == was[i]) continue;
+            uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
+            char nm[48] = "?";
+            if (a > 0x10000) coop_actor_name(a, nm, sizeof nm);
+            said_ch++;
+            rt_log("coop: en: pose: pick: %s (cell %d) %s at %.1f m, %.2f s (session clock); ranges %.1f and %.1f m, the margin %s", nm, i, now_p ? "chosen" : "dropped", d_at[i], coop_sess_frame_ns() / 1e9, pick_m, drop_m, pickhyst_on() ? "on" : "off");
+        }
+    }
     static uint32_t said;
     if (nb && said++ < 20) rt_log("coop: en: pose: %d enemies chosen for the stream (the nearest %.1f m, the farthest %.1f m from another player)", nb, best[0].d, best[nb - 1].d);
 }
@@ -1202,7 +1242,7 @@ void en_pose_phase0(void) {
             rt_log("coop: test: flip: pack window %s ended: %.1f KB/s of poses sent, %.1f KB/s as the old format, over %.1f s", was ? "on" : "off", (double)(pose_bytes - wb) / 1024.0 / sec, (double)(pose_bytes_old - wo) / 1024.0 / sec, sec);
         }
         if (st != was && st >= 0) wb = pose_bytes, wo = pose_bytes_old, wns = now;
-        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RESUME ? "resume" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
+        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RAGT ? "ragt" : w == FLIP_PICKHYST ? "pickhyst" : w == FLIP_RESUME ? "resume" : w == FLIP_SPAN ? "span" : w == FLIP_HOEASE ? "hoease" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
         was = st;
     }
     plat_mutex_lock(&pose_lk);
@@ -1262,9 +1302,12 @@ void en_pose_phase0(void) {
             if (s && !(s->rx_key[0].used && s->rx_key[0].peer == id && s->rx_key[0].id == kid)) {
                 knew.used = 0;
                 klen = pose_decode(wire, wl, kwhole, sizeof kwhole, NULL, 0, id, &knew);
-                if (klen > 0 && knew.used) s->rx_key[1] = s->rx_key[0], s->rx_key[0] = knew, atomic_fetch_add(&n_rx_keys, 1);
-                if (klen > 0 && knew.used && s->rx_refused && s->rx_refused_key == knew.id) s->rx_refused = 0;   // (the refused pose's own key, late: it may decode now; another key does not help it, and trying it again counted it twice, build/pack-keydrop2)
-                else klen = 0, atomic_fetch_add(&n_rx_bad, 1);
+                if (klen > 0 && knew.used) {
+                    s->rx_key[1] = s->rx_key[0], s->rx_key[0] = knew, atomic_fetch_add(&n_rx_keys, 1);
+                    // (the refused pose's own key, late: it may decode now; another key does not help it, and trying it
+                    // again counted it twice, build/pack-keydrop2)
+                    if (s->rx_refused && s->rx_refused_key == knew.id) s->rx_refused = 0;
+                } else klen = 0, atomic_fetch_add(&n_rx_bad, 1);
             }
         }
         int got = pose_gather(id, e->id, 0, wire, &seq, &pt, &wl, &age, 300000000ull);
@@ -1961,7 +2004,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     }
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     int ecell = (int)(m - en_map) & 4095;
-    int strm = !m->show_rag && pose_stream_in(m) && (pose_fresh(m, now) || (ease_on() && ease_w[ecell] > 0));   // (its owner's whole pose came: put as a ragdoll's; or it is easing off it)
+    int strm = (!m->show_rag || ragt_on()) && pose_stream_in(m) && (pose_fresh(m, now) || (ease_on() && ease_w[ecell] > 0));   // (its owner's whole pose came: put as a ragdoll's; or it is easing off it)
     int fresh_in = strm && pose_fresh(m, now);
     if (!m->show_rag && !strm) {   // (no ragdoll pose: its owner's looks, when stated; and a request's bone, when on: bone_rec_on)
         int cell = (int)(m - en_map), fresh = 0;
@@ -2052,6 +2095,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         if (pose_test()) {
             typeof(put_dbg[0]) *d = &put_dbg[(m - en_map) & 4095];
             d->frame = coop_sess_frame_no(), d->ta_ms = (float)((double)(T - s->in_t[ia]) / 1e6), d->span_ms = (float)((double)(s->in_t[ib] - s->in_t[ia]) / 1e6), d->f = f, d->t_ns = T;
+            if (m->show_rag) d->span_ms = -1 - d->span_ms;   // (a ragdoll stated, blended at T all the same: TOTK_COOP_EN_POSE_RAGT; -1 - span)
         }
         have = 1, seq = s->in_seq;
     }
