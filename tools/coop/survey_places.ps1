@@ -115,6 +115,21 @@ $families = @(
     @{f = 'Octarock_D'; place = 'Depths 3195 -647 -542: Octarock p22e9e56f51e80e56, with 2 Octarock; puts 6 m off, their height from 1 objects within 8 m'; a = '3188.6,-643.4,-542.2'; b = '3188.6,-643.4,-539.7'; names = 'Enemy_Octarock*'; counted = 'Enemy_Octarock'}
     @{f = 'Zonau_Robot_D'; place = 'Depths 938 -456 2174: Zonau_Robot_Middle_Lookout p99866b80ed6fd499, with 1 Zonau_Robot_Senior; puts 8 m off, their height from 3 objects within 8 m'; a = '938.0,-457.8,2166.0'; b = '940.5,-457.8,2166.0'; names = 'Enemy_Zonau_Robot_*'; counted = 'Enemy_Zonau_Robot_'; env = 'TOTK_COOP_EN_HANDOVER=0'}
     @{f = 'Zonau_BlockMaster_D'; place = 'Depths -4146 -379 2961: Zonau_BlockMaster_Middle pbd5d3280de3741b1, alone; puts 12 m off, their height from 0 objects within 8 m'; a = '-4146.5,-378.4,2949.0'; b = '-4144.0,-378.4,2949.0'; names = 'Enemy_Zonau_BlockMaster_*'; counted = 'Enemy_Zonau_BlockMaster_'; reach = '2.5'; nofight = 'the Flux Construct flies and strikes with its blocks'}
+    # (the Octorok back in the survey (the coverage pass, 2026-11-22). Its wake, read from its graphs: Octarock.brain.root
+    # enters its wait brain only while a blackboard bool set by the native module Octarock.utility.updateBattleEnable is
+    # true (that node's one parameter IUseOnceInScreen, False here [guess, from the name: the Octorok has to be on a
+    # player's screen]); the wait brain searches a target with perception SenseType 4 and wakes it only inside its
+    # territory (EnemyOctarock.SelectorCheckTerritory, native) [read: the graphs, research enemy tools dump.py]. Every
+    # run of it was before the strike puts (the sixth survey and before): the Links stood facing +z, the camera behind
+    # them, the Octoroks 5 to 18 m off and maybe off screen. The strike puts each Link 1.8 m from the nearest Octorok,
+    # facing it, from 62 s; the place is the old one, both Links 12 and 16 m off)
+    @{f = 'Octarock'; place = 'H-5 2908 193 645: two Octarock_Forest (p5433b06edcc97026); both Links put 12 and 16 m off, 3 m above them [no ground height near]; the strike puts face them'; a = '2906.6,196.0,633.4'; b = '2910.6,196.0,629.4'; names = 'Enemy_Octarock*'; counted = 'Enemy_Octarock'; stands = 'an Octorok rises and hides on its spot'}
+    # (Master Kohga with his vehicle: his four Depths fights have no Presence; each placement's BSA_ForbidCalcEventName
+    # stops his AI only while its event runs, and he builds his vehicle from the placement's CreatePrefabPath
+    # (Craft_AutoCar_Koga_Spike_3_Rocket for the first fight) [read: the map's Banc files]. The first fight's, at E-6, is on
+    # the ground; B-7's and I-4's ride rails in the air (IsRailMode, IsRideFlyMachine), B-3's has an Npc_Assassin_Senior_01
+    # on his spot. Whether the camp save's quest lets the first fight start is not read: the run shows it)
+    @{f = 'Kohga'; place = 'Depths -727 -414 1858 (E-6): Assassin_Senior (Master Kohga, his first fight, on a spiked car he builds) p262589b318566498; both Links 12 m on his -z side, on the anchors'' ground at -419'; a = '-727.0,-417.5,1846.0'; b = '-724.5,-417.5,1846.0'; names = 'Enemy_Assassin_Senior'; counted = 'Enemy_Assassin_Senior'; reach = '2.5'}
     # (the night-only Stalnox, F60: its surface placements are night forms, and the camp save starts at 7:03; at its
     # placement stands a FldObj_Giant_Bone, the skeleton lying there by day [read: the map's Banc files]. The host
     # asks for 23:00 at its world second 8 (TOTK_COOP_TEST_TIME, coop_players.c time_test), before either Link is put,
@@ -135,7 +150,7 @@ $leftOut = @(
     "MiasmaSwarm (Gloom Hands): not an Enemy_* name, so coop_enemy.c kind_of leaves it to each game, and the Phantom Ganons it becomes with it: a fix for the sync, not a place"
     "Drake (Gleeok) on the surface: at D-6 the Fire Gleeok stood in Wait on its spot in all three runs and shot from there; the King Gleeok of the Depths (Drake_Mix, above) flew and was judged (build\survey-depths3), so the flight is covered there; what starts a surface Gleeok's flight is not read"
     "Zonau_BlockMaster (Flux Construct): it flew, shot its blocks and was judged moving (lag 70 ms in the third run), but no run judged its fight: the checker records an attack armed only at the SensorHit arm call (main+0x1bf20cc), while its attacks are its blocks, swept as rigid bodies (research enemy R19, F18) [guess: they never make that call; only its flying form's shots were seen], and no block struck a Link in three runs. A follow-up for the record, not the place"
-    "Octarock (Octorok): the two Forest Octoroks at H-5 stayed hidden (HideWait) for the whole run in four runs with the Links 5 to 9 m and 12 to 18 m off, in front of them (in the sixth run 18 and 28 degrees off their facing, read from their placement); an Octorok that noticed a Link 38 to 53 m off went back into hiding without a shot (sixth run, the Zonau_Robot place). Its waking is a perception search and a territory check made by native code that the graph files do not hold, and its arming is among the 22 not found, so no place could be made certain"
+    "Octarock (Octorok): left out after four runs (the sixth survey and before) in which the two Forest Octoroks at H-5 stayed hidden; back in as the Octarock place above, whose strike puts face them"
     'Dragon_*: the four dragons, placed in DeepHole, not fought'
     "Bosses: the temple bosses' own fights, Moragia, Ganondorf and Phantom Ganon are placed only with a Presence on a quest flag and a forbidding event (temples, the castle, the Depths' last battle); the DungeonBoss_Underground place takes one of the twelve Depths rematches, which have neither. Enemy parts (arms, heads, weak points, bullets) are not whole enemies"
 )
