@@ -4514,6 +4514,52 @@ weapon followed its own clips.
     - The eased frames' step p99 against the stream alone's:
       - 13 of 17 Bokoblin copies no larger, 4 larger by more than 0.05 m;
       - Lynel 0.416 against 0.423 m, and 0.856 against 0.559 m.
+- **The pose stream's packet, smaller** (designed 2026-11-22; `coop_enemy_pose.c` `pose_encode`, `pose_decode`; on by
+  default, `TOTK_COOP_EN_POSE_PACK=0` the old one). The stream took 30 KB/s a Bokoblin, 45 a Lynel and 182 KB/s at the
+  Bokoblin_Boss camp (build/gate-three), 12 bytes a bone.
+  - **Only the wire changes.** The owner packs each pose as before. The send encodes it, and the copy decodes what it
+    takes back into the same pose. The ring, the blend around T, the ragdoll's branch, the pre-push and the put are
+    untouched.
+  - **Rotation:** the smallest three components at B bits each, and the largest's index: 2 + 3B bits a bone, against
+    48. B is 10 to 15, by the skeleton's reach from bone 0 as the owner drew it. It is chosen so that the step times the
+    reach is about 2 mm, the translation's own 1/512 m step: a Bokoblin about 11, a Lynel about 12, the Molduga 14 to 15
+    [arithmetic, not measured].
+  - **Translation:** at 1/512 m as before, sent only for a bone whose translation is not its key pose's. Most bones only
+    rotate. A rotation whose code is its key pose's is left out the same way.
+  - **Key poses.** Every 6th pose (0.2 s) carries every bone and becomes the reference; so does the first pose of a
+    stream, of a new skeleton, or after the format was off. It goes under its own latest-only keys. The slots are polled,
+    and a copy's frame over 33 ms skips a pose with nothing lost, so "against the last one sent" would not be safe. Every
+    other pose names its key; the copy keeps its two newest keys and refuses a pose whose key it does not hold, counted.
+    A lost key costs at most the 5 poses until the next one, never a wrong pose.
+  - **Exact as before:** the root's 56 bytes (the actor's place and turn, the model's matrix against it), the message's
+    stamp, the scale list. The first u16 carries the bone count with a flag bit, so each pose is read by its own format,
+    whatever the copy's flip window.
+  - **Measured by:**
+    - `TOTK_COOP_EN_TEST_FLIP=pack,7`, the new packet on and off by turns;
+    - each 5 s pose line and each flip window, the KB/s sent and the KB/s the old format would have sent for the same
+      poses;
+    - the rebuild test's "sent" kind (`TOTK_COOP_EN_TEST_REBUILD=1`), the owner's drawn finals against finals built from
+      the pose as the copy decodes it, which in on windows is the new wire;
+    - `TOTK_COOP_EN_TEST_KEYDROP=<n>`, every n-th key not sent.
+  - **Arithmetic** (the offline round trip, a 116-bone pose with 5 rotations and 3 translations changed against its
+    key): a key 1,283 bytes at B 11 against 1,468, the pose after it 149. A moving enemy changes most rotations, so the
+    real size between keys is about 61 + n x (2 + 3B) / 8 + the masks: a Bokoblin about 420 bytes, a Lynel about 650.
+    Not measured.
+  - **Pass condition.** One run of Bokoblin_Boss and Lynel (survey.ps1), one pair alone, both games at 58 fps or more,
+    with `TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`, `_EASE`, `TOTK_COOP_EN_TEST_POSE=1`,
+    `TOTK_COOP_EN_TEST_REBUILD=1` and `TOTK_COOP_EN_TEST_FLIP=pack,7`. If Bokoblin_Boss runs under 58 fps, as in
+    build/gate-three (56.9 and 55.9), the Bokoblin camp (six streamed) judges the drawn pose in its place.
+    - **Bytes:** in the on windows, the KB/s sent is no more than 60 % of what the old format would have sent for the
+      same poses, at both places. Its peak 5 s window is set against 182 KB/s (Bokoblin_Boss) and 45 KB/s (Lynel).
+    - **The decoded pose:** the rebuild test's "sent" probe bones, p95 within 5 mm of the old format's in the same run's
+      off windows.
+    - **Drawn pose no worse** (check.py's flip split of the streamed frames): with it on, the share of frames over
+      0.15 m no more than 2 percentage points above the off windows at the Bokoblin place, 10 above at the Lynel. Those
+      margins are the spread seen in build/survey-flip-prepush with nothing drawn changed (0.9 and 10.8 points). The
+      p95 no more than 0.02 m above.
+    - **Decoding:** no pose not decoded. Poses refused for want of their key, under 1 % of the poses taken.
+    - A second, short run at the Lynel with `TOTK_COOP_EN_TEST_KEYDROP=3`: after each dropped key, no more than 5 poses
+      refused before the next one decodes (refused at most 5 x keys dropped), and none not decoded.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the
