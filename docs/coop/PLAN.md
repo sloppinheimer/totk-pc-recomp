@@ -2470,7 +2470,7 @@ owner's child and goes on.
      - Chuchu_Fire does not: A's Link fell 149 m below its put at 41 s (the put is not on the ground there), and both
        games ran at 54 fps. Another Fire place is to be found; the Fire Juniors' basic attack arms by the same tackle
        node as the Ice's, so the Ice place judges the fix.
-   - **The fix** (`runtime/coop_enemy_seq.c`, `TOTK_COOP_EN_SEQ=1`, off by default; message 99 ENM_SEQS, latest-only):
+   - **The fix** (`runtime/coop_enemy_seq.c`, `TOTK_COOP_EN_SEQ=1`, off by default; message 100 ENM_SEQS, latest-only):
      at each update of an Element_Sequential node (main+0xa82ffc, hooked) of an enemy the layer runs, the owner notes
      its running child, and states each such node at phase 0 with the child's slot, the one before and the stamp of
      the change (as ARMS states its runs). The copy, at its own node's update, with its owner's at T: further on, one
@@ -2490,6 +2490,14 @@ owner's child and goes on.
      - plays, pose and take-overs no worse than off's; take-overs mid-attack counted, none said so.
      - Before act_default takes any name with it on: the Bokoblin west camp with `TOTK_COOP_EN_SEQ=1` no worse than
        off (their Sequentials ran free when they passed).
+   - **What the hook costs with the setting off** (the lead's ask, 2026-11-22: main+0xa82ffc is hooked in every game,
+     and every graph's Sequential goes through it). The Bokoblin camp (the survey's Bokoblin place), one pair alone,
+     `-Perf`, the same settings, twice back to back: a build of the same tree without the hook (the runtime as of
+     5639888b, build/v143-nohook) and this one with `TOTK_COOP_EN_SEQ` unset. The hook costs real time if the mean
+     frame time outside the fight is 0.3 ms or more above the build without it in either game, or that build holds
+     58 fps where this one does not. If it does, the hook's early test moves before the dispatch (or the hook goes
+     behind a build flag) before it merges.
+
 
 
 ### Survey (2026-11-19): every overworld family as the sync is today
