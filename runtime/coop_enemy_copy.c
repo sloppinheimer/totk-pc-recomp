@@ -1988,6 +1988,34 @@ static uint64_t cct_k(uint64_t actor) {
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     return cct ? coop_rd_ptr(cct + 8) : 0;
 }
+// ---- The controller's place at a take-over ---------------------------------------------------------------------------
+// A copy's actor and body are put where its owner's stream says, but its character controller keeps a place of its own
+// (its body made static, its state the air's). Taken over, the new owner's first calc started from that: a Talus that
+// stood still dipped 1.01 m in its first own frame and its controller pushed it back up at 60 m/s the next, 0.17 m
+// aside; its old owner's copy showed both (the survey's gate batch 4). So before the first calc the controller is given
+// the actor's place and turn, the one it is drawn at, by its own setter: K's vtable +0xc0 with a Mat34F (rows, the
+// place in the fourth column), as the node OneShotPhysicsCctChangePositionAndRotation calls it (main+0x25540bc, by
+// main+0x298cddc; its input bound as "Mat34F" by main+0xf6fda8) [read]. Only a character controller's shape
+// (en_act_cct_read). TOTK_COOP_EN_TAKE_PLACE=1, off by default; TOTK_COOP_EN_TEST_FLIP=place,<s>.
+int coop_enemy_place_on(void);   // coop_enemy_pose.c
+static uint64_t cct_k(uint64_t actor);
+static void cct_place(Cpu *c, uint64_t actor) {
+    if (!coop_enemy_place_on()) return;
+    int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
+    uint8_t ci = 0;
+    float v[3], pos[3], r[9];
+    if (!en_act_cct_read(actor, &ci, v) || !coop_rd(actor + COOP_ACTOR_POS, pos, 12) || !coop_rd(actor + COOP_ACTOR_ROT, r, 36)) return;
+    uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, set = vt ? coop_rd_ptr(vt + 0xc0) : 0;
+    if (!set) return;
+    _Alignas(16) float m12[12] = { r[0], r[1], r[2], pos[0], r[3], r[4], r[5], pos[1], r[6], r[7], r[8], pos[2] };
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    coop_guest_call(c, set, k, (uint64_t)(uintptr_t)m12, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: place: %llx taken over: its controller (move state %u) given its drawn place %.2f %.2f %.2f", (unsigned long long)actor, ci & 3, pos[0], pos[1], pos[2]);
+}
 static int cct_gravity(Cpu *c, uint64_t actor, float g[3]) {
     static struct { uint64_t k, at; } kept[64];
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
@@ -3954,6 +3982,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (!en_test_skip('a')) slots_release(actor, m);   // (its clips at their own rates again, before its first calc as this game's own)
         { void en_act_leave(Cpu *c, uint64_t actor, EnCell *m); en_act_leave(c, actor, m); }   // (its slots 1 to 4 left with None: coop_enemy_act.c)
         if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 2, 0, 0);
+        if (st == EM_OWNED) cct_place(c, actor);   // (its controller where it is drawn, before its first calc as this game's: "The controller's place at a take-over")
         if (st == EM_OWNED && m->show_verb && !en_test_skip('b')) {   // this game runs it from here: its brain goes on where its owner's was
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
