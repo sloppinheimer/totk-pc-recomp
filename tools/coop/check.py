@@ -233,6 +233,20 @@ def stood_of(d):
     return out
 
 
+HITCH_S = 0.25   # (a gap between a game's frame rows over this is a hitch)
+
+
+def hitches_of(F):
+    """a game's hitches: (t0, t1) about each gap over HITCH_S between its frame rows, the frames either side. Taken as
+    stands for the arming alone: a game whose frame takes a second moves no clip in it, as in a menu, and its clips'
+    events come late by as much after it (facts/enemies.md 5.3). In the survey's Zombie rerun (build/rerun4) both
+    games hitched about a second at 25680.3: A, the copy's game, had no frame row from 25680.264 to 25681.253, and B's
+    owner armed 13 frames over 1.35 s; every armed frame the copy missed, and every one it had alone, was in that
+    window, while its five other windows matched frame for frame, 70 to 80 ms late"""
+    ts = sorted(r['t'] for r in F if 't' in r)
+    return [(ts[k - 1], ts[k]) for k in range(1, len(ts)) if ts[k] - ts[k - 1] > HITCH_S]
+
+
 ELEM_COND = re.compile(r'coop: elem: enemy (\S+) condition (\d+) -> (\d+) \(.*?; (mine|a copy)\), at (\d+) ms')
 
 
@@ -1725,10 +1739,11 @@ def at(ser, ts, t):
     return p, a[3], clock
 
 
-def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_stood=()):
+def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_stood=(), hitch=(), own_hitch=()):
     """the copy's motion against its owner's; skip: time windows (the planted desync) left out; stalls: the moments the
     copy's game's own Link struck an enemy (that game's hit-stop); crate: the record's clip clock rate; stood: when the
-    copy's game stood (stood_of); cop_all: every frame of that game's actor, of any owner (when its clips began)"""
+    copy's game stood (stood_of); cop_all: every frame of that game's actor, of any owner (when its clips began);
+    hitch, own_hitch: the copy's and the owner's game's frame gaps (hitches_of), stands for the arming alone"""
     own.sort(key=lambda r: r[0])
     cop.sort(key=lambda r: r[0])
     ts = [r[0] for r in own]
@@ -1822,6 +1837,11 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
 
         def armed_near(ser, tss, t, early, late):
             j0, j1 = bisect.bisect_left(tss, t - early), bisect.bisect_right(tss, t + late)
+            # (and the first row after a frame of over 50 ms that ends past the window: nothing can show between two rows.
+            # The Zombie rerun's copy in A, its owner armed from 25680.016, had a frame of 147 ms from 25680.117 as its
+            # game began to hitch, and showed the arming in the first row after it, at 25680.264)
+            if 0 < j1 < len(tss) and tss[j1] - tss[j1 - 1] > 0.05:
+                j1 += 1
             return any(ser[j][5] for j in range(j0, j1))
         # (A copy's clip that began before its game last stood, in a menu or a load, is not judged for its arming: the
         # game moved none of its clips then, and catching the copy's clock up to its owner's after does not move the
@@ -1830,7 +1850,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         # attack begun then armed 6 clip frames late, and 22 of its owner's armed frames had none on the copy. A clip
         # begun after the stand is judged as any. In play3 game A sat in its pouch to the end: its copy, which no
         # longer ran, armed nothing while B's armed five times. A game standing in its menu shows nothing move.)
-        st0 = sorted(stood)
+        st0 = sorted(list(stood) + list(hitch))   # (a hitch of the copy's game as its stands: hitches_of)
+        own_st = list(own_stood) + list(own_hitch)
 
         def stood_since(t0, t1):
             k = bisect.bisect_right([a for a, _ in st0], t1)
@@ -1839,8 +1860,11 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         # second the other game ran it, before this window)
         allf = sorted(cop_all if cop_all else cop, key=lambda r: r[0])
         starts, ends = [], []
+        hl = sorted(hitch)
         for k, r in enumerate(allf):
-            if k == 0 or allf[k - 1][3] != r[3] or r[0] - allf[k - 1][0] > 0.25:
+            # (a gap in the actor's rows begins a clip again, unless it is its game's own hitch: the clip went on through)
+            gap = k and r[0] - allf[k - 1][0] > 0.25 and not any(a <= allf[k - 1][0] + 0.001 and r[0] - 0.001 <= b for a, b in hl)
+            if k == 0 or allf[k - 1][3] != r[3] or gap:
                 starts.append(r[0])
             ends.append(starts[-1])
         allts = [r[0] for r in allf]
@@ -1871,7 +1895,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
             # states stopped, may play its own on. In the step 4a run on 2db7642d game A stood in the far place's load
             # at 32127.6 with its Junior's clip at 26.5; B's copy, with no state taken from 32128.9, played on to 31.1
             # and armed twice: 18 % of its armed frames, all in that second.)
-            if any(a <= r[0] - alag <= b for a, b in own_stood):
+            if any(a <= r[0] - alag <= b for a, b in own_st):
                 own_left += 1
                 continue
             late = max(win, 0.15) if stalled(r[0]) else win
@@ -2424,6 +2448,7 @@ def main():
                and not str(e.get('a', '')).startswith('L')] for g, E in enumerate((EA, EB))]
     crate = clip_rate(ser)
     stood = [stood_of(d) for d in args]   # (when each game's world stood: a copy there is not judged for arming then)
+    hitch = [hitches_of(F) for F in (FA, FB)]   # (and each game's hitches, for the arming alone)
     own_links = [{int(x['t']): x['links'][0] for x in S if x.get('links')} for S in (SA, SB)]   # (each game's own Link a second)
     frozen = [frozen_of(d) for d in args]   # (each game's enemies frozen by an element, by name: the owner's clip check leaves them out)
     print('Every frame (copy against owner):')
@@ -2454,7 +2479,7 @@ def main():
                 continue
             global COPY_GAME
             COPY_GAME = 1 - who
-            r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who])
+            r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who], hitch[1 - who], hitch[who])
             # (the owner's own steadiness, judged only where the other game's Link was within 40 m: one near its own Link
             # only, its game may thin as it would alone; research R47)
             seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
