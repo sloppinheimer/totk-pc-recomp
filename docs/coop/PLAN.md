@@ -6196,6 +6196,18 @@ plays over the internet.
             - the weapon lines 0 over 0.05 m, sensors included;
             - the dropped-entry lines name the weapons that went to another holder or were let go;
             - no other finding changes against build/lan-m1.
+          - **Run** (build/lan-wp, a9ee6b3b on main 1c060021, slot 2; A 53.8 and B 54.6 fps, under 58, so by the rule
+            not judged on what is drawn).
+            - The weapons changed hands again: 11 let go in each game, and 8 and 3 picked up.
+            - The weapon lines: 0 over 0.05 m in every window in both games, the sensors included (B had 51 to 132 a
+              window before).
+            - 22 entries went:
+              - mostly "still holds it but is no longer streamed", the pick's turns;
+              - 5 "holds no weapon": Sword_109, Lsword_108, Sword_106, Sword_108 and Lsword_113, let go;
+              - in A, Weapon_Sword_109 at 1580412a0, the address of an Lsword_108's holder earlier in the run. A freed
+                actor's memory is reused, so a table keyed by address goes stale.
+            - The camp's verdict: PASS, with no findings.
+            - So it was the measure, not the drawing. The cause is the reused and let-go weapons.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
       - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
         exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.
