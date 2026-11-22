@@ -288,6 +288,34 @@ static int weather_unsure = 1;         // weather_now is not to be sent: no read
 // host's value comes once a second; between, the guest's own ramp steps from it.)
 #define WX_PIN 0x21d08ac
 #define WX_UNPIN 0x21d0954
+// ---- The weather's fields (the coverage builder's Depths runs, 2026-11-22: the host in the Depths showed weather 0, its
+// guest beside it was set to 2 and showed 9, CaveRain, with rain 0.09 against the host's 0). What the getter shows is
+// one of W's climate objects, by the place's blends (research weather/W1 section 1): [W+0x258], the cave's, when W+0xfc
+// is over 0.1; else [W+0x250], the below-height one, when W+0xf8 is over 0.5 (the Depths: 1.000 there in both games);
+// else [W+0x240], an area's, when W+0xf4 is over 0.5; else [W+0x248], the forecast's. Each is updated from a cell of
+// its own (main+0x229080 passes W+0x1f4 for the forecast's and W+0x208 for the below-height one), so in the Depths the
+// host's [W+0x250] stood 0>0 while its forecast object faded 0>2 [read: main+0x229c3c to 0x229dac; seen: both games'
+// probe lines]. But the request's force and pin reach all three (main+0x22d964 puts R+0xcd8 over each one's cell
+// type), so the guest pinned to the host's forecast state had its own Depths object forced 0>2 too. So each game reads
+// all three, and which one its own place shows (wx_k), the host sends them, and the guest is pinned to the host's
+// state of the object its own place shows: the Depths' in the Depths, the forecast's on open ground. The cave's is not
+// forced (main+0x233954 updates it) and is each game's own. The rainfall written each tick is the forecast's, and only
+// while that is the one pinned. (At a blend between two objects, the guest is pinned to the one over the threshold.)
+typedef struct { int8_t from, to; float fade; } WxObj;
+static WxObj wx_obj[3] = {{-1, -1, -1}, {-1, -1, -1}, {-1, -1, -1}};   // [W+0x240] area, [W+0x248] forecast, [W+0x250] below height
+static int wx_k = -1;     // the object this game's place shows: 0 area, 1 forecast, 2 below height (the Depths), 3 cave; -1 not read
+static int wx_pin_k = -1; // the host's object this game is pinned to (by its own wx_k when it was pinned)
+static float wx_k_at[3];  // where this Link stood when wx_k was read
+static int wx_k_have;
+static int wx_obj_read(uint64_t o, WxObj *x) {
+    int32_t from = -1, to = -1;
+    float fade = -1;
+    x->from = x->to = -1, x->fade = -1;
+    if (!o || !coop_rd(o + 0x2c, &from, 4) || !coop_rd(o + 0x30, &to, 4) || !coop_rd(o + 0x34, &fade, 4)) return 0;
+    if (from < -1 || from > 100 || to < -1 || to > 100 || !(fade >= 0 && fade <= 1)) return 0;
+    x->from = (int8_t)from, x->to = (int8_t)to, x->fade = fade;
+    return 1;
+}
 static int8_t wx_from = -1, wx_to = -1;
 static float wx_fade = -1, wx_rain = -1;
 static int wx_have;
@@ -297,6 +325,13 @@ static void weather_state_read(Cpu *c, uint64_t wm) {
     int32_t from = -1, to = -1;
     float fade = -1, rain = -1;
     wx_have = 0;
+    {   // (the fields: "The weather's fields" above)
+        float bl[3] = {-1, -1, -1};
+        wx_obj_read(W ? coop_rd_ptr(W + 0x240) : 0, &wx_obj[0]), wx_obj_read(o, &wx_obj[1]), wx_obj_read(W ? coop_rd_ptr(W + 0x250) : 0, &wx_obj[2]);
+        wx_k = W && coop_rd(W + 0xf4, bl, 12) ? bl[2] > 0.1f ? 3 : bl[1] > 0.5f ? 2 : bl[0] > 0.5f ? 0 : 1 : -1;
+        uint64_t me = coop_player_actor();
+        wx_k_have = me && coop_rd(me + COOP_ACTOR_POS, wx_k_at, 12);
+    }
     if (!vt || !o || !coop_rd(o + 0x2c, &from, 4) || !coop_rd(o + 0x30, &to, 4) || !coop_rd(o + 0x34, &fade, 4)) return;
     // (the rainfall itself: the forecast climate object's +0x2b8, which W's virtual +0x1f0 gives for 0x15 when no area
     // or height blend is on, below; not the blended reading, so the guest's own blends of its place still apply)
@@ -456,32 +491,50 @@ static int pin_host_weather(Cpu *c, const NetState *h) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_WEATHER_PIN"); on = !(e && *e == '0'); }   // (0: the type alone, as before)
     uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
-    if (!on || !wx || !h->wx_have || h->wx_to < 0 || h->wx_from < 0 || !(h->wx_fade >= 0 && h->wx_fade <= 1)) return 0;
+    if (!on || !wx || !h->wx_have) return 0;
+    {   // (this Link 50 m or more from where its place's field was read: the pin is kept as it is until the next read.
+        // It does not cover a test put: in both split runs the guest, put into the Depths, was pinned in the put's own
+        // tick, whose place is the old one, and its own game's below-height blend read 0 for two more reads while the
+        // Depths loaded; its getter read 9 once, with no rain falling. PLAN.md "The survey's forced moves" 3)
+        uint64_t me = coop_player_actor();
+        float p[3];
+        if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && (!wx_k_have || (p[0] - wx_k_at[0]) * (p[0] - wx_k_at[0]) + (p[1] - wx_k_at[1]) * (p[1] - wx_k_at[1]) +
+                                                          (p[2] - wx_k_at[2]) * (p[2] - wx_k_at[2]) > 50.0f * 50.0f))
+            return 1;
+    }
+    // (the host's state of the climate object this game's own place shows: "The weather's fields" above; the forecast's
+    // when this place's is not read or is the cave's, which no force reaches)
+    int k = wx_k == 0 || wx_k == 2 ? wx_k : 1;
+    int8_t hf = k == 0 ? h->wx_a_from : k == 2 ? h->wx_l_from : h->wx_from, ht = k == 0 ? h->wx_a_to : k == 2 ? h->wx_l_to : h->wx_to;
+    float hd = k == 0 ? h->wx_a_fade : k == 2 ? h->wx_l_fade : h->wx_fade;
+    if (k != 1 && (ht < 0 || hf < 0 || !(hd >= 0 && hd <= 1))) k = 1, hf = h->wx_from, ht = h->wx_to, hd = h->wx_fade;   // (a host that sent no such field)
+    if (ht < 0 || hf < 0 || ht > 100 || hf > 100 || !(hd >= 0 && hd <= 1)) return 0;
     static int8_t f0 = -9, t0 = -9;
     static float d0 = -9;
     static uint64_t last_ms;
     uint64_t now_ms = plat_now_ns() / 1000000;
-    if (wx_pinned && h->wx_rain >= 0 && h->wx_rain <= 4) {   // (the host's rainfall, each tick: above)
+    if (wx_pinned && k == 1 && h->wx_rain >= 0 && h->wx_rain <= 4) {   // (the host's rainfall, each tick, while its forecast is the one pinned: above)
         uint64_t W = coop_rd_ptr(wx + 0xd0), o = W ? coop_rd_ptr(W + 0x248) : 0;
         float r = h->wx_rain;
         if (o) memcpy((void *)(uintptr_t)(o + 0x2b8), &r, 4);
     }
-    if (wx_pinned && h->wx_from == f0 && h->wx_to == t0 && fabsf(h->wx_fade - d0) < 0.001f && now_ms - last_ms < 1000) return 1;
-    if (!wx_pinned) guest_call6f(c, MOD_MAIN_BASE + WX_PIN, h->wx_fade, 0, wx, (uint64_t)(uint32_t)(int32_t)h->wx_from, (uint64_t)(uint32_t)(int32_t)h->wx_to, 0, 0, 0);
+    if (wx_pinned && k == wx_pin_k && hf == f0 && ht == t0 && fabsf(hd - d0) < 0.001f && now_ms - last_ms < 1000) return 1;
+    if (!wx_pinned) guest_call6f(c, MOD_MAIN_BASE + WX_PIN, hd, 0, wx, (uint64_t)(uint32_t)(int32_t)hf, (uint64_t)(uint32_t)(int32_t)ht, 0, 0, 0);
     else {   // (the request's pinned fields, without bit 33: above)
         uint32_t idx = 0;
         coop_rd(wx + 0x2380, &idx, 4);
         uint64_t R = wx + 0x940 + (idx < 2 ? idx : 0) * 0xd20ull;
-        int32_t from = h->wx_from, to = h->wx_to;
-        float fade = h->wx_fade;
+        int32_t from = hf, to = ht;
+        float fade = hd;
         memcpy((void *)(uintptr_t)(R + 0xcdc), &fade, 4), memcpy((void *)(uintptr_t)(R + 0xce0), &from, 4), memcpy((void *)(uintptr_t)(R + 0xcd8), &to, 4);
     }
     static int said;
-    if (said < 40 && (h->wx_to != t0 || h->wx_from != f0 || !wx_pinned || (h->wx_fade < 1 && fabsf(h->wx_fade - d0) >= 0.1f)))
-        said++, rt_log("coop: weather: pinned to the host's: %d>%d at %.3f (its rain %.2f; here %d>%d at %.3f, rain %.2f)", h->wx_from, h->wx_to,
-                       h->wx_fade, h->wx_rain, wx_from, wx_to, wx_fade, wx_rain);
-    if (!wx_pinned || weather_forced != h->wx_to) weather_forced_at = frame_step_world_us() / 1e6;   // (the sync audit's allowance)
-    f0 = h->wx_from, t0 = h->wx_to, d0 = h->wx_fade, last_ms = now_ms, wx_pinned = 1, weather_forced = h->wx_to;
+    static const char *const kn[3] = {"an area's", "the forecast's", "the below-height (the Depths')"};
+    if (said < 40 && (ht != t0 || hf != f0 || !wx_pinned || k != wx_pin_k || (hd < 1 && fabsf(hd - d0) >= 0.1f)))
+        said++, rt_log("coop: weather: pinned to the host's %s: %d>%d at %.3f (its rain %.2f; here %d>%d at %.3f, rain %.2f)", kn[k], hf, ht,
+                       hd, h->wx_rain, wx_from, wx_to, wx_fade, wx_rain);
+    if (!wx_pinned || weather_forced != ht) weather_forced_at = frame_step_world_us() / 1e6;   // (the sync audit's allowance)
+    f0 = hf, t0 = ht, d0 = hd, last_ms = now_ms, wx_pinned = 1, weather_forced = ht, wx_pin_k = k;
     return 1;
 }
 // Set again every 2 s while the weather here is not the host's: set once, it went back to this game's forecast (it
@@ -583,6 +636,28 @@ static void own_time_back(Cpu *c) {   // the session ended here: this game's own
     time_following = 0;
     rt_log("coop: time of day back to this game's own (%.0f s from the host's)", own_offset);
     if (fabsf(own_offset) >= TIME_FOLLOW_S) set_day_seconds(c, mine + own_offset);
+}
+
+// Test (TOTK_COOP_TEST_TIME=<world s>,<day s>): at that world second the host, a game with no host above it, asks for
+// that time of day (set_day_seconds, the game's own request), and the guest follows it as it follows any host's clock
+// (follow_host_time). The enemy survey's night-only forms (tools/coop/survey_places.ps1, the stal-night case): the camp
+// save starts at about 7:03 (its audit's tod 25400 s), when a night-only Stalnox is not made.
+static void time_test(Cpu *c, int have_host) {
+    static int done;
+    static double at = -1;
+    static float day = -1;
+    if (done) return;
+    if (at < 0) {
+        const char *v = cfg_get("TOTK_COOP_TEST_TIME");
+        const char *cm = v ? strchr(v, ',') : NULL;
+        if (!cm) { done = 1; return; }
+        at = atof(v), day = (float)atof(cm + 1);
+    }
+    if (have_host || frame_step_world_us() / 1e6 < at || day_seconds() < 0) return;
+    done = 1;
+    float was = day_seconds();
+    int ok = set_day_seconds(c, day);
+    rt_log("coop: test: time: this game (the host) asks for day second %.0f at world %.1f s (it was %.0f): %s", day, frame_step_world_us() / 1e6, was, ok ? "asked" : "no world manager");
 }
 
 // Which of the synced slots an item belongs to, from its actor name; -1 for the rest (sheath, quiver, devices).
@@ -4991,6 +5066,10 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     // (the weather's state here, as sent: the forecast climate object's from, to and fade, and the rainfall; whether this
     // game is pinned to the host's: tools/coop/sync_audit.py "weather-state")
     if (wx_have) fprintf(f, ",\"wx\":[%d,%d,%.3f,%.3f],\"wx_pinned\":%d", wx_from, wx_to, wx_fade, wx_rain, wx_pinned);
+    // (the fields: the area's and the below-height climate objects, which one this place shows, and which of the host's
+    // this game is pinned to; "The weather's fields")
+    if (wx_have) fprintf(f, ",\"wxa\":[%d,%d,%.3f],\"wxl\":[%d,%d,%.3f],\"wxk\":%d,\"wx_pin_k\":%d", wx_obj[0].from, wx_obj[0].to, wx_obj[0].fade,
+                         wx_obj[2].from, wx_obj[2].to, wx_obj[2].fade, wx_k, wx_pinned ? wx_pin_k : -1);
     fprintf(f, ",\"me\":{\"life\":%d,\"max\":%d,\"hands\":%u", coop_life_of(me), coop_life_max_of(me), (st->flags >> 8) & 7);
     audit_vec(f, "p", p);
     audit_gear(f, "gear", my_gear, COOP_GEAR_SLOTS);
@@ -5833,6 +5912,8 @@ void coop_players_tick(Cpu *c) {
         read_weather(c, me);
         st.weather = weather_to_send();
         st.wx_have = (uint8_t)(wx_have && !weather_unsure), st.wx_from = wx_from, st.wx_to = wx_to, st.wx_fade = wx_fade, st.wx_rain = wx_rain;
+        st.wx_a_from = wx_obj[0].from, st.wx_a_to = wx_obj[0].to, st.wx_a_fade = wx_obj[0].fade;   // (the fields: "The weather's fields")
+        st.wx_l_from = wx_obj[2].from, st.wx_l_to = wx_obj[2].to, st.wx_l_fade = wx_obj[2].fade;
         st.ride_owner = (uint8_t)ride_owner_now, st.ride_id = ride_id_now, memcpy(st.ride_off, ride_off_now, 12);
         const char *fw = cfg_get("TOTK_COOP_FAKEWEATHER");   // test: report this weather type instead
         if (fw && *fw) st.weather = atoi(fw);
@@ -5881,10 +5962,14 @@ void coop_players_tick(Cpu *c) {
         if (id < host_id && age < 2000000000ull) {
             host_id = id, host_time = st.day_seconds, host_weather = st.weather, have_host = 1, host_st = st;
             // The weather is the place's: the host's only within 300 m of the host's Link. Followed from afar, a
-            // Link warped away kept the cold of where the host stood and lost life to it.
+            // Link warped away kept the cold of where the host stood and lost life to it. Measured level, in x and z:
+            // a Link in the Depths straight below the host is 400 to 900 m from it in y, and the guest is then pinned
+            // to the host's state of its own field ("The weather's fields"). [read for the area blend's grid, by x and
+            // z (research weather/W1 section 1); guess: that the forecast's and the below-height cells are by x and z
+            // too.] Not run: a Link in the sky above the host, and an area's object (wx_k 0).
             float mp[3];
             if (coop_rd(me + COOP_ACTOR_POS, mp, 12) &&
-                (mp[0] - st.pos[0]) * (mp[0] - st.pos[0]) + (mp[1] - st.pos[1]) * (mp[1] - st.pos[1]) + (mp[2] - st.pos[2]) * (mp[2] - st.pos[2]) > 300.0f * 300.0f)
+                (mp[0] - st.pos[0]) * (mp[0] - st.pos[0]) + (mp[2] - st.pos[2]) * (mp[2] - st.pos[2]) > 300.0f * 300.0f)
                 host_weather = -1, host_far = 1;
         }
         if (!s && !(s = slot_new(SRC_NET, id))) continue;
@@ -6032,6 +6117,7 @@ void coop_players_tick(Cpu *c) {
     if (host_time >= 0) follow_host_time(c, host_time);
     else if (!have_host) own_time_back(c);
     weather_test(c, have_host);   // (test: the host's weather changed at a set second)
+    time_test(c, have_host);   // (test: the host's time of day set at a set second)
     if (have_host && host_weather >= 0 && !pin_host_weather(c, &host_st)) follow_host_weather(c, host_weather);
     // (let go when the host left, is far, or this game is the host; not for a moment the host's weather is unknown,
     // its load or a menu: let go then, this game went back to its forecast and changed again a few seconds later,

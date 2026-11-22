@@ -1074,6 +1074,13 @@ state. **read**; **measured** 2026-11-15/17.
   Wizzrobe. **measured** 2026-11-15/17.
 - A shoot takes two id pairs from its shooter (record +0xe4..0xf3, by main+0x482760: a fresh pair per swing, from the
   weapon's [comps+0x428]). What reads them (whom a flame may hurt, once per swing) is **open**.
+- A Talus's thrown arm, after its death on landing (death word 0x930f) and its sleep (actor state 6), keeps that death
+  word while asleep; the next throw's prepare wakes the same actor (state 4) with its death word 0 [measured
+  2026-11-21 and 2026-11-22, the talus-throw records, owner and copy alike] research: enemy/moves Talus-arms.md 2, 5.
+- OneShotModelSetVisible's calc (main+0x2545e18) reads its IsVisible input through a pointer: the byte at
+  [node+0x20]; nonzero sets the actor's +0x444 bit 23, zero clears it [read]. Every enemy on screen read bit 23 set in
+  both games of a survey run; a Talus's arm read it clear while held before its throw (its graph hides it in Prepare)
+  and set while thrown [measured 2026-11-22].
 - Shots put to sleep: OneShotEquipmentUserCancelShooter, OneShotShooterRequestSleep and the "drop prepared" nodes end
   in main+0x1bfa698, main+0x1bfa4e0 or main+0x1bfa87c (section 4); a "drop prepared" of a shot still in the hand ends
   in the shoot call. **read** (research enemy/gaps/R19)
