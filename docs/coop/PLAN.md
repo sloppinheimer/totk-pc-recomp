@@ -5451,6 +5451,18 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       of its hands given life 0 by its owner's word, and no hand death told back; then the owner reaches state 5 and the
       copy follows it with its body swapped (stage 2's condition). In the Gloom run (no kill test), a hand a Link kills
       in either game dies in the other too, by the lines of both games, if one is killed. NOT JUDGED as above.
+  - **After a review of stages 2 and 3** (built, before their runs): the life field is the enemy sync's own (en_hp_of
+    and hp_write read and write every enemy's life at [[comps+0x2f8]+0x1830]+8), not only the Player's. The form is now
+    keyed on the form itself (a copy that started at state 6 with the swarm body kept its default form), made at most
+    once in 30 frames and the reset only while BSA+0x24 bit 0x4000 is clear, as ResetForm does. A kind 2 is sent again
+    once a second until its owner's kind 1 for that hand comes (one sent as the owner changed reached a game that no
+    longer runs it), and an owner given a kind 2 for a hand already dead answers with its kind 1. The death lines give
+    each hand's offset from its swarm, so the holder-index pairing can be checked by place; the record gives each
+    hand's life. Judged by the record (hand lives, the owner's state 5, the copy's body and form), not by the "died" and
+    "given life 0" lines, which a write that kills nothing would print too. Stage 2's condition adds: the copy's form
+    reads "Swarm" in the swarm seconds before the spring-out. Known: a hand's own heal calculator (R74 round 5) could
+    raise a written 0 again; the record's lives show it if so. Kind 2 is a non-owner's word (as ENM_BLOW), taken only
+    by the swarm's owner.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for

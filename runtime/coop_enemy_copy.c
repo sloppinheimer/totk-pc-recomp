@@ -445,16 +445,26 @@ static void swarm_hands_phase0(void) {   // (phase 0, the enemy sync's lock held
             uint32_t life = 0;
             if (!sw_hand_life(hands[k], &life)) continue;
             uint16_t bit = (uint16_t)(1u << k);
-            if (life) { e->sw_seen |= bit, e->sw_dead &= (uint16_t)~bit, e->sw_told &= (uint16_t)~bit; continue; }
-            if (!(e->sw_seen & bit) || (e->sw_dead & bit)) continue;
+            if (life) { e->sw_seen |= bit, e->sw_dead &= (uint16_t)~bit, e->sw_told &= (uint16_t)~bit, e->sw_ack &= (uint16_t)~bit; continue; }
+            if (!(e->sw_seen & bit)) continue;
+            // (a copy's game sends its kind 2 again once a second until its owner's kind 1 for that hand comes: one sent
+            // as the owner changed went to the game that no longer runs it)
+            uint32_t fr = coop_sess_frame_no();
+            if ((e->sw_dead & bit) && e->owner != me && (e->sw_told & bit) && !(e->sw_ack & bit) && fr - e->sw_resend >= 60) {
+                MSwarm m = {e->id, e->epoch, 2, (uint8_t)k, {0}};
+                en_send(en_peer_id(e->owner), ENM_SWARM, &m, sizeof m), e->sw_resend = fr;
+            }
+            if (e->sw_dead & bit) continue;
             e->sw_dead |= bit;
             if (e->sw_told & bit) continue;   // (its death came by word: not told back)
             MSwarm m = {e->id, e->epoch, (uint8_t)(e->owner == me ? 1 : 2), (uint8_t)k, {0}};
             if (e->owner == me) en_send_all(ENM_SWARM, &m, sizeof m);
-            else en_send(en_peer_id(e->owner), ENM_SWARM, &m, sizeof m);
+            else en_send(en_peer_id(e->owner), ENM_SWARM, &m, sizeof m), e->sw_resend = fr;
             e->sw_told |= bit;
+            float hp[3] = {0}, sp[3] = {0};
+            coop_rd(hands[k] + COOP_ACTOR_POS, hp, 12), coop_rd(e->actor + COOP_ACTOR_POS, sp, 12);
             static _Atomic int said;
-            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: %s %016llx's hand %d died here: told %s", e->name, (unsigned long long)e->id.a, k, e->owner == me ? "every game" : "its owner");
+            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: %s %016llx's hand %d (%+.1f %+.1f %+.1f m from its swarm) died here: told %s", e->name, (unsigned long long)e->id.a, k, hp[0] - sp[0], hp[1] - sp[1], hp[2] - sp[2], e->owner == me ? "every game" : "its owner");
         }
     }
 }
@@ -472,10 +482,16 @@ static int swarm_msg(const CoopCtrMsg *m) {
         if (q->idx >= n) return 1;
         uint16_t bit = (uint16_t)(1u << q->idx);
         e->sw_told |= bit;   // (killed by word: phase 0 does not tell it back, unless this game runs it and the word was a copy's)
-        if (q->kind == 2) e->sw_told &= (uint16_t)~bit;   // (the owner tells every game of its own hand's death in phase 0)
+        if (q->kind == 1) e->sw_ack |= bit;   // (its owner's word: a copy's kind 2 for it is not sent again)
+        if (q->kind == 2) {
+            if (e->sw_dead & bit) { MSwarm r = {e->id, e->epoch, 1, q->idx, {0}}; en_send_all(ENM_SWARM, &r, sizeof r); return 1; }   // (already dead here: its word again)
+            e->sw_told &= (uint16_t)~bit;   // (the owner tells every game of its own hand's death in phase 0)
+        }
+        float hp[3] = {0}, sp[3] = {0};
+        coop_rd(hands[q->idx] + COOP_ACTOR_POS, hp, 12), coop_rd(e->actor + COOP_ACTOR_POS, sp, 12);
         sw_hand_kill(hands[q->idx]);
         static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: %s %016llx's hand %d given life 0: %s", e->name, (unsigned long long)e->id.a, q->idx, q->kind == 1 ? "its owner's died" : "it died in a copy's game");
+        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: %s %016llx's hand %d (%+.1f %+.1f %+.1f m from its swarm) given life 0: %s", e->name, (unsigned long long)e->id.a, q->idx, hp[0] - sp[0], hp[1] - sp[1], hp[2] - sp[2], q->kind == 1 ? "its owner's died" : "it died in a copy's game");
         return 1;
     }
     return 1;
@@ -497,24 +513,39 @@ static int8_t swarm_state_of(uint64_t actor, const char *name) {   // (the owner
 // visibility, ForceNoHit and perception, other nodes of that step, are not made here.
 static const char *const sw_key_swarm = "Swarm", *const sw_key_default = "cReservedDefaultFormChangeKey";
 static void swarm_body(Cpu *c, uint64_t actor, EnCell *m, uint64_t k, int st) {
+    // (the Phantom Ganon body from the owner's state 5 to its state 6; the form the body's: "Swarm" with the swarm body,
+    // the reset one with the Ganon body. Each made only when it differs, and tried again at most once in 30 frames: a
+    // call that did not take is not made every frame. The form is keyed on the form itself, not only on a body swap: a
+    // copy that starts in state 6 with the swarm body kept its default form in the stage 1 run)
+    if (st == 5) m->sw_ganon = 1;
+    else if (st == 6) m->sw_ganon = 0;
+    uint32_t fr = coop_sess_frame_no();
+    if (fr - m->sw_try < 30) return;
+    int want_body = m->sw_ganon ? 0 : 1;
     int32_t body = -1;
-    int want_body = st == 5 ? 0 : st == 6 ? 1 : -1;
-    if (want_body < 0 || !coop_rd(k + 0x134, &body, 4) || body == want_body) return;
-    uint64_t bsa = en_bsa(actor);
-    coop_guest_call(c, MOD_MAIN_BASE + 0x1bb9974, k, (uint64_t)want_body, 0, 0);
-    if (bsa) {
-        if (want_body == 1) {
+    uint64_t bsa = en_bsa(actor), fp = bsa ? coop_rd_ptr(bsa + 0x2628) : 0;
+    char form[16] = "";
+    if (fp) coop_rd(fp, form, sizeof form - 1);
+    int form_ok = want_body ? !strcmp(form, "Swarm") : strcmp(form, "Swarm") != 0;
+    if (!coop_rd(k + 0x134, &body, 4) || (body == want_body && (form_ok || !bsa))) return;
+    m->sw_try = fr;
+    if (body != want_body) coop_guest_call(c, MOD_MAIN_BASE + 0x1bb9974, k, (uint64_t)want_body, 0, 0);
+    if (bsa && !form_ok) {
+        if (want_body == 1) {   // (ChangeForm, main+0xd1417c)
             coop_guest_call(c, MOD_MAIN_BASE + 0x88d524, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_swarm, 0, 0);
             ST32(bsa + 0x24, LD32(bsa + 0x24) & ~0x4000u);
-        } else {
+        } else if (!(LD32(bsa + 0x24) & 0x4000u)) {   // (ResetForm, main+0x2502b40: only while its bit is clear, as there)
             coop_guest_call(c, MOD_MAIN_BASE + 0x88d524, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_default, 1, 0);
             coop_guest_call(c, MOD_MAIN_BASE + 0x88d794, bsa, 0, 0, 0);
             ST32(bsa + 0x24, LD32(bsa + 0x24) | 0x4000u);
         }
     }
     int32_t now = -1;
+    char form2[16] = "";
     coop_rd(k + 0x134, &now, 4);
-    if (m->kst_said < 20) m->kst_said++, rt_log("coop: swarm: the copy %llx's body from %d to %d (now %d) with its owner's state %d, its form %s", (unsigned long long)actor, body, want_body, now, st, want_body ? "Swarm" : "reset");
+    fp = bsa ? coop_rd_ptr(bsa + 0x2628) : 0;
+    if (fp) coop_rd(fp, form2, sizeof form2 - 1);
+    if (m->kst_said < 30) m->kst_said++, rt_log("coop: swarm: the copy %llx's body from %d to %d (now %d), its form from \"%.12s\" to \"%.12s\", with its owner's state %d", (unsigned long long)actor, body, want_body, now, form, form2, st);
 }
 static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
     if (!m->show_kst) return;

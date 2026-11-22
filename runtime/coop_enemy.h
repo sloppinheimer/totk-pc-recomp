@@ -121,7 +121,7 @@ typedef struct {
     uint8_t show_chg;   // its owner's element generators on (0x80 | bit k the k-th; 0 not stated: chg_write)
     uint8_t ct_path; float ct_e; uint32_t ct_frame;   // (a copy) slot 0's catch-up in its last slots_apply: the path taken (coop_enemy_copy.c CT_*), its error and its frame; the frame record's "ct"
     uint32_t show_cdw;   // its owner's Condition slots' touch bits (cnd_bits; 0 not stated: en_cond_phase)
-    int8_t show_kst; uint8_t kst_said;   // (a MiasmaSwarm) its owner's kernel state + 1 (0 not stated: swarm_follow), and lines said
+    int8_t show_kst; uint8_t kst_said, sw_ganon; uint32_t sw_try;   // (a MiasmaSwarm) its owner's kernel state + 1 (0 not stated: swarm_follow), lines said, in its Phantom Ganon body (since state 5, until 6), the frame of the last body or form call
     uint8_t show_swn; uint32_t show_swh[4];   // its owner's EnState sweep-out sets on (en_sweep_guard)
     uint8_t show_pkn; EnPick show_pk[EN_PK_N];   // its owner's EnState picks (pick_hook)
     uint8_t verb_forced;   // a verb was asked with force of this game's copy since it last ran the enemy (the take-over asks its owner's again: brain_hold)
@@ -191,7 +191,8 @@ typedef struct {
     uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
     uint64_t hit_by_ns; int hit_by;   // when another game's player last struck this game's enemy, and that player's id
     uint64_t hand_ns[3]; uint8_t hand_w;   // its last three offers to one game, made here or to this game (handover's budget)
-    uint16_t sw_seen, sw_dead, sw_told;   // (a Gloom Hands swarm) its hands by holder index: seen alive, dead now, death told (swarm_hands_phase0)
+    uint16_t sw_seen, sw_dead, sw_told, sw_ack;   // (a Gloom Hands swarm) its hands by holder index: seen alive, dead now, death told, the owner's word of it come (swarm_hands_phase0)
+    uint32_t sw_resend;   // (a copy's game) the frame its kind 2 words were last sent
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
     int16_t part_of;                  // that enemy's entry index + 1, 0 none (not a part, or its enemy not here)
     uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it

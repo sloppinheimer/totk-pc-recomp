@@ -631,6 +631,12 @@ static void swarm_line(void) {
         for (int c = 0; form[c]; c++) if ((unsigned char)form[c] < 0x20 || (unsigned char)form[c] > 0x7e) { form[c] = 0; break; }
         uint64_t hands[16];
         int nh = sw_holder_hands(comps, hands, 16), asleep = 0, alive = 0, slotted = 0;
+        char lives[16 * 6] = "";
+        int lo = 0;
+        for (int j = 0; j < nh && lo < (int)sizeof lives - 8; j++) {   // (each hand's life, its life component's value: en_hp_of's chain)
+            int32_t hl = en_hp_of(hands[j]);
+            lo += snprintf(lives + lo, sizeof lives - (size_t)lo, "%s%d", j ? "," : "", hl);
+        }
         extern uint64_t coop_world_me;
         float lp[3] = {0}, dmin = -1;
         int have_l = coop_world_me && coop_rd(coop_world_me + COOP_ACTOR_POS, lp, 12);
@@ -653,8 +659,8 @@ static void swarm_line(void) {
         }
         char id[24] = "-";
         if (m) ident(m, a, id, sizeof id);
-        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them; this Link %.1f m from the nearest, seated on one %u frames of the last second (the longest %u), gloom %d",
-               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted, dmin, sw_seat_frames, sw_seat_long, sw_gloom(coop_world_me));
+        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them; this Link %.1f m from the nearest, seated on one %u frames of the last second (the longest %u), gloom %d; hand lives %s",
+               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted, dmin, sw_seat_frames, sw_seat_long, sw_gloom(coop_world_me), lives[0] ? lives : "-");
     }
 }
 
