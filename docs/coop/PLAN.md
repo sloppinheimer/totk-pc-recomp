@@ -5125,6 +5125,70 @@ weapon followed its own clips.
         within 5 s" counts real moves as well as edge churn, and the test cannot tell the two apart.
       - Judged at the real 40 and 45 m it needs a place where an enemy crosses 40 m, which no survey place has. The
         tester's play is the place.
+- **The Molduga's 1.0 m on half its frames: the ease's step** (2026-11-22; survey-builder's gate batch 5, build/gate5,
+  drawn pose p95 1.02 m against 0.07 to 0.15 m on 35e922aa this morning).
+  - Frames drawn near one pose were right (p50 0.010 m), frames blended between two 1.0 m off. In the same frames the
+    probe's ease share read 0.88 and 1.00 by turns (1,205 and 1,200 frames). This morning's clean run had the ease off
+    (-1 in every frame).
+  - **The cause** (coop_enemy_pose.c, en_pose_phase, the ease's step): when the share stood at 1 and its target was 1,
+    the step took the decrement branch, so it went 1, 0.875, 1, 0.875 frame by frame. Every streamed copy with the ease
+    on drew 12 % of its own clip every other frame. A Molduga's own sand offset stands metres from its owner's, so its
+    12 % was 1.0 m.
+  - Ruled out by flips: the state wire (survey-builder's build/mold-stflip, the same fault on and off) and the pose
+    packet (build/mold-pack, the same fault with the old format).
+  - Fixed: the share holds where it stands once it reaches its target.
+  - The ease's earlier judgements carry the same 12 % mix in half their streamed frames; small for enemies near their
+    own clip, as most are.
+  - **Pass condition:** the Sandworm, one pair, the stream's settings with the ease on: the ease share 1.00 in the
+    streamed frames that are not easing, and the drawn pose at T p95 under 0.15 m, as this morning's.
+  - **The run** (build/mold-ease, 2026-11-22 13:40, 59.8 / 59.8 fps): the share 1.00 in 3,515 and 1,791 streamed frames,
+    the rest easing. Drawn pose at T p95 0.036 and 0.035 m; the frames blended between two poses p95 0.058 and 0.042 m,
+    1 % over 0.15 m. **Pass.**
+- **Every reliable message, audited** (2026-11-22; net-builder found the reliable stream, 64 in flight, saturated at the
+  Bokoblin_Boss camp over a 100 ± 20 ms, 1 % link, by enemy messages sent every frame). Read from the code; the rates
+  from net-builder's "en: reliable:" lines (build/lan-arms/Bokoblin_Boss, its branch claude/net-sim-6c0199).
+  - **What is reliable** (coop_ctr.c, COOP_CTR_RELIABLE: acknowledged, sent again, in order, the window of 64):
+    - **The enemy queue** (`en_send`, `en_send_all`, coop_enemy.c). At the camp, by type, a second:
+      - ENM_ACT (66): 34 to 293, nearly all of it. Every frame of an action's repeats. **net-builder is moving it to
+        latest-only** (96c7b83e).
+      - ENM_ARM (61): 0 there, already latest-only on net-builder's branch (8952956d, node arms stated with their
+        stamps).
+      - The rest, 0 to 14 a second, all on events: PLAY (63, a clip or gear name learned), ATTN (87), DECL (62), CLAIM
+        (72), HIT (65), OFFER (75), PROJ (80), SHS (64). Also CLAIM, OUTCOME, DEATH, DEATH_END, TOMBS, REST, NEED, LIFT,
+        UNSYNCED, SYNC_END, MOON, SWEEP, FX, PICK, EQUIP, BLOW, SWARM, which were under 1 a second there. None repeats a
+        frame.
+    - **The entity sync** (coop_ent_own.c, coop_ent_rec.c): ENT_ISLAND (a statement, on the bulk channel, sent only
+      when its island is owed: a change of its digest, an attach or a build, not motion); ENT_TAKE, GRANT, REFUSE,
+      REQ_ANS, REQ, NEED, DEATH, OFFER_ALL, INDEX_END, BOND_REQ, BOND_ACK and BOND_NAK, all on events. Not counted in
+      any line: nothing found that repeats a frame.
+  - **Latest-only** (coop_ctr.c slots, the newest kept): ENM_STATE, ENM_POSE, ENM_INDEX, ENM_MOUNT (horses), ENT_INDEX,
+    and the element sync's ELM_ASK and ELM_STRIKE (each five times over a second) and ELM_LINK (every third frame).
+  - **The net layer** (coop_net.c, no acknowledgement and no resend, outside the reliable stream):
+    - the player state NetState and its pose: latest, every tick;
+    - OBJS, the world objects (coop_players.c): queued, each packet once;
+    - HIT, a queue of single datagrams: the gamedata (sent again on its own schedule), the ground (every 100 ms), the
+      notices (every 0.4 s), and **the spawn sync's SPAWN and SPAWN_GONE, each sent once** (coop_spawn_sync.c
+      `spawn_send`, the gone pass).
+  - **So:** only ENM_ACT and ENM_ARM repeated every frame on the reliable stream, and both are net-builder's. Nothing
+    else needs to move to latest-only.
+  - **The other risk on a lossy link** is the other way round: the spawn sync sends a run-time enemy's SPAWN and its
+    SPAWN_GONE once, unacknowledged, so 1 % of them are lost.
+    - A lost SPAWN is covered in part: the enemy sync's remake pass makes the enemy again near this game's Link, from
+      its owner's state.
+    - A lost SPAWN_GONE leaves this game's one in place.
+    - Sending GONE three times over a second is safe as read: the receiver deletes only an actor still under that key
+      and clears it.
+    - A repeated SPAWN needs a read of spawn_make's in-flight guard (its `made[]` list) before it is safe against a
+      second create. Not done.
+- **The Golem_Fort place's 38.6 / 43.2 fps** (survey-builder's gate batch 4, build/gate4 on 844a0989): not the place.
+  - Its run went from 13:08 to 13:11 (its log's last write, 183 s). Its "coop: perf" lines read 361 to 411 frames each
+    10 s (24 to 28 ms a frame) from the first one on, as slow standing as fighting. My Horablin run (build/horab) held
+    the other slot from 13:08:25 to 13:11:22, so two pairs ran.
+  - The same place with the stream flipped on and off (build/fort-poseall, 2026-11-22 13:20, `-Perf`): 59.3 / 59.7 fps,
+    GPU 4.7 to 4.9 ms a frame, the on windows 16.66 to 17.93 ms and the off 16.64 to 17.18. The stream's own work was
+    at most 0.25 ms of thread time a frame. Survey-builder's pair ran in the other slot for part of it.
+  - So the fort runs at 59 fps with the stream, its cost under a millisecond. The hold flip and a solo baseline were not
+    run: there is no slowdown left to explain.
 - **The hold's and the pick's margin across a change of owner** (2026-11-22; survey-builder's build/gate3/Horablin,
   read from its records).
   - **The case.** A Bokoblin_Guard_Middle stood for 11 s after B took it over, at 16809. In B: "AS_update runs 0" of
@@ -5198,7 +5262,13 @@ weapon followed its own clips.
         - The refusals came 2 to 8 at a time, at the claims and the changes of owner: a new copy entry waits for its
           first key, at most 0.25 s.
         - A's 1.3 % misses the 1 % bound. A refused state is not a wrong one: the copy keeps its older states.
-        - Not done: sending an epoch's first three states as keys, which would shorten that wait.
+        - **Fixed so:** every state of an epoch's first 0.2 s goes as a key (`ST_KEY_FIRST_NS`), so a copy entry that
+          comes a few frames after the change of owner finds one. About 12 keys a take-over, some 3 KB.
+        - **Pass condition:** at the Horablin place, the wire always on, one pair: states refused under 1 % of those
+          taken, in both games.
+        - **The run** (build/horab2, 2026-11-22 13:14, 59.6 / 59.5 fps): A refused 25 of B's 6,327 states (0.40 %), B 18
+          of A's 8,131 (0.22 %), none not decoded. **Pass.** Its take-overs, at 17.7 to 36.3 m, were all held within
+          1 s, with no owned second within 45 m at "AS_update runs 0". None came 40 to 45 m off.
       - The same run: bytes 21 % (A) and 20 % (B) of the old format; keys at most 448 bytes; copies at T, root error
         p95 0.001 m on and off, the command the same 99.2 against 99.1 %. Clock phase p95 50 ms on against 39 off: 1 ms
         past the 10 ms margin, the other way from the Bokoblin run (27 against 48) [inference: the spread between
