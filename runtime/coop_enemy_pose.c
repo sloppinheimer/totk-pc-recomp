@@ -488,6 +488,19 @@ int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w
     *dist = best >= 0 ? bd : -1;
     return best;
 }
+// (test, the weapon's check) a bone's final in unit unit_ix of actor a's model as three rows of four (each column of the
+// final an axis, the place in the fourth), the unit's grid origin added; 0: none
+static int coop_enemy_frame_of(uint64_t a, int bone, int unit_ix, float out[12]) {
+    uint64_t model = enemy_model(a), tab = model ? coop_rd_ptr(model + 0x28) : 0, up = tab ? coop_rd_ptr(tab + (uint64_t)unit_ix * 8) : 0, unit = up ? coop_rd_ptr(up) : 0;
+    uint64_t sk = unit ? coop_rd_ptr(unit + 0x110) : 0, fins = sk ? coop_rd_ptr(sk + 0x20) : 0;
+    uint16_t n = 0;
+    uint32_t uf = 0;
+    float g[3] = {0, 0, 0}, m[16];
+    if (!fins || !coop_rd(sk + 0x48, &n, 2) || bone < 0 || bone >= n || !coop_rd(fins + (uint64_t)bone * 0x40, m, sizeof m)) return 0;
+    if (coop_rd(unit + 0x2fc, &uf, 4) && (uf & 0x100)) coop_rd(unit + 0x2e0, g, 12);
+    for (int r = 0; r < 3; r++) out[r * 4 + 0] = m[0 + r], out[r * 4 + 1] = m[4 + r], out[r * 4 + 2] = m[8 + r], out[r * 4 + 3] = m[12 + r] + g[r];
+    return 1;
+}
 // (test, coop_enemy_act.c's eat probe) a bone's world place and its own x axis: the final's place, the finals' grid
 // origin added as coop_enemy_nearest_bone does, and its first column (the finals hold the place in floats 12 to 14, so
 // each column is an axis). 0: no such bone.
@@ -587,6 +600,11 @@ static _Atomic uint16_t pk_frames[4096], pk_phase[4096], pk_sent[4096];
 // poses in 5 s for 25 s, and its copy was never put)
 enum { RX_NONE, RX_OLD, RX_PARTS, RX_SAME, RX_TAKEN, RX_N };
 static _Atomic uint16_t rx_cnt[4096][RX_N], rx_put[4096], rx_rag[4096];   // (rx_rag: puts by the ragdoll's branch, by arrival)
+// (test: a streamed copy's held weapon, its placement and blow sensor against its holder's hand; en_pose_weapon_hook)
+static struct { _Atomic uint64_t weapon; uint64_t holder; uint32_t put_frame, put_seq; } wp_tab[16];
+static _Atomic uint32_t wp_seq;
+static struct { uint32_t n, same_after, same_before, earlier, n_gap, n_over, s_n, s_over; float gmax, smax; } wp_st;
+static PlatMutex wp_lk = PLAT_MUTEX_INIT;
 static uint64_t pose_bytes;   // (phase 0 only) the bytes of poses sent, for its line once in 5 s
 
 static PoseSlot *slot_of(int cell, int make) {   // (under pose_lk)
@@ -827,6 +845,12 @@ void en_pose_phase0(void) {
                                  nm + (strncmp(nm, "Enemy_", 6) ? 0 : 6), i, c0, c1, c2, c3, c4, pu, pr);
             }
             if (rn) rt_log("coop: en: pose: receive: the last 5 s, per copy here:%s", rl);
+            plat_mutex_lock(&wp_lk);
+            if (wp_st.n || wp_st.s_n)
+                rt_log("coop: en: pose: weapon: the last 5 s, held weapons of streamed copies placed %u times: after their holder's put in the same frame %u, before it %u, in another frame %u; their place against the hand times the bind: %u measured, %u over 0.05 m, the largest %.3f m; their blow sensors: %u, %u over 0.05 m, the largest %.3f m",
+                       wp_st.n, wp_st.same_after, wp_st.same_before, wp_st.earlier, wp_st.n_gap, wp_st.n_over, wp_st.gmax, wp_st.s_n, wp_st.s_over, wp_st.smax);
+            memset(&wp_st, 0, sizeof wp_st);
+            plat_mutex_unlock(&wp_lk);
             if (nl) rt_log("coop: en: pose: pick: the last 5 s, frames each enemy was chosen, its model phase ran while chosen, and poses sent:%s", line);
         }
     }
@@ -1270,8 +1294,104 @@ int en_pose_push(Cpu *c) {
 // 2, 3]) inside a streamed copy's phase, after the push: where its bone stood. On a copy the calc's own warp
 // (main+0x267504 at 0x4273a4) has cleared the put bit before the phase, so the sensors come here, not through the phase's
 // warp; a hook on main+0x469ba0 read none (build/survey-prepush, 2026-11-21) [read: R70 1].
+// ---- Test: a streamed copy's held weapon on its hand (TOTK_COOP_EN_TEST_POSE=1; research enemy/gaps R71, "The held
+// weapon on the hand") ----------------------------------------------------------------------------------------------
+// A held weapon is placed in its own model phase: main+0x257310 calls its ModelBind's (comps+0x18) vfunc +0xe8, which
+// reads the holder's bone final, [[unit+0x110]+0x20] + bone*0x40 (the unit s16 at bind+0x38, the bone at +0x3a), times
+// the bind's local matrix at +0x40 (three rows of four, the place in the fourth column), by its mode at +0x1a0, and
+// writes the weapon's actor matrix and model matrix from it [read: R71]. Measured here: which ran first in a frame, the
+// holder's streamed put or the weapon's placement; the weapon's place after it against the holder's final as drawn times
+// the local matrix; and the weapon's blow sensor's target against the same. Pass: within 0.05 m, the same frame.
+static int coop_enemy_frame_of(uint64_t a, int bone, int unit_ix, float out[12]);
+// (the holder's streamed put done: its weapon noted with the put's frame and order)
+static void wp_note(uint64_t holder) {
+    uint64_t coop_eq_weapon(uint64_t actor);   // coop_players.c
+    uint64_t w = coop_eq_weapon(holder);
+    if (!w) return;
+    int k = -1, fr = -1;
+    for (int i = 0; i < 16 && k < 0; i++) { uint64_t x = atomic_load(&wp_tab[i].weapon); if (x == w) k = i; else if (!x && fr < 0) fr = i; }
+    if (k < 0) k = fr;
+    if (k < 0) return;
+    wp_tab[k].holder = holder, wp_tab[k].put_frame = coop_sess_frame_no(), wp_tab[k].put_seq = atomic_fetch_add(&wp_seq, 1) + 1;
+    atomic_store(&wp_tab[k].weapon, w);
+}
+static int wp_find(uint64_t w) { for (int i = 0; i < 16; i++) if (atomic_load_explicit(&wp_tab[i].weapon, memory_order_relaxed) == w) return i; return -1; }
+// (the place a bound weapon should have: its holder's bone final as drawn now, times the bind's local matrix)
+static int wp_expect(uint64_t w, uint64_t holder, float out[3], int *mode, int *bone) {
+    uint64_t bind = coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x18);
+    int32_t pid = -1, md = -1;
+    int16_t ui = -1, bi = -1;
+    float L[12], F[12];
+    if (!bind || !coop_rd(bind + 0x80, &pid, 4) || pid == -1 || !coop_rd(bind + 0x1a0, &md, 4) || !coop_rd(bind + 0x38, &ui, 2) || !coop_rd(bind + 0x3a, &bi, 2) || !coop_rd(bind + 0x40, L, sizeof L)) return 0;
+    *mode = md, *bone = bi;
+    if (bi < 0 || ui < 0 || !coop_enemy_frame_of(holder, bi, ui, F)) return 0;
+    // (F: the final's rotation rows and place as the model matrix holds them; L likewise: place = F.R * L.t + F.t)
+    for (int r = 0; r < 3; r++) out[r] = F[r * 4 + 0] * L[3] + F[r * 4 + 1] * L[7] + F[r * 4 + 2] * L[11] + F[r * 4 + 3];
+    return 1;
+}
+// (the entry of main+0x257310, x0 the actor: for a weapon held by a streamed copy, the placement run here, then measured)
+int en_pose_weapon_hook(Cpu *c, uint64_t addr) {
+    static __thread int deep;
+    if (deep || !pose_test()) return 0;
+    uint64_t w = c->x[0];
+    int k = wp_find(w);
+    if (k < 0) return 0;
+    uint32_t fr = coop_sess_frame_no(), seq = atomic_fetch_add(&wp_seq, 1) + 1;
+    deep = 1, c->pc = addr;
+    rt_dispatch(c);
+    deep = 0;
+    float e[3], wp[3];
+    int md = -1, bn = -1, ok = wp_expect(w, wp_tab[k].holder, e, &md, &bn) && coop_rd(w + COOP_ACTOR_POS, wp, 12);
+    plat_mutex_lock(&wp_lk);
+    wp_st.n++;
+    if (wp_tab[k].put_frame == fr) (wp_tab[k].put_seq < seq ? wp_st.same_after++ : wp_st.same_before++);
+    else wp_st.earlier++;
+    if (ok) {
+        float g = sqrtf((wp[0] - e[0]) * (wp[0] - e[0]) + (wp[1] - e[1]) * (wp[1] - e[1]) + (wp[2] - e[2]) * (wp[2] - e[2]));
+        wp_st.n_gap++, wp_st.n_over += g > 0.05f;
+        if (g > wp_st.gmax) wp_st.gmax = g;
+    }
+    plat_mutex_unlock(&wp_lk);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 6) {
+        uint64_t bind = coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x18);
+        int32_t pid = -1;
+        uint8_t f1a4 = 0;
+        char bname[40] = "", nm[48];
+        uint64_t bs = bind ? coop_rd_ptr(bind + 0x88) : 0;
+        if (bind) coop_rd(bind + 0x80, &pid, 4), coop_rd(bind + 0x1a4, &f1a4, 1);
+        if (bs) coop_rd(bs, bname, sizeof bname - 1);
+        bname[sizeof bname - 1] = 0;
+        rt_log("coop: en: pose: weapon: %s %llx held by the copy %llx: its bind's parent id %d, mode %d, +0x1a4 %#x, bone %d '%s'; placed %s its holder's put (frames %u, %u); its place %s",
+               coop_actor_name(w, nm, sizeof nm), (unsigned long long)w, (unsigned long long)wp_tab[k].holder, pid, md, f1a4, bn, bname,
+               wp_tab[k].put_frame == fr ? (wp_tab[k].put_seq < seq ? "after" : "before") : "in another frame than", wp_tab[k].put_frame, fr,
+               ok ? "measured" : "not measured (no bound bone)");
+    }
+    return 1;
+}
 int en_pose_target(Cpu *c) {
     uint64_t ra = c->x[30] - MOD_MAIN_BASE;
+    if (!trk.model && pose_test() && (ra == 0x247040 || ra == 0x2470b0 || ra == 0x2a1040 || ra == 0x2a10b0)) {
+        // (the weapon's own phase: its blow sensor's target, x3, against its holder's bone final times the bind)
+        for (int k = 0; k < 16; k++) {
+            uint64_t w = atomic_load_explicit(&wp_tab[k].weapon, memory_order_relaxed);
+            if (!w || c->x[4] != enemy_model(w)) continue;
+            uint16_t fl = 0;
+            int32_t kind = -1;
+            float m[12], e[3];
+            int md, bn;
+            if (!c->x[2] || !coop_rd(c->x[2], &fl, 2) || !coop_rd(c->x[2] + 0x10, &kind, 4) || !c->x[3] || !coop_rd(c->x[3], m, sizeof m) || !wp_expect(w, wp_tab[k].holder, e, &md, &bn)) break;
+            float g = sqrtf((m[3] - e[0]) * (m[3] - e[0]) + (m[7] - e[1]) * (m[7] - e[1]) + (m[11] - e[2]) * (m[11] - e[2]));
+            plat_mutex_lock(&wp_lk);
+            wp_st.s_n++, wp_st.s_over += g > 0.05f;
+            if (g > wp_st.smax) wp_st.smax = g;
+            plat_mutex_unlock(&wp_lk);
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 6) rt_log("coop: en: pose: weapon sensor: record flags %#x (bit 3 no bone: %d), its mode %d; its target %.2f %.2f %.2f, the hand times the bind %.2f %.2f %.2f: %.3f m", fl, (fl >> 3) & 1, kind, m[3], m[7], m[11], e[0], e[1], e[2], g);
+            break;
+        }
+        return 0;
+    }
     // (and from main+0x2a0e40, the trackers' twin, which the phase calls instead at 0x24944c for an actor with a
     // FittingModelToSlope component, components +0x248: the Lynel, the Hinox and the Lizalfos aim their sensors from
     // there, x30 main+0x2a1040 and 0x2a10b0, the same registers [read: research enemy/gaps R71])
@@ -1561,6 +1681,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     else if (coop_enemy_bones_put(c, actor, pa, pb, f, 1)) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush_missed, pre_on ? 1 : 0), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else atomic_fetch_add(&n_miss, 1);
     put_w = 1;   // (the ease's share is this copy's alone)
+    if (pose_test() && have) wp_note(actor);   // (test: its held weapon, to be measured in its own placement)
     trk_judge(m);   // (after the put: the targets read in the phase against the bones as drawn; nothing when not armed)
     if (strm) rebuild_test(c, actor, m, 2);   // (test: what the copy draws against its records after the put)
     c->x[0] = r0;
