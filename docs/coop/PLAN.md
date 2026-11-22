@@ -5984,6 +5984,32 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           the first (a Moriblin_Junior p95 0.218 against 0.028 m, a Bokoblin_Junior 0.173 against 0.066 m) and not in
           the second. Within the spread of a flip that changes nothing in both runs; the 58 fps condition is unmet in
           both.
+        - **The lead's word, 2026-11-22:** no default change today and no further camp run; TOTK_COOP_EN_POSE_SCALE=1
+          goes into the tester's play settings with the rest, that play the judged run, the defaults moving together
+          after it. The Gloom places carry it from now on.
+    - **Gate B, built** (coop_enemy_swarm.c; TOTK_COOP_EN_SWARM_HOLD=1, the survey place Gloom-hold, with the RiderRef
+      pack given as TOTK_ROMFS_PATCHES). An entry hook on the hold's update (main+0x237326c), for a hand this game runs:
+      before it, in phase 15, a stand-in whose SensorHit received-contact list holds this hand's contact with the flag
+      the Player's AI tests (entry+0x1b2 bit 5, round 9 3) is seated as that AI seats its Link (main+0x502e60, its Rider,
+      the contact's link, kind 1, seat 0); after it, while the hand holds a stand-in, its animation's
+      HoldAttackTargetType is written 0. The stand-in is put off (main+0xc448c8(its Rider, 1, 1)) at phase 18 or 19, when
+      the hold's update has not run for 4 frames (a death, the swarm's sleep or its spring-out never reach 18), or when
+      the hand is no longer run here (each hand's pre-calc looks). And the hand-over offers no swarm while one of its
+      hands is in phases 14 to 18 (coop_enemy.c handover), as it offers no lifted enemy. Checked before the build
+      [read]: the stand-in keeps SensorHitRef (make_puppet_pack.py's PLAYER_ONLY does not name it); the seat hooks
+      (coop_mount.c, coop_ent_id.c) refuse only horses and this Link on a stick; the RiderRef pack differs from main's
+      default pack only in PlayerPuppet, and that pack and its tools are unchanged since 2026-11-17 (a comment).
+      - **Seen in gate A's runs, for C and D:** a game's own Link is seated on a hand while its swarm is a copy there
+        (build/gate-a5: A seated in 20 of its 54 copy seconds, a hold up to 1,341 frames; gate-a-scale 6 of 60), with no
+        act layer: so a copy hand's contact already seats this game's Link, by that Link's own AI, and nothing of the
+        copy's ends it but the Link's own eaten node [inferred: the longest run counts across a change of owner].
+      - **Pass condition for B's run, the owner's side** (written before it; the held player's half is C and D's): the
+        Gloom-hold place with the RiderRef pack, one pair alone, each game at 58 fps or more: in a game that runs the
+        swarm, at least one hand's phase-15 catch seats the other player's stand-in (its line "sits on"), that hand's
+        hold goes on to 16 and 17 (not 19), and the stand-in is put off within 10 frames of the hold's 18 or 19 or its
+        stop ("is off"); no stand-in held over 25 s; no FATAL; no hand made by name; no hand-over of the swarm while a
+        hand is in phases 14 to 18. NOT JUDGED when no hand's Eat reaches a stand-in (no "reached" line) or a game ran
+        under 58 fps. What the held Link and its copy hand show in the other game is logged, not judged.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
