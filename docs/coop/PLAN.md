@@ -6861,7 +6861,57 @@ plays over the internet.
               - the Lynel's longest gap between two states 50 ms in both games. **Pass.**
               - eased frames 0 and 10.
               - stutter 0.66x (A's Lynel) and **1.23x (B's), just over the 1.2**. Its state gaps were at most 50 ms,
-                so not them; not placed.
+                so not them. **Placed** (from the records): A made the copy while its owner set off; the first state
+                put on it, 0.5 s later, moved it 1.12 m in one frame onto its owner (26419.08 s, Wait to Move_Normal).
+                That one second holds 36 % of the copy's summed acceleration, so without it the figure is about 1.0x
+                (an estimate). check.py leaves a copy's first-frame snap out only over 1.5 m (TELEPORT_M). In the other
+                runs the Lynel stood while its copy appeared (first steps 0.09 to 0.12 m). Not the key wire: a copy
+                made behind a moving owner.
+          - **The camp** (build/kack-camp, the flip every 7 s, 2026-11-22 15:39): **not judged**, 49.1 / 49.5 fps, as
+            net-builder's pair took the other slot a minute in. Read anyway:
+            - states refused in the on windows 0 of 9,377 and 0 of 4,928, against 1.42 and 1.26 % off;
+            - poses refused in the on windows 28 of 10,236 (0.27 %) and 13 of 6,297 (0.21 %), against 0.90 and
+              1.18 % off: **over the 0.1 %**. The camp's pick changes streams often, and a new stream's first round
+              trip has no answer (the case not covered); that they come there is unverified, as the poses have no
+              line per refusal yet;
+            - pose KB/s on 48.9 and 78.2 against off 54.6 and 83.7; frame time on 19.31 and 19.39 ms against 20.18
+              and 20.15;
+            - unstreamed copy frames 0.2 % on against 0.1 % off.
+          - **The camp's pose refusals placed** (build/kack-camp-refuse, the line for each refused pose, 52 fps, not
+            judged): 51 in A and 18 in B. Nearly all are in a copy slot whose newest pose came 3 to 54 s before: a
+            stream the pick dropped and took again. The owner's slot was made anew, so the stream began again from
+            pose 1 with a new key, then deltas told against it with no answer yet ("no answer from anyone"). Where
+            that key was lost or late, the next five poses were refused (A's cell 969: poses 2 to 6 naming 0c7b,
+            held 0be4 0bde 0bd8 0bcf from the stream before). The states' epoch case, in the poses.
+          - **The fix**, as the states': a new stream's poses go as keys until an answer names one of its kept keys,
+            0.6 s at most. Only one in POSE_KEY_EVERY of those is kept, by the owner and the copy alike; the others
+            are marked PK_UNKEPT (0x40 of the B byte) and go under their own part keys (+32), the copy taking them as
+            poses only.
+            - **Pass condition**, the camp over `-Net 100,20,1` with the flip every 7 s, both slots held
+              (gpu-slot.ps1 -Both), at 58 fps or more:
+              - poses refused in the on windows at most 0.1 % of those taken, in both games;
+              - pose KB/s on within +20 % of off;
+              - unstreamed copy frames on at most 1 point above off;
+              - frame time within 1 ms.
+            - **Result** (build/kack-camp2, both slots held, 59.1 / 59.4 fps): states pass (refused 0.02 and 0.04 % with
+              the answers on, 1.09 and 1.11 % off), unstreamed frames pass (0.0 % on, 0.1 % off), frame time within
+              0.2 ms. Poses refused with it on 0.30 % in A (28 of 9,344; off 1.01 %) and 0.07 % in B (6 of 8,088):
+              **A fails**. Pose KB/s on 56.5 against 46.1 in A (+23 %, over the +20 %), 66.0 against 58.7 in B.
+              - Every on-window refusal was again a stream taken back after a gap, of 10 to 56 s. This time the
+                owner's slot had lived through the gap, so its stream counted as running and never waited: the
+                copy's only answer was the stale one from before, and the deltas went against the owner's new key.
+                The wait came 9 times in A and none in B.
+              - **Fixed so:** a stream the pick left for more than 0.5 s (POSE_RESUME_NS) begins anew, with a key and
+                the wait.
+            - **Result** (build/kack-camp3, both slots held, 59.5 / 59.4 fps, 2026-11-22 16:10): **passed.**
+              - poses refused with the answers on: 6 of 9,147 in A (0.07 %), 0 of 5,617 in B; off 0.74 and 0.42 %;
+              - states refused with them on: 4 of 12,324 (0.03 %) and 0 of 6,552; off 1.13 and 1.18 %;
+              - pose KB/s on against off: 40.2 against 45.0, 64.6 against 68.3 (lower with the answers on);
+              - unstreamed copy frames 0.1 % on, 0.0 % off;
+              - frame time 16.76 and 16.78 ms on, 16.83 and 16.85 off;
+              - new streams waited for an answer 81 and 67 times; unkept keys taken 63 and 78.
+              - A's 6 left: one Bokoblin_Middle's four poses naming a key not yet come, and two single ones, in
+                steady streams (their newest pose 66 to 244 ms old).
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 
