@@ -5819,6 +5819,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       for every hand in the sync, owned or copy, before its calc, and says why when it sets nothing. The camp pair of
       the RiderRef switch ran again (build/rider-camp2-off and -on) at 55.3 to 56.9 fps, under 58, so NOT JUDGED again:
       life findings 1 and 2, one other family's in the RiderRef run, none naming a stand-in.
+    - **Its fourth run, 2026-11-22: no FATAL; the hands' places match, their drawn bones do not** (build/gate-a,
+      af8a5468, 59.2 and 59.4 fps). Every hand's TentacleInfo was set in both games ("taken", the owner's hands too),
+      none was made by name, and their lives matched between the games (234, 210, 250, 246, 250). Each hand's root
+      followed its owner's: error p95 0.02 to 0.03 m at a lag of 70 to 80 ms, and the swarm record's places by holder
+      index p50 0.10, p95 0.57 m (once a second, unpaired in time), all within 1.5 m. But check.py's drawn pose, nearly
+      every frame streamed, has each hand's bones 0.67 to 5.07 m off its owner's at p95 (the swarm's own 0.007 m), and
+      1 to 5 m in the 3 s after each change of owner: its 21 counted findings are these. So something moves a hand's 34
+      bones after the stream puts them in the copy's game [guess: a physics chain or its own IK on the tentacle, as
+      research enemy/verify/09 guessed]. Gate A fails on the drawn pose; what drives a hand's bones is the next read.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
