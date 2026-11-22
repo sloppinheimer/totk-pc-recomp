@@ -4217,6 +4217,36 @@ Pass conditions, at 58 fps or more:
 - **The take-over windows** (c above, and the Lynel hand-over churn record): drawn pose p95 under 0.3 m, no root step
   over 1 m, with the resume on against off in the same run.
 
+**Runs (2026-11-22, the Sandworm place, the three on with `TOTK_COOP_EN_BB_UNIT=1`).** Judged: build/mold-res (59.5 /
+59.5 fps; resume flipped every 7 s, the Molduga offered mid-leap) and build/mold-act (59.6 / 59.1, the same with the
+copy-action path on for it). Not judged for their frame rate, other pairs on the GPU: build/mold-bb (55.6 / 56.6),
+mold-bb2 (45.0 / 45.7), mold-bb3 (58.1 / 54.7).
+- **a passes.** The sensors' bone targets 0.0000 m from the drawn bones over 1,874 to 1,958 frames a copy, flip on and off.
+- **b, not quite.** Per frame at the copy's lag (check.py bb_judged): sand offset 100 %, the wake's type 99 to 100 %, its
+  valid flag 100 % in every run; the wake's base place within 0.5 m 90 to 98 % (p95 0.15 to 0.69 m), under 95 % for the
+  copy in B in mold-res (90 %). Compared once a second at one instant it had read 35 and 64 %: the base place moves
+  metres a second against the root in a swim, and the copy shows its owner of about 80 ms before.
+- **c, without the resume:** each take-over in the air went to Turn at once and the controller took the body down at 82
+  to 200 m/s (mold-res 615 and 629, mold-bb2 436.6 and 440.8): the snap the tester saw. **With it** (the first pick got
+  its owner's step 1 of 3 at every take-over in the on windows): the leap's step goes on (JumpAttack, then
+  JumpAttackDive, no Turn), but the new owner's controller falls at once at 66.7 to 70.4 m/s from 17.7 m up (575.3), as
+  no jump node drives it there. **With the copy-action path on as well** (mold-act 319, one take-over in the air): the
+  controller goes from +26.2 to -26.4 m/s and the body down at 26.5 m/s at most, as its owner's untouched leaps (24.6 to
+  26.0), and the leap ends in a dive. Left: (1) the new owner starts from its copy's place, its owner's of 80 ms before,
+  so the old owner's game steps back 1.7 m at 21 m/s and holds 3 frames (318.235; check.py's stutter 4.78x); (2) the
+  leap's top is cut, the controller turning from +22.6 to -12.5 m/s at the take-over (its top 150.9 m against its
+  owner's 160 to 163); (3) the copy-action path spoils the copy's drawn pose in a swim: p95 0.489 m, 465 of 3,193
+  frames over 0.15 m, a 23 s SwimFast stretch up to 1.07 m with the same command and clock, against 0.153 m without it.
+  So that path is not kept for the Molduga as it stands.
+- **d passes where no take-over is.** Against the owner's own frames at the instant the copy shows (the frame line's
+  "x", coop_enemy_pose_shown_at): the dives p95 0.032 m in mold-res's off windows (681 frames), 0.110 m in mold-act's;
+  the dives just after a take-over in the air 0.20 to 0.21 m. Under load the older measure read 0.24 to 0.27 m (45 and
+  54.7 fps); a pose every frame under load (`TOTK_COOP_EN_POSE_SPAN_MS`, 36 by default: every other frame at 60, every
+  frame below about 55) is built and not yet run against the old rule (`TOTK_COOP_EN_TEST_FLIP=span,<s>` flips 17
+  against 36 ms in one run).
+- **e passes.** One frame over 1 m at each switch into JumpAttack at 59.8 fps (mold-base, 4 switches), and one at 45
+  fps (mold-bb2, 5 switches): 1.2 to 2.9 m on the switch's first frame, then under 0.6 m.
+
 **The owner's pose for every family (cause A; designed 2026-11-21, a prototype off by default, not run).**
 
 The survey gate of 2026-11-21: 35 runs, all at clean frame times, with no family passing.

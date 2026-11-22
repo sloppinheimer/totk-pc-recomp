@@ -125,7 +125,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
 // their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
 // check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
-enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RESUME };
+enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RESUME, FLIP_SPAN };
 static int flip_which(double *period) {
     static int which = -1;
     static double per = 10;
@@ -135,10 +135,10 @@ static int flip_which(double *period) {
         double p = 0;
         which = FLIP_NONE;
         if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
-            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "resume") ? FLIP_RESUME : FLIP_NONE;
+            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "resume") ? FLIP_RESUME : !strcmp(nm, "span") ? FLIP_SPAN : FLIP_NONE;
             per = p;
         }
-        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|resume>,<seconds>: off" : "on");
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|resume|span>,<seconds>: off" : "on");
     }
     if (period) *period = per;
     return which;
@@ -888,10 +888,16 @@ static int pose_off(void) {
 // frames a second the Molduga's dive read p95 0.27 m against its owner's, 0.010 m on the frames that fell on a pose and
 // up to 0.32 m between two, where at 60 it read 0.072 [seen: build/mold-bb2 against build/mold-base, check of the dives
 // by blend weight, 2026-11-22]. 0: the fixed rule. Every enemy's poses go out in the same frames, so this is decided once
-// a frame.
+// a frame. TOTK_COOP_EN_TEST_FLIP=span,<s>: 17 ms (every frame) in the flip's on windows, 36 off, so one run judges a
+// pose every frame against every other at 60 frames a second, where the dive read p95 0.017 m on a pose's frames and
+// 0.16 m between two [seen: build/mold-res, the owner's frames at the instant the copy shows].
+static double flip_span_ms(double own) {
+    return flip_which(NULL) == FLIP_SPAN ? (coop_enemy_flip_state() ? 17.0 : 36.0) : own;
+}
 static int pose_send_frame(void) {
-    static double span = -1;
-    if (span < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_SPAN_MS"); span = e ? atof(e) : 36.0; if (span < 0) span = 0; }
+    static double span0 = -1;
+    if (span0 < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_SPAN_MS"); span0 = e ? atof(e) : 36.0; if (span0 < 0) span0 = 0; }
+    double span = flip_span_ms(span0);
     if (span == 0) return !(coop_sess_frame_no() & 1);
     static atomic_flag lk = ATOMIC_FLAG_INIT;
     static uint32_t fno = ~0u;
@@ -1189,7 +1195,7 @@ void en_pose_phase0(void) {
             rt_log("coop: test: flip: pack window %s ended: %.1f KB/s of poses sent, %.1f KB/s as the old format, over %.1f s", was ? "on" : "off", (double)(pose_bytes - wb) / 1024.0 / sec, (double)(pose_bytes_old - wo) / 1024.0 / sec, sec);
         }
         if (st != was && st >= 0) wb = pose_bytes, wo = pose_bytes_old, wns = now;
-        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
+        if (st != was && st >= 0) rt_log("coop: test: flip: %s %s at %.1f s (session clock)", w == FLIP_PREPUSH ? "prepush" : w == FLIP_SCALE ? "scale" : w == FLIP_MODELROOT ? "modelroot" : w == FLIP_PICKPLACE ? "pickplace" : w == FLIP_PACK ? "pack" : w == FLIP_RESUME ? "resume" : w == FLIP_SPAN ? "span" : "ease", st ? "on" : "off", coop_sess_frame_ns() / 1e9);
         was = st;
     }
     plat_mutex_lock(&pose_lk);
