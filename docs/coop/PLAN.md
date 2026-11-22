@@ -4479,6 +4479,14 @@ weapon followed its own clips.
     - Leaving its own clip now steps a median 0.164 m (copy in B, 6 events; 0.73 m before) and 0.528 m (copy in A,
       2 events, too few). The other turns step 0.04 to 0.09 m.
     - Eased frames over 0.15 m: 17 % and 4 % (27 % and 56 % before).
+- **The slope families' sensors** (research enemy/gaps R71). An actor with a FittingModelToSlope component (the
+  Lynel, the Hinox, the Lizalfos) has its model phase call the trackers' twin, main+0x2a0e40, at 0x24944c. That twin aims
+  the same sensors through main+0x24fee0, from 0x2a1040 and 0x2a10b0, which the probe did not take.
+  - Taken too now (build/shapes-slope, the three on, one pair alone at 59.8 and 59.9 fps): every Lynel, Hinox and
+    Lizalfos copy's sensors stood 0.0000 m from its drawn bones (p95 and max), over 791 to 3,768 frames each.
+  - With the pre-push, every family's measured sensors follow the stream.
+  - A held sword's own blow sensor follows the weapon actor's place, not a holder bone [read: R71]. How the weapon is
+    put on the hand each frame is still not found.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the

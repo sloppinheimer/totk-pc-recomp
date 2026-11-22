@@ -1272,7 +1272,10 @@ int en_pose_push(Cpu *c) {
 // warp; a hook on main+0x469ba0 read none (build/survey-prepush, 2026-11-21) [read: R70 1].
 int en_pose_target(Cpu *c) {
     uint64_t ra = c->x[30] - MOD_MAIN_BASE;
-    if (!trk.model || (ra != 0x247040 && ra != 0x2470b0) || c->x[4] != trk.model || trk.n >= TRK_N || !c->x[2]) return 0;
+    // (and from main+0x2a0e40, the trackers' twin, which the phase calls instead at 0x24944c for an actor with a
+    // FittingModelToSlope component, components +0x248: the Lynel, the Hinox and the Lizalfos aim their sensors from
+    // there, x30 main+0x2a1040 and 0x2a10b0, the same registers [read: research enemy/gaps R71])
+    if (!trk.model || (ra != 0x247040 && ra != 0x2470b0 && ra != 0x2a1040 && ra != 0x2a10b0) || c->x[4] != trk.model || trk.n >= TRK_N || !c->x[2]) return 0;
     int16_t ui = -1;
     uint16_t bi = 0xffff, fl = 0;
     if (!coop_rd(c->x[2], &fl, 2) || (fl & 8) || !coop_rd(c->x[2] + 4, &ui, 2) || !coop_rd(c->x[2] + 6, &bi, 2) || ui < 0 || bi == 0xffff) return 0;
