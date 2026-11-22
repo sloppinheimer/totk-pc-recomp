@@ -170,6 +170,7 @@ typedef struct {
     uint8_t put_done, dc_saved, dc_bits, req_tries;
     _Atomic uint32_t death_word;      // (a copy) its owner's death word from DEATH, checked (0 none): the causes its death is asked with until a stated state has a valid word
     _Atomic uint32_t death_sig_frame; // (a copy freed at its owner's DEATH_END) the frame by which a death still waiting at phase 3 is given the signal; 0 none
+    uint32_t end_hold;                // (a copy freed at its owner's DEATH_END, its death here under way) the frame until which it stays a copy of no entry, as last shown (coop_enemy_hit.c, "A copy ends as its owner did"); 0 none
     _Atomic uint8_t ai_vis;           // (owner) 0x80 | the last IsVisible its AI asked (OneShotModelSetVisible, coop_enemy_copy.c "The AI's hide"), 0 none
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
     uint64_t hb_actor, hb_body[3];    // the actor they were looked up for, and its Tgt bodies TgtArm, TgtTail, TgtArmWait (0 none)

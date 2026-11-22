@@ -4216,6 +4216,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         return;
     }
     { void en_pose_copy_precalc(uint64_t actor, EnCell *m); en_pose_copy_precalc(actor, m); }   // (test: coop_enemy_pose.c)
+    if (m->end_hold && atomic_load(&m->en) < 0) { void en_hit_end_hold(uint64_t actor, EnCell *m); en_hit_end_hold(actor, m); }   // (ended as its owner did: its death's signal, coop_enemy_hit.c)
     m->sw_on = 1;
     four_writes(actor, m);
     // A copy holds its owner's brain verb and battle target all the time, not only when it is taken over (B.21): the verb
