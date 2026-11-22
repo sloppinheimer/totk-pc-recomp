@@ -5463,6 +5463,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     reads "Swarm" in the swarm seconds before the spring-out. Known: a hand's own heal calculator (R74 round 5) could
     raise a written 0 again; the record's lives show it if so. Kind 2 is a non-owner's word (as ENM_BLOW), taken only
     by the swarm's owner.
+  - **The grab's second run, 2026-11-22: PASS** (build/run-gloom4, e3938bc0 on GPU slot 2 (pair 2) at 59.3 fps in both
+    games, free memory 31.3 GB at the claim against the slot's 32; another pair beside it; no FATAL, no hand made by
+    name). In each game, the copy's game included, its own hands seated its Link and let it go: A, its swarm a copy
+    (14030 to 14042), seated 93 to 121 frames a second, a hold of up to 1,224 frames, its gloom 8 to 36; B, its swarm a
+    copy (14044 to 14054), up to 1,347 frames, gloom 40 to 64; B as owner, 1,242 frames (20.7 s), then let go. The
+    copies' holds are as long as the owner's, and each ended, so the condition's 15 s was too short a guess: the game's
+    own hold runs about 20 s. The copy's form went from the default to "Swarm" at its first follow. Every hand's life
+    stayed 250 (none was struck dead). The checker's one finding is a once-a-second difference held two seconds, and the
+    audit's an attack effect not shown about a stand-in, both of kinds earlier runs had.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
