@@ -4316,6 +4316,15 @@ mold-bb2 (45.0 / 45.7), mold-bb3 (58.1 / 54.7).
   and HO_EASE=1, no flip; build/mold-tonight, 59.8 / 59.8 fps, on 35e922aa): five take-overs in the air, each the
   owner's arc: tops 159.5 to 164.8 m (taken over past the top at 159.5 twice), falls at most 12.0 to 23.8 m/s, each
   leap ending in its dive on the sand; the old owner's game stepped back at most 0.66 m; no stutter finding.
+- **The night's settings at other families' take-overs** (on b0951c31; each change of owner's 3 s: the copy's drawn
+  pose, the old owner's step back, a stand: the new owner not moving and its clip still where it had moved or played):
+  - The Lynel place (build/takes-lynel, 59.5 / 59.2 fps, its hand-overs at the pauses): 3 take-overs, each first pick
+    its owner's step, no stand, no step back. One copy's pose p95 0.315 m in its 3 s, against 0.064 / 0.074 m over the
+    whole run: 1.2 s in, for 15 frames, the copy's clip clock held four frames at a time (33.5, 36.0, 38.0, 40.5)
+    while its owner's went 0.5 a frame, so its new owner's poses came about one in four then [seen]; why is not read.
+  - The Bokoblin_Boss camp (build/takes-boss, 53.7 / 53.7 fps, not judged for its frame rate, another pair on the GPU):
+    37 changes of owner, many at once at the pauses; 27 first picks its owner's step and none refused; no stand; the
+    old owner's step back at most 0.25 m; drawn pose p95 at most 0.255 m.
 - **The old owner's ease passes** (build/mold-hoease, 59.7 / 59.7 fps, flipped every 7 s): stepped back 0.03 to 0.43 m
   at a take-over on, 0.66 to 0.93 m off (0.8 to 2.0 m in mold-res and mold-act), no stutter finding (0.42x). It still
   holds 1 to 8 frames where the new owner's first states come late: it eases onto the stream and makes no motion of
