@@ -5089,6 +5089,31 @@ game and on it in the other (y 1.15 against 9.24, x and z equal).
   `TOTK_COOP_EN_POSE_PREPUSH=1` and `TOTK_COOP_EN_POSE_MODELROOT=1`. Pass: no Horriblin `drawn-pose` finding by the
   corrected check, the move proved, one pair alone at 58 fps or more.
 
+**3. The weather in the Depths (cause A; the coverage builder's Depths runs, build\survey-depths2 in its worktree).**
+In the Depths the host showed weather 0 and its guest beside it was set to 2 (116 and 19 snapshots of the sync audit).
+- **Read** [seen: both games' probe lines, Mogurudo_Baby; read: main+0x229080, research weather/W1 section 1]. What a
+  game shows is one of W's climate objects, by its place's blends: the cave's [W+0x258], else the below-height one
+  [W+0x250] when W+0xf8 is over 0.5 (1.000 in the Depths), else an area's [W+0x240], else the forecast's [W+0x248]. Each
+  is updated from a cell of its own (W+0x1f4 the forecast's, W+0x208 the below-height one's), so in the Depths the host's
+  [W+0x250] stood 0>0 while its forecast object faded 0>2. The guest was pinned to the host's forecast state, and the
+  request's pin reaches all three objects (main+0x22d964), so its own Depths object was forced 0>2 too and showed 9,
+  CaveRain, rain 0.09 against the host's 0.
+- **Fix at the cause** (`coop_players.c`, "The weather's fields"): each game reads the three forced objects and which
+  one its own place shows; the host sends them (NetState `wx_a_*`, `wx_l_*`); the guest is pinned to the host's state of
+  the object its own place shows: the Depths' in the Depths, an area's in an area, the forecast's on open ground. The
+  rainfall written each tick is the forecast's, only while that is the one pinned. "The place's weather" (within 300 m
+  of the host) is measured level, in x and z: the cells are by x and z, and a Link in the Depths below the host is 400
+  to 900 m from it in y. The sync audit judges the guest against the host's state of the guest's own field.
+- **Pass condition** (one pair alone at 58 fps or more, the profile of the survey runs, whose forecast faded 0>2 at
+  about 28 s in the coverage runs):
+  - both Links in the Depths at the baby Frox place (4444 -348 -2283): no `weather` or `weather-state` finding; the
+    guest's log says it is pinned to the host's below-height state; its getter reads the host's below-height type, not
+    9;
+  - split, the host's Link on the surface above that place (4455 107 -2259) and the guest's in the Depths below it: no
+    `weather` or `weather-state` finding, the guest pinned to the host's below-height state while the host shows its own
+    forecast;
+  - on the surface, no new weather finding in the Horriblin run (the forecast's pin as before).
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

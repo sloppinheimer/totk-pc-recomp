@@ -87,9 +87,13 @@ typedef struct {
     int8_t wx_from, wx_to;            // the weather as it stands at the player (coop_players.c, "The weather's state"):
     uint8_t wx_have, pad4;            // its forecast climate object's from and to types and the fade between them,
     float wx_fade, wx_rain;           // and its rainfall (+0x2b8); wx_have 0: not read (the host's is followed)
+    int8_t wx_a_from, wx_a_to;        // its area and below-height climate objects' ([W+0x240], [W+0x250], the Depths')
+    int8_t wx_l_from, wx_l_to;        // from and to types and fades, as the forecast's above (-1: not read). A guest is
+    float wx_a_fade, wx_l_fade;       // pinned to the one its own place shows (coop_players.c, "The weather's fields")
+    uint8_t pad5[4];
 } NetState;
 #define COOP_RIDE_MOUNT 0xfe   // NetState.ride_owner for a horse (no player has this id; an older game rides nothing)
-_Static_assert(sizeof(NetState) == 512 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
+_Static_assert(sizeof(NetState) == 528 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
 #define COOP_GEAR_SLOTS 6
 extern const int coop_gear_slot[COOP_GEAR_SLOTS];   // the EquipmentUser slots they are (coop_players.c)
 
