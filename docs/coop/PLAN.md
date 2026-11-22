@@ -5828,6 +5828,16 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       1 to 5 m in the 3 s after each change of owner: its 21 counted findings are these. So something moves a hand's 34
       bones after the stream puts them in the copy's game [guess: a physics chain or its own IK on the tentacle, as
       research enemy/verify/09 guessed]. Gate A fails on the drawn pose; what drives a hand's bones is the next read.
+    - **R74 round 10 (read):** nothing native bends a hand after the put: its IK (Tentacle_End to Arm_End, driven by the
+      hold and its utility node), its three LookIK nodes, its ragdoll chain read-back and its slope fit all run inside
+      the model phase, before the records and the push; the swarm's per-hand bodies hold a hand only at its root. The
+      run itself shows the copy draws exactly its put (its model-phase bones against its drawn ones, 0.0000 m), and is
+      worse while the owner draws the hand (p95 5.0 m against 2.0 m). **The question for its run** (written before it;
+      the Gloom-hands place with TOTK_COOP_EN_TEST_REBUILD=1, coop_enemy_pose.c rebuild_test): in the owner's game, do a
+      hand's drawn finals equal the finals its push builds again from its own records ("owner"), and from the records
+      as the copy gets them ("sent")? If "owner" differs, the owner draws a stage after its push (the stream must read
+      later); if "owner" agrees and "sent" differs, the pack loses the hand's pose; if both agree, the copy's put or
+      its unit is the place ("copy"). Answered when each kind logs a hand at least 5 times.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
