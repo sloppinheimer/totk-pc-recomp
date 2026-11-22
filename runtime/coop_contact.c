@@ -155,7 +155,13 @@ static void contacts_filter(uint64_t dc) {
                 // Earthwake", "The shockwave"), named as attacker or as striking object: its owner's game counts its own)
                 int coop_players_standin_shot(uint64_t a);
                 if (ct_is_link(by) == 2 || coop_players_standin_shot(by) || coop_players_standin_shot(w)) continue;
-                if (victim_copy && ((by && by != a && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && (coop_enemy_holder(w) || coop_enemy_shot_mirror(w))))) {
+                // (not a blow whose attacker is this game's Link, whoever the holder table names for what it struck
+                // with: in the tester's play of 2026-11-22 (build/sessions/20261122-174921) player 1 took up a
+                // Weapon_Sword_070 an enemy's slot still named, and every sword blow of its on a copy from then on was
+                // taken out here as that enemy's, 12 on two copies; the Armor_Dark Bokoblin it fought stood at 494 life
+                // for it while the other player's blows landed)
+                int mine = ct_is_link(by) == 1;
+                if (victim_copy && ((by && by != a && !mine && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && ((!mine && coop_enemy_holder(w)) || coop_enemy_shot_mirror(w))))) {
                     static _Atomic int said_e;
                     char an[48], bn[48], wn[48];
                     if (atomic_fetch_add(&said_e, 1) < 20) rt_log("coop: contact on the copy of %s by another enemy (%s with %s): taken out (the game that runs the struck one counts it)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-");

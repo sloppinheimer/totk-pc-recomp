@@ -2473,6 +2473,22 @@ static void held_rebuild(void) {
     _Atomic uint64_t *t = held_set[to], *by = held_by[to];
     static int said;
     for (int i = 0; i < HELD_N; i++) atomic_store_explicit(&t[i], 0, memory_order_relaxed);
+    // What a Link holds is that Link's, whatever an enemy's slot still names: an enemy's slot can name the weapon it
+    // dropped after a player took it up (the tester's play of 2026-11-22: player 1's Weapon_Sword_070 was held here as an
+    // enemy's, and coop_contact.c took every sword blow of player 1's on a copy out as that enemy's). This game's Link and
+    // the stand-ins, slots 0 to 2 (coop_players.c coop_link_held).
+    uint64_t lh[3 * (1 + COOP_MAX_PLAYERS)];
+    int nlh = 0;
+    {
+        uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
+        int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
+        uint64_t co[COOP_MAX_PLAYERS], me = coop_player_actor();
+        int ids[COOP_MAX_PLAYERS], nco = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
+        for (int j = -1; j < nco; j++) {
+            uint64_t L = j < 0 ? me : co[j];
+            for (int k = 0; L && k < 3; k++) { uint64_t h = coop_link_held(L, k); if (h) lh[nlh++] = h; }
+        }
+    }
     for (int i = 0; i < EN_MAP_N; i++) {
         uint64_t a = atomic_load(&en_map[i].actor), eu;
         if (a > 1) {   // (test) an enemy whose name starts with TOTK_COOP_EN_TEST_GMC: its equipment user's first slot links, once
@@ -2489,12 +2505,27 @@ static void held_rebuild(void) {
         }
         if (a > 1) held_shooter(t, by, a, a);
         if (a <= 1 || !(eu = coop_rd_ptr(en_comps(a) + 0x230))) continue;
-        for (int s = 0; s < EN_EQ_N; s++) {
-            uint64_t ref = coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8), w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+        // (test, TOTK_COOP_EN_TEST_HELD=1: every copy's slots name this game's Link's slot-0 weapon too, as an enemy's
+        // slot named the weapon a player took up after it dropped it, the tester's play of 2026-11-22; =2 the same, put
+        // in the table past the Link test above, so coop_contact.c's own test is the only one left: tools/coop/held_test.ps1)
+        static int th = -1;
+        if (th < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HELD"); th = v && (*v == '1' || *v == '2') ? *v - '0' : 0; }
+        int tslot = th && atomic_load_explicit(&en_map[i].state, memory_order_relaxed) == EM_COPY;
+        for (int s = 0; s < EN_EQ_N + tslot; s++) {
+            uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
+            uint64_t ref = s < EN_EQ_N ? coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8) : 0, w = s < EN_EQ_N ? (ref ? coop_rd_ptr(ref + 0x40) : 0) : coop_link_held(coop_player_actor(), 0);
             int32_t ws = 0;
             // (a live actor; the link's id word is not compared: a Wizzrobe's rod did not pass that test and its ruby was
             // then nobody's)
             if (!w || !coop_rd(w + COOP_ACTOR_STATE, &ws, 4) || ws < 2 || ws > 6) continue;
+            int lk = 0;
+            for (int j = 0; j < nlh && !lk && !(s == EN_EQ_N && th == 2); j++) lk = lh[j] == w;
+            if (lk) {
+                static _Atomic int said_lk;
+                char en[48], wn[40];
+                if (atomic_fetch_add(&said_lk, 1) < 20) rt_log("coop: en: equip: %s slot %d still names %s (%llx), which a Link holds: not the enemy's", coop_actor_name(a, en, sizeof en), s, coop_actor_name(w, wn, sizeof wn), (unsigned long long)w);
+                continue;
+            }
             held_put(t, by, w, a);
             held_shooter(t, by, w, a);
             if (coop_debug()) {   // (record, TOTK_COOP_DEBUG=1) each held actor once: what it is and what its attachment link reads
