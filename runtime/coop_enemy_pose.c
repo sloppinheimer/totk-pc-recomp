@@ -2008,6 +2008,29 @@ static void wp_note(uint64_t holder) {
     atomic_store(&wp_tab[k].weapon, w);
 }
 static int wp_find(uint64_t w) { for (int i = 0; i < 16; i++) if (atomic_load_explicit(&wp_tab[i].weapon, memory_order_relaxed) == w) return i; return -1; }
+// (an entry still this test's: its holder holds this weapon now and was put within the last 2 frames, so it is still a
+// streamed copy. The table is keyed by the weapon's address and was never let go of: after the camp's weapons changed
+// hands, a weapon still bound but no longer its recorded holder's held one, a new one at a freed one's address or one
+// bound to another enemy, was measured against the old holder's hand, 45 to 55 m off in build/lan-m1 (PLAN.md, "The
+// pose stream over an internet link"). Else the entry goes, said with why.)
+static int wp_valid(int k, uint64_t w) {
+    uint64_t coop_eq_weapon(uint64_t actor);   // coop_players.c
+    uint64_t holder = wp_tab[k].holder, held = coop_eq_weapon(holder);
+    uint32_t ago = coop_sess_frame_no() - wp_tab[k].put_frame;
+    if (held == w && ago <= 2) return 1;
+    uint64_t z = w;
+    if (!atomic_compare_exchange_strong(&wp_tab[k].weapon, &z, 0)) return 0;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 24) {
+        char nm[48], hnm[48], why[96];
+        if (held == w) snprintf(why, sizeof why, "still holds it but is no longer streamed");
+        else if (held) snprintf(why, sizeof why, "holds %s %llx instead", coop_actor_name(held, hnm, sizeof hnm), (unsigned long long)held);
+        else snprintf(why, sizeof why, "holds no weapon");
+        rt_log("coop: en: pose: weapon: %s %llx no longer measured: its recorded holder %llx %s (its last put %u frames ago)",
+               coop_actor_name(w, nm, sizeof nm), (unsigned long long)w, (unsigned long long)holder, why, ago);
+    }
+    return 0;
+}
 // (the place a bound weapon should have: its holder's bone final as drawn now, times the bind's local matrix)
 static int wp_expect(uint64_t w, uint64_t holder, float out[3], int *mode, int *bone) {
     uint64_t bind = coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x18);
@@ -2027,7 +2050,7 @@ int en_pose_weapon_hook(Cpu *c, uint64_t addr) {
     if (deep || !pose_test()) return 0;
     uint64_t w = c->x[0];
     int k = wp_find(w);
-    if (k < 0) return 0;
+    if (k < 0 || !wp_valid(k, w)) return 0;
     uint32_t fr = coop_sess_frame_no(), seq = atomic_fetch_add(&wp_seq, 1) + 1;
     deep = 1, c->pc = addr;
     rt_dispatch(c);
@@ -2044,6 +2067,18 @@ int en_pose_weapon_hook(Cpu *c, uint64_t addr) {
         if (g > wp_st.gmax) wp_st.gmax = g;
     }
     plat_mutex_unlock(&wp_lk);
+    if (ok) {   // (the first gaps over 0.05 m, with whose they are)
+        float g = sqrtf((wp[0] - e[0]) * (wp[0] - e[0]) + (wp[1] - e[1]) * (wp[1] - e[1]) + (wp[2] - e[2]) * (wp[2] - e[2]));
+        static _Atomic int said_gap;
+        if (g > 0.05f && atomic_fetch_add(&said_gap, 1) < 12) {
+            uint64_t bind = coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x18);
+            int32_t pid = -1;
+            char nm[48];
+            if (bind) coop_rd(bind + 0x80, &pid, 4);
+            rt_log("coop: en: pose: weapon: %s %llx placed %.3f m from its holder %llx's hand times the bind (its bind's parent id %d, mode %d, bone %d): at %.2f %.2f %.2f, the hand times the bind at %.2f %.2f %.2f",
+                   coop_actor_name(w, nm, sizeof nm), (unsigned long long)w, g, (unsigned long long)wp_tab[k].holder, pid, md, bn, wp[0], wp[1], wp[2], e[0], e[1], e[2]);
+        }
+    }
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 6) {
         uint64_t bind = coop_rd_ptr(coop_rd_ptr(w + 0x228) + 0x18);
@@ -2068,6 +2103,7 @@ int en_pose_target(Cpu *c) {
         for (int k = 0; k < 16; k++) {
             uint64_t w = atomic_load_explicit(&wp_tab[k].weapon, memory_order_relaxed);
             if (!w || c->x[4] != enemy_model(w)) continue;
+            if (!wp_valid(k, w)) break;
             uint16_t fl = 0;
             int32_t kind = -1;
             float m[12], e[3];

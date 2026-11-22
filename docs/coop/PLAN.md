@@ -6013,6 +6013,28 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         version 34: is a copy hand's drawn pose p95 within 0.3 m while the scale is streamed, and over it while it is
         not? Both games at 58 fps or more for the gate's own verdict; the flip's two halves compare within the run
         whatever the rate.
+      - **Its run, 2026-11-22: answered, the scale** (build/gate-a-scale, 66120076 with main merged at net version 34,
+        one slot by the lead's tool, 59.6 fps in both games, no FATAL). Streamed frames, each copy hand in each game,
+        p95: with the scale streamed 0.022 to 0.062 m (5 to 20 of 275 to 1,450 frames over 0.15 m); without it 0.56 to
+        5.19 m (44 to 1,230 of 123 to 1,532 over 0.15 m). So with the scale streamed the hands' drawn pose meets gate A's
+        0.3 m at p95 in every hand and both directions; without it none does. The run's own FAILs are the off halves and
+        four changes of owner (0.72 to 3.15 m in the 3 s after each, which spans both halves). Gate A's pose condition is
+        met with TOTK_COOP_EN_POSE_SCALE=1; it stays off by default on one Bokoblin camp run judged between two runs
+        (Second run above), so the next run is the same flip at the Bokoblin camp, to judge it within one run there.
+        - **The question for that run** (written before it): the survey's Bokoblin place with the pose settings of
+          that run (TOTK_COOP_EN_POSE_ALL, PREPUSH, MODELROOT, EASE and TEST_POSE=1) and TOTK_COOP_EN_TEST_FLIP=scale,10,
+          one pair alone at 58 fps or more: are the camp's copies' streamed frames over 0.15 m and their p95, with the
+          scale streamed, within the spread of the two halves of a flip that changes nothing (prepush: 4.5 % on, 3.6 %
+          off), or worse? Within it, the scale goes on by default; worse, it goes on for the kinds that animate it
+          past 0.3 off 1 and the camp's own cause is read.
+        - **Its two runs, 2026-11-22: NOT JUDGED on the rate, alike in both** (build/scale-flip-camp and -camp2,
+          81d3aaf9, one slot by the lead's tool with another pair on the other slot; 53.0 and 53.7 fps, then 55.9 and
+          56.2; no FATAL). Streamed frames over 0.15 m, the camp's 19 to 20 copies together: scale streamed 120 of
+          16,158 (0.74 %) and 48 of 12,122 (0.40 %); not streamed 89 of 12,677 (0.70 %) and 75 of 16,705 (0.45 %). The
+          copies' p95s' median 0.021 m streamed against 0.032 m not, in the second. Two copies read worse streamed in
+          the first (a Moriblin_Junior p95 0.218 against 0.028 m, a Bokoblin_Junior 0.173 against 0.066 m) and not in
+          the second. Within the spread of a flip that changes nothing in both runs; the 58 fps condition is unmet in
+          both.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
@@ -6407,7 +6429,67 @@ plays over the internet.
           came while its owner had an attack armed (12 and 6). **Pass.**
         - Sensors and held weapons: the shapes' gap 0.0000 m, and the weapon lines 0 over 0.05 m. **Pass.**
           - Not the link's: over 0,0,0 the camp's weapon lines had held weapons 45 to 55 m from the hand times the bind,
-            with none over the link. Not read.
+            with none over the link.
+          - **Read** (build/lan-m1).
+            - In game B's five bad windows, the placements measured were 1,200 plus exactly the ones over 0.05 m: four
+              weapons a full 300 frames on their hands, and one more measured only part of the time, always 45 to 55 m
+              off. Game A had two such windows.
+            - They came after the weapons changed hands. In A the Bokoblins let go of four swords and picked them up
+              again. In B the copies' weapons were deleted and new ones made for them, and B took the enemies over.
+            - The measure's table (`coop_enemy_pose.c` wp_tab) is keyed by the weapon's address. It keeps the holder of
+              that holder's last streamed put and is never cleared. A weapon still bound, but no longer the recorded
+              holder's held one, was measured against that holder's hand: a new weapon at a freed one's address, or
+              one bound to another enemy.
+            - The game places a weapon by its own bind, so what is drawn is not in question [inference: the weapon
+              lines are the only evidence and they compare against the wrong holder].
+          - **Fixed in the measure.** At each placement and sensor read, the recorded holder must still hold that
+            weapon (`coop_eq_weapon`) and have been put within the last 2 frames. Otherwise the entry goes, with a line
+            naming the weapon, its holder and why. The first gaps over 0.05 m are logged with the weapon, its holder,
+            its bind's parent and the holder's own weapon.
+          - **Pass condition**, one run of the camp over 0,0,0 on a GPU slot:
+            - the weapon lines 0 over 0.05 m, sensors included;
+            - the dropped-entry lines name the weapons that went to another holder or were let go;
+            - no other finding changes against build/lan-m1.
+          - **Run** (build/lan-wp, a9ee6b3b on main 1c060021, slot 2; A 53.8 and B 54.6 fps, under 58, so by the rule
+            not judged on what is drawn).
+            - The weapons changed hands again: 11 let go in each game, and 8 and 3 picked up.
+            - The weapon lines: 0 over 0.05 m in every window in both games, the sensors included (B had 51 to 132 a
+              window before).
+            - 22 entries went:
+              - mostly "still holds it but is no longer streamed", the pick's turns;
+              - 5 "holds no weapon": Sword_109, Lsword_108, Sword_106, Sword_108 and Lsword_113, let go;
+              - in A, Weapon_Sword_109 at 1580412a0, the address of an Lsword_108's holder earlier in the run. A freed
+                actor's memory is reused, so a table keyed by address goes stale.
+            - The camp's verdict: PASS, with no findings.
+            - So it was the measure, not the drawing. The cause is the reused and let-go weapons.
+  - **A Main enter after a stop, and the requests' clock** (the lead's review of 96c7b83e; fix in main 6e20cedc).
+    - The case: a stop, then the same verb asked again. The enter goes reliable and its repeats latest-only. A repeat
+      came first, the late enter was let go of as older, and the repeat only cleared the stop, so the copy stayed in
+      the old root. Main now enters on any request after a stop (en_act_precalc).
+    - Read: a request's time is its sender's own session clock (`coop_sess.c` coop_sess_frame_ns), on that PC's
+      counter.
+      - Another game's clock does not continue it: two PCs' counters are apart, and on this PC the two games share
+        one counter, so the runs here could not show it.
+      - It also steps back when 100 ms off its counter.
+      - So the newest-time rule (`en_act_msg` in_ns) now starts again for another sender (`in_from`). A request over
+        2 s older than the newest is taken as a step of that clock, not as a late one: a late reliable request comes at
+        most about 1 s after its repeats.
+      - Each request let go of is counted, enters apart from repeats, and the first 20 are logged with their age.
+    - **Pass condition**, the camp over 100,20,1 on a GPU slot:
+      - the enters let go of are counted;
+      - each copy's command matches its owner's in 95 % or more of frames (check.py's command share), with no
+        "anim" finding that build/net-m1 did not have;
+      - no request let go of by more than 2 s.
+    - **Run** (build/net-stop, 7a298bfb on main 02e8b6f9, slot 1; A 49.8 and B 50.3 fps beside another pair, so by the
+      rule not judged on what is drawn).
+      - Let go of as older: 11 enters and 7 repeats in A, 6 and 6 in B.
+      - The enters were 195 to 388 ms older than a repeat already put in: one resend's wait, the lead's case. The
+        repeats were 17 to 21 ms older, a repeat read after a newer request.
+      - No request was let go of by more than 2 s.
+      - Every copy's command matched its owner's in 97 to 100 % of frames, with no anim or owner finding. So the
+        copies entered on the repeats that followed (the enter on a change of verb, and main's enter after a stop).
+      - The camp's own findings: none. The run is FAIL only on one engine call refused under a copy's action, and the
+        sync audit.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
       - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
         exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.
