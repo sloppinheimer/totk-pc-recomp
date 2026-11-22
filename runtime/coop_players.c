@@ -3433,6 +3433,8 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
                     if (h) coop_actor_name(h, hn, sizeof hn);
                     props[e].said_why |= 2;
                     rt_log("coop: drop %s (number %08x) is listed as held by the enemy %s %llx: not sent while it is", props[e].name, props[e].id, hn, (unsigned long long)h);
+                    void coop_enemy_loot_held(uint64_t a, uint32_t id, const char *nm, const char *holder);   // coop_enemy_loot.c
+                    coop_enemy_loot_held(props[e].actor, props[e].id, props[e].name, hn);
                 }
                 continue;
             }
