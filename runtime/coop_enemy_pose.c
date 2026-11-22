@@ -1215,6 +1215,7 @@ static int kack_ref_locked(int ei, int kind, const uint16_t *ids, const uint8_t 
     atomic_fetch_add(&n_kack_none, 1);
     return -2;
 }
+int en_kack_on(void) { return kack_on(); }   // (coop_enemy_copy.c st_send: an epoch's keys go on until answered)
 int en_kack_ref(int ei, int kind, const uint16_t *ids, const uint8_t *ok, uint32_t epoch) {   // (coop_enemy_copy.c st_send)
     plat_mutex_lock(&pose_lk);
     int r = kack_ref_locked(ei, kind, ids, ok, epoch);
