@@ -983,6 +983,9 @@ static void handover(En *e, uint64_t now) {
     // Nor while it is lifted, carried or thrown (its Liftable state above 0): its lift is this game's lifter's, and its
     // copies follow it by this game's states (ENM_LIFT gave it here for that).
     if (lift_state_of(e->actor) > 0) return;
+    // Nor a Gloom Hands swarm while one of its hands is in a hold (TOTK_COOP_EN_SWARM_HOLD): a hold torn across games
+    // would leave its stand-in seated on a hand no game holds it with (coop_enemy_swarm.c).
+    { int coop_swarm_holding(void); if (!strncmp(e->name, "MiasmaSwarm", 11) && coop_swarm_holding()) return; }
     e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
     row_send(to, ENM_OFFER, e, 0);
     e->hand_ns[e->hand_w++ % 3] = now;   // (the budget's count: HAND_BUDGET)
