@@ -1191,6 +1191,28 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
     atomic_fetch_add(&tm_ns[TM_PACK], plat_now_ns() - tm0);
 }
 
+// ---- Test: each pose's checksum where it is sent, taken and blended (TOTK_COOP_EN_TEST_POSE=1; PLAN.md "Stal heads and a
+// Stal body's collapse" 2): a Stal copy in its owner's full ragdoll draws a bad pose on one frame in two while its owner's
+// records are its drawn pose, so the owner says each pose it sends of an enemy in a full ragdoll (its number, stamp and
+// the pose's checksum, before the wire's encoding), the copy each it takes, and each frame's put the stamps and
+// checksums of the two it blends. Read with TOTK_COOP_EN_POSE_PACK=0, where the copy's pose is the owner's byte for byte.
+static uint32_t pose_csum(const uint8_t *p, int len) {
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < len; i++) h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+static int pose_len_of(const uint8_t *p) {   // (a whole pose in the old format: its root and bones)
+    uint16_t n = 0;
+    memcpy(&n, p, 2);
+    n &= (uint16_t)~PK_FLAG;
+    return n && n <= PUP_BONES ? POSE_ROOT + n * POSE_BONE : 0;
+}
+static int rag_full(uint64_t actor) {
+    uint64_t rg = actor ? coop_rd_ptr(en_comps(actor) + 0x3e8) : 0;
+    int32_t rs = 0;
+    return rg && coop_rd(rg + 0x20, &rs, 4) && rs == 3;
+}
+static _Atomic int csum_said;
 // (a copy) every part of one pose from its owner's game, its parts under part keys kb + k: part 0 says how many there are
 // and the length; each other part of the same pose's number, at its place, no older than max_age; another game's
 // packet: checked. 1 whole (in out, with its number, stamp, length and age), 0 none, -1 too old, -2 its parts of two
@@ -1358,6 +1380,10 @@ void en_pose_phase0(void) {
                 // the copy's pose stood one frame ahead of its root, best matched 50 ms back against the root's 70 ms
                 // [seen: the Sandworm repro, 2026-11-21])
                 out.key = part_key(s->out_id, kb + k), out.ns = (int64_t)coop_sess_frame_ns(), out.id = s->out_id, out.seq = s->out_seq, out.len = s->wire_len;
+                if (k == 0 && pose_test() && rag_full(atomic_load_explicit(&en_map[s->cell & 4095].actor, memory_order_relaxed)) && atomic_fetch_add(&csum_said, 1) < 6000) {
+                    int ol = pose_len_of(s->out);
+                    rt_log("coop: en: pose: csum: sent %016llx seq %u ns %lld frame %u csum %08x len %d (by en_pose_precalc, the one sender)", (unsigned long long)s->out_id.a, s->out_seq, (long long)out.ns, coop_sess_frame_no(), ol ? pose_csum(s->out, ol) : 0, ol);
+                }
                 out.off = (uint16_t)off, out.plen = (uint16_t)pl, out.part = (uint8_t)k, out.nparts = (uint8_t)np;
                 memcpy(out.d, s->wire + off, (size_t)pl);
                 coop_ctr_send(0, ENM_POSE, 0, &out, (int)offsetof(MPose, d) + pl);
@@ -1432,6 +1458,10 @@ void en_pose_phase0(void) {
             int w = s->in_n % POSE_RING;
             memcpy(s->in[w], whole, total), s->in_t[w] = pt, s->in_ns[w] = s->in_last = now, s->in_seq = seq;
             s->in_n++;
+            if (pose_test() && rag && atomic_fetch_add(&csum_said, 1) < 6000) {
+                int ol = pose_len_of(whole);
+                rt_log("coop: en: pose: csum: taken %016llx seq %u ns %lld frame %u csum %08x len %d into %d", (unsigned long long)e->id.a, seq, (long long)pt, coop_sess_frame_no(), ol ? pose_csum(whole, ol) : 0, ol, w % POSE_RING);
+            }
             atomic_fetch_add(&n_taken, 1), atomic_fetch_add(&rx_cnt[rc][RX_TAKEN], 1);
         }
         if (klen > 0 && kage <= 300000000ull && pose_whole(kwhole, (uint16_t)klen)) {   // (the key pose itself, when newer than every pose held)
@@ -2239,6 +2269,12 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         else if (ia < 0) ia = ib = io;
         memcpy(pa, s->in[ia], POSE_MAX), memcpy(pb, s->in[ib], POSE_MAX);
         f = ib != ia && s->in_t[ib] > s->in_t[ia] ? (float)((double)(T - s->in_t[ia]) / (double)(s->in_t[ib] - s->in_t[ia])) : 1;
+        if (pose_test() && m->show_rag && atomic_fetch_add(&csum_said, 1) < 6000) {
+            int la = pose_len_of(pa), lb = pose_len_of(pb);
+            int16_t ei = atomic_load(&m->en);
+            rt_log("coop: en: pose: csum: put %016llx frame %u T %lld a %d ns %lld csum %08x b %d ns %lld csum %08x f %.2f (blend at T)", ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, coop_sess_frame_no(), (long long)T,
+                   ia, (long long)s->in_t[ia], la ? pose_csum(pa, la) : 0, ib, (long long)s->in_t[ib], lb ? pose_csum(pb, lb) : 0, f);
+        }
         if (f > 1) f = 1;
         if (f < 0) f = 0;
         if (ease_on()) {   // (the stream's share steps toward 1 while its pose holds T, toward 0 while it is stale)
