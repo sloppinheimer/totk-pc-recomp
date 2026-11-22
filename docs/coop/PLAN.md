@@ -6036,6 +6036,20 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         test set is built apart, build/mods-rider (charmod.py sets --mods build/mods-rider --keep RiderRef; its
         PlayerPuppet_LnkV has 35 components, RiderRef among them), and given to the games as TOTK_MODS_DIR. The
         switch-alone runs (the Lynel seat and the camp, against the same runs without it) are owed again with it.
+      - **Its second run, 2026-11-22: PASS on the owner's side** (build/gate-b2, 7cd72cde, the test sets by
+        TOTK_MODS_DIR (both games: "1 folders in" build/mods-rider), one slot by the lead's tool, 58.3 fps in both
+        games, no FATAL, no hand made by name). The stand-in's Rider is made (so its setup takes an actor without
+        PlayerRef or LifeRef). 16 holds of the other player's stand-in, 14 in A and 2 in B, each from the hand's Eat
+        contact in the stand-in's list (1 contact each) with the seat claim answering 1 and the stand-in sitting on the
+        hand; every hold went on to 16 and 17, none to 19; 12 ended at the hold's GrabEnd, the stand-in put off the same
+        frame, and 4 by the 4-frame stop rule (the stand-in already off the hand in 3 of them), all within 10 frames;
+        the longest 150 frames, none near 25 s; no swarm offered while a hand held. The run's two findings are a
+        change of owner of a hand (the old owner's view 2.15 m back) and one once-a-second difference.
+        - **Open, for C:** the stand-in's holds are short, 23 to 150 frames (0.4 to 2.5 s), against a Link's own of
+          about 1,200 frames in the earlier runs, and the stand-in left the hand by itself in 3 of the 16. What ends
+          them early is not read: the hold ends at GrabEnd when its struggle bit counts down (round 6, the rider's Rider
+          +0xf8 bit 26 [guess]), so the stand-in's own Rider word may read as a struggle. Gate C makes that word the
+          held player's own: the bit set while that player mashes, and clear otherwise.
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
