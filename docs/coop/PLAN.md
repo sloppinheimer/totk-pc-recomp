@@ -4602,7 +4602,22 @@ weapon followed its own clips.
         was tried and counted a second time, once a key dropped.
       - Less that one, 4.9 and 5.0 a key: within the bound [inference: the count, not a run of the fix].
       - Fixed: a refused pose is tried again only when its own key comes. Not run since.
-    - **Not run on the new packet:** the Molduga. It takes the same encode; its reach should give it 14 or 15 bits
+    - **A fault in that fix, found and fixed** (2026-11-22). The refused-mark reset was put between the key-kept
+      test and its else, so the else ran for every key kept. Each key was kept, but its pose went into no ring and was
+      counted as not decoded.
+      - It went to main in 4480bc6a. Survey-builder's Molduga run on 050dc678: 257 keys kept, 0 in the ring, 257 "not
+        decoded". build/fix-ragt and fix-hyst ran with it.
+      - So their copies lost one streamed pose in six, in the flip's on and off windows alike. Their on and off
+        comparisons stand; their shares may read a little high [inference]. The packet's judged runs were built before
+        it: 1,122 keys in the ring, none not decoded in build/pack-flip3.
+      - Fixed: braces around the key-kept branch.
+      - Confirmed (build/keyring, the Lynel with `TOTK_COOP_EN_TEST_KEYDROP=3`, 59.5 / 59.5 fps): 154 of 155 and 186
+        of 186 keys put in the ring, none not decoded. Refused 385 for 79 keys dropped and 460 for 92, 4.9 and 5.0 a
+        key: **within the bound of 5.**
+    - **The Molduga on the new packet** (survey-builder's run on 050dc678, its game logs; the drawn pose not judged
+      here): peak 20.4 to 20.7 KB/s against 42.7 to 43.8 as the old format, about 48 %. 6 and 10 poses refused. It ran
+      with the fault above.
+    - **Not run on the new packet:** the Molduga, before that run. It takes the same encode; its reach should give it 14 or 15 bits
       [not measured].
   - **Verdict.** Every place judged passes on bytes, the decoded pose and decoding. The drawn pose passes on the share
     over 0.15 m. At the Lynel one copy's p95 bound fails (0.124 m on against 0.078 m off, over 172 off frames), while
