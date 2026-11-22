@@ -1594,6 +1594,10 @@ static uint64_t cct_k(uint64_t actor) {
 }
 static int cct_gravity(Cpu *c, uint64_t actor, float g[3]) {
     static struct { uint64_t k, at; } kept[64];
+    int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
+    uint8_t ci = 0;
+    float v[3];
+    if (!en_act_cct_read(actor, &ci, v)) return 0;   // (a character controller's shape: its state machine and velocity block, a move state 0 to 2)
     uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, fn = vt ? coop_rd_ptr(vt + 0x1f8) : 0;
     if (!fn) return 0;
     int h = (int)((k >> 4) & 63);
@@ -4117,7 +4121,7 @@ void en_copy_phase0(Cpu *c) {
                     if (!en_act_cct_read(e->actor, &ci, cv)) ci = 0;
                     if (ci != s->cct) e->send_burst = 3;
                     s->cct = ci, memcpy(s->cvel, cv, 12);
-                    if (!cct_gravity(c, e->actor, s->cgrav)) memset(s->cgrav, 0, 12);
+                    if (!coop_enemy_resume_on() || !cct_gravity(c, e->actor, s->cgrav)) memset(s->cgrav, 0, 12);   // (only with the resume: the slot is the character controller's getter, not read for other controllers)
                 }
                 {   // its action-sequence scheduler's running record's index under its brain verb ("The take-over
                     // resumes the owner's step")
