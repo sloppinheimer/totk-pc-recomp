@@ -2403,6 +2403,37 @@ owner's child and goes on.
      - An Electric copy in A jumped 1.03 m on its first frame at 531, with no take-over logged then. Not read.
    - Kept behind the family setting, not in act_default: two places are unjudged on fps, the Senior's graphs are
      unread, and the old owner's step at a fast take-over is open.
+6. **The open items read, and the two places again** (build/chu-act2, f8926e2e, slot 2, 16:21 to 16:27 EST).
+   - The Fire Senior's graphs: its 20 AI files (the root graph and every module it loads) are byte-identical to the
+     Fire Junior's, which R19 audited (F12 to F14, F22). Nothing new to read or deny.
+   - The Electric copy's 1.03 m at 531: the step is on the copy's first record frame (frames since its put -1, then 1,
+     the frame after "the actor appeared"), with no take-over. It is a new copy's first state put on it while its
+     owner moved, the snap the pose-packet builder is fixing; not the layer's.
+   - Zombie_Boss at 59.4 and 59.5 fps, judged: every copy's command its owner's in 99 to 100 % of frames; streamed
+     pose p95 0.026 to 0.029 m; 24 take-overs, none over 0.3 m; one engine call refused, a Shooter's prepare by an
+     Electric copy in verb 131, which the shot replay carries. **Pass** on these. **Fails on stutter** at three copies
+     in A, each on its first record frame after the actor appeared (two Electrics 1.03 and 1.39 m, a
+     Zombie_Boss_Junior 0.56 m): the same new-copy snap, not the layer's.
+     Of its take-overs 5 are Chuchu_Electric ones, all going on, one while it moved 8.6 m in its 3 s; whether any was
+     mid-attack is not read.
+   - Chuchu at 51.1 and 52.6 fps again, as in chu-act (51.9 and 53.8): the place itself runs under 58, so it is read
+     only. Command the owner's in 98 to 100 %. Its three counted findings:
+     - An Ice Junior copy (p7351dfa, run by B) armed without its owner. It is a copy's clip run past its owner's: the
+       copy's 0824c623 (the crouch before HighJumpStart) began 85 ms after its owner's and ended 134 ms after, so it
+       ran to clock 10.4 where its owner's ended at 10.0, and armed on that last frame. Its owner's runs of the clip
+       end at 9.5 to 9.9 in this run and chu-act and never arm. The copy then stayed armed through HighJumpStart and
+       into HighJump to 29491.63, against its owner's arm in HighJump from 29491.13 to 29492.28, most of which A's
+       stand left out. In chu-act and the survey's gate6 the same Junior armed nothing outside the stand. The cause is
+       the copy's clip outrunning its owner's to an event at a late command change, not the checker; who fixes it
+       (the clip's end held to the owner's clock) is open.
+     - The other Ice Junior (p18bd6337): drawn pose p95 0.15 m, against 0.05 m in chu-act and gate6. Not read.
+     - The stretch of an enemy standing with a moving clip is the Zonau_Golem_Dark in A, outside the layer.
+   - So the layer passes for the Chuchus at the two judged places (Keese, Zombie_Boss); what fails there is the new
+     copy's first-state snap and the old owner's ease at a fast take-over, neither in the layer. The Ice Juniors are
+     judged at no place: their one place runs under 58 fps and carries the arming above.
+   - The runs let in every name starting `Enemy_Chuchu` (TOTK_COOP_EN_ACT_FAMILY matches prefixes, coop_enemy_act.c
+     family_listed), so sizes no run met were let in too; act_default takes exact names, and a name there is told every
+     verb without TOTK_COOP_EN_ACT_VERBS (verb_listed), so adding names leaves the Bokoblins as they are.
 ### Survey (2026-11-19): every overworld family as the sync is today
 
 Converting the families one by one, blind, is too slow for some 30 of them. The tester agreed to survey them first:
