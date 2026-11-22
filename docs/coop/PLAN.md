@@ -4431,6 +4431,77 @@ weapon followed its own clips.
       between runs is too wide to judge the change on two runs.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
     more. It is the next read, through the pick's own decision per enemy.
+- **The pick's decisions, per enemy** (build/flip-pick, logged once in 5 s with `TOTK_COOP_EN_TEST_POSE=1`).
+  - No enemy within 40 m by the pick's own measure went unchosen; the budget never bound. Every unchosen enemy was
+    beyond 40 m by its measure, or briefly not live.
+  - So the record reads' "within 40 m and the budget, not streamed" came from the record's measure (the stand-in's
+    weapon place) disagreeing with the pick's.
+  - The pick ran on frame % 30, which skips a pick when the frame number steps over a multiple of 30. It now runs 30
+    frames or more after the last.
+  - Flipping its measure every 10 s (`pickplace`), the reported places against the actor fields: Moriblin_Bone 9.2 %
+    unstreamed on, 5.5 % off; Lizalfos 12.9 % and 0.6 %.
+    - The Lizalfos' unstreamed frames sat in one window a game, 90 to 100 s and 70 to 80 s: the pauses' hand-overs,
+      both in "on" windows.
+    - The two measures agree within 0 to 2.5 m but for one window at the start (2.8 to 4 km, before the first report).
+    - So the flip there was the script's timing, not the measure, and the places stay. Flips from here on use a
+      period that does not line up with the script (7 s).
+  - **At once on a change of owner** (build/gate-pickonce): the pick also runs in the frame the enemies a game runs
+    change, as at a pause's hand-over. It fired 78 times.
+    - Unstreamed copy frames in the 8 s after a pause: Moriblin_Bone 4.2 % (4.5 % before), Lizalfos 3.4 % (9.3 %).
+    - The rest of each run moved both ways (1.2 % against 8.8 %, and 16.9 % against 5.0 %). What that rest is, is not
+      read.
+- **The stale pose eased** (`TOTK_COOP_EN_POSE_EASE=1`, off by default; build/flip-ease, the ease flipped every 7 s,
+  the owner's sends stopped for 1 s in every 5, `TOTK_COOP_EN_TEST_DROP=5`).
+  - Bokoblin ran at 55.4 and 56.1 fps: not judged.
+  - Lynel, 59.8 and 59.9 fps, against the pass condition:
+    - in the gaps, frames over 0.15 m: copy in A 27 % eased against 43 % unstreamed, copy in B 56 % against 62 %:
+      **pass**;
+    - no pop: the probe bones' frame-to-frame step p99, eased against the stream alone: copy in A 0.517 against
+      0.518 m, **pass**; copy in B 0.935 against 0.419 m, **fail**. Its own clips' step was 0.818 m, so the eased
+      frames may carry their own clips' speed; not read;
+    - outside the gaps, the stream alone with the ease on against streamed frames with it off: 2.1 % against 9.9 %,
+      and 0.7 % against 2.6 %: **pass**.
+  - **The pop, read by the ease's turns** (build/flip-ease, again in build/flip-ease2). The probe's bones are already
+    taken from bone 0 in the actor's root frame, so the step is not the Lynel's travel.
+    - At three of its four turns the step is like any frame's: leaving the stream, reaching the stream, reaching its
+      own clip, medians 0.07 to 0.16 m.
+    - At the fourth, leaving its own clip (the first eased frame after the copy drew its own clips alone), the median
+      is 0.68 to 0.99 m, in 4 to 6 events per copy.
+    - Easing the model matrix from the one the copy's own phase set, not from its actor's, did not change it
+      (build/flip-ease2: 0.68 and 0.73 m). Its cause is not read.
+    - Bokoblin ran at 57.5 fps in A: again not judged. Its own-clip exits were 0.06 to 0.38 m.
+  - **Lizalfos' unstreamed frames outside the pauses** (build/gate-pickonce): most were one copy, the Ice Lizalfos in
+    B, for about 25 s (session seconds 35960 to 35985), with no put for over 60 frames.
+    - Its owner, A, chose and sent it every pick until 35972 (150 poses in 5 s), then dropped it beyond 40 m (40.2 to
+      45.5 m).
+    - B took poses all through, its count rising from 1,979 to 2,585, but none was put on that copy from 35960. Not
+      read why.
+    - A guess to check: the receive keeps a pose under its table entry's cell, the put looks under its actor's.
+    - **Read** (build/rx-liz, rx-liz2: per copy, what the receive found each 5 s and the puts it got). The cells
+      agree, and every copy that took poses was put on every frame: the Ice copy took 150 and got 300 puts in each
+      5 s of its 23 s "gap".
+    - The probe's frames since the put were stamped only by the streamed branch. A copy whose owner states its
+      ragdoll is put by the ragdoll branch, by arrival, so it read as unstreamed. That branch stamps it now, marked.
+    - With it counted, the Lizalfos' unstreamed copy frames were 240 of 8,638 (2.8 %), 67 % of them enemies outside
+      the owner's own record.
+    - The copy's ragdoll-branch puts matched the owner's stated ragdoll seconds; none outlasted them in that run.
+  - **The ease's exit from its own clip, a reading** [inference, not measured]. A copy with a weight of 0 and no fresh
+    pose takes the branch that puts its owner's looks and bone record over its own clip. Its first eased frame is on
+    the streamed branch, which puts no looks, so the ease starts from its own clip without the looks it was drawn
+    with a frame before. A Lynel's looks turn its head and upper body.
+    - **Fixed so** (build/flip-ease3, the Lynel, 59.8 and 59.9 fps, ease flipped every 7 s, the sends stopped 1 s in
+      every 5): while easing, the bones its owner's looks turn take their own side of the blend from those looks.
+    - Leaving its own clip now steps a median 0.164 m (copy in B, 6 events; 0.73 m before) and 0.528 m (copy in A,
+      2 events, too few). The other turns step 0.04 to 0.09 m.
+    - Eased frames over 0.15 m: 17 % and 4 % (27 % and 56 % before).
+- **The slope families' sensors** (research enemy/gaps R71). An actor with a FittingModelToSlope component (the
+  Lynel, the Hinox, the Lizalfos) has its model phase call the trackers' twin, main+0x2a0e40, at 0x24944c. That twin aims
+  the same sensors through main+0x24fee0, from 0x2a1040 and 0x2a10b0, which the probe did not take.
+  - Taken too now (build/shapes-slope, the three on, one pair alone at 59.8 and 59.9 fps): every Lynel, Hinox and
+    Lizalfos copy's sensors stood 0.0000 m from its drawn bones (p95 and max), over 791 to 3,768 frames each.
+  - With the pre-push, every family's measured sensors follow the stream.
+  - A held sword's own blow sensor follows the weapon actor's place, not a holder bone [read: R71]. How the weapon is
+    put on the hand each frame is still not found.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the

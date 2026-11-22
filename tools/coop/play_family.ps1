@@ -13,6 +13,8 @@
 #   apart is the follow-up to watch (PLAN.md, "the distance hand-over churns").
 # -TwoPads: one gamepad each, as play_two.ps1 -TwoPads; otherwise one gamepad moves both games (F9 or Minus with the
 #   right stick click: only the game in focus, and back).
+# -Extra "NAME=value;NAME=value": settings for both games on top of the defaults, for a hand play of options still off
+#   by default (e.g. the pose stream, docs/coop/PLAN.md).
 # -Plan: prints what it would start and where the records go, and starts nothing.
 # Otherwise the defaults: no TOTK_COOP_EN_* reaches the games (any in this shell is removed), and TOTK_COOP_ELEM=1, the
 # element sync, as the survey's runs have it (tools\coop\step6_run.ps1). play_two.ps1 sets TOTK_COOP_DEBUG=1 for the
@@ -23,7 +25,7 @@
 # build\audit_report.txt, tools\coop\check.py into build\check_report.txt) and keeps both games' logs, audit.jsonl,
 # check.jsonl and mark pictures in build\sessions\<start time>\1 and \2. Home or numpad 0 in either window marks a
 # moment for the reports.
-param([Parameter(Mandatory = $true)][string]$Family, [int]$PutAt = 20, [switch]$SurveySettings, [switch]$TwoPads, [switch]$Plan)
+param([Parameter(Mandatory = $true)][string]$Family, [int]$PutAt = 20, [switch]$SurveySettings, [switch]$TwoPads, [switch]$Plan, [string]$Extra = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -44,6 +46,7 @@ $try = @{
 Get-ChildItem Env: | Where-Object { $_.Name -like 'TOTK_COOP_EN_*' } | ForEach-Object { "  removed $($_.Name) from this shell (the play runs at the defaults)"; Remove-Item "Env:$($_.Name)" }
 $settings = 'TOTK_COOP_ELEM=1'
 if ($SurveySettings -and $x.env) { $settings += ";$($x.env)" }
+if ($Extra) { $settings += ";$Extra" }   # (-Extra "NAME=value;NAME=value": options under trial, for both games)
 $env1 = "$settings;TOTK_COOP_TEST_TRAVEL=$PutAt,$($x.a)"
 $env2 = "$settings;TOTK_COOP_TEST_TRAVEL=$PutAt,$($x.b)"
 
