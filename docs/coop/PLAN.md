@@ -3149,6 +3149,12 @@ version 34); the reruns on it follow.
 
 **The weather in the Depths (a finding for the weather sync).** In every Depths run of this pass whose audit was read, the sync audit found the guest set to rain (type 1 or 2) all run long while the host showed weather 0 (Mogurudo_Baby, Lizalfos_Dark, Drake_Mix, DungeonBoss_Underground: 19 to 116 snapshots each), and in none of the four surface runs read (Giant_Bone_Night, the yiga, Bubbulfrog and Ganondorf spawns) [seen: their audit.txt]. Why the guest is pinned to rain under the Depths' roof is not read.
 
+**A buried copy (the tester's play of 2026-11-22, 18:09; research notes coverage\play-1809-ambush-read.md).** Game A's desert ambush Lizalfos lay buried under B's stand-in for 166 s while B's copy of it stood drawn in B's own Link and shocked it 62 times. Three fixes, each behind its own setting, none run yet:
+- The ambush appears beside its own game's Link only, for an enemy made at run time (`TOTK_COOP_EN_AMBUSH_OWN`, a94088eb).
+- The distance hand-over measures from the place before a warp (`TOTK_COOP_EN_HAND_WARP`, d58f76e1).
+- A copy takes its owner's buried state (`TOTK_COOP_EN_BURIED`, coop_enemy_copy.c "A buried enemy"): its Tgt sensor in or out of the world, its Tg sensor on or off, and its lock-on valid or not, as the owner's Lizalfos.action.appear set them. Its sensors' layer mask is not carried: the node applies it through a table (main+0x29b9cf0) and no field gives it back as the owner asked.
+**Pass:** the desert ambush, or a buried Lizalfos made by `TOTK_COOP_TEST_SPAWN` near both Links. While its owner is buried, its copy has no Tgt body in the world, its Tg sensor off and its lock-on invalid (its "coop: en: buried:" lines). The copy's game's Link can neither lock on to it nor strike it (no "contact on the copy" line for it). With `TOTK_COOP_EN_COND=1` it shocks no Link (no "electrified" line in that game). At its owner's appear all three come back within 3 frames, and the fight then goes on as any Lizalfos's does. The checker's record carries the copy's and the owner's hidden mask ("hm") to show it is not drawn too.
+
 Not enemies the sync takes, by the census: the Gloom Hands, `MiasmaSwarm` (40 surface, 2 cave and 5 Depths placements,
 with `_DekuTree` and `_LastDungeon`; a BSA, a LifeParam and Phantom Ganon's graphs): not an `Enemy_*` name, so
 coop_enemy.c `kind_of` leaves them to each game, and with them the Phantom Ganons they become [guess: from the pack's Phantom Ganon graphs]. A fix for the sync, not a
