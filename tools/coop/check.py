@@ -1426,7 +1426,8 @@ def series(frames):
             if fr is not None and s and s[-1][6] == fr:
                 continue
             s.append((r['t'], a[1:4], a[4:8], a[8], a[9], a[10] if len(a) > 10 else None, fr, a[11] if len(a) > 11 else None,
-                      a[12] if len(a) > 12 else None))   # (the drawn pose, three bones in the root frame: TOTK_COOP_EN_TEST_POSE=1)
+                      a[12] if len(a) > 12 else None,   # (the drawn pose, three bones in the root frame: TOTK_COOP_EN_TEST_POSE=1)
+                      r.get('fo')))   # (the flip test's option on or off in this frame, TOTK_COOP_EN_TEST_FLIP; None without it)
     return out
 
 
@@ -1717,7 +1718,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                 best = min(fits)[1]
         lag_at[sec] = best
         return best
-    pd, pbone, pcmd, ptail, pd_s, pd_u = [], [[], [], []], defaultdict(list), [], [], []
+    pd, pbone, pcmd, ptail, pd_s, pd_u, pb0, pd_fon, pd_foff = [], [[], [], []], defaultdict(list), [], [], [], [], [], []
     for r in cop:
         if len(r) < 9 or not r[8] or (len(r[8]) > 9 and r[8][9] != 3):
             continue
@@ -1733,17 +1734,27 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
         a, b = r[8], best[8]
         per = [math.dist(a[k:k + 3], b[k:k + 3]) for k in (0, 3, 6)]
         pd.append(max(per))
+        # (bone 0 against its own model, in the root frame, the probe's 17th to 19th values: where the body stands on its
+        # model, apart from the bones' shape above and from the model's own place, the root's error; coop_enemy_pose.c
+        # coop_enemy_pose_probe)
+        if len(a) >= 19 and len(b) >= 19:
+            pb0.append(math.dist(a[16:19], b[16:19]))
         # (streamed or not: the probe's 14th value, the frames since the owner's streamed pose was last put on this copy,
         # -1 none in 10 s: coop_enemy_pose.c coop_enemy_pose_probe. 1 is a put in the frame before the record, 2 one
         # frame missed; the owner streams only the enemies near another player, at most TOTK_COOP_EN_POSE_ALL_N, so a run
         # holds both)
-        (pd_s if len(a) >= 14 and 1 <= a[13] <= 2 else pd_u).append(max(per))
+        streamed = len(a) >= 14 and 1 <= a[13] <= 2
+        (pd_s if streamed else pd_u).append(max(per))
+        if streamed and len(r) > 9 and r[9] is not None:   # (the flip test: the copy's streamed frames with the option on and off)
+            (pd_fon if r[9] else pd_foff).append(max(per))
         for k in range(3):
             pbone[k].append(per[k])
         pcmd[r[3]].append(max(per))
         if max(per) > POSE_P95:
             ptail.append((r[0], max(per), r[3], best[3], r[4] - best[4]))
     res['pose_n'] = len(pd)
+    res['pose_b0'] = (len(pb0), pct(pb0, 0.5), pct(pb0, 0.95)) if len(pb0) >= 30 else None
+    res['pose_flip'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_fon, pd_foff)] if pd_fon or pd_foff else None
     res['pose_split'] = [(len(v), pct(v, 0.95) if len(v) >= 30 else None, sum(1 for x in v if x > POSE_P95)) for v in (pd_s, pd_u)] if pd_s else None
     # (the shapes' bone targets: with the stream put before the model phase's own push, TOTK_COOP_EN_POSE_PREPUSH=1, the
     # probe's 15th and 16th values are how many bone targets the copy's sensors, bodies and equipment read after the put
@@ -2773,6 +2784,13 @@ def report_motion(i, who, r, names, fail):
     ph = r.get('phase_p95')
     if r.get('pose_p95') is not None:
         print(f"      drawn pose (three bones in the root frame, the copy at its lag against its owner): p50 {r['pose_p50']:.3f} p95 {r['pose_p95']:.3f} m over {r['pose_n']} frames")
+        if r.get('pose_flip'):
+            print('        the flip test, streamed frames: ' + '; '.join(
+                f"option {w}: {n} frames, {k} over {POSE_P95} m, p95 " + (f'{p:.3f} m' if p is not None else '-')
+                for w, (n, p, k) in zip(('on', 'off'), r['pose_flip'])))
+        if r.get('pose_b0'):
+            n, p50, p95 = r['pose_b0']
+            print(f"        bone 0 against its own model (root frame, at the copy's lag): p50 {p50:.3f} p95 {p95:.3f} m over {n} frames; the model's own place is the root's error above")
         if r.get('shape_gap'):
             n, p, mx = r['shape_gap']
             print(f"        its shapes' bone targets read after the stream's put: {n} frames, the gap from the drawn bone p95 {p:.4f} max {mx:.4f} m")
