@@ -221,6 +221,17 @@ uint32_t coop_enemy_rel_key(uint64_t child) {   // 0: no relation known
         if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh) return atomic_load_explicit(&rel[i].key, memory_order_relaxed);
     return 0;
 }
+uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_t *key) {   // that parent's child in that holder slot here, 0 none
+    if (!parent || !kname || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N; i++) {
+        uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
+        if (c && rel[i].parent == parent && !strcmp(rel[i].kname, kname) && rel_live(&rel[i], c)) {
+            if (key) *key = atomic_load_explicit(&rel[i].key, memory_order_relaxed);
+            return c;
+        }
+    }
+    return 0;
+}
 uint64_t coop_enemy_rel_child(uint32_t key) {   // this game's child of that relation key, 0 none
     if (!key || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++) {
