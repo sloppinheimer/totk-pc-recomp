@@ -2381,7 +2381,28 @@ owner's child and goes on.
    - drawn pose: no worse than the place's run without the layer;
    - the take-over: a Chuchu taken over mid-attack continues its owner's child (first_frames.py: no first-frame step
      over 0.3 m beyond its motion), counted, with none taken mid-attack said so.
-
+5. **Run** (build/chu-act, 9bf34428 on main, slot 1; the Keese place at 59.3 and 59.5 fps, judged; Chuchu at 51.9 and
+   53.8, Zombie_Boss at 54.2 and 55.0, read only).
+   - The layer ran for them: each place logged a Chuchu's first action told to its copies, Ice Junior, Electric Junior
+     and Fire **Senior**. The Senior is not one of R19's audited names (F12 to F14 and F22 are Juniors); its graphs
+     are not read.
+   - Refusals: 2 engine calls, both a Shooter's prepare by a Chuchu_Electric copy in verb 131, which the shot replay
+     carries (prepares stated and made). None that nothing carries. **Pass.**
+   - Plays: every Chuchu copy's command its owner's in 100 % of frames, phase p95 0.018 to 0.040 s. **Pass.**
+   - Arming and effects: no Chuchu armed frames or effects by key in these fights' records, so not judged.
+   - Drawn pose, streamed frames: p95 0.016 to 0.096 m, 0 or 1 over 0.15 m per copy. **Pass.**
+   - The take-over, the case this step is for:
+     - Keese: 26 take-overs, the Fire Senior's 5 while it moved 3 to 8 m in their 3 s (mid-tackle), each going on.
+       Its first frames stepped at most 0.05 m. **Pass.**
+     - Zombie_Boss: 19 take-overs, none over 0.3 m.
+     - The Chuchu place's one over 0.3 m (0.80 m) is its Zonau_Golem_Dark, which is not in the layer.
+   - **Fails: stutter at two copies' first frames.**
+     - The Fire Senior's copy in B jumped 0.99 m on its first frame as the old owner, at the take-over at 889. At the
+       tackle's top speed (MaxSpeed 12 m/s), 80 ms of lag is about 1 m, and TOTK_COOP_EN_HO_EASE was on. So it is the
+       old owner's view at a take-over during a fast move, the old owner's ease, the survey builder's.
+     - An Electric copy in A jumped 1.03 m on its first frame at 531, with no take-over logged then. Not read.
+   - Kept behind the family setting, not in act_default: two places are unjudged on fps, the Senior's graphs are
+     unread, and the old owner's step at a fast take-over is open.
 ### Survey (2026-11-19): every overworld family as the sync is today
 
 Converting the families one by one, blind, is too slow for some 30 of them. The tester agreed to survey them first:
