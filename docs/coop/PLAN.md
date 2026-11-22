@@ -5887,6 +5887,10 @@ play.
   - build/stal-head3 (732e0930, the owner's head live or dying): all three heads knocked off were woken in the copy's
     game (two in A, one in B); **no head `missing` or `parts-count` finding**, and the three heads died in both games.
     **Passes on the states.** Not exercised: a head carried back (all three died), so the sleep again is not run.
+  - build/stal-head-mori (the Moriblin_Bone place, 361a6f28's build, 58.6 and 56.9 fps): B woke three heads (a Stal
+    Bokoblin's and two Stal Moblins'), and no head `missing` or `parts-count` finding came, where the survey builder's
+    gate batch 2 on main had three heads in A only for 66 to 74 s. Its `missing` findings are three Evermeans 24 to 57 m
+    off. **Passes on the states at both places.**
   - The run's FAILs are drawn pose, not judged at these frame times: the Stal bodies' collapses (2.1 to 3.4 m, below),
     the woken heads tumbling (p95 0.57 to 0.60 m), the Chuchu and the Moblin.
 
