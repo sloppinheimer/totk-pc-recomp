@@ -5604,6 +5604,35 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     animation as HoldAttackTargetType, which picks the grab clips; what type 6 plays is round 8's. The struggle is a
     word of the rider's Rider block (+0xf8, bit 26 [guess: the escape input]); the release is no get-off in the hold,
     and another game unseats its own Link with main+0xc448c8(its Rider, 1, &0) [read: the signature].
+  - **R74 round 8 (read):** a stand-in rider is typed 6 (the check at main+0x2373400 reads the rider's Player component;
+    none and no sage record leaves 6), which plays the RaumiGolem grab clips; the hold otherwise runs as for a Link
+    (GrabLoop, the struggle or the 300 cap), only type 0 adding a call at GrabEnd (main+0x2b6bb6c, not read). The held
+    Link's node is ExecutePlayerReactionEaten (vtable main+0x3798168): its update sets Rider+0xf8 bit 26 when the
+    player mashes (main+0x1cfbc70: pad mask 0x3275 or the stick), the bit the hold counts down; its leave gets the Link
+    off, main+0xc448c8(Rider, 1, 1). What makes the Player's eaten scheduler leave that node is not read.
+  - **The build, by gates** (each gate's run before the next; all behind TOTK_COOP_EN_KINDS, the hands added there, and
+    the RiderRef pack, test settings only):
+    - **A. The hands are the swarm's synced children.** A hand enters the enemy sync with its swarm (the relation keys
+      it by the holder's "MiasmaTentacle" index, the same children in every game; never made by name: a hand cannot
+      live without its swarm), and goes with the swarm's owner. In the copy's game it is a copy: drawn from its owner's
+      pose stream, run through the act layer (its LargeAttack and the hold node, none on the deny list), its
+      TentacleInfo set by the game's setter (main+0x2371a44) from its own swarm's kernel slot, as its AI would. Gate:
+      the hands' places within 0.3 m p95 copy against owner by holder index (the swarm record's offsets), no FATAL.
+    - **B. The owner holds the stand-in.** With the RiderRef pack, when the owner's hand's Eat reaches the other
+      player's stand-in in phase 15, the owner's game claims the hand's seat for it (main+0x502e60), sets the hand's
+      animation HoldAttackTargetType to 0 so the Link clips play and are streamed (the node's own type is left: type 0
+      would also make the GrabEnd call meant for this game's player), and at the hold's end unseats it
+      (main+0xc448c8(its Rider, 1, 1)), the stand-in having no node of its own to.
+    - **C. The struggle stated.** The held player's game, while its Link sits on a hand (Rider+0x38 1, the mount a
+      MiasmaTentacle), sends its Rider+0xf8 bit 26 each frame it is set (the swarm message, a new kind); the owner's
+      game ORs it into the stand-in's Rider+0xf8 before the hand's update.
+    - **D. The copy's grab follows its owner's.** In the held player's game the copy hand's hold node runs by the act
+      layer, its Eat armed by its streamed clip, its own Link seated by that Link's own AI; when the owner's hold ends,
+      the copy's game ends its Link's ride by the eaten node's own call if it is still seated.
+    - **Pass condition for B to D** (written now, before their build): the hands' places within 0.3 m p95; in the held
+      player's game its Link's seat taken within 10 frames of the owner's claim on its stand-in, and let go within 10
+      frames of the owner's hold's end; the gloom rising on the held Link only (the other Link's gloom flat in those
+      seconds); no FATAL; no hand made by name.
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
