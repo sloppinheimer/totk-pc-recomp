@@ -6448,6 +6448,26 @@ plays over the internet.
     - the node arms' "not taken" count 0;
     - shot replays stated equal to made;
     - drawn pose and stutter within lan-m1's pass or fail at each place.
+  - **Runs.**
+    - build/lan-clk: 3fb3af49, the Lynel at 59.8 fps, the camp at 52. The camp's streamed frames were 4.6 % over 0.15 m,
+      against 0.2 % unskewed on the same build (build/lan-clk0) and 0.1 % in lan-m1.
+    - **Read: the test's probe, not the sync.** The drawn-pose probe's root and drawn moments (`coop_enemy_pose.c`, its
+      values 21 and 22) are the copy's stamp minus its owner's: exact on one PC's one counter, an hour out under the
+      skew. check.py paired the skewed game's copies an hour from their owner's frame and fell back unevenly.
+    - Fixed (d00646d1): the drift runs from the counter's zero, so a game's skew at any PC moment follows from its
+      setting, and check.py takes the two games' skews out of those values (clock_skews).
+    - build/lan-clk2 (d00646d1, slot 1; the Lynel at 59.5 and 59.4 fps, judged; the camp at 46.9 beside another pair,
+      read only), against build/lan-m1 and build/lan-clk0:
+      - B logs the skew, and check.py pairs 197 and 1,087 actor-seconds (204 and 1,101 to 1,115 unskewed). **Pass.**
+      - Every copy's lag 70 to 100 ms. Arming 100 % with the owner, 0 % without. No owner finding. **Pass.**
+      - Requests let go of: 4, at most 24 ms older. The node arms' "not taken": 0. **Pass.**
+      - Shot replays: as stated, but one extra prepare and shoot made of B's, as in lan-m1. **Pass.**
+      - Streamed frames over 0.15 m: the Lynel 1.1 % (1.3 % in lan-m1), the camp 0.1 % (0.2 and 0.1 %).
+      - Stutter at most 0.94x and 1.04x (1.11x and 0.80 to 2.17x unskewed). **Pass.**
+      - The two take-over step-backs of lan-clk did not come again.
+      - One finding: the Lynel's copy, drawn pose p95 0.39 m in the 3 s after a change of owner. One instance, not read.
+    - **So two PCs' counters, an hour apart and 100 ppm apart, are read right by every enemy stream.** The only
+      misread was the test probe's.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
       - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
         exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.
