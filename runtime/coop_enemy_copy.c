@@ -3305,8 +3305,9 @@ static int new_copy_place(uint64_t actor, float pos[3], float quat[4]) {
     if (s0 & 1) return -1;
     int found = 0, n = nc_n < NC_N ? nc_n : NC_N;
     for (int i = 0; i < n && !found; i++)
-        if (nc_tab[i].a == h && !strcmp(nc_tab[i].name, nm)) memcpy(pos, nc_tab[i].pos, 12), memcpy(quat, nc_tab[i].quat, 16), found = 1;
-    if (atomic_load_explicit(&nc_seq, memory_order_acquire) != s0) return -1;
+        if (nc_tab[i].a == h && !strncmp(nc_tab[i].name, nm, sizeof nm)) memcpy(pos, nc_tab[i].pos, 12), memcpy(quat, nc_tab[i].quat, 16), found = 1;
+    atomic_thread_fence(memory_order_acquire);   // (the table's plain reads above stay before the second look at the sequence: a seqlock's reader)
+    if (atomic_load_explicit(&nc_seq, memory_order_relaxed) != s0) return -1;
     return found;
 }
 static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]);
