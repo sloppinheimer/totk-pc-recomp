@@ -6766,6 +6766,27 @@ plays over the internet.
               - new streams waited for an answer 81 and 67 times; unkept keys taken 63 and 78.
               - A's 6 left: one Bokoblin_Middle's four poses naming a key not yet come, and two single ones, in
                 steady streams (their newest pose 66 to 244 ms old).
+- **A new copy's first frame** (2026-11-22, the lead's order; build/kack-refuse2's B Lynel, stutter 1.23x).
+  - **Read.** A placed enemy's actor is made by the game when its area loads, at its own placement. Its cell is made
+    in its first calc, EM_NEW, and the game draws that frame where it made it. Phase 0 binds it as a copy only on the
+    next frame, and its pre-calc then puts it at its owner's place. The frame records (written at GameDataMgr::calc,
+    before the enemy pass, so each holds the frame before) show it: frame 2884's record has the game's place, turn
+    and Wait clip at clock 0.5, frame 2885's the owner's place and Move_Normal at 9.0, 1.12 m on.
+  - So a new copy stands one frame where the game made it. Pass 1 also read no states for an entry before its
+    actor was bound (`e->cell < 0`), so there was nothing to put it at sooner. A run-time copy is made at its owner's
+    place (spawn_make, from the SPAWN or the re-make's state), so only placed enemies show it.
+  - **The change.**
+    - Pass 1 reads the states of an entry another game runs before its actor here appears. Its keys and answers are
+      then warm when the actor comes.
+    - A new actor's first pre-calc (EM_NEW), whose placement's entry another game runs, is put at that entry's state
+      at its owner's T before its first calc and draw.
+  - **Pass condition**, the Lynel over `-Net 100,20,1`, the stream's settings: each copy that appears has its first
+    frame record within 0.3 m of its owner at T; the log says each such put; no other change in the run's figures
+    (stutter and drawn pose no worse than build/kack-refuse2, fps 58 or more).
+  - **Result** (build/newcopy, 2026-11-22 16:28, 59.6 fps both): the put came once, A's Lynel copy, **0.00 m** from
+    where the game made it, as its owner stood then. No figure worse: stutter 0.76 and 0.81x (1.23 before), drawn
+    pose p95 0.17 and 0.25 m. **The moving owner's case was not exercised**; net-builder's build/chu-act Zombie_Boss
+    (a Chuchu copy dropped 1.03 m from its placement height in its first put, 6.33x) is the next check.
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 
