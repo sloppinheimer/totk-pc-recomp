@@ -7418,6 +7418,41 @@ The new owner's first own calc still moved some enemies about 1 m with TAKE_PLAC
     - So this is the restarted action [inference], not the controller's left-over state. Not read further.
   - Keeping TOTK_COOP_EN_TAKE_STATE on: it ends the controller's -200 m/s at every take-over from the air's state.
     The jump action's restart is open, the survey builder's resume work.
+
+### The tester's Molduga play: the boss bar, the sand dust, the light (2026-11-22, pose-pack)
+
+Mark 1 at 18:03:55; game B ran Enemy_Sandworm 0a00113ed5e79610, game A had its copy. The tester: B showed the
+Molduga's name and life bar and big sand clouds, A showed neither, and A's picture was greenish and hazy.
+
+- **The boss bar** [read: main+0x4f8328, main+0x4f8f90, main+0x4faf4c, main+0x4f911c]. The battle-info component
+  ([comps+0x140]) builds its flags afresh each frame. "Targeting" (+0x38 bit 0x100) is set when the target holder's
+  slot 0 holds an actor; otherwise, under a condition not decoded (main+0x4f8da8's value 10), when slot 6 (the noticed
+  one) holds anything. The same call judges the presentation's start and end and sets 0x400 (the bar, the music
+  focus). The Molduga's start is TargetingOrConfusing (0x100, or the blackboard bool IsConfusePresentation) and
+  InRange (100 m); its end InRangeAndOnGround and Targeting.
+  - Seen in the play: A's copy had flags 0x20 against its owner's 0x520, and its slot 0 was "no one" at every hold,
+    because its owner's slot 0 named no actor (stated tgt 0). When A ran the Molduga after a take-over, its flags went
+    0x20 -> 0x520 with slot 0 empty: the Molduga targets from slot 6. A's copy after handing it back kept 0x520.
+  - Fix (coop_enemy_copy.c noticed_hold): the owner states whom slot 6 names (EnState ntc, the spare byte after
+    sidx), and a copy's slot 6 is given this game's actor of that player at a change (FN_SLOT_FILL), cleared once when
+    the owner's names no one again. `TOTK_COOP_EN_TEST_SKIP=N` leaves it out.
+  - **Pass condition** (one pair at the Sandworm place, `TOTK_COOP_EN_BB_UNIT=1`, 58 fps or more, both games'
+    pictures at the Molduga's first surfacing): the copy's battle flags have 0x100 and 0x400 in 95 % of the seconds
+    its owner's do (the `battle info` lines); the copy's game shows the name and life bar in its picture whenever the
+    owner's does; and the `noticed:` line says "given". The life the bar shows is the copy's own, which is its
+    owner's ("hp" in the `pos` lines). Not covered: a Molduga that targets from slot 0, the other boss families.
+- **The sand dust** [read: ELink2/elink2.Product.140.belnk.zs, user Enemy_Sandworm]. No node starts it: the swim
+  dust is the ELink user's property trigger on 水平速度 (horizontal speed) -> Move, switched on the property 状態
+  (state); the jump, dive, rise and land effects are action triggers on the slot AS[0] (the AS's command) and Act.
+  The copy's calc runs in full (A's `clip:` lines: 0 calcs in the reduced body), so the copy's ELink user lacks an
+  input: its 水平速度 [guess: from its body, which a copy has static and moved by puts], its 状態, or its calc's
+  XLink part (LODParam EnableXLinkSkip). Not fixed. Settled by one probe run: a log of every emit
+  (main+0x340b94: user, key) in both games, which is a new entry hook (COOP_HOOKED_EN) and a rebuild of the
+  generated code.
+- **The light**: both games logged weather 0 with B pinned to the host's forecast, and B's time of day set to the
+  host's about 85 s before the mark. Nothing logged explains A's greenish haze. Not read: the area's environment and
+  post effects, or whether B's look is the boss battle's own environment, which A lacked with the bar.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
