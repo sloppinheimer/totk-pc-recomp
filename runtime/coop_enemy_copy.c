@@ -127,8 +127,10 @@ static void attn_copy(Cpu *c, uint64_t actor, En *e) {
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 30) rt_log("coop: en: attention: the copy of %s %016llx is given its owner's client reasons, %d changes now (Sneakstrike awake %02x asleep %02x)", e->name, (unsigned long long)e->id.a, calls, e->attn[0x2c], e->attn[0x2d]);
 }
+static int swarm_msg(const CoopCtrMsg *m);   // (below: a Gloom Hands swarm's hand died)
 int en_copy_msg(const CoopCtrMsg *m, int from) {
     (void)from;
+    if (swarm_msg(m)) return 1;   // (a Gloom Hands swarm's hand died: above)
     { int en_fx_msg(const CoopCtrMsg *m); if (en_fx_msg(m)) return 1; }   // coop_enemy_fx.c
     { int en_arm_msg(const CoopCtrMsg *m); if (en_arm_msg(m)) return 1; }   // coop_enemy_arm.c
     { int en_sweep_msg(const CoopCtrMsg *m); if (en_sweep_msg(m)) return 1; }   // coop_enemy_arm.c: a sweep-out request
@@ -388,20 +390,173 @@ int coop_enemy_chg_bits(uint64_t actor) { uint64_t ch; return chg_bits(actor, &c
 // woken anything there [seen]. Its hands are its own actors with their own AI
 // (each game's hands grab and let go its own Link). Only for a swarm the enemy sync takes, which today only the test
 // setting TOTK_COOP_EN_KINDS=MiasmaSwarm does (the survey's Gloom place).
+// Test (TOTK_COOP_TEST_GLOOM_KILL=<s>; survey_places.ps1's special "gloom-spring"): that long after the game that runs a
+// swarm first states it, each of its hands has its life set to 0, so its swarm springs out (all hands gone) and the copy's
+// follow of state 5 is seen. The life: the hand's life component [comps+0x2f8], its value at [L+0x1830]+8 [guess: R74
+// round 5 names it as the Player's; that a hand dies of it natively is not read].
+static void swarm_kill_test(uint64_t actor) {
+    static int at = -2;
+    static uint64_t first_ns;
+    static int done;
+    if (at == -2) { const char *v = cfg_get("TOTK_COOP_TEST_GLOOM_KILL"); at = v ? atoi(v) : -1; }
+    if (at < 0 || done) return;
+    uint64_t now = plat_now_ns();
+    if (!first_ns) first_ns = now;
+    if (now - first_ns < (uint64_t)at * 1000000000ull) return;
+    int coop_swarm_hands(uint64_t comps, uint64_t *out, int max);   // coop_check.c
+    uint64_t hands[16];
+    int n = coop_swarm_hands(en_comps(actor), hands, 16), k = 0;
+    for (int i = 0; i < n; i++) {
+        uint64_t L = coop_rd_ptr(en_comps(hands[i]) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
+        uint32_t life = 0;
+        if (v && coop_rd(v + 8, &life, 4)) ST32(v + 8, 0), k++;
+    }
+    done = 1;
+    rt_log("coop: swarm: test: the swarm %llx's %d hands given life 0 (%d of %d had a life value)", (unsigned long long)actor, n, k, n);
+}
+// ---- A swarm's hands die in every game (PLAN.md "The Gloom Hands", stage 3; ENM_SWARM) ---------------------------------
+// Each game has the swarm's hands as its own actors (its holder's "MiasmaTentacle" entries, in the holder's order, the same
+// in every game [guess: the same placement's data]), and each game's Link strikes its own. So a hand's death is told: the
+// game that runs the swarm, when one of its hands dies, tells every game (kind 1), which gives its own hand of that index
+// life 0; a copy's game, when one of its hands dies where its owner's was not told dead, tells the owner (kind 2), which
+// kills its own and then tells every game. A kind 1 is taken only from the swarm's owner, a kind 2 only by the owner, the
+// index below 16. Dead: the hand's life value 0, its life component [comps+0x2f8], value [L+0x1830]+8 [guess, R74 round
+// 5], counted only once it was seen above 0. A hand that lives again (its swarm re-makes it; not read) is seen alive and
+// may die again.
+typedef struct { Enid id; uint32_t epoch; uint8_t kind, idx, pad[2]; } MSwarm;
+static int sw_hand_life(uint64_t hand, uint32_t *life) {
+    uint64_t L = coop_rd_ptr(en_comps(hand) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
+    return v && coop_rd(v + 8, life, 4);
+}
+static void sw_hand_kill(uint64_t hand) {
+    uint64_t L = coop_rd_ptr(en_comps(hand) + 0x2f8), v = L ? coop_rd_ptr(L + 0x1830) : 0;
+    uint32_t life = 0;
+    if (v && coop_rd(v + 8, &life, 4) && life) ST32(v + 8, 0);
+}
+int coop_swarm_hands(uint64_t comps, uint64_t *out, int max);   // coop_check.c
+static void swarm_hands_phase0(void) {   // (phase 0, the enemy sync's lock held)
+    uint64_t me = coop_ctr_me();
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || e->cell < 0 || !e->owner || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
+        uint64_t hands[16];
+        int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
+        for (int k = 0; k < n; k++) {
+            uint32_t life = 0;
+            if (!sw_hand_life(hands[k], &life)) continue;
+            uint16_t bit = (uint16_t)(1u << k);
+            if (life) { e->sw_seen |= bit, e->sw_dead &= (uint16_t)~bit, e->sw_told &= (uint16_t)~bit, e->sw_ack &= (uint16_t)~bit; continue; }
+            if (!(e->sw_seen & bit)) continue;
+            // (a copy's game sends its kind 2 again once a second until its owner's kind 1 for that hand comes: one sent
+            // as the owner changed went to the game that no longer runs it)
+            uint32_t fr = coop_sess_frame_no();
+            if ((e->sw_dead & bit) && e->owner != me && (e->sw_told & bit) && !(e->sw_ack & bit) && fr - e->sw_resend >= 60) {
+                MSwarm m = {e->id, e->epoch, 2, (uint8_t)k, {0}};
+                en_send(en_peer_id(e->owner), ENM_SWARM, &m, sizeof m), e->sw_resend = fr;
+            }
+            if (e->sw_dead & bit) continue;
+            e->sw_dead |= bit;
+            if (e->sw_told & bit) continue;   // (its death came by word: not told back)
+            MSwarm m = {e->id, e->epoch, (uint8_t)(e->owner == me ? 1 : 2), (uint8_t)k, {0}};
+            if (e->owner == me) en_send_all(ENM_SWARM, &m, sizeof m);
+            else en_send(en_peer_id(e->owner), ENM_SWARM, &m, sizeof m), e->sw_resend = fr;
+            e->sw_told |= bit;
+            float hp[3] = {0}, sp[3] = {0};
+            coop_rd(hands[k] + COOP_ACTOR_POS, hp, 12), coop_rd(e->actor + COOP_ACTOR_POS, sp, 12);
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: %s %016llx's hand %d (%+.1f %+.1f %+.1f m from its swarm) died here: told %s", e->name, (unsigned long long)e->id.a, k, hp[0] - sp[0], hp[1] - sp[1], hp[2] - sp[2], e->owner == me ? "every game" : "its owner");
+        }
+    }
+}
+static int swarm_msg(const CoopCtrMsg *m) {
+    if (m->type != ENM_SWARM) return 0;
+    const MSwarm *q = (const MSwarm *)m->d;
+    if (m->len != (int)sizeof *q || q->idx >= 16 || (q->kind != 1 && q->kind != 2)) return 1;
+    uint64_t me = coop_ctr_me();
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || !enid_eq(e->id, q->id) || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
+        if (q->kind == 1 ? e->owner != m->from : e->owner != me) return 1;   // (a death from its owner; a death asked of the owner only)
+        uint64_t hands[16];
+        int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
+        if (q->idx >= n) return 1;
+        uint16_t bit = (uint16_t)(1u << q->idx);
+        e->sw_told |= bit;   // (killed by word: phase 0 does not tell it back, unless this game runs it and the word was a copy's)
+        if (q->kind == 1) e->sw_ack |= bit;   // (its owner's word: a copy's kind 2 for it is not sent again)
+        if (q->kind == 2) {
+            if (e->sw_dead & bit) { MSwarm r = {e->id, e->epoch, 1, q->idx, {0}}; en_send_all(ENM_SWARM, &r, sizeof r); return 1; }   // (already dead here: its word again)
+            e->sw_told &= (uint16_t)~bit;   // (the owner tells every game of its own hand's death in phase 0)
+        }
+        float hp[3] = {0}, sp[3] = {0};
+        coop_rd(hands[q->idx] + COOP_ACTOR_POS, hp, 12), coop_rd(e->actor + COOP_ACTOR_POS, sp, 12);
+        sw_hand_kill(hands[q->idx]);
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: %s %016llx's hand %d (%+.1f %+.1f %+.1f m from its swarm) given life 0: %s", e->name, (unsigned long long)e->id.a, q->idx, hp[0] - sp[0], hp[1] - sp[1], hp[2] - sp[2], q->kind == 1 ? "its owner's died" : "it died in a copy's game");
+        return 1;
+    }
+    return 1;
+}
 static int8_t swarm_state_of(uint64_t actor, const char *name) {   // (the owner: its kernel's state + 1; 0 not a swarm)
     if (strncmp(name, "MiasmaSwarm", 11)) return 0;
+    swarm_kill_test(actor);
     uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
     int32_t st = -1;
     return k && coop_rd(k + 0x250, &st, 4) && st >= 0 && st < 12 ? (int8_t)(st + 1) : 0;
+}
+// The body and form with the state (stage 2; research R74 round 5, read): the owner's AI swaps its body where it changes
+// state, and a copy runs no AI, so the copy takes them from the state it follows. At the spring-out (state 5) the owner
+// sets BodyType 0, "Ganondorf", and resets its BSA form; back to the swarm (state 6) BodyType 1, "Swarm", and the form
+// "Swarm" [read: the graphs; that only these two states carry the swaps is not read]. The body: main+0x1bb9974(kernel,
+// BodyType), the controller's matter body, kernel+0x134, a no-op when it matches. The form: main+0x88d524(BSA+0x1a88,
+// &key, reset), which keeps the key's pointer (so a static one), then for a change clears BSA+0x24 bit 0x4000, for a
+// reset calls main+0x88d794(BSA) and sets it (ChangeForm main+0xd1417c, ResetForm main+0x2502b40) [read]. The model's
+// visibility, ForceNoHit and perception, other nodes of that step, are not made here.
+static const char *const sw_key_swarm = "Swarm", *const sw_key_default = "cReservedDefaultFormChangeKey";
+static void swarm_body(Cpu *c, uint64_t actor, EnCell *m, uint64_t k, int st) {
+    // (the Phantom Ganon body from the owner's state 5 to its state 6; the form the body's: "Swarm" with the swarm body,
+    // the reset one with the Ganon body. Each made only when it differs, and tried again at most once in 30 frames: a
+    // call that did not take is not made every frame. The form is keyed on the form itself, not only on a body swap: a
+    // copy that starts in state 6 with the swarm body kept its default form in the stage 1 run)
+    if (st == 5) m->sw_ganon = 1;
+    else if (st == 6) m->sw_ganon = 0;
+    uint32_t fr = coop_sess_frame_no();
+    if (fr - m->sw_try < 30) return;
+    int want_body = m->sw_ganon ? 0 : 1;
+    int32_t body = -1;
+    uint64_t bsa = en_bsa(actor), fp = bsa ? coop_rd_ptr(bsa + 0x2628) : 0;
+    char form[16] = "";
+    if (fp) coop_rd(fp, form, sizeof form - 1);
+    int form_ok = want_body ? !strcmp(form, "Swarm") : strcmp(form, "Swarm") != 0;
+    if (!coop_rd(k + 0x134, &body, 4) || (body == want_body && (form_ok || !bsa))) return;
+    m->sw_try = fr;
+    if (body != want_body) coop_guest_call(c, MOD_MAIN_BASE + 0x1bb9974, k, (uint64_t)want_body, 0, 0);
+    if (bsa && !form_ok) {
+        if (want_body == 1) {   // (ChangeForm, main+0xd1417c)
+            coop_guest_call(c, MOD_MAIN_BASE + 0x88d524, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_swarm, 0, 0);
+            ST32(bsa + 0x24, LD32(bsa + 0x24) & ~0x4000u);
+        } else if (!(LD32(bsa + 0x24) & 0x4000u)) {   // (ResetForm, main+0x2502b40: only while its bit is clear, as there)
+            coop_guest_call(c, MOD_MAIN_BASE + 0x88d524, bsa + 0x1a88, (uint64_t)(uintptr_t)&sw_key_default, 1, 0);
+            coop_guest_call(c, MOD_MAIN_BASE + 0x88d794, bsa, 0, 0, 0);
+            ST32(bsa + 0x24, LD32(bsa + 0x24) | 0x4000u);
+        }
+    }
+    int32_t now = -1;
+    char form2[16] = "";
+    coop_rd(k + 0x134, &now, 4);
+    fp = bsa ? coop_rd_ptr(bsa + 0x2628) : 0;
+    if (fp) coop_rd(fp, form2, sizeof form2 - 1);
+    if (m->kst_said < 30) m->kst_said++, rt_log("coop: swarm: the copy %llx's body from %d to %d (now %d), its form from \"%.12s\" to \"%.12s\", with its owner's state %d", (unsigned long long)actor, body, want_body, now, form, form2, st);
 }
 static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
     if (!m->show_kst) return;
     int want = m->show_kst - 1;
     uint64_t k = coop_rd_ptr(en_comps(actor) + 0x340);
     int32_t st = -1;
-    if (!k || !coop_rd(k + 0x250, &st, 4) || st < 0 || st >= 12 || st == want || st == 7 || st == 8 || want == 7 || want == 8) return;
+    if (!k || !coop_rd(k + 0x250, &st, 4) || st < 0 || st >= 12 || st == 7 || st == 8 || want == 7 || want == 8) return;
     uint64_t x[31], sp = c->sp, pc = c->pc, lr = c->x[30];
     memcpy(x, c->x, sizeof x);
+    if (!en_test_skip('g')) swarm_body(c, actor, m, k, want);   // (TOTK_COOP_EN_TEST_SKIP=g: the body and form left alone)
+    if (st == want) { memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc, c->x[30] = lr; return; }
     coop_guest_call(c, MOD_MAIN_BASE + 0x1bba104, k + 0x250, (uint64_t)want, 0, 0);
     memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc, c->x[30] = lr;
     int32_t now = -1;
@@ -1256,6 +1411,74 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
         if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: part materials: the copy %s %llx's %s %s, as its owner's", name, (unsigned long long)actor, k[i], w ? "shown" : "hidden");
     }
 }
+// ---- A Stal head (PLAN.md "Stal heads and a Stal body's collapse" 1; research enemy/moves parts-and-rain.md 1) -----------
+// Each game has its own head from the body's load, asleep in the body's BoneHead holder slot. The owner's separation
+// wakes it (OneShotActorHolderTryCancelSleepActor: main+0x24f39b8 calls main+0x1b11a5c(holder, &key, &block), the block
+// the head's place +0, a 3x3 rotation +0xc, a velocity +0x30, a parameter block +0x40 or 0, and the byte 7 at +0x48)
+// and its carry back puts it to sleep (main+0x55251c(head, 0)) [read]. A copy runs neither node, and its head, asleep,
+// runs no calc, so the enemy sync never bound it to its owner's head: in the survey's gate a head knocked off in one game
+// was in that game only, 52 s ("has no actor here: made again here", which made nothing: the spawn sync counted the
+// sleeping head as there) [seen]. So the copy body follows its owner's body: with the head stated off (its Mt_Head,
+// mat_write above) while its owner's head lives, this game's own head is woken by the same call, at this body's place,
+// and is then bound as the copy of its owner's head by its key; with the head stated on again, a copy head awake is put
+// back to sleep. The wake does not drop the slot's link, so the head stays the body's. TOTK_COOP_EN_STAL_HEAD=0 leaves
+// it out.
+static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
+    if (!on || !(m->show_mat & 0x80) || mat_kind(name) != mat_stal) return;
+    uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_t *key);   // coop_enemy_rel.c
+    int coop_enemy_rt_shown_elsewhere(uint32_t key);                                         // coop_enemy.c
+    uint32_t key = 0;
+    uint64_t head = coop_enemy_rel_holder_child(body, "BoneHead", &key);
+    int32_t st = 0;
+    static uint8_t said[4096];   // (per cell: why a head off in its owner's game was not woken here, said once)
+    uint8_t *sd = &said[(m - en_map) & 4095];
+    if (!head || !key || !coop_rd(head + COOP_ACTOR_STATE, &st, 4)) {
+        if (!(m->show_mat & 1) && !(*sd & 1)) *sd |= 1, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head is not found in its BoneHead slot", name, (unsigned long long)body);
+        return;
+    }
+    // (asleep: the holder's own test of a slot's actor takes state 6 or 3, main+0x1b129f0; research parts-and-rain.md 1)
+    int asleep = st == 6 || st == 3;
+    static uint32_t tried[4096];   // (per cell, its own pre-calc thread: the frame of the last call, so a refused one is not made every frame)
+    uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
+    if (*t && fr - *t < 60) return;
+    char hn[48];
+    if (!(m->show_mat & 1) && asleep) {
+        int kept = coop_enemy_rt_shown_elsewhere(key);
+        if (kept != 1) {   // (its owner's head is shown: a live or dying entry another game runs; 2, the lock busy, waits)
+            if (!kept && !(*sd & 2)) *sd |= 2, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; no live or dying entry of its head %08x run by another game: not woken", name, (unsigned long long)body, key);
+            return;
+        }
+        uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8);
+        float p[3];
+        if (!holder || !coop_rd(body + COOP_ACTOR_POS, p, 12)) return;
+        static __thread const char *kp;
+        static __thread _Alignas(16) uint8_t blk[0x50];
+        kp = "BoneHead";
+        memset(blk, 0, sizeof blk);
+        p[1] += 1.0f;   // (about where a body's head stands; its owner's place comes with the first state it is shown)
+        memcpy(blk, p, 12);
+        float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+        memcpy(blk + 0xc, rot, 36);
+        blk[0x48] = 7;
+        *t = fr;
+        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1b11a5c, holder, (uint64_t)(uintptr_t)&kp, (uint64_t)(uintptr_t)blk, 0);
+        rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x): %s", name,
+               (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, r ? "woken" : "refused");
+    } else if (!(m->show_mat & 1) && !asleep && !(*sd & 4)) {
+        *sd |= 4;
+        rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head %llx is awake already (state %d)", name, (unsigned long long)body, (unsigned long long)head, st);
+    } else if ((m->show_mat & 1) && !asleep && st >= 2 && st <= 5) {
+        EnCell *hm = en_cell_of(head);
+        if (!hm || atomic_load(&hm->state) != EM_COPY) return;   // (a head this game runs carries itself back)
+        *t = fr;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x55251c, head, 0, 0, 0);
+        rt_log("coop: en: stal head: the copy %s %llx's head is on in its owner's game: puts this game's own head %s %llx back to sleep", name,
+               (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head);
+    }
+}
+
 // ---- Values its owner's AI sets, which a unit that only applies them reads (PLAN.md "The hand play's shared causes",
 // cause A: the Molduga, research enemy/moves Molduga.md rounds 1 and 2). A Molduga's depth under the sand is a bone
 // offset: its unit Sandworm.utility.nocalcskip (unit 7 of the brain's units, [[[BSA+0x1e0]+8]+0x38]) eases the actor
@@ -3811,7 +4034,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); devon_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); devon_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
@@ -4162,6 +4385,7 @@ static void quat_slerp(const float a[4], const float b[4], float t, float out[4]
 
 void en_copy_phase0(Cpu *c) {
     coop_mount_phase0(c);
+    swarm_hands_phase0();   // (a Gloom Hands swarm's hands die in every game)
     uint64_t me = coop_ctr_me(), now = en_now(), stamp = coop_sess_frame_ns();
     uint32_t frame = coop_sess_frame_no();
     if (!(frame % 15)) held_rebuild();
