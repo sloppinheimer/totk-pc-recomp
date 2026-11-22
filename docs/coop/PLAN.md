@@ -6465,7 +6465,17 @@ plays over the internet.
       - Streamed frames over 0.15 m: the Lynel 1.1 % (1.3 % in lan-m1), the camp 0.1 % (0.2 and 0.1 %).
       - Stutter at most 0.94x and 1.04x (1.11x and 0.80 to 2.17x unskewed). **Pass.**
       - The two take-over step-backs of lan-clk did not come again.
-      - One finding: the Lynel's copy, drawn pose p95 0.39 m in the 3 s after a change of owner. One instance, not read.
+      - One finding: the Lynel's copy, drawn pose p95 0.39 m in the 3 s after a change of owner.
+        - **Read:** it is the stream's range, not the link, the skew or the new owner's controller.
+        - The copy is game B's, the old owner's, after A took the Lynel over at 24959.17. B's Link was then 51 to 54 m
+          away. A's pick logged "chosen 0, beyond 3 (nearest 48.9 m)": past the stream's 40 m reach, so A sent no pose.
+        - B's copy eased off the old pose in 8 frames, then drew its own clips for 1.9 s (24959.30 to 24961.15), visible
+          at that distance.
+        - The stream came back when B's Link closed to about 37 m (24961.17), and left again at 44.7 m (24962.75).
+        - The other take-overs in the run and in lan-m1 and net-m1, with the Links nearer, held p95 0.015 to 0.033 m.
+        - So the checker's take-over measure judges frames the stream does not reach by design (pose_all_pick, 40 and
+          45 m). Whether it should count them apart, or the stream reach further, is the pose builder's and the
+          lead's call.
     - **So two PCs' counters, an hour apart and 100 ppm apart, are read right by every enemy stream.** The only
       misread was the test probe's.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
