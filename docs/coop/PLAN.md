@@ -4652,9 +4652,26 @@ weapon followed its own clips.
       - None of the 139 can be judged: in all of them the owner, A, did not draw the Lynel (view 1, outside its
         cameras), and the probe compares only frames drawn in both games.
       - The off windows' ragdoll-branch frames drawn in both: 89 (11.2 % over 0.15 m). Under the 100 the condition asks.
-      - **A question this raises, not read:** what the owner streams while it does not draw the enemy. The probe's rule
-        says a skeleton a game does not draw is not posed; if the owner's records then stand, its copy draws a standing
+      - **A question this raises:** what the owner streams while it does not draw the enemy. The probe's rule says a
+        skeleton a game does not draw is not posed; if the owner's records then stood, its copy would draw a standing
         pose.
+      - **Answered from the records** (build/fix-ragt, fix-hyst, pack-flip, pack-flip3; no new run): they do not
+        stand.
+        - A streamed copy draws the records its owner sends. Its probe bones' step from one frame to the next, by the
+          owner's view class at the copy's lag: Lynel p50 70 to 102 mm a frame with the owner at view 1, against 83 to
+          100 mm at view 3, and no frame standing (under 0.5 mm) at view 1. The camp's copies are the same: p50 17 to
+          89 mm at view 1.
+        - The owner's own probe bones move at view 1 as at view 3: p50 70 to 93 mm.
+        - The copy against its owner at view 1, at the same lag: Lynel 3.5 to 30 % over 0.15 m, against 15 to 25 % at
+          view 3 in the same runs, and the camp's copies 0 to 6 % against 5 to 15 %. So at these distances (2 to 20 m)
+          the owner evaluates an enemy it does not draw, and its bones there are its pose.
+        - The early repro's frozen bones (a copy asleep, 11 m off) were a far, unrendered skeleton. Whether one past the
+          animation's LOD distance stands is not read.
+      - **Judged again with the owner's view-1 frames** (the same records): the copy in B, put at T in a ragdoll in
+        the on windows, 138 frames, 8 over 0.15 m (5.8 %), p95 0.157 m. By the ragdoll's branch in the off windows,
+        125 frames, 13 over (10.4 %), p95 0.235 m. Blended frames: 3.5 % on, 4.3 % off.
+        - **Fails the 5 % bound by 0.8 points,** with half the old branch's share. The 5 % was the blended frames'
+          share in the play; in this run they read 2.0 to 4.3 %.
     - **The margin: fails as written** (build/fix-hyst, the range set to 8 m and the drop range 13 m).
       - On windows: 6 drops, 3 of them chosen again within 5 s.
       - Off windows: 10 drops, 10 chosen again within 5 s.
