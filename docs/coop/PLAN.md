@@ -5263,6 +5263,16 @@ weapon followed its own clips.
         - in each game, no copy of a deleted key made after the maker's delete line, or one made then deleted by
           the GONE;
         - none let go unanswered.
+      - **Result** (build/spawn-del, 2026-11-22 15:22, on main with the fix): **the spawn sync's part passes**; the
+        condition as written does not, for the enemy sync's re-make.
+        - No enemy was made from a SPAWN after its GONE: the 3 SPAWNs' first sends were left out and their resends
+          dropped when the GONE went (each game: 6 sent, 3 sent again, 3 answers, the GONEs', none let go).
+        - Every copy of a deleted key made after its delete came by the enemy sync's re-make ("made again for the
+          enemy sync"), not a SPAWN. With both Links beside it, the re-make made it again from its entry, the GONE
+          deleted that, and it was made again later. That is the re-make's own cover for a lost SPAWN (above);
+          in play an enemy made at run time goes away without dying only when unloaded, far from its maker.
+        - The hook deleted each enemy at once, not 0.1 s on: the tick's first stamp read the make as in the future
+          (fixed since; the run's figures stand, the GONE following the SPAWN even sooner).
 - **The Golem_Fort place's 38.6 / 43.2 fps** (survey-builder's gate batch 4, build/gate4 on 844a0989): not the place.
   - Its run went from 13:08 to 13:11 (its log's last write, 183 s). Its "coop: perf" lines read 361 to 411 frames each
     10 s (24 to 28 ms a frame) from the first one on, as slow standing as fighting. My Horablin run (build/horab) held
@@ -6559,6 +6569,8 @@ plays over the internet.
         - So the checker's take-over measure judges frames the stream does not reach by design (pose_all_pick, 40 and
           45 m). Whether it should count them apart, or the stream reach further, is the pose builder's and the
           lead's call.
+        - **Covered by af0d7e14** (in main since 7a8458ee, after this run's build): the pick takes enemies at 100 m
+          and lets go at 110 m, the byte budget still capping, so this Lynel at 51 to 54 m would have been streamed.
     - **So two PCs' counters, an hour apart and 100 ppm apart, are read right by every enemy stream.** The only
       misread was the test probe's.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
@@ -6690,8 +6702,22 @@ plays over the internet.
             - Stutter 0.78 and 0.84x. The Lynel's longest gap between two states while it moved: A 122 ms just after
               its first claim, otherwise at most 54 ms; B 166 ms once. From 25471 s its owner's clip stood (its clock
               held at 2.08) and sent a state a second, so A's lines read 1 s gaps there.
-            - Next: a line for each refused state (its enemy, the key it named, the keys held, its owner's last
-              answer's age), then one run to place them.
+            - Placed (build/kack-refuse, the line for each refused state, 59.8 fps): A refused none. B's 5 were all a
+              resting Bokoblin_Guard_Junior's last delta, 2 to 4 s old, read again under the newer keys that had
+              replaced it. The state shown was the newer key's, so nothing was lost; it was counted refused once
+              each. The owners' lines also showed answers naming kept keys four behind their owner's: an unkept key
+              came over a kept one on their shared latest-only slot before the copy read it (the lead's review).
+            - **Fixed so:** a delta older than the key read is not decoded nor counted refused, and an unkept key goes
+              on its own slot (ST_UNKEPT_SLOT), the copy reading both.
+            - **Result** (build/kack-refuse2, 2026-11-22 15:34, 59.9 fps both):
+              - states refused 0 and 0, of 3,190 and 2,817 deltas sent. **Pass.**
+              - bytes a state 280 and 284 against 272 (+3 to +4 %). **Pass.**
+              - the Lynel's longest gap between two states 50 ms in both games. **Pass.**
+              - eased frames 0 and 10.
+              - stutter 0.66x (A's Lynel) and **1.23x (B's), just over the 1.2**. Its state gaps were at most 50 ms,
+                so not them; not placed.
+              - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
+                the 0.6 s): A's copy entry came late. None of them was refused.
 
 ### The survey's forced moves: a Talus's thrown arm and a hanging Horriblin (2026-11-22, the parts-hang builder)
 
@@ -7025,6 +7051,52 @@ Bokoblin archer run by B was shocked and let go of its Weapon_Bow_003 (B's log: 
   - The survey line's FAIL is other findings: four Bokoblins' stutter, one draw, and a copy's refused Shooter prepare.
     They are not drops.
 
+### The take-over pops (2026-11-22, net-sim, from the survey builder's take-over findings)
+
+The new owner's first own calc still moved some enemies about 1 m with TAKE_PLACE on.
+- **Seen** (the survey builder's build/gate6):
+  - A Chuchu_Electric (Zombie_Boss place), in its Jump, moved 0.97 m on its second own frame (0.85 m down, 0.45 m
+    aside), its controller at vy -6.62, then fell at about 0.1 m a frame.
+  - A Zonau_Golem_Dark (Chuchu place), in AttackBeamSwingB, moved 0.99 m in its first own calc: (-0.014, -0.285,
+    -0.945) m, which is (-0.8, -17, -57) m/s at 60 fps. Its controller then read vy -16.12, the speed that closes a 1 m
+    gap in a frame (as R73's Molduga).
+  - Both had the copy's controller in move state 1, the air's, when it was given its place. Every take-over in those
+    records placed in state 0 or 2 stood.
+- **Read** (`coop_enemy_copy.c`):
+  - At a take-over, `cct_place` gave the controller its drawn place first, still in the copy's air state.
+  - The owner's move state and velocity (`en_act_cct_put`) came only after it, in `resume_arm`, and only with
+    `TOTK_COOP_EN_TAKE_RESUME`.
+  - The game's own node does nothing but call the same setter (main+0x25540bc -> main+0x298cddc -> K vtable +0xc0).
+    What the controller's step does with a place set in the air's state is not read [inference: it keeps the copy's
+    state and velocity into its first step].
+- **The fix** (`TOTK_COOP_EN_TAKE_STATE`, on by default; `TOTK_COOP_EN_TEST_FLIP=takestate,<s>`): at a take-over the
+  controller is given its owner's move state and velocity first, then its place, then the first calc runs.
+  - For the first take-overs from the air's state, the controller's block (D = [K+0x18]: the matrix at D+0xa0, the
+    vectors at D+0xf8 and D+0x104) is logged before the state, after it and after the place.
+- **Pass condition**, the survey's Chuchu and Zombie_Boss places on a GPU slot, `TOTK_COOP_EN_TAKE_PLACE=1`,
+  `TOTK_COOP_EN_TAKE_RESUME=1`, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1` and the flip every 7 s:
+  - in the on windows, no take-over's first 6 own frames step over 0.3 m beyond its motion before (the survey
+    builder's first_frames.py);
+  - the take-overs from the air's state counted in both windows, with the logged blocks, so a pass is not on none.
+- **Run** (build/take-st, 8277e087 on main 5364df9b, slot 2; the Zombie_Boss place at 55 fps, the Chuchu place at 49:
+  under 58, so not judged on what is drawn; the steps are the controller's own). The flip's off windows held only 2
+  take-overs, so the on windows are read against build/gate6.
+  - **Seen in the logged blocks:** a copy's controller left in the air's state carries a velocity grown to the clamp,
+    D+0xf8 vy -200 and -161. That is R73's -200 at a take-over, and the first step's gap-closing speed.
+    - Given its owner's state and velocity first, the block holds the owner's state and velocity (0, or the owner's
+      jump's (-2.51, 5.57, 4.34)), and the place lands on that.
+  - 14 take-overs from the air's state in the on windows:
+    - 13 stood, at most 0.02 m in the first calc: 10 whose owner was on the ground, 3 in the air and 1 hovering.
+    - In build/gate6 both pops were take-overs from the air's state.
+  - **One pop remains:** the Chuchu_Electric 15f5642e0, taken over mid HighJump with its owner in the air (state 1, vy
+    +5.57).
+    - Its block after the writes was right: place -2487.90 66.56 3743.40, velocity the owner's.
+    - Yet its first calc dropped it 2.95 m to the ground below (y 63.61) and left its controller in the ground's state.
+    - Its resume re-picked "verb 12, its owner's step 1 of 2", restarting the jump action. R73's addendum 2 reads that
+      such a re-ask runs the jump's Enter afresh (OneShotPhysicsCctJump and the module's own state).
+    - So this is the restarted action [inference], not the controller's left-over state. Not read further.
+  - Keeping TOTK_COOP_EN_TAKE_STATE on: it ends the controller's -200 m/s at every take-over from the air's state.
+    The jump action's restart is open, the survey builder's resume work.
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
