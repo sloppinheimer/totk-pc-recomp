@@ -4602,7 +4602,22 @@ weapon followed its own clips.
         was tried and counted a second time, once a key dropped.
       - Less that one, 4.9 and 5.0 a key: within the bound [inference: the count, not a run of the fix].
       - Fixed: a refused pose is tried again only when its own key comes. Not run since.
-    - **Not run on the new packet:** the Molduga. It takes the same encode; its reach should give it 14 or 15 bits
+    - **A fault in that fix, found and fixed** (2026-11-22). The refused-mark reset was put between the key-kept
+      test and its else, so the else ran for every key kept. Each key was kept, but its pose went into no ring and was
+      counted as not decoded.
+      - It went to main in 4480bc6a. Survey-builder's Molduga run on 050dc678: 257 keys kept, 0 in the ring, 257 "not
+        decoded". build/fix-ragt and fix-hyst ran with it.
+      - So their copies lost one streamed pose in six, in the flip's on and off windows alike. Their on and off
+        comparisons stand; their shares may read a little high [inference]. The packet's judged runs were built before
+        it: 1,122 keys in the ring, none not decoded in build/pack-flip3.
+      - Fixed: braces around the key-kept branch.
+      - Confirmed (build/keyring, the Lynel with `TOTK_COOP_EN_TEST_KEYDROP=3`, 59.5 / 59.5 fps): 154 of 155 and 186
+        of 186 keys put in the ring, none not decoded. Refused 385 for 79 keys dropped and 460 for 92, 4.9 and 5.0 a
+        key: **within the bound of 5.**
+    - **The Molduga on the new packet** (survey-builder's run on 050dc678, its game logs; the drawn pose not judged
+      here): peak 20.4 to 20.7 KB/s against 42.7 to 43.8 as the old format, about 48 %. 6 and 10 poses refused. It ran
+      with the fault above.
+    - **Not run on the new packet:** the Molduga, before that run. It takes the same encode; its reach should give it 14 or 15 bits
       [not measured].
   - **Verdict.** Every place judged passes on bytes, the decoded pose and decoding. The drawn pose passes on the share
     over 0.15 m. At the Lynel one copy's p95 bound fails (0.124 m on against 0.078 m off, over 172 off frames), while
@@ -4672,6 +4687,45 @@ weapon followed its own clips.
         125 frames, 13 over (10.4 %), p95 0.235 m. Blended frames: 3.5 % on, 4.3 % off.
         - **Fails the 5 % bound by 0.8 points,** with half the old branch's share. The 5 % was the blended frames'
           share in the play; in this run they read 2.0 to 4.3 %.
+      - **check.py judges a streamed copy against its owner at view 1 too** (2026-11-22). The report splits those
+        frames out: "streamed, by the owner's view". A copy not streamed is still judged against view 3 only. Re-judged
+        records, the drawn-pose FAIL list against before:
+        - build/fix-ragt: the Lynel copy run by B no longer fails (p95 0.162 m over 660 frames, now 0.110 m over
+          1,945). At view 1, 30 of 1,285 frames are over 0.15 m; at view 3, 39 of 659.
+        - build/pack-flip3: a new FAIL, the Moblin pb52e6756db02289c run by B, p95 0.311 m over 455 frames, every one
+          at view 1. The owner's bones move there (p50 157 mm a frame, none standing). The copy is as far off as the
+          other copy, run by A, at view 3 (22 % and 25.5 % over 0.15 m). So this is the Moblin's own gap, hidden before,
+          not a view-1 artifact.
+        - build/fix-hyst, pack-flip and pack-keydrop2: the same FAILs. Each copy's judged frames went up by 40 to 160 %.
+      - **The far case: an enemy streamed far from its owner's own camera** (2026-11-22; read, and the records, no run).
+        - **Read** (research enemy/gaps R51 1.4 and 1.5, R47 1.2). The LOD manager sets an enemy's skip bit by its
+          own game's cameras:
+          - its view class: outside every camera, or occluded;
+          - its area class: by distance, from AreaNearDistance;
+          - a forced one-in-N interval.
+          Our hold (coop_enemy_copy.c `lod_hold`, a bit of LOD+0x90) takes the enemy out of that pass, so the skip bit
+          and the pass's cloth, draw and push-job skips are cleared, at any distance and view. The hold is set within
+          40 m of another player's stand-in and let go past 45 m, the stream's own bands. So a streamed enemy is held,
+          however far it stands from its owner's camera.
+        - **Two gaps.**
+          - The hold measures from the stand-ins' actor fields (`clip_links`), while the pick measures from the players'
+            reported places. In build/flip-pick the two stood 2.8 to 4 km apart in a window at the start, before the
+            first report, and within 0 to 2.5 m after it. In such a window a streamed enemy can be unheld and thinned.
+          - Nothing outside the LOD manager that might skip a skeleton by camera distance is read (GameLODParam's
+            `EnableSystemCullingMgr` is a name only).
+        - **The records.** No streamed frame in any record has the owner's own Link past 45 m from the enemy; the
+          tester's Lynel play reaches 42 m. With the owner's Link 20 to 45 m off, 2 and 27 % of the copy's frames
+          stood (a step under 0.5 mm), and the owner moved in 1 of 33 and 40 of 134 of them. Every one of those 41
+          held a stale pose after the stream stopped (span 0, T 25 to 124 ms past the newest: the 6917315e and
+          041c9790 stretches, the pick's drop) or was put by the ragdoll's branch. Both are the causes fixed above. None
+          was a fresh pose standing.
+        - **The run that would show it** (not run): the Lynel place with `TOTK_COOP_EN_HANDOVER=0`, A's Link put 80 to
+          150 m off the Lynel and B's within 20 m, so A runs it and streams it while it stands far past A's camera
+          distance bands. With `TOTK_COOP_EN_TEST_SKIP=m` (no hold) in one run and the hold in another.
+          - The measure: the copy's probe step against its owner's, the share standing while the owner's clip clock
+            moves, and the owner's slot-0 clock steps (R47's thinning: one step in 3 to 7).
+          - Pass with the hold: the owner's clock steps every frame, and the copy stands in no frame its owner moves.
+          - Needs a put for A beyond the place's 8 m layout (survey_places.ps1).
     - **The margin: fails as written** (build/fix-hyst, the range set to 8 m and the drop range 13 m).
       - On windows: 6 drops, 3 of them chosen again within 5 s.
       - Off windows: 10 drops, 10 chosen again within 5 s.

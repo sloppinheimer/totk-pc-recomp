@@ -1244,9 +1244,12 @@ void en_pose_phase0(void) {
             if (s && !(s->rx_key[0].used && s->rx_key[0].peer == id && s->rx_key[0].id == kid)) {
                 knew.used = 0;
                 klen = pose_decode(wire, wl, kwhole, sizeof kwhole, NULL, 0, id, &knew);
-                if (klen > 0 && knew.used) s->rx_key[1] = s->rx_key[0], s->rx_key[0] = knew, atomic_fetch_add(&n_rx_keys, 1);
-                if (klen > 0 && knew.used && s->rx_refused && s->rx_refused_key == knew.id) s->rx_refused = 0;   // (the refused pose's own key, late: it may decode now; another key does not help it, and trying it again counted it twice, build/pack-keydrop2)
-                else klen = 0, atomic_fetch_add(&n_rx_bad, 1);
+                if (klen > 0 && knew.used) {
+                    s->rx_key[1] = s->rx_key[0], s->rx_key[0] = knew, atomic_fetch_add(&n_rx_keys, 1);
+                    // (the refused pose's own key, late: it may decode now; another key does not help it, and trying it
+                    // again counted it twice, build/pack-keydrop2)
+                    if (s->rx_refused && s->rx_refused_key == knew.id) s->rx_refused = 0;
+                } else klen = 0, atomic_fetch_add(&n_rx_bad, 1);
             }
         }
         int got = pose_gather(id, e->id, 0, wire, &seq, &pt, &wl, &age, 300000000ull);
