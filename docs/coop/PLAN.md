@@ -4474,6 +4474,11 @@ weapon followed its own clips.
     pose takes the branch that puts its owner's looks and bone record over its own clip. Its first eased frame is on
     the streamed branch, which puts no looks, so the ease starts from its own clip without the looks it was drawn
     with a frame before. A Lynel's looks turn its head and upper body.
+    - **Fixed so** (build/flip-ease3, the Lynel, 59.8 and 59.9 fps, ease flipped every 7 s, the sends stopped 1 s in
+      every 5): while easing, the bones its owner's looks turn take their own side of the blend from those looks.
+    - Leaving its own clip now steps a median 0.164 m (copy in B, 6 events; 0.73 m before) and 0.528 m (copy in A,
+      2 events, too few). The other turns step 0.04 to 0.09 m.
+    - Eased frames over 0.15 m: 17 % and 4 % (27 % and 56 % before).
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the
