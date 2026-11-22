@@ -269,7 +269,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->act_told = 0, m->clip_have = 0, m->clip_mark = 0, atomic_store(&m->clip_ours, 0), atomic_store(&m->clip_red, 0), atomic_store(&m->clip_polls, 0);
         m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0, m->lift_let = 0, m->lift_st = -1;
         atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
-        atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0);
+        atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
         atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0);   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0;
@@ -279,7 +279,7 @@ static EnCell *map_touch(uint64_t actor) {
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
         m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
-        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, memset(m->show_arm, 0, sizeof m->show_arm);
+        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
@@ -640,12 +640,14 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     // that life at every change of owner)
     if (e->cell >= 0) en_map[e->cell].show_on = 0, en_map[e->cell].hp_written = 0, en_map[e->cell].show_rag = 0, atomic_store(&en_map[e->cell].state, owner == me ? EM_OWNED : EM_COPY);
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
+    if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].woke, 0);   // (a copy's mark: its own deaths are this game's now, coop_enemy_hit.c en_reserve_prepared)
     if (owner != me) e->need_ns = en_now();
     en_log_own(e, owner == me ? (was ? "taken over by this game" : "claimed by this game") : was == me ? "another game's now: this game's is a copy" : "another game's", why);
     // (every hit's life taken once across the change: coop_enemy_hit.c, "A hand-over's life")
     if (owner == me && was && was != me) e->take_wait = 1, e->take_from = en_peer_id(was), e->take_ns = en_now(), e->take_c0 = e->cell >= 0 && en_alive(e->actor, e->gen) ? en_hp_of(e->actor) : -1;
     else e->take_wait = 0;
     if (was == me && owner != me) en_hit_hand_over(e);
+    if (was == me && owner != me && e->cell >= 0) en_map[e->cell].ho_arm = 1;   // (its place eased onto the new owner's stream: coop_enemy_copy.c, "The old owner's ease")
     if (was == me && owner != me && e->cell >= 0) {   // (a hit that came between the offer and the claim: a flinch left on the copy, research R34 5b)
         uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
         int32_t rs = 0;
@@ -780,6 +782,13 @@ static int parts_on(void) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_PARTS"); on = !(v && *v == '0'); }
     return on;
 }
+// A holder slot's or a Shooter reserve's child of an enemy, by the game's own relation (coop_enemy_rel.c).
+static int en_reserve_child(uint64_t actor) {
+    int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
+    uint64_t pa = 0;
+    uint32_t pb = 0;
+    return coop_enemy_rel_parent(actor, &pa, &pb);
+}
 static int talus_body(const char *n) { return !strncmp(n, "Enemy_Golem", 11) && strncmp(n, "Enemy_Golem_Little", 18) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint"); }
 static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
     if (!parts_on()) return -1;
@@ -843,9 +852,9 @@ static void gone(En *e, const char *why) {
 // player is noticed there. So an enemy this game runs is offered to the game of another player whose Link is within
 // HAND_M of it and HAND_GAIN_M nearer to it than this game's: not in its first HAND_HOLD s with this game, not in the
 // middle of an interrupt action (S 4.6), and not again for 10 s when that game did not take it. A player who strikes
-// it gets it sooner: for 5 s after another player's hit the enemy is offered to that player's game when its Link is
-// nearer than this game's by HAND_STRUCK_GAIN_M, or this game's is over HAND_FAR_M away, after 3 s with this game; so an enemy turns
-// on the player who attacks it while its owner's player stands off. Never while a hit or a flinch is under way here:
+// it gets it sooner: for 5 s after another player's hit the enemy is offered to that player's game while this game's
+// Link is over HAND_FAR_M away, after 3 s with this game; so an enemy turns on the player who attacks it while its
+// owner's player stands off (the rules' gate and budget: below). Never while a hit or a flinch is under way here:
 // the flinch is the game's native partial ragdoll (facts/enemies.md 8), not an interrupt action, and it plays only on
 // the actor of the game that applies the hit. Offered in the pass that applies the striker's hit, it played in the
 // game that gave the enemy away and never in the striker's, where the enemy then ran (research R34 5b). So no offer
@@ -856,16 +865,24 @@ static void gone(En *e, const char *why) {
 #define HAND_M 35.f
 #define HAND_GAIN_M 6.f
 #define HAND_HOLD 6
-// The struck rule's margin (the hand play's cause D: the distance hand-over makes many take-overs, each a set of
-// restores): the striker's Link must be nearer than this game's by this much. With "nearer at all" two Links striking
-// from the same distance passed the enemy back and forth: the Lynel play's offers "its Link is 2.0 m from it, this
-// game's 2.0 m", and the Hinox's five changes in 13 s at 4.0 m each [seen]. TOTK_COOP_EN_HAND_TIE_M overrides it.
-#define HAND_STRUCK_GAIN_M 1.5f
-static float hand_tie_m(void) {
-    static float v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_HAND_TIE_M"); v = e ? (float)atof(e) : HAND_STRUCK_GAIN_M; if (!(v >= 0)) v = HAND_STRUCK_GAIN_M; }
-    return v;
-}
+// (The struck rule had a margin instead, the striker's Link 1.5 m nearer, TOTK_COOP_EN_HAND_TIE_M: with "nearer at
+// all" two Links striking from the same distance passed the enemy back and forth, the Lynel play's offers at 2.0 m and
+// 2.0 m and the Hinox's five changes in 13 s at 4.0 m each [seen]. The gate below holds those: both Links in the fight.)
+// In a fight both players stand in, the owner's player stays in it. The Lynel run of 2026-11-22 (build/run-place-lynel,
+// the survey's Lynel place with the hand-over on; 59.9 fps) made 8 offers in 103 s, 5 inside 60 s, each to a Link 2.8
+// to 20 m nearer while this game's own stood 5.5 to 27.7 m off; the Lynel charges from one Link to the other, so the
+// nearer one changes every few seconds. In the tester's Lynel play (build/sessions/20261122-083744) 3 of 10 went to a
+// striker farther off than this game's Link, which stood past 15 m. Each change is a take-over in the other game, with
+// its restores and, there, a Lynel left standing [seen]. So an offer by distance or by a blow is made only while this
+// game's Link is past HAND_FAR_M, out of the fight: by distance to a Link nearer than it by HAND_GAIN_M, by a blow to the
+// striker wherever it stands within 80 m (an enemy turns on the player who strikes it from afar, an archer: edd71000;
+// those were the play's 3 offers to a farther Link). And an enemy offered to one game HAND_BUDGET times in the last
+// HAND_BUDGET_S seconds is not offered by either rule until the oldest of those is that old, unless this game's Link is
+// past HAND_M (its player has left the place). The count is of offers to one game, each counted by the game that made it
+// and the game it was for (hand_ns): a stand's offers go to everyone and are not counted, so menus spend none of it; a
+// lifter's are (they are rare). Neither the stand's nor the lifter's offers are held by these rules.
+#define HAND_BUDGET 3
+#define HAND_BUDGET_S 60
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
 static void handover(En *e, uint64_t now) {
@@ -873,6 +890,26 @@ static void handover(En *e, uint64_t now) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HANDOVER"); on = !(v && *v == '0'); }
     int struck = e->hit_by_ns && now - e->hit_by_ns < 5 * SEC ? e->hit_by : 0;
     if (en_part_of(e, now) >= 0) return;   // (a part goes with its enemy: "An enemy's parts follow their enemy")
+    {   // Test (TOTK_COOP_EN_TEST_OFFER_IN=<clip>,<clock>): offered to the first other game that runs, whatever the
+        // distances, once its slot 0 plays that clip at that clock or later and it has been this game's 2 s: a
+        // take-over in the middle of a move (the Molduga's leap, PLAN.md "The take-over resumes the owner's step")
+        static int ton = -1;
+        static char tname[40];
+        static float tclk;
+        if (ton < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_IN"); ton = v && sscanf(v, "%39[^,],%f", tname, &tclk) == 2; }
+        if (ton && hand_n && now - e->owner_ns >= 2 * SEC && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
+            char cmd[EN_SLOT_N][40];
+            float clk[EN_SLOT_N];
+            int ns = en_read_anim(e->actor, cmd, clk);
+            if (ns && !strcmp(cmd[0], tname) && clk[0] >= tclk) {
+                int to = hand_ids[0];
+                e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
+                row_send(to, ENM_OFFER, e, 0);
+                rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_IN, %s at %.1f)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, cmd[0], clk[0]);
+                return;
+            }
+        }
+    }
     if (!on || !hand_have_me || !hand_n || now - e->owner_ns < (struck ? 3 : HAND_HOLD) * SEC || (!struck && now < e->no_offer_until_ns)) return;
     float dm = 0, best = 1e30f;
     int to = 0;
@@ -889,7 +926,23 @@ static void handover(En *e, uint64_t now) {
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
     static int struck_any = -1;
     if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
-    if (!(struck && struck_any) && (struck ? !(best + hand_tie_m() < dm || dm > HAND_FAR_M) : best + HAND_GAIN_M >= dm)) return;
+    if (!(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) return;   // (this Link out of the fight; by distance the other nearer: above)
+    {   // (the owner's budget of changes: HAND_BUDGET above)
+        uint64_t oldest = ~0ull;
+        int recent = 0;
+        for (int k = 0; k < 3; k++)
+            if (e->hand_ns[k] && now - e->hand_ns[k] < (uint64_t)HAND_BUDGET_S * SEC) { recent++; if (e->hand_ns[k] < oldest) oldest = e->hand_ns[k]; }
+        if (recent >= HAND_BUDGET && dm <= HAND_M) {
+            static int said;   // (once per enemy and epoch, as the held offer's line)
+            static uint64_t said_id;
+            static uint32_t said_ep;
+            if ((said_id != e->id.a || said_ep != e->epoch) && said++ < 60)
+                said_id = e->id.a, said_ep = e->epoch,
+                rt_log("coop: en: own: %s %016llx/%u epoch %u kept from player %d for %.0f s: offered to one game %d times in %d s (its Link %.1f m from it, this game's %.1f m)",
+                       e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, (double)(oldest + (uint64_t)HAND_BUDGET_S * SEC - now) / SEC, recent, HAND_BUDGET_S, best, dm);
+            return;
+        }
+    }
     uint8_t status = 0;
     uint64_t bsa = en_bsa(e->actor);
     if (bsa && coop_rd(bsa + 0x26a8, &status, 1) && (status == 1 || status == 2)) return;
@@ -917,6 +970,7 @@ static void handover(En *e, uint64_t now) {
     if (lift_state_of(e->actor) > 0) return;
     e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
     row_send(to, ENM_OFFER, e, 0);
+    e->hand_ns[e->hand_w++ % 3] = now;   // (the budget's count: HAND_BUDGET)
     rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm);
 }
 
@@ -959,23 +1013,14 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (e->cell >= 0 && atomic_load(&en_map[e->cell].state) == EM_HELD && now >= e->hold_until_ns) atomic_store(&en_map[e->cell].state, EM_OWNED);
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
             if (e->life == EN_DYING && e->cell < 0) { en_dead(e, "its actor is gone"); continue; }
-            {   // A holder or reserve child's death ends in sleep, not in its going: a Talus's thrown arm asks its own death
-                // and its death table puts it back to sleep for its next throw (research enemy/moves Talus-arms.md 5), so
-                // its actor never went and DEATH_END never came, and each copy of it waited at its death's third phase,
-                // awake, its calc entered every frame and no clip updated (the survey's talus-throw run: 136 seconds of
-                // "no animation update", all of them arms' copies). Asleep after its death, its death is over.
-                int32_t ast = 0;
-                int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
-                uint64_t xa = 0;
-                uint32_t xb = 0;
-                // (OFF by default, TOTK_COOP_EN_RESERVE_SLEEP=1: not yet shown in a run, as the Talus threw in neither
-                // contended talus-throw run)
-                static int rs_on = -1;
-                if (rs_on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RESERVE_SLEEP"); rs_on = v && *v == '1'; }
-                if (rs_on && e->life == EN_DYING && e->actor && coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) && ast == 6 && coop_enemy_rel_parent(e->actor, &xa, &xb)) {
-                    en_dead(e, "its actor sleeps: a reserve child back in its reserve");
-                    continue;
-                }
+            {   // A holder or reserve child's death ends in its sleep, and its next use wakes the same actor: a Talus's
+                // thrown arm asks its own death at its landing, its death table puts it back to sleep, and the next
+                // throw's prepare wakes it (research enemy/moves Talus-arms.md 2 and 5). Awake again with no death word,
+                // it lives again here and in the other games (coop_enemy_hit.c en_reserve_woke). Its entry stayed
+                // "dying" for the rest of the survey's talus-throw run: the copy, woken by the replayed prepare, was
+                // asked its death again and slept while its owner's arm was thrown (PLAN.md "The survey's forced moves").
+                int en_reserve_woke(En *e);   // coop_enemy_hit.c
+                if (e->life == EN_DYING && en_reserve_woke(e)) continue;
             }
             if (e->life != EN_LIVE) continue;
             if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
@@ -1028,7 +1073,14 @@ static void own_pass(uint64_t now, uint32_t frame) {
             }
         }
         {   // (a part of an enemy this game runs: claimed for it, whatever runs the part: "An enemy's parts follow their enemy")
-            int pk = e->life == EN_LIVE && e->cell >= 0 ? en_part_of(e, now) : -1;
+            // (and one lying in its reserve after a death, asleep, or woken here for its next use: a Talus's thrown arm
+            // between two throws, which the game that runs its enemy wakes for the next throw, so it runs it from then;
+            // not one still in its death, whose copy waits at its third phase for its owner's: PLAN.md "The survey's
+            // forced moves")
+            int32_t ast = 0;
+            int resting = e->life == EN_DYING && e->cell >= 0 && e->actor && en_reserve_child(e->actor) &&
+                          ((coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) && ast == 6) || atomic_load(&en_map[e->cell].woke));
+            int pk = (e->life == EN_LIVE || resting) && e->cell >= 0 ? en_part_of(e, now) : -1;
             if (pk >= 0 && e->part_sure && en_tab[pk].owner == me && en_tab[pk].life == EN_LIVE) {
                 if (!e->part_take_ns || now - e->part_take_ns >= SEC) e->part_take_ns = now, take(e, "its enemy is this game's: a part goes with its enemy", now);
                 continue;
@@ -1100,6 +1152,20 @@ int coop_enemy_rt_kept_elsewhere(uint32_t key) {
     plat_mutex_unlock(&en_lock);
     return kept;
 }
+// (the same, a dying one counted too: a Stal head knocked off and struck dead within a second still falls and dies in
+// its owner's game, so a copy wakes its own to show it; coop_enemy_copy.c "A Stal head")
+int coop_enemy_rt_shown_elsewhere(uint32_t key) {
+    if (!coop_enemy_new()) return 0;
+    if (!plat_mutex_trylock(&en_lock)) return 2;
+    uint64_t me = coop_ctr_me();
+    int kept = 0;
+    for (int i = 0; i < EN_N && !kept; i++) {
+        const En *e = &en_tab[i];
+        if (e->used && e->id.a == key && e->id.b == EN_RT && (e->life == EN_LIVE || e->life == EN_DYING) && e->owner && e->owner != me) kept = 1;
+    }
+    plat_mutex_unlock(&en_lock);
+    return kept;
+}
 
 // ---- Messages taken (the net tick) --------------------------------------------------------------------------------------
 static void peer_left(uint64_t inc) {
@@ -1157,7 +1223,10 @@ static void take_msg(const CoopCtrMsg *m) {
             if (m->type == ENM_REST) { if (!e && w->id.b >= life_no) rest_add(w->id, w->epoch, w->hp, w->pose); continue; }
             if (!e || e->owner != m->from || e->epoch != w->epoch) { n_dropped++; continue; }
             e->hp = w->hp, memcpy(e->pose, w->pose, 28);
-            if (m->type == ENM_OFFER) { if (!w->to || w->to == me) e->offer_seen_ns = now; }
+            if (m->type == ENM_OFFER) {
+                if (!w->to || w->to == me) e->offer_seen_ns = now;
+                if (w->to == me) e->hand_ns[e->hand_w++ % 3] = now;   // (an offer to this game alone: handover's budget, HAND_BUDGET)
+            }
             else {
                 en_log_own(e, "rests", "its owner let it go");
                 rest_add(e->id, e->epoch, e->hp, e->pose);

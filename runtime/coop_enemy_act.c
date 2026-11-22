@@ -527,6 +527,9 @@ int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]) {
     return 1;
 }
 // The copy's controller given its owner's move state and velocity, before its action is asked for.
+static void cct_write(uint64_t actor, EnCell *m);
+// (the same at a take-over, before the new owner's first step: coop_enemy_copy.c, "The take-over resumes the owner's step")
+void en_act_cct_put(uint64_t actor, EnCell *m) { cct_write(actor, m); }
 static void cct_write(uint64_t actor, EnCell *m) {
     if (!(m->show_cct & 0x80)) return;
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;

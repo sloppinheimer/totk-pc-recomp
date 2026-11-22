@@ -502,6 +502,14 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
   (Corrects re-notes "Puppet spike", which took +0x18 for 3x4 world matrices.)
 - The final matrices are in world space from an origin of the game's own, metres off the actor's position by
   different amounts in two games: only bone-to-bone differences compare across games [measured 2026-11-05].
+- An enemy's bone 0 final translation reads as its world place less a 10 m step in each axis (an enemy at y 431.15
+  reads 1.15, at x -97.74 reads -7.74), the same in both games: 803 of 808 listed actors of the horriblin-hang survey
+  record within 0.5 m, and every sampled Molduga line of a Sandworm record; four of the other five were copies drawn as they stood
+  while their game sat at its pause [measured 2026-11-22]. So two games' bone 0 compare on those steps; a gap over 5 m
+  reads as its remainder.
+- A Talus's thrown arm, asleep between throws, kept bone 0 up to 9 m from its actor's place, different in the two
+  games [measured 2026-11-22]; that a model not drawn is not posed is a guess. In flight its bone 0 was drawn at the
+  same place in both games while its actors' places stood 2 to 3 m apart [measured 2026-11-22].
 - The records are turned into the final matrices every frame by something outside the actor's calc and slot 50
   (the body top changed in 598 of 600 frames of an actor whose update was stopped) [measured 2026-11-05].
 - Head and hair are bones of the body skeleton, not another skeleton (corrects proxy-plan "What is proven"). The
@@ -677,6 +685,18 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
 - A time-of-day request (main+0x21cd794) during a weather fade ends it at once: from = to, the fade 1.0, and the
   rainfall at its end value. This was seen 2 times of 2 on a forced guest [measured 2026-11-18]. Why is not read:
   main+0xb6bff8 runs main+0x68c098 on a fresh request.
+- What the reading at an actor shows is one of W's climate objects, by the place's blends (W = manager+0xd0): [W+0x258]
+  (a cave's) when W+0xfc is over 0.1, else [W+0x250] (below a height) when W+0xf8 is over 0.5, else [W+0x240] (an
+  area's, from a 500 m grid map) when W+0xf4 is over 0.5, else [W+0x248] (the forecast's) [read] research: weather/W1
+  section 1. Each is updated from a cell of its own: main+0x229080 passes W+0x1f4 to the forecast's update and W+0x208
+  to the below-height one's (main+0x22d964 at main+0x229cf4 and 0x229dac) [read].
+- In the Depths W+0xf8 is 1.000, and the below-height object stood 0>0 while the forecast object faded 0>2 and then
+  2>1 [measured 2026-11-22, both games' probe lines at the Depths baby Frox place]. A force or pin of the request
+  (+0xcd8, +0xcdc, +0xce0) reaches the area, forecast and below-height objects alike: a game pinned to a forecast state
+  0>2 had its below-height object 0>2 too and read 9, CaveRain (a rain type in that object) [measured 2026-11-22]. The
+  cave's object is updated by main+0x233954, which the force does not reach [read] research: weather/W1 section 2.2.
+- After a put into the Depths, W+0xf8 still read 0 for about two reads a second apart while the Depths loaded
+  [measured 2026-11-22].
 - Lightning strikes are in [elements.md](elements.md).
 
 ### 11.3 Rotating ground

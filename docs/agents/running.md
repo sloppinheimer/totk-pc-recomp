@@ -40,6 +40,14 @@ Running `totk.exe` yourself: set `TOTK_ASSUME_FOCUS=1` (an unfocused window othe
 `TOTK_INPUT=none` (the user's keyboard and pad stay out) and `TOTK_BACKGROUND_WINDOW=1`. Stop only the process you
 started, by PID: `taskkill /IM totk.exe` also closes the user's game.
 
+**Over a slow link.** Both games of a pair run on this PC through a relay on it, where nothing is late or lost. A test
+link stands in for the internet: `TOTK_COOP_TEST_NET=<delay ms>,<jitter ms>,<loss %>` in both games (survey.ps1
+`-Net 100,20,1` sets it in both) sends every datagram of that game that late, plus a jitter drawn evenly from minus to
+plus the jitter, and loses that share of them (runtime/coop_net.c, net_send). Set in both, each direction has that
+one-way delay and loss, so the round trip is twice the delay. Order is kept, as on one path. Each game's log says the
+link's settings at the join and, every 10 s, how many datagrams it sent, lost and dropped for a full queue (2048 in
+flight). Judge such a run against the same run without it, in the same setup.
+
 **Check that the run reached the world** before trusting it: the world clock line is in the log and the shot shows the
 scene you expected. Title menus on a slow boot eat presses, and runs of one script drift apart after 10-15 game seconds
 (enemy AI, physics, weather). Two runs are comparable only when shots at the same game second show the same scene.

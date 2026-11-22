@@ -128,78 +128,70 @@ static int state_clean(NetState *st) {
     return 1;
 }
 
-// ---- Test: an internet link simulated on this game's sends (TOTK_COOP_TEST_NET=<delay ms>,<jitter ms>,<loss %>) ----
-// Every test ran both games on one PC, where a packet reaches the other game in well under a millisecond and none is
-// lost. With this set, every packet this game sends (to the relay, so to every other game) is held for <delay> ms plus
-// a jitter drawn evenly from -<jitter> to +<jitter> ms, or dropped with a chance of <loss> percent, before it goes out.
-// Set in both games, each direction gets it once: 100,20,1 is a 200 ms round trip. Packets leave in the order they
-// were sent (a release never comes before the one before it): the receive keeps the latest state and the transport's
-// latest-only slots keep whatever came last, so a real path's rare reordering is not modelled. A release happens at the
-// network thread's next pass, which waits on a receive of at most 4 ms. Unset: no queue is made and every send goes out
-// at once. The queue's 1,024 packets hold over a second of this game's traffic at its busiest (about 200 packets a
-// second); a packet that finds it full is counted as lost.
-#define SIM_Q 1024
-typedef struct { uint64_t due, at; int len; uint8_t d[8192]; } SimPkt;
+// ---- A test link (TOTK_COOP_TEST_NET=<delay ms>,<jitter ms>,<loss %>; tools/coop/survey.ps1 -Net): every datagram
+// this game sends goes out late, by the delay plus a jitter drawn evenly from -jitter to +jitter, or not at all, one in
+// a hundred per loss percent. Every test ran both games on this PC through a relay on it, where nothing is late or
+// lost; set in both games, each direction has that one-way delay and loss, as an internet link would (the relay adds
+// nothing). Order is kept: a datagram never goes before one sent earlier (one path; a delay drawn shorter waits for
+// the one before). A full queue (NETSIM_N datagrams in flight) drops what comes, counted. Sent by this thread only,
+// each thread with its own queue (a left session's thread may still run beside the new one). Off: sendto as before.
+#define NETSIM_N 2048
+#define NETSIM_MAX 8192
+typedef struct { uint64_t due; int len; uint8_t d[NETSIM_MAX]; } SimPkt;
 typedef struct {
-    SimPkt *q;                         // NULL: off
-    int head, n, peak;
-    uint64_t delay_ns, jitter_ns, last_due, rng, said_ns;
-    double loss;                       // 0..1
-    uint64_t sent, lost, full, added_ns;   // (the last 5 s, for the log line)
+    int on;
+    double delay_ms, jit_ms, loss_pct;
+    SimPkt *q;
+    int head, n, n_max;
+    uint64_t last_due, said_ns;
+    uint32_t rng, sent, lost, full;
+    double late_sum;
 } NetSim;
-static uint64_t sim_rand(NetSim *k) {   // splitmix64
-    uint64_t z = (k->rng += 0x9e3779b97f4a7c15ull);
-    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull, z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
-    return z ^ (z >> 31);
-}
-static void sim_init(NetSim *k, const char *name) {
-    memset(k, 0, sizeof *k);
-    const char *e = cfg_get("TOTK_COOP_TEST_NET");
-    if (!e || !*e) return;
+static void netsim_init(NetSim *m) {
+    memset(m, 0, sizeof *m);
+    const char *v = cfg_get("TOTK_COOP_TEST_NET");
+    if (!v || !*v) return;
     double d = 0, j = 0, l = 0;
-    if (sscanf(e, "%lf,%lf,%lf", &d, &j, &l) < 1 || !(d >= 0 && d <= 2000 && j >= 0 && j <= 1000 && l >= 0 && l <= 100)) {
-        rt_log("coop net: test: TOTK_COOP_TEST_NET=%s is not <delay ms>,<jitter ms>,<loss %%> (delay to 2000, jitter to 1000, loss to 100): off", e);
+    if (sscanf(v, "%lf,%lf,%lf", &d, &j, &l) < 1 || !(d >= 0) || !(j >= 0) || !(l >= 0) || d > 5000 || j > d || l > 100) {
+        rt_log("coop net: test link: TOTK_COOP_TEST_NET=%s not taken (<delay ms>,<jitter ms up to the delay>,<loss %%>)", v);
         return;
     }
-    if (d == 0 && j == 0 && l == 0) { rt_log("coop net: test: simulated link 0,0,0: off"); return; }
-    k->q = malloc(sizeof(SimPkt) * SIM_Q);
-    if (!k->q) { rt_log("coop net: test: no memory for the simulated link: off"); return; }
-    k->delay_ns = (uint64_t)(d * 1e6), k->jitter_ns = (uint64_t)(j * 1e6), k->loss = l / 100.0;
-    k->rng = plat_now_ns() ^ ((uint64_t)(uintptr_t)k << 17);
-    for (const char *c = name ? name : ""; *c; c++) k->rng = k->rng * 31 + (uint8_t)*c;
-    k->said_ns = plat_now_ns();
-    rt_log("coop net: test: simulated link on this game's sends: delay %.0f ms, jitter +-%.0f ms, loss %.2f %% (order kept; seed %016llx)",
-           d, j, l, (unsigned long long)k->rng);
+    m->q = malloc(sizeof(SimPkt) * NETSIM_N);
+    if (!m->q) return;
+    m->on = 1, m->delay_ms = d, m->jit_ms = j, m->loss_pct = l;
+    m->rng = (uint32_t)(plat_now_ns() ^ (uint64_t)(uintptr_t)m) | 1;
+    rt_log("coop net: test link: every datagram sent %.0f ms late, +-%.0f ms, %.1f %% lost (TOTK_COOP_TEST_NET)", d, j, l);
 }
-static void net_send(NetSim *k, Sock s, const uint8_t *p, int len, const struct addrinfo *to) {
-    if (!k->q) { sendto(s, (const char *)p, len, 0, to->ai_addr, (int)to->ai_addrlen); return; }
-    if (len <= 0 || len > (int)sizeof k->q[0].d) return;
-    if (k->loss > 0 && (double)(sim_rand(k) >> 11) * (1.0 / 9007199254740992.0) < k->loss) { k->lost++; return; }
-    if (k->n == SIM_Q) { k->lost++, k->full++; return; }
+static uint32_t netsim_rnd(NetSim *m) { uint32_t x = m->rng; x ^= x << 13, x ^= x >> 17, x ^= x << 5; return m->rng = x; }
+static void netsim_flush(NetSim *m, Sock s, const struct addrinfo *res) {
+    if (!m->on) return;
     uint64_t now = plat_now_ns();
-    int64_t add = (int64_t)k->delay_ns;
-    if (k->jitter_ns) add += (int64_t)(sim_rand(k) % (2 * k->jitter_ns + 1)) - (int64_t)k->jitter_ns;
-    uint64_t due = now + (uint64_t)(add > 0 ? add : 0);
-    if (due < k->last_due) due = k->last_due;   // (order kept)
-    k->last_due = due;
-    SimPkt *q = &k->q[(k->head + k->n++) % SIM_Q];
-    q->due = due, q->at = now, q->len = len, memcpy(q->d, p, (size_t)len);
-    if (k->n > k->peak) k->peak = k->n;
+    while (m->n && m->q[m->head].due <= now) {
+        SimPkt *k = &m->q[m->head];
+        sendto(s, (const char *)k->d, k->len, 0, res->ai_addr, (int)res->ai_addrlen);
+        m->late_sum += (double)(now - k->due) / 1e6;
+        m->head = (m->head + 1) % NETSIM_N, m->n--;
+    }
+    if (now - m->said_ns >= 10000000000ull) {
+        if (m->said_ns)
+            rt_log("coop net: test link: in 10 s %u datagrams sent, %u lost, %u dropped for a full queue, at most %d in flight, %.1f ms past due on average",
+                   m->sent, m->lost, m->full, m->n_max, m->sent ? m->late_sum / m->sent : 0.0);
+        m->said_ns = now, m->sent = m->lost = m->full = 0, m->n_max = 0, m->late_sum = 0;
+    }
 }
-// The packets due now go out (each pass of the network thread, before its receive), and the 5 s line.
-static void sim_flush(NetSim *k, Sock s, const struct addrinfo *to) {
-    if (!k->q) return;
+static void net_send(NetSim *m, Sock s, const uint8_t *p, int len, const struct addrinfo *res) {
+    if (!m->on) { sendto(s, (const char *)p, len, 0, res->ai_addr, (int)res->ai_addrlen); return; }
+    if (m->loss_pct > 0 && netsim_rnd(m) % 100000u < (uint32_t)(m->loss_pct * 1000)) { m->lost++; return; }
+    if (m->n >= NETSIM_N || len > NETSIM_MAX || len < 0) { m->full++; return; }
     uint64_t now = plat_now_ns();
-    while (k->n && k->q[k->head].due <= now) {
-        sendto(s, (const char *)k->q[k->head].d, k->q[k->head].len, 0, to->ai_addr, (int)to->ai_addrlen);
-        k->added_ns += now - k->q[k->head].at, k->head = (k->head + 1) % SIM_Q, k->n--, k->sent++;
-    }
-    if (now - k->said_ns >= 5000000000ull) {
-        rt_log("coop net: test: link, the last 5 s: %llu packets sent, %llu lost (%llu of them the queue full), held %.1f ms on average, the queue's peak %d",
-               (unsigned long long)k->sent, (unsigned long long)k->lost, (unsigned long long)k->full,
-               k->sent ? (double)k->added_ns / 1e6 / (double)k->sent : 0.0, k->peak);
-        k->said_ns = now, k->sent = k->lost = k->full = k->added_ns = 0, k->peak = k->n;
-    }
+    double late = m->delay_ms + (m->jit_ms > 0 ? ((double)netsim_rnd(m) / 4294967296.0 * 2 - 1) * m->jit_ms : 0);
+    uint64_t due = now + (uint64_t)(late > 0 ? late * 1e6 : 0);
+    if (due < m->last_due) due = m->last_due;
+    m->last_due = due;
+    SimPkt *k = &m->q[(m->head + m->n) % NETSIM_N];
+    k->due = due, k->len = len, memcpy(k->d, p, (size_t)len);
+    if (++m->n > m->n_max) m->n_max = m->n;
+    m->sent++;
 }
 
 static void net_thread(void *arg) {
@@ -242,13 +234,13 @@ static void net_thread(void *arg) {
     int rcvbuf = 1 << 20;   // enemy poses come in bursts of up to a dozen packets a frame (coop_world.c)
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char *)&rcvbuf, sizeof rcvbuf);
     rt_log("coop net: relay %s:%s, name \"%s\"", host, port, name ? name : "Player");
+    NetSim sim;   // (TOTK_COOP_TEST_NET: this thread's late sends; off unless set)
+    netsim_init(&sim);
     uint64_t last_hello = 0, last_state = 0, seq = 0, beat = 0, started_ns = plat_now_ns(), heard_ns = 0;
     int joined = 0;   // a WELCOME came: say bye on leaving
     uint8_t buf[8192];
-    NetSim sim;   // (per thread: a left session's thread may still run beside the new one's)
-    sim_init(&sim, name);
     while (net_gen == gen) {
-        sim_flush(&sim, s, res);   // (here, before the receive and the continues after it)
+        netsim_flush(&sim, s, res);
         uint64_t now = plat_now_ns();
         if (!my_id && now - last_hello > 1000000000ull) {
             last_hello = now;
@@ -431,15 +423,14 @@ static void net_thread(void *arg) {
             plat_mutex_unlock(&lock);
         }
     }
-    // Left (coop_net_leave, or a new join): say bye so the others drop this player at once (not held by the simulated
-    // link: the thread ends here).
+    // Left (coop_net_leave, or a new join): say bye so the others drop this player at once.
     if (joined) {
         header(buf, BYE);
         sendto(s, (const char *)buf, HEADER, 0, res->ai_addr, (int)res->ai_addrlen);
     }
     closesocket(s);
     freeaddrinfo(res);
-    free(sim.q);   // (packets still held are dropped with the session)
+    free(sim.q);   // (what was still in flight is lost, as on a link that closes)
     rt_log("coop net: left %s", host);
 }
 

@@ -347,15 +347,35 @@ thinks again its own thread gives it the signal at phase 3 (`coop_enemy_hit.c de
 runs on to the delete instead of its own Die action and ragdoll (research R34 5d: 2 s longer, sliding 4 m). The "dead"
 line gives the copy's phase at DEATH_END.
 
+A holder or reserve child's death does not end in its going: a Talus's thrown arm asks its death at its landing, its
+death table puts it to sleep, and the next throw's prepare wakes the same actor (research enemy/moves Talus-arms.md).
+So the game that runs it watches its entry while it is dying (`coop_enemy_hit.c en_reserve_woke`): its actor awake
+again (state 2 to 5) with no death word, it is live again, and DEATH_END goes with `woke` set, which makes the other
+games' entries live again instead of freeing them. A copy is marked woken (`EnCell.woke`) by that word, and before it
+by a prepare of its record in its own game (`en_reserve_prepared`, from `coop_enemy_shot.c`: its parent's copy
+replaying its owner's prepare, which comes as early as 50 ms after it, or its parent run here waking a child another
+game still runs); a woken copy is asked no death, neither on a shown state, which a frame or two late can still read
+its owner's death from before the wake, nor on its "dying" entry, until a new DEATH comes. A child lying in its
+reserve after a death, asleep or woken here, goes with its enemy's owner as a live part does (`coop_enemy.c
+own_pass`), so the game that runs a Talus wakes and throws its sleeping arms itself.
+
 ### 7. Handed over
 
 `coop_enemy.c handover` (on unless `TOTK_COOP_EN_HANDOVER=0`) offers an enemy this game runs to another player's game
 (OFFER to that game) when:
 
-- that player's Link is within 35 m of it and at least 6 m nearer than this game's Link, and this game has had it for
-  at least 6 s, and no offer of it failed in the last 10 s (to any game: `no_offer_until_ns` is the enemy's); or
-- that player struck it in the last 5 s (HIT), this game has had it for at least 3 s, that player's Link is within
-  80 m, and it is nearer than this game's Link or this game's Link is over 15 m away.
+- this game's Link is over 15 m from it (`HAND_FAR_M`: out of the fight), that player's Link is within 35 m of it and
+  at least 6 m nearer than this game's, this game has had it for at least 6 s, and no offer of it failed in the last
+  10 s (to any game: `no_offer_until_ns` is the enemy's); or
+- that player struck it in the last 5 s (HIT), this game has had it for at least 3 s, this game's Link is over 15 m
+  from it, and that player's Link is within 80 m, nearer or not (an enemy turns on the player who strikes it from
+  afar).
+
+Neither once it was offered to one game 3 times in the last 60 s (`HAND_BUDGET`; `En.hand_ns`, each such offer counted
+by the game that made it and the game it was for), until the oldest of those is 60 s old, unless this game's Link is
+over 35 m from it ("kept from player N" says so once an epoch). A stand's offers go to every game and are not counted;
+a lifter's are. In a fight both players stand in, the enemy stays with its owner: before this, a Lynel that charged
+from one Link to the other changed owner 5 times in 60 s (PLAN.md).
 
 Never in the middle of an interrupt action, never while the enemy is not drawn (a Wizzrobe in its unseen flight), and
 never while a hit or a flinch is under way here: a hit received and not yet applied (`pend_dmg`, applied by
@@ -491,7 +511,7 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 | 66 | ACT | reliable | the action layer's request (off by default) |
 | 67 | OUTCOME | reliable | how a copy's blow on a Link ended |
 | 68 | DEATH | reliable | the owner's enemy began dying |
-| 69 | DEATH_END | reliable | the owner's actor is gone |
+| 69 | DEATH_END | reliable | the owner's actor is gone; with `woke`, its holder or reserve child woke for its next use (live again) |
 | 70 | MOUNT | latest per entry | horse gait, tack, rider (`coop_mount.c`, off by default) |
 | 71 | TOMBS | reliable | tombstones, in a burst |
 | 72 | CLAIM | reliable | (id, epoch) rows; the first of a burst marks the rest stale |
@@ -533,8 +553,6 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_BB_UNIT` | off (`1` on) | a copy Molduga is given the values its NoCalcSkip unit applies and runs that unit (`coop_enemy_copy.c` "Values its owner's AI sets"); off until its drawn-pose repro passes |
 | `TOTK_COOP_EN_BONE_REQ` | off (`1` on) | with the unit on (`TOTK_COOP_EN_BB_UNIT=1`): the bone modifier's request applied after the copy's model phase (`coop_enemy_pose.c bm_apply`); it did not move what is drawn |
 | `TOTK_COOP_EN_BONE_REC` | on (`0` off) | the owner's record of the bone its bone modifier's request moves (the request's pose bone mapped through the pose skeleton to the body record: Skl_Root for the Molduga), put over the copy's after its model phase (`coop_enemy_pose.c bone_req_put`); the Molduga's drawn pose p95 8.76 to 1.19 m, still over the gate |
-| `TOTK_COOP_EN_RESERVE_SLEEP` | off (`1` on) | a holder or reserve child asleep after its death ends that death (`coop_enemy.c`); off until the talus-throw repro shows it |
-| `TOTK_COOP_EN_HAND_TIE_M` | 1.5 | metres the striker's Link must be nearer the enemy than this game's Link for a blow to hand it over (`coop_enemy.c hand_tie_m`; PLAN.md, the hand play's cause D) |
 | `TOTK_COOP_SPAWN_SYNC` | on (`0` off) | enemies made at run time made in the other games |
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
@@ -545,6 +563,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_ARROW_FRUIT` | on (`0` off) | an enemy's arrow fruit (an archer's ElectricalFruit) woken on its copy as on its owner: the owner's EU arrow prepare marks the stated prepare, the copy's replay runs its own EU prepare with the owner's record, and a copy's own prepares are refused (`coop_enemy_shot.c`, "The fruit on an arrow") |
 | `TOTK_COOP_EN_BOUND_KEYS` | on (`0` off) | animation keys bound to the actor blackboard, stated and stored into the copy's before its clips: the Boss Bokoblin's ReservedBossOrderType, the Gibdo's EnemyDefenseIsTargetNear, the captain construct's ZonauGolemForm, and in every family IsReturnedHome, TemporaryReturnState and PathFindingResultToTargetMain, which steer a new owner after a take-over; at most `EN_BK_N` (4) an enemy (`coop_enemy_copy.c` bk_keys) |
 | `TOTK_COOP_EN_AS_KEYS` | on (`0` off) | animation keys only an AI node writes, stated and set on the copy before its clips: the Evermean's AttackDirectionAngle, the Lizalfos's and Moblin's SubsTgHitHeight, the Lynel's NextDrawnWeaponType and GroundNormal (`coop_enemy_copy.c` ak_keys) |
+| `TOTK_COOP_EN_COND` | off (`1` on) | an element enemy's touch on a Link (fire, ice, electricity): the game that runs it states its Condition slots' touch bits (slot+0x2c bits 0, 7, 6), and the copy's slots hold them through its model phase, where its Condition update arms or disarms the touch, then get their own back (`coop_enemy_copy.c` cnd_of, en_cond_phase; research R68) |
 | `TOTK_COOP_EN_CHEM` | off (`1` on; its bit read 0 throughout the Chuchu run of 2026-11-21) | an element enemy's Chemical generators (what its body's touch gives a Link: fire, ice, electricity), stated by the game that runs it and switched to match on the copy before its calc (`coop_enemy_copy.c` chg_of, chg_write) |
 | `TOTK_COOP_EN_NODES` | off: measures only (`1` on) | a copy's slot whose active clip nodes pair with its owner's is steered by their error and has them put at its owner's node times at T; off, it compares nodes, weights and fade without writing (the owner states them either way; `coop_enemy_copy.c`, "The drawn clip nodes") |
 | `TOTK_COOP_EN_LOOK` | on (`0` off) | an owner's looks (LookIK: the bones its look controllers turn, as its model phase left them) stated and written over its copy's after the copy's model phase (`coop_enemy_pose.c`, "An owner's looks"; PLAN.md, the twist) |
@@ -554,7 +573,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_POSE_MODELROOT` | off (`1` on) | a streamed copy's model matrix (model+0x1f8) its own actor's times its owner's model matrix against its owner's actor, carried in the pose's root, instead of its actor's alone: a Lynel's body turns off its actor (PLAN.md, "The Lynel's gap, found by measurement") |
 | `TOTK_COOP_EN_POSE_SCALE` | off (`1` on) | the bones whose scale is off 1 streamed too; worse in its one run (PLAN.md) |
 | `TOTK_COOP_EN_TEST_FLIP` | off | `<prepush\|scale\|modelroot\|pickplace\|ease\|arms>,<s>`: that option on and off by turns of the session clock in both games, each frame line saying which, judged apart by check.py |
-| `TOTK_COOP_TEST_NET` | off | `<delay ms>,<jitter ms>,<loss %>`: every packet this game sends is held that long, plus a jitter drawn evenly within plus or minus `<jitter>`, or lost by that chance, in send order (`coop_net.c` net_send); set in both games (`run_pair.ps1 -Net`, `survey.ps1 -Net`), each direction gets it once, so `100,20,1` is a 200 ms round trip. Logged as `coop net: test: link` every 5 s |
+| `TOTK_COOP_TEST_NET` | off | `<delay ms>,<jitter ms>,<loss %>`: a test link on every datagram this game sends, set in both games (`survey.ps1 -Net`, `run_pair.ps1 -Net`): docs/agents/running.md, "Over a slow link"; check.py moves its lag figures by the logged delay and jitter |
 | `TOTK_COOP_EN_TEST_REBUILD` | off | in one game, an enemy's drawn finals against finals its push builds again from its records (owner), from the stream's records (sent) and on a copy (copy), logged |
 | `TOTK_COOP_EN_POSE_PREPUSH` | off (`1` on) | a streamed copy's pose written into its records at the entry of its model phase's own push (main+0x24cc30 from main+0x245968), so its sensors, rigid bodies and equipment follow the stream in the same frame, instead of put after the phase (`coop_enemy_pose.c en_pose_push`; research enemy/gaps R69) |
 | `TOTK_COOP_EN_AI_HIDE` | on (`0` off) | the owner's AI's last OneShotModelSetVisible request stated as bit 1 of the state's hide byte, ORed into the copy's model "not drawn" byte (the Chuchu's spring-out, the Aerocuda's perch; `coop_enemy_copy.c` "The AI's hide") |
@@ -585,6 +604,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_TEST_KILL=<s>` | the nearest owned enemy loses all its life |
 | `TOTK_COOP_EN_TEST_HIT=<s>[,<points>]` | a made-up hit on the first copy |
 | `TOTK_COOP_EN_TEST_OUTCOME=<s>[,<class>]` | made-up outcomes sent to an owner |
+| `TOTK_COOP_EN_TEST_COND_OFF=<s>,<d>[,<prefix>]` | the game that runs the first enemy of that name prefix (default Enemy_Chuchu) states its Condition touch bits off for d seconds from s seconds after it first stated it (with TOTK_COOP_EN_COND=1) |
 | `TOTK_COOP_EN_TEST_CHEM_OFF=<s>,<d>[,<prefix>]` | the game that runs the first enemy of that name prefix (default Enemy_Chuchu) turns its element generators off for d seconds at s, then back |
 | `TOTK_COOP_EN_TEST_BLOW_WAIT=<ms>[,nohold]` | a blow sent whole is added only once it has waited that long (under 1000), so an offer meets a waiting blow; `nohold`: the offers do not wait for it, so a hand-over passes it on (`coop_enemy_hit.c`, "A hand-over's life") |
 | `TOTK_COOP_EN_TEST_HAND_STRUCK=1` | an enemy struck by another game's player is offered to that game whatever the distances (`coop_enemy.c` handover) |

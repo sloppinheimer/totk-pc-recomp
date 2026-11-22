@@ -19,10 +19,10 @@
 #   -Pair 1|2 (or -Half): one half alone, as -Parallel would split them (start both at once, or use -Parallel).
 #   -Families a,b: those families only (with -Parallel: split between the two pairs).
 #   -Records build\survey-x: the records and the summary there instead of build\survey.
+#   -Net 100,20,1: both games send over a test link, each datagram 100 ms late +-20 ms and 1 % lost, each way
+#    (TOTK_COOP_TEST_NET, runtime/coop_net.c; docs/agents/running.md, "Over a slow link"); added to -ExtraEnv.
 #   -ExtraEnv 'A=1;B=2': settings for both games on top of each family's (a repro: TOTK_COOP_EN_TEST_POSE=1 for the
 #    drawn-pose record, a fix left out by TOTK_COOP_EN_TEST_SKIP).
-#   -Net 100,20,1: both games send through a simulated internet link, TOTK_COOP_TEST_NET (run_pair.ps1 -Net says what
-#    the three numbers are); with -ExtraEnv the two are joined.
 #   -ScriptB tools\coop\survey_b_lift.txt: game B's input script instead of survey_b.txt (a repro: the lift one taps A
 #    where survey_b.txt taps Y); -ScriptA tools\coop\survey_a_lift.txt likewise for game A.
 #   -Cases lynel-charge,talus-ore (or all): the special moves forced for certain (survey_places.ps1's $specials), each
@@ -75,7 +75,9 @@
 # placement where none are or where that is higher (the Gibdo and Like Like places, set after the first run)
 # [guess: no ground height is read; a put that sinks or falls shows in the run's "FELL" line and its pictures]. The
 # camp save's hour is morning (its audit's tod about 25400 s, 7:03), so the night-only forms are left to their AllDay
-# placements. Desert places (Sandworm, Zombie) are hot by day: a Link without heat gear loses hearts there, and a
+# placements, but for the night Stalnox (Giant_Bone_Night), whose host asks for 23:00 (TOTK_COOP_TEST_TIME). Since the
+# coverage pass (2026-11-22) the Depths (MinusField) have places too: a put reaches them as any put does
+# (survey_places.ps1 says why), and the types no put reaches are made by a test spawn (its spawn cases). Desert places (Sandworm, Zombie) are hot by day: a Link without heat gear loses hearts there, and a
 # death shows in the run's "Link died" line. The Yiga place is in the Gerudo Highlands at 434 m, its temperature not
 # read. The selection scripts and their output are in the shared notes of the
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
@@ -83,6 +85,7 @@ param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', 
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
       [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt')
 $ErrorActionPreference = 'Stop'
+if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 # (-Families is the same variable as survey_places.ps1's $families, PowerShell's names having no case: kept apart first,
@@ -162,7 +165,6 @@ function StartChild($pairNo, $list, $outRel, [switch]$Full, [switch]$Trace) {
     if ($Rejudge) { $argl += ' -Rejudge' }
     if ($Cases) { $argl += " -Cases $Cases" }   # (the special cases: the child makes the same table)
     if ($ExtraEnv) { $argl += " -ExtraEnv `"$ExtraEnv`"" }
-    if ($Net) { $argl += " -Net `"$Net`"" }
     if ($ScriptB -ne 'tools\coop\survey_b.txt') { $argl += " -ScriptB `"$ScriptB`"" }
     if ($ScriptA -ne 'tools\coop\survey_a.txt') { $argl += " -ScriptA `"$ScriptA`"" }
     New-Item -ItemType Directory -Force (Join-Path $root $outRel) | Out-Null
@@ -299,7 +301,7 @@ foreach ($x in $todo) {
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
         # (-ExtraEnv 'A=1;B=2': settings for both games on top of the family's, a repro's switches: the drawn-pose record
         # TOTK_COOP_EN_TEST_POSE=1, or a fix left out by TOTK_COOP_EN_TEST_SKIP)
-        $genv = @(@($x.env, $(if ($Perf) { 'TOTK_TRACE=perf' }), $ExtraEnv, $(if ($Net) { "TOTK_COOP_TEST_NET=$Net" })) | Where-Object { $_ }) -join ';'   # (-Perf: the GPU time per frame in each log)
+        $genv = @(@($x.env, $(if ($Perf) { 'TOTK_TRACE=perf' }), $ExtraEnv) | Where-Object { $_ }) -join ';'   # (-Perf: the GPU time per frame in each log)
         if ($genv) { $args6 += @('-GameEnv', $genv) }
         # (each Link put before each of its scripted swings beside the nearest of the family's enemies, facing it:
         # TOTK_COOP_TEST_STRIKE, coop_notices.c strike_test; 0.2 s before survey_a.txt's taps from 66 s and
@@ -307,6 +309,7 @@ foreach ($x in $todo) {
         $pfx6 = @($(if ($x.counted) { $x.counted } else { $line6 }) -split ',' | Where-Object { $_ }) -join '|'
         $reach = if ($x.reach) { $x.reach } else { '1.8' }
         $up = if ($x.up) { ",$($x.up)" } else { '' }   # (a special case's Link put on the enemy's back)
+        if ($x.radius) { $up = ",$(if ($x.up) { $x.up } else { 0 }),$($x.radius)" }   # (the strike's search that far, not 25 m: a thrown Link)
         # (a case with "nostrike" keeps its Links where -PutA and -PutB put them: the strike's put follows the line to the
         # enemy, which took both Links off the Lynel's plateau once it had walked to the edge, build\survey-force5)
         $strA = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6$up" }
