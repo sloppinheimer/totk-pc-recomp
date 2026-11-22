@@ -493,14 +493,15 @@ void coop_check_frame(void) {
         fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u,%u", fn++ ? "," : "", id,
                        pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], ns && cmd[0][0] ? h : 0u, ns ? clk[0] : 0.f, arm_mask(a), liftable_of(a));
         {   // (the drawn pose, TOTK_COOP_EN_TEST_POSE=1: three bones from bone 0 in the root frame, the 13th element: coop_enemy_pose.c)
-            int coop_enemy_pose_probe(uint64_t a, float out[20]);
-            float bp[20];
-            bp[19] = -1;
+            int coop_enemy_pose_probe(uint64_t a, float out[22]);
+            float bp[22];
+            bp[19] = bp[20] = bp[21] = -1;
             // (then a streamed pose's put: T from its older stamp and the span in ms, the blend, frames since; and its
             // shapes' bone targets read after the put: how many, the largest gap from the drawn bone in m; -1 none; and
-            // bone 0 against its own model in the root frame)
+            // bone 0 against its own model in the root frame; the ease's share; then the owner's moment the copy's root
+            // shows and the drawn pose's moment, in ms before this line's time)
             if (coop_enemy_pose_probe(a, bp) == 3)
-                fo += snprintf(fl + fo, sizeof fl - fo, ",[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.1f,%.1f,%.2f,%d,%d,%.4f,%.3f,%.3f,%.3f,%.3f]", bp[0], bp[1], bp[2], bp[3], bp[4], bp[5], bp[6], bp[7], bp[8], (int)bp[9], bp[10], bp[11], bp[12], (int)bp[13], (int)bp[14], bp[15], bp[16], bp[17], bp[18], bp[19]);
+                fo += snprintf(fl + fo, sizeof fl - fo, ",[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.1f,%.1f,%.2f,%d,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f]", bp[0], bp[1], bp[2], bp[3], bp[4], bp[5], bp[6], bp[7], bp[8], (int)bp[9], bp[10], bp[11], bp[12], (int)bp[13], (int)bp[14], bp[15], bp[16], bp[17], bp[18], bp[19], bp[20], bp[21]);
         }
         fo += snprintf(fl + fo, sizeof fl - fo, "]");
         {   // (the extras: see xb above)
@@ -608,6 +609,7 @@ static int32_t sw_gloom(uint64_t me) {
     uint32_t g = 0;
     return v && coop_rd(v + 8, &g, 4) ? (int32_t)g : -1;
 }
+int coop_swarm_hands(uint64_t comps, uint64_t *out, int max) { return sw_holder_hands(comps, out, max); }   // (coop_enemy_copy.c's kill test)
 typedef struct { uint64_t a[8]; int n; } SwList;
 static void sw_fn(uint64_t a, void *arg) {
     SwList *l = arg;
@@ -630,6 +632,21 @@ static void swarm_line(void) {
         for (int c = 0; form[c]; c++) if ((unsigned char)form[c] < 0x20 || (unsigned char)form[c] > 0x7e) { form[c] = 0; break; }
         uint64_t hands[16];
         int nh = sw_holder_hands(comps, hands, 16), asleep = 0, alive = 0, slotted = 0;
+        char lives[16 * 6] = "";
+        int lo = 0;
+        for (int j = 0; j < nh && lo < (int)sizeof lives - 8; j++) {   // (each hand's life, its life component's value: en_hp_of's chain)
+            int32_t hl = en_hp_of(hands[j]);
+            lo += snprintf(lives + lo, sizeof lives - (size_t)lo, "%s%d", j ? "," : "", hl);
+        }
+        char offs[16 * 24] = "";   // (each hand's place against its swarm's, x y z m, by holder index: the two games' hands compared)
+        int oo = 0;
+        float spos[3] = {0};
+        coop_rd(a + COOP_ACTOR_POS, spos, 12);
+        for (int j = 0; j < nh && oo < (int)sizeof offs - 24; j++) {
+            float hp2[3] = {0};
+            coop_rd(hands[j] + COOP_ACTOR_POS, hp2, 12);
+            oo += snprintf(offs + oo, sizeof offs - (size_t)oo, "%s%.1f/%.1f/%.1f", j ? "," : "", hp2[0] - spos[0], hp2[1] - spos[1], hp2[2] - spos[2]);
+        }
         extern uint64_t coop_world_me;
         float lp[3] = {0}, dmin = -1;
         int have_l = coop_world_me && coop_rd(coop_world_me + COOP_ACTOR_POS, lp, 12);
@@ -652,8 +669,8 @@ static void swarm_line(void) {
         }
         char id[24] = "-";
         if (m) ident(m, a, id, sizeof id);
-        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them; this Link %.1f m from the nearest, seated on one %u frames of the last second (the longest %u), gloom %d",
-               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted, dmin, sw_seat_frames, sw_seat_long, sw_gloom(coop_world_me));
+        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them; this Link %.1f m from the nearest, seated on one %u frames of the last second (the longest %u), gloom %d; hand lives %s; hand offsets %s",
+               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted, dmin, sw_seat_frames, sw_seat_long, sw_gloom(coop_world_me), lives[0] ? lives : "-", offs[0] ? offs : "-");
     }
 }
 
