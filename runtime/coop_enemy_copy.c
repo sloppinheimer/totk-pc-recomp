@@ -1315,6 +1315,34 @@ static uint8_t bb_read(uint64_t actor, const char *name, float out[8][3]) {
     }
     return mask;
 }
+// (test, the mismatch checker's frame record, coop_check.c coop_check_frame) the values bb_read states, read without its log, in the game that
+// runs the enemy and in its copy's alike: the Molduga's sand offset, its wake's type, valid flag and base place (from
+// the actor's root); 0 when the kind has none or the setting is off (TOTK_COOP_EN_BB_UNIT=1)
+int coop_enemy_bb_peek(uint64_t actor, float out[9]) {
+    char nm[48];
+    const BbKind *k = bb_kind(coop_actor_name(actor, nm, sizeof nm));
+    uint64_t bb = k ? mem_bb(actor) : 0;
+    float rp[3];
+    if (!bb || !coop_rd(actor + COOP_ACTOR_POS, rp, 12)) return 0;
+    int n = 0;
+    for (int i = 0; i < k->nkeys && n < 9; i++) {
+        const BbKey *key = &k->keys[i];
+        uint32_t sec = bb_sec(key->type);
+        int ix = bb_idx(bb, sec, key->hash);
+        uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + sec + 8) : 0;
+        uint8_t raw[12] = {0};
+        float v[3] = {0, 0, 0};
+        if (vals && coop_rd(vals + (uint64_t)ix * bb_size(key->type), raw, bb_size(key->type))) {
+            if (key->type == BBT_BOOL) v[0] = raw[0] ? 1.0f : 0.0f;
+            else if (key->type == BBT_S32) { int32_t x; memcpy(&x, raw, 4); v[0] = (float)x; }
+            else if (key->type == BBT_F32) memcpy(v, raw, 4);
+            else { memcpy(v, raw, 12); for (int a = 0; a < 3; a++) v[a] -= rp[a]; }
+        }
+        int w = key->type == BBT_VEC3 ? 3 : 1;
+        for (int a = 0; a < w && n < 9; a++) out[n++] = v[a];
+    }
+    return n;
+}
 // (the copy, its pre-calc) its owner's values into its blackboard; and the controller of the unit let run
 static void bb_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     const BbKind *k = bb_kind(name);
@@ -1533,6 +1561,68 @@ static __thread int tl_brain_mine;       // inside this file's own call of the v
 static __thread int tl_brain_same;       // brain_hold asks the verb with force even when the brain already holds it (a take-over)
 uint64_t coop_player_standin(int net_id);   // coop_players.c
 static uint64_t brain_bsa(uint64_t actor) { return coop_rd_ptr(en_comps(actor) + 0x158); }
+
+// ---- The take-over resumes the owner's step (cause D, every family; research enemy/gaps/R73) -------------------------
+// An enemy's brain verb runs a container of action sequences (S = BSA+0x1a88, the scheduler; its running record
+// [S+0xb80], a 0x120-byte sequence object whose +0x118 (s8) is its index in the container and +0x11a the brain verb it
+// belongs to). The take-over stops and starts this game's scheduler (R52 layer 3, below), and the next tick picks the
+// verb's record through main+0x46f770(S, ctx, start), always with start 0 on that path [read: R73 2]. For a container
+// whose steps run one after the other (PlaySequentially: the Molduga's EnemyDiscovered, [0] Turn then SwimFast, [1]
+// Jump, [2] Stop) that is its first step, whatever step its owner was on: taken over mid-leap, the Molduga turned and
+// its controller took it down to the sand at 82 to 200 m/s (build/mold-bb2, 2026-11-22). So the owner states the index
+// (EnState.sidx), and at a take-over the new owner gives the picker that start once, after its owner's controller move
+// state and velocity are written (cct_write: what sets the fall's speed is native and not read, R73's addendum; with
+// the owner's the controller does not start from a copy's standstill). The record's own graph starts at its root, so
+// its local state restarts [read: R73 3]. For a container that tests conditions the scan starts there, so it moves on,
+// never back. Off by default: TOTK_COOP_EN_TAKE_RESUME=1, or TOTK_COOP_EN_TEST_FLIP=resume,<s>.
+static int8_t sidx_of(uint64_t actor) {
+    uint64_t bsa = brain_bsa(actor), rec = bsa ? coop_rd_ptr(bsa + 0x1a88 + 0xb80) : 0;
+    uint32_t vb = 0;
+    uint8_t rv = 0;
+    int8_t ix = -1;
+    if (!rec || !coop_rd(bsa + 0x58, &vb, 4) || !coop_rd(rec + 0x11a, &rv, 1) || rv != (uint8_t)vb || !coop_rd(rec + 0x118, &ix, 1)) return -1;
+    return ix;
+}
+int coop_enemy_resume_on(void);   // coop_enemy_pose.c
+#define RESUME_N 8
+static struct { _Atomic uint64_t sched; int8_t idx; uint8_t verb; uint32_t until; uint64_t actor; } resume_tab[RESUME_N];
+static void resume_arm(uint64_t actor, EnCell *m, uint64_t bsa) {
+    void en_act_cct_put(uint64_t actor, EnCell *m);   // coop_enemy_act.c
+    int8_t ix = m->show_sidx;
+    uint32_t vb = 0;
+    if (!bsa || !coop_rd(bsa + 0x58, &vb, 4)) return;
+    en_act_cct_put(actor, m);
+    if (ix <= 0 || vb != m->show_verb) {   // (its owner on its first step, none, or another verb: the restart's pick is already that)
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: resume: %llx taken over: its owner's step %d of verb %u, this brain's verb %u: nothing to resume", (unsigned long long)actor, ix, m->show_verb, vb);
+        return;
+    }
+    int k = 0;
+    for (int i = 0; i < RESUME_N; i++) if (!atomic_load(&resume_tab[i].sched) || coop_sess_frame_no() > resume_tab[i].until) { k = i; break; }
+    resume_tab[k].idx = ix, resume_tab[k].verb = (uint8_t)vb, resume_tab[k].until = coop_sess_frame_no() + 30, resume_tab[k].actor = actor;
+    atomic_store(&resume_tab[k].sched, bsa + 0x1a88);
+}
+// The picker's entry (main+0x46f770; x0 the scheduler, x2 the start index): an armed scheduler's first pick from 0
+// starts at its owner's index instead, when that index is within the container of the verb it is armed for.
+int en_take_resume_hook(Cpu *c) {
+    uint64_t sched = c->x[0];
+    if ((uint32_t)c->x[2] != 0) return 0;   // (w2: an int)
+    for (int i = 0; i < RESUME_N; i++) {
+        if (atomic_load_explicit(&resume_tab[i].sched, memory_order_relaxed) != sched) continue;
+        uint64_t bsa = sched - 0x1a88;
+        uint32_t vb = 0, n = 0;
+        int ok = coop_sess_frame_no() <= resume_tab[i].until && coop_rd(bsa + 0x58, &vb, 4) && vb == resume_tab[i].verb && vb < 0x3a;
+        uint64_t cont = ok ? coop_rd_ptr(sched + 0x58 + (uint64_t)vb * 0x30 + 0x20) : 0;
+        ok = ok && cont && coop_rd(cont + 0x10, &n, 4) && resume_tab[i].idx < (int)n;
+        if (ok) c->x[2] = (uint32_t)resume_tab[i].idx;
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 60)
+            rt_log("coop: en: resume: %llx's first pick after its take-over: verb %u, %s step %d of %u", (unsigned long long)resume_tab[i].actor, vb, ok ? "its owner's" : "NOT its owner's (the verb or the container changed, or too late):", resume_tab[i].idx, n);
+        atomic_store(&resume_tab[i].sched, 0);
+        break;
+    }
+    return 0;
+}
 static uint64_t brain_slot(uint64_t actor, int k) {
     uint64_t holder = coop_rd_ptr(en_comps(actor) + 0x4b0);
     return holder ? holder + 0x28 + (uint64_t)k * 0xe8 : 0;
@@ -2480,6 +2570,51 @@ int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn
     int n = bodies_cached(NULL, talus, b, 64);
     return n > FORT_DECK && body_type(b[FORT_DECK]) == 1 && deck_now(b[FORT_DECK], pe, re, pn, rn);
 }   // (either role: its boards' frame)
+// ---- The old owner's ease (cause D; PLAN.md "The take-over resumes the owner's step") ---------------------------------
+// A copy shows its owner of about 80 ms before (its lag). So when another game takes an enemy over, this game, which
+// ran it, goes from its own place to the stream's, its new owner's of 80 ms before: back by 80 ms of motion, and held
+// while the new owner's first states come. The Molduga taken over mid-leap stepped back 1.7 m at 21 m/s and held 3
+// frames (build/mold-act, 318.235; check.py's stutter 4.78x). The new owner's simulation stays the truth; here, in the
+// old owner's game alone and as drawn only, the copy keeps its last own place's offset from the stream's first place
+// and lets it go over HO_EASE_FRAMES, so it slows instead of stepping back. TOTK_COOP_EN_HO_EASE=1, off by default;
+// TOTK_COOP_EN_TEST_FLIP=hoease,<s>.
+#define HO_EASE_FRAMES 12
+int coop_enemy_hoease_on(void);   // coop_enemy_pose.c
+static void qmul(const float a[4], const float b[4], float o[4]) {   // x, y, z, w
+    o[0] = a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1];
+    o[1] = a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0];
+    o[2] = a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3];
+    o[3] = a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2];
+}
+static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4]) {
+    uint32_t f = coop_sess_frame_no();
+    if (m->ho_arm) {
+        m->ho_arm = 0, m->ho_on = 0;
+        float p0[3], r0[9], q0[4], qi[4] = {-quat[0], -quat[1], -quat[2], quat[3]};
+        if (coop_enemy_hoease_on() && coop_rd(actor + COOP_ACTOR_POS, p0, 12) && coop_rd(actor + COOP_ACTOR_ROT, r0, 36)) {
+            en_quat_of_rot(r0, q0);
+            for (int k = 0; k < 3; k++) m->ho_dp[k] = p0[k] - pos[k];
+            qmul(q0, qi, m->ho_dq);   // (its last own turn = ho_dq times the stream's first)
+            if (m->ho_dq[3] < 0) for (int k = 0; k < 4; k++) m->ho_dq[k] = -m->ho_dq[k];
+            float d = sqrtf(m->ho_dp[0] * m->ho_dp[0] + m->ho_dp[1] * m->ho_dp[1] + m->ho_dp[2] * m->ho_dp[2]);
+            if (d < 30.f) m->ho_on = 1, m->ho_frame = f;
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: ease: %llx taken over by another game: its last own place %.2f m from the stream's first, %s", (unsigned long long)actor, d, m->ho_on ? "eased" : "too far, not eased");
+        }
+    }
+    if (!m->ho_on) return;
+    uint32_t k = f - m->ho_frame;
+    if (k >= HO_EASE_FRAMES) { m->ho_on = 0; return; }
+    float w = 1.0f - (float)k / HO_EASE_FRAMES, dq[4], qo[4];
+    for (int j = 0; j < 3; j++) pos[j] += m->ho_dp[j] * w;
+    for (int j = 0; j < 3; j++) dq[j] = m->ho_dq[j] * w;
+    dq[3] = 1.0f - w + m->ho_dq[3] * w;   // (identity to the offset, normalised: a short turn)
+    float n = sqrtf(dq[0] * dq[0] + dq[1] * dq[1] + dq[2] * dq[2] + dq[3] * dq[3]);
+    if (n > 1e-6f) for (int j = 0; j < 4; j++) dq[j] /= n;
+    qmul(dq, quat, qo);
+    memcpy(quat, qo, 16);
+}
+
 static void put(Cpu *c, uint64_t actor, const float pos[3], const float quat[4]) {
     float r[9];
     en_rot_of_quat(quat, r);
@@ -3367,6 +3502,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             int tl_brain_same_was = tl_brain_same;
             brain_hold(c, actor, m, "taken over");
             tl_brain_same = 0, m->verb_forced = 0;
+            if (restarted && coop_enemy_resume_on()) resume_arm(actor, m, bsa);
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
             static _Atomic int said_t;
             if (atomic_fetch_add(&said_t, 1) < 60)
@@ -3436,6 +3572,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
         if (!coop_mount_precalc_ride(c, actor, m)) {   // (a rider seated on a horse here is placed by its seat: coop_mount.c)
+            ho_ease(actor, m, pos, quat);
             put(c, actor, pos, quat);
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
@@ -3931,6 +4068,12 @@ void en_copy_phase0(Cpu *c) {
                     if (ci != s->cct) e->send_burst = 3;
                     s->cct = ci, memcpy(s->cvel, cv, 12);
                 }
+                {   // its action-sequence scheduler's running record's index under its brain verb ("The take-over
+                    // resumes the owner's step")
+                    int8_t si = sidx_of(e->actor);
+                    if (si != s->sidx) e->send_burst = 3;
+                    s->sidx = si;
+                }
                 {   // its AI's draws and put-aways (en_dp_owner), stated until the next
                     uint16_t dv = atomic_load_explicit(&m->dp_word, memory_order_relaxed);
                     if (dv != (uint16_t)(s->dp[0] | s->dp[1] << 8)) e->send_burst = 3;
@@ -4179,7 +4322,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_chg = sl->chg, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_chg = sl->chg, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
