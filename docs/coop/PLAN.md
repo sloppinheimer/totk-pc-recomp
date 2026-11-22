@@ -7054,7 +7054,25 @@ The new owner's first own calc still moved some enemies about 1 m with TAKE_PLAC
   - in the on windows, no take-over's first 6 own frames step over 0.3 m beyond its motion before (the survey
     builder's first_frames.py);
   - the take-overs from the air's state counted in both windows, with the logged blocks, so a pass is not on none.
-
+- **Run** (build/take-st, 8277e087 on main 5364df9b, slot 2; the Zombie_Boss place at 55 fps, the Chuchu place at 49:
+  under 58, so not judged on what is drawn; the steps are the controller's own). The flip's off windows held only 2
+  take-overs, so the on windows are read against build/gate6.
+  - **Seen in the logged blocks:** a copy's controller left in the air's state carries a velocity grown to the clamp,
+    D+0xf8 vy -200 and -161. That is R73's -200 at a take-over, and the first step's gap-closing speed.
+    - Given its owner's state and velocity first, the block holds the owner's state and velocity (0, or the owner's
+      jump's (-2.51, 5.57, 4.34)), and the place lands on that.
+  - 14 take-overs from the air's state in the on windows:
+    - 13 stood, at most 0.02 m in the first calc: 10 whose owner was on the ground, 3 in the air and 1 hovering.
+    - In build/gate6 both pops were take-overs from the air's state.
+  - **One pop remains:** the Chuchu_Electric 15f5642e0, taken over mid HighJump with its owner in the air (state 1, vy
+    +5.57).
+    - Its block after the writes was right: place -2487.90 66.56 3743.40, velocity the owner's.
+    - Yet its first calc dropped it 2.95 m to the ground below (y 63.61) and left its controller in the ground's state.
+    - Its resume re-picked "verb 12, its owner's step 1 of 2", restarting the jump action. R73's addendum 2 reads that
+      such a re-ask runs the jump's Enter afresh (OneShotPhysicsCctJump and the module's own state).
+    - So this is the restarted action [inference], not the controller's left-over state. Not read further.
+  - Keeping TOTK_COOP_EN_TAKE_STATE on: it ends the controller's -200 m/s at every take-over from the air's state.
+    The jump action's restart is open, the survey builder's resume work.
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
