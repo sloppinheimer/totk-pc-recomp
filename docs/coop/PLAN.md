@@ -5595,6 +5595,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       counted findings the same as the default pack's run, or each new one shown to be the runs' spread; in (2) the
       seat claim's line and the mount sync's lines alike in both runs. The horse is not run: horses are off for play
       (play_two.ps1), and mount_horse_3rd.txt needs TOTK_COOP_TEST_MOUNT_PUT, which is gone.
+  - **R74 round 7 (read):** the hand's Eat is armed by its animation, not a node: the Tongue attack (sensor Punch_R,
+    Eat and GuardPierceAll) from a clip's AtCollision event (main+0x42ec98), so a copy hand playing its owner's clip
+    arms it itself [the clip not read]. The catch is the seat turning ridden (main+0x1beb324 in phase 15), not the
+    cast. The owner's game would seat its stand-in with main+0x502e60(the stand-in's Rider, a link to the hand, 1, 0)
+    on the Eat contact; the Link's own path adds only a bit the hold never reads. **But once seated, the hold types its
+    rider**: a Player component gives target type 0 (a Link), none and no sage record gives type 6, written to the
+    animation as HoldAttackTargetType, which picks the grab clips; what type 6 plays is round 8's. The struggle is a
+    word of the rider's Rider block (+0xf8, bit 26 [guess: the escape input]); the release is no get-off in the hold,
+    and another game unseats its own Link with main+0xc448c8(its Rider, 1, &0) [read: the signature].
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
