@@ -5051,7 +5051,34 @@ weapon followed its own clips.
           - Read all the same: peak 5 s line 155.4 KB/s (A) and 117.0 (B), under 189. Frame time 0.46 and 0.6 ms
             above the off windows on average, with the fight's dips in both.
           - The budget stays on by default. The camp the tester plays tonight is where more than six come in range.
-      - **What the owner's LOD hold costs in frame time** (2026-11-22). `TOTK_COOP_EN_TEST_FLIP=hold,<s>` turns the hold
+      - **The pick's range: 100 m in, 110 m out** (2026-11-22; survey-builder's Lynel run on 26640262 had 248 unstreamed copy
+  frames at p95 0.92 m, A's Link 54 m from the Lynel, past the 40 and 45 m and in plain sight).
+  - **The change.** The pick takes the enemies within 100 m of another player, drops one streamed past 110 m, nearest
+    first, and the byte budget (180 KB/s) still caps what is sent. The owner's LOD hold keeps its 40 and 45 m. So past
+    45 m a streamed pose may come from an owner its camera thins: still its owner's motion, not the copy's own clip.
+    `TOTK_COOP_EN_TEST_FLIP=range,<s>` flips it against the old 40 and 45 m.
+  - **Pass condition**, at the Lynel place and the Bokoblin camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`:
+    - unstreamed copy frames, on windows, at most the off windows', and fewer wherever an enemy stands 45 to 110 m off;
+    - KB/s: the peak 5 s line at most 189;
+    - frame time: the on windows' mean within 1 ms of the off windows' in both games;
+    - streamed frames over 0.15 m, on windows, no more than 2 points above the off windows'. Not judged under 58 fps.
+  - **Result** (2026-11-22): **passed at the Lynel; the camp not judged** (it ran at 52 fps beside another pair).
+    - The Lynel (build/range-lynel, 58.8 to 59.0 fps, alone):
+      - frame time on against off: A 17.01 against 16.97 ms, B 16.96 against 16.94;
+      - pose bytes at most 24.1 KB/s;
+      - unstreamed copy frames 0 on against 0 and 1 off;
+      - streamed frames over 0.15 m 0 and 0 on against 1 and 5 off.
+      - B streamed a Bokoblin_Guard_Junior 67 m off in the on windows only.
+      - Its one FAIL, the Lynel copy's RequestGear or StickX off for 2 s, is the state's, not the stream's.
+    - The Bokoblin camp (build/range-bok): 51.4 to 52.4 fps, as survey-builder's pair held the other slot from 14:23 to
+      past the end. It points the same way:
+      - unstreamed copy frames 214 on against 762 off;
+      - the peak 177.1 KB/s;
+      - frame time 0.2 ms lower in the on windows in both games;
+      - streamed frames over 0.15 m 29 on against 47 off.
+    - check.py's unstreamed count has no distance cut: every probed copy frame of each window, the 45 to 110 m band
+      included.
+- **What the owner's LOD hold costs in frame time** (2026-11-22). `TOTK_COOP_EN_TEST_FLIP=hold,<s>` turns the hold
         (coop_enemy_copy.c `lod_hold`) on and off by turns. With it off, the game thins enemies its own camera does not
         need, and the owner's clip drive still steps a thinned clip. The flip windows' lines give the frame times.
         - **The run:** the Bokoblin camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`, the flip every 7 s, one pair
@@ -5202,6 +5229,50 @@ weapon followed its own clips.
       and clears it.
     - A repeated SPAWN needs a read of spawn_make's in-flight guard (its `made[]` list) before it is safe against a
       second create. Not done.
+    - **Fixed so** (2026-11-22, the lead's call: an acknowledged path): SPAWN and SPAWN_GONE stay on the HIT channel,
+      but each is answered with SPAWN_ACK (its kind in `.to`), and the sender keeps it (`sp_out`) and sends it again
+      0.25, 0.5, 1 and 2 s after, until every other player here has answered. 4 s after the first send it is let go,
+      logged.
+      - A repeat is safe: spawn_make makes nothing for a key it holds alive or is making (`made[]` state 1, or an actor
+        not going away), and a GONE deletes only an actor still under its key.
+      - A game without the answer ignores SPAWN_ACK (an unknown kind on the channel).
+    - **Pass condition:** the Golem place (its Talus makes its arms at run time), one pair, `-Net 100,20,10` (10 %
+      loss):
+      - no SPAWN or SPAWN_GONE let go unanswered;
+      - some sent again, the loss at work;
+      - no key made twice in either game ("made here" once a key).
+    - **Result** (2026-11-22, build/spawn-ack3): passed, on a forced loss rather than the simulated link's.
+      - The `-Net 100,20,10` run (build/spawn-ack): B sent 2 SPAWN and 2 SPAWN_GONE (the Talus's arms), all 4
+        answered, none lost, so nothing was sent again (8 datagrams all through at 10 % loss: about 0.43). The test link
+        did drop the HIT queue's other datagrams, 1 or 2 in 10 s. spawn-ack3 ran with no test link: the test hook `TOTK_COOP_TEST_SPAWNDROP=2` leaves out the first send of every second packet; with
+        it, four Bokoblin_Junior spawned in each game at 40 s (`TOTK_COOP_TEST_SPAWN`).
+      - Each game's left-out first send (A's 6fb979b0, B's 70811371) was sent again and answered: A sent 3, 1 again,
+        3 answers; B 2, 1 again, 2 answers; none let go in either.
+      - No key made twice in either game. The other game had made each left-out key through the enemy sync's remake
+        before the repeat came, and the repeat made nothing (`made[]`).
+      - The let-go then came on the tick after the fifth send, before its answer could come; it waits until 4 s from the
+        first send now. No packet in the run reached it, so the run's figures stand.
+      - Not covered: a lost SPAWN_GONE (spawn-ack's two GONE went through the first time), and a lost answer.
+    - **A SPAWN and a GONE of one key** (the lead's review, fixed in main's sp_send: sending one drops the other's
+      resends, so a late SPAWN no longer remakes an enemy already gone, nor a late GONE deletes its key's new copy).
+      - The check: `TOTK_COOP_TEST_SPAWN_DELETE=<s>` (new) has the maker delete each enemy it made at run time s seconds
+        after making it, without its dying, so its GONE follows the SPAWN at once. A kill would not do: a death goes
+        by the enemy sync, with no GONE.
+      - **Pass condition:** the Golem place, four Bokoblin_Junior spawned at 40 s, `TOTK_COOP_TEST_SPAWNDROP=1` (every
+        first send left out, so the SPAWN's resends are still due when the GONE goes) and `_SPAWN_DELETE=0.1`:
+        - in each game, no copy of a deleted key made after the maker's delete line, or one made then deleted by
+          the GONE;
+        - none let go unanswered.
+      - **Result** (build/spawn-del, 2026-11-22 15:22, on main with the fix): **the spawn sync's part passes**; the
+        condition as written does not, for the enemy sync's re-make.
+        - No enemy was made from a SPAWN after its GONE: the 3 SPAWNs' first sends were left out and their resends
+          dropped when the GONE went (each game: 6 sent, 3 sent again, 3 answers, the GONEs', none let go).
+        - Every copy of a deleted key made after its delete came by the enemy sync's re-make ("made again for the
+          enemy sync"), not a SPAWN. With both Links beside it, the re-make made it again from its entry, the GONE
+          deleted that, and it was made again later. That is the re-make's own cover for a lost SPAWN (above);
+          in play an enemy made at run time goes away without dying only when unloaded, far from its maker.
+        - The hook deleted each enemy at once, not 0.1 s on: the tick's first stamp read the make as in the future
+          (fixed since; the run's figures stand, the GONE following the SPAWN even sooner).
 - **The Golem_Fort place's 38.6 / 43.2 fps** (survey-builder's gate batch 4, build/gate4 on 844a0989): not the place.
   - Its run went from 13:08 to 13:11 (its log's last write, 183 s). Its "coop: perf" lines read 361 to 411 frames each
     10 s (24 to 28 ms a frame) from the first one on, as slow standing as fighting. My Horablin run (build/horab) held
@@ -6457,7 +6528,130 @@ plays over the internet.
           came while its owner had an attack armed (12 and 6). **Pass.**
         - Sensors and held weapons: the shapes' gap 0.0000 m, and the weapon lines 0 over 0.05 m. **Pass.**
           - Not the link's: over 0,0,0 the camp's weapon lines had held weapons 45 to 55 m from the hand times the bind,
-            with none over the link. Not read.
+            with none over the link.
+          - **Read** (build/lan-m1).
+            - In game B's five bad windows, the placements measured were 1,200 plus exactly the ones over 0.05 m: four
+              weapons a full 300 frames on their hands, and one more measured only part of the time, always 45 to 55 m
+              off. Game A had two such windows.
+            - They came after the weapons changed hands. In A the Bokoblins let go of four swords and picked them up
+              again. In B the copies' weapons were deleted and new ones made for them, and B took the enemies over.
+            - The measure's table (`coop_enemy_pose.c` wp_tab) is keyed by the weapon's address. It keeps the holder of
+              that holder's last streamed put and is never cleared. A weapon still bound, but no longer the recorded
+              holder's held one, was measured against that holder's hand: a new weapon at a freed one's address, or
+              one bound to another enemy.
+            - The game places a weapon by its own bind, so what is drawn is not in question [inference: the weapon
+              lines are the only evidence and they compare against the wrong holder].
+          - **Fixed in the measure.** At each placement and sensor read, the recorded holder must still hold that
+            weapon (`coop_eq_weapon`) and have been put within the last 2 frames. Otherwise the entry goes, with a line
+            naming the weapon, its holder and why. The first gaps over 0.05 m are logged with the weapon, its holder,
+            its bind's parent and the holder's own weapon.
+          - **Pass condition**, one run of the camp over 0,0,0 on a GPU slot:
+            - the weapon lines 0 over 0.05 m, sensors included;
+            - the dropped-entry lines name the weapons that went to another holder or were let go;
+            - no other finding changes against build/lan-m1.
+          - **Run** (build/lan-wp, a9ee6b3b on main 1c060021, slot 2; A 53.8 and B 54.6 fps, under 58, so by the rule
+            not judged on what is drawn).
+            - The weapons changed hands again: 11 let go in each game, and 8 and 3 picked up.
+            - The weapon lines: 0 over 0.05 m in every window in both games, the sensors included (B had 51 to 132 a
+              window before).
+            - 22 entries went:
+              - mostly "still holds it but is no longer streamed", the pick's turns;
+              - 5 "holds no weapon": Sword_109, Lsword_108, Sword_106, Sword_108 and Lsword_113, let go;
+              - in A, Weapon_Sword_109 at 1580412a0, the address of an Lsword_108's holder earlier in the run. A freed
+                actor's memory is reused, so a table keyed by address goes stale.
+            - The camp's verdict: PASS, with no findings.
+            - So it was the measure, not the drawing. The cause is the reused and let-go weapons.
+  - **A Main enter after a stop, and the requests' clock** (the lead's review of 96c7b83e; fix in main 6e20cedc).
+    - The case: a stop, then the same verb asked again. The enter goes reliable and its repeats latest-only. A repeat
+      came first, the late enter was let go of as older, and the repeat only cleared the stop, so the copy stayed in
+      the old root. Main now enters on any request after a stop (en_act_precalc).
+    - Read: a request's time is its sender's own session clock (`coop_sess.c` coop_sess_frame_ns), on that PC's
+      counter.
+      - Another game's clock does not continue it: two PCs' counters are apart, and on this PC the two games share
+        one counter, so the runs here could not show it.
+      - It also steps back when 100 ms off its counter.
+      - So the newest-time rule (`en_act_msg` in_ns) now starts again for another sender (`in_from`). A request over
+        2 s older than the newest is taken as a step of that clock, not as a late one: a late reliable request comes at
+        most about 1 s after its repeats.
+      - Each request let go of is counted, enters apart from repeats, and the first 20 are logged with their age.
+    - **Pass condition**, the camp over 100,20,1 on a GPU slot:
+      - the enters let go of are counted;
+      - each copy's command matches its owner's in 95 % or more of frames (check.py's command share), with no
+        "anim" finding that build/net-m1 did not have;
+      - no request let go of by more than 2 s.
+    - **Run** (build/net-stop, 7a298bfb on main 02e8b6f9, slot 1; A 49.8 and B 50.3 fps beside another pair, so by the
+      rule not judged on what is drawn).
+      - Let go of as older: 11 enters and 7 repeats in A, 6 and 6 in B.
+      - The enters were 195 to 388 ms older than a repeat already put in: one resend's wait, the lead's case. The
+        repeats were 17 to 21 ms older, a repeat read after a newer request.
+      - No request was let go of by more than 2 s.
+      - Every copy's command matched its owner's in 97 to 100 % of frames, with no anim or owner finding. So the
+        copies entered on the repeats that followed (the enter on a change of verb, and main's enter after a stop).
+      - The camp's own findings: none. The run is FAIL only on one engine call refused under a copy's action, and the
+        sync audit.
+      - That call: the copy 15e7912a0, a Bokoblin archer, in verb 169, had "the drop record main+0x1b738e4" refused
+        (from main+0x1b6fa40). It is not the link's: the same copy's Weapon_Bow_003 was let go on its owner's word
+        (EQUIP, "its owner's enemy holds nothing there"). So "nothing carries" may be the checker's list missing EQUIP
+        drops. Routed to the lead.
+- **Two PCs' counters** (the lead's question, 2026-11-22).
+  - **Read.** Every stamp the enemy sync sends is its sender's `coop_sess_frame_ns`, on that PC's counter:
+    - a state's `s.ns`, a pose's `ns`, an action request's `ns`, a shot's `ns`, the node arms' runs and the
+      declaration's `ns` (the last never read).
+    - The receiver compares them only against that sender's T, `coop_sess.c` clock_step: this game's stamp minus the
+      smallest offset of the last 3 s, eased; jumped when 250 ms off for a second.
+      - That covers the states and their blend, the take-over windows' state times, the pose ring and its blend, the
+        arms runs, the ACT queue's due times (en_shot_T_of) and the shots (peer_T).
+      - ACT's newest-time rule compared one sender's stamps only, now reset for another sender (7a298bfb).
+    - The players' stand-ins use the owner's world clock with an offset of their own (`coop_players.c` woff_us), not
+      the counter.
+    - The entity sync, the transport's round trips, the spawn sync and the ground measure local durations only.
+    - Not on the synced clock, by design: the flip test's windows and `TOTK_COOP_EN_TEST_DROP` (test only), and the
+      checker's record, which pairs the games by the PC's counter.
+  - **Test** (`TOTK_COOP_TEST_CLOCK=<offset ms>,<ppm>`, `survey.ps1 -ClockB`): game B's stamp as another PC's counter
+    would read it. The record and the flip test stay on the PC's counter (`coop_sess_frame_pc_ns`). Any comparison of
+    another game's stamp with this PC's raw counter would show under it.
+  - **Pass condition**, the Lynel and the camp over 0,0,0 with `-ClockB 3600000,100` (an hour ahead, 100 ppm fast)
+    on a GPU slot, against build/lan-m1:
+    - B logs the skew;
+    - check.py pairs the games: frames compared within 20 % of lan-m1's;
+    - every copy's lag 70 to 90 ms in both games;
+    - arming 95 % or more with the owner and 5 % or less without;
+    - no owner finding and no request let go of by more than 2 s;
+    - the node arms' "not taken" count 0;
+    - shot replays stated equal to made;
+    - drawn pose and stutter within lan-m1's pass or fail at each place.
+  - **Runs.**
+    - build/lan-clk: 3fb3af49, the Lynel at 59.8 fps, the camp at 52. The camp's streamed frames were 4.6 % over 0.15 m,
+      against 0.2 % unskewed on the same build (build/lan-clk0) and 0.1 % in lan-m1.
+    - **Read: the test's probe, not the sync.** The drawn-pose probe's root and drawn moments (`coop_enemy_pose.c`, its
+      values 21 and 22) are the copy's stamp minus its owner's: exact on one PC's one counter, an hour out under the
+      skew. check.py paired the skewed game's copies an hour from their owner's frame and fell back unevenly.
+    - Fixed (d00646d1): the drift runs from the counter's zero, so a game's skew at any PC moment follows from its
+      setting, and check.py takes the two games' skews out of those values (clock_skews).
+    - build/lan-clk2 (d00646d1, slot 1; the Lynel at 59.5 and 59.4 fps, judged; the camp at 46.9 beside another pair,
+      read only), against build/lan-m1 and build/lan-clk0:
+      - B logs the skew, and check.py pairs 197 and 1,087 actor-seconds (204 and 1,101 to 1,115 unskewed). **Pass.**
+      - Every copy's lag 70 to 100 ms. Arming 100 % with the owner, 0 % without. No owner finding. **Pass.**
+      - Requests let go of: 4, at most 24 ms older. The node arms' "not taken": 0. **Pass.**
+      - Shot replays: as stated, but one extra prepare and shoot made of B's, as in lan-m1. **Pass.**
+      - Streamed frames over 0.15 m: the Lynel 1.1 % (1.3 % in lan-m1), the camp 0.1 % (0.2 and 0.1 %).
+      - Stutter at most 0.94x and 1.04x (1.11x and 0.80 to 2.17x unskewed). **Pass.**
+      - The two take-over step-backs of lan-clk did not come again.
+      - One finding: the Lynel's copy, drawn pose p95 0.39 m in the 3 s after a change of owner.
+        - **Read:** it is the stream's range, not the link, the skew or the new owner's controller.
+        - The copy is game B's, the old owner's, after A took the Lynel over at 24959.17. B's Link was then 51 to 54 m
+          away. A's pick logged "chosen 0, beyond 3 (nearest 48.9 m)": past the stream's 40 m reach, so A sent no pose.
+        - B's copy eased off the old pose in 8 frames, then drew its own clips for 1.9 s (24959.30 to 24961.15), visible
+          at that distance.
+        - The stream came back when B's Link closed to about 37 m (24961.17), and left again at 44.7 m (24962.75).
+        - The other take-overs in the run and in lan-m1 and net-m1, with the Links nearer, held p95 0.015 to 0.033 m.
+        - So the checker's take-over measure judges frames the stream does not reach by design (pose_all_pick, 40 and
+          45 m). Whether it should count them apart, or the stream reach further, is the pose builder's and the
+          lead's call.
+        - **Covered by af0d7e14** (in main since 7a8458ee, after this run's build): the pick takes enemies at 100 m
+          and lets go at 110 m, the byte budget still capping, so this Lynel at 51 to 54 m would have been streamed.
+    - **So two PCs' counters, an hour apart and 100 ppm apart, are read right by every enemy stream.** The only
+      misread was the test probe's.
         - Effects by key: each owner's matched in the copy's game. **Pass.**
       - **Not judged:** the camp after the Main repeats went latest-only. No run of it over the link at 58 fps or more
         exists. Its stream and ownership figures stand; its pose, command and churn figures are unjudged.
@@ -6484,6 +6678,125 @@ plays over the internet.
       key. The fix belongs in the packets (not built here; the packets are the pose builder's):
       - send each key twice, a frame apart, which would make a lost key 1 in 10,000;
       - or base the deltas on the key the copy has acknowledged.
+    - **The fix: deltas told against a key the copy holds** (2026-11-22, the pose builder; the lead's order after the
+      pick's range).
+      - **Why not keys twice.** Key poses are about 38 % of the pose stream's bytes: at the Lynel, 62 keys of about
+        850 bytes against 312 deltas of about 280 in 5 s (from the wire line's counts and its 76 bones; an estimate).
+        Twice would add that much on every link. At the camp the budget (180 KB/s) already binds, so it would stream
+        fewer enemies.
+      - **The losses are more than plain loss, too.** At the Lynel A refused 62 poses, about 12 keys of the 225 it
+        took, 5 %, where two parts at 1 % predict 2 %. The latest-only slots keep the newest by arrival
+        (coop_ctr.c `take_unreliable`), and the link's +-20 ms is wider than the 33 ms between two poses, so a later
+        part can be overwritten by an earlier. A repeat helps only the plain loss; a delta told against a key the copy
+        is known to hold is refused for none of them.
+      - **The change.**
+        - Each copy tells its owner, latest-only (ENM_KACK, 98), the newest pose key and state key it holds for each
+          of that owner's enemies, about 30 times a second.
+        - The owner keeps its last 4 keys of each stream. It tells each delta against the newest of them that every
+          player whose answer for that enemy is under 0.5 s old holds. With no such answer (a new copy, an older
+          build), or answers none of which names a key it still keeps, against its newest key, as before. The answers
+          never force a key: over a link slower than the kept keys' span, each forced key would be a new newest no
+          answer named yet, and every pose would go as a key.
+        - The copy keeps its last 4 keys of each stream (2 before), as the key a delta names may be a round trip old.
+        - No wire change in the pose or the state: each already names the key it is told against.
+        - A copy decoding against its last good key was not taken: an unsent bone or word means "as in the named
+          key", so another key gives wrong values.
+        - Over a fast link the answer comes in a frame or two, so about one delta in five after each key is told
+          against the key before, 6 to 7 poses old. Over 100 ms most are told against a key 7 to 13 poses old, so
+          they grow.
+        - Not covered: a stream's first round trip (no answer yet), and slower links. The 4 kept keys span 0.8 s of
+          poses but only 0.33 to 0.44 s of states (60 a second, a key about every 110 ms, build/kack-lynel-on). So
+          past a round trip of about 0.3 s, a state answer names keys the owner no longer keeps, and the deltas go
+          against the newest, as before.
+        - The answers' 0.5 s freshness against that span is safe: the copy lets a kept key go only after 4 newer ones,
+          which its owner kept after it, so a key the owner still keeps is still held (the lead's review of d1da1cbc).
+          kack_send's read of st_rx runs in phase 0 under en_lock, after every st_latest of the frame (en_copy_phase0
+          and remake_pass), on the same thread: no race.
+        - `TOTK_COOP_EN_TEST_FLIP=keyack,<s>` flips the owner's choice (on: the held key; off: its newest).
+      - **Pass condition**, the stream's settings and `TOTK_COOP_EN_TEST_POSE=1`. Not judged under 58 fps; the camp
+        only with the other slot free.
+        - First, the Lynel over `-Net 0,0,0` with the flip every 7 s and `TOTK_COOP_EN_TEST_KEYDROP=5` (every fifth
+          key pose not sent): in the on windows 0 poses refused for want of their key, in the off windows about 5
+          for each key left out; pose KB/s on within +10 % of off (the fast link's cost).
+          - **Result** (build/kack-drop, 2026-11-22 14:51, 59.8 to 59.9 fps): **passed.**
+            - Poses refused for want of their key: on windows 0 of 826 in A and 1 of 1,218 in B, against off windows
+              144 of 691 and 172 of 853 (93 and 57 keys left out).
+            - Pose KB/s on against off: A 9.4 against 8.6 (+9 %), B 7.1 against 7.8.
+            - Drawn pose, streamed frames: on p95 0.035 and 0.034 m (2 and 8 over 0.15 m), off 0.456 and 0.469 m.
+            - States refused: on 0 and 3, off 1 and 3. B's 3 with it on were not read.
+            - The run's FAILs (drawn pose p95 0.18 and 0.33 m overall, and after the changes of owner) are the off
+              windows' refusals; the on windows have none.
+        - Then over `-Net 100,20,1`:
+        - The Lynel and the Bokoblin camp, the flip every 7 s: in the on windows, poses and states refused for want of
+          their key at most 0.1 % of those taken in both games (a state's "taken" counts the deltas decoded; keys
+          come through their own slots), while the off windows show the old rate. Pose KB/s
+          on within +20 % of off, and frame time within 1 ms. At the camp, unstreamed copy frames on at most 1 point
+          above off.
+        - The Lynel with it on throughout: stutter at most 1.2x (0.83 to 1.11x over 0,0,0); the eased frames' step
+          p99 at most 0.6 m (0.53 over 0,0,0); the longest gap between two states taken at most 60 ms.
+      - **Result over `-Net 100,20,1`** (2026-11-22, the Lynel; the camp not run yet, for want of a free PC): **the
+        poses and the stutter pass; the states at a change of owner, A's pose bytes and A's longest state gap do not.**
+        - The flip run (build/kack-lynel, 59.6 / 59.7 fps, survey-builder's pair in the other slot):
+          - poses refused: on 0 of 844 and 0 of 334, off 14 of 851 (1.65 %) and 5 of 330. **Pass.**
+          - states refused: on 5 of 629 (0.79 %) in A and 0 of 612 in B, off 10 of 551 (1.81 %) and 0 of 742.
+            **Fails in A.** They come 0.1 to 0.7 s after a change of owner, in the epoch's first round trip, before any
+            answer names a key of the new epoch (the case listed as not covered).
+          - pose KB/s on against off: A 3.8 against 3.0 (+27 %), B 7.7 against 6.8 (+13 %). **A fails the +20 %**,
+            on a stream of a few KB/s: the deltas told against keys 7 to 13 poses old are larger, as expected.
+          - frame time 16.73 against 16.76 ms in A, 16.70 against 16.75 in B. **Pass.**
+          - drawn pose, streamed frames: on p95 0.024 and 0.032 m, off 0.044 and 0.176 m.
+        - With it on throughout (build/kack-lynel-on, 58.6 / 58.3 fps, net-builder's pair in the other slot):
+          - stutter 0.90 and 0.80x, against 1.71 and 1.95x before (net-builder's build/net-m1). **Pass.**
+          - eased frames 9 in A and none in B, against 45 and 117 before: too few for a step p99. **Pass.**
+          - the Lynel's longest gap between two states taken: 66 ms in A and 57 in B, against 149 and 150 before
+            (36 to 43 over 0,0,0). **A is 6 ms over the 60 ms.**
+          - poses refused 2 and 2, states 2 and 8 (62, 12 and 22, 26 before).
+        - A's pose bytes +27 % on a lossy link: accepted (the lead, 2026-11-22).
+        - **The states at a change of owner** (the lead's order: the tester watches them). An epoch's first 0.2 s
+          goes as keys, and the first answer naming one of them comes a round trip after its first, about 0.25 s
+          over 100 ms. So the deltas between were told against a key nobody had confirmed.
+          - **The change.**
+            - With the answers on, an epoch's every-state keys go on past 0.2 s until an answer names one of its
+              kept keys, at most 0.6 s.
+            - Only one key in ST_KEY_EVERY of those is kept, by the owner and the copy alike: the owner marks the
+              others ST_F_UNKEPT, and the copy takes them as states without keeping them. So the 4 kept span 0.4 s
+              on both sides, not 4 frames, and an answer a round trip old still names one the owner keeps.
+            - An owner of an older build marks none, so its copies keep every key as before.
+            - The copy's state wire line now comes whenever it took or refused states, not only when it sent some,
+              so each game's refusals can be placed in time.
+          - **Pass condition**, the Lynel over `-Net 100,20,1`, the stream's settings, with it on throughout, at
+            58 fps or more:
+            - no state refused for want of its key in the 1 s after any change of owner, in either game;
+            - states refused at most 0.1 % of those taken over the run;
+            - state KB/s within +20 % of build/kack-lynel-on's.
+          - **Result** (build/kack-epoch, 2026-11-22 15:16, 59.8 / 59.7 fps, moblin-builder's pair in the other slot):
+            **the changes of owner pass; the run's total does not.**
+            - No state refused in the 1 s after any of the Lynel's 5 changes of owner, in either game. **Pass.**
+            - States refused over the run: A 8 of the 1,444 deltas B sent (0.55 %), B 7 of A's 1,624 (0.43 %).
+              That is against 1.8 % before (build/kack-lynel's off windows), but **over the 0.1 %**. A's 5 came 1.2 to
+              2.2 s after the Lynel's first claim, past the 0.6 s; the rest are spread out, one every 5 to 10 s.
+              Deltas told against the newest because no kept key was held by all: 9 in A, 1 in B. So most of the
+              refusals come with no fresh answer at all, and the counters do not say for which enemy.
+            - Bytes a state 271 and 291 against 272 (+0 to +7 %). **Pass.**
+            - Stutter 0.78 and 0.84x. The Lynel's longest gap between two states while it moved: A 122 ms just after
+              its first claim, otherwise at most 54 ms; B 166 ms once. From 25471 s its owner's clip stood (its clock
+              held at 2.08) and sent a state a second, so A's lines read 1 s gaps there.
+            - Placed (build/kack-refuse, the line for each refused state, 59.8 fps): A refused none. B's 5 were all a
+              resting Bokoblin_Guard_Junior's last delta, 2 to 4 s old, read again under the newer keys that had
+              replaced it. The state shown was the newer key's, so nothing was lost; it was counted refused once
+              each. The owners' lines also showed answers naming kept keys four behind their owner's: an unkept key
+              came over a kept one on their shared latest-only slot before the copy read it (the lead's review).
+            - **Fixed so:** a delta older than the key read is not decoded nor counted refused, and an unkept key goes
+              on its own slot (ST_UNKEPT_SLOT), the copy reading both.
+            - **Result** (build/kack-refuse2, 2026-11-22 15:34, 59.9 fps both):
+              - states refused 0 and 0, of 3,190 and 2,817 deltas sent. **Pass.**
+              - bytes a state 280 and 284 against 272 (+3 to +4 %). **Pass.**
+              - the Lynel's longest gap between two states 50 ms in both games. **Pass.**
+              - eased frames 0 and 10.
+              - stutter 0.66x (A's Lynel) and **1.23x (B's), just over the 1.2**. Its state gaps were at most 50 ms,
+                so not them; not placed.
+              - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
+                the 0.6 s): A's copy entry came late. None of them was refused.
 
 ### The survey's forced moves: a Talus's thrown arm and a hanging Horriblin (2026-11-22, the parts-hang builder)
 
@@ -6715,7 +7028,154 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
   bone constraints its owner's AI turns off in the collapse, so they fall and lie where its own world puts them]. Not
   read: what writes those bones on the copy's other frames. Pass condition when fixed: the collapse's frames under
   0.15 m at p95. Until then RAGT makes a Stal's collapse worse; its owner (the pose builder) should know.
+- **Not the pre-push** (build/stal-prepush, TOTK_COOP_EN_TEST_FLIP=prepush,10, 53.4 and 54.6 fps): p611e's copy p95 3.40 m
+  with the put at the push's entry, 4.31 m with it after the phase, and the bad frames alternate in both (288 and 274
+  alternating pairs in one 10 s window each). So what writes them comes after the whole model phase.
+- **The writer, a reading** [read: main+0x2afa920, the method a vtable slot at main+0x39465b0 holds, on the actor (its
+  place at +0x2b4, its components at +0x228)]: it calls main+0x257310 (the physics to the actor's place, which the mod
+  already hooks) and then main+0x290b90 on [comps+0x50], which reads the ragdoll's bodies back into the pose
+  (main+0x2752c8, skipped when its object's +0x10 bit 11 is set or its +0x16 is 0xffff) and rebuilds it; it also tests
+  the actor's +0x3fc against 0xc4, the LOD pause mask. [guess: that it runs once a physics step, 30 a second, after the
+  model phase: so on one frame in two the copy's own ragdoll bodies, which nothing drives, are read back over the
+  stream; their sequence drifting down fits bodies falling]. Not read: who calls the method and when, and what the
+  copy's ragdoll bodies' motion is (dynamic, keyframed) while its own ragdoll is not started. The fix to try: hold a
+  streamed copy's ragdoll bodies keyframed to the stream while its owner states a ragdoll, or keep this readback off
+  for it.
+- **One model phase, put over** [seen: the once-a-second "pd" of build/stal-head2]: every Stal copy's frames had one
+  model-phase entry and one put over it, the collapse's too; so no second phase writes the pose. Pose builder's reading
+  (2026-11-22): our code writes nothing after the put and never touches a copy's ragdoll bodies.
+- **The measure** (`TOTK_COOP_EN_TEST_POSE=1`, a test hook on main+0x2afa920, `coop_enemy_pose.c en_pose_phys_hook`):
+  on a streamed copy, per run of that method, the frame, the LOD pause mask, the copy's ragdoll state, its slot 0 clip,
+  the readback object's skip bits, and how far bones 5, 20 and 40 move in the call. **The question:** does it run on
+  exactly the bad frames of a copy in its owner's full ragdoll, and does its rebuild move the copy's bones from its own
+  clip or from its ragdoll's bodies? The fix follows: a streamed copy's pose wins over that rebuild (put after it, or
+  the rebuild kept off a streamed copy), never the frames hidden.
+- **What the measures settled** (Bokoblin_Bone, tonight's settings, 2026-11-22; the timing judgements left aside, the
+  frame-by-frame pattern not timing's):
+  - main+0x2afa920 never ran in either game (build/stal-phys2: its hook's count line never came): **not the writer**.
+  - Every bad frame was already bad at the end of the copy's own model phase, the probe there equal to the next phase
+    0's (build/stal-phase: 533 of 533 and 72 of 72): **nothing writes the bones after the put; the put draws a bad
+    pose.** Not tied to its blend weight or its path (bad at f 0 as at 1, pre-push and after the phase alike).
+  - The owner's records are what it draws on every frame of its full ragdoll, both parities (build/stal-rebuild3, the
+    rebuild test made every frame in a full ragdoll: 0.000 m in 662 frames); its every-30-frames "sent" test, the
+    pose packed and unpacked, read 0.010 m at most (build/stal-rebuild).
+  - Not the wire format: with TOTK_COOP_EN_POSE_PACK=0 the copy still read p95 3.11 m, alternating (build/stal-nopack).
+  - Left: between the owner's pack after its phase and the pose the copy takes into its ring (the send, the receive,
+    or which poses the copy pairs). [guess: some poses the copy holds are not the owner's pose of their stamp]. The next
+    measure: the owner logs a checksum of each pose it sends with its stamp, the copy one of each it takes and of the
+    two it blends, per frame of a collapse.
+- **The cause: the stale-pose ease, fixed on main in 08a7529b** (2026-11-22).
+  - **Checksums** (build/stal-csum, 7d574c43, TOTK_COOP_EN_POSE_PACK=0, 55.6 and 52.6 fps). The checksum of a pose is
+    taken where the owner sends it (en_pose_precalc, the one sender), where the copy takes it into its ring, and for
+    the two poses each put blends.
+    - Every pose taken was the one sent under its number and stamp: 873 of 873.
+    - Every half of every put was a sent pose: 2116 of 2116.
+    - So the bad frames were not in transit, the ring or the pairing.
+    - The same stamp drew a bad frame and then a good one in 18 of 46 cases: the cause lay in the copy's own frame.
+  - **The ease share.** The probe's ease share was 0.875 on 209 of the 304 bad frames, against 63 of the 239 good ones.
+    This is the ease's flapping (1, 0.875 frame by frame) that main fixed in 08a7529b, which this branch lacked.
+    Each flapped frame mixed an eighth of the copy's own clip pose and model matrix into the stream's. In a full
+    ragdoll a Stal's pieces stand up to 47 m from bone 0, so an eighth of them is metres.
+  - **The rerun** (build/stal-ease, main merged at bedaf1e2, tonight's settings, 51.9 and 50.3 fps: the timing not
+    judged).
+    - Every streamed frame's share was 1, outside one ease-in of 7 frames.
+    - The alternation is gone. p611e's copy: p50 0.037 m, p95 0.58 m over 1187 frames, against p95 3.1 to 5.4 m and
+      one bad frame in two before. The Stal Moblin's copies: p95 0.54 and 0.36 m.
+    - The 70 frames over 0.5 m are short runs at the collapse's sharpest moves (4523 to 4529), not alternating.
+  - **Left.**
+    - The 0.15 m pass condition, at 58 fps or more.
+    - Whether TOTK_COOP_EN_POSE_RAGT still makes a Stal's collapse worse: its flip runs predate the fix.
 
+### Drops in both games wherever they lie (2026-11-22, the parts-hang builder; net-builder's build\net-stop)
+
+The tester's first complaint was drops seen by one player only. In net-builder's build\net-stop (its worktree), a
+Bokoblin archer run by B was shocked and let go of its Weapon_Bow_003 (B's log: "lets go of its Weapon_Bow_003").
+- **The hand was carried.** The copy's own drop record was refused, as a copy's drop is its owner's to make. The
+  owner's let-go reached the copy by EQUIP, and A deleted its copy's bow.
+  - The FAIL was step6_run.ps1's "refused ... that nothing carries", which counted no drop record as carried.
+  - Fixed in 5dd38c51: a refused drop or throw record is carried when the same copy let go of or threw its held
+    thing as its owner's.
+- **The loose bow never reached A.** B never sent it as an object: it is not in B's audit "sent". Both Links stood 35
+  to 39 m from the archer [seen: the audits' me.p].
+  - The object mirror (coop_players.c report_props) sends a made object at rest only within 20 m of a Link, and
+    says it "gone" past that. coop_enemy_loot.c says a noted drop and a let-go weapon are sent "wherever they are".
+  - The Bokoblin_Dark's dropped sword in the same run was let go at about 22997 s and first sent at 23005 s, when a
+    Link came near.
+  - Nothing judged a let-go weapon. sync_audit's loot-missing covers noted drops only, and skips a made drop "not sent
+    while both Links were over 20 m off".
+- **The fix (the owner's truth: a drop exists in both games wherever it lies within the enemy sync's range).**
+  - A made object the mirror took as a noted drop or a let-go weapon is sent while within 100 m of a Link. That is
+    the pose stream's reach (POSE_ALL_M), toward what a player sees. Other made objects keep 20 m.
+  - A let-go weapon gets the loot record's events, as a noted drop has: noted at the let-go, made with its object's
+    number, or lost with why. A made drop that is not sent says once why: held by an enemy, or out of range.
+  - sync_audit judges both kinds: a made drop must be sent within 5 s while a Link is within 100 m of it, and shown
+    in the other game while it is sent.
+- **Pass condition** (the survey case `drops-far`, at the Bokoblin_Boss place, one slot; states, so not tied to 58 fps):
+  - Both Links are put 35 to 39 m from the camp and stay there (nostrike).
+  - The camp's boss is killed at 15 s by the game that runs it (TOTK_COOP_EN_TEST_KILL with a name).
+  - Every drop of an enemy, noted item or let-go weapon, that its game made as an object is in that game's "sent"
+    within 5 s and shown as a copy in the other game while sent, with both Links over 20 m from it.
+  - sync_audit has no loot-missing finding, and no drop is left "not judged" for range.
+- **The run** (build/drops-far, 46.0 and 47.5 fps; the states judged): **passes.**
+  - B ran the boss and killed it at 15 s. It noted six items and let go of its Weapon_Lsword_113.
+  - All seven were made as B's objects and first sent 0.4 to 2.0 s after.
+  - Every one was shown as a copy in A in every second that both Links stood over 20 m from it: 89 s for each item,
+    67 s for the sword. The old mirror would have said each "gone" once it came to rest there.
+  - sync_audit: no mismatches, no loot note.
+  - The boss walked toward the Links before its death, so its drops lay 14 to 22 m from the nearest Link at their
+    nearest.
+  - The sword's 2 s: the mirror logged it "listed as held by the enemy Enemy_Bokoblin_Boss_Middle" just after its
+    let-go. A dying enemy's slot still holds its let-go weapon for a moment. The Bokoblin_Dark's sword in
+    build\net-stop waited 7.7 s, by the same rule or by range [guess: not told apart there].
+  - The survey line's FAIL is other findings: four Bokoblins' stutter, one draw, and a copy's refused Shooter prepare.
+    They are not drops.
+
+### The take-over pops (2026-11-22, net-sim, from the survey builder's take-over findings)
+
+The new owner's first own calc still moved some enemies about 1 m with TAKE_PLACE on.
+- **Seen** (the survey builder's build/gate6):
+  - A Chuchu_Electric (Zombie_Boss place), in its Jump, moved 0.97 m on its second own frame (0.85 m down, 0.45 m
+    aside), its controller at vy -6.62, then fell at about 0.1 m a frame.
+  - A Zonau_Golem_Dark (Chuchu place), in AttackBeamSwingB, moved 0.99 m in its first own calc: (-0.014, -0.285,
+    -0.945) m, which is (-0.8, -17, -57) m/s at 60 fps. Its controller then read vy -16.12, the speed that closes a 1 m
+    gap in a frame (as R73's Molduga).
+  - Both had the copy's controller in move state 1, the air's, when it was given its place. Every take-over in those
+    records placed in state 0 or 2 stood.
+- **Read** (`coop_enemy_copy.c`):
+  - At a take-over, `cct_place` gave the controller its drawn place first, still in the copy's air state.
+  - The owner's move state and velocity (`en_act_cct_put`) came only after it, in `resume_arm`, and only with
+    `TOTK_COOP_EN_TAKE_RESUME`.
+  - The game's own node does nothing but call the same setter (main+0x25540bc -> main+0x298cddc -> K vtable +0xc0).
+    What the controller's step does with a place set in the air's state is not read [inference: it keeps the copy's
+    state and velocity into its first step].
+- **The fix** (`TOTK_COOP_EN_TAKE_STATE`, on by default; `TOTK_COOP_EN_TEST_FLIP=takestate,<s>`): at a take-over the
+  controller is given its owner's move state and velocity first, then its place, then the first calc runs.
+  - For the first take-overs from the air's state, the controller's block (D = [K+0x18]: the matrix at D+0xa0, the
+    vectors at D+0xf8 and D+0x104) is logged before the state, after it and after the place.
+- **Pass condition**, the survey's Chuchu and Zombie_Boss places on a GPU slot, `TOTK_COOP_EN_TAKE_PLACE=1`,
+  `TOTK_COOP_EN_TAKE_RESUME=1`, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1` and the flip every 7 s:
+  - in the on windows, no take-over's first 6 own frames step over 0.3 m beyond its motion before (the survey
+    builder's first_frames.py);
+  - the take-overs from the air's state counted in both windows, with the logged blocks, so a pass is not on none.
+- **Run** (build/take-st, 8277e087 on main 5364df9b, slot 2; the Zombie_Boss place at 55 fps, the Chuchu place at 49:
+  under 58, so not judged on what is drawn; the steps are the controller's own). The flip's off windows held only 2
+  take-overs, so the on windows are read against build/gate6.
+  - **Seen in the logged blocks:** a copy's controller left in the air's state carries a velocity grown to the clamp,
+    D+0xf8 vy -200 and -161. That is R73's -200 at a take-over, and the first step's gap-closing speed.
+    - Given its owner's state and velocity first, the block holds the owner's state and velocity (0, or the owner's
+      jump's (-2.51, 5.57, 4.34)), and the place lands on that.
+  - 14 take-overs from the air's state in the on windows:
+    - 13 stood, at most 0.02 m in the first calc: 10 whose owner was on the ground, 3 in the air and 1 hovering.
+    - In build/gate6 both pops were take-overs from the air's state.
+  - **One pop remains:** the Chuchu_Electric 15f5642e0, taken over mid HighJump with its owner in the air (state 1, vy
+    +5.57).
+    - Its block after the writes was right: place -2487.90 66.56 3743.40, velocity the owner's.
+    - Yet its first calc dropped it 2.95 m to the ground below (y 63.61) and left its controller in the ground's state.
+    - Its resume re-picked "verb 12, its owner's step 1 of 2", restarting the jump action. R73's addendum 2 reads that
+      such a re-ask runs the jump's Enter afresh (OneShotPhysicsCctJump and the module's own state).
+    - So this is the restarted action [inference], not the controller's left-over state. Not read further.
+  - Keeping TOTK_COOP_EN_TAKE_STATE on: it ends the controller's -200 m/s at every take-over from the air's state.
+    The jump action's restart is open, the survey builder's resume work.
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

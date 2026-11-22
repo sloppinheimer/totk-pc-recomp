@@ -185,8 +185,13 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         // for an enemy's part such as a weak point, is near every burn tick in a fight)
         uint64_t now = en_now(), kn = coop_contact_kept_ns(actor);
         (void)coop_contact_link_blow_ns;
-        int mine = kn && now >= kn && now - kn < 2 * SEC;
-        if (!mine && !hot_send && coop_elem_hot_recently(actor)) {
+        // (a hot copy's loss is this player's only in the calcs just after a contact kept on it: a blow's damage comes in
+        // the calc after the step that found it, 0.04 to 0.05 s after its contact in the survey's gate batch 1, while
+        // the element's tick comes on its own beat. Within the 2 s window of any contact, a burning Bokoblin_Dark's own
+        // ticks were held as this player's, its copy 3 below its owner for 5 s (A 699 B 696) as blows renewed it)
+        int hot = !hot_send && coop_elem_hot_recently(actor);
+        int mine = kn && now >= kn && now - kn < (hot ? SEC / 4 : 2 * SEC);
+        if (!mine && hot) {
             static _Atomic int said_own;
             int16_t ei = atomic_load(&m->en);
             if (atomic_fetch_add(&said_own, 1) < 60)
@@ -872,11 +877,16 @@ void en_hit_phase0(void) {
                           i < EN_N ? "dying or not synced" : "no entry");
         }
     }
-    {   // Test (TOTK_COOP_EN_TEST_KILL=<s>): that long after this game first ran an enemy, its one nearest this Link
-        // loses all its life as if to another player's hit.
+    {   // Test (TOTK_COOP_EN_TEST_KILL=<s>[,<name prefix>]): that long after this game first ran an enemy, its one nearest
+        // this Link (of those whose name begins with the prefix, when given) loses all its life as if to another player's hit.
         static int at = -1, done;
         static uint64_t first_ns;
-        if (at < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_KILL"); at = v ? atoi(v) : 0; }
+        static char want[48];
+        if (at < 0) {
+            const char *v = cfg_get("TOTK_COOP_EN_TEST_KILL"), *k = v ? strchr(v, ',') : NULL;
+            at = v ? atoi(v) : 0;
+            if (k) snprintf(want, sizeof want, "%s", k + 1);
+        }
         uint64_t link = coop_player_actor();
         float lp[3];
         for (int i = 0; at && !done && link && coop_rd(link + COOP_ACTOR_POS, lp, 12) && i < EN_N; i++) {
@@ -884,6 +894,7 @@ void en_hit_phase0(void) {
             if (!e->used || e->owner != me || e->life != EN_LIVE || e->cell < 0) continue;
             if (!first_ns) first_ns = now;
             if (now - first_ns < (uint64_t)at * SEC) break;
+            if (want[0] && strncmp(e->name, want, strlen(want))) continue;
             float dx = e->pose[0] - lp[0], dz = e->pose[2] - lp[2];
             if (dx * dx + dz * dz > 60.f * 60.f) continue;
             {   // (the nearest of them)
@@ -891,7 +902,8 @@ void en_hit_phase0(void) {
                 for (int k = 0; k < EN_N && !near; k++) {
                     En *o = &en_tab[k];
                     float ox = o->pose[0] - lp[0], oz = o->pose[2] - lp[2];
-                    near = k != i && o->used && o->owner == me && o->life == EN_LIVE && o->cell >= 0 && ox * ox + oz * oz < dx * dx + dz * dz;
+                    near = k != i && o->used && o->owner == me && o->life == EN_LIVE && o->cell >= 0 && ox * ox + oz * oz < dx * dx + dz * dz &&
+                           !(want[0] && strncmp(o->name, want, strlen(want)));
                 }
                 if (near) continue;
             }

@@ -97,6 +97,7 @@ static struct {
     char form[32]; int64_t form_ns;   // the owner's form key text with the last request taken, and that request's time
     uint32_t verb, frame;
     int64_t in_ns;      // the newest told request's time put in (an older one that comes after it is let go of)
+    uint64_t in_from;   // the incarnation whose clock in_ns is on (a request from another sender starts it again)
     uint8_t enter, force, stop, said, have, form_have;
     uint32_t sum_runs, sum_ticks, sum_calls, sum_frame;   // (the prototype's log: a second's worth)
 } actq[ACTQ];
@@ -307,6 +308,7 @@ static int act_stream_on(void) {
     return on;
 }
 int en_act_msg(const CoopCtrMsg *m);
+static _Atomic uint32_t n_stale_enter, n_stale_other;   // (told requests let go of as older than one put in: en_act_msg)
 // The copy's game at phase 0, under en_lock (coop_enemy_copy.c pass 2): its owner's newest repeat on Main, if not put.
 void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer) {
     static int64_t put_ns[4096];
@@ -498,8 +500,24 @@ int en_act_msg(const CoopCtrMsg *m) {
             actq[k].sum_runs = actq[k].sum_ticks = actq[k].sum_calls = 0, actq[k].sum_frame = coop_sess_frame_no();
             atomic_store(&actq[k].in_w, 0), atomic_store(&actq[k].in_r, 0);
         }
-        if (have >= 0 && !a->stop && a->ns < actq[k].in_ns) return 1;   // (older than one put in already: "Main's repeats streamed")
+        // (older than one put in already: "Main's repeats streamed". The times are the sender's own session clock
+        // (coop_sess.c coop_sess_frame_ns), which another game's does not continue, two PCs' counters being apart, and
+        // which steps back when 100 ms off its counter: in_ns starts again for another sender, and a request over 2 s
+        // older is taken as a step of that clock, not as a late one; a late reliable one comes at most about 1 s after
+        // its repeats, its resend's wait)
+        if (have >= 0 && (actq[k].in_from != m->from || actq[k].in_ns - a->ns > 2000000000ll)) actq[k].in_ns = a->ns;
+        if (have >= 0 && !a->stop && a->ns < actq[k].in_ns) {
+            atomic_fetch_add(a->mode ? &n_stale_enter : &n_stale_other, 1);
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 20) {
+                uint32_t v = verb_of(a->req);
+                rt_log("coop: en: act: a told %s of %016llx's slot %u (verb %u) let go of: %.1f ms older than one put in (so far %u enters and %u repeats let go of)",
+                       a->mode ? "enter" : "repeat", (unsigned long long)a->id.a, a->slot, v, (double)(actq[k].in_ns - a->ns) / 1e6, atomic_load(&n_stale_enter), atomic_load(&n_stale_other));
+            }
+            return 1;
+        }
         if (have < 0 || a->ns > actq[k].in_ns) actq[k].in_ns = a->ns;
+        actq[k].in_from = m->from;
         uint32_t w = atomic_load(&actq[k].in_w);
         if (w - atomic_load(&actq[k].in_r) >= ACT_IN) w--;   // (full: the newest told takes the last place)
         ActIn *in = &actq[k].in[w % ACT_IN];
@@ -706,7 +724,10 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 uint32_t v = verb_of(in->req);
                 uint16_t fl;
                 memcpy(&fl, in->req + 0x50, 2);
-                if (in->mode || v != actq[k].verb || reform || (actq[k].have && strncmp(actq[k].var, in->var, sizeof in->var))) actq[k].enter = 1;
+                // (a request after a stop enters too: the owner's enter after its stop goes reliable while its repeats go
+                // latest-only, so a late enter can be let go of as older than a repeat put in before it, and a repeat of
+                // the same verb, variation and form would then only clear the stop and leave the copy in the old root)
+                if (in->mode || actq[k].stop || v != actq[k].verb || reform || (actq[k].have && strncmp(actq[k].var, in->var, sizeof in->var))) actq[k].enter = 1;
                 if (fl & 0x100) actq[k].force = 1;
                 memcpy(actq[k].req, in->req, ACT_REQ), memcpy(actq[k].var, in->var, sizeof in->var);
                 actq[k].verb = v, actq[k].stop = 0, actq[k].have = 1;
