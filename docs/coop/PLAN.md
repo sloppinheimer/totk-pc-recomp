@@ -6700,8 +6700,22 @@ plays over the internet.
             - Stutter 0.78 and 0.84x. The Lynel's longest gap between two states while it moved: A 122 ms just after
               its first claim, otherwise at most 54 ms; B 166 ms once. From 25471 s its owner's clip stood (its clock
               held at 2.08) and sent a state a second, so A's lines read 1 s gaps there.
-            - Next: a line for each refused state (its enemy, the key it named, the keys held, its owner's last
-              answer's age), then one run to place them.
+            - Placed (build/kack-refuse, the line for each refused state, 59.8 fps): A refused none. B's 5 were all a
+              resting Bokoblin_Guard_Junior's last delta, 2 to 4 s old, read again under the newer keys that had
+              replaced it. The state shown was the newer key's, so nothing was lost; it was counted refused once
+              each. The owners' lines also showed answers naming kept keys four behind their owner's: an unkept key
+              came over a kept one on their shared latest-only slot before the copy read it (the lead's review).
+            - **Fixed so:** a delta older than the key read is not decoded nor counted refused, and an unkept key goes
+              on its own slot (ST_UNKEPT_SLOT), the copy reading both.
+            - **Result** (build/kack-refuse2, 2026-11-22 15:34, 59.9 fps both):
+              - states refused 0 and 0, of 3,190 and 2,817 deltas sent. **Pass.**
+              - bytes a state 280 and 284 against 272 (+3 to +4 %). **Pass.**
+              - the Lynel's longest gap between two states 50 ms in both games. **Pass.**
+              - eased frames 0 and 10.
+              - stutter 0.66x (A's Lynel) and **1.23x (B's), just over the 1.2**. Its state gaps were at most 50 ms,
+                so not them; not placed.
+              - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
+                the 0.6 s): A's copy entry came late. None of them was refused.
 
 ### The survey's forced moves: a Talus's thrown arm and a hanging Horriblin (2026-11-22, the parts-hang builder)
 

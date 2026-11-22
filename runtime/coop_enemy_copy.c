@@ -4470,6 +4470,9 @@ static uint64_t key_of(Enid id) {
 #define ST_KEY_NS 250000000ull
 #define ST_KEY_FIRST_NS 200000000ull   // (an epoch's first 0.2 s: every state a key)
 #define ST_KEYSLOT 0x5bd1e995ull
+#define ST_UNKEPT_SLOT 0x27d4eb2full   // (an unkept key's slot, apart from the kept ones': on one latest-only slot an unkept key
+                                     // came over a kept one before the copy read it, the jitter bunching them, and the copy's
+                                     // answers then named kept keys four behind its owner's, build/kack-refuse)
 #define ST_F_NEW 0x80
 #define ST_F_KEY 0x01
 #define ST_F_UNKEPT 0x02   // (a key its owner does not keep, so no delta names it: the copy takes it as a state only; st_send)
@@ -4496,7 +4499,7 @@ static struct { uint8_t used; int peer; uint16_t keyid, blen; uint32_t epoch; ui
 static uint32_t st_rx_refused[EN_N], st_rx_took[EN_N];
 static uint16_t st_rx_refused_key[EN_N];   // (the key the last refused state named, and when: its late arrival is said)
 static uint64_t st_rx_refused_ns[EN_N];   // (the copy's: the last state refused, and taken, by its number: counted once a state, not once a read)
-static _Atomic uint64_t st_n_key, st_n_delta, st_n_old, st_bytes_new, st_bytes_old, st_n_kept, st_n_refused, st_n_bad, st_n_taken, st_n_older, st_n_waited;
+static _Atomic uint64_t st_n_key, st_n_delta, st_n_old, st_bytes_new, st_bytes_old, st_n_kept, st_n_refused, st_n_bad, st_n_taken, st_n_older, st_n_waited, st_n_older_left;
 int en_kack_ref(int ei, int kind, const uint16_t *ids, const uint8_t *ok, uint32_t epoch);   // (coop_enemy_pose.c)
 int en_kack_on(void);
 int en_kack_say(int ei, uint32_t epoch, char *out, int max);
@@ -4610,7 +4613,7 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
     st_tx[ix].seq++;
     int per = ST_PART - ST_HDR, np = (sl + per - 1) / per;
     if (np < 1) np = 1;
-    uint64_t base = ms->key ^ (key ? ST_KEYSLOT : 0);
+    uint64_t base = ms->key ^ (key ? ST_KEYSLOT : 0) ^ (unkept_key ? ST_UNKEPT_SLOT : 0);
     static __thread MStW w;
     int wire = 0;
     for (int k = 0; k < np; k++) {
@@ -4674,6 +4677,19 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
             }
         } else atomic_fetch_add(&st_n_bad, 1);
     }
+    uint32_t kseq = klen ? h.seq : 0;
+    {   // (an unkept key: a state only, the newer of it and the kept key read)
+        static __thread MState um;
+        uint64_t uage = 0;
+        if (st_gather(id, base ^ ST_KEYSLOT ^ ST_UNKEPT_SLOT, &h, stream, &sl, &uage) && (h.flags & ST_F_KEY) && (h.flags & ST_F_UNKEPT) && enid_eq(h.id, e->id)
+            && uage < 2 * SEC && (!klen || (int32_t)(h.seq - kseq) > 0)) {
+            int blen = h.len - (int)offsetof(MState, st);
+            if (blen > 0 && blen <= ST_BODY_MAX && st_unstream(stream, sl, blen, NULL, (uint8_t *)&um.st)) {
+                memcpy(&um, &h, offsetof(MState, st)), memset(um.pad, 0, sizeof um.pad), um.key = base;
+                memcpy(&km, &um, (size_t)h.len), klen = h.len, kage = uage, kseq = h.seq;
+            } else atomic_fetch_add(&st_n_bad, 1);
+        }
+    }
     static __thread MStW w0;   // (a part may be longer than MState: read into the wire's own size)
     int len = coop_ctr_latest(id, ENM_STATE, base, &w0, sizeof w0, age);
     if (len > 0 && !(w0.flags & ST_F_NEW)) {   // (the old format: MState itself)
@@ -4683,9 +4699,13 @@ static int st_latest(int id, const En *e, MState *ms, uint64_t *age) {
         len = 0;
         if (st_gather(id, base, &h, stream, &sl, age) && enid_eq(h.id, e->id)) {
             int blen = h.len - (int)offsetof(MState, st), k = -1;
-            for (int j = 0; j < ST_HELD && k < 0; j++)
+            // (a delta older than the key read is not decoded, nor counted refused: the key is the newer state. A resting
+            // owner's last delta, seconds old under the newer keys, was counted refused once each, build/kack-refuse)
+            if (klen && kage < 2 * SEC && (int32_t)(h.seq - kseq) < 0) blen = -1;
+            for (int j = 0; j < ST_HELD && k < 0 && blen > 0; j++)
                 if (st_rx[ix][j].used && st_rx[ix][j].peer == id && st_rx[ix][j].keyid == h.keyid && st_rx[ix][j].epoch == h.epoch && st_rx[ix][j].blen == blen) k = j;
-            if (k < 0) {   // (each state once, however often it is read)
+            if (blen < 0) atomic_fetch_add(&st_n_older_left, 1);
+            else if (k < 0) {   // (each state once, however often it is read)
                 if (st_rx_refused[ix] != h.seq) {
                     atomic_fetch_add(&st_n_refused, 1);
                     static _Atomic uint32_t said;
@@ -4720,10 +4740,10 @@ static void st_say(void) {   // (once a second with the sent line: the wire's co
     static uint64_t took_was, refused_was;   // (a game that only copies sends nothing, and was silent: its line when it took or refused states)
     uint64_t took = atomic_load(&st_n_taken) + atomic_load(&st_n_kept), refused = atomic_load(&st_n_refused);
     if (nk || nd || no || took != took_was || refused != refused_was)
-        rt_log("coop: en: state wire: %llu bytes sent, %llu as the old format would have sent the same states; %llu keys (p99 %d bytes or less), %llu others, %llu old format; taken: keys kept %llu, states refused for want of their key %llu, not decoded %llu; told against an older key %llu, keys sent as no answer named one of the epoch's yet %llu",
+        rt_log("coop: en: state wire: %llu bytes sent, %llu as the old format would have sent the same states; %llu keys (p99 %d bytes or less), %llu others, %llu old format; taken: keys kept %llu, states refused for want of their key %llu, not decoded %llu; told against an older key %llu, keys sent as no answer named one of the epoch's yet %llu, deltas older than the key read left %llu",
                (unsigned long long)bn, (unsigned long long)bo, (unsigned long long)nk, p99, (unsigned long long)nd, (unsigned long long)no,
                (unsigned long long)atomic_load(&st_n_kept), (unsigned long long)atomic_load(&st_n_refused), (unsigned long long)atomic_load(&st_n_bad),
-               (unsigned long long)atomic_load(&st_n_older), (unsigned long long)atomic_load(&st_n_waited));
+               (unsigned long long)atomic_load(&st_n_older), (unsigned long long)atomic_load(&st_n_waited), (unsigned long long)atomic_load(&st_n_older_left));
     took_was = took, refused_was = refused;
 }
 
