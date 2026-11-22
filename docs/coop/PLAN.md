@@ -3118,7 +3118,32 @@ and scripts are in the shared notes (`coverage/`), not in the repository.
 
 By layer, judged runs now stand in all three: the sky islands (the Chuchu and captain construct places, judged before this pass), the surface with its caves (every other family before this pass; the Moth Gibdos in Cave_GerudoDesert_0044; the night Stalnox in this one), and the Depths (this pass: the Frox, baby Froxes, Black-horned Lizalfos, AllDay Stalnox, King Gleeok, the Mucktorok's rematch, the Yiga rider). All at the defaults, about 60 fps in both games, records in the coverage worktree's build\survey-depths1 to 4, survey-night1, survey-spawn1 to 3 and survey-boss1; the candidate settings for tonight (`TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`, `_EASE`, `TOTK_COOP_EN_TEST_POSE`) in survey-cand1.
 
-With tonight's candidate settings on top (`TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`, `_EASE` and `TOTK_COOP_EN_TEST_POSE`; build\survey-cand1 and -cand2, about 60 fps): Frox NOT JUDGED (B's Link fell through the floor, below); baby Frox FAIL (stutter 2); Black-horned Lizalfos FAIL (other 3); AllDay Stalnox FAIL (8: arm-extra 2, error, stutter, missing, pos, rot, other); King Gleeok FAIL (other 2); the Mucktorok's rematch FAIL (checker rc 1, nothing counted); night Stalnox FAIL (7: other 2, arm-extra 2, rot, stutter, error); Stalizalfos FAIL (other 2, missing); the spawned Yiga NOT JUDGED (both Links knocked 23 to 24 m off the Aerocuda place). The defaults' runs are in the table.
+**Defaults against tonight's candidate settings** (`TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`, `_EASE` and
+`TOTK_COOP_EN_TEST_POSE` on top). Only runs at 58 fps or more in both games count; the runs of 11:15 to 11:26, made with
+both of this pass's pairs up, ran at 36 to 57 fps and are left out (build\survey-redo1, -redo2, -cand3, part of -cand5).
+Counts are findings; blows are A's, B's and the family's on a Link. Builds: before the merge of main at 1c060021 (net
+version 34); the reruns on it follow.
+
+| Type | defaults | candidate |
+|---|---|---|
+| Frox | FAIL: arm-extra, arm-missed; 4/10/19 (survey-depths3) | not yet judged: the one run at 58 fps had B's Link fall through the floor (the strike, below) |
+| Baby Frox | FAIL: stutter; 5/3/0 (depths2) | FAIL: stutter 2; 6/2/13 (cand1) |
+| Black-horned Lizalfos | FAIL: checker rc 1, nothing counted; 9/11/7 (depths2) | FAIL: other 3; 7/3/18 (cand1) |
+| AllDay Stalnox | FAIL: error 2, missing, arm-extra, pos; 10/2/11 (redo3) | FAIL: 8 (arm-extra 2, error, stutter, missing, pos, rot, other); 8/10/12 (cand1) |
+| King Gleeok | FAIL: stutter; 0/0/13 (depths3) | FAIL: other 2; 0/0/7 (cand1) |
+| Mucktorok's rematch | FAIL: audit, checker nothing counted; 7/7/13 (depths3) | FAIL: audit, checker nothing counted; 0/6/12 (cand1) |
+| Night Stalnox | FAIL: pos, rot, arm-extra; 6/4/6 (night1) | FAIL: 7 (other 2, arm-extra 2, rot, stutter, error); 7/7/9 (cand1) |
+| Stalizalfos (spawn, 23:00) | FAIL: missing, other; 1/1/0 (spawn1) | FAIL: other 2, missing; 2/0/0 (cand2) |
+| Yiga footsoldier and blademaster (spawn) | FAIL: checker nothing counted; 8/10/17 (spawn1) | not judged: both Links knocked down the place's drop (cand2); rerun at a flat clearing queued |
+| Yiga archer (spawn) | FAIL: missing, other; no fight (spawn3) | FAIL: other 2, missing; 3/11/0 (cand4) |
+| Bubbulfrog (spawn) | FAIL: 2 unnamed; no fight (spawn2) | FAIL: checker nothing counted; no fight (cand4) |
+| Bee swarm (spawn) | FAIL: audit, checker nothing counted; 1/1/5 (spawn2) | FAIL: other; 1/1/5 (cand4) |
+| Keese swarm (spawn) | PASS; 2/2/4 (spawn2) | FAIL: error; 2/2/4 (cand4) |
+| Phantom Ganon (spawn) | FAIL: stutter, arm-extra, other; 1/11/9 (boss1) | not judged: both Links knocked down the drop (cand5); rerun at the clearing queued |
+| Ganondorf (spawn) | FAIL: other; 0/2/68 (boss1) | not judged: as Phantom Ganon (cand5) |
+| Master Kohga (spawn) | FAIL: fx, rot; no fight (boss1) | FAIL: fx, rot; no fight (cand5) |
+| Seized Construct (spawn) | not judged: both Links thrown down the drop (boss1); rerun at the clearing queued | FAIL: other 2; 7/0/11 (cand5, at the clearing) |
+| Yiga rider (Depths) | FAIL: checker nothing counted; no fight (depths3) | not judged at 58 fps (cand3 ran at 38) |
 
 **The Frox and a Link through the floor: the strike setting's, not the game's.** In three of the Frox's four runs a Link fell through the Depths' floor, 1892 to 2389 m. The first was the strike put at its buried origin, 8 m under the floor (638c6a6a keeps a Link's height over an enemy 2.5 m below it). The others came after its Attack_Press, but the put again: in survey-cand1 B's Link was put 8 m from the Frox at the Frox's height (y -477.27, its origin -477.57) at 74.6 s, 0.4 m below where it had stood at 73.7 s (-476.9), and read -479.5 at 74.68 s, 2.6 m under that in 0.08 s, faster than a fall [seen: its audit, the strike line, the Frox's pos lines] [guess: the ground at the put's spot stands higher than the Frox's origin, and the put left the Link inside it]. 7f91324d puts a Link no lower than it stands, for every family. Rerun: queued (survey-redo1, survey-cand3).
 
