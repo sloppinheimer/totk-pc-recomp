@@ -21,6 +21,8 @@
 #   -Records build\survey-x: the records and the summary there instead of build\survey.
 #   -Net 100,20,1: both games send over a test link, each datagram 100 ms late +-20 ms and 1 % lost, each way
 #    (TOTK_COOP_TEST_NET, runtime/coop_net.c; docs/agents/running.md, "Over a slow link"); added to -ExtraEnv.
+#   -ClockB 3600000,100: game B's session stamp as another PC's counter would read it, 3,600,000 ms ahead and 100
+#    millionths fast (TOTK_COOP_TEST_CLOCK, runtime/coop_sess.c clock_skew); the record and the flip test stay on the PC's.
 #   -ExtraEnv 'A=1;B=2': settings for both games on top of each family's (a repro: TOTK_COOP_EN_TEST_POSE=1 for the
 #    drawn-pose record, a fix left out by TOTK_COOP_EN_TEST_SKIP).
 #   -ScriptB tools\coop\survey_b_lift.txt: game B's input script instead of survey_b.txt (a repro: the lift one taps A
@@ -83,7 +85,7 @@
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
-      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt')
+      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt')
 $ErrorActionPreference = 'Stop'
 if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -165,6 +167,7 @@ function StartChild($pairNo, $list, $outRel, [switch]$Full, [switch]$Trace) {
     if ($Rejudge) { $argl += ' -Rejudge' }
     if ($Cases) { $argl += " -Cases $Cases" }   # (the special cases: the child makes the same table)
     if ($ExtraEnv) { $argl += " -ExtraEnv `"$ExtraEnv`"" }
+    if ($ClockB) { $argl += " -ClockB `"$ClockB`"" }
     if ($ScriptB -ne 'tools\coop\survey_b.txt') { $argl += " -ScriptB `"$ScriptB`"" }
     if ($ScriptA -ne 'tools\coop\survey_a.txt') { $argl += " -ScriptA `"$ScriptA`"" }
     New-Item -ItemType Directory -Force (Join-Path $root $outRel) | Out-Null
@@ -315,7 +318,7 @@ foreach ($x in $todo) {
         $strA = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6$up" }
         $strB = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=61.8,80,800,$reach,$pfx6$up" }
         $exA = @(@($strA, $x.extra, $x.extraA) | Where-Object { $_ }) -join ';'
-        $exB = @(@($strB, $x.extra, $x.extraB) | Where-Object { $_ }) -join ';'
+        $exB = @(@($strB, $x.extra, $x.extraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
         $args6 += @('-ExtraA', $exA, '-ExtraB', $exB)
         if ($Rejudge) { $args6 += '-Rejudge' }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1

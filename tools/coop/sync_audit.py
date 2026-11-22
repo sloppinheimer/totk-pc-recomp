@@ -33,9 +33,10 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               within 200 m of its own. Counted at once, not over two snapshots: each is a moment. An older record
               without "fx" is not judged for it, and says so
   loot-missing
-              an enemy's drop its owner's game noted (the record's "loot", coop_enemy_loot.c) that the other game never
-              showed: one given up unsent (with the owner's reason: its name never sent, no object of it seen, ...);
-              one made as an object but not sent within 30 s while a Link was within 20 m of it; one sent in 3
+              an enemy's drop its owner's game noted, or a weapon one let go of (the record's "loot", its events
+              "letgo", coop_enemy_loot.c), that the other game never showed: one given up unsent (with the owner's
+              reason: its name never sent, no object of it seen, ...); one made as an object but not sent within 5 s
+              while a Link was within 100 m of it; one sent in 3
               snapshots or more with no copy of it in the other game while it was sent or 10 s after (not while that
               game's Link was over 200 m off). Counted at once. Only drops whose dropper is an Enemy_; the others (a
               tree's, a pot's) are counted and printed. An older record without "loot" is judged by counts from the two
@@ -328,7 +329,12 @@ def attack_effects(A, B, add):
                     f"stand-in in player {y['id']}'s game")
 
 
-LOOT_SEND_S = 30.0   # a noted drop made as an object is sent within this, while a Link is within 20 m of it
+# (a noted drop or a weapon an enemy let go of (its events marked "letgo"), made as an object, is sent within
+# LOOT_SEND_S while a Link of either game is within LOOT_REACH_M of it: the mirror sends a drop wherever it lies within
+# that, not only within 20 m of a Link (coop_players.c LOOT_SEND_M; PLAN.md "Drops in both games wherever they lie":
+# an archer's bow let go 35 m from both Links was never sent, and nothing judged it)
+LOOT_SEND_S = 5.0
+LOOT_REACH_M = 100.0
 LOOT_SHOW_S = 10.0   # and shown in the other game while it is sent, or this long after
 LOOT_LATE_S = 260.0  # a note with no end this long after it (coop_enemy_loot.c gives one up after 4 min at most)
 _loot_notes = []     # what loot_drops did not judge, said in the report
@@ -353,7 +359,7 @@ def loot_drops(A, B, add, logs):
             if not e.get('by', '').startswith('Enemy_'):
                 others += e['ev'] == 'noted'
                 continue
-            what = f"player {xid}'s {e['by']} dropped {e['name']} at {e['p'][0]:.1f} {e['p'][1]:.1f} {e['p'][2]:.1f}"
+            what = f"player {xid}'s {e['by']} {'let go of' if e.get('letgo') else 'dropped'} {e['name']} at {e['p'][0]:.1f} {e['p'][1]:.1f} {e['p'][2]:.1f}"
             subj = f"{xid}/{e['n']}"
             if e['ev'] == 'lost':
                 add('loot-missing', subj, t, f"{what}: never sent ({e.get('why', '?')}), so player {yid}'s game has none")
@@ -364,11 +370,11 @@ def loot_drops(A, B, add, logs):
                 if not sent or sent[0]['t'] - t > LOOT_SEND_S:
                     near = [x for x in X if t <= x['t'] <= t + LOOT_SEND_S]
                     yn = [y for y in Y if t <= y['t'] <= t + LOOT_SEND_S]
-                    if any(dist(x['me']['p'], e['p']) < 20 for x in near) or any(dist(y['me']['p'], e['p']) < 20 for y in yn):
+                    if any(dist(x['me']['p'], e['p']) < LOOT_REACH_M for x in near) or any(dist(y['me']['p'], e['p']) < LOOT_REACH_M for y in yn):
                         add('loot-missing', subj, t, f"{what}: made as its object {e['id']}, not sent within {LOOT_SEND_S:.0f} s "
-                            "though a Link was within 20 m of it")
+                            f"though a Link was within {LOOT_REACH_M:.0f} m of it")
                     else:
-                        _loot_notes.append(f"{what}: made as object {e['id']}, not sent while both Links were over 20 m off (not judged)")
+                        _loot_notes.append(f"{what}: made as object {e['id']}, not sent while both Links were over {LOOT_REACH_M:.0f} m off (not judged)")
                     continue
                 t0, t1 = sent[0]['t'], sent[-1]['t'] + LOOT_SHOW_S
                 shown = any((c['owner'] == xid and c['id'] == e['id']) for y in Y if t0 - 1 <= y['t'] <= t1

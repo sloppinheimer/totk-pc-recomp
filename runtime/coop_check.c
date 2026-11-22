@@ -465,7 +465,7 @@ void coop_check_frame(void) {
     int fs = coop_enemy_flip_state();
     char fsx[16] = "";
     if (fs >= 0) snprintf(fsx, sizeof fsx, ",\"fo\":%d", fs);
-    int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"fr\":%u%s,\"a\":[", coop_sess_frame_ns() / 1e9, coop_sess_frame_no(), fsx), fn = 0;
+    int fo = snprintf(fl, sizeof fl, "{\"k\":\"f\",\"t\":%.6f,\"fr\":%u%s,\"a\":[", coop_sess_frame_pc_ns() / 1e9, coop_sess_frame_no(), fsx), fn = 0;
     // (the frame's extras, a list of their own, "x", beside the rows, which other readers take by position: per enemy
     // the values its owner states for its kind's unit (TOTK_COOP_EN_BB_UNIT: coop_enemy_bb_peek, empty when none), and
     // with TOTK_COOP_EN_TEST_POSE=1 its character controller's move state (0x80 | index, 0 unread) and velocity's y
