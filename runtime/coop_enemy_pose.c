@@ -434,6 +434,23 @@ double coop_enemy_pose_shown_at(uint64_t a) {
     return d && d->frame && d->t_ns > 0 && coop_sess_frame_no() - d->frame <= 2 ? (double)d->t_ns / 1e9 : -1;
 }
 static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
+// bone 0 against its own model, in the actor's root frame (the probe's fields 16 to 18): the finals are from the root
+// unit's grid origin when its +0x2fc bit 8 is set (unit+0x2e0..0x2e8), as main+0x469ba0's bone getter adds back [read:
+// R69 1]; the model's matrix (model+0x1f8, rows with the place in their fourth column) is in the world. 1: read.
+static int bone0_from_model(uint64_t a, float out[3]) {
+    uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
+    uint64_t model = enemy_model(a), tab = model ? coop_rd_ptr(model + 0x28) : 0, up = tab ? coop_rd_ptr(tab) : 0, unit = up ? coop_rd_ptr(up) : 0;
+    float m0[16], mm[12], r[9], g[3] = {0, 0, 0}, d[3];
+    uint32_t uf = 0;
+    if (!wmx || !model || !coop_rd(wmx, m0, sizeof m0) || !coop_rd(model + 0x1f8, mm, sizeof mm) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
+    if (unit && coop_rd(unit + 0x2fc, &uf, 4) && (uf & 0x100)) coop_rd(unit + 0x2e0, g, 12);
+    d[0] = m0[12] + g[0] - mm[3], d[1] = m0[13] + g[1] - mm[7], d[2] = m0[14] + g[2] - mm[11];
+    for (int j = 0; j < 3; j++) {
+        out[j] = r[0 * 3 + j] * d[0] + r[1 * 3 + j] * d[1] + r[2 * 3 + j] * d[2];
+        if (!isfinite(out[j])) out[j] = 0;
+    }
+    return 1;
+}
 int coop_enemy_pose_probe(uint64_t a, float out[20]) {
     if (!pose_test()) return 0;
     uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
@@ -467,22 +484,9 @@ int coop_enemy_pose_probe(uint64_t a, float out[20]) {
         const typeof(ease_dbg[0]) *ed = m ? &ease_dbg[(m - en_map) & 4095] : NULL;
         out[19] = ed && ed->frame && coop_sess_frame_no() - ed->frame <= 2 ? ed->w : -1;
     }
-    {   // (bone 0 against its own model, in the actor's root frame: where the body stands on its model, apart from the
-        // bones' shape (0..8, from bone 0) and from where the model itself is put (the root's checks). The finals are
-        // from the root unit's grid origin when its +0x2fc bit 8 is set (unit+0x2e0..0x2e8), as main+0x469ba0's bone
-        // getter adds back [read: R69 1]; the model's matrix (model+0x1f8, rows with the place in their fourth column)
-        // is in the world.)
-        uint64_t model = enemy_model(a), tab = model ? coop_rd_ptr(model + 0x28) : 0, up = tab ? coop_rd_ptr(tab) : 0, unit = up ? coop_rd_ptr(up) : 0;
-        float mm[12], g[3] = {0, 0, 0}, d[3];
-        uint32_t uf = 0;
-        if (unit && coop_rd(unit + 0x2fc, &uf, 4) && (uf & 0x100)) coop_rd(unit + 0x2e0, g, 12);
-        out[16] = out[17] = out[18] = 0;
-        if (model && coop_rd(model + 0x1f8, mm, sizeof mm)) {
-            d[0] = m0[12] + g[0] - mm[3], d[1] = m0[13] + g[1] - mm[7], d[2] = m0[14] + g[2] - mm[11];
-            for (int j = 0; j < 3; j++) out[16 + j] = r[0 * 3 + j] * d[0] + r[1 * 3 + j] * d[1] + r[2 * 3 + j] * d[2];
-            for (int j = 16; j < 19; j++) if (!isfinite(out[j])) out[j] = 0;
-        }
-    }
+    // (bone 0 against its own model, in the actor's root frame: where the body stands on its model, apart from the
+    // bones' shape (0..8, from bone 0) and from where the model itself is put (the root's checks): bone0_from_model)
+    if (!bone0_from_model(a, out + 16)) out[16] = out[17] = out[18] = 0;
     return 3;
 }
 // (test: where a bone is, from the actor's place, by the skeleton's world matrices; coop_enemy_pose.c lays the two games' side by side)
@@ -571,17 +575,18 @@ int coop_enemy_front_point(uint64_t a, float out[3]) {
 }
 // (the mismatch checker's record, coop_check.c: what is drawn, PLAN.md "The hand play's shared causes", cause E) bones 5,
 // 20 and 40 from bone 0 (as pose_say: each game's finals have an origin of its own, so only differences compare), and
-// bone 0's final place, in its model's space: the body's offset from its model, which a Molduga's sand offset moves
-// (research enemy/moves Molduga.md, Q1). (The survey's talus-throw run read bone 0's final less the model's matrix place
-// as minus the actor's world place in both games: the finals are in the model's space.) Returns how many bones were read.
+// bone 0 against its model in the actor's root frame: the body's offset from its model, which a Molduga's sand offset
+// moves (research enemy/moves Molduga.md, Q1), as the per-frame probe's fields 16 to 18 give it (bone0_from_model). It
+// was bone 0's final as it stands, and the finals are from the root unit's grid origin when its +0x2fc bit 8 is set
+// (R69 1): two games with origins of their own read it metres apart with the same body, the Lynel's 1.55 and 9.01 m
+// held 47 and 11 s while the probe read 0.000 m over 2,568 and 1,555 frames (build/takes-lynel and the tester's play of
+// 2026-11-22). Returns how many bones were read.
+static int bone0_from_model(uint64_t a, float out[3]);
 int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]) {
     static const int bones[3] = {5, 20, 40};
     int n = 0;
     for (int k = 0; k < 3; k++) if (coop_enemy_bone_world(a, bones[k], br[k])) n = k + 1; else break;
-    uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
-    float m0[16];
-    b0off[0] = b0off[1] = b0off[2] = 0;
-    if (wmx && coop_rd(wmx, m0, sizeof m0)) b0off[0] = m0[12], b0off[1] = m0[13], b0off[2] = m0[14];
+    if (!bone0_from_model(a, b0off)) b0off[0] = b0off[1] = b0off[2] = 0;
     return n;
 }
 _Static_assert(POSE_ROOT + PUP_BONES * POSE_BONE + 2 <= POSE_MAX, "a pose of PUP_BONES bones and its scale count fit its parts");
