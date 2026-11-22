@@ -4416,6 +4416,36 @@ weapon followed its own clips.
       between runs is too wide to judge the change on two runs.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
     more. It is the next read, through the pick's own decision per enemy.
+- **The pick's decisions, per enemy** (build/flip-pick, logged once in 5 s with `TOTK_COOP_EN_TEST_POSE=1`).
+  - No enemy within 40 m by the pick's own measure went unchosen; the budget never bound. Every unchosen enemy was
+    beyond 40 m by its measure, or briefly not live.
+  - So the record reads' "within 40 m and the budget, not streamed" came from the record's measure (the stand-in's
+    weapon place) disagreeing with the pick's.
+  - The pick ran on frame % 30, which skips a pick when the frame number steps over a multiple of 30. It now runs 30
+    frames or more after the last.
+  - Flipping its measure every 10 s (`pickplace`), the reported places against the actor fields: Moriblin_Bone 9.2 %
+    unstreamed on, 5.5 % off; Lizalfos 12.9 % and 0.6 %.
+    - The Lizalfos' unstreamed frames sat in one window a game, 90 to 100 s and 70 to 80 s: the pauses' hand-overs,
+      both in "on" windows.
+    - The two measures agree within 0 to 2.5 m but for one window at the start (2.8 to 4 km, before the first report).
+    - So the flip there was the script's timing, not the measure, and the places stay. Flips from here on use a
+      period that does not line up with the script (7 s).
+  - **At once on a change of owner** (build/gate-pickonce): the pick also runs in the frame the enemies a game runs
+    change, as at a pause's hand-over. It fired 78 times.
+    - Unstreamed copy frames in the 8 s after a pause: Moriblin_Bone 4.2 % (4.5 % before), Lizalfos 3.4 % (9.3 %).
+    - The rest of each run moved both ways (1.2 % against 8.8 %, and 16.9 % against 5.0 %). What that rest is, is not
+      read.
+- **The stale pose eased** (`TOTK_COOP_EN_POSE_EASE=1`, off by default; build/flip-ease, the ease flipped every 7 s,
+  the owner's sends stopped for 1 s in every 5, `TOTK_COOP_EN_TEST_DROP=5`).
+  - Bokoblin ran at 55.4 and 56.1 fps: not judged.
+  - Lynel, 59.8 and 59.9 fps, against the pass condition:
+    - in the gaps, frames over 0.15 m: copy in A 27 % eased against 43 % unstreamed, copy in B 56 % against 62 %:
+      **pass**;
+    - no pop: the probe bones' frame-to-frame step p99, eased against the stream alone: copy in A 0.517 against
+      0.518 m, **pass**; copy in B 0.935 against 0.419 m, **fail**. Its own clips' step was 0.818 m, so the eased
+      frames may carry their own clips' speed; not read;
+    - outside the gaps, the stream alone with the ease on against streamed frames with it off: 2.1 % against 9.9 %,
+      and 0.7 % against 2.6 %: **pass**.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the

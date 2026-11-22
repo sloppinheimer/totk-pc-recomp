@@ -479,13 +479,14 @@ void coop_check_frame(void) {
         fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u,%u", fn++ ? "," : "", id,
                        pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], ns && cmd[0][0] ? h : 0u, ns ? clk[0] : 0.f, arm_mask(a), liftable_of(a));
         {   // (the drawn pose, TOTK_COOP_EN_TEST_POSE=1: three bones from bone 0 in the root frame, the 13th element: coop_enemy_pose.c)
-            int coop_enemy_pose_probe(uint64_t a, float out[19]);
-            float bp[19];
+            int coop_enemy_pose_probe(uint64_t a, float out[20]);
+            float bp[20];
+            bp[19] = -1;
             // (then a streamed pose's put: T from its older stamp and the span in ms, the blend, frames since; and its
             // shapes' bone targets read after the put: how many, the largest gap from the drawn bone in m; -1 none; and
             // bone 0 against its own model in the root frame)
             if (coop_enemy_pose_probe(a, bp) == 3)
-                fo += snprintf(fl + fo, sizeof fl - fo, ",[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.1f,%.1f,%.2f,%d,%d,%.4f,%.3f,%.3f,%.3f]", bp[0], bp[1], bp[2], bp[3], bp[4], bp[5], bp[6], bp[7], bp[8], (int)bp[9], bp[10], bp[11], bp[12], (int)bp[13], (int)bp[14], bp[15], bp[16], bp[17], bp[18]);
+                fo += snprintf(fl + fo, sizeof fl - fo, ",[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.1f,%.1f,%.2f,%d,%d,%.4f,%.3f,%.3f,%.3f,%.3f]", bp[0], bp[1], bp[2], bp[3], bp[4], bp[5], bp[6], bp[7], bp[8], (int)bp[9], bp[10], bp[11], bp[12], (int)bp[13], (int)bp[14], bp[15], bp[16], bp[17], bp[18], bp[19]);
         }
         fo += snprintf(fl + fo, sizeof fl - fo, "]");
     }
