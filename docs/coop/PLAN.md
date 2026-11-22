@@ -5125,6 +5125,25 @@ weapon followed its own clips.
         within 5 s" counts real moves as well as edge churn, and the test cannot tell the two apart.
       - Judged at the real 40 and 45 m it needs a place where an enemy crosses 40 m, which no survey place has. The
         tester's play is the place.
+- **The Molduga's 1.0 m on half its frames: the ease's step** (2026-11-22; survey-builder's gate batch 5, build/gate5,
+  drawn pose p95 1.02 m against 0.07 to 0.15 m on 35e922aa this morning).
+  - Frames drawn near one pose were right (p50 0.010 m), frames blended between two 1.0 m off. In the same frames the
+    probe's ease share read 0.88 and 1.00 by turns (1,205 and 1,200 frames). This morning's clean run had the ease off
+    (-1 in every frame).
+  - **The cause** (coop_enemy_pose.c, en_pose_phase, the ease's step): when the share stood at 1 and its target was 1,
+    the step took the decrement branch, so it went 1, 0.875, 1, 0.875 frame by frame. Every streamed copy with the ease
+    on drew 12 % of its own clip every other frame. A Molduga's own sand offset stands metres from its owner's, so its
+    12 % was 1.0 m.
+  - Ruled out by flips: the state wire (survey-builder's build/mold-stflip, the same fault on and off) and the pose
+    packet (build/mold-pack, the same fault with the old format).
+  - Fixed: the share holds where it stands once it reaches its target.
+  - The ease's earlier judgements carry the same 12 % mix in half their streamed frames; small for enemies near their
+    own clip, as most are.
+  - **Pass condition:** the Sandworm, one pair, the stream's settings with the ease on: the ease share 1.00 in the
+    streamed frames that are not easing, and the drawn pose at T p95 under 0.15 m, as this morning's.
+  - **The run** (build/mold-ease, 2026-11-22 13:40, 59.8 / 59.8 fps): the share 1.00 in 3,515 and 1,791 streamed frames,
+    the rest easing. Drawn pose at T p95 0.036 and 0.035 m; the frames blended between two poses p95 0.058 and 0.042 m,
+    1 % over 0.15 m. **Pass.**
 - **Every reliable message, audited** (2026-11-22; net-builder found the reliable stream, 64 in flight, saturated at the
   Bokoblin_Boss camp over a 100 ± 20 ms, 1 % link, by enemy messages sent every frame). Read from the code; the rates
   from net-builder's "en: reliable:" lines (build/lan-arms/Bokoblin_Boss, its branch claude/net-sim-6c0199).
