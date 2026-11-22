@@ -5051,7 +5051,34 @@ weapon followed its own clips.
           - Read all the same: peak 5 s line 155.4 KB/s (A) and 117.0 (B), under 189. Frame time 0.46 and 0.6 ms
             above the off windows on average, with the fight's dips in both.
           - The budget stays on by default. The camp the tester plays tonight is where more than six come in range.
-      - **What the owner's LOD hold costs in frame time** (2026-11-22). `TOTK_COOP_EN_TEST_FLIP=hold,<s>` turns the hold
+      - **The pick's range: 100 m in, 110 m out** (2026-11-22; survey-builder's Lynel run on 26640262 had 248 unstreamed copy
+  frames at p95 0.92 m, A's Link 54 m from the Lynel, past the 40 and 45 m and in plain sight).
+  - **The change.** The pick takes the enemies within 100 m of another player, drops one streamed past 110 m, nearest
+    first, and the byte budget (180 KB/s) still caps what is sent. The owner's LOD hold keeps its 40 and 45 m. So past
+    45 m a streamed pose may come from an owner its camera thins: still its owner's motion, not the copy's own clip.
+    `TOTK_COOP_EN_TEST_FLIP=range,<s>` flips it against the old 40 and 45 m.
+  - **Pass condition**, at the Lynel place and the Bokoblin camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`:
+    - unstreamed copy frames, on windows, at most the off windows', and fewer wherever an enemy stands 45 to 110 m off;
+    - KB/s: the peak 5 s line at most 189;
+    - frame time: the on windows' mean within 1 ms of the off windows' in both games;
+    - streamed frames over 0.15 m, on windows, no more than 2 points above the off windows'. Not judged under 58 fps.
+  - **Result** (2026-11-22): **passed at the Lynel; the camp not judged** (it ran at 52 fps beside another pair).
+    - The Lynel (build/range-lynel, 58.8 to 59.0 fps, alone):
+      - frame time on against off: A 17.01 against 16.97 ms, B 16.96 against 16.94;
+      - pose bytes at most 24.1 KB/s;
+      - unstreamed copy frames 0 on against 0 and 1 off;
+      - streamed frames over 0.15 m 0 and 0 on against 1 and 5 off.
+      - B streamed a Bokoblin_Guard_Junior 67 m off in the on windows only.
+      - Its one FAIL, the Lynel copy's RequestGear or StickX off for 2 s, is the state's, not the stream's.
+    - The Bokoblin camp (build/range-bok): 51.4 to 52.4 fps, as survey-builder's pair held the other slot from 14:23 to
+      past the end. It points the same way:
+      - unstreamed copy frames 214 on against 762 off;
+      - the peak 177.1 KB/s;
+      - frame time 0.2 ms lower in the on windows in both games;
+      - streamed frames over 0.15 m 29 on against 47 off.
+    - check.py's unstreamed count has no distance cut: every probed copy frame of each window, the 45 to 110 m band
+      included.
+- **What the owner's LOD hold costs in frame time** (2026-11-22). `TOTK_COOP_EN_TEST_FLIP=hold,<s>` turns the hold
         (coop_enemy_copy.c `lod_hold`) on and off by turns. With it off, the game thins enemies its own camera does not
         need, and the owner's clip drive still steps a thinned clip. The flip windows' lines give the frame times.
         - **The run:** the Bokoblin camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`, the flip every 7 s, one pair
@@ -5202,6 +5229,30 @@ weapon followed its own clips.
       and clears it.
     - A repeated SPAWN needs a read of spawn_make's in-flight guard (its `made[]` list) before it is safe against a
       second create. Not done.
+    - **Fixed so** (2026-11-22, the lead's call: an acknowledged path): SPAWN and SPAWN_GONE stay on the HIT channel,
+      but each is answered with SPAWN_ACK (its kind in `.to`), and the sender keeps it (`sp_out`) and sends it again
+      0.25, 0.5, 1 and 2 s after, until every other player here has answered. 4 s after the first send it is let go,
+      logged.
+      - A repeat is safe: spawn_make makes nothing for a key it holds alive or is making (`made[]` state 1, or an actor
+        not going away), and a GONE deletes only an actor still under its key.
+      - A game without the answer ignores SPAWN_ACK (an unknown kind on the channel).
+    - **Pass condition:** the Golem place (its Talus makes its arms at run time), one pair, `-Net 100,20,10` (10 %
+      loss):
+      - no SPAWN or SPAWN_GONE let go unanswered;
+      - some sent again, the loss at work;
+      - no key made twice in either game ("made here" once a key).
+    - **Result** (2026-11-22, build/spawn-ack3): passed, on a forced loss rather than the simulated link's.
+      - The `-Net 100,20,10` run (build/spawn-ack): B sent 2 SPAWN and 2 SPAWN_GONE (the Talus's arms), all 4
+        answered, none lost, so nothing was sent again (8 datagrams all through at 10 % loss: about 0.43). The test link
+        did drop the HIT queue's other datagrams, 1 or 2 in 10 s. spawn-ack3 ran with no test link: the test hook `TOTK_COOP_TEST_SPAWNDROP=2` leaves out the first send of every second packet; with
+        it, four Bokoblin_Junior spawned in each game at 40 s (`TOTK_COOP_TEST_SPAWN`).
+      - Each game's left-out first send (A's 6fb979b0, B's 70811371) was sent again and answered: A sent 3, 1 again,
+        3 answers; B 2, 1 again, 2 answers; none let go in either.
+      - No key made twice in either game. The other game had made each left-out key through the enemy sync's remake
+        before the repeat came, and the repeat made nothing (`made[]`).
+      - The let-go then came on the tick after the fifth send, before its answer could come; it waits until 4 s from the
+        first send now. No packet in the run reached it, so the run's figures stand.
+      - Not covered: a lost SPAWN_GONE (spawn-ack's two GONE went through the first time), and a lost answer.
 - **The Golem_Fort place's 38.6 / 43.2 fps** (survey-builder's gate batch 4, build/gate4 on 844a0989): not the place.
   - Its run went from 13:08 to 13:11 (its log's last write, 183 s). Its "coop: perf" lines read 361 to 411 frames each
     10 s (24 to 28 ms a frame) from the first one on, as slow standing as fighting. My Horablin run (build/horab) held
