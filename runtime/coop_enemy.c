@@ -857,12 +857,19 @@ static void gone(En *e, const char *why) {
 // game's Link is past HAND_FAR_M, out of the fight: by distance to a Link nearer than it by HAND_GAIN_M, by a blow to the
 // striker wherever it stands within 80 m (an enemy turns on the player who strikes it from afar, an archer: edd71000;
 // those were the play's 3 offers to a farther Link). And an enemy offered to one game HAND_BUDGET times in the last
-// HAND_BUDGET_S seconds is not offered by either rule until the oldest of those is that old, unless this game's Link is
-// past HAND_M (its player has left the place). The count is of offers to one game, each counted by the game that made it
+// HAND_BUDGET_S seconds is not offered by either rule until the oldest of those is HAND_BUDGET_S + HAND_TAKE_S old,
+// unless its player has left the place: this game's Link past HAND_M while the Link it goes to is within HAND_FAR_M, in
+// the fight. (Past HAND_M alone let a roaming enemy through: a Molduga leaping and swimming 20 to 50 m between two Links
+// 20 m apart stood 48.7 and 35.2 m from its owner's unmoved Link, two of five changes in 80 s, the survey's
+// build/pass-lyn/Sandworm, 2026-11-22. With the Links that close, the enemy within HAND_FAR_M of one is never past HAND_M
+// of the other.) The changes are timed where the other game takes the enemy, a moment after the offer; counted from the
+// offers alone, that run's fourth change came 60 s after the first's offer and inside 60 s of its take: HAND_TAKE_S
+// covers the take. The count is of offers to one game, each counted by the game that made it
 // and the game it was for (hand_ns): a stand's offers go to everyone and are not counted, so menus spend none of it; a
 // lifter's are (they are rare). Neither the stand's nor the lifter's offers are held by these rules.
 #define HAND_BUDGET 3
 #define HAND_BUDGET_S 60
+#define HAND_TAKE_S 5
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
 static void handover(En *e, uint64_t now) {
@@ -911,15 +918,16 @@ static void handover(En *e, uint64_t now) {
         uint64_t oldest = ~0ull;
         int recent = 0;
         for (int k = 0; k < 3; k++)
-            if (e->hand_ns[k] && now - e->hand_ns[k] < (uint64_t)HAND_BUDGET_S * SEC) { recent++; if (e->hand_ns[k] < oldest) oldest = e->hand_ns[k]; }
-        if (recent >= HAND_BUDGET && dm <= HAND_M) {
+            if (e->hand_ns[k] && now - e->hand_ns[k] < (uint64_t)(HAND_BUDGET_S + HAND_TAKE_S) * SEC) { recent++; if (e->hand_ns[k] < oldest) oldest = e->hand_ns[k]; }
+        int left = dm > HAND_M && best <= HAND_FAR_M;   // (its player has left the place, the other's in the fight: above)
+        if (recent >= HAND_BUDGET && !left) {
             static int said;   // (once per enemy and epoch, as the held offer's line)
             static uint64_t said_id;
             static uint32_t said_ep;
             if ((said_id != e->id.a || said_ep != e->epoch) && said++ < 60)
                 said_id = e->id.a, said_ep = e->epoch,
                 rt_log("coop: en: own: %s %016llx/%u epoch %u kept from player %d for %.0f s: offered to one game %d times in %d s (its Link %.1f m from it, this game's %.1f m)",
-                       e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, (double)(oldest + (uint64_t)HAND_BUDGET_S * SEC - now) / SEC, recent, HAND_BUDGET_S, best, dm);
+                       e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, (double)(oldest + (uint64_t)(HAND_BUDGET_S + HAND_TAKE_S) * SEC - now) / SEC, recent, HAND_BUDGET_S + HAND_TAKE_S, best, dm);
             return;
         }
     }

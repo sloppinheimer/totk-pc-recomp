@@ -4660,6 +4660,20 @@ weapon followed its own clips.
     and the audit's PlayerShockWave not shown about a stand-in (pose-pack's and survey-builder's Lynel audits had it).
     - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
       between runs is too wide to judge the change on two runs.
+  - **The Molduga's churn, 2026-11-22** (survey-builder's build/pass-lyn/Sandworm in its worktree, 26640262 with main
+    84a67712, 59.9 fps; check.py FAIL: 6 changes, 5 by the hand-over, at most 4 inside 60 s). Its leaps and swims carry
+    it 20 to 50 m between two Links about 20 m apart. Two holes in the budget [read: both games' offer lines and
+    check.py's change times]: the "player left the place" exception passed two offers at this game's Link 48.7 and
+    35.2 m off (the second while the budget held, the other Link 26.1 m off), a Link that had not moved; and the
+    budget, held once for 1 s, let the fifth go 60 s after its first's offer, while check.py times each change at its
+    take, so it counted that one inside 60 s. The change: the exception needs this game's Link past HAND_M and the Link
+    it goes to within HAND_FAR_M (with Links 20 m apart that cannot both hold), and the budget's window is
+    HAND_BUDGET_S + HAND_TAKE_S, 65 s.
+    - **Pass condition for its run** (written before it): the survey's Sandworm place with that run's settings
+      (TOTK_COOP_EN_POSE_ALL, PREPUSH, MODELROOT, EASE, BB_UNIT, TAKE_RESUME, HO_EASE=1 and TOTK_COOP_EN_TEST_FLIP=place,7),
+      one pair alone, each game at 58 fps or more: check.py's churn line holds no enemy handed to a nearer player more
+      than 3 times inside 60 s, with at least one change by the hand-over (else NOT JUDGED); every offer made past the
+      budget names the other Link within 15 m; and the Molduga's other findings no worse than that run's.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
     more. It is the next read, through the pick's own decision per enemy.
 - **The pick's decisions, per enemy** (build/flip-pick, logged once in 5 s with `TOTK_COOP_EN_TEST_POSE=1`).
