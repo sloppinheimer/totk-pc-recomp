@@ -158,6 +158,16 @@ NOMINAL_LAG = 0.07   # a copy's usual delay behind its owner, seconds (60 to 80 
 # the jitter), which is the network's, not the sync's: the lag target, the usual lag and the drawn-pose lag fit's
 # range move by it. Set by main from the logs.
 NET_ADDED_S = 0.0
+# TOTK_COOP_TEST_CLOCK in each game ((offset ms, ppm), A then B; runtime/coop_sess.c clock_skew): that game's stamp
+# reads offset + t * ppm / 1e6 ahead of the PC's counter at the PC's time t. The record is on the PC's counter, but the
+# probe's root and drawn moments (its 21st and 22nd values) are the copy's stamp minus its owner's, so the two games'
+# skews are taken out of them. COPY_GAME: the game whose copy motion() is judging (set by main).
+CLOCK_SKEW = [(0.0, 0.0), (0.0, 0.0)]
+COPY_GAME = 0
+SKEW_LINE = re.compile(r'coop: test: clock: TOTK_COOP_TEST_CLOCK=([\d.]+)(?:,([-\d.]+))?: this game.s stamp skewed')
+def skew_ms(g, t):
+    off, ppm = CLOCK_SKEW[g]
+    return off + t * ppm * 1e-3
 NET_LINE = re.compile(r'coop net: test link: every datagram sent ([\d.]+) ms late, \+-([\d.]+) ms|coop net: test: simulated link on this game.s sends: delay ([\d.]+) ms, jitter \+-([\d.]+) ms')
 CLIP_RATE = 60.0     # clip clock units a second, when the record has no frames to measure it from
 CLIP_JUMP = 2.5          # a clip's frame step this many times its stretch's median is a jump
@@ -2013,6 +2023,11 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                     best = own[q]
         a = r[8]
         ex = None
+        if len(a) >= 22 and 1 <= a[13] <= 2 and a[20] != -1 and (CLOCK_SKEW[0] != (0.0, 0.0) or CLOCK_SKEW[1] != (0.0, 0.0)):
+            dk = skew_ms(COPY_GAME, r[0]) - skew_ms(1 - COPY_GAME, r[0])   # (the copy's stamp ahead of its owner's)
+            a = list(a)
+            a[20] -= dk
+            if a[21] != -1: a[21] -= dk
         if len(a) >= 22 and 1 <= a[13] <= 2 and a[20] >= 0:
             ex = own_blend(r[0] - a[20] / 1000.0)
         if best is None and ex is None:
@@ -2283,6 +2298,13 @@ def main():
                 d, j = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
                 NET_ADDED_S = max(NET_ADDED_S, (float(d) + float(j)) / 1000.0)
                 break
+    for g, d in enumerate(args):   # (TOTK_COOP_TEST_CLOCK: each game's skew, for the probe's cross-game moments)
+        for l in log_lines(d):
+            m = SKEW_LINE.search(l)
+            if m:
+                CLOCK_SKEW[g] = (float(m.group(1)), float(m.group(2) or 0))
+                print(f"Game {'AB'[g]}'s stamp is skewed (TOTK_COOP_TEST_CLOCK): {CLOCK_SKEW[g][0]:.0f} ms and {CLOCK_SKEW[g][1]:g} ppm ahead of the PC's counter; the probe's moments are taken back to it.")
+                break
     if NET_ADDED_S:
         TARGET['lag_ms'] += round(NET_ADDED_S * 1000)
         print(f"The simulated link (TOTK_COOP_TEST_NET) adds up to {NET_ADDED_S * 1000:.0f} ms each way: the lag target is "
@@ -2419,6 +2441,8 @@ def main():
             cop = [r for r in cop if (lk := own_links[1 - who].get(int(r[0]))) is None or hdist(r[1], lk) <= OWN_NEAR]
             if not own or not cop:
                 continue
+            global COPY_GAME
+            COPY_GAME = 1 - who
             r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who])
             # (the owner's own steadiness, judged only where the other game's Link was within 40 m: one near its own Link
             # only, its game may thin as it would alone; research R47)

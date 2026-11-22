@@ -122,8 +122,9 @@ static int64_t clock_step(Clock *k, uint64_t now, uint64_t interval) {
 // the records]. The stamp is pulled toward the counter by a sixteenth of the difference, at most 1 ms a frame, and set
 // to it when 100 ms off (a hitch longer than the step allows, a load).
 // Test (TOTK_COOP_TEST_CLOCK=<offset ms>,<ppm>): this game's counter as another PC's would read, for the stamp alone:
-// that many ms ahead, and running that many millionths fast from the first phase 0 (a positive offset only, so a
-// counter read soon after boot stays positive). Two games on one PC share one counter, so nothing that compares
+// that many ms ahead, and running that many millionths fast from the counter's zero, so the skew at any moment of the
+// PC's counter follows from the setting alone (check.py takes it out of the probe's cross-game values). A positive
+// offset only, so a counter read soon after boot stays positive. Two games on one PC share one counter, so nothing that compares
 // another game's stamps with this one's (S 6.4: every enemy stream goes through its peer's T) was ever run against a
 // counter of its own. The checker's record and the flip test stay on the PC's counter (coop_sess_frame_pc_ns), so
 // check.py pairs the two games and both flip together. Set for one game of a pair (survey.ps1 -ClockB).
@@ -131,15 +132,14 @@ static _Atomic int64_t skew_ns;   // stamp - the PC's counter, as last stepped (
 static int64_t clock_skew(uint64_t now) {
     static int on = -1;
     static double off_ns, ppm;
-    static uint64_t t0;
     if (on < 0) {
         const char *e = cfg_get("TOTK_COOP_TEST_CLOCK");
         double o = 0, p = 0;
         on = e && *e && sscanf(e, "%lf,%lf", &o, &p) >= 1 && o >= 0 && o <= 1e9 && p >= -1e4 && p <= 1e4 && (o > 0 || p != 0);
-        if (on) off_ns = o * 1e6, ppm = p, t0 = now;
+        if (on) off_ns = o * 1e6, ppm = p;
         if (e) rt_log("coop: test: clock: TOTK_COOP_TEST_CLOCK=%s: %s", e, on ? "this game's stamp skewed" : "not <offset ms 0 to 1e9>,<ppm -1e4 to 1e4>: off");
     }
-    return on ? (int64_t)(off_ns + (double)(now - t0) * ppm * 1e-6) : 0;
+    return on ? (int64_t)(off_ns + (double)now * ppm * 1e-6) : 0;
 }
 void coop_sess_phase0(void) {
     uint64_t pc = plat_now_ns(), step = frame_step_now_us();

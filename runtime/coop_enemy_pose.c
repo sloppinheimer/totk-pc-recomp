@@ -487,7 +487,9 @@ static int pose_probe_impl(uint64_t a, float out[22]) {
         const typeof(put_dbg[0]) *d = m ? &put_dbg[(m - en_map) & 4095] : NULL;
         int ok = d && d->frame && coop_sess_frame_no() - d->frame < 600;
         out[10] = ok ? d->ta_ms : -1, out[11] = ok ? d->span_ms : -1, out[12] = ok ? d->f : -1, out[13] = ok ? (float)(coop_sess_frame_no() - d->frame) : -1;
-        // (the root's moment and the drawn pose's, in ms before this frame line's time, coop_sess_frame_ns: check.py
+        // (the root's moment and the drawn pose's, in ms before this frame line's time, coop_sess_frame_ns, which is this
+        // game's stamp while the moments are its owner's: on one PC one counter, under TOTK_COOP_TEST_CLOCK apart by the
+        // two games' skews, which check.py takes out (clock_skews). check.py
         // pairs a streamed frame with its owner's pose at the root's moment; -1 none. A Moblin's bones move 160 mm a
         // frame, and the checker's whole-frame pairing at a fitted lag read 0.311 m where the pose blended at that
         // moment read 0.158 m: PLAN.md, the Moblin's FAIL)
