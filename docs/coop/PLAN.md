@@ -6182,6 +6182,18 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           not built), dragged its hand 15.6 to 29 m in three holds, against 0.1 to 3.7 m in a Link's. The hold's node ends
           itself past 20 m of its catch point. So the stand-in is now left to the seat while it sits on a hand here
           (f35abf70: no placement, no snap); why the hand's AI leaves verb 12 is round 15's read.
+        - **R74 round 15 (read), why the AI leaves:** verb 12 is LandBattle, 31 MoveToSafePosition, whose only action is
+          a Warp (the hand's Disappear). Its one setter is brain node 167, under a test of the hand's blackboard bool
+          IsFarFromSwarm, looked at every tick; the bool's one writer is the hand's own utility (main+0x2375b6c), on its
+          round-robin turn in verbs 12 and 7: far is the hand over 20 m from its swarm or a ground ray between them hit,
+          counted up while far until over 60. Nothing in the chain tests a Player, a Life, the target or the rider. What
+          differs is where the hand is: in a Link's holds it stays within about 2 m of its swarm's height and 8 m of it;
+          in the five stand-in holds that warped it sank 2.7 to 4.2 m under its swarm (one already in GrabStartCatch),
+          and two ended 25 m out; the one stand-in hold that lasted kept the hand above it. Holding IsFarFromSwarm false
+          would hide that and leave the hand where it should not be, so the next read is why it sinks (round 16).
+          Seen too: once the hand is out of the hold with its seat ridden, its utility sets the seat's bit 0 each tick,
+          which the Rider's own pass then takes the rider off by [inferred: a RiderParam byte not read], the stand-in's
+          let-go after the warp.
         - Two faults of the build, since fixed (not yet run): the held player's game kept its "held since" per thread, so
           it logged each hold's "held by" three times (the hands' pre-calc runs on more than one thread), now per hand
           under the table's lock; and the rumble skip was keyed on the hold still holding its stand-in, which the let-go
