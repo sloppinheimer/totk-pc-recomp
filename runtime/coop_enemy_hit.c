@@ -185,8 +185,13 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
         // for an enemy's part such as a weak point, is near every burn tick in a fight)
         uint64_t now = en_now(), kn = coop_contact_kept_ns(actor);
         (void)coop_contact_link_blow_ns;
-        int mine = kn && now >= kn && now - kn < 2 * SEC;
-        if (!mine && !hot_send && coop_elem_hot_recently(actor)) {
+        // (a hot copy's loss is this player's only in the calcs just after a contact kept on it: a blow's damage comes in
+        // the calc after the step that found it, 0.04 to 0.05 s after its contact in the survey's gate batch 1, while
+        // the element's tick comes on its own beat. Within the 2 s window of any contact, a burning Bokoblin_Dark's own
+        // ticks were held as this player's, its copy 3 below its owner for 5 s (A 699 B 696) as blows renewed it)
+        int hot = !hot_send && coop_elem_hot_recently(actor);
+        int mine = kn && now >= kn && now - kn < (hot ? SEC / 4 : 2 * SEC);
+        if (!mine && hot) {
             static _Atomic int said_own;
             int16_t ei = atomic_load(&m->en);
             if (atomic_fetch_add(&said_own, 1) < 60)
