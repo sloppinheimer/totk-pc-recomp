@@ -2932,7 +2932,7 @@ again, not run again):** Octarock is out of it (23 families); Horablin passes on
 - **Needs a rebuild of both exes** (`coop_enemy_hit.c`, `coop_contact.c`; no hook-list change: by default only the hit
   line's words change), syntax-checked, not built or run. The harness changes need none.
 
-Left out of this pass:
+Left out of this pass (the coverage pass of 2026-11-22 gives most of these a place or a spawn case: the census below):
 
 - **No reachable placement:**
   - `Lizalfos_Bone`: none on the surface or the sky islands.
@@ -2963,6 +2963,68 @@ Left out of this pass:
 - **Only one form per place:** the other forms of a stem wait for its family's own step, as step 6.1 did for the
   Bokoblin line. These include the Fire and Electric Lizalfos, the Chuchus but the Electric, the Golem's Fire and
   Ice, and the Wizzrobes' Fire and Ice.
+
+**The census: every enemy type by layer (the coverage pass, 2026-11-22; the tester's words: "make sure all enemy types
+in all 3 levels of the world are covered").** Read from the extracted 1.4.3 RomFS: every `Enemy_*` placement of every
+Banc file but the merged chunks (3,405 merged files sampled: none holds an enemy), 8,926 placements, counted once per
+placement hash. A type is one of research R3's families (actors with one AI graph set; R19's census), grouped here by
+creature; a creature counts as covered when a run judged (PASS or FAIL) a copy of one of its types, as this survey has
+always taken one form per place ("Only one form per place", above). Layers: sky (MainField/Sky), surface (the field
+tiles), cave (MainField/Cave), Depths (MinusField); "other" is shrines, temples, the castle and the boss vehicles.
+Conditions: a Presence (a game-data flag), an event (`BSA_ForbidCalcEventName`), a rail. Judged: the names with a
+copy judged frame by frame in a judged survey record (`check.txt` "run by"), any worktree's, newest first. The tables
+and scripts are in the shared notes (`coverage/`), not in the repository.
+
+| Creature (R3 families) | sky | surface | cave | Depths | other | conditions | judged in | status |
+|---|---|---|---|---|---|---|---|---|
+| Bokoblin (F01 F05 F10 F11 F56) | 0 | 1567 | 91 | 1659 | 18 | 88 Presence, 143 rails | Bokoblin, Bokoblin_Boss, Bokoblin_Archer, Golem_Fort, Moriblin | covered (Junior, Middle, Senior, Dark, Armor_Dark, Boss_Middle, the Guards) |
+| Stal Bokoblin (F20; heads F35) | 0 | 24 | 30 | 37 | 0 | 12 Presence; 3 night-only | Bokoblin_Bone, Moriblin_Bone | covered (Bone_Junior_AllDay); the night form not run |
+| Moblin (F16 F50) | 0 | 201 | 6 | 200 | 12 | 17 Presence | Moriblin, Bokoblin, Bokoblin_Archer | covered (Junior, Middle, Senior); Moriblin_Dark (Depths, F50 with the Senior) not run |
+| Stal Moblin (F30; heads F49) | 0 | 8 | 4 | 5 | 0 | 3 Presence | Moriblin_Bone, Bokoblin_Bone | covered (AllDay) |
+| Horriblin (F06) | 0 | 15 | 120 | 79 | 0 | | Horablin, horriblin-hang | covered (Junior, Dark) |
+| Lizalfos (F27 F28 F47 F48 F75 to F78) | 0 | 541 | 7 | 331 | 21 | 35 Presence | Lizalfos | covered (Middle, Guard_Middle, Ice); Junior, Fire, Electric, Senior, the Gerudo Canyon pop-ups not run |
+| Black-horned Lizalfos (F74) | 0 | 0 | 0 | 24 | 0 | | Lizalfos_Dark (Depths) | covered: FAIL (checker rc 1, no counted finding; drawn-pose to 2.74 m); blows 9 and 11, the family on a Link 7 |
+| Stalizalfos (F72; head F73) | 0 | 0 | 0 | 0 | 0 | no placement | stalizalfos-night | covered: made by game A at 23:00 beside the night Stalnox, judged in both games, killed and its death seen in both; FAIL (missing, other); blows 1 and 1 |
+| Lynel (F03) | 0 | 15 | 0 | 19 | 0 | | Lynel, Lynel-handover, lynel-charge | covered (Junior); the Depths' Lynel_Boss forms not run |
+| Hinox (F38 F62 F63) | 0 | 23 | 6 | 19 | 2 | | Giant | covered (Junior); Middle, Senior not run |
+| Stalnox, night (F60) | 0 | 6 | 0 | 0 | 0 | night only | Giant_Bone_Night (23:00, TOTK_COOP_TEST_TIME) | covered: FAIL (pos, rot, arm-extra); blows 6 and 4, the family on a Link 6 |
+| Stalnox, AllDay (F61; eye F37) | 0 | 0 | 4 | 10 | 0 | | Giant_Bone (Depths) | covered: FAIL (missing 3, arm-extra and stutter on its thrown Rib); blows 12 and 10, the family on a Link 14 |
+| Talus (F09 F40 F67) | 0 | 30 | 7 | 26 | 0 | | Golem, talus-ore, talus-throw | covered (Junior); Middle, Senior, Fire, Ice not run |
+| Battle Talus (F39) | 0 | 18 | 0 | 6 | 0 | | Golem_Fort | covered |
+| Pebblit (F64 F65 F66) | 0 | 220 | 26 | 2 | 2 | | Golem_Little | covered (plain); Fire, Ice not run |
+| Frox (F29) | 0 | 0 | 0 | 40 | 0 | | Mogurudo (Depths) | covered: FAIL (arm-extra, arm-missed) in the third run; blows 4 and 10, the family on a Link 19. In the first two both Links fell through the floor (the place's notes) |
+| Baby Frox (F80) | 0 | 0 | 0 | 52 | 0 | | Mogurudo_Baby (Depths) | covered: FAIL (a stutter); blows 5 and 3, deaths seen in both games 2 |
+| Molduga (F87) | 0 | 4 | 0 | 0 | 0 | rails | Sandworm, molduga-bomb | covered |
+| Like Like (F42 to F46; F71 Tar) | 6 | 57 | 76 | 49 | 15 | | LikeLike, likelike-swallow | covered (Plane, judged standing); Crack, Electric, Fire, Ice not run; Tar is the Zora boss's, with a Presence |
+| Gibdo (F92 F93 F94) | 0 | 149 | 31 | 20 | 16 | 147 Presence | Zombie | covered (Junior) |
+| Moth Gibdo (F89 F90 F91) | 0 | 17 | 4 | 11 | 2 | 21 Presence | Zombie_Boss | covered (Junior) |
+| Chuchu (F12 F13 F14 F22) | 31 | 238 | 47 | 150 | 28 | | Chuchu, Zombie, Keese, Bokoblin_Bone | covered (Ice, Electric, Fire); the plain Chuchu (F22) not run |
+| Keese (F02) | 9 | 93 | 92 | 191 | 17 | 13 Presence | Keese, Bokoblin_Bone | covered (AllDay) |
+| Keese swarm (F41 F68) | 1 | 36 | 6 | 0 | 0 | 43 rails | Chuchu, captain-device, keese-swarm-spawn | covered (Swarm_Cave); the plain Keese_Swarm (F41, no placement) by spawn: PASS, blows 2 and 2, the family on a Link 4, its death seen in both games |
+| Wizzrobe (F07) | 1 | 71 | 0 | 0 | 0 | | Wizzrobe, Treant | covered (Electric, Electric_Senior) |
+| Evermean (F17; Dummies) | 0 | 106 | 0 | 257 | 0 | 5 Presence | Treant, evermean-death | covered (surface); the Depths' Treant_E not run |
+| Aerocuda (F51 F88) | 8 | 237 | 0 | 62 | 8 | 12 Presence | Toby, Lizalfos | covered (Junior) |
+| Octorok (F81 to F85) | 0 | 177 | 9 | 4 | 0 | 2 Presence | | not covered: it stayed hidden in four runs (left out, above) |
+| Bubbulfrog (F21) | 4 | 26 | 117 | 0 | 0 | | bubbulfrog-spawn | covered by spawn on the cave floor: judged in both games, moving in one (lag 70 ms; the other's error p95 reads nan), FAIL (two unnamed findings: 9 s with no animation update, a ragdoll copy given no pose); no blow either way, and it shot (CaveMaster_Bullet handed over). The camp save's own was made in neither game (left out, above) |
+| Bee swarm (F55) | 0 | 0 | 0 | 0 | 0 | no placement | bee-spawn | covered by spawn: judged in both games, FAIL (sync audit rc 1, checker rc 1 with no counted finding); blows 1 and 1, the swarm on a Link 5, its death seen in both games |
+| Soldier construct (F04 F95) | 129 | 112 | 0 | 15 | 191 | 29 Presence | Zonau_Robot | covered (Middle) |
+| Captain construct (F31 F52) | 10 | 28 | 0 | 1 | 18 | | Zonau_Golem, Chuchu | covered (Junior, Dark) |
+| Flux Construct (F18) | 15 | 0 | 0 | 20 | 0 | | | not covered: it flew and was judged moving, but its fight (its blocks) is not recorded (left out, above) |
+| Gleeok (F08) | 3 | 10 | 0 | 1 | 0 | | Drake_Mix (Depths) | covered: the King Gleeok flew (Fly_Fly, Fly_Hover, Fly_HoverDash), owner and copy with the same command in 100 % of frames; FAIL (a stutter); blows 7 and 7, the family on a Link 13. The D-6 Fire Gleeok on the surface stood in Wait (left out, above) |
+| Yiga: footsoldier, blademaster, archer (F19 F33 F34 F53) | 0 | 149 | 8 | 4 | 2 | 136 Presence | yiga-spawn, Assassin_Depths | covered by spawn: a footsoldier and a blademaster made by game A at the Aerocuda place, both judged in both games; FAIL (checker rc 1, no counted finding); blows 8 and 10, the family on a Link 17. No surface or cave placement stood as an enemy (left out, above); the Depths archers (Assassin_Depths) rerun: its first run was cut at 22 s by this pass's own slot script |
+| Yiga rider (F32) | 0 | 0 | 0 | 74 | 0 | 61 rails | Assassin_Rider (Depths) | made and judged in both games (owner and copy), but no fight: it stayed at its vehicle's stick, 0 blows either way (FAIL only by the checker's 4 differences) |
+| Master Kohga (F54 F69 F70) | 0 | 0 | 0 | 6 | 2 | events | kohga-spawn | made by spawn and judged in both games, FAIL (fx, rot), but no fight: no blow either way (made with no vehicle, he did not attack [guess: his fights are his vehicles']). His placed fights are an event's (left out, above) |
+| Temple bosses and their Depths rematches (F23 to F26, F36) | 0 | 0 | 0 | 19 | 9 | 13 Presence, 16 events | DungeonBoss_Underground (Depths) | covered: the Mucktorok's Depths rematch made and judged in both games; FAIL (a stutter); the family on a Link 13, no Link blow landed (it stays out of a sword's reach). The Seized Construct made by spawn (zonaiboss-spawn) NOT JUDGED: it threw both Links 24 m down off the Aerocuda place (A at 115 s, B at 45 s); its copy was judged in both games. The temples' own fights, the Uncleared forms and the Spirit Temple's placed boss wait on quest flags and events |
+| Moragia, Phantom Ganon, Ganondorf (F79 F86 F58 F59) | 0 | 1 | 0 | 8 | 10 | Presence and events on all | phantomganon-spawn, ganondorf-spawn | Phantom Ganon covered by spawn: FAIL (stutter, arm-extra, other; a Link fell after the fight), blows 1 and 11, the family on a Link 9. Ganondorf covered by spawn: FAIL (other; a Link fell after the fight), blows 0 and 2, the family on a Link 68. Moragia (F79) not run: one placement, inside its quest's Presence and event |
+| Shrine practice construct (F57) | 0 | 0 | 0 | 0 | 12 | shrines | | not covered: shrines are not a survey layer |
+
+By layer, judged runs now stand in all three: the sky islands (the Chuchu and captain construct places, judged before this pass), the surface with its caves (every other family before this pass; the Moth Gibdos in Cave_GerudoDesert_0044; the night Stalnox in this one), and the Depths (this pass: the Frox, baby Froxes, Black-horned Lizalfos, AllDay Stalnox, King Gleeok, the Mucktorok's rematch, the Yiga rider). All at the defaults, about 60 fps in both games, records in the coverage worktree's build\survey-depths1 to 4, survey-night1, survey-spawn1; the candidate settings for tonight (`TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`, `_MODELROOT`, `_EASE`, `TOTK_COOP_EN_TEST_POSE`) in survey-cand1.
+
+Not enemies the sync takes, by the census: the Gloom Hands, `MiasmaSwarm` (40 surface, 2 cave and 5 Depths placements,
+with `_DekuTree` and `_LastDungeon`; a BSA, a LifeParam and Phantom Ganon's graphs): not an `Enemy_*` name, so
+coop_enemy.c `kind_of` leaves them to each game, and the Phantom Ganons they become with them. A fix for the sync, not a
+survey place. The dragons (`Enemy_Dragon_*`, not fought), the army managers (`Enemy_Army_Manager_*`, no BSA) and the
+parts (weak points, heads, eyes, Dummies, bullets) are not whole enemies (`kind_of`'s comment).
 
 **Family findings of the first run (read from its kept records, 2026-11-19).** Each item gives the cause, how it is
 known, and the fix or follow-up.
