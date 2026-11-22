@@ -7027,6 +7027,34 @@ Bokoblin archer run by B was shocked and let go of its Weapon_Bow_003 (B's log: 
   - The survey line's FAIL is other findings: four Bokoblins' stutter, one draw, and a copy's refused Shooter prepare.
     They are not drops.
 
+### The take-over pops (2026-11-22, net-sim, from the survey builder's take-over findings)
+
+The new owner's first own calc still moved some enemies about 1 m with TAKE_PLACE on.
+- **Seen** (the survey builder's build/gate6):
+  - A Chuchu_Electric (Zombie_Boss place), in its Jump, moved 0.97 m on its second own frame (0.85 m down, 0.45 m
+    aside), its controller at vy -6.62, then fell at about 0.1 m a frame.
+  - A Zonau_Golem_Dark (Chuchu place), in AttackBeamSwingB, moved 0.99 m in its first own calc: (-0.014, -0.285,
+    -0.945) m, which is (-0.8, -17, -57) m/s at 60 fps. Its controller then read vy -16.12, the speed that closes a 1 m
+    gap in a frame (as R73's Molduga).
+  - Both had the copy's controller in move state 1, the air's, when it was given its place. Every take-over in those
+    records placed in state 0 or 2 stood.
+- **Read** (`coop_enemy_copy.c`):
+  - At a take-over, `cct_place` gave the controller its drawn place first, still in the copy's air state.
+  - The owner's move state and velocity (`en_act_cct_put`) came only after it, in `resume_arm`, and only with
+    `TOTK_COOP_EN_TAKE_RESUME`.
+  - The game's own node does nothing but call the same setter (main+0x25540bc -> main+0x298cddc -> K vtable +0xc0).
+    What the controller's step does with a place set in the air's state is not read [inference: it keeps the copy's
+    state and velocity into its first step].
+- **The fix** (`TOTK_COOP_EN_TAKE_STATE`, on by default; `TOTK_COOP_EN_TEST_FLIP=takestate,<s>`): at a take-over the
+  controller is given its owner's move state and velocity first, then its place, then the first calc runs.
+  - For the first take-overs from the air's state, the controller's block (D = [K+0x18]: the matrix at D+0xa0, the
+    vectors at D+0xf8 and D+0x104) is logged before the state, after it and after the place.
+- **Pass condition**, the survey's Chuchu and Zombie_Boss places on a GPU slot, `TOTK_COOP_EN_TAKE_PLACE=1`,
+  `TOTK_COOP_EN_TAKE_RESUME=1`, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1` and the flip every 7 s:
+  - in the on windows, no take-over's first 6 own frames step over 0.3 m beyond its motion before (the survey
+    builder's first_frames.py);
+  - the take-overs from the air's state counted in both windows, with the logged blocks, so a pass is not on none.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
