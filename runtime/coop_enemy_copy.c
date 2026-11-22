@@ -548,6 +548,54 @@ static void swarm_body(Cpu *c, uint64_t actor, EnCell *m, uint64_t k, int st) {
     if (fp) coop_rd(fp, form2, sizeof form2 - 1);
     if (m->kst_said < 30) m->kst_said++, rt_log("coop: swarm: the copy %llx's body from %d to %d (now %d), its form from \"%.12s\" to \"%.12s\", with its owner's state %d", (unsigned long long)actor, body, want_body, now, form, form2, st);
 }
+// ---- A copy hand's link to its swarm (PLAN.md "The Gloom Hands", gate D; research R74 rounds 2, 3, 6) ----------------
+// A hand's actions read its TentacleInfo, an actor-blackboard pointer (key 0x231c4a98) to its swarm kernel's slot that
+// names it, which its brain's OneShotMiasmaTentacleInitialize sets (main+0x25447d4) and a copy, whose brain never runs,
+// never has; one of its actions run by the act layer without it read through a null at node+0x50 and crashed both games
+// (main+0x2375b00, build/gate-a). So before a copy hand's action is run, its TentacleInfo is set as the node sets it: the
+// slot of its own game's swarm kernel whose +0x18 is the hand (count kernel+0x748, the slots behind [kernel+0x750], 0x58
+// each), stored by the blackboard's own setter main+0x2371a44(blackboard, index, &value). The blackboard is
+// main+0x9f7a78(hand); the key's index is found as main+0x26b4908 finds it: open addressing over the {hash, index}
+// table at [bb+0x2b8], count at bb+0x2c4, from hash % count; the value's array is [bb+0x290], the index under bb+0x288.
+// [guess: that the Initialize node's other two steps, the hand's link to its swarm and its controller unit's mode 2, are
+// not needed for its actions; the act layer's run says]
+static int sw_tinfo_index(uint64_t bb) {
+    uint64_t tab = coop_rd_ptr(bb + 0x2b8);
+    uint32_t cnt = 0;
+    if (!tab || !coop_rd(bb + 0x2c4, &cnt, 4) || !cnt || cnt > 4096) return -1;
+    uint32_t start = 0x231c4a98u % cnt, k = start;
+    do {
+        uint32_t h = 0, ix = 0;
+        if (!coop_rd(tab + (uint64_t)k * 8, &h, 4) || !h) return -1;
+        if (h == 0x231c4a98u) { coop_rd(tab + (uint64_t)k * 8 + 4, &ix, 4); return (int32_t)ix; }
+        k = k + 1 < cnt ? k + 1 : 0;
+    } while (k != start);
+    return -1;
+}
+static void hand_tinfo(Cpu *c, uint64_t hand, EnCell *m) {   // (a MiasmaTentacle copy, before its calc)
+    uint64_t bb = coop_guest_call(c, MOD_MAIN_BASE + 0x9f7a78, hand, 0, 0, 0);
+    int ix = bb > 0x10000 ? sw_tinfo_index(bb) : -1;
+    int32_t n = 0;
+    uint64_t vals = bb > 0x10000 ? coop_rd_ptr(bb + 0x290) : 0;
+    if (ix < 0 || !vals || !coop_rd(bb + 0x288, &n, 4) || ix >= n || coop_rd_ptr(vals + (uint64_t)ix * 8)) return;   // (set already, or no such key)
+    uint64_t slot = 0;
+    for (int i = 0; i < EN_N && !slot; i++) {   // (its own game's swarm whose kernel's slot names it)
+        En *e = &en_tab[i];
+        if (!e->used || e->cell < 0 || strncmp(e->name, "MiasmaSwarm", 11) || !en_alive(e->actor, e->gen)) continue;
+        uint64_t k = coop_rd_ptr(en_comps(e->actor) + 0x340), arr = k ? coop_rd_ptr(k + 0x750) : 0;
+        uint32_t ns = 0;
+        if (!arr || !coop_rd(k + 0x748, &ns, 4) || ns > 16) continue;
+        for (uint32_t s = 0; s < ns && !slot; s++) if (coop_rd_ptr(arr + (uint64_t)s * 0x58 + 0x18) == hand) slot = arr + (uint64_t)s * 0x58;
+    }
+    if (!slot) return;
+    static _Alignas(16) uint64_t val;
+    val = slot;
+    coop_guest_call(c, MOD_MAIN_BASE + 0x2371a44, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&val, 0);
+    int ok = coop_rd_ptr(vals + (uint64_t)ix * 8) == slot;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: swarm: the copy hand %llx's TentacleInfo set to its swarm's slot %llx: %s", (unsigned long long)hand, (unsigned long long)slot, ok ? "taken" : "refused");
+    (void)m;
+}
 static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, before its calc)
     if (!m->show_kst) return;
     int want = m->show_kst - 1;
@@ -3732,7 +3780,11 @@ static void pick_state(uint64_t actor, int cell, EnState *s) {   // (the owner's
 }
 void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     tl_pick_actor = actor, tl_pick_m = m;
-    if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) {
+        char hn[24];
+        if (!strncmp(coop_actor_name(actor, hn, sizeof hn), "MiasmaTentacle", 14)) hand_tinfo(c, actor, m);   // (a copy hand's link to its swarm: above)
+        else swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
+    }
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
