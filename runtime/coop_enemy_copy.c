@@ -3805,7 +3805,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
     {   // (the owner's LOD held while another player's stand-in is near; let go otherwise and in every other role)
         int want = 0;
-        if (st == EM_OWNED && !en_test_skip('m')) {
+        int coop_enemy_flip_hold(void);   // (coop_enemy_pose.c: TOTK_COOP_EN_TEST_FLIP=hold,<s>, the hold on and off by turns, for its frame time)
+        if (st == EM_OWNED && !en_test_skip('m') && coop_enemy_flip_hold() != 0) {
             float p[3], lp[COOP_MAX_PLAYERS + 1][3];
             int nst = 0;
             clip_links(lp, &nst);

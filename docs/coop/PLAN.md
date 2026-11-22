@@ -5029,6 +5029,62 @@ weapon followed its own clips.
           - Read all the same: peak 5 s line 155.4 KB/s (A) and 117.0 (B), under 189. Frame time 0.46 and 0.6 ms
             above the off windows on average, with the fight's dips in both.
           - The budget stays on by default. The camp the tester plays tonight is where more than six come in range.
+      - **What the owner's LOD hold costs in frame time** (2026-11-22). `TOTK_COOP_EN_TEST_FLIP=hold,<s>` turns the hold
+        (coop_enemy_copy.c `lod_hold`) on and off by turns. With it off, the game thins enemies its own camera does not
+        need, and the owner's clip drive still steps a thinned clip. The flip windows' lines give the frame times.
+        - **The run:** the Bokoblin camp, the stream's settings, `TOTK_COOP_EN_TEST_POSE=1`, the flip every 7 s, one pair
+          alone (the report says if the other slot ran).
+        - **The question:** does the hold cost real time? It does if the on windows' mean is 1 ms or more above the off
+          windows' in the fight's stretch, in either game. If it does, read whether the hold can keep only what the
+          stream and the copies need (the model phase and the AI) rather than the whole calc.
+        - **The run** (build/holdflip, 2026-11-22 12:43, 56.3 / 56.9 fps; survey-builder's pair ran in the other slot
+          throughout). **The hold does not cost real time.**
+          - The fight's windows, on against off: A 19.17 ms against 18.77 (+0.40), B 18.80 against 18.24 (+0.56). The
+            largest single pair was +1.6 ms.
+          - The off windows, no hold, also ran 18 to 20 ms in the fight. So the fight's slow frames are the game's own
+            fight, with the other pair's load. No narrower hold is needed for frame time.
+          - 10 enemies were held in each game at the camp.
+          - **The owners' own clips, on and off the hold:** held steps 0.7 % of 26,937 with the hold on, 4.7 % of
+            25,821 off; jumps 0.1 and 0.0 %. Every one of the 20 owner enemies held more often with the hold off. So the
+            hold does keep owners' clips even, its purpose.
+      - **The Lizalfos_Middle whose owner's clip held or jumped in 19 % of its steps** (survey-builder's
+        build/gate2/Lizalfos, p6bcefb771e62ef3c run by A; read from its records, no run). It is not cause C:
+        - 18 of its 115 s are QuickSearch standing for 18 s from 16269.8, when A's element sync logs it frozen
+          ("condition 0 -> 8"). A frozen enemy's clip stands: the game's own freeze.
+        - The rest are 16177.6 to 16180.6 and 16238 to 16240 (SmashDamage, DownWait, DownRecover), where A ran no
+          AS_update for it, with 60 calc entries a second, none of them reading the 0xc4 pause mask and none in the
+          reduced body.
+        - In those same seconds every enemy in A held its clip, the ones A runs and its copies alike (four of four,
+          31 to 52 held steps of about 60 a second), while A's world clock ran on. B's clips ran.
+        - So it is a stop of every enemy's animation in game A alone. It is A's own scripted pauses: tools/coop/
+          survey_a.txt opens the inventory for 2.5 s at A's world 32 s and 90 s, A's world stands, and A offers B
+          what it runs. A's world clock read 31.72 s at 16177 and about 90 s at 16238.5, the two stretches.
+          - The "s" rows' world value went on rising through them, 1 s a second, so the checker did not see the pause
+            there [inference: which clock that value is, not read].
+        - **What is left:** check.py's owner clip check (`clip_uneven` on the owner's rows) counts the owner's own
+          game's pause and a frozen enemy as an uneven clip. Leaving out an owner's frames while its game stands, and
+          while it is frozen (the element condition 8), would leave this Lizalfos at none. Not done.
+      - **The budget overshot at the Bokoblin camp** (the same run): 10 enemies streamed, and the 5 s lines reached
+        187.7, 195.0 and 197.7 KB/s against 180. The estimate was each enemy's bytes a pose times 30, refreshed twice a
+        second, and a ragdoll's poses, sent whatever the pick, were not charged.
+        - **Fixed:** each enemy is charged the larger of that estimate and what it sent since the last pick, a second's
+          worth. The enemies sent though not picked (ragdolls, the Molduga) are charged first.
+        - **Pass condition:** at the Bokoblin camp with `TOTK_COOP_EN_TEST_FLIP=budget,7`:
+          - the on windows' peak 5 s KB/s at most 189;
+          - the unstreamed copy frames in the on windows at most half the off windows' (six there);
+          - the frame time within 1 ms.
+        - **The run** (build/budget2, 2026-11-22 12:49, 49.8 / 50.2 fps, moblin-builder's pair in the other slot: under
+          58, so the drawn pose is read, not judged).
+          - Unstreamed copy frames: 57 of 5,755 on (1.0 %), 348 of 4,222 off (8.2 %). **Pass.**
+          - Peak 5 s lines 175.8 (A) and 177.6 KB/s (B), up to 10 enemies chosen. **Pass.**
+          - Frame time, on against off: +0.5 ms (A) and +0.6 ms (B). **Pass.**
+          - Streamed frames over 0.15 m: 29 of 5,698 on (0.5 %), 39 of 3,874 off (1.0 %).
+      - **check.py leaves an owner's frozen frames out of its clip check** (2026-11-22). Each game's log gives when an
+        enemy it runs was frozen by an element (coop_elem.c's condition lines, bit 8). Those frames are left out of the
+        owner's clip check, by the enemy's name, since the line names no id. The report counts what it left out: the
+        owner's frames in its own game's stands (already left out before) and those frozen.
+        - Re-judged build/gate2/Lizalfos: the Lizalfos_Middle run by A goes from 18.9 % to 0.3 % with 1,029 frozen frames
+          left out, and its FAIL goes. Nothing else in that record changed.
       - **The far case: an enemy streamed far from its owner's own camera** (2026-11-22; read, and the records, no run).
         - **Read** (research enemy/gaps R51 1.4 and 1.5, R47 1.2). The LOD manager sets an enemy's skip bit by its
           own game's cameras:
