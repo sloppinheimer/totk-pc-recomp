@@ -159,9 +159,10 @@ static void bone_unpack(const uint8_t *in, float q[4], float t[3]) {
     q[big] = s < 1 ? sqrtf(1 - s) : 0;
     for (int k = 0; k < 3; k++) t[k] = (float)v[3 + k] / POSE_TSCALE;
 }
-// Two packed poses blended (f from the first to the second) and written over the actor's skeleton, then the model's push
-// (main+0x24cc30), as the stand-ins' poses are put. 0: the skeleton here has another number of bones.
-static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *pb, float f) {
+// Two packed poses blended (f from the first to the second) and written over the actor's skeleton, then, with push, the
+// model's push (main+0x24cc30), as the stand-ins' poses are put; without it the records are left for the push the model
+// phase is about to make (en_pose_push). 0: the skeleton here has another number of bones.
+static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *pb, float f, int push) {
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(a);
     uint16_t have = 0, na = 0, nb = 0;
     memcpy(&na, pa, 2), memcpy(&nb, pb, 2);
@@ -214,6 +215,10 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
     }
     // (the push builds the final matrices only for a model marked changed: bit 0 of model+0x240, which the actor's own
     // phase has just cleared; without it the copy kept its own animation's finals. Research R12b 3.A.)
+    if (!push) {
+        if (model) ST8(model + 0x240, LD8(model + 0x240) | 1);
+        return 1;
+    }
     float f0[16] = {0}, f1[16] = {0};   // (bone 0's final matrix before and after: how far the put moved the whole model)
     uint64_t wmx = coop_rd_ptr(sk + 0x20);
     if (wmx) coop_rd(wmx, f0, sizeof f0);
@@ -238,7 +243,8 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
 // check.py compares owner and copy at the copy's lag. 0: none (no skeleton, or the setting off).
 // (test) per cell, a streamed pose's last put: its frame, T against the two poses' stamps (ms) and the blend
 static struct { uint32_t frame; float ta_ms, span_ms, f; } put_dbg[4096];
-int coop_enemy_pose_probe(uint64_t a, float out[14]) {
+static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
+int coop_enemy_pose_probe(uint64_t a, float out[16]) {
     if (!pose_test()) return 0;
     uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
@@ -262,6 +268,11 @@ int coop_enemy_pose_probe(uint64_t a, float out[14]) {
         const typeof(put_dbg[0]) *d = m ? &put_dbg[(m - en_map) & 4095] : NULL;
         int ok = d && d->frame && coop_sess_frame_no() - d->frame < 600;
         out[10] = ok ? d->ta_ms : -1, out[11] = ok ? d->span_ms : -1, out[12] = ok ? d->f : -1, out[13] = ok ? (float)(coop_sess_frame_no() - d->frame) : -1;
+        // (the shapes' bone targets in its last phase with the stream put before its push: how many were read, and the
+        // largest gap between a target's bone at the read and as drawn; -1 none in the last 2 frames)
+        const typeof(trk_diag[0]) *t = m ? &trk_diag[(m - en_map) & 4095] : NULL;
+        int tk = t && t->frame && coop_sess_frame_no() - t->frame <= 2;
+        out[14] = tk ? t->n : -1, out[15] = tk ? t->gap : -1;
     }
     return 3;
 }
@@ -324,6 +335,7 @@ static PoseSlot slots[POSE_SLOTS];
 static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
 static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put;
+static _Atomic uint64_t n_prepush, n_prepush_missed;   // (streamed puts made before the phase's own push, and those whose phase made none: en_pose_push)
 static uint64_t pose_bytes;   // (phase 0 only) the bytes of poses sent, for its line once in 5 s
 
 static PoseSlot *slot_of(int cell, int make) {   // (under pose_lk)
@@ -414,6 +426,8 @@ static int pose_stream(EnCell *m) {
 static int pose_stream_in(EnCell *m) { return pose_stream_molduga(m) || (pose_all_on() && m); }
 // The owner's enemy, after its model phase: its bones kept for phase 0 to send while it is a ragdoll, or always for a
 // kind whose pose is streamed (pose_stream).
+static int prepush_on(void);   // (the streamed pose before the phase's own push: below, en_pose_push)
+static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk);
 void en_pose_precalc(uint64_t actor, EnCell *m) {
     uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
     int32_t rs = 0;
@@ -429,7 +443,11 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
         int len = coop_enemy_bones_pack(actor, s->out, sizeof s->out);
         if (len) s->out_id = en_tab[ei].id, s->out_seq++, s->out_len = (uint16_t)len, s->out_new = 1;
         if (len) pose_say("sent", actor, s->out_seq, m);
-        else if (!s->said_big) {   // (once per enemy and ragdoll slot: check.py fails on this line)
+        if (len && prepush_on()) {   // (R69 5's suspects in the game that runs it, against its copy's: en_pose_push)
+            static _Atomic uint8_t said[4096];
+            if (atomic_fetch_add(&said[(m - en_map) & 4095], 1) < 2) skel_traits_say("owner", actor, enemy_skeleton(actor));
+        }
+        if (!len && !s->said_big) {   // (once per enemy and ragdoll slot: check.py fails on this line)
             uint64_t sk = enemy_skeleton(actor);
             uint16_t n = 0;
             if (sk) coop_rd(sk + 0x48, &n, 2);
@@ -514,8 +532,9 @@ void en_pose_phase0(void) {
     if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put))) {
         double span = said_ns ? (double)(now - said_ns) / 1e9 : 5.0;
         said_ns = now;
-        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies; %.1f KB/s of poses sent in the last %.0f s",
-               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), (double)(pose_bytes - bytes_was) / 1024.0 / span, span);
+        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies; %.1f KB/s of poses sent in the last %.0f s; %llu streamed puts before the phase's own push, %llu after it (the phase made none)",
+               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), (double)(pose_bytes - bytes_was) / 1024.0 / span, span,
+               (unsigned long long)atomic_load(&n_prepush), (unsigned long long)atomic_load(&n_prepush_missed));
         bytes_was = pose_bytes;
     }
 }
@@ -825,6 +844,92 @@ int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3
     if (recs && coop_rd(sk + 0x48, &nb, 2) && nb > 3) coop_rd(recs + 3 * 0x60 + 20 * 4, r3, 12);
     return 1;
 }
+// ---- The streamed pose as the copy's pose for everything (research enemy/gaps R69) ----------------------------------------
+// Inside the model phase main+0x245030 its own push main+0x24cc30 (called at 0x245964, returning to 0x245968) builds the
+// finals from the records, and after it the equipment pass (main+0x2837c0), the rigid bodies' bone tracking
+// (main+0x29ac838, main+0x29ad5a4) and the sensors' (main+0x24fee0, or on a put copy the warp main+0x267504 ->
+// main+0x2a4148) aim at those finals, each through main+0x469ba0 [read: R69 1 and 3]. Put after the phase, the stream
+// was drawn but its blows, bodies and held weapon followed the copy's own clips: the stream's records go in at the
+// entry of that push instead (TOTK_COOP_EN_POSE_PREPUSH=1), so everything after it in the phase follows the owner's pose
+// in the same frame, and no second push is made. A phase that skips its push (no model, or R69 4's gate) leaves the
+// put to the old way, after the phase, counted as missed.
+static int prepush_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_PREPUSH"); on = e && *e == '1'; }
+    return on;
+}
+// (the thread running a streamed copy's phase: the pose its push takes; the targets its trackers read after that push)
+static __thread struct { uint64_t actor, model; const uint8_t *pa, *pb; float f; EnCell *m; int done; } pre;
+#define TRK_N 48
+static __thread struct { uint64_t model; int n; struct { uint64_t fin; float t[3]; } tg[TRK_N]; } trk;
+// (trk_diag, per cell: the last frame its targets were judged, how many, and the largest gap between a target's bone at
+// the tracker's read and as the phase left it, which is what is drawn; for the per-frame record, coop_enemy_pose_probe)
+static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk);
+// (the entry of main+0x24cc30, the model's push) the streamed pose written into the records before the phase's own push
+int en_pose_push(Cpu *c) {
+    if (!pre.model || pre.done || c->x[0] != pre.model || c->x[30] != MOD_MAIN_BASE + 0x245968) return 0;
+    if (!coop_enemy_bones_put(c, pre.actor, pre.pa, pre.pb, pre.f, 0)) { pre.model = 0; return 0; }   // (another number of bones: the old way's count)
+    pre.done = 1, trk.model = pre.model, trk.n = 0;
+    {
+        static _Atomic uint8_t said[4096];
+        int cell = (int)(pre.m - en_map) & 4095;
+        if (atomic_fetch_add(&said[cell], 1) < 2) skel_traits_say("copy", pre.actor, enemy_skeleton(pre.actor));
+    }
+    return 0;   // (the push runs as the game's, from the stream's records)
+}
+// (the entry of main+0x469ba0, a shape's bone target: x1 its unit record, s16 +4 the model's unit and +6 the bone, x3 the
+// model [read: Ghidra FUN_7100469ba0; R69 1]) inside a streamed copy's phase, after the push: where its bone stood
+int en_pose_target(Cpu *c) {
+    if (!trk.model || c->x[3] != trk.model || trk.n >= TRK_N || !c->x[1]) return 0;
+    int16_t ui = -1;
+    uint16_t bi = 0xffff, fl = 0;
+    if (!coop_rd(c->x[1], &fl, 2) || (fl & 8) || !coop_rd(c->x[1] + 4, &ui, 2) || !coop_rd(c->x[1] + 6, &bi, 2) || ui < 0 || bi == 0xffff) return 0;
+    uint64_t tab = coop_rd_ptr(trk.model + 0x28), up = tab ? coop_rd_ptr(tab + (uint64_t)ui * 8) : 0, unit = up ? coop_rd_ptr(up) : 0;
+    uint64_t sk = unit ? coop_rd_ptr(unit + 0x110) : 0, fins = sk ? coop_rd_ptr(sk + 0x20) : 0;
+    uint16_t nb = 0;
+    if (!fins || !coop_rd(sk + 0x48, &nb, 2) || bi >= nb) return 0;
+    uint64_t fin = fins + (uint64_t)bi * 0x40;
+    if (!coop_rd(fin + 12 * 4, trk.tg[trk.n].t, 12)) return 0;
+    trk.tg[trk.n++].fin = fin;
+    return 0;
+}
+static void trk_judge(EnCell *m) {
+    uint64_t model = trk.model;
+    trk.model = 0;
+    if (!model || !m) return;
+    float gap = 0;
+    for (int k = 0; k < trk.n; k++) {
+        float t[3];
+        if (!coop_rd(trk.tg[k].fin + 12 * 4, t, 12)) continue;
+        float d = sqrtf((t[0] - trk.tg[k].t[0]) * (t[0] - trk.tg[k].t[0]) + (t[1] - trk.tg[k].t[1]) * (t[1] - trk.tg[k].t[1]) + (t[2] - trk.tg[k].t[2]) * (t[2] - trk.tg[k].t[2]));
+        if (d > gap) gap = d;
+    }
+    int cell = (int)(m - en_map) & 4095;
+    trk_diag[cell].frame = coop_sess_frame_no(), trk_diag[cell].n = (uint16_t)trk.n, trk_diag[cell].gap = gap;
+}
+// (R69 5's suspects, as one line per skeleton: what of the records the stream does not carry, in the game that runs it
+// and in its copy's) bones whose record word 0 has both bits 0x0c000000 (built as their parent's final), the build kind
+// [sk+9] & 3, the callback's bone s16 [sk+0x4a] and object [sk+0x50], and the scale (floats 4..6) furthest from 1
+static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk) {
+    uint64_t recs = sk ? coop_rd_ptr(sk + 0x18) : 0, cb = 0;
+    uint16_t n = 0;
+    int16_t cbb = -1;
+    uint8_t kind = 0;
+    static __thread uint32_t w[PUP_BONES * 24];
+    if (!recs || !coop_rd(sk + 0x48, &n, 2) || n == 0 || n > PUP_BONES || !coop_rd(recs, w, (size_t)n * 0x60)) return;
+    coop_rd(sk + 9, &kind, 1), coop_rd(sk + 0x4a, &cbb, 2), cb = coop_rd_ptr(sk + 0x50);
+    int nf = 0;
+    char first[64] = "";
+    float sc = 0;
+    for (int b = 0; b < n; b++) {
+        if ((w[b * 24] & 0x0c000000u) == 0x0c000000u && nf++ < 8) snprintf(first + strlen(first), sizeof first - strlen(first), " %d", b);
+        for (int k = 4; k < 7; k++) { float v; memcpy(&v, &w[b * 24 + k], 4); if (fabsf(v - 1) > sc) sc = fabsf(v - 1); }
+    }
+    char nm[48];
+    rt_log("coop: en: pose: skeleton (%s) %s %llx: %u bones, %d built as their parent's final (record bits 0x0c000000:%s), build kind %u, callback bone %d object %llx, scale off 1 by up to %.3f",
+           who, coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, n, nf, nf ? first : " none", kind & 3, cbb, (unsigned long long)cb, sc);
+}
+
 // The actor's model phase (main+0x245030, x0 the actor): for a copy with a fresh pose the phase runs, then the pose
 // goes over what it made. 1: the phase was run here.
 int en_pose_phase(Cpu *c, uint64_t addr) {
@@ -913,15 +1018,22 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     }
     plat_mutex_unlock(&pose_lk);
     if (!have) return 0;
+    int pre_on = strm && prepush_on();
+    if (pre_on) pre.actor = actor, pre.model = enemy_model(actor), pre.pa = pa, pre.pb = pb, pre.f = f, pre.m = m, pre.done = 0, trk.model = 0;
     deep = 1, c->pc = addr;
     rt_dispatch(c);
     deep = 0;
     uint64_t r0 = c->x[0];
-    if (coop_enemy_bones_put(c, actor, pa, pb, f)) atomic_fetch_add(&n_put, 1), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
+    int done = pre_on && pre.done;
+    pre.model = 0;
+    if (pre_on) trk_judge(m);
+    if (done) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush, 1), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
+    else if (coop_enemy_bones_put(c, actor, pa, pb, f, 1)) atomic_fetch_add(&n_put, 1), atomic_fetch_add(&n_prepush_missed, pre_on ? 1 : 0), atomic_store(&put_seq[(m - en_map) & 4095], f >= 1 ? seq : 0), diag_put(actor, m);
     else atomic_fetch_add(&n_miss, 1);
     c->x[0] = r0;
     return 1;
 }
+
 
 // (test) The copy's calc start: what its skeleton holds after the last frame's put.
 void en_pose_copy_precalc(uint64_t actor, EnCell *m) {

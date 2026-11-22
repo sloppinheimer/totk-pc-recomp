@@ -19,6 +19,10 @@ int coop_enemy_shared(Cpu *c, uint64_t off) {
 
 // Every other hook of COOP_HOOKED_EN. Nonzero: the function is not run.
 int coop_enemy_hook(Cpu *c, uint64_t off) {
+    // (the model's push and a shape's bone target: a streamed copy's pose goes into its records before its model phase's
+    // own push, and its shapes' targets are measured; both hot, both let the function run. coop_enemy_pose.c, R69)
+    if (off == 0x24cc30) { int en_pose_push(Cpu *c); return en_pose_push(c); }
+    if (off == 0x469ba0) { int en_pose_target(Cpu *c); return en_pose_target(c); }
     // (a Shooter's shoot request: this Link's PlayerShockWave is noted for its stand-in elsewhere, whether or not the
     // enemy sync is on; coop_players.c, "The shockwave")
     if (off == 0x1bfbaa4) { void coop_players_shot_seen(Cpu *c); coop_players_shot_seen(c); }
