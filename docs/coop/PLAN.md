@@ -4459,7 +4459,16 @@ weapon followed its own clips.
     arming 100 %. Two findings the run before lacked, both in Lynel runs before this change: the Lynel in place with
     RushAttackStart and RushAttackEnd running in A, its owner, 7.2 and 8.9 s after an owner change (gate-three and
     shapes-slope had the same, 11.2 and 27.3 s after one), and its copy in B with RequestGear or StickX off its owner's
-    2 seconds running (gate-slots, shapes-slope and four flip runs had it).
+    2 seconds running (gate-slots, shapes-slope and four flip runs had it). The budget never fired (no "kept from
+    player" line): the pass is the 15 m gate's alone, at exactly 3 inside 60 s, on one run.
+  - **After a review of that run** (no run since): the struck rule offers again to the striker wherever it stands within
+    80 m once this game's Link is past 15 m, as edd71000 made it (an enemy turns on the player who strikes it from afar);
+    the run's version had asked the striker to be 1.5 m nearer too, which dropped that, and that margin
+    (TOTK_COOP_EN_HAND_TIE_M) is gone, the gate holding what it held (both Links in the fight). The budget counts offers
+    to one game, made here or to this game, not changes of owner: a stand's offers go to every game and spend none of it,
+    where a count of changes would have let menus keep an enemy on a player 15 to 35 m off for up to 60 s. Its run is
+    owed: the pass condition above stands, and the budget is still untested; the tester's Lynel play, replayed against
+    the gate alone, leaves 5 offers in about 80 s, so in such play the budget is what keeps the count.
     - Afterwards, Moriblin_Bone's unstreamed copy frames were 26 % in one run and 10.5 % in the next: the spread
       between runs is too wide to judge the change on two runs.
   - Not yet read: why an enemy within 40 m of the reported place and within the six goes unchosen for 11 frames or
@@ -4869,11 +4878,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
 - **The element touch's run, 2026-11-22** (build/run-cond-chuchu, a3a639b5 with TOTK_COOP_EN_COND=1 and
   TOTK_COOP_EN_TEST_COND_OFF=20,15; A at 57.9 fps, B at 56.7, so by the 58 fps rule not judged; A's Link fell 63 m at
   75 s, which the survey marks NOT JUDGED). Element touches of a copy on a Link: 90 while its owner's Condition bit for
-  that element was on, 0 while it was off. Armed slots by second, copy against owner: 403 alike, 4 not, each at a
-  second's edge (2769, 2770, 2786). The copies' slot words were changed to their owners' bits 690, 504 and 250 times in
-  A's first 30 s, and 220 in one window in B. The test window opened in B (an ice Chuchu stated off from 2782.5 for
-  15 s), but no copy touched a Link in A within 15 s of it on either side, so its part of the pass condition is not
-  shown. The audit's two kinds are the weather, as in every Chuchu run before, and loot not sent (three of an ice
+  that element was on, 0 while it was off; the control with the setting off was not run, so "0 while off" has nothing
+  to stand against. Armed slots by second, copy against owner: 403 alike, 4 not. Two of the 4 are p7351's copy in A
+  armed at 2769 and 2770 while its owner's bit in B was off from 2769 (both had armed at 2768): the copy held its arming
+  2 s after its owner let it go; why is not read (a stated word not renewed is the guess). One, 2779 to 2780 of p18bd, is
+  at an edge. The fourth is the test's: the window opened in B on p7351 (actor 1582913a0, stated off from 2782.5 for
+  15 s); its owner armed at 2786 and its copy in A did not, and outside the window the copy armed with it (2768, 2777).
+  So the arming part of the test is shown, once; no copy touched a Link in A in the window, so its touches part is not.
+  The copies' slot words were changed to their owners' bits 690, 504 and 250 times in A's first 30 s, and 220 in one
+  window in B. The audit's two kinds are the weather, as in every Chuchu run before, and loot not sent (three of an ice
   Chuchu's drops), which none of those runs had, as no Chuchu died in them.
 - **Runs of 2026-11-21 after the survey gate** (this branch at e4b4c2b4, one pair alone, 59 to 60 fps in every game):
   - **The drawn clip nodes: they remove nothing.** At the Bokoblin and Lynel places, the control (the default, measured
@@ -5041,8 +5054,9 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
     its menu (AS_update 0 of 61 calc entries; check.py leaves those seconds out). In the other seconds AS_update ran on
     54 to 61 of 54 to 61 calc entries and the motion lines bent 0 to 10 rates, so neither a missed update nor the
     ahead-cut alone accounts for 3 to 6 held frames a second [seen]. Which does is not in the record: each frame line now
-    carries "ct", per copy its AS_update count (G+0xd8), slot 0's rate and the path slots_apply took with its error
-    (coop_enemy_copy.c CT_*; coop_check.c), built.
+    carries "ct", per copy its AS_update count (G+0xd8), slot 0's rate, the path slots_apply took with its error, the
+    frames since that catch-up ran (a frame with none would otherwise show the last one's path) and G+0x126 (bits 1 and 2
+    make AS_update return at once, so a count is not a played step) (coop_enemy_copy.c CT_*; coop_check.c), built.
     - **The question for its run** (written before it): at the survey's Bokoblin_Boss place, one pair alone, each game at
       58 fps or more, for every held or jumped clip step of a copy outside its game's stood seconds, which of these
       holds: no AS_update since the frame before (G+0xd8 unchanged), the ahead-cut (path 3, rate 0), a written clock

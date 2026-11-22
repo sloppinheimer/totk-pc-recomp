@@ -356,12 +356,14 @@ line gives the copy's phase at DEATH_END.
   at least 6 m nearer than this game's, this game has had it for at least 6 s, and no offer of it failed in the last
   10 s (to any game: `no_offer_until_ns` is the enemy's); or
 - that player struck it in the last 5 s (HIT), this game has had it for at least 3 s, this game's Link is over 15 m
-  from it, and that player's Link is within 80 m and at least 1.5 m nearer than this game's (`TOTK_COOP_EN_HAND_TIE_M`).
+  from it, and that player's Link is within 80 m, nearer or not (an enemy turns on the player who strikes it from
+  afar).
 
-Neither while its owner changed 3 times in the last 60 s by any cause (`HAND_BUDGET`, the times in `En.chg_ns`),
-until the oldest of those is 60 s old, unless this game's Link is over 35 m from it ("kept from player N" says so once
-an epoch). In a fight both players stand in, the enemy stays with its owner: before this, a Lynel that charged from
-one Link to the other changed owner 5 times in 60 s (PLAN.md).
+Neither once it was offered to one game 3 times in the last 60 s (`HAND_BUDGET`; `En.hand_ns`, each such offer counted
+by the game that made it and the game it was for), until the oldest of those is 60 s old, unless this game's Link is
+over 35 m from it ("kept from player N" says so once an epoch). A stand's offers go to every game and are not counted;
+a lifter's are. In a fight both players stand in, the enemy stays with its owner: before this, a Lynel that charged
+from one Link to the other changed owner 5 times in 60 s (PLAN.md).
 
 Never in the middle of an interrupt action, never while the enemy is not drawn (a Wizzrobe in its unseen flight), and
 never while a hit or a flinch is under way here: a hit received and not yet applied (`pend_dmg`, applied by
@@ -540,7 +542,6 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_BONE_REQ` | off (`1` on) | with the unit on (`TOTK_COOP_EN_BB_UNIT=1`): the bone modifier's request applied after the copy's model phase (`coop_enemy_pose.c bm_apply`); it did not move what is drawn |
 | `TOTK_COOP_EN_BONE_REC` | on (`0` off) | the owner's record of the bone its bone modifier's request moves (the request's pose bone mapped through the pose skeleton to the body record: Skl_Root for the Molduga), put over the copy's after its model phase (`coop_enemy_pose.c bone_req_put`); the Molduga's drawn pose p95 8.76 to 1.19 m, still over the gate |
 | `TOTK_COOP_EN_RESERVE_SLEEP` | off (`1` on) | a holder or reserve child asleep after its death ends that death (`coop_enemy.c`); off until the talus-throw repro shows it |
-| `TOTK_COOP_EN_HAND_TIE_M` | 1.5 | metres the striker's Link must be nearer the enemy than this game's Link for a blow to hand it over (`coop_enemy.c hand_tie_m`; PLAN.md, the hand play's cause D) |
 | `TOTK_COOP_SPAWN_SYNC` | on (`0` off) | enemies made at run time made in the other games |
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |

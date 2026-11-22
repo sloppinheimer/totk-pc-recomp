@@ -119,7 +119,7 @@ typedef struct {
     uint8_t show_bkm; int8_t show_bkv[EN_BK_N];   // its owner's EnState bound keys (bk_write)
     uint8_t show_akm; float show_akv[EN_AK_N];   // its owner's EnState animation floats (ak_write)
     uint8_t show_chg;   // its owner's element generators on (0x80 | bit k the k-th; 0 not stated: chg_write)
-    uint8_t ct_path; float ct_e;   // (a copy) slot 0's catch-up in its last slots_apply: the path taken (coop_enemy_copy.c CT_*) and its error; the frame record's "ct"
+    uint8_t ct_path; float ct_e; uint32_t ct_frame;   // (a copy) slot 0's catch-up in its last slots_apply: the path taken (coop_enemy_copy.c CT_*), its error and its frame; the frame record's "ct"
     uint32_t show_cdw;   // its owner's Condition slots' touch bits (cnd_bits; 0 not stated: en_cond_phase)
     uint8_t show_swn; uint32_t show_swh[4];   // its owner's EnState sweep-out sets on (en_sweep_guard)
     uint8_t show_pkn; EnPick show_pk[EN_PK_N];   // its owner's EnState picks (pick_hook)
@@ -184,7 +184,7 @@ typedef struct {
     uint64_t remake_ns;               // (made at run time, another game's, no actor here) when this game last asked the spawn sync to make it again
     uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
     uint64_t hit_by_ns; int hit_by;   // when another game's player last struck this game's enemy, and that player's id
-    uint64_t chg_ns[3]; uint8_t chg_w;   // when its owner last changed, the last three (en_apply_owner; handover's budget)
+    uint64_t hand_ns[3]; uint8_t hand_w;   // its last three offers to one game, made here or to this game (handover's budget)
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
     int16_t part_of;                  // that enemy's entry index + 1, 0 none (not a part, or its enemy not here)
     uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it
