@@ -803,6 +803,8 @@ typedef struct {
     int tx_since;                   // (poses since the last key)
     PoseKey tx_key;                 // the owner's last key; the copy's two last, newest first
     PoseKey rx_key[2];
+    uint32_t rx_refused;            // (the copy's: the number of the last pose refused for want of its key, and that key's id)
+    uint16_t rx_refused_key;
     uint8_t in[POSE_RING][POSE_MAX];   // the copy's side: the newest poses, their owner's stamps, when the newest came
     int64_t in_t[POSE_RING];
     uint64_t in_ns[POSE_RING], in_last;
@@ -1203,6 +1205,7 @@ void en_pose_phase0(void) {
                 knew.used = 0;
                 klen = pose_decode(wire, wl, kwhole, sizeof kwhole, NULL, 0, id, &knew);
                 if (klen > 0 && knew.used) s->rx_key[1] = s->rx_key[0], s->rx_key[0] = knew, atomic_fetch_add(&n_rx_keys, 1);
+                if (klen > 0 && knew.used && s->rx_refused && s->rx_refused_key == knew.id) s->rx_refused = 0;   // (the refused pose's own key, late: it may decode now; another key does not help it, and trying it again counted it twice, build/pack-keydrop2)
                 else klen = 0, atomic_fetch_add(&n_rx_bad, 1);
             }
         }
@@ -1213,22 +1216,23 @@ void en_pose_phase0(void) {
         PoseSlot *s = got == 1 || klen > 0 ? slot_of(e->cell, 1) : NULL;
         if ((got == 1 || klen > 0) && !s) { atomic_fetch_add(&n_rx_noslot, 1); continue; }
         uint16_t total = 0;
+        // (the same pose again, before it is decoded: the slot holds a pose about two frames, so a refusal decoded every
+        // frame was counted about twice a pose, build/pack-keydrop)
+        if (got == 1 && s->in_n && s->in_seq == seq) atomic_fetch_add(&n_rx_same, 1), atomic_fetch_add(&rx_cnt[rc][RX_SAME], 1), got = 0;
+        if (got == 1 && s->rx_refused == seq) got = 0;   // (refused already: its key has not come since)
         if (got == 1) {
             if (wire[1] & (PK_FLAG >> 8)) {   // (the new format, told against a key this copy holds: pose_encode)
                 int dl = pose_decode(wire, wl, whole, sizeof whole, s->rx_key, 2, id, NULL);
-                if (dl == -1) atomic_fetch_add(&n_rx_nokey, 1);
+                if (dl == -1) atomic_fetch_add(&n_rx_nokey, 1), s->rx_refused = seq, memcpy(&s->rx_refused_key, wire + 59, 2);
                 else if (dl <= 0) atomic_fetch_add(&n_rx_bad, 1);
                 total = dl > 0 ? (uint16_t)dl : 0;
             } else memcpy(whole, wire, wl), total = wl;
         }
         if (total && pose_whole(whole, total)) {
-            if (s->in_n && s->in_seq == seq) atomic_fetch_add(&n_rx_same, 1), atomic_fetch_add(&rx_cnt[rc][RX_SAME], 1);
-            else {
-                int w = s->in_n % POSE_RING;
-                memcpy(s->in[w], whole, total), s->in_t[w] = pt, s->in_ns[w] = s->in_last = now, s->in_seq = seq;
-                s->in_n++;
-                atomic_fetch_add(&n_taken, 1), atomic_fetch_add(&rx_cnt[rc][RX_TAKEN], 1);
-            }
+            int w = s->in_n % POSE_RING;
+            memcpy(s->in[w], whole, total), s->in_t[w] = pt, s->in_ns[w] = s->in_last = now, s->in_seq = seq;
+            s->in_n++;
+            atomic_fetch_add(&n_taken, 1), atomic_fetch_add(&rx_cnt[rc][RX_TAKEN], 1);
         }
         if (klen > 0 && kage <= 300000000ull && pose_whole(kwhole, (uint16_t)klen)) {   // (the key pose itself, when newer than every pose held)
             int newer = 1, n = s->in_n < POSE_RING ? s->in_n : POSE_RING;

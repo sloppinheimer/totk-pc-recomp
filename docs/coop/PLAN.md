@@ -4560,6 +4560,54 @@ weapon followed its own clips.
     - **Decoding:** no pose not decoded. Poses refused for want of their key, under 1 % of the poses taken.
     - A second, short run at the Lynel with `TOTK_COOP_EN_TEST_KEYDROP=3`: after each dropped key, no more than 5 poses
       refused before the next one decodes (refused at most 5 x keys dropped), and none not decoded.
+  - **First run** (2026-11-22, build/pack-flip, eb0fa2f2; the flip every 7 s).
+
+    | Place | fps A / B | KB/s on (the old format for the same poses) | Peak 5 s window, on / off | Rebuild "sent" probe p95, on / off |
+    |---|---|---|---|---|
+    | Bokoblin_Boss | 56.7 / 57.9: drawn pose not judged | A 31.6 (80.4, 39 %), B 28.7 (70.0, 41 %) | 68.8 / 175.8, 65.1 / 172.2 | 5 / 7 mm, 7 / 7 mm |
+    | Lynel | 59.8 / 59.7 | A 6.5 (17.6, 37 %), B 7.1 (19.3, 37 %) | 17.3 / 45.1, 17.5 / 45.0 | 10 / 9 mm, 10 / 9 mm |
+
+    - **Bytes: pass** at both places. The keys' rotation bits came out at 11 for the Bokoblins, 13 for the
+      Boss_Middle, and 12 and 13 for the Lynel. Between keys, 41 to 45 % of the rotations and 2 to 8 % of the
+      translations differed from their key.
+    - **The decoded pose: pass,** within 1 mm of the old format's at p95.
+    - **Decoding: pass:** no pose refused, none not decoded. 719 to 873 keys were put in the ring as poses.
+    - **Drawn pose at the Lynel** (check.py's flip split):
+      - the copy in A: on 52 of 626 streamed frames over 0.15 m (8.3 %, p95 0.179 m), off 108 of 415 (26.0 %, p95
+        0.375 m);
+      - the copy in B: on 8 of 416 (1.9 %, p95 0.124 m), off 3 of 172 (1.7 %, p95 0.078 m).
+      - The share over 0.15 m passes for both. The p95 bound (0.02 m) **fails for the copy in B**, on 172 off frames.
+        The decoded pose is the old one's to 1 mm, so this is the spread between windows [inference].
+    - **The Bokoblin camp** (build/pack-flip2): 55.2 / 55.3 fps with a second pair running, not judged. Bytes: 42 %
+      of the old format, peak window 62 to 71 KB/s against 150 to 166.
+    - **The key-drop run** (build/pack-keydrop, 59.9 / 59.9 fps): 1,068 and 1,015 poses refused for 89 and 81 keys
+      dropped, about 12 a key against the bound of 5, and none not decoded. The receive decoded the slot's latest pose
+      every frame, before its same-pose check, and a pose stays in the slot about two frames, so each refused pose was
+      counted twice or more. Fixed: the same-pose check comes before the decode, and a pose refused is not tried again
+      until a new key comes. Bytes with every third key lost: peak 14.9 to 15.0 KB/s.
+  - **Second run** (2026-11-22, one pair alone).
+    - **The Bokoblin camp, judged** (build/pack-flip3, 59.1 / 59.5 fps), in Bokoblin_Boss's place.
+      - Bytes: on, A 34.8 KB/s against 83.4 as the old format, B 40.6 against 97.7 (42 %). Peak 5 s window 74.5 and
+        75.6 KB/s on, 173.9 and 178.6 off. **Pass.**
+      - The decoded pose: rebuild "sent" probe p95 7 mm on, 7 mm off. **Pass.**
+      - Drawn pose, all 19 streamed copies: on, 357 of 9,143 frames over 0.15 m (3.9 %); off, 673 of 9,691 (6.9 %).
+        **Pass.** The median copy's p95: 0.127 m on, 0.152 m off. By copy, 3 of 19 more than 0.02 m worse with it
+        on, 8 more than 0.02 m better.
+      - Decoding: 12 poses refused of 13,146 taken in A, all with no key dropped (the flip's turns), 0 in B; none not
+        decoded. **Pass.**
+    - **The key-drop run again** (build/pack-keydrop2, 59.9 / 59.9 fps): 504 refused for 85 keys dropped, 585 for 98,
+      5.9 and 6.0 a key; none not decoded.
+      - The one over 5 is the counter again. The pose told against the lost key is still in the slot when the next
+        key comes, about 33 ms before the pose after that key. Keeping that key cleared the refused mark, so that pose
+        was tried and counted a second time, once a key dropped.
+      - Less that one, 4.9 and 5.0 a key: within the bound [inference: the count, not a run of the fix].
+      - Fixed: a refused pose is tried again only when its own key comes. Not run since.
+    - **Not run on the new packet:** the Molduga. It takes the same encode; its reach should give it 14 or 15 bits
+      [not measured].
+  - **Verdict.** Every place judged passes on bytes, the decoded pose and decoding. The drawn pose passes on the share
+    over 0.15 m. At the Lynel one copy's p95 bound fails (0.124 m on against 0.078 m off, over 172 off frames), while
+    the rebuild test puts the decoded pose within 1 mm of the old one. Bytes for the camps: from 182 KB/s (gate-three)
+    to a peak window of 65 to 76 KB/s. The Lynel: from 45 to 17.5.
 - **molduga-bomb proved** (build/survey-force13).
   - Three cannonballs were made at the first eat update in the special's window: at the Molduga actor's own x and z,
     y + 0.4, and 3 m to each side (`TOTK_COOP_TEST_SPAWN_AT=enemyat,...`; research enemy/moves Molduga.md, the
