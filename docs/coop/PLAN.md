@@ -5595,6 +5595,14 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       counted findings the same as the default pack's run, or each new one shown to be the runs' spread; in (2) the
       seat claim's line and the mount sync's lines alike in both runs. The horse is not run: horses are off for play
       (play_two.ps1), and mount_horse_3rd.txt needs TOTK_COOP_TEST_MOUNT_PUT, which is gone.
+    - **Its runs, 2026-11-22** (each pair the default pack's run then the RiderRef pack's, one slot by the lead's tool;
+      both RiderRef runs' games logged the overlay build/romfs-patches-rider checked):
+      - **The Lynel seat claim: PASS** (build/rider-ride-off and -on, 59.4 to 59.9 fps, no FATAL): the same one finding
+        in both (stood=1, the place's own), the seat claim answered 1 and the Link sat on the Lynel in both, and the
+        mount sync's lines alike (the owner's rider 0 to 3, the copy stating it).
+      - **The camp: NOT JUDGED** (build/rider-camp-off and -on, 52.4 to 53.8 fps with another pair beside them, under 58).
+        For the record: the default pack's run had 2 findings (anim), the RiderRef run's 4 (two places, a stutter, an
+        anim, all of enemies at 52 fps), none naming a stand-in. To be run again alone.
   - **R74 round 7 (read):** the hand's Eat is armed by its animation, not a node: the Tongue attack (sensor Punch_R,
     Eat and GuardPierceAll) from a clip's AtCollision event (main+0x42ec98), so a copy hand playing its owner's clip
     arms it itself [the clip not read]. The catch is the seat turning ridden (main+0x1beb324 in phase 15), not the

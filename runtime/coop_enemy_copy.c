@@ -443,7 +443,7 @@ static void swarm_hands_phase0(void) {   // (phase 0, the enemy sync's lock held
         int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
         for (int k = 0; k < n; k++) {
             uint32_t life = 0;
-            if (!sw_hand_life(hands[k], &life)) continue;
+            if (en_cell_of(hands[k]) || !sw_hand_life(hands[k], &life)) continue;   // (a hand the enemy sync holds: its death is the sync's, gate A)
             uint16_t bit = (uint16_t)(1u << k);
             if (life) { e->sw_seen |= bit, e->sw_dead &= (uint16_t)~bit, e->sw_told &= (uint16_t)~bit, e->sw_ack &= (uint16_t)~bit; continue; }
             if (!(e->sw_seen & bit)) continue;
@@ -480,6 +480,7 @@ static int swarm_msg(const CoopCtrMsg *m) {
         uint64_t hands[16];
         int n = coop_swarm_hands(en_comps(e->actor), hands, 16);
         if (q->idx >= n) return 1;
+        if (en_cell_of(hands[q->idx])) return 1;   // (a hand the enemy sync holds: its death is the sync's; a life written on a copy is taken for a blow)
         uint16_t bit = (uint16_t)(1u << q->idx);
         e->sw_told |= bit;   // (killed by word: phase 0 does not tell it back, unless this game runs it and the word was a copy's)
         if (q->kind == 1) e->sw_ack |= bit;   // (its owner's word: a copy's kind 2 for it is not sent again)

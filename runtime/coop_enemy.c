@@ -35,8 +35,11 @@ void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 // stood there as a second, unsynced enemy (two baby Froxes, a play session, 2026-11-17).
 static int kind_of(const char *nm);
 int coop_mount_kind(const char *nm);   // coop_mount.c
+int coop_enemy_test_kind(const char *nm);
 int coop_enemy_spawn_synced(const char *nm) {
-    if (strncmp(nm, "Enemy_", 6)) return coop_mount_kind(nm) != 0;   // (a horse or an animal made at run time: coop_mount.c)
+    // (a horse or an animal made at run time: coop_mount.c; or a kind the test setting TOTK_COOP_EN_KINDS takes in by a
+    // name that is no Enemy_ one, the Gloom Hands' MiasmaSwarm and MiasmaTentacle: PLAN.md "The Gloom Hands", gate A)
+    if (strncmp(nm, "Enemy_", 6)) return coop_mount_kind(nm) != 0 || coop_enemy_test_kind(nm);
     return kind_of(nm) || strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") || strstr(nm, "SecretStone");
 }
 
@@ -64,6 +67,10 @@ uint64_t en_now(void) { return plat_now_ns(); }
 
 // ---- Kinds -----------------------------------------------------------------------------------------------------------
 // The Bokoblin shape (S 0): one actor with a character controller and the graph units the switch turns away.
+static int kind_of(const char *nm);
+// A kind the test setting TOTK_COOP_EN_KINDS takes in (kind_of's 100): coop_world.c's enemy list and the spawn sync take
+// it too, whatever its name begins with.
+int coop_enemy_test_kind(const char *nm) { return nm && kind_of(nm) == 100; }
 static int kind_of(const char *nm) {
     // (the first four are one shape; the others were each tried by spawning one beside a Link with a second game
     // watching, and in a tester's session: made in the other game, followed, no leak.)
