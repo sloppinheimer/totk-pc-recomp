@@ -3990,7 +3990,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         char hn[24];
         // (a hand's link to its swarm, owned or copy: an owned hand the sync stopped and let think again ran its actions
         // without it too, its own Initialize not run again: build/gate-a's third run, the owner's game)
-        if (!strncmp(coop_actor_name(actor, hn, sizeof hn), "MiasmaTentacle", 14)) hand_tinfo(c, actor, m);
+        if (!strncmp(coop_actor_name(actor, hn, sizeof hn), "MiasmaTentacle", 14)) {
+            void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m);   // coop_enemy_swarm.c
+            hand_tinfo(c, actor, m), coop_swarm_hand_tick(c, actor, m);   // (and a hold of a stand-in let go once it ends)
+        }
         else if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY) swarm_follow(c, actor, m);   // (a Gloom Hands swarm's sleep and wake: above)
     }
     { void en_sweep_guard(Cpu *c, uint64_t actor, EnCell *m); en_sweep_guard(c, actor, m); }   // (a copy's sweep-out left open is ended: coop_enemy_arm.c)   // (a random pick in this calc is this enemy's: pick_hook)

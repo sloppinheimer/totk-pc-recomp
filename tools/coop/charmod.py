@@ -67,6 +67,9 @@ BODY_EXTRA = ('Link_RaulSkin_RightHand',)
 PLAYER_ONLY = ('PlayerRef', 'PlayerCameraTargetRef', 'RiderRef', 'LifterRef', 'SpecialPowerRef', 'BSARef',
                'WorldInfoRef', 'GameBalanceClientRef', 'EventPerformerRef', 'PathFindingRef', 'PerimeterAnalyserRef',
                'ActiveCameraAlphaRef', 'AttentionReceiverRef', 'LifeRef', 'AIInfoRef')
+# (a test) of those, the ones the stand-ins keep: --keep, as make_puppet_pack.py's, none unless given. The Gloom hands'
+# hold of a stand-in needs its Rider (docs/coop/PLAN.md "The Gloom Hands", gate B); the play's sets keep none.
+KEEP = ()
 API = 'https://gamebanana.com/apiv11'
 UA = 'totk-recomp-coop/1 (character mods)'
 
@@ -298,7 +301,8 @@ def build_set(rom, src, key, out, log, tag=None):
     members = pack_files(rom, raw)
     param = byml.read(members['Actor/Player.engine__actor__ActorParam.bgyml'])
     param['Category'] = 'Enemy'
-    for k in PLAYER_ONLY: param['Components'].pop(k, None)
+    for k in PLAYER_ONLY:
+        if k not in KEEP: param['Components'].pop(k, None)
     comps = param['Components']
     # Its own members under its own names (a member path two packs share is one resource to the game, the first loaded).
     for k, ref in list(comps.items()):
@@ -734,6 +738,7 @@ def main():
         s.add_argument('--romfs', type=Path, default=root / 'build/extracted/v143/romfs')
         s.add_argument('--overlay', type=Path, default=None, help='the RomFS overlay (default: romfs-patches beside mods)')
         s.add_argument('--status', type=Path, help='key<TAB>value status lines into this file (the game reads them)')
+        s.add_argument('--keep', default='', help='(a test) PLAYER_ONLY components the stand-ins keep, comma separated (e.g. RiderRef)')
     common(sub.add_parser('sets'))
     common(sub.add_parser('list'))
     s = sub.add_parser('info')
@@ -756,7 +761,9 @@ def main():
     s.add_argument('--out', type=Path, required=True)
     common(s)
     args = ap.parse_args()
-    global status
+    global status, KEEP
+    KEEP = tuple(k for k in getattr(args, 'keep', '').split(',') if k)
+    if any(k not in PLAYER_ONLY for k in KEEP): ap.error(f'--keep takes names from PLAYER_ONLY: {PLAYER_ONLY}')
     status = Status(args.status)
     status.set(state='running', text=args.cmd)
     if args.overlay is None and args.mods:

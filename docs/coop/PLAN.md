@@ -6055,6 +6055,85 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           the first (a Moriblin_Junior p95 0.218 against 0.028 m, a Bokoblin_Junior 0.173 against 0.066 m) and not in
           the second. Within the spread of a flip that changes nothing in both runs; the 58 fps condition is unmet in
           both.
+        - **The lead's word, 2026-11-22:** no default change today and no further camp run; TOTK_COOP_EN_POSE_SCALE=1
+          goes into the tester's play settings with the rest, that play the judged run, the defaults moving together
+          after it. The Gloom places carry it from now on.
+    - **Gate B, built** (coop_enemy_swarm.c; TOTK_COOP_EN_SWARM_HOLD=1, the survey place Gloom-hold, with the RiderRef
+      pack given as TOTK_ROMFS_PATCHES). An entry hook on the hold's update (main+0x237326c), for a hand this game runs:
+      before it, in phase 15, a stand-in whose SensorHit received-contact list holds this hand's contact with the flag
+      the Player's AI tests (entry+0x1b2 bit 5, round 9 3) is seated as that AI seats its Link (main+0x502e60, its Rider,
+      the contact's link, kind 1, seat 0); after it, while the hand holds a stand-in, its animation's
+      HoldAttackTargetType is written 0. The stand-in is put off (main+0xc448c8(its Rider, 1, 1)) at phase 18 or 19, when
+      the hold's update has not run for 4 frames (a death, the swarm's sleep or its spring-out never reach 18), or when
+      the hand is no longer run here (each hand's pre-calc looks). And the hand-over offers no swarm while one of its
+      hands is in phases 14 to 18 (coop_enemy.c handover), as it offers no lifted enemy. Checked before the build
+      [read]: the stand-in keeps SensorHitRef (make_puppet_pack.py's PLAYER_ONLY does not name it); the seat hooks
+      (coop_mount.c, coop_ent_id.c) refuse only horses and this Link on a stick; the RiderRef pack differs from main's
+      default pack only in PlayerPuppet, and that pack and its tools are unchanged since 2026-11-17 (a comment).
+      - **Seen in gate A's runs, for C and D:** a game's own Link is seated on a hand while its swarm is a copy there
+        (build/gate-a5: A seated in 20 of its 54 copy seconds, a hold up to 1,341 frames; gate-a-scale 6 of 60), with no
+        act layer: so a copy hand's contact already seats this game's Link, by that Link's own AI, and nothing of the
+        copy's ends it but the Link's own eaten node [inferred: the longest run counts across a change of owner].
+      - **Pass condition for B's run, the owner's side** (written before it; the held player's half is C and D's): the
+        Gloom-hold place with the RiderRef pack, one pair alone, each game at 58 fps or more: in a game that runs the
+        swarm, at least one hand's phase-15 catch seats the other player's stand-in (its line "sits on"), that hand's
+        hold goes on to 16 and 17 (not 19), and the stand-in is put off within 10 frames of the hold's 18 or 19 or its
+        stop ("is off"); no stand-in held over 25 s; no FATAL; no hand made by name; no hand-over of the swarm while a
+        hand is in phases 14 to 18. NOT JUDGED when no hand's Eat reaches a stand-in (no "reached" line) or a game ran
+        under 58 fps. What the held Link and its copy hand show in the other game is logged, not judged.
+      - **Its first run, 2026-11-22: NOT JUDGED, the stand-in has no Rider** (build/gate-b1, 8e0eb383, one slot by the
+        lead's tool, 57.1 fps in both games; no FATAL; both games logged the RiderRef overlay checked and its
+        PlayerPuppet added). Every catch window in both games found the other player's stand-in with [comps+0x410] 0
+        ("no Rider (the default pack)"), so nothing was seated, and no "reached" line. The pack does keep RiderRef (its
+        ActorParam has 35 components, RiderRef among them, against the default's 34), so the stand-in's Rider is not
+        made, or not at that slot: why is R74 round 11's read. The hook itself ran as built: the owner's hands' holds of
+        their own game's Link logged their phases (A: 15 to 16 three times, 15 to 19 ten; B: 15 to 16 five times, 17 to
+        18 three), and a phase 20 the read did not list, A's holds going 17, 20, 17, 20 and 20 to 18 [guess: the
+        struggle's step]. The Rider pack's camp pair (build/rider-camp-off2 and -on2, the same batch) ran at 54.1 to
+        54.3 fps: again under 58, not judged (the default pack's run 1 finding, arm-missed; the Rider pack's 2,
+        stutter).
+      - **R74 round 11 (read), why: the stand-in is not PlayerPuppet.** The games make each other player's stand-in
+        from the character sets (tools/coop/charmod.py sets, the mod zz-coop-characters in the mods folder): this run's
+        was PlayerPuppet_LnkV ("stand-in PlayerPuppet_LnkV" in both logs), whose ActorParam has 34 components and no
+        RiderRef, charmod.py dropping its own PLAYER_ONLY list with no switch. The overlay's PlayerPuppet, with RiderRef,
+        was never made. So **the RiderRef switch has not been in any run yet**: the switch-alone runs above (the Lynel
+        seat claim's PASS and the camp pairs) ran the same LnkV stand-in in both packs, and say nothing of it. The
+        Rider's component is made from RiderRef alone, its slot comps+0x410 the same for every actor (the registry's
+        index 107 plus the engine's 23 slots, as Ridable +0x408, PlayerRef +0x3a8, SensorHit +0x428), with no test of
+        category or Player component in its factory or the component loop [read]; whether its own setup takes an
+        actor without PlayerRef or LifeRef is not read, and a run shows it.
+      - **The switch where the stand-in is made:** charmod.py sets takes --keep as make_puppet_pack.py does (none
+        unless given; without it the sets come out byte for byte as the play's, checked against build/v143/mods). The
+        test set is built apart, build/mods-rider (charmod.py sets --mods build/mods-rider --keep RiderRef; its
+        PlayerPuppet_LnkV has 35 components, RiderRef among them), and given to the games as TOTK_MODS_DIR. The
+        switch-alone runs (the Lynel seat and the camp, against the same runs without it) are owed again with it.
+      - **Its second run, 2026-11-22: PASS on the owner's side** (build/gate-b2, 7cd72cde, the test sets by
+        TOTK_MODS_DIR (both games: "1 folders in" build/mods-rider), one slot by the lead's tool, 58.3 fps in both
+        games, no FATAL, no hand made by name). The stand-in's Rider is made (so its setup takes an actor without
+        PlayerRef or LifeRef). 16 holds of the other player's stand-in, 14 in A and 2 in B, each from the hand's Eat
+        contact in the stand-in's list (1 contact each) with the seat claim answering 1 and the stand-in sitting on the
+        hand; every hold went on to 16 and 17, none to 19; 12 ended at the hold's GrabEnd, the stand-in put off the same
+        frame, and 4 by the 4-frame stop rule (the stand-in already off the hand in 3 of them), all within 10 frames;
+        the longest 150 frames, none near 25 s; no swarm offered while a hand held. The run's two findings are a
+        change of owner of a hand (the old owner's view 2.15 m back) and one once-a-second difference.
+        - **Open, for C:** the stand-in's holds are short, 23 to 150 frames (0.4 to 2.5 s), against a Link's own of
+          about 1,200 frames in the earlier runs, and the stand-in left the hand by itself in 3 of the 16. What ends
+          them early is not read: the hold ends at GrabEnd when its struggle bit counts down (round 6, the rider's Rider
+          +0xf8 bit 26 [guess]), so the stand-in's own Rider word may read as a struggle. Gate C makes that word the
+          held player's own: the bit set while that player mashes, and clear otherwise.
+      - **The switch alone, with the switch, 2026-11-22: PASS** (each pair the play's sets then the test sets by
+        TOTK_MODS_DIR, f135257f, one slot by the lead's tool, 59.6 to 59.9 fps in all four runs, no FATAL; both games
+        of each test run read build/mods-rider):
+        - **The Lynel seat claim** (build/rider3-ride-off and -on, TOTK_COOP_TEST_RIDE=40,Enemy_Lynel,2): the seat claim
+          answered 1 and B's Link sat on the Lynel in both, the mount sync's lines alike (the owner's rider 0 to 3, the
+          copy stating 3 then 0), and each run's one finding the same, a once-a-second difference held two seconds.
+        - **The camp** (build/rider3-camp-off and -on): the sync audit "no mismatches" in both. check.py's counted
+          findings: the play's sets 2 (a copy standing with its owner's stand, life), the test sets 6 (stutter over
+          1.5x of three Bokoblins, an arming under 95 %, a 1.20 m step at a change of owner, life). None names a stand-in,
+          and each new kind is in runs without a Rider on any stand-in: stutter over 1.5x in build/rider-camp-on2 (two
+          Bokoblins, the same Dark among them), the arming in rider-camp-off2, the step at a change of owner in
+          gate-a-rebuild2. So the switch changes nothing these runs judge [inferred: one run a side; the kinds are of
+          enemies, the stand-in's Rider seated nowhere in a camp].
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
