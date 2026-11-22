@@ -4387,6 +4387,27 @@ weapon followed its own clips.
   - **The B copy's 0.838 m** in build/survey-flip-mroot2 is the same thing [read from the record]. B's stand-in was
     carried from the Lynel at about 16 m/s to 167 m, the pick dropped it at 40 m, and the copy drew its newest pose:
     fresh by arrival, but 151 ms to 1.9 s old by its T (blend 1). With poses arriving, it read p50 0.01 to 0.03 m.
+  - **The streamed tail** (the streamed frames still over 0.15 m, read from the same records at each copy's lag).
+    - None of the moments below explains most of it: 52 to 88 % of the tail falls outside them all.
+    - Within 1 s of a change of owner: 9 to 22 % in most families, 48 % for the Giant.
+    - Within 1 s of the stream resuming: 2 to 15 % (the Lizalfos 15 %).
+    - A pose past the newest: at most 6 %. Fast turns, the owner's yaw over 180 degrees a second: at most 6 %.
+    - The probe bone furthest off is most often n/4 (bone 19 of a Bokoblin's 76, 29 of the Lynel's 116); for the
+      Lizalfos it is n/2. Which bones those are, and what moves them, is not read.
+- **Plan: the stale pose eased, not dropped** (not built). Past about 2 frames stale (the copy's T beyond its newest
+  pose by more than 33 ms), the drawn pose eases from that newest pose to the copy's own sampled pose over 8 frames. It
+  eases back over 8 frames when poses come again.
+  - With the pre-push, the copy's records at the push's entry are its own clips' sample. So the ease writes each
+    record as the blend of the two: rotation by slerp, translation linearly.
+  - The model root eases the same way, from the owner's model against its actor to the copy's actor alone.
+  - Nothing switches in one frame.
+  - **Test:** `TOTK_COOP_EN_TEST_DROP=<s>` stops the owner's pose sends for 1 s every `<s>` seconds, so the gaps come
+    in one run, judged with the flip test's split.
+  - **Pass condition** at the Lynel and Bokoblin places, one pair alone at 58 fps or more:
+    - in the gaps' seconds, frames over 0.15 m no worse than the same run's unstreamed frames;
+    - no pop: the copy's largest frame-to-frame probe-bone step in the 8 frames of each ease, p99, no larger than in
+      its ordinary streamed frames;
+    - the streamed frames outside the gaps unchanged against the same run without the ease.
 - **lynel-charge proved** (build/survey-force6, judged again with the Horn clips as its proof): verb 0x85's clips are
   HornAttackStart, Loop and End, the charge itself; the RushAttack ones belong to 0x89 DashAttack (research enemy/moves
   Lynel.md, the second correction). Owner and copy played them in both games, 99 to 151 frames each; 3 forcings.
