@@ -6050,6 +6050,19 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           them early is not read: the hold ends at GrabEnd when its struggle bit counts down (round 6, the rider's Rider
           +0xf8 bit 26 [guess]), so the stand-in's own Rider word may read as a struggle. Gate C makes that word the
           held player's own: the bit set while that player mashes, and clear otherwise.
+      - **The switch alone, with the switch, 2026-11-22: PASS** (each pair the play's sets then the test sets by
+        TOTK_MODS_DIR, f135257f, one slot by the lead's tool, 59.6 to 59.9 fps in all four runs, no FATAL; both games
+        of each test run read build/mods-rider):
+        - **The Lynel seat claim** (build/rider3-ride-off and -on, TOTK_COOP_TEST_RIDE=40,Enemy_Lynel,2): the seat claim
+          answered 1 and B's Link sat on the Lynel in both, the mount sync's lines alike (the owner's rider 0 to 3, the
+          copy stating 3 then 0), and each run's one finding the same, a once-a-second difference held two seconds.
+        - **The camp** (build/rider3-camp-off and -on): the sync audit "no mismatches" in both. check.py's counted
+          findings: the play's sets 2 (a copy standing with its owner's stand, life), the test sets 6 (stutter over
+          1.5x of three Bokoblins, an arming under 95 %, a 1.20 m step at a change of owner, life). None names a stand-in,
+          and each new kind is in runs without a Rider on any stand-in: stutter over 1.5x in build/rider-camp-on2 (two
+          Bokoblins, the same Dark among them), the arming in rider-camp-off2, the step at a change of owner in
+          gate-a-rebuild2. So the switch changes nothing these runs judge [inferred: one run a side; the kinds are of
+          enemies, the stand-in's Rider seated nowhere in a camp].
     - **R74 round 9 (read):** main+0x2b6bb6c is a controller rumble ("Middle"), for the held player's own game only,
       which runs it itself; the owner's game needs nothing of it for its stand-in. The hold writes HoldAttackTargetType
       by a call on the hand's animation player (G = [[[[hand+0x228]+0x40]+0x18]+0x18], the object at [G+0x40], its
