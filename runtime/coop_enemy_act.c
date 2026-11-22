@@ -1102,6 +1102,11 @@ int coop_enemy_spawn_ahead(const char *prefix, float d, const char *cmd, float a
     return 1;
 }
 int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w[3]);   // coop_enemy_pose.c
+int coop_enemy_bone_frame(uint64_t a, int bone, float pos[3], float xaxis[3]);   // coop_enemy_pose.c
+// (the EatCheck sphere: 6 m about a centre 2 m along the Head bone's own x axis, the Head being bone 7 of the Molduga's
+// skeleton; a ball of 0.375 m is a contact within 6.375 m of the centre [read: research enemy/moves Molduga.md, the
+// third reading]; bone 11, which came 4.7 m from a ball, is Chin_4)
+#define EAT_HEAD_BONE 7
 // (each update, before it runs: the EatCheck entry the node reads and how near the Molduga's bones come to each test
 // spawn) node+0x2c is the index of "EatCheck" in the Molduga's physics list, -1 not found, and then the update does
 // nothing; the list is main+0xc3c734 of main+0x6bc918 of the node, entries at +0x80 (count +0x78), the entry's contact
@@ -1135,9 +1140,23 @@ static void eat_probe(Cpu *c, uint64_t node) {
         if (bl >= (int)sizeof balls) break;
     }
     int has = (mode == 2 ? ec : e8) > 0;
+    uint8_t s9c = 0;
+    if (S) coop_rd(S + 0x9c, &s9c, 1);
+    float hp[3] = {0, 0, 0}, hx[3] = {0, 0, 0}, cen[3] = {0, 0, 0};
+    char cd[160] = "";
+    if (act > 0x10000 && coop_enemy_bone_frame(act, EAT_HEAD_BONE, hp, hx)) {
+        float l = sqrtf(hx[0] * hx[0] + hx[1] * hx[1] + hx[2] * hx[2]);
+        for (int k = 0; k < 3; k++) cen[k] = hp[k] + (l > 1e-6f ? 2.0f * hx[k] / l : 0);
+        int cl = 0;
+        for (int i = 0; i < nb && i < 8 && cl < (int)sizeof cd - 32; i++) {
+            float dx = coop_test_spawn_pt[i][0] - cen[0], dy = coop_test_spawn_pt[i][1] - cen[1], dz = coop_test_spawn_pt[i][2] - cen[2];
+            cl += snprintf(cd + cl, sizeof cd - (size_t)cl, " ball %d %.1f m", i + 1, sqrtf(dx * dx + dy * dy + dz * dz));
+        }
+    }
     if (has || atomic_fetch_add(&said, 1) < 240)
-        rt_log("coop: test: eat: update: EatCheck index %d (of %d), entry mode %d ends %d %d; %s at %.1f %.1f %.1f, bone 0 at %.1f %.1f %.1f;%s",
-               idx, ln, mode, e8, ec, nm, ap[0], ap[1], ap[2], b0[0], b0[1], b0[2], nb ? balls : " no test spawn yet");
+        rt_log("coop: test: eat: update: EatCheck index %d (of %d), entry mode %d ends %d %d, +0x9c %u; %s at %.1f %.1f %.1f, bone 0 at %.1f %.1f %.1f; Head (bone %d) at %.1f %.1f %.1f, x axis %.2f %.2f %.2f, the sphere's centre %.1f %.1f %.1f, from it:%s;%s",
+               idx, ln, mode, e8, ec, s9c, nm, ap[0], ap[1], ap[2], b0[0], b0[1], b0[2], EAT_HEAD_BONE, hp[0], hp[1], hp[2], hx[0], hx[1], hx[2], cen[0], cen[1], cen[2],
+               cd[0] ? cd : " no ball", nb ? balls : " no test spawn yet");
 }
 int en_test_eat_hook(Cpu *c, uint64_t off) {
     if (eat_deep || !test_eat_on()) return 0;

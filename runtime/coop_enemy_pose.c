@@ -446,6 +446,20 @@ int coop_enemy_nearest_bone(uint64_t a, const float p[3], float *dist, float b0w
     *dist = best >= 0 ? bd : -1;
     return best;
 }
+// (test, coop_enemy_act.c's eat probe) a bone's world place and its own x axis: the final's place, the finals' grid
+// origin added as coop_enemy_nearest_bone does, and its first column (the finals hold the place in floats 12 to 14, so
+// each column is an axis). 0: no such bone.
+int coop_enemy_bone_frame(uint64_t a, int bone, float pos[3], float xaxis[3]) {
+    uint64_t sk = enemy_skeleton(a), fins = sk ? coop_rd_ptr(sk + 0x20) : 0, model = enemy_model(a);
+    uint64_t tab = model ? coop_rd_ptr(model + 0x28) : 0, up = tab ? coop_rd_ptr(tab) : 0, unit = up ? coop_rd_ptr(up) : 0;
+    uint16_t n = 0;
+    uint32_t uf = 0;
+    float g[3] = {0, 0, 0}, m[16];
+    if (!fins || !coop_rd(sk + 0x48, &n, 2) || bone < 0 || bone >= n || !coop_rd(fins + (uint64_t)bone * 0x40, m, sizeof m)) return 0;
+    if (unit && coop_rd(unit + 0x2fc, &uf, 4) && (uf & 0x100)) coop_rd(unit + 0x2e0, g, 12);
+    for (int k = 0; k < 3; k++) pos[k] = m[12 + k] + g[k], xaxis[k] = m[k];
+    return 1;
+}
 // (test, coop_enemy_act.c's spawn ahead) the place of actor a's bone furthest along its facing (its local +Z, the
 // rotation's column 2: for a Molduga in its rush, its head), the finals' grid origin added as coop_enemy_nearest_bone
 // does. 0: no skeleton.
