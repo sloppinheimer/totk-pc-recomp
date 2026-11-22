@@ -2461,6 +2461,16 @@ owner's child and goes on.
      the run's question only whether the places serve): each runs at 58 fps or more in both games, and at each a
      Chuchu copy shows its owner armed (owner armed frames counted for a copy). The copies' arming figures are kept
      as the before for the fix.
+   - **The check** (build/chu-place, c25b05a5, slot 2, 16:59 to 17:05 EST):
+     - Chuchu_Ice serves: 59.7 and 59.8 fps, and all four copies (two Juniors, each copied both ways) have their
+       owner's arming to judge, 67 to 206 owner armed frames each, with their own node arming them ("the copy ... 's
+       own node arms an attack" in both logs). The before: three copies armed in 100 % of their owner's armed frames
+       and one (p8e4ae24a1a176712, run by B) in 65 %; none armed without its owner. Also one stretch of an enemy moving
+       with its clip standing in the game that runs it, not read.
+     - Chuchu_Fire does not: A's Link fell 149 m below its put at 41 s (the put is not on the ground there), and both
+       games ran at 54 fps. Another Fire place is to be found; the Fire Juniors' basic attack arms by the same tackle
+       node as the Ice's, so the Ice place judges the fix.
+
 
 ### Survey (2026-11-19): every overworld family as the sync is today
 
