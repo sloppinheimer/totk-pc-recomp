@@ -79,15 +79,16 @@ static char role(EnCell *m) {
     }
 }
 
-// The Links shown here: this game's and the stand-ins of the others'.
+// The players' places: this game's Link, and the others' as they report them (coop_players.c coop_player_places), as
+// the enemy sync measures them (coop_enemy_copy.c clip_links), not their stand-ins' actor fields, which stay put while
+// a stand-in's own update does not run (about a second after its player's warp in build/gate-pick, 2026-11-21).
 static int links_of(uint64_t me, float lp[][3]) {
+    int coop_player_places(float (*pos)[3], float (*rot)[9], int *ids, uint64_t *actors, int max);   // coop_players.c
     uint64_t acts[COOP_MAX_PLAYERS];
+    float rots[COOP_MAX_PLAYERS][9];
     int ids[COOP_MAX_PLAYERS], n = 0;
     if (coop_rd(me + COOP_ACTOR_POS, lp[n], 12)) n++;
-    int k = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
-    for (int i = 0; i < k; i++)
-        if (coop_rd(acts[i] + COOP_ACTOR_POS, lp[n], 12)) n++;
-    return n;
+    return n + coop_player_places(lp + n, rots, ids, acts, COOP_MAX_PLAYERS);
 }
 static float near_link(const float p[3], float lp[][3], int nl) {
     float best = 1e30f;
@@ -136,6 +137,10 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     {   // (its element generators on, bit k the k-th; -1 none: coop_enemy_copy.c chg_of, check.py's element touches)
         int coop_enemy_chg_bits(uint64_t actor);
         fprintf(f, ",\"chg\":%d", coop_enemy_chg_bits(a));
+        uint32_t coop_enemy_cnd_bits(uint64_t actor);   // (its Condition slots' touch bits: coop_enemy_copy.c cnd_bits; check.py's element touches)
+        fprintf(f, ",\"cnd\":%u", coop_enemy_cnd_bits(a));
+        uint32_t coop_enemy_cnd_armed(uint64_t actor);   // (its slots its Condition update armed: cnd_armed)
+        fprintf(f, ",\"cna\":%u", coop_enemy_cnd_armed(a));
     }
     char cmd[EN_SLOT_N][40];
     float clk[EN_SLOT_N];
@@ -516,10 +521,141 @@ void coop_check_frame(void) {
     }
     if (!fn || fo >= (int)sizeof fl - 4) return;
     fo += snprintf(fl + fo, sizeof fl - fo, "]");
+    {   // (each copy's clip decision, "ct": {id: [AS_update count since the record began mod 2^16, slot 0's rate, the
+        // catch-up's path (coop_enemy_copy.c CT_*: 1 in the band, 2 written, 3 cut ahead, 4 bent behind, 5 held, 6
+        // played, 7 no clip context), its error, the frames since that catch-up ran (1: in the frame before; more: none
+        // since, the path is older), G+0x126 (bits 1 and 2: AS_update returns at once)]}: which of them held or jumped a copy's clip in a frame its owner's
+        // moved, the copy-side class of PLAN.md's cause C repro)
+        int coop_enemy_clip_trace(uint64_t a, uint32_t *d8, float *rate, uint8_t *g126);
+        uint32_t fr_now = coop_sess_frame_no();
+        int ct = 0;
+        for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 512; i++) {
+            EnCell *m = &en_map[i];
+            uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0, d8 = 0;
+            float rate = -1;
+            uint8_t g126 = 0;
+            if (a <= 1 || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;
+            if (!coop_enemy_clip_trace(a, &d8, &rate, &g126)) continue;
+            char id[24];
+            ident(m, a, id, sizeof id);
+            fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%u,%.3f,%u,%.3f,%u,%u]", ct++ ? "," : ",\"ct\":{", id, d8 & 0xffff,
+                           isfinite(rate) ? rate : -1.f, m->ct_path, isfinite(m->ct_e) ? m->ct_e : 0.f, fr_now - m->ct_frame, g126);
+        }
+        if (ct) fo += snprintf(fl + fo, sizeof fl - fo, "}");
+    }
     if (xn && fo + xo + 16 < (int)sizeof fl) fo += snprintf(fl + fo, sizeof fl - fo, ",\"x\":[%.*s]", xo, xb);
     fo += stand_ins_json(fl + fo, (int)sizeof fl - fo);
     fo += snprintf(fl + fo, sizeof fl - fo, "}\n");
     if (fo < (int)sizeof fl) fq_put(fl, fo);
+}
+
+// The Gloom Hands' swarm, once a second (research enemy/gaps/R74-gloom-hands.md, rounds 1 to 3; PLAN.md "The Gloom
+// Hands"): for each live MiasmaSwarm, its role in the enemy sync (o this game runs it, c a copy, - not synced:
+// TOTK_COOP_EN_KINDS=MiasmaSwarm takes it in), its body (kernel +0x134, 0 "Ganondorf" the Phantom Ganon, 1 "Swarm"; kernel
+// [comps+0x340], set by main+0x1bb9974), its BSA form key (a name, at [BSA+0x2628], BSA [comps+0x158]), its kernel's
+// state (+0x250: 6 keeps the hands asleep, its leave wakes them, main+0x1bb4d70), and its hands as its own ActorHolder
+// holds them under "MiasmaTentacle" ([comps+0xc8]; asleep ones too, which the live-actor list leaves out): how many,
+// how many asleep (bit 0 of the hand's sleep mask, actor+0x28: main+0x55251c sets it, main+0x9d5414 clears it), and how
+// many of them the kernel's slots name (u32 count at kernel+0x748, the slots behind the pointer at kernel+0x750, 0x58
+// each, +0x18 the hand; filled at the kernel's start, main+0x1bbc8a4). Stage 1's second question: does a copy's game
+// have its hands asleep, or none at all.
+static uint64_t sw_link_actor(uint64_t link) {   // (an actor link's actor, live: coop_enemy_rel.c link_actor)
+    uint64_t ref = link ? coop_rd_ptr(link + 8) : 0;
+    uint32_t id = ~0u, rid = 0;
+    if (!ref || !coop_rd(link + 0x10, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
+    return coop_rd_ptr(ref + 0x40);
+}
+static int sw_holder_hands(uint64_t comps, uint64_t *out, int max) {   // (the holder's "MiasmaTentacle" entries' actors)
+    uint64_t H = comps ? coop_rd_ptr(comps + 0xc8) : 0, root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
+    int sp = 0, visited = 0, n = 0;
+    if (root) stack[sp++] = root;
+    while (sp && visited++ < 64) {
+        uint64_t nd = stack[--sp], l = coop_rd_ptr(nd), r = coop_rd_ptr(nd + 8);
+        if (l && sp < 64) stack[sp++] = l;
+        if (r && sp < 64) stack[sp++] = r;
+        uint64_t kp = coop_rd_ptr(nd + 0x18), arr = coop_rd_ptr(nd + 0x30);
+        uint32_t cnt = 0;
+        char kn[32] = "";
+        if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, "MiasmaTentacle") || !arr || !coop_rd(nd + 0x28, &cnt, 4) || cnt > 16) continue;
+        for (uint32_t i = 0; i < cnt && n < max; i++) {
+            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? sw_link_actor(e + 0x28) : 0;
+            if (c) out[n++] = c;
+        }
+    }
+    return n;
+}
+// (this game's Link on a hand, every frame: its Rider component R = [comps+0x410], R+0x38 1 while seated, R+0x20 the
+// ridden actor's link, a MiasmaTentacle for a hand; and its gloom, the life component's break life u32 [[L+0x1848]+8],
+// L = [comps+0x2f8], quarter hearts: research R74 round 4. Counted per second for the swarm line: frames seated, the
+// longest run of them, and the gloom at the line)
+static uint32_t sw_seat_frames, sw_seat_run, sw_seat_long;
+static int sw_seated(uint64_t me) {
+    uint64_t R = me ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x410) : 0;
+    int32_t on = 0;
+    if (!R || !coop_rd(R + 0x38, &on, 4) || on != 1) return 0;
+    uint64_t ref = coop_rd_ptr(R + 0x28), a = 0;
+    uint32_t id = ~0u, rid = 0;
+    if (ref && coop_rd(R + 0x30, &id, 4) && id != ~0u && coop_rd(ref + 0x48, &rid, 4) && rid == id) a = coop_rd_ptr(ref + 0x40);
+    char nm[48];
+    return a && !strncmp(coop_actor_name(a, nm, sizeof nm), "MiasmaTentacle", 14);
+}
+static void sw_seat_tick(uint64_t me) {
+    if (sw_seated(me)) { sw_seat_frames++; if (++sw_seat_run > sw_seat_long) sw_seat_long = sw_seat_run; }
+    else sw_seat_run = 0;
+}
+static int32_t sw_gloom(uint64_t me) {
+    uint64_t L = me ? coop_rd_ptr(coop_rd_ptr(me + 0x228) + 0x2f8) : 0, v = L ? coop_rd_ptr(L + 0x1848) : 0;
+    uint32_t g = 0;
+    return v && coop_rd(v + 8, &g, 4) ? (int32_t)g : -1;
+}
+typedef struct { uint64_t a[8]; int n; } SwList;
+static void sw_fn(uint64_t a, void *arg) {
+    SwList *l = arg;
+    char nm[48];
+    if (l->n < 8 && !strncmp(coop_actor_name(a, nm, sizeof nm), "MiasmaSwarm", 11)) l->a[l->n++] = a;
+}
+void coop_actors_live(void (*fn)(uint64_t actor, void *arg), void *arg);   // coop_world.c
+static void swarm_line(void) {
+    SwList l = {0};
+    coop_actors_live(sw_fn, &l);
+    for (int i = 0; i < l.n; i++) {
+        uint64_t a = l.a[i], comps = coop_rd_ptr(a + 0x228), k = comps ? coop_rd_ptr(comps + 0x340) : 0, bsa = comps ? coop_rd_ptr(comps + 0x158) : 0;
+        EnCell *m = en_cell_of(a);
+        int st = m ? atomic_load_explicit(&m->state, memory_order_relaxed) : EM_FREE;
+        int32_t body = -1, act = -1;
+        char form[24] = "-";
+        if (k) coop_rd(k + 0x134, &body, 4), coop_rd(k + 0x250, &act, 4);
+        uint64_t fp = bsa ? coop_rd_ptr(bsa + 0x2628) : 0;
+        if (fp && !coop_rd(fp, form, sizeof form - 1)) snprintf(form, sizeof form, "?");
+        for (int c = 0; form[c]; c++) if ((unsigned char)form[c] < 0x20 || (unsigned char)form[c] > 0x7e) { form[c] = 0; break; }
+        uint64_t hands[16];
+        int nh = sw_holder_hands(comps, hands, 16), asleep = 0, alive = 0, slotted = 0;
+        extern uint64_t coop_world_me;
+        float lp[3] = {0}, dmin = -1;
+        int have_l = coop_world_me && coop_rd(coop_world_me + COOP_ACTOR_POS, lp, 12);
+        uint32_t ns = 0;
+        uint64_t slots = k ? coop_rd_ptr(k + 0x750) : 0;
+        if (k) coop_rd(k + 0x748, &ns, 4);
+        if (ns > 16) ns = 0;
+        for (int j = 0; j < nh; j++) {
+            int32_t ast = 0;
+            uint32_t mask = 0;
+            if (coop_rd(hands[j] + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6) alive++;
+            if (coop_rd(hands[j] + 0x28, &mask, 4) && (mask & 1)) asleep++;
+            float hp[3];
+            if (have_l && coop_rd(hands[j] + COOP_ACTOR_POS, hp, 12)) {
+                float d = sqrtf((hp[0] - lp[0]) * (hp[0] - lp[0]) + (hp[1] - lp[1]) * (hp[1] - lp[1]) + (hp[2] - lp[2]) * (hp[2] - lp[2]));
+                if (dmin < 0 || d < dmin) dmin = d;
+            }
+            for (uint32_t q = 0; slots && q < ns; q++)
+                if (coop_rd_ptr(slots + (uint64_t)q * 0x58 + 0x18) == hands[j]) { slotted++; break; }
+        }
+        char id[24] = "-";
+        if (m) ident(m, a, id, sizeof id);
+        rt_log("coop: swarm: %s %llx %c: body %d, form %s, action state %d; hands %d (alive %d, asleep %d), kernel slots %u, %d of the hands in them; this Link %.1f m from the nearest, seated on one %u frames of the last second (the longest %u), gloom %d",
+               id, (unsigned long long)a, st == EM_OWNED ? 'o' : st == EM_COPY ? 'c' : st == EM_FREE ? '-' : 'n', body, form, act, nh, alive, asleep, ns, slotted, dmin, sw_seat_frames, sw_seat_long, sw_gloom(coop_world_me));
+    }
 }
 
 void coop_check_tick(Cpu *c, uint64_t me) {
@@ -552,8 +688,11 @@ void coop_check_tick(Cpu *c, uint64_t me) {
     int nl = links_of(me, lp);
     uint64_t now = plat_now_ns(), sec = now / 1000000000ull;
     int snap = sec != last_s;
+    sw_seat_tick(me);   // (this Link on a Gloom hand: counted every frame, said in the swarm line)
     if (snap) {
         last_s = sec;
+        swarm_line();   // (the Gloom Hands' swarm: once a second, a log line)
+        sw_seat_frames = 0, sw_seat_long = sw_seat_run;
         fprintf(f, "{\"k\":\"s\",\"v\":2,\"t\":%.6f,\"me\":%d,\"world\":%.2f,\"links\":[", now / 1e9, coop_net_id(), frame_step_world_us() / 1e6);
         for (int i = 0; i < nl; i++) fprintf(f, "%s[%.3f,%.3f,%.3f]", i ? "," : "", lp[i][0], lp[i][1], lp[i][2]);
         fputs("],\"a\":[", f);
