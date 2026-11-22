@@ -117,13 +117,14 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     coop_actor_name(a, nm, sizeof nm);
     int32_t st = 0, rag = 0;
     uint32_t dw = 0, fl = 0;
-    uint8_t hide = 0;
+    uint8_t hide = 0, hm = 0;
     coop_rd(a + COOP_ACTOR_STATE, &st, 4);
     uint64_t comps = en_comps(a), dc = comps ? coop_rd_ptr(comps + 0x1c8) : 0, rg = comps ? coop_rd_ptr(comps + 0x3e8) : 0,
              gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
     if (dc) coop_rd(dc + 0x20, &dw, 4);          // the death word (what the sync states as dstate)
     if (rg) coop_rd(rg + 0x20, &rag, 4);         // the ragdoll state
     if (gmc) coop_rd(gmc + 0x9d, &hide, 1);      // the model controller's "not drawn" mask
+    if (gmc) coop_rd(gmc + 0x9b, &hm, 1);        // its hidden mask (SetVisible; a buried ambusher's 04: the tester's play of 2026-11-22, 18:09)
     {   // (an owner hidden by its AI shows it by its drawn bit, its copy by this mask: coop_enemy_copy.c "The AI's hide")
         int coop_enemy_ai_hidden(EnCell *m);
         if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED && coop_enemy_ai_hidden(m)) hide |= 1;
@@ -131,9 +132,9 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     coop_rd(a + 0x444, &fl, 4);                  // bit 23: the actor's own drawn bit
     fprintf(f, "%s{\"id\":\"%s\",\"n\":", first ? "" : ",", id);
     put_str(f, nm);
-    fprintf(f, ",\"r\":\"%c\",\"p\":[%.3f,%.3f,%.3f],\"q\":[%.4f,%.4f,%.4f,%.4f],\"hp\":%d,\"st\":%d,\"ds\":%u,\"rag\":%d,\"hide\":%u,\"vis\":%u",
+    fprintf(f, ",\"r\":\"%c\",\"p\":[%.3f,%.3f,%.3f],\"q\":[%.4f,%.4f,%.4f,%.4f],\"hp\":%d,\"st\":%d,\"ds\":%u,\"rag\":%d,\"hide\":%u,\"vis\":%u,\"hm\":%u",
             role(m), pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6],
-            en_hp_of(a), st, dw, rag, hide, (fl >> 23) & 1);
+            en_hp_of(a), st, dw, rag, hide, (fl >> 23) & 1, hm);
     {   // (its element generators on, bit k the k-th; -1 none: coop_enemy_copy.c chg_of, check.py's element touches)
         int coop_enemy_chg_bits(uint64_t actor);
         fprintf(f, ",\"chg\":%d", coop_enemy_chg_bits(a));
