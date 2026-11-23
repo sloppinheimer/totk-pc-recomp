@@ -7545,6 +7545,23 @@ is sent unpicked) and no riders. Notes: pose-pack-moblin-play-placed.md.
     death the stream's parts summed under 2 ms a frame, or named as the cost; then the same deaths in one game run alone, with
     no other player joined (the setting for that is not read), for the game's own cost against the pair's.
 
+### "Next family" in a hand play (2026-11-22, the tester's request, pose-pack)
+
+Both Links are moved to another family's survey place while the games run, without a restart:
+`tools\coop\play_next.ps1 -Family <name>` writes each game's place from tools\coop\survey_places.ps1 (A's to game
+1, B's to game 2) into the travel files play_two.ps1 gives the games (`TOTK_COOP_TRAVEL_FILE`, build\travel_cmd_1.txt
+and _2.txt). Each game reads its file four times a second from its Link's tick and puts its Link there as the test
+travel does (coop_notices.c travel_file, held and put again as travel_keep holds a put), and logs `coop: travel file:
+request <n>: <family>: this Link put at x y z`, the line a session record splits by. A request is acted on only while
+the world runs: not in a load (coop_sess_loading), not while phase 0 stands (a menu), only after the world clock has
+moved for half a second running, and not while an earlier put is still being held; until then it waits.
+- **Pass condition** (a short scripted pair after the play, play_two's settings, no input script needed): a request
+  written at the world's 30 s and another at 60 s (two families' places) each logged once in both games, each Link
+  within 20 m of its place 2 s after its line ("is there" from travel_keep), the second request's line in each game
+  after the first's; a request written while a game sits in its load screen or a menu is logged only after it leaves
+  them, and no crash or hang in either game; the session's check.jsonl and logs carry both lines so the record splits.
+  Not covered: a request while a Link is in a shrine or riding.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
