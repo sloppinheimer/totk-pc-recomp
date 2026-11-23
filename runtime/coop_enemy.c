@@ -1101,6 +1101,16 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 }
                 if (kept[i] && !stands) kept[i] = 0, en_log_own(e, "stand hold ended", "this game runs again");
             }
+            {   // (an animal its own AI asked deleted: offered to no game, by distance, with its pack or as this game's world
+                // stands, while its actor runs on and after; its owner ends it in every game, coop_animal.c ENM_AN_LEFT. Only
+                // the not-run offer was held back: a doe its AI asked deleted went to the other game with its pack while it
+                // still ran here, and that game ran it 21 s after its owner's was gone, build/survey-animals-r8-Animals_Deer)
+                int coop_an_leaving(const En *e);
+                if (coop_an_leaving(e)) {
+                    if (e->offered) e->offered = 0, e->offer_to = 0, e->offer_all = 0, en_log_own(e, "offer withdrawn", "its own AI asked it deleted");
+                    continue;
+                }
+            }
             if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
                 // sits on, whose rider is in the menu: coop_mount.c). Not held for a ragdoll: one does not move on
                 // while the world stands, and this game's copy is recovered at the switch (en_apply_owner). Nor kept
@@ -1124,10 +1134,6 @@ static void own_pass(uint64_t now, uint32_t frame) {
                     e->offered = 0, e->offer_to = 0, e->no_offer_until_ns = now + 10 * SEC, en_log_own(e, "offer withdrawn", "the nearer player's game did not take it");
                 if (!e->offered && !coop_mount_keep(e)) handover(e, now);   // (not a horse this game's actor sits on: coop_mount.c)
                 continue;
-            }
-            {   // (an animal its own AI asked deleted: not offered, its owner ends it in every game, coop_animal.c ENM_AN_LEFT)
-                int coop_an_leaving(const En *e);
-                if (coop_an_leaving(e)) continue;
             }
             if (e->offered && e->offer_to) e->offered = 0, e->offer_to = 0;   // (no longer run here: the open offer below takes over)
             if (!e->notrun_ns) e->notrun_ns = now;
