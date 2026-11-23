@@ -1443,6 +1443,68 @@ static void ai_hide_seen(uint64_t node) {   // (a node's tick, any thread) the r
     char an[48];
     if (was != want && atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: ai hide: %s %llx (run here) asks to be %s", coop_actor_name(a, an, sizeof an), (unsigned long long)a, v & 1 ? "drawn" : "hidden");
 }
+// The node's calc itself (main+0x2545e18, x0 the node), for a node run by an ActionSeq's runner, not by the node tick
+// main+0x1920: the Gloom swarm's MiasmaSwarm_Follow.actionseq node 3 cleared bit 23 so in build/mg-proof (2545.67 s)
+// with no "ai hide" line, and its copy stood drawn 236 s while its owner was not (research enemy/gaps R76 round 2).
+void en_ai_hide_calc(uint64_t node) { if (ai_hide_on() && node > 0x10000) ai_hide_seen(node); }
+// ---- No-hit and perception (the lead's word, 2026-11-23; research enemy/gaps R76 round 2) ----------------------------------
+// Two AI nodes switch them, and a copy runs neither: OneshotChangeForceNoHitMode (calc main+0xf58014; IsNoHit the byte
+// [node+0x30] points to) puts every body of the actor in or out of no-hit by main+0x3cc9b4([comps+0x258], reason 0, on, 1)
+// [read]; OneShotPerceptionSetEnableOrDisable (calc main+0xf6f240; IsEnable at [node+0x30]) turns perception by
+// main+0x43abbc([comps+0x378]+0x20, [main+0x396c950], IsEnable) and bit 0 of the u16 [comps+0x380]+0x34 [read]. The
+// owner keeps the last of each (its calc's entry, any enemy of the sync) and states it in EnState.ndpad[0] and [1]
+// (0x80 | the value; 0 none: the pad's bytes, no change of size); the copy's pre-calc applies it, as the node would, when
+// it differs from what was last applied. ForceNoHit is in 52 enemy families' graphs (research R19's census,
+// classes_all.tsv: Bokoblins, Keese, Lynels, Zonai constructs, Wizzrobes, Gleeok, Chuchus, Moblins, Lizalfos, the temple
+// bosses, Hinoxes, Stal enemies, Ganondorf, Phantom Ganon, the Molduga among them); OneShotPerceptionSetEnableOrDisable
+// is in none of the census's enemy graphs and in the Gloom swarm's (R76). TOTK_COOP_EN_NOHIT_SYNC=0 turns both off.
+static int nohit_sync_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_NOHIT_SYNC"); on = !(e && *e == '0'); }
+    return on;
+}
+void en_nohit_calc(uint64_t node, int perception) {   // (the calc's entry, any thread)
+    if (!nohit_sync_on() || node <= 0x10000) return;
+    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0, in = coop_rd_ptr(node + 0x30);
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    uint8_t v = 0;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !in || !coop_rd(in, &v, 1)) return;
+    uint8_t want = (uint8_t)(0x80 | (v & 1)), was = atomic_exchange(perception ? &m->ai_percept : &m->ai_nohit, want);
+    static _Atomic int said;
+    char an[48];
+    if (was != want && atomic_fetch_add(&said, 1) < 80)
+        rt_log("coop: en: %s: %s %llx (run here) %s", perception ? "perception" : "no-hit", coop_actor_name(a, an, sizeof an), (unsigned long long)a,
+               perception ? (v & 1 ? "on" : "off") : (v & 1 ? "no-hit" : "can be hit"));
+}
+static void nohit_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
+    if (!nohit_sync_on()) return;
+    uint64_t k = en_comps(actor);
+    if (!k) return;
+    static int said;   // (each apply logged, so a run shows the copy's side of each owner "no-hit" / "perception" line)
+    char an[48];
+    if ((m->show_nohit & 0x80) && m->show_nohit != m->nohit_app) {
+        uint64_t C = coop_rd_ptr(k + 0x258);
+        if (C) coop_guest_call(c, MOD_MAIN_BASE + 0x3cc9b4, C, 0, m->show_nohit & 1, 1);
+        m->nohit_app = m->show_nohit;
+        if (said++ < 80)
+            rt_log("coop: en: no-hit: %s %llx (a copy) put %s as its owner's AI asked%s", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor,
+                   m->show_nohit & 1 ? "in no-hit" : "out of no-hit", C ? "" : " (no body set at [comps+0x258]: nothing done)");
+    }
+    if ((m->show_percept & 0x80) && m->show_percept != m->percept_app) {
+        uint64_t p1 = coop_rd_ptr(k + 0x378), p2 = coop_rd_ptr(k + 0x380), key = coop_rd_ptr(MOD_MAIN_BASE + 0x396c950);
+        uint8_t on = m->show_percept & 1;
+        if (p1) coop_guest_call(c, MOD_MAIN_BASE + 0x43abbc, p1 + 0x20, key, on, 0);
+        uint16_t w = 0;
+        int wrote = p2 && coop_rd(p2 + 0x34, &w, 2);
+        if (wrote) ST16(p2 + 0x34, on ? (w | 1) : (w & ~1));
+        m->percept_app = m->show_percept;
+        uint16_t w2 = 0;
+        if (wrote) coop_rd(p2 + 0x34, &w2, 2);
+        if (said++ < 80)
+            rt_log("coop: en: perception: %s %llx (a copy) %s as its owner's AI asked (sensor %s, flag word %s%x)", coop_actor_name(actor, an, sizeof an),
+                   (unsigned long long)actor, on ? "on" : "off", p1 ? "set" : "none", wrote ? "now " : "none ", (unsigned)w2);
+    }
+}
 static uint8_t ai_hidden(EnCell *m) { return ai_hide_on() && (atomic_load_explicit(&m->ai_vis, memory_order_relaxed) & 0x81) == 0x80; }
 int coop_enemy_ai_hidden(EnCell *m) { return ai_hidden(m); }   // (coop_check.c: what the owner's model shows)
 
@@ -5178,6 +5240,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); cadaver_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
+        nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
         chg_write(c, actor, m);   // (its owner's element generators: what its body's touch gives a Link here)
         ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
@@ -5959,6 +6022,11 @@ void en_copy_phase0(Cpu *c) {
                 hm = (uint8_t)((hm & 1) | ai_hidden(m) << 1);   // (bit 1: its AI asked it hidden, "The AI's hide")
                 if (hm != s->hide || vb != s->vis) { e->send_burst = 3; rt_log("coop: en: hide: %s %016llx (run here) mask %02x -> %02x, bit %u -> %u, slot 0 plays %08x", e->name, (unsigned long long)e->id.a, s->hide, hm, s->vis, vb, s->nslot ? s->sl[0].cmd : 0); }
                 s->hide = hm, s->vis = vb;
+                {   // (its AI's no-hit and perception: "No-hit and perception")
+                    uint8_t nh = atomic_load_explicit(&m->ai_nohit, memory_order_relaxed), pc = atomic_load_explicit(&m->ai_percept, memory_order_relaxed);
+                    if (nh != s->ndpad[0] || pc != s->ndpad[1]) e->send_burst = 3;
+                    s->ndpad[0] = nh, s->ndpad[1] = pc;
+                }
                 // The model controller's other looks (B.33; research R7b, R19): each a field with its own dirty bit in
                 // the word at +0xac, set by nodes of the AI graph that a copy does not run: the ice look's amount
                 // (+0x4c, node OneShotGameModelControllerSetIceEffect), +0x54, the death effect's amount (+0x58), the
@@ -6343,7 +6411,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)

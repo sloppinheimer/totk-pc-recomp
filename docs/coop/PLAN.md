@@ -6643,6 +6643,122 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         two games at that moment, a hold of one Link in each world. That split is the hands' ownership's (step 4), not
         D's, and is the next finding to read. The struggle under D (the held player's own mash through its eaten node)
         was not in this run (the cap setting).
+    - **The hands run by two games at once, read (2026-11-23, from build/gd-held's logs):** the hands never split from their
+      swarm (every change of owner moved the swarm and its five hands together, "a part goes with its enemy"). What
+      happened at 64636.4: A's hand 15ea5e9d0 held A's own Link from A's log line 9517; A's world then stood, the stand
+      offered the swarm, and B took it (epoch 3); A's hand became a copy whose hold node no longer runs, and A's Link sat
+      on it natively for 1,717 frames (to its next GrabStart, after A took the swarm back) while B's hand caught A's
+      stand-in in B's world. One Link held in each world, a hold carried across a change of owner and never ended.
+      Step 3 (a958fec9, built) keeps a holding swarm through its own game's stand; for any change of owner that still
+      comes mid-hold (a load, a warp, the hand-over's other rules), this game's Link sitting on a hand that is now
+      another game's copy, not by that game's word, is taken off at once by the hold's own release (coop_enemy_swarm.c
+      coop_swarm_held_phase0; written, not built).
+      - **Pass condition for step 3's run** (written before it; the Gloom-hold place with the test sets, SWARM_HOLD,
+        SWARM_HELD and the survey's menu stands, one pair at 58 fps or more): every stand of a game whose hand holds
+        someone logs "held through this game's stand" and no offer of the swarm in it, the hold going on after the stand
+        to its GrabEnd or the struggle; no Link held in both worlds at once (no "held by" line in a game whose Link sits
+        on its own copy hand); a hold met by a change of owner by another rule ends within 10 frames with the release
+        logged in both games. **Floor 58 fps** (test-run rule 8): the 10-frame release is a timing number.
+    - **Step 4, what both windows draw (research enemy/gaps/R76, 2026-11-23):**
+      - *The MiasmaArea.* It is a sound, not an effect, and no AI node starts it: main+0x1bb90c0, run every frame from
+        the swarm's model step (main+0x245030 -> main+0x1bb8fd0), copies included, plays it while the swarm's kernel
+        state is neither 0 nor 6 and a hand's miasma record (kernel+0xd8) has intensity over 0.01 within 100 m; the
+        intensity follows each hand's action. In build/mg-proof the copy's state was right at 2541.45 s but its hands took
+        their owner's verb only when the sync bound them, at 2543.85, and the sound started at 2543.87, 2.5 s after the
+        owner's: check.py's "missing" and "extra" MiasmaArea. Not relayed (ENM_FX would be fought by the gate each model
+        phase): the copy's hands are to take their owner's verb from the moment its kernel wakes them.
+      - *The Phantom Ganon* is the MiasmaSwarm actor itself in its Ganondorf body (stage 2), so it is synced as one entry
+        once MiasmaSwarm is a default kind; no separate actor to sync.
+      - *Visibility, no-hit, perception.* The owner's swarm hides, turns no-hit and turns its perception off by AI nodes a
+        copy does not run (OneShotGameModelControllerSetVisible or OneShotModelSetVisible, OneshotChangeForceNoHitMode,
+        OneShotPerceptionSetEnableOrDisable, and in the Ganon's hide OneShotModelSetAlpha and EnableDepthShadowOnly): in
+        mg-proof the owner's swarm stood not drawn and its copy drawn for 236 s (check.py "drawn"). Which of them the mod's
+        AI-hide path does not catch is R76 round 2's read.
+      - *R76 round 2 corrects the lag:* the 2.5 s was game A's scripted menu (its inventory open 2.485 s, A's world
+        standing), not its hands; the sync binds a woken hand at its first calc, already the earliest point. check.py now
+        excuses an owner's effect or sound started while the copy's game stood, and the copy's own start of it within half
+        a second of the stand's end (tried on build/mg-proof: MiasmaArea no longer missing or extra). The swarm's hide in
+        mg-proof came by OneShotModelSetVisible run by an ActionSeq (MiasmaSwarm_Follow node 3), which the node tick hook
+        never sees: its calc main+0x2545e18 is hooked to the same AI-hide path (written, not built). ForceNoHit (calc
+        main+0xf58014, IsNoHit [node+0x30]; applied by main+0x3cc9b4([comps+0x258], 0, IsNoHit, 1)) and perception (calc
+        main+0xf6f240, IsEnable [node+0x30]; main+0x43abbc([comps+0x378]+0x20, [main+0x396c950], IsEnable) and bit 0 of
+        [comps+0x380]+0x34) are next, as stated bytes of the swarm's state (two EnState bytes: the lead's word first).
+      - **Pass condition for step 4's run** (written before it; the Gloom place with the hands synced, one pair at 58 fps or
+        more): the MiasmaArea started in both games within 0.5 s of each other at each wake (check.py's effects-by-key
+        for the swarm at 95 % or more found), no "drawn" finding of the swarm or its hands, the swarm struck in one game
+        only while its owner's is open to hits; and with the gloom-spring case, the Phantom Ganon body in both games and
+        its death in both. NOT JUDGED with no wake of the swarm in the run or under 58 fps. **Floor 58 fps** (test-run
+        rule 8): the MiasmaArea's 0.5 s is a timing number. The no-hit and perception carry (4e315dc8), judged in the
+        same run, asks only yes or no: each "no-hit" and "perception" line of the owner's followed by the copy's state
+        alike (a copy of a no-hit enemy not struck there, a stand-in's blow on it refused) would alone run at 45 fps.
+    - **build/s34-hold (2026-11-23, judged, A 59.7 / B 59.8 fps):** step 3 seen: B's two stands while its hand held its
+      own Link logged "held through this game's stand" for the swarm and its five hands and "stand hold ended" after; B's
+      hand held player 1's stand-in twice (687 frames), neither inside a stand. Its one counted finding, "drawn
+      MiasmaSwarm" (A mask 0x1 bit 1, B mask 0x1 bit 0, 240 s), was the two hiding routes: the owner's AI clears the
+      actor's drawn bit (+0x444 bit 23; OneShotModelSetVisible's calc main+0x2545e18 writes it whatever the actor has),
+      the copy is given the hide as its model controller's +0x9d. The game's own show and hide (main+0xbb0bec) writes
+      bit 23 only for an actor with no model controller ([comps+0x280] null) and otherwise the controller's hidden mask
+      +0x9b (main+0xbb0dd0, reason bit 2) [read]; 9 lifted functions write bit 23 and none of main's lifted code was
+      found testing it after a load of +0x444 [read: a scan of generated/v143/main; a reader through another path is not
+      excluded]. Both games' pictures at 56 and 93 s show no swarm figure in either window. check.py now compares an
+      owner and its copy by "hidden by either route" when either has the mask; the bare bit as before otherwise.
+      No ForceNoHit node ran there (the class is in four graphs only: EnemyCommon.brain.waitbeforeforcebattle, run under
+      the map's IsStartForceBattle; the temple bosses' warps; Ganondorf's BackStep and SideStep; the Stal forest giant's
+      interrupted death; research R19's nodes_all_families.tsv), and the copy's perception apply had no line: it has one
+      now ("perception: ... (a copy) on|off as its owner's AI asked", "no-hit: ... (a copy) put in|out of no-hit").
+      The checker's "mask" is +0x9d; +0x9b, the mask the game's own hide sets, is not recorded (a follow-up).
+      - **Pass conditions for the coverage runs before step 5** (the lead's list, written before the runs):
+        - *No-hit carry* (special-ganondorf-spawn, the Aerocuda place, Ganondorf made at 30 s; survey-cand5 saw 23
+          BackSteps and 16 SideSteps a game; yes or no, floor 45): each owner "no-hit: Enemy_Ganondorf ... (run here)"
+          line is followed in the other game within 1 s by "no-hit: Enemy_Ganondorf ... (a copy) put" the same way. NOT
+          JUDGED with no owner line.
+        - *Perception apply and a stand inside a stand-in's hold* (Gloom-hold with the test sets, SWARM_HOLD, SWARM_HELD,
+          MASH 999,1 and tools\coop\survey_b_gloomstand.txt, B's inventory opened 2.5 s every 9 s from 95 s; yes/no,
+          45, the lead's word after cov-gstand2; its 60 s dry run first, test-run rule 10, asks only that the blocked
+          frames were counted in a hold and the hold went on): each owner "perception" line followed in the other game by the copy's; each B stand while its hand holds
+          player 1's stand-in logs "held through this game's stand", the stand-in still on the hand after the stand
+          (its "holding a stand-in" lines go on past the stand's end, no "lets player 1's stand-in go" inside it), and
+          no offer of the swarm in it. NOT JUDGED with no stand-in hold met by a stand.
+        - *The hands-split moment* (Gloom-hold as above with survey_b.txt and TOTK_COOP_EN_TEST_OFFER_HOLD=120,2: the
+          swarm offered to the other game once a hand has held someone 120 frames; floor 58): the hold met by that change
+          of owner ends within 10 frames in the game whose Link or stand-in sat on the hand, logged in both games, and
+          no Link held in both worlds at once (no game's Link seated on a hand that is its copy for over 10 frames).
+          NOT JUDGED with no offer from the test.
+      - **build/cov-ganon (void) and build/cov-gstand (judged, A 59.8 / B 59.7 fps), 2026-11-23:**
+        - *Ganondorf:* 28 BackSteps a game and no "no-hit" line: its OneshotChangeForceNoHitMode (and the perception
+          node beside it) sit in Ganondorf.action.backstep's just-avoid state, entered only when a blackboard bool set
+          from QueryIsGetJustAvoidData is true [read: the AINB], which the scripted fight never gave. Not that place. The
+          temple bosses' DungeonBossBase.action.warp runs it on every warp with no gate (WarpOut: no-hit on, the model
+          hidden by OneShotSetOnlyModelVisible, attention off; WarpIn: the reverse) [read: the AINB].
+        - *No-hit and perception: PASS on the swarm itself* (it runs ForceNoHit too): B's owner said "no-hit" once and
+          "perception" off, on, off; A's copy applied each in turn ("put in no-hit", "off ... flag word now 2750", "on
+          ... now 2751", "off ... now 2750").
+        - *A stand inside a stand-in's hold: FAIL, fixed.* B's hand held player 1's stand-in when B's inventory opened at
+          its 50 s, and B let the stand-in go 118 frames in, "its hold stopped without its end", with no "held through"
+          line: the hold's update stops in the menu's first frame, and the stand is judged only after 150 ms of a still
+          clock and Link (coop_players.c), while the stand-in's release (coop_enemy_swarm.c coop_swarm_hand_tick) waits
+          HOLD_LOST_FRAMES, 4. Now a frame in which the game blocked the hand's update (its blocked bit, actor+0x5ac bit
+          6, which a game-wide pause tag sets on every actor from a menu's first frame: research zonai/sync-v3/run4/
+          blocked, all 12 entries into it before this mod's "this Link is paused") is not counted as a frame the hold
+          stopped in; each such frame is counted in the log (test-run rule 10). A first version read a still clock and
+          Link instead (01219165), an inference the lead turned down: a still Link in an event with time frozen would
+          read as a stand. The eleven later stands all met holds of B's own Link, each "held through" and "stand hold
+          ended".
+        - *build/cov-gstand2 and build/cov-split, both void (fps):* the runner's guard stopped them at B 32.7 fps (65 s
+          into the run, a picture at 34 s shows the Links on grass before any wake) and A 57.8 fps (one 335 ms frame at
+          world 82.88 s). Every 10 s perf line of cov-split in both games has a mean of 16.6 to 17.4 ms a frame; its low
+          windows (276 to 439 frames) are frames not presented (a put's load, a stand), not slow ones. The place is not
+          heavy; cov-gstand2 kept no frame log of its window.
+        - *Not counted, information:* "28 copies stood over 1 s while their owner's game stood" (the hold kept through
+          its game's stand stands the copies too, as designed), and player 1's stand-in in B 1.47 m p95 off its Link on
+          the hand (the held-stand-in place, gate C's, not this step's).
+    - **Step 5, the defaults (2026-11-23, for the evening's play build; the tester's process: a fix in the batch is on,
+      with a setting to turn it off):** MiasmaSwarm and MiasmaTentacle taken by kind_of (TOTK_COOP_EN_GLOOM=0 off), their
+      pose streamed always as the Molduga's; SWARM_HOLD and SWARM_HELD on; POSE_SCALE on for the Gloom's alone (unset; 1
+      every streamed enemy, as before; 0 none); RIDE_SEAT on, its seat put counted in the log; the stand-ins keep their
+      Rider (charmod.py and make_puppet_pack.py --keep RiderRef by default, "" none). The other pose options the Gloom
+      runs had on (POSE_ALL, PREPUSH, MODELROOT, EASE) are every family's and stay as they are. The stand-in hold
+      through a menu and the rider on the seat go to the tester's hand play.
     - **Where the Gloom Hands stand (2026-11-23, the moblin builder, at the wind-down; branch claude/step6-moblins-8bd517):**
       - *Done:* gate A (the hands' places, with TOTK_COOP_EN_POSE_SCALE); stages 2 and 3 (the spring into Phantom Ganon,
         a hand's death in both); gate B (the owner holds the stand-in); gate C (the struggle stated; PASS on gc-cap2 and

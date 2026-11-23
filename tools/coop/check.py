@@ -687,7 +687,15 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             # hidden mask, which AI nodes set and the copy is given, is still compared everywhere)
             lka, lkb = own_link
             near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
-            if a['hide'] != b['hide'] or (a['vis'] != b['vis'] and near_both):
+            # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
+            # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
+            # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
+            # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
+            # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
+            pair = roles.count('o') == 1 and roles.count('c') == 1
+            hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
+            vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
+            if a['hide'] != b['hide'] or (vis_differs and near_both):
                 seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
             # (an enemy no game runs, "rr", whose clip stands in both games, its clock moving under a tenth of the clip
             # rate since the second before in each: each game's battle LOD manager parked it with a clip of its own, and
@@ -3987,6 +3995,20 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # missed draw and put-away fell in the stand of the pause that had just made that game the copy's; the
                 # copy's graph ran 0 times in those seconds). Left out and counted, as a copy's arming is then)
                 # (only a miss is excused so: one the copy made all the same is judged as any)
+                # (an owner's effect or sound started while the copy's game stood: the copy's units ran no calc then, and its
+                # own start of the same came only when its world ran again; research R76 round 2: the Gloom swarm's
+                # MiasmaArea, started in A 2.56 s after B's, A's world standing 2.49 s in its scripted menu. Its late start,
+                # within half a second of the stand's end, is that one and is not counted as the copy's extra)
+                if g == ow and e['w'] in 'xs' and near(o, i, e['t']):
+                    st = next(((a, b) for a, b in stood[o] if a - 0.3 <= e['t'] <= b + MATCH_S), None)
+                    if st:
+                        late = next((x for x in E[o] if not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key']
+                                     and e['t'] - 0.3 <= x['t'] <= st[1] + 0.5), None)
+                        if late:
+                            late['used'] = late['load'] = 1
+                        in_stand[0] += 1
+                        e['used'] = 1
+                        continue
                 if g == ow and e['w'] in 'dp' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
                         and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
                     in_stand[0] += 1

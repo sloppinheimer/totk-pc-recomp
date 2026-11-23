@@ -48,8 +48,9 @@ ap.add_argument('--out', type=Path, help='default build/<version>/romfs-patches'
 ap.add_argument('--romfs', type=Path, help='the extracted RomFS (default build/extracted/<version>/romfs)')
 ap.add_argument('--fields', default='InstanceHeapSize,DisplayRadius,LoadRadius',
                 help='(a test) the fields of the Player ActorInfo row put on the stand-in')
-ap.add_argument('--keep', default='',
-                help="(a test) components of PLAYER_ONLY kept on the stand-in after all, comma separated, e.g. AttentionReceiverRef")
+ap.add_argument('--keep', default='RiderRef',
+                help="components of PLAYER_ONLY kept on the stand-in after all, comma separated: RiderRef by default (the "
+                     "Gloom hands' hold of a stand-in, docs/coop/PLAN.md \"The Gloom Hands\" step 5); \"\" keeps none")
 ap.add_argument('--drop', default='', help='(a test) more components of the actor parameters left out, comma separated')
 ap.add_argument('--target-fix', action='store_true',
                 help="(a test) the stand-in's perception emitter not resident and the Player's DefaultAffiliation in its "
