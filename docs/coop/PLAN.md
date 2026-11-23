@@ -7571,7 +7571,8 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
     No body velocity was logged.
   - Spec 4.6's mount rule is the precedent for the design: a game whose Link sits on an entry claims it and keeps it
     while ridden (`coop_mount_claim`, `coop_mount_keep`). Standing on or climbing an enemy's body has no such rule.
-- **The design (to build after the glide test, the Ice run and the off-cost check):**
+- **The design (the lead, 2026-11-22: built right after the glide test, before the Ice run and the off-cost check, as a
+  throw at 156 m/s ends a play; (a) and (b) both, read first: R75, the climbed surface; R76, the warp at a take-over):**
   - (a) **The Link's game runs what its Link stands on or climbs.** Only that game has its Link's controller and the
     enemy's bodies in one physics world. A copy's bodies are teleported and carry no one.
     - The game whose Link is in contact with an enemy's body claims it, as the mount rule does, through the
@@ -7596,6 +7597,49 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
     the flip asks only for the logged body velocities, not for a throw.
 - **Not covered:** a Talus that walks or throws while ridden; a Link climbing (not standing on) the copy; the other
   climbable enemies (a Hinox, a Lynel's back).
+
+- **The climbed surface (R75) [read unless marked]:**
+  - A climbing Link does not take its wall from the controller's contact list.
+  - The climb is the controller extension `CharacterExternalPlayerClimb` (K: the entry of `[Ctl+0x10]`'s extension
+    array whose vptr is main+0x36cebd8). It probes on its own and keeps the climbed actor as an ActorLink at
+    `[K+0x1958]`, set each climb update from that frame's hit body (main+0x1f4705c) and not cleared when the climb ends.
+  - So the claim reads that link only while the Link is climbing. The gate `[P+0x18] == [K+0x40]` (the controller on
+    the climb body) is [guess]; the first run logs it beside the link.
+  - The game ends a climb whose body moves over 40 m/s level: a take-over spike tears a climbing Link off too.
+
+### A fight's owner held steady (2026-11-22, net-sim; the lead, from the tester's King Gleeok fight)
+
+The King Gleeok (Drake_Mix f337052fe9b2958d, the Depths F-1) changed owner 9 times by game 1's log in its first part,
+about 23 by the lead's count over ten minutes. Each take-over restarted its AI (the survey builder's ENM_MODE carries
+that); the tester saw it "getting stuck in one pose multiple times".
+- **Read (the two games' logs):**
+  - Nearly every change is the struck rule: a blow of the other player's, sent whole, then an offer to the striker 3 s
+    after the take-over, wherever it stands within 80 m. This game's Link is past HAND_FAR_M (15 m) all the time
+    around a boss that flies 30 to 90 m off.
+  - The offer to the farther Link (game 2, "its Link is 35.9 m from it, this game's 29.1 m") is that rule: player 1's
+    blow 25 came 1 s after game 2's take-over, and the offer 3.3 s after it. Likewise "35.3 m, this game's 28.5 m".
+  - The others are game 1's stands ("this game's world stands", menus in the fight), each taken back by game 1's next
+    blow about 1 s after its world runs again. And two distance offers inside 3 m (44.4 against 41.7 m, 41.7 against
+    40.2 m), past the 6 m gain only because the numbers were read at different moments [guess].
+  - The budget (3 offers to one game in 65 s) is counted per game, so two games passing it back and forth spend two
+    budgets: up to 6 changes a minute.
+- **The rule (built with the Talus claim, after the glide test):**
+  - A fight's owner: an enemy that this game's player struck, or that targeted this game's Link, in the last 10 s is
+    in this game's fight. While it is, neither the distance rule nor the struck rule offers it, whatever the distances.
+    The struck rule stays for an owner out of the fight (an archer from afar, edd71000's case).
+  - Hysteresis: the distance rule asks the other Link nearer by the greater of HAND_GAIN_M and a third of this game's
+    distance, for 2 s running.
+  - A hold: after any take-over that was not a stand's, no distance or struck offer for 20 s.
+  - No offer while it attacks: not while an attack of it is armed (its node or animation arms, coop_enemy_arm.c) or a
+    shot of its is prepared and not yet released, nor for 1 s after. [guess: where the Gleeok's breath aim shows; read
+    before building]
+  - The stands stay as they are, since a game in a menu runs nothing. After a stand's take-over, the game that stood
+    gets it back only by its world standing again or by the rules above, not by its first blow.
+- **Pass condition** (the Drake_Mix place, one pair, 5 minutes of both Links striking, two pauses each):
+  - at most 4 changes beyond the four pauses' own;
+  - none while an attack is armed or a shot prepared (each offer line says the arm and shot state);
+  - none to a farther Link while the owner's player is in the fight;
+  - both games at 58+ fps, pictures each 5 s, no FATAL.
 
 ## Open risks
 
