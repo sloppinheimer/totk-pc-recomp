@@ -7508,6 +7508,94 @@ The new owner's first own calc still moved some enemies about 1 m with TAKE_PLAC
     - So this is the restarted action [inference], not the controller's left-over state. Not read further.
   - Keeping TOTK_COOP_EN_TAKE_STATE on: it ends the controller's -200 m/s at every take-over from the air's state.
     The jump action's restart is open, the survey builder's resume work.
+
+### A clinging enemy at a take-over: the cling, or nothing (2026-11-22, the parts-hang builder; the tester's Like Like and Horriblin plays)
+
+TOTK_COOP_EN_TAKE_STATE took enemies off their walls and ceilings. The lead turned it off for the rest of that night's
+play.
+
+- **Seen.**
+  - **The wall Like Like** (session 20261122-202207, `Enemy_LikeLike_Plane` 120d18e4f2db2ea3; A's lines 5026 to 5045):
+    - A took it over from B's game. Its copy's controller was in move state 1 (the air's); B's was in 2 (Free).
+    - The write changed the index alone, from 1 to 2.
+    - The first calc turned the body from tilted (up axis 0.41) to upright and moved it 0.7 m out of the wall, the
+      controller at vy 59.94. From the third frame it hung there upright at vy 0, for the rest of the record. B's copy
+      followed it.
+    - The control: B's own claim of it, released from the load hold with its own state 1 kept (nothing was stated to
+      write), stayed on the wall within 0.02 m, its tilt kept, for 22 s.
+  - **The Horriblin's second drop** (the tester's play at 20:15:20): a take-over with its owner in Free ("stated 82",
+    A's line 10617). It came off its ceiling to stand upright 3.7 m below it, at the same place as its first drop.
+  - **The Horriblin's first drop** was not this (its session's first claim, 20:12:58). A's own actor, released from the
+    load hold after 12 frames, had nothing stated to write and was left in state 1. It came off on the first calc after
+    the release, 4.06 m. The same drop is in the 2026-11-20 survey runs, before TAKE_STATE existed.
+    - Inference: a hanging Horriblin holds Free natively. B's own Horriblin stated 2 at its hand-over, and A's own
+      resting one stayed on its ceiling for 20 s. The hold stopped A's actor before its own set-up gave it its cling.
+    - What gives a Horriblin its cling is not read: its utility root's OneShotCorrectPlacement and
+      OneShotRegisterCreepMover, and its creep mover.
+- **Read** (Ghidra):
+  - **The game's state change.** OneShotPhysicsCctChangeMoveState (main+0x2553ef0) and the controller's own step
+    (main+0x240440) change the state machine [K+0x40] the same way:
+    - they keep the state left at +0x54;
+    - they call the left state object's leave (its vtable +0x30) and clear its +0xc and its byte +0x10;
+    - only then do they set the index at +0x50.
+    - The step also marks a landing or a take-off at +0x58 and +0x59.
+  - **The states:** 0 ground, 1 air, 2 Free. Free's wanted-state handler keeps Free (research G4-movement), so a
+    controller in Free stays there with no gravity.
+  - **The rotate type.** It is at R+0x34, where R = [[cct+0xe0] + 0x18 if [cct+0xd8] >= 4, else + 0] and cct =
+    [[[comps+0x50]+0x20]+0x10]. The node OneShotPhysicsSetCharacterControllerUpdateRotateType (main+0x255d54c) writes it.
+    - Its values are 0 AlignForwarDirUnitY (the body kept upright), 1 AlignForwarDirGivenY, 2 None, 3 Zero (the names
+      at main+0x3927538).
+    - Most enemies' default is 0 (research G4-movement).
+  - **The move up direction** is read through K's vtable +0x50 (QueryPhysicsCctGetMoveUpDir) and set through +0x58
+    (ExecutePhysicsCctSetMoveUpDir).
+- **Cause** [inference: the step's rotation code is not read]. A copy's AI never runs, so its controller keeps its
+  kind's defaults: the air's state and the upright rotate type. Free given alone kept the copy's upright rotate type.
+  The first step turned the body upright against its wall, which pushed it out, and Free kept it floating.
+- **The fix** (coop_enemy_act.c cct_write, coop_enemy_copy.c where the owner fills its state):
+  1. The owner states its rotate type with its move state in EnState.cct: bits 2 and 3, with 0x40 for "stated".
+     EnState does not grow.
+  2. A take-over, and the act layer's copy before its action, give the controller the owner's rotate type first.
+     Then they change the state the way the node does (`cct_state_set`), not as a bare index.
+  3. An owner in Free with no rotate type stated (an older build) is not given its state at all: the cling, or
+     nothing.
+  4. The move up direction is not given. The owner's game logs it, once per change, for a controller in Free with a
+     rotate type other than 0 ("en: cling:"). The new owner's game logs its own at a take-over into Free ("taken over
+     into its owner's Free"). A run settles whether it must go too; it would take 4 bytes of MState's last 4.
+  5. The Horriblin's first drop, the load hold's, is left for its own read (above).
+- **Pass condition** (a pair at the Like Like cave and at the Horriblin cave; TOTK_COOP_EN_TAKE_STATE on, the frame
+  record):
+  - Each enemy is taken over at least twice while on its wall or ceiling (the Like Like after a swallow; a Horriblin by
+    walking under it).
+  - The new owner's enemy stays within 0.3 m of its place and 10 degrees of its tilt for 5 s, in both games.
+  - No frame within 1 s of a take-over shows its controller above 5 m/s while its owner held still.
+  - The "taken over into its owner's Free" lines show the owner's rotate type given, and the move up direction against
+    the drawn up axis.
+  - Not judged below 58 fps.
+
+### The swallow: the eaten player's stand-in in the copy's mouth (2026-11-22, the parts-hang builder; the tester's Like Like play)
+
+- **Seen** (session 20261122-202207, mark 1):
+  - B ran the Like Like and swallowed B's own Link. B's picture shows the mouth from in front, and no Link.
+  - A's picture shows B's stand-in outside the copy's mouth.
+  - The stand-in stood where B's Link's actor stood (A's audit `links` against B's `me.p`, within 0.05 m, 43760 to
+    43764). So B does not draw its eaten Link at its actor's place: either the Link is hidden, or it is drawn by the
+    mouth's seat. Which one is not read.
+  - Nothing syncs a swallow:
+    - the relation (coop_enemy_rel.c) keys only enemy children;
+    - the audit's `ride` does not count the Like Like's seat;
+    - the stand-in's only seat code is the Gloom hand's (coop_enemy_swarm.c), behind a test setting, for the hand's
+      owner game.
+- **To read before building:**
+  - how the game seats an eaten Link: the Like Like is a Ridable, its target the rider of seat 0 ("Predation"), the
+    Link's node ExecutePlayerReactionEaten;
+  - what it draws of that Link;
+  - whether a stand-in's Rider can be seated in a copy's seat as the hand's gate B seats one in its owner's game.
+- **Pass condition** (a pair at the Like Like cave; each player swallowed at least once, by a Like Like the other game
+  runs and by one their own game runs):
+  - From the swallow to the spit-out, the eaten player's stand-in in the other game is where its own game shows its
+    Link: within 0.3 m of the seat's place in the copy (or hidden exactly when its own game hides its Link).
+  - Pictures from both games during the swallow show it inside, or neither shows it.
+  - It is free and standing within 1 s of the spit-out.
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

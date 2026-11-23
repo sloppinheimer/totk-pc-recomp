@@ -2108,8 +2108,9 @@ static void cct_say(const char *when, uint64_t actor) {
     float v[3];
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
     if (!d || !en_act_cct_read(actor, &ci, v) || !coop_rd(d + 0xa0, mx, sizeof mx) || !coop_rd(d + 0xf8, v1, 12) || !coop_rd(d + 0x104, v2, 12)) return;
-    rt_log("coop: en: place: %llx %s: move state %u; D+0xa0 rows %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f; D+0xf8 %.2f %.2f %.2f; D+0x104 %.2f %.2f %.2f",
-           (unsigned long long)actor, when, ci & 3, mx[0], mx[1], mx[2], mx[3], mx[4], mx[5], mx[6], mx[7], mx[8], mx[9], mx[10], mx[11], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+    int en_act_cct_rot(uint64_t actor);   // coop_enemy_act.c
+    rt_log("coop: en: place: %llx %s: move state %u, rotate type %d; D+0xa0 rows %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f; D+0xf8 %.2f %.2f %.2f; D+0x104 %.2f %.2f %.2f",
+           (unsigned long long)actor, when, ci & 3, en_act_cct_rot(actor), mx[0], mx[1], mx[2], mx[3], mx[4], mx[5], mx[6], mx[7], mx[8], mx[9], mx[10], mx[11], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
 }
 static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
@@ -2120,9 +2121,31 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
         static _Atomic int said_air;
         say = (ci & 3) == 1 && atomic_fetch_add(&said_air, 1) < 24;
         if (say) cct_say("taken over from the air's state, before its owner's state", actor);
-        void en_act_cct_put(uint64_t actor, EnCell *m);   // coop_enemy_act.c
-        en_act_cct_put(actor, m);
+        void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m);   // coop_enemy_act.c
+        int en_act_cct_rot(uint64_t actor);   // coop_enemy_act.c
+        int free_in = (m->show_cct & 0x83) == 0x82, rt0 = en_act_cct_rot(actor);
+        en_act_cct_put(c, actor, m);
         if (say) cct_say("given its owner's state and velocity", actor);
+        if (free_in) {   // (into its owner's Free: the cling given, and the controller's move up direction, not given, said)
+            uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, get = vt && cct_vt_ok(vt, "up direction") ? coop_rd_ptr(vt + 0x50) : 0;
+            float up[3] = {0, 0, 0}, rm[9] = {0};
+            uint64_t at = 0;
+            if (get) {
+                uint64_t x[31], sp = c->sp, pc = c->pc;
+                memcpy(x, c->x, sizeof x);
+                at = coop_guest_call(c, get, k, 0, 0, 0);
+                memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+            }
+            if (at) coop_rd(at, up, 12);
+            coop_rd(actor + COOP_ACTOR_ROT, rm, 36);
+            uint8_t c2 = 0;
+            float v2[3];
+            en_act_cct_read(actor, &c2, v2);
+            static _Atomic int said_free;
+            if (atomic_fetch_add(&said_free, 1) < 40)
+                rt_log("coop: en: place: %llx taken over into its owner's Free (stated %02x): move state %u now, rotate type %d -> %d; its move up direction %.2f %.2f %.2f, its drawn up axis %.2f %.2f %.2f",
+                       (unsigned long long)actor, m->show_cct, c2 & 3, rt0, en_act_cct_rot(actor), up[0], up[1], up[2], rm[1], rm[4], rm[7]);
+        }
     }
     if (!coop_enemy_place_on()) return;
     if (!en_act_cct_read(actor, &ci, v) || !coop_rd(actor + COOP_ACTOR_POS, pos, 12) || !coop_rd(actor + COOP_ACTOR_ROT, r, 36)) return;
@@ -2173,8 +2196,8 @@ static void leap_write(Cpu *c, uint64_t actor, EnCell *m) {
         coop_guest_call(c, set, k, (uint64_t)(uintptr_t)gv, 0, 0);
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
     }
-    void en_act_cct_put(uint64_t actor, EnCell *m);   // coop_enemy_act.c
-    en_act_cct_put(actor, m);
+    void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m);   // coop_enemy_act.c
+    en_act_cct_put(c, actor, m);
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 60)
         rt_log("coop: en: resume: %llx after its first tick: its controller's gravity %.2f %.2f %.2f and velocity y %.2f (move state %u) given its owner's %.2f %.2f %.2f and %.2f",
@@ -2182,12 +2205,12 @@ static void leap_write(Cpu *c, uint64_t actor, EnCell *m) {
 }
 #define RESUME_N 8
 static struct { _Atomic uint64_t sched; int8_t idx; uint8_t verb; uint32_t until; uint64_t actor; } resume_tab[RESUME_N];
-static void resume_arm(uint64_t actor, EnCell *m, uint64_t bsa) {
-    void en_act_cct_put(uint64_t actor, EnCell *m);   // coop_enemy_act.c
+static void resume_arm(Cpu *c, uint64_t actor, EnCell *m, uint64_t bsa) {
+    void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m);   // coop_enemy_act.c
     int8_t ix = m->show_sidx;
     uint32_t vb = 0;
     if (!bsa || !coop_rd(bsa + 0x58, &vb, 4)) return;
-    en_act_cct_put(actor, m);
+    en_act_cct_put(c, actor, m);
     if ((m->show_cct & 0x83) == 0x81 && (m->show_cgrav[0] || m->show_cgrav[1] || m->show_cgrav[2]))   // (its owner's in the air: written again after the first tick, below)
         m->lp_frame = coop_sess_frame_no() + 1, m->lp_left = 3;
     else if ((m->show_cct & 0x80) && (m->show_cct & 3) != 0) {   // (in the air or jumping by its owner's statement, and not written: why)
@@ -4270,7 +4293,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             int tl_brain_same_was = tl_brain_same;
             brain_hold(c, actor, m, "taken over");
             tl_brain_same = 0, m->verb_forced = 0;
-            if (restarted && coop_enemy_resume_on()) resume_arm(actor, m, bsa);
+            if (restarted && coop_enemy_resume_on()) resume_arm(c, actor, m, bsa);
             { static int tp = -1; if (tp < 0) tp = cfg_get("TOTK_COOP_EN_TEST_POSE") != NULL; if (tp) m->tk_probe = 6; }   // (test: the first frames' log above)
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
             static _Atomic int said_t;
@@ -5142,6 +5165,29 @@ void en_copy_phase0(Cpu *c) {
                     uint8_t ci = 0;
                     float cv[3] = {0};
                     if (!en_act_cct_read(e->actor, &ci, cv)) ci = 0;
+                    {   // (and its rotate type, bits 2 and 3 with 0x40: the cling of a Free controller, coop_enemy_act.c cct_write)
+                        int en_act_cct_rot(uint64_t actor);   // coop_enemy_act.c
+                        int rt = ci ? en_act_cct_rot(e->actor) : -1;
+                        if (rt >= 0) ci |= (uint8_t)(0x40 | rt << 2);
+                        if ((ci & 3) == 2 && rt > 0 && ci != s->cct) {   // (an owner's cling as its own game holds it, for the take-over's line in cct_place)
+                            uint64_t k = cct_k(e->actor), vt = k ? coop_rd_ptr(k) : 0, get = vt && cct_vt_ok(vt, "up direction") ? coop_rd_ptr(vt + 0x50) : 0;
+                            float up[3] = {0, 0, 0}, rm[9] = {0};
+                            uint64_t at = 0;
+                            if (get) {
+                                uint64_t x[31], sp = c->sp, pc = c->pc;
+                                memcpy(x, c->x, sizeof x);
+                                at = coop_guest_call(c, get, k, 0, 0, 0);
+                                memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+                            }
+                            if (at) coop_rd(at, up, 12);
+                            coop_rd(e->actor + COOP_ACTOR_ROT, rm, 36);
+                            static _Atomic int said_cl;
+                            char nm[48];
+                            if (atomic_fetch_add(&said_cl, 1) < 40)
+                                rt_log("coop: en: cling: %s %llx (run here) in Free, rotate type %d: its move up direction %.2f %.2f %.2f, its up axis %.2f %.2f %.2f",
+                                       coop_actor_name(e->actor, nm, sizeof nm), (unsigned long long)e->actor, rt, up[0], up[1], up[2], rm[1], rm[4], rm[7]);
+                        }
+                    }
                     if (ci != s->cct) e->send_burst = 3;
                     s->cct = ci, memcpy(s->cvel, cv, 12);
                     if (!coop_enemy_resume_on() || !cct_gravity(c, e->actor, s->cgrav)) memset(s->cgrav, 0, 12);   // (only with the resume: the slot is the character controller's getter, not read for other controllers)
