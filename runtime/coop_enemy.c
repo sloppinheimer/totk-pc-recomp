@@ -940,6 +940,26 @@ static void handover(En *e, uint64_t now) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HANDOVER"); on = !(v && *v == '0'); }
     int struck = e->hit_by_ns && now - e->hit_by_ns < 5 * SEC ? e->hit_by : 0;
     if (en_part_of(e, now) >= 0) return;   // (a part goes with its enemy: "An enemy's parts follow their enemy")
+    {   // Test (TOTK_COOP_EN_TEST_OFFER_HOLD=<frames>[,<times>]): a Gloom swarm offered to the first other game that runs
+        // once one of its hands here has held someone that many frames since its catch, at most <times> times (default
+        // 1): a change of owner in the middle of a hold by a rule other than a stand, the moment the hands were run by two
+        // games at once in build/gd-held (PLAN.md "The hands run by two games at once"); the hold's own release
+        // (coop_enemy_swarm.c coop_swarm_held_phase0) is what is tested
+        static int hon = -1, hfr, hmax = 1, hdone;
+        if (hon < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_HOLD"); hon = v && sscanf(v, "%d,%d", &hfr, &hmax) >= 1; }
+        if (hon && hdone < hmax && !strncmp(e->name, "MiasmaSwarm", 11) && hand_n && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
+            int coop_swarm_held_frames(void);
+            int held = coop_swarm_held_frames();
+            if (held >= hfr) {
+                int to = hand_ids[0];
+                hdone++;
+                e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
+                row_send(to, ENM_OFFER, e, 0);
+                rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_HOLD, a hand here holding for %d frames)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, held);
+                return;
+            }
+        }
+    }
     {   // Test (TOTK_COOP_EN_TEST_OFFER_IN=<clip>,<clock>): offered to the first other game that runs, whatever the
         // distances, once its slot 0 plays that clip at that clock or later and it has been this game's 2 s: a
         // take-over in the middle of a move (the Molduga's leap, PLAN.md "The take-over resumes the owner's step")

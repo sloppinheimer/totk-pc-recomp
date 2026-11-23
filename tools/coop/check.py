@@ -607,7 +607,15 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             # hidden mask, which AI nodes set and the copy is given, is still compared everywhere)
             lka, lkb = own_link
             near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
-            if a['hide'] != b['hide'] or (a['vis'] != b['vis'] and near_both):
+            # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
+            # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
+            # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
+            # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
+            # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
+            pair = roles.count('o') == 1 and roles.count('c') == 1
+            hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
+            vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
+            if a['hide'] != b['hide'] or (vis_differs and near_both):
                 seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
             # (an enemy no game runs, "rr", whose clip stands in both games, its clock moving under a tenth of the clip
             # rate since the second before in each: each game's battle LOD manager parked it with a clip of its own, and

@@ -883,6 +883,21 @@ int coop_swarm_word_held(const char *name) {
 }
 // Whether a hand this game runs is in a hold now (phases 14 to 18, its update run in the last HOLD_LOST_FRAMES): the
 // hand-over offers no swarm while one is (coop_enemy.c handover), so a hold is not torn across games.
+// How long the longest hold this game runs has lasted since its catch, in frames (a hand in phases 16 to 18 whose update
+// ran in the last HOLD_LOST_FRAMES); -1 none. For the test TOTK_COOP_EN_TEST_OFFER_HOLD (coop_enemy.c handover).
+int coop_swarm_held_frames(void) {
+    if (!coop_swarm_hold_on()) return -1;
+    uint32_t fr = coop_sess_frame_no();
+    int best = -1;
+    hl_lock();
+    for (int i = 0; i < HOLD_N; i++) {
+        const Hold *h = &holds[i];
+        if (h->hand && h->catch_frame && h->phase >= 16 && h->phase <= 18 && fr - h->frame <= HOLD_LOST_FRAMES && (int)(fr - h->catch_frame) > best)
+            best = (int)(fr - h->catch_frame);
+    }
+    hl_unlock();
+    return best;
+}
 int coop_swarm_holding(void) {
     if (!coop_swarm_hold_on()) return 0;
     uint32_t fr = coop_sess_frame_no();

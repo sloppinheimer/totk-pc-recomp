@@ -1435,18 +1435,29 @@ static void nohit_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its
     if (!nohit_sync_on()) return;
     uint64_t k = en_comps(actor);
     if (!k) return;
+    static int said;   // (each apply logged, so a run shows the copy's side of each owner "no-hit" / "perception" line)
+    char an[48];
     if ((m->show_nohit & 0x80) && m->show_nohit != m->nohit_app) {
         uint64_t C = coop_rd_ptr(k + 0x258);
         if (C) coop_guest_call(c, MOD_MAIN_BASE + 0x3cc9b4, C, 0, m->show_nohit & 1, 1);
         m->nohit_app = m->show_nohit;
+        if (said++ < 80)
+            rt_log("coop: en: no-hit: %s %llx (a copy) put %s as its owner's AI asked%s", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor,
+                   m->show_nohit & 1 ? "in no-hit" : "out of no-hit", C ? "" : " (no body set at [comps+0x258]: nothing done)");
     }
     if ((m->show_percept & 0x80) && m->show_percept != m->percept_app) {
         uint64_t p1 = coop_rd_ptr(k + 0x378), p2 = coop_rd_ptr(k + 0x380), key = coop_rd_ptr(MOD_MAIN_BASE + 0x396c950);
         uint8_t on = m->show_percept & 1;
         if (p1) coop_guest_call(c, MOD_MAIN_BASE + 0x43abbc, p1 + 0x20, key, on, 0);
         uint16_t w = 0;
-        if (p2 && coop_rd(p2 + 0x34, &w, 2)) ST16(p2 + 0x34, on ? (w | 1) : (w & ~1));
+        int wrote = p2 && coop_rd(p2 + 0x34, &w, 2);
+        if (wrote) ST16(p2 + 0x34, on ? (w | 1) : (w & ~1));
         m->percept_app = m->show_percept;
+        uint16_t w2 = 0;
+        if (wrote) coop_rd(p2 + 0x34, &w2, 2);
+        if (said++ < 80)
+            rt_log("coop: en: perception: %s %llx (a copy) %s as its owner's AI asked (sensor %s, flag word %s%x)", coop_actor_name(actor, an, sizeof an),
+                   (unsigned long long)actor, on ? "on" : "off", p1 ? "set" : "none", wrote ? "now " : "none ", (unsigned)w2);
     }
 }
 static uint8_t ai_hidden(EnCell *m) { return ai_hide_on() && (atomic_load_explicit(&m->ai_vis, memory_order_relaxed) & 0x81) == 0x80; }

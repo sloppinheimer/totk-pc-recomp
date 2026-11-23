@@ -6510,6 +6510,38 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         rule 8): the MiasmaArea's 0.5 s is a timing number. The no-hit and perception carry (4e315dc8), judged in the
         same run, asks only yes or no: each "no-hit" and "perception" line of the owner's followed by the copy's state
         alike (a copy of a no-hit enemy not struck there, a stand-in's blow on it refused) would alone run at 45 fps.
+    - **build/s34-hold (2026-11-23, judged, A 59.7 / B 59.8 fps):** step 3 seen: B's two stands while its hand held its
+      own Link logged "held through this game's stand" for the swarm and its five hands and "stand hold ended" after; B's
+      hand held player 1's stand-in twice (687 frames), neither inside a stand. Its one counted finding, "drawn
+      MiasmaSwarm" (A mask 0x1 bit 1, B mask 0x1 bit 0, 240 s), was the two hiding routes: the owner's AI clears the
+      actor's drawn bit (+0x444 bit 23; OneShotModelSetVisible's calc main+0x2545e18 writes it whatever the actor has),
+      the copy is given the hide as its model controller's +0x9d. The game's own show and hide (main+0xbb0bec) writes
+      bit 23 only for an actor with no model controller ([comps+0x280] null) and otherwise the controller's hidden mask
+      +0x9b (main+0xbb0dd0, reason bit 2) [read]; 9 lifted functions write bit 23 and none of main's lifted code was
+      found testing it after a load of +0x444 [read: a scan of generated/v143/main; a reader through another path is not
+      excluded]. Both games' pictures at 56 and 93 s show no swarm figure in either window. check.py now compares an
+      owner and its copy by "hidden by either route" when either has the mask; the bare bit as before otherwise.
+      No ForceNoHit node ran there (the class is in four graphs only: EnemyCommon.brain.waitbeforeforcebattle, run under
+      the map's IsStartForceBattle; the temple bosses' warps; Ganondorf's BackStep and SideStep; the Stal forest giant's
+      interrupted death; research R19's nodes_all_families.tsv), and the copy's perception apply had no line: it has one
+      now ("perception: ... (a copy) on|off as its owner's AI asked", "no-hit: ... (a copy) put in|out of no-hit").
+      The checker's "mask" is +0x9d; +0x9b, the mask the game's own hide sets, is not recorded (a follow-up).
+      - **Pass conditions for the coverage runs before step 5** (the lead's list, written before the runs):
+        - *No-hit carry* (special-ganondorf-spawn, the Aerocuda place, Ganondorf made at 30 s; survey-cand5 saw 23
+          BackSteps and 16 SideSteps a game; yes or no, floor 45): each owner "no-hit: Enemy_Ganondorf ... (run here)"
+          line is followed in the other game within 1 s by "no-hit: Enemy_Ganondorf ... (a copy) put" the same way. NOT
+          JUDGED with no owner line.
+        - *Perception apply and a stand inside a stand-in's hold* (Gloom-hold with the test sets, SWARM_HOLD, SWARM_HELD,
+          MASH 999,1 and tools\coop\survey_b_gloomstand.txt, B's inventory opened 2.5 s every 9 s from 95 s; floor
+          58): each owner "perception" line followed in the other game by the copy's; each B stand while its hand holds
+          player 1's stand-in logs "held through this game's stand", the stand-in still on the hand after the stand
+          (its "holding a stand-in" lines go on past the stand's end, no "lets player 1's stand-in go" inside it), and
+          no offer of the swarm in it. NOT JUDGED with no stand-in hold met by a stand.
+        - *The hands-split moment* (Gloom-hold as above with survey_b.txt and TOTK_COOP_EN_TEST_OFFER_HOLD=120,2: the
+          swarm offered to the other game once a hand has held someone 120 frames; floor 58): the hold met by that change
+          of owner ends within 10 frames in the game whose Link or stand-in sat on the hand, logged in both games, and
+          no Link held in both worlds at once (no game's Link seated on a hand that is its copy for over 10 frames).
+          NOT JUDGED with no offer from the test.
     - **Where the Gloom Hands stand (2026-11-23, the moblin builder, at the wind-down; branch claude/step6-moblins-8bd517):**
       - *Done:* gate A (the hands' places, with TOTK_COOP_EN_POSE_SCALE); stages 2 and 3 (the spring into Phantom Ganon,
         a hand's death in both); gate B (the owner holds the stand-in); gate C (the struggle stated; PASS on gc-cap2 and
