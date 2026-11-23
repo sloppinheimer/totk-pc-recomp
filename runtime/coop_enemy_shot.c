@@ -891,6 +891,7 @@ static int aim_on(void) {
     return on;
 }
 // (phase 0, under the enemy lock: en_shot_phase0, from coop_enemy.c coop_enemy_phase0)
+static void aim_count(int owner, uint64_t s, uint32_t key, int32_t idx, const float p[3], uint32_t fr);   // (below)
 static void aim_owner_scan(void) {
     if (!aim_on()) return;
     uint64_t me = coop_ctr_me();
@@ -916,6 +917,7 @@ static void aim_owner_scan(void) {
                     if (aim_told[j].s == s && aim_told[j].key == key && aim_told[j].idx == idx) { at = j; break; }
                     if (fr - aim_told[j].frame > fr - aim_told[old].frame) old = j;
                 }
+                aim_count(1, s, key, idx, p, fr);
                 if (at < 0) at = old, aim_told[at].s = s, aim_told[at].key = key, aim_told[at].idx = idx, tell = 1;
                 float dx = p[0] - aim_told[at].p[0], dy = p[1] - aim_told[at].p[1], dz = p[2] - aim_told[at].p[2];
                 if (!tell && fr - aim_told[at].frame < 3 && dx * dx + dy * dy + dz * dz <= 0.25f) continue;
@@ -954,6 +956,43 @@ int en_aim_msg(const CoopCtrMsg *m) {
     }
     return 1;
 }
+// (the log's, once a second: how many aims the copy's game wrote, and what its beam made of the last. The beam's update,
+// main+0x1d30ebc, finds its record by the shootable's lookup main+0x1bf6488, which comes back empty where the table
+// slot's +0x24 holds the record's index (main+0x1bfd18c), while main+0x1bfa320 writes the record whatever that word says;
+// then it turns the beam's Y axis toward R+0xac (main+0x1d31e20). So the line gives the slot's +0x24 against the index
+// and the angle between the beam's Y axis and the way to the aim: under 10 degrees, it follows its owner's aim.)
+static void aim_count(int owner, uint64_t s, uint32_t key, int32_t idx, const float p[3], uint32_t fr) {
+    static uint32_t n[2], last_fr[2];
+    n[owner]++;
+    if (fr - last_fr[owner] < 60) return;
+    uint32_t got = n[owner];
+    n[owner] = 0, last_fr[owner] = fr;
+    uint64_t tab = coop_rd_ptr(s + 0x20), slot = 0, rec = 0;
+    int32_t cap = 0, cnt = 0, w24 = -1;
+    if (tab && coop_rd(s + 0x2c, &cap, 4) && cap > 0 && cap <= 64)
+        for (int k = 0; k < cap && !slot; k++) {
+            uint32_t h = 0;
+            if (coop_rd(tab + (uint64_t)k * 0x38, &h, 4) && h == key) slot = tab + (uint64_t)k * 0x38;
+        }
+    if (slot) coop_rd(slot + 0x24, &w24, 4), coop_rd(slot + 8, &cnt, 4);
+    if (slot && idx >= 0 && idx < cnt) rec = coop_rd_ptr(slot + 0x10) + (uint64_t)idx * 0xf8;
+    uint64_t ref = rec ? coop_rd_ptr(rec + 0x28) : 0, beam = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    float bp[3] = {0}, y[3] = {0}, deg = -1;
+    uint8_t st = 0, fl = 0;
+    if (rec) coop_rd(rec + 0xdf, &st, 1), coop_rd(rec + 0xd9, &fl, 1);
+    if (beam && coop_rd(beam + 0x2b4, bp, 12) && coop_rd(beam + 0x2c4, &y[0], 4) && coop_rd(beam + 0x2d0, &y[1], 4) && coop_rd(beam + 0x2dc, &y[2], 4)) {
+        float d[3] = {p[0] - bp[0], p[1] - bp[1], p[2] - bp[2]}, dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), yl = sqrtf(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
+        if (dl > 0.01f && yl > 0.01f) {
+            float cs = (d[0] * y[0] + d[1] * y[1] + d[2] * y[2]) / (dl * yl);
+            deg = acosf(cs < -1 ? -1 : cs > 1 ? 1 : cs) * 57.2958f;
+        }
+    }
+    static _Atomic int said;
+    char bn[48];
+    if (atomic_fetch_add(&said, 1) < 120)
+        rt_log("coop: en: shot: aim: %s: %u %s in the last second; held shot %08x/%d: its slot's +0x24 %d (the beam's lookup empty where it equals the index), record state %u flags %02x; beam %s %llx at %.2f %.2f %.2f, its Y axis %.0f degrees from the way to the aim",
+               owner ? "the owner (control)" : "the copy", got, owner ? "aims read" : "writes", key, (int)idx, (int)w24, st, fl, beam ? coop_actor_name(beam, bn, sizeof bn) : "-", (unsigned long long)beam, bp[0], bp[1], bp[2], deg);
+}
 void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map) + 1;
     uint32_t fr = coop_sess_frame_no();
@@ -973,6 +1012,7 @@ void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: aim: the copy %llx's held shot %08x/%d aimed at its owner's %.2f %.2f %.2f", (unsigned long long)actor, key, (int)idx, p[0], p[1], p[2]);
+        aim_count(0, s, key, idx, p, fr);
     }
 }
 
