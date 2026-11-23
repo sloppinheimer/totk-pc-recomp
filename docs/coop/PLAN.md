@@ -8891,7 +8891,7 @@ recorded Link stand, every run in the ledger):
     return 1 skips it, so the test cannot have skipped a deer's driver unseen. Off by default since 21f8c804f
     (TOTK_COOP_AN_DRIVER=1), and it now counts every call and each way out, for its next batch.
   - Tonight's batch: 21f8c804f, TOTK_COOP_MOUNTS on by default (=0 off), the driver test off.
-- **Area-made animals under the one roll** (moblin-builder's hook at main+0xa80f28, in main since 0c7186cb1; with
+- **Area-made animals under the one roll** (moblin-builder's hook at main+0xa80f28, 6b97c8a4 on its branch, for the next batch; with
   TOTK_COOP_MOUNTS on, coop_enemy_spawn_synced takes animals, so the roll covers them) [read: coop_spawn_sync.c,
   coop_world.c; the lead's questions, 2026-11-23]:
   - **One key per animal of a pack.** The spawn sync keys each actor the game hands over (main+0x89841c) by its name and
@@ -8903,8 +8903,14 @@ recorded Link stand, every run in the ledger):
     SPAWN_GONE deletes the other games' (coop_spawn_sync.c, spawned_mine), unless another game runs it alive
     (coop_enemy_rt_kept_elsewhere): then the others keep theirs, and the maker's game makes it again when its Link
     comes near (coop_enemy.c remake_pass). A death goes by the enemy sync; an AI-node delete by ENM_AN_LEFT.
-  - **Open:** an animal another game runs after its maker's despawn is no longer its sequence's, so nothing of the area
-    manager despawns it when that game's Link leaves too [inferred; not seen]. KEYED_N is 128 actors a game.
+  - **An animal another game runs after its maker let go is ended** (coop_animal.c orphans, the lead's word): it is no
+    longer its sequence's, and the far unload's test main+0x265928 answers "not far" at once for an actor with +0x440
+    bit 21 clear, unread for one the spawn sync made. Once a second the game that runs an area-made animal (its spawn-sync
+    key, not made there: coop_spawn_sync.c coop_spawn_made_here) ends it in every game when no game's Link is within its
+    own range: the far test's base, [R+0xac] + [R+0xa8] (DisplayRadius + DeleteRadiusOffset, R =
+    [[[actor+0x370]+0x18]+200]; 90 m for wolves) [read]; the test's size and per-name additions only widen it and are
+    not applied. Marked leaving, put away there, ENM_AN_LEFT reason 3 to the others; counted ("an: orphan").
+    TOTK_COOP_AN_ORPHAN=0 off. Built, not run. KEYED_N is 128 actors a game.
   - Seen: r7-Animals_Deer, A's area-made Animal_Fox_A sent (SPAWN) and made in B as its copy.
 - The ridden pair's owner flips (5 in 2 minutes): agreed with the moblin builder, written after the Gloom merge lands:
   a rider on a mount changes owner by distance only past HAND_GAIN_M + 10 m and 20 s after its last change, its mount

@@ -84,9 +84,11 @@ static double cost_of(int i, int t, double mb) {
 }
 // Once a frame, before the owner's pass (en_copy_phase0, under en_lock): each owned animal's tier.
 static void left_phase0(void);
+static void orphans(void);
 void coop_an_plan(void) {
     if (!coop_mounts_on()) return;
     left_phase0();   // (an animal its own AI deleted here: ENM_AN_LEFT, below)
+    { static uint32_t last; uint32_t f = coop_sess_frame_no(); if (f - last >= 60) last = f, orphans(); }   // (once a second: below)
     float lp[COOP_MAX_PLAYERS][3];
     int nl = coop_player_positions(lp, COOP_MAX_PLAYERS);   // (the other games' Links only)
     uint64_t me = coop_ctr_me();
@@ -350,4 +352,51 @@ int coop_an_driver_hook(Cpu *c) {
     if (nm[0] && drv_fnv(nm) == want) { atomic_fetch_add_explicit(&drv_n[2], 1, memory_order_relaxed); return 0; }
     atomic_fetch_add_explicit(&drv_n[0], 1, memory_order_relaxed);
     return 1;
+}
+
+// ---- An area-made animal another game made, kept here: ended when no Link is within its own range ----------------------
+// An animal an area sequence made (SeqExecuteRequestCreateActorAutoPlacement -> main+0xa80f28) is removed by its own far
+// unload: main+0x265928 answers "far" when every observer point is beyond its range, whose base is [R+0xac] + [R+0xa8]
+// (DisplayRadius and DeleteRadiusOffset; R = [[[actor+0x370]+0x18]+200]; 80 + 10 m for wolves) [read: Ghidra,
+// research animals/A-one-roll.md]. The spawn sync makes it in the other games too, and when its maker's actor goes while
+// another game runs it alive, the others keep theirs and the maker makes it again only when its Link comes near
+// (coop_spawn_sync.c, coop_enemy.c remake_pass). The one kept is no longer its sequence's, and the far test answers "not
+// far" at once for an actor whose +0x440 bit 21 is clear, which was not read for one the spawn sync made [inferred]: so
+// nothing might end it (PLAN.md "Area-made animals under the one roll", the lead's word of 2026-11-23). So once a second the
+// game that runs such an animal (made at run time, its spawn-sync key; not made here) ends it in every game when no
+// game's Link is within that base range: it is marked leaving (no offer), put away here by the put-away delete
+// (coop_enemy_hit.c en_hit_precalc), and ENM_AN_LEFT, reason 3 as the far unload's, puts the copies away. The range's
+// size and per-name additions in main+0x265928 are not applied: the base alone, which they only widen [read]. Counted
+// in the log ("an: orphan"). TOTK_COOP_AN_ORPHAN=0 turns it off.
+static void orphans(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_ORPHAN"); on = !(v && *v == '0'); }
+    if (!on) return;
+    int coop_spawn_made_here(uint32_t key);   // coop_spawn_sync.c
+    float lp[COOP_MAX_PLAYERS + 1][3];
+    int nl = coop_player_positions(lp, COOP_MAX_PLAYERS);   // (the other games' Links)
+    uint64_t link = coop_player_actor(), me = coop_ctr_me(), now = plat_now_ns();
+    if (link && coop_rd(link + COOP_ACTOR_POS, lp[nl], 12)) nl++;   // (and this game's)
+    if (nl <= 0) return;
+    static uint32_t ended;
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || e->owner != me || e->cell < 0 || e->kind != KIND_ANIMAL || e->id.b != EN_RT || e->life != EN_LIVE || leave[i].on) continue;
+        if (coop_spawn_made_here((uint32_t)e->id.a)) continue;   // (its own sequence and far unload end it here)
+        uint64_t a = e->actor, p370 = a ? coop_rd_ptr(a + 0x370) : 0, p18 = p370 ? coop_rd_ptr(p370 + 0x18) : 0, R = p18 ? coop_rd_ptr(p18 + 200) : 0;
+        float dr = -1, off = -1, pos[3];
+        if (!R || !coop_rd(R + 0xac, &dr, 4) || !coop_rd(R + 0xa8, &off, 4) || !(dr >= 0) || !(off >= 0) || !coop_rd(a + COOP_ACTOR_POS, pos, 12)) continue;
+        float range = dr + off, near = 1e30f;
+        for (int k = 0; k < nl; k++) {
+            float dx = lp[k][0] - pos[0], dy = lp[k][1] - pos[1], dz = lp[k][2] - pos[2], q = dx * dx + dy * dy + dz * dz;
+            if (q < near) near = q;
+        }
+        if (near <= range * range) continue;
+        leave[i].id = e->id, leave[i].epoch = e->epoch, leave[i].reason = 3, leave[i].on = 1, leave[i].ns = now;
+        EnCell *m = &en_map[e->cell];
+        m->put_done = 0, atomic_store(&m->put_away, 1);   // (deleted at its next pre-calc here)
+        ended++;
+        rt_log("coop: an: orphan: %s %016llx/%u (run here, made in another game): no Link within its range %.0f m (the nearest %.0f m): ended in every game (%u so far)",
+               e->name, (unsigned long long)e->id.a, e->id.b, range, sqrtf(near), ended);
+    }
 }
