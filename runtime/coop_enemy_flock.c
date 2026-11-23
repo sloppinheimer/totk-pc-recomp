@@ -15,7 +15,7 @@
 //
 // The members' animation is no update of theirs either: the swarm's nodes ExecuteASPlayForSwarm and OneShotASPlayForSwarm
 // play an animation command on each member's animation instance, held by the component A = [comps+0x1f0] (count
-// A+0x20, the instances at A+0x28), through main+0x1b567b8(play rate, A, &command, ignore the same, slot, 0, 0); an
+// A+0x20, the instances at A+0x28), through main+0x1b567b8(A, &command, ignore the same, slot, 0, 0, the rate in s0); an
 // instance's current command in a slot is main+0x2ad40c(instance, slot) [read: the node's enter main+0x24fc838 and the
 // play]. A copy runs no node, so its members were given no command: the bind pose the tester saw. main+0x24cc30, the
 // member update's last call, only puts the matrix and scale on the model's parts and plays nothing.
@@ -42,7 +42,7 @@
 #define FLOCK_N 60                         // members a message carries (18 bytes each, within one message)
 #define FLOCK_SLOTS 16                     // swarm copies kept at once
 #define FN_MODEL_UPDATE 0x24cc30           // a model instance's own update, as the member's update calls it last
-#define FN_SWARM_AS_PLAY 0x1b567b8         // (rate, A, &command, ignore the same, slot, 0, 0): a command on every member's instance
+#define FN_SWARM_AS_PLAY 0x1b567b8         // (A, &command, ignore the same, slot, 0, 0; s0 the rate): a command on every member's instance
 #define FN_AS_COMMAND 0x2ad40c             // (instance, slot) -> its current command's name
 
 typedef struct { int16_t p[3]; int16_t q[4]; uint8_t alpha, flags; uint16_t scale; } FMember;   // p in cm; q x y z w over 32767; scale over 4096
@@ -209,11 +209,15 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
             memcpy(played[s], b->cmd, 32), played[s][31] = 0;
             const char *cp = played[s];
             uint32_t rate = 0x3f800000;   // (1.0: the nodes' PlayRate is not stated)
-            {   // (as coop_guest_call, with the play's seven arguments: rate, A, &command, ignore the same, slot 0, 0, 0)
+            {   // (as the node calls it, main+0x24fc8b0: x0 A, x1 &command, w2 ignore the same, w3 the slot, w4 0, x5 0, the
+                // play rate in s0. Passed in x0 at first, the rate was taken for A and game 2 crashed reading 0x3f800018.)
                 uint64_t saved_x[31], sp0 = c->sp;
+                __uint128_t v0 = c->v[0];
                 memcpy(saved_x, c->x, sizeof saved_x);
                 c->sp = (sp0 - 0x100) & ~0xfull;
-                rt_call(c, MOD_MAIN_BASE + FN_SWARM_AS_PLAY, 7, (uint64_t)rate, A, (uint64_t)(uintptr_t)&cp, (uint64_t)1, (uint64_t)0, (uint64_t)0, (uint64_t)0);
+                c->v[0] = rate;
+                rt_call(c, MOD_MAIN_BASE + FN_SWARM_AS_PLAY, 6, A, (uint64_t)(uintptr_t)&cp, (uint64_t)1, (uint64_t)0, (uint64_t)0, (uint64_t)0);
+                c->v[0] = v0;
                 c->sp = sp0;
                 memcpy(c->x, saved_x, sizeof saved_x);
             }
