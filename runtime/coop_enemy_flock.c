@@ -21,7 +21,8 @@
 // member update's last call, only puts the matrix and scale on the model's parts and plays nothing.
 //
 // So the owner states each member as it is: its place in the swarm root's frame (the root's place, not its turn), its
-// turn, fade, flags and model scale, latest-only (ENM_FLOCK) every other frame. The copy's game keeps the two newest,
+// turn, fade, flags and model scale, and the swarm's live count (S+0x9c, which the kills lower), latest-only (ENM_FLOCK)
+// every other frame. The copy's game keeps the two newest,
 // takes the pair about the owner's instant it shows (the same T the copy's state is shown at), and before the copy's
 // calc writes each member as the member's update would leave it, then does the update's last step: one writer, the
 // copy's own update never runs. Off by default: TOTK_COOP_EN_FLOCK=1 turns it on (not run yet).
@@ -46,7 +47,7 @@
 #define FN_AS_COMMAND 0x2ad40c             // (instance, slot) -> its current command's name
 
 typedef struct { int16_t p[3]; int16_t q[4]; uint8_t alpha, flags; uint16_t scale; } FMember;   // p in cm; q x y z w over 32767; scale over 4096
-typedef struct { uint64_t key; Enid id; int64_t ns; float root[3]; uint8_t n, pad[3]; char cmd[32]; FMember m[FLOCK_N]; } MFlock;   // cmd: member 0's slot-0 command, "" none
+typedef struct { uint64_t key; Enid id; int64_t ns; float root[3]; uint8_t n, pad[3]; int32_t live; char cmd[32]; FMember m[FLOCK_N]; } MFlock;   // cmd: member 0's slot-0 command, "" none
 
 int flock_on(void) {
     static int on = -1;
@@ -93,6 +94,7 @@ void en_flock_owner(Cpu *c, Enid id, uint64_t actor) {
     en_pose_of(actor, pose);
     memcpy(f.root, pose, 12);
     { uint64_t A; as_command(c, as_first(actor, &A), f.cmd); }
+    { uint64_t s = coop_rd_ptr(en_comps(actor) + 0x498); if (s) coop_rd(s + 0x9c, &f.live, 4); }   // (its live count: main+0x1c1595c lowers it at each kill)
     int k = 0;
     for (int i = 0; i < n && k < FLOCK_N; i++) {
         uint64_t m = coop_rd_ptr(tab + (uint64_t)i * 8), M = m ? coop_rd_ptr(m + 0x10) : 0;
@@ -166,6 +168,11 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
     if (n > a->n) n = a->n;
     float pose[7];
     en_pose_of(actor, pose);
+    {   // its live count, as its owner's (with the members' flags below: the kills are its owner's)
+        uint64_t sc = coop_rd_ptr(en_comps(actor) + 0x498);
+        int32_t lv = b->live;
+        if (sc && lv >= 0 && lv <= 255) memcpy((void *)(uintptr_t)(sc + 0x9c), &lv, 4);
+    }
     for (int i = 0; i < n; i++) {
         uint64_t m = coop_rd_ptr(tab + (uint64_t)i * 8), M = m ? coop_rd_ptr(m + 0x10) : 0;
         if (!m) continue;
