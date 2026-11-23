@@ -1250,6 +1250,11 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     }
     float m[12], pos[3] = {0}, rot[9];
     owner_matrix(s, m);
+    int coop_mount_seat(int net_id, float out[12]);   // coop_mount.c: on this game's copy of its mount's seat bone, whole
+    if (coop_mount_seat(s->net_id, m)) {
+        static int said_s;
+        if (!said_s++) rt_log("coop: stand-in: slot %d rides its owner's mount here, on its copy's seat bone", (int)(s - slots));
+    } else
     {   // its owner rides an object: on this game's one of it
         float rp[3];
         if (ride_place(s, rp)) {
@@ -1558,6 +1563,8 @@ static int ride_place(const Slot *s, float out[3]);
 static void body_matrix(Slot *s, float m[12]) {
     float rp[3];
     owner_matrix(s, m);
+    int coop_mount_seat(int net_id, float out[12]);   // (seated on this game's copy of its mount: the seat bone's, whole)
+    if (coop_mount_seat(s->net_id, m)) return;
     if (ride_place(s, rp)) m[3] = rp[0], m[7] = rp[1], m[11] = rp[2];
 }
 // The velocity a stand-in's body is given when it is put in place: its owner's, or the ridden entity's while its owner
@@ -1578,6 +1585,12 @@ static void snap_velocity(Cpu *c, Slot *s) {
     float rv[3], was[3] = {0};
     int riding = s->ride_owner && s->ride_owner != COOP_RIDE_MOUNT && s->ride_actor && coop_ent_is(s->ride_actor) && (rb = ctn_main_body(s->ride_actor)) != 0;
     if (riding && coop_rd(rb + 0xf8, rv, sizeof rv)) V[0] = rv[0], V[1] = rv[1], V[2] = rv[2];
+    {   // (seated on this game's copy of its mount, coop_mount_seat: placed on the seat bone each frame, no velocity of
+        // its own; its owner's spiked to 16 m/s through a Lynel's rodeo and moved it 0.26 m between placements)
+        float sm[12];
+        int coop_mount_seat(int net_id, float out[12]);
+        if (coop_mount_seat(s->net_id, sm)) V[0] = V[1] = V[2] = 0, riding = 2;
+    }
     for (int k = 0; k < 3; k++) if (!(V[k] == V[k]) || fabsf(V[k]) > 200) return;   // (a state not yet taken, or nonsense: left as it is)
     coop_rd(body + 0xf8, was, sizeof was);
     coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
@@ -1589,7 +1602,7 @@ static void snap_velocity(Cpu *c, Slot *s) {
     if (now - said_us > 1000000) {
         if (worst > 1.0f && coop_debug())   // (a periodic measurement: TOTK_COOP_DEBUG=1, docs/coop/README.md rule 6)
             rt_log("coop: puppet: slot %d body velocity before it is set: %.1f %.1f %.1f, set to %.1f %.1f %.1f (%s; the largest difference of the last second)",
-                   (int)(s - slots), w_was[0], w_was[1], w_was[2], w_set[0], w_set[1], w_set[2], riding ? "the ridden entity's" : "its owner's");
+                   (int)(s - slots), w_was[0], w_was[1], w_was[2], w_set[0], w_set[1], w_set[2], riding == 2 ? "none: on its mount's seat bone" : riding ? "the ridden entity's" : "its owner's");
         said_us = now, worst = 0;
     }
 }
