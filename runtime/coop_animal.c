@@ -33,6 +33,7 @@
 #include "coop_net.h"
 #include "coop_sess.h"
 #include "host.h"
+#include "platform/platform.h"
 
 #define SEC 1000000000ull
 int coop_mounts_on(void);                     // coop_mount.c
@@ -152,7 +153,7 @@ void coop_an_sent(const En *e, uint32_t bytes) {
     sec_states++, sec_bytes += bytes;
 }
 void coop_an_mount_sent(uint32_t bytes) { sec_bytes += bytes; }
-void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, tier[i] = 0, s_seen[i] = 0; }
+void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, tier[i] = 0, s_seen[i] = 0; }   // (leave[] is checked by id and epoch)
 // Once a second, the record (with TOTK_COOP_DEBUG=1): the animals' bytes against the budget, and each animal's worst
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
@@ -207,25 +208,46 @@ int coop_an_ai_delete(uint64_t actor, uint64_t reason, uint64_t ret_off) {
     return 0;
 }
 typedef struct { Enid id; uint32_t epoch; uint8_t reason, pad[3]; } MAnLeft;
-// Phase 0, under en_lock (coop_an_plan): the owner's side.
+// The owner's side, in two steps. The node's delete fades the actor out first (main+0x63b6b0 defers it while the fade
+// runs, research animals/C 1a), and the deer goes on running while it fades: sent at the request, its copy stood at its
+// last place while its owner ran on, every fleeing deer's error p95 over 0.3 m in the third deer run
+// (build/survey-animals-r3-Animals_Deer). So the request marks the entry as leaving (leave[], no offer of it is made:
+// coop_an_leaving, coop_enemy.c own_pass), its STATE goes on, and ENM_AN_LEFT goes once its actor is gone here (its
+// cell let go), or 5 s after the request at most.
+static struct { Enid id; uint32_t epoch; uint8_t reason, on; uint64_t ns; } leave[EN_N];
+int coop_an_leaving(const En *e) {
+    int i = (int)(e - en_tab);
+    return i >= 0 && i < EN_N && leave[i].on && enid_eq(leave[i].id, e->id) && leave[i].epoch == e->epoch;
+}
+// Phase 0, under en_lock (coop_an_plan).
 static void left_phase0(void) {
-    uint64_t me = coop_ctr_me();
-    for (int q = 0; q < AN_LEFT_Q; q++) {
+    uint64_t me = coop_ctr_me(), now = plat_now_ns();
+    for (int q = 0; q < AN_LEFT_Q; q++) {   // (1) the AI's delete: the entry is leaving
         uint64_t a = atomic_exchange(&left_q[q], 0), why = atomic_load(&left_why[q]);
         if (!a) continue;
         EnCell *m = en_cell_of(a);
         int16_t ei = m ? atomic_load(&m->en) : (int16_t)-1;
         if (ei < 0) continue;
         En *e = &en_tab[ei];
-        if (!e->used || e->owner != me || e->actor != a || !en_kind_animal(e->kind) || e->life != EN_LIVE) continue;
+        if (!e->used || e->owner != me || e->actor != a || !en_kind_animal(e->kind) || e->life != EN_LIVE || coop_an_leaving(e)) continue;
+        leave[ei].id = e->id, leave[ei].epoch = e->epoch, leave[ei].reason = (uint8_t)why, leave[ei].on = 1, leave[ei].ns = now;
+        rt_log("coop: an: left: %s %016llx/%u epoch %u (run here) asked deleted by its own AI (reason %u): stated until its actor is gone", e->name,
+               (unsigned long long)e->id.a, e->id.b, e->epoch, (unsigned)why);
+    }
+    for (int i = 0; i < EN_N; i++) {   // (2) gone: ended in every game
+        En *e = &en_tab[i];
+        if (!leave[i].on) continue;
+        if (!e->used || !enid_eq(e->id, leave[i].id) || e->epoch != leave[i].epoch || e->owner != me) { leave[i].on = 0; continue; }
+        if (e->cell >= 0 && now - leave[i].ns < 5000000000ull) continue;
         MAnLeft l;
         memset(&l, 0, sizeof l);
-        l.id = e->id, l.epoch = e->epoch, l.reason = (uint8_t)why;
-        if (!why && e->id.b != EN_RT) en_tomb_add(e->id.a, e->id.b, 1);
+        l.id = e->id, l.epoch = e->epoch, l.reason = leave[i].reason;
+        if (!l.reason && e->id.b != EN_RT) en_tomb_add(e->id.a, e->id.b, 1);
         en_send_all(ENM_AN_LEFT, &l, sizeof l);
-        rt_log("coop: an: left: %s %016llx/%u epoch %u (run here) deleted by its own AI (reason %u): ended in every game, %s", e->name,
-               (unsigned long long)e->id.a, e->id.b, e->epoch, (unsigned)why, !why && e->id.b != EN_RT ? "its placement tombed" : "no tomb");
-        m->put_done = 1, atomic_store(&m->put_away, 1);   // (not claimed again here while it fades; its own AI deletes it)
+        rt_log("coop: an: left: %s %016llx/%u epoch %u (run here) %s: ended in every game, %s", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch,
+               e->cell < 0 ? "its actor is gone" : "still here 5 s after its AI's delete", !l.reason && e->id.b != EN_RT ? "its placement tombed" : "no tomb");
+        if (e->cell >= 0) { EnCell *m = &en_map[e->cell]; m->put_done = 1, atomic_store(&m->put_away, 1); }   // (not claimed again here)
+        leave[i].on = 0;
         en_entry_free(e);
     }
 }

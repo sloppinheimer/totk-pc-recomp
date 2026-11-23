@@ -1112,6 +1112,10 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 if (!e->offered && !coop_mount_keep(e)) handover(e, now);   // (not a horse this game's actor sits on: coop_mount.c)
                 continue;
             }
+            {   // (an animal its own AI asked deleted: not offered, its owner ends it in every game, coop_animal.c ENM_AN_LEFT)
+                int coop_an_leaving(const En *e);
+                if (coop_an_leaving(e)) continue;
+            }
             if (e->offered && e->offer_to) e->offered = 0, e->offer_to = 0;   // (no longer run here: the open offer below takes over)
             if (!e->notrun_ns) e->notrun_ns = now;
             // Not held while its ragdoll lies (as an offer to a nearer player is, handover): this game runs no graph of

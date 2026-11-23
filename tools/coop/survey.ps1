@@ -319,7 +319,10 @@ foreach ($x in $todo) {
         $strB = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=61.8,80,800,$reach,$pfx6$up" }
         $exA = @(@($strA, $x.extra, $x.extraA) | Where-Object { $_ }) -join ';'
         $exB = @(@($strB, $x.extra, $x.extraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
-        $args6 += @('-ExtraA', $exA, '-ExtraB', $exB)
+        # (each only when it holds something: an empty one is a missing argument to step6_run.ps1, and a place with
+        # "nostrike" and no extra setting, the animals' horse place, never ran)
+        if ($exA) { $args6 += @('-ExtraA', $exA) }
+        if ($exB) { $args6 += @('-ExtraB', $exB) }
         if ($Rejudge) { $args6 += '-Rejudge' }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
         # would end the capture at the first such line)
