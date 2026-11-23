@@ -8416,9 +8416,9 @@ copies made none.
 - **Fixed** (coop_enemy_act.c en_act_cct_phase, called from coop_spawn.c at the entry of the component phase
   main+0x194fd7c): a copy whose owner stated its move state is given that state index before its components run,
   as cct_write gives it. `TOTK_COOP_EN_TEST_SKIP=F`: not given.
-- **Pass condition**, written before the run. One pair at the Lizalfos place, at 58 fps or more:
+- **Pass condition**, written before the run. One pair at the Lizalfos place, at 45 fps or more (rule 8):
   - the copies' FootStep and Footprint found against their owners' (check.py "effects made") at 95 % or more;
-  - the copies' motion (lag, error p95) no worse than at the survey's last Lizalfos run;
+  - (rule 8: a yes-or-no run, at a 45 fps floor; the copies' motion is listed, and judged only if both games ran at 58 or more)
   - the "controller in move state … at its component phase" lines present.
   Then a second run with `F`: their FootStep and Footprint back at 0, so the difference is this write's. Not covered:
   the action triggers' effects (Horn_Attack_Ice) and the tail, which are the next sources.
