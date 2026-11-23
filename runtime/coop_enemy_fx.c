@@ -286,7 +286,9 @@ static void xl_slots(uint64_t U, char *out, size_t cap) {
         uint64_t rec = coop_rd_ptr(arr + 8ull * k), act = rec > 0x10000 ? coop_rd_ptr(rec + 0x30) : 0;
         int32_t fr = -1;
         if (rec > 0x10000) coop_rd(rec + 0x24, &fr, 4);
-        o += (size_t)snprintf(out + o, cap - o, " %u:%d/%d", k, act > 0x10000, fr);
+        uint32_t crc = 0;   // (the CRC32 of the name it was last given, main+0x288df0's +0x20)
+        if (rec > 0x10000) coop_rd(rec + 0x20, &crc, 4);
+        o += (size_t)snprintf(out + o, cap - o, " %u:%d/%d/%08x", k, act > 0x10000, fr, crc);
     }
 }
 // (whether an XLink user holds an action of its own in any slot this frame: xl_slots' "a", counted per frame)
@@ -319,7 +321,7 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
         uint64_t p = coop_rd_ptr(F + 0x18), q = p > 0x10000 ? coop_rd_ptr(p + 0x228) : 0, r = q > 0x10000 ? coop_rd_ptr(q + 0x68) : 0;
         if (r > 0x10000) coop_rd(r + 200, &w200, 4);
     }
-    char nm[48], sl[2][160];
+    char nm[48], sl[2][300];
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68);
     for (int u = 0; u < 2; u++) xl_slots(xl ? coop_rd_ptr(xl + 0x70 + 8ull * u) : 0, sl[u], sizeof sl[u]);
     // (the controller the foot test reads, by its own path: cc = [[comps+0x50]+0x20], its +0x189; K = [[cc+0x10]+8];

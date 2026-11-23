@@ -8561,3 +8561,9 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   last line in which its effect user and its sound user hold one of their own actions in any slot (xl_holds, per
   frame), owner and copy. If an Ice Lizalfos copy's effect user holds none while its owner's does through the horn
   attacks, the AS poll's name never matches the effect user's action list on a copy (main+0x288df0), which is read next.
+- **The per-slot measure's run** (build/survey-fx5, 3142e74d; 59.5 and 59.6 fps). The Ice Lizalfos owner's effect
+  user held one of its own actions in 698 of 7,564 frames, its copy's in 0 of 7,442. The sound users held one in
+  6,834 and 5,714 frames. So on a copy, the effect user's AS[0] record never matches HornAttackSharp*: main+0x288df0
+  matches the name it is given against the user's own action list for that slot. **Next measure:** each slot
+  record's +0x20, the CRC32 of the name it was last given (HornAttackSharp_A 089f2dd2, _B 91967c68, _C e6914cfe,
+  Start 30a706aa), owner and copy: whether a copy's effect user is given another name, or none.
