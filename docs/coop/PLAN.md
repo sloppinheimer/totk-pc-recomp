@@ -9951,3 +9951,6 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   Lizalfos's horn ice trail, the Molduga's swim, dive and land dust, the Frox's inhale whirlwind and its end, and a
   fort Talus's rise dust ending, all in both windows. Not covered: Act-slot triggers (the AI's own actions), which a
   copy has none of.
+- **Confirmed** (build/survey-fx7, 891551e7; 59.8 and 59.9 fps): in the frames the Ice Lizalfos's AS slot 0 was named
+  HornAttackSharp*, the owner's effect and sound users held that name in 1,002 of 1,012 and the copy's in 133 of
+  1,106. So the game's poll does not reach a copy, as read above; copy_as_poll (29208194) is the fix.
