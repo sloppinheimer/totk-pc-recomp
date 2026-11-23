@@ -1093,6 +1093,60 @@ static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
     if (!coop_rd(q + 0x30, &s->g30, 4) || !isfinite(sx) || !isfinite(s->g30)) return;
     s->rgear = (uint8_t)(rg < 0xff ? rg : 0xff), s->stx = sx > 1.f ? 1.f : sx < -1.f ? -1.f : sx, s->gon = 1;
 }
+// An animal's STATE rates and budget (PLAN.md "Animals: one world", design 6). A STATE is about 220 bytes (the median
+// of the "en: sent" lines, build/gate-c2 and rider3), so at the enemies' rate a moving animal is 13 KB/s, and a place
+// holds up to 99 placed animals within 40 m. An animal's STATE goes by its distance to the nearest Link of another
+// game (the one that sees its copy): within AN_T1_M every frame, within AN_T2_M every third, within AN_T3_M every
+// twelfth, else once a second; one standing still beyond AN_T1_M once a second; and the 3 frames after a change as an
+// enemy's. All animals share a budget (TOTK_COOP_AN_KBS, KB a second, 80 unless set), charged AN_COST bytes a send: while
+// it is spent, an animal beyond AN_T1_M waits twice as long, so the nearest keep their rate. Enemies are not charged.
+#define AN_T1_M 20.f
+#define AN_T2_M 50.f
+#define AN_T3_M 120.f
+#define AN_COST 250.f
+static float an_tokens;
+static uint64_t an_tok_ns;
+static int an_due(En *e, float links[][3], int n_other, const float pos[3], float d2, uint64_t now) {
+    static float kbs = -1;
+    if (kbs < 0) { const char *v = cfg_get("TOTK_COOP_AN_KBS"); kbs = v ? (float)atof(v) : 80.f; if (kbs <= 0) kbs = 80.f; }
+    float cap = kbs * 1024.f;
+    if (!an_tok_ns) an_tok_ns = now, an_tokens = cap;
+    if (now > an_tok_ns) { an_tokens += cap * (float)(now - an_tok_ns) / 1e9f; an_tok_ns = now; if (an_tokens > cap) an_tokens = cap; }
+    float near2 = 1e30f;
+    for (int k = 0; k < n_other; k++) {
+        float dx = links[k][0] - pos[0], dy = links[k][1] - pos[1], dz = links[k][2] - pos[2], q = dx * dx + dy * dy + dz * dz;
+        if (q < near2) near2 = q;
+    }
+    float d = sqrtf(near2);
+    uint64_t every = d <= AN_T1_M ? 0 : d2 <= 1e-6f ? SEC : d <= AN_T2_M ? 3 * 16666667ull : d <= AN_T3_M ? 12 * 16666667ull : SEC;
+    if (every && every < SEC && an_tokens < 0) every *= 2;
+    int due = e->send_burst || !every || now - e->sent_ns >= every - every / 8;
+    if (due) an_tokens -= AN_COST;
+    return due;
+}
+// A quadruped's gait as its game has it, for the checker's record (coop_check.c, PLAN.md "Animals: one world"): its
+// Quadruped component's current gear (Q+0x24) and its animation blackboard's RequestGear and StickX, read as gear_of
+// reads them, for any actor with both, an owner's, a copy's or one no sync takes. 0: it has none. Once a second from the
+// record's tick, while other actors' calcs may run: the two reads are look-ups by name, a value a frame old at worst.
+int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx) {
+    uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0), b = q ? anim_bb(actor) : 0;
+    if (!q || !b) return 0;
+    uint64_t vt = coop_rd_ptr(b), get_i = vt ? coop_rd_ptr(vt + 0x168) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0;
+    uint8_t g = 0;
+    if (!get_i || !get_f || !coop_rd(q + 0x24, &g, 1)) return 0;
+    static __thread const char *nm;
+    nm = "RequestGear";
+    uint32_t rg = (uint32_t)coop_guest_call(c, get_i, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+    nm = "StickX";
+    __uint128_t v0 = c->v[0];
+    coop_guest_call(c, get_f, b, (uint64_t)(uintptr_t)&nm, 0, 0);
+    uint32_t bits = (uint32_t)c->v[0];
+    c->v[0] = v0;
+    float sx;
+    memcpy(&sx, &bits, 4);
+    *gear = g, *req = (int)rg, *stx = isfinite(sx) ? sx : 0;
+    return 1;
+}
 // (the copy, before its calc: every frame)
 static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     if (!m->show_gon || en_test_skip('o')) return;
@@ -4995,7 +5049,7 @@ void en_copy_phase0(Cpu *c) {
     int rec = now - rec_ns >= SEC;
     if (rec) rec_ns = now;
     float links[COOP_MAX_PLAYERS + 1][3];
-    int nl = coop_player_positions(links, COOP_MAX_PLAYERS);
+    int nl = coop_player_positions(links, COOP_MAX_PLAYERS), n_other = nl;   // (n_other: the other players' Links, first)
     uint64_t my = coop_player_actor();
     if (my && coop_rd(my + COOP_ACTOR_POS, links[nl], 12)) nl++;
     // The newest stamp taken from each peer this frame is a sample of its clock; T per peer is fixed for the frame.
@@ -5224,6 +5278,7 @@ void en_copy_phase0(Cpu *c) {
             }
             // every frame while a player is within 40 m, every second frame while it moved, else once a second (S 6.1)
             int due = near2 < 40.f * 40.f || d2 > 1e-6f || e->send_burst || now - e->sent_ns >= SEC;
+            if (en_kind_animal(e->kind)) due = an_due(e, links, n_other, s->s.pos, d2, now);   // (an animal's own rates: an_due)
             if (e->send_burst) e->send_burst--;
             if (due) {
                 MState ms;

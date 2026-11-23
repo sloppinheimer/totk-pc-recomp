@@ -4,7 +4,9 @@
 // enemy sync's tables, to logs/check.jsonl:
 // - Once a second, at the turn of a second of plat_now_ns (the performance counter, one clock for every game on this
 //   PC; the sync audit's turn too), a line "s": every actor of the enemy sync's listed kinds (enemies, and horses and
-//   animals when that sync is on) within 120 m of any Link shown here, synced or not: its name, place, rotation, life,
+//   animals when that sync is on) within 120 m of any Link shown here, synced or not, and every animal and horse the
+//   sync does not take (role "u", PLAN.md "Animals: one world": a control run with the animal settings off shows what
+//   they leave out): its name, place, rotation, life,
 //   actor state, death word, ragdoll state, whether it is drawn, each animation slot's command and clock, and each
 //   equipment slot's held thing and state, and whether what it holds is shown ("sh").
 // - As they happen, "e" lines: attack-free events of the enemies, effects and sounds by key ("x", "s"), blows ("h"),
@@ -65,11 +67,12 @@ static void put_str(FILE *f, const char *s) {
 static int ident(const EnCell *m, uint64_t a, char *out, size_t n) {
     uint64_t h = en_hash_of(a);
     if (h) return snprintf(out, n, "p%016llx", (unsigned long long)h);
-    if (m->rt && m->hash) return snprintf(out, n, "r%016llx", (unsigned long long)m->hash);
+    if (m && m->rt && m->hash) return snprintf(out, n, "r%016llx", (unsigned long long)m->hash);
     return snprintf(out, n, "a%llx", (unsigned long long)a);
 }
 static char role(EnCell *m) {
     int coop_enemy_cell_runs(EnCell *m);   // coop_enemy.c
+    if (!m) return 'u';   // (an animal or a horse the sync does not take: coop_check_wild)
     switch (atomic_load_explicit(&m->state, memory_order_relaxed)) {
     case EM_OWNED: return 'o';
     case EM_COPY: return 'c';
@@ -108,10 +111,11 @@ typedef struct { uint32_t frame; int n; float bn[3][3], b0[3]; } DrawnAt0;
 static DrawnAt0 drawn0[EN_MAP_N];
 static int drawn_of(EnCell *m, uint64_t a, float br[3][3], float b0[3]) {
     int coop_enemy_drawn(uint64_t a, float br[3][3], float b0off[3]);
-    const DrawnAt0 *d = &drawn0[(m - en_map) % EN_MAP_N];
-    if (coop_sess_frame_no() - d->frame <= 2 && d->n) { memcpy(br, d->bn, sizeof d->bn), memcpy(b0, d->b0, sizeof d->b0); return d->n; }
+    const DrawnAt0 *d = m ? &drawn0[(m - en_map) % EN_MAP_N] : NULL;
+    if (d && coop_sess_frame_no() - d->frame <= 2 && d->n) { memcpy(br, d->bn, sizeof d->bn), memcpy(b0, d->b0, sizeof d->b0); return d->n; }
     return coop_enemy_drawn(a, br, b0);   // (not listed at phase 0 lately: read now)
 }
+static Cpu *snap_cpu;   // (the tick's, for the gait's reads: coop_check_tick)
 static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id, const float pose[7]) {
     char nm[48] = "";
     coop_actor_name(a, nm, sizeof nm);
@@ -126,7 +130,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     if (gmc) coop_rd(gmc + 0x9d, &hide, 1);      // the model controller's "not drawn" mask
     {   // (an owner hidden by its AI shows it by its drawn bit, its copy by this mask: coop_enemy_copy.c "The AI's hide")
         int coop_enemy_ai_hidden(EnCell *m);
-        if (atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED && coop_enemy_ai_hidden(m)) hide |= 1;
+        if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED && coop_enemy_ai_hidden(m)) hide |= 1;
     }
     coop_rd(a + 0x444, &fl, 4);                  // bit 23: the actor's own drawn bit
     fprintf(f, "%s{\"id\":\"%s\",\"n\":", first ? "" : ",", id);
@@ -141,6 +145,13 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         fprintf(f, ",\"cnd\":%u", coop_enemy_cnd_bits(a));
         uint32_t coop_enemy_cnd_armed(uint64_t actor);   // (its slots its Condition update armed: cnd_armed)
         fprintf(f, ",\"cna\":%u", coop_enemy_cnd_armed(a));
+    }
+    {   // (a quadruped's gait, PLAN.md "Animals: one world": its Quadruped component's current gear, and its animation
+        // blackboard's RequestGear and StickX, which choose the clip inside a command; coop_enemy_copy.c coop_enemy_gait)
+        int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx);
+        int gr = 0, rq = 0;
+        float sx = 0;
+        if (snap_cpu && coop_enemy_gait(snap_cpu, a, &gr, &rq, &sx)) fprintf(f, ",\"gq\":[%d,%d,%.3f]", gr, rq, sx);
     }
     char cmd[EN_SLOT_N][40];
     float clk[EN_SLOT_N];
@@ -189,6 +200,33 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
             fprintf(f, ",\"pd\":[%u,%u,%u,%u,%u],\"p5\":[%.3f,%.3f,%.3f],\"r3\":[%.3f,%.3f,%.3f]", coop_sess_frame_no(), pd[0], pd[1], pd[2], pd[3], p5[0], p5[1], p5[2], r3[0], r3[1], r3[2]);
     }
     fputc('}', f);
+}
+
+// ---- Animals and horses the sync does not take (PLAN.md "Animals: one world") ---------------------------------------------
+// The record lists them whatever the settings, as role "u", so a run with the animal settings off shows what they leave
+// out: an animal in one game only, or placed in both and standing apart. coop_enemy.c map_touch hands each actor whose
+// name it turns away to coop_check_wild once (its cache of names not taken keeps it from asking again), and the tick
+// lists those still there (the same generation at +0x10) within 120 m of a Link.
+#define WILD_N 2048
+static struct { _Atomic uint64_t actor; _Atomic uint32_t gen; } wild[WILD_N];
+static _Atomic uint32_t wild_full;
+int coop_check_wild_name(const char *nm) {
+    if (!nm) return 0;
+    if (!strncmp(nm, "Animal_", 7)) return 1;
+    return !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
+}
+void coop_check_wild(uint64_t actor, uint32_t gen) {
+    uint32_t h = (uint32_t)((actor >> 4) * 0x9e3779b1u) & (WILD_N - 1);
+    for (int k = 0; k < 32; k++, h = (h + 1) & (WILD_N - 1)) {
+        uint64_t a = atomic_load_explicit(&wild[h].actor, memory_order_relaxed);
+        uint32_t g = 0;
+        // (a free place, this actor's own, or one whose actor is gone or another now)
+        if (a && a != actor && coop_rd(a + 0x10, &g, 4) && g == atomic_load_explicit(&wild[h].gen, memory_order_relaxed)) continue;
+        if (!atomic_compare_exchange_strong(&wild[h].actor, &a, actor)) continue;
+        atomic_store_explicit(&wild[h].gen, gen, memory_order_relaxed);
+        return;
+    }
+    atomic_fetch_add(&wild_full, 1);
 }
 
 // ---- What the enemies do, seen where the game does it (any thread): attacks armed, effects and sounds by key, blows
@@ -719,6 +757,7 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         fprintf(f, "{\"k\":\"s\",\"v\":2,\"t\":%.6f,\"me\":%d,\"world\":%.2f,\"links\":[", now / 1e9, coop_net_id(), frame_step_world_us() / 1e6);
         for (int i = 0; i < nl; i++) fprintf(f, "%s[%.3f,%.3f,%.3f]", i ? "," : "", lp[i][0], lp[i][1], lp[i][2]);
         fputs("],\"a\":[", f);
+        snap_cpu = c;
     }
     int sn = 0;
     for (int i = 0; i < EN_MAP_N; i++) {
@@ -742,9 +781,26 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         ident(m, a, id, sizeof id);
         if (snap) snap_actor(f, !sn++, m, a, id, pose);
     }
+    if (snap) {   // (the animals and horses the sync does not take, role "u": coop_check_wild)
+        snap_cpu = c;
+        for (int i = 0; i < WILD_N; i++) {
+            uint64_t a = atomic_load_explicit(&wild[i].actor, memory_order_relaxed);
+            uint32_t g = 0;
+            int32_t st = 0;
+            if (!a) continue;
+            if (!coop_rd(a + 0x10, &g, 4) || g != atomic_load_explicit(&wild[i].gen, memory_order_relaxed) || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+            float pose[7];
+            en_pose_of(a, pose);
+            for (int k = 0; k < 7; k++) if (!isfinite(pose[k])) pose[k] = 0;
+            if (near_link(pose, lp, nl) > CHECK_FAR) continue;
+            char id[24];
+            ident(NULL, a, id, sizeof id);
+            snap_actor(f, !sn++, NULL, a, id, pose);
+        }
+    }
     atomic_store_explicit(&users_n[ub], un, memory_order_relaxed);
     atomic_store_explicit(&users_cur, ub, memory_order_release);
-    if (snap) fprintf(f, "],\"over\":%d,\"arms_full\":%u}\n", over, atomic_load(&arms_full));   // (actors the hooks' tables left out)
+    if (snap) fprintf(f, "],\"over\":%d,\"arms_full\":%u,\"wild_full\":%u}\n", over, atomic_load(&arms_full), atomic_load(&wild_full));   // (actors the hooks' tables left out)
     if (snap) fflush(f);
 }
 

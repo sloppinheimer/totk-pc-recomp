@@ -256,7 +256,15 @@ static EnCell *map_touch(uint64_t actor) {
     if (atomic_load_explicit(no, memory_order_relaxed) == tag) return NULL;
     char nm[64] = "";
     int kind = kind_of(coop_actor_name(actor, nm, sizeof nm));
-    if (!kind) { atomic_store_explicit(no, tag, memory_order_relaxed); return NULL; }
+    if (!kind) {
+        // (an animal or a horse the sync does not take: the checker's record lists it all the same, PLAN.md "Animals:
+        // one world")
+        int coop_check_wild_name(const char *nm);
+        void coop_check_wild(uint64_t actor, uint32_t gen);
+        if (coop_check_wild_name(nm)) coop_check_wild(actor, gen);
+        atomic_store_explicit(no, tag, memory_order_relaxed);
+        return NULL;
+    }
     uint32_t h = map_h(actor) & (EN_MAP_N - 1);
     for (int k = 0; k < 64; k++, h = (h + 1) & (EN_MAP_N - 1)) {
         uint64_t a = atomic_load(&en_map[h].actor);
@@ -897,6 +905,26 @@ static void gone(En *e, const char *why) {
 #define HAND_BUDGET 3
 #define HAND_BUDGET_S 60
 #define HAND_TAKE_S 5
+// An animal (PLAN.md "Animals: one world", design 8) notices only the Link of the game that runs it, by sight to 50 m
+// (facts/horses-animals.md 7), so it is offered to a nearer player within HAND_AN_M, not HAND_M. A pack is run by one
+// game: wolf orders are a noise and a dying wolf's message reaches predators within 30 m, both only among one game's
+// animals (research animals/C 3). So an animal is offered at once to the game that runs, or was just offered, a mate
+// of its pack: one of its own name within HAND_PACK_M of it.
+#define HAND_AN_M 50.f
+#define HAND_PACK_M 30.f
+static int pack_to(const En *e, uint64_t now) {
+    uint64_t me = coop_ctr_me();
+    for (int i = 0; i < EN_N; i++) {
+        const En *f = &en_tab[i];
+        if (!f->used || f == e || f->kind != e->kind || f->life != EN_LIVE || strcmp(f->name, e->name)) continue;
+        float d = 0;
+        for (int k = 0; k < 3; k++) d += (f->pose[k] - e->pose[k]) * (f->pose[k] - e->pose[k]);
+        if (d > HAND_PACK_M * HAND_PACK_M) continue;
+        if (f->owner && f->owner != me) return coop_ctr_route(f->owner);
+        if (f->offered && !f->offer_all && now - f->offer_ns < 2 * SEC) return coop_ctr_route(f->offer_to);
+    }
+    return 0;
+}
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
 static void handover(En *e, uint64_t now) {
@@ -935,12 +963,22 @@ static void handover(En *e, uint64_t now) {
         d = sqrtf(d);
         if (struck ? hand_ids[i] == struck : d < best) best = d, to = hand_ids[i];
     }
-    if (!to || !peer[to].ready || best >= (struck ? 80.f : HAND_M) || coop_sess_peer(to) != COOP_SESS_RUNS) return;   // (a blow from afar counts: an arrow)
+    int an = en_kind_animal(e->kind), pk = an && !struck ? pack_to(e, now) : 0;
+    if (pk > 0 && pk <= COOP_MAX_PLAYERS) {   // (its pack's game: HAND_PACK_M above)
+        for (int i = 0; i < hand_n; i++)
+            if (hand_ids[i] == pk) {
+                float d = 0;
+                for (int k = 0; k < 3; k++) d += (e->pose[k] - hand_them[i][k]) * (e->pose[k] - hand_them[i][k]);
+                best = sqrtf(d), to = pk;
+            }
+    } else pk = 0;
+    float reach = struck ? 80.f : an ? HAND_AN_M : HAND_M;
+    if (!to || !peer[to].ready || (!pk && best >= reach) || coop_sess_peer(to) != COOP_SESS_RUNS) return;   // (a blow from afar counts: an arrow)
     // Test (TOTK_COOP_EN_TEST_HAND_STRUCK=1): an enemy struck by another game's player is offered to it whatever the
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
     static int struck_any = -1;
     if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
-    if (!(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) return;   // (this Link out of the fight; by distance the other nearer: above)
+    if (!pk && !(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) return;   // (this Link out of the fight; by distance the other nearer: above)
     {   // (the owner's budget of changes: HAND_BUDGET above)
         uint64_t oldest = ~0ull;
         int recent = 0;
@@ -989,7 +1027,7 @@ static void handover(En *e, uint64_t now) {
     e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
     row_send(to, ENM_OFFER, e, 0);
     e->hand_ns[e->hand_w++ % 3] = now;   // (the budget's count: HAND_BUDGET)
-    rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm);
+    rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m%s)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm, pk ? "; with its pack" : "");
 }
 
 // A game whose world stands (a menu) offers every enemy it runs to every game once it has stood STAND_OFFER_MS, from
