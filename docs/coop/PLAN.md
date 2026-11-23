@@ -4283,7 +4283,20 @@ Pebblit cannot pick it up") [read: research enemy/gaps/R49-player-lift-of-copy.m
     first press after B's put-down lifts it.
   - Handed back afterwards (A's Link far, B's near), the Pebblit acts again in both games: it leaves "Lifted", and B's
     own AI moves it within 5 s of its take-over.
-  - lifts_judged: no FAIL; the pictures show the Pebblit in A's Link's hands in both windows. (2026-11-20, the tester's rule: treat the cause, not the symptom)
+  - lifts_judged: no FAIL; the pictures show the Pebblit in A's Link's hands in both windows.
+- **Run** (survey builder, 2026-11-23, 59.8 fps and better; build/lift-pass2 and lift-pass3, -4 in its worktree):
+  - First press on this PC: lifted, the take 150 ms after the setup, no hold needed. Over the test link: held 116 ms at
+    the request, then "the body is this game's: the request goes on" 268 ms after the setup, lifted. None refused.
+  - B's put-down Pebblit fell to the slope and died in B's own game about 3 s later: the game's own rule
+    (GolemLittle.interruptseq.root asks the death of a Pebblit lifted once that lands); A's presses at it in that
+    window started no lift. Not run: the hand-back.
+  - The carried copy over the test link, with the stand-ins shown at their owner's T (ff36de3c): error p95 0.49 m
+    (1.34 before), stutter 1.23x (4.47x before). The carry itself follows.
+  - [open] A copy following a fast free fall at 200 ms lag: 35 frames over 0.25 m in the 1 s after release
+    (lift-pass4/net, 80c0's copy in B, t 58386.9 to 58387.3, A's release at 58385.2 to 58386.2). Routed with the other
+    copy-motion work.
+
+### The hand play's shared causes (2026-11-20, the tester's rule: treat the cause, not the symptom)
 
 The tester's hand play of eleven families on 0c71f55f and 19480123 found more than twenty faults that both reports had
 passed. Read against the readers' notes (research enemy/gaps R43 to R48, enemy/moves Talus-arms.md and
