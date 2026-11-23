@@ -7472,6 +7472,19 @@ The tester: "watching the other player gliding, there's some stutter / rubber ba
   - The cause's check is read, not asked: the threads line and the world clock's 0- and 2-step moves between polls.
   - If the poll and the presents share a thread and the clock never moves 0 or 2 steps between polls, the cause is
     elsewhere (the arrival-time velocity, the offset) and the run says which of those the fix's counts point at.
+- **Run (2026-11-23, build of df29c8f4 and after, slot 2, A put 200 m up):**
+  - The cause, confirmed: in both games the input poll, phase 0 and the presents run on three threads. Between two
+    polls the world clock moved 0 steps 300 times, 1 step 300 and 2+ up to 2 times in 600: the poll runs twice a frame,
+    and a present lands between them now and then (0/1 splits of 273/326).
+  - Off (build/glide-off3): jerk mean 84.8 mm, max 394.0 mm, every placement on the world clock. One of A's
+    windows was at 57.5 fps, so the judge says NOT JUDGED; the stutter is plain.
+  - On (build/glide-on3): **PASS**. Jerk mean 2.3 mm, max 18.2 mm, 2160 placements between two reports at T, 0 past
+    the newest, 0 on the world clock, both games 59.9 fps, no FATAL. The stand-in's top bone sinks 5.4 to 6.1 cm
+    every frame, with no short-then-long frame.
+  - The first runs put A 60 m up; its glide met rising ground after 1.7 s, and its landing (146 mm, real motion)
+    fell in the judged window.
+  - Not shown: the pictures. B's camera faced the Chuchus attacking it, not A above, so no picture shows the
+    stand-in gliding.
 - **Not covered by this test**: level motion is measured, but a glide that turns is not; a link with loss or delay
   (`-Net`) is not run; a horse or a device ride is not run.
 
