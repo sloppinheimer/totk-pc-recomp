@@ -70,6 +70,7 @@ import urllib.request
 from pathlib import Path
 
 import check_isa
+import coop_mode_keys
 import romfs_index
 from build_shaders import stale as stale_shaders
 from check_content import GENERATED_MARKER
@@ -188,9 +189,11 @@ DEFAULT_DEPS = ROOT / 'toolchain' / 'deps-mingw'
 # Runtime sources compiled per install, not in the library: romfs.c includes romfs_config.h, patches.c and ov_zstd.c
 # the patches.h of the player's game version (its patch page is the page after that version's main; ov_zstd.c's host
 # functions sit on it). mouse_direct.c and ov_ability.c also register host callbacks relative to that version's patch
-# page. A library source that includes one of PER_VERSION_HEADERS stops the library build (library_sources).
-INSTALL_SIDE = {'romfs.c', 'patches.c', 'ov_zstd.c', 'mouse_direct.c', 'ov_ability.c'}
-PER_VERSION_HEADERS = ('"patches.h"', '"romfs_config.h"')
+# page. coop_mode_keys.c includes the co-op take-over's key table, which tools/coop_mode_keys.py reads from the
+# player's own RomFS (the game's data, never in the library). A library source that includes one of PER_VERSION_HEADERS
+# stops the library build (library_sources).
+INSTALL_SIDE = {'romfs.c', 'patches.c', 'ov_zstd.c', 'mouse_direct.c', 'ov_ability.c', 'coop_mode_keys.c'}
+PER_VERSION_HEADERS = ('"patches.h"', '"romfs_config.h"', '"coop_mode_keys.inc"')
 LIB_NAME = 'libtotkrt.a'
 AR = UCRT / 'llvm-ar.exe' if WIN else on_path('llvm-ar')
 WINDRES = UCRT / 'windres.exe'   # runtime/totk.rc: the manifest of totk.exe
@@ -931,8 +934,11 @@ def main():
     if has_romfs:
         count, size, dt = romfs_index.write(paths['romfs'], out)
         print(f'romfs index: {count} files, {mib(size)}, {dt:.1f} s')
+        keys, dt = coop_mode_keys.write(paths['romfs'], out)   # (the co-op take-over's keys, read from the same RomFS)
+        print(f'co-op mode keys: {keys}, {dt:.1f} s')
     else:
         romfs_index.write_placeholder(out)
+        coop_mode_keys.write_placeholder(out)
         print(f'build_game: warning: no {paths["romfs"] / "index.json"}; {EXE} will have no RomFS', file=sys.stderr)
     copy_romfs_patches(args.version, out)
     global RUNTIME

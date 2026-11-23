@@ -1652,6 +1652,10 @@ static int bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) {
     }
     return -1;
 }
+// (for coop_enemy_mode.c: the same blackboard reads)
+uint32_t en_bb_hash(const char *name) { return murmur3(name); }
+int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) { return bb_idx(bb, sec, hash); }
+uint64_t en_bb_of(uint64_t actor) { return mem_bb(actor); }
 // Bound keys (the Boss Bokoblin camp, research enemy/gaps/R60-anim-branch-sources.md 1; the families not yet played,
 // R62-untested-families.md 0). An AS key flagged 0x80 | k is bound to the k-th file of its ASB; where that file is an
 // actor BlackboardParamTable the AS reads the actor blackboard's value of the same name through its link table, on
@@ -2173,7 +2177,9 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
     uint8_t ci = 0;
     float v[3], pos[3], r[9];
     int say = 0;
-    if (coop_enemy_takestate_on() && en_act_cct_read(actor, &ci, v)) {   // (its owner's move state and velocity first)
+    // (its owner's move state and velocity first; with the mode (coop_enemy_mode.c), whatever TOTK_COOP_EN_TAKE_STATE
+    // says: the controller's state and rotate type are the owner's mode as much as its keys are)
+    if ((coop_enemy_takestate_on() || en_mode_on()) && en_act_cct_read(actor, &ci, v)) {
         static _Atomic int said_air;
         say = (ci & 3) == 1 && atomic_fetch_add(&said_air, 1) < 24;
         if (say) cct_say("taken over from the air's state, before its owner's state", actor);
@@ -4418,6 +4424,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             mem_write(actor, m->show_mem, "the enemy taken over");
             mv_write(c, actor, m, "the enemy taken over");
             bk_write(c, actor, m, "the enemy taken over");
+            en_mode_write(actor, atomic_load(&m->en), "the enemy taken over");   // (its owner's mode: coop_enemy_mode.c)
             // The verb is asked with force even when the brain already holds it (the tester's Lynel play on 0c71f55f;
             // research enemy/gaps/R43-lynel-takeover-stall.md). A verb asked of a copy reaches its brain (BSA+0x58)
             // while this game's scheduler is turned away, and the scheduler's action-sequence tick (main+0x46edd4)

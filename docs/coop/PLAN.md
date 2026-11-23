@@ -7689,6 +7689,65 @@ play.
     the drawn up axis.
   - Not judged below 58 fps.
 
+### A take-over carries the owner's mode (2026-11-23, the survey builder; the tester's King Gleeok play)
+
+- **Seen** (the tester's play, 2026-11-22, survey place Drake_Mix, the King Gleeok f337052fe9b2958d; both games' logs
+  and frame records kept in the survey worktree's build/gleeok-take-logs):
+  - B claimed it, and it flew 50 m from its placement to 287 -460 -3166, Fly_Fly. There B stopped running it (its
+    clip clock held at 141.00 for 4 s, B's Link about 85 m away) and offered it.
+  - A took it over: "its owner's step 0 of verb 18 ... nothing to resume"; its controller, its owner's in Free
+    (stated 82), not given (TOTK_COOP_EN_TAKE_STATE was off that night).
+  - From then on A ran it in "Wait" at that place in the air, its clip clock running on to 3944, for minutes. It never
+    flew again. B's copy matched: "standing on air" in both windows.
+- **Read** (the actor pack's data and AI list, tools/coop_mode_keys.py's reader):
+  - The Gleeok's brain's wait container (Game/BSA/ActionSeqContainer/Drake_Wait) holds two sequences under the
+    condition FlyingUser_IsFlying, a ConditionBlackboardBool on the actor-blackboard key IsFlying:
+    Drake_Wait_Flying while it is true, and the plain "Wait" of Drake_Wait_Ground while it is false.
+  - IsFlying is an actor-blackboard bool of the FlyingUser table, default False. The Gleeok's action sequences, Main,
+    SP and Sub read it too.
+  - [inference: not read in a record] The copy's IsFlying was its default, since a copy never runs its AI, so the
+    restarted brain took the ground's wait in the air. The take-over's new "mode" line logs the copy's value against
+    its owner's: the pass run reads it.
+- **The cause, shared with the wall Like Like and the ceiling Horriblin** (parts-hang builder's 573274be, above): a
+  take-over restarts the AI from what the copy holds. A copy keeps its own defaults in three things:
+  1. its controller's state and rotate type;
+  2. the actor-blackboard keys its brain and its scheduler's conditions decide on;
+  3. its place in its action sequence.
+  The cling fix carries (1) and the resume carries (3). Only 5 keys of (2) were carried (coop_enemy_copy.c bk_keys
+  and mem_keys).
+- **The fix** (coop_enemy_mode.c; tools/coop_mode_keys.py; coop_mode_keys.c). It needs a net version bump (a new
+  message, ENM_MODE 103); the lead takes the number at the merge.
+  - **The keys**, for every enemy. tools/coop_mode_keys.py reads them from the RomFS at each install
+    (tools/build_game.py, beside the RomFS index), into build/<version>/coop_mode_keys.inc, which coop_mode_keys.c
+    (INSTALL_SIDE) compiles. Each is a bool or s32 key of an Enemy_* actor's blackboard that a brain graph reads (an
+    input bound to it, or a getter naming it) or a BSA condition names. Who writes it is not asked.
+    - 1.4.3: 279 keys (230 bool, 49 s32) over 306 actors, IsFlying and CurrentHorablinMovingType among them.
+    - It covers 82 of research R59's 87 T keys. The 5 left out (CloseBattleRepearMax, ForceOnlyLOSWithDirOnMoveCtrl,
+      IsExecuteInhale, IsRailMoveReverse, IsWaitBeforeFrontPressForReceiveAimTerror) are read in ways the reader does
+      not follow.
+    - A family added later gets its keys with no change here.
+  - **Stating.** The owner reads each enemy it runs about once a second and sends its mode to every peer (reliable)
+    when it changed, every 10 s, and just before each offer of it, in the same queue as the offer. The mode is a bit
+    per table key the actor has, the bools' values, and the s32s' values. A game with another key table takes none
+    ("comes with another key table").
+  - **The take-over** writes it into the new owner's actor before the AI restarts (en_copy_precalc, after bk_write).
+    It writes the way the game's setter does: a locked key is left, the change counter goes up by one. It logs each key
+    it changed, "mode: ... taken over: its owner's mode of epoch N written, K keys changed: IsFlying 0 -> 1; ...".
+  - **The controller's state and rotate type** (cct_place) are given at every take-over while the mode is on,
+    whatever TOTK_COOP_EN_TAKE_STATE says.
+  - TOTK_COOP_EN_TAKE_MODE=0: none of it. Not folded yet: bk_keys and mem_keys still travel in EnState; dropping them
+    for the table is a wire change for later.
+- **Pass condition** (one pair, after the play; TAKE_RESUME, TAKE_PLACE on; the frame record):
+  - **The King Gleeok** (survey place Drake_Mix): taken over while flying, by an offer and by its owner leaving its
+    range. The new owner's line shows "IsFlying 0 -> 1". Within 5 s it plays a flying clip (Fly_*) in both games and
+    moves, and never holds the ground's "Wait" 20 m or more above the ground.
+  - **A wall Like Like and a ceiling Horriblin**: each taken over at least twice on its surface. Each stays within
+    0.3 m of its place and 10 degrees of its tilt for 5 s, in both games (the cling section's conditions above).
+  - **Every take-over in the run**: a "mode: ... written" line, or "no mode stated by its owner" only for an enemy
+    taken over within 2 s of its claim. One more family's mode keys equal on both sides 1 s after its take-over: the
+    Horriblin's CurrentHorablinMovingType.
+  - Not judged below 58 fps.
+
 ### The swallow: the eaten player's stand-in in the copy's mouth (2026-11-22, the parts-hang builder; the tester's Like Like play)
 
 - **Seen** (session 20261122-202207, mark 1):
