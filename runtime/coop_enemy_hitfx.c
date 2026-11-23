@@ -161,28 +161,30 @@ int en_hitfx_hook(Cpu *c) {
     uint64_t coop_link_gear(uint64_t actor, int kind);   // coop_players.c
     int mine_src = mu && src && src == mu;
     for (int g = 0; !mine_src && mu && src && g < 3; g++) { uint64_t w = coop_link_gear(me, g); mine_src = w && user_of(w) == src; }
-    if (!mine_src && src) {   // (a shot or a shockwave this Link struck with: a Hit on an enemy it struck, from no stand-in)
+    // (a shot or a shockwave this Link struck with: a Hit on an enemy it struck, from no stand-in. A shockwave's Hit can
+    // carry no source user at all: build/survey-hitfx9 game A's three hit-stop-L1 "T0" blows said neither line below)
+    if (!mine_src && mu) {
         uint64_t et = enemy_of_user(tgt);
-        mine_src = et && struck_by_me(et) && !standin_src(src);
+        mine_src = et && struck_by_me(et) && !(src && standin_src(src));
         if (mine_src) {   // (each such match said, with its source's actor by name, so a run shows none was another's or an element's hit)
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 200) {
                 WhoScan ws = {src, 0, ""};
-                coop_actors_all(who_fn, &ws);
+                if (src) coop_actors_all(who_fn, &ws);   // (no source: no actor to name)
                 char en[48];
                 rt_log("coop: en: hit fx: a Hit on %s %llx from source user %llx (%s %llx) taken as this Link's: this Link struck it in the last 0.1 s; properties %08x",
-                       coop_actor_name(et, en, sizeof en), (unsigned long long)et, (unsigned long long)src, ws.a ? ws.nm : "no actor found", (unsigned long long)ws.a, sig_of(req));
+                       coop_actor_name(et, en, sizeof en), (unsigned long long)et, (unsigned long long)src, ws.a ? ws.nm : src ? "no actor found" : "no source", (unsigned long long)ws.a, sig_of(req));
             }
         }
     }
-    if (!mine_src && src && mu && !posting && enemy_of_user(tgt)) {   // (a source not known as this Link's on an enemy: said, to read which it is)
+    if (!mine_src && mu && !posting && enemy_of_user(tgt)) {   // (a source not known as this Link's on an enemy: said, to read which it is)
         static int said;
         if (said++ < 12) {
             char ln[300];
             int o = snprintf(ln, sizeof ln, "coop: en: hit fx: a Hit on an enemy from source user %llx, not this Link's (%llx) nor this Link's strike on it in the last 0.1 s", (unsigned long long)src, (unsigned long long)mu);
             (void)o;
             WhoScan ws = {src, 0, ""};
-            coop_actors_all(who_fn, &ws);   // (whose user it is, by name)
+            if (src) coop_actors_all(who_fn, &ws);   // (whose user it is, by name)
             rt_log("%s; the source user's actor: %s %llx", ln, ws.a ? ws.nm : "none found", (unsigned long long)ws.a);
         }
     }
