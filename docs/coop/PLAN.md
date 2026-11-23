@@ -6985,10 +6985,20 @@ plays over the internet.
       draws and put-aways found 33 % in B's copy, new in this run. The copy's first-state draw lines read the same as
       before the change, so not from it as far as read; not placed.
     - **A moving owner at a copy's coming is still not exercised**: no run of these had one.
-  - **Net-builder's read** (its build/chu-snap at Zombie_Boss, on main e7cc749d, 49 to 51 fps, not judged): 13 puts
+  - **Net-builder's read** (its build/chu-snap at Zombie_Boss, on main e7cc749d: the put of 35c84507, before the rework; 49 to 51 fps, not judged): 13 puts
     in A with real gaps, among them an Enemy_Chuchu_Electric_Junior at 1.02 m and another at 0.36 m, and two
     Zombie_Boss_Junior at 0.23 m; none in B. No first-frame stutter FAIL left, stutter at most 1.14x. Before the put,
     build/chu-act2 had three such copies at 0.56 to 1.39 m.
+  - **A copy made far from where the game makes it** (the survey case newcopy-moving, tools/coop/survey_places.ps1:
+    game B travels to the Lynel's place at 60 s, not 26, after A's Link has stood before it since 26 s;
+    build/newcopy-mv2, 2026-11-22 16:59, over 100,20,1, 57.4 / 56.8 fps): **proved**. B's new copy was put 28.54 m from
+    where the game made it, as the Lynel had walked from its placement. Its first frame record is at its owner's
+    place (0.00 m from A's 190 ms before), and so is each after. Its first frame still plays the game's own Wait
+    clip; its owner's clip from the next. Stutter 1.11 and 0.88x. The owner's root stood in those frames, so a root
+    in motion at that moment is still not seen; the put's place is its owner's at T either way.
+    - The first two tries put B elsewhere: a travel away and back (TOTK_COOP_TEST_TRAVEL_BACK) returns a Link to
+      where it stood before its one travel, its start, not the place (build/newcopy-mv); and survey.ps1 -Pair with
+      no -Families halves the cases between the pairs, so a lone case needs -Families special-<case>.
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 
