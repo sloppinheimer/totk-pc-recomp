@@ -5499,6 +5499,7 @@ void en_copy_phase0(Cpu *c) {
         } else {          // T is before every state kept: the oldest, as it is
             memcpy(pos, b->s.pos, 12), memcpy(quat, b->s.quat, 16);
         }
+        { void en_carry_frame(int cell, const float pos[3], const float quat[4]); en_carry_frame(e->cell, pos, quat); }   // (its owner's world place, before rider_copy: what it drives is put in this frame, coop_enemy_carry.c)
         if (a && b && b->s.teleports == a->s.teleports && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) rider_copy(c, e, a, b, (double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns), pos, quat);
         else rider_copy(c, e, a ? a : b, NULL, 0, pos, quat);   // (a rider on its own platform's body, as its owner stands on its own: rider_copy)
         if (!strncmp(e->name, "Enemy_Golem_Fort", 16)) coop_enemy_fort_bodies(c, e->actor);   // (its boards' frame: coop_enemy_deck_frame)
