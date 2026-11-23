@@ -146,6 +146,8 @@ UNKEYED_S = 3            # an actor listed by its address is not counted unpaire
 # line comes up to a second after the actor appears, and an enemy that walks in is first listed 120 m off, too far for
 # a draw to be judged
 MISS_NEAR = 60.0
+GAIT_STX = 0.05   # a quadruped's StickX alike within this (PLAN.md "Animals: one world", gate 1)
+gait_n = {}       # id -> (seconds its gait was alike, seconds both games read it)
 DRAWN_NEAR = 20.0   # the actor's drawn bit is compared only for an enemy this near both games' Links (horizontal)
 OWN_NEAR = 120.0   # a copy's frames are judged within this of its own game's Link (horizontal), as far as its seconds' lines list
 TRAVEL_M = 250.0        # a move of this game's own Link between two seconds' lines that is a travel (coop_notices.c TRAVEL_JUMP_M)
@@ -487,6 +489,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
     def newrec(snap):            # both seconds' lines have the "r" role (record version 2)
         return all(x.get('v', 1) >= 2 for x in snap)
     compared = 0
+    gait_n.clear()
     prev, prev_s = [{}, {}], None
     first_in = [{}, {}]   # per game: the second each actor is first listed
     for s in secs:
@@ -547,7 +550,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 return i.startswith('r') and any(x['r'] == 'n' and s - first_in[k].get(i, s) < RT_WAIT_S for k, x in ((0, a), (1, b)))
             if not newrec(snap) and roles == 'll':
                 rest_old.append((i, s))   # (an older record: resting or both running it unsynced, not told apart)
-            elif roles.count('o') != 1 and roles != 'rr' and not maker_wait(i, a, b, s):
+            elif roles.count('o') != 1 and roles not in ('rr', 'uu') and not maker_wait(i, a, b, s):
                 seen[('owner', i)].append((s, f"roles A {a['r']} B {b['r']}"))
             # (The checks below hold for every pair, an owner or not. With no owner ("rr", resting in both; "rl", one game
             # running it unsynced) neither game's place, rotation, command or holding is the reference, but both are
@@ -563,6 +566,15 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 in_stand.append((i, s))
                 continue
             sp = dist(own['p'], pv['p']) if pv else 0.0   # (metres in the last second: the owner's speed, roughly)
+            # (a quadruped's gait, PLAN.md "Animals: one world": its animation blackboard's RequestGear and StickX, which
+            # choose the clip inside a command, alike within GAIT_STX in both games; coop_check.c "gq")
+            if 'gq' in a and 'gq' in b:
+                ga, gb = a['gq'], b['gq']
+                same = ga[1] == gb[1] and abs(ga[2] - gb[2]) <= GAIT_STX
+                gait_n[i] = gait_n.get(i, (0, 0))
+                gait_n[i] = (gait_n[i][0] + same, gait_n[i][1] + 1)
+                if not same:
+                    seen[('gait', i)].append((s, f"A RequestGear {ga[1]} StickX {ga[2]:.2f}, B {gb[1]} {gb[2]:.2f}"))
             d = dist(a['p'], b['p'])
             if d > 0.75 + 0.25 * sp:
                 seen[('pos', i)].append((s, f'{d:.2f} m apart (owner moving {sp:.1f} m/s)'))
@@ -1639,6 +1651,67 @@ BB_PLACE_M = 0.5   # the wake's base place and the sand offset, copy against own
 BB_SHARE = 0.95    # the share of frames they must match in
 
 
+RIDER_P95_M = 0.10   # a rider's stand-in on its mount against its owner's Link (PLAN.md "Animals: one world", gate 6)
+RIDER_MAX_M = 0.25
+
+
+def mount_riders_judged(SA, SB, FA, FB, fail):
+    # A riding player's stand-in on this game's copy of its mount, against that player's Link on the mount in its own
+    # game (the frame lines' "rd": [who, the mount's id, its place in the mount's root frame]): per frame of the stand-in,
+    # the Link's place at the lag that fits best over that second (0 to 200 ms: the copy shows its owner late), the
+    # error the distance between the two places in the mount's frame. Judged against RIDER_P95_M and RIDER_MAX_M when
+    # there are 60 frames or more; fewer are said and not judged.
+    me = [next((s.get('me') for s in S if s.get('me') is not None), None) for S in (SA, SB)]
+    own = [defaultdict(list), defaultdict(list)]   # game -> mount id -> [(t, xyz)] of its own Link
+    sd = [defaultdict(list), defaultdict(list)]    # game -> (player, mount id) -> [(t, xyz)] of a stand-in
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            for x in r.get('rd', []):
+                if len(x) < 5:
+                    continue
+                if x[0] == 'me':
+                    own[g][x[1]].append((r['t'], x[2:5]))
+                elif x[0].startswith('L'):
+                    sd[g][(int(x[0][1:]), x[1])].append((r['t'], x[2:5]))
+    said = False
+    for g in (0, 1):
+        og = 1 - g
+        for (pl, mid), cop in sd[g].items():
+            if pl != me[og] or mid not in own[og]:
+                continue
+            ow = own[og][mid]
+            ts = [x[0] for x in ow]
+            def near(t):
+                k = bisect.bisect_left(ts, t)
+                q = min((x for x in (k - 1, k) if 0 <= x < len(ow)), key=lambda x: abs(ts[x] - t), default=None)
+                return ow[q][1] if q is not None and abs(ts[q] - t) <= 0.02 else None
+            errs = []
+            by_sec = defaultdict(list)
+            for t, p in cop:
+                by_sec[int(t)].append((t, p))
+            for sec, xs in sorted(by_sec.items()):
+                best = None
+                for step in range(0, 13):
+                    lg = step / 60.0
+                    e = [math.dist(p, o) for t, p in xs for o in [near(t - lg)] if o is not None]
+                    if len(e) >= len(xs) // 2 and e and (best is None or sum(e) / len(e) < sum(best) / len(best)):
+                        best = e
+                if best:
+                    errs += best
+            if not said:
+                print('  riders (a riding player\'s stand-in on its mount, against its Link on the mount in its own game):')
+                said = True
+            if len(errs) < 60:
+                print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, not judged (60 needed)")
+                continue
+            errs.sort()
+            p95, mx = errs[int(len(errs) * 0.95)], errs[-1]
+            ok = p95 <= RIDER_P95_M and mx <= RIDER_MAX_M
+            print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, p50 {errs[len(errs) // 2]:.3f} p95 {p95:.3f} max {mx:.3f} m: {'PASS' if ok else 'FAIL'}")
+            if not ok:
+                fail.append(f'player {pl}\'s stand-in on {mid} in {"AB"[g]}: p95 {p95:.3f} m, max {mx:.3f} m off its Link on the mount')
+
+
 def bb_judged(SA, SB, FA, FB, fail):
     """the values an owner states for its kind's unit (TOTK_COOP_EN_BB_UNIT: the Molduga's sand offset and wake), copy
     against owner, every frame the copy's game runs it as a copy and the other game as its own: the frame line's "x"
@@ -2571,6 +2644,64 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
         prev = [{i: a['p'] for i, a in acts[g].items()} for g in (0, 1)]
 
 
+def animal_class(n):
+    # (PLAN.md "Animals: one world": its classes, by name)
+    if n.startswith('GameRomHorse'):
+        return 'horse'
+    if not n.startswith('Animal_'):
+        return None
+    if n.endswith('_Swarm'):
+        return 'swarm'
+    if n.startswith('Animal_Fish'):
+        return 'fish'
+    if n.startswith('Animal_Insect'):
+        return 'insect'
+    if any(n.startswith('Animal_' + b) for b in ('LittleBird', 'SkyLittleBird', 'Crow', 'SkyCrow', 'Gull', 'SkyGull', 'Pigeon',
+                                                  'SkyPigeon', 'Hawk', 'Heron', 'WildDuck', 'Ptarmigan')):
+        return 'bird'
+    if n.startswith('Animal_Horse') or n.startswith('Animal_Donkey'):
+        return 'scenery'
+    return 'land'
+
+
+def animals_line(SA, SB, kinds, names, u_held):
+    # Per class of animal (PLAN.md "Animals: one world"): how many were listed, in both games or one, how many the sync
+    # took ("o" or "c" somewhere) or not ("u"), the gait's share alike, and which findings held: of the synced ones (also
+    # counted above), and apart of those the sync did not take ("u" in both records: not counted above, the control's).
+    ids = [defaultdict(set), defaultdict(set)]
+    role = defaultdict(set)
+    for g, S in ((0, SA), (1, SB)):
+        for s in S:
+            for a in s['a']:
+                c = animal_class(a.get('n', ''))
+                if c:
+                    ids[g][c].add(a['id'])
+                    role[a['id']].add(a.get('r'))
+    classes = sorted(set(ids[0]) | set(ids[1]))
+    if not classes:
+        return
+    print('  animals (PLAN.md "Animals: one world"), by class:')
+    for c in classes:
+        both, one = ids[0][c] & ids[1][c], ids[0][c] ^ ids[1][c]
+        allc = ids[0][c] | ids[1][c]
+        synced = sum(1 for i in allc if role[i] & {'o', 'c'})
+        found, ufound = defaultdict(int), defaultdict(int)
+        for kind, lst in kinds.items():
+            for i, _ in lst:
+                if animal_class(names.get(i, '')) == c:
+                    found[kind] += 1
+        for (kind, i) in u_held:
+            if animal_class(names.get(i, '')) == c:
+                ufound[kind] += 1
+        ga = sum(gait_n[i][0] for i in allc if i in gait_n)
+        gt = sum(gait_n[i][1] for i in allc if i in gait_n)
+        fs = ', '.join(f'{k} {v}' for k, v in sorted(found.items())) or 'none'
+        us = ', '.join(f'{k} {v}' for k, v in sorted(ufound.items())) or 'none'
+        gs = f', gait alike {ga} of {gt} s ({100.0 * ga / gt:.0f} %)' if gt else ''
+        print(f'    {c:8} {len(allc)} listed: {len(both)} in both, {len(one)} in one only; {synced} synced, '
+              f'{len(allc) - synced} not taken ("u"){gs}; findings held: synced {fs}; not taken {us}')
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     show_all = '--all' in sys.argv
@@ -2648,10 +2779,23 @@ def main():
     print(f'Once a second: {compared} actor-seconds compared in both games (from {start} on, PC seconds).')
     if not compared:
         fail.append('nothing compared once a second')
+    # (an animal or a horse the sync does not take, listed with TOTK_COOP_CHECK_ANIMALS=1 as role "u" in every second of
+    # both records: what the animal settings leave out, PLAN.md "Animals: one world". Its findings are the animals
+    # line's, by class, and not this run's differences: a run about something else near animals is not failed by them)
+    u_only = set()
+    roles_of = defaultdict(set)
+    for S in (SA, SB):
+        for sn in S:
+            for a in sn['a']:
+                roles_of[a['id']].add(a.get('r'))
+    u_only = {i for i, r in roles_of.items() if r == {'u'}}
+    u_held = {k: v for k, v in held.items() if k[1] in u_only}
+    for k in u_held:
+        del held[k]
     kinds = defaultdict(list)
     for (kind, i), occ in held.items():
         kinds[kind].append((i, occ))
-    order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'equip', 'shown',
+    order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'gait', 'equip', 'shown',
              'parts-count', 'parts-double', 'part-stuck', 'part-owner', 'parts-shown', 'drawn-pose']
     for kind in order:
         for i, occ in sorted(kinds.get(kind, []), key=lambda x: x[1][0][0]):
@@ -2661,6 +2805,7 @@ def main():
                     print(f'           {s}: {dd}')
     if not held:
         print('  no difference held two seconds')
+    animals_line(SA, SB, kinds, names, u_held)
     for i, ss in sorted(far.items()):
         print(f'  far      {names.get(i, "?")} {i}: in one game only for {len(ss)} s, beyond {MISS_NEAR:.0f} m of the other\'s Link (not counted)')
     if in_load:
@@ -2812,6 +2957,28 @@ def main():
             print(f"  element touch arming (Condition slots armed, a copy's second against its owner's): {same} alike, {diff} not")
             for t, g, en, a_, b_ in sorted(dl)[:8]:
                 print(f"    at {t}: {names.get(en, en)} {en} in {'AB'[g]} armed {a_:#x}, its owner {b_:#x}")
+    # (its element generators by second, a copy's against its owner's, both read (-1: none): an element enemy's glow and
+    # loop, ElectricLoop on an Electric Lizalfos, are its generators' (coop_enemy_copy.c chg_write, TOTK_COOP_EN_CHEM))
+    if any(chg_by):
+        same = diff = 0
+        dl = []
+        for g in (0, 1):
+            for (en, t), v in chg_by[g].items():
+                ow = owner.get(en, {}).get(t)
+                if ow is None or ow == g or (en, t) not in chg_by[ow]:
+                    continue
+                w = chg_by[ow][(en, t)]
+                if v < 0 or w < 0:
+                    continue
+                if v == w:
+                    same += 1
+                else:
+                    diff += 1
+                    dl.append((t, g, en, v, w))
+        if same or diff:
+            print(f"  element generators (a copy's second against its owner's): {same} alike, {diff} not")
+            for t, g, en, a_, b_ in sorted(dl)[:8]:
+                print(f"    at {t}: {names.get(en, en)} {en} in {'AB'[g]} has {a_:#x} on, its owner {b_:#x}")
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
@@ -2829,6 +2996,7 @@ def main():
     boards_judged(args, fail)
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
+    mount_riders_judged(SA, SB, FA, FB, fail)
     flocks_judged(FA, FB, fail)
     hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")

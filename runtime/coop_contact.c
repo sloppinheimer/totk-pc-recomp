@@ -128,6 +128,20 @@ static void contacts_filter(uint64_t dc) {
             enemy_blow_log(e);
             if (by && coop_rd(e + 0x0b, &cls, 1) && coop_rd(e + 0x38, &aid, 4)) coop_enemy_outcome(by, cls, aid);
         }
+        // (a Gloom hand's copy: its Eat, whose catch is its owner's word, and every contact of it while this Link sits
+        // on it, taken out, the rest moved down: coop_enemy_swarm.c coop_swarm_contact_drop, gate D)
+        int coop_swarm_contact_drop(uint64_t attacker, uint8_t f1b2);
+        int kept = 0;
+        for (int k = 0; k < cnt; k++) {
+            uint64_t e = base + (uint64_t)k * CONTACT_SZ, r2 = coop_rd_ptr(e + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
+            uint8_t f1b2 = 0;
+            coop_rd(e + 0x1b2, &f1b2, 1);
+            if (coop_swarm_contact_drop(by, f1b2)) continue;
+            if (kept != k) memmove((void *)(uintptr_t)(base + (uint64_t)kept * CONTACT_SZ), (const void *)(uintptr_t)e, CONTACT_SZ);
+            kept++;
+        }
+        if (kept != cnt) { int32_t nc = kept; memcpy((void *)(uintptr_t)(l + 0x18), &nc, 4); cnt = kept; }
+        if (!cnt) return;
     }
     if (ct_is_link(a) == 2) {
         int32_t zero = 0;
