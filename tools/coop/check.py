@@ -1665,6 +1665,93 @@ def mount_riders_judged(SA, SB, FA, FB, fail):
             print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, p50 {errs[len(errs) // 2]:.3f} p95 {p95:.3f} max {mx:.3f} m: {'PASS' if ok else 'FAIL'}")
             if not ok:
                 fail.append(f'player {pl}\'s stand-in on {mid} in {"AB"[g]}: p95 {p95:.3f} m, max {mx:.3f} m off its Link on the mount')
+FLOCK_M = 1.0        # a swarm member's place in its root's frame, copy against owner at the copy's lag: median, metres
+FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its owner's travel
+FLOCK_MIN = 60       # paired frames needed to judge
+FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
+
+
+def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=None):
+    """A swarm's members on its copy (PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
+    game runs it or shows a copy, its member count, the hash of its members' animation command and its first four
+    members' places in its root's frame. Each copy frame is paired with its owner's (the other game's) at the copy's
+    lag, the lag (0 to 300 ms) that fits best over the run. A FAIL: the median gap over members and frames is over
+    FLOCK_M; or the copy's members travel less than FLOCK_TRAVEL of what its owner's do (a flock that stands still); or
+    in less than FLOCK_ANIM of the frames do they play the command its owner's played within 0.3 s (a flock in its bind
+    pose plays none); or they travel more than twice their owner's plus 5 m (it shakes about the right place). Returns
+    the count. Judged only in a run whose games said the members' carry is on (coop_enemy_flock.c flock_on): with it
+    off, the default, a copy's swarm is the game's own and no record is made."""
+    if logs is not None and not any(any("the members' carry is on" in ln for ln in L) for L in logs):
+        print(f"{what}: not judged, the members' carry is off in both games (TOTK_COOP_EN_FLOCK)")
+        return 0
+    rec = ({}, {})   # game -> id -> [(t, role, n, [4 x xyz])]
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            for k, v in (r.get(field) or {}).items():
+                rec[g].setdefault(k, []).append((r['t'], v[0], v[1], [v[3 + 3 * i:6 + 3 * i] for i in range(4)], v[2]))
+    print(f"{what} (the first four in its enemy's frame, the copy against its owner at its lag; median within {gap_m} m, travel at least {FLOCK_TRAVEL:.0%}):")
+    n = judged = 0
+    for g in (0, 1):
+        for k, cop in sorted(rec[g].items()):
+            cop = [x for x in cop if x[1] == 0]
+            own = [x for x in rec[1 - g].get(k, []) if x[1] == 1]
+            if not cop or len(own) < 2:
+                continue
+            ts = [x[0] for x in own]
+
+            def own_at(t):
+                j = bisect.bisect_right(ts, t)
+                if j == 0 or j >= len(own) or own[j][0] - own[j - 1][0] > 0.25:
+                    return None
+                a, b = own[j - 1], own[j]
+                u = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0
+                return [[p + (q - p) * u for p, q in zip(ma, mb)] for ma, mb in zip(a[3], b[3])]
+
+            best = None
+            for lag_ms in range(0, 301, 10):
+                gaps = []
+                for t, _, nm, ms, _h in cop:
+                    o = own_at(t - lag_ms / 1000)
+                    if o is not None:
+                        gaps.append(sum(dist(a, b) for a, b in zip(ms, o)) / 4)
+                if len(gaps) >= FLOCK_MIN and (best is None or pct(gaps, 0.5) < best[1]):
+                    best = (lag_ms, pct(gaps, 0.5), len(gaps))
+            if best is None:
+                print(f'  {k} (copy in game {"AB"[g]}): fewer than {FLOCK_MIN} frames paired with the owner game, not judged')
+                continue
+            lag = best[0] / 1000
+            ct = ot = 0.0
+            prev = None
+            anim_ok = anim_n = 0
+            for t, _, nm, ms, h in cop:
+                j0, j1 = bisect.bisect_left(ts, t - lag - 0.3), bisect.bisect_right(ts, t - lag + 0.3)
+                hs = {own[j][4] for j in range(j0, j1)} - {0}
+                if hs:
+                    anim_n += 1
+                    anim_ok += h in hs
+                o = own_at(t - lag)
+                if o is None:
+                    prev = None
+                    continue
+                if prev is not None:
+                    ct += sum(dist(a, b) for a, b in zip(ms, prev[0]))
+                    ot += sum(dist(a, b) for a, b in zip(o, prev[1]))
+                prev = (ms, o)
+            share = ct / ot if ot > 0 else 1.0
+            judged += 1
+            anim = anim_ok / anim_n if anim_n else 1.0
+            shakes = ct > 2 * ot + 5.0   # (the copy's travel far over its owner's: it shakes about the right place)
+            bad = best[1] > gap_m or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM) or shakes
+            n += bad
+            print(f'  {"off " if bad else ""}{k} (copy in game {"AB"[g]}): {best[2]} frames at lag {best[0]} ms, median gap {best[1]:.2f} m, '
+                  f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames')
+            if bad:
+                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%}{", it shakes" if shakes else ""})')
+    if not judged:
+        print('  no swarm copy with the owner game members in both records')
+    return n
+
+
 
 
 def bb_judged(SA, SB, FA, FB, fail):
@@ -2996,6 +3083,7 @@ def main():
     hitfx_judged(EA, EB, fail)
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     mount_riders_judged(SA, SB, FA, FB, fail)
+    flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     takeovers_judged(args, SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])

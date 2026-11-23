@@ -5659,7 +5659,11 @@ void en_copy_phase0(Cpu *c) {
                     s->devon = dv;
                 }
                 {   // (values its AI sets that a unit of its kind only applies: bb_read)
-                    float bv[8][3];
+                    // (zeroed first: bb_read fills only its kind's keys and leaves the rest, and every other enemy's whole
+                    // array, as it was. The stack's leftovers went with each state, about 9 changed words in every delta of
+                    // the fleeing deer of game B, build/survey-animals-r8-Animals_Deer ("an: delta words"); the copy reads
+                    // these only for a stated kind, so no copy changes)
+                    float bv[8][3] = {{0}};
                     uint8_t bn = bb_read(e->actor, e->name, bv);
                     if (bn != s->bbn) e->send_burst = 3;
                     s->bbn = bn;
