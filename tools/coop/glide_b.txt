@@ -1,0 +1,6 @@
+# The glide test's game B (tools\coop\glide_test.ps1): the camp save. Put on the ground at 21 s (TOTK_COOP_TEST_TRAVEL)
+# 20 m from under game A's put, and stands: it watches A's stand-in glide down.
+480 A 4
+700 A 4
+880 A 4
+1080 A 4

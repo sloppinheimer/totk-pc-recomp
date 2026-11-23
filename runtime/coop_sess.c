@@ -213,9 +213,14 @@ void coop_sess_clock_sample(int id, int64_t peer_stamp_ns) {
     uint64_t now = atomic_load(&frame_ns);
     clock_sample(&clocks[id], now, (int64_t)now - peer_stamp_ns);
 }
+// Stepped once a frame: a second call in the same frame (the stand-ins' pass after the enemy sync's, coop_players.c
+// coop_players_phase0) gets the T the first one stepped to, so each sync that shows a peer shows it at one T.
 int coop_sess_clock(int id, uint64_t interval_ns, int64_t *t_ns, int64_t *delay_ns, uint32_t *teleports) {
     if (id < 1 || id > COOP_MAX_PLAYERS || !clocks[id].have) return 0;
-    int64_t t = clock_step(&clocks[id], atomic_load(&frame_ns), interval_ns);
+    static uint64_t stepped_at[COOP_MAX_PLAYERS + 1];
+    uint64_t now = atomic_load(&frame_ns);
+    int64_t t = clocks[id].t;
+    if (stepped_at[id] != now || !clocks[id].t_have) t = clock_step(&clocks[id], now, interval_ns), stepped_at[id] = now;
     if (t_ns) *t_ns = t;
     if (delay_ns) *delay_ns = clocks[id].delay;
     if (teleports) *teleports = clocks[id].teleports;
