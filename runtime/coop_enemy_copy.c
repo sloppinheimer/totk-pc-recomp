@@ -1169,7 +1169,7 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
         uint32_t mine = 0x38;
         coop_rd(q + 0x68, &mine, 4);
         uint64_t ok = 0;
-        if (m->show_qev < 0x38) ok = coop_guest_call(c, MOD_MAIN_BASE + 0x1bdb640, q, m->show_qev, 0, 0);
+        if (m->show_qev < 0x38) ok = coop_guest_call(c, MOD_MAIN_BASE + 0x1bdb640, q, m->show_qev, 0, 0), m->qev_frame = coop_sess_frame_no();
         else if (mine != 0x38) ok = coop_guest_call(c, MOD_MAIN_BASE + 0x1bdb6e0, q, 0, 0, 0);
         static _Atomic int said;
         if (coop_debug() && atomic_fetch_add(&said, 1) < 80)
@@ -3545,6 +3545,11 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             // that caught it up does not move the clip's events, so it armed that much late (facts/enemies.md 5.3).
             const char *nm = name_of(o->cmd);
             if (!nm || frame - m->slot_try[i] < 12) continue;
+            // (slot 0 of a copy given a Quadruped event in this frame (gear_write): its component starts that event's
+            // command in the calc that follows, from 0, as its owner's did. A play here as well started it twice, and the
+            // step between was held: in the fifth wolf run the copies' reaction commands (Notice, EscapeTurn, Listen,
+            // Move_Escape) held or jumped in 34 of 1115 steps against their owners' 3, build/survey-animals-w5)
+            if (!i && m->qev_frame == frame) continue;
             static __thread _Alignas(16) uint8_t req[0x60];
             uint64_t np = (uint64_t)(uintptr_t)nm;
             uint32_t slot = (uint32_t)i;
