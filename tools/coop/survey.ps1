@@ -324,7 +324,9 @@ foreach ($x in $todo) {
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
         $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA) | Where-Object { $_ }) -join ';'
         $exB = @(@($strB, $x.extra, $x.extraB, $ExtraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
-        $args6 += @('-ExtraA', $exA, '-ExtraB', $exB)
+        # (an empty one left out: powershell -File drops an empty argument, and step6_run.ps1 then misses its value)
+        if ($exA) { $args6 += @('-ExtraA', $exA) }
+        if ($exB) { $args6 += @('-ExtraB', $exB) }
         if ($Rejudge) { $args6 += '-Rejudge' }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
         # would end the capture at the first such line)
