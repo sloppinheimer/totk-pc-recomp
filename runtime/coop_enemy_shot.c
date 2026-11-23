@@ -901,6 +901,28 @@ int coop_enemy_shots_held(uint64_t enemy, char names[][40], uint8_t st[], float 
     }
     return out;
 }
+// The live projectile of the enemy's own Shooter whose actor name is exactly name (a record prepared or shot): 1 found
+int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out) {
+    uint64_t s = enemy > 0x10000 ? coop_rd_ptr(en_comps(enemy) + 0x448) : 0, tab = s ? coop_rd_ptr(s + 0x20) : 0;
+    int32_t n = 0;
+    if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return 0;
+    for (int i = 0; i < n; i++) {
+        uint64_t arr = coop_rd_ptr(tab + (uint64_t)i * 0x38 + 0x10);
+        int32_t cnt = 0;
+        if (!arr || !coop_rd(tab + (uint64_t)i * 0x38 + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
+        for (int k = 0; k < cnt; k++) {
+            uint64_t r = arr + (uint64_t)k * 0xf8, ref = coop_rd_ptr(r + 0x28), p = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            uint8_t rs = 0;
+            int32_t ast = 0;
+            char nm[48];
+            if (!coop_rd(r + 0xdf, &rs, 1) || !rs || !p || !coop_rd(p + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6) continue;
+            if (strcmp(coop_actor_name(p, nm, sizeof nm), name)) continue;
+            *out = p;
+            return 1;
+        }
+    }
+    return 0;
+}
 // ---- A held shot's aim (the tester's King Gleeok fight, 2026-11-22; PLAN.md "A held beam aimed as its owner's") ----------
 // While a beam is held, its graph moves the shot's aim every frame with ExecuteShooterUpdateTargetPos: main+0x1bfa320(S,
 // &name hash, index, &place) finds the record of that name and index in the Shooter's table (S+0x20, 0x38 a slot, records

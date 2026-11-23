@@ -1528,6 +1528,65 @@ void en_nohit_calc(uint64_t node, int perception) {   // (the calc's entry, any 
         rt_log("coop: en: %s: %s %llx (run here) %s", perception ? "perception" : "no-hit", coop_actor_name(a, an, sizeof an), (unsigned long long)a,
                perception ? (v & 1 ? "on" : "off") : (v & 1 ? "no-hit" : "can be hit"));
 }
+// ---- The shark's sleep and bind (the Mucktorok; research enemy/gaps R80, R82) ------------------------------------------
+// Two of the boss's nodes act on its shark by message: OneShotDungeonBossZoraSharkModelBindClear (main+0x251f2d4, message
+// 0x6c280005, applied at once: main+0x954074 clears the shark's ModelBind [comps+0x18]) and OneShotDungeonBossZoraSharkSleep
+// (main+0x251f698, 0x6c280001, applied at the shark module's next update: its +0x444 bit 16, the drawn bit, cleared and its
+// Shootable [comps+0x440] slept by main+0x1bf6840) [read: Ghidra, R82 B3; R80 had the two names swapped]. A copy's boss
+// sends neither. So the owner states what its shark is in now, as a state, not an event (a lost state is mended by the
+// next): bit 0 asleep (its Shootable's state 0), bit 1 its bind cleared (the ModelBind's link +0x70 empty). The copy's game
+// applies each on its change from 0 to 1 to its own boss's shark. What undoes them (a rebind, a wake) was not found [R82],
+// so a bit going back to 0 is not applied; it is logged while the copy's shark still is asleep or unbound, so a stuck one
+// shows in the tester's log. TOTK_COOP_EN_SHARK=0 turns it off.
+static int shark_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SHARK"); on = !(e && *e == '0'); }
+    return on;
+}
+static uint64_t link_actor(uint64_t link);   // (below)
+static uint64_t shark_of(uint64_t boss) {   // (the boss's Shooter's live Enemy_DungeonBoss_Zora_Bullet_Shark, not its fin) 0 none
+    int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out);   // coop_enemy_shot.c
+    uint64_t a = 0;
+    return coop_enemy_shots_held_actor(boss, "Enemy_DungeonBoss_Zora_Bullet_Shark", &a) ? a : 0;
+}
+static uint8_t shark_state(uint64_t shark) {
+    uint64_t k = en_comps(shark), sh = k ? coop_rd_ptr(k + 0x440) : 0, mb = k ? coop_rd_ptr(k + 0x18) : 0;
+    uint32_t f20 = 0;
+    int32_t st = 6;
+    if (!k) return 0;
+    if (sh && coop_rd(sh + 0x20, &f20, 4) && (f20 & 1)) coop_rd(sh + 0x24, &st, 4);   // (state: +0x24 while +0x20 bit 0, else 6)
+    return (uint8_t)(0x80 | (st == 0) | (mb && !link_actor(mb + 0x70)) << 1);
+}
+static void shark_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
+    if (!shark_on() || !(m->show_shark & 0x80)) return;
+    uint64_t sh = shark_of(actor);
+    if (!sh) return;
+    // (shark_app: bits 0 and 1 its owner's last stated bits, bits 2 and 3 the ones applied here and still seen on this
+    // game's shark)
+    uint8_t want = m->show_shark & 3, had = m->shark_app & 3, now = shark_state(sh) & 3, mine = (m->shark_app >> 2) & now & 3;
+    static _Atomic uint32_t n_act, n_stuck;
+    uint64_t k = en_comps(sh);
+    if ((want & 2) && !(had & 2) && !(now & 2)) {   // (its bind cleared, as the message's handler does)
+        uint64_t mb = k ? coop_rd_ptr(k + 0x18) : 0;
+        if (mb) coop_guest_call(c, MOD_MAIN_BASE + 0x954074, mb, 0, 0, 0);
+        mine |= 2;
+        uint32_t nn = atomic_fetch_add(&n_act, 1);
+        if (nn < 40 || !((nn + 1) % 100)) rt_log("coop: en: shark: the copy %llx's shark %llx: its model bind cleared, as its owner's (%u so far)", (unsigned long long)actor, (unsigned long long)sh, nn + 1);
+    }
+    if ((want & 1) && !(had & 1) && !(now & 1)) {   // (asleep: its drawn bit off and its Shootable slept, as the module does)
+        uint64_t shoot = k ? coop_rd_ptr(k + 0x440) : 0;
+        __atomic_fetch_and((uint32_t *)(uintptr_t)(sh + 0x444), ~0x10000u, __ATOMIC_SEQ_CST);
+        if (shoot) coop_guest_call(c, MOD_MAIN_BASE + 0x1bf6840, shoot, 0, 0, 0);
+        mine |= 1;
+        uint32_t nn = atomic_fetch_add(&n_act, 1);
+        if (nn < 40 || !((nn + 1) % 100)) rt_log("coop: en: shark: the copy %llx's shark %llx: asleep, as its owner's (%u so far)", (unsigned long long)actor, (unsigned long long)sh, nn + 1);
+    }
+    if ((mine & ~want) && !(coop_sess_frame_no() % 60)) {   // (its owner's woke or bound again; this one did not: not undone here)
+        uint32_t nn = atomic_fetch_add(&n_stuck, 1);
+        if (nn < 40 || !((nn + 1) % 100)) rt_log("coop: en: shark: the copy %llx's shark %llx is still %s while its owner's is not (no undo known; %u so far)", (unsigned long long)actor, (unsigned long long)sh, (mine & ~want & 1) ? "asleep" : "unbound", nn + 1);
+    }
+    m->shark_app = (uint8_t)(want | mine << 2);
+}
 static void nohit_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
     if (!nohit_sync_on()) return;
     uint64_t k = en_comps(actor);
@@ -2027,7 +2086,8 @@ static int bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) {
 // its owner's; of those, frames this game had written its owner's value the frame before and its owner's had not
 // changed since, so something on the copy wrote it back. TOTK_COOP_EN_TEST_KEYS_NOWRITE=1 compares without writing:
 // a key that never differs then has no fault to fix. check.py keys_judged sums them.
-#define KC_N 8
+#define KC_N 12   // (at least EN_BK_N + EN_AK_N: the bound keys first, the animation keys after)
+_Static_assert(KC_N >= EN_BK_N + EN_AK_N, "a key count for every stated key");
 static struct { uint64_t actor; uint64_t sec; const char *name[KC_N]; uint16_t n[KC_N], d[KC_N], back[KC_N]; float own[KC_N], st[KC_N], last_st[KC_N]; uint8_t wrote[KC_N]; } kc[4096];
 static int keys_nowrite(void) {
     static int v = -1;
@@ -2113,7 +2173,11 @@ static int strix_of(uint64_t T, int slot) {   // (its text's index in shark_as) 
     return -2;
 }
 static const BkKey bk_keys[] = {
+    // (the Mucktorok's shark reads these three of its boss's every frame [read: research enemy/gaps R82 B3]: the clip, the
+    // fin's drawn state, which sets the shark's drawn bit, and the splash wait)
     {"Enemy_DungeonBoss_Zora", "SharkASName", BBT_STRIX},
+    {"Enemy_DungeonBoss_Zora", "DungeonBossZoraSharkFinVisibleState", BBT_S32},
+    {"Enemy_DungeonBoss_Zora", "DungeonBoss_Zora_IsWaitSplashDelivery", BBT_BOOL},
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
@@ -5361,6 +5425,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
+        shark_apply(c, actor, m);  // (a Mucktorok's shark asleep or unbound as its owner's)
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
         chg_write(c, actor, m);   // (its owner's element generators: what its body's touch gives a Link here)
         ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
@@ -6147,6 +6212,12 @@ void en_copy_phase0(Cpu *c) {
                     if (nh != s->ndpad[0] || pc != s->ndpad[1]) e->send_burst = 3;
                     s->ndpad[0] = nh, s->ndpad[1] = pc;
                 }
+                {   // (a Mucktorok's shark: "The shark's sleep and bind")
+                    uint64_t shk = shark_on() && !strncmp(e->name, "Enemy_DungeonBoss_Zora", 22) ? shark_of(e->actor) : 0;
+                    uint8_t sv = shk ? shark_state(shk) : 0;
+                    if (sv != s->akpad) e->send_burst = 3;
+                    s->akpad = sv;
+                }
                 // The model controller's other looks (B.33; research R7b, R19): each a field with its own dirty bit in
                 // the word at +0xac, set by nodes of the AI graph that a copy does not run: the ice look's amount
                 // (+0x4c, node OneShotGameModelControllerSetIceEffect), +0x54, the death effect's amount (+0x58), the
@@ -6532,7 +6603,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
