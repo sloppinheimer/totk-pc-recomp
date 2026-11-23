@@ -277,6 +277,14 @@ void coop_mount_scan(void) {   // coop_enemy.c own_pass, under en_lock
 // main+0x2af936c, every frame), so the rider follows the mount's drawn bone through every buck. Stated as the rider's
 // matrix in the bone's frame, the other game puts the rider's stand-in on its own copy's bone (coop_mount_seat), with
 // no lag of the mount's pose and whatever the bind type or the saddle offset.
+// The rider on its mount's seat bone (coop_mount_seat, seat_rel) is on its own setting, TOTK_COOP_RIDE_SEAT=1, off until
+// its run (PLAN.md "Animals: one world" item 9, gate 6) passes: off, the owner states no seat bone and the other game puts
+// the stand-in at its owner's place in the mount's frame, as before. MOUNT carries the seat fields either way.
+static int ride_seat_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_RIDE_SEAT"); on = e && *e == '1'; }
+    return on;
+}
 static void orthonorm(float m[12]) {   // (the rotation rows made orthonormal: a bone's final may carry scale)
     float *a = m, *b = m + 4, *c = m + 8, n;
     n = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]); if (n < 1e-6f) return; for (int k = 0; k < 3; k++) a[k] /= n;
@@ -387,7 +395,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     en_pose_of(e->actor, pose);
     m.sunit = m.sbone = 0xffff;
     if (seated) m.rider = sitter_of(e->actor, m.roff, pose);
-    if (seated && m.rider == 1 + coop_net_id()) {   // (this Link: its matrix in its seat bone's frame, seat_rel)
+    if (seated && m.rider == 1 + coop_net_id() && ride_seat_on()) {   // (this Link: its matrix in its seat bone's frame, seat_rel)
         uint64_t link = coop_player_actor();
         if (link && !seat_rel(link, e->actor, &m.sunit, &m.sbone, m.roff, m.rq)) m.sunit = m.sbone = 0xffff, sitter_of(e->actor, m.roff, pose);
     }
@@ -693,7 +701,7 @@ uint64_t coop_mount_rides(int net_id) {
 // seat bone was stated (coop_mount_place's place then).
 int coop_mount_seat(int net_id, float out[12]) {
     int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);
-    if (!ride_on() || net_id < 0) return 0;
+    if (!ride_on() || !ride_seat_on() || net_id < 0) return 0;
     for (int i = 0; i < EN_N; i++) {
         if (!mt_have[i] || mt[i].rider != 1 + net_id || !en_tab[i].used || en_tab[i].cell < 0 || en_tab[i].owner == coop_ctr_me()) continue;
         if (mt[i].sbone == 0xffff || mt[i].sunit == 0xffff) return 0;
