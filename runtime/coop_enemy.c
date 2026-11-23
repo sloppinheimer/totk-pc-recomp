@@ -982,6 +982,22 @@ static void handover(En *e, uint64_t now) {
         static char tname[40];
         static float tclk;
         if (ton < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_IN"); ton = v && sscanf(v, "%39[^,],%f", tname, &tclk) == 2; }
+        // (TOTK_COOP_EN_TEST_OFFER_HELD=1: offered the same way once it holds a beam, a held shot of its own Shooter, for the
+        // held beam's end at a change of owner: coop_enemy_shot.c en_shot_end_held; slot 0 shows a Gleeok's body, not its
+        // heads' beam clips)
+        static int thon = -1;
+        if (thon < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_HELD"); thon = v && *v == '1'; }
+        if (thon && hand_n && now - e->owner_ns >= 2 * SEC && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
+            int en_shot_held_n(uint64_t actor);   // coop_enemy_shot.c
+            int held = e->actor ? en_shot_held_n(e->actor) : 0;
+            if (held > 0) {
+                int to = hand_ids[0];
+                e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
+                row_send(to, ENM_OFFER, e, 0);
+                rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_HELD, %d held shots)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, held);
+                return;
+            }
+        }
         if (ton && hand_n && now - e->owner_ns >= 2 * SEC && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
             char cmd[EN_SLOT_N][40];
             float clk[EN_SLOT_N];

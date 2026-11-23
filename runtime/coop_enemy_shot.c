@@ -988,6 +988,23 @@ void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // main+0x1bfa698(S, name hash, index). In the game that takes the enemy over the call goes through en_shs_hook and is
 // told to the copies too. A shot in flight whose aim no action holds (an arrow, a rock) is left to land. Returns how
 // many it put to sleep. TOTK_COOP_EN_AIM=0: not.
+// How many shots of the enemy's own Shooter are held now (state 2, +0xd9 bit 0x40), as en_shot_end_held reads them.
+int en_shot_held_n(uint64_t actor) {
+    uint64_t s = actor ? coop_rd_ptr(en_comps(actor) + 0x448) : 0, tab = s ? coop_rd_ptr(s + 0x20) : 0;
+    int32_t n = 0, held = 0;
+    if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return 0;
+    for (int k = 0; k < n; k++) {
+        uint32_t key = 0;
+        int32_t cnt = 0;
+        uint64_t arr = coop_rd_ptr(tab + (uint64_t)k * 0x38 + 0x10);
+        if (!arr || !coop_rd(tab + (uint64_t)k * 0x38, &key, 4) || !key || !coop_rd(tab + (uint64_t)k * 0x38 + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
+        for (int32_t idx = 0; idx < cnt; idx++) {
+            uint8_t st = 0, fl = 0;
+            if (coop_rd(arr + (uint64_t)idx * 0xf8 + 0xdf, &st, 1) && st == 2 && coop_rd(arr + (uint64_t)idx * 0xf8 + 0xd9, &fl, 1) && (fl & 0x40)) held++;
+        }
+    }
+    return held;
+}
 int en_shot_end_held(Cpu *c, uint64_t actor, const char *why) {
     if (!aim_on() || !actor) return 0;
     uint64_t s = coop_rd_ptr(en_comps(actor) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
