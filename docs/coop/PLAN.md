@@ -9966,3 +9966,10 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   one more, fx10; the question written before it): the count line shows "made here" or "the poll called" acting,
   and the Ice copy's users are given the horn's name in most of its horn frames. If not, it stops and goes to the
   tester as a blocking question.
+- **Its run, judged: it acts** (build/survey-fx10, a4df8114; 59.6 and 59.9 fps, no FATAL). "Made here" acted
+  16,385 times, all through the second way: no copy had an AI holder. The Ice Lizalfos copy's users were given the
+  horn's name in 880 of its 880 horn frames (its owner's in 680 of 680). Copies made 12 effects through the trigger
+  pass against their owners' 12. The Ice's copies found 176 of 196 and 190 of 204 of their owners' effects and sounds
+  by name (90 and 93 %, against 60 of 352 and 120 of 343 before the foot and trigger fixes), and Horn_Attack_Ice is
+  no longer among the missing. Left for the tester's eye: the horn's ice trail, the Molduga's dust, the Frox's inhale
+  and its end, and the fort Talus's rise dust, in both windows.
