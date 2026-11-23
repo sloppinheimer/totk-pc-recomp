@@ -51,6 +51,9 @@
 #      Talus, a Link the fight knocks back), so 3 s on it stands where the fight took it; its fall is guarded.
 #    - Any put ends the older puts' place and fall checks in that game: it moves the Link on purpose (the fort test's
 #      strike put A on the Talus 1 s after A's travel, build/talus-on14).
+#    - 17, path: a game that has not logged "joined as player" 30 s after it started, the likely cause named (its net
+#      version against the relay script's, the relay gone, or another process on the port); the versions are printed
+#      at the start.
 #   A run whose game wrote a FATAL ends with 13 (crash-ours), and one whose game closed before the end on its own with
 #    no FATAL with 14 (crash-game) [guess: that such a close is the game's own fault, not ours].
 #   Each of these is logged to the run ledger (C:\Dev\totkCoop\build\run-ledger.ps1) as void with its reason, named
@@ -121,11 +124,19 @@ foreach ($d in $a, $b) { Remove-Item -Force (Join-Path $d 'logs\check.jsonl') -E
 . (Join-Path $PSScriptRoot 'quiet.ps1')   # no consoles, no mouse capture, the windows stay behind
 $relayLog = "build\relay$Tag.log"
 $relay = Start-Quiet (Join-Path $root '.venv\Scripts\pythonw.exe') "server\coop_relay.py --port $Port --log $relayLog" $root
+# (the net versions where they can be read: the relay script's, and the runtime source's the build came from; each
+# game's own when it logs it, "coop net: relay ..., net version N", in builds since 2026-11-23. A game and a relay of
+# two versions ignore each other's packets: survey-builder's runs never joined, an exe at 40 and a relay at 41)
+$relayVer = (Select-String -Path (Join-Path $root 'server\coop_relay.py') -Pattern "^MAGIC, VERSION = b'TKCO', (\d+)" | Select-Object -First 1)
+$relayVer = if ($relayVer) { $relayVer.Matches[0].Groups[1].Value } else { '?' }
+$srcVer = (Select-String -Path (Join-Path $root 'runtime\coop_net.h') -Pattern '#define COOP_NET_VERSION (\d+)' | Select-Object -First 1)
+$srcVer = if ($srcVer) { $srcVer.Matches[0].Groups[1].Value } else { '?' }
+"net versions: the relay script $relayVer, this tree's runtime source $srcVer (the exe's own is in its log once it starts)"
 # (the test run's graphics, for both games: 'game' is the game's own; nothing else of the picture changes)
 foreach ($gs in @(@('TOTK_OUTPUT_RES', $OutputRes), @('TOTK_RENDER_SCALE', $RenderScale), @('TOTK_SHADOW_RES', $ShadowRes))) {
     if ($gs[1] -and $gs[1] -ne 'game') { Set-Item "Env:$($gs[0])" $gs[1] } else { Remove-Item "Env:$($gs[0])" -ErrorAction SilentlyContinue }
 }
-$games = @()
+$games = @(); $launched = @()
 foreach ($g in @(@{dir = $a; prof = "build\prof-coop-a$Tag"; script = $ScriptA; name = 'A'; input = 'none'},
                  @{dir = $b; prof = "build\prof-coop-b$Tag"; script = $ScriptB; name = 'B'; input = 'none'})) {
     $p = Join-Path $root $g.prof
@@ -161,6 +172,7 @@ foreach ($g in @(@{dir = $a; prof = "build\prof-coop-a$Tag"; script = $ScriptA; 
         Set-Item "Env:$k" $v
     }
     $games += Start-Quiet (Join-Path $g.dir 'totk.exe') '' $g.dir
+    $launched += @(Get-Date)
     Start-Sleep 3
 }
 Add-Type -Namespace W -Name Pos -MemberDefinition @'
@@ -177,7 +189,7 @@ $logs = @{ A = (Join-Path $a 'logs\totk.log'); B = (Join-Path $b 'logs\totk.log'
 $gd = @{}
 foreach ($k in 'A', 'B') {
     $gd[$k] = @{ log = $logs[$k]; rec = (Join-Path $(if ($k -eq 'A') { $a } else { $b }) 'logs\check.jsonl'); logPos = 0L; recPos = 0L; logRest = ''; recRest = '';
-                 puts = @(); here = $null; travel = $null; fatal = $false; win = 0; fmin = $null; nput = 0; nrec = 0; warm = $null }
+                 puts = @(); here = $null; travel = $null; fatal = $false; joined = $false; ver = $null; win = 0; fmin = $null; nput = 0; nrec = 0; warm = $null }
 }
 $firstPut = $null; $guard = $null; $stopped = $false
 function Read-New($s, $w) {   # the new whole lines of a game's log ($w 'log') or record ('rec'), from where the last read stopped
@@ -206,6 +218,9 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
         $s = $gd[$k]
         foreach ($l in (Read-New $s 'log')) {
             if ($l -match 'FATAL: ') { $s.fatal = $true }
+            if ($l -match 'coop net: joined as player') { $s.joined = $true }
+            $v = [regex]::Match($l, 'coop net: relay .*net version (\d+)')
+            if ($v.Success -and -not $s.ver) { $s.ver = $v.Groups[1].Value; "net version: game $k $($s.ver)" | Out-Host }
             $m = [regex]::Match($l, 'coop: (?:(test: [a-z ]+)|travel file: request \d+: [^:]*): this Link (?:put(?: back)?(?: by the copy)? at|is there)')
             if ($l -match 'this Link put' -or $m.Success) {
                 $c = [regex]::Match($l, 'this Link put(?: back)? at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)')
@@ -241,6 +256,19 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
         foreach ($l in (Read-New $s 'rec')) {
             $r = [regex]::Match($l, '"k":"s".*?"links":\[\[(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\]')
             if ($r.Success) { $s.here = @([double]$r.Groups[1].Value, [double]$r.Groups[2].Value, [double]$r.Groups[3].Value); $s.nrec++ }
+        }
+        # (17, path: a game not joined 30 s after its start; the likely cause named: two net versions, or the port)
+        $since = ($now - $launched[$(if ($k -eq 'A') { 0 } else { 1 })]).TotalSeconds
+        if (-not $s.joined -and $since -ge 30) {
+            $why = @()
+            $gv = if ($s.ver) { $s.ver } else { $null }
+            if ($gv -and $gv -ne $relayVer) { $why += "the game's net version $gv against the relay script's $relayVer" }
+            elseif (-not $gv -and $srcVer -ne $relayVer) { $why += "this tree's runtime net version $srcVer against the relay script's $relayVer" }
+            elseif (-not $gv) { $why += "the exe's net version not logged (a build before 2026-11-23): it may be older than the relay script's $relayVer; rebuild" }
+            if ($relay.HasExited) { $why += "the relay script has exited (its log: $relayLog)" }
+            $holders = @(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -ne $relay.Id } | ForEach-Object { $_.OwningProcess } | Select-Object -Unique)
+            if ($holders) { $why += "UDP port $Port held by process $($holders -join ', ')" }
+            return @{ code = 17; reason = 'path'; note = "game $k has not joined the relay $([int]$since) s after its start: $(if ($why) { $why -join '; ' } else { 'no cause read' })" }
         }
         if (-not $s.here) { continue }
         foreach ($u in $s.puts) {
