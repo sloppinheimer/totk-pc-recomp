@@ -6583,6 +6583,13 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         - *Not counted, information:* "28 copies stood over 1 s while their owner's game stood" (the hold kept through
           its game's stand stands the copies too, as designed), and player 1's stand-in in B 1.47 m p95 off its Link on
           the hand (the held-stand-in place, gate C's, not this step's).
+    - **Step 5, the defaults (2026-11-23, for the evening's play build; the tester's process: a fix in the batch is on,
+      with a setting to turn it off):** MiasmaSwarm and MiasmaTentacle taken by kind_of (TOTK_COOP_EN_GLOOM=0 off), their
+      pose streamed always as the Molduga's; SWARM_HOLD and SWARM_HELD on; POSE_SCALE on for the Gloom's alone (unset; 1
+      every streamed enemy, as before; 0 none); RIDE_SEAT on, its seat put counted in the log; the stand-ins keep their
+      Rider (charmod.py and make_puppet_pack.py --keep RiderRef by default, "" none). The other pose options the Gloom
+      runs had on (POSE_ALL, PREPUSH, MODELROOT, EASE) are every family's and stay as they are. The stand-in hold
+      through a menu and the rider on the seat go to the tester's hand play.
     - **Where the Gloom Hands stand (2026-11-23, the moblin builder, at the wind-down; branch claude/step6-moblins-8bd517):**
       - *Done:* gate A (the hands' places, with TOTK_COOP_EN_POSE_SCALE); stages 2 and 3 (the spring into Phantom Ganon,
         a hand's death in both); gate B (the owner holds the stand-in); gate C (the struggle stated; PASS on gc-cap2 and

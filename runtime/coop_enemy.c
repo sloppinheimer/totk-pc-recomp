@@ -96,8 +96,13 @@ static int kind_of(const char *nm) {
     // Test (TOTK_COOP_EN_KINDS=<prefix>[,<prefix>...]): more kinds by the start of their actor names, for trying a family
     // (asked first: a name the default list leaves out, a boss's, can be tried this way).
     static const char *more;
-    static int read;
+    static int read, gloom = -1;
     if (!read) more = cfg_get("TOTK_COOP_EN_KINDS"), read = 1;
+    // (the Gloom Hands, PLAN.md "The Gloom Hands" step 5: the swarm and its hands, names that are no Enemy_ ones, taken
+    // by default since the play build of 2026-11-23, gates A to D and step 3 passed; TOTK_COOP_EN_GLOOM=0 leaves them
+    // out, each game's own as before)
+    if (gloom < 0) { const char *e = cfg_get("TOTK_COOP_EN_GLOOM"); gloom = !(e && *e == '0'); }
+    if (gloom && (!strcmp(nm, "MiasmaSwarm") || !strcmp(nm, "MiasmaTentacle"))) return 100;
     for (const char *p = more; p && *p;) {
         const char *q = strchr(p, ',');
         size_t n = q ? (size_t)(q - p) : strlen(p);

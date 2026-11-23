@@ -68,7 +68,7 @@ typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t kind, who, phase
 
 int coop_swarm_hold_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SWARM_HOLD"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SWARM_HOLD"); on = !(e && *e == '0'); }   // (on by default since step 5; 0 off)
     return on;
 }
 
@@ -534,11 +534,16 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
         if (h->last_tick != fr && coop_rd(hand + 0x5ac, &f5ac, 4) && (f5ac & 0x40) && h->frame < fr) {
             h->frame++;
             // (how often it acts, test-run rule 10: the frames and the runs of them that met a hold)
+            // (counted for an entry in a hold only, phases 14 to 20 or a stand-in on it: every hand of the swarm has an
+            // entry, and dry-blk2 counted 600 for a 150-frame menu)
             static uint32_t blk_n, runs, last_fr;
-            blk_n++;
-            if (fr != last_fr && fr != last_fr + 1) runs++;
-            last_fr = fr;
-            if (blk_n == 1 || !(blk_n % 60))
+            int in_hold = h->rider || (h->phase >= 14 && h->phase <= 20);
+            if (in_hold) {
+                blk_n++;
+                if (fr != last_fr && fr != last_fr + 1) runs++;
+                last_fr = fr;
+            }
+            if (in_hold && (blk_n == 1 || !(blk_n % 60)))
                 rt_log("coop: swarm: hold: hand %llx holding %s: a frame its update was blocked by the game, not counted as its hold stopped; %u such frames in %u runs so far", (unsigned long long)hand, h->rider ? "a stand-in" : "this game's Link", blk_n, runs);
         }
         h->last_tick = fr;
@@ -570,11 +575,10 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
 // owner's word ends, slot 39's hook takes this Link off that hand, main+0xc448c8(Rider, 1, 1), the hold's own release;
 // the eaten node then ends on its lost mount. [guess: that the selector is calced every frame, read as far as its
 // calc; that a hit while held picks no HugeHit: the native guard is not read, logged when it comes]
-// On its own setting, TOTK_COOP_EN_SWARM_HELD=1, with TOTK_COOP_EN_SWARM_HOLD's (off unless 1), so gate C's runs are
-// run without it.
+// On its own setting, TOTK_COOP_EN_SWARM_HELD (on by default since step 5; 0 off), with TOTK_COOP_EN_SWARM_HOLD's.
 static int held_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SWARM_HELD"); on = e && *e == '1'; if (on) rt_log("coop: swarm: held: on (this game's Link in its own eaten reaction by a hand's owner's word)"); }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SWARM_HELD"); on = !(e && *e == '0'); if (on) rt_log("coop: swarm: held: on (this game's Link in its own eaten reaction by a hand's owner's word)"); }
     return on && coop_swarm_hold_on();
 }
 // A hand the word was heard for is still that copy here: its cell, the same generation, a copy, a MiasmaTentacle, and

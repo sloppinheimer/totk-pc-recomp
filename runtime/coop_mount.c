@@ -277,12 +277,13 @@ void coop_mount_scan(void) {   // coop_enemy.c own_pass, under en_lock
 // main+0x2af936c, every frame), so the rider follows the mount's drawn bone through every buck. Stated as the rider's
 // matrix in the bone's frame, the other game puts the rider's stand-in on its own copy's bone (coop_mount_seat), with
 // no lag of the mount's pose and whatever the bind type or the saddle offset.
-// The rider on its mount's seat bone (coop_mount_seat, seat_rel) is on its own setting, TOTK_COOP_RIDE_SEAT=1, off until
-// its run (PLAN.md "Animals: one world" item 9, gate 6) passes: off, the owner states no seat bone and the other game puts
-// the stand-in at its owner's place in the mount's frame, as before. MOUNT carries the seat fields either way.
+// The rider on its mount's seat bone (coop_mount_seat, seat_rel) is on its own setting, TOTK_COOP_RIDE_SEAT, on by
+// default since the play build of 2026-11-23 (the tester judges it in hand play; 0 off): off, the owner states no seat
+// bone and the other game puts the stand-in at its owner's place in the mount's frame, as before. MOUNT carries the
+// seat fields either way.
 static int ride_seat_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_RIDE_SEAT"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_RIDE_SEAT"); on = !(e && *e == '0'); }
     return on;
 }
 static void orthonorm(float m[12]) {   // (the rotation rows made orthonormal: a bone's final may carry scale)
@@ -731,6 +732,12 @@ int coop_mount_seat(int net_id, float out[12]) {
             out[r * 4 + 3] = F[r * 4 + 0] * mt[i].roff[0] + F[r * 4 + 1] * mt[i].roff[1] + F[r * 4 + 2] * mt[i].roff[2] + F[r * 4 + 3];
         }
         if (net_id <= COOP_MAX_PLAYERS) place_last[net_id][0] = out[3], place_last[net_id][1] = out[7], place_last[net_id][2] = out[11], place_have[net_id] = 1;
+        {   // (how often it acts: the play log's count, the batch rule of 2026-11-23)
+            static _Atomic uint32_t seated;
+            uint32_t k = atomic_fetch_add(&seated, 1);
+            if (!k || !((k + 1) % 600))
+                rt_log("coop: mount: the stand-in of player %d put on %s's seat bone (unit %u, bone %u): %u frames so far", net_id, en_tab[i].name, mt[i].sunit, mt[i].sbone, k + 1);
+        }
         return 1;
     }
     return 0;
