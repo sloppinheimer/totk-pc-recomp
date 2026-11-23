@@ -170,7 +170,14 @@ void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, tier[i] = 0, s_
 // Once a second, the record (with TOTK_COOP_DEBUG=1): the animals' bytes against the budget, and each animal's worst
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
+static _Atomic uint32_t drv_skips;   // (coop_an_driver_hook: the horse copies' driver calls not run, since the last second's line)
 void coop_an_second(void) {
+    {   // (how often the horse copies' driver skip acted: a fix's own count, the test-run rules' rule 10; once a second)
+        uint32_t k = atomic_exchange(&drv_skips, 0);
+        static uint32_t quiet;
+        if (k || quiet++ % 10 == 0)
+            if (coop_mounts_on() && coop_debug()) rt_log("coop: an: horse driver: %u calls of a horse copy's Quadruped driver not run in the last second", k);
+    }
     if (coop_mounts_on() && coop_debug()) {
         uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
         int n = 0;
@@ -316,5 +323,6 @@ int coop_an_driver_hook(Cpu *c) {
     if (ei < 0 || ei >= EN_N || en_tab[ei].kind != KIND_HORSE) return 0;
     static _Atomic uint32_t n;
     if (atomic_fetch_add(&n, 1) == 0) rt_log("coop: an: a horse's copy %llx: its Quadruped driver is not run (its slot 0 plays its owner's command)", (unsigned long long)c->x[1]);
+    atomic_fetch_add_explicit(&drv_skips, 1, memory_order_relaxed);
     return 1;
 }
