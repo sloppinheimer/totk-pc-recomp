@@ -7979,6 +7979,24 @@ recorded Link stand, every run in the ledger):
     string [Q+0x38] points at, not the owner's command. Which state first set the copy apart is not read; the test
     covers it whichever it was, and a ridden deer, bear or Lynel, or an eat or death clip a node plays, by the same test.
   - Run: a 100 s dry run first (its question: the test acted, and the horse copy's slot 0 held), then the full run.
+- **The ninth deer run and tonight's batch** (2026-11-23, r9b-Animals_Deer on 0df19602d, judged FAIL at 58.2 fps):
+  - Stutter 0.44 to 1.09x (pass); lag 90 ms on five deer (the bar 80, as r8); gait alike 86 % (the bar 95; 96.5 % in r7
+    and r8). B 204 bytes a state while it runs the herd, against 266 in r7 and 238 in r8: the zeroing's cut.
+  - **States per second did not rise** [seen, "an: sent", B's seconds over 100 states]: 316 (r7), 327 (r8), 312 (r9b) a
+    second while B runs the herd, at 84, 78 and 64 KB/s. The medians over the whole run (47 in r8, 62 in r9b) follow
+    how long B ran the herd, not its rate.
+  - **The copies' delay did not grow** [seen, "en: motion" in A]: 61.7, 63.2, 62.5 ms in r7, r8, r9b. So the 90 ms the
+    checker fits since r8 is not the delay a copy shows its owner at; where the other 10 ms come from is not read.
+  - **The gait drop is StickX, not RequestGear** [seen, the "g" lines at check.py's fixed 70 ms]: StickX more than 0.05
+    off in 24 % of copy frames in r9b, 17 % in r8; RequestGear alike in 99 % of both. Inferred: the same fault as the
+    lag (a fleeing deer's StickX turns fast, and a copy later than the compared moment reads off).
+  - **The driver test never acted** [seen: every count 0 in both games]: the deer copies' calcs were mostly held by
+    the 0xc4 pause mask and their AS_update driven by clip_drive ("31 to 38 of them ours" a second), where the horse
+    copy's ran free ("0 of them ours", r7-Animals_Horse). So the driver is not reached on a deer copy [inferred: the
+    gating of the call at 0x421b34 under that mask is not read]. An early return 0 runs the driver; only the counted
+    return 1 skips it, so the test cannot have skipped a deer's driver unseen. Off by default since 21f8c804f
+    (TOTK_COOP_AN_DRIVER=1), and it now counts every call and each way out, for its next batch.
+  - Tonight's batch: 21f8c804f, TOTK_COOP_MOUNTS on by default (=0 off), the driver test off.
 - The ridden pair's owner flips (5 in 2 minutes): agreed with the moblin builder, written after the Gloom merge lands:
   a rider on a mount changes owner by distance only past HAND_GAIN_M + 10 m and 20 s after its last change, its mount
   offered with it in the same frame.
