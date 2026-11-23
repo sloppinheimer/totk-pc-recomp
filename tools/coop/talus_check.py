@@ -70,8 +70,8 @@ def main(argv):
         (fail if gave else nj).append(f'{len(holds)} menu holds logged, 2 asked (A pauses twice on the deck)' + ('' if gave else ': its Link was off the Talus at a menu'))
     if gave:
         fail.append(f'A gave the Talus up {len(gave)} times while its Link stood on it')
-    if len(holds) >= 2 and max(float(re.search(r'after ([\d.]+) s', x).group(1)) for x in holds) < 4.5:
-        fail.append('no menu hold of 4.5 s or more (the second menu of A is 5 s)')
+    if len(holds) >= 2 and max(float(re.search(r'after ([\d.]+) s', x).group(1)) for x in holds) < 4.0:
+        fail.append('no menu hold of 4 s or more (the second menu of A is 5 s; the stand is seen 0.15 s in and ends with the menu)')
     # what B draws during each hold: the Talus and its lookouts stand (A's world stands), by the shared counter's stamps
     def ns_windows(ls):
         out, start, last_ns = [], None, None

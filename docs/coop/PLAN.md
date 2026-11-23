@@ -7663,6 +7663,19 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
       so the lookouts on A's walking Talus were run by B: copies of the deck carried B's riders. The touch and
       steady rules do not cover a rider on an enemy. Proposed: a rider goes with its platform's owner, as a part goes
       with its enemy (coop_enemy.c en_part_of), while it stands on it (the rider support, sup_on).
+- **Runs with a rider going with its platform (cbc1408b; build/talus-on5, talus-on6):**
+  - The lookouts went to A with the Talus ("it stands on an enemy this game runs") and were held through A's menus.
+  - talus-on6, the Link on the deck throughout: A kept the Talus through both menus (1.8 s and 4.3 s for the 5 s
+    menu) and never gave it up. B drew the Talus and both lookouts unmoved during each hold (0.00 m). A's Link stayed
+    within 1.28 m of its deck place. No FATAL.
+  - In the deck's frame the copies sit where their owner states them, to 0.01 m (B's "put on body 10" lines against
+    A's "run here" lines). The world error that remains is the Talus copy's own pose:
+    - check.py: "anim slot 0: A SleepForward_A B GetUp" for 14 s, "rot 26 degrees apart" for 6 s;
+    - so the lookouts' copies were 1.6 m off at p50 (2.0 m p95) and the boards 2 s off the copy deck.
+    - Not the rider rule: the Talus copy's clip in B did not follow its owner's after A's take-over. Not read yet.
+  - talus-on5: A's Link stepped onto a lookout's head and off the Talus before A's second menu, so that menu offered
+    the Talus by the rules. The lookout that stayed on had error p95 0.06 m. The judge now counts a give-up as a
+    fault only while A's Link touches the Talus.
 - **The climbed surface (R75) [read unless marked]:**
   - A climbing Link does not take its wall from the controller's contact list.
   - The climb is the controller extension `CharacterExternalPlayerClimb` (K: the entry of `[Ctl+0x10]`'s extension
