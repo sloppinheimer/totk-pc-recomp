@@ -639,9 +639,26 @@ static uint64_t word_hand(uint32_t fr, Hold **out) {
 // to the hand's owner (ENM_HOLD kind 2, phase 1: "left"), whose game then lets its stand-in go, and is not put back
 // for that hold.
 void coop_swarm_held_phase0(Cpu *c) {
-    if (!held_on() || !me_seat.seated) return;
+    if (!coop_swarm_hold_on()) return;
     uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0, on = r ? rides(r) : 0;
     uint32_t fr = coop_sess_frame_no();
+    // This game's Link held natively by a hand of this game's that has since gone to another game (a change of owner
+    // mid-hold: the copy's hold node no longer runs, and nothing would ever end the hold). In build/gd-held, A's world
+    // stood in its own Link's hold, the stand offered the swarm, B took it, and A's Link sat 1,717 frames on A's copy of
+    // the hand while B's hands caught A's stand-in: one Link held in each world. Ended cleanly here with the hold's own
+    // release, as a load or a warp ends it (step 3; the stand itself no longer gives a holding swarm away).
+    if (on && !(me_seat.seated && on == me_seat.hand)) {
+        EnCell *hm = en_cell_of(on);
+        char nm[32] = "";
+        if (hm && atomic_load_explicit(&hm->state, memory_order_relaxed) == EM_COPY && !strncmp(coop_actor_name(on, nm, sizeof nm), "MiasmaTentacle", 14)) {
+            coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, r, 1, 1, 0);
+            if (link) seat_bit(link, 0);
+            rt_log("coop: swarm: held: this game's Link is taken off hand %llx, now another game's copy (a change of owner in its hold), at frame %u, %.3f s (session clock): it %s",
+                   (unsigned long long)on, fr, coop_sess_frame_ns() / 1e9, rides(r) == on ? "still sits on it" : "is off");
+            return;
+        }
+    }
+    if (!held_on() || !me_seat.seated) return;
     Hold *hw = NULL;
     hl_lock();
     uint64_t want = word_hand(fr, &hw);

@@ -6462,6 +6462,22 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         two games at that moment, a hold of one Link in each world. That split is the hands' ownership's (step 4), not
         D's, and is the next finding to read. The struggle under D (the held player's own mash through its eaten node)
         was not in this run (the cap setting).
+    - **The hands run by two games at once, read (2026-11-23, from build/gd-held's logs):** the hands never split from their
+      swarm (every change of owner moved the swarm and its five hands together, "a part goes with its enemy"). What
+      happened at 64636.4: A's hand 15ea5e9d0 held A's own Link from A's log line 9517; A's world then stood, the stand
+      offered the swarm, and B took it (epoch 3); A's hand became a copy whose hold node no longer runs, and A's Link sat
+      on it natively for 1,717 frames (to its next GrabStart, after A took the swarm back) while B's hand caught A's
+      stand-in in B's world. One Link held in each world, a hold carried across a change of owner and never ended.
+      Step 3 (a958fec9, built) keeps a holding swarm through its own game's stand; for any change of owner that still
+      comes mid-hold (a load, a warp, the hand-over's other rules), this game's Link sitting on a hand that is now
+      another game's copy, not by that game's word, is taken off at once by the hold's own release (coop_enemy_swarm.c
+      coop_swarm_held_phase0; written, not built).
+      - **Pass condition for step 3's run** (written before it; the Gloom-hold place with the test sets, SWARM_HOLD,
+        SWARM_HELD and the survey's menu stands, one pair at 58 fps or more): every stand of a game whose hand holds
+        someone logs "held through this game's stand" and no offer of the swarm in it, the hold going on after the stand
+        to its GrabEnd or the struggle; no Link held in both worlds at once (no "held by" line in a game whose Link sits
+        on its own copy hand); a hold met by a change of owner by another rule ends within 10 frames with the release
+        logged in both games.
     - **Where the Gloom Hands stand (2026-11-23, the moblin builder, at the wind-down; branch claude/step6-moblins-8bd517):**
       - *Done:* gate A (the hands' places, with TOTK_COOP_EN_POSE_SCALE); stages 2 and 3 (the spring into Phantom Ganon,
         a hand's death in both); gate B (the owner holds the stand-in); gate C (the struggle stated; PASS on gc-cap2 and
