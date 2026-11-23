@@ -7533,10 +7533,19 @@ Enemy_Lizalfos_Ice 9f515e79a8f0453b and drew a white mist and a trail of ice chu
   no change of its AS[0] action, neither the start of a trigger's effect nor its end, and an enemy that becomes a copy
   mid-action keeps whatever its triggers had started. TOTK_COOP_EN_TAKE_STATE was 0 that night; the new owner did not
   inherit the effect (window 1 showed none).
+- **The fort Talus's rise dust, the same cause** (the tester's play, 2026-11-22, Enemy_Golem_Fort_A c8344ccd6156d492;
+  logs kept in the session notes, fort-talus-dust) [seen in the logs; read in the ELink2 data]. Its rise is `GetUp`
+  (and `Unite`), whose AS[0] action triggers start the keys `Vibration` and `Unite`. Game 1 claimed it (its line
+  129493), played `GetUp` as its owner (129578), and handed it to game 2 at 130180 still in `GetUp`: its actor a copy
+  from then, the dust lasted until about 131002 (its copy's `Wait`) or 131502 (game 1 took it back), some 10 s of
+  clock lines [inferred which: an owner's user follows its actions again]. No effect replay was involved (no "told to
+  its copies" line for it then), so not a start told back. Six hand-overs followed (A 130175, 131502, 134203, 136763);
+  the case is a hand-over within an action that a trigger holds an effect for.
 - **Pass condition, the end** (added for the fix): an effect a game started for an enemy ends in that game when its
   owner's ends, wherever the enemy's ownership is by then: in the record, every "y" of a held effect in a game is
   followed by its end within 1 s of the owner's end, across a hand-over too (a Frox handed over mid-inhale, forced as
-  the survey forces a hand-over, `TOTK_COOP_EN_TEST_OFFER_IN=InhaleStart,<clip clock>`), and no effect of an enemy left in a
+  the survey forces a hand-over, `TOTK_COOP_EN_TEST_OFFER_IN=InhaleStart,<clip clock>`; and a fort Talus handed over in
+  its `GetUp`, `TOTK_COOP_EN_TEST_OFFER_IN=GetUp,<clip clock>`, its `Vibration` and `Unite`), and no effect of an enemy left in a
   game 5 s after its owner's ended. The record needs the effect's end for that: the event's kill (not yet hooked) is
   added with the fix.
 - **Pass condition for the read** (one pair at the Lizalfos place, its Ice form fighting, `TOTK_COOP_DEBUG=1`):
