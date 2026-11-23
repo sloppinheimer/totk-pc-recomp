@@ -322,7 +322,7 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
                 {
                     int n = on ? atomic_fetch_add(&standin_catches, 1) + 1 : atomic_load(&standin_catches);
                     const char *e = cfg_get("TOTK_COOP_TEST_HELD_DYN");
-                    int dyn = e && (*e == '1' || (!strcmp(e, "ab") && (n & 1)));
+                    int dyn = !e || (strcmp(e, "ab") ? *e != '0' : (n & 1));
                     rt_log("coop: swarm: hold: hand %llx's Eat reached player %d's stand-in %llx (%d contacts): the seat claim answered %llu, the stand-in %s it, at %.3f s (session clock); its body %s (catch %d)",
                            (unsigned long long)hand, p, (unsigned long long)sa, n_seen, (unsigned long long)(ok & 1), on ? "sits on" : "does not sit on", coop_sess_frame_ns() / 1e9,
                            dyn ? "dynamic, moved by its velocity" : "static, teleported", n);
@@ -775,10 +775,12 @@ int en_swarm_eaten_hook(Cpu *c) {
 // teleport latch), an infinite mass inside the hand's tip that the solver can only resolve by pushing the hand, the
 // hand then carried 3 to 16 m off its kernel at 5 to 10 m/s and its far test tripping (build/gc-bodies, gc-groups).
 // Dynamic, the held stand-in is moved to its seat by its velocity (coop_players.c held_follow), not teleported.
-// TOTK_COOP_TEST_HELD_DYN: 1 dynamic in every hold, ab every second hold (both kinds in one run), 0 or unset static.
+// Dynamic by default (build/gc-dyn, 2026-11-23, 59.8 fps: the held stand-in's body read 0x9404 as a held Link's, the
+// hand at rest at 0.04 and 0.08 m/s over two holds that ran to their GrabEnd, where the static holds' hands slid at
+// 3.3 and 5.0 m/s). TOTK_COOP_TEST_HELD_DYN: 0 static (as before), ab every second hold (both kinds in one run).
 int coop_swarm_held_dynamic(uint64_t actor) {
     static int mode = -1;
-    if (mode < 0) { const char *e = cfg_get("TOTK_COOP_TEST_HELD_DYN"); mode = !e ? 0 : !strcmp(e, "ab") ? 2 : *e == '1'; }
+    if (mode < 0) { const char *e = cfg_get("TOTK_COOP_TEST_HELD_DYN"); mode = !e ? 1 : !strcmp(e, "ab") ? 2 : *e != '0'; }
     if (!mode || !coop_swarm_holds_standin(actor)) return 0;
     return mode == 1 || (atomic_load(&standin_catches) & 1);
 }

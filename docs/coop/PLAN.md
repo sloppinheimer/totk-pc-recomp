@@ -6332,6 +6332,18 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           the swarm (research R74 round 15), so with the swarm that far the ray meets the ground. Why the swarm leaves a
           hand holding a stand-in and comes to one holding a Link is the next read (R74 round 17: what moves a swarm during
           its hand's hold, and which target it follows).
+        - **What carried the hand off (2026-11-23, research R74 rounds 17 to 21, the logs of build/gc-bodies, gc-groups,
+          gc-dyn):** the swarm walks the same way in both kinds of hold (its kernel's goal 9 m off the catch, round 17), the
+          hand's root springs to the kernel's body, which stands where the swarm does, and no joint ties a hand to its
+          rider (rounds 18, 19). What differed was the stand-in's body: static (motion type 0, which the mod asks of a
+          stand-in every tick) and teleported onto the seat every tick, its +0x68 word 0x04001444, where a held Link's is a
+          dynamic body active in the world, 0x9404 as the hand's own, which nothing writes in the hold (round 21). An
+          infinite mass put inside the hand's tip each step the solver could only resolve by pushing the hand, carried at
+          3 to 16 m/s round its rider until the far test tripped. **Fixed:** a held stand-in's body is dynamic and brought to
+          its seat by its velocity (coop_players.c held_follow), not teleported (f6f4a40f; on by default since the A/B run
+          build/gc-dyn, 59.8 fps: dynamic, the body read 0x9404 and the hand rested at 0.04 and 0.08 m/s in the two holds that
+          ran to their GrabEnd, one of three stopping at 126 frames with the hand still converging; static, 3.3 and 5.0 m/s).
+          TOTK_COOP_TEST_HELD_DYN=0 gives the static body again. Gate C's judged runs come next.
         - Two faults of the build, since fixed (not yet run): the held player's game kept its "held since" per thread, so
           it logged each hold's "held by" three times (the hands' pre-calc runs on more than one thread), now per hand
           under the table's lock; and the rumble skip was keyed on the hold still holding its stand-in, which the let-go
