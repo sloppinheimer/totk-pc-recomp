@@ -75,7 +75,7 @@ $families = @(
     # 40 m; each put's height 1 m above the median of the objects within 8 m, or above the enemy's own placement where
     # none are [guess: no ground height is read; a put that sinks or falls shows in the FELL line]. The Depths are dark:
     # the pictures show what the game's light shows there.
-    @{f = 'Mogurudo'; place = 'Depths -2253 -478 1975: Mogurudo_Junior (Frox) p26b7746911947d00, alone, buried; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-2252.9,-476.8,1965.2'; b = '-2250.4,-476.8,1965.2'; names = 'Enemy_Mogurudo_Junior'; counted = 'Enemy_Mogurudo_Junior,Enemy_Mogurudo_Middle,Enemy_Mogurudo_Senior'; reach = '8.0'; radius = '60'; seen = 'the first run (build\survey-depths1): both games made it and ran it in turn, it came up under B at its 23 s and threw it 43 m, and A, put at its buried origin by a strike, fell 1892 m through the world at 83 s (the strike now keeps a Link''s height over an enemy 2.5 m below it, and searches 60 m here); the second (build\survey-depths2): both Links, put 4 m from it, fell through the floor at 71 to 73 s, A 4 m and B 9 m from where it had just dived [guess: 4 m from its origin a Link stands inside its body, and its dive takes the Link under the floor]; the third (build\survey-depths3), with the strike at 8 m: neither Link fell, and the fight was judged (FAIL, arm-extra and arm-missed)'}
+    @{f = 'Mogurudo'; place = 'Depths -2253 -478 1975: Mogurudo_Junior (Frox) p26b7746911947d00, alone, buried; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-2252.9,-476.8,1965.2'; b = '-2250.4,-476.8,1965.2'; names = 'Enemy_Mogurudo_Junior'; counted = 'Enemy_Mogurudo_Junior,Enemy_Mogurudo_Middle,Enemy_Mogurudo_Senior'; reach = '8.0'; radius = '60'; side = '1'; seen = 'the first run (build\survey-depths1): both games made it and ran it in turn, it came up under B at its 23 s and threw it 43 m, and A, put at its buried origin by a strike, fell 1892 m through the world at 83 s (the strike now keeps a Link''s height over an enemy 2.5 m below it, and searches 60 m here); the second (build\survey-depths2): both Links, put 4 m from it, fell through the floor at 71 to 73 s, A 4 m and B 9 m from where it had just dived [guess: 4 m from its origin a Link stands inside its body, and its dive takes the Link under the floor]; the third (build\survey-depths3), with the strike at 8 m: neither Link fell, and the fight was judged (FAIL, arm-extra and arm-missed)'}
     # (Mogurudo_Baby: game 1's spot from a Link's recorded stand. At the earlier 4443.5 -348.5 -2282.7, not a recorded
     # stand, game 1's Link sank 1 m into the ground and stuck (the tester's play, build\sessions\20261122-205154, game 1's
     # travel 14); after its unstick put it stood at 4441.67 -347.58 -2276.22 (its log's "this Link stops falling"). Game
@@ -83,7 +83,7 @@ $families = @(
     @{f = 'Mogurudo_Baby'; place = 'Depths 4444 -347 -2279: two Mogurudo_Baby_Junior (baby Froxes, p25b10c3e375b41f2) 10 m apart'; a = '4441.7,-347.6,-2276.2'; b = '4446.0,-348.5,-2282.7'; names = 'Enemy_Mogurudo_Baby_Junior'; counted = 'Enemy_Mogurudo_Baby_Junior'; dies = 1}
     @{f = 'Lizalfos_Dark'; place = 'Depths -3178 -677 -3503 (B-1): Lizalfos_Dark p9c66c85b52702571, a wall-mimic Lizalfos_Dark 12 m off and two Bokoblin_Dark'; a = '-3178.3,-675.1,-3507.1'; b = '-3175.8,-675.1,-3507.1'; names = 'Enemy_Lizalfos_Dark'; counted = 'Enemy_Lizalfos_Dark'}
     @{f = 'Giant_Bone'; place = 'Depths -1093 -380 -47: Giant_Bone_AllDay (Stalnox) p50103a8a84649d4f, alone; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-1092.7,-379.1,-56.5'; b = '-1090.2,-379.1,-56.5'; names = 'Enemy_Giant_Bone_AllDay'; counted = 'Enemy_Giant_Bone_'; reach = '4.0'}
-    @{f = 'Assassin_Rider'; place = 'Depths -2419 -308 3514 (a Yiga base): Assassin_Junior_Rider p891bc8a30f631ce3 at the stick of a built vehicle (IsRideNoMoveRidable), a Rider_Bow 45 m off on a rail'; a = '-2419.3,-306.7,3508.1'; b = '-2416.8,-306.7,3508.1'; names = 'Enemy_Assassin_Junior_Rider*'; counted = 'Enemy_Assassin_Junior_Rider'}
+    @{f = 'Assassin_Rider'; place = 'Depths -2419 -308 3514 (a Yiga base): Assassin_Junior_Rider p891bc8a30f631ce3 at the stick of a built vehicle (IsRideNoMoveRidable), a Rider_Bow 45 m off on a rail'; a = '-2419.3,-336.4,3508.1'; b = '-2416.8,-336.4,3508.1'; names = 'Enemy_Assassin_Junior_Rider*'; counted = 'Enemy_Assassin_Junior_Rider'}
     # (the Gleeok: at D-6 its Fire form stood in Wait in all three runs and its flight never started. Its land battle
     # passes to the air battles by SelectorDrakeLandBattleNextPhase, whose one input is a blackboard bool
     # ExternalChangeRequest, and its game parameters hold LandPhaseTime 700 and AirPhaseTime 700 (Enemy_Drake's
@@ -135,7 +135,7 @@ $families = @(
     # run of it was before the strike puts (the sixth survey and before): the Links stood facing +z, the camera behind
     # them, the Octoroks 5 to 18 m off and maybe off screen. The strike puts each Link 1.8 m from the nearest Octorok,
     # facing it, from 62 s; the place is the old one, both Links 12 and 16 m off)
-    @{f = 'Octarock'; place = 'H-5 2908 193 645: two Octarock_Forest (p5433b06edcc97026); both Links put 12 and 16 m off, 3 m above them [no ground height near]; the strike puts face them'; a = '2906.6,196.0,633.4'; b = '2910.6,196.0,629.4'; names = 'Enemy_Octarock*'; counted = 'Enemy_Octarock'; stands = 'an Octorok rises and hides on its spot'}
+    @{f = 'Octarock'; place = 'J-1 4114 289 -3022: Octarock_Forest p14044823874929172396, with another 16 m off (p11570237789254543087); both Links put 0.5 m over stands recorded in the animals worktree build\overnight\talus-play-2\2\check.jsonl (lines 9603 and 8259: 4127.18 286.71 -3004.73 and 4129.77 286.61 -3003.93), 21.9 and 24.1 m from it, no strike puts: an Octorok rises and shoots only at a target over 20 m off (research enemy/gaps/R78). The H-5 place had no recorded stand that far (its Links at 12 to 14 m kept both in HideWait, build\survey-ds-octa)'; a = '4127.2,287.2,-3004.7'; b = '4129.8,287.1,-3003.9'; names = 'Enemy_Octarock*'; counted = 'Enemy_Octarock'; nostrike = 1; stands = 'an Octorok rises and hides on its spot'}
     # (Master Kohga with his vehicle: his four Depths fights have no Presence; each placement's BSA_ForbidCalcEventName
     # stops his AI only while its event runs, and he builds his vehicle from the placement's CreatePrefabPath
     # (Craft_AutoCar_Koga_Spike_3_Rocket for the first fight) [read: the map's Banc files]. The first fight's, at E-6, is on
@@ -150,7 +150,7 @@ $families = @(
     @{f = 'Zonau_Robot_Lookout_S'; place = 'sky -3194 1200 -3272: Zonau_Robot_Middle_Lookout pb63b5a5c2a736e4b, with 1 Zonau_Robot_Middle, 1 Zonau_Robot_Middle_Lookout; puts 8 m off, their height from 1 objects within 8 m'; a = '-3194.1,1201.6,-3264.5'; b = '-3191.6,1201.6,-3264.5'; names = 'Enemy_Zonau_Robot_*'; counted = 'Enemy_Zonau_Robot_'; env = 'TOTK_COOP_EN_HANDOVER=0'}
     @{f = 'Zonau_BlockMaster_S'; place = 'sky 1133 863 3273: Zonau_BlockMaster_Senior paaf293566632424e, alone; puts 12 m off, their height from 2 objects within 8 m'; a = '1121.3,863.7,3272.5'; b = '1121.3,863.7,3275.0'; names = 'Enemy_Zonau_BlockMaster_*'; counted = 'Enemy_Zonau_BlockMaster_'; reach = '2.5'; nofight = 'the Flux Construct flies and strikes with its blocks'}
     @{f = 'Chuchu_S'; place = 'sky 88 1496 1318: Chuchu_Junior pf3544a2908664b3b, with 3 Chuchu_Junior; puts 4 m off, their height from 1 objects within 8 m'; a = '88.0,1496.4,1314.3'; b = '90.5,1496.4,1314.3'; names = 'Enemy_Chuchu_*'; counted = 'Enemy_Chuchu_'; dies = 1}
-    @{f = 'Keese_S'; place = 'sky 203 1488 1612: Keese_AllDay p6a3581a4f1c6847c, with 2 Keese_AllDay; puts 4 m off, their height from 1 objects within 8 m'; a = '199.1,1487.2,1612.0'; b = '199.1,1487.2,1614.5'; names = 'Enemy_Keese*'; counted = 'Enemy_Keese'; dies = 1; nofight = 'Keese fly: a blow lands only when one swoops to a Link'}
+    @{f = 'Keese_S'; place = 'sky 203 1488 1612: Keese_AllDay p6a3581a4f1c6847c, with 2 Keese_AllDay; both Links on ground a Link stood on in build\survey-ds-keeses, 0.5 m above it (its A check.jsonl: 199.086 1486.090 1612.149 in the second lines 81 to 326, 201.314 1486.928 1612.095 from line 2531 for 70 s); the default strike put (1.8 m) woke the sleeping Keese there (research enemy/gaps/R78). Spots 4 to 7 m off the Keese dropped Links 55 m below the island (survey-ds-keeses B, survey-keeses2 A), and a strike put to 5 m took B off it'; a = '199.1,1486.6,1612.1'; b = '201.3,1487.4,1612.1'; names = 'Enemy_Keese*'; counted = 'Enemy_Keese'; dies = 1; nofight = 'Keese fly: a blow lands only when one swoops to a Link'}
     @{f = 'Toby_S'; place = 'sky -3284 1219 -3278: Toby_Junior p0747315fb2edb832, with 2 Toby_Junior; puts 4 m off, their height from 0 objects within 8 m'; a = '-3284.2,1219.6,-3282.1'; b = '-3281.7,1219.6,-3282.1'; names = 'Enemy_Toby_*'; counted = 'Enemy_Toby_'; dies = 1; nofight = 'the Aerocuda flies: a blow lands only when it swoops to a Link'}
     @{f = 'LikeLike_S'; place = 'sky 1057 922 3358: LikeLike_Plane_RagdollShort p6f0a68cfe029b9fe, with 2 LikeLike_Plane_RagdollShort; puts 2.5 m off, their height from 7 objects within 8 m'; a = '1056.8,924.0,3355.1'; b = '1059.3,924.0,3355.1'; names = 'Enemy_LikeLike_*'; counted = 'Enemy_LikeLike_'; stands = 'a Like Like stays where it is placed'}
     @{f = 'Drake_Mix_S'; place = 'sky -4471 1390 -2275: Drake_Mix pf113be5d455d6956, alone; puts 15 m off, their height from 0 objects within 8 m'; a = '-4470.6,1390.9,-2290.4'; b = '-4468.1,1390.9,-2290.4'; names = 'Enemy_Drake_Mix'; counted = 'Enemy_Drake_Mix'; reach = '4.0'; nofight = 'the King Gleeok flies: a blow lands only when it comes down'}
@@ -270,11 +270,11 @@ $specials += @(
     @{s = 'bubbulfrog-spawn'; of = 'Zombie_Boss'; names = 'Enemy_CaveMaster_Senior'; counted = 'Enemy_CaveMaster_';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_CaveMaster_Senior@30;TOTK_COOP_TEST_SPAWN_AT=-2494.1,65.3,3717.5';
       note = 'a Bubbulfrog made at 30 s on the cave floor between the Links, 19 m below and 19 m from the placed one (p6d4f284dfe6f6350 at -2513 89 3724, made in neither game in the fifth run)'}
-    @{s = 'bee-spawn'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm';
+    @{s = 'bee-spawn'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm'; env = 'TOTK_COOP_EN_FLOCK=0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       nofight = 'a bee swarm flies about a Link: a sword''s blow on it is not certain';
       note = 'a bee swarm made at 30 s between the Links at the Aerocuda place (none is placed; a BeeHome makes one)'}
-    @{s = 'keese-swarm-spawn'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
+    @{s = 'keese-swarm-spawn'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=0;TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'a Keese swarm (F41, no placement) made at 30 s, 2 m above the ground between the Links at the Aerocuda place'}
@@ -285,10 +285,44 @@ $specials += @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'the keese-swarm-spawn case with the flock carry on: the copy shows its owner swarm members'}
+    # (what an enemy drives, PLAN.md "What an enemy carries or drives": the Yiga rider's vehicle with TOTK_COOP_EN_CARRY=1,
+    # judged by check.py's carry test; the Assassin_Rider place without it shows the fault)
+    @{s = 'rider-carry'; of = 'Assassin_Rider'; env = 'TOTK_COOP_EN_CARRY=1;TOTK_COOP_TEST_AIM=20,400,Enemy_Assassin_Junior_Rider,60,0';
+      note = 'the Assassin_Rider place with the carry on: the vehicle the rider drives is placed by the rider owner game in both'}
+    # (what an enemy carries, the same rule: the Aerocuda's barrel, the tester's play of 2026-11-22 20:53, with
+    # TOTK_COOP_EN_CARRY=1; both cameras on the Aerocuda from 20 s so the shots show the barrel in its claws. The Links stand
+    # where the tester's did, between the Aerocuda and the four placed barrels 11 m from it: from the Toby place's spots
+    # beyond it, build/survey-barrel1, it lifted none)
+    @{s = 'toby-barrel'; of = 'Toby'; env = 'TOTK_COOP_EN_CARRY=1;TOTK_COOP_TEST_AIM=20,400,Enemy_Toby_Junior,60,0'; a = '2739.0,224.6,1188.0'; b = '2743.0,224.6,1191.0';
+      note = 'the Toby place with the carry on: the barrel the Aerocuda lifts is placed by its owner game in both'}
+    # (an enemy's blow on the other game's Link, its spark in this game: coop_enemy_hitfx.c's replay of those alone, judged
+    # by check.py's hit reactions; the Lynel place without it, build/survey-hitfx0, had 1 of 4)
+    # (the Evermean's late wake in the game whose own Dummy made it, research enemy/gaps R80 2: the survey's Treant place
+    # H-7, its two placed Evermean Dummies and the Treant_D one, both Links on the place's stands (they stood there in
+    # step2-refusals build/survey-rel4, A's log line 1285 on), put there at 26 s from the camp, outside every Dummy's 80 m
+    # make and 70 m wake, so each game's wake of each Real is in the record. That run showed the pattern of the late wake:
+    # B claimed the Reals and A said "lives on in player 2's game ... made again here" (its lines 1395 to 1410). The written
+    # question: in the game whose Real wakes late, is it held in a state other than 6 or 3 until it wakes, or asleep in 6
+    # or 3? TOTK_COOP_TEST_DUMMY_PROBE logs both each second, in both games)
+    @{s = 'evermean-wake'; of = 'Treant'; nostrike = '1'; env = 'TOTK_COOP_TEST_DUMMY_PROBE=1';
+      logproof = 'dummy probe: Dummy [0-9a-f]+ \(placed .*its Real [0-9a-f]*[1-9a-f][0-9a-f]* state';
+      nofight = 'an Evermean stands as a tree until its Dummy wakes it';
+      note = 'the Treant place H-7 with the Dummy probe on: each Evermean Dummy and its Real, state and sleep mask, once a second in both games, from the arrival'}
+    # (the same probe at the deer control place D-5, for an Evermean the auto placement makes: at H-7 the placed ones' Reals
+    # woke 2 to 4 s after each Link's arrival in both games, build/survey-ewake1, so the late wake belongs to a Dummy made
+    # at run time. Here one was made about 20 m from the Links in parts-hang's build/survey-swarm5 and in the Deer run; the
+    # Links on the stands recorded there (animals-d120bc build/survey-animals-Animals_Deer-control, A's log line 2083 on,
+    # B's line 1474). Whether a Dummy is made this run is the auto placement's: its log proof is a run-time Dummy's line)
+    @{s = 'evermean-wake-made'; of = 'Bokoblin'; a = '-1868.1,271.4,343.0'; b = '-1868.2,270.6,345.3'; nostrike = '1'; names = 'Enemy_Treant_*'; counted = 'Enemy_Treant_'; env = 'TOTK_COOP_TEST_DUMMY_PROBE=1';
+      logproof = 'dummy probe: Dummy [0-9a-f]+ \(made at run time';
+      nofight = 'an Evermean stands as a tree until its Dummy wakes it';
+      note = 'the deer control place D-5 with the Dummy probe on: an Evermean Dummy the auto placement makes, and its Real'}
+    @{s = 'lynel-hitfx'; of = 'Lynel'; env = 'TOTK_COOP_EN_HANDOVER=0;TOTK_COOP_EN_HITFX=1';
+      note = 'the Lynel place with the hit spark replay of an enemy blow on a Link on'}
     # (the tester's own case, 2026-11-22 about 21:00: a Keese swarm made by spawn.ps1 beside game 1's Link at the Keese place
     # in the Lost Woods, its copy made in game 2 by the sync; there game 2's copy showed its bats in a grid in their bind
     # pose. The same spawn, 2 m from A's Link, both cameras on the swarm: without the flock carry, then with it)
-    @{s = 'keese-place-swarm'; of = 'Keese'; nostrike = '1'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
+    @{s = 'keese-place-swarm'; of = 'Keese'; nostrike = '1'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=0;TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=724.9,287.0,-2311.2';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'the tester case: a Keese swarm spawned beside A at the Keese place, the copy in B, without the flock carry'}

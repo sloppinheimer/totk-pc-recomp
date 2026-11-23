@@ -309,7 +309,20 @@ def stood_of(d):
                     out[-1] = (out[-1][0], r['t'] + 1)
                 else:
                     out.append((r['t'] - 1, r['t'] + 1))
-    return out
+    # (and its log's pause lines, from the second's clock line before "this Link is paused" to a second past the one
+    # before "this Link runs": a survey's pause menu, which the audit's once-a-second record can miss)
+    t = start = None
+    for line in log_lines(d):
+        if 'coop: clock:' in line:
+            m = re.search(r' t (\d+\.\d+) ', line)
+            if m:
+                t = float(m.group(1))
+        elif 'coop: this Link is paused' in line and t is not None:
+            start = t
+        elif 'coop: this Link runs' in line and start is not None and t is not None:
+            out.append((start, t + 1.0))
+            start = None
+    return sorted(out)
 
 
 HITCH_S = 0.25   # (a gap between a game's frame rows over this is a hitch)
@@ -1574,99 +1587,61 @@ CARRY_M = 0.5        # a part an enemy drives, its place less the enemy's, copy 
 FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
 
 
-def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M):
-    """A swarm's members on its copy (PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
-    game runs it or shows a copy, its member count, the hash of its members' animation command and its first four
-    members' places in its root's frame. Each copy frame is paired with its owner's (the other game's) at the copy's
-    lag, the lag (0 to 300 ms) that fits best over the run. A FAIL: the median gap over members and frames is over
-    FLOCK_M; or the copy's members travel less than FLOCK_TRAVEL of what its owner's do (a flock that stands still); or
-    in less than FLOCK_ANIM of the frames do they play the command its owner's played within 0.3 s (a flock in its bind
-    pose plays none). Returns the count."""
-    rec = ({}, {})   # game -> id -> [(t, role, n, [4 x xyz])]
-    for g, F in enumerate((FA, FB)):
-        for r in F:
-            for k, v in (r.get(field) or {}).items():
-                rec[g].setdefault(k, []).append((r['t'], v[0], v[1], [v[3 + 3 * i:6 + 3 * i] for i in range(4)], v[2]))
-    print(f"{what} (the first four in its enemy's frame, the copy against its owner at its lag; median within {gap_m} m, travel at least {FLOCK_TRAVEL:.0%}):")
-    n = judged = 0
-    for g in (0, 1):
-        for k, cop in sorted(rec[g].items()):
-            cop = [x for x in cop if x[1] == 0]
-            own = [x for x in rec[1 - g].get(k, []) if x[1] == 1]
-            if not cop or len(own) < 2:
-                continue
-            ts = [x[0] for x in own]
-
-            def own_at(t):
-                j = bisect.bisect_right(ts, t)
-                if j == 0 or j >= len(own) or own[j][0] - own[j - 1][0] > 0.25:
-                    return None
-                a, b = own[j - 1], own[j]
-                u = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0
-                return [[p + (q - p) * u for p, q in zip(ma, mb)] for ma, mb in zip(a[3], b[3])]
-
-            best = None
-            for lag_ms in range(0, 301, 10):
-                gaps = []
-                for t, _, nm, ms, _h in cop:
-                    o = own_at(t - lag_ms / 1000)
-                    if o is not None:
-                        gaps.append(sum(dist(a, b) for a, b in zip(ms, o)) / 4)
-                if len(gaps) >= FLOCK_MIN and (best is None or pct(gaps, 0.5) < best[1]):
-                    best = (lag_ms, pct(gaps, 0.5), len(gaps))
-            if best is None:
-                print(f'  {k} (copy in game {"AB"[g]}): fewer than {FLOCK_MIN} frames paired with the owner game, not judged')
-                continue
-            lag = best[0] / 1000
-            ct = ot = 0.0
-            prev = None
-            anim_ok = anim_n = 0
-            for t, _, nm, ms, h in cop:
-                j0, j1 = bisect.bisect_left(ts, t - lag - 0.3), bisect.bisect_right(ts, t - lag + 0.3)
-                hs = {own[j][4] for j in range(j0, j1)} - {0}
-                if hs:
-                    anim_n += 1
-                    anim_ok += h in hs
-                o = own_at(t - lag)
-                if o is None:
-                    prev = None
-                    continue
-                if prev is not None:
-                    ct += sum(dist(a, b) for a, b in zip(ms, prev[0]))
-                    ot += sum(dist(a, b) for a, b in zip(o, prev[1]))
-                prev = (ms, o)
-            share = ct / ot if ot > 0 else 1.0
-            judged += 1
-            anim = anim_ok / anim_n if anim_n else 1.0
-            bad = best[1] > gap_m or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM)
-            n += bad
-            print(f'  {"off " if bad else ""}{k} (copy in game {"AB"[g]}): {best[2]} frames at lag {best[0]} ms, median gap {best[1]:.2f} m, '
-                  f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames')
-            if bad:
-                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%})')
-    if not judged:
-        print('  no swarm copy with the owner game members in both records')
-    return n
-
 
 HITFX_S = 0.3      # the other game's post of a blow's hit reaction, within this many seconds of the striker's
 HITFX_SHARE = 0.9  # the share of a game's own blows' reactions the other game must post
 HITFX_MIN = 5      # reactions needed to judge one direction
 
 
-def hitfx_judged(EA, EB, fail):
+def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None), SA=(), SB=()):
     """A blow's spark and hit sound in the other game (PLAN.md step 3 part 8): each game records an "r" event per "Hit"
     reaction request on an enemy of the sync, its key "G<kind>:<properties' hash>" for its own Link's blow (kind 0)
     or an enemy's blow on its Link (kind 1), "T<kind>" for one its own calc posted for a stand-in's blow (or an enemy's
     on a stand-in), "S<kind>" for one coop_enemy_hitfx.c posted. Each "G" needs one "T" or "S" of the same enemy and
     kind in the other game within HITFX_S. A FAIL: under HITFX_SHARE of them have one (the spark missing there), or any
-    has two (the spark doubled), for a direction with HITFX_MIN or more. Returns the count."""
-    E = [[e for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
+    has two (the spark doubled), for a direction with HITFX_MIN or more. A "G" is left out while the other game's world
+    stood (stood: stood_of of each game; a menu or a load shows no spark), or before the other game's first frame row of
+    that enemy plus a second (FA, FB: its copy not made yet). Returns the count."""
+    # (and a blow while the other game hid that enemy, "hm" in its second's line within 1 s: a Lynel in its teleport,
+    # whose owner rightly took neither damage nor a reaction, build/survey-hitfx5's blow 1, research enemy/gaps/R77)
+    hid = [{}, {}]
+    for g, S in enumerate((SA, SB)):
+        for r in S:
+            for x in r.get('a') or ():
+                if isinstance(x, dict) and x.get('hm'):
+                    hid[g].setdefault(x.get('id'), []).append(r['t'])
+    first = [{}, {}]
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            for x in r.get('a') or ():
+                if isinstance(x, list) and x:
+                    first[g].setdefault(x[0], r['t'])
+    E = [[dict(e) for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
+    # (a "T" whose hit-stop ("h", within 50 ms, the same enemy) names this game's own Link as the striker is its own blow:
+    # a shockwave's or a shot's request names the shot as its source, not the Link or its gear, so the hook took it for
+    # a stand-in's. build/survey-hitfx5: three such "T0"s in A were A's own Link's Earthwake hits [seen: their "h" events])
+    for g, X in enumerate((EA, EB)):
+        if me_ids[g] is None:
+            continue
+        hs = [e for e in X if e.get('w') == 'h']
+        for e in E[g]:
+            if e['key'][0] == 'T' and any(h.get('a') == e['a'] and h.get('by') == f'L{me_ids[g]}' and abs(h['t'] - e['t']) <= 0.05 for h in hs):
+                e['key'] = 'G' + e['key'][1:]
     print(f"Hit reactions (each game's own blows' sparks and sounds posted once in the other game within {HITFX_S} s, at least {HITFX_SHARE:.0%}, none twice):")
     n = judged = 0
     for g in (0, 1):
-        mine = [e for e in E[g] if e['key'][0] == 'G']
+        other = 1 - g
+        left = [e for e in E[g] if e['key'][0] == 'G' and (any(t0 <= e['t'] <= t1 for t0, t1 in stood[other])
+                                                         or (FA or FB) and e['t'] < first[other].get(e['a'], float('inf')) + 1.0
+                                                         or any(abs(t - e['t']) <= 1.0 for t in hid[other].get(e['a'], ())))]
+        mine = [e for e in E[g] if e['key'][0] == 'G' and e not in left]
+        if left:
+            print(f'  game {"AB"[g]}: {len(left)} of its reactions left out (game {"BA"[g]} stood, had no copy of that enemy yet, or hid it)')
         theirs = [e for e in E[1 - g] if e['key'][0] in 'TS']
+        # (the other game's own blow on the same enemy in the same 50 ms shows a spark there too: its reaction manager
+        # takes one hit reaction per target in a frame [guess: build/survey-hitfx5, B's blow at 70137.92 and A's own
+        # 17 ms apart on the Lynel, A posting its own alone])
+        theirs_own = [e for e in E[1 - g] if e['key'][0] == 'G']
         for kind, what in (('0', 'its Link on an enemy'), ('1', 'an enemy on its Link')):
             ms = [e for e in mine if e['key'][1] == kind]
             if not ms:
@@ -1674,9 +1649,15 @@ def hitfx_judged(EA, EB, fail):
             used, found, doubled = set(), 0, 0
             for e in ms:
                 hits = [j for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) <= HITFX_S]
-                found += bool(hits)
-                doubled += len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1   # (two for one blow, within 6 frames)
-                used.update(hits[:2] if len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1 else hits[:1])
+                found += bool(hits) or any(x['a'] == e['a'] and x['key'][1] == '0' and abs(x['t'] - e['t']) <= 0.05 for x in theirs_own)
+                # (two for one blow, within 6 frames, only when the other game's burst there outnumbers this game's: a
+                # Flux Construct's blocks are separate bodies, and one swing on several posts one reaction per block in each
+                # game, build/survey-ds-bmd's 5 to 7 at once)
+                burst = sum(1 for x in ms if abs(x['t'] - e['t']) < 0.1)
+                their_burst = sum(1 for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) < 0.1)
+                two = len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1 and their_burst > burst
+                doubled += two
+                used.update(hits[:2] if two else hits[:1])
             share = found / len(ms)
             bad = len(ms) >= HITFX_MIN and (share < HITFX_SHARE or doubled > 0)
             judged += len(ms) >= HITFX_MIN
@@ -1754,10 +1735,6 @@ def mount_riders_judged(SA, SB, FA, FB, fail):
             print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, p50 {errs[len(errs) // 2]:.3f} p95 {p95:.3f} max {mx:.3f} m: {'PASS' if ok else 'FAIL'}")
             if not ok:
                 fail.append(f'player {pl}\'s stand-in on {mid} in {"AB"[g]}: p95 {p95:.3f} m, max {mx:.3f} m off its Link on the mount')
-FLOCK_M = 1.0        # a swarm member's place in its root's frame, copy against owner at the copy's lag: median, metres
-FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its owner's travel
-FLOCK_MIN = 60       # paired frames needed to judge
-FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
 
 
 def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=None):
@@ -3631,11 +3608,10 @@ def main():
     boards_judged(args, fail)
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
-    flocks_judged(FA, FB, fail)
-    hitfx_judged(EA, EB, fail)
-    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     mount_riders_judged(SA, SB, FA, FB, fail)
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
+    hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
+    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
     deaths_judged(SA, SB, FA, FB, fail)
     held_judged(SA, SB, fail)

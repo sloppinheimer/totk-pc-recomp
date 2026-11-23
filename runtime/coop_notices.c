@@ -647,6 +647,7 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
 static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     static int parsed, said;
     static double from_s, to_s, period_ms, reach, up, radius = 25;
+    static int side;   // (",<up>,<radius>,1": put beside the enemy, along its right axis, not on the line to it)
     static char prefixes[256];
     static int64_t next_us;
     if (!parsed) {
@@ -664,6 +665,8 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
             up = atof(cm + 1), *cm = 0;
             const char *rm = strchr(cm + 1, ',');
             if (rm && atof(rm + 1) > 0) radius = atof(rm + 1);
+            const char *sm = rm ? strchr(rm + 1, ',') : NULL;
+            side = sm && atoi(sm + 1) == 1;
         }
         next_us = (int64_t)(from_s * 1e6);
     }
@@ -682,16 +685,46 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         return;
     }
     if (above > 0 && said < 40) rt_log("coop: test: strike: a nearer one stands %.1f m above this Link: the nearest lower taken", above);
+    {   // (a flier is never struck by a put: the put lands this Link at the flier's height, and no ground under that spot
+        // is known here, no ray being read. A put 1.8 m from a Keese swarm 8.5 m off left A's Link to fall 17.4 m within
+        // 1 s in build/survey-mf3. The fliers: the families whose DefaultMoveState is Free, research enemy/gaps/G4
+        // (Keese, Aerocuda "Toby", Wizzrobe), and the swarms, which have no character controller of their own)
+        static const char *const fly[] = {"Enemy_Keese", "Enemy_Toby", "Enemy_Wizzrobe", "Enemy_Bee"};
+        coop_actor_name(en, nm, sizeof nm);
+        int flier = strstr(nm, "_Swarm") != NULL;
+        for (size_t i = 0; !flier && i < sizeof fly / sizeof fly[0]; i++) flier = !strncmp(nm, fly[i], strlen(fly[i]));
+        if (flier) {
+            static int said_fly;
+            if (said_fly++ < 20) rt_log("coop: test: strike: the nearest, %s %llx, flies: no put, a put by it could leave this Link in the air (at %.1f s)", nm, (unsigned long long)en, now / 1e6);
+            return;
+        }
+    }
     float dx = p[0] - q[0], dz = p[2] - q[2], d = sqrtf(dx * dx + dz * dz);
     if (d < 0.01f) dx = 0, dz = 1, d = 1;
-    dx /= d, dz /= d;   // (from the enemy toward this Link; this Link faces back along it: its forward is the matrix's third column)
+    dx /= d, dz /= d;
+    // (beside it: a Frox's head reaches its pressing attack's ground along its front, and a put on the line to it landed
+    // A's Link under the head, which drove it 3 m into the floor at 111 m/s, build/survey-frox2. Its right axis, the
+    // side the Link is on)
+    float er[9];
+    if (side && coop_rd(en + COOP_ACTOR_ROT, er, 36)) {
+        float rx = er[0], rz = er[6], rl = sqrtf(rx * rx + rz * rz);
+        if (rl > 0.01f) {
+            rx /= rl, rz /= rl;
+            if (rx * dx + rz * dz < 0) rx = -rx, rz = -rz;
+            dx = rx, dz = rz;
+        }
+    }   // (from the enemy toward this Link; this Link faces back along it: its forward is the matrix's third column)
     float fx = -dx, fz = -dz;
     // (this Link is never put lower than it stands: an enemy's origin below it is under the ground, below a ledge or
     // lower on a slope, and a put at that height lands this Link inside the ground beside it, through which it falls.
     // A Frox burrows: put at its origin 8 m under the Depths' floor, A's Link fell 1892 m through the world in the first
     // Frox run, build/survey-depths1; put 8 m from it at its height, on ground about 2 m higher, B's Link sank from its
-    // put at 74.6 s and fell 2116 m, build/survey-cand1)
-    float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 0.3f;
+    // put at 74.6 s and fell 2116 m, build/survey-cand1. Put 0.3 m over the higher of the two, A's Link still fell 2498 m
+    // from its put at 69.0 s in build/survey-v34-frox, starting at 11.9 m/s down at once: the ground 8 m off stands
+    // higher than both, it was taken then. So it is put 2.5 m over that and lands on the ground there. That was not
+    // the cause: put so in build/survey-frox2, A's Link was driven down at 111 then 195 m/s to 3 m under the floor at
+    // 68.2 s, the second the Frox was handed over, and fell 2498 m; PLAN.md "The Frox and a Link through the floor")
+    float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 2.5f;
     _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
     // TOTK_COOP_TEST_STRIKE_LEASH=<m>: a put more than that far (horizontally) from where this Link stood at the strike's
     // first poll is refused. A swarm's members fly over a ledge's edge: at the Aerocuda ledge each Link was put 1.8 m

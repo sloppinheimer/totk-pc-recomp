@@ -883,6 +883,58 @@ static uint64_t equip_held(uint64_t eu, int s) {   // the actor a slot holds, 0 
     if (!coop_rd(held + COOP_ACTOR_STATE, &st, 4) || (st >= 7 && st <= 11)) return 0;
     return held;
 }
+// What an enemy wears, gone by a blow (an Octorok's grass or rock, a Bokoblin's or Lizalfos's horn, a Hinox's greave):
+// the placed objects' destroy notice (coop_players.c destroy_watch) keyed it by each game's own world key, which is not
+// the same in two games for an object its enemy made: in build/survey-octa3 B's Link broke the grass on B's copy of an
+// Octorok ("OctObj_Grass_05 (key 0264155b) was destroyed here"), A answered "not here", and A's own broke under
+// 65360ff5, which B had not either; A's enemy wore it 2 s after B's had none. It is told by its enemy's identity (the
+// enemy sync's, the same in every game) and its slot instead. These two are read without the sync's lock, as
+// coop_enemy_key reads a cell's identity.
+int coop_enemy_worn_list(uint64_t *obj, uint64_t *ha, uint8_t *rt, uint8_t *slot, int max) {   // what each enemy here wears now
+    int n = 0;
+    for (int i = 0; i < EN_MAP_N && n < max; i++) {
+        EnCell *m = &en_map[i];
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed), eu;
+        if (a <= 1 || !m->hash || !(eu = coop_rd_ptr(en_comps(a) + 0x230))) continue;
+        for (int k = 0; k < EN_EQ_N && n < max; k++) {
+            uint64_t h = equip_held(eu, k);
+            if (h) obj[n] = h, ha[n] = m->hash, rt[n] = m->rt, slot[n] = (uint8_t)k, n++;
+        }
+    }
+    return n;
+}
+// Whether an object noted worn in that enemy's slot went as a destroy of what it wore: 1 its enemy here is alive (state
+// 2 to 6, its life over 0) and that slot still links that object, as the object goes; 2 its enemy is alive and the slot
+// no longer links it (it left the slot first: knocked out of a hand, picked up, dropped); 0 its enemy is gone, going or
+// dead (what it wore goes with it, or drops at its death). Only 1 is told: a drop or a death is another event, which the
+// equipment state and the death sync carry. The slot's link is read raw here, without equip_held's test of the
+// object's own state, which the destroy has already moved on.
+int coop_enemy_worn_went(uint64_t ha, int rt, int slot, uint64_t obj) {
+    if (!ha || slot < 0 || slot >= EN_EQ_N) return 0;
+    for (int i = 0; i < EN_MAP_N; i++) {
+        EnCell *m = &en_map[i];
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        int32_t st = 0;
+        if (a <= 1 || m->hash != ha || !m->rt != !rt) continue;
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || en_hp_of(a) <= 0) return 0;
+        uint64_t eu = coop_rd_ptr(en_comps(a) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0;
+        return ref && coop_rd_ptr(ref + 0x40) == obj ? 1 : 2;
+    }
+    return 0;
+}
+// This game's enemy of that identity and what its slot holds now (0 none); runs_here 1 when this game runs the enemy
+uint64_t coop_enemy_worn_held(uint64_t ha, int rt, int slot, uint64_t *enemy, int *runs_here) {
+    *enemy = 0, *runs_here = 0;
+    if (!ha || slot < 0 || slot >= EN_EQ_N) return 0;
+    for (int i = 0; i < EN_MAP_N; i++) {
+        EnCell *m = &en_map[i];
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        if (a <= 1 || m->hash != ha || !m->rt != !rt) continue;
+        *enemy = a, *runs_here = atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY;
+        return equip_held(coop_rd_ptr(en_comps(a) + 0x230), slot);
+    }
+    return 0;
+}
 // An equipment create's own bookkeeping in the equipment user, per kind (the create's second argument: eq_kind),
 // read in Ghidra:
 // - the create (main+0xaf100c) first releases the kind's pending pool record at +0x1430[kind], then on success sets
@@ -6394,6 +6446,7 @@ void en_copy_phase0(Cpu *c) {
         } else {          // T is before every state kept: the oldest, as it is
             memcpy(pos, b->s.pos, 12), memcpy(quat, b->s.quat, 16);
         }
+        { void en_carry_frame(int cell, const float pos[3], const float quat[4]); en_carry_frame(e->cell, pos, quat); }   // (its owner's world place, before rider_copy: what it drives is put in this frame, coop_enemy_carry.c)
         if (a && b && b->s.teleports == a->s.teleports && b->s.ns - a->s.ns < (int64_t)(SEC / 2)) rider_copy(c, e, a, b, (double)(T[id] - a->s.ns) / (double)(b->s.ns - a->s.ns), pos, quat);
         else rider_copy(c, e, a ? a : b, NULL, 0, pos, quat);   // (a rider on its own platform's body, as its owner stands on its own: rider_copy)
         if (!strncmp(e->name, "Enemy_Golem_Fort", 16)) coop_enemy_fort_bodies(c, e->actor);   // (its boards' frame: coop_enemy_deck_frame)

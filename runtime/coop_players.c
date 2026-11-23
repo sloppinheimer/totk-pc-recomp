@@ -1774,6 +1774,14 @@ static void keep_player_eq(uint64_t me, uint64_t my_eq) {
 // longer reported.
 // shot: has left the bow; enemy: shot by an enemy this game runs (sent as it flies, in the world)
 static struct { uint64_t actor; uint32_t id; int mine, seen, fused_to, shot, gone, enemy; char name[48]; } my_arrows[32];
+// (coop_enemy_hitfx.c) 1 when that user is one of this Link's own arrows' ([[comps+0x80]+0x20], as a Hit's source names it)
+int coop_link_arrow_user(uint64_t user) {
+    for (int i = 0; user && i < 32; i++) {
+        uint64_t a = my_arrows[i].actor, k = a && my_arrows[i].mine ? coop_rd_ptr(a + 0x228) : 0, u = k ? coop_rd_ptr(k + 0x80) : 0;
+        if (u && coop_rd_ptr(u + 0x20) == user) return 1;
+    }
+    return 0;
+}
 static struct { uint64_t actor; int seen; } near_actors[64];   // other actors within 3 m of this Link, last tick seen
 static uint32_t next_arrow_id = 1;
 static int arrow_tick;
@@ -3771,7 +3779,23 @@ static int my_report(uint64_t a) {   // this game sends a as moved
 // taken when it has one (it breaks with its own effect), else deleted. More than 4 going in one scan is an area
 // going away (a fast travel, a save load): not told. Objects this game set off for another's notice are not told
 // back. Links, people, animals, enemies, arrows, chests and the like are left out (prop_skip), and copies.
-static struct { uint64_t actor; uint32_t key; char name[48]; int seen; } dwatch[512];
+static struct { uint64_t actor; uint32_t key; char name[48]; int seen; uint64_t wa; uint8_t worn, wrt, ws; } dwatch[512];
+// What an enemy wears (coop_enemy_copy.c coop_enemy_worn_list, "What an enemy wears, gone by a blow"): noted at each scan
+// with its enemy's identity and slot, by which its going is told (header word 5) instead of by this game's world key.
+// The counts are logged with each one told or taken.
+static struct { uint64_t obj, ha; uint8_t rt, slot; } worn_now[256];
+static int worn_now_n;
+static uint32_t worn_sent, worn_matched, worn_unmatched, worn_left, worn_with_enemy, worn_unlinked;   // (left: out of its slot alive; with_enemy: gone with its enemy)
+static int worn_on(void) {   // (on by default; TOTK_COOP_EN_WORN=0: worn objects are told as placed ones were, by world key)
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_WORN"); on = !(e && *e == '0'); }
+    return on;
+}
+static void worn_note(int i, uint64_t a) {
+    dwatch[i].worn = 0;
+    for (int k = 0; k < worn_now_n; k++)
+        if (worn_now[k].obj == a) { dwatch[i].worn = 1, dwatch[i].wa = worn_now[k].ha, dwatch[i].wrt = worn_now[k].rt, dwatch[i].ws = worn_now[k].slot; return; }
+}
 
 static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     const float *me = arg;
@@ -3786,12 +3810,13 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     for (int i = 0; i < 32; i++) if (my_arrows[i].actor == a) return;
     int free = -1;
     for (int i = 0; i < 512; i++) {
-        if (dwatch[i].actor == a) { dwatch[i].seen = dtick; return; }
+        if (dwatch[i].actor == a) { dwatch[i].seen = dtick; worn_note(i, a); return; }
         if (free < 0 && !dwatch[i].actor) free = i;
     }
     if (free < 0) return;
     dwatch[free].actor = a, dwatch[free].key = key & ~COOP_OBJ_KEYED, dwatch[free].seen = dtick;
     snprintf(dwatch[free].name, sizeof dwatch[free].name, "%s", nm);
+    worn_note(free, a);
 }
 static void destroy_watch(uint64_t me) {
     if (++dtick % 10) return;
@@ -3809,8 +3834,8 @@ static void destroy_watch(uint64_t me) {
     }
     last_me = me, memcpy(last_p, p, 12);
     void coop_actors_all(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg);   // coop_world.c
-    CoopObj gone[COOP_OBJS_PER_PACKET];
-    int ng = 0, going = 0;
+    CoopObj gone[COOP_OBJS_PER_PACKET], gone_w[COOP_OBJS_PER_PACKET];
+    int ng = 0, nw = 0, going = 0;
     for (int i = 0; i < 512; i++) {   // the ones noted before: still there?
         if (!dwatch[i].actor) continue;
         int32_t st = 0;
@@ -3826,7 +3851,27 @@ static void destroy_watch(uint64_t me) {
             for (int k = 0; k < 64; k++) ours |= dkilled[k] == dwatch[i].actor;
             for (int k = 0; k < 32; k++) ours |= dsent[k].key == dwatch[i].key && dtick - dsent[k].at < 120;
             if (!ours) dsent[dsent_n % 32].key = dwatch[i].key, dsent[dsent_n % 32].at = dtick, dsent_n++;
-            if (!ours && ng < COOP_OBJS_PER_PACKET) {
+            int coop_enemy_worn_went(uint64_t ha, int rt, int slot, uint64_t obj);   // coop_enemy_copy.c
+            int went = dwatch[i].worn ? coop_enemy_worn_went(dwatch[i].wa, dwatch[i].wrt, dwatch[i].ws, dwatch[i].actor) : -1;
+            if (!ours && went == 0) ours = 1, worn_with_enemy++;   // (with its enemy's death or removal: not a worn object's destroy, nor a placed one's)
+            // (told only when its enemy is alive and that slot still links it as it goes (went 1) [the lead's review of
+            // 42a81b2f]. Out of its slot first (went 2: a drop, or the game unlinking it before its state reached 7, which
+            // the read did not settle: the slot is an actor link set by main+0x1b0614, resolved by main+0x1afbe4 to none
+            // from state 7) it is told as a loose object, as before, and counted, so a play log shows how many those were)
+            if (!ours && went == 2) {
+                worn_unlinked++;
+                static int said;
+                if (said++ < 40) rt_log("coop: worn: %s went out of slot %u of enemy %016llx (its link cleared first): told as a loose object (worn objects gone unlinked: %u)", dwatch[i].name, dwatch[i].ws, (unsigned long long)dwatch[i].wa, worn_unlinked);
+                dwatch[i].worn = 0;
+            }
+            if (!ours && dwatch[i].worn && nw < COOP_OBJS_PER_PACKET) {   // (worn: by its enemy and slot; id 1 + slot, 0x100 made at
+                CoopObj *o = &gone_w[nw++];                                // run time, the enemy's identity in q's first 8 bytes)
+                memset(o, 0, sizeof *o);
+                o->id = 1u + dwatch[i].ws | (dwatch[i].wrt ? 0x100u : 0);
+                memcpy(o->q, &dwatch[i].wa, 8);
+                snprintf(o->name, sizeof o->name, "%s", dwatch[i].name);
+                coop_rd(dwatch[i].actor + COOP_ACTOR_POS, o->pos, 12);
+            } else if (!ours && !dwatch[i].worn && ng < COOP_OBJS_PER_PACKET) {
                 CoopObj *o = &gone[ng++];
                 memset(o, 0, sizeof *o);
                 o->id = COOP_OBJ_KEYED | dwatch[i].key;
@@ -3836,14 +3881,88 @@ static void destroy_watch(uint64_t me) {
         }
         dwatch[i].actor = 0;
     }
+    {
+        int coop_enemy_worn_list(uint64_t *obj, uint64_t *ha, uint8_t *rt, uint8_t *slot, int max);   // coop_enemy_copy.c
+        static uint64_t o[256], ha[256];
+        static uint8_t rt[256], sl[256];
+        static uint64_t prev[256], prev_ha[256];
+        static uint8_t prev_sl[256];
+        static int prev_n;
+        worn_now_n = worn_on() ? coop_enemy_worn_list(o, ha, rt, sl, 256) : 0;
+        for (int k = 0; k < prev_n; k++) {   // (worn at the last scan, in no slot now and still there: dropped, disarmed or picked up)
+            int still = 0;
+            for (int j = 0; j < worn_now_n && !still; j++) still = o[j] == prev[k];
+            int32_t st = 0;
+            char pn[48];
+            if (still || !coop_rd(prev[k] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+            worn_left++;
+            static int said;
+            if (said++ < 40)
+                rt_log("coop: worn: %s left slot %u of enemy %016llx alive (a drop, a disarm or a pick-up): not told as gone (worn objects left alive: %u; gone with their enemy: %u)",
+                       coop_actor_name(prev[k], pn, sizeof pn), prev_sl[k], (unsigned long long)prev_ha[k], worn_left, worn_with_enemy);
+        }
+        prev_n = worn_now_n;
+        memcpy(prev, o, sizeof(uint64_t) * (size_t)worn_now_n), memcpy(prev_ha, ha, sizeof(uint64_t) * (size_t)worn_now_n), memcpy(prev_sl, sl, (size_t)worn_now_n);
+        for (int k = 0; k < worn_now_n; k++) worn_now[k].obj = o[k], worn_now[k].ha = ha[k], worn_now[k].rt = rt[k], worn_now[k].slot = sl[k];
+    }
     coop_actors_all(dwatch_fn, p);
     for (int i = 0; i < 512; i++) if (dwatch[i].actor && dtick - dwatch[i].seen > 60) dwatch[i].actor = 0;   // out of reach
-    if (!ng || going > 4 || dtick < quiet_until) return;   // more at once: an area going away, not a blast
+    if ((!ng && !nw) || going > 4 || dtick < quiet_until) return;   // more at once: an area going away, not a blast
     uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
-    uint16_t h[2] = {(uint16_t)ng, 3};
-    memcpy(pk, h, 4), memcpy(pk + 4, gone, ng * sizeof(CoopObj));
-    coop_net_objs_send(pk, 4 + ng * (int)sizeof(CoopObj));
-    for (int i = 0; i < ng; i++) rt_log("coop: %s (key %08x) was destroyed here; the others are told", gone[i].name, gone[i].id & ~COOP_OBJ_KEYED);
+    if (ng) {
+        uint16_t h[2] = {(uint16_t)ng, 3};
+        memcpy(pk, h, 4), memcpy(pk + 4, gone, ng * sizeof(CoopObj));
+        coop_net_objs_send(pk, 4 + ng * (int)sizeof(CoopObj));
+        for (int i = 0; i < ng; i++) rt_log("coop: %s (key %08x) was destroyed here; the others are told", gone[i].name, gone[i].id & ~COOP_OBJ_KEYED);
+    }
+    if (nw) {
+        uint16_t h[2] = {(uint16_t)nw, 5};   // (kind 5: 4 is coop_chest.c KIND_CHEST, both new on 2026-11-23)
+        memcpy(pk, h, 4), memcpy(pk + 4, gone_w, nw * sizeof(CoopObj));
+        coop_net_objs_send(pk, 4 + nw * (int)sizeof(CoopObj));
+        for (int i = 0; i < nw; i++) {
+            uint64_t ha;
+            memcpy(&ha, gone_w[i].q, 8);
+            worn_sent++;
+            rt_log("coop: worn: %s in slot %u of enemy %016llx%s went here in its slot, its enemy alive; the others are told by its enemy and slot (worn destroys: %u sent, %u matched here, %u not matched; left alive %u, gone with their enemy %u, gone unlinked %u)",
+                   gone_w[i].name, (gone_w[i].id & 0xff) - 1, (unsigned long long)ha, gone_w[i].id & 0x100 ? " (made at run time)" : "",
+                   worn_sent, worn_matched, worn_unmatched, worn_left, worn_with_enemy, worn_unlinked);
+        }
+    }
+}
+// Another game's notice of what an enemy wore, gone there: what this game's enemy of that identity holds in that slot
+// goes too, as the placed objects' notice sets one off (its life taken when it has one, else deleted). A copy's own
+// break reaches its owner so, and the owner's (that one or its own) reaches the copy: neither is held back.
+static int near_sender(int from, const float p[3], float m);   // (below)
+static void worn_apply(Cpu *c, const CoopObj *o, int from) {
+    static uint64_t since[COOP_MAX_PLAYERS + 1];
+    static int n[COOP_MAX_PLAYERS + 1];
+    uint64_t now = plat_now_ns();
+    if (from < 1 || from > COOP_MAX_PLAYERS || deny_name(o->name)) return;
+    if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
+    if (n[from]++ >= 30) return;
+    uint64_t ha, enemy;
+    memcpy(&ha, o->q, 8);
+    int slot = (int)(o->id & 0xff) - 1, rt = (o->id & 0x100) != 0, here = 0;
+    uint64_t coop_enemy_worn_held(uint64_t ha, int rt, int slot, uint64_t *enemy, int *runs_here);   // coop_enemy_copy.c
+    uint64_t a = coop_enemy_worn_held(ha, rt, slot, &enemy, &here);
+    char nm[48] = "";
+    float ap[3] = {0};
+    if (!a || strcmp(coop_actor_name(a, nm, sizeof nm), o->name) || !coop_rd(a + COOP_ACTOR_POS, ap, 12) || !near_sender(from, ap, 40.0f)) {
+        worn_unmatched++;
+        rt_log("coop: worn: player %d's %s in slot %d of enemy %016llx went: not matched here (%s; worn destroys: %u sent, %u matched here, %u not matched)", from, o->name, slot,
+               (unsigned long long)ha, !enemy ? "no such enemy here" : !a ? "its slot holds nothing" : nm[0] && strcmp(nm, o->name) ? "its slot holds another" : "too far from that player",
+               worn_sent, worn_matched, worn_unmatched);
+        return;
+    }
+    int coop_life_of(uint64_t a);
+    void coop_set_life(uint64_t a, int v);
+    int life = coop_life_of(a);
+    if (life > 0) coop_set_life(a, 0);
+    else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+    dkilled[dkilled_n++ % 64] = a;   // (not told back)
+    worn_matched++;
+    rt_log("coop: worn: player %d's %s in slot %d of enemy %016llx went: this game's goes too (%s; this game %s the enemy; worn destroys: %u sent, %u matched here, %u not matched)", from,
+           o->name, slot, (unsigned long long)ha, life > 0 ? "life taken" : "deleted", here ? "runs" : "shows a copy of", worn_sent, worn_matched, worn_unmatched);
 }
 // Another game's notice: its placed objects destroyed there go here too.
 // Within m metres of the stand-in of player `from` (LIVE here), as a place another game reports about its own Link's
@@ -4272,6 +4391,15 @@ static void objs_receive(Cpu *c) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
                 coop_chest_receive(c, &o, from);
+            }
+            continue;
+        }
+        if (h[1] == 5) {   // what an enemy wore, gone in another player's game (destroy_watch, worn_apply)
+            for (int e = 0; e < h[0] && worn_on(); e++) {
+                CoopObj o;
+                memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
+                o.name[sizeof o.name - 1] = 0;
+                worn_apply(c, &o, from);
             }
             continue;
         }
@@ -4775,6 +4903,8 @@ static uint64_t eq_item(uint64_t eq, int kind) {
     }
     return 0;
 }
+// An actor's gear of a synced slot kind (0 weapon, 1 bow, 2 shield), or 0 (coop_enemy_hitfx.c: a blow's source).
+uint64_t coop_link_gear(uint64_t actor, int kind) { return actor ? eq_item(eq_of_actor(actor), kind) : 0; }
 // The reference object of an actor's EquipmentUser row (0 the weapon), or 0 (coop_world.c: a stand-in's sword's
 // handle in a contact it sends on).
 // A row that holds no actor by the game's test of a link (gear_row_actor) gives 0, as eq_item does: a row left on a
@@ -6659,4 +6789,40 @@ void coop_props_carry_put(Cpu *c, uint64_t a, const float pos[3], const float ro
     mat_quat(rot, q);
     set_driven(a);
     force_to(c, a, pos, q);
+}
+// The build a copy of an enemy drives (coop_enemy_carry.c), moved as the research says a remote contraption is: its
+// root by speed, the rigid glue carrying the rest (research zonai/physics/README.md, "What to drive in the co-op sync"),
+// and the whole build put at its owner's places at once when it is too far off for speed to close.
+void coop_props_carry_hold(uint64_t a) { set_driven(a); }   // (held at another game's word: not moved here)
+static uint64_t main_body(uint64_t a) {
+    uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
+    return ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+}
+int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3]) {   // 0: it has no body
+    uint64_t body = main_body(a);
+    if (!body) return 0;
+    _Alignas(16) float lv[4] = {v[0], v[1], v[2], 0}, av[4] = {w[0], w[1], w[2], 0};
+    set_driven(a);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)lv, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)av, 0, 0);   // SetAngularVelocity
+    return 1;
+}
+// The whole build is put in one physics flush (research enemy/gaps/R79 8): each part's one body set at once with
+// SetTransform (main+0x25a450, a request pushed on a lock-free ring the next flush applies, whatever the part's own
+// calc does), and the actor's own put with flags 1 (main+0x45ce70 with flags 0 also arms a warp at the part's slot-50
+// update, which may move it again a step later). The caller puts every part back to back, so no bond sees a step with
+// its ends apart. The far test is the caller's, for the build as a whole (a part left out stays behind its glue).
+// Returns the body put, 0 none.
+uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
+    _Alignas(16) static float m[12];
+    for (int row = 0; row < 3; row++) {
+        for (int j = 0; j < 3; j++) m[row * 4 + j] = rot[row * 3 + j];
+        m[row * 4 + 3] = pos[row];
+    }
+    set_driven(a);
+    uint64_t body = main_body(a);
+    if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)m, 0, 0);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, a, (uint64_t)(uintptr_t)m, 1, 0);
+    memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), pos, 12), memcpy((void *)(uintptr_t)(a + COOP_ACTOR_ROT), rot, 36);
+    return body;
 }
