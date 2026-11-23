@@ -1397,7 +1397,8 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M):
     lag, the lag (0 to 300 ms) that fits best over the run. A FAIL: the median gap over members and frames is over
     FLOCK_M; or the copy's members travel less than FLOCK_TRAVEL of what its owner's do (a flock that stands still); or
     in less than FLOCK_ANIM of the frames do they play the command its owner's played within 0.3 s (a flock in its bind
-    pose plays none). Returns the count."""
+    pose plays none); or they travel more than twice their owner's plus 5 m (it shakes about the right place). Returns
+    the count."""
     rec = ({}, {})   # game -> id -> [(t, role, n, [4 x xyz])]
     for g, F in enumerate((FA, FB)):
         for r in F:
@@ -1454,12 +1455,13 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M):
             share = ct / ot if ot > 0 else 1.0
             judged += 1
             anim = anim_ok / anim_n if anim_n else 1.0
-            bad = best[1] > gap_m or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM)
+            shakes = ct > 2 * ot + 5.0   # (the copy's travel far over its owner's: it shakes about the right place)
+            bad = best[1] > gap_m or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM) or shakes
             n += bad
             print(f'  {"off " if bad else ""}{k} (copy in game {"AB"[g]}): {best[2]} frames at lag {best[0]} ms, median gap {best[1]:.2f} m, '
                   f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames')
             if bad:
-                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%})')
+                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%}{", it shakes" if shakes else ""})')
     if not judged:
         print('  no swarm copy with the owner game members in both records')
     return n

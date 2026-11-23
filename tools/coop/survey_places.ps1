@@ -254,7 +254,7 @@ $specials += @(
       note = 'the keese-swarm-spawn case with the flock carry on: the copy shows its owner swarm members'}
     # (what an enemy drives, PLAN.md "What an enemy carries or drives": the Yiga rider's vehicle with TOTK_COOP_EN_CARRY=1,
     # judged by check.py's carry test; the Assassin_Rider place without it shows the fault)
-    @{s = 'rider-carry'; of = 'Assassin_Rider'; env = 'TOTK_COOP_EN_CARRY=1';
+    @{s = 'rider-carry'; of = 'Assassin_Rider'; env = 'TOTK_COOP_EN_CARRY=1;TOTK_COOP_TEST_AIM=20,400,Enemy_Assassin_Junior_Rider,60,0';
       note = 'the Assassin_Rider place with the carry on: the vehicle the rider drives is placed by the rider owner game in both'}
     # (the tester's own case, 2026-11-22 about 21:00: a Keese swarm made by spawn.ps1 beside game 1's Link at the Keese place
     # in the Lost Woods, its copy made in game 2 by the sync; there game 2's copy showed its bats in a grid in their bind
