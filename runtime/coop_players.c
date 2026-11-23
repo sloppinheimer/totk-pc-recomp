@@ -90,6 +90,7 @@ typedef struct {
     char fuse_made[3][32];
     int8_t dye_made[COOP_GEAR_SLOTS];
     int out_want, out_have;            // puppet mode: bits 0..2 weapon, bow, shield in the owner's hands; as last made
+    int eaten_hide;                    // its owner's Link hidden by its eaten reaction (NetState flags bit 14; standin_eaten_hide)
     int attack_want;                   // the owner's weapon attack is on (NetState flags bit 13; the stand-in's)
     float phys_pos[3];                 // puppet mode: where its physics step put it (before placement), for snap
     int since_snap;                    // ticks since its body was last teleported
@@ -5166,7 +5167,7 @@ static void audit_tick(Cpu *c, uint64_t me, const CoopObj *sent, int n_sent, con
     // this game is pinned to; "The weather's fields")
     if (wx_have) fprintf(f, ",\"wxa\":[%d,%d,%.3f],\"wxl\":[%d,%d,%.3f],\"wxk\":%d,\"wx_pin_k\":%d", wx_obj[0].from, wx_obj[0].to, wx_obj[0].fade,
                          wx_obj[2].from, wx_obj[2].to, wx_obj[2].fade, wx_k, wx_pinned ? wx_pin_k : -1);
-    fprintf(f, ",\"me\":{\"life\":%d,\"max\":%d,\"hands\":%u", coop_life_of(me), coop_life_max_of(me), (st->flags >> 8) & 7);
+    fprintf(f, ",\"me\":{\"life\":%d,\"max\":%d,\"hands\":%u,\"eaten\":%u", coop_life_of(me), coop_life_max_of(me), (st->flags >> 8) & 7, (st->flags >> 14) & 1);
     audit_vec(f, "p", p);
     audit_gear(f, "gear", my_gear, COOP_GEAR_SLOTS);
     char fz[3][32];
@@ -5781,6 +5782,21 @@ static void wave_standin_tick(Cpu *c, int i, Slot *s) {
 // (coop_runs_for_ms -1: the game pauses its world, nothing follows its owner, and that is how it should be), or its
 // own update did not run with this game running. In the third camp play game A's stand-in stood 33 s, the last of
 // the record, with A in its pouch (the audit's "menu"); the audit took it for a stand-in left behind. 40 lines.
+// Its owner's Link hidden by its eaten reaction (NetState flags bit 14, the sender's comment): the stand-in's model is
+// hidden and shown again by the same bit and the same steps as main+0xbb0dd0(GMC, hide ? 0 : 1, 2) takes: bit 2 of
+// GMC+0x9b, and the model's update flag GMC+0xac bit 0 when the byte goes from none to some or back [read]. Only that
+// bit: the stand-in's other hidden reasons stay its own game's.
+static void standin_eaten_hide(int i, Slot *s) {
+    uint64_t comps = s->actor ? coop_rd_ptr(s->actor + 0x228) : 0, gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
+    uint8_t b = 0;
+    if (!gmc || !coop_rd(gmc + 0x9b, &b, 1)) return;
+    uint8_t nb = s->eaten_hide ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
+    if (nb == b) return;
+    memcpy((void *)(uintptr_t)(gmc + 0x9b), &nb, 1);
+    if ((b == 0) != (nb == 0)) __atomic_fetch_or((uint32_t *)(uintptr_t)(gmc + 0xac), 1u, __ATOMIC_SEQ_CST);
+    static int said;
+    if (said++ < 20) rt_log("coop: stand-in: slot %d: %s, as its owner's Link while eaten", i, s->eaten_hide ? "hidden" : "shown again");
+}
 static void place_watch(int i, Slot *s) {
     int coop_runs_for_ms(void);
     uint64_t at = atomic_load_explicit(&s->placed_ns, memory_order_relaxed), now = plat_now_ns();
@@ -5943,6 +5959,16 @@ void coop_players_tick(Cpu *c) {
         // TOTK_COOP_TEST_EQDIFF, 2026-11-07): flags bit 13. TotK Online writes it onto its stand-in every frame (read
         // for behaviour only), so the stand-in's swing hits there.
         if (my_eq && LD8(my_eq + EQ_ATTACKING)) st.flags |= 1u << 13;
+        // This Link's model hidden by its eaten reaction (a Like Like's swallow): the node ExecutePlayerReactionEaten's
+        // enter (main+0x23fdd58) hides the Link's model with main+0xbb0dd0(GMC, 0, 2), bit 2 of the model controller's
+        // hidden byte GMC+0x9b (GMC = [comps+0x280], main+0x1b9ce0), for its eaten types 0 and 1 [read]. The other games
+        // drew its stand-in where its actor was, at the mouth, outside their copy (the tester's Like Like play,
+        // 2026-11-22). Sent as flags bit 14 and set on the stand-in the same way (standin_eaten_hide).
+        {
+            uint64_t comps = coop_rd_ptr(me + 0x228), gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
+            uint8_t hb = 0;
+            if (gmc && coop_rd(gmc + 0x9b, &hb, 1) && (hb & 4)) st.flags |= 1u << 14;
+        }
         shield_fuse_tick(me, my_eq);
         audit_tick(c, me, cur, n_objs, &st);
         void coop_check_tick(Cpu *c, uint64_t me);   // coop_check.c: the mismatch checker's record
@@ -6204,6 +6230,7 @@ void coop_players_tick(Cpu *c) {
             if (k < 3 && deny_prefix(s->fuse_want[k])) s->fuse_want[k][0] = 0;
             if (k < 3) s->out_want = (s->out_want & ~(1 << k)) | (int)((st.flags >> (8 + k)) & 1) << k;
             if (k == 0) s->attack_want = (int)(st.flags >> 13 & 1);
+            if (k == 0) s->eaten_hide = (int)(st.flags >> 14 & 1);
         }
         // The actor fused to its shield at its owner's size: a fused material is drawn at full size otherwise.
         if (s->state == LIVE && st.fuse[2][0] && st.shield_fuse_scale[0] > 0) proxy_fuse_scale(s, st.shield_fuse_scale);
@@ -6310,6 +6337,7 @@ void coop_players_tick(Cpu *c) {
                 wave_standin_tick(c, i, s);   // its owner's shockwave ("The shockwave" above)
                 place_watch(i, s);          // its body held, and why
             }
+            if (s->state == LIVE && s->source == SRC_NET) standin_eaten_hide(i, s);   // its owner's Link hidden while eaten (flags bit 14)
             // ... and its weapon's attack on while its owner's is (flags bit 13), every tick
             if (eq) {
                 uint8_t att = (uint8_t)s->attack_want;

@@ -7578,24 +7578,34 @@ play.
   - B ran the Like Like and swallowed B's own Link. B's picture shows the mouth from in front, and no Link.
   - A's picture shows B's stand-in outside the copy's mouth.
   - The stand-in stood where B's Link's actor stood (A's audit `links` against B's `me.p`, within 0.05 m, 43760 to
-    43764). So B does not draw its eaten Link at its actor's place: either the Link is hidden, or it is drawn by the
-    mouth's seat. Which one is not read.
-  - Nothing syncs a swallow:
+    43764). So B does not draw its eaten Link at its actor's place.
+  - Nothing synced a swallow:
     - the relation (coop_enemy_rel.c) keys only enemy children;
     - the audit's `ride` does not count the Like Like's seat;
     - the stand-in's only seat code is the Gloom hand's (coop_enemy_swarm.c), behind a test setting, for the hand's
       owner game.
-- **To read before building:**
-  - how the game seats an eaten Link: the Like Like is a Ridable, its target the rider of seat 0 ("Predation"), the
-    Link's node ExecutePlayerReactionEaten;
-  - what it draws of that Link;
-  - whether a stand-in's Rider can be seated in a copy's seat as the hand's gate B seats one in its owner's game.
+- **Read** (Ghidra). The eaten Link's node is ExecutePlayerReactionEaten (vtable main+0x3798168). Its enter
+  (main+0x23fdd58):
+  - picks its eaten type from the player component's +0xb00 bits 15 to 17;
+  - for types 0 and 1, hides the Link's model with main+0xbb0dd0(GMC, 0, 2). That sets bit 2 of the model
+    controller's hidden byte GMC+0x9b (GMC = [comps+0x280], main+0x1b9ce0) and the model's update flag GMC+0xac bit 0
+    when the byte goes from none to some.
+  - So the eaten Link is not drawn: it is hidden, not drawn by the seat.
+  - Not read: which eater gives which type, and the node's leave (no function defined at its vtable's later slots).
+    The bit going back is inferred from the Link showing again after a spit-out.
+- **The fix** (coop_players.c, NetState flags bit 14). The eaten player's game sends its Link's GMC+0x9b bit 2 every
+  state. The other games set the same bit on its stand-in, by the same steps as main+0xbb0dd0, and clear it when it is
+  cleared (`standin_eaten_hide`). Nothing is seated: the eaten Link is hidden in its own game, and the stand-in is
+  hidden where it stands. The audit's `me` record gains `"eaten"`. The packet's layout and version are unchanged; an
+  older build leaves the bit at 0.
+  - Not read: whether anything else sets bit 2 of a Link's GMC+0x9b (a camera's fade, a cutscene). If something does,
+    the stand-in hides then too. The pass condition's "hidden" lines outside a swallow would show it.
 - **Pass condition** (a pair at the Like Like cave; each player swallowed at least once, by a Like Like the other game
   runs and by one their own game runs):
-  - From the swallow to the spit-out, the eaten player's stand-in in the other game is where its own game shows its
-    Link: within 0.3 m of the seat's place in the copy (or hidden exactly when its own game hides its Link).
-  - Pictures from both games during the swallow show it inside, or neither shows it.
-  - It is free and standing within 1 s of the spit-out.
+  - From the swallow to the spit-out, the other game's "stand-in: slot N: hidden" and "shown again" lines bracket the
+    eaten player's audit `"eaten":1` seconds, within 0.2 s at each end.
+  - Pictures from both games during the swallow show neither the Link nor its stand-in.
+  - The stand-in is shown and standing within 1 s of the spit-out.
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
