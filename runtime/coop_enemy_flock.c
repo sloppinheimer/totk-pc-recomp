@@ -145,7 +145,7 @@ static int slot_of(int cell, int make) {   // (phase 0 only)
     atomic_fetch_add_explicit(&fs_seq[free], 1, memory_order_acq_rel);
     return free;
 }
-// (the pre-calc's copy of that cell's slot for its life: 1 taken; 0 none, or being written, asked again next frame)
+// (the pre-calc's copy of that cell's slot for its life: its index; -1 none, or being written, asked again next frame)
 static int slot_read(int cell, FSlot *out) {
     uint32_t gen = atomic_load(&en_map[cell].gen);
     for (int i = 0; i < FLOCK_SLOTS; i++) {
@@ -153,10 +153,10 @@ static int slot_read(int cell, FSlot *out) {
         if ((s0 & 1) || fs[i].cell != cell || fs[i].gen != gen || !fs[i].have) continue;
         memcpy(out, &fs[i], sizeof *out);
         atomic_thread_fence(memory_order_acquire);   // (the plain reads above stay before the second look at the sequence)
-        if (atomic_load_explicit(&fs_seq[i], memory_order_relaxed) != s0) return 0;
-        return out->cell == cell && out->gen == gen && out->have;
+        if (atomic_load_explicit(&fs_seq[i], memory_order_relaxed) != s0) return -1;
+        return out->cell == cell && out->gen == gen && out->have ? i : -1;
     }
-    return 0;
+    return -1;
 }
 // The copy, at phase 0 (coop_enemy_copy.c pass 2, with its owner's T it shows this frame).
 void en_flock_copy(int cell, Enid id, int owner_peer, int64_t T) {
@@ -183,34 +183,26 @@ static void unq(const int16_t q[4], float out[4]) {
 }
 // The copy, before its calc (coop_enemy_copy.c, beside the other writes of its owner's state): each member as its
 // owner's at T, then the member update's last step.
-// A command as the game's own play looks it up (main+0x2931e0c, which main+0x1b567b8 reaches for each member through
-// main+0x293501c and main+0x4dca24): the instance's slot record R = [[inst+0x20] + slot*0x48], its resource [R+0x20],
-// whose method at +0x1b0 (resource, &name, out) fills out with the command's entry first, 0 none. With none,
-// main+0x4e1bdc says "Command not found", having already written the record's command fields (R+8, +0x10, +0x18). So
-// the copy plays its owner's command only if each of its members' instances finds it so [read: the decompiles].
-static int as_has(Cpu *c, uint64_t inst, const char *cmd) {
-    uint64_t rec = inst ? coop_rd_ptr(inst + 0x20) : 0, R = rec ? coop_rd_ptr(rec) : 0, res = R ? coop_rd_ptr(R + 0x20) : 0;
-    uint64_t vt = res ? coop_rd_ptr(res) : 0, fn = vt ? coop_rd_ptr(vt + 0x1b0) : 0;
-    if (!fn) return 0;
-    uint64_t out[8];
-    memset(out, 0, sizeof out);
-    const char *cp = cmd;
-    coop_guest_call(c, fn, res, (uint64_t)(uintptr_t)&cp, (uint64_t)(uintptr_t)out, 0);
-    return out[0] != 0;
+// The owner's command name is played only if it is a name: printable, not empty (as_command takes it so on the
+// owner). Whether the copy's members have it is the play's own answer: main+0x1b567b8 returns 0 when a member's
+// play fails (main+0x293501c, main+0x4dca24, main+0x2931e0c: "Command not found", after main+0x4e1bdc's second
+// lookup main+0x4f6978, which takes a name the first does not) [read: the decompiles]. No lookup is made before it:
+// the second lookup writes the instance's own record, so it cannot be asked on its own. A name refused so is not
+// played again while the owner's command stays it; that failed play stops at its first member, as the game's own does.
+static int cmd_ok(const char *n) {
+    if (!n[0]) return 0;
+    for (int i = 0; i < 31 && n[i]; i++) if ((unsigned char)n[i] < 0x20 || (unsigned char)n[i] > 0x7e) return 0;
+    return 1;
 }
-// The copy's own, per swarm: the command it last played and when, and the one name its members did not find (not
-// asked again while its owner's command stays it). Written by the copy's pre-calc only, and reset when the slot serves
-// another swarm (another cell, or another life of it).
+// The copy's own, per swarm slot of fs (whose index phase 0 gives one swarm only): the command it last played and
+// when, and the one name its members' play refused. Written by that swarm's pre-calc only, and reset when the slot
+// serves another swarm (another cell, or another life of it).
 static struct { int cell; uint32_t gen; char played[32], bad[32]; uint32_t at; } fw[FLOCK_SLOTS];
 void en_flock_write(Cpu *c, uint64_t actor, int cell) {
     if (!flock_on() || cell < 0 || cell >= EN_MAP_N) return;
     static _Thread_local FSlot sl;   // (2 KB: kept off the stack)
-    if (!slot_read(cell, &sl) || coop_sess_frame_no() - sl.t_frame > 30) return;
-    int s = -1;
-    for (int i = 0; i < FLOCK_SLOTS && s < 0; i++) if (fw[i].gen && fw[i].cell == cell && fw[i].gen == sl.gen) s = i;
-    for (int i = 0; i < FLOCK_SLOTS && s < 0; i++)   // (none yet: a free one, or one whose swarm is gone)
-        if (!fw[i].gen || atomic_load(&en_map[fw[i].cell].gen) != fw[i].gen) s = i;
-    if (s < 0) s = (int)(sl.gen % FLOCK_SLOTS);
+    int s = slot_read(cell, &sl);
+    if (s < 0 || coop_sess_frame_no() - sl.t_frame > 30) return;
     if (fw[s].cell != cell || fw[s].gen != sl.gen) memset(&fw[s], 0, sizeof fw[s]), fw[s].cell = cell, fw[s].gen = sl.gen;
     const MFlock *a = &sl.a, *b = &sl.b;
     float u = b->ns > a->ns ? (float)(sl.T - a->ns) / (float)(b->ns - a->ns) : 1.f;
@@ -264,21 +256,12 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
         char now[32], want[32];
         memcpy(want, b->cmd, 32), want[31] = 0;
         as_command(c, inst, now);
-        if (inst && want[0] && strncmp(now, want, 31) && strncmp(fw[s].bad, want, 31) && sl.t_frame - fw[s].at >= 15) {
+        if (inst && cmd_ok(want) && strncmp(now, want, 31) && strncmp(fw[s].bad, want, 31) && sl.t_frame - fw[s].at >= 15) {
             fw[s].at = sl.t_frame;
-            int32_t ni = 0;
-            uint64_t arr = coop_rd_ptr(A + 0x28);
-            int ok = arr && coop_rd(A + 0x20, &ni, 4) && ni > 0;
-            for (int i = 0; ok && i < ni; i++) ok = as_has(c, coop_rd_ptr(arr + (uint64_t)i * 8), want);
-            if (!ok) {   // (a name its members' resource has not: not played, and not asked again while its owner's stays it)
-                memcpy(fw[s].bad, want, 32);
-                static _Atomic int said_bad;
-                if (atomic_fetch_add(&said_bad, 1) < 20) rt_log("coop: en: flock: the copy %llx's members have no command %s, its owner's: not played", (unsigned long long)actor, want);
-                break;
-            }
             memcpy(played, want, 32);
             const char *cp = played;
             uint32_t rate = 0x3f800000;   // (1.0: the nodes' PlayRate is not stated)
+            int played_ok = 0;
             {   // (as the node calls it, main+0x24fc8b0: x0 A, x1 &command, w2 ignore the same, w3 the slot, w4 0, x5 0, the
                 // play rate in s0. Passed in x0 at first, the rate was taken for A and game 2 crashed reading 0x3f800018.)
                 uint64_t saved_x[31], sp0 = c->sp;
@@ -286,10 +269,16 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
                 memcpy(saved_x, c->x, sizeof saved_x);
                 c->sp = (sp0 - 0x100) & ~0xfull;
                 c->v[0] = rate;
-                rt_call(c, MOD_MAIN_BASE + FN_SWARM_AS_PLAY, 6, A, (uint64_t)(uintptr_t)&cp, (uint64_t)1, (uint64_t)0, (uint64_t)0, (uint64_t)0);
+                played_ok = (int)(rt_call(c, MOD_MAIN_BASE + FN_SWARM_AS_PLAY, 6, A, (uint64_t)(uintptr_t)&cp, (uint64_t)1, (uint64_t)0, (uint64_t)0, (uint64_t)0) & 1);
                 c->v[0] = v0;
                 c->sp = sp0;
                 memcpy(c->x, saved_x, sizeof saved_x);
+            }
+            if (!played_ok) {   // (the play refused it: not played again while its owner's command stays it)
+                memcpy(fw[s].bad, want, 32);
+                static _Atomic int said_bad;
+                if (atomic_fetch_add(&said_bad, 1) < 20) rt_log("coop: en: flock: the copy %llx's members' play refused %s, its owner's command: not played again while it stays", (unsigned long long)actor, want);
+                break;
             }
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: flock: the copy %llx's members play %s, as its owner's (theirs was \"%s\")", (unsigned long long)actor, played, now);
