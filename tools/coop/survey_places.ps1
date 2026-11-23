@@ -87,6 +87,13 @@ $families = @(
     # placement stands a FldObj_Giant_Bone, the skeleton lying there by day [read: the map's Banc files]. The host
     # asks for 23:00 at its world second 8 (TOTK_COOP_TEST_TIME, coop_players.c time_test), before either Link is put,
     # and the guest follows the host's clock [guess: the Stalnox rises at its placement at night])
+    # (the animals, PLAN.md "Animals: one world", gate 1: run with TOTK_COOP_MOUNTS=1 as the run's extra setting, and the
+    # same run without it as the control, both with TOTK_COOP_CHECK_ANIMALS=1, the record's animals. Places from the
+    # map's placements (research horses/H1's placements; "counted": the land animals placed within 120 m): the Links
+    # put 6 m above a placed animal's height 10 to 12 m from the group [guess: the ground under the put is not read; a
+    # Link falls to it, and a FELL line says so]. The wolves attack the Links; the deer flee from them)
+    @{f = 'Animals_Wolves'; place = 'C-5 -2195 406 443: a pack of four Animal_Wolf_A (pe88f16bcb74d7809), birds 160 m off (-2229 374 601), Boar_B 4 at -2554 305 537; both Links put 12 m on the pack''s -x side, B 2.5 m beside A'; a = '-2207.2,411.6,442.5'; b = '-2207.2,411.6,445.0'; names = 'Animal_Wolf_A'; counted = 'Animal_Wolf_,Animal_RupeeRabbit_,GameRomHorse'; reach = '1.8'; dies = 1; nofight = 'wolves run at and round a Link: a blow lands when one bites'}
+    @{f = 'Animals_Deer'; place = 'D-5 -1858 269 343: five Animal_Doe_A and an Animal_Deer_A within 30 m (p0049623e7a336f4e); both Links put 10 m on the herd''s -x side, B 2.5 m beside A'; a = '-1868.2,274.8,342.8'; b = '-1868.2,274.8,345.3'; names = 'Animal_Doe_A,Animal_Deer_A'; counted = 'Animal_Doe_,Animal_Deer_,Animal_WildGoat_,Animal_Fox_,Animal_Bull_'; reach = '1.8'; nofight = 'the deer flee from a Link: a blow lands only on one cornered'}
     @{f = 'Giant_Bone_Night'; place = 'D-5 -1177 140 115 at night: Giant_Bone (night-only Stalnox) p916c6930c476b79f, alone, where its skeleton lies by day; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-1177.0,140.6,104.6'; b = '-1174.5,140.6,104.6'; names = 'Enemy_Giant_Bone'; counted = 'Enemy_Giant_Bone'; reach = '4.0'; env = 'TOTK_COOP_TEST_TIME=8,82800'}
     @{f = 'Bokoblin_Archer'; place = '3908 219 -2953 (the tester''s Talus play): Bokoblin_Guard_Middle pcdd92863e86f0854 on a lookout, its arrows fused with an ElectricalFruit (its placement''s EquipmentUser_Attachment_Arrow, research enemy/gaps R46); both Links 12 m west of it, put 6 m above its height [guess: the ground under the put is not read; a Link falls to it, and a FELL line says so]'; a = '3896.0,225.4,-2953.3'; b = '3896.0,225.4,-2950.8'; names = 'Enemy_Bokoblin_Guard_Middle'; counted = 'Enemy_Bokoblin_Guard'; nofight = 'an archer on a lookout: its blows on a Link are arrows, and the Links swing at it only if the strike put reaches its lookout'}
 )
@@ -221,6 +228,12 @@ $specials += @(
     @{s = 'stalizalfos-night'; of = 'Giant_Bone_Night'; names = 'Enemy_Lizalfos_Bone_Junior'; counted = 'Enemy_Lizalfos_Bone_'; reach = '1.8'; dies = 1;
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Lizalfos_Bone_Junior@30;TOTK_COOP_TEST_SPAWN_AT=-1175.8,140.6,108.6';
       note = 'a Stalizalfos (F72, no placement at all) made at 30 s, 4 m before the Links at the night Stalnox place, at 23:00'}
+    # (the element touch with its owner's Condition state, TOTK_COOP_EN_COND, given as the run's extra setting: in the
+    # tester's play of 2026-11-22 a copy of a buried Electric Lizalfos shocked a Link 62 times while its owner's touch
+    # bits were clear, PLAN.md "The element touch")
+    @{s = 'cond-lizalfos'; of = 'Lizalfos'; names = 'Enemy_Lizalfos_*'; counted = 'Enemy_Lizalfos_';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Lizalfos_Electric@30;TOTK_COOP_TEST_SPAWN_AT=3803.9,435.0,1673.0';
+      note = 'an Electric Lizalfos made in A at 30 s, 2 to 6 m from the Links at the Lizalfos place'}
 )
 # Not forced: the Hinox's eye. No setting chooses a blow's kind (a made-up hit is points only, TOTK_COOP_EN_TEST_HIT), and
 # a sword does not reach an eye some 9 m up; a bow aimed by an input script is not tried. Its weak-point reaction from the
