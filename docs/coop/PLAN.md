@@ -8557,3 +8557,7 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
     copy alike, the sound users' 200/0, and both managers' +0x8c read 1. Next, read the per-slot test of the same
     pass: the slot record's action (+0x30), its frame against its previous frame (+0x24, +0x28) and the trigger's
     frame range. A copy's effect user's AS[0] slot had no action matched in every foot line read so far.
+- **The per-slot measure, question written before its build:** each enemy's foot line counts the frames since its
+  last line in which its effect user and its sound user hold one of their own actions in any slot (xl_holds, per
+  frame), owner and copy. If an Ice Lizalfos copy's effect user holds none while its owner's does through the horn
+  attacks, the AS poll's name never matches the effect user's action list on a copy (main+0x288df0), which is read next.

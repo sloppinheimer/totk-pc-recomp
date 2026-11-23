@@ -289,6 +289,16 @@ static void xl_slots(uint64_t U, char *out, size_t cap) {
         o += (size_t)snprintf(out + o, cap - o, " %u:%d/%d", k, act > 0x10000, fr);
     }
 }
+// (whether an XLink user holds an action of its own in any slot this frame: xl_slots' "a", counted per frame)
+static int xl_holds(uint64_t U) {
+    uint32_t ix = 0, cnt = 0;
+    if (U < 0x10000 || !coop_rd(U + 0xb0, &ix, 4)) return 0;
+    uint64_t cur = coop_rd_ptr(U + 0xb8 + (ix == 1 ? 8 : 0)), arr = cur > 0x10000 ? coop_rd_ptr(cur + 0x38) : 0;
+    if (!arr || !coop_rd(cur + 0x30, &cnt, 4)) return 0;
+    for (uint32_t k = 0; k < cnt && k < 24; k++) { uint64_t rec = coop_rd_ptr(arr + 8ull * k); if (rec > 0x10000 && coop_rd_ptr(rec + 0x30) > 0x10000) return 1; }
+    return 0;
+}
+static uint32_t hold_fr[4096], hold_e[4096], hold_s[4096];   // (per cell since its last foot line: frames, frames its effect user held an action, its sound user)
 // Its foot component, once in 2 s a cell, owner and copy alike: FootStep and Footprint are made only by the update of
 // [comps+0x468] (main+0x3291a0, from the component dispatch main+0x194fd7c), which decides a step by its own foot test,
 // not by a clip event, and a copy made none of either in the recorder's run (PLAN.md, the Ice Lizalfos's ice trail).
@@ -380,15 +390,22 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
         snprintf(ug, sizeof ug, "effect %x/%x sound %x/%x managers +0x8c %d %d", w[0][0], w[0][1], w[1][0], w[1][1], g0, g1);
     }
     int en_act_cct_phases(void), en_act_cct_phase_any(void);   // coop_enemy_act.c
-    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, job phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; users' +0x18/+0x1c %s; effect user slots %s; sound user slots %s",
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, job phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; users' +0x18/+0x1c %s; frames holding an action since the last line: effect user %u, sound user %u of %u; effect user slots %s; sound user slots %s",
                                                  coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200,
-                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, ug, sl[0], sl[1]);
+                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, ug, hold_e[cell], hold_s[cell], hold_fr[cell], sl[0], sl[1]);
+    hold_e[cell] = hold_s[cell] = hold_fr[cell] = 0;
 }
 static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness; and its foot line; only under TOTK_COOP_DEBUG=1, about 700 characters an enemy every 2 s)
     if (!coop_debug()) return;
     static uint32_t said_at[4096];
     int cell = (int)(m - en_map) & 4095;
     uint32_t f = coop_sess_frame_no();
+    {   // (the per-frame count the foot line reports: build/survey-fx3 read a copy's effect user holding no action in any sampled line)
+        uint64_t xq = coop_rd_ptr(en_comps(actor) + 0x68);
+        hold_fr[cell]++;
+        if (xq && xl_holds(coop_rd_ptr(xq + 0x70))) hold_e[cell]++;
+        if (xq && xl_holds(coop_rd_ptr(xq + 0x78))) hold_s[cell]++;
+    }
     foot_say(actor, cell, role);
     if (said_at[cell] && f - said_at[cell] < 1800) return;
     said_at[cell] = f | 1;
