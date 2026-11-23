@@ -1253,7 +1253,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     int coop_mount_seat(int net_id, float out[12]);   // coop_mount.c: on this game's copy of its mount's seat bone, whole
     int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]), coop_swarm_holds_standin(uint64_t actor);
     int coop_mount_held_place_on(void);
-    if (coop_swarm_holds_standin(s->actor) && !coop_mount_held_place_on()) return 0;   // (test: left to the game's seat)
+    if (coop_swarm_holds_standin(s->actor) && !coop_mount_held_place_on()) { in = 0; return 1; }   // (test: left to the game's seat; the native step has run above, so 1)
     if (coop_swarm_holds_standin(s->actor) && coop_mount_bind_matrix(s->actor, m)) {   // (seated on a Gloom hand here: where the game's seat puts a rider)
         static int said_h;
         if (!said_h++) rt_log("coop: stand-in: slot %d is held by a Gloom hand here: put on the hand's seat bone", (int)(s - slots));

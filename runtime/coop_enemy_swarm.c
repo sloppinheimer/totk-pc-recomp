@@ -262,6 +262,19 @@ static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, in
         if (rr) coop_rd(rr + 0x48, sm, sizeof sm);
         if (rider) coop_mount_bind_matrix(rider, bm);
         if (rb) coop_rd(rb + 0xf8, rv, 12);
+        {   // (round 20: the system group the ride gives a rider's bodies is a deferred write, [body+0x60] +0xb4 the id,
+            // +0xb8 a byte, +0xd4 bit 18, skipped while body+0x68 has bit 8 or 29: per line, those of the rider's and the
+            // hand's main bodies, so a stand-in's and a Link's are seen side by side)
+            uint32_t r68 = 0, rb4 = 0, rd4 = 0, h68 = 0, hb4 = 0, hd4 = 0;
+            uint8_t rb8 = 0, hb8 = 0;
+            uint64_t rp60 = rb ? coop_rd_ptr(rb + 0x60) : 0, hp60 = hb ? coop_rd_ptr(hb + 0x60) : 0;
+            if (rb) coop_rd(rb + 0x68, &r68, 4);
+            if (rp60) coop_rd(rp60 + 0xb4, &rb4, 4), coop_rd(rp60 + 0xb8, &rb8, 1), coop_rd(rp60 + 0xd4, &rd4, 4);
+            if (hb) coop_rd(hb + 0x68, &h68, 4);
+            if (hp60) coop_rd(hp60 + 0xb4, &hb4, 4), coop_rd(hp60 + 0xb8, &hb8, 1), coop_rd(hp60 + 0xd4, &hd4, 4);
+            rt_log("coop: swarm: hold: groups: hand %llx holding %s, %u frames in: the rider's body +0x68 %08x, pending group %u byte %u word %08x; the hand's body +0x68 %08x, pending group %u byte %u word %08x",
+                   (unsigned long long)hand, standin ? "a stand-in" : "this game's Link", since, r68, rb4, rb8, rd4, h68, hb4, hb8, hd4);
+        }
         rt_log("coop: swarm: hold: bodies: hand %llx, %u frames in: the kernel's body %llx at %.2f %.2f %.2f moving %.2f %.2f %.2f (the swarm actor at %.2f %.2f %.2f); the hand's body at %.2f %.2f %.2f moving %.2f %.2f %.2f; the rider's body at %.2f %.2f %.2f moving %.2f %.2f %.2f, %.2f m from the hand's; the Rider's seat matrix at %.2f %.2f %.2f, the bind matrix at %.2f %.2f %.2f; kernel+0x80 %d; the rider's Rider+0x12c %.3f",
                (unsigned long long)hand, since, (unsigned long long)kb, km[3], km[7], km[11], kv[0], kv[1], kv[2], sp[0], sp[1], sp[2], hm[3], hm[7], hm[11], hv[0], hv[1], hv[2],
                rm[3], rm[7], rm[11], rv[0], rv[1], rv[2], sqrtf(dx * dx + dy * dy + dz * dz), sm[3], sm[7], sm[11], bm[3], bm[7], bm[11], k80, r12c);
