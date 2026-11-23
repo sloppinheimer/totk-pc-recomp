@@ -2067,7 +2067,12 @@ static int look_pre_on(void) {
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_LOOK_PREPUSH"); v = !(e && *e == '0'); }
     return v;
 }
-static __thread struct { uint64_t actor, model; EnCell *m; int done; } lkp;   // (the copy whose phase this thread runs, its looks due at its push)
+static __thread struct { uint64_t actor, model; EnCell *m; int done; } lkp;
+static _Atomic uint32_t lk_n[4096][3];   // (per cell, since its last motion line: the looks put at the push, after the phase, none fresh)
+// (the copy's motion line, once a second: its looks' counts, then cleared)
+void coop_enemy_look_counts(int cell, uint32_t out[3]) {
+    for (int i = 0; i < 3; i++) out[i] = cell >= 0 ? atomic_exchange(&lk_n[cell & 4095][i], 0) : 0;
+}   // (the copy whose phase this thread runs, its looks due at its push)
 
 static int pose_fresh(EnCell *m, uint64_t now) {   // a pose of its owner's taken under 0.3 s ago
     plat_mutex_lock(&pose_lk);
@@ -2575,7 +2580,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
             fresh = lk_in[cell & 4095].n && now - lk_in[cell & 4095].ns < 300000000ull;
             plat_mutex_unlock(&lk_lk);
         }
-        if (!fresh && !unit && !brec) return 0;
+        if (!fresh && !unit && !brec) { atomic_fetch_add(&lk_n[cell & 4095][2], 1); return 0; }
         if (fresh && look_pre_on()) lkp.actor = actor, lkp.model = enemy_model(actor), lkp.m = m, lkp.done = 0;
         // (the model marked changed before its phase, so the phase's push runs and takes the looks: its gate,
         // L_7000245928 in main+0x245030, skips the push when model+0x240 bit 0 is clear and no unit is marked, which a
@@ -2590,6 +2595,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         int lk_done = lkp.model ? lkp.done : 0;
         lkp.model = 0;
         if (lk_done > 0) atomic_fetch_add(&n_lk_pre, 1);
+        atomic_fetch_add(&lk_n[cell & 4095][!fresh ? 2 : lk_done > 0 ? 0 : 1], 1);   // (its looks: at the push, after the phase, none fresh)
         if (unit) bm_apply(c, actor, m);
         if (brec) bone_req_put(c, actor, m);
         if (brec || unit) diag_put(actor, m);

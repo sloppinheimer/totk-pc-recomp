@@ -5904,6 +5904,14 @@ void en_copy_phase0(Cpu *c) {
                    atomic_exchange(&m->n_soft, 0), atomic_exchange(&m->n_off, 0), atomic_exchange(&m->n_nd_put, 0), atomic_exchange(&m->n_nd_back, 0), atomic_exchange(&m->n_nd_pair, 0), atomic_exchange(&m->n_nd_in, 0), atomic_exchange(&m->n_nd_miss, 0),
                    (double)m->nd_err_max, nodes_on() ? "steered" : "measured only", (double)m->w_err_max, (double)m->fd_err_max);
             m->nd_err_max = m->w_err_max = m->fd_err_max = 0;
+            {   // (its owner's looks this second: put at its phase's own push, after the phase, or none fresh; coop_enemy_pose.c)
+                void coop_enemy_look_counts(int cell, uint32_t out[3]);
+                uint32_t lc[3];
+                coop_enemy_look_counts(e->cell, lc);
+                // (said for a copy whose looks were put, or whose owner's newest state carries looks: not for every copy)
+                int stated = e->snap_w && e->st[(e->snap_w - 1) % EN_SNAP_N].lkn > 0;
+                if (lc[0] || lc[1] || (lc[2] && stated)) rt_log("coop: en: motion: %016llx %s: its owner's looks put at its phase's push %u frames, after its phase %u, none fresh %u", (unsigned long long)e->id.a, e->name, lc[0], lc[1], lc[2]);
+            }
             e->st_used = e->st_held = e->st_stood = e->st_paced = 0, e->st_gap_ms = e->st_pass_ms = 0;
             m->own_have = 0;   // (the owner's line counts afresh when this game runs it again)
             if (coop_debug() && e->cp_actor && sl->sup_on) rider_say(c, e, e->cp_actor, e->cp_k, sl->sup_id, 1);

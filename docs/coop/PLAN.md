@@ -7781,7 +7781,12 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
       copy's T. [guess: the attack's clips on the copy, whose nodes never pair on the Talus ("nodes 0 paired, 60
       with none or another length", controller weights off by 1.00 in its motion lines)]
     - Left 2 (1464 on): after B took the Talus back, A's copies of the lookouts kept a steady 0.25 to 0.45 m.
-      Not read.
+      - Read, no run: it is the deck's turn again, on A's side. B's fort body turned about 14 degrees against its
+        root, and A's copy's stayed under 2 (its rider lines, 1465 to 1482).
+      - It is not the copy's lag: A's copy delay was 74 to 76 ms, against the judge's 90 ms.
+      - A put looks on its copies, 650 of every 670 at the push, but its counters are for all copies together.
+      - Whether the Talus copy was among them is not known. The motion line now gives each copy's own count of
+        looks put at the push, after the phase, or not fresh (built after the Gleeok run).
     - Before A's put (1416 to 1429), A's far copies were 6 m off without a calc, as the judge expects.
     - Left 1 read (no run). B's pose lines: in 1453 to 1463 the looks put at the phase's own push fell from all to
       about 60 %. 414 of 633 puts were at the push, then 405 of 630; the rest were after the phase.
