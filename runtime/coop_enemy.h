@@ -46,7 +46,7 @@ typedef struct {
     struct { float clock, weight; } c[EN_CTRL_N];
 } EnSlot;
 #define EN_EQ_N 8         // equipment slots
-typedef struct { EnSnap s; int32_t hp; uint32_t dstate; uint8_t nslot, rag, hide, vis, mem, verb, tgt, wx; uint32_t eq[EN_EQ_N]; uint32_t att[EN_EQ_N]; uint8_t eqs[EN_EQ_N]; uint32_t binfo, binfo2; uint8_t blink, gb, arm[2]; uint8_t cct, lift, dp[2]; float cvel[3], cgrav[3]; float look[4]; uint8_t lk[4]; uint8_t mv, hsm, hsm_on, mat; int32_t ato; uint32_t ati; uint8_t gq[4], rgear, gon; int8_t sidx; uint8_t gpad; float g30, stx; Enid sup_id; float sp[3], sq[4]; int8_t sup_k, sup_on, suppad[2]; int16_t lkq[EN_LK_N][4]; uint8_t lkb[EN_LK_N], lkn, bkm; int8_t bkv[EN_BK_N]; uint8_t akm, swn, chg, akpad; float akv[EN_AK_N]; uint32_t swh[4]; uint8_t pkn, pkpad[3]; EnPick pk[EN_PK_N]; uint8_t bbn, hitb, devon, slp; float bbv[8][3]; int16_t brn, brpad; float brv[16]; uint8_t ndn, ndpad[3]; EnNode nd[EN_ND_N]; float fd[2]; uint32_t cdw; int8_t kst; EnSlot sl[EN_SLOT_N]; } EnState;   // cdw: its Condition slots' touch bits (coop_enemy_copy.c cnd_bits), 0 not stated;   // kst: a Gloom Hands swarm's kernel state + 1 (coop_enemy_copy.c swarm_state_of), 0 none;   // chg: 0x80 | bit k its Chemical's k-th element generator on, 0 not stated (coop_enemy_copy.c chg_of);   // ndn, nd: its slots' active clip nodes, slot 0's first; fd: slot 0's fade, its progress (S+0x180) and speed (S+0x188) (coop_enemy_copy.c, "The drawn clip nodes");   // swn, swh: 0x80 | how many of its sweep-out sets are on (not state 0), and their hashes (coop_enemy_arm.c), 0 not stated;   // akm, akv: its node-written animation-blackboard floats (coop_enemy_copy.c ak_keys), bit k of akm the k-th stated;   // bkm, bkv: its bound actor-blackboard keys (coop_enemy_copy.c bk_keys), bit k of bkm the k-th stated;   // pkn, pk: its animation's latest random pick per slot and node (coop_enemy_copy.c pick_hook);   // brn, brv: the bone its bone modifier's request moves (-1 none) and that bone's model record as its model phase left it, floats 8 to 23 (coop_enemy_pose.c "A bone a request moves");   // bbn, bbv: the blackboard values its kind's applying units read, bit k of bbn the k-th stated (coop_enemy_copy.c "Values its owner's AI sets");   // slp: 0x80 | 1 while its actor is asleep (state 6 or 3: a thrown part back in its reserve), 0 not stated (coop_enemy_copy.c part_sleep_follow);   // mat: 0x80 | which of its kind's part materials its model shows, bit k the k-th, bit 3 + k (k 1..3) that one found (coop_enemy_copy.c "What an enemy's model shows of its parts"), 0 not stated;   // lkq, lkb, lkn: the rotations its looks left on its skeleton's records lkb, x y z w over 32767 (coop_enemy_pose.c)   // sup_*: the enemy it stands on, that enemy's body k, and its place and turn in that body's frame (coop_enemy_copy.c riders);   // gq, rgear, g30, stx: a quadruped's gear (Q+0x20..+0x2c, Q+0x30) and its animation blackboard's RequestGear and StickX, gon 1 when stated (coop_enemy_copy.c gear_of);   // ato, ati: the object mirror's owner and number of what is fused to slot 0's thing (coop_enemy_copy.c "A placed device"), ati 0 none;   // mv: 0x80 | the HorablinMovingType its AI set (coop_enemy_copy.c mv_of), 0 none;   // dp: its AI's draws and put-aways, a 16-bit word (dp[0] the low byte): for equipment slot k, bit 2k turned at each draw or put-away of it and bit 2k + 1 set when the last was a draw (PLAN.md step 6.2);   // lift: its Liftable's state, 0x80 | the state (+0x34; 6 thrown), 0 none or not stated (PLAN.md step 6.2);   // look, lk: its model controller's looks (B.33): floats +0x4c +0x54 +0x58 +0x5c, bytes +0x9b +0x9c +0x9e, lk[3] 1 when stated;   // gb: 0x80 stated, bit 0 its attack is a swift one (B.31);   // eq: the name hash of what each equipment slot holds;   // cgrav: its character controller's gravity, as its getter gives it (coop_enemy_copy.c cct_gravity), 0 0 0 not read;   // sidx: its action-sequence scheduler's running record's index in its brain verb's container, -1 none (coop_enemy_copy.c, "The take-over resumes the owner's step")   // one stated moment of an enemy
+typedef struct { EnSnap s; int32_t hp; uint32_t dstate; uint8_t nslot, rag, hide, vis, mem, verb, tgt, wx; uint32_t eq[EN_EQ_N]; uint32_t att[EN_EQ_N]; uint8_t eqs[EN_EQ_N]; uint32_t binfo, binfo2; uint8_t blink, gb, arm[2]; uint8_t cct, lift, dp[2]; float cvel[3], cgrav[3]; float look[4]; uint8_t lk[4]; uint8_t mv, hsm, hsm_on, mat; int32_t ato; uint32_t ati; uint8_t gq[4], rgear, gon; int8_t sidx; uint8_t ntc; float g30, stx; Enid sup_id; float sp[3], sq[4]; int8_t sup_k, sup_on, suppad[2]; int16_t lkq[EN_LK_N][4]; uint8_t lkb[EN_LK_N], lkn, bkm; int8_t bkv[EN_BK_N]; uint8_t akm, swn, chg, akpad; float akv[EN_AK_N]; uint32_t swh[4]; uint8_t pkn, qev, slp, pkpad[1]; EnPick pk[EN_PK_N]; uint8_t bbn, hitb, devon, bur; float bbv[8][3]; int16_t brn, brpad; float brv[16]; uint8_t ndn, ndpad[3]; EnNode nd[EN_ND_N]; float fd[2]; uint32_t cdw; int8_t kst; EnSlot sl[EN_SLOT_N]; } EnState;   // cdw: its Condition slots' touch bits (coop_enemy_copy.c cnd_bits), 0 not stated;   // kst: a Gloom Hands swarm's kernel state + 1 (coop_enemy_copy.c swarm_state_of), 0 none;   // chg: 0x80 | bit k its Chemical's k-th element generator on, 0 not stated (coop_enemy_copy.c chg_of);   // ndn, nd: its slots' active clip nodes, slot 0's first; fd: slot 0's fade, its progress (S+0x180) and speed (S+0x188) (coop_enemy_copy.c, "The drawn clip nodes");   // swn, swh: 0x80 | how many of its sweep-out sets are on (not state 0), and their hashes (coop_enemy_arm.c), 0 not stated;   // akm, akv: its node-written animation-blackboard floats (coop_enemy_copy.c ak_keys), bit k of akm the k-th stated;   // bkm, bkv: its bound actor-blackboard keys (coop_enemy_copy.c bk_keys), bit k of bkm the k-th stated;   // pkn, pk: its animation's latest random pick per slot and node (coop_enemy_copy.c pick_hook);   // brn, brv: the bone its bone modifier's request moves (-1 none) and that bone's model record as its model phase left it, floats 8 to 23 (coop_enemy_pose.c "A bone a request moves");   // bbn, bbv: the blackboard values its kind's applying units read, bit k of bbn the k-th stated (coop_enemy_copy.c "Values its owner's AI sets");   // mat: 0x80 | which of its kind's part materials its model shows, bit k the k-th (coop_enemy_copy.c "What an enemy's model shows of its parts"), 0 not stated;   // lkq, lkb, lkn: the rotations its looks left on its skeleton's records lkb, x y z w over 32767 (coop_enemy_pose.c)   // sup_*: the enemy it stands on, that enemy's body k, and its place and turn in that body's frame (coop_enemy_copy.c riders);   // qev: a quadruped's Quadruped event in play (Q+0x68; 0x38 none), 0 not stated (coop_enemy_copy.c gear_of; in a pad byte after pkn, since gpad became ntc)   // gq, rgear, g30, stx: a quadruped's gear (Q+0x20..+0x2c, Q+0x30) and its animation blackboard's RequestGear and StickX, gon 1 when stated (coop_enemy_copy.c gear_of);   // ato, ati: the object mirror's owner and number of what is fused to slot 0's thing (coop_enemy_copy.c "A placed device"), ati 0 none;   // mv: 0x80 | the HorablinMovingType its AI set (coop_enemy_copy.c mv_of), 0 none;   // dp: its AI's draws and put-aways, a 16-bit word (dp[0] the low byte): for equipment slot k, bit 2k turned at each draw or put-away of it and bit 2k + 1 set when the last was a draw (PLAN.md step 6.2);   // lift: its Liftable's state, 0x80 | the state (+0x34; 6 thrown), 0 none or not stated (PLAN.md step 6.2);   // look, lk: its model controller's looks (B.33): floats +0x4c +0x54 +0x58 +0x5c, bytes +0x9b +0x9c +0x9e, lk[3] 1 when stated;   // gb: 0x80 stated, bit 0 its attack is a swift one (B.31);   // eq: the name hash of what each equipment slot holds;   // cgrav: its character controller's gravity, as its getter gives it (coop_enemy_copy.c cct_gravity), 0 0 0 not read;   // sidx: its action-sequence scheduler's running record's index in its brain verb's container, -1 none (coop_enemy_copy.c, "The take-over resumes the owner's step")   // ntc: whom its target holder's slot 6 (the one it noticed) names, as tgt (coop_enemy_copy.c noticed_hold)   // bur: 0x80 | its Tgt sensor in the world | its Tg sensor on << 1 | its lock-on valid << 2, 0 not stated (coop_enemy_copy.c "A buried enemy")   // slp: 0x80 | 1 while its actor is asleep (state 6 or 3: a thrown part back in its reserve), 0 not stated (coop_enemy_copy.c part_sleep_follow; in a pad byte after qev)   // ndpad[0], ndpad[1]: 0x80 | its AI's last IsNoHit and perception IsEnable (coop_enemy_copy.c "No-hit and perception"), 0 none   // one stated moment of an enemy
 // (hide: the model controller's "not drawn" byte, [comps+0x280]+0x9d; vis: actor+0x444 bit 23)
 
 typedef struct {
@@ -98,6 +98,7 @@ typedef struct {
     _Atomic uint32_t n_nd_put, n_nd_back, n_nd_pair, n_nd_in, n_nd_miss; float nd_err_max, w_err_max, fd_err_max;   // since the motion line: nodes put on and back, paired, paired within half a unit, active nodes with none or another length; the largest node error, controller weight and slot 0 fade difference
     uint8_t show_nslot, show_hold;
     int32_t show_hp; uint32_t show_dstate; uint8_t show_rag, show_hide, show_mem, show_verb, show_tgt;
+    uint8_t show_ntc, ntc_done;   // its owner's noticed one (EnState ntc) and the one this copy's slot 6 was last given
     uint32_t eq_att[EN_EQ_N]; uint8_t eq_state[EN_EQ_N], eq_att_tries[EN_EQ_N]; uint32_t eq_state_frame;   // what is fused to each slot's thing at its owner's (name hash), and whether it is drawn (2) or put away (4)
     // a throw of its owner's enemy to make here (B.14): written by the net tick while throw_due is 0, then throw_due set
     // (release); the copy's pre-calc copies them out and clears it (acquire, then release)
@@ -117,6 +118,8 @@ typedef struct {
     uint64_t bm_d8;                  // (a copy) its animation's update count when its bone modifier's requests were last applied (coop_enemy_pose.c)
     _Atomic uint32_t bm_applied;     // the requests applied since the last unit line
     uint8_t show_gq[4], show_rgear, show_gon; float show_g30, show_stx;   // its owner's EnState gear (gear_write)
+    uint8_t show_qev, qev_asked;   // its owner's Quadruped event, and the last one asked of this copy (gear_write)
+    uint32_t qev_frame;            // the frame an event was asked of this copy: its component starts slot 0's command (slots_apply)
     uint8_t gear_wrote, gear_wrote_rg; float gear_wrote_stx;   // (a copy) the RequestGear and StickX gear_write last wrote before its calc, for its log
     uint8_t show_bkm; int8_t show_bkv[EN_BK_N];   // its owner's EnState bound keys (bk_write)
     uint8_t show_akm; float show_akv[EN_AK_N];   // its owner's EnState animation floats (ak_write)
@@ -141,6 +144,9 @@ typedef struct {
     int8_t show_sidx;                 // its owner's running action-sequence index under its brain verb, as EnState.sidx (-1 none)
     uint8_t ho_arm, ho_on;            // (this game ran it and another game took it) its last own place to be eased from, and the ease under way (coop_enemy_copy.c, "The old owner's ease")
     uint32_t ho_frame; float ho_dp[3], ho_dq[4];   // the ease's first frame, and the offset of its last own place and turn from the stream's first
+    uint8_t take_slots;   // (taken over here) its last stated slots (show_slot, show_nslot) are its old owner's, kept for the take-over's start
+    uint64_t take_ns;     // (taken over here) when: its first own calc applies take_slots only within TAKE_SLOTS_NS of it
+    uint8_t tw_left, tw_first; uint32_t tw_clip; uint64_t tw_t0_ns, tw_frame0;   // (taken over here) the take-over's warp watch on, its first own frame still to come, slot 0's clip hash last frame, when it began and its frame (2 s) (coop_enemy_copy.c "A take-over throws no one")
     uint32_t lp_frame; uint8_t lp_left, tk_probe;   // tk_probe: (test) frames left of the take-over's first-frames log   // (taken over here) the frame its owner's controller gravity and velocity are written again after its first tick, and how many frames more (coop_enemy_copy.c "The take-over resumes the owner's step")
     uint8_t show_cct; float show_cvel[3], show_cgrav[3];   // its owner's character controller: the move state's index (0x80 stated) and velocity, as EnState.cct and cvel (B.38)
     uint8_t show_arm[2];   // its owner's attack layer override and hit-receive-off bit (0x80 stated), as EnState.arm (B.35)
@@ -165,6 +171,7 @@ typedef struct {
     _Atomic uint8_t eq_pend;          // slots (a bit each) whose create this code made and the game has not finished (eq_create_state; driven in the reduced body)
     _Atomic uint32_t eq_drives;       // the equipment user updates this code made for the copy in its reduced body (eq_drive), all told
     uint8_t eq_str[2][0x60];          // the strings of that create (the game may read them after the call)
+    _Atomic uint32_t atk_frame, prep_frame, fire_frame;   // (run here) the frame an attack of it was last armed, a shot of its last prepared and last shot (coop_enemy_arm.c, coop_enemy_shot.c; coop_enemy.c "A fight's owner held steady")
     _Atomic uint8_t dying, kill_req, put_away, flinch;   // asked of pre-calc: the copy's death, the owner's death, the actor of a dead placement put away, a flinch
     _Atomic uint8_t rag_end;          // asked of pre-calc: this game's actor became a copy in its own full ragdoll or get-up, which is to be ended (coop_enemy_hit.c)
     _Atomic uint8_t woke;             // (a copy of a holder or reserve child) its owner said it woke for its next use: no death is asked of it until a new DEATH comes (coop_enemy_hit.c en_reserve_woke)
@@ -173,11 +180,16 @@ typedef struct {
     _Atomic uint32_t death_sig_frame; // (a copy freed at its owner's DEATH_END) the frame by which a death still waiting at phase 3 is given the signal; 0 none
     uint32_t end_hold;                // (a copy freed at its owner's DEATH_END, its death here under way) the frame until which it stays a copy of no entry, as last shown (coop_enemy_hit.c, "A copy ends as its owner did"); 0 none
     _Atomic uint8_t ai_vis;           // (owner) 0x80 | the last IsVisible its AI asked (OneShotModelSetVisible, coop_enemy_copy.c "The AI's hide"), 0 none
+    _Atomic uint8_t ai_nohit, ai_percept;   // (owner) 0x80 | the last IsNoHit / IsEnable its AI's node set (coop_enemy_copy.c "No-hit and perception"), 0 none
+    uint8_t show_nohit, show_percept, nohit_app, percept_app;   // (copy) its owner's, from EnState.ndpad[0..1]; and what was last applied here
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
+    uint8_t show_bur, bur_set; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)
     uint64_t hb_actor, hb_body[3];    // the actor they were looked up for, and its Tgt bodies TgtArm, TgtTail, TgtArmWait (0 none)
     uint32_t hb_frame[3];             // (copy) the frame each was last asked to be added or removed
     uint8_t show_devon, devon_want, devon_tries;   // (copy) its owner's EnState.devon; the state the tries are for, and how many
     uint32_t devon_frame;             // (copy) the frame its device was last switched
+    uint8_t body_type0;               // its main body's own motion type + 1 when it was made static (0: not saved), given back when it thinks again
+    uint64_t why_actor;               // the actor unclaimed_why last told of (coop_enemy.c: once an actor)
 } EnCell;
 
 typedef struct {
@@ -188,12 +200,14 @@ typedef struct {
     uint64_t sup_actor, sup_ns; Enid sup_id; int8_t sup_k; uint8_t said_ride; uint64_t cp_actor; int8_t cp_k; uint8_t cp_have; float cp_lp[3];   // (cp_lp: the copy's place on its deck as last put, measured against the deck it was drawn on: rider_copy)   // (riders: the owner's support held, coop_enemy_copy.c rider_owner; the copy's line said)
     uint64_t actor; uint32_t gen; int16_t cell;   // this game's actor for it (cell -1: none)
     int32_t hp; float pose[7];        // as last read (owned) or stated
+    float hand_at[3], hand_last[3]; uint64_t warp_until_ns, look_ns; uint8_t hand_have;   // (the distance hand-over's place: the last before a warp's hops, coop_enemy.c hand_place)
     uint64_t made_ns, hold_until_ns, notrun_ns, offer_ns, no_offer_until_ns, offer_seen_ns, my_hit_ns, need_ns, state_ns, owner_ns;
     uint64_t offer_to;                // the game an offer is for (0: any that runs it)
     uint64_t remake_ns;               // (made at run time, another game's, no actor here) when this game last asked the spawn sync to make it again
     uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
     uint64_t hit_by_ns; int hit_by;   // when another game's player last struck this game's enemy, and that player's id
     uint64_t hand_ns[3]; uint8_t hand_w;   // its last three offers to one game, made here or to this game (handover's budget)
+    uint64_t tgt_me_ns, mine_hit_ns, near_since_ns, menu_hold_ns, rider_take_ns; int32_t hp_prev; uint32_t steady_epoch; uint64_t steady_owner, st_new_ns;   // (run here) when it last targeted this game's Link, when this game's player last took its life, since when another Link is nearer by the steady rule's margin, its life last pass (coop_enemy.c "A fight's owner held steady")
     uint16_t sw_seen, sw_dead, sw_told, sw_ack;   // (a Gloom Hands swarm) its hands by holder index: seen alive, dead now, death told, the owner's word of it come (swarm_hands_phase0)
     uint32_t sw_resend;   // (a copy's game) the frame its kind 2 words were last sent
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
@@ -302,12 +316,17 @@ enum {
     ENM_STATE = 60, ENM_ARM = 61, ENM_DECL = 62, ENM_PLAY = 63, ENM_SHS = 64, ENM_HIT = 65, ENM_ACT = 66,
     ENM_OUTCOME = 67, ENM_DEATH = 68, ENM_DEATH_END = 69, ENM_MOUNT = 70, ENM_TOMBS = 71, ENM_CLAIM = 72,
     ENM_REST = 74, ENM_OFFER = 75, ENM_GONE = 76, ENM_NEED = 77, ENM_INDEX = 78, ENM_SYNC_END = 79,
-    ENM_PROJ = 80, ENM_EQUIP = 82, ENM_MOON = 83, ENM_UNSYNCED = 84, ENM_SWEEP = 85, ENM_POSE = 86, ENM_ATTN = 87, ENM_FX = 88, ENM_PICK = 89,
+    ENM_PROJ = 80, ENM_AIM = 81, ENM_EQUIP = 82, ENM_MOON = 83, ENM_UNSYNCED = 84, ENM_SWEEP = 85, ENM_POSE = 86, ENM_ATTN = 87, ENM_FX = 88, ENM_PICK = 89,
 };
 // ENM_KACK (98), latest-only: the pose and state keys a copy holds, to its owner (coop_enemy_pose.c, "Keys the copies hold").
 #define ENM_KACK 98
+// ENM_SEQS (100), latest-only: the steps of an owner's Element_Sequential nodes, for its copies' (coop_enemy_seq.c).
+#define ENM_SEQS 100
 // ENM_HOLD (99), latest-only: a Gloom hand's hold, the owner's word and the held player's game's answer (coop_enemy_swarm.c).
 #define ENM_HOLD 99
+// ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
+// (coop_animal.c).
+#define ENM_AN_LEFT 104
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of
 #define KIND_HORSE 200
 #define KIND_ANIMAL 201
@@ -333,5 +352,11 @@ uint32_t en_bb_hash(const char *name);                             // coop_enemy
 int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash);           // coop_enemy_copy.c: its index in a section, or -1
 uint64_t en_bb_of(uint64_t actor);                                 // coop_enemy_copy.c: the actor's blackboard
 // ENM_FLOCK (101), latest-only, outside the enemy range as ENM_ARMS is (95 to 100 are taken): an owner's swarm members
-// (coop_enemy_flock.c), every other frame with TOTK_COOP_EN_FLOCK=1.
+// (coop_enemy_flock.c), every other frame (TOTK_COOP_EN_FLOCK=0: not).
 #define ENM_FLOCK 101
+// ENM_CARRY (102), latest-only, as ENM_FLOCK: the parts an enemy drives, in its frame (coop_enemy_carry.c), with
+// TOTK_COOP_EN_CARRY=1.
+#define ENM_CARRY 102
+// ENM_HITFX (106), reliable, routed to the enemy reader: a blow's "Hit" reaction request, for the other game to post
+// (coop_enemy_hitfx.c), with TOTK_COOP_EN_HITFX=1.
+#define ENM_HITFX 106
