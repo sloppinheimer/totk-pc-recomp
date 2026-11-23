@@ -562,6 +562,27 @@ static void cct_write(uint64_t actor, EnCell *m) {
     }
     memcpy((void *)(uintptr_t)(vb + 0xf8), m->show_cvel, 12);
 }
+// A copy's components see its owner's move state (coop_spawn.c, at the entry of the actor's component phase
+// main+0x194fd7c). The foot component [comps+0x468] (main+0x3291a0, which that phase calls) makes FootStep and Footprint
+// only while the controller's current state is not the air's (type 1): in the air it counts its time in the air (+0x9c)
+// and returns before any step [read in Ghidra: the state [[K+0x40]+0x38 + 8 * index]+8 == 1, then a parameter's +0xc1].
+// A copy's controller, its body static and its place written, stays in the air state between action asks, so the
+// copies made none of either in the recorder's runs while their owners made 517 and 321 (PLAN.md, the Ice Lizalfos's
+// ice trail; the foot line read +0x9c growing and +0xa8, the component's clock past that return, at 0 on every copy).
+// The owner states its index every state (EnState.cct); the index alone is written, as cct_write writes it, the
+// velocity being the action's. TOTK_COOP_EN_TEST_SKIP=F: not written.
+void en_act_cct_phase(uint64_t actor) {
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !(m->show_cct & 0x80) || en_test_skip('F')) return;
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
+    uint32_t own = 0, want = m->show_cct & 3;
+    if (!sm || want > 2 || !coop_rd(sm + 0x50, &own, 4) || own == want) return;
+    memcpy((void *)(uintptr_t)(sm + 0x50), &want, 4);
+    static _Atomic uint32_t n;
+    uint32_t i = atomic_fetch_add(&n, 1);
+    if (i < 20 || (i & 4095) == 0) rt_log("coop: en: act: the copy %llx's controller in move state %u at its component phase, its owner's %u: given its owner's (%u so far)", (unsigned long long)actor, own, want, i + 1);
+}
 
 // ---- The form key on a copy ------------------------------------------------------------------------------------------
 // The setter keeps the pointer it is given the address of, for as long as the form is set (main+0x88d524 stores

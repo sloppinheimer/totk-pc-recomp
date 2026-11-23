@@ -8031,3 +8031,42 @@ Branch `claude/pose-pack-5d2baf`, main merged in at 44066ee7. None of its code c
     frames the game left without an update, and the slot's catch-up then wrote it forward (paths 4, 4, 2).
   - **Open:** why clip_drive fills one frame in two under gate C (the "of 60 calc entries, 30 reading it" lines), and
     what starts the copy's clip again. Both are in the shared copy path and come after the effects measure.
+
+### The copies' foot steps: the controller's air state (2026-11-23, pose-pack)
+
+The effects measure (build/survey-fx2, fc7763bb; void at 50 to 55 fps and logged so in the ledger) still placed the
+foot source by its callers, which a frame rate does not change [seen, not judged]. Every FootStep came from
+main+0x32a5e8 and every Footprint from main+0x340520, both inside the foot component's update main+0x3291a0, and
+copies made none.
+- **The cause** [read in Ghidra, seen in the foot lines]. On every copy the foot line read +0x9c growing (65 s) and
+  +0xa8 at 0.000; on owners +0xa8 ran on (26 to 62 s). +0xa8 is the component's clock, advanced only at the update's
+  end. +0x9c counts time while the character controller's current state is the air's: its type is 1, the
+  state machine [K+0x40] of coop_enemy_act.c en_act_cct_read. In that state a parameter's +0xc1 makes the update
+  return before any step. A copy's controller stays in the air state between action asks, because its body is
+  static and its place written; cct_write gives it its owner's state only at an ask and at a take-over.
+- **Fixed** (coop_enemy_act.c en_act_cct_phase, called from coop_spawn.c at the entry of the component phase
+  main+0x194fd7c): a copy whose owner stated its move state is given that state index before its components run,
+  as cct_write gives it. `TOTK_COOP_EN_TEST_SKIP=F`: not given.
+- **Pass condition**, written before the run. One pair at the Lizalfos place, at 58 fps or more:
+  - the copies' FootStep and Footprint found against their owners' (check.py "effects made") at 95 % or more;
+  - the copies' motion (lag, error p95) no worse than at the survey's last Lizalfos run;
+  - the "controller in move state … at its component phase" lines present.
+  Then a second run with `F`: their FootStep and Footprint back at 0, so the difference is this write's. Not covered:
+  the action triggers' effects (Horn_Attack_Ice) and the tail, which are the next sources.
+
+### Next: the copies' action-trigger effects (2026-11-23, pose-pack, written while the foot fix builds)
+
+Horn_Attack_Ice (AS[0] on HornAttackSharp_*), the Molduga's Dive, Body, Appear and JumpAttack: copies made none.
+- **Read** [Ghidra]. The XLink component's setup (main+0xa5aef0, the component at [comps+0x68]+…, its actor at +0x70)
+  builds one table of named slots: Act, ActSub, ActSp*, the Shootable, Liftable and Equipment states, AS[0] to AS[16]
+  (from the AS at [[comps+0x40]+0x18]+0x18, up to 17), Skl[*], Mat[*] and RagdollReaction. Each is an entry {name,
+  index, value string} in the list at component+0x48 (count +0x40), the value starting as "". The AI's action holder
+  is given the component as its listener for good (holder+0x58 = component+0x10). The AS gets one only for the setup
+  call (AS+0x80 set, then cleared). So what writes AS[0]'s value each frame is not yet read.
+- **The question, for a logged measure (no run of its own: it rides on the foot fix's run, in the same build: the foot line gains each user's slots, "mask m n c: k:a/f", a slot's a 1 when it holds one of the user's actions, f its frame):** each enemy's
+  AS[0] entry value against its AS slot 0's command, owner and copy, once in 2 s. If a copy's value stays "" or
+  stale while its command changes, the push is in the owner's play path (the AI node's play), not in the AS, and the
+  copy's play (coop_enemy_copy.c slots_apply, FN_PLAY) needs it. If the value is right on the copy, the trigger pass
+  itself is skipped on a copy, which the emit callers of an owner's Horn_Attack_Ice name.
+- **Pass condition for its fix:** at the Lizalfos place, the Ice's copies' Horn_Attack_Ice found at 95 % of their
+  owners' (check.py "effects made"); at the Sandworm place, Dive, Body, Appear and JumpAttack likewise.

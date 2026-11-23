@@ -269,6 +269,26 @@ static void xl_state(uint64_t eu, int *guard, int *res) {
     uint64_t r58 = coop_rd_ptr(eu + 0x58), r = r58 > 0x10000 ? coop_rd_ptr(r58 + 0x18) : 0;
     if (r > 0x10000 && coop_rd(r + 0x18, &ix, 4)) { uint64_t ur = coop_rd_ptr(r + 0x20 + (ix > 1 ? 0 : (uint64_t)ix) * 8); if (ur > 0x10000 && coop_rd(ur + 0xb0, &b, 1)) *res = b; }
 }
+// An XLink user's action slots as its trigger pass holds them (Ghidra: the AS poll main+0x2b7ffcc reads each AS slot's
+// command and frame and gives a changed name to main+0x2b7b308, an unchanged one's frame to main+0x2b7b374, on the
+// effect user [xl+0x70] and the sound user [xl+0x78]; the record is [[U+0xb8 (+8 when U+0xb0 is 1)]+0x38][slot],
+// main+0x288df0 puts the action matched in the user's own list at +0x30, 0 when the name is none of its actions, and
+// the frame at +0x24; U+0xc8 is a mask of the slots whose action has triggers, main+0x2546ac). Written as
+// "mask m: k:a/f ...", a slot's a 1 when it holds an action of the user's, f its frame, for the slots up to 12.
+static void xl_slots(uint64_t U, char *out, size_t cap) {
+    uint32_t ix = 0, cnt = 0, mask = 0;
+    snprintf(out, cap, "-");
+    if (U < 0x10000 || !coop_rd(U + 0xb0, &ix, 4) || !coop_rd(U + 0xc8, &mask, 4)) return;
+    uint64_t cur = coop_rd_ptr(U + 0xb8 + (ix == 1 ? 8 : 0)), arr = cur > 0x10000 ? coop_rd_ptr(cur + 0x38) : 0;
+    if (!arr || !coop_rd(cur + 0x30, &cnt, 4)) return;
+    size_t o = (size_t)snprintf(out, cap, "mask %x n %u:", mask, cnt);
+    for (uint32_t k = 0; k < cnt && k < 12 && o < cap; k++) {
+        uint64_t rec = coop_rd_ptr(arr + 8ull * k), act = rec > 0x10000 ? coop_rd_ptr(rec + 0x30) : 0;
+        int32_t fr = -1;
+        if (rec > 0x10000) coop_rd(rec + 0x24, &fr, 4);
+        o += (size_t)snprintf(out + o, cap - o, " %u:%d/%d", k, act > 0x10000, fr);
+    }
+}
 // Its foot component, once in 2 s a cell, owner and copy alike: FootStep and Footprint are made only by the update of
 // [comps+0x468] (main+0x3291a0, from the component dispatch main+0x194fd7c), which decides a step by its own foot test,
 // not by a clip event, and a copy made none of either in the recorder's run (PLAN.md, the Ice Lizalfos's ice trail).
@@ -289,9 +309,11 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
         uint64_t p = coop_rd_ptr(F + 0x18), q = p > 0x10000 ? coop_rd_ptr(p + 0x228) : 0, r = q > 0x10000 ? coop_rd_ptr(q + 0x68) : 0;
         if (r > 0x10000) coop_rd(r + 200, &w200, 4);
     }
-    char nm[48];
-    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d",
-                                                 coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200);
+    char nm[48], sl[2][160];
+    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68);
+    for (int u = 0; u < 2; u++) xl_slots(xl ? coop_rd_ptr(xl + 0x70 + 8ull * u) : 0, sl[u], sizeof sl[u]);
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; effect user slots %s; sound user slots %s",
+                                                 coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200, sl[0], sl[1]);
 }
 static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness)
     static uint32_t said_at[4096];
