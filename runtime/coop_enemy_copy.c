@@ -902,6 +902,25 @@ int coop_enemy_worn_list(uint64_t *obj, uint64_t *ha, uint8_t *rt, uint8_t *slot
     }
     return n;
 }
+// Whether an object noted worn in that enemy's slot went as a destroy of what it wore: 1 its enemy here is alive (state
+// 2 to 6, its life over 0) and that slot still links that object, as the object goes; 2 its enemy is alive and the slot
+// no longer links it (it left the slot first: knocked out of a hand, picked up, dropped); 0 its enemy is gone, going or
+// dead (what it wore goes with it, or drops at its death). Only 1 is told: a drop or a death is another event, which the
+// equipment state and the death sync carry. The slot's link is read raw here, without equip_held's test of the
+// object's own state, which the destroy has already moved on.
+int coop_enemy_worn_went(uint64_t ha, int rt, int slot, uint64_t obj) {
+    if (!ha || slot < 0 || slot >= EN_EQ_N) return 0;
+    for (int i = 0; i < EN_MAP_N; i++) {
+        EnCell *m = &en_map[i];
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        int32_t st = 0;
+        if (a <= 1 || m->hash != ha || !m->rt != !rt) continue;
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || en_hp_of(a) <= 0) return 0;
+        uint64_t eu = coop_rd_ptr(en_comps(a) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0;
+        return ref && coop_rd_ptr(ref + 0x40) == obj ? 1 : 2;
+    }
+    return 0;
+}
 // This game's enemy of that identity and what its slot holds now (0 none); runs_here 1 when this game runs the enemy
 uint64_t coop_enemy_worn_held(uint64_t ha, int rt, int slot, uint64_t *enemy, int *runs_here) {
     *enemy = 0, *runs_here = 0;
