@@ -3515,11 +3515,20 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             memset(req, 0, sizeof req);
             memcpy(req, &actor, 8), memcpy(req + 8, &np, 8), memcpy(req + 0x10, &slot, 4), memcpy(req + 0x14, &o->rate, 4);
             memcpy(req + 0x18, &m1, 4), memcpy(req + 0x1c, &m1, 4);
-            coop_guest_call(c, MOD_MAIN_BASE + FN_PLAY, (uint64_t)(uintptr_t)req, 0, 0, 0);
+            uint64_t pr = coop_guest_call(c, MOD_MAIN_BASE + FN_PLAY, (uint64_t)(uintptr_t)req, 0, 0, 0);
             atomic_fetch_add_explicit(&m->n_play, 1, memory_order_relaxed);
             played = 1;
             anim_cmd(s, cmd, sizeof cmd);   // (the play changes the slot's command at once: facts/enemies.md 5.1)
-            if (fnv_str(cmd) != o->cmd) m->slot_try[i] = frame;
+            if (fnv_str(cmd) != o->cmd) {
+                m->slot_try[i] = frame;
+                // (a play that did not take, with what the call answered and what the slot then holds: a wolf's copy
+                // stood in Wait at clock 0 while its owner played Roar, BattleTurn and Hit_BackStep, asked again every
+                // 12 frames, build/survey-animals-w2, 2026-11-23; with TOTK_COOP_DEBUG=1, 80 lines at most)
+                static _Atomic int said;
+                if (coop_debug() && atomic_fetch_add(&said, 1) < 80)
+                    rt_log("coop: en: play: the copy %llx's slot %d: %s asked at rate %.2f, the call answered %llu, the slot holds %s", (unsigned long long)actor, i, nm,
+                           o->rate, (unsigned long long)pr, cmd[0] ? cmd : "-");
+            }
         }
         int cur = 0;
         uint64_t ctx = anim_ctx(s, &cur);

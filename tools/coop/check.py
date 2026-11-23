@@ -633,7 +633,17 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 # have reached yet: that second is not judged; research R34 2)
                 cx = a['anim'][k][1] if x else None
                 cy = b['anim'][k][1] if y else None
-                if x != y and not any(c is not None and c < fresh for c in (cx, cy)):
+                # (a clock held at 0 is no command just begun: one that read under 0.01 in the second before too, with
+                # the same command, stands where its play never took. A wolf's copy stood in Wait at 0.000 for 15 s while
+                # its owner played Roar, BattleTurn and Hit_BackStep, and this rule's "begun within the delay" hid all of
+                # it: build/survey-animals-w2, 2026-11-23)
+                def stuck(g, c, cmd):
+                    pa_ = (pa, pb)[g]
+                    if c is None or c >= 0.01 or not pa_:
+                        return False
+                    return bool(k < len(pa_['anim']) and pa_['anim'][k][0] == cmd and pa_['anim'][k][1] < 0.01)
+                young = [c is not None and c < fresh and not stuck(g, c, cmd) for g, (c, cmd) in enumerate(((cx, x), (cy, y)))]
+                if x != y and not any(young):
                     seen[('anim', i)].append((s, f'slot {k}: A {x or "-"} B {y or "-"}'))
             for k in range(min(len(a['eq']), len(b['eq']))):
                 if a['eq'][k] != b['eq'][k]:
@@ -2592,7 +2602,7 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
     print(f"  deaths judged: {deaths} (their drops are the loot audit's, sync_audit.py, not this check)")
     # the table and the bytes, from the logs
     for d, who in ((args[0], 'A'), (args[1], 'B')):
-        peak, size, refused, sent, nt, bad = 0, 0, 0, [], 0, []
+        peak, size, refused, sent, nt, bad, groups = 0, 0, 0, [], 0, [], []
         for l in log_lines(d):
             m = AN_TABLE.search(l)
             if m:
@@ -2600,11 +2610,14 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
             m = AN_SENT.search(l)
             if m:
                 sent.append((int(m.group(2)), int(m.group(3)), int(m.group(5))))
+                groups.append([])   # (the tier lines that follow, up to the next "sent", are that second's: coop_an_second)
             m = AN_TIERS.search(l)
             if m:
                 for x in AN_TIER.finditer(m.group(1)):
                     nt += 1
                     worst, base, kept = int(x.group(2)), int(x.group(3)), bool(x.group(4))
+                    if groups:
+                        groups[-1].append((worst, base, kept))
                     if worst > base and (base == 0 or kept):
                         bad.append(f'{x.group(1)} tier {worst} of {base}{" kept" if kept else ""} at {x.group(5)} m')
         # (the budget cuts the farthest first: one within 40 m of another Link (base tier 0) or kept (aiming at a
@@ -2619,8 +2632,20 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
             over = [b for b, bud, _ in sent if b > bud]
             print(f'  {who}: animals sent {pct([b for b, _, _ in sent], 0.5):.0f} bytes a second (median), {max(b for b, _, _ in sent)} at most, '
                   f'budget {sent[-1][1]}; over it in {len(over)} of {len(sent)} seconds; {sum(x for _, _, x in sent)} animal-frames dropped a tier')
+            # (over the budget, a second fails only when an animal the budget could cut stayed at its tier: not kept
+            # and not yet once a second. The kept ones (within 40 m, aiming at a Link, in a battle verb, ridden) never
+            # drop, by the lead's rule of 2026-11-23, and what they cost is reported)
+            uncut, kept_over = 0, []
+            for (b_, bud, _), grp in zip(sent, groups):
+                if b_ <= bud:
+                    continue
+                kept_over.append(sum(1 for _, _, kp in grp if kp))
+                uncut += any(not kp and w == bs and bs < 3 for w, bs, kp in grp)
             if over:
-                fail.append(f'animals: game {who} sent more than its animal budget in {len(over)} seconds')
+                print(f'  {who}: over the budget in {len(over)} seconds with {pct(kept_over, 0.5) if kept_over else 0:.0f} kept animals (median) '
+                      f'that never drop; in {uncut} of them an animal the budget could cut was not cut')
+            if uncut:
+                fail.append(f'animals: game {who} was over its animal budget in {uncut} seconds with an animal left uncut')
     if not judge:
         return False, mine
     # (the per-copy motion lines of "Every frame" above, of a horse or an animal: its command the same under 95 % of

@@ -16,7 +16,7 @@
 // All the animals' sends share one budget, TOTK_COOP_AN_KBS (80 KB/s by default). Once a frame the owned animals are
 // put in order: first the kept ones, which never drop (within 40 m, aiming at a Link: its brain's target names a
 // player, or in a battle verb: EnemyDiscovered 6, Hunt 10, LandBattle 12, GiveOrders 22, research animals/C's enum;
-// or ridden), then the rest nearest first. Each one's cost at its tier (the bytes it sent per send lately and its
+// or ridden; a near one standing idle at every third frame), then the rest nearest first. Each one's cost at its tier (the bytes it sent per send lately and its
 // MOUNT, times its sends a second) is added up; one past the budget drops tiers until it fits, down to once a second.
 // So the budget cuts the farthest first, and the kept ones stay at their tier even past it. The enemies' sends are not
 // charged to it. With TOTK_COOP_DEBUG=1 each game logs, once a second, its animals' bytes and every animal's tier
@@ -97,7 +97,17 @@ void coop_an_plan(void) {
         float d = sqrtf(best);
         int t = 3;
         for (int j = 0; j < 3; j++) if (d < tier_m[j]) { t = j; break; }
-        int keep = t == 0 || keep_of(e);
+        int busy = keep_of(e), keep = t == 0 || busy;
+        // (a near one standing idle: brain verb None 0, Wait 1, Eat 9 or Wander 18 (research animals/C's enum), no
+        // target, under 0.3 m/s: every third frame, still kept. A standing clip runs on smoothly between its states,
+        // and a command change sends at once (send_burst). One that walks, flees, fights or is ridden keeps every
+        // frame: the copies stated every third frame within 40 m stuttered while they moved, the first judged wolf run.
+        // The lead's word of 2026-11-23: a kept animal's 11 KB/s was too much)
+        if (t == 0 && !busy) {
+            uint8_t v = e->cur.verb;
+            const float *vel = e->cur.s.vel;
+            if ((v == 0 || v == 1 || v == 9 || v == 18) && vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2] < 0.09f) t = 1;
+        }
         r[n].i = (int16_t)i, r[n].keep = (uint8_t)keep, r[n].d = d, n++;
         base_t[i] = (uint8_t)t, kept[i] = (uint8_t)keep, dist_m[i] = d;
     }

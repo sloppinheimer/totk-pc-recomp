@@ -412,6 +412,19 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
                mt_have[i] ? mt[i].rider : 0, m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type);
     mt[i] = m, mt_have[i] = 1;
     if (!due && !changed) return;
+    // A horse or an animal no one rides and that rides nothing: its MOUNT, about 150 bytes sent whole (the state wire's
+    // deltas are STATE's only), goes when a gait value moved over 0.02 since the last sent, or its tack, or every half
+    // second (the copy takes one under 2 s old), not with every STATE: stated every frame within 40 m it was about
+    // 8 KB/s an animal (build/survey-animals-w2, 2026-11-23, the lead's word). Ridden or riding, it goes with every STATE,
+    // as the rider's place in it moves each frame.
+    static MMount sent[EN_N];
+    static uint64_t sent_at[EN_N];
+    if (mount && !m.rider && !m.ride.a && !changed && sent_at[i]) {
+        int moved = 0;
+        for (int k = 0; k < GAIT_N && !moved; k++) moved = fabsf(m.gait[k] - sent[i].gait[k]) > 0.02f;
+        if (!moved && en_now() - sent_at[i] < SEC / 2) return;
+    }
+    sent[i] = m, sent_at[i] = en_now();
     coop_ctr_send(0, ENM_MOUNT, 0, &m, sizeof m);
     if (mount) { void coop_an_mount_sent(uint32_t bytes); coop_an_mount_sent((uint32_t)sizeof m); }   // (the animals' budget: coop_animal.c)
     mt_sent_ride[i] = m.ride.a != 0;
