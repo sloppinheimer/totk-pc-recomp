@@ -882,6 +882,39 @@ static uint64_t equip_held(uint64_t eu, int s) {   // the actor a slot holds, 0 
     if (!coop_rd(held + COOP_ACTOR_STATE, &st, 4) || (st >= 7 && st <= 11)) return 0;
     return held;
 }
+// What an enemy wears, gone by a blow (an Octorok's grass or rock, a Bokoblin's or Lizalfos's horn, a Hinox's greave):
+// the placed objects' destroy notice (coop_players.c destroy_watch) keyed it by each game's own world key, which is not
+// the same in two games for an object its enemy made: in build/survey-octa3 B's Link broke the grass on B's copy of an
+// Octorok ("OctObj_Grass_05 (key 0264155b) was destroyed here"), A answered "not here", and A's own broke under
+// 65360ff5, which B had not either; A's enemy wore it 2 s after B's had none. It is told by its enemy's identity (the
+// enemy sync's, the same in every game) and its slot instead. These two are read without the sync's lock, as
+// coop_enemy_key reads a cell's identity.
+int coop_enemy_worn_list(uint64_t *obj, uint64_t *ha, uint8_t *rt, uint8_t *slot, int max) {   // what each enemy here wears now
+    int n = 0;
+    for (int i = 0; i < EN_MAP_N && n < max; i++) {
+        EnCell *m = &en_map[i];
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed), eu;
+        if (a <= 1 || !m->hash || !(eu = coop_rd_ptr(en_comps(a) + 0x230))) continue;
+        for (int k = 0; k < EN_EQ_N && n < max; k++) {
+            uint64_t h = equip_held(eu, k);
+            if (h) obj[n] = h, ha[n] = m->hash, rt[n] = m->rt, slot[n] = (uint8_t)k, n++;
+        }
+    }
+    return n;
+}
+// This game's enemy of that identity and what its slot holds now (0 none); runs_here 1 when this game runs the enemy
+uint64_t coop_enemy_worn_held(uint64_t ha, int rt, int slot, uint64_t *enemy, int *runs_here) {
+    *enemy = 0, *runs_here = 0;
+    if (!ha || slot < 0 || slot >= EN_EQ_N) return 0;
+    for (int i = 0; i < EN_MAP_N; i++) {
+        EnCell *m = &en_map[i];
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        if (a <= 1 || m->hash != ha || !m->rt != !rt) continue;
+        *enemy = a, *runs_here = atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY;
+        return equip_held(coop_rd_ptr(en_comps(a) + 0x230), slot);
+    }
+    return 0;
+}
 // An equipment create's own bookkeeping in the equipment user, per kind (the create's second argument: eq_kind),
 // read in Ghidra:
 // - the create (main+0xaf100c) first releases the kind's pending pool record at +0x1430[kind], then on success sets
