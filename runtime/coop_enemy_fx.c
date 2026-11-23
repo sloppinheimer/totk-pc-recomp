@@ -365,10 +365,24 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
             }
         }
     }
+    // (the trigger pass's own gates per user [Ghidra main+0x390670]: it skips a user whose +0x18 has bit 1, or whose
+    // +0x1c is not 0 without +0x18 bit 2, and needs +0x8c of the manager its +0x18 bit 0x800 picks ([main+0x395fb70]
+    // with it, [main+0x3965640] without). A copy's sound user passed it in build/survey-foot1 and -foot5 (558 of 837
+    // sounds) and its effect user made none (0 of 13))
+    char ug[96];
+    {
+        uint32_t w[2][2] = {{0, 0}, {0, 0}};
+        for (int u = 0; u < 2; u++) { uint64_t U = xl ? coop_rd_ptr(xl + 0x70 + 8ull * u) : 0; if (U > 0x10000) coop_rd(U + 0x18, w[u], 8); }
+        uint64_t m1 = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395fb70)), m0 = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3965640));
+        uint8_t g1 = 0xff, g0 = 0xff;
+        if (m1 > 0x10000) coop_rd(m1 + 0x8c, &g1, 1);
+        if (m0 > 0x10000) coop_rd(m0 + 0x8c, &g0, 1);
+        snprintf(ug, sizeof ug, "effect %x/%x sound %x/%x managers +0x8c %d %d", w[0][0], w[0][1], w[1][0], w[1][1], g0, g1);
+    }
     int en_act_cct_phases(void), en_act_cct_phase_any(void);   // coop_enemy_act.c
-    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, job phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; effect user slots %s; sound user slots %s",
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, job phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; users' +0x18/+0x1c %s; effect user slots %s; sound user slots %s",
                                                  coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200,
-                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, sl[0], sl[1]);
+                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, ug, sl[0], sl[1]);
 }
 static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness)
     static uint32_t said_at[4096];

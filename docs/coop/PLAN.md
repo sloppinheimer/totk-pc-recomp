@@ -8536,3 +8536,15 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   ([x0+0x20], as f_70002f9910 loads it) and for x0, whichever is a copy. The count of the job phase's hook entries
   shows the hook runs. Rule 10's dry run (60 s, its only question: it acted, and the copies' foot clock moved and
   they made FootStep), then the full run against the pass condition above.
+
+### The copies' action-trigger effects (2026-11-23, pose-pack, after the foot fix)
+
+- **Read** [records and Ghidra]. An owner's Horn_Attack_Ice comes from main+0x3ab0bc called from main+0x390670 (from
+  0x3ab168, from2 0x3916e0: 57 of 57), the per-user trigger pass that also emits the clip's sounds. On copies that
+  pass made 371 and 558 sounds against their owners' 636 and 837 (foot1, foot5), and no effect (0 against 13 and 14).
+  So the pass runs for a copy's sound user and not for its effect user. main+0x390670 skips a user whose +0x18 has
+  bit 1, or whose +0x1c is not 0 while +0x18 bit 2 is clear. It also needs the +0x8c byte of the manager that +0x18
+  bit 0x800 picks. main+0x3ab0bc itself has no gate.
+- **The measure, question written before its build:** the foot line gives each user's +0x18 and +0x1c and both
+  managers' +0x8c, owner and copy, at the Lizalfos place. Which of these differs on a copy's effect user names what
+  to give it. One run, a field read (45 fps floor).
