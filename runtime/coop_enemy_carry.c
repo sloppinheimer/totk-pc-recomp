@@ -33,6 +33,16 @@
 #include "layout.h"
 
 uint32_t coop_actor_world_key(uint64_t a);   // coop_world.c
+uint64_t en_hash_of(uint64_t actor);          // coop_enemy.c: its placement hash, 0 none
+// A part's key, the same in both games: its placement hash, folded, for a placed part (a Yiga vehicle's parts are placed
+// in the map with their glue, the same in both games: research enemy/gaps/R61), else its world key. The world key alone
+// is its name and the place this game first saw it, which differs between the games for a part already moving when
+// first seen: in build/survey-carry6 the rail rider's copy matched its two fans to nothing and its wing and light came
+// out 7.3 m off their owner's places, while its stick, close to its first place, was 2 m off.
+static uint32_t part_key(uint64_t a) {
+    uint64_t h = en_hash_of(a);
+    return h ? (uint32_t)(h ^ (h >> 32)) | 1u : coop_actor_world_key(a);
+}
 
 #define CARRY_KEY 0x6361727200000000ull   // "carr": this message's latest-only key, beside the enemy's state key
 #define CARRY_N 20                         // parts of one build stated (a CmbAct holds 21; 20 fit in one message with the name hash)
@@ -184,7 +194,7 @@ void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
         float p[3], S[9];
         if (!pose_of(cs[s].own[i], p, S)) continue;
         CPart *o = &m.part[k++];
-        o->okey = coop_actor_world_key(cs[s].own[i]), o->nh = name_hash(cs[s].own[i]);
+        o->okey = part_key(cs[s].own[i]), o->nh = name_hash(cs[s].own[i]);
         to_local(P, R, p, S, o->p, o->r);
     }
     m.key = en_state_key(id) ^ CARRY_KEY, m.id = id, m.ns = (int64_t)coop_sess_frame_ns(), m.n = (uint8_t)k;
@@ -244,8 +254,10 @@ static void key_scan_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     KeyScan *ks = arg;
     float p[3];
     (void)nm;
+    (void)key;
+    uint32_t pk = 0;
     for (int i = 0; i < ks->m->n; i++)
-        if (!ks->part[i] && ks->m->part[i].okey == key && coop_rd(a + COOP_ACTOR_POS, p, 12)) {
+        if (!ks->part[i] && ks->m->part[i].okey == (pk ? pk : (pk = part_key(a))) && coop_rd(a + COOP_ACTOR_POS, p, 12)) {
             float dx = p[0] - ks->at[0], dy = p[1] - ks->at[1], dz = p[2] - ks->at[2];
             if (dx * dx + dy * dy + dz * dz < 80.f * 80.f) ks->part[i] = a;   // (this game's part of that key near its copy)
         }
@@ -305,7 +317,7 @@ void coop_enemy_carry_tick(Cpu *c) {
         for (int i = cs[s].m.n; i < CARRY_N; i++) cs[s].part[i] = 0;
         for (int i = 0; i < cs[s].m.n; i++)   // (first from the build its own rider holds, by world key)
             for (int j = 0; !cs[s].part[i] && j < cs[s].nl; j++)
-                if (cs[s].local[j] && coop_actor_world_key(cs[s].local[j]) == cs[s].m.part[i].okey) cs[s].part[i] = cs[s].local[j];
+                if (cs[s].local[j] && part_key(cs[s].local[j]) == cs[s].m.part[i].okey) cs[s].part[i] = cs[s].local[j];
         for (int i = 0; i < cs[s].m.n; i++) {   // (then by name, the nearest unclaimed part of its own build to the stated place, within 3 m)
             if (cs[s].part[i]) continue;
             float want[3], wr[9], best = 9.f;

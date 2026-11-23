@@ -229,6 +229,7 @@ void coop_hit_update(Cpu *c) {
     void coop_check_hits(uint64_t dc);   // coop_check.c: the mismatch checker's record, before any is taken out
     void coop_blow_add(Cpu *c, uint64_t dc);   // coop_enemy_hit.c: another player's blows on this game's enemy, whole
     coop_check_hits(c->x[0]);
+    { void en_hitfx_strikers(uint64_t dc); en_hitfx_strikers(c->x[0]); }   // (what this Link struck with: coop_enemy_hitfx.c)
     contacts_filter(c->x[0]);
     { void en_blow_verdict(Cpu *c, uint64_t dc); en_blow_verdict(c, c->x[0]); }   // (the weak point of this Link's blows kept on a copy: coop_enemy_hit.c)
     coop_blow_add(c, c->x[0]);   // (after the filter, which takes a stand-in's contacts out)

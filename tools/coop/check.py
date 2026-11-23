@@ -1556,7 +1556,7 @@ HITFX_SHARE = 0.9  # the share of a game's own blows' reactions the other game m
 HITFX_MIN = 5      # reactions needed to judge one direction
 
 
-def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=()):
+def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None), SA=(), SB=()):
     """A blow's spark and hit sound in the other game (PLAN.md step 3 part 8): each game records an "r" event per "Hit"
     reaction request on an enemy of the sync, its key "G<kind>:<properties' hash>" for its own Link's blow (kind 0)
     or an enemy's blow on its Link (kind 1), "T<kind>" for one its own calc posted for a stand-in's blow (or an enemy's
@@ -1565,23 +1565,46 @@ def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=()):
     has two (the spark doubled), for a direction with HITFX_MIN or more. A "G" is left out while the other game's world
     stood (stood: stood_of of each game; a menu or a load shows no spark), or before the other game's first frame row of
     that enemy plus a second (FA, FB: its copy not made yet). Returns the count."""
+    # (and a blow while the other game hid that enemy, "hm" in its second's line within 1 s: a Lynel in its teleport,
+    # whose owner rightly took neither damage nor a reaction, build/survey-hitfx5's blow 1, research enemy/gaps/R77)
+    hid = [{}, {}]
+    for g, S in enumerate((SA, SB)):
+        for r in S:
+            for x in r.get('a') or ():
+                if isinstance(x, dict) and x.get('hm'):
+                    hid[g].setdefault(x.get('id'), []).append(r['t'])
     first = [{}, {}]
     for g, F in enumerate((FA, FB)):
         for r in F:
             for x in r.get('a') or ():
                 if isinstance(x, list) and x:
                     first[g].setdefault(x[0], r['t'])
-    E = [[e for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
+    E = [[dict(e) for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
+    # (a "T" whose hit-stop ("h", within 50 ms, the same enemy) names this game's own Link as the striker is its own blow:
+    # a shockwave's or a shot's request names the shot as its source, not the Link or its gear, so the hook took it for
+    # a stand-in's. build/survey-hitfx5: three such "T0"s in A were A's own Link's Earthwake hits [seen: their "h" events])
+    for g, X in enumerate((EA, EB)):
+        if me_ids[g] is None:
+            continue
+        hs = [e for e in X if e.get('w') == 'h']
+        for e in E[g]:
+            if e['key'][0] == 'T' and any(h.get('a') == e['a'] and h.get('by') == f'L{me_ids[g]}' and abs(h['t'] - e['t']) <= 0.05 for h in hs):
+                e['key'] = 'G' + e['key'][1:]
     print(f"Hit reactions (each game's own blows' sparks and sounds posted once in the other game within {HITFX_S} s, at least {HITFX_SHARE:.0%}, none twice):")
     n = judged = 0
     for g in (0, 1):
         other = 1 - g
         left = [e for e in E[g] if e['key'][0] == 'G' and (any(t0 <= e['t'] <= t1 for t0, t1 in stood[other])
-                                                         or (FA or FB) and e['t'] < first[other].get(e['a'], float('inf')) + 1.0)]
+                                                         or (FA or FB) and e['t'] < first[other].get(e['a'], float('inf')) + 1.0
+                                                         or any(abs(t - e['t']) <= 1.0 for t in hid[other].get(e['a'], ())))]
         mine = [e for e in E[g] if e['key'][0] == 'G' and e not in left]
         if left:
-            print(f'  game {"AB"[g]}: {len(left)} of its reactions left out (game {"BA"[g]} stood, or had no copy of that enemy yet)')
+            print(f'  game {"AB"[g]}: {len(left)} of its reactions left out (game {"BA"[g]} stood, had no copy of that enemy yet, or hid it)')
         theirs = [e for e in E[1 - g] if e['key'][0] in 'TS']
+        # (the other game's own blow on the same enemy in the same 50 ms shows a spark there too: its reaction manager
+        # takes one hit reaction per target in a frame [guess: build/survey-hitfx5, B's blow at 70137.92 and A's own
+        # 17 ms apart on the Lynel, A posting its own alone])
+        theirs_own = [e for e in E[1 - g] if e['key'][0] == 'G']
         for kind, what in (('0', 'its Link on an enemy'), ('1', 'an enemy on its Link')):
             ms = [e for e in mine if e['key'][1] == kind]
             if not ms:
@@ -1589,7 +1612,7 @@ def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=()):
             used, found, doubled = set(), 0, 0
             for e in ms:
                 hits = [j for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) <= HITFX_S]
-                found += bool(hits)
+                found += bool(hits) or any(x['a'] == e['a'] and x['key'][1] == '0' and abs(x['t'] - e['t']) <= 0.05 for x in theirs_own)
                 doubled += len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1   # (two for one blow, within 6 frames)
                 used.update(hits[:2] if len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1 else hits[:1])
             share = found / len(ms)
@@ -2801,7 +2824,7 @@ def main():
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
     flocks_judged(FA, FB, fail)
-    hitfx_judged(EA, EB, fail, stood, FA, FB)
+    hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)

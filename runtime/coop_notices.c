@@ -647,6 +647,7 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
 static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     static int parsed, said;
     static double from_s, to_s, period_ms, reach, up, radius = 25;
+    static int side;   // (",<up>,<radius>,1": put beside the enemy, along its right axis, not on the line to it)
     static char prefixes[256];
     static int64_t next_us;
     if (!parsed) {
@@ -664,6 +665,8 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
             up = atof(cm + 1), *cm = 0;
             const char *rm = strchr(cm + 1, ',');
             if (rm && atof(rm + 1) > 0) radius = atof(rm + 1);
+            const char *sm = rm ? strchr(rm + 1, ',') : NULL;
+            side = sm && atoi(sm + 1) == 1;
         }
         next_us = (int64_t)(from_s * 1e6);
     }
@@ -684,7 +687,19 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     if (above > 0 && said < 40) rt_log("coop: test: strike: a nearer one stands %.1f m above this Link: the nearest lower taken", above);
     float dx = p[0] - q[0], dz = p[2] - q[2], d = sqrtf(dx * dx + dz * dz);
     if (d < 0.01f) dx = 0, dz = 1, d = 1;
-    dx /= d, dz /= d;   // (from the enemy toward this Link; this Link faces back along it: its forward is the matrix's third column)
+    dx /= d, dz /= d;
+    // (beside it: a Frox's head reaches its pressing attack's ground along its front, and a put on the line to it landed
+    // A's Link under the head, which drove it 3 m into the floor at 111 m/s, build/survey-frox2. Its right axis, the
+    // side the Link is on)
+    float er[9];
+    if (side && coop_rd(en + COOP_ACTOR_ROT, er, 36)) {
+        float rx = er[0], rz = er[6], rl = sqrtf(rx * rx + rz * rz);
+        if (rl > 0.01f) {
+            rx /= rl, rz /= rl;
+            if (rx * dx + rz * dz < 0) rx = -rx, rz = -rz;
+            dx = rx, dz = rz;
+        }
+    }   // (from the enemy toward this Link; this Link faces back along it: its forward is the matrix's third column)
     float fx = -dx, fz = -dz;
     // (this Link is never put lower than it stands: an enemy's origin below it is under the ground, below a ledge or
     // lower on a slope, and a put at that height lands this Link inside the ground beside it, through which it falls.

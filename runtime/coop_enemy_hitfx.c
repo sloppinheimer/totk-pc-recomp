@@ -87,13 +87,43 @@ static uint32_t sig_of(const uint8_t *req) {   // FNV-1a of the type, flags, pro
     return h;
 }
 void coop_check_reaction(uint64_t actor, const char *key);   // coop_check.c: an "r" event
+int coop_check_recording(void);                            // coop_check.c
 static __thread int posting;
 static _Atomic uint64_t n_sent, n_got, n_posted, n_none, n_own;
 #define OWN_N 16
 static struct { _Atomic uint64_t enemy, ns; } own_t[2][OWN_N];   // (by kind: a stand-in's blow on an enemy, an enemy's on a stand-in, this game's own calc posted, and when)
 
 // The hook at main+0x2b4f008's entry (coop_enemy_hooks.c): x0 the manager+0x30, x1 the request. 0: run it.
-static _Atomic uint64_t post_x0;   // (the x0 the game's own "Hit" posts pass: its reaction manager +0x30)
+static _Atomic uint64_t post_x0;
+// What this game's Link struck an enemy with, by the struck actor's received-hit list (coop_contact.c coop_hit_update,
+// before the stand-in's contacts are taken out): each entry's attacker [entry+0x80]+0x40 and striking object
+// [entry+0x68]+0x40, as coop_check.c coop_check_hits reads them. A shot's or a shockwave's reaction request names the
+// striking object's user as its source, not the Link's or its gear's (build/survey-hitfx5: A's Link's four Earthwake hits
+// on the Lynel it ran had their spark in neither the replay nor game B), so a source user noted here in the last 0.25 s
+// is this Link's too.
+#define STRK_N 8
+static struct { _Atomic uint64_t user, ns; } strk[STRK_N];
+static _Atomic uint32_t strk_w;
+void en_hitfx_strikers(uint64_t dc) {
+    if (!hitfx_on() && !coop_check_recording()) return;
+    uint64_t me = coop_player_actor(), v = coop_rd_ptr(dc + 0x198), o = coop_rd_ptr(dc + 0x1910), l = o ? coop_rd_ptr(o + 0x50) : 0, base;
+    int32_t cnt = 0, cap = 0;
+    if (!me || !v || !en_cell_of(v) || !l || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0) return;
+    if (cnt > cap) cnt = cap;
+    if (cnt > 64 || !(base = coop_rd_ptr(l + 0x10))) return;
+    for (int k = 0; k < cnt; k++) {
+        uint64_t en = base + (uint64_t)k * 0x1c0, r2 = coop_rd_ptr(en + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
+        uint64_t r1 = coop_rd_ptr(en + 0x68), w = r1 ? coop_rd_ptr(r1 + 0x40) : 0, u = w && by == me && w != me ? user_of(w) : 0;
+        if (!u) continue;
+        uint32_t i = atomic_fetch_add(&strk_w, 1) % STRK_N;
+        atomic_store(&strk[i].user, u), atomic_store(&strk[i].ns, en_now());
+    }
+}
+static int struck_by_me(uint64_t user) {
+    for (int i = 0; i < STRK_N; i++)
+        if (atomic_load(&strk[i].user) == user && en_now() - atomic_load(&strk[i].ns) < 250000000ull) return 1;
+    return 0;
+}   // (the x0 the game's own "Hit" posts pass: its reaction manager +0x30)
 int en_hitfx_hook(Cpu *c) {
     uint8_t req[REQ_SZ];
     uint32_t ty = 0;
@@ -109,6 +139,7 @@ int en_hitfx_hook(Cpu *c) {
     uint64_t coop_link_gear(uint64_t actor, int kind);   // coop_players.c
     int mine_src = mu && src && src == mu;
     for (int g = 0; !mine_src && mu && src && g < 3; g++) { uint64_t w = coop_link_gear(me, g); mine_src = w && user_of(w) == src; }
+    if (!mine_src && src) mine_src = struck_by_me(src);   // (a shot or a shockwave this Link struck with)
     if (mine_src && (e = enemy_of_user(tgt))) kind = 0;
     else if (mu && tgt == mu && (e = enemy_of_user(src))) kind = 1;
     if (kind < 0) {   // (not this game's Link: a stand-in's blow on an enemy, an enemy's on a stand-in, or this file's post)
