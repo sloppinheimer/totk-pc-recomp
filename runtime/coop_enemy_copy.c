@@ -3563,6 +3563,46 @@ static void nodes_follow(uint64_t actor, EnCell *m, uint64_t g, int slot, float 
                                moved == 1 ? "" : "s", isnan(jump) ? "after a play" : "a written clock", isnan(jump) ? 0.0 : (double)jump, clock);
 }
 
+// (record, TOTK_COOP_DEBUG=1: a horse copy's slot 0 found empty at phase 0, after its calc, where the phase before found a
+// command: what it read then and now. The ridden horse's copy had its slot 0 command emptied by its own calc in 90 % of
+// its frames (build/survey-animals-r5-Animals_Horse; research animals/ridden-horse-slot.md). Only main+0xb00abc empties a
+// slot's command, called by a slot's stop (main+0xb008e8), the slots' copy at an animation-set switch (main+0x2934d00)
+// and a full reset (main+0x9dcc50) [read: research animals/quadruped-slot-reader.md]. The two suspects' fields: the
+// Quadruped component's own driver (main+0x4be790: Q+0x20..0x2c, Q+0x74/0x78 its slots, Q+0xac, Q+0x220, its name at
+// Q+0x38) and the set switch (G+0x60 the set object M: M+8 its count, M+0x18 its current; the component at comps+0xf8,
+// +0x164 and +0x168), with [[comps+0x88]+0x18]'s four rider links. 40 onsets at most.)
+static void slot_empty_say(uint64_t actor, Enid id, int cell) {
+    typedef struct { uint64_t g, s0, m, m18, lk[4]; uint32_t q20, q24, q28, q2c, q68, q6c, q74, q78, qac, q220, f164, f168; char cmd[32], qn[24]; uint8_t have; } Snap;
+    static Snap was[EN_MAP_N];
+    static _Atomic int said;
+    if (cell < 0 || cell >= EN_MAP_N) return;
+    Snap n;
+    memset(&n, 0, sizeof n);
+    uint64_t comps = en_comps(actor), q = comps ? coop_rd_ptr(comps + 0x3e0) : 0, c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, rl = c88 ? coop_rd_ptr(c88 + 0x18) : 0;
+    uint64_t cf8 = comps ? coop_rd_ptr(comps + 0xf8) : 0;
+    n.g = anim_g(actor), n.s0 = n.g ? anim_slot(n.g, 0) : 0, n.m = n.g ? coop_rd_ptr(n.g + 0x60) : 0, n.m18 = n.m ? coop_rd_ptr(n.m + 0x18) : 0;
+    anim_cmd(n.s0, n.cmd, sizeof n.cmd);
+    if (q) {
+        coop_rd(q + 0x20, &n.q20, 4), coop_rd(q + 0x24, &n.q24, 4), coop_rd(q + 0x28, &n.q28, 4), coop_rd(q + 0x2c, &n.q2c, 4), coop_rd(q + 0x68, &n.q68, 4), coop_rd(q + 0x6c, &n.q6c, 4);
+        coop_rd(q + 0x74, &n.q74, 4), coop_rd(q + 0x78, &n.q78, 4), coop_rd(q + 0xac, &n.qac, 4), coop_rd(q + 0x220, &n.q220, 4);
+        if (!coop_rd(q + 0x38, n.qn, sizeof n.qn - 1)) n.qn[0] = 0;
+        for (char *k = n.qn; *k; k++) if (*k < 0x20 || *k >= 0x7f) { *k = 0; break; }
+    }
+    if (rl) for (int k = 0; k < 4; k++) n.lk[k] = coop_rd_ptr(rl + 0x10 + 0x38 * (uint64_t)k);
+    if (cf8) coop_rd(cf8 + 0x164, &n.f164, 4), coop_rd(cf8 + 0x168, &n.f168, 4);
+    n.have = 1;
+    Snap *w = &was[cell];
+    if (w->have && w->cmd[0] && !n.cmd[0] && atomic_fetch_add(&said, 1) < 40) {
+        for (int k = 0; k < 2; k++) {
+            const Snap *x = k ? &n : w;
+            rt_log("coop: en: slot empty: %016llx %llx %s: G %llx S0 %llx \"%s\"; G+0x60 %llx its +0x18 %llx; Q+0x20 %x +0x24 %x +0x28 %x +0x2c %x +0x68 %x +0x6c %x +0x74 %x +0x78 %x +0xac %x +0x220 %x name \"%s\"; rider links %llx %llx %llx %llx; comps+0xf8 +0x164 %x +0x168 %x",
+                   (unsigned long long)id.a, (unsigned long long)actor, k ? "now" : "the phase before", (unsigned long long)x->g, (unsigned long long)x->s0, x->cmd,
+                   (unsigned long long)x->m, (unsigned long long)x->m18, x->q20, x->q24, x->q28, x->q2c, x->q68, x->q6c, x->q74, x->q78, x->qac, x->q220, x->qn,
+                   (unsigned long long)x->lk[0], (unsigned long long)x->lk[1], (unsigned long long)x->lk[2], (unsigned long long)x->lk[3], x->f164, x->f168);
+        }
+    }
+    *w = n;
+}
 // (slot 0's path through the catch-up below, for the frame record's "ct" (coop_check.c): what held or jumped a copy's
 // clip in a frame, against its AS_update count there)
 enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT_NOCTX };
@@ -5756,6 +5796,7 @@ void en_copy_phase0(Cpu *c) {
             }
             memcpy(m->eq_att, sl->att, sizeof m->eq_att), memcpy(m->eq_state, sl->eqs, sizeof m->eq_state);
         }
+        if (e->kind == KIND_HORSE && coop_debug()) slot_empty_say(e->actor, e->id, e->cell);   // (record: research animals/ridden-horse-slot.md)
         if (coop_debug() && (now - e->log_ns >= SEC / 10 || sl->s.vel[0] * sl->s.vel[0] + sl->s.vel[1] * sl->s.vel[1] + sl->s.vel[2] * sl->s.vel[2] > 16.f)) {
             char cmd[40] = "";
             anim_cmd(anim_slot(anim_g(e->actor), 0), cmd, sizeof cmd);
