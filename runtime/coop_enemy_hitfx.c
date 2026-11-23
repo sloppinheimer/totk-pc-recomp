@@ -95,21 +95,22 @@ static _Atomic uint64_t n_sent, n_got, n_posted, n_none, n_own;
 static struct { _Atomic uint64_t enemy, ns; } own_t[2][OWN_N];   // (by kind: a stand-in's blow on an enemy, an enemy's on a stand-in, this game's own calc posted, and when)
 
 // The hook at main+0x2b4f008's entry (coop_enemy_hooks.c): x0 the manager+0x30, x1 the request. 0: run it.
-static _Atomic uint64_t post_x0;
-// What this game's Link struck an enemy with, by the struck actor's received-hit list (coop_contact.c coop_hit_update,
-// before the stand-in's contacts are taken out): each entry's attacker [entry+0x80]+0x40 and striking object
-// [entry+0x68]+0x40, as coop_check.c coop_check_hits reads them. A shot's or a shockwave's reaction request names the
-// striking object's user as its source, not the Link's or its gear's (build/survey-hitfx5: A's Link's four Earthwake hits
-// on the Lynel it ran had their spark in neither the replay nor game B), so a source user noted here in the last 0.25 s
-// is this Link's too.
+static _Atomic uint64_t post_x0;   // (the x0 the game's own "Hit" posts pass: its reaction manager +0x30)
+// Which enemy this game's Link struck, and when, by the struck actor's received-hit list (coop_contact.c
+// coop_hit_update, before the stand-in's contacts are taken out): an entry whose attacker ([entry+0x80]+0x40, as
+// coop_check.c coop_check_hits reads it) is this Link. A shot's or a shockwave's reaction request names a source that
+// is neither this Link's user nor its gear's: the game fills it from the victim's Life record or the entry's link
+// through main+0x1b91768 [read], and in build/survey-hitfx6 to hx-look no user of the striking object or of the
+// entry's two links matched it (the links are actor links resolved by main+0x1afbe4 from their holder at +8, the
+// striking object +0x68 and the attacker +0x80: the earlier read at +0x70 and +0x88 was wrong). So the hook takes a
+// Hit on an enemy this Link struck in the last 0.1 s, from a source that is no stand-in's nor its gear's, as this
+// Link's own blow (A's Earthwake hit at 2321.12 in build/survey-hx-look had no spark in B).
 #define STRK_N 16
-static struct { _Atomic uint64_t user, ns; } strk[STRK_N];
+static struct { _Atomic uint64_t victim, ns; } strk[STRK_N];
 static _Atomic uint32_t strk_w;
 void en_hitfx_strikers(uint64_t dc) {
     if (!hitfx_on() && !coop_check_recording()) return;
-    // (this Link as the checker's record names it, coop_check.c link_ident: build/survey-hitfx7 noted nothing with
-    // coop_player_actor and the victim's cell asked, while the record named this Link the striker of every blow)
-    extern uint64_t coop_world_me;
+    extern uint64_t coop_world_me;   // (this Link as the checker's record names it, coop_check.c link_ident)
     uint64_t me = coop_world_me, v = coop_rd_ptr(dc + 0x198), o = coop_rd_ptr(dc + 0x1910), l = o ? coop_rd_ptr(o + 0x50) : 0, base;
     int32_t cnt = 0, cap = 0;
     if (!me || !v || !l || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0) return;
@@ -117,24 +118,10 @@ void en_hitfx_strikers(uint64_t dc) {
     if (cnt > 64 || !(base = coop_rd_ptr(l + 0x10))) return;
     for (int k = 0; k < cnt; k++) {
         uint64_t en = base + (uint64_t)k * 0x1c0, r2 = coop_rd_ptr(en + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
-        uint64_t r1 = coop_rd_ptr(en + 0x68), w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
-        if (by != me || !w || w == me) continue;
-        // (the striking object, and the actors of the entry's two links +0x60 and +0x78, an actor link each: the actor's
-        // id at +0, its holder at +0x10 whose +0x48 is the id at +0x18 while valid, the actor the holder's +0x40, as the
-        // Lifter's link at +0xc8 reads; the request's source is one of them [guess: build/survey-hitfx6's three Earthwake
-        // hits matched no striking object's user])
-        uint64_t cand[3] = {w, 0, 0};
-        for (int j = 0; j < 2; j++) {
-            uint64_t L = en + (j ? 0x78 : 0x60), h = coop_rd_ptr(L + 0x10);
-            int32_t lid = -1, hid = 0;
-            if (h && coop_rd(L + 0x18, &lid, 4) && lid != -1 && coop_rd(h + 0x48, &hid, 4) && hid == lid) cand[1 + j] = coop_rd_ptr(h + 0x40);
-        }
-        for (int j = 0; j < 3; j++) {
-            uint64_t u = cand[j] && cand[j] != me ? user_of(cand[j]) : 0;
-            if (!u) continue;
-            uint32_t i = atomic_fetch_add(&strk_w, 1) % STRK_N;
-            atomic_store(&strk[i].user, u), atomic_store(&strk[i].ns, en_now());
-        }
+        if (by != me) continue;
+        uint32_t i = atomic_fetch_add(&strk_w, 1) % STRK_N;
+        atomic_store(&strk[i].victim, v), atomic_store(&strk[i].ns, en_now());
+        break;
     }
 }
 typedef struct { uint64_t user, a; char nm[48]; } WhoScan;
@@ -143,11 +130,22 @@ static void who_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     (void)key;
     if (!w->a && user_of(a) == w->user) w->a = a, snprintf(w->nm, sizeof w->nm, "%s", nm ? nm : "?");
 }
-static int struck_by_me(uint64_t user) {
+static int struck_by_me(uint64_t victim) {   // (this Link struck that actor in the last 0.1 s)
     for (int i = 0; i < STRK_N; i++)
-        if (atomic_load(&strk[i].user) == user && en_now() - atomic_load(&strk[i].ns) < 250000000ull) return 1;
+        if (atomic_load(&strk[i].victim) == victim && en_now() - atomic_load(&strk[i].ns) < 100000000ull) return 1;
     return 0;
-}   // (the x0 the game's own "Hit" posts pass: its reaction manager +0x30)
+}
+static int standin_src(uint64_t src) {   // (the source is another player's stand-in or its gear)
+    uint64_t coop_link_gear(uint64_t actor, int kind);   // coop_players.c
+    uint64_t co[COOP_MAX_PLAYERS];
+    int ids[COOP_MAX_PLAYERS], k = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
+    for (int i = 0; i < k; i++) {
+        if (!co[i]) continue;
+        if (user_of(co[i]) == src) return 1;
+        for (int g = 0; g < 3; g++) { uint64_t w = coop_link_gear(co[i], g); if (w && user_of(w) == src) return 1; }
+    }
+    return 0;
+}
 int en_hitfx_hook(Cpu *c) {
     uint8_t req[REQ_SZ];
     uint32_t ty = 0;
@@ -163,16 +161,26 @@ int en_hitfx_hook(Cpu *c) {
     uint64_t coop_link_gear(uint64_t actor, int kind);   // coop_players.c
     int mine_src = mu && src && src == mu;
     for (int g = 0; !mine_src && mu && src && g < 3; g++) { uint64_t w = coop_link_gear(me, g); mine_src = w && user_of(w) == src; }
-    if (!mine_src && src) mine_src = struck_by_me(src);   // (a shot or a shockwave this Link struck with)
+    if (!mine_src && src) {   // (a shot or a shockwave this Link struck with: a Hit on an enemy it struck, from no stand-in)
+        uint64_t et = enemy_of_user(tgt);
+        mine_src = et && struck_by_me(et) && !standin_src(src);
+        if (mine_src) {   // (each such match said, with its source's actor by name, so a run shows none was another's or an element's hit)
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 200) {
+                WhoScan ws = {src, 0, ""};
+                coop_actors_all(who_fn, &ws);
+                char en[48];
+                rt_log("coop: en: hit fx: a Hit on %s %llx from source user %llx (%s %llx) taken as this Link's: this Link struck it in the last 0.1 s; properties %08x",
+                       coop_actor_name(et, en, sizeof en), (unsigned long long)et, (unsigned long long)src, ws.a ? ws.nm : "no actor found", (unsigned long long)ws.a, sig_of(req));
+            }
+        }
+    }
     if (!mine_src && src && mu && !posting && enemy_of_user(tgt)) {   // (a source not known as this Link's on an enemy: said, to read which it is)
         static int said;
         if (said++ < 12) {
             char ln[300];
-            int o = snprintf(ln, sizeof ln, "coop: en: hit fx: a Hit on an enemy from source user %llx, not this Link's (%llx) nor noted; noted:", (unsigned long long)src, (unsigned long long)mu);
-            for (int i = 0; i < STRK_N && o < (int)sizeof ln - 24; i++) {
-                uint64_t u = atomic_load(&strk[i].user);
-                if (u && en_now() - atomic_load(&strk[i].ns) < 1000000000ull) o += snprintf(ln + o, sizeof ln - o, " %llx", (unsigned long long)u);
-            }
+            int o = snprintf(ln, sizeof ln, "coop: en: hit fx: a Hit on an enemy from source user %llx, not this Link's (%llx) nor this Link's strike on it in the last 0.1 s", (unsigned long long)src, (unsigned long long)mu);
+            (void)o;
             WhoScan ws = {src, 0, ""};
             coop_actors_all(who_fn, &ws);   // (whose user it is, by name)
             rt_log("%s; the source user's actor: %s %llx", ln, ws.a ? ws.nm : "none found", (unsigned long long)ws.a);
