@@ -8496,3 +8496,17 @@ pk past pkn, and the unstated akv/bkv/bbv entries. A delta pays nothing for them
 full [read: the unset-bytes audit, which found no other stray memory in what is sent]. The fix: zero them when
 unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; otherwise send only up to each count.
 **Measure:** the key states' bytes per enemy at the survey's Boss Bokoblin camp, before and after.
+- **Run 3, judged FAIL** (build/survey-foot3, f04fe35c merged with main at db537378; 59.7 and 59.7 fps, a fight in
+  both games). The write at the calc ran (16,731 asks; copies on the ground state, index 0, in 152 of 181 foot lines
+  against their owners' 142 of 181). The copies' foot clock now ran in 129 of 181 lines (owners' 171). Yet copies
+  made 0 of their owners' 399 FootStep and 0 of 128 Footprint. So the air state was one gate, and another stops the
+  step. The component-phase hook counted 0 entries for any actor: main+0x194fd7c is reached without FN_ENTER's hook
+  [inferred: the phase's callers reach its body some other way; not read]. The write at the calc stands; the
+  component-phase call is dead code and goes.
+- **The other gate, as read so far** [Ghidra, main+0x3291a0]. A step comes from the component's own read of the AS
+  node's event track: event types 0x12 and 0x13 (per foot) whose time falls in a window taken from the node's
+  current frame (+0xfc of the node record at the AS's +0x20, index from the component's parameter +0xb0) and a
+  floor of 0.25 or a constant. Then +0xb9 (this AS being the list's second) decides whether the edge counts. Which
+  of these differs on a copy is not read. Next: read the window's two ends exactly; if they come from fields the
+  copy's clip path writes or skips (slots_apply's clock writes, the nodes), give the copy those, else carry the
+  owner's FootStep and Footprint by key with the contact's place.
