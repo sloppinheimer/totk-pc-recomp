@@ -8070,3 +8070,18 @@ Horn_Attack_Ice (AS[0] on HornAttackSharp_*), the Molduga's Dive, Body, Appear a
   itself is skipped on a copy, which the emit callers of an owner's Horn_Attack_Ice name.
 - **Pass condition for its fix:** at the Lizalfos place, the Ice's copies' Horn_Attack_Ice found at 95 % of their
   owners' (check.py "effects made"); at the Sandworm place, Dive, Body, Appear and JumpAttack likewise.
+- **Read further, 2026-11-23: probably covered by ade6e9d9 (built, not run)** [inferred from the code; the wolf
+  runs were made on animal-builder's branch, which lacks it]. The calc the clip lines count is the actor calc
+  (main+0x41bb20, coop_enemy_copy.c's calc-entry hook). In B, owners near the other player's stand-in are held by
+  the LOD hold (LOD+0x90) and enter it 60 times a second. ade6e9d9 holds a copy the same way within CLIP_NEAR_M
+  (40 m, level distance) of its game's own Link. The Like Likes stood about 25 m from the Links, so they would be
+  held. The wolf place is only on animal-builder's branch (its survey family Animals_Wolves), so its run waits for
+  ade6e9d9 on main, or comes from animal-builder. **Pass condition:** at the wolf place, the Like Like copies' clip
+  lines show 55 or more calc entries a second; their clips held or jumped within 5 points of their owners' share; and
+  no slot-2 difference (WeakOff) held over 1 s.
+- **The held frames under gate C: written, not built** (2026-11-23). coop_enemy_copy.c clip_drive acted only on
+  entries whose mask read set. A copy's entry with no mask read, within CLIP_MASK_GAP_NS (0.1 s) of a masked one in
+  a hold, is now driven as the masked entries are. The "missed" test still leaves any frame the game updated to the
+  game. `TOTK_COOP_EN_TEST_SKIP=G`: as before. **Pass condition** (the Night wolf place, animal-builder's family): the
+  wolf copies' clip lines show 55 or more AS_update runs a second under gate C, and their clips held or jumped within
+  5 points of their owners' share. The restarts to 0.0 are a separate question, left open.

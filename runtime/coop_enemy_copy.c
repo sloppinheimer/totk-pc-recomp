@@ -3863,7 +3863,14 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
         uint32_t b8 = 0;
         if (!lod || !coop_rd(lod + 0xb8, &b8, 4) || !(b8 & 0x40)) maskc = 0;
     }
-    int gate = red || (maskc && cns - m->clip_c_since >= CLIP_MASK_NS), was_full = !m->clip_gate_prev;
+    // (a copy's entry with no mask read inside a hold, within CLIP_MASK_GAP_NS of the last masked one, is driven as the
+    // masked ones are: in animal-builder's Night wolf run (build/survey-animals-r4-Animals_Wolves_Night, game A, a copy of
+    // Animal_Wolf_A) the mask was read on every other calc entry, the game made no AS_update in the entries between
+    // either ("AS_update runs 30 (30 of them ours) ... of 60 calc entries, 30 reading it"), and the clip stood one frame
+    // in two: most of its 8 % held steps. The "missed" test still leaves a frame the game updated to the game. Not for an
+    // owner, whose unmasked entries are its own game's)
+    int in_hold = !own && m->clip_c_since && cns - m->clip_c_last <= CLIP_MASK_GAP_NS && !en_test_skip('G');
+    int gate = red || ((maskc || in_hold) && cns - m->clip_c_since >= CLIP_MASK_NS), was_full = !m->clip_gate_prev;
     m->clip_gate_prev = (uint8_t)gate;
     if (!gate) return;   // (the full body, or a short mask: the game's)
     missed |= was_full && m->clip_have;   // (the game made the last frame's update, and makes none in this one)
