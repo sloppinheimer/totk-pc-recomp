@@ -68,7 +68,7 @@ $families = @(
     # none are [guess: no ground height is read; a put that sinks or falls shows in the FELL line]. The Depths are dark:
     # the pictures show what the game's light shows there.
     @{f = 'Mogurudo'; place = 'Depths -2253 -478 1975: Mogurudo_Junior (Frox) p26b7746911947d00, alone, buried; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-2252.9,-476.8,1965.2'; b = '-2250.4,-476.8,1965.2'; names = 'Enemy_Mogurudo_Junior'; counted = 'Enemy_Mogurudo_Junior,Enemy_Mogurudo_Middle,Enemy_Mogurudo_Senior'; reach = '8.0'; radius = '60'; seen = 'the first run (build\survey-depths1): both games made it and ran it in turn, it came up under B at its 23 s and threw it 43 m, and A, put at its buried origin by a strike, fell 1892 m through the world at 83 s (the strike now keeps a Link''s height over an enemy 2.5 m below it, and searches 60 m here); the second (build\survey-depths2): both Links, put 4 m from it, fell through the floor at 71 to 73 s, A 4 m and B 9 m from where it had just dived [guess: 4 m from its origin a Link stands inside its body, and its dive takes the Link under the floor]; the third (build\survey-depths3), with the strike at 8 m: neither Link fell, and the fight was judged (FAIL, arm-extra and arm-missed)'}
-    @{f = 'Mogurudo_Baby'; place = 'Depths 4444 -347 -2279: two Mogurudo_Baby_Junior (baby Froxes, p25b10c3e375b41f2) 10 m apart'; a = '4443.5,-348.5,-2282.7'; b = '4446.0,-348.5,-2282.7'; names = 'Enemy_Mogurudo_Baby_Junior'; counted = 'Enemy_Mogurudo_Baby_Junior'; dies = 1}
+    @{f = 'Mogurudo_Baby'; place = 'Depths 4444 -347 -2279: two Mogurudo_Baby_Junior (baby Froxes, p25b10c3e375b41f2) 10 m apart'; a = '4446.0,-347.3,-2280.7'; b = '4446.0,-348.5,-2282.7'; names = 'Enemy_Mogurudo_Baby_Junior'; counted = 'Enemy_Mogurudo_Baby_Junior'; dies = 1}
     @{f = 'Lizalfos_Dark'; place = 'Depths -3178 -677 -3503 (B-1): Lizalfos_Dark p9c66c85b52702571, a wall-mimic Lizalfos_Dark 12 m off and two Bokoblin_Dark'; a = '-3178.3,-675.1,-3507.1'; b = '-3175.8,-675.1,-3507.1'; names = 'Enemy_Lizalfos_Dark'; counted = 'Enemy_Lizalfos_Dark'}
     @{f = 'Giant_Bone'; place = 'Depths -1093 -380 -47: Giant_Bone_AllDay (Stalnox) p50103a8a84649d4f, alone; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-1092.7,-379.1,-56.5'; b = '-1090.2,-379.1,-56.5'; names = 'Enemy_Giant_Bone_AllDay'; counted = 'Enemy_Giant_Bone_'; reach = '4.0'}
     @{f = 'Assassin_Rider'; place = 'Depths -2419 -308 3514 (a Yiga base): Assassin_Junior_Rider p891bc8a30f631ce3 at the stick of a built vehicle (IsRideNoMoveRidable), a Rider_Bow 45 m off on a rail'; a = '-2419.3,-306.7,3508.1'; b = '-2416.8,-306.7,3508.1'; names = 'Enemy_Assassin_Junior_Rider*'; counted = 'Enemy_Assassin_Junior_Rider'}
@@ -255,10 +255,6 @@ $specials += @(
     # judged by check.py's carry test; the Assassin_Rider place without it shows the fault)
     @{s = 'rider-carry'; of = 'Assassin_Rider'; env = 'TOTK_COOP_EN_CARRY=1';
       note = 'the Assassin_Rider place with the carry on: the vehicle the rider drives is placed by the rider owner game in both'}
-    # (a blow's spark and hit sound in the other game, PLAN.md step 3 part 8: the Lynel place with TOTK_COOP_EN_HITFX=1,
-    # judged by check.py's hit reaction test; the Lynel place without it shows the fault)
-    @{s = 'lynel-hitfx'; of = 'Lynel'; env = 'TOTK_COOP_EN_HITFX=1';
-      note = 'the Lynel place with the hit reactions sent: each blow spark and hit sound in both games'}
     @{s = 'bee-flock'; of = 'Toby'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       nofight = 'a bee swarm flies about a Link: a sword blow on it is not certain';

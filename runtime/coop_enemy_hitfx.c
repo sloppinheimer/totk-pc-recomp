@@ -17,6 +17,15 @@
 // own reaction manager with its own users (the sender's stand-in and its own actor of that enemy), at its struck
 // actor's place, at its next phase 0. Its own posts are marked and not sent again. Off by default:
 // TOTK_COOP_EN_HITFX=1 turns it on (not run yet).
+//
+// The tester then saw the other game's spark on most blows, missing only sometimes (the owner's window, on the other
+// Link's blows): the owner's own calc posts the reaction for a blow sent whole, which is added to its received-hit
+// list (in tonight's logs every one of game 1's blows 27 to 42 on game 2's Lynel was "added to its hits" and "took"
+// life). So this replay, posting every request, would double the spark wherever one plays; it stays off. The hook
+// records every "Hit" request on an enemy of the sync whenever the checker records, setting or not: "G" this game's
+// Link struck it (or it struck this Link), "T" this game's own calc posted one for a stand-in's blow (or an enemy's on
+// a stand-in), "S" this file posted one. check.py pairs each "G" with the other game's "T" or "S": a blow with none
+// lacked its spark there, one with two had it twice.
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -73,7 +82,6 @@ static _Atomic uint64_t n_sent, n_got, n_posted, n_none;
 
 // The hook at main+0x2b4f008's entry (coop_enemy_hooks.c): x0 the manager+0x30, x1 the request. 0: run it.
 int en_hitfx_hook(Cpu *c) {
-    if (!hitfx_on()) return 0;
     uint8_t req[REQ_SZ];
     uint32_t ty = 0;
     if (!c->x[1] || !coop_rd(c->x[1] + 0x38, &ty, 4) || ty != HIT_TYPE || !coop_rd(c->x[1], req, sizeof req)) return 0;
@@ -83,11 +91,11 @@ int en_hitfx_hook(Cpu *c) {
     uint64_t e = 0;
     if (mu && src == mu && (e = enemy_of_user(tgt))) kind = 0;
     else if (mu && tgt == mu && (e = enemy_of_user(src))) kind = 1;
-    if (kind < 0) {
+    if (kind < 0) {   // (not this game's Link: a stand-in's blow on an enemy, an enemy's on a stand-in, or this file's post)
         uint64_t t = enemy_of_user(tgt), s = t ? 0 : enemy_of_user(src);
-        if ((t || s) && posting) {   // (one of this file's posts: recorded, not sent)
+        if (t || s) {
             char k[40];
-            snprintf(k, sizeof k, "S%d:%08x", t ? 0 : 1, sig_of(req));
+            snprintf(k, sizeof k, "%c%d:%08x", posting ? 'S' : 'T', t ? 0 : 1, sig_of(req));
             coop_check_reaction(t ? t : s, k);
         }
         return 0;
@@ -95,7 +103,7 @@ int en_hitfx_hook(Cpu *c) {
     char k[40];
     snprintf(k, sizeof k, "G%d:%08x", kind, sig_of(req));
     coop_check_reaction(e, k);
-    if (posting) return 0;
+    if (posting || !hitfx_on()) return 0;
     MHitFx m;
     memset(&m, 0, sizeof m);
     uint64_t ka = 0;

@@ -1473,33 +1473,33 @@ HITFX_MIN = 5      # reactions needed to judge one direction
 def hitfx_judged(EA, EB, fail):
     """A blow's spark and hit sound in the other game (PLAN.md step 3 part 8): each game records an "r" event per "Hit"
     reaction request on an enemy of the sync, its key "G<kind>:<properties' hash>" for its own Link's blow (kind 0)
-    or an enemy's blow on its Link (kind 1), "S<kind>:<hash>" for one it posted for the other game. Each "G" needs an
-    "S" of the same enemy, kind and hash in the other game within HITFX_S. A FAIL: under HITFX_SHARE of them, for a
-    direction with HITFX_MIN or more. Returns the count."""
+    or an enemy's blow on its Link (kind 1), "T<kind>" for one its own calc posted for a stand-in's blow (or an enemy's
+    on a stand-in), "S<kind>" for one coop_enemy_hitfx.c posted. Each "G" needs one "T" or "S" of the same enemy and
+    kind in the other game within HITFX_S. A FAIL: under HITFX_SHARE of them have one (the spark missing there), or any
+    has two (the spark doubled), for a direction with HITFX_MIN or more. Returns the count."""
     E = [[e for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
-    print(f"Hit reactions (each game's own blows' sparks and sounds posted in the other game within {HITFX_S} s, at least {HITFX_SHARE:.0%}):")
+    print(f"Hit reactions (each game's own blows' sparks and sounds posted once in the other game within {HITFX_S} s, at least {HITFX_SHARE:.0%}, none twice):")
     n = judged = 0
     for g in (0, 1):
         mine = [e for e in E[g] if e['key'][0] == 'G']
-        theirs = [e for e in E[1 - g] if e['key'][0] == 'S']
+        theirs = [e for e in E[1 - g] if e['key'][0] in 'TS']
         for kind, what in (('0', 'its Link on an enemy'), ('1', 'an enemy on its Link')):
             ms = [e for e in mine if e['key'][1] == kind]
             if not ms:
                 continue
-            used, found = set(), 0
+            used, found, doubled = set(), 0, 0
             for e in ms:
-                for j, x in enumerate(theirs):
-                    if j not in used and x['a'] == e['a'] and x['key'][1:] == e['key'][1:] and abs(x['t'] - e['t']) <= HITFX_S:
-                        used.add(j)
-                        found += 1
-                        break
+                hits = [j for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) <= HITFX_S]
+                found += bool(hits)
+                doubled += len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1   # (two for one blow, within 6 frames)
+                used.update(hits[:2] if len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1 else hits[:1])
             share = found / len(ms)
-            bad = len(ms) >= HITFX_MIN and share < HITFX_SHARE
+            bad = len(ms) >= HITFX_MIN and (share < HITFX_SHARE or doubled > 0)
             judged += len(ms) >= HITFX_MIN
             n += bad
-            print(f'  {"off " if bad else ""}game {"AB"[g]}, {what}: {len(ms)} reactions, {found} posted in game {"BA"[g]} ({share:.0%})')
+            print(f'  {"off " if bad else ""}game {"AB"[g]}, {what}: {len(ms)} reactions, {found} posted in game {"BA"[g]} ({share:.0%}), {doubled} twice')
             if bad:
-                fail.append(f'hit reactions of game {"AB"[g]}, {what}: {found} of {len(ms)} posted in the other game')
+                fail.append(f'hit reactions of game {"AB"[g]}, {what}: {found} of {len(ms)} posted in the other game, {doubled} twice')
     if not judged:
         print(f'  fewer than {HITFX_MIN} reactions in each direction: not judged')
     return n

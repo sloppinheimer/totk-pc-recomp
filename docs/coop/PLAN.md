@@ -504,7 +504,7 @@ arms with its owner at 95 % or more; and the checker's difference list is read a
      hit-stop, which would also be R34 item 4's missing pause], and which user is the source of a sword blow.
 
    Built (2026-11-22, the tester's play: the Lynel showed no spark or hit sound in the other game; coverage session,
-   coop_enemy_hitfx.c, `TOTK_COOP_EN_HITFX=1`, off by default; message ENM_HITFX 105):
+   coop_enemy_hitfx.c, `TOTK_COOP_EN_HITFX=1`, off by default; message ENM_HITFX 106):
    - main+0x1b946f4(C = [comps+0x298], type, flag) is no hit-stop: it sets C+0x1c bits 3 and 4 and writes the
      reaction type into an int table of C+0x80 (+0x70 / +0x78, the values at +0x98, a changed bit at +0x88): the struck
      actor's own state, carried with it, so the other game posts only the request [read].
@@ -514,12 +514,24 @@ arms with its owner at 95 % or more; and the checker's difference list is read a
      enemy: the 0x148-byte request with its two users cleared, the place less the struck actor's place. The other game
      posts it to its own reaction manager ([main+0x395f518]+0x30) with its own users: the sender's stand-in and its
      enemy, the place on its own struck actor. Its own posts are not sent again.
-   **Pass:** a fight where both Links strike one enemy (the Lynel place, or any enemy fought by both), with
-   `TOTK_COOP_EN_HITFX=1`. The checker's "r" events (check.py "Hit reactions"): for each request a game posted for its
-   Link's blow ("G"), the other game posts one for the same enemy with the same properties ("S") within 0.3 s, for at
-   least 90 % of them, both when the struck enemy is owned by the striker's game and when it is a copy there; the
-   same for an enemy's blow on a Link. A mark picture of each window at one blow shows the spark in both, and the
-   other player hears the hit (the tester). Without the setting the "S" events are missing (the test sees the fault).
+   **Corrected the same night (the tester):** the other game does show the spark on most blows; it goes missing only
+   sometimes, in the owner's window on the other Link's blows (window 2: game 2 ran the Lynel, game 1's Link struck),
+   not tied to the daze or the ride. R35's "the other game shows neither" holds for a copy struck by the stand-in's
+   contact, not for a blow sent whole: the owner adds it to the enemy's received-hit list ("player 1's blow N added to
+   ... hits", coop_enemy_hit.c), and the owner's own calc then runs its damage step and posts the reaction as for its
+   own Link's blow. In tonight's logs (build\play-2200-lynel) every one of game 1's blows 27 to 42 on game 2's Lynel
+   was added and took life there; which of them lacked the spark cannot be told from those logs (no request was
+   recorded then). So the replay above, posting every request, would double the spark wherever one plays: it stays
+   off, and is to be turned on only for an arrival path the owner's own calc cannot reach, named with its reason.
+   The hook now records every "Hit" request on an enemy of the sync whenever the checker records, setting or not:
+   "G" this game's Link struck it (or it struck this Link), "T" this game's own calc posted one for a stand-in's blow
+   (or an enemy's on a stand-in), "S" the replay posted one.
+   **Pass:** a fight where both Links strike one enemy, each game running it in turn (the Lynel place). The checker's
+   "Hit reactions" test (check.py): each "G" has exactly one "T" or "S" of the same enemy and kind in the other game
+   within 0.3 s, for at least 90 % of them, and none has two. The first run without the replay names the blows whose
+   owner posted none (a "G" with no "T"); those blows' arrival in the owner's log ("added to its hits", "a hit
+   waiting", "taken over", a merged blow) gives the path to fix in the owner's own calc. A mark picture of each window
+   at one blow shows the spark in both, and the other player hears the hit.
 
 Built (2026-11-17, merge 606f6f71: seven commits, reviewed, the review's eight findings fixed; no warning; a second
 review's four findings fixed in 269c915d). Not checked in code: the request's +0x24 field from the other game, and the
