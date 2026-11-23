@@ -7595,6 +7595,9 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
   - Both games at 58+ fps; pictures each second; no FATAL.
   - (b) off, the same run, is the flip. It may not throw: a take-over during the Talus's wait has no animation cut, so
     the flip asks only for the logged body velocities, not for a throw.
+  - A climbing Link stays on through a take-over (the lead, 2026-11-22): put A's Link on the Talus's side, climbing,
+    with a take-over during the climb; it is still climbing 1 s after, the climbed body's level speed under 40 m/s
+    in every frame of it (the game ends a climb above that, R75).
 - **Not covered:** a Talus that walks or throws while ridden; a Link climbing (not standing on) the copy; the other
   climbable enemies (a Hinox, a Lynel's back).
 
@@ -7639,6 +7642,12 @@ that); the tester saw it "getting stuck in one pose multiple times".
   - at most 4 changes beyond the four pauses' own;
   - none while an attack is armed or a shot prepared (each offer line says the arm and shot state);
   - none to a farther Link while the owner's player is in the fight;
+  - every Link blow on it reaches its owner, the ones landed across an offer or a claim too: each game's blows sent
+    against the owner's blows taken, by number (the hit lines' "blow N sent whole" and "is its blow N's, added to its
+    hits"), none missing and its life down by their sum (the tester, 2026-11-22: "I can't even damage it now", while
+    the logged hits all landed, 12000 to 10609);
+  - an eye hit stuns it in both games: the owner's stun (its reaction to the eye) and the copy showing it within the
+    copy's lag;
   - both games at 58+ fps, pictures each 5 s, no FATAL.
 
 ## Open risks
