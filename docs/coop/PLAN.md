@@ -6317,6 +6317,21 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           yet run):** a stand-in held by a hand here is put each frame where the seat would put a rider, the hand's seat
           bone as drawn times its ModelBind's local matrix (coop_mount.c coop_mount_bind_matrix; coop_players.c places
           and snaps it there, with no velocity of its own), not left to a seat that never moves it.
+        - **Gate C's judged runs, 2026-11-23: FAIL** (build/gc-cap with TOTK_COOP_TEST_MASH=999,1 and build/gc-mash with
+          3,60; 871bac23, the RiderRef test sets, one slot, 59.6 to 59.9 fps, no FATAL). The sink is gone: in every stand-in
+          hold the hand stayed at its swarm's height (-0.37 m) with the stand-in on its seat bone. (1) The cap run: of the
+          stand-in's four holds two ended at their GrabEnd after 678 and 608 frames, as this game's Link's did (623 to 641,
+          one 2,792), each with its rumble "not played here" and the held game's held and let-go lines; two stopped after
+          181 and 185 frames, the hand's brain at verb 31 (MoveToSafePosition) and its Rider taken off by main+0xc448c8
+          from main+0x4689f4: the median 397 against 632, not within a quarter. (2) The mash run: three of four stand-in
+          holds ended at their GrabEnd after 241 to 246 frames, 60 to 66 of them with the held player's mash, shorter than
+          the cap run's, as asked; one stopped at 128 frames as in (1). What still differs: in the stopped holds the hand
+          stood 9 to 10 m off its swarm, which had crawled 8 m away from it during the hold (A: the swarm from 132.2 -947.9 to
+          133.5 -955.9 while the hand held at 126 to 131 -946 to -953), where in a Link's hold the swarm came to its hand
+          (127.4 to 120.9, 2 to 6 m off). The far test is a 20 m distance or a ground ray from 1 m above the hand to 1 m above
+          the swarm (research R74 round 15), so with the swarm that far the ray meets the ground. Why the swarm leaves a
+          hand holding a stand-in and comes to one holding a Link is the next read (R74 round 17: what moves a swarm during
+          its hand's hold, and which target it follows).
         - Two faults of the build, since fixed (not yet run): the held player's game kept its "held since" per thread, so
           it logged each hold's "held by" three times (the hands' pre-calc runs on more than one thread), now per hand
           under the table's lock; and the rumble skip was keyed on the hold still holding its stand-in, which the let-go
