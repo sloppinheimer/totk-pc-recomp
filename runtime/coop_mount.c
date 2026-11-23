@@ -430,6 +430,10 @@ void coop_mount_take(En *e, int from) {
     for (int k = 0; k < 3; k++) if (!isfinite(m.roff[k]) || fabsf(m.roff[k]) > 10.f) return;
     if (m.ride.a && (m.ride_type > 3 || m.ride_seat > 7)) return;
     if (m.rider > COOP_MAX_PLAYERS + 1 && m.rider != 0xff) return;   // (1 + a player id, ids 1 to COOP_MAX_PLAYERS)
+    // (the seat bone: both stated or neither; a model unit under 16, every mount's 0; its turn a quaternion over
+    // 32767, so not all zero. The bone's own range is checked where it is used, coop_enemy_bone_matrix)
+    if ((m.sunit == 0xffff) != (m.sbone == 0xffff) || (m.sunit != 0xffff && m.sunit >= 16)) return;
+    if (m.sbone != 0xffff && !m.rq[0] && !m.rq[1] && !m.rq[2] && !m.rq[3]) return;
     if (!mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride))
         rt_log("coop: mount: %s %016llx (copy): its owner states rider %u at %.2f %.2f %.2f; rides %016llx seat %u type %u", e->name, (unsigned long long)e->id.a,
                m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type);

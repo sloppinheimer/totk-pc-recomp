@@ -2490,15 +2490,61 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
         for sec, _ in occ:
             if (i, sec) in judged_s.get(c, ()):
                 found[c][kind].add((i, sec))
-    # the gait (the record's "gq": RequestGear and StickX, read at phase 0 every 15th frame), per second both games
-    # read it (compare_snaps' gait_n and its "gait" finding), of the ones synced in a judged second
+    # the gait. With the record's every-frame "g" lines (since 2026-11-23): each copy frame's RequestGear and StickX
+    # against its owner's frame nearest it less the usual lag, a second alike when RequestGear is the same and the
+    # median StickX gap under GAIT_STX. Older records: the once-a-second "gq", each game's own moment (compare_snaps'
+    # gait_n), which a fast turn reads unequal.
+    gl = [defaultdict(list), defaultdict(list)]   # id -> [(t, [req, stx])]
+    for k, d in enumerate(args[:2]):
+        path = os.path.join(d, 'logs', 'check.jsonl')
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    if '"gt"' in line and '"a"' not in line:
+                        try:
+                            r = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if r.get('k') != 'g':
+                            continue
+                        for i, v in r.get('gt', {}).items():
+                            gl[k][i].append((r['t'], v))
     gait = defaultdict(lambda: [0, 0])   # class -> [seconds alike, seconds compared]
-    synced = {i for (i, _s) in owner_of}
-    for i, (ok, tot) in gait_n.items():
-        c = cls_of.get(i)
-        if c and i in synced:
-            gait[c][0] += ok
-            gait[c][1] += tot
+    gait_how = 'the copy at its lag, every frame' if gl[0] or gl[1] else "each game's own moment, once a second"
+    if gl[0] or gl[1]:
+        lag = NOMINAL_LAG + NET_ADDED_S
+        for i in set(gl[0]) & set(gl[1]):
+            c = cls_of.get(i)
+            if not c:
+                continue
+            tss = [[t for t, _ in gl[k][i]] for k in (0, 1)]
+            per_sec = defaultdict(list)
+            for k in (0, 1):
+                o = 1 - k
+                for t, v in gl[k][i]:
+                    sec = int(t)
+                    if owner_of.get((i, sec)) != o or (i, sec) not in judged_s[c]:
+                        continue   # (the copy's frames, in a judged second with one owner)
+                    j = bisect.bisect_left(tss[o], t - lag)
+                    cand = [x for x in (j - 1, j) if 0 <= x < len(tss[o])]
+                    if not cand:
+                        continue
+                    jj = min(cand, key=lambda x: abs(tss[o][x] - (t - lag)))
+                    if abs(tss[o][jj] - (t - lag)) > 0.05:
+                        continue
+                    w = gl[o][i][jj][1]
+                    per_sec[sec].append((v[0] == w[0], abs(v[1] - w[1])))
+            for sec, rows in per_sec.items():
+                ok = pct([1.0 if same else 0.0 for same, _ in rows], 0.5) >= 1.0 and pct([dx for _, dx in rows], 0.5) <= GAIT_STX
+                gait[c][0] += ok
+                gait[c][1] += 1
+    else:
+        synced = {i for (i, _s) in owner_of}
+        for i, (ok, tot) in gait_n.items():
+            c = cls_of.get(i)
+            if c and i in synced:
+                gait[c][0] += ok
+                gait[c][1] += tot
     judged = False
     for c in sorted(set(judged_s) | set(gait)):
         j, p = len(judged_s[c]), len(paired_s[c])
@@ -2511,7 +2557,7 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
             print('           findings (animal-seconds): ' + ', '.join(f'{k} {n}' for k, n in sorted(cnt.items())))
         g = gait.get(c)
         if g and g[1]:
-            print(f'           gait alike (RequestGear the same, StickX within {GAIT_STX}) in {g[0]} of {g[1]} seconds both read it ({100.0 * g[0] / g[1]:.1f} %)')
+            print(f'           gait alike (RequestGear the same, StickX within {GAIT_STX}; {gait_how}) in {g[0]} of {g[1]} seconds ({100.0 * g[0] / g[1]:.1f} %)')
         if c not in classes:
             print(f'           (class {c}: listed, not judged by this gate)')
             continue

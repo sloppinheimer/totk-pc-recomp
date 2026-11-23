@@ -646,7 +646,9 @@ with it: o runs it for all, c a copy, l its own (unsynced) while this game runs 
 coop_enemy_cell_runs`, the ownership pass's test), r its own while nothing runs it here, h held, n new (the second's
 line has "v":2 since "r" came). The per-frame line also has each stand-in's weapon attack byte (EquipmentUser
 +0x660) and its weapon's place ("sl"). With `TOTK_COOP_CHECK_ANIMALS=1` every horse and animal the sync does not take is listed too, as role "u", and each
-quadruped's gait ("gq": its gear, RequestGear, StickX) is read at phase 0 every 15th frame (`coop_check_gait0`).
+quadruped's gait ("gq": its gear, RequestGear, StickX) is read at phase 0 every 15th frame (`coop_check_gait0`); every
+frame a line "g" gives each synced horse's and animal's RequestGear and StickX within 40 m of a Link, which check.py
+compares at the copy's lag.
 check.py's section "Horses and animals" judges them per class (PLAN.md "Animals: one world", gate 1) when a game
 logged `coop: mount: on`, or with `--animals` (a control); findings of an actor "u" in both records stay out of the
 run's differences.
