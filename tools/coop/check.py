@@ -2607,7 +2607,7 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
                     worst, base, kept = int(x.group(2)), int(x.group(3)), bool(x.group(4))
                     if worst > base and (base == 0 or kept):
                         bad.append(f'{x.group(1)} tier {worst} of {base}{" kept" if kept else ""} at {x.group(5)} m')
-        # (the budget cuts the farthest first: one within 20 m of another Link (base tier 0) or kept (aiming at a
+        # (the budget cuts the farthest first: one within 40 m of another Link (base tier 0) or kept (aiming at a
         # Link, in a battle verb, ridden) never drops a tier: coop_animal.c, the lead's rule of 2026-11-23)
         if nt:
             print(f'  {who}: {nt} animal-seconds of tiers; a near or kept one dropped in {len(bad)}' + (f': {bad[0]}' if bad else ''))
@@ -2623,6 +2623,12 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
                 fail.append(f'animals: game {who} sent more than its animal budget in {len(over)} seconds')
     if not judge:
         return False, mine
+    # (the per-copy motion lines of "Every frame" above, of a horse or an animal: its command the same under 95 % of
+    # frames, its clip's steps held or jumped over its owner's, its phase. They fail the run as an enemy's do and are
+    # gate 1's too, the lead's word of 2026-11-23: what a player sees as stutter)
+    motion = [f_ for f_ in fail if f_.startswith(('Animal_', 'GameRomHorse')) and '(run by' in f_]
+    print(f"  per-copy motion: {len(motion)} of the 'Every frame' fails are a horse's or an animal's (counted for the gate)"
+          + (': ' + '; '.join(motion[:4]) + (' ...' if len(motion) > 4 else '') if motion else ''))
     if not judged:
         print(f'  NOT JUDGED here: no {" or ".join(classes)} within {AN_NEAR:.0f} m of both Links in a second both recorded')
     return judged, mine

@@ -6,10 +6,15 @@
 // "en: sent" lines, build/gate-c2 and rider3) and an animal's MOUNT goes with it, so 99 placed animals within 40 m of
 // a Link (the densest place, research horses/H1) would be over 2 MB/s. So an animal's STATE goes by its distance to
 // the nearest Link of another game, the one that sees its copy:
-//   within 20 m every frame, within 50 m every third frame, within 120 m every twelfth, else once a second;
-// one standing still beyond 20 m once a second; and for the 3 frames after a change, as an enemy's (send_burst).
+//   within 40 m every frame, within 60 m every third frame, within 120 m every twelfth, else once a second;
+// one standing still beyond 40 m once a second; and for the 3 frames after a change, as an enemy's (send_burst).
+// (The PLAN's design had every frame within 20 m and every third within 50 m. In the first judged wolf run the copies
+// 20 to 40 m from their game's Link, stated every third frame, had their clips held or jumped in 5 to 7 % of their
+// steps and their command the same in 71 to 93 % of their frames: between two sparse states a copy's clip runs on at
+// its pace and is caught up when the next comes. An enemy is stated every frame within 40 m, and the copies a player
+// looks at are within it: build/survey-animals Animals_Wolves, 2026-11-23, the lead's word.)
 // All the animals' sends share one budget, TOTK_COOP_AN_KBS (80 KB/s by default). Once a frame the owned animals are
-// put in order: first the kept ones, which never drop (within 20 m, aiming at a Link: its brain's target names a
+// put in order: first the kept ones, which never drop (within 40 m, aiming at a Link: its brain's target names a
 // player, or in a battle verb: EnemyDiscovered 6, Hunt 10, LandBattle 12, GiveOrders 22, research animals/C's enum;
 // or ridden), then the rest nearest first. Each one's cost at its tier (the bytes it sent per send lately and its
 // MOUNT, times its sends a second) is added up; one past the budget drops tiers until it fits, down to once a second.
@@ -34,7 +39,7 @@ int coop_mounts_on(void);                     // coop_mount.c
 int coop_mount_msg_bytes(void);               // coop_mount.c: one MOUNT's size
 
 static const uint8_t period[4] = {1, 3, 12, 0};       // frames between sends by tier (0: once a second)
-static const float tier_m[3] = {20.f, 50.f, 120.f};   // a tier's outer distance
+static const float tier_m[3] = {40.f, 60.f, 120.f};   // a tier's outer distance
 static uint8_t tier[EN_N], base_t[EN_N], kept[EN_N];
 static float dist_m[EN_N];
 static float est[EN_N];                               // the entry's bytes per STATE lately (0: none sent yet)
@@ -110,7 +115,7 @@ void coop_an_plan(void) {
     }
 }
 // Whether an owned animal's STATE goes this frame (in place of the enemies' rule). d2: how far it moved since its last
-// read (squared): one standing beyond 20 m goes once a second.
+// read (squared): one standing beyond 40 m goes once a second.
 int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
     int i = (int)(e - en_tab);
     if (e->send_burst || !e->sent_ns || now - e->sent_ns >= SEC) return 1;

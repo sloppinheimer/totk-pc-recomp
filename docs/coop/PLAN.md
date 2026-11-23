@@ -7699,7 +7699,11 @@ gait floats travel in MOUNT as now. Any EnState field added is told to the lead 
   is built now (`coop_animal.c`, ENM_AN_LEFT), not run.
   - Both Links fell 25 m at 70 to 78 s, the strike chasing the wolves (the survey's line says NOT JUDGED for that).
   - check.py's per-copy motion lines had the command the same under 95 % for two wolves and the rabbit, and clips
-    held or jumped 6 to 7 %. Gate 1 counts the second lines' anim findings, which were none.
+    held or jumped 6 to 7 %. The lead's word: gate 1 counts these too (the "Horses and animals" section lists them).
+    The animals' part was their own: the copies 20 to 40 m from their game's Link were stated every third frame. Now
+    an animal is stated every frame within 40 m, as an enemy is, and is kept there under the budget. A Like Like of the
+    same run held or jumped 10 % with every frame stated: that cause is the enemies' and pack-builder's.
+  - The strike's search is its 25 m again (no radius): at 150 m it chased the wolves and both Links fell off the place.
 - Left for the run to show:
   - both games' area-made animals (until gate 2);
   - the puts' heights [guess];
