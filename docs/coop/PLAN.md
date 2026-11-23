@@ -8515,3 +8515,13 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   (bit 4 makes the component skip the window test), whether it holds an event set (+0x60), and that set's counts
   (+0xa0 and +0x20, the foot loop's bounds). One pair at the Lizalfos place, 45 fps floor (yes or no: which input
   differs between owner and copy).
+- **Run 4, the window's measure** (build/survey-foot4, f6eebd56; 59.8 and 59.8 fps): the AS slots' event sets and
+  flags read the same on owner and copy (two slots; slot 0's event count 0 to 5 alike; +200 = 0x08). So the event
+  track is not the difference. Two corrections [the advisor's reading, checked]: the foot component is run from
+  the actor job phase main+0x2f9910 (its FootStep's from2, main+0x2fac1c, lies in it), not from main+0x194fd7c,
+  whose hook never fires and whose call is removed; and the step itself is a foot record's edge (records [F+0x30],
+  count F+0x28: bit 1 of +0x70 the foot down, changed when the frame's computed down bit differs), the down bits
+  coming from the foot-height path (each foot's place written to +0x98..+0xa0, NaN first) or the event path.
+- **The feet's measure, question written before its build:** the foot line gives each foot record's flags, last
+  change and place. On a copy: places NaN (the height path not run), or placed but never changing down (its height
+  test fails), or changing as the owner's (then the emit's own conditions are next). 45 fps floor.

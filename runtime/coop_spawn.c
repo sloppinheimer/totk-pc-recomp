@@ -801,7 +801,6 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // main+0x194fd7c; the actor job also runs main+0x2f9910): a co-op Link's run as its calc (TOTK_COOP_PROF=7 found
     // them: its ragdoll and tips ran there, outside the calc flag) (2026-11-04).
     if (addr == MOD_MAIN_BASE + 0x245030 || addr == MOD_MAIN_BASE + 0x2f9910 || addr == MOD_MAIN_BASE + 0x194fd7c) {
-        if (addr == MOD_MAIN_BASE + 0x194fd7c && c->x[0] > 0x10000) { void en_act_cct_phase_seen(void); en_act_cct_phase_seen(); void en_act_cct_phase(uint64_t actor); en_act_cct_phase(c->x[0]); }   // coop_enemy_act.c: a copy's components (its foot steps) see its owner's move state
         { int en_cond_phase(Cpu *c, uint64_t addr); if (en_cond_phase(c, addr)) return 1; }   // coop_enemy_copy.c: a copy's Condition slots take its owner's touch bits around the phase
         { int en_pose_phase(Cpu *c, uint64_t addr); if (en_pose_phase(c, addr)) return 1; }   // coop_enemy_pose.c: a copy shown in its owner's ragdoll pose
         return coop_players_phase(c, addr);

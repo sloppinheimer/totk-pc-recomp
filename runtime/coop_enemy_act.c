@@ -562,8 +562,8 @@ static void cct_write(uint64_t actor, EnCell *m) {
     }
     memcpy((void *)(uintptr_t)(vb + 0xf8), m->show_cvel, 12);
 }
-// A copy's components see its owner's move state (coop_spawn.c, at the entry of the actor's component phase
-// main+0x194fd7c). The foot component [comps+0x468] (main+0x3291a0, which that phase calls) makes FootStep and Footprint
+// A copy's components see its owner's move state (coop_enemy_copy.c, at its calc's entry, before the actor job phase
+// main+0x2f9910 that runs its components). The foot component [comps+0x468] (main+0x3291a0, called from that phase) makes FootStep and Footprint
 // only while the controller's current state is not the air's (type 1): in the air it counts its time in the air (+0x9c)
 // and returns before any step [read in Ghidra: the state [[K+0x40]+0x38 + 8 * index]+8 == 1, then a parameter's +0xc1].
 // A copy's controller, its body static and its place written, stays in the air state between action asks, so the

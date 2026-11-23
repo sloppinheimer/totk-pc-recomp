@@ -346,10 +346,29 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
             }
         }
     }
+    // (its feet, the step's own edge [Ghidra main+0x3291a0]: the records [F+0x30] (count F+0x28), each +0x70 flags (bit 1
+    // down; a step is a change of the down bit the frame computes), +0x74 the component time of its last change, and
+    // +0x98..+0xa0 the place the foot-height path wrote this frame (NaN first: still NaN, that path did not run))
+    char fs[200];
+    {
+        int32_t nf = 0;
+        size_t o = (size_t)snprintf(fs, sizeof fs, "-");
+        uint64_t fa = F > 0x10000 ? coop_rd_ptr(F + 0x30) : 0;
+        if (fa && coop_rd(F + 0x28, &nf, 4)) {
+            o = (size_t)snprintf(fs, sizeof fs, "n %d:", nf);
+            for (int k = 0; k < nf && k < 4 && o < sizeof fs; k++) {
+                uint64_t r = coop_rd_ptr(fa + 8ull * (uint64_t)k);
+                uint32_t fl = 0;
+                float t74 = NAN, pp[3] = {NAN, NAN, NAN};
+                if (r) coop_rd(r + 0x70, &fl, 4), coop_rd(r + 0x74, &t74, 4), coop_rd(r + 0x98, pp, 12);
+                o += (size_t)snprintf(fs + o, sizeof fs - o, " %d:%x/%.1f/%.2f,%.2f,%.2f", k, fl, t74, pp[0], pp[1], pp[2]);
+            }
+        }
+    }
     int en_act_cct_phases(void), en_act_cct_phase_any(void);   // coop_enemy_act.c
-    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, component phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; effect user slots %s; sound user slots %s",
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, component phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; effect user slots %s; sound user slots %s",
                                                  coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200,
-                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, sl[0], sl[1]);
+                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, sl[0], sl[1]);
 }
 static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness)
     static uint32_t said_at[4096];
