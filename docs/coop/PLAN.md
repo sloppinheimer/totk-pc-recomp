@@ -7942,3 +7942,9 @@ in A: their clips held or jumped in 94 and 95 % of their frame steps, their owne
   LOD byte). The fix belongs there: drive a copy's clip in a frame its calc was not entered, as part 7 does for the
   reduced body. The question for its run, written now: at the wolf place, each copy's clip held or jumped within 5
   points of its owner's, with its clip lines' AS_update runs near 60 a second.
+- **Run 6 (`build/survey-animals-w6`, animal-builder's 421f5cad) has the same cause** [read]. Its one held anim
+  difference is "Enemy_LikeLike_Plane pe90df0990f971964: 44 s from 63207: slot 2: A - B WeakOff". The copy in A has
+  nothing in slot 2 while its owner plays WeakOff, so the copy is missing the owner's clip, not holding one its owner
+  left. For those 45 seconds, A's clip lines for that copy show the same parked calc as run 5: 0 calc entries,
+  actor+0x3fc 0x20002, LOD 0x48. A copy whose calc is never entered takes none of its owner's slot plays either. The
+  same fix covers both.
