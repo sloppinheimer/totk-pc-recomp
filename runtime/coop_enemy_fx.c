@@ -384,7 +384,8 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
                                                  coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200,
                                                  (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, ug, sl[0], sl[1]);
 }
-static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness)
+static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness; and its foot line; only under TOTK_COOP_DEBUG=1, about 700 characters an enemy every 2 s)
+    if (!coop_debug()) return;
     static uint32_t said_at[4096];
     int cell = (int)(m - en_map) & 4095;
     uint32_t f = coop_sess_frame_no();
