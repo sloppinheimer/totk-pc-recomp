@@ -1,7 +1,7 @@
 # The real throw, game A (PLAN.md "A blast is counted where its enemy runs"): as survey_a_bomb.txt, this game's pause
-# at 32 s gives B the place's enemies; at 60 s UP is held (the material list to hold, "Hold") and let go, which holds
-# the first material (the camp save's list starts with the Bomb Flower, as bow_fuse_3rd.txt's fuse showed), and R
-# throws it at 63 s. Its question: do this Link's hands hold it ("this Link's hands hold ... in CarryBox's list"), is
+# at 32 s gives B the place's enemies; at 60 s the test hook TOTK_COOP_TEST_HOLD=60,BombFruit holds a Bomb Flower
+# from the pouch as the inventory's Hold does (held UP opens the shortcut list on its first material, the Silver Lynel
+# Saber Horn in the camp save, and letting go holds nothing: build/throw-test), and R throws it at 63 s. Its question: do this Link's hands hold it ("this Link's hands hold ... in CarryBox's list"), is
 # it sent as this Link's made object, and when it goes off, is the copy in B set off there. B: survey_b_bomb.txt.
 480 A 4
 700 A 4
@@ -9,5 +9,4 @@
 1080 A 4
 @32000 PLUS 150
 @34500 PLUS 150
-@60000 UP 1200
 @63000 R 150

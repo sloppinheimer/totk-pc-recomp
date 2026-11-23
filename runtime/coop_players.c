@@ -2149,6 +2149,23 @@ static void arrow_copies(Cpu *c, Slot *s) {
         }
         if (s->mir[k].state == 1 && coop_far_from_players(s->mir[k].pos)) continue;
         if (s->mir[k].state == 1 && copy_wait(s, k)) continue;
+        // Test (TOTK_COOP_TEST_NO_COPY=<name>): no copy of another player's object of that name is made here, so its
+        // death finds none and the blast is made at its place (destroy_apply's "no copy of it here"): the test of the
+        // spawn-at-place blast, as when the copy was out of this game's range.
+        if (s->mir[k].state == 1) {
+            static int parsed;
+            static char nc[48];
+            if (!parsed) {
+                parsed = 1;
+                const char *v = cfg_get("TOTK_COOP_TEST_NO_COPY");
+                if (v) snprintf(nc, sizeof nc, "%s", v);
+            }
+            if (nc[0] && !strcmp(nc, s->mir[k].name)) {
+                static int said;
+                if (said++ < 5) rt_log("coop: test: no copy: %s (%u) of player %d not made here (TOTK_COOP_TEST_NO_COPY)", s->mir[k].name, s->mir[k].id, s->net_id);
+                continue;
+            }
+        }
         if (s->mir[k].state == 1 && !create_budget(s)) continue;
         // An owner's autobuilt device: made as an autobuild makes it with TOTK_COOP_AUTOBUILT=1 (autobuilt_on).
         if (s->mir[k].state == 1 && (coop_chest_name(s->mir[k].name)
@@ -3986,7 +4003,55 @@ static void bomb_test(Cpu *c) {
     }
     ep[1] += 1.5f;
     rt_log("coop: test: bomb: %s asked 1.5 m above the nearest enemy, at %.1f %.1f %.1f", name, ep[0], ep[1], ep[2]);
-    blast_make(c, name, ep, 1, 90);
+    // (a Zonai device, SpObj_: left to the device sync, coop_ctn.c, which sends it and its death; the rest as this
+    // Link's made object)
+    blast_make(c, name, ep, strncmp(name, "SpObj_", 6) != 0, 90);
+}
+// Test (TOTK_COOP_TEST_HOLD=<at s>,<pouch name>): at that world second, the material of that name (BombFruit, the Bomb
+// Flower) is held from the pouch as the inventory's "Hold" holds it, so an input script can throw it with R: the real
+// throw of the blasts' pass (the lead, 2026-11-23). The inventory's Hold (main+0x1fe843c) finds each chosen
+// material's index in category 5, the materials, by name (main+0x20abdb8: pouch, &index, &name pointer, 5) and adds
+// it to the held list with main+0x20b0040 (pouch, 5, index, 1), which fills the resident CarryBox
+// (main+0x20b01b4) [read]; the pouch is [[main+0x39601e8]]. The box filled, the Player does not lift it by itself
+// (build/throw-test2: "taken", and no hold): the Player node whose enter is main+0x23ddb24 does, through
+// main+0x23ddbb0: when main+0x459460() says the CarryBox holds something, the lift at once main+0x1ba75d0(lifter,
+// main+0x4cf044() the CarryBox's resident record, [main+0x395db70], 0) [read]. So once the box says so (its materials
+// made, within 3 s) this test asks the same lift, as that node would. Once.
+static void hold_test(Cpu *c) {
+    static int parsed, done, wait;
+    if (wait > 0) {   // (the box filled: lifted as the Player's node lifts it, once it holds something)
+        wait--;
+        if (!(coop_guest_call(c, MOD_MAIN_BASE + 0x459460, 0, 0, 0, 0) & 1)) {
+            if (!wait) rt_log("coop: test: hold: the CarryBox held nothing within 3 s: not lifted");
+            return;
+        }
+        wait = 0;
+        uint64_t me = coop_player_actor(), comps = me ? coop_rd_ptr(me + 0x228) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
+        uint64_t rec = coop_guest_call(c, MOD_MAIN_BASE + 0x4cf044, 0, 0, 0, 0);
+        uint64_t ok = lifter && rec ? coop_guest_call(c, MOD_MAIN_BASE + 0x1ba75d0, lifter, rec, coop_rd_ptr(MOD_MAIN_BASE + 0x395db70), 0) & 1 : 0;
+        rt_log("coop: test: hold: the CarryBox holds it: lifted at once %s (lifter %llx)", ok ? "asked" : "refused", (unsigned long long)lifter);
+        return;
+    }
+    static double at_s = -1;
+    static char name[48];
+    static uint64_t name_ptr;
+    static int32_t idx;
+    if (!parsed) {
+        parsed = 1;
+        const char *v = cfg_get("TOTK_COOP_TEST_HOLD");
+        if (v && sscanf(v, "%lf,%47s", &at_s, name) < 2) at_s = -1;
+    }
+    if (done || at_s < 0 || frame_step_world_us() / 1e6 < at_s) return;
+    done = 1;
+    uint64_t pouch = coop_rd_ptr(MOD_MAIN_BASE + 0x39601e8);
+    pouch = pouch ? coop_rd_ptr(pouch) : 0;
+    if (!pouch) { rt_log("coop: test: hold: no pouch object"); return; }
+    name_ptr = (uint64_t)(uintptr_t)name, idx = -1;
+    uint64_t found = coop_guest_call(c, MOD_MAIN_BASE + 0x20abdb8, pouch, (uint64_t)(uintptr_t)&idx, (uint64_t)(uintptr_t)&name_ptr, 5) & 1;
+    if (!found) { rt_log("coop: test: hold: %s is not in the pouch's materials", name); return; }
+    uint64_t held = coop_guest_call(c, MOD_MAIN_BASE + 0x20b0040, pouch, 5, (uint32_t)idx, 1) & 1;
+    rt_log("coop: test: hold: %s (material %d) held from the pouch: %s", name, idx, held ? "taken" : "refused (the held list full, or the box not filled)");
+    if (held) wait = 90;
 }
 static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     if (!(o->id & COOP_OBJ_KEYED)) {   // (another player's made object killed there: its copy here set off, coop_players_death_seen)
@@ -6359,7 +6424,7 @@ void coop_players_tick(Cpu *c) {
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
-        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), bomb_test(c);   // placed objects co-op players move; riding them; destroyed
+        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         pickup_test(c, me), chest_test(c, me), link_hit_test(me);
     }
     zonai_test(c, me);
