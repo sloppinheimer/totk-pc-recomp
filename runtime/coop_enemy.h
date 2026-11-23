@@ -311,6 +311,12 @@ enum {
 #define ENM_KACK 98
 // ENM_SEQS (100), latest-only: the steps of an owner's Element_Sequential nodes, for its copies' (coop_enemy_seq.c).
 #define ENM_SEQS 100
+// ENM_HOLD (99), latest-only: a Gloom hand's hold, the owner's word and the held player's game's answer (coop_enemy_swarm.c).
+#define ENM_HOLD 99
+// The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of
+#define KIND_HORSE 200
+#define KIND_ANIMAL 201
+static inline int en_kind_animal(int k) { return k == KIND_HORSE || k == KIND_ANIMAL; }
 // ENM_ARMS (96) and ENM_ACTL (97), outside the enemy range as ENM_SWARM is, both latest-only: an owner's node-armed
 // attacks with their runs' stamps (coop_enemy_arm.c, "The node arms streamed"), and a repeat of its Main action request
 // (coop_enemy_act.c, "Main's repeats streamed").

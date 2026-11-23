@@ -256,7 +256,15 @@ static EnCell *map_touch(uint64_t actor) {
     if (atomic_load_explicit(no, memory_order_relaxed) == tag) return NULL;
     char nm[64] = "";
     int kind = kind_of(coop_actor_name(actor, nm, sizeof nm));
-    if (!kind) { atomic_store_explicit(no, tag, memory_order_relaxed); return NULL; }
+    if (!kind) {
+        // (an animal or a horse the sync does not take: the checker's record lists it all the same, PLAN.md "Animals:
+        // one world")
+        int coop_check_wild_name(const char *nm);
+        void coop_check_wild(uint64_t actor, uint32_t gen);
+        if (coop_check_wild_name(nm)) coop_check_wild(actor, gen);
+        atomic_store_explicit(no, tag, memory_order_relaxed);
+        return NULL;
+    }
     uint32_t h = map_h(actor) & (EN_MAP_N - 1);
     for (int k = 0; k < 64; k++, h = (h + 1) & (EN_MAP_N - 1)) {
         uint64_t a = atomic_load(&en_map[h].actor);
@@ -907,6 +915,34 @@ static int struck_any_test(void) {   // (TOTK_COOP_EN_TEST_HAND_STRUCK=1, below:
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); on = v && *v == '1'; }
     return on;
 }
+// An animal (PLAN.md "Animals: one world", design 8) notices only the Link of the game that runs it, by sight to 50 m
+// (facts/horses-animals.md 7), so it is offered to a nearer player within HAND_AN_M, not HAND_M. A pack is run by one
+// game: wolf orders are a noise and a dying wolf's message reaches predators within 30 m, both only among one game's
+// animals (research animals/C 3). So an animal goes to the game that runs most of its pack (its mates: those of its own
+// name within HAND_PACK_M of it, each counted for the game it was just offered to, else its owner's), offered there at
+// once while that game runs more of them than this one, or as many and its player number is lower: the pack gathers in
+// one game and never swaps both ways.
+#define HAND_AN_M 50.f
+#define HAND_PACK_M 30.f
+static int pack_to(const En *e, uint64_t now) {
+    uint64_t me = coop_ctr_me();
+    int n[COOP_MAX_PLAYERS + 1] = {0}, mine = 1;   // (this one is this game's)
+    for (int i = 0; i < EN_N; i++) {
+        const En *f = &en_tab[i];
+        if (!f->used || f == e || f->kind != e->kind || f->life != EN_LIVE || strcmp(f->name, e->name)) continue;
+        float d = 0;
+        for (int k = 0; k < 3; k++) d += (f->pose[k] - e->pose[k]) * (f->pose[k] - e->pose[k]);
+        if (d > HAND_PACK_M * HAND_PACK_M) continue;
+        uint64_t who = f->offered && !f->offer_all && now - f->offer_ns < 2 * SEC ? f->offer_to : f->owner;
+        if (who == me) { mine++; continue; }
+        int r = who ? coop_ctr_route(who) : 0;
+        if (r > 0 && r <= COOP_MAX_PLAYERS) n[r]++;
+    }
+    int best = 0;
+    for (int r = 1; r <= COOP_MAX_PLAYERS; r++) if (n[r] && (!best || n[r] > n[best])) best = r;
+    if (!best || n[best] < mine || (n[best] == mine && best > coop_net_id())) return 0;
+    return best;
+}
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
 static void handover(En *e, uint64_t now) {
@@ -962,7 +998,17 @@ static void handover(En *e, uint64_t now) {
         d = sqrtf(d);
         if (struck ? hand_ids[i] == struck : d < best) best = d, to = hand_ids[i];
     }
-    if (!to || !peer[to].ready || best >= (struck ? 80.f : HAND_M) || coop_sess_peer(to) != COOP_SESS_RUNS) return;   // (a blow from afar counts: an arrow)
+    int an = en_kind_animal(e->kind), pk = an && !struck ? pack_to(e, now) : 0;
+    if (pk > 0 && pk <= COOP_MAX_PLAYERS) {   // (its pack's game: HAND_PACK_M above)
+        for (int i = 0; i < hand_n; i++)
+            if (hand_ids[i] == pk) {
+                float d = 0;
+                for (int k = 0; k < 3; k++) d += (e->pose[k] - hand_them[i][k]) * (e->pose[k] - hand_them[i][k]);
+                best = sqrtf(d), to = pk;
+            }
+    } else pk = 0;
+    float reach = struck ? 80.f : an ? HAND_AN_M : HAND_M;
+    if (!to || !peer[to].ready || (!pk && best >= reach) || coop_sess_peer(to) != COOP_SESS_RUNS) return;   // (a blow from afar counts: an arrow)
     if (steady) {   // (its player left the place for the other's fight: only the attack waits)
         int gone = dm > HAND_M && best <= HAND_FAR_M;
         if (!gone && now - e->owner_ns < STEADY_HOLD_S * SEC) return;   // (a hold after any change: 20 s)
@@ -973,8 +1019,8 @@ static void handover(En *e, uint64_t now) {
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
     static int struck_any = -1;
     if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
-    if (!(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
-    if (steady && !struck) {   // (the steady rule's margin: nearer by a third of this game's distance at least, for 2 s running)
+    if (!pk && !(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
+    if (steady && !struck && !pk) {   // (the steady rule's margin: nearer by a third of this game's distance at least, for 2 s running)
         float gain = dm / 3 > HAND_GAIN_M ? dm / 3 : HAND_GAIN_M;
         if (best + gain >= dm) { e->near_since_ns = 0; return; }
         if (!e->near_since_ns) e->near_since_ns = now;
@@ -1028,9 +1074,9 @@ static void handover(En *e, uint64_t now) {
     e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
     row_send(to, ENM_OFFER, e, 0);
     e->hand_ns[e->hand_w++ % 3] = now;   // (the budget's count: HAND_BUDGET)
-    rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m; %s, %s; attack armed %d frames ago, shot prepared %d, shot %d)",
+    rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m; %s, %s; attack armed %d frames ago, shot prepared %d, shot %d%s)",
            e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm, struck ? "by its blow" : "by distance", fight ? "this game's player in its fight" : "this game's player out of its fight",
-           atk ? (int)(fr - atk) : -1, prep ? (int)(fr - prep) : -1, fire ? (int)(fr - fire) : -1);
+           atk ? (int)(fr - atk) : -1, prep ? (int)(fr - prep) : -1, fire ? (int)(fr - fire) : -1, pk ? "; with its pack" : "");
 }
 
 // A game whose world stands (a menu) offers every enemy it runs to every game once it has stood STAND_OFFER_MS, from
@@ -1104,6 +1150,7 @@ static void touch_resolve(uint64_t now) {
 int en_touched_here(const En *e) { return tch_idx >= 0 && e == &en_tab[tch_idx]; }
 
 // Every entry against this game's actors and the peers' states (S 4.4 to 4.6).
+static int swarm_word_held(const En *e) { int coop_swarm_word_held(const char *name); return coop_swarm_word_held(e->name); }
 static void own_pass(uint64_t now, uint32_t frame) {
     int coop_stood_for_ms(void);   // coop_players.c
     int stood_ms = coop_stood_for_ms();
@@ -1169,6 +1216,18 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 snprintf(why, sizeof why, "after %.1f s", (double)(now - e->menu_hold_ns) / SEC);
                 en_log_own(e, "menu hold ended", why);
                 e->menu_hold_ns = 0;
+            }
+            {   // (a Gloom swarm and its hands whose hand holds someone: kept through this game's stand, the hold pausing
+                // with its world, as a ridden mount; step 3 of PLAN.md "The Gloom Hands", the lead's decision, 2026-11-23.
+                // The same rule as the menu hold of what this game's Link stands on, net-builder's TOTK_COOP_EN_TOUCH)
+                int coop_swarm_keep_through_stand(const char *name);
+                static uint8_t kept[EN_N];
+                int i = (int)(e - en_tab);
+                if (stands && coop_swarm_keep_through_stand(e->name)) {
+                    if (!kept[i]) kept[i] = 1, en_log_own(e, "held through this game's stand", "one of its hands holds someone");
+                    continue;
+                }
+                if (kept[i] && !stands) kept[i] = 0, en_log_own(e, "stand hold ended", "this game runs again");
             }
             if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
                 // sits on, whose rider is in the menu: coop_mount.c). Not held for a ragdoll: one does not move on
@@ -1274,7 +1333,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
         else if (!id || ps == COOP_SESS_GONE) take(e, "its owner left", now);
         else if (ps == COOP_SESS_LOADING) take(e, "its owner is in a load", now);
-        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && (!(en_map[e->cell].show_gb & 2) || now - peer[id].paused_ns > 60 * SEC)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu)
+        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !swarm_word_held(e) && (!(en_map[e->cell].show_gb & 2) || now - peer[id].paused_ns > 60 * SEC)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu; nor a Gloom swarm whose hand its owner states holding someone: kept through that stand, step 3)
             uint64_t p = now - peer[id].paused_ns;
             if (p >= 5 * SEC) take(e, "its owner has been paused 5 s", now);
             else if (p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC) take(e, "its owner is paused and this player fights it", now);
