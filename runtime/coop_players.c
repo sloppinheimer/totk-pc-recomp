@@ -2896,7 +2896,7 @@ static int audit_rec;   // audit_tick is writing (TOTK_COOP_AUDIT, or TOTK_COOP_
 #define AFX_N 24
 static struct { double t; int owner; char name[40]; float p[3]; } afx[AFX_N];   // owner 0: this Link's
 static int afx_n, afx_lost;
-static struct { uint64_t actor; int awake_tick; } afx_seen[32];
+static struct { uint64_t actor; int awake_tick; float p[3]; } afx_seen[32];   // (p: where it was at the scan before)
 static int is_attack_fx(const char *nm) {
     size_t n = strlen(nm);
     return !strcmp(nm, "PlayerBeam") || !strcmp(nm, "PlayerAttackGrave") || !strcmp(nm, "PlayerShockWave") ||
@@ -2920,9 +2920,16 @@ static void attack_fx_scan(uint64_t a, const char *nm, const float me_p[3]) {
         if (e >= 0) afx_seen[e].actor = 0;
         return;
     }
-    int woke = e < 0 || afx_seen[e].awake_tick < prop_tick - 1;   // (not seen awake in the scan before)
+    // (not seen awake in the scan before; or awake and 2 m or more from where it was: shot again from its pool while still
+    // awake. A stand-in's wave pool held one actor, and the owner's third wave, 0.6 s after its second, reused it awake:
+    // the stand-in shot it, and this scan noted nothing, coverage's build/survey-flock2)
+    int woke = e < 0 || afx_seen[e].awake_tick < prop_tick - 1;
+    if (!woke && e >= 0) {
+        float dx = p[0] - afx_seen[e].p[0], dy = p[1] - afx_seen[e].p[1], dz = p[2] - afx_seen[e].p[2];
+        woke = dx * dx + dy * dy + dz * dz >= 4.0f;
+    }
     if (e < 0) e = free;
-    if (e >= 0) afx_seen[e].actor = a, afx_seen[e].awake_tick = prop_tick;
+    if (e >= 0) afx_seen[e].actor = a, afx_seen[e].awake_tick = prop_tick, memcpy(afx_seen[e].p, p, 12);
     if (!woke) return;
     float d2 = (p[0] - me_p[0]) * (p[0] - me_p[0]) + (p[1] - me_p[1]) * (p[1] - me_p[1]) + (p[2] - me_p[2]) * (p[2] - me_p[2]);
     float dco = 1e18f;

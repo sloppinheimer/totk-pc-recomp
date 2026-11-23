@@ -4443,11 +4443,12 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             for (int tries = 0; tc && st == EM_OWNED && tries < 4; tries++) {
                 uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
                 if (s0 & 1) continue;
-                ton = m->show_on, tn = m->show_nslot;
+                ton = m->take_slots, tn = m->show_nslot;   // (show_on is cleared at the change of owner: take_slots keeps it, coop_enemy.c)
                 memcpy(tslot, m->show_slot, sizeof tslot);
                 if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
                 ton = 0;
             }
+            m->take_slots = 0;
             if (ton && tn > 0) {
                 slots_apply(c, actor, m, tslot, tn, 0, coop_sess_frame_no());
                 static _Atomic int said_tc;

@@ -10,12 +10,24 @@
 # (build\survey\Golem_Fort, SleepForward_A); A is put 2.5 m over that lookout's place, 1 m off it [guess: the deck's
 # extent not read; the pictures and the touch line show where A landed].
 param([string]$Warp = 'on', [string]$Keep = 'build\talus', [string]$ADir = 'build\v143', [string]$BDir = 'build\v143b',
-      [int]$Port = 41900, [int]$Row = 0, [string]$Tag = '', [int]$Seconds = 130)
+      [int]$Port = 41900, [int]$Row = 0, [string]$Tag = '', [int]$Seconds = 130, [string]$Claim = 'net-sim', [switch]$BothSlots, [switch]$NoClaim)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $root
+# (a GPU slot first, always: tools\coop\slot_claim.ps1; -NoClaim only with a slot this session already holds, its
+# -ADir -BDir -Port -Row -Tag given)
+. (Join-Path $PSScriptRoot 'slot_claim.ps1')
+$slot = $null
+if (-not $NoClaim) {
+    $slot = Claim-Slot -Name $Claim -Both:$BothSlots
+    $ADir = $slot.ADIR; $BDir = $slot.BDIR; $Port = [int]$slot.PORT; $Row = [int]$slot.ROW; $Tag = $slot.TAG
+}
+trap { if ($slot) { Release-Slot -Name $Claim }; break }   # (any error after the claim frees the slot)
 $both = if ($Warp -eq 'off') { 'TOTK_COOP_EN_TAKE_WARP=0' } else { 'TOTK_COOP_EN_TAKE_WARP=1' }
-$envA = "$both;TOTK_COOP_TEST_TRAVEL=40,-108.9,150.7,800.9"
+# (A put near the Talus at 40 s, then on its deck at 41 s by the strike test's put, wherever the Talus has walked: at a
+# fixed place over its sleeping deck, A missed it in build	alus-on8, B having woken it; the deck stands about 12 m over
+# the Talus's origin awake, the lookouts at 154 m against its 140 m)
+$envA = "$both;TOTK_COOP_TEST_TRAVEL=40,-108.9,150.7,800.9;TOTK_COOP_TEST_STRIKE=41,41.5,1000,0.5,Enemy_Golem_Fort_A,13"
 $envB = "$both;TOTK_COOP_TEST_TRAVEL=21,-111.7,145.3,800.4"
 $keepAbs = Join-Path $root $Keep
 New-Item -ItemType Directory -Force $keepAbs | Out-Null
@@ -24,7 +36,8 @@ $rp = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'run_pai
         '-ScriptA', 'tools\coop\talus_a.txt', '-ScriptB', 'tools\coop\talus_b.txt', '-EnvA', $envA, '-EnvB', $envB, '-ADir', $ADir, '-BDir', $BDir,
         '-Port', "$Port", '-Row', "$Row", '-ShotsA', 'w38-95:1', '-ShotsDir', "$Keep\shots", '-ShotsSmall')
 if ($Tag) { $rp += @('-Tag', $Tag) }
-powershell @rp | Out-File -Encoding utf8 (Join-Path $keepAbs 'run.txt')
+try { powershell @rp | Out-File -Encoding utf8 (Join-Path $keepAbs 'run.txt')
+} finally { if ($slot) { Release-Slot -Name $Claim } }
 Copy-Item (Join-Path $root "$ADir\logs\totk.log") (Join-Path $keepAbs 'A.log')
 Copy-Item (Join-Path $root "$BDir\logs\totk.log") (Join-Path $keepAbs 'B.log')
 & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'talus_check.py') (Join-Path $keepAbs 'A.log') (Join-Path $keepAbs 'B.log') (Join-Path $keepAbs 'run.txt') |

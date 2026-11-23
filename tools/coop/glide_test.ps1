@@ -10,10 +10,19 @@
 # 6 s behind A's, so A goes up at its 34 s, after B's put at its 21 s. The two Chuchus there may go for B; what B shows
 # of A's stand-in is measured all the same.
 param([string]$FrameClock = 'on', [string]$Keep = 'build\glide', [string]$ADir = 'build\v143', [string]$BDir = 'build\v143b',
-      [int]$Port = 41900, [int]$Row = 0, [string]$Tag = '', [int]$Seconds = 100)
+      [int]$Port = 41900, [int]$Row = 0, [string]$Tag = '', [int]$Seconds = 100, [string]$Claim = 'net-sim', [switch]$BothSlots, [switch]$NoClaim)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $root
+# (a GPU slot first, always: tools\coop\slot_claim.ps1; -NoClaim only with a slot this session already holds, its
+# -ADir -BDir -Port -Row -Tag given)
+. (Join-Path $PSScriptRoot 'slot_claim.ps1')
+$slot = $null
+if (-not $NoClaim) {
+    $slot = Claim-Slot -Name $Claim -Both:$BothSlots
+    $ADir = $slot.ADIR; $BDir = $slot.BDIR; $Port = [int]$slot.PORT; $Row = [int]$slot.ROW; $Tag = $slot.TAG
+}
+trap { if ($slot) { Release-Slot -Name $Claim }; break }   # (any error after the claim frees the slot)
 $both = if ($FrameClock -eq 'off') { 'TOTK_COOP_PUPPET_FRAME_CLOCK=0' } else { 'TOTK_COOP_PUPPET_FRAME_CLOCK=1' }
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=34,-1330.3,451.5,2034.4"
 $envB = "$both;TOTK_COOP_TEST_TRAVEL=21,-1326.3,251.5,2013.4"
@@ -24,7 +33,8 @@ $rp = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'run_pai
         '-ScriptA', 'tools\coop\glide_a.txt', '-ScriptB', 'tools\coop\glide_b.txt', '-EnvA', $envA, '-EnvB', $envB, '-ADir', $ADir, '-BDir', $BDir,
         '-Port', "$Port", '-Row', "$Row", '-ShotsB', 'w36-52:1', '-ShotsDir', "$Keep\shots", '-ShotsSmall')
 if ($Tag) { $rp += @('-Tag', $Tag) }
-powershell @rp | Out-File (Join-Path $keepAbs 'run.txt')
+try { powershell @rp | Out-File (Join-Path $keepAbs 'run.txt')
+} finally { if ($slot) { Release-Slot -Name $Claim } }
 Copy-Item (Join-Path $root "$ADir\logs\totk.log") (Join-Path $keepAbs 'A.log')
 Copy-Item (Join-Path $root "$BDir\logs\totk.log") (Join-Path $keepAbs 'B.log')
 $ck = @((Join-Path $keepAbs 'A.log'), (Join-Path $keepAbs 'B.log'))
