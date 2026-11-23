@@ -2,7 +2,7 @@
 //
 // A horse or a land animal is an entry of the enemy sync's table like an enemy (coop_enemy.c kind_of takes the names
 // coop_mount_kind gives), so its identity, owner, copy switch, pose, animation commands, life and death are that
-// sync's. This file adds, with TOTK_COOP_MOUNTS=1 (off by default until the spec's runs pass):
+// sync's. This file adds, with TOTK_COOP_MOUNTS on (the default since 2026-11-23; =0 turns it off):
 // - the gait values (spec 7): the floats of the animation sequence's blackboard that choose the clip inside a command
 //   (a turn, a slope, the gear), which the AI writes each frame and a copy's AI does not;
 // - a horse's tack (spec 4.5): what its equipment slots 0xf, 0x10 and 0x11 hold (mane, reins, saddle);
@@ -43,8 +43,8 @@ int coop_mounts_on(void) {
     static int on = -1;
     if (on < 0) {
         const char *e = cfg_get("TOTK_COOP_MOUNTS");
-        on = e && *e == '1';
-        if (on) rt_log("coop: mount: on (horses and land animals are kinds of the enemy sync)");
+        on = !(e && *e == '0');   // (on by default since 2026-11-23, the tester's "sync all animals"; =0 turns it off)
+        rt_log("coop: mount: %s (horses and land animals are kinds of the enemy sync; TOTK_COOP_MOUNTS=0 turns it off)", on ? "on" : "off");
     }
     return on;
 }

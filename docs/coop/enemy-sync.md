@@ -35,7 +35,7 @@ comes nearer, strikes the enemy, or the owner leaves, loads or pauses.
 | `runtime/coop_contact.c` | Which contacts of a blow count, and where. |
 | `runtime/coop_spawn_sync.c` | Enemies made at run time, made in the other games too. |
 | `runtime/coop_mount.c` | Horses and land animals as kinds of this sync (off by default). |
-| `runtime/coop_animal.c` | How often a horse's or an animal's STATE goes: tiers by distance, one budget (with `TOTK_COOP_MOUNTS=1`). |
+| `runtime/coop_animal.c` | How often a horse's or an animal's STATE goes: tiers by distance, one budget (with `TOTK_COOP_MOUNTS` on). |
 | `runtime/coop_check.c` | The mismatch checker's record of what this game shows of every listed actor near a Link (not part of the sync: it reads the game, never the sync's tables). |
 
 ## Threads
@@ -58,7 +58,7 @@ coop_mount_herd_hook`).
 `_Lynel`, `_Treant`, `_Zombie_`, `_Toby`, `_Giant`, `_Golem`, `_Mogurudo`, `_CaveMaster`, `_Drake`,
 `_Zonau_BlockMaster`, `_DungeonBoss_`, `_Ganondorf`, `_PhantomGanon`, `_Kohga_`, `_MiddleBoss_`, `_Sandworm`,
 `_CDungeon_`, `_Bee_Swarm` (in the code's words, "every whole enemy"; spec B.32 says what each was seen to do). Weak points, dummies, bullets, tornadoes, thorns, event starters and secret
-stones are left out. With `TOTK_COOP_MOUNTS=1`, horses and land animals are taken too (`coop_mount.c
+stones are left out. With `TOTK_COOP_MOUNTS` (on unless `=0`), horses and land animals are taken too (`coop_mount.c
 coop_mount_kind`). `TOTK_COOP_EN_KINDS=<prefix>,...` adds prefixes for a test.
 
 ## Identity
@@ -597,8 +597,8 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_BOARD_KF` | on (`0` off) | a board held on a copy's deck made keyframed while held, so its own constraint does not pull it off its owner's place (coop_players.c fix_held_release) |
 | `TOTK_COOP_EN_SHS` | on (`0` off) | the Shooter-sleep replay |
 | `TOTK_COOP_EN_ACT` | on for three Bokoblins (`0` off, `1` every enemy) | the action layer (below); every game in the session must agree |
-| `TOTK_COOP_MOUNTS` | off (`1` on) | horses and land animals |
-| `TOTK_COOP_AN_KBS` | 80 | with `TOTK_COOP_MOUNTS=1`: the animals' STATE budget in KB/s (`coop_animal.c`) |
+| `TOTK_COOP_MOUNTS` | on (`0` off; on by default since 2026-11-23, the tester's "sync all animals") | horses and land animals |
+| `TOTK_COOP_AN_KBS` | 80 | with `TOTK_COOP_MOUNTS` on: the animals' STATE budget in KB/s (`coop_animal.c`) |
 | `TOTK_COOP_CHECK_ANIMALS` | off (`1` on) | the checker's record lists every horse and animal the sync does not take, as role "u" (`coop_check.c coop_check_wild`) |
 | `TOTK_COOP_FAR`, `TOTK_COOP_FAR_M` | on, 1000 | deleting far copies of run-time enemies |
 | `TOTK_COOP_DEBUG` | off (`1` on) | the owner's and copy's `coop: en: pos:` lines that `tools/coop/en_report.py` reads |
@@ -767,7 +767,7 @@ the deny table for a test. PLAN.md lists what was measured with it.
 
 Runs since commit 6287624e (see above). Not confirmed in play.
 
-### Horses and land animals (`TOTK_COOP_MOUNTS=1`, off)
+### Horses and land animals (`TOTK_COOP_MOUNTS`, on; `=0` off)
 
 `coop_mount.c`. Horses and animals become kinds of this sync, with their gait values, a horse's tack and riders in
 MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mount_keep`, `coop_mount_ridden` in
