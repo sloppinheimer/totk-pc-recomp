@@ -254,9 +254,17 @@ static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, in
         if (K) coop_rd(K + 0x80, &k80, 4);
         if (rr) coop_rd(rr + 0x12c, &r12c, 4);
         float dx = hm[3] - rm[3], dy = hm[7] - rm[7], dz = hm[11] - rm[11];
-        rt_log("coop: swarm: hold: bodies: hand %llx, %u frames in: the kernel's body %llx at %.2f %.2f %.2f moving %.2f %.2f %.2f (the swarm actor at %.2f %.2f %.2f); the hand's body at %.2f %.2f %.2f moving %.2f %.2f %.2f; the rider's body at %.2f %.2f %.2f, %.2f m from the hand's; kernel+0x80 %d; the rider's Rider+0x12c %.3f",
+        // (round 19: the seat's own matrix the game places a rider by, the Rider's +0x48 rows (translation at +0x54,
+        // +0x64, +0x74 [guess: the rows' layout]), beside the mod's bind matrix, and the rider's body velocity)
+        float sm[12] = {NAN}, bm[12] = {NAN}, rv[3] = {NAN, NAN, NAN};
+        sm[3] = sm[7] = sm[11] = bm[3] = bm[7] = bm[11] = NAN;
+        int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]);
+        if (rr) coop_rd(rr + 0x48, sm, sizeof sm);
+        if (rider) coop_mount_bind_matrix(rider, bm);
+        if (rb) coop_rd(rb + 0xf8, rv, 12);
+        rt_log("coop: swarm: hold: bodies: hand %llx, %u frames in: the kernel's body %llx at %.2f %.2f %.2f moving %.2f %.2f %.2f (the swarm actor at %.2f %.2f %.2f); the hand's body at %.2f %.2f %.2f moving %.2f %.2f %.2f; the rider's body at %.2f %.2f %.2f moving %.2f %.2f %.2f, %.2f m from the hand's; the Rider's seat matrix at %.2f %.2f %.2f, the bind matrix at %.2f %.2f %.2f; kernel+0x80 %d; the rider's Rider+0x12c %.3f",
                (unsigned long long)hand, since, (unsigned long long)kb, km[3], km[7], km[11], kv[0], kv[1], kv[2], sp[0], sp[1], sp[2], hm[3], hm[7], hm[11], hv[0], hv[1], hv[2],
-               rm[3], rm[7], rm[11], sqrtf(dx * dx + dy * dy + dz * dz), k80, r12c);
+               rm[3], rm[7], rm[11], rv[0], rv[1], rv[2], sqrtf(dx * dx + dy * dy + dz * dz), sm[3], sm[7], sm[11], bm[3], bm[7], bm[11], k80, r12c);
     }
     uint64_t bb = coop_guest_call(c, MOD_MAIN_BASE + 0x9f7a78, hand, 0, 0, 0);
     float td = bb > 0x10000 ? bb_float(bb, 0x621a8dd8u) : NAN, cd = bb > 0x10000 ? bb_float(bb, 0x27d2cc41u) : NAN;
