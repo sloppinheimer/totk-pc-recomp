@@ -7744,6 +7744,25 @@ request 16 in both games' live logs. Game 2 (build143play) claimed it and ran i
   each projectile its Shooter holds or has shot (record state 1 or 2): its actor's name, the record's state, its place
   and its hidden mask. Run at the place after the play: which of the guesses holds names the fix (the shark's clip
   value carried, its messages replayed, or the copy's own model hidden).
+- **"One muck was shooting, the other was just idle"** [seen: both games' seconds records from the travel request to
+  the boss's rest, 204 seconds listed in both]. The boss's own slot-0 clip was its owner's in 203 of the 204 seconds,
+  both before and after the hand-over at epoch 2: the boss itself did not stand idle on either screen. What shoots and
+  swims is its projectiles: the shark (above) and the muck shots (Bullet_TarCreator, _SeaAnemone, _AirRaid, _Beam).
+  Each game made its own reserve of them at the boss's home at load ("made here ... sent to the others"; one request
+  answered each way), and the shot replay drives the copy's own records ("taken from owners, made on copies" rose with
+  the owner's shots). Which projectiles stood still on the copy is not in these records: the "pj" field above records
+  them, and the same pass condition judges them.
+- **"If neither link is looking at it, it ... stops attacking"** [seen: game 1's records, 9684 to 9808 on the session
+  clock's seconds mod 10000, game 1 then running it]. From 9684 the boss swam `AttackSharkSwim` in a 10 m circle for
+  over two minutes and attacked no more, its clip running at 30 a second and its place moving, so it was not paused
+  (the LOD's pause holds the clip and the place). Both Links stood still 25 m from it the whole time. Its view class
+  was 1 (outside game 1's cameras) then, but it had also turned, beamed and turned again at view 1 (9663 to 9677), so
+  not being seen is not what stopped it [inferred]. [guess: its AI waits for a target that moves or comes into its
+  range: `ExecuteDungeonBossZoraAimForPrey`, `ExecuteDungeonBossZoraMetaAI`, `ExecuteDoungeonBossZoraSharkMigration`
+  (radius 22) are its own nodes, not read]. Whether vanilla does the same is the question: one game alone at the place,
+  its Link standing still 25 m off for 90 s, facing the boss and facing away, against the same with the other game's
+  Link there. If the lone game also circles, it is the boss's own; if not, the co-op stand-in or the LOD hold is.
+  The frame-drop item (the culling stutter) is not this: here the clip ran on.
 - **Keys, one table.** The Molduga's keys (bb_kinds in coop_enemy_copy.c) and its whole pose always sent
   (pose_stream_molduga) are by name. Survey-builder's coop_mode_keys.py reads the RomFS for the take-over's keys (R59's
   T). The rule by mechanism belongs there as a second list, generated the same way: the keys a NoCalcSkip unit reads
