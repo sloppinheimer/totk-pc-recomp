@@ -3226,6 +3226,22 @@ static int ride_deck_on(void) {
 // over 1.5x of both copies. A deck is under its rider: the rider's root (its feet) not below its deck's root; and two
 // enemies are never each other's: in the game that runs the rider (rider_owner) and in the copy's (rider_copy, where
 // the two may be run by different games).
+// The enemy a rider stands on, by id (0 none): the game that runs it, the support it holds (rider_owner); a copy here,
+// its owner's newest state. For coop_enemy.c own_pass, "A rider goes with its platform".
+int en_rider_platform(const En *p, Enid *pid) {
+    EnCell *pm = p->actor ? en_cell_of(p->actor) : NULL;
+    int st = pm ? atomic_load_explicit(&pm->state, memory_order_relaxed) : -1;
+    if (st == EM_OWNED) {
+        if (!p->sup_actor || en_now() - p->sup_ns > RIDE_HOLD_NS) return 0;
+        *pid = p->sup_id;
+        return 1;
+    }
+    if (st != EM_COPY || !p->snap_w) return 0;
+    const EnState *x = &p->st[(p->snap_w - 1) % EN_SNAP_N];
+    if (!x->sup_on) return 0;
+    *pid = x->sup_id;
+    return 1;
+}
 // (does enemy p stand on enemy e? The game that runs p: the support it holds; a copy of p here: its newest state)
 static int stands_on(const En *p, const En *e) {
     EnCell *pm = p->actor ? en_cell_of(p->actor) : NULL;

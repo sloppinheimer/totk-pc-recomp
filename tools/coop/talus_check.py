@@ -52,12 +52,51 @@ def main(argv):
     holds = [x for x in a if f'Golem_Fort_A {TALUS}/' in x and 'menu hold ended' in x]
     for x in holds:
         print('A ' + x.split('own: ', 1)[-1][:160])
-    gave = [x for x in a if f'Golem_Fort_A {TALUS}/' in x and "another game's now" in x]
+    # (given up while its Link still touched it: the last touch line before names the Talus; a Link that stepped off it,
+    # or onto a lookout, gives it up by the rules, as build/talus-on5's did at its second menu)
+    gave, touching = [], False
+    for x in a:
+        if 'touch: this Link stands on' in x or 'touch: this Link climbs' in x:
+            touching = 'Enemy_Golem_Fort_A' in x
+        elif 'touch: this Link is off' in x:
+            touching = False
+        if f'Golem_Fort_A {TALUS}/' in x and "another game's now" in x:
+            if touching:
+                gave.append(x)
+            else:
+                print('A gave the Talus up with its Link off it (by the rules): ' + x.split('own: ', 1)[-1][:120])
     print(f"A's menu holds of the Talus: {len(holds)}; A gave it up {len(gave)} times")
     if touch_takes and len(holds) < 2:
-        fail.append(f'{len(holds)} menu holds logged, 2 asked (A pauses twice on the deck)')
+        (fail if gave else nj).append(f'{len(holds)} menu holds logged, 2 asked (A pauses twice on the deck)' + ('' if gave else ': its Link was off the Talus at a menu'))
     if gave:
         fail.append(f'A gave the Talus up {len(gave)} times while its Link stood on it')
+    if len(holds) >= 2 and max(float(re.search(r'after ([\d.]+) s', x).group(1)) for x in holds) < 4.5:
+        fail.append('no menu hold of 4.5 s or more (the second menu of A is 5 s)')
+    # what B draws during each hold: the Talus and its lookouts stand (A's world stands), by the shared counter's stamps
+    def ns_windows(ls):
+        out, start, last_ns = [], None, None
+        for x in ls:
+            m = re.search(r'en: pos: (\d+) ', x)
+            if m:
+                last_ns = int(m.group(1))
+            if f'Golem_Fort_A {TALUS}/' in x and 'held through this game' in x:
+                start = last_ns
+            if f'Golem_Fort_A {TALUS}/' in x and 'menu hold ended' in x and start:
+                out.append((start, last_ns))
+                start = None
+        return out
+    for (w0, w1) in ns_windows(a):
+        for key in (TALUS,) + RIDERS:
+            pts = []
+            for x in b:
+                m = re.search(r'en: pos: (\d+) ' + key + r' [oc] (\S+) (\S+) (\S+) ', x)
+                if m and w0 <= int(m.group(1)) <= w1:
+                    pts.append([float(v) for v in m.group(2, 3, 4)])
+            if len(pts) >= 2:
+                span = max(math.dist(p, pts[0]) for p in pts)
+                print(f"B during A's hold ({(w1 - w0) / 1e9:.1f} s): {key} moved at most {span:.2f} m in {len(pts)} states")
+                if span > 0.5:
+                    fail.append(f"B drew {key} moving {span:.2f} m while A held it in its menu")
     # offers by A while touching: A's own offer lines of the Talus "by distance" or "by its blow"
     offers = [x for x in a if f'{TALUS}/' in x and 'offered to player' in x]
     for x in offers:

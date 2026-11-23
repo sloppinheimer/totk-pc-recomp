@@ -1054,6 +1054,11 @@ static void handover(En *e, uint64_t now) {
 // by this game after TOUCH_CLAIM_NS of unbroken contact while another game runs it, unless that game states that its own
 // Link touches it (EnState.gb bit 1): two Links on one enemy leave it with its owner.
 #define TOUCH_CLAIM_NS 100000000ull
+static int rider_follows_on(void) {   // ("A rider goes with its platform", own_pass)
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RIDER_FOLLOWS"); on = !(v && *v == '0'); }
+    return on;
+}
 static int16_t tch_idx = -1;   // (own_pass) the entry this Link touches, -1 none
 static uint64_t tch_since;
 static int tch_climb_now;
@@ -1101,7 +1106,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
             {   // (for the steady rule, "A fight's owner held steady": it targets this game's Link, this game's player takes its life;
                 // nothing carried from before this game took it, as its life before was another game's)
-                if (now - e->owner_ns < SEC / 10) e->hp_prev = e->hp, e->mine_hit_ns = 0, e->tgt_me_ns = 0;
+                if (e->steady_epoch != e->epoch) e->steady_epoch = e->epoch, e->hp_prev = e->hp, e->mine_hit_ns = 0, e->tgt_me_ns = 0, e->menu_hold_ns = 0, e->near_since_ns = 0;   // (once per ownership, however late its first pass: the review of 429564c5)
                 if (e->tgt_cur && e->tgt_cur == 1 + coop_net_id()) e->tgt_me_ns = now;
                 uint64_t coop_contact_link_blow_ns(void);   // coop_contact.c
                 uint64_t lb = coop_contact_link_blow_ns();
@@ -1119,11 +1124,18 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 if (e->life == EN_DYING && en_reserve_woke(e)) continue;
             }
             if (e->life != EN_LIVE) continue;
-            if (stands && en_touched_here(e)) {   // (what this Link stands on or climbs stays this game's through its menu, as a
+            int rider_held = 0;   // (and a rider on such an enemy, as it goes with its platform: the fort run's lookouts went to B at each of A's menus and came back)
+            if (stands && rider_follows_on()) {
+                int en_rider_platform(const En *p, Enid *pid);   // coop_enemy_copy.c
+                Enid pid;
+                En *pl = en_rider_platform(e, &pid) ? en_find(pid) : NULL;
+                rider_held = pl && pl != e && pl->owner == me && en_touched_here(pl);
+            }
+            if (stands && (en_touched_here(e) || rider_held)) {   // (what this Link stands on or climbs stays this game's through its menu, as a
                 // ridden mount: the lead's decision (i), 2026-11-23; logged with its length, for the checker)
                 if (!e->menu_hold_ns) {
                     e->menu_hold_ns = now;
-                    en_log_own(e, "held through this game's menu", "this game's Link stands on or climbs it");
+                    en_log_own(e, "held through this game's menu", rider_held ? "it stands on what this game's Link stands on or climbs" : "this game's Link stands on or climbs it");
                 }
                 continue;
             }
@@ -1144,6 +1156,20 @@ static void own_pass(uint64_t now, uint32_t frame) {
                     en_log_own(e, "offered", "this game's world stands");
                 }
                 continue;   // (withdrawn when this game runs it again; with nobody taking it in 2 s it rests: the net tick)
+            }
+            {   // A rider goes with its platform (the fort Talus run, build/talus-on3: the lookouts on A's walking Talus were
+                // B's, and B's copies of the deck carried B's riders 0.6 to 1.4 m off at p95, the boards 0.6 m off for
+                // seconds): a rider that stands on an enemy another game runs is not offered by itself; that game claims
+                // it (below), as a part's enemy's game does. TOTK_COOP_EN_RIDER_FOLLOWS=0: off.
+                int en_rider_platform(const En *p, Enid *pid);   // coop_enemy_copy.c
+                Enid pid;
+                if (rider_follows_on() && en_rider_platform(e, &pid)) {
+                    En *pl = en_find(pid);
+                    if (pl && pl != e && pl->owner != me && pl->life == EN_LIVE) {
+                        if (e->offered && !e->offer_all) e->offered = 0, e->offer_to = 0, en_log_own(e, "offer withdrawn", "a rider goes with its platform");
+                        continue;
+                    }
+                }
             }
             if (en_part_of(e, now) >= 0) {   // (a part: never offered by itself; the game that runs its enemy claims it, below)
                 if (e->offered && !e->offer_all) e->offered = 0, e->offer_to = 0, en_log_own(e, "offer withdrawn", "a part goes with its enemy");
@@ -1198,8 +1224,26 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (pk >= 0) continue;   // (its enemy is another game's: that game claims it, not this one by distance or offer)
         }
         if (e->life != EN_LIVE || !r) continue;
+        {   // (a rider on an enemy this game runs: this game's, as its platform; on another game's platform: that game's)
+            int en_rider_platform(const En *p, Enid *pid);   // coop_enemy_copy.c
+            Enid pid;
+            if (rider_follows_on() && en_rider_platform(e, &pid)) {
+                En *pl = en_find(pid);
+                if (pl && pl != e && pl->life == EN_LIVE) {
+                    if (pl->owner == me && (!e->rider_take_ns || now - e->rider_take_ns >= SEC)) {
+                        e->rider_take_ns = now;
+                        take(e, "it stands on an enemy this game runs", now);
+                    }
+                    continue;
+                }
+            }
+        }
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
-        int own_touch = (en_map[e->cell].show_gb & 2) && coop_sess_peer(en_peer_id(e->owner)) == COOP_SESS_RUNS;   // (an owner gone quiet states nothing: its last bit not kept)
+        // (its owner states its own Link's touch: kept whatever the owner's state, as the paused take-over keeps it, until
+        // the owner has been paused 60 s: an alt-tabbed owner holds nothing for good; the review of 8a05defe)
+        int opeer = en_peer_id(e->owner), ops = opeer ? coop_sess_peer(opeer) : COOP_SESS_GONE;
+        int own_touch = (en_map[e->cell].show_gb & 2) && ops != COOP_SESS_GONE && ops != COOP_SESS_LOADING &&
+                        !(ops == COOP_SESS_PAUSED && peer[opeer].paused_ns && now - peer[opeer].paused_ns > 60 * SEC);
         if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch && stood_ms < 0) {   // (above: what this Link touches, unbroken for 0.1 s; never while this game sits in a menu, whose stand has just offered it: the fort Talus run passed it back and forth 31 times so)
             take(e, tch_climb_now ? "this game's Link climbs it" : "this game's Link stands on it", now);
             continue;
@@ -1212,7 +1256,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
         else if (!id || ps == COOP_SESS_GONE) take(e, "its owner left", now);
         else if (ps == COOP_SESS_LOADING) take(e, "its owner is in a load", now);
-        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !(en_map[e->cell].show_gb & 2)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu)
+        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && (!(en_map[e->cell].show_gb & 2) || now - peer[id].paused_ns > 60 * SEC)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu)
             uint64_t p = now - peer[id].paused_ns;
             if (p >= 5 * SEC) take(e, "its owner has been paused 5 s", now);
             else if (p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC) take(e, "its owner is paused and this player fights it", now);

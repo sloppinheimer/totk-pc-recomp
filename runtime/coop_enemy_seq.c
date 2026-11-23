@@ -205,7 +205,8 @@ static int owner_at_ex(int cell, uint32_t file, uint16_t node, int fresh) {
     SeqRun r = {0};
     int found = 0;
     for (int i = 0; i < n && !found; i++) if (seq_copy[cell].r[i].file == file && seq_copy[cell].r[i].node == node) r = seq_copy[cell].r[i], found = 1;
-    if (atomic_load_explicit(&seq_copy[cell].ver, memory_order_acquire) != v0) return -2;   // (written meanwhile: dropped)
+    atomic_thread_fence(memory_order_acquire);   // (the reads above before the second count: the review)
+    if (atomic_load_explicit(&seq_copy[cell].ver, memory_order_relaxed) != v0) return -2;   // (written meanwhile: dropped)
     if (T - ns > SEQ_STALE_NS) return -2;   // (its statements stopped well before T)
     if (!found) return -2;   // (its owner does not run this node)
     int64_t end = r.on ? r.last_ns + SEQ_LEAD_NS : r.last_ns + SEQ_HALF_NS;
