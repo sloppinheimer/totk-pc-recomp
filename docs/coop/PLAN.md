@@ -6415,6 +6415,21 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         two games at that moment, a hold of one Link in each world. That split is the hands' ownership's (step 4), not
         D's, and is the next finding to read. The struggle under D (the held player's own mash through its eaten node)
         was not in this run (the cap setting).
+    - **Where the Gloom Hands stand (2026-11-23, the moblin builder, at the wind-down; branch claude/step6-moblins-8bd517):**
+      - *Done:* gate A (the hands' places, with TOTK_COOP_EN_POSE_SCALE); stages 2 and 3 (the spring into Phantom Ganon,
+        a hand's death in both); gate B (the owner holds the stand-in); gate C (the struggle stated; PASS on gc-cap2 and
+        gc-mash2, the held stand-in's body dynamic, fa4f017a); gate D (the held player's own Link in its eaten reaction by
+        the owner's word; PASS on gd-held).
+      - *Built, not run:* step 3, a hold kept through its game's own stand (a958fec9); the Lynel rider on its copy's seat
+        bone, with the checker's riders block (26b1c805 and after; MOUNT grows 12 bytes); every path a test setting names
+        made absolute by run_pair.ps1.
+      - *Open:* the swarm's hands run by two games at once (gd-held 64636.4: one Link held in each world); the place's
+        counted findings (the hands' effects and arms); the struggle under gate D (a mash run); the Phantom Ganons fully
+        synced and what both windows draw (step 4); the ambient-spawn one-roll for enemies and animals (the veto that never
+        fired, PLAN.md "Animals: one world" item 1); ENM_HOLD 99 and the MOUNT size need a net bump at the merge.
+      - *Next:* a run of a stand inside a hold (step 3), gate D with the mash, the hands-split read, then step 4 and the
+        defaults (MiasmaSwarm and MiasmaTentacle into kind_of, SWARM_HOLD, SWARM_HELD, POSE_SCALE on, RiderRef in the play's
+        stand-in sets).
     - **Pass condition for B to D** (written now, before their build): the hands' places within 0.3 m p95; in the held
       player's game its Link's seat taken within 10 frames of the owner's claim on its stand-in, and let go within 10
       frames of the owner's hold's end; the gloom rising on the held Link only (the other Link's gloom flat in those
