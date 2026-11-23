@@ -1203,9 +1203,12 @@ def poses_judged(args, S, names, fail):
         for nm, nb in big[g]:
             print(f'    {"AB"[g]}: {nm}\'s skeleton of {nb} bones was not sent')
         # (the totals are the game's, every enemy's: one that sent nothing beside one that sent is told by its own line)
-        if big[g]:
+        # (a skeleton of 0 bones is none read, a part such as a Hinox's rib or a Talus's arm: listed, not failed; the
+        # play of 2026-11-22 failed on seven of them as "too large", and runtime now says "has no skeleton read")
+        too = [x for x in big[g] if int(x[1])]
+        if too:
             n += 1
-            fail.append(f'{"AB"[g]} could not send the pose of {len(big[g])} enemies in a ragdoll (their skeletons too large)')
+            fail.append(f'{"AB"[g]} could not send the pose of {len(too)} enemies in a ragdoll (their skeletons too large)')
         if miss[1 - g]:
             n += 1
             fail.append(f'{"AB"[1 - g]} could not put {miss[1 - g]} poses (another number of bones)')

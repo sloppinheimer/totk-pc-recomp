@@ -7648,6 +7648,10 @@ game 2 looked right. Read from the play's live records (build\v143play\logs of b
   2. In the 0.35 s it was still streamed, the copy was put on every frame: the pose one frame old, the stream's share
      1, the drawn moment 78 ms behind. Its bones still went its own way: 1.0 m off at the third frame of `Die`,
      6.9 m at the twentieth. So keeping the stream through the death does not fix it alone.
+- **Not the size refusal** [seen: the play's report, build\sessions61122-205154, and both logs]. "Could not send
+  the pose of 5 (A) and 2 (B) enemies in a ragdoll (their skeletons too large)" counted skeletons of 0 bones: a
+  Hinox's rib, chin and eye, the Talus's two arms and a bee swarm, parts with no skeleton read. No construct was
+  refused. The runtime now says "has no skeleton read" for those, and check.py lists them without failing.
 - **The reading** [inferred, not read in the game's code].
   - The owner's pieces vary from death to death: physics. The copy's fall is the same each time: a clip.
   - A put that won would have drawn on the copy what the stream carries. The Stal collapse found nothing that writes

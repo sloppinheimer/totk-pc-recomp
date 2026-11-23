@@ -1470,7 +1470,10 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
             uint16_t n = 0;
             if (sk) coop_rd(sk + 0x48, &n, 2);
             s->said_big = 1;
-            rt_log("coop: en: pose: %s's skeleton of %u bones is not sent (at most %d bones a pose)", en_tab[ei].name, (unsigned)n, PUP_BONES);
+            // (0 bones: no skeleton read at all, a part such as a Hinox's rib or a Talus's arm, nothing a pose could carry;
+            // the line said "at most 330" for those too, and the checker counted them as skeletons too large)
+            if (n) rt_log("coop: en: pose: %s's skeleton of %u bones is not sent (at most %d bones a pose)", en_tab[ei].name, (unsigned)n, PUP_BONES);
+            else rt_log("coop: en: pose: %s has no skeleton read (0 bones): no pose to send", en_tab[ei].name);
         }
     }
     plat_mutex_unlock(&pose_lk);
