@@ -7567,7 +7567,10 @@ play.
   - Each enemy is taken over at least twice while on its wall or ceiling (the Like Like after a swallow; a Horriblin by
     walking under it).
   - The new owner's enemy stays within 0.3 m of its place and 10 degrees of its tilt for 5 s, in both games.
-  - No frame within 1 s of a take-over shows its controller above 5 m/s while its owner held still.
+  - No frame within 1 s of a take-over shows its controller above 5 m/s while its owner held still, and none of the
+    first 3 frames after it does at all.
+  - In those first 3 frames, the body's up axis stays within 0.05 of its old owner's last stated one (net-builder's
+    condition).
   - The "taken over into its owner's Free" lines show the owner's rotate type given, and the move up direction against
     the drawn up axis.
   - Not judged below 58 fps.
