@@ -282,6 +282,15 @@ $specials += @(
       logproof = 'dummy probe: Dummy [0-9a-f]+ \(placed .*its Real [0-9a-f]*[1-9a-f][0-9a-f]* state';
       nofight = 'an Evermean stands as a tree until its Dummy wakes it';
       note = 'the Treant place H-7 with the Dummy probe on: each Evermean Dummy and its Real, state and sleep mask, once a second in both games, from the arrival'}
+    # (the same probe at the deer control place D-5, for an Evermean the auto placement makes: at H-7 the placed ones' Reals
+    # woke 2 to 4 s after each Link's arrival in both games, build/survey-ewake1, so the late wake belongs to a Dummy made
+    # at run time. Here one was made about 20 m from the Links in parts-hang's build/survey-swarm5 and in the Deer run; the
+    # Links on the stands recorded there (animals-d120bc build/survey-animals-Animals_Deer-control, A's log line 2083 on,
+    # B's line 1474). Whether a Dummy is made this run is the auto placement's: its log proof is a run-time Dummy's line)
+    @{s = 'evermean-wake-made'; of = 'Bokoblin'; a = '-1868.1,271.4,343.0'; b = '-1868.2,270.6,345.3'; nostrike = '1'; names = 'Enemy_Treant_*'; counted = 'Enemy_Treant_'; env = 'TOTK_COOP_TEST_DUMMY_PROBE=1';
+      logproof = 'dummy probe: Dummy [0-9a-f]+ \(made at run time';
+      nofight = 'an Evermean stands as a tree until its Dummy wakes it';
+      note = 'the deer control place D-5 with the Dummy probe on: an Evermean Dummy the auto placement makes, and its Real'}
     @{s = 'lynel-hitfx'; of = 'Lynel'; env = 'TOTK_COOP_EN_HANDOVER=0;TOTK_COOP_EN_HITFX=1';
       note = 'the Lynel place with the hit spark replay of an enemy blow on a Link on'}
     # (the tester's own case, 2026-11-22 about 21:00: a Keese swarm made by spawn.ps1 beside game 1's Link at the Keese place
