@@ -270,8 +270,43 @@ void coop_check_wild(uint64_t actor, uint32_t gen) {
 // The gait's reads, at phase 0 (coop_spawn.c, beside coop_check_frame), every 15th frame, of every listed actor with a
 // Quadruped component: the cells' and the wild table's (coop_enemy_copy.c coop_enemy_gait). Phase 0 stands between
 // frames, outside the parallel actor update.
+// And every frame, a line "g" of each synced quadruped's gait (horses, animals, Lynels, Hinoxes) within CHECK_NEAR of a Link, stamped as the
+// frame line is: {"k":"g","t":..,"fr":..,"gt":{id:[RequestGear,StickX],..}}. check.py compares a copy's with its
+// owner's at the copy's lag, as the plan's gait test asks; the once-a-second "gq" is each game's own moment, and a
+// StickX that turns fast read unequal there in 9 % of a wolf fight's seconds (build/survey-animals, 2026-11-23).
+static void fq_put(const char *line, int n);
+static _Atomic uint64_t rec_me;
+static void gait_frame(Cpu *c) {
+    int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx);
+    uint64_t me = atomic_load_explicit(&rec_me, memory_order_relaxed);
+    if (!me) return;
+    float lp[COOP_MAX_PLAYERS + 1][3];
+    int nl = links_of(me, lp);
+    static char gl[16 * 1024];
+    int go = snprintf(gl, sizeof gl, "{\"k\":\"g\",\"t\":%.6f,\"fr\":%u,\"gt\":{", coop_sess_frame_pc_ns() / 1e9, coop_sess_frame_no()), gn = 0;
+    for (int i = 0; i < EN_MAP_N && go < (int)sizeof gl - 96; i++) {
+        EnCell *m = &en_map[i];
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+        if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;   // (any quadruped: coop_enemy_gait answers 0 for one with no Quadruped component; a Lynel too, whose copy is given its event as well)
+        float pose[7];
+        en_pose_of(a, pose);
+        if (!isfinite(pose[0]) || near_link(pose, lp, nl) > CHECK_NEAR) continue;
+        int gear = 0, req = 0;
+        float stx = 0;
+        if (!coop_enemy_gait(c, a, &gear, &req, &stx)) continue;
+        char id[24];
+        ident(m, a, id, sizeof id);
+        go += snprintf(gl + go, sizeof gl - go, "%s\"%s\":[%d,%.3f]", gn++ ? "," : "", id, req, stx);
+    }
+    if (!gn) return;
+    go += snprintf(gl + go, sizeof gl - go, "}}\n");
+    if (go < (int)sizeof gl) fq_put(gl, go);
+}
 void coop_check_gait0(Cpu *c) {
-    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || coop_sess_frame_no() % 15) return;
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    gait_frame(c);
+    if (coop_sess_frame_no() % 15) return;
     int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx);
     uint32_t fr = coop_sess_frame_no();
     for (int i = 0; i < EN_MAP_N + WILD_N; i++) {

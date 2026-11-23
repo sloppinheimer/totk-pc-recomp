@@ -80,7 +80,24 @@ static void death_signal_due(uint64_t actor, EnCell *m, uint64_t dc) {
 
 // (a copy ended as its owner did, its cell kept a copy of no entry: its death is given the signal from the copy's
 // branch, which en_hit_leave below is not on; coop_enemy_hit.c, "A copy ends as its owner did")
-void en_hit_end_hold(uint64_t actor, EnCell *m) { death_signal_due(actor, m, dc_of(actor)); }
+int en_tombed(uint64_t hash);   // coop_enemy.c
+void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m) {
+    death_signal_due(actor, m, dc_of(actor));
+    // (and a horse's or an animal's copy whose owner's AI deleted it, ENM_AN_LEFT: put away here, its cell still a copy
+    // so its own AI does not run a frame before the delete; coop_animal.c coop_an_msg)
+    if (atomic_load_explicit(&m->put_away, memory_order_relaxed) && !m->put_done) {
+        int32_t ast = 0;
+        m->put_done = 1;
+        if (coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6 && coop_rd_ptr(actor + 0x1a8)) {
+            uint64_t x[31], sp = c->sp, pc = c->pc;
+            memcpy(x, c->x, sizeof x);
+            if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
+            uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, actor, 0, 0, 0);
+            memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+            rt_log("coop: an: left: the copy %llx is put away, its AI held off (the delete answered %llu)", (unsigned long long)actor, (unsigned long long)(r & 1));
+        }
+    }
+}
 
 // ---- The actor's own thread ---------------------------------------------------------------------------------------------
 void en_hit_leave(uint64_t actor, EnCell *m) {
@@ -158,7 +175,10 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
             if ((!dc || (coop_rd(dc + 0x20, &w, 4) && !(w & 1))) && coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6 && coop_rd_ptr(actor + 0x1a8)) {
                 uint64_t x[31], sp = c->sp, pc = c->pc;
                 memcpy(x, c->x, sizeof x);
-                coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
+                // (the placement's dead call only for a tombed placement: an animal its owner's AI deleted otherwise,
+                // ENM_AN_LEFT of a far form or one made at run time, coop_animal.c, is only deleted)
+                int en_tombed(uint64_t hash);   // coop_enemy.c
+                if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
                 uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, actor, 0, 0, 0);
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                 rt_log("coop: en: death: %llx stands at a placement whose enemy died in another game: put away (the delete answered %llu)", (unsigned long long)actor, (unsigned long long)(r & 1));

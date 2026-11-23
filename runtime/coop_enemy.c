@@ -285,7 +285,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0, m->lift_let = 0, m->lift_st = -1;
         atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
         atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
-        m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
+        m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->show_qev = m->qev_asked = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
         atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0;
         m->node_said = 0, atomic_store(&m->lift_ask_ns, 0), atomic_store(&m->blow_ns, 0);
@@ -312,7 +312,7 @@ static EnRest rest[EN_REST_N];
 static EnTomb tomb[EN_TOMB_N];
 static int n_rest, n_tomb;
 static uint32_t life_no = 1;          // 1 + the blood moons this session has stated
-static uint32_t n_full, n_dropped, n_changes;
+static uint32_t n_full, n_dropped, n_changes, n_full_ent;   // (n_full_ent: the entry table alone, of n_full's three tables)
 
 static En *en_find(Enid id) {
     for (int i = 0; i < EN_N; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, id)) return &en_tab[i];
@@ -435,7 +435,7 @@ static En *en_alloc(Enid id) {
             return e;
         }
     static uint64_t said;
-    n_full++;
+    n_full++, n_full_ent++;
     if (en_now() - said > 10 * SEC) said = en_now(), rt_log("coop: en: the table is full (%d entries): %016llx is not taken", EN_N, (unsigned long long)id.a);
     return NULL;
 }
@@ -744,6 +744,7 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
         en_log_own(e, e->owner == me ? "this game's actor bound to its own entry" : "this game's actor is its copy", "the actor appeared");
         return;
     }
+    if (atomic_load(&m->put_away)) { atomic_store(&m->state, EM_OWN); return; }   // (an actor being put away: not claimed again; coop_animal.c ENM_AN_LEFT)
     if (!m->rt && en_tombed(m->hash)) {   // it died this session in another game: the placement's actor here is put away (S 9.4)
         atomic_store(&m->state, EM_OWN), atomic_store(&m->put_away, 1);
         return;
@@ -1101,6 +1102,16 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 }
                 if (kept[i] && !stands) kept[i] = 0, en_log_own(e, "stand hold ended", "this game runs again");
             }
+            {   // (an animal its own AI asked deleted: offered to no game, by distance, with its pack or as this game's world
+                // stands, while its actor runs on and after; its owner ends it in every game, coop_animal.c ENM_AN_LEFT. Only
+                // the not-run offer was held back: a doe its AI asked deleted went to the other game with its pack while it
+                // still ran here, and that game ran it 21 s after its owner's was gone, build/survey-animals-r8-Animals_Deer)
+                int coop_an_leaving(const En *e);
+                if (coop_an_leaving(e)) {
+                    if (e->offered) e->offered = 0, e->offer_to = 0, e->offer_all = 0, en_log_own(e, "offer withdrawn", "its own AI asked it deleted");
+                    continue;
+                }
+            }
             if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
                 // sits on, whose rider is in the menu: coop_mount.c). Not held for a ragdoll: one does not move on
                 // while the world stands, and this game's copy is recovered at the switch (en_apply_owner). Nor kept
@@ -1396,7 +1407,8 @@ static void take_msg(const CoopCtrMsg *m) {
     }
     default: {
         void en_hit_msg(const CoopCtrMsg *m, int from);   // coop_enemy_hit.c: events, hits, deaths
-        if (!en_copy_msg(m, from) && !en_shot_msg(m, from)) en_hit_msg(m, from);
+        int coop_an_msg(const CoopCtrMsg *msg, int from);   // coop_animal.c: an animal gone without dying
+        if (!en_copy_msg(m, from) && !en_shot_msg(m, from) && !coop_an_msg(m, from)) en_hit_msg(m, from);
     }
     }
 }
@@ -1574,9 +1586,13 @@ void coop_enemy_net(void) {
                 x = fnv(x, &e->id.b, 4), x = fnv(x, &e->owner, 8), x = fnv(x, &e->epoch, 4), x = fnv(x, &e->life, 1);
                 h ^= x;
             }
+            // (the most entries in use at once since the session began, and the entries refused for a full table:
+            // PLAN.md "Animals: one world", item 7, whether horses, animals and enemies fit EN_N)
+            static int peak;
+            if (live + uns > peak) peak = live + uns;
             rt_log("coop: en: table: %d entries (%d this game's, %d with an actor here), %d unsynced, %d resting, %d tombstones; table number %08x; "
-                   "%u changes of owner, %u messages dropped, %u not sent (queue full), %u table full",
-                   live, mine, bound, uns, n_rest, n_tomb, h, n_changes, n_dropped, n_out_full, n_full);
+                   "%u changes of owner, %u messages dropped, %u not sent (queue full), %u table full; peak %d of %d entries, %u entries refused",
+                   live, mine, bound, uns, n_rest, n_tomb, h, n_changes, n_dropped, n_out_full, n_full, peak, EN_N, n_full_ent);
         }
     }
     plat_mutex_unlock(&en_lock);

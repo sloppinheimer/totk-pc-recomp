@@ -22,6 +22,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     // (the model's push: a streamed copy's pose goes into its records before its model phase's own push; hot, it lets the
     // function run. coop_enemy_pose.c en_pose_push, R69)
     if (off == 0x24cc30) { int en_pose_push(Cpu *c); return en_pose_push(c); }
+    if (off == 0x4be790) { int coop_an_driver_hook(Cpu *c); return coop_an_driver_hook(c); }   // (the Quadruped component's own command driver, not run on a quadruped's copy where its name is not its owner's command: coop_animal.c)
     if (off == 0x46f770) { int en_take_resume_hook(Cpu *c); return en_take_resume_hook(c); }   // (the action-sequence picker: a take-over resumes its owner's step, coop_enemy_copy.c)
     if (off == 0x2afa920) { int en_pose_phys_hook(Cpu *c); return en_pose_phys_hook(c); }   // (test: the physics-to-actor method's pose rebuild on a streamed copy, coop_enemy_pose.c)
     if (off == 0x24fee0) { int en_pose_target(Cpu *c); return en_pose_target(c); }   // (a sensor aimed at its bone in the model phase: measured on a streamed copy, R70)

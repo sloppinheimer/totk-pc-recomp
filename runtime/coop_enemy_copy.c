@@ -1078,7 +1078,7 @@ static uint64_t anim_bb(uint64_t actor) {
 }
 // (the owner, phase 0)
 static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
-    s->gon = 0;
+    s->gon = 0, s->qev = 0;
     uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0), b = anim_bb(actor);
     if (!gear_family(name) || !q || !b) return;
     uint64_t vt = coop_rd_ptr(b), get_i = vt ? coop_rd_ptr(vt + 0x168) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0;
@@ -1096,38 +1096,28 @@ static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
     for (int k = 0; k < 4; k++) if (!coop_rd(q + 0x20 + 4 * (uint64_t)k, &s->gq[k], 1)) return;   // (the gear type, gear, requested type and gear: one byte at each of +0x20, +0x24, +0x28, +0x2c)
     if (!coop_rd(q + 0x30, &s->g30, 4) || !isfinite(sx) || !isfinite(s->g30)) return;
     s->rgear = (uint8_t)(rg < 0xff ? rg : 0xff), s->stx = sx > 1.f ? 1.f : sx < -1.f ? -1.f : sx, s->gon = 1;
-}
-// An animal's STATE rates and budget (PLAN.md "Animals: one world", design 6). A STATE is about 220 bytes (the median
-// of the "en: sent" lines, build/gate-c2 and rider3), so at the enemies' rate a moving animal is 13 KB/s, and a place
-// holds up to 99 placed animals within 40 m. An animal's STATE goes by its distance to the nearest Link of another
-// game (the one that sees its copy): within AN_T1_M every frame, within AN_T2_M every third, within AN_T3_M every
-// twelfth, else once a second; one standing still beyond AN_T1_M once a second; and the 3 frames after a change as an
-// enemy's. All animals share a budget (TOTK_COOP_AN_KBS, KB a second, 80 unless set), charged AN_COST bytes a send: while
-// it is spent, an animal beyond AN_T1_M waits twice as long, so the nearest keep their rate. Enemies are not charged.
-#define AN_T1_M 20.f
-#define AN_T2_M 50.f
-#define AN_T3_M 120.f
-#define AN_COST 250.f
-static float an_tokens;
-static uint64_t an_tok_ns;
-static int an_due(En *e, float links[][3], int n_other, const float pos[3], float d2, uint64_t now) {
-    static float kbs = -1;
-    if (kbs < 0) { const char *v = cfg_get("TOTK_COOP_AN_KBS"); kbs = v ? (float)atof(v) : 80.f; if (kbs <= 0) kbs = 80.f; }
-    float cap = kbs * 1024.f;
-    if (!an_tok_ns) an_tok_ns = now, an_tokens = cap;
-    if (now > an_tok_ns) { an_tokens += cap * (float)(now - an_tok_ns) / 1e9f; an_tok_ns = now; if (an_tokens > cap) an_tokens = cap; }
-    float near2 = 1e30f;
-    for (int k = 0; k < n_other; k++) {
-        float dx = links[k][0] - pos[0], dy = links[k][1] - pos[1], dz = links[k][2] - pos[2], q = dx * dx + dy * dy + dz * dz;
-        if (q < near2) near2 = q;
+    // A horse's or an animal's Quadruped event (Q+0x6c, 0x38 none): a wolf's battle actions play no command; their
+    // node ExecuteQuadrupedRequestEvent (calc main+0x2421074) asks main+0x1bdb640(Q, type), which stores the type at
+    // Q+0x6c when its priority (the event table at main+0x3635600, AttackFront first) allows, and the component plays
+    // that event's command (Roar, BattleTurn, Hit_BackStep); OneShotQuadrupedResetEvent (main+0x2561f60) ends it
+    // through main+0x1bdb6e0 [read]. A copy runs no node, so its event stayed none and its component played its gear's
+    // command: in the second judged wolf run the copies stood in Wait at clock 0 for 9 to 13 s while their owners
+    // fought, and in the third the copies of one game showed their owner's command in 72 to 86 % of frames
+    // (build/survey-animals-w2, -w3, 2026-11-23). Stated for every actor gear_of reads, by its Quadruped component, not
+    // by kind: of the RomFS's actors, 30 animals, all 37 horses and every Lynel (QuadrupedCommon.action.turn.module)
+    // reach a graph that asks one; no other enemy, the Hinox none [read: research animals/scratch-E/qev_scan.py, every
+    // AI graph that asks a Quadruped event and every actor whose AI reaches one]. One that never asks keeps 0x38, and
+    // its copy is asked nothing.
+    // Q+0x6c is the request, which the component takes within the frame: phase 0 read 0x38 there in every frame of the
+    // fourth wolf run, and no copy was asked an event (build/survey-animals-w4). The reset (main+0x1bdb6e0 ->
+    // main+0x19749d8) writes 0x38 to both Q+0x68 and Q+0x6c, so the event in play is Q+0x68 [read; that the component
+    // moves the request there is inferred], and that is what is stated.
+    {
+        uint32_t ev = 0x38;
+        s->qev = coop_rd(q + 0x68, &ev, 4) && ev <= 0x38 ? (uint8_t)ev : 0;
     }
-    float d = sqrtf(near2);
-    uint64_t every = d <= AN_T1_M ? 0 : d2 <= 1e-6f ? SEC : d <= AN_T2_M ? 3 * 16666667ull : d <= AN_T3_M ? 12 * 16666667ull : SEC;
-    if (every && every < SEC && an_tokens < 0) every *= 2;
-    int due = e->send_burst || !every || now - e->sent_ns >= every - every / 8;
-    if (due) an_tokens -= AN_COST;
-    return due;
 }
+// An animal's STATE rates and budget: coop_animal.c (coop_an_plan, coop_an_due), called from en_copy_phase0.
 // A quadruped's gait as its game has it, for the checker's record (coop_check.c, PLAN.md "Animals: one world"): its
 // Quadruped component's current gear (Q+0x24) and its animation blackboard's RequestGear and StickX, read as gear_of
 // reads them, for any actor with both, an owner's, a copy's or one no sync takes. 0: it has none. From phase 0 only
@@ -1170,6 +1160,23 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     c->v[0] = v0;
     memcpy((void *)(uintptr_t)(q + 0xe4), &m->show_stx, 4);
     for (int k = 0; k < 4; k++) memcpy((void *)(uintptr_t)(q + 0x20 + 4 * (uint64_t)k), &m->show_gq[k], 1);
+    // (its owner's Quadruped event, asked of the copy by the game's own request main+0x1bdb640 when it changes, as the
+    // owner's node asked it: the request keeps the game's priority rule; gear_of says why. Another game's number:
+    // under 0x38, the table's size, is an event; 0x38 none)
+    // (and when its owner's event ends while the copy's still plays, the copy's is ended by the game's own reset,
+    // main+0x1bdb6e0(Q), as the owner's OneShotQuadrupedResetEvent ended it)
+    if (m->show_qev && m->show_qev != m->qev_asked) {
+        uint32_t mine = 0x38;
+        coop_rd(q + 0x68, &mine, 4);
+        uint64_t ok = 0;
+        if (m->show_qev < 0x38) ok = coop_guest_call(c, MOD_MAIN_BASE + 0x1bdb640, q, m->show_qev, 0, 0), m->qev_frame = coop_sess_frame_no();
+        else if (mine != 0x38) ok = coop_guest_call(c, MOD_MAIN_BASE + 0x1bdb6e0, q, 0, 0, 0);
+        static _Atomic int said;
+        if (coop_debug() && atomic_fetch_add(&said, 1) < 80)
+            rt_log("coop: en: gear: the copy %llx is given its owner's Quadruped event %u (its own %u): %s answered %llu", (unsigned long long)actor, m->show_qev, mine,
+                   m->show_qev < 0x38 ? "the request" : mine != 0x38 ? "the reset" : "nothing to do,", (unsigned long long)(ok & 1));
+        m->qev_asked = m->show_qev;
+    }
     memcpy((void *)(uintptr_t)(q + 0x30), &m->show_g30, 4);
     m->gear_wrote = 1, m->gear_wrote_rg = m->show_rgear, m->gear_wrote_stx = m->show_stx;
 }
@@ -3598,6 +3605,47 @@ static void nodes_follow(uint64_t actor, EnCell *m, uint64_t g, int slot, float 
                                moved == 1 ? "" : "s", isnan(jump) ? "after a play" : "a written clock", isnan(jump) ? 0.0 : (double)jump, clock);
 }
 
+// (record, TOTK_COOP_DEBUG=1: a horse copy's slot 0 found empty at phase 0, after its calc, where the phase before found a
+// command: what it read then and now. The ridden horse's copy had its slot 0 command emptied by its own calc in 90 % of
+// its frames (build/survey-animals-r5-Animals_Horse; research animals/ridden-horse-slot.md). Only main+0xb00abc empties a
+// slot's command, called by a slot's stop (main+0xb008e8), the slots' copy at an animation-set switch (main+0x2934d00)
+// and a full reset (main+0x9dcc50) [read: research animals/quadruped-slot-reader.md]. The two suspects' fields: the
+// Quadruped component's own driver (main+0x4be790: Q+0x20..0x2c, Q+0x74/0x78 its slots, Q+0xac, Q+0x220, its name at
+// [Q+0x38]) and the set switch (G+0x60 the set object M: M+8 its count, M+0x18 its current; the component at comps+0xf8,
+// +0x164 and +0x168), with [[comps+0x88]+0x18]'s four rider links. 40 onsets at most.)
+static void slot_empty_say(uint64_t actor, Enid id, int cell) {
+    typedef struct { uint64_t g, s0, m, m18, lk[4]; uint32_t q20, q24, q28, q2c, q68, q6c, q74, q78, qac, q220, f164, f168; char cmd[32], qn[24]; uint8_t have; } Snap;
+    static Snap was[EN_MAP_N];
+    static _Atomic int said;
+    if (cell < 0 || cell >= EN_MAP_N) return;
+    Snap n;
+    memset(&n, 0, sizeof n);
+    uint64_t comps = en_comps(actor), q = comps ? coop_rd_ptr(comps + 0x3e0) : 0, c88 = comps ? coop_rd_ptr(comps + 0x88) : 0, rl = c88 ? coop_rd_ptr(c88 + 0x18) : 0;
+    uint64_t cf8 = comps ? coop_rd_ptr(comps + 0xf8) : 0;
+    n.g = anim_g(actor), n.s0 = n.g ? anim_slot(n.g, 0) : 0, n.m = n.g ? coop_rd_ptr(n.g + 0x60) : 0, n.m18 = n.m ? coop_rd_ptr(n.m + 0x18) : 0;
+    anim_cmd(n.s0, n.cmd, sizeof n.cmd);
+    if (q) {
+        coop_rd(q + 0x20, &n.q20, 4), coop_rd(q + 0x24, &n.q24, 4), coop_rd(q + 0x28, &n.q28, 4), coop_rd(q + 0x2c, &n.q2c, 4), coop_rd(q + 0x68, &n.q68, 4), coop_rd(q + 0x6c, &n.q6c, 4);
+        coop_rd(q + 0x74, &n.q74, 4), coop_rd(q + 0x78, &n.q78, 4), coop_rd(q + 0xac, &n.qac, 4), coop_rd(q + 0x220, &n.q220, 4);
+        uint64_t qp = coop_rd_ptr(q + 0x38);   // (a pointer to the name: main+0x1974e50 copies the string it points at)
+        if (!qp || !coop_rd(qp, n.qn, sizeof n.qn - 1)) n.qn[0] = 0;
+        for (char *k = n.qn; *k; k++) if (*k < 0x20 || *k >= 0x7f) { *k = 0; break; }
+    }
+    if (rl) for (int k = 0; k < 4; k++) n.lk[k] = coop_rd_ptr(rl + 0x10 + 0x38 * (uint64_t)k);
+    if (cf8) coop_rd(cf8 + 0x164, &n.f164, 4), coop_rd(cf8 + 0x168, &n.f168, 4);
+    n.have = 1;
+    Snap *w = &was[cell];
+    if (w->have && w->cmd[0] && !n.cmd[0] && atomic_fetch_add(&said, 1) < 40) {
+        for (int k = 0; k < 2; k++) {
+            const Snap *x = k ? &n : w;
+            rt_log("coop: en: slot empty: %016llx %llx %s: G %llx S0 %llx \"%s\"; G+0x60 %llx its +0x18 %llx; Q+0x20 %x +0x24 %x +0x28 %x +0x2c %x +0x68 %x +0x6c %x +0x74 %x +0x78 %x +0xac %x +0x220 %x name \"%s\"; rider links %llx %llx %llx %llx; comps+0xf8 +0x164 %x +0x168 %x",
+                   (unsigned long long)id.a, (unsigned long long)actor, k ? "now" : "the phase before", (unsigned long long)x->g, (unsigned long long)x->s0, x->cmd,
+                   (unsigned long long)x->m, (unsigned long long)x->m18, x->q20, x->q24, x->q28, x->q2c, x->q68, x->q6c, x->q74, x->q78, x->qac, x->q220, x->qn,
+                   (unsigned long long)x->lk[0], (unsigned long long)x->lk[1], (unsigned long long)x->lk[2], (unsigned long long)x->lk[3], x->f164, x->f168);
+        }
+    }
+    *w = n;
+}
 // (slot 0's path through the catch-up below, for the frame record's "ct" (coop_check.c): what held or jumped a copy's
 // clip in a frame, against its AS_update count there)
 enum { CT_NONE = 0, CT_BAND, CT_WRITE, CT_CUT, CT_BEHIND, CT_HOLD, CT_PLAYED, CT_NOCTX };
@@ -3674,6 +3722,11 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             // that caught it up does not move the clip's events, so it armed that much late (facts/enemies.md 5.3).
             const char *nm = name_of(o->cmd);
             if (!nm || frame - m->slot_try[i] < 12) continue;
+            // (slot 0 of a copy given a Quadruped event in this frame (gear_write): its component starts that event's
+            // command in the calc that follows, from 0, as its owner's did. A play here as well started it twice, and the
+            // step between was held: in the fifth wolf run the copies' reaction commands (Notice, EscapeTurn, Listen,
+            // Move_Escape) held or jumped in 34 of 1115 steps against their owners' 3, build/survey-animals-w5)
+            if (!i && m->qev_frame == frame) continue;
             static __thread _Alignas(16) uint8_t req[0x60];
             uint64_t np = (uint64_t)(uintptr_t)nm;
             uint32_t slot = (uint32_t)i;
@@ -3681,11 +3734,20 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             memset(req, 0, sizeof req);
             memcpy(req, &actor, 8), memcpy(req + 8, &np, 8), memcpy(req + 0x10, &slot, 4), memcpy(req + 0x14, &o->rate, 4);
             memcpy(req + 0x18, &m1, 4), memcpy(req + 0x1c, &m1, 4);
-            coop_guest_call(c, MOD_MAIN_BASE + FN_PLAY, (uint64_t)(uintptr_t)req, 0, 0, 0);
+            uint64_t pr = coop_guest_call(c, MOD_MAIN_BASE + FN_PLAY, (uint64_t)(uintptr_t)req, 0, 0, 0);
             atomic_fetch_add_explicit(&m->n_play, 1, memory_order_relaxed);
             played = 1;
             anim_cmd(s, cmd, sizeof cmd);   // (the play changes the slot's command at once: facts/enemies.md 5.1)
-            if (fnv_str(cmd) != o->cmd) m->slot_try[i] = frame;
+            if (fnv_str(cmd) != o->cmd) {
+                m->slot_try[i] = frame;
+                // (a play that did not take, with what the call answered and what the slot then holds: a wolf's copy
+                // stood in Wait at clock 0 while its owner played Roar, BattleTurn and Hit_BackStep, asked again every
+                // 12 frames, build/survey-animals-w2, 2026-11-23; with TOTK_COOP_DEBUG=1, 80 lines at most)
+                static _Atomic int said;
+                if (coop_debug() && atomic_fetch_add(&said, 1) < 80)
+                    rt_log("coop: en: play: the copy %llx's slot %d: %s asked at rate %.2f, the call answered %llu, the slot holds %s", (unsigned long long)actor, i, nm,
+                           o->rate, (unsigned long long)pr, cmd[0] ? cmd : "-");
+            }
         }
         int cur = 0;
         uint64_t ctx = anim_ctx(s, &cur);
@@ -4518,7 +4580,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         return;
     }
     { void en_pose_copy_precalc(uint64_t actor, EnCell *m); en_pose_copy_precalc(actor, m); }   // (test: coop_enemy_pose.c)
-    if (m->end_hold && atomic_load(&m->en) < 0) { void en_hit_end_hold(uint64_t actor, EnCell *m); en_hit_end_hold(actor, m); }   // (ended as its owner did: its death's signal, coop_enemy_hit.c)
+    if (m->end_hold && atomic_load(&m->en) < 0) { void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m); en_hit_end_hold(c, actor, m); }   // (ended as its owner did: its death's signal, coop_enemy_hit.c)
     m->sw_on = 1;
     four_writes(actor, m);
     // A copy holds its owner's brain verb and battle target all the time, not only when it is taken over (B.21): the verb
@@ -4995,6 +5057,46 @@ static int st_unstream(const uint8_t *in, int ilen, int blen, const uint8_t *ref
     memcpy(body, tmp, (size_t)blen);
     return 1;
 }
+// (record, TOTK_COOP_DEBUG=1: an animal delta's changed words by part of its EnState, summed over all animals, once a
+// second: which values move every frame, for the bytes of PLAN.md "Animals: one world" gate 1 (the deer's 15 KB/s each))
+static void st_an_words(const uint8_t *body, int blen, const uint8_t *ref, int sl, uint64_t now) {
+    static const struct { const char *nm; size_t lo, hi; } part[] = {
+        {"snap", 0, sizeof(EnSnap)},
+        {"body", offsetof(EnState, cvel), offsetof(EnState, look)},
+        {"look", offsetof(EnState, look), offsetof(EnState, mv)},
+        {"gait", offsetof(EnState, gq), offsetof(EnState, sup_id)},
+        {"rider", offsetof(EnState, sup_id), offsetof(EnState, lkq)},
+        {"lookbones", offsetof(EnState, lkq), offsetof(EnState, bkm)},
+        {"keys", offsetof(EnState, bkm), offsetof(EnState, pkn)},
+        {"picks", offsetof(EnState, pkn), offsetof(EnState, bbn)},
+        {"bb", offsetof(EnState, bbn), offsetof(EnState, brn)},
+        {"bone", offsetof(EnState, brn), offsetof(EnState, ndn)},
+        {"nodes", offsetof(EnState, ndn), offsetof(EnState, fd)},
+        {"fade", offsetof(EnState, fd), offsetof(EnState, cdw)},
+        {"slots", offsetof(EnState, sl), sizeof(EnState)},
+    };
+    enum { NP = sizeof part / sizeof part[0] };
+    static uint64_t n[NP + 1], deltas, bytes, t0;
+    for (int w = 0; w < (blen + 3) / 4; w++) {
+        uint32_t v = 0, r = 0;
+        int nb = blen - w * 4 < 4 ? blen - w * 4 : 4;
+        memcpy(&v, body + w * 4, (size_t)nb), memcpy(&r, ref + w * 4, (size_t)nb);
+        if (v == r) continue;
+        size_t at = (size_t)w * 4;
+        int k = 0;
+        while (k < NP && !(at >= part[k].lo && at < part[k].hi)) k++;
+        n[k]++;
+    }
+    deltas++, bytes += (uint64_t)sl;
+    if (!t0) t0 = now;
+    if (now - t0 < 1000000000ull) return;
+    char line[400];
+    int o = snprintf(line, sizeof line, "coop: an: delta words: %llu deltas, %llu stream bytes in the last second; words changed by part:", (unsigned long long)deltas, (unsigned long long)bytes);
+    for (int k = 0; k <= NP && o < (int)sizeof line - 24; k++)
+        if (n[k]) o += snprintf(line + o, sizeof line - (size_t)o, " %s %llu", k < NP ? part[k].nm : "other", (unsigned long long)n[k]);
+    rt_log("%s", line);
+    memset(n, 0, sizeof n), deltas = bytes = 0, t0 = now;
+}
 // The owner's send of one MState (ms, len as the old format's): the old format, or the wire's key or delta in parts.
 static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
     int ix = (int)(e - en_tab) & (EN_N - 1), blen = len - (int)offsetof(MState, st);
@@ -5017,7 +5119,11 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
     }
     StKey *ref = &st_tx[ix].k[st_tx[ix].knew % ST_HELD];
     int first = now - st_tx[ix].epoch_ns < ST_KEY_FIRST_NS;
-    int key = !st_tx[ix].used || !ref->used || ref->blen != blen || st_tx[ix].epoch != ms->epoch || st_tx[ix].since >= ST_KEY_EVERY || now - st_tx[ix].ns >= ST_KEY_NS
+    // (an animal's keys by time alone, ST_KEY_NS: a near animal's state goes every frame, so one key in ST_KEY_EVERY
+    // states was ten keys a second; with four kept they still span a second, well over a round trip. The six fleeing
+    // deer of game B sent 56 keys of up to 416 bytes a second, of its 86 KB/s of states, build/survey-animals-r7-Animals_Deer)
+    int every = !en_kind_animal(e->kind) && st_tx[ix].since >= ST_KEY_EVERY;
+    int key = !st_tx[ix].used || !ref->used || ref->blen != blen || st_tx[ix].epoch != ms->epoch || every || now - st_tx[ix].ns >= ST_KEY_NS
               || first;
     if (!key) {   // (told against the newest key its copies say they hold; none answering, the newest)
         uint16_t ids[ST_HELD];
@@ -5048,6 +5154,7 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
     }
     static __thread uint8_t stream[ST_PARTS * (ST_PART - ST_HDR)];
     int sl = st_stream(body, blen, key ? NULL : ref->body, stream);
+    if (!key && en_kind_animal(e->kind) && coop_debug()) st_an_words(body, blen, ref->body, sl, now);
     // (a key is kept only one in ST_KEY_EVERY while an epoch sends every state as one: the 4 kept then span 0.4 s, not
     // 4 frames, on both sides, so an answer a round trip old still names a key kept here; the others go ST_F_UNKEPT)
     static __thread StKey unkept;
@@ -5215,7 +5322,7 @@ void en_copy_phase0(Cpu *c) {
     int rec = now - rec_ns >= SEC;
     if (rec) rec_ns = now;
     float links[COOP_MAX_PLAYERS + 1][3];
-    int nl = coop_player_positions(links, COOP_MAX_PLAYERS), n_other = nl;   // (n_other: the other players' Links, first)
+    int nl = coop_player_positions(links, COOP_MAX_PLAYERS);
     uint64_t my = coop_player_actor();
     if (my && coop_rd(my + COOP_ACTOR_POS, links[nl], 12)) nl++;
     // The newest stamp taken from each peer this frame is a sample of its clock; T per peer is fixed for the frame.
@@ -5227,6 +5334,7 @@ void en_copy_phase0(Cpu *c) {
     uint32_t turned = 0, leaks = 0, newest_run = 0;
     static uint32_t passed_sum, st_bytes, st_n;
 
+    { void coop_an_plan(void); coop_an_plan(); }   // (each owned animal's send tier this frame: coop_animal.c)
     // Pass 1: this game's enemies are read and stated; the others' states are taken.
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
@@ -5397,9 +5505,9 @@ void en_copy_phase0(Cpu *c) {
             if (!((frame + (uint32_t)i) & 7)) attn_owner(e);
             {   // its AI memory (B.2)
                 {   // (a Hinox's or a Lynel's gear and turn: gear_of; a change of gear sends at once)
-                    uint8_t g0 = s->gon, r0 = s->rgear;
+                    uint8_t g0 = s->gon, r0 = s->rgear, q0 = s->qev;
                     gear_of(c, e->actor, e->name, s);
-                    if (s->gon != g0 || s->rgear != r0) e->send_burst = 3;
+                    if (s->gon != g0 || s->rgear != r0 || s->qev != q0) e->send_burst = 3;
                 }
                 uint8_t mv = mv_of(e->actor, e->name);   // (a Horriblin's way of moving: mv_of)
                 if (mv != s->mv) e->send_burst = 3;
@@ -5449,14 +5557,19 @@ void en_copy_phase0(Cpu *c) {
             }
             // every frame while a player is within 40 m, every second frame while it moved, else once a second (S 6.1)
             int due = near2 < 40.f * 40.f || d2 > 1e-6f || e->send_burst || now - e->sent_ns >= SEC;
-            if (en_kind_animal(e->kind)) due = an_due(e, links, n_other, s->s.pos, d2, now);   // (an animal's own rates: an_due)
+            if (en_kind_animal(e->kind)) {   // (an animal's own rates and budget: coop_animal.c)
+                int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2);
+                due = coop_an_due(e, frame, now, d2);
+            }
             if (e->send_burst) e->send_burst--;
             if (due) {
                 MState ms;
                 memset(&ms, 0, offsetof(MState, st));
                 ms.key = key_of(e->id), ms.id = e->id, ms.epoch = e->epoch, ms.life = e->life, ms.st = *s;
                 int len = (int)(offsetof(MState, st) + offsetof(EnState, sl) + s->nslot * sizeof s->sl[0]);
+                uint32_t b0 = st_bytes;
                 st_send(e, &ms, len, &st_bytes), st_n++;   // (the old format or the wire: st_send)
+                if (en_kind_animal(e->kind)) { void coop_an_sent(const En *e, uint32_t bytes); coop_an_sent(e, st_bytes - b0); }   // (coop_animal.c's budget)
                 e->sent_ns = now;
             }
             { void en_arm_stream_owner(int cell, Enid id); en_arm_stream_owner(e->cell, e->id); }   // (its node arms stated: coop_enemy_arm.c)
@@ -5584,7 +5697,7 @@ void en_copy_phase0(Cpu *c) {
             ahead = gap < 0 ? 0 : gap < 2.5 ? gap : 2.5;   // (a standing enemy is stated once a second: its clips run on between)
             hold = !b && gap > 0.25 && sp2 > 0.01f, jump |= b != NULL, run_on = 1;
             // (an animal is stated as often as its distance to the Link that sees it asks, down to 5 times a second
-            // within 120 m (an_due): past its newest state it goes on along that state's velocity for up to 0.25 s, as
+            // within 120 m (coop_animal.c): past its newest state it goes on along that state's velocity for up to 0.25 s, as
             // it would between two states, rather than standing until the next comes)
             if (!hold && !b && en_kind_animal(e->kind) && gap > 0 && sp2 > 0.01f)
                 for (int k = 0; k < 3; k++) pos[k] += a->s.vel[k] * (float)gap;
@@ -5631,7 +5744,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
@@ -5759,6 +5872,7 @@ void en_copy_phase0(Cpu *c) {
             }
             memcpy(m->eq_att, sl->att, sizeof m->eq_att), memcpy(m->eq_state, sl->eqs, sizeof m->eq_state);
         }
+        if (e->kind == KIND_HORSE && coop_debug()) slot_empty_say(e->actor, e->id, e->cell);   // (record: research animals/ridden-horse-slot.md)
         if (coop_debug() && (now - e->log_ns >= SEC / 10 || sl->s.vel[0] * sl->s.vel[0] + sl->s.vel[1] * sl->s.vel[1] + sl->s.vel[2] * sl->s.vel[2] > 16.f)) {
             char cmd[40] = "";
             anim_cmd(anim_slot(anim_g(e->actor), 0), cmd, sizeof cmd);
@@ -5820,6 +5934,7 @@ void en_copy_phase0(Cpu *c) {
         rt_log("coop: en: switch: %d copies and %d held: %u runner entries turned away, %u leaks; %d run here: %u runner entries let through",
                n_copy, n_held, turned, leaks, n_owned, passed_sum), passed_sum = 0;
     if (rec && st_n) rt_log("coop: en: sent: %u states, %u bytes in the last second (to each peer)", st_n, st_bytes), st_n = st_bytes = 0;
+    if (rec) { void coop_an_second(void); coop_an_second(); }   // (the animals' share of it and their tiers: coop_animal.c)
     if (rec) st_say();
 }
 

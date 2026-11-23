@@ -8241,6 +8241,161 @@ request 16 in both games' live logs. Game 2 (build143play) claimed it and ran i
   that only graphs a copy does not run write, and the kinds whose NoCalcSkip unit has bone-matrix control (stated every
   frame in EnState, its unit let run, its pose always sent). Done after that generator lands on main, not beside it.
 
+**Where it stands** (2026-11-23, the animal builder, on the moblin builder's 1adf4bd5 and 42e91371):
+- *Gate 1, built, not run.* The moblin builder's commits added:
+  - the record's animals ("u", with `TOTK_COOP_CHECK_ANIMALS=1`);
+  - the gait record ("gq");
+  - the gear carry for horses and animals;
+  - the 50 m hand-over with packs;
+  - the copy's carry past its newest state;
+  - the places `Animals_Wolves` and `Animals_Deer`.
+- On top of them:
+  - The gait floats are typed and set by name. The id calls (vt+0x290, vt+0x70) had never been tried. Variation, a
+    string key, is out [read: each ASB's blackboard, research animals/scratch-E].
+  - A received MOUNT is checked.
+  - The budget is ranked (`coop_animal.c`, the lead's rule of 2026-11-23). The kept animals keep their tier: within
+    20 m, aiming at a Link, in a battle verb, or ridden. The rest drop tiers, farthest first, until the budget holds.
+    Each animal's tier is logged every second.
+  - The table line gives its peak and the entries refused.
+  - check.py's section "Horses and animals" gives the gate's verdict per class, as the pass condition above states
+    it. The tiers are checked: no near or kept animal drops.
+  - Each place has a `-control` (`TOTK_COOP_CHECK_ANIMALS=1` alone, judged with `--animals`), plus
+    `Animals_Wolves_Night` and `Animals_Horse`. The horse place is the lead's word: MOUNTS turns the horses' code on.
+- On made-up records check.py passed a copied deer and failed a planted gait mismatch and a near animal's dropped
+  tier. The survey's Bokoblin record, with a bird and an insect added, kept its FAIL list.
+- The first judged run (Animals_Wolves on af94dcda, 59.5 and 59.6 fps):
+  - 9 land animals within 60 m of both Links, one owner and one copy in every second;
+  - no pos, anim or owner finding;
+  - the gait alike in 97.5 % of seconds, compared every frame at the copy's lag;
+  - 4 wolves dead in both games in the same second;
+  - table peak 24 of 256 entries;
+  - animal bytes at most 73 KB/s, never over the budget;
+  - no near or kept animal dropped a tier.
+  It failed on 3 seconds of a rupee rabbit missing in game B, 7 m from its Link. B's own AI deleted it at its flight's
+  end, A took the offered entry over, and A's animal stood alone until A's AI deleted it too. So gate 3's message 104
+  is built now (`coop_animal.c`, ENM_AN_LEFT), not run.
+  - Both Links fell 25 m at 70 to 78 s, the strike chasing the wolves (the survey's line says NOT JUDGED for that).
+  - check.py's per-copy motion lines had the command the same under 95 % for two wolves and the rabbit, and clips
+    held or jumped 6 to 7 %. The lead's word: gate 1 counts these too (the "Horses and animals" section lists them).
+    The animals' part was their own: the copies 20 to 40 m from their game's Link were stated every third frame. Now
+    an animal is stated every frame within 40 m, as an enemy is, and is kept there under the budget. A Like Like of the
+    same run held or jumped 10 % with every frame stated: that cause is the enemies' and pack-builder's.
+  - The strike's search is its 25 m again (no radius): at 150 m it chased the wolves and both Links fell off the place.
+- The copies' battle commands (the second and third judged wolf runs, build/survey-animals-w2 and -w3).
+  - What happened: the copies stood in Wait while their owners played Roar, BattleTurn and Hit_BackStep.
+  - The cause is the Quadruped event, not the AS_update gates: a wolf's battle actions ask an event
+    (ExecuteQuadrupedRequestEvent, main+0x1bdb640, Q+0x6c), and the component plays that event's command; a copy
+    asked none [read].
+  - The owner now states its event for every actor with a Quadruped component, and the copy's game asks the same
+    request when it changes (b0554371 and its follow-up).
+  - Which actors reach a graph that asks one [read: research animals/scratch-E/qev_scan.py over the RomFS's AI
+    graphs, 38 such graphs]:
+    - every Lynel: Junior, Middle, Senior, Dark and the four Boss forms, by QuadrupedCommon.action.turn.module;
+    - all 37 horses;
+    - 30 animals: bear A and B, boar A and B, bull, cassowary and sky cassowary, cow, deer, doe, dog A to C, elk,
+      fox A and B, goat, Pao, rupee rabbit, sheep, squirrel, the sand seals (A to C, SP_A, SP_C), wild goat, wolf A
+      to C.
+    - No other enemy: the Hinox, the Kokkos and the birds reach none.
+- Left for the run to show:
+  - both games' area-made animals (until gate 2);
+  - the puts' heights [guess];
+  - a deer's kill: the swings come at 62 to 84 s, after the deer fled from the puts.
+- Not covered by gate 1:
+  - the densest place's table and bytes;
+  - the animals' drops (sync_audit.py);
+  - the 58 fps rule;
+  - a horse's tack and the wild-herd hook (no herd at the horse place).
+
+**Where it stands at the wind-down** (2026-11-23 05:10 US Eastern, the animal builder; branch claude/animals-d120bc):
+- Done (judged on slot 1, both games over 58 fps; records in build/survey-animals-*):
+  - Wolves by day pass gate 1 for the animals (r2-Animals_Wolves): no animal finding, gait alike 97.7 %, bytes never
+    over the budget, no near or kept animal dropped a tier, wolves dead in both games with their drops in both.
+  - The controls (TOTK_COOP_MOUNTS off, judged with check.py --animals) show the fault:
+    - wolves: 51 missing animal-seconds, pos and anim each 5.3 %, a wolf dead in one game only;
+    - deer: 38 missing, pos 18.7 %.
+  - The Lynel control on 421f5cad passes check.py (frame-by-frame gait 100 %): the Quadruped event carry reaching
+    Lynels regresses nothing.
+- Built, not run (72092c25):
+  - animals stated every frame to 45 m, which ends the deer's stutter at 39 to 42 m [inferred from r4];
+  - a horse's bools and StickValue/StickY carried.
+- Open:
+  - Deer (r4, 59.7 fps): 2 fleeing copies with stutter over 1.5x; the 45 m change is meant for them.
+  - Night wolves (r4, 59.7 fps): one copy's clip held or jumped 8 % within 40 m (12 of 1075 steps), Wait looping.
+    The catch-up's clock error is not taken modulo the loop. pose-pack has it as a shared copy item ("A copy's
+    looping clip sawed back past its loop", its branch 101b8260).
+  - The ridden horse (r5-Animals_Horse, GameRomHorse21, a Bokoblin_Middle's mount, 59.9 fps): anim in 40.4 % of
+    paired seconds, the copy's slot dropping Move_Ridden. The horse bools did not change it; the cause is not read.
+    The Bokoblin rider fails error and stutter. The rider placement is moblin-builder's seat-bone code (abb05683).
+  - The unridden horse (r5-Animals_Horse_Wild, GameRomHorseSpPattern at E-5 -338 129 53): NOT JUDGED, no horse within
+    60 m of both Links. Whether it is there at the camp save's hour, or wanders off, is not read.
+  - Not run yet: the controls of both horse places and of the night wolves; deer and night wolves on 72092c25.
+- Next:
+  1. Read why the ridden horse's copy drops Move_Ridden. Its rider's ride state on the copy is the first suspect: the
+     copy Bokoblin seated by the ride call.
+  2. Find an unridden horse that stands at its placement.
+  3. Rerun the deer and the night wolves (after pose-pack's loop fix).
+  4. Gate 1 passes when wolves, deer, night wolves and both horse cases pass. Then gate 2, the one roll.
+
+**Where it stands** (2026-11-23 afternoon, the animal builder; the test-run rules of that day apply: a put only from a
+recorded Link stand, every run in the ledger):
+- Deer pass gate 1 (r7-Animals_Deer, judged, 58.3 fps or more): the six copies' stutter 1.01 to 1.10x (two were over
+  1.5x in r4), gait alike 96.5 %, command the same in every frame, lag 80 ms. The run's FAIL is a Treant in game A only
+  (coverage2's item).
+- **The bytes** (the lead's ask after r7): game B sent a median 89 KB/s of animals against the 80 KB/s budget, 15 KB/s a
+  fleeing deer; over it only with the six kept deer, which never drop, so the budget rule held. STATE_PACK was already
+  on (86 KB/s against 335 in the old form) and no animal streams a pose. Of B's 101 KB in one second: deltas about
+  60 KB (about 200 bytes each), keys about 22 KB (56 a second), MOUNT 15 KB; the 44-byte header of each send is in
+  those. The cuts, animals only:
+  - MOUNT of an animal no one rides at most every sixth frame (coop_mount.c coop_mount_owner);
+  - an animal's state keys by time alone, every 250 ms, not also one in six states (coop_enemy_copy.c st_send);
+  - with TOTK_COOP_DEBUG=1, the changed words of animal deltas by part of the state once a second ("an: delta words"),
+    for a second pass that snaps the floats that move without need.
+  - Left as they are: the 45 m every-frame tier (it ended the stutter), the wire's header and mask (a format change).
+  - **Pass**: the deer place again, B's animals under 80 KB/s median, stutter at most 1.10x, lag 80 ms, gait alike at
+    least 96.5 %, command the same 100 %.
+- The ridden horse (research animals/ridden-horse-slot.md, quadruped-slot-reader.md):
+  - The cause [seen, r7-Animals_Horse, 18 onsets]: the Quadruped component's own command driver, main+0x4be790, run in
+    every actor calc with no AI in the chain, so on a copy too. Each onset showed its gear reset (Q+0x20..0x2c 0 0 6 5)
+    and Q+0x220 changing, the copy's rider links ([[comps+0x88]+0x18]) 0 (its name was read wrongly there, see below).
+    The animation-set switch (the other suspect) held still.
+  - The fix (cdbb97837, the lead's word: by mechanism, not by case): on any quadruped's copy the driver runs only where
+    an event is asked or in play (it plays the carried event) or where its own name is the owner's stated slot-0
+    command, and returns at once elsewhere, as its own Q+0xac bit 3 test does. Its name (main+0x1974e50) [read]: "Move_"
+    and its type (Normal, Escape, Attack, Ridden, EscapeEx, AttackEx, main+0x36359b8) while its gear is not 0, else the
+    string [Q+0x38] points at (a pointer: the "en: slot empty" record read its bytes as a name until cdbb97837).
+    Counted by reason once a second ("an: driver"); TOTK_COOP_AN_DRIVER=0 runs it always.
+  - Why the wolves' and deer's copies kept their commands [read: section 3 of the reader; seen]: their owners' commands
+    are the driver's own names or events, and gear_write copies the type and gear words and the event carry the events,
+    so the copy's driver names the owner's command and plays nothing over it (command the same in every frame, deer r7
+    and r8). Move_Ridden is the driver's own name too (type 3), so the ridden horse's copy failed elsewhere: at its
+    onsets its gear words had been reset, which only the ridden branch's reset does, and with gear 0 its name is the
+    string [Q+0x38] points at, not the owner's command. Which state first set the copy apart is not read; the test
+    covers it whichever it was, and a ridden deer, bear or Lynel, or an eat or death clip a node plays, by the same test.
+  - Run: a 100 s dry run first (its question: the test acted, and the horse copy's slot 0 held), then the full run.
+- **The ninth deer run and tonight's batch** (2026-11-23, r9b-Animals_Deer on 0df19602d, judged FAIL at 58.2 fps):
+  - Stutter 0.44 to 1.09x (pass); lag 90 ms on five deer (the bar 80, as r8); gait alike 86 % (the bar 95; 96.5 % in r7
+    and r8). B 204 bytes a state while it runs the herd, against 266 in r7 and 238 in r8: the zeroing's cut.
+  - **States per second did not rise** [seen, "an: sent", B's seconds over 100 states]: 316 (r7), 327 (r8), 312 (r9b) a
+    second while B runs the herd, at 84, 78 and 64 KB/s. The medians over the whole run (47 in r8, 62 in r9b) follow
+    how long B ran the herd, not its rate.
+  - **The copies' delay did not grow** [seen, "en: motion" in A]: 61.7, 63.2, 62.5 ms in r7, r8, r9b. So the 90 ms the
+    checker fits since r8 is not the delay a copy shows its owner at; where the other 10 ms come from is not read.
+  - **The gait drop is StickX, not RequestGear** [seen, the "g" lines at check.py's fixed 70 ms]: StickX more than 0.05
+    off in 24 % of copy frames in r9b, 17 % in r8; RequestGear alike in 99 % of both. Inferred: the same fault as the
+    lag (a fleeing deer's StickX turns fast, and a copy later than the compared moment reads off).
+  - **The driver test never acted** [seen: every count 0 in both games]: the deer copies' calcs were mostly held by
+    the 0xc4 pause mask and their AS_update driven by clip_drive ("31 to 38 of them ours" a second), where the horse
+    copy's ran free ("0 of them ours", r7-Animals_Horse). So the driver is not reached on a deer copy [inferred: the
+    gating of the call at 0x421b34 under that mask is not read]. An early return 0 runs the driver; only the counted
+    return 1 skips it, so the test cannot have skipped a deer's driver unseen. Off by default since 21f8c804f
+    (TOTK_COOP_AN_DRIVER=1), and it now counts every call and each way out, for its next batch.
+  - Tonight's batch: 21f8c804f, TOTK_COOP_MOUNTS on by default (=0 off), the driver test off.
+- The ridden pair's owner flips (5 in 2 minutes): agreed with the moblin builder, written after the Gloom merge lands:
+  a rider on a mount changes owner by distance only past HAND_GAIN_M + 10 m and 20 s after its last change, its mount
+  offered with it in the same frame.
+- The unridden horse: GameRomHorse01 made in game A only at 40 s, its copy made by the sync in B; the dry rerun
+  (dry2-Animals_Horse_Wild) had it run by A and copied in B for 57 s, gait alike 98 %.
+
 ### The stand-in's glide stutter (2026-11-22, net-sim, the tester's play)
 
 The tester: "watching the other player gliding, there's some stutter / rubber banding."
