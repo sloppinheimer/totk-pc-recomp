@@ -233,7 +233,7 @@ static void net_thread(void *arg) {
     setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, (const char *)&tmo, sizeof tmo);
     int rcvbuf = 1 << 20;   // enemy poses come in bursts of up to a dozen packets a frame (coop_world.c)
     setsockopt(s, SOL_SOCKET, SO_RCVBUF, (const char *)&rcvbuf, sizeof rcvbuf);
-    rt_log("coop net: relay %s:%s, name \"%s\"", host, port, name ? name : "Player");
+    rt_log("coop net: relay %s:%s, name \"%s\", net version %d", host, port, name ? name : "Player", COOP_NET_VERSION);   // (run_pair.ps1 reads the version: a game and a relay of two versions never join)
     NetSim sim;   // (TOTK_COOP_TEST_NET: this thread's late sends; off unless set)
     netsim_init(&sim);
     uint64_t last_hello = 0, last_state = 0, seq = 0, beat = 0, started_ns = plat_now_ns(), heard_ns = 0;
