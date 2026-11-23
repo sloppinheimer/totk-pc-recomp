@@ -11,7 +11,10 @@
 // (coop_enemy_copy.c en_held_add), so the object sync neither sends them nor takes reports for them. The enemy's owner
 // states each part's place and turn in the enemy's frame, latest-only (ENM_CARRY) every other frame; the other game
 // puts its own part of the same world key there each tick, from its copy of the enemy, so the vehicle stays under the
-// rider through every hand-over (the new owner states, the old one follows). Off by default: TOTK_COOP_EN_CARRY=1.
+// rider through every hand-over (the new owner states, the old one follows). Each game finds the build from its own
+// rider (owner or copy) and holds its parts as soon as the rider has it, so neither ever sends one; the message only
+// places them. Moving one glued part does not break its glue by force (an Autobuild or Ultrahand bond is made with
+// IsBreakable 0: research zonai/physics/README.md); a bond goes when a part is destroyed or removed. Off by default: TOTK_COOP_EN_CARRY=1.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -80,7 +83,7 @@ void en_held_add(uint64_t actor, uint64_t holder);   // coop_enemy_copy.c
 uint64_t en_state_key(Enid id);                     // coop_enemy_copy.c
 
 // Per enemy (cell): its parts here, in the order its owner states them, and its owner's latest message (copies).
-static struct { int cell; uint32_t gen; int n; uint64_t part[CARRY_N]; uint32_t at; MCarry m; int have_m; uint32_t scan_at; } cs[CARRY_SLOTS];
+static struct { int cell; uint32_t gen; int n; uint64_t part[CARRY_N]; uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_N]; uint32_t local_at; } cs[CARRY_SLOTS];   // local: (copies) the build its own rider holds here
 static int slot_of(int cell, int make) {
     uint32_t gen = atomic_load(&en_map[cell].gen), fr = coop_sess_frame_no();
     int free = -1;
@@ -126,9 +129,20 @@ void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
     m.key = en_state_key(id) ^ CARRY_KEY, m.id = id, m.ns = (int64_t)coop_sess_frame_ns(), m.n = (uint8_t)k;
     if (k && coop_ctr_send(0, ENM_CARRY, 0, &m, (int)(offsetof(MCarry, part) + k * sizeof(CPart)))) atomic_fetch_add(&n_sent, 1);
 }
-// The copy, at phase 0 (coop_enemy_copy.c pass 2): its owner's newest message.
-void en_carry_copy(int cell, Enid id, int owner_peer) {
+// The copy, at phase 0 (coop_enemy_copy.c pass 2): the build its own Rider holds here, held at once (before any
+// message names it, so this game never sends one of its parts), and its owner's newest message.
+void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
     if (!carry_on() || cell < 0 || cell >= EN_MAP_N) return;
+    uint64_t v = ridden_by(enemy);
+    if (v) {
+        int sl = slot_of(cell, 1);
+        uint32_t fr = coop_sess_frame_no();
+        if (sl >= 0) {
+            if (!cs[sl].nl || cs[sl].local[0] != v || fr - cs[sl].local_at >= 30) cs[sl].nl = island_of(c, v, cs[sl].local), cs[sl].local_at = fr;
+            for (int i = 0; i < cs[sl].nl; i++) en_held_add(cs[sl].local[i], enemy);
+            cs[sl].at = fr;
+        }
+    }
     MCarry m;
     uint64_t age = 0;
     int len = coop_ctr_latest(owner_peer, ENM_CARRY, en_state_key(id) ^ CARRY_KEY, &m, sizeof m, &age);
@@ -164,6 +178,9 @@ void coop_enemy_carry_tick(Cpu *c) {
         float P[3], R[9];
         if (!pose_of(enemy, P, R)) continue;
         int miss = 0;
+        for (int i = 0; i < cs[s].m.n; i++)   // (first from the build its own rider holds, by world key)
+            for (int j = 0; !cs[s].part[i] && j < cs[s].nl; j++)
+                if (cs[s].local[j] && coop_actor_world_key(cs[s].local[j]) == cs[s].m.part[i].okey) cs[s].part[i] = cs[s].local[j];
         for (int i = 0; i < cs[s].m.n; i++) miss |= !cs[s].part[i];
         if (miss && fr - cs[s].scan_at >= 60) {   // (its parts found by key, at most once a second)
             KeyScan ks = {&cs[s].m, cs[s].part, {P[0], P[1], P[2]}};
