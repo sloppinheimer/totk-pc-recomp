@@ -73,7 +73,12 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 $env:TOTK_COOP_DEBUG = '1'   # (the records and measurements the reports read: off in a plain game)
-$src = Join-Path $root 'build\v143'; $a = Join-Path $root $ADir; $b = Join-Path $root $BDir
+# (the folder the game folders are linked from: build\v143, or $env:COOP_RUN_SRC, a second build of the same tree to
+# compare against, as the off-cost check's build without a hook, tools\coop\offcost_test.ps1)
+$src = Join-Path $root $(if ($env:COOP_RUN_SRC) { $env:COOP_RUN_SRC } else { 'build\v143' }); $a = Join-Path $root $ADir; $b = Join-Path $root $BDir
+# (a game folder is relinked file by file from the source: with another source, build\v143 itself must not be one, or its
+# own build would be replaced by links to the other)
+if ($env:COOP_RUN_SRC -and (@($a, $b) -contains (Join-Path $root 'build\v143'))) { throw "COOP_RUN_SRC=$($env:COOP_RUN_SRC) with build\v143 as a game folder would relink it; give -ADir and -BDir other folders" }
 # Only this pair's games (from its two folders): another pair may run beside it, and a game of another checkout may be
 # someone playing.
 Get-Process totk -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path.StartsWith("$a\", [StringComparison]::OrdinalIgnoreCase) -or $_.Path.StartsWith("$b\", [StringComparison]::OrdinalIgnoreCase)) } | Stop-Process -Force

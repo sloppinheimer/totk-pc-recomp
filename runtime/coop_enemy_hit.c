@@ -80,7 +80,24 @@ static void death_signal_due(uint64_t actor, EnCell *m, uint64_t dc) {
 
 // (a copy ended as its owner did, its cell kept a copy of no entry: its death is given the signal from the copy's
 // branch, which en_hit_leave below is not on; coop_enemy_hit.c, "A copy ends as its owner did")
-void en_hit_end_hold(uint64_t actor, EnCell *m) { death_signal_due(actor, m, dc_of(actor)); }
+int en_tombed(uint64_t hash);   // coop_enemy.c
+void en_hit_end_hold(Cpu *c, uint64_t actor, EnCell *m) {
+    death_signal_due(actor, m, dc_of(actor));
+    // (and a horse's or an animal's copy whose owner's AI deleted it, ENM_AN_LEFT: put away here, its cell still a copy
+    // so its own AI does not run a frame before the delete; coop_animal.c coop_an_msg)
+    if (atomic_load_explicit(&m->put_away, memory_order_relaxed) && !m->put_done) {
+        int32_t ast = 0;
+        m->put_done = 1;
+        if (coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6 && coop_rd_ptr(actor + 0x1a8)) {
+            uint64_t x[31], sp = c->sp, pc = c->pc;
+            memcpy(x, c->x, sizeof x);
+            if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
+            uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, actor, 0, 0, 0);
+            memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+            rt_log("coop: an: left: the copy %llx is put away, its AI held off (the delete answered %llu)", (unsigned long long)actor, (unsigned long long)(r & 1));
+        }
+    }
+}
 
 // ---- The actor's own thread ---------------------------------------------------------------------------------------------
 void en_hit_leave(uint64_t actor, EnCell *m) {
@@ -158,7 +175,10 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
             if ((!dc || (coop_rd(dc + 0x20, &w, 4) && !(w & 1))) && coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6 && coop_rd_ptr(actor + 0x1a8)) {
                 uint64_t x[31], sp = c->sp, pc = c->pc;
                 memcpy(x, c->x, sizeof x);
-                coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
+                // (the placement's dead call only for a tombed placement: an animal its owner's AI deleted otherwise,
+                // ENM_AN_LEFT of a far form or one made at run time, coop_animal.c, is only deleted)
+                int en_tombed(uint64_t hash);   // coop_enemy.c
+                if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
                 uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, actor, 0, 0, 0);
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                 rt_log("coop: en: death: %llx stands at a placement whose enemy died in another game: put away (the delete answered %llu)", (unsigned long long)actor, (unsigned long long)(r & 1));
@@ -615,6 +635,38 @@ static int wp_centres(Cpu *c, uint64_t L, int i, float C[3], float H[3]) {
 static void q_rot(const float q[4], float r[9]);
 // (the copy's game, in its hit update after the contact filter) each blow kept for its owner this update gets the
 // game's own verdict here, with the place from its hit centre and the direction, in the copy's root frame
+// (the log's) why a blow of this Link's kept on a copy has no weak point by the game's test: the struck enemy's head-shot
+// list (none, or how many entries), its mask (Life+0x114a, 0xff all off: its AI's DisableCalcHeadShot), and the entry whose
+// check centre is nearest the blow's place, with that distance and the ray's miss of its hit centre. The tester's King
+// Gleeok: every blow from the copy's player went with weak point -1 (build\sessions61122-205154), eye shots too.
+static void wp_none_why(Cpu *c, uint64_t L, const MBlow *b, const float p[3], const float d[3], float len) {
+    static _Atomic int said;
+    if (atomic_load(&said) >= 80) return;
+    uint64_t p2 = coop_rd_ptr(L + 0x1940);
+    uint8_t mask = 0;
+    coop_rd(L + 0x114a, &mask, 1);
+    int32_t cnt = 0;
+    if (p2) {
+        uint64_t lst = coop_guest_call(c, MOD_MAIN_BASE + WP_LIST, coop_guest_call(c, MOD_MAIN_BASE + WP_LIST_OF, p2, 0, 0, 0), 0, 0, 0);
+        cnt = lst ? (int32_t)coop_guest_call(c, MOD_MAIN_BASE + WP_COUNT, lst, 0, 0, 0) : 0;
+    }
+    int best = -1;
+    float bc = 1e9f, bh = 1e9f;
+    for (int i = 0; i < cnt && i < 16; i++) {
+        float C[3], H[3];
+        if (!wp_centres(c, L, i, C, H)) continue;
+        float dc2 = sqrtf((p[0] - C[0]) * (p[0] - C[0]) + (p[1] - C[1]) * (p[1] - C[1]) + (p[2] - C[2]) * (p[2] - C[2]));
+        float v[3] = {H[0] - p[0], H[1] - p[1], H[2] - p[2]}, t = v[0] * d[0] + v[1] * d[1] + v[2] * d[2];
+        float w[3] = {v[0] - t * d[0], v[1] - t * d[1], v[2] - t * d[2]}, miss = sqrtf(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+        if (dc2 < bc) bc = dc2, bh = miss, best = i;
+    }
+    char nm[48] = "?";
+    uint64_t actor = coop_rd_ptr(L + 0x18);   // [guess: the Life component's actor at +0x18, as the other components hold it]
+    if (actor > 0x10000) coop_actor_name(actor, nm, sizeof nm);
+    atomic_fetch_add(&said, 1);
+    rt_log("coop: en: hit: weak point: this player's blow %u on the copy %s found none: head-shot list %s, %d entries, mask %02x; nearest entry %d, its check centre %.2f m from the blow's place, the ray %.2f m from its hit centre (ray length %.2f)",
+           b->serial, nm, p2 ? "there" : "none", (int)cnt, mask, best, best >= 0 ? bc : -1.f, best >= 0 ? bh : -1.f, len);
+}
 void en_blow_verdict(Cpu *c, uint64_t dc) {
     if (!blow_on()) return;
     for (int k = 0; k < 8; k++) {
@@ -647,6 +699,7 @@ void en_blow_verdict(Cpu *c, uint64_t dc) {
             }
         }
         int i = wp_test(c, dc, p, d, len, attr, hash);
+        if (i < 0) wp_none_why(c, dc, &b, p, d, len);
         if (i < 0 || !wp_centres(c, dc, i, C, H)) continue;
         float r[9], o[3] = {p[0] - H[0], p[1] - H[1], p[2] - H[2]};
         q_rot(b.pose + 3, r);

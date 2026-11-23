@@ -1,0 +1,9 @@
+# The fort Talus test's game B (tools\coop\talus_test.ps1): the camp save. Put on the ground beside the sleeping fort
+# Talus at 21 s (TOTK_COOP_TEST_TRAVEL), so it runs the Talus before A comes. At its 66 s it opens the inventory for
+# 2.5 s (B's clock runs 3 to 6 s behind A's: about A's 70 s, between A's two pauses), offering what it runs then.
+480 A 4
+700 A 4
+880 A 4
+1080 A 4
+@66000 PLUS 150
+@68500 PLUS 150

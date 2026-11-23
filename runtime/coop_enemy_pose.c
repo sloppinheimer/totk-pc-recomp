@@ -483,19 +483,13 @@ double coop_enemy_pose_shown_at(uint64_t a) {
     return d && d->frame && d->t_ns > 0 && coop_sess_frame_no() - d->frame <= 2 ? (double)d->t_ns / 1e9 : -1;
 }
 static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
-static int pose_probe_impl(uint64_t a, float out[22]);
-int coop_enemy_pose_probe(uint64_t a, float out[22]) {   // (timed: TM_PROBE)
-    if (!pose_test()) return 0;
-    uint64_t t0 = plat_now_ns();
-    int r = pose_probe_impl(a, out);
-    atomic_fetch_add(&tm_ns[TM_PROBE], plat_now_ns() - t0);
-    return r;
-}
-static int pose_probe_impl(uint64_t a, float out[22]) {
+// The probe's three bones (n/4, n/2, 3n/4 of the skeleton, each from bone 0 by its finals, turned into the actor's root
+// frame), and bone 0's final and the actor's rows for the probe's other values. 0: none read.
+static int probe3(uint64_t a, float out[9], float m0[16], float r[9]) {
     uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
-    float m0[16], m[16], r[9];
-    if (!wmx || !coop_rd(sk + 0x48, &n, 2) || n < 4 || n > 1024 || !coop_rd(wmx, m0, sizeof m0) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
+    float m[16];
+    if (!wmx || !coop_rd(sk + 0x48, &n, 2) || n < 4 || n > 1024 || !coop_rd(wmx, m0, 64) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
     const int bones[3] = {n / 4, n / 2, 3 * n / 4};
     for (int k = 0; k < 3; k++) {
         if (!coop_rd(wmx + (uint64_t)bones[k] * 0x40, m, sizeof m)) return 0;
@@ -503,6 +497,45 @@ static int pose_probe_impl(uint64_t a, float out[22]) {
         for (int j = 0; j < 3; j++) {
             out[k * 3 + j] = r[0 * 3 + j] * d[0] + r[1 * 3 + j] * d[1] + r[2 * 3 + j] * d[2];
             if (!isfinite(out[k * 3 + j])) return 0;
+        }
+    }
+    return 1;
+}
+// (test) per cell, an owned enemy's probe bones as they stood right after its own model phase, where the stream samples
+// its pose (en_pose_phase): the probe sets them beside the bones it reads at the frame line, so a stage that writes the
+// owner's bones after the sample shows as a gap. The constructs' deaths: their copies drew a fall of their own while put
+// on every frame (PLAN.md "The tester's construct deaths", the measure's b)
+static struct { uint32_t frame; float b[9]; } own_smp[4096];
+static void own_sample(uint64_t a, EnCell *m) {
+    float b[9], m0[16], r[9];
+    if (!pose_test() || !probe3(a, b, m0, r)) return;
+    own_smp[(m - en_map) & 4095].frame = coop_sess_frame_no();
+    memcpy(own_smp[(m - en_map) & 4095].b, b, sizeof b);
+}
+static int pose_probe_impl(uint64_t a, float out[24]);
+int coop_enemy_pose_probe(uint64_t a, float out[24]) {   // (timed: TM_PROBE)
+    if (!pose_test()) return 0;
+    uint64_t t0 = plat_now_ns();
+    int r = pose_probe_impl(a, out);
+    atomic_fetch_add(&tm_ns[TM_PROBE], plat_now_ns() - t0);
+    return r;
+}
+static int pose_probe_impl(uint64_t a, float out[24]) {
+    float m0[16], r[9];
+    if (!probe3(a, out, m0, r)) return 0;
+    out[22] = out[23] = -1;
+    {   // (an owned enemy: the largest of the three bones' gaps between its sample after its model phase and now, and the
+        // frames since that sample; -1 none within 2 frames or not this game's own)
+        EnCell *mc = en_cell_of(a);
+        const typeof(own_smp[0]) *o = mc ? &own_smp[(mc - en_map) & 4095] : NULL;
+        uint32_t fr = coop_sess_frame_no();
+        if (o && atomic_load_explicit(&mc->state, memory_order_relaxed) == EM_OWNED && o->frame && fr - o->frame <= 2) {
+            float g = 0;
+            for (int k = 0; k < 3; k++) {
+                float dx = out[k * 3] - o->b[k * 3], dy = out[k * 3 + 1] - o->b[k * 3 + 1], dz = out[k * 3 + 2] - o->b[k * 3 + 2], d = sqrtf(dx * dx + dy * dy + dz * dz);
+                if (d > g) g = d;
+            }
+            out[22] = g, out[23] = (float)(fr - o->frame);
         }
     }
     uint64_t lod = coop_rd_ptr(en_comps(a) + 0xb0);
@@ -927,7 +960,9 @@ void en_pose_T(int cell, int64_t T) { atomic_store_explicit(&pose_T[cell & 4095]
 static PoseSlot slots[POSE_SLOTS];
 static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
-static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put;
+static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put, n_lk_pre, n_trk_cleared;   // (n_lk_pre: of n_lk_put, those put at the entry of the phase's own push: look_pre_on)
+static _Atomic uint32_t trk_n[7];   // (the copies' trackers: en_track_hook)
+static _Atomic uint32_t bb_n[3];   // (bone-bound WarpMode 0 bodies of shown copies seen; of those carried, given a target; put: bone_bodies)
 static _Atomic uint64_t n_prepush, n_prepush_missed;   // (streamed puts made before the phase's own push, and those whose phase made none: en_pose_push)
 // (why a pose was not sent or not taken: no slot to keep it in, its latest message older than 0.3 s, its parts from two
 // poses, the same pose again: counted for the line once in 5 s)
@@ -974,6 +1009,13 @@ static PoseSlot *slot_of(int cell, int make) {   // (under pose_lk)
     memset(fr, 0, sizeof *fr);
     fr->cell = cell, fr->frame = frame;
     return fr;
+}
+#define POSE_RUNON_NS 50000000ll   // (a streamed copy's pose runs on past its newest this long at most)
+static _Atomic uint64_t n_runon;    // (streamed puts run on past the newest pose)
+static int runon_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_POSE_RUNON"); v = !(e && *e == '0'); }
+    return v;
 }
 static int pose_off(void) {
     static int v = -1;
@@ -1136,7 +1178,12 @@ static void pose_all_pick(void) {   // (phase 0, the enemy sync's lock held) the
         float p[3];
         if (!e->used || e->owner != me) continue;
         int pc = e->cell >= 0 ? e->cell & 4095 : -1;
-        if (e->life != EN_LIVE || e->cell < 0 || !e->actor || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12)) { if (pc >= 0) pick_why(pc, PW_UNLIVE, 0); continue; }
+        // (a dying enemy stays in the pick while its actor lives: its death clip is drawn, and its copy's own sampling of
+        // that clip is not its owner's. A Talus dropped at its death played it alone for 2.2 s, until its ragdoll's
+        // poses came, 1.165 m p95 against its owner: the tester's Talus play, build/sessions/20261122-181507, game B.
+        // TOTK_COOP_EN_TEST_SKIP=Y drops it at its death as before)
+        int live = e->life == EN_LIVE || (e->life == EN_DYING && !en_test_skip('Y') && en_alive(e->actor, e->gen));
+        if (!live || e->cell < 0 || !e->actor || !coop_rd(e->actor + COOP_ACTOR_POS, p, 12)) { if (pc >= 0) pick_why(pc, PW_UNLIVE, 0); continue; }
         if (!nl) { pick_why(pc, PW_NOPLACE, 0); continue; }
         float d = 1e30f;
         for (int k = 0; k < nl; k++) { float dx = p[0] - lp[k][0], dz = p[2] - lp[k][2], dd = sqrtf(dx * dx + dz * dz); if (dd < d) d = dd; }
@@ -1443,7 +1490,10 @@ void en_pose_precalc(uint64_t actor, EnCell *m) {
             uint16_t n = 0;
             if (sk) coop_rd(sk + 0x48, &n, 2);
             s->said_big = 1;
-            rt_log("coop: en: pose: %s's skeleton of %u bones is not sent (at most %d bones a pose)", en_tab[ei].name, (unsigned)n, PUP_BONES);
+            // (0 bones: no skeleton read at all, a part such as a Hinox's rib or a Talus's arm, nothing a pose could carry;
+            // the line said "at most 330" for those too, and the checker counted them as skeletons too large)
+            if (n) rt_log("coop: en: pose: %s's skeleton of %u bones is not sent (at most %d bones a pose)", en_tab[ei].name, (unsigned)n, PUP_BONES);
+            else rt_log("coop: en: pose: %s has no skeleton read (0 bones): no pose to send", en_tab[ei].name);
         }
     }
     plat_mutex_unlock(&pose_lk);
@@ -1779,23 +1829,47 @@ void en_pose_phase0(void) {
     if (!(coop_sess_frame_no() & 1)) kack_send(me);
     plat_mutex_unlock(&pose_lk);
     atomic_fetch_add(&tm_ns[TM_RECV], plat_now_ns() - tm_s1);
+    {   // (TOTK_COOP_DEBUG=1: once a second, the frames and the stream's own work by part, thread time a frame, so a play's
+        // slow seconds split into the stream's share and the rest: in the tester's Moblin play both games fell to 18 to 20
+        // fps at seven deaths, with seven ragdolls streamed, and nothing logged split it, build/sessions/20261122-192216)
+        static uint64_t sec_at, sec_fr0, sec_tm[TM_N];
+        uint64_t pc = plat_now_ns();
+        uint32_t fno = coop_sess_frame_no();
+        if (coop_debug() && pc - sec_at >= 1000000000ull) {
+            if (sec_at && fno > sec_fr0) {
+                char tl[300];
+                int tlen = 0;
+                for (int k = 0; k < TM_N; k++) {
+                    uint64_t v = atomic_load(&tm_ns[k]);
+                    tlen += snprintf(tl + tlen, sizeof tl - (size_t)tlen, "%s %s %.3f", k ? "," : "", tm_name[k], (double)(v - sec_tm[k]) / 1e6 / (double)(fno - sec_fr0));
+                }
+                rt_log("coop: en: pose: work: %u frames in %.2f s; the stream's work, ms of thread time a frame:%s; %u ragdoll (or streamed) poses sent so far, %u put",
+                       (unsigned)(fno - sec_fr0), (double)(pc - sec_at) / 1e9, tl, atomic_load(&n_sent), atomic_load(&n_put));
+            }
+            for (int k = 0; k < TM_N; k++) sec_tm[k] = atomic_load(&tm_ns[k]);
+            sec_at = pc, sec_fr0 = fno;
+        }
+    }
     static uint64_t said_ns, bytes_was, old_was;
-    if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put))) {
+    if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put) || atomic_load(&n_trk_cleared))) {
         double span = said_ns ? (double)(now - said_ns) / 1e9 : 5.0;
         said_ns = now;
-        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies; %.1f KB/s of poses sent in the last %.0f s; %llu streamed puts before the phase's own push, %llu after it (the phase made none); not sent for want of a slot %llu; not taken: older than 0.3 s %llu, parts of two poses %llu, no slot %llu, the same pose again %llu",
-               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), (double)(pose_bytes - bytes_was) / 1024.0 / span, span,
+        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies (%u at the phase's own push), %u copy tracker runs with untouched bodies let track; %.1f KB/s of poses sent in the last %.0f s; %llu streamed puts before the phase's own push, %llu after it (the phase made none); not sent for want of a slot %llu; not taken: older than 0.3 s %llu, parts of two poses %llu, no slot %llu, the same pose again %llu",
+               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), atomic_load(&n_lk_pre), atomic_load(&n_trk_cleared), (double)(pose_bytes - bytes_was) / 1024.0 / span, span,
                (unsigned long long)atomic_load(&n_prepush), (unsigned long long)atomic_load(&n_prepush_missed), (unsigned long long)atomic_load(&n_tx_noslot),
                (unsigned long long)atomic_load(&n_rx_old), (unsigned long long)atomic_load(&n_rx_parts), (unsigned long long)atomic_load(&n_rx_noslot), (unsigned long long)atomic_load(&n_rx_same));
+        rt_log("coop: en: bonebody: bone-bound WarpMode 0 bodies of shown copies seen %u; of them carried by the warp and given their bone's target %u, put there %u", atomic_load(&bb_n[0]), atomic_load(&bb_n[1]), atomic_load(&bb_n[2]));
+        rt_log("coop: en: track: the trackers' calls %u, in a copy's phase %u; their bodies %u, %u with the skip flag, %u of those untouched and marked; of those flagged, %u of the 0x10 kind, %u with +0x68 bit 11",
+               atomic_load(&trk_n[0]), atomic_load(&trk_n[1]), atomic_load(&trk_n[2]), atomic_load(&trk_n[3]), atomic_load(&trk_n[4]), atomic_load(&trk_n[5]), atomic_load(&trk_n[6]));
         {   // (the wire: the old format's bytes for the same poses; keys and others, their bones, what the others sent)
             uint64_t nk = atomic_exchange(&n_pk_key, 0), nd = atomic_exchange(&n_pk_delta, 0), nbn = atomic_exchange(&n_pk_bones, 0), nr = atomic_exchange(&n_pk_rot, 0),
                      nt = atomic_exchange(&n_pk_tr, 0), nbits = atomic_exchange(&n_pk_bits, 0);
-            rt_log("coop: en: pose: wire: %.1f KB/s sent, %.1f KB/s as the old format would have sent the same poses, in the last %.0f s; %llu key poses (rotation bits %.1f on average), %llu others, their bones %llu, of them rotations sent %llu, translations sent %llu; taken: keys kept %llu, key poses put in the ring %llu, poses refused for want of their key %llu, poses not decoded %llu; key poses dropped by the test %llu; told against an older key %llu, told against the newest as no kept key was held by all %llu, the copies' answers %.1f KB/s; keys as a new stream waited %llu, unkept keys taken %llu",
+            rt_log("coop: en: pose: wire: %.1f KB/s sent, %.1f KB/s as the old format would have sent the same poses, in the last %.0f s; %llu key poses (rotation bits %.1f on average), %llu others, their bones %llu, of them rotations sent %llu, translations sent %llu; taken: keys kept %llu, key poses put in the ring %llu, poses refused for want of their key %llu, poses not decoded %llu; key poses dropped by the test %llu; told against an older key %llu, told against the newest as no kept key was held by all %llu, the copies' answers %.1f KB/s; keys as a new stream waited %llu, unkept keys taken %llu; streamed puts run on past the newest pose %llu",
                    (double)(pose_bytes - bytes_was) / 1024.0 / span, (double)(pose_bytes_old - old_was) / 1024.0 / span, span, (unsigned long long)nk, nk ? (double)nbits / (double)nk : 0.0,
                    (unsigned long long)nd, (unsigned long long)nbn, (unsigned long long)nr, (unsigned long long)nt,
                    (unsigned long long)atomic_load(&n_rx_keys), (unsigned long long)atomic_load(&n_rx_keyput), (unsigned long long)atomic_load(&n_rx_nokey), (unsigned long long)atomic_load(&n_rx_bad), (unsigned long long)atomic_load(&n_tx_keydrop),
                    (unsigned long long)atomic_load(&n_tx_older), (unsigned long long)atomic_load(&n_kack_none), (double)atomic_exchange(&kack_bytes, 0) / 1024.0 / span,
-                   (unsigned long long)atomic_load(&n_tx_waited), (unsigned long long)atomic_load(&n_rx_unkept));
+                   (unsigned long long)atomic_load(&n_tx_waited), (unsigned long long)atomic_load(&n_rx_unkept), (unsigned long long)atomic_load(&n_runon));
         }
         bytes_was = pose_bytes, old_was = pose_bytes_old;
     }
@@ -1941,8 +2015,9 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
 // When [read: R56 2]: the looks write the pose inside the model phase, main+0x245030 (0x34526c -> ... -> 0x485f34), and
 // the phase then turns the pose into the records (0x289620) and those into the final matrices (0x24cc30): read after
 // the phase, a record holds the clip's pose times the look. The owner sends the records' rotations (EnState lkq) each
-// state; the copy blends its two states at its T, writes the rotations after its own phase, marks the model changed and
-// pushes it, as a ragdoll's pose is put (not over a ragdoll's pose, which carries these bones already).
+// state; the copy blends its two states at its T and writes the rotations at the entry of its phase's own push, so the
+// bodies tracking its bones follow them (look_pre_on); after the phase, with a push of its own, only when the phase made
+// none (not over a ragdoll's pose, which carries these bones already).
 // TOTK_COOP_EN_LOOK=0 turns it off in both roles. [guess: that the two games' look bones are found in the same order;
 // the copy writes by record number, and the owner's numbers are checked against its own skeleton's size]
 static int look_off(void) {
@@ -2044,7 +2119,8 @@ void coop_enemy_look_set(int cell, const EnState *a, const EnState *b, float f) 
     plat_mutex_unlock(&lk_lk);
 }
 // (the copy, after its phase) its owner's looks written over its own; 1 done
-static int look_put(Cpu *c, uint64_t a, EnCell *m) {
+// (the owner's look rotations written into the copy's records, no push; 0 nothing written)
+static int look_write(uint64_t a, EnCell *m) {
     int cell = (int)(m - en_map), n = 0;
     uint8_t b[EN_LK_N];
     float q[EN_LK_N][4];
@@ -2063,10 +2139,32 @@ static int look_put(Cpu *c, uint64_t a, EnCell *m) {
         float *rec = (float *)(uintptr_t)(recs + (uint64_t)b[j] * 0x60);
         for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) rec[8 + cl * 4 + k] = R[k * 3 + cl];
     }
-    ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
     atomic_fetch_add(&n_lk_put, 1);
     return 1;
 }
+// (after the phase: written, then a push of its own; the way before look_pre_on, and its fallback)
+static int look_put(Cpu *c, uint64_t a, EnCell *m) {
+    uint64_t model = enemy_model(a);
+    if (!model || !look_write(a, m)) return 0;
+    ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    return 1;
+}
+// The looks go in at the entry of the phase's own push (en_pose_push), as a streamed pose does: put after the phase,
+// they were drawn, but the bodies tracking the bones after that push (main+0x29ac838, main+0x29ad5a4, R69 1 and 3)
+// had taken the copy's own unturned pose. The fort Talus's LookIK turns Spine_1, which its fort body RigidBody_Fort
+// rides: the owner's fort body turned 12 to 30 degrees against its root, every copy's under 2, and the lookouts and
+// boards on it stood 2 to 4 m off (build/talus-on10, PLAN.md "talus-on10"). TOTK_COOP_EN_LOOK_PREPUSH=0 the old way.
+static int look_pre_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_LOOK_PREPUSH"); v = !(e && *e == '0'); }
+    return v;
+}
+static __thread struct { uint64_t actor, model; EnCell *m; int done; } lkp;
+static _Atomic uint32_t lk_n[4096][3];   // (per cell, since its last motion line: the looks put at the push, after the phase, none fresh)
+// (the copy's motion line, once a second: its looks' counts, then cleared)
+void coop_enemy_look_counts(int cell, uint32_t out[3]) {
+    for (int i = 0; i < 3; i++) out[i] = cell >= 0 ? atomic_exchange(&lk_n[cell & 4095][i], 0) : 0;
+}   // (the copy whose phase this thread runs, its looks due at its push)
 
 static int pose_fresh(EnCell *m, uint64_t now) {   // a pose of its owner's taken under 0.3 s ago
     plat_mutex_lock(&pose_lk);
@@ -2192,6 +2290,23 @@ static __thread struct { uint64_t model; int n; struct { uint64_t fin; float t[3
 static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk);
 // (the entry of main+0x24cc30, the model's push) the streamed pose written into the records before the phase's own push
 int en_pose_push(Cpu *c) {
+    if (lkp.model && !lkp.done && c->x[0] == lkp.model && c->x[30] == MOD_MAIN_BASE + 0x245968) {
+        uint8_t was = LD8(lkp.model + 0x240);
+        lkp.done = look_write(lkp.actor, lkp.m) ? 1 : -1;   // (-1: nothing to write; the after-phase way is not tried again)
+        // (the push builds the finals only for a model marked changed, bit 0 of model+0x240, as coop_enemy_bones_put
+        // marks it for a streamed pose)
+        if (lkp.done > 0) ST8(lkp.model + 0x240, was | 1);
+        static _Atomic int said;
+        if (lkp.done > 0 && atomic_fetch_add(&said, 1) < 8) {   // (once an actor or so: the model's mark and the controller set's warp bits at this push)
+            uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(lkp.actor + 0x228) + 0x50) + 0x20);
+            uint32_t f188 = 0;
+            char nm[48];
+            if (ctl) coop_rd(ctl + 0x188, &f188, 4);
+            rt_log("coop: en: look: %s %llx (copy): its looks put at the phase's own push; the model was marked changed %d, its controller set's warp bits +0x188 & 3 = %u",
+                   coop_actor_name(lkp.actor, nm, sizeof nm), (unsigned long long)lkp.actor, was & 1, f188 & 3);
+        }
+        return 0;   // (the push runs as the game's, from records that carry the owner's looks)
+    }
     if (!pre.model || pre.done || c->x[0] != pre.model || c->x[30] != MOD_MAIN_BASE + 0x245968) return 0;
     if (!coop_enemy_bones_put(c, pre.actor, pre.pa, pre.pb, pre.f, 0)) { pre.model = 0; return 0; }   // (another number of bones: the old way's count)
     pre.done = 1, trk.model = pre.model, trk.n = 0;
@@ -2446,6 +2561,12 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     int32_t rs = 0;
     uint64_t rg = kind == 0 ? coop_rd_ptr(en_comps(actor) + 0x3e8) : 0;
     int every = rg && coop_rd(rg + 0x20, &rs, 4) && rs == 3;
+    // (and every frame of every kind while the enemy is dying: a construct's copy drew a fall of its own through its
+    // death while put on every frame, and its owner's pieces lay where physics put them; do its owner's records hold
+    // what it draws? PLAN.md "The tester's construct deaths", the measure's a and c)
+    int16_t ei = atomic_load(&m->en);
+    int dying = ei >= 0 && ei < EN_N && en_tab[ei].used && en_tab[ei].life == EN_DYING;
+    every |= dying;
     if (!every && fr - last[kind][cell] < 30) return;
     last[kind][cell] = fr;
     uint64_t sk = enemy_skeleton(actor), fins = sk ? coop_rd_ptr(sk + 0x20) : 0, recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(actor);
@@ -2497,8 +2618,24 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     static _Atomic int said[3];
     static const char *const kn[3] = {"owner", "sent", "copy"};
     char nm[48];
-    static _Atomic int said_rag;
-    if (every && atomic_fetch_add(&said_rag, 1) < 600)
+    static _Atomic int said_rag, said_die;
+    if (dying && atomic_fetch_add(&said_die, 1) < 1500) {
+        // (and the records' word 0 as they stand: how many bones carry the bits 0x0c000000, built from their parent's
+        // final, which the stream does not write, and bone n/2's word; a death that switched its pieces' records to
+        // another build would show here, the copy's words staying its own)
+        int nbits = 0;
+        uint32_t w_mid = 0;
+        if (coop_rd(recs, raw, (size_t)n * 0x60))
+            for (int b = 0; b < n; b++) {
+                uint32_t w;
+                memcpy(&w, &raw[b][0], 4);
+                if (w & 0x0c000000u) nbits++;
+                if (b == n / 2) w_mid = w;
+            }
+        rt_log("coop: en: pose: rebuild test (%s, dying, frame %u): %s %llx: largest %.3f m at bone %d, %d of %u bones over 1 cm; the probe's bones %d %d %d: %.3f %.3f %.3f m; records with bits 0x0c000000 %d, bone %d's word 0 %08x",
+               kn[kind], fr, coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, mx, mb, nover, n, n / 4, n / 2, 3 * n / 4, pg[0], pg[1], pg[2], nbits, n / 2, w_mid);
+    }
+    else if (every && !dying && atomic_fetch_add(&said_rag, 1) < 600)
         rt_log("coop: en: pose: rebuild test (owner, ragdoll full, frame %u): %s %llx: largest %.3f m at bone %d, %d of %u bones over 1 cm", fr, coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, mx, mb, nover, n);
     else if (!every && atomic_fetch_add(&said[kind], 1) < 80)
         rt_log("coop: en: pose: rebuild test (%s): %s %llx: its drawn finals against finals built from %s records: largest %.3f m at bone %d, %d of %u bones over 1 cm:%s; the probe's bones %d %d %d: %.3f %.3f %.3f m; rotation bits %d",
@@ -2520,7 +2657,206 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
 
 // The actor's model phase (main+0x245030, x0 the actor): for a copy with a fresh pose the phase runs, then the pose
 // goes over what it made. 1: the phase was run here.
+static int en_pose_phase_in(Cpu *c, uint64_t addr);
+// ---- A copy's tracked bodies follow its bones, touched or not ------------------------------------------------------
+// The model phase's rigid-body trackers (main+0x29ac838 over an entity set's bodies, main+0x29ad5a4 one body of the
+// [Ctl+0x160]+8 list) skip a body whose unit's flags (u16 +0) have bit 5 set while the body's +0x11c, low 26 bits, is 0
+// (its contacts [guess]) [read: lifted, L_70029ac91c to L_70029ac970, and L_70029ad640 to L_70029ad6a4; the second
+// read of +0x11c in each is the same test with a pending request's masks]. The fort Talus's fort body RigidBody_Fort is
+// such a one (IsSkipTrackingWhenNoHit, research R48 1). In its owner's game its lookouts stand on it and it is tracked;
+// on a copy they are put, not standing, so with no Link on it it was never tracked: its deck kept its root's turn while
+// the owner's turned 14 to 34 degrees with its look (build/talus-on15; in talus-on12 B's Link stood on it, and it
+// turned). A copy shows its owner's pose, so its bodies go where its bones are, touched or not: inside a shown copy's
+// phase, each such body of the trackers' with +0x11c 0 has bit 0 of it set for the tracker's run and cleared after,
+// both by compare-and-swap, so a contact the physics writes meanwhile is kept. The body's field, not the unit's: the
+// units come from the resource's parameters (research R76 3) and may be shared by every actor of a kind, whose trackers
+// run on other threads. TOTK_COOP_EN_TRACK_COPY=0 the game's own rule.
+static __thread uint64_t tl_copy_phase;   // (the copy whose model phase this thread runs, 0 none)
+static int track_copy_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TRACK_COPY"); v = !(e && *e == '0'); }
+    return v;
+}
+static int skips_untouched(uint64_t unit) { uint16_t f = 0; return unit && coop_rd(unit, &f, 2) && (f & 0x20); }
+// (what the copies' trackers met, for the pose line: calls, calls in a copy's phase, bodies, bodies with the skip flag,
+// those whose +0x11c was 0 (marked), and those the tracker's other skip tests would stop: [+0x140]+8 & 0x3f == 0x10,
+// +0x68 bit 11 [read: L_70029ac93c to L_70029ac960])
+static void trk_say_body(uint64_t actor, uint64_t body, uint64_t unit) {   // (the fort Talus's bodies once, their fields)
+    static _Atomic int said;
+    char nm[48];
+    if (atomic_load(&said) >= 40 || strncmp(coop_actor_name(actor, nm, sizeof nm), "Enemy_Golem_Fort", 16)) return;
+    atomic_fetch_add(&said, 1);
+    uint16_t f = 0; uint32_t h = 0, t = 0; uint64_t q = 0, p140 = 0;
+    coop_rd(unit, &f, 2), coop_rd(body + 0x11c, &h, 4), coop_rd(body + 0x68, &q, 8);
+    if ((p140 = coop_rd_ptr(body + 0x140))) coop_rd(p140 + 8, &t, 4);
+    rt_log("coop: en: track: %s copy %llx body %llx: unit flags %04x (skip if untouched %d), +0x11c %08x, [+0x140]+8 & 0x3f %u, +0x68 bit 11 %d", nm, (unsigned long long)actor, (unsigned long long)body, f, (f >> 5) & 1, h, t & 0x3f, (int)((q >> 11) & 1));
+}
+// (the entry of main+0x29ac838 or main+0x29ad5a4) 1: run here, its untouched bodies marked touched for the run
+int en_track_hook(Cpu *c, uint64_t off) {
+    static __thread int deep;
+    atomic_fetch_add_explicit(&trk_n[0], 1, memory_order_relaxed);
+    if (deep || !tl_copy_phase || !track_copy_on()) return 0;
+    atomic_fetch_add_explicit(&trk_n[1], 1, memory_order_relaxed);
+    uint64_t b[64];
+    int n = 0;
+    if (off == 0x29ad5a4) {
+        if (c->x[0]) atomic_fetch_add_explicit(&trk_n[2], 1, memory_order_relaxed), trk_say_body(tl_copy_phase, c->x[0], c->x[2]);
+        if (c->x[0] && skips_untouched(c->x[2])) b[n++] = c->x[0];   // (its body, x0, and that body's unit, x2)
+    } else {
+        // (an entity set, x0: its bodies' records 0x18 apart at [+0x18], [+0x10] of them, the body at +8; its units
+        // 0x18 apart at [+0x28], [+0x20] of them, the record's index or 0 past them, as the tracker takes them)
+        uint64_t set = c->x[0], recs = set ? coop_rd_ptr(set + 0x18) : 0, units = set ? coop_rd_ptr(set + 0x28) : 0;
+        uint32_t nb = 0, nu = 0;
+        if (recs && units && coop_rd(set + 0x10, &nb, 4) && coop_rd(set + 0x20, &nu, 4) && nb && nb <= 64)
+            for (uint32_t i = 0; i < nb; i++) {
+                uint64_t body = coop_rd_ptr(recs + (uint64_t)i * 0x18 + 8), unit = units + (uint64_t)(i < nu ? i : 0) * 0x18;
+                if (body) atomic_fetch_add_explicit(&trk_n[2], 1, memory_order_relaxed), trk_say_body(tl_copy_phase, body, unit);
+                if (body && skips_untouched(unit)) b[n++] = body;
+            }
+    }
+    uint64_t marked = 0;   // (bit i: body i's +0x11c was 0 and is marked here)
+    atomic_fetch_add_explicit(&trk_n[3], (uint32_t)n, memory_order_relaxed);
+    for (int i = 0; i < n; i++) {
+        uint32_t t = 0; uint64_t q = 0, p140 = coop_rd_ptr(b[i] + 0x140);
+        if (p140 && coop_rd(p140 + 8, &t, 4) && (t & 0x3f) == 0x10) atomic_fetch_add_explicit(&trk_n[5], 1, memory_order_relaxed);
+        if (coop_rd(b[i] + 0x68, &q, 8) && (q >> 11 & 1)) atomic_fetch_add_explicit(&trk_n[6], 1, memory_order_relaxed);
+        uint32_t *f = (uint32_t *)(uintptr_t)(b[i] + 0x11c), was = __atomic_load_n(f, __ATOMIC_ACQUIRE);
+        if (!(was & 0x3ffffff) && __atomic_compare_exchange_n(f, &was, was | 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) marked |= 1ull << i;
+    }
+    deep = 1, c->pc = MOD_MAIN_BASE + off;
+    rt_dispatch(c);
+    deep = 0;
+    for (int i = 0; i < n; i++)
+        if (marked >> i & 1) {
+            uint32_t *f = (uint32_t *)(uintptr_t)(b[i] + 0x11c), want = __atomic_load_n(f, __ATOMIC_ACQUIRE);
+            if ((want & 0x3ffffff) == 1) __atomic_compare_exchange_n(f, &want, want & ~1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);   // (only our mark alone)
+        }
+    if (marked) atomic_fetch_add(&n_trk_cleared, 1);
+    atomic_fetch_add_explicit(&trk_n[4], (uint32_t)__builtin_popcountll(marked), memory_order_relaxed);
+    return 1;
+}
+// ---- A copy's bone-bound bodies that the warp carries with its root are put at their bones -------------------------
+// A shown copy's phase runs no rigid-body tracker (build/talus-dry1: 0 calls in any copy's phase; its put's
+// ForceSetMatrix leaves Ctl+0x188 bit 0, and the phase's gate L_700024a19c skips both trackers). Its warp
+// main+0x269b88 places the bodies instead, each through main+0x2a61c4 [read]:
+//   - a keyframed body with WarpMode (unit +0x10) 0 goes to its bone's target (main+0x469ba0, then SetTransform
+//     main+0x25a450 and main+0x40e490 with zero vectors). +0x68 bit 23 only adds a warning on the way;
+//   - a dynamic body (+0x68 bits 6 and 7 clear, or pending dynamic: +0x60's request with +0xd4 bit 2 and +0x80 2), or
+//     a keyframed or static one with WarpMode 1, is carried by the main body's move, qB qA^-1 times its pose, and not
+//     put at its bone.
+// The fort Talus's copy kept its deck on its root's turn while the owner's turned 14 to 34 degrees (talus-on15,
+// talus-on16): its fort body takes a carried branch on the copy [guess: dynamic, as its unit is WarpMode 0 by research
+// R76's census; which branch is not read, as no run is allowed: the tester's "Park it for hand play"]. So after a
+// shown copy's phase, each tracked body bound to a bone (unit +4 or +6 not 0xffff) with WarpMode 0 that the warp
+// would carry (not keyframed nor static) is given the keyframed branch's own sequence: qB from the main body's pose
+// (main+0x2922e4, as main+0x269b88 makes it from its record's second matrix), the bone's target from main+0x469ba0
+// with the body's pose as its start, SetTransform, zero velocities. Not for a copy shown in a ragdoll pose. A keyframed
+// body is the game's. Once a second the fort Talus's copy's bodies are logged: the branch inputs, whether this acted,
+// and the angle between the body and its bone's target before (coop: en: bonebody:). TOTK_COOP_EN_BONE_BODY=0 the
+// game's own placing.
+static int bone_body_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_BONE_BODY"); v = !(e && *e == '0'); }
+    return v;
+}
+static uint64_t guest_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
+    uint64_t saved_x[31], sp0 = c->sp;
+    memcpy(saved_x, c->x, sizeof saved_x);
+    c->sp = (sp0 - 0x100) & ~0xfull;
+    uint64_t r = rt_call(c, fn, 5, a0, a1, a2, a3, a4);
+    c->sp = sp0;
+    memcpy(c->x, saved_x, sizeof saved_x);
+    return r;
+}
+static float mat_angle_deg(const float a[12], const float b[12]) {   // (two 3x4 row matrices: the angle between their turns)
+    float t = 0;
+    for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) t += a[r * 4 + k] * b[r * 4 + k];
+    float x = (t - 1) / 2;
+    x = x > 1 ? 1 : x < -1 ? -1 : x;
+    return acosf(x) * 57.29578f;
+}
+// (only for the Talus kinds, the bodies the reading covered (Enemy_Golem: their fort and arm units are WarpMode 0,
+// R76, and the fort's deck is the one read): not a behaviour change for enemies it was not read for, nor a cost per
+// frame for them; the kind read once per cell and actor. The lead's review of 77816a86)
+static struct { uint64_t actor; int8_t kind; } bb_cell[4096];   // (kind: 1 a Talus, 2 a fort Talus, -1 neither)
+static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!bone_body_on() || m->show_rag) return;
+    int cell = (int)(m - en_map) & 4095;
+    if (bb_cell[cell].actor != actor) {
+        char kn[48];
+        const char *s = coop_actor_name(actor, kn, sizeof kn);
+        bb_cell[cell].actor = actor, bb_cell[cell].kind = !strncmp(s, "Enemy_Golem_Fort", 16) ? 2 : !strncmp(s, "Enemy_Golem", 11) ? 1 : -1;
+    }
+    if (bb_cell[cell].kind < 0) return;
+    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), model = enemy_model(actor);
+    uint64_t mainb = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+    _Alignas(16) float mb[12];
+    if (!ctl || !model || !mainb || !coop_rd(mainb + 0x98, mb, sizeof mb)) return;
+    _Alignas(16) uint8_t qb[64];   // (the QuatN main+0x2922e4 makes; 64 bytes is more than it writes [guess: its size not read])
+    memset(qb, 0, sizeof qb);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x2922e4, (uint64_t)(uintptr_t)qb, (uint64_t)(uintptr_t)mb, 0, 0);
+    uint64_t zv = coop_rd_ptr(MOD_MAIN_BASE + 0x395dab0);   // (the zero vector the keyframed branch passes, [main+0x395dab0])
+    int fort = bb_cell[cell].kind == 2;
+    static _Atomic uint64_t said_ns;
+    uint64_t now = plat_now_ns();
+    int say = fort && now - atomic_load(&said_ns) >= 1000000000ull;
+    if (say) atomic_store(&said_ns, now);
+    char nm[48];
+    if (say) coop_actor_name(actor, nm, sizeof nm);
+    // (the bodies: the entity sets [Ctl+0x20] ([Ctl+0x18] of them), each set [entry+8] with its records 0x18 apart at
+    // [+0x18] ([+0x10]), the body at +8, and its units 0x18 apart at [+0x28] ([+0x20]), as main+0x29ac838 reads them)
+    int32_t ns = 0;
+    uint64_t sets = coop_rd_ptr(ctl + 0x20);
+    if (!sets || !coop_rd(ctl + 0x18, &ns, 4) || ns <= 0 || ns > 16) return;
+    for (int si = 0; si < ns; si++) {
+        uint64_t set = coop_rd_ptr(coop_rd_ptr(sets + (uint64_t)si * 8) + 8), recs = set ? coop_rd_ptr(set + 0x18) : 0, units = set ? coop_rd_ptr(set + 0x28) : 0;
+        uint32_t nb = 0, nu = 0;
+        if (!recs || !units || !coop_rd(set + 0x10, &nb, 4) || !coop_rd(set + 0x20, &nu, 4) || !nb || nb > 64) continue;
+        for (uint32_t i = 0; i < nb; i++) {
+            uint64_t body = coop_rd_ptr(recs + (uint64_t)i * 0x18 + 8), unit = units + (uint64_t)(i < nu ? i : 0) * 0x18;
+            int16_t bo[2] = {-1, -1};
+            uint32_t wm = 9, req = 0, rmt = 0;
+            uint64_t f68 = 0, pend = 0;
+            if (!body || body == mainb || !coop_rd(unit + 4, bo, 4) || !coop_rd(unit + 0x10, &wm, 4) || !coop_rd(body + 0x68, &f68, 8)) continue;
+            if (wm != 0 || (bo[0] == -1 && bo[1] == -1)) continue;
+            atomic_fetch_add_explicit(&bb_n[0], 1, memory_order_relaxed);
+            if ((pend = coop_rd_ptr(body + 0x60))) coop_rd(pend + 0xd4, &req, 4), coop_rd(pend + 0x80, &rmt, 4);
+            int keyf = (int)((f68 >> 7) & 1), stat = (int)((f68 >> 6) & 1), pdyn = pend && (req & 4) && rmt == 2;
+            int carried = pdyn || (!keyf && !stat);
+            _Alignas(16) float cur[12], out[12];
+            if (!coop_rd(body + 0x98, cur, sizeof cur)) continue;
+            memcpy(out, cur, sizeof out);
+            int ok = carried || say ? (int)(guest_call5(c, MOD_MAIN_BASE + 0x469ba0, (uint64_t)(uintptr_t)out, unit, (uint64_t)(uintptr_t)qb, model, ctl) & 1) : 0;
+            float before = ok ? mat_angle_deg(cur, out) : -1;
+            int acted = 0;
+            if (carried && ok) {
+                atomic_fetch_add_explicit(&bb_n[1], 1, memory_order_relaxed);
+                coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)out, 0, 0);
+                coop_guest_call(c, MOD_MAIN_BASE + 0x40e490, body, zv, zv, 0);
+                atomic_fetch_add_explicit(&bb_n[2], 1, memory_order_relaxed), acted = 1;
+            }
+            if (say)
+                rt_log("coop: en: bonebody: %s copy %llx set %d body %u: +0x68 keyframed %d static %d bit 23 %d, pending dynamic %d, WarpMode %u, bones %d %d; %s; the body %.1f degrees from its bone's target",
+                       nm, (unsigned long long)actor, si, i, keyf, stat, (int)((f68 >> 23) & 1), pdyn, wm, bo[0], bo[1],
+                       acted ? "carried by the warp, put at its bone here" : carried ? "carried by the warp, its target not had" : "keyframed or static: the game's", (double)before);
+        }
+    }
+}
+
+// The model phase (main+0x245030, x0 the actor). A shown copy's runs with tl_copy_phase set, here if no one below runs it.
 int en_pose_phase(Cpu *c, uint64_t addr) {
+    if (tl_copy_phase || addr != MOD_MAIN_BASE + 0x245030 || !coop_enemy_new()) return en_pose_phase_in(c, addr);
+    uint64_t actor = c->x[0];
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !track_copy_on()) return en_pose_phase_in(c, addr);
+    tl_copy_phase = actor;
+    int r = en_pose_phase_in(c, addr);
+    if (!r) { c->pc = addr; rt_dispatch(c); r = 1; }   // (the phase as the game runs it, inside the copy's mark)
+    tl_copy_phase = 0;
+    { uint64_t r0 = c->x[0]; bone_bodies(c, actor, m); c->x[0] = r0; }   // (after its warp placed its bodies: "A copy's bone-bound bodies")
+    return r;
+}
+static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     static __thread int deep;
     static __thread uint8_t pa[POSE_MAX], pb[POSE_MAX];
     if (deep || addr != MOD_MAIN_BASE + 0x245030 || !coop_enemy_new() || pose_off()) return 0;
@@ -2537,6 +2873,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         rt_dispatch(c);
         deep = 0;
         uint64_t r0 = c->x[0];
+        own_sample(actor, m);   // (test: its bones at the stream's sample, for the probe)
         if (rag) en_pose_precalc(actor, m);
         if (rag && pose_stream(m)) rebuild_test(c, actor, m, 0), rebuild_test(c, actor, m, 1);
         if (!look_off()) look_read(actor, m);
@@ -2557,15 +2894,26 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
             fresh = lk_in[cell & 4095].n && now - lk_in[cell & 4095].ns < 300000000ull;
             plat_mutex_unlock(&lk_lk);
         }
-        if (!fresh && !unit && !brec) return 0;
+        if (!fresh && !unit && !brec) { atomic_fetch_add(&lk_n[cell & 4095][2], 1); return 0; }
+        if (fresh && look_pre_on()) lkp.actor = actor, lkp.model = enemy_model(actor), lkp.m = m, lkp.done = 0;
+        // (the model marked changed before its phase, so the phase's push runs and takes the looks: its gate,
+        // L_7000245928 in main+0x245030, skips the push when model+0x240 bit 0 is clear and no unit is marked, which a
+        // copy whose own clip moved nothing that frame was, and its tracked bodies kept older finals. In the fort run
+        // build/talus-on12 a third of the Talus copy's frames in its attack had no push, and its deck lagged its owner's
+        // by about a second. Nothing in the phase clears the bit before that gate [read])
+        if (lkp.model) ST8(lkp.model + 0x240, LD8(lkp.model + 0x240) | 1);
         deep = 1, c->pc = addr;
         rt_dispatch(c);
         deep = 0;
         uint64_t r0 = c->x[0];
+        int lk_done = lkp.model ? lkp.done : 0;
+        lkp.model = 0;
+        if (lk_done > 0) atomic_fetch_add(&n_lk_pre, 1);
+        atomic_fetch_add(&lk_n[cell & 4095][!fresh ? 2 : lk_done > 0 ? 0 : 1], 1);   // (its looks: at the push, after the phase, none fresh)
         if (unit) bm_apply(c, actor, m);
         if (brec) bone_req_put(c, actor, m);
         if (brec || unit) diag_put(actor, m);
-        if (fresh) look_put(c, actor, m);
+        if (fresh && !lk_done) look_put(c, actor, m);   // (the phase made no push of its own: written after it, as before)
         c->x[0] = r0;
         return 1;
     }
@@ -2605,7 +2953,19 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
             if (io < 0 || t < s->in_t[io]) io = k;
             if (inw < 0 || t > s->in_t[inw]) inw = k;
         }
-        if (!T || (ia >= 0 && ib < 0)) ia = ib = inw;
+        // Past the newest pose, its motion runs on from the two newest, as the root runs on at its stated pace past the
+        // newest state, for at most POSE_RUNON_NS. Held at the newest, a copy whose owner's frames went to 40 ms drew
+        // each pose up to 40 ms late and then jumped to the next, bone 5 of a Talus 0.2 to 1.3 m off frame by frame
+        // while its root ran on (the tester's Talus play, game B's first second as owner at about 25 fps,
+        // build/sessions/20261122-181507: A's motion line "19 run on at a stated pace"). TOTK_COOP_EN_POSE_RUNON=0: held.
+        float f_max = 1;
+        if (T && ia >= 0 && ib < 0 && runon_on()) {   // (a ragdoll's too: a thrown body goes on as it went)
+            int i2 = -1;
+            for (int k = 0; k < n; k++) if (k != inw && s->in_t[k] < s->in_t[inw] && (i2 < 0 || s->in_t[k] > s->in_t[i2])) i2 = k;
+            int64_t sp = i2 >= 0 ? s->in_t[inw] - s->in_t[i2] : 0;
+            if (sp > 0 && sp <= 80000000) ia = i2, ib = inw, f_max = 1.f + (float)((double)POSE_RUNON_NS / (double)sp), atomic_fetch_add(&n_runon, 1);
+            else ia = ib = inw;
+        } else if (!T || (ia >= 0 && ib < 0)) ia = ib = inw;
         else if (ia < 0) ia = ib = io;
         memcpy(pa, s->in[ia], POSE_MAX), memcpy(pb, s->in[ib], POSE_MAX);
         f = ib != ia && s->in_t[ib] > s->in_t[ia] ? (float)((double)(T - s->in_t[ia]) / (double)(s->in_t[ib] - s->in_t[ia])) : 1;
@@ -2615,11 +2975,14 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
             rt_log("coop: en: pose: csum: put %016llx frame %u T %lld a %d ns %lld csum %08x b %d ns %lld csum %08x f %.2f (blend at T)", ei >= 0 ? (unsigned long long)en_tab[ei].id.a : 0ull, coop_sess_frame_no(), (long long)T,
                    ia, (long long)s->in_t[ia], la ? pose_csum(pa, la) : 0, ib, (long long)s->in_t[ib], lb ? pose_csum(pb, lb) : 0, f);
         }
-        if (f > 1) f = 1;
+        if (f > f_max) f = f_max;
         if (f < 0) f = 0;
         if (ease_on()) {   // (the stream's share steps toward 1 while its pose holds T, toward 0 while it is stale)
             double stale_ms = T > s->in_t[inw] ? (double)(T - s->in_t[inw]) / 1e6 : 0;
-            float want = fresh_in && stale_ms <= 33.0 ? 1.f : 0.f, w = ease_w[ecell];
+            // (never off a ragdoll's: its own clips cannot be its owner's thrown body. Eased onto its own death clip while
+            // its owner's ragdoll flew metres, a Bokoblin copy drew 1.8 to 4.5 m off it, its stream 60 to 100 ms stale as
+            // both games fell to 18 to 20 fps at seven deaths; the tester's Moblin play, build/sessions/20261122-192216)
+            float want = (fresh_in && stale_ms <= 33.0) || (m->show_rag && fresh_in) ? 1.f : 0.f, w = ease_w[ecell];
             // (held where it stands once there: stepped down when want and w were both 1, the share went 1 and 0.875 frame by
             // frame, and every streamed copy drew 12 % of its own clip every other frame; a Molduga, its own sand offset
             // metres off, stood 1.0 m off its owner in half its frames, survey-builder's build/gate5/Sandworm, 2026-11-22)
@@ -2676,7 +3039,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         // per-frame line reads the same probe at the next phase 0: equal, nothing wrote them between; apart, something
         // did. PLAN.md "Stal heads and a Stal body's collapse" 2)
         static _Atomic int said;
-        float pb_[22];
+        float pb_[24];
         if (atomic_fetch_add(&said, 1) < 3000 && coop_enemy_pose_probe(actor, pb_) == 3)
             rt_log("coop: en: pose: test: phase end: frame %u copy %llx: %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f (put f %.2f, %s)", coop_sess_frame_no(), (unsigned long long)actor,
                    pb_[0], pb_[1], pb_[2], pb_[3], pb_[4], pb_[5], pb_[6], pb_[7], pb_[8], f, done ? "pre-push" : "after the phase");

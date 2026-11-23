@@ -52,6 +52,39 @@ static struct { _Atomic int cell; uint8_t elink, slink, mode; char key[48]; uint
 static struct { _Atomic uint32_t frame; int32_t owner; uint32_t id; float pos[3]; char name[48]; } pickq[8];         // ground weapons to delete here
 static _Atomic uint32_t n_fx_sent, n_fx_made, n_wx, n_pick_sent, n_pick_done, n_fx_own;
 
+// ---- A held effect of this game's own node, stopped when the enemy becomes a copy ----------------------------------
+// A held emit's node keeps its effect's handle pair at node+0x20, and its leave is that pair's stop:
+// main+0x24902e0 is main+0x6e34e8(node+0x20, -1) and nothing else [read: lifted]. When this game gives an enemy up, its
+// AI stops by its runner entries being turned away (research R1 9), so no running node leaves, and an effect its own
+// node held stayed on for good: the Frox's inhale in window 2 of the tester's play of 2026-11-22, its owner B when the
+// inhale began at 46409.9 and A's from 46410.5 (frox-read-2026-11-23.md 2) [guess: that the inhale's look is such a
+// held effect; not read]. So the owner notes each held emit's node at its enter, drops it at its leave, and phase 0
+// makes the node's own leave call for each still noted of an enemy no longer this game's, the same actor's.
+// TOTK_COOP_EN_FX_SWITCH_STOP=0: off.
+static struct { _Atomic int cell; uint64_t actor, node; } own_held[16];   // (cell + 1, 0 free, -1 being filled)
+static _Atomic uint32_t n_fx_switch_stop;
+static int fx_switch_stop_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_FX_SWITCH_STOP"); v = !(e && *e == '0'); }
+    return v;
+}
+static void own_held_enter(int cell, uint64_t actor, uint64_t node) {
+    for (int j = 0; j < 16; j++) if (atomic_load(&own_held[j].cell) == cell + 1 && own_held[j].node == node) return;   // (entered again)
+    for (int j = 0; j < 16; j++) {
+        int z = 0;
+        if (!atomic_compare_exchange_strong(&own_held[j].cell, &z, -1)) continue;
+        own_held[j].actor = actor, own_held[j].node = node;
+        atomic_store(&own_held[j].cell, cell + 1);
+        return;
+    }
+}
+static void own_held_leave(int cell, uint64_t node) {
+    for (int j = 0; j < 16; j++) {
+        int w = cell + 1;
+        if (own_held[j].node == node && atomic_compare_exchange_strong(&own_held[j].cell, &w, 0)) return;
+    }
+}
+
 // What a copy's own node started (a copy that runs its owner's action, B.41): the stated emit of the same key is then
 // not made a second time. One entry an emit, used up by the stated one it answers; an entry not asked for in three
 // seconds is forgotten.
@@ -134,7 +167,9 @@ int en_fx_hook(Cpu *c, uint64_t off) {
             }
             return 0;
         }
+        if (m && off == 0x24902e0) own_held_leave((int)(m - en_map), node);   // (its own leave: no longer held, whoever runs it)
         if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+        if (off == 0x24901b0 && fx_switch_stop_on()) own_held_enter((int)(m - en_map), actor, node);   // (this game's own node holds it now)
         uint64_t kc = coop_rd_ptr(node + 0x40) & ~3ull, kp = kc ? coop_rd_ptr(kc) : 0, ec = coop_rd_ptr(node + 0x50), sc = coop_rd_ptr(node + 0x58);
         MFx f;
         memset(&f, 0, sizeof f);
@@ -271,12 +306,146 @@ int en_fx_msg(const CoopCtrMsg *m) {
 // The copy's pre-calc: the emits stated for it, its owner's swift-attack bit, and its owner's weather request. For a
 // copy whose family's actions replace the emits (coop_enemy_act.c en_act_replaces, letter `f`, PLAN.md step 5) the
 // stated emits, one-shot and held, are not made: each is logged and let go of. The swift bit and the weather stay.
+// An effect user's readiness as searchAndEmit reads it (main+0x340980, its wrappers main+0xa98cf8 and main+0xa98d00):
+// the guard main+0x4db630 refuses an emit while the byte +0x20 of the user's current buffer ([user+0x48 + 8 * (bit 0 of
+// user+0x18)]) is 0, and searchAndEmit makes none while its user resource ([[[user+0x58]+0x18]+0x20 + 8 * index]) has
+// +0xb0 at 0 [read]. -1: not read. A copy of an Ice Lizalfos played its owner's HornAttackSharp_A and _B and drew none
+// of the key the ELink2 data ties to them (Horn_Attack_Ice, an action trigger of the slot AS[0], frames 12 to 28 and
+// 38 to 50), nor a Molduga copy its swim, jump and land dust (the tester's plays, 2026-11-22; PLAN.md); which input of
+// the copy's user is missing is not read, and these lines, with the replay's handle, place it.
+static void xl_state(uint64_t eu, int *guard, int *res) {
+    *guard = *res = -1;
+    if (eu < 0x10000) return;
+    uint32_t w18 = 0, ix = 0;
+    uint8_t b = 0;
+    if (coop_rd(eu + 0x18, &w18, 4)) { uint64_t g = coop_rd_ptr(eu + 0x48 + (uint64_t)(w18 & 1) * 8); if (g > 0x10000 && coop_rd(g + 0x20, &b, 1)) *guard = b; }
+    uint64_t r58 = coop_rd_ptr(eu + 0x58), r = r58 > 0x10000 ? coop_rd_ptr(r58 + 0x18) : 0;
+    if (r > 0x10000 && coop_rd(r + 0x18, &ix, 4)) { uint64_t ur = coop_rd_ptr(r + 0x20 + (ix > 1 ? 0 : (uint64_t)ix) * 8); if (ur > 0x10000 && coop_rd(ur + 0xb0, &b, 1)) *res = b; }
+}
+// An XLink user's action slots as its trigger pass holds them (Ghidra: the AS poll main+0x2b7ffcc reads each AS slot's
+// command and frame and gives a changed name to main+0x2b7b308, an unchanged one's frame to main+0x2b7b374, on the
+// effect user [xl+0x70] and the sound user [xl+0x78]; the record is [[U+0xb8 (+8 when U+0xb0 is 1)]+0x38][slot],
+// main+0x288df0 puts the action matched in the user's own list at +0x30, 0 when the name is none of its actions, and
+// the frame at +0x24; U+0xc8 is a mask of the slots whose action has triggers, main+0x2546ac). Written as
+// "mask m: k:a/f ...", a slot's a 1 when it holds an action of the user's, f its frame, for the slots up to 12.
+static void xl_slots(uint64_t U, char *out, size_t cap) {
+    uint32_t ix = 0, cnt = 0, mask = 0;
+    snprintf(out, cap, "-");
+    if (U < 0x10000 || !coop_rd(U + 0xb0, &ix, 4) || !coop_rd(U + 0xc8, &mask, 4)) return;
+    uint64_t cur = coop_rd_ptr(U + 0xb8 + (ix == 1 ? 8 : 0)), arr = cur > 0x10000 ? coop_rd_ptr(cur + 0x38) : 0;
+    if (!arr || !coop_rd(cur + 0x30, &cnt, 4)) return;
+    size_t o = (size_t)snprintf(out, cap, "mask %x n %u:", mask, cnt);
+    for (uint32_t k = 0; k < cnt && k < 12 && o < cap; k++) {
+        uint64_t rec = coop_rd_ptr(arr + 8ull * k), act = rec > 0x10000 ? coop_rd_ptr(rec + 0x30) : 0;
+        int32_t fr = -1;
+        if (rec > 0x10000) coop_rd(rec + 0x24, &fr, 4);
+        o += (size_t)snprintf(out + o, cap - o, " %u:%d/%d", k, act > 0x10000, fr);
+    }
+}
+// Its foot component, once in 2 s a cell, owner and copy alike: FootStep and Footprint are made only by the update of
+// [comps+0x468] (main+0x3291a0, from the component dispatch main+0x194fd7c), which decides a step by its own foot test,
+// not by a clip event, and a copy made none of either in the recorder's run (PLAN.md, the Ice Lizalfos's ice trail).
+// The fields that update reads first: +0xb8 (0: it returns at once), +0xb9 (set each frame, a step counts only while
+// set), +0x9c and +0xa8 (its times), and the word whose nonzero makes it return, [[F+0x18]+0x228]+0x68 then +200.
+static void foot_say(uint64_t actor, int cell, const char *role) {
+    static uint32_t said_at[4096];
+    static _Atomic int n;
+    uint32_t f = coop_sess_frame_no();
+    if (said_at[cell] && f - said_at[cell] < 120) return;
+    said_at[cell] = f | 1;
+    uint64_t F = coop_rd_ptr(en_comps(actor) + 0x468);
+    uint8_t b8 = 0xff, b9 = 0xff;
+    float t9c = NAN, ta8 = NAN;
+    int32_t w200 = -1;
+    if (F > 0x10000) {
+        coop_rd(F + 0xb8, &b8, 1), coop_rd(F + 0xb9, &b9, 1), coop_rd(F + 0x9c, &t9c, 4), coop_rd(F + 0xa8, &ta8, 4);
+        uint64_t p = coop_rd_ptr(F + 0x18), q = p > 0x10000 ? coop_rd_ptr(p + 0x228) : 0, r = q > 0x10000 ? coop_rd_ptr(q + 0x68) : 0;
+        if (r > 0x10000) coop_rd(r + 200, &w200, 4);
+    }
+    char nm[48], sl[2][160];
+    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68);
+    for (int u = 0; u < 2; u++) xl_slots(xl ? coop_rd_ptr(xl + 0x70 + 8ull * u) : 0, sl[u], sizeof sl[u]);
+    // (the controller the foot test reads, by its own path: cc = [[comps+0x50]+0x20], its +0x189; K = [[cc+0x10]+8];
+    // the machine [K+0x40]: its index +0x50, its +0x58 byte, and the type (+8) of each of its three state objects from
+    // +0x38. The foot test counts air time while the current object's type is 1; a copy's index matched its owner's
+    // and still read air in build/survey-foot1)
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
+    uint32_t six = 9;
+    int32_t ty[3] = {-1, -1, -1};
+    uint8_t b58 = 0xff, b189 = 0xff;
+    if (cc) coop_rd(cc + 0x189, &b189, 1);
+    if (sm) {
+        coop_rd(sm + 0x50, &six, 4), coop_rd(sm + 0x58, &b58, 1);
+        for (int j = 0; j < 3; j++) { uint64_t so = coop_rd_ptr(sm + 0x38 + 8ull * j); if (so > 0x10000) coop_rd(so + 8, &ty[j], 4); }
+    }
+    // (the foot test's window inputs, per AS slot 0 to 2: [[AS+0x20] + 0x48 k] its frame +0xfc, byte +200 (bit 4: the
+    // window test skipped), its event set +0x60 and that set's counts +0xa0 and +0x20 (main+0x3291a0's foot loop))
+    char ws[160];
+    {
+        uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
+        int32_t nsl = 0;
+        size_t o = (size_t)snprintf(ws, sizeof ws, "-");
+        if (tb && coop_rd(AS + 0x18, &nsl, 4)) {
+            o = (size_t)snprintf(ws, sizeof ws, "n %d:", nsl);
+            for (int k = 0; k < 3 && k < nsl && o < sizeof ws; k++) {
+                uint64_t so = coop_rd_ptr(tb + 0x48ull * (uint64_t)k), ev = so ? coop_rd_ptr(so + 0x60) : 0;
+                float fr = NAN;
+                uint8_t f200 = 0xff;
+                int32_t na0 = -1, n20 = -1;
+                if (so) coop_rd(so + 0xfc, &fr, 4), coop_rd(so + 200, &f200, 1);
+                if (ev) coop_rd(ev + 0xa0, &na0, 4), coop_rd(ev + 0x20, &n20, 4);
+                o += (size_t)snprintf(ws + o, sizeof ws - o, " %d:%.1f/%02x/%d/%d", k, fr, f200, na0, n20);
+            }
+        }
+    }
+    // (its feet, the step's own edge [Ghidra main+0x3291a0]: the records [F+0x30] (count F+0x28), each +0x70 flags (bit 1
+    // down; a step is a change of the down bit the frame computes), +0x74 the component time of its last change, and
+    // +0x98..+0xa0 the place the foot-height path wrote this frame (NaN first: still NaN, that path did not run))
+    char fs[200];
+    {
+        int32_t nf = 0;
+        size_t o = (size_t)snprintf(fs, sizeof fs, "-");
+        uint64_t fa = F > 0x10000 ? coop_rd_ptr(F + 0x30) : 0;
+        if (fa && coop_rd(F + 0x28, &nf, 4)) {
+            o = (size_t)snprintf(fs, sizeof fs, "n %d:", nf);
+            for (int k = 0; k < nf && k < 4 && o < sizeof fs; k++) {
+                uint64_t r = coop_rd_ptr(fa + 8ull * (uint64_t)k);
+                uint32_t fl = 0;
+                float t74 = NAN, pp[3] = {NAN, NAN, NAN};
+                if (r) coop_rd(r + 0x70, &fl, 4), coop_rd(r + 0x74, &t74, 4), coop_rd(r + 0x98, pp, 12);
+                o += (size_t)snprintf(fs + o, sizeof fs - o, " %d:%x/%.1f/%.2f,%.2f,%.2f", k, fl, t74, pp[0], pp[1], pp[2]);
+            }
+        }
+    }
+    int en_act_cct_phases(void), en_act_cct_phase_any(void);   // coop_enemy_act.c
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, job phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; effect user slots %s; sound user slots %s",
+                                                 coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200,
+                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, sl[0], sl[1]);
+}
+static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness)
+    static uint32_t said_at[4096];
+    int cell = (int)(m - en_map) & 4095;
+    uint32_t f = coop_sess_frame_no();
+    foot_say(actor, cell, role);
+    if (said_at[cell] && f - said_at[cell] < 1800) return;
+    said_at[cell] = f | 1;
+    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    int eg, er, sg, sr;
+    xl_state(eu, &eg, &er), xl_state(su, &sg, &sr);
+    char nm[48];
+    static _Atomic int n;
+    if (atomic_fetch_add(&n, 1) < 200) rt_log("coop: en: fx: users: %s %llx (%s): effect user %llx guard %d resource %d; sound user %llx guard %d resource %d",
+                                                coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)eu, eg, er, (unsigned long long)su, sg, sr);
+}
+void en_fx_owned(uint64_t actor, EnCell *m) { if (fx_on()) xl_say(actor, m, "run here"); }   // (en_copy_precalc: the same line for an enemy run here)
 void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     static __thread _Alignas(16) char key[48];
     static __thread _Alignas(16) uint8_t handle[16];
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
     if (!fx_on()) return;
+    xl_say(actor, m, "copy");
     int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
     int replaced = en_act_replaces(actor, 'f');
     // The copy's own node has started a held effect that the stated start had already started here (the node came
@@ -321,9 +490,12 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 rt_log("coop: en: fx: the copy %llx stops the held '%s', as its owner's graph did", (unsigned long long)actor, key);
             }
         } else if (frame - fxq[k].frame < 60) {
-            if (fxq[k].elink && eu) { memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff; coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0); }
-            if (fxq[k].slink && su) { memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff; coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0); }
-            if (atomic_fetch_add(&n_fx_made, 1) < 40) rt_log("coop: en: fx: the copy %llx starts '%s' (effect %u, sound %u), as its owner's graph did", (unsigned long long)actor, key, fxq[k].elink && eu, fxq[k].slink && su);
+            // (each handle read back: one the emit left as set here was not made, the user refusing it or finding no key)
+            static const uint8_t blank[16] = {0xff, 0, 0xff, 0xff};
+            int e_made = -1, s_made = -1;
+            if (fxq[k].elink && eu) { memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff; coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0); e_made = memcmp(handle, blank, 16) != 0; }
+            if (fxq[k].slink && su) { memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff; coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0); s_made = memcmp(handle, blank, 16) != 0; }
+            if (atomic_fetch_add(&n_fx_made, 1) < 40) rt_log("coop: en: fx: the copy %llx starts '%s' (effect %d, sound %d: 1 made, 0 not, -1 not asked), as its owner's graph did", (unsigned long long)actor, key, e_made, s_made);
         }
         atomic_store(&fxq[k].cell, 0);
     }
@@ -377,6 +549,20 @@ static int held_by_anyone(uint64_t a) {
 }
 // Phase 0: a weapon another game's enemy picked up is taken off this game's ground.
 void en_fx_phase0(Cpu *c) {
+    for (int j = 0; j < 16; j++) {   // held effects of this game's own nodes, of enemies no longer this game's: the node's own leave
+        int cell = atomic_load(&own_held[j].cell);
+        if (cell <= 0) continue;
+        EnCell *m = &en_map[cell - 1];
+        if (atomic_load(&m->state) == EM_OWNED && atomic_load(&m->actor) == own_held[j].actor) continue;
+        uint64_t node = own_held[j].node;
+        int w = cell;
+        if (!atomic_compare_exchange_strong(&own_held[j].cell, &w, 0)) continue;
+        if (atomic_load(&m->actor) == own_held[j].actor && node > 0x10000) {   // (the same actor still there: its graph's node lives)
+            coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, node + 0x20, (uint64_t)(uint32_t)-1, 0, 0);
+            uint32_t k = atomic_fetch_add(&n_fx_switch_stop, 1);
+            if (k < 40) rt_log("coop: en: fx: %llx is no longer this game's: the held effect its own node %llx started is stopped by that node's leave (%u so far)", (unsigned long long)own_held[j].actor, (unsigned long long)node, k + 1);
+        }
+    }
     for (int j = 0; j < 8; j++) {   // held effects of cells no longer a copy: stopped (the actor still there) and freed
         int cell = atomic_load(&held[j].cell);
         if (cell <= 0) continue;

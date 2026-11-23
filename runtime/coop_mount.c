@@ -2,7 +2,7 @@
 //
 // A horse or a land animal is an entry of the enemy sync's table like an enemy (coop_enemy.c kind_of takes the names
 // coop_mount_kind gives), so its identity, owner, copy switch, pose, animation commands, life and death are that
-// sync's. This file adds, with TOTK_COOP_MOUNTS=1 (off by default until the spec's runs pass):
+// sync's. This file adds, with TOTK_COOP_MOUNTS on (the default since 2026-11-23; =0 turns it off):
 // - the gait values (spec 7): the floats of the animation sequence's blackboard that choose the clip inside a command
 //   (a turn, a slope, the gear), which the AI writes each frame and a copy's AI does not;
 // - a horse's tack (spec 4.5): what its equipment slots 0xf, 0x10 and 0x11 hold (mane, reins, saddle);
@@ -10,7 +10,7 @@
 //   whose actor sits on it, a remote rider's stand-in is put on this game's copy of the horse, a copy rider is seated
 //   on it by the game's own ride call;
 // - wild herds (spec 4.3): one game makes a tag's herd.
-// These travel in MOUNT (type 66, unreliable, the latest per entry), sent with the entry's STATE, so an enemy's state
+// These travel in MOUNT (type 70, unreliable, the latest per entry), sent with the entry's STATE, so an enemy's state
 // does not grow.
 #include <math.h>
 #include <stdatomic.h>
@@ -43,8 +43,8 @@ int coop_mounts_on(void) {
     static int on = -1;
     if (on < 0) {
         const char *e = cfg_get("TOTK_COOP_MOUNTS");
-        on = e && *e == '1';
-        if (on) rt_log("coop: mount: on (horses and land animals are kinds of the enemy sync)");
+        on = !(e && *e == '0');   // (on by default since 2026-11-23, the tester's "sync all animals"; =0 turns it off)
+        rt_log("coop: mount: %s (horses and land animals are kinds of the enemy sync; TOTK_COOP_MOUNTS=0 turns it off)", on ? "on" : "off");
     }
     return on;
 }
@@ -88,22 +88,53 @@ int coop_mount_kind(const char *nm) {
     return 0;
 }
 static int kind_is_mount(int k) { return k == KIND_HORSE || k == KIND_ANIMAL; }
+int coop_mount_msg_bytes(void);
 
 // ---- The gait values (spec 7) -------------------------------------------------------------------------------------------
-// The animation sequence's blackboard (ASBB) is [G+0x40], G the animation player (coop_enemy_copy.c anim_g). Its
-// methods (research G5 section 4): vt[+0x290](B, &name) -> id; vt[+0x170](B, &name) -> the float; vt[+0x70](value in
-// s0, B, id) sets the float by id. The names per kind are the ASB tables' (research H4 B6.2).
-// (RequestGear, an int key, and StickX are the enemy sync's gear carry: coop_enemy_copy.c gear_of and gear_write, which
-// take horses and animals too. RequestGear read here as a float named nothing and was never written)
-static const char *const gait_horse[] = {"StickAngle", "DirectionAngle", "UserSpeed", "GroundNormal", "GroundNormalSide", "ForwardBent",
-                                         "PullAnmRate", "Variation"};
-static const char *const gait_animal[] = {"DirectionAngle", "GroundNormal", "Distance"};
-static const char *const *gait_names(int kind, int *n) {
-    if (kind == KIND_HORSE) { *n = (int)(sizeof gait_horse / sizeof *gait_horse); return gait_horse; }
-    if (kind == KIND_ANIMAL) { *n = (int)(sizeof gait_animal / sizeof *gait_animal); return gait_animal; }
+// The animation sequence's blackboard (ASBB) is [G+0x40], G the animation player (coop_enemy_copy.c anim_bb). Its
+// floats are read by the getter by name vt+0x170 (the value in s0) and set by the setter by name vt+0xa8 (the value in
+// s0), the calls coop_enemy_copy.c gear_of, gear_write and ak_write make on enemies in every run since 2026-11-20.
+// RequestGear is an int and StickX the turn: the enemy sync's quadruped gear (coop_enemy_copy.c gear_of, gear_write,
+// gear_family) states and writes both for horses and animals, with the Quadruped component's gear fields, so they
+// are not here. Variation, a horse's, is a string set from its own HorseParam: the same actor name, the same value
+// [inferred]. The floats each ASB has [read: research animals/scratch-E/asb_types.txt, the ASB blackboards by type, and
+// asref_all.py, each actor's ASB]: a getter or setter asked for a key the table lacks was never tried, so each name gets
+// only its own ASB's keys. Distance (wolves, bears) is the AI's distance to its target, which steers the clip; the
+// sand seals' PlayerDistance is each game's own Link's and is left out.
+// A horse's also its StickValue and StickY, which its ASB's blenders read, and its bools as one bitmask ("!bools"):
+// the horse ASBs' bool selectors (node type 21) read Ridden, CanEatGrass, FullFamiliarity, LandPosHigh and IsSprain
+// [read: research enemy/gaps/R50-data asb_bb.py on Horse_Link and GameRomHorse00L]. A copy held its own: a Bokoblin's
+// horse's copy, Ridden false, dropped its owner's Move_Ridden at once and played nothing for 32 s while its owner
+// carried the Bokoblin (build/survey-animals-r4-Animals_Horse). Read by the bool getter by name (vt+0x178) and set by
+// the bool setter (vt+0xb0, w2 the value), as coop_enemy_copy.c ak_write does.
+static const char *const gait_horse[] = {"DirectionAngle", "UserSpeed", "GroundNormal", "StickAngle", "GroundNormalSide", "ForwardBent", "PullAnmRate",
+                                         "StickValue", "StickY", "!bools"};
+static const char *const horse_bools[] = {"Ridden", "CanEatGrass", "FullFamiliarity", "LandPosHigh", "IsSprain"};
+#define HORSE_BOOLS_N ((int)(sizeof horse_bools / sizeof *horse_bools))
+static const char *const gait_predator[] = {"DirectionAngle", "GroundNormal", "Distance"};   // Wolf_A, Bear_A ASBs
+static const char *const gait_fox[] = {"DirectionAngle", "GroundNormal", "GroundNormalSide"};
+static const char *const gait_seal[] = {"DirectionAngle", "UserSpeed", "GroundNormal"};    // Sunazarashi (A, C, SP_A)
+static const char *const gait_seal_b[] = {"DirectionAngle", "UserSpeed"};                   // Sunazarashi_B, SunazarashiSP_C
+static const char *const gait_small[] = {"DirectionAngle"};                                 // Kokko_A, Squirrel_A, RupeeRabbit_A
+static const char *const gait_plain[] = {"DirectionAngle", "GroundNormal"};                 // deer, doe, elk, boar, bull, cow, sheep, goats, cassowaries, dogs, Pao
+#define GN(a) (*n = (int)(sizeof a / sizeof *a), a)
+static const char *const *gait_names(int kind, const char *nm, int *n) {
     *n = 0;
+    if (kind == KIND_HORSE) return GN(gait_horse);
+    if (kind != KIND_ANIMAL || !nm) return NULL;
+    if (!strncmp(nm, "Animal_Wolf_", 12) || !strncmp(nm, "Animal_Bear_", 12)) return GN(gait_predator);
+    if (!strncmp(nm, "Animal_Fox_", 11)) return GN(gait_fox);
+    if (!strcmp(nm, "Animal_Sunazarashi_B") || !strcmp(nm, "Animal_SunazarashiSP_C")) return GN(gait_seal_b);
+    if (!strncmp(nm, "Animal_Sunazarashi", 18)) return GN(gait_seal);
+    if (!strncmp(nm, "Animal_Kokko_", 13) || !strcmp(nm, "Animal_Squirrel_A") || !strcmp(nm, "Animal_RupeeRabbit_A")) return GN(gait_small);
+    // (the plain list only for the ASBs it was read for; an animal not named here gets no gait: what the blackboard's getter
+    // and setter by name do with a key its ASB lacks is not read, the lead's review of 2026-11-23)
+    static const char *const plain[] = {"Animal_Deer_", "Animal_Doe_", "Animal_Elk_", "Animal_Boar_", "Animal_Bull_", "Animal_Cow_", "Animal_Sheep_",
+                                        "Animal_Goat_", "Animal_WildGoat_", "Animal_Cassowary_", "Animal_SkyCassowary_", "Animal_Dog_", "Animal_Pao_"};
+    for (size_t k = 0; k < sizeof plain / sizeof *plain; k++) if (!strncmp(nm, plain[k], strlen(plain[k]))) return GN(gait_plain);
     return NULL;
 }
+#undef GN
 static uint64_t asbb_of(uint64_t actor) {
     uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);
     return g ? coop_rd_ptr(g + 0x40) : 0;
@@ -119,16 +150,29 @@ static uint64_t call_fv(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, float s0_
     c->v[0] = v0;
     return r;
 }
-// The id of a name in an actor's ASBB; -1: it has none (or no ASBB).
-static int32_t asbb_id(Cpu *c, uint64_t b, const char *name) {
-    static __thread const char *p;
-    uint64_t fn = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x290) : 0;
-    if (!fn) return -1;
-    p = name;
-    int32_t id = (int32_t)(uint32_t)coop_guest_call(c, fn, b, (uint64_t)(uintptr_t)&p, 0, 0);
-    return id;
+// An actor's gait floats as its ASBB holds them now (n of its names; 0: no ASBB). Phase 0 or the actor's own thread.
+int coop_mount_gait_read(Cpu *c, uint64_t actor, const char *nm, float out[GAIT_N]) {
+    int n = 0;
+    const char *const *names = gait_names(coop_mount_kind(nm), nm, &n);
+    uint64_t b = names ? asbb_of(actor) : 0, fn = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x170) : 0, get_b = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x178) : 0;
+    if (!fn) return 0;
+    for (int k = 0; k < n && k < GAIT_N; k++) {
+        static __thread const char *p;
+        out[k] = 0;
+        if (names[k][0] == '!') {   // (the bools, as a bitmask)
+            uint32_t mask = 0;
+            for (int j = 0; get_b && j < HORSE_BOOLS_N; j++) {
+                p = horse_bools[j];
+                if ((uint8_t)coop_guest_call(c, get_b, b, (uint64_t)(uintptr_t)&p, 0, 0)) mask |= 1u << j;
+            }
+            out[k] = (float)mask;
+            continue;
+        }
+        p = names[k];
+        call_fv(c, fn, b, (uint64_t)(uintptr_t)&p, 0, &out[k]);
+    }
+    return n < GAIT_N ? n : GAIT_N;
 }
-
 // ---- Per entry and per cell ---------------------------------------------------------------------------------------------
 typedef struct {
     uint64_t key; Enid id; uint32_t epoch;
@@ -141,6 +185,7 @@ typedef struct {
     Enid ride; uint8_t ride_seat, ride_type, pad[2];   // what this actor rides (ride.a 0: nothing)
 } MMount;
 _Static_assert(sizeof(MMount) <= 160, "MOUNT is one small unreliable message");
+int coop_mount_msg_bytes(void) { return (int)sizeof(MMount); }
 
 // What the game that runs an entry last stated (a copy's), and what this game read of its own (an owned one's).
 static MMount mt[EN_N];
@@ -152,25 +197,12 @@ typedef struct {
     MMount m;
     uint64_t ride_actor;                  // this game's actor of what it rides (0 nothing or not here)
     uint8_t on;
-    // the ids of the gait values in this game's actor's ASBB (an owner's: phase 0; a copy's: its pre-calc)
-    int32_t gid[GAIT_N]; uint64_t gid_actor; uint32_t gid_gen;
     // pre-calc's own (the actor's thread)
     uint64_t seated_on;                   // the actor the copy rider was seated on by this file
     uint32_t ride_try_frame, tack_frame;
     uint8_t ride_tries, tack_tries[3];
 } MCell;
 static MCell mc[EN_MAP_N];
-// The ids of a kind's gait names in an actor's ASBB, looked up once per actor (by its address and generation).
-static void gait_ids(Cpu *c, MCell *x, uint64_t actor, uint64_t b, int kind) {
-    uint32_t gen = 0;
-    coop_rd(actor + 0x10, &gen, 4);
-    if (x->gid_actor == actor && x->gid_gen == gen) return;
-    int n = 0;
-    const char *const *names = gait_names(kind, &n);
-    for (int k = 0; k < GAIT_N; k++) x->gid[k] = k < n ? asbb_id(c, b, names[k]) : -1;
-    x->gid_actor = actor, x->gid_gen = gen;
-    rt_log("coop: mount: %llx's gait values have ids %d %d %d %d %d (-1: not in its table)", (unsigned long long)actor, x->gid[0], x->gid[1], x->gid[2], x->gid[3], x->gid[4]);
-}
 
 // ---- Names of tack (hash -> string, learned from this game's own reads; a copy's tack name must be known here) -------------
 #define TN_N 64
@@ -322,7 +354,9 @@ static int seat_rel(uint64_t rider_actor, uint64_t mount, uint16_t *unit, uint16
         for (int k = 0; k < 3; k++) Rr[r * 3 + k] = F[0 * 4 + r] * R[0 * 3 + k] + F[1 * 4 + r] * R[1 * 3 + k] + F[2 * 4 + r] * R[2 * 3 + k];   // F^T R
     float q[4];
     mat_quat(Rr, q);
+    for (int k = 0; k < 4; k++) if (!isfinite(q[k])) return 0;   // (a bone matrix that did not normalise: no seat bone, the place in the mount's frame instead)
     for (int k = 0; k < 4; k++) { float v = q[k] > 1 ? 1 : q[k] < -1 ? -1 : q[k]; rq[k] = (int16_t)lrintf(v * 32767.f); }
+    if (!rq[0] && !rq[1] && !rq[2] && !rq[3]) return 0;   // (never a unit quaternion's; coop_mount_take refuses it, so not stated)
     *unit = u, *bone = b;
     return 1;
 }
@@ -402,18 +436,10 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     }
     if (mount) {
         int n = 0;
-        const char *const *names = gait_names(e->kind, &n);
-        uint64_t b = asbb_of(e->actor), fn = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x170) : 0;
-        MCell *x = &mc[e->cell];
-        if (fn && due) {
-            gait_ids(c, x, e->actor, b, e->kind);
-            for (int k = 0; k < n && k < GAIT_N; k++) {
-                if (x->gid[k] < 0) continue;
-                static __thread const char *p;
-                p = names[k];
-                call_fv(c, fn, b, (uint64_t)(uintptr_t)&p, 0, &m.gait[k]);
-            }
-        } else if (mt_have[i]) memcpy(m.gait, mt[i].gait, sizeof m.gait);
+        gait_names(e->kind, e->name, &n);
+        if (due) n = coop_mount_gait_read(c, e->actor, e->name, m.gait);
+        else if (mt_have[i]) memcpy(m.gait, mt[i].gait, sizeof m.gait);
+        for (int k = 0; k < GAIT_N; k++) if (!isfinite(m.gait[k])) m.gait[k] = 0;
         m.ngait = (uint8_t)n;
         if (e->kind == KIND_HORSE) tack_read(e->actor, m.tack);
     }
@@ -423,7 +449,30 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
                mt_have[i] ? mt[i].rider : 0, m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type);
     mt[i] = m, mt_have[i] = 1;
     if (!due && !changed) return;
+    // A horse or an animal no one rides and that rides nothing: its MOUNT, about 150 bytes sent whole (the state wire's
+    // deltas are STATE's only), goes when a gait value moved over 0.02 since the last sent, or its tack, or every half
+    // second (the copy takes one under 2 s old), not with every STATE: stated every frame within 40 m it was about
+    // 8 KB/s an animal (build/survey-animals-w2, 2026-11-23, the lead's word). Ridden or riding, it goes with every STATE,
+    // as the rider's place in it moves each frame.
+    static MMount sent[EN_N];
+    static uint64_t sent_at[EN_N];
+    // (and at most every third frame: a running animal's DirectionAngle and GroundNormal move every frame, so its MOUNT
+    // went with every STATE, about 9 KB/s of a fleeing deer's 22; the copy's gait floats at 20 a second)
+    // (an animal's, not a horse's: at most every sixth frame. A horse's ASB takes its gait floats through calc entries
+    // that smooth them on their way to the blend (the ASB's calc table at header +0x40, a smoothing rate per entry:
+    // research animals/horse-asb-reader.md) [read]; an animal's ASB alike [inferred, not read]. The
+    // gate's gait judges RequestGear and StickX, which travel in STATE. At every third frame the
+    // MOUNTs of six fleeing deer were 15 KB/s of game B's 101 in the seventh deer run, build/survey-animals-r7-Animals_Deer)
+    if (mount && !m.rider && !m.ride.a && !changed && sent_at[i]) {
+        int moved = 0;
+        for (int k = 0; k < GAIT_N && !moved; k++) moved = fabsf(m.gait[k] - sent[i].gait[k]) > 0.02f;
+        uint64_t since = en_now() - sent_at[i], least = (e->kind == KIND_ANIMAL ? 6 : 3) * 16666667ull;
+        if (!moved && since < SEC / 2) return;
+        if (moved && since < least) return;
+    }
+    sent[i] = m, sent_at[i] = en_now();
     coop_ctr_send(0, ENM_MOUNT, 0, &m, sizeof m);
+    if (mount) { void coop_an_mount_sent(uint32_t bytes); coop_an_mount_sent((uint32_t)sizeof m); }   // (the animals' budget: coop_animal.c)
     mt_sent_ride[i] = m.ride.a != 0;
 }
 // An entry another game runs: its latest MOUNT, and what pre-calc shows from it.
@@ -434,6 +483,20 @@ void coop_mount_take(En *e, int from) {
     uint64_t age = 0;
     int len = coop_ctr_latest(from, ENM_MOUNT, key_of_id(e->id), &m, sizeof m, &age);
     if (len != (int)sizeof m || !enid_eq(m.id, e->id) || m.epoch != e->epoch || age > 2 * SEC || m.ngait > GAIT_N) return;
+    // (another game's numbers, checked here: README rule 7. Gait values finite and in range, the rider's place finite
+    // and within 10 m, the seat and type of what it rides small: the ride call is given them.)
+    for (int k = 0; k < GAIT_N; k++) if (!isfinite(m.gait[k]) || fabsf(m.gait[k]) > 1e5f) return;
+    for (int k = 0; k < 3; k++) if (!isfinite(m.roff[k]) || fabsf(m.roff[k]) > 10.f) return;
+    // (what it rides: its seat and type are the game's own, read from the owner's Rider component (+0x3c, +0x44), which
+    // the ride call main+0x502e60 stores as it was given; the game checks the seat against the mount's seat count itself
+    // (main+0x504adc) and refuses type 0, and neither indexes a table there [read]. So only nonsense is refused here: a
+    // tighter bound (type 3, seat 7) would have dropped a real MOUNT the game allows, and left its rider unseated)
+    if (m.ride.a && (m.ride_type > 15 || m.ride_seat > 31)) return;
+    if (m.rider > COOP_MAX_PLAYERS + 1 && m.rider != 0xff) return;   // (1 + a player id, ids 1 to COOP_MAX_PLAYERS)
+    // (the seat bone: both stated or neither; a model unit under 16, every mount's 0; its turn a quaternion over
+    // 32767, so not all zero. The bone's own range is checked where it is used, coop_enemy_bone_matrix)
+    if ((m.sunit == 0xffff) != (m.sbone == 0xffff) || (m.sunit != 0xffff && m.sunit >= 16)) return;
+    if (m.sbone != 0xffff && !m.rq[0] && !m.rq[1] && !m.rq[2] && !m.rq[3]) return;
     if (!mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride))
         rt_log("coop: mount: %s %016llx (copy): its owner states rider %u at %.2f %.2f %.2f; rides %016llx seat %u type %u", e->name, (unsigned long long)e->id.a,
                m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type);
@@ -450,7 +513,8 @@ void coop_mount_take(En *e, int from) {
 }
 // An entry freed or changing owner: nothing of an earlier owner is kept.
 void coop_mount_forget(int i, int cell) {
-    if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0;
+    void coop_an_forget(int i);   // coop_animal.c
+    if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, coop_an_forget(i);
     if (cell >= 0 && cell < EN_MAP_N) mc[cell].on = 0;
 }
 
@@ -604,11 +668,22 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     if (!kind_is_mount(kind)) return;
     uint64_t b = asbb_of(actor);
     int n = 0;
-    gait_names(kind, &n);
-    if (b) gait_ids(c, x, actor, b, kind);
-    uint64_t set = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x70) : 0;
-    for (int k = 0; set && k < n && k < GAIT_N && k < m.ngait; k++)
-        if (x->gid[k] >= 0) call_fv(c, set, b, (uint64_t)(uint32_t)x->gid[k], m.gait[k], NULL);
+    char nm[48];
+    const char *const *names = gait_names(kind, coop_actor_name(actor, nm, sizeof nm), &n);
+    uint64_t set = b && !en_test_skip('o') ? coop_rd_ptr(coop_rd_ptr(b) + 0xa8) : 0;   // (the float setter by name, the value in s0)
+    uint64_t set_b = b ? coop_rd_ptr(coop_rd_ptr(b) + 0xb0) : 0;   // (the bool setter by name, w2 the value)
+    for (int k = 0; set && names && k < n && k < GAIT_N && k < m.ngait; k++) {
+        static __thread const char *p;
+        if (names[k][0] == '!') {   // (its owner's bools: a bitmask under 2^HORSE_BOOLS_N, another game's number checked)
+            float f = m.gait[k];
+            if (!set_b || !(f >= 0) || f >= (float)(1u << HORSE_BOOLS_N) || f != (float)(uint32_t)f) continue;
+            uint32_t mask = (uint32_t)f;
+            for (int j = 0; j < HORSE_BOOLS_N; j++) p = horse_bools[j], coop_guest_call(c, set_b, b, (uint64_t)(uintptr_t)&p, (mask >> j) & 1, 0);
+            continue;
+        }
+        p = names[k];
+        call_fv(c, set, b, (uint64_t)(uintptr_t)&p, m.gait[k], NULL);
+    }
     if (kind != KIND_HORSE) return;
     // The tack: a slot its owner's horse fills and the copy's does not is filled by the game's tack call, once in a
     // second, three tries a slot. (A copy made by name wears nothing: research H2 section 4.)

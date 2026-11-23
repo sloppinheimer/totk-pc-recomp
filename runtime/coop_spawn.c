@@ -598,6 +598,11 @@ int coop_hook(Cpu *c, uint64_t addr) {
         coop_check_emit(c, addr == MOD_MAIN_BASE + 0xa98d00);
         return 0;
     }
+    if (addr == MOD_MAIN_BASE + 0x340b94) {   // every XLink event made, by any path, hot: the record's "y" and "t" (coop_check.c)
+        void coop_check_emit_made(Cpu *c);
+        coop_check_emit_made(c);
+        return 0;
+    }
     if (addr == MOD_MAIN_BASE + 0x40a240) {   // the body-pair collision predicate (hot): stand-ins off contraptions (coop_life.c)
         int coop_life_veto(Cpu *c);
         return coop_life_veto(c);
@@ -660,7 +665,13 @@ int coop_hook(Cpu *c, uint64_t addr) {
     if (addr == MOD_MAIN_BASE + 0xa72b00) {
         { void coop_sess_phase0(void); coop_sess_phase0(); }   // the frame stamp (coop_sess.c), before every sync's pass
         { void coop_check_frame(Cpu *c); coop_check_frame(c); }   // the mismatch checker's frame line, at that stamp (coop_check.c)
-        { void coop_check_gait0(Cpu *c); coop_check_gait0(c); }   // and its gait reads (coop_check.c)
+        {   // and its gait reads (coop_check.c), guest calls: the registers kept as for the enemy pass below
+            void coop_check_gait0(Cpu *c);
+            uint64_t x[31], sp = c->sp, pc = c->pc;
+            memcpy(x, c->x, sizeof x);
+            coop_check_gait0(c);
+            memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+        }
         { void coop_swarm_held_phase0(Cpu *c); coop_swarm_held_phase0(c); }   // a Link held by a hand's owner's word: its release (coop_enemy_swarm.c, gate D)
         {   // the enemy sync's pass (coop_enemy.c)
             void coop_enemy_phase0(Cpu *c);
@@ -796,6 +807,12 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // main+0x194fd7c; the actor job also runs main+0x2f9910): a co-op Link's run as its calc (TOTK_COOP_PROF=7 found
     // them: its ragdoll and tips ran there, outside the calc flag) (2026-11-04).
     if (addr == MOD_MAIN_BASE + 0x245030 || addr == MOD_MAIN_BASE + 0x2f9910 || addr == MOD_MAIN_BASE + 0x194fd7c) {
+        if (addr == MOD_MAIN_BASE + 0x2f9910 && c->x[0] > 0x10000) {   // coop_enemy_act.c: a copy's components (its foot steps) see its owner's move state
+            void en_act_cct_phase_seen(void), en_act_cct_phase(uint64_t actor);
+            uint64_t a20 = coop_rd_ptr(c->x[0] + 0x20);   // (the job's actor: f_70002f9910 loads it from x0 + 0x20)
+            en_act_cct_phase_seen(), en_act_cct_phase(c->x[0]);
+            if (a20 > 0x10000 && a20 != c->x[0]) en_act_cct_phase(a20);
+        }
         { int en_cond_phase(Cpu *c, uint64_t addr); if (en_cond_phase(c, addr)) return 1; }   // coop_enemy_copy.c: a copy's Condition slots take its owner's touch bits around the phase
         { int en_pose_phase(Cpu *c, uint64_t addr); if (en_pose_phase(c, addr)) return 1; }   // coop_enemy_pose.c: a copy shown in its owner's ragdoll pose
         return coop_players_phase(c, addr);
@@ -923,6 +940,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         }
         return calc_wrap(c, addr);
     }
+    if (addr == MOD_MAIN_BASE + 0x257310) { void en_take_warp_hook(Cpu *c); en_take_warp_hook(c); }   // (a new owner's first frames: its tracked bodies warped, coop_enemy_copy.c "A take-over throws no one")
     if (addr == MOD_MAIN_BASE + 0x257310) { int en_pose_weapon_hook(Cpu *c, uint64_t addr); if (en_pose_weapon_hook(c, addr)) return 1; }   // (test: a streamed copy's held weapon, coop_enemy_pose.c)
     if (addr == MOD_MAIN_BASE + 0x257310 && coop_puppet_place(c, addr)) return 1;   // coop_players.c: puppet mode
     if (addr == MOD_MAIN_BASE + INPUT_COPY) {
