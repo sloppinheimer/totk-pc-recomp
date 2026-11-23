@@ -4235,7 +4235,39 @@ Pebblit cannot pick it up") [read: research enemy/gaps/R49-player-lift-of-copy.m
   let through whose body did not become this game's within 2 s, and a lifting let run with the body still a copy, are
   FAILs.
   The Pebblit play fails it eight times.
-### The hand play's shared causes (2026-11-20, the tester's rule: treat the cause, not the symptom)
+- **Still refused by the owner** (the tester at the Pebblits again, 2026-11-22: "which I brought up before. And it's
+  still not fixed"; build\v143\logs and build\v143play\logs, survey place Golem_Little B-3, game B running the four
+  Pebblits).
+  - Seen: game A's Link tried twice, at a907a704c6e46afb and 80c0251601b45b3a. Each setup was let through and the
+    owner asked. Each request was refused 149 and 144 ms after the setup, still a copy.
+  - B answered both asks "player 1's lifter would lift it: kept (it is in an interrupt action)". Each time B's own
+    lift had already ended (Liftable 5 -> 0, B 152147 and 154096), and the Pebblit lay in its "Lifted" action, which
+    it played to its end, about 3 s, before its death. B never offered it, so no later press could work.
+  - Read (coop_enemy.c, the ENM_LIFT case): the owner's answer copied the distance hand-over's tests. One of them keeps
+    an enemy whose BSA+0x26a8 status byte is 1 or 2 (an interrupt action under way). That test is the distance
+    hand-over's, for a move a take-over would restart from its root (the restart is skipped mid-interrupt,
+    coop_enemy_copy.c en_copy_precalc's take-over block). A lift needs no such wait: the lifter's own lift starts its
+    own Lifted action in its game, and the lift's own truth is the body's Liftable state, which the answer tests first.
+  - Timing [seen, one sample each]: the owner's answer reached the asker about 150 ms after the setup, and the Link's
+    request comes 8 frames (133 ms) after it. So a first press may still be refused while the hand-over arrives, and
+    the next press finds the body this game's: a take by offer holds the body 10 s against hand-overs by distance
+    (no_offer_until_ns).
+- **Fixed** (coop_enemy.c ENM_LIFT): the owner keeps the body from another game's lifter only when it is lifted,
+  carried or thrown there (Liftable state above 0), a hit, flinch or ragdoll is under way, it is not drawn, the asker
+  does not run, or this game's Link sits on it. The interrupt-action test is gone from the lift's answer; the distance
+  hand-over keeps it.
+- **check.py** (lifts_judged) splits a refusal by the owner's answer to that ask. Kept because the body is "lifted,
+  carried or thrown here" (held by the other game's lifter) is a correct refusal, counted apart. A refusal at the
+  request (still a copy) whose body this game takes within 2 s is a first press that lost the race, counted apart.
+  Every other refusal is a FAIL, as is an owner's "kept" for any other reason.
+- **Pass** (one pair, the survey place Golem_Little B-3, after the tester's play):
+  - B's Link lifts a Pebblit B runs, puts it down, and A's Link presses lift at it within 2 s: B offers it, A takes it,
+    and A's Link holds it by its second press at most (A's Liftable 0 -> 2 on its copy turned its own).
+  - While B's Link holds a Pebblit, A's press is refused with B's "kept (it is lifted, carried or thrown here)", and the
+    first press after B's put-down lifts it.
+  - Handed back afterwards (A's Link far, B's near), the Pebblit acts again in both games: it leaves "Lifted", and B's
+    own AI moves it within 5 s of its take-over.
+  - lifts_judged: no FAIL; the pictures show the Pebblit in A's Link's hands in both windows. (2026-11-20, the tester's rule: treat the cause, not the symptom)
 
 The tester's hand play of eleven families on 0c71f55f and 19480123 found more than twenty faults that both reports had
 passed. Read against the readers' notes (research enemy/gaps R43 to R48, enemy/moves Talus-arms.md and
