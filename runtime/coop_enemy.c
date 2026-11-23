@@ -1253,6 +1253,18 @@ static void remake_pass(uint64_t now) {
         En *e = &en_tab[i];
         if (!e->used || e->id.b != EN_RT || e->life != EN_LIVE || !e->owner || e->owner == me || e->cell >= 0) continue;
         if (!e->have_decl || !e->name[0] || (e->id.a >> 32) || (e->remake_ns && now - e->remake_ns < 10 * SEC)) continue;
+        // (not a part of one of this game's enemies by its relation key: a Shooter's reserve or a holder's child comes from
+        // this game's own copy of its parent, woken by the shot or holder replay, never made by name. A Stalnox's Chin,
+        // woken by its owner's prepare, was made here by name a frame before the replayed prepare woke this game's own:
+        // two Chins in game A, the one made by name never back in a reserve, its copy in B asleep (build/survey-parts,
+        // part-place 4 and 12 s; the tester's "ripped bones in one game only"))
+        int coop_enemy_rel_key_known(uint32_t key);   // coop_enemy_rel.c
+        if (coop_enemy_rel_key_known((uint32_t)e->id.a)) {
+            static int said_rk;
+            if (said_rk++ < 40) rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: a part of this game's own enemy by its relation, not made by name (its parent's replay wakes this game's own)", e->name, (unsigned long long)e->id.a, e->id.b, en_peer_id(e->owner));
+            e->remake_ns = now;
+            continue;
+        }
         int id = en_peer_id(e->owner);
         if (!id || coop_sess_peer(id) != COOP_SESS_RUNS) continue;
         float pos[3], quat[4], r[9];
