@@ -12,8 +12,7 @@ sync's key for one made at run time). A difference counts when it holds in two p
               in a load or in the menu stand a load began (its sync audit's "loading", then "menu"): it lets its copies
               go there, and its Link reads where it stood before the load; the count left out is printed
   unpaired    an actor neither placed nor synced (named by its address): each game has its own, nothing pairs them
-  owner       not run for all by exactly one game ("o" in one game), except an animal or a horse the sync does not
-              take ("u" in both: listed whatever the settings, PLAN.md "Animals: one world"), and an enemy no game runs: "r" in both, its
+  owner       not run for all by exactly one game ("o" in one game), except an enemy no game runs: "r" in both, its
               own and resting in each (parked by the game's battle LOD manager, or both Links far); the other checks
               of that pair still run (research R30 2). A record from before the "r" role ("v" under 2) cannot tell
               "l" from "r": a pair "l" "l" there is counted apart and not listed.
@@ -2341,10 +2340,10 @@ def animal_class(n):
     return 'land'
 
 
-def animals_line(SA, SB, kinds, names):
+def animals_line(SA, SB, kinds, names, u_held):
     # Per class of animal (PLAN.md "Animals: one world"): how many were listed, in both games or one, how many the sync
-    # took ("o" or "c" somewhere) or not ("u"), the gait's share alike, and which findings held. Nothing is judged here
-    # that the findings above do not already count.
+    # took ("o" or "c" somewhere) or not ("u"), the gait's share alike, and which findings held: of the synced ones (also
+    # counted above), and apart of those the sync did not take ("u" in both records: not counted above, the control's).
     ids = [defaultdict(set), defaultdict(set)]
     role = defaultdict(set)
     for g, S in ((0, SA), (1, SB)):
@@ -2362,17 +2361,21 @@ def animals_line(SA, SB, kinds, names):
         both, one = ids[0][c] & ids[1][c], ids[0][c] ^ ids[1][c]
         allc = ids[0][c] | ids[1][c]
         synced = sum(1 for i in allc if role[i] & {'o', 'c'})
-        found = defaultdict(int)
+        found, ufound = defaultdict(int), defaultdict(int)
         for kind, lst in kinds.items():
             for i, _ in lst:
                 if animal_class(names.get(i, '')) == c:
                     found[kind] += 1
+        for (kind, i) in u_held:
+            if animal_class(names.get(i, '')) == c:
+                ufound[kind] += 1
         ga = sum(gait_n[i][0] for i in allc if i in gait_n)
         gt = sum(gait_n[i][1] for i in allc if i in gait_n)
         fs = ', '.join(f'{k} {v}' for k, v in sorted(found.items())) or 'none'
+        us = ', '.join(f'{k} {v}' for k, v in sorted(ufound.items())) or 'none'
         gs = f', gait alike {ga} of {gt} s ({100.0 * ga / gt:.0f} %)' if gt else ''
         print(f'    {c:8} {len(allc)} listed: {len(both)} in both, {len(one)} in one only; {synced} synced, '
-              f'{len(allc) - synced} not taken ("u"){gs}; findings held: {fs}')
+              f'{len(allc) - synced} not taken ("u"){gs}; findings held: synced {fs}; not taken {us}')
 
 
 def main():
@@ -2452,6 +2455,19 @@ def main():
     print(f'Once a second: {compared} actor-seconds compared in both games (from {start} on, PC seconds).')
     if not compared:
         fail.append('nothing compared once a second')
+    # (an animal or a horse the sync does not take, listed with TOTK_COOP_CHECK_ANIMALS=1 as role "u" in every second of
+    # both records: what the animal settings leave out, PLAN.md "Animals: one world". Its findings are the animals
+    # line's, by class, and not this run's differences: a run about something else near animals is not failed by them)
+    u_only = set()
+    roles_of = defaultdict(set)
+    for S in (SA, SB):
+        for sn in S:
+            for a in sn['a']:
+                roles_of[a['id']].add(a.get('r'))
+    u_only = {i for i, r in roles_of.items() if r == {'u'}}
+    u_held = {k: v for k, v in held.items() if k[1] in u_only}
+    for k in u_held:
+        del held[k]
     kinds = defaultdict(list)
     for (kind, i), occ in held.items():
         kinds[kind].append((i, occ))
@@ -2465,7 +2481,7 @@ def main():
                     print(f'           {s}: {dd}')
     if not held:
         print('  no difference held two seconds')
-    animals_line(SA, SB, kinds, names)
+    animals_line(SA, SB, kinds, names, u_held)
     for i, ss in sorted(far.items()):
         print(f'  far      {names.get(i, "?")} {i}: in one game only for {len(ss)} s, beyond {MISS_NEAR:.0f} m of the other\'s Link (not counted)')
     if in_load:

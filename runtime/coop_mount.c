@@ -93,9 +93,11 @@ static int kind_is_mount(int k) { return k == KIND_HORSE || k == KIND_ANIMAL; }
 // The animation sequence's blackboard (ASBB) is [G+0x40], G the animation player (coop_enemy_copy.c anim_g). Its
 // methods (research G5 section 4): vt[+0x290](B, &name) -> id; vt[+0x170](B, &name) -> the float; vt[+0x70](value in
 // s0, B, id) sets the float by id. The names per kind are the ASB tables' (research H4 B6.2).
-static const char *const gait_horse[] = {"RequestGear", "StickX", "StickAngle", "DirectionAngle", "UserSpeed", "GroundNormal",
-                                         "GroundNormalSide", "ForwardBent", "PullAnmRate", "Variation"};
-static const char *const gait_animal[] = {"RequestGear", "StickX", "DirectionAngle", "GroundNormal", "Distance"};
+// (RequestGear, an int key, and StickX are the enemy sync's gear carry: coop_enemy_copy.c gear_of and gear_write, which
+// take horses and animals too. RequestGear read here as a float named nothing and was never written)
+static const char *const gait_horse[] = {"StickAngle", "DirectionAngle", "UserSpeed", "GroundNormal", "GroundNormalSide", "ForwardBent",
+                                         "PullAnmRate", "Variation"};
+static const char *const gait_animal[] = {"DirectionAngle", "GroundNormal", "Distance"};
 static const char *const *gait_names(int kind, int *n) {
     if (kind == KIND_HORSE) { *n = (int)(sizeof gait_horse / sizeof *gait_horse); return gait_horse; }
     if (kind == KIND_ANIMAL) { *n = (int)(sizeof gait_animal / sizeof *gait_animal); return gait_animal; }

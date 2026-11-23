@@ -5,8 +5,8 @@
 // - Once a second, at the turn of a second of plat_now_ns (the performance counter, one clock for every game on this
 //   PC; the sync audit's turn too), a line "s": every actor of the enemy sync's listed kinds (enemies, and horses and
 //   animals when that sync is on) within 120 m of any Link shown here, synced or not, and every animal and horse the
-//   sync does not take (role "u", PLAN.md "Animals: one world": a control run with the animal settings off shows what
-//   they leave out): its name, place, rotation, life,
+//   sync does not take with TOTK_COOP_CHECK_ANIMALS=1 (role "u", PLAN.md "Animals: one world": a control run with the
+//   animal settings off shows what they leave out): its name, place, rotation, life,
 //   actor state, death word, ragdoll state, whether it is drawn, each animation slot's command and clock, and each
 //   equipment slot's held thing and state, and whether what it holds is shown ("sh").
 // - As they happen, "e" lines: attack-free events of the enemies, effects and sounds by key ("x", "s"), blows ("h"),
@@ -115,7 +115,21 @@ static int drawn_of(EnCell *m, uint64_t a, float br[3][3], float b0[3]) {
     if (d && coop_sess_frame_no() - d->frame <= 2 && d->n) { memcpy(br, d->bn, sizeof d->bn), memcpy(b0, d->b0, sizeof d->b0); return d->n; }
     return coop_enemy_drawn(a, br, b0);   // (not listed at phase 0 lately: read now)
 }
-static Cpu *snap_cpu;   // (the tick's, for the gait's reads: coop_check_tick)
+// The gait (the "gq" field), read at phase 0 (coop_check_gait0) as the drawn bones are (drawn0): the reads are calls
+// through the actor's animation blackboard, which the record's tick must not make while other actors' calcs run (an
+// actor there may be in its teardown). Per cell, and per place of the wild table; a read over GAIT_OLD frames old is
+// not given.
+static _Atomic int ev_on;   // (the record is on: coop_check_tick)
+typedef struct { uint64_t actor; uint32_t frame; int gear, req; float stx; } Gait0;
+#define GAIT_OLD 40
+static Gait0 gait_c[EN_MAP_N];
+#define WILD_N 2048
+static Gait0 gait_w[WILD_N];
+static int snap_wild = -1;   // (the wild table's place of the actor the snap lists, -1 a cell's: coop_check_tick)
+static const Gait0 *gait_at(EnCell *m, uint64_t a) {
+    const Gait0 *g = m ? &gait_c[(m - en_map) % EN_MAP_N] : snap_wild >= 0 ? &gait_w[snap_wild] : NULL;
+    return g && g->actor == a && coop_sess_frame_no() - g->frame <= GAIT_OLD ? g : NULL;
+}
 static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id, const float pose[7]) {
     char nm[48] = "";
     coop_actor_name(a, nm, sizeof nm);
@@ -147,11 +161,10 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         fprintf(f, ",\"cna\":%u", coop_enemy_cnd_armed(a));
     }
     {   // (a quadruped's gait, PLAN.md "Animals: one world": its Quadruped component's current gear, and its animation
-        // blackboard's RequestGear and StickX, which choose the clip inside a command; coop_enemy_copy.c coop_enemy_gait)
-        int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx);
-        int gr = 0, rq = 0;
-        float sx = 0;
-        if (snap_cpu && coop_enemy_gait(snap_cpu, a, &gr, &rq, &sx)) fprintf(f, ",\"gq\":[%d,%d,%.3f]", gr, rq, sx);
+        // blackboard's RequestGear and StickX, which choose the clip inside a command, as phase 0 last read them:
+        // coop_check_gait0)
+        const Gait0 *g = gait_at(m, a);
+        if (g) fprintf(f, ",\"gq\":[%d,%d,%.3f]", g->gear, g->req, g->stx);
     }
     char cmd[EN_SLOT_N][40];
     float clk[EN_SLOT_N];
@@ -207,8 +220,12 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
 // out: an animal in one game only, or placed in both and standing apart. coop_enemy.c map_touch hands each actor whose
 // name it turns away to coop_check_wild once (its cache of names not taken keeps it from asking again), and the tick
 // lists those still there (the same generation at +0x10) within 120 m of a Link.
-#define WILD_N 2048
-static struct { _Atomic uint64_t actor; _Atomic uint32_t gen; } wild[WILD_N];
+static struct { _Atomic uint64_t actor; _Atomic uint32_t gen; } wild[WILD_N];   // (WILD_N: above)
+static int wild_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_CHECK_ANIMALS"); on = e && *e == '1'; }
+    return on;
+}
 static _Atomic uint32_t wild_full;
 int coop_check_wild_name(const char *nm) {
     if (!nm) return 0;
@@ -216,6 +233,7 @@ int coop_check_wild_name(const char *nm) {
     return !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
 }
 void coop_check_wild(uint64_t actor, uint32_t gen) {
+    if (!wild_on()) return;
     uint32_t h = (uint32_t)((actor >> 4) * 0x9e3779b1u) & (WILD_N - 1);
     for (int k = 0; k < 32; k++, h = (h + 1) & (WILD_N - 1)) {
         uint64_t a = atomic_load_explicit(&wild[h].actor, memory_order_relaxed);
@@ -229,12 +247,30 @@ void coop_check_wild(uint64_t actor, uint32_t gen) {
     atomic_fetch_add(&wild_full, 1);
 }
 
+// The gait's reads, at phase 0 (coop_spawn.c, beside coop_check_frame), every 15th frame, of every listed actor with a
+// Quadruped component: the cells' and the wild table's (coop_enemy_copy.c coop_enemy_gait). Phase 0 stands between
+// frames, outside the parallel actor update.
+void coop_check_gait0(Cpu *c) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || coop_sess_frame_no() % 15) return;
+    int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx);
+    uint32_t fr = coop_sess_frame_no();
+    for (int i = 0; i < EN_MAP_N + WILD_N; i++) {
+        uint64_t a;
+        uint32_t gen, g = 0;
+        if (i < EN_MAP_N) a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed), gen = atomic_load_explicit(&en_map[i].gen, memory_order_relaxed);
+        else a = atomic_load_explicit(&wild[i - EN_MAP_N].actor, memory_order_relaxed), gen = atomic_load_explicit(&wild[i - EN_MAP_N].gen, memory_order_relaxed);
+        if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen) continue;
+        Gait0 *o = i < EN_MAP_N ? &gait_c[i] : &gait_w[i - EN_MAP_N];
+        if (coop_enemy_gait(c, a, &o->gear, &o->req, &o->stx)) o->actor = a, o->frame = fr;
+    }
+}
+
 // ---- What the enemies do, seen where the game does it (any thread): attacks armed, effects and sounds by key, blows
 // between an enemy and a Link. The hooks look an actor up in a table the tick makes of the listed actors near the
 // Links (its SensorHit component [comps+0x428], its effect and sound users [[comps+0x68]+0x70] and +0x78), so they
 // cost a short scan, and nothing at all before the record is on. The table holds the first USERS_N of those within
 // 120 m of a Link, in the map's order; one left out is counted ("over" in the second's line) and fails the check.
-static _Atomic int ev_on;
+static _Atomic int ev_on;   // (declared above too, for coop_check_gait0)
 #define USERS_N 256
 static struct { _Atomic uint64_t actor, eu, su; } users[2][USERS_N];
 static _Atomic int users_cur, users_n[2];
@@ -757,7 +793,6 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         fprintf(f, "{\"k\":\"s\",\"v\":2,\"t\":%.6f,\"me\":%d,\"world\":%.2f,\"links\":[", now / 1e9, coop_net_id(), frame_step_world_us() / 1e6);
         for (int i = 0; i < nl; i++) fprintf(f, "%s[%.3f,%.3f,%.3f]", i ? "," : "", lp[i][0], lp[i][1], lp[i][2]);
         fputs("],\"a\":[", f);
-        snap_cpu = c;
     }
     int sn = 0;
     for (int i = 0; i < EN_MAP_N; i++) {
@@ -781,8 +816,9 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         ident(m, a, id, sizeof id);
         if (snap) snap_actor(f, !sn++, m, a, id, pose);
     }
-    if (snap) {   // (the animals and horses the sync does not take, role "u": coop_check_wild)
-        snap_cpu = c;
+    if (snap && wild_on()) {   // (the animals and horses the sync does not take, role "u": coop_check_wild)
+        static uint64_t listed[WILD_N];   // (one actor a table holds twice, after its name cache let it come again, is listed once)
+        int nlisted = 0;
         for (int i = 0; i < WILD_N; i++) {
             uint64_t a = atomic_load_explicit(&wild[i].actor, memory_order_relaxed);
             uint32_t g = 0;
@@ -793,9 +829,15 @@ void coop_check_tick(Cpu *c, uint64_t me) {
             en_pose_of(a, pose);
             for (int k = 0; k < 7; k++) if (!isfinite(pose[k])) pose[k] = 0;
             if (near_link(pose, lp, nl) > CHECK_FAR) continue;
+            int twice = 0;
+            for (int k = 0; k < nlisted && !twice; k++) twice = listed[k] == a;
+            if (twice) continue;
+            listed[nlisted++] = a;
             char id[24];
             ident(NULL, a, id, sizeof id);
+            snap_wild = i;
             snap_actor(f, !sn++, NULL, a, id, pose);
+            snap_wild = -1;
         }
     }
     atomic_store_explicit(&users_n[ub], un, memory_order_relaxed);

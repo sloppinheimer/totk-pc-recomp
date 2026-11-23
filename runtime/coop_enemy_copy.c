@@ -1067,7 +1067,11 @@ static uint8_t mv_of(uint64_t actor, const char *name) {
 // taken over also starts from its owner's gear. Only for the Hinox and Lynel families, whose graphs have the keys
 // (Bokoblins and Moriblins do not). [guess: the native writer of RequestGear for a Hinox is not read; that the setters
 // are safe on a copy each frame; what Move_Normal shows for another gear (node 66)]
-static int gear_family(const char *name) { return !strncmp(name, "Enemy_Giant", 11) || !strncmp(name, "Enemy_Lynel", 11); }
+// (and horses and animals, PLAN.md "Animals: one world": their copies' AI writes no gear either; one with no Quadruped
+// component, a bird or a fish, has none to state)
+static int gear_family(const char *name) {
+    return !strncmp(name, "Enemy_Giant", 11) || !strncmp(name, "Enemy_Lynel", 11) || !strncmp(name, "Animal_", 7) || !strncmp(name, "GameRomHorse", 12);
+}
 static uint64_t anim_bb(uint64_t actor) {
     uint64_t g = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(en_comps(actor) + 0x40) + 0x18) + 0x18);
     return g ? coop_rd_ptr(g + 0x40) : 0;
@@ -1126,8 +1130,8 @@ static int an_due(En *e, float links[][3], int n_other, const float pos[3], floa
 }
 // A quadruped's gait as its game has it, for the checker's record (coop_check.c, PLAN.md "Animals: one world"): its
 // Quadruped component's current gear (Q+0x24) and its animation blackboard's RequestGear and StickX, read as gear_of
-// reads them, for any actor with both, an owner's, a copy's or one no sync takes. 0: it has none. Once a second from the
-// record's tick, while other actors' calcs may run: the two reads are look-ups by name, a value a frame old at worst.
+// reads them, for any actor with both, an owner's, a copy's or one no sync takes. 0: it has none. From phase 0 only
+// (coop_check.c coop_check_gait0): the reads are calls through the actor's blackboard.
 int coop_enemy_gait(Cpu *c, uint64_t actor, int *gear, int *req, float *stx) {
     uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0), b = q ? anim_bb(actor) : 0;
     if (!q || !b) return 0;
@@ -5410,6 +5414,11 @@ void en_copy_phase0(Cpu *c) {
             float sp2 = a->s.vel[0] * a->s.vel[0] + a->s.vel[1] * a->s.vel[1] + a->s.vel[2] * a->s.vel[2];
             ahead = gap < 0 ? 0 : gap < 2.5 ? gap : 2.5;   // (a standing enemy is stated once a second: its clips run on between)
             hold = !b && gap > 0.25 && sp2 > 0.01f, jump |= b != NULL, run_on = 1;
+            // (an animal is stated as often as its distance to the Link that sees it asks, down to 5 times a second
+            // within 120 m (an_due): past its newest state it goes on along that state's velocity for up to 0.25 s, as
+            // it would between two states, rather than standing until the next comes)
+            if (!hold && !b && en_kind_animal(e->kind) && gap > 0 && sp2 > 0.01f)
+                for (int k = 0; k < 3; k++) pos[k] += a->s.vel[k] * (float)gap;
             if (hold) e->st_held++, ahead = 0;
             // A clip its owner's game held still between its two newest states is not run on here: the owner's game
             // may stop a far enemy's clip (its own LOD) while the slot's stated rate stays 1. In PLAN step 6.1's
