@@ -11,7 +11,8 @@ $families = @(
     # (The places' Link spots checked 2026-11-23 against every Link stand on record: the survey and test records'
     # check.jsonl and the tester's play sessions. A stand is a Link still 2 s or more that then walked 1 m or more
     # with no put between: a put held in a wall stays still. A spot counts as stood on when a stand is within 0.5 m
-    # level and up to 3.5 m below it. The spots moved and those flagged say so above their entries)
+    # level and up to 3.5 m below it. The spots moved and those flagged say so above their entries; a flagged entry's
+    # nostand names the game whose spot has none, a or b, and play_next.ps1 -List says so)
     @{f = 'Bokoblin'; place = 'west camp -447 132 622 (E-5): Middle p965c2117291356fd, a Dark, six Juniors; a Moblin'; a = '-445.8,133.3,609.8'; b = '-450.6,133.5,610.6'; names = 'Enemy_Bokoblin_Middle'; counted = ''; seen = 'step6_run.ps1 west, passed in PLAN step 6.1'; dies = 1}
     @{f = 'Bokoblin_Boss'; place = 'F-7 567 200 2396: Boss_Middle p918d1c899f92b6ec with four Middles and an Armor_Middle'; a = '565.6,201.3,2401.6'; b = '569.6,201.3,2405.6'; names = 'Enemy_Bokoblin_Boss_*'; counted = 'Enemy_Bokoblin_Boss_'}
     @{f = 'Bokoblin_Bone'; place = 'F-2 740 285 -2395 (the Lost Woods): three Bone_Junior_AllDay (p611e5d4135541238) and a Moriblin_Bone'; a = '738.9,285.9,-2399.0'; b = '742.9,286.1,-2403.0'; names = 'Enemy_Bokoblin_Bone_*'; counted = 'Enemy_Bokoblin_Bone_'; dies = 1}
@@ -35,7 +36,7 @@ $families = @(
     # (Sandworm, 2026-11-23: game 1's spot put on the stand at -4800.62 133.21 2784.80
     # (build\survey-force11\special-molduga-bomb\A), 2.6 m from the earlier one. FLAG: game 2's spot has no
     # recorded stand within 4 m; the nearest is game 1's, 4.8 m off)
-    @{f = 'Sandworm'; place = 'A-7 -4797 133 2800 (desert): Sandworm (Molduga) p0a00113ed5e79610, on a rail; B put 2.5 m beside A (put 4 m off, the Links stood 30 to 90 m apart in the fifth run once its jumps had thrown them, and the Molduga went to the nearer Link four times, so neither game ran it at its pause) [guess: a jump that throws the two Links apart still parts them]'; a = '-4800.6,133.2,2784.8'; b = '-4796.1,134.2,2786.4'; names = 'Enemy_Sandworm'; counted = 'Enemy_Sandworm'; nofight = 'the Molduga swims under the sand: a sword reaches it only when it is thrown up'}
+    @{f = 'Sandworm'; nostand = 'b'; place = 'A-7 -4797 133 2800 (desert): Sandworm (Molduga) p0a00113ed5e79610, on a rail; B put 2.5 m beside A (put 4 m off, the Links stood 30 to 90 m apart in the fifth run once its jumps had thrown them, and the Molduga went to the nearer Link four times, so neither game ran it at its pause) [guess: a jump that throws the two Links apart still parts them]'; a = '-4800.6,133.2,2784.8'; b = '-4796.1,134.2,2786.4'; names = 'Enemy_Sandworm'; counted = 'Enemy_Sandworm'; nofight = 'the Molduga swims under the sand: a sword reaches it only when it is thrown up'}
     # (the Like Like place moved, 2026-11-20: at I-7 3222 161 2640, a ravine 23 m from a white-cliff tunnel object
     # (FldObj_CliffWhiteTunnel_A_01, with its _Far model) and 33 m from cliff parts, the tester saw the Like Likes stand
     # on air and walked into walls not drawn, in both windows, and every survey there was NOT JUDGED. It is no cave: no
@@ -54,7 +55,7 @@ $families = @(
     # D-7]; the Links are put 4 to 5 m from one of the pair, a metre above its placement [guess: the ground there not read])
     # (Chuchu_Fire: FLAG, game 2's spot has no recorded stand within 4 m; the nearest is game 1's, 5.4 m off. A Link
     # put here fell 149 m before, build\chu-place)
-    @{f = 'Chuchu_Fire'; place = 'F-2 797 280 -2374 (the Lost Woods, east): two Chuchu_Fire_Junior 33 m apart, no other enemy within 60 m'; a = '801.4,281.3,-2370.7'; b = '796.4,281.3,-2368.7'; names = 'Enemy_Chuchu_Fire_Junior'; counted = 'Enemy_Chuchu_'}
+    @{f = 'Chuchu_Fire'; nostand = 'b'; place = 'F-2 797 280 -2374 (the Lost Woods, east): two Chuchu_Fire_Junior 33 m apart, no other enemy within 60 m'; a = '801.4,281.3,-2370.7'; b = '796.4,281.3,-2368.7'; names = 'Enemy_Chuchu_Fire_Junior'; counted = 'Enemy_Chuchu_'}
     @{f = 'Chuchu_Ice'; place = 'D-7 -1330 250 2010: two Chuchu_Ice_Junior side by side, no other enemy within 60 m'; a = '-1330.3,251.5,2014.4'; b = '-1326.3,251.5,2013.4'; names = 'Enemy_Chuchu_Ice_Junior'; counted = 'Enemy_Chuchu_'}
     # (the Gloom Hands: MiasmaSwarm is the Phantom Ganon, one map actor whose hidden Swarm body holds up to five MiasmaTentacle
     # hands; research enemy/gaps R74. This F-4 placement has no PlacementType, Presence flag or logic group, so it stands
@@ -202,7 +203,7 @@ $families = @(
     @{f = 'Giant_Bone_Night'; place = 'D-5 -1177 140 115 at night: Giant_Bone (night-only Stalnox) p916c6930c476b79f, alone, where its skeleton lies by day; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-1177.0,140.6,104.6'; b = '-1174.5,140.6,104.6'; names = 'Enemy_Giant_Bone'; counted = 'Enemy_Giant_Bone'; reach = '4.0'; env = 'TOTK_COOP_TEST_TIME=8,82800'}
     # (Bokoblin_Archer: FLAG, game 1's spot has no recorded stand of its own within 4 m; the nearest is game 2's spot,
     # 2.5 m off at the same height)
-    @{f = 'Bokoblin_Archer'; place = '3908 219 -2953 (the tester''s Talus play): Bokoblin_Guard_Middle pcdd92863e86f0854 on a lookout, its arrows fused with an ElectricalFruit (its placement''s EquipmentUser_Attachment_Arrow, research enemy/gaps R46); both Links 12 m west of it, put 6 m above its height [guess: the ground under the put is not read; a Link falls to it, and a FELL line says so]'; a = '3896.0,225.4,-2953.3'; b = '3896.0,225.4,-2950.8'; names = 'Enemy_Bokoblin_Guard_Middle'; counted = 'Enemy_Bokoblin_Guard'; nofight = 'an archer on a lookout: its blows on a Link are arrows, and the Links swing at it only if the strike put reaches its lookout'}
+    @{f = 'Bokoblin_Archer'; nostand = 'a'; place = '3908 219 -2953 (the tester''s Talus play): Bokoblin_Guard_Middle pcdd92863e86f0854 on a lookout, its arrows fused with an ElectricalFruit (its placement''s EquipmentUser_Attachment_Arrow, research enemy/gaps R46); both Links 12 m west of it, put 6 m above its height [guess: the ground under the put is not read; a Link falls to it, and a FELL line says so]'; a = '3896.0,225.4,-2953.3'; b = '3896.0,225.4,-2950.8'; names = 'Enemy_Bokoblin_Guard_Middle'; counted = 'Enemy_Bokoblin_Guard'; nofight = 'an archer on a lookout: its blows on a Link are arrows, and the Links swing at it only if the strike put reaches its lookout'}
 )
 # Left out of this pass, and why (PLAN.md "Survey" has the same list).
 $leftOut = @(
