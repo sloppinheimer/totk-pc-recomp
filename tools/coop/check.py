@@ -151,6 +151,56 @@ UNKEYED_S = 3            # an actor listed by its address is not counted unpaire
 MISS_NEAR = 60.0
 GAIT_STX = 0.05   # a quadruped's StickX alike within this (PLAN.md "Animals: one world", gate 1)
 gait_n = {}       # id -> (seconds its gait was alike, seconds both games read it)
+GAIT_FRAMED = set()   # ids the record's every-frame "g" lines give in both games: judged there, at the copy's lag
+
+
+def gait_lines(args):
+    """[A, B] of {id: [(t, [RequestGear, StickX])]} from the record's every-frame "g" lines (runtime/coop_check.c
+    gait_frame, since 2026-11-23)"""
+    gl = [defaultdict(list), defaultdict(list)]
+    for k, d in enumerate(args[:2]):
+        path = os.path.join(d, 'logs', 'check.jsonl')
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                if '"gt"' in line and '"a"' not in line:
+                    try:
+                        r = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if r.get('k') != 'g':
+                        continue
+                    for i, v in r.get('gt', {}).items():
+                        gl[k][i].append((r['t'], v))
+    return gl
+
+
+def gait_alike(gl, i, owner_of, judged=None):
+    """(seconds alike, seconds compared) of one quadruped: each copy frame's RequestGear and StickX against its owner's
+    frame nearest it less the usual lag, a second alike when RequestGear is the same and the median StickX gap is under
+    GAIT_STX. owner_of(i, sec) gives 0, 1 or None; judged: the (id, sec) to count, None every one"""
+    lag = NOMINAL_LAG + NET_ADDED_S
+    tss = [[t for t, _ in gl[k][i]] for k in (0, 1)]
+    per_sec = defaultdict(list)
+    for k in (0, 1):
+        o = 1 - k
+        for t, v in gl[k][i]:
+            sec = int(t)
+            if owner_of(i, sec) != o or (judged is not None and (i, sec) not in judged):
+                continue
+            j = bisect.bisect_left(tss[o], t - lag)
+            cand = [x for x in (j - 1, j) if 0 <= x < len(tss[o])]
+            if not cand:
+                continue
+            jj = min(cand, key=lambda x: abs(tss[o][x] - (t - lag)))
+            if abs(tss[o][jj] - (t - lag)) > 0.05:
+                continue
+            w = gl[o][i][jj][1]
+            per_sec[sec].append((v[0] == w[0], abs(v[1] - w[1])))
+    ok = sum(1 for rows in per_sec.values()
+             if pct([1.0 if same else 0.0 for same, _ in rows], 0.5) >= 1.0 and pct([dx for _, dx in rows], 0.5) <= GAIT_STX)
+    return ok, len(per_sec)
 DRAWN_NEAR = 20.0   # the actor's drawn bit is compared only for an enemy this near both games' Links (horizontal)
 OWN_NEAR = 120.0   # a copy's frames are judged within this of its own game's Link (horizontal), as far as its seconds' lines list
 TRAVEL_M = 250.0        # a move of this game's own Link between two seconds' lines that is a travel (coop_notices.c TRAVEL_JUMP_M)
@@ -563,7 +613,10 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 same = ga[1] == gb[1] and abs(ga[2] - gb[2]) <= GAIT_STX
                 gait_n[i] = gait_n.get(i, (0, 0))
                 gait_n[i] = (gait_n[i][0] + same, gait_n[i][1] + 1)
-                if not same:
+                # (a finding only where the record has no every-frame "g" lines for it: the seconds' "gq" are each
+                # game's own moment, and a Lynel turning in a fight read StickX -0.24 against 0.19 for 3 s there while
+                # its frames at the copy's lag agreed, build/survey-animals-lynel; gait_judged judges those)
+                if not same and i not in GAIT_FRAMED:
                     seen[('gait', i)].append((s, f"A RequestGear {ga[1]} StickX {ga[2]:.2f}, B {gb[1]} {gb[2]:.2f}"))
             d = dist(a['p'], b['p'])
             if d > 0.75 + 0.25 * sp:
@@ -2435,6 +2488,30 @@ def an_class(name):
     return 'other'
 
 
+def gait_judged(SA, SB, gl, names, fail):
+    """A quadruped enemy's gait (a Lynel, a Hinox: the record's every-frame "g" lines), each copy frame against its
+    owner's at the copy's lag: under GAIT_SHARE of its seconds alike is a FAIL. Horses and animals are the animals
+    section's (animals_judged)."""
+    role = {}
+    for k, S in enumerate((SA, SB)):
+        for sn in S:
+            for a in sn['a']:
+                role[(a['id'], int(sn['t']), k)] = a.get('r')
+
+    def owner_of(i, s):
+        ra, rb = role.get((i, s, 0)), role.get((i, s, 1))
+        return 0 if (ra, rb) == ('o', 'c') else 1 if (ra, rb) == ('c', 'o') else None
+    for i in sorted(set(gl[0]) & set(gl[1])):
+        if an_class(names.get(i, '')):
+            continue
+        ok, n = gait_alike(gl, i, owner_of)
+        if n < 10:
+            continue
+        print(f'Gait (every frame, the copy at its lag): {names.get(i, "?")} {i}: alike in {ok} of {n} seconds ({100.0 * ok / n:.1f} %)')
+        if ok < GAIT_SHARE * n:
+            fail.append(f'{names.get(i, "?")} {i}: gait alike in {100.0 * ok / n:.1f} % of seconds (the bar {100 * GAIT_SHARE:.0f} %)')
+
+
 def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'land'), judge=True):
     """Gate 1's conditions per class of horses and animals, for each animal within AN_NEAR of both games' own Links in a
     second both record: no missing, unpaired or dup; pos and anim under AN_SHARE of the paired seconds; the gait
@@ -2500,54 +2577,17 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
         for sec, _ in occ:
             if (i, sec) in judged_s.get(c, ()):
                 found[c][kind].add((i, sec))
-    # the gait. With the record's every-frame "g" lines (since 2026-11-23): each copy frame's RequestGear and StickX
-    # against its owner's frame nearest it less the usual lag, a second alike when RequestGear is the same and the
-    # median StickX gap under GAIT_STX. Older records: the once-a-second "gq", each game's own moment (compare_snaps'
-    # gait_n), which a fast turn reads unequal.
-    gl = [defaultdict(list), defaultdict(list)]   # id -> [(t, [req, stx])]
-    for k, d in enumerate(args[:2]):
-        path = os.path.join(d, 'logs', 'check.jsonl')
-        if os.path.exists(path):
-            with open(path, encoding='utf-8', errors='replace') as f:
-                for line in f:
-                    if '"gt"' in line and '"a"' not in line:
-                        try:
-                            r = json.loads(line)
-                        except json.JSONDecodeError:
-                            continue
-                        if r.get('k') != 'g':
-                            continue
-                        for i, v in r.get('gt', {}).items():
-                            gl[k][i].append((r['t'], v))
+    # the gait: every frame at the copy's lag where the record has "g" lines (gait_alike), else the seconds' "gq"
+    gl = gait_lines(args)
     gait = defaultdict(lambda: [0, 0])   # class -> [seconds alike, seconds compared]
     gait_how = 'the copy at its lag, every frame' if gl[0] or gl[1] else "each game's own moment, once a second"
     if gl[0] or gl[1]:
-        lag = NOMINAL_LAG + NET_ADDED_S
         for i in set(gl[0]) & set(gl[1]):
             c = cls_of.get(i)
-            if not c:
-                continue
-            tss = [[t for t, _ in gl[k][i]] for k in (0, 1)]
-            per_sec = defaultdict(list)
-            for k in (0, 1):
-                o = 1 - k
-                for t, v in gl[k][i]:
-                    sec = int(t)
-                    if owner_of.get((i, sec)) != o or (i, sec) not in judged_s[c]:
-                        continue   # (the copy's frames, in a judged second with one owner)
-                    j = bisect.bisect_left(tss[o], t - lag)
-                    cand = [x for x in (j - 1, j) if 0 <= x < len(tss[o])]
-                    if not cand:
-                        continue
-                    jj = min(cand, key=lambda x: abs(tss[o][x] - (t - lag)))
-                    if abs(tss[o][jj] - (t - lag)) > 0.05:
-                        continue
-                    w = gl[o][i][jj][1]
-                    per_sec[sec].append((v[0] == w[0], abs(v[1] - w[1])))
-            for sec, rows in per_sec.items():
-                ok = pct([1.0 if same else 0.0 for same, _ in rows], 0.5) >= 1.0 and pct([dx for _, dx in rows], 0.5) <= GAIT_STX
+            if c:
+                ok, n_ = gait_alike(gl, i, lambda i_, s_: owner_of.get((i_, s_)), judged_s[c])
                 gait[c][0] += ok
-                gait[c][1] += 1
+                gait[c][1] += n_
     else:
         synced = {i for (i, _s) in owner_of}
         for i, (ok, tot) in gait_n.items():
@@ -2706,6 +2746,9 @@ def main():
               f"{TARGET['lag_ms']} ms, the usual lag {(NOMINAL_LAG + NET_ADDED_S) * 1000:.0f} ms, the drawn-pose lag fit reaches "
               f"{(12 + round(NET_ADDED_S * 60)) * 1000 / 60:.0f} ms.")
     ser = [series(FA), series(FB)]
+    gl_all = gait_lines(args)
+    GAIT_FRAMED.clear()
+    GAIT_FRAMED.update(set(gl_all[0]) & set(gl_all[1]))
     held, far, compared, first, start, rest_old, in_load, in_stand, dying_kept = compare_snaps(
         SA, SB, names, clip_rate(ser), [load_stands(d) | travel_loads(S) for d, S in zip(args, (SA, SB))],
         [stood_of(d) for d in args], ser)
@@ -2986,6 +3029,7 @@ def main():
         kind, i = key
         return kind == 'pos' and any(i in ('p' + n['key'], 'r' + n['key']) and n['t0'] and
                                      all(n['t0'] - 2 <= s <= n['t1'] + 2 for s, _ in held[key]) for n in nudges)
+    gait_judged(SA, SB, gl_all, names, fail)
     an_run = '--animals' in sys.argv or any('coop: mount: on' in l for d in args for l in log_lines(d))
     an_judged, an_keys = animals_judged(args, SA, SB, FA, FB, {**held, **u_held}, names, fail, judge=an_run)
     an_keys = set(an_keys) if an_judged else set()   # (an animal run: the animals judged by the class shares there)
