@@ -101,7 +101,16 @@ int coop_mount_msg_bytes(void);
 // asref_all.py, each actor's ASB]: a getter or setter asked for a key the table lacks was never tried, so each name gets
 // only its own ASB's keys. Distance (wolves, bears) is the AI's distance to its target, which steers the clip; the
 // sand seals' PlayerDistance is each game's own Link's and is left out.
-static const char *const gait_horse[] = {"DirectionAngle", "UserSpeed", "GroundNormal", "StickAngle", "GroundNormalSide", "ForwardBent", "PullAnmRate"};
+// A horse's also its StickValue and StickY, which its ASB's blenders read, and its bools as one bitmask ("!bools"):
+// the horse ASBs' bool selectors (node type 21) read Ridden, CanEatGrass, FullFamiliarity, LandPosHigh and IsSprain
+// [read: research enemy/gaps/R50-data asb_bb.py on Horse_Link and GameRomHorse00L]. A copy held its own: a Bokoblin's
+// horse's copy, Ridden false, dropped its owner's Move_Ridden at once and played nothing for 32 s while its owner
+// carried the Bokoblin (build/survey-animals-r4-Animals_Horse). Read by the bool getter by name (vt+0x178) and set by
+// the bool setter (vt+0xb0, w2 the value), as coop_enemy_copy.c ak_write does.
+static const char *const gait_horse[] = {"DirectionAngle", "UserSpeed", "GroundNormal", "StickAngle", "GroundNormalSide", "ForwardBent", "PullAnmRate",
+                                         "StickValue", "StickY", "!bools"};
+static const char *const horse_bools[] = {"Ridden", "CanEatGrass", "FullFamiliarity", "LandPosHigh", "IsSprain"};
+#define HORSE_BOOLS_N ((int)(sizeof horse_bools / sizeof *horse_bools))
 static const char *const gait_predator[] = {"DirectionAngle", "GroundNormal", "Distance"};   // Wolf_A, Bear_A ASBs
 static const char *const gait_fox[] = {"DirectionAngle", "GroundNormal", "GroundNormalSide"};
 static const char *const gait_seal[] = {"DirectionAngle", "UserSpeed", "GroundNormal"};    // Sunazarashi (A, C, SP_A)
@@ -140,12 +149,21 @@ static uint64_t call_fv(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, float s0_
 int coop_mount_gait_read(Cpu *c, uint64_t actor, const char *nm, float out[GAIT_N]) {
     int n = 0;
     const char *const *names = gait_names(coop_mount_kind(nm), nm, &n);
-    uint64_t b = names ? asbb_of(actor) : 0, fn = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x170) : 0;
+    uint64_t b = names ? asbb_of(actor) : 0, fn = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x170) : 0, get_b = b ? coop_rd_ptr(coop_rd_ptr(b) + 0x178) : 0;
     if (!fn) return 0;
     for (int k = 0; k < n && k < GAIT_N; k++) {
         static __thread const char *p;
-        p = names[k];
         out[k] = 0;
+        if (names[k][0] == '!') {   // (the bools, as a bitmask)
+            uint32_t mask = 0;
+            for (int j = 0; get_b && j < HORSE_BOOLS_N; j++) {
+                p = horse_bools[j];
+                if ((uint8_t)coop_guest_call(c, get_b, b, (uint64_t)(uintptr_t)&p, 0, 0)) mask |= 1u << j;
+            }
+            out[k] = (float)mask;
+            continue;
+        }
+        p = names[k];
         call_fv(c, fn, b, (uint64_t)(uintptr_t)&p, 0, &out[k]);
     }
     return n < GAIT_N ? n : GAIT_N;
@@ -625,8 +643,16 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
     char nm[48];
     const char *const *names = gait_names(kind, coop_actor_name(actor, nm, sizeof nm), &n);
     uint64_t set = b && !en_test_skip('o') ? coop_rd_ptr(coop_rd_ptr(b) + 0xa8) : 0;   // (the float setter by name, the value in s0)
+    uint64_t set_b = b ? coop_rd_ptr(coop_rd_ptr(b) + 0xb0) : 0;   // (the bool setter by name, w2 the value)
     for (int k = 0; set && names && k < n && k < GAIT_N && k < m.ngait; k++) {
         static __thread const char *p;
+        if (names[k][0] == '!') {   // (its owner's bools: a bitmask under 2^HORSE_BOOLS_N, another game's number checked)
+            float f = m.gait[k];
+            if (!set_b || !(f >= 0) || f >= (float)(1u << HORSE_BOOLS_N) || f != (float)(uint32_t)f) continue;
+            uint32_t mask = (uint32_t)f;
+            for (int j = 0; j < HORSE_BOOLS_N; j++) p = horse_bools[j], coop_guest_call(c, set_b, b, (uint64_t)(uintptr_t)&p, (mask >> j) & 1, 0);
+            continue;
+        }
         p = names[k];
         call_fv(c, set, b, (uint64_t)(uintptr_t)&p, m.gait[k], NULL);
     }

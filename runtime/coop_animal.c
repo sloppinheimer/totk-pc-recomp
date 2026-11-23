@@ -6,7 +6,7 @@
 // "en: sent" lines, build/gate-c2 and rider3) and an animal's MOUNT goes with it, so 99 placed animals within 40 m of
 // a Link (the densest place, research horses/H1) would be over 2 MB/s. So an animal's STATE goes by its distance to
 // the nearest Link of another game, the one that sees its copy:
-//   within 40 m every frame, within 60 m every third frame, within 120 m every twelfth, else once a second;
+//   within 45 m every frame, within 60 m every third frame, within 120 m every twelfth, else once a second;
 // one standing still beyond 40 m once a second; and for the 3 frames after a change, as an enemy's (send_burst).
 // (The PLAN's design had every frame within 20 m and every third within 50 m. In the first judged wolf run the copies
 // 20 to 40 m from their game's Link, stated every third frame, had their clips held or jumped in 5 to 7 % of their
@@ -40,7 +40,11 @@ int coop_mounts_on(void);                     // coop_mount.c
 int coop_mount_msg_bytes(void);               // coop_mount.c: one MOUNT's size
 
 static const uint8_t period[4] = {1, 3, 12, 0};       // frames between sends by tier (0: once a second)
-static const float tier_m[3] = {40.f, 60.f, 120.f};   // a tier's outer distance
+// (every frame to 45 m, not 40: the distance is 3D to the other Link's reported place, and a copy is judged and seen
+// within 40 m of it on the ground, so a deer running outward was on every third frame while still judged, its copy's
+// acceleration spiking at 39 to 42 m: two fleeing deer's stutter fails in the fourth deer run,
+// build/survey-animals-r4-Animals_Deer)
+static const float tier_m[3] = {45.f, 60.f, 120.f};   // a tier's outer distance
 static uint8_t tier[EN_N], base_t[EN_N], kept[EN_N], idle_near[EN_N];   // (idle_near: within 40 m, put to every third frame by the idle rule)
 static float dist_m[EN_N];
 static float est[EN_N];                               // the entry's bytes per STATE lately (0: none sent yet)
