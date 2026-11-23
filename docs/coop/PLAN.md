@@ -6353,7 +6353,14 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           own holds 623 as in (1). Left: one hold in each run still stopped early (361 and 94 frames, the hand's brain at
           verb 31), where no Link's hold did in these runs; the survey's counted findings of the place (fx, arm-missed and
           "other", the hands' effects and arms) are the hands' sync's, not the hold's, and stay with step 4 of the plan to
-          done. Whether any of the swarm's 3 offers per run fell inside a hold was not checked.
+          done. **The early stops, read from the logs (the lead's ask):** each fell as its game's world stood. In gc-cap2 A the
+          hold stopped at 63447.14 s (session clock), and the next lines are "this Link is paused (clock still 0.15 s)" and
+          the swarm "offered (this game's world stands)" at 63447.7; in gc-mash2 B it stopped at 63838.33 and the swarm was
+          offered on the stand at 63838.74. The hand's update did not run in the stand, and the table's rule (a hold whose
+          update has not run for 4 frames lets its stand-in go) ended the hold, 0.4 to 0.6 s before the stand's offer handed
+          the swarm to the other game. So they are step 3's case, a hold meeting a change of owner, ended cleanly with the
+          release stated (the held game's "let go" lines), not the hand's own AI; none of the other offers fell inside a
+          hold. Step 3 decides whether a short stand should keep the hold instead.
         - Two faults of the build, since fixed (not yet run): the held player's game kept its "held since" per thread, so
           it logged each hold's "held by" three times (the hands' pre-calc runs on more than one thread), now per hand
           under the table's lock; and the rumble skip was keyed on the hold still holding its stand-in, which the let-go
