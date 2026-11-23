@@ -619,6 +619,10 @@ static int coop_enemy_frame_of(uint64_t a, int bone, int unit_ix, float out[12])
     for (int r = 0; r < 3; r++) out[r * 4 + 0] = m[0 + r], out[r * 4 + 1] = m[4 + r], out[r * 4 + 2] = m[8 + r], out[r * 4 + 3] = m[12 + r] + g[r];
     return 1;
 }
+// A bone's world matrix as its model draws it now (the final, with the finals' grid origin), by unit and bone index:
+// the read the game's ModelBind makes of a mount's seat bone (main+0x25cf88, research animals/D-rider-attach 1.2).
+// out: three rows of rotation and place. 0: none.
+int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]) { return coop_enemy_frame_of(a, bone, unit_ix, out); }
 // (test, coop_enemy_act.c's eat probe) a bone's world place and its own x axis: the final's place, the finals' grid
 // origin added as coop_enemy_nearest_bone does, and its first column (the finals hold the place in floats 12 to 14, so
 // each column is an axis). 0: no such bone.
