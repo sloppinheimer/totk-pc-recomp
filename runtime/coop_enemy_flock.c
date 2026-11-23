@@ -25,7 +25,9 @@
 // every other frame. The copy's game keeps the two newest,
 // takes the pair about the owner's instant it shows (the same T the copy's state is shown at), and before the copy's
 // calc writes each member as the member's update would leave it, then does the update's last step: one writer, the
-// copy's own update never runs. Off by default: TOTK_COOP_EN_FLOCK=1 turns it on (not run yet).
+// copy's own update never runs. On by default since the play build of 2026-11-23 (TOTK_COOP_EN_FLOCK=0 turns it off).
+// Run: passed the flock test at the tester's Keese place (build/survey-kpsw3 on the flock branch, 58.9 / 58.4 fps) and
+// at the Aerocuda place (flock3); bee-flock's numbers passed; the review fixes since then were merged without a run.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -54,7 +56,7 @@ int flock_on(void) {   // (said once, so check.py judges the flocks only in a ru
     int v = atomic_load(&on);
     if (v < 0) {
         const char *e = cfg_get("TOTK_COOP_EN_FLOCK");
-        int want = e && *e == '1', was = -1;
+        int want = !(e && *e == '0'), was = -1;
         if (atomic_compare_exchange_strong(&on, &was, want)) rt_log("coop: en: flock: the members' carry is %s (TOTK_COOP_EN_FLOCK)", want ? "on" : "off");
         v = atomic_load(&on);
     }
