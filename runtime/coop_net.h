@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define COOP_MAX_PLAYERS 8
-#define COOP_NET_VERSION 39   // packet header version: games and relays of another version ignore each other
+#define COOP_NET_VERSION 40   // packet header version: games and relays of another version ignore each other
                               // (29: CTR packets, routed by header byte 7; 31: HELLO carries the session code;
                               // 32: NetState without the fields nothing read)
 #define COOP_CODE_LEN 8       // the host's session code (coop_relay.c), at most this many characters
@@ -93,9 +93,12 @@ typedef struct {
     int8_t wx_l_from, wx_l_to;        // from and to types and fades, as the forecast's above (-1: not read). A guest is
     float wx_a_fade, wx_l_fade;       // pinned to the one its own place shows (coop_players.c, "The weather's fields")
     uint8_t pad5[4];
+    uint64_t frame_ns;                // this game's frame stamp (coop_sess_frame_ns) of the frame pos and rot were read
+                                      // in, at phase 0 (coop_players.c, coop_players_phase0); 0 none. The stand-in is
+                                      // shown at its owner's T on it (owner_smoothed), as the enemy copies are
 } NetState;
 #define COOP_RIDE_MOUNT 0xfe   // NetState.ride_owner for a horse (no player has this id; an older game rides nothing)
-_Static_assert(sizeof(NetState) == 528 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
+_Static_assert(sizeof(NetState) == 536 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
 #define COOP_GEAR_SLOTS 6
 extern const int coop_gear_slot[COOP_GEAR_SLOTS];   // the EquipmentUser slots they are (coop_players.c)
 
