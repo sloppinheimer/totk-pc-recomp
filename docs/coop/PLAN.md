@@ -8472,7 +8472,15 @@ The read: the shared notes' frox-read-2026-11-23.md.
   - Read before building:
     - how the game shows its own eaten Link in the seat: drawn at the saddle, or hidden as the Like Like's mouth
       covers it (the eaten node ExecutePlayerReactionEaten);
-    - that coop_mount_seat takes a seat by index and places by the seat's bone each frame (asked of moblin-builder).
+    - coop_mount_seat, from moblin-builder (2026-11-23):
+      - it works by bone, not by seat index: the owner (seat_rel) reads the rider's ModelBind ([comps+0x18] +0x38 unit,
+        +0x3a bone) and states the unit, bone, offset and turn in that bone's frame (MOUNT 70: sunit, sbone, roff, rq);
+      - the copy's game returns the copy's bone matrix times that, every frame, for the stand-in's place, body matrix
+        and velocity (coop_players.c);
+      - RIDE_SEAT is on in moblin-builder's tip f5c397aa.
+    - So the first read: whether an eaten Link takes its eater's seat through the seat claim main+0x502e60 (hooked),
+      making the eater a mount entry with seats[], and its ModelBind carries the seat bone. If both, the swallow comes
+      from RIDE_SEAT once coop_mount takes the Predation kinds; if not, what binds the eaten Link instead.
   - Logged per seat taken and let go, with the stand-in's distance from the copy's saddle, for the hand play.
   - Watch for: the swallowed Link shows inside the Frox's or Like Like's mouth in the other window, not beside it.
 
