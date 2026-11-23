@@ -1677,6 +1677,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
 #define BBT_BOOL 1
 #define BBT_S32 2
 #define BBT_VEC3 3   // (a place, stated from the actor's root)
+#define BBT_STRIX 4  // (a string of a known list, stated as its index there: bk_keys' SharkASName)
 typedef struct { uint32_t hash; uint8_t type; } BbKey;
 typedef struct { const char *prefix; int unit; const char *unit_word; BbKey keys[8]; int nkeys; } BbKind;
 static const BbKind bb_kinds[] = {
@@ -1770,7 +1771,55 @@ static void kc_note(EnCell *m, int k, const char *name, float own, float st, int
     kc[cell].own[k] = own, kc[cell].st[k] = st, kc[cell].last_st[k] = st, kc[cell].wrote[k] = (uint8_t)wrote;
 }
 typedef struct { const char *prefix, *key; int type; } BkKey;
+// ---- The Mucktorok's shark clip (the tester's play item 2, 2026-11-22; research enemy/gaps R80) ----------------------
+// Its shark is an actor of its own (Enemy_DungeonBoss_Zora_Bullet_Shark and _SharkFin, readied by the boss's Shooter at
+// its bone Root with the parent-child dependency, which the shot replay carries), and the shark's native root module
+// (main+0x21f7a78 to 0x21f7b94; the fin's main+0x22bad24) plays every frame the clip named by the string SharkASName of
+// its parent boss's actor blackboard. Only the boss's AI writes it: OneShotDungeonBossZoraSharkAsPlay's calc
+// main+0x251ef4c finds the slot by main+0x251f05c(T, &name) (a name search over the char* at [T+8], T+0 their count) and
+// sets it with main+0x196d460(T, slot, &text), T = the actor blackboard ([[comps+0]+0x10], mem_bb) [read: Ghidra]. A copy
+// runs no AI, so its boss's string stayed empty and its shark played nothing: in the tester's game 1 the whole shark lay
+// on the arena floor, unanimated, where its owner's swam in the muck, and fired none of the beams its clips' events fire
+// (one game's Mucktorok shooting, the other's idle). The text is one of the boss's graphs' ASName inputs, 26 names and
+// range_attack's blackboard-bound TarSharkBeam [read: every SharkAsPlay node of both Zora packs]: stated as its index in
+// that list, written on the copy with the game's own setter. A name outside the list is logged and not stated.
+static const char *const shark_as[] = {
+    "", "DemoSharkSwim", "SharkStart", "SharkSwim", "SharkTurn", "SharkWaveJumpAir", "SharkWaveJumpEnd", "SharkWaveJumpStart",
+    "TarAttackAirRaidEnd", "TarAttackAirRaidShotLoop", "TarAttackAirRaidStart", "TarCancelledAirEnd", "TarCancelledAirLoop",
+    "TarCancelledAirStart", "TarDamageTurn", "TarDamageTurnAirEnd", "TarDamageTurnAirLoop", "TarDamageTurnAirStart",
+    "TarNotice", "TarSharkRush", "TarSharkRushSwim", "TarSharkRushWait", "TarSharkTurn", "Tar_Cancelled_End",
+    "Tar_Cancelled_Loop", "Tar_Cancelled_Start", "TarSharkBeam" };
+#define SHARK_AS_N ((int)(sizeof shark_as / sizeof *shark_as))
+static int strix_slot(uint64_t T, const char *key) {   // (main+0x251f05c's search, read here)
+    int32_t n = 0;
+    uint64_t names = T ? coop_rd_ptr(T + 8) : 0;
+    if (!names || !coop_rd(T, &n, 4) || n <= 0 || n > 512) return -1;
+    size_t kl = strlen(key);
+    for (int i = 0; i < n; i++) {
+        uint64_t p = coop_rd_ptr(names + 8ull * (uint64_t)i);
+        char b[40];
+        if (p && kl < sizeof b && coop_rd(p, b, kl + 1) && !memcmp(b, key, kl + 1)) return i;
+    }
+    return -1;
+}
+static int strix_of(uint64_t T, int slot) {   // (its text's index in shark_as) -1 not read, -2 not in the list
+    uint64_t vals = coop_rd_ptr(T + 0x18), p = vals ? coop_rd_ptr(vals + 8ull * (uint64_t)slot) : 0;
+    char b[32] = "";
+    if (!vals) return -1;
+    if (p) {   // (8 bytes at a time: a short name at a page's end is read)
+        for (int o = 0; o < (int)sizeof b - 1; o += 8) {
+            if (!coop_rd(p + (uint64_t)o, b + o, 8)) { if (!o) return -1; break; }
+            if (memchr(b + o, 0, 8)) break;
+        }
+        b[sizeof b - 1] = 0;
+    }
+    for (int i = 0; i < SHARK_AS_N; i++) if (!strcmp(b, shark_as[i])) return i;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 10) rt_log("coop: en: bound key: SharkASName '%s' is not in the list: not stated", b);
+    return -2;
+}
 static const BkKey bk_keys[] = {
+    {"Enemy_DungeonBoss_Zora", "SharkASName", BBT_STRIX},
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
@@ -1812,6 +1861,12 @@ static void bk_of(uint64_t actor, const char *name, EnState *s) {   // (the owne
     for (int i = 0, k = 0; i < BK_N && k < EN_BK_N; i++) {
         if (strncmp(name, bk_keys[i].prefix, strlen(bk_keys[i].prefix))) continue;
         if (!bb && !(bb = mem_bb(actor))) return;
+        if (bk_keys[i].type == BBT_STRIX) {
+            int sl = strix_slot(bb, bk_keys[i].key), v = sl >= 0 ? strix_of(bb, sl) : -1;
+            if (v >= 0) s->bkv[k] = (int8_t)v, s->bkm |= (uint8_t)(1u << k);
+            k++;
+            continue;
+        }
         uint64_t vals, locks, counts;
         int ix;
         int32_t v = 0;
@@ -1834,6 +1889,19 @@ static void bk_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {   // 
         if (strncmp(name, bk_keys[i].prefix, strlen(bk_keys[i].prefix))) continue;
         int kk = k++;
         if (!(m->show_bkm >> kk & 1)) continue;
+        if (bk_keys[i].type == BBT_STRIX) {
+            int sl = strix_slot(bb, bk_keys[i].key), is = sl >= 0 ? strix_of(bb, sl) : -1, w = m->show_bkv[kk];
+            if (sl < 0 || w < 0 || w >= SHARK_AS_N) continue;
+            kc_note(m, kk, bk_keys[i].key, (float)is, (float)w, !keys_nowrite());
+            if (keys_nowrite() || is == w) continue;
+            uint64_t text = (uint64_t)(uintptr_t)shark_as[w];   // (static: the setter may keep the pointer)
+            coop_guest_call(c, MOD_MAIN_BASE + 0x196d460, bb, (uint64_t)sl, (uint64_t)(uintptr_t)&text, 0);
+            static _Atomic uint32_t n_set;
+            uint32_t nn = atomic_fetch_add(&n_set, 1);
+            if (nn < 40 || !((nn + 1) % 200))
+                rt_log("coop: en: bound key: %llx (%s) SharkASName '%s' -> '%s', its owner's (%u so far)", (unsigned long long)actor, why, is >= 0 ? shark_as[is] : "?", shark_as[w], nn + 1);
+            continue;
+        }
         uint64_t vals, locks, counts;
         int ix;
         uint8_t lock = 0, cn = 0;
