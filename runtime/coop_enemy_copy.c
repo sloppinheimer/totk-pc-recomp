@@ -1947,6 +1947,10 @@ static const BkKey bk_keys[] = {
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
+    // (the Gleeok's IsFlying, its FlyingUser key: its brain's wait is Drake_Wait_Flying or Drake_Wait_Ground by it, and a
+    // copy's AI never sets it, so a take-over in flight restarted its AI with the copy's False and it stood on air in
+    // its ground wait, the tester's play of 2026-11-22: survey builder's take-over-mode note, research R59 a T key)
+    {"Enemy_Drake", "IsFlying", BBT_BOOL},
     // (research R59's actor-blackboard keys that steer a new owner's first decisions after a take-over, in every family:
     // node memory a copy's AI never reads, so stated for the take-over. Kept by the key test: not written, the copy's value
     // was not its owner's on 61 % of its frames (IsReturnedHome: Bokoblins, Lizalfos, Lynel, Moblin up to 100 %), 16 %
