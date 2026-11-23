@@ -292,3 +292,29 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
     }
     return 1;
 }
+
+// ---- A horse's copy: the Quadruped component's own command driver is not run ------------------------------------------
+// The component's driver, main+0x4be790 (x0 the component's state Q+0x20, x1 the actor), runs in every actor calc
+// (main+0x41bb20 -> main+0x4910c0 at 0x421b34 -> 0x4913bc), with no AI in the chain, so it runs on a copy too. It owns
+// slot [Q+0x74], slot 0 on a horse, and plays its own command there: "Move_" with its type while its gear is not 0, else
+// the name at Q+0x38; when the horse counts as ridden (a link of [[comps+0x88]+0x18] set) it resets its gear words
+// through main+0xb003b4 instead [read: research animals/quadruped-slot-reader.md]. On a horse's copy the slot plays its
+// owner's command (coop_enemy_copy.c slots_apply), which is not the driver's own: the copy horse's slot 0 was emptied
+// by its calc in 90 % of its frames (build/survey-animals-r5-Animals_Horse), and at each onset of the seventh horse run
+// the gear words read 0 0 6 5, the reset's, its rider links 0 and its name at Q+0x38 empty or not a name
+// (build/survey-animals-r7-Animals_Horse, "en: slot empty"); the animation-set switch, the other suspect, held still.
+// So for a horse's copy the driver returns at once, as its own first test does when Q+0xac bit 3 is set (the registers
+// as they came; it answers nothing). Animals keep it: a wolf's copy plays its owner's battle commands through the
+// events it is asked (coop_enemy_copy.c gear_write), which this driver plays. TOTK_COOP_AN_HORSE_DRIVER=1 runs it.
+int coop_an_driver_hook(Cpu *c) {
+    static int run = -1;
+    if (run < 0) { const char *v = cfg_get("TOTK_COOP_AN_HORSE_DRIVER"); run = v && *v == '1'; }
+    if (run || !coop_mounts_on()) return 0;
+    EnCell *m = c->x[1] > 0x10000 ? en_cell_of(c->x[1]) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    int16_t ei = atomic_load_explicit(&m->en, memory_order_relaxed);
+    if (ei < 0 || ei >= EN_N || en_tab[ei].kind != KIND_HORSE) return 0;
+    static _Atomic uint32_t n;
+    if (atomic_fetch_add(&n, 1) == 0) rt_log("coop: an: a horse's copy %llx: its Quadruped driver is not run (its slot 0 plays its owner's command)", (unsigned long long)c->x[1]);
+    return 1;
+}

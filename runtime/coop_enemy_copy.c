@@ -1165,6 +1165,12 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     // under 0x38, the table's size, is an event; 0x38 none)
     // (and when its owner's event ends while the copy's still plays, the copy's is ended by the game's own reset,
     // main+0x1bdb6e0(Q), as the owner's OneShotQuadrupedResetEvent ended it)
+    // (not a horse's copy: its Quadruped driver, which plays an asked event's command, is not run there, coop_animal.c
+    // coop_an_driver_hook, and its slot 0 plays its owner's command, the event's among them, every frame)
+    int horse = 0;
+    { int16_t ei = atomic_load_explicit(&m->en, memory_order_relaxed); horse = ei >= 0 && ei < EN_N && en_tab[ei].kind == KIND_HORSE; }
+    { static int run = -1; if (run < 0) { const char *v = cfg_get("TOTK_COOP_AN_HORSE_DRIVER"); run = v && *v == '1'; } if (run) horse = 0; }
+    if (horse) m->qev_asked = m->show_qev;
     if (m->show_qev && m->show_qev != m->qev_asked) {
         uint32_t mine = 0x38;
         coop_rd(q + 0x68, &mine, 4);
