@@ -7987,6 +7987,11 @@ recorded Link stand, every run in the ledger):
     how long B ran the herd, not its rate.
   - **The copies' delay did not grow** [seen, "en: motion" in A]: 61.7, 63.2, 62.5 ms in r7, r8, r9b. So the 90 ms the
     checker fits since r8 is not the delay a copy shows its owner at; where the other 10 ms come from is not read.
+  - **The lag fit** [read: check.py motion(); seen]: it takes the 10 ms step with the least mean place error over the
+    owner's moving frames. Each deer copy's error at 70, 80 and 90 ms (cm, game A): r7 about 11.6, 4.5, 5.5; r8 about
+    12.3, 4.6, 4.3; r9b about 14.0, 6.4, 5.2. Through those three points the least error lies near 84 ms in r7, 85 to 86
+    in r8, 88 in r9b: the lag moved about 4 ms over the three runs, and the 10 ms steps turn over at 85. The 80 ms bar
+    was set from r7's one reading (check.py's own target is 200 ms). Where the 4 ms come from is not read.
   - **The gait drop is StickX, not RequestGear** [seen, the "g" lines at check.py's fixed 70 ms]: StickX more than 0.05
     off in 24 % of copy frames in r9b, 17 % in r8; RequestGear alike in 99 % of both. Inferred: the same fault as the
     lag (a fleeing deer's StickX turns fast, and a copy later than the compared moment reads off).
