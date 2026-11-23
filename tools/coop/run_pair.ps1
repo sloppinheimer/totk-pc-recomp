@@ -38,7 +38,10 @@
 #    out; the tester asked for 90 % of runs to count, 2026-11-23). Each prints a "GUARD:" line and ends the run with
 #    its own exit code, after the games and the relay are stopped and the logs printed (the checker is not run):
 #    - 10, fps: from 10 s after the first put on (before any put, from 90 s after the start), a game's "coop: perf"
-#      window (10 s of frames, the line every judge reads) under 58 fps;
+#      window (10 s of frames, the line every judge reads) under the floor: 58 fps for a run judged on timing or
+#      motion (stutter, lag, arming windows, a copy's clip steadiness), which a hitch of the PC fakes; a run that asks only
+#      yes or no (a lift, a body made, a crash) passes -FpsFloor 45 or sets $env:COOP_FPS_FLOOR = 45, and its timing
+#      numbers are then not judged (the tester's decision, 2026-11-23);
 #    - 11, fall: a Link more than 5 m below where any put left it (its first recorded place after it), within 10 s (logs\check.jsonl's place,
 #      once a second); -FallGuard 'B' guards B's Link alone (glide_test.ps1: A's glides down on purpose), '' none;
 #    - 12, place: a Link more than 3 m from the place it was put at, 3 s after the put (puts that name their place:
@@ -56,7 +59,8 @@ param([int]$Seconds = 90, [string]$ScriptA = "tools\coop\walk.txt", [string]$Scr
       [string]$MarkShotsA = "", [string]$MarkShotsB = "", [switch]$MarkSelf, [string]$EnvA = "", [string]$EnvB = "", [int]$Port = 41900,
       [string]$StopWhen = "", [int]$StopGrace = 3, [string]$ADir = "build\v143", [string]$Tag = "", [int]$Row = 0, [string]$Nudge = "",
       [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512',
-      [string]$FallGuard = 'AB', [switch]$NoGuards, [string]$LedgerName = '', [string]$RunId = '')
+      [string]$FallGuard = 'AB', [switch]$NoGuards, [string]$LedgerName = '', [string]$RunId = '',
+      [double]$FpsFloor = $(if ($env:COOP_FPS_FLOOR) { [double]$env:COOP_FPS_FLOOR } else { 58 }))
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -197,7 +201,7 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                 $fps = 1000.0 / [double]$p.Groups[1].Value
                 $from = if ($script:firstPut) { $script:firstPut.AddSeconds(10) } else { $bStart.AddSeconds(90) }
                 if ($now.AddSeconds(-10) -ge $from) { $s.win++; if ($null -eq $s.fmin -or $fps -lt $s.fmin) { $s.fmin = $fps } }
-                if ($now.AddSeconds(-10) -ge $from -and $fps -lt 58) {
+                if ($now.AddSeconds(-10) -ge $from -and $fps -lt $FpsFloor) {
                     return @{ code = 10; reason = 'fps'; note = "game $k at $('{0:N1}' -f $fps) fps over 10 s ($([int]($now - $bStart).TotalSeconds) s into the run)" }
                 }
             }
