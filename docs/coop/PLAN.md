@@ -7538,6 +7538,19 @@ The tester: "watching the other player gliding, there's some stutter / rubber ba
   - The cause's check is read, not asked: the threads line and the world clock's 0- and 2-step moves between polls.
   - If the poll and the presents share a thread and the clock never moves 0 or 2 steps between polls, the cause is
     elsewhere (the arrival-time velocity, the offset) and the run says which of those the fix's counts point at.
+- **Run (2026-11-23, build of df29c8f4 and after, slot 2, A put 200 m up):**
+  - The cause, confirmed: in both games the input poll, phase 0 and the presents run on three threads. Between two
+    polls the world clock moved 0 steps 300 times, 1 step 300 and 2+ up to 2 times in 600: the poll runs twice a frame,
+    and a present lands between them now and then (0/1 splits of 273/326).
+  - Off (build/glide-off3): jerk mean 84.8 mm, max 394.0 mm, every placement on the world clock. One of A's
+    windows was at 57.5 fps, so the judge says NOT JUDGED; the stutter is plain.
+  - On (build/glide-on3): **PASS**. Jerk mean 2.3 mm, max 18.2 mm, 2160 placements between two reports at T, 0 past
+    the newest, 0 on the world clock, both games 59.9 fps, no FATAL. The stand-in's top bone sinks 5.4 to 6.1 cm
+    every frame, with no short-then-long frame.
+  - The first runs put A 60 m up; its glide met rising ground after 1.7 s, and its landing (146 mm, real motion)
+    fell in the judged window.
+  - Not shown: the pictures. B's camera faced the Chuchus attacking it, not A above, so no picture shows the
+    stand-in gliding.
 - **Not covered by this test**: level motion is measured, but a glide that turns is not; a link with loss or delay
   (`-Net`) is not run; a horse or a device ride is not run.
 
@@ -7611,6 +7624,20 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
   - Both games at 58+ fps; pictures each second; no FATAL.
   - (b) off, the same run, is the flip. It may not throw: a take-over during the Talus's wait has no animation cut, so
     the flip asks only for the logged body velocities, not for a throw.
+  - From the review of daf0e272 (the lead's reviewer):
+    - The claim counts from the start of an unbroken contact (a gap of one frame allowed), so a landing that
+      jumps off at once claims nothing.
+    - The warp watch is 2 s of time, not 120 frames.
+    - No spike of this Link's velocity on a frame warped for a clip change: the "touch: frame N after the
+      take-over" lines against the "tracked bodies teleported" lines. If one spikes, that warp must carry the
+      rider or wait while a Link touches.
+    - Each climb's end logs the cached verbs and the climb's link ("this Link's climb ends"). No claim names the
+      link's enemy after an end.
+  - The fort's boards and riders (the lead, from the play's check_report, build\sessions\20261122-205154): no
+    "board 2962985f ... off its copy deck by more than 0.15 m" line in either game. The riders b62de4a5 and 15dc7108
+    keep error p95 under 0.3 m and stutter under 1.5x in both games. No rider steps back over 0.5 m at a change of
+    the fort's owner. These are asked as fixed, not as fewer, with every change of owner of the run counted
+    beside them.
   - A climbing Link stays on through a take-over (the lead, 2026-11-22): put A's Link on the Talus's side, climbing,
     with a take-over during the climb; it is still climbing 1 s after, the climbed body's level speed under 40 m/s
     in every frame of it (the game ends a climb above that, R75).
@@ -7648,7 +7675,9 @@ that); the tester saw it "getting stuck in one pose multiple times".
     The struck rule stays for an owner out of the fight (an archer from afar, edd71000's case).
   - Hysteresis: the distance rule asks the other Link nearer by the greater of HAND_GAIN_M and a third of this game's
     distance, for 2 s running.
-  - A hold: after any take-over that was not a stand's, no distance or struck offer for 20 s.
+  - A hold: after any change of owner, no distance or struck offer for 20 s; after a stand's the game that stood waits
+    out the same 20 s. An owner whose player left the place (past HAND_M, the other's Link within HAND_FAR_M) is not
+    held. TOTK_COOP_EN_STEADY=0: the rules as before (the flip).
   - No offer while it attacks: not while an attack of it is armed (its node or animation arms, coop_enemy_arm.c) or a
     shot of its is prepared and not yet released, nor for 1 s after. [guess: where the Gleeok's breath aim shows; read
     before building]

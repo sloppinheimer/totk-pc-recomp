@@ -6,7 +6,7 @@ condition asks and PASS, FAIL or NOT JUDGED:
   - B's jerk lines for slot 0 (runtime/coop_players.c, coop_puppet_place: the second difference of the placed
     position over 60 placements) from 1.5 s to 11 s after that copy came: mean under 10 mm, max under 30 mm;
   - every placement in them at the owner's T (none on the world clock), with the frame clock on;
-  - both games at 58 fps or more ("coop: perf" lines: the 10 s window that begins within the glide, after the opening).
+  - both games at 58 fps or more ("coop: perf" lines' mean frame time, the 10 s windows that begin after the opening).
 With --expect-stutter (the frame clock off, TOTK_COOP_PUPPET_FRAME_CLOCK=0): passes when the glide shows the stutter
 (mean 20 mm or more), so the test is seen to catch it.
 Also prints the cause's check: the threads of the input poll, phase 0 and the presents, and how far the world clock
@@ -72,9 +72,9 @@ def main(argv):
     fps = []
     for name, ls in (('A', a), ('B', b)):
         for t, x in world_times(ls):
-            m = re.search(r'coop: perf: (\d+) frames in 10 s', x)
-            if m and t is not None and t0 + 11.5 <= t <= t0 + 21.5:   # (a 10 s window that begins after the opening)
-                fps.append((name, int(m.group(1)) / 10))
+            m = re.search(r'coop: perf: (\d+) frames in 10 s: mean ([\d.]+) ms', x)
+            if m and t is not None and t0 + 10 <= t <= t0 + 25:   # (a 10 s window that begins after the opening, so no put or load in it)
+                fps.append((name, 1000.0 / float(m.group(2))))   # (the frames' own mean: a window that holds a load counts fewer frames)
     print('fps over the glide: ' + (', '.join(f'{n} {f:.1f}' for n, f in fps) or 'no perf line'))
     slow = [f for n, f in fps if f < 58]
     if not fps or slow:

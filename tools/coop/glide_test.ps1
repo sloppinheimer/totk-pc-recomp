@@ -6,16 +6,16 @@
 # -FrameClock off: both games with TOTK_COOP_PUPPET_FRAME_CLOCK=0 (the world clock, as before the fix); the check then
 # asks for the stutter instead (glide_check.py --expect-stutter).
 # The place: the Chuchu_Ice place (tools\coop\survey_places.ps1, D-7 -1330 250 2010), open ground; A is put 20 m north
-# of B and 60 m up [guess: open air over the place, its ground and the glide's path not read]. B's clock runs some 3 to
+# of B and 200 m up: at 60 m up (the first runs) the glide met rising ground 46 m west after 1.7 s [seen]. B's clock runs some 3 to
 # 6 s behind A's, so A goes up at its 34 s, after B's put at its 21 s. The two Chuchus there may go for B; what B shows
 # of A's stand-in is measured all the same.
 param([string]$FrameClock = 'on', [string]$Keep = 'build\glide', [string]$ADir = 'build\v143', [string]$BDir = 'build\v143b',
-      [int]$Port = 41900, [int]$Row = 0, [string]$Tag = '', [int]$Seconds = 75)
+      [int]$Port = 41900, [int]$Row = 0, [string]$Tag = '', [int]$Seconds = 100)
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $root
 $both = if ($FrameClock -eq 'off') { 'TOTK_COOP_PUPPET_FRAME_CLOCK=0' } else { 'TOTK_COOP_PUPPET_FRAME_CLOCK=1' }
-$envA = "$both;TOTK_COOP_TEST_TRAVEL=34,-1330.3,311.5,2034.4"
+$envA = "$both;TOTK_COOP_TEST_TRAVEL=34,-1330.3,451.5,2034.4"
 $envB = "$both;TOTK_COOP_TEST_TRAVEL=21,-1326.3,251.5,2013.4"
 $keepAbs = Join-Path $root $Keep
 New-Item -ItemType Directory -Force $keepAbs | Out-Null
