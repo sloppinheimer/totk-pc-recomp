@@ -28,6 +28,8 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0xc448c8 || off == 0xc44508 || off == 0xe2f758) { void en_swarm_getoff_seen(Cpu *c, uint64_t off); en_swarm_getoff_seen(c, off); }   // (test: what takes a held stand-in off its hand, coop_enemy_swarm.c; the call runs)
     if (off == 0x2b6bb6c) { int en_swarm_rumble_hook(Cpu *c); return en_swarm_rumble_hook(c); }   // (a stand-in's hold's GrabEnd rumble, not played in the hand's owner's game: coop_enemy_swarm.c)
     if (off == 0x237326c) { int en_swarm_hold_hook(Cpu *c, uint64_t off); return en_swarm_hold_hook(c, off); }   // (a Gloom hand's hold: its stand-in seated and typed, coop_enemy_swarm.c)
+    if (off == 0x883c3c) { int en_swarm_react_hook(Cpu *c); if (en_swarm_react_hook(c)) return 1; }   // (the Player's reaction selector: this Link put in its eaten reaction by a hand's owner's word, gate D, coop_enemy_swarm.c)
+    if (off == 0x2785b7c) { int en_swarm_eaten_hook(Cpu *c); if (en_swarm_eaten_hook(c)) return 1; }   // (its Eaten decision: a copy hand's own catch refused, gate D)
     if (off == 0x243e81c || off == 0x243eb0c) { int en_test_eat_hook(Cpu *c, uint64_t off); return en_test_eat_hook(c, off); }   // (test: the Molduga's eat node, coop_enemy_act.c)
     // (a Shooter's shoot request: this Link's PlayerShockWave is noted for its stand-in elsewhere, whether or not the
     // enemy sync is on; coop_players.c, "The shockwave")

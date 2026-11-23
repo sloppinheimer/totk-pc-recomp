@@ -58,6 +58,9 @@ uint64_t coop_player_standin(int net_id);   // coop_players.c
 #define MASH_FRESH_NS 100000000ull   // (a held player's answer older than this counts as no mash)
 #define HOLD_KEY 0x484f4c4400000000ull   // (ENM_HOLD's latest-only keys: the hand's state key with these)
 #define MASH_KEY 0x4d41534800000000ull
+#define FN_REACT_PICK 0xd3c800        // (selector, child index): the Player's reaction selector picks that child
+#define FN_EATEN_PICK 0x2785b7c       // (selector, &already): the Eaten decision, from a fresh Eat contact (research R75)
+#define RET_EATEN_PICK 0x2785278      // (its one call, in main+0x27851f8)
 uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
 // ENM_HOLD (coop_enemy.h): kind 1, the owner's word of a hand's hold (who: the held player's id, 0 none; phase: the
 // hold's); kind 2, the held player's game's answer (mash 1 while that player mashes)
@@ -72,7 +75,7 @@ int coop_swarm_hold_on(void) {
 // One hold per hand that ran a hold node here lately: its node, its phase after its last update, the frame of that
 // update, and the stand-in it holds (player id and that stand-in's Rider), 0 none. The hooks and the hands' pre-calc
 // run on the game's own threads; the table is taken under its lock.
-typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since; int who, last_who, caught_standin; } Hold;   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
+typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries; int who, last_who, caught_standin, d_seated; } Hold;   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
 static Hold holds[HOLD_N];
 static _Atomic int hold_lk;
 static void hl_lock(void) { while (atomic_exchange_explicit(&hold_lk, 1, memory_order_acquire)) { } }
@@ -403,7 +406,7 @@ static void held_answer(Cpu *c, uint64_t hand, EnCell *m) {   // (a copy hand: i
     Hold *h = hold_of(hand, held);
     if (h) {
         was = h->held_since;
-        if (held && !was) h->held_since = fr;
+        if (held && !was) h->held_since = fr, h->d_tries = 0;
         if (!held) h->held_since = 0;
         since = h->held_since;
     }
@@ -436,6 +439,122 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
     hl_unlock();
     put_off(c, &o);
     if (tail && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) hold_say(m, 0, 0);
+}
+
+// ---- Gate D: this game's Link held by its copy of a hand, by the owner's word (PLAN.md "The Gloom Hands", gate D;
+// research enemy/gaps/R75 rounds 1 and 2) -------------------------------------------------------------------------------
+// The held player's own Link goes into its own eaten reaction (ExecutePlayerReactionEaten: its struggle, its gloom, its
+// rumble) on this game's copy of the hand its owner's game states holds it (ENM_HOLD kind 1, held_answer), and out of
+// it when that word ends. The game's only way in is the Player's reaction selector (SelectorPlayerSchedulerReaction):
+// its slot 39 (main+0x883c3c), run every calc of the selector once it has picked, reaches the Eaten decision
+// main+0x2785b7c only on a frame with a hit, which claims the seat from a fresh Eat contact, sets the Player
+// component's +0xb00 bit 0x20000 (the eaten node's enter needs it) and picks the selector's Eaten child (byte
+// selector+0x2b) [read: R75]. The owner's word comes on any frame, so at slot 39's entry, while it names this player
+// and this Link sits on nothing, the hook does what main+0x27851f8 does after a catch: the seat claim main+0x502e60
+// (this Link's Rider, a link to the copy hand, 1, 0), the bit, the pick main+0xd3c800(selector, [selector+0x2b]), and
+// slot 39 answers 1 (its calc then runs no other pick). A catch this game would make by itself from its copy hand's
+// own Eat contact (the copy's clip arms its Tongue) is refused at the decision's call: by this game's geometry and a
+// network delay late, it could catch where the owner missed, and nothing on the copy hand would end it. When the
+// owner's word ends, slot 39's hook takes this Link off that hand, main+0xc448c8(Rider, 1, 1), the hold's own release;
+// the eaten node then ends on its lost mount. [guess: that the selector is calced every frame, read as far as its
+// calc; that a hit while held picks no HugeHit: the native guard is not read, logged when it comes]
+static uint64_t selector_actor(uint64_t sel) {
+    uint64_t a = sel ? coop_rd_ptr(sel + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0;
+    return b ? coop_rd_ptr(b + 0x1f8) : 0;
+}
+// The actor's link reference ([ref+0x40] the actor, [ref+0x48] its id), found among its first words as coop_mount.c
+// coop_mount_precalc_ride finds a horse's
+static uint64_t ref_of(uint64_t actor) {
+    uint32_t id = 0;
+    if (!coop_rd(actor + 0x10, &id, 4)) return 0;
+    for (int o = 0; o < 0x400; o += 8) {
+        uint64_t p = coop_rd_ptr(actor + (uint64_t)o);
+        uint32_t rid = 0;
+        if (p > 0x10000 && p != actor && coop_rd_ptr(p + 0x40) == actor && coop_rd(p + 0x48, &rid, 4) && rid == id) return p;
+    }
+    return 0;
+}
+int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 the selector)
+    if (!coop_swarm_hold_on()) return 0;
+    uint64_t sel = c->x[0], link = coop_player_actor();
+    if (!link || selector_actor(sel) != link) return 0;
+    uint64_t r = rider_of(link), on = r ? rides(r) : 0, want = 0, forced = 0;
+    uint32_t fr = coop_sess_frame_no();
+    Hold *hw = NULL;
+    hl_lock();
+    for (int i = 0; i < HOLD_N; i++) {
+        Hold *h = &holds[i];
+        if (!h->hand) continue;
+        if (h->held_since && !want) want = h->hand, hw = h;
+        if (h->d_seated && h->hand == on) forced = h->hand;
+    }
+    int try_now = hw && !on && r && hw->d_tries < 5 && fr - hw->d_try_frame >= 30;
+    if (try_now) hw->d_try_frame = fr, hw->d_tries++;
+    if (forced && forced != want)
+        for (int i = 0; i < HOLD_N; i++) if (holds[i].hand == forced) holds[i].d_seated = 0, holds[i].d_tries = 0;
+    hl_unlock();
+    if (forced && forced != want) {   // (its owner's word ended, or names another hand: the hold's own release)
+        coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, r, 1, 1, 0);
+        rt_log("coop: swarm: held: this game's Link is taken off hand %llx (its owner's hold has ended): it %s", (unsigned long long)forced, rides(r) == forced ? "still sits on it" : "is off");
+        return 0;
+    }
+    if (!try_now) return 0;
+    uint64_t ref = ref_of(want);
+    if (!ref) { rt_log("coop: swarm: held: hand %llx has no link reference found: this game's Link is not put on it", (unsigned long long)want); return 0; }
+    static __thread _Alignas(16) uint64_t lk[4];
+    uint32_t id = 0;
+    coop_rd(want + 0x10, &id, 4);
+    memset(lk, 0, sizeof lk);
+    lk[0] = coop_rd_ptr(r + 0x20), lk[1] = ref, memcpy(&lk[2], &id, 4);
+    uint64_t ok = coop_guest_call(c, MOD_MAIN_BASE + FN_RIDE, r, (uint64_t)(uintptr_t)lk, 1, 0) & 1;
+    int sits = rides(r) == want;
+    if (!sits) {
+        rt_log("coop: swarm: held: the seat claim on hand %llx for this game's Link answered %llu and it does not sit on it: not put in its eaten reaction (try %u)", (unsigned long long)want, (unsigned long long)ok, hw->d_tries);
+        return 0;
+    }
+    uint64_t pc = coop_rd_ptr(en_comps(link) + 0x3a8);
+    uint32_t w = 0;
+    if (pc && coop_rd(pc + 0xb00, &w, 4)) ST32(pc + 0xb00, w | 0x20000);
+    uint8_t eaten = 0;
+    coop_rd(sel + 0x2b, &eaten, 1);
+    coop_guest_call(c, MOD_MAIN_BASE + FN_REACT_PICK, sel, eaten, 0, 0);
+    hl_lock();
+    if (hw->hand == want) hw->d_seated = 1;
+    hl_unlock();
+    rt_log("coop: swarm: held: this game's Link is put on hand %llx by its owner's word and its reaction picks Eaten (child %u)", (unsigned long long)want, eaten);
+    c->x[0] = 1;
+    return 1;
+}
+// The Eaten decision's call (main+0x2785b7c from main+0x2785278; x0 the selector, x1 &already): refused for this game's
+// Link while an Eat contact in its received list comes from a copy hand, unless a hand this game runs made one too.
+int en_swarm_eaten_hook(Cpu *c) {
+    if (!coop_swarm_hold_on() || c->x[30] != MOD_MAIN_BASE + RET_EATEN_PICK) return 0;
+    uint64_t link = coop_player_actor();
+    if (!link || selector_actor(c->x[0]) != link) return 0;
+    uint64_t k = en_comps(link), C = k ? coop_rd_ptr(k + 0x428) : 0, L = C ? coop_rd_ptr(C + 0x50) : 0, tab = L ? coop_rd_ptr(L + 0x10) : 0;
+    uint32_t a = 0, b = 0;
+    if (!tab || !coop_rd(L + 8, &a, 4) || !coop_rd(L + 0x18, &b, 4)) return 0;
+    uint32_t n = a < b ? a : b;
+    if (n > 64) n = 64;
+    int copy_eat = 0, own_eat = 0;
+    uint64_t from = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        uint64_t e = tab + (uint64_t)i * 0x1c0;
+        uint8_t f94 = 0, f1b2 = 0;
+        if (!coop_rd(e + 0x94, &f94, 1) || !coop_rd(e + 0x1b2, &f1b2, 1) || !(f1b2 & 0x20)) continue;
+        uint64_t lnk = e + ((f94 & 1) ? 0x78 : 0x60), ref = coop_rd_ptr(lnk + 8), att = ref ? coop_rd_ptr(ref + 0x40) : 0;
+        EnCell *m = att > 0x10000 ? en_cell_of(att) : NULL;
+        char nm[32] = "";
+        if (!m || strncmp(coop_actor_name(att, nm, sizeof nm), "MiasmaTentacle", 14)) continue;
+        int st = atomic_load_explicit(&m->state, memory_order_relaxed);
+        if (st == EM_COPY) copy_eat = 1, from = att; else if (st == EM_OWNED) own_eat = 1;
+    }
+    if (!copy_eat || own_eat) return 0;
+    if (c->x[1] > 0x10000) ST8(c->x[1], 0);
+    c->x[0] = 0;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: swarm: held: an Eat of copy hand %llx on this game's Link is not taken here: its owner's game decides the catch", (unsigned long long)from);
+    return 1;
 }
 
 // Whether this actor is a stand-in a hand here holds, sitting on it: its place is then the seat's, which its own Rider

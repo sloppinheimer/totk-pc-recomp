@@ -6317,6 +6317,18 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       stand-in it is written to 0 every frame between the hand's update and its animation's. The Eat on the stand-in is
       in the stand-in's SensorHit received-contact list ([[comps+0x428]+0x50], 0x1c0 entries, the attacker's link at
       +0x78 or +0x60) [inferred: the puppet keeps SensorHitRef].
+    - **Gate D, built (research enemy/gaps/R75 rounds 1 and 2; the lead's word of 2026-11-22: the held player's own Link
+      in its own eaten reaction).** Seating the held player's Link with the ride call does not reach the eaten node: the
+      only way in is the Player's reaction selector, its slot 39 (main+0x883c3c), whose Eaten decision main+0x2785b7c
+      claims the seat itself from a fresh Eat contact on a frame with a hit, sets Player +0xb00 bit 0x20000 (the eaten
+      node's enter needs it) and picks the selector's Eaten child [read]. A copy hand's own Eat contact would catch by
+      the held game's geometry, a network delay late or where the owner missed, with nothing on the copy to end it. So
+      (coop_enemy_swarm.c, "Gate D"): at slot 39's entry, while the owner's ENM_HOLD kind 1 names this player and this
+      Link sits on nothing, the claim on this game's copy of that hand, the bit and the pick (main+0xd3c800); at the
+      Eaten decision's call (main+0x2785274), a copy hand's Eat refused; when the word ends, main+0xc448c8(Rider, 1, 1).
+      The mount sync's claim of an entry this game's actor sits on leaves a MiasmaTentacle to its owner (coop_mount.c
+      coop_mount_claim). ENM_HOLD 99 is not on main yet: it needs a net bump at the merge. [guess, for the run to
+      confirm: the selector is calced every frame; a hit while held picks no HugeHit]
     - **Pass condition for B to D** (written now, before their build): the hands' places within 0.3 m p95; in the held
       player's game its Link's seat taken within 10 frames of the owner's claim on its stand-in, and let go within 10
       frames of the owner's hold's end; the gloom rising on the held Link only (the other Link's gloom flat in those

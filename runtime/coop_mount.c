@@ -294,6 +294,9 @@ int coop_mount_ridden(const En *e) {
 // states a rider of its own (the ride hook refused that seat; one taken anyway is put off by coop_mount_scan).
 int coop_mount_claim(const En *e) {
     if (!ride_on() || e->cell < 0) return 0;
+    // (a Gloom hand this game's Link sits on is its owner's hold, the Link put there by that owner's word: gate D of
+    // PLAN.md "The Gloom Hands", coop_enemy_swarm.c. Its owner keeps it)
+    if (!strncmp(e->name, "MiasmaTentacle", 14)) return 0;
     int i = (int)(e - en_tab);
     if (mt_have[i] && mt[i].rider && mt[i].rider != 1 + coop_net_id() && mt[i].rider != 0xff) return 0;
     return sitter_of(e->actor, NULL, NULL) != 0;
