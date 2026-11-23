@@ -8254,6 +8254,23 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
         record reaches Fort's final at all.
       - [guess, not read: that Fort is Spine_1's child]
     - The lesson: a fix's own count goes in a 60 s dry run before the judged one.
+  - **The read for which of the three (2026-11-23, the tester: "Read, trial, then one run").**
+    - Not the build: main_0026.o, which holds main+0x29ac838, was rebuilt at 15:18:40, after coop_hooks.h took the
+      two addresses at 15:13:24.
+    - Not the warp path, as far as read:
+      - R70 and R76 say the copy's calc runs its own warps (main+0x269b88 and main+0x267504, from main+0x427390 and
+        main+0x4273a4), which clear Ctl+0x188's put bits before the phase;
+      - the phase's look line read the bits as 0 at its push.
+    - So either the hook ran outside a marked copy phase, or it met no body with the skip flag and +0x11c at 0.
+      - The tracker's other skip tests come before +0x11c: [body+0x140]+8 & 0x3f equal to 0x10, and +0x68 bit 11.
+        Either stops a body before the touch test, and this fix does not answer them.
+    - The trial (talus-dry1, 75 s, the talus test's A and B, nothing judged but this). It gives:
+      - the hook's counts every 5 s: calls, calls in a copy's phase, bodies, with the skip flag, marked, stopped by
+        the 0x10 kind, by +0x68 bit 11;
+      - once, the fort Talus copy's bodies with their unit flags, +0x11c, kind and bit 11.
+    - Its question: is the hook's count of copy tracker runs with a body marked above 0, and does the copy's deck
+      turn follow its owner's (within 2 degrees)? Yes: the one full run. No: the counts name which test stops it,
+      and that is fixed before anything else runs.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
@@ -8306,6 +8323,15 @@ that); the tester saw it "getting stuck in one pose multiple times".
   - an eye hit stuns it in both games: the owner's stun (its reaction to the eye) and the copy showing it within the
     copy's lag;
   - both games at 58+ fps, pictures each 5 s, no FATAL.
+- **gleeok-on3 (2026-11-23, both slots, 59.2+ fps, judged): the owner rules PASS.**
+  - 5 changes of owner: the 4 stands' own and 1 beyond (the first run had 9). That one was an offer by A's blow,
+    with no attack armed and no shot prepared.
+  - Not exercised: about 9 arrows hit early (12000 to 11860 life), then none. Only 1 blow crossed an owner change,
+    and it reached its owner; there was no eye stun.
+  - The tester's decision: these two items are judged by hand in the next hand play; the arrow and stun scripting
+    is dropped.
+  - Watch for: after the Gleeok changes owner, every hit still takes its life down in both games' health bars, and
+    an arrow to an eye stuns it in both windows at once.
 
 ### Where net-sim stands (2026-11-23, at the wind-down)
 
