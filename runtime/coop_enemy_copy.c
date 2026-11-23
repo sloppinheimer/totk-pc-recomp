@@ -2772,7 +2772,7 @@ static int lift_hold(Cpu *c) {
     uint64_t node = c->x[0], me = coop_player_actor();
     uint64_t actor = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : 0;
     int32_t nph = -1;
-    if (!me || actor != me || !coop_rd(node + 0x20, &nph, 4) || nph != 0) return 0;
+    if (!lift_hold_ms() || !me || actor != me || !coop_rd(node + 0x20, &nph, 4) || nph != 0) return 0;   // (TOTK_COOP_EN_LIFT_HOLD_MS=0: no hold)
     uint64_t comps = coop_rd_ptr(actor + 0x228), P = comps ? coop_rd_ptr(comps + 0x3a8) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
     uint8_t due = 0;
     if (!P || !lifter || !coop_rd(P + 0xad9, &due, 1) || !(due & 1)) return 0;   // (the request is not due this frame)
@@ -2785,6 +2785,9 @@ static int lift_hold(Cpu *c) {
     plat_mutex_unlock(&lift_lk);
     EnCell *mb = body ? en_cell_of(body) : NULL;   // (outside lift_lk: no other lock is taken under it)
     int copy = mb && atomic_load_explicit(&mb->state, memory_order_relaxed) == EM_COPY;
+    // (its owner's own lifter holds it: the owner keeps it ("kept (it is lifted, carried or thrown here)", coop_enemy.c
+    // ENM_LIFT), which this game sees in the owner's stated Liftable, EnState.lift: no take comes, the hold ends)
+    int owner_lifts = copy && (mb->show_lift & 0x80) && (mb->show_lift & 0x7f) != 0;
     int acting = player_action_is(P, 0x2a);
     plat_mutex_lock(&lift_lk);
     int held_this = hold_lifter == lifter && hold_body == body && hold_rec_ns == rns;
@@ -2792,6 +2795,7 @@ static int lift_hold(Cpu *c) {
     int hold = 0;
     if (!body || rns == hold_given_up) end = held_this ? "its record is gone" : NULL;
     else if (!copy) end = held_this ? "the body is this game's: the request goes on" : NULL;
+    else if (owner_lifts) end = held_this ? "its owner's lifter holds it: refused at its request" : NULL;
     else if (lph != 1) end = held_this ? "the lifter left its setup" : NULL;
     else if (!acting) end = held_this ? "the Link's lift action ended: refused at its request" : NULL;
     else {
@@ -2810,6 +2814,9 @@ static int lift_hold(Cpu *c) {
     if (end && atomic_fetch_add(&said, 1) < 40)
         rt_log("coop: en: lift: this Link's lift of %s %llx held %.0f ms (%.0f ms after its setup): %s", coop_actor_name(body, bn, sizeof bn), (unsigned long long)body,
                (double)(now - since) / 1e6, (double)(now - setup) / 1e6, end);
+    // (the update is void [read: main+0x23f45b0]; w0 at its own return varies with its path, and where its phase 0 waits
+    // with the action still on it returns main+0xb1fee0's true. A held frame returns the same)
+    if (hold) c->x[0] = 1;
     return hold;
 }
 int en_copy_hook(Cpu *c, uint64_t off) {
@@ -2832,19 +2839,21 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         uint64_t la = coop_rd_ptr(lifter + 0x18);
         char bn[48], ln[48];
         static _Atomic int said;
-        if (copy && phase == 1) {
+        // (any phase: a lifter that left its setup with the body still a copy is refused too, as a copy is never lifted
+        // here; the request's false fails the Link's node, whose leave cancels what is left of the setup [read, R49 2])
+        if (copy) {
             atomic_store(&mb->lift_ask_ns, now);   // (asked again: the next press finds it this game's)
             if (atomic_fetch_add(&said, 1) < 40)
-                rt_log("coop: en: lift: the lifting of the copy %s %llx by %s %llx refused at its request (still a copy here %.0f ms after its setup; flags %llx), from main+%#llx",
+                rt_log("coop: en: lift: the lifting of the copy %s %llx by %s %llx refused at its request (still a copy here %.0f ms after its setup; lifter phase %d; flags %llx), from main+%#llx",
                        coop_actor_name(body, bn, sizeof bn), (unsigned long long)body, la ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la,
-                       (double)(now - ns) / 1e6, (unsigned long long)c->x[1], (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+                       (double)(now - ns) / 1e6, (int)phase, (unsigned long long)c->x[1], (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
             c->x[0] = 0;
             return 1;
         }
         static _Atomic int said_go;
         if (atomic_fetch_add(&said_go, 1) < 40)
             rt_log("coop: en: lift: the lifting of %s %llx by %s %llx goes on: the body %s here %.0f ms after its setup", coop_actor_name(body, bn, sizeof bn), (unsigned long long)body,
-                   la ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la, copy ? "is still a copy (the lifter not in phase 1)" : "is this game's", (double)(now - ns) / 1e6);
+                   la ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la, "is this game's", (double)(now - ns) / 1e6);
         return 0;
     }
     if (off == FN_LIFT_CHECK) {
