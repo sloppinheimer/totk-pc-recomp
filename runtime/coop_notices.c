@@ -693,6 +693,23 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     // put at 74.6 s and fell 2116 m, build/survey-cand1)
     float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 0.3f;
     _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
+    // TOTK_COOP_TEST_STRIKE_LEASH=<m>: a put more than that far (horizontally) from where this Link stood at the strike's
+    // first poll is refused. A swarm's members fly over a ledge's edge: at the Aerocuda ledge each Link was put 1.8 m
+    // from one past the edge and fell 24 m, both runs of the swarm-deaths case void (build/survey-swarm, -swarm2).
+    {
+        static int leash_read, have_home;
+        static double leash;
+        static float home[3];
+        if (!leash_read) { leash_read = 1; const char *lv = cfg_get("TOTK_COOP_TEST_STRIKE_LEASH"); leash = lv ? atof(lv) : 0; }
+        if (leash > 0) {
+            if (!have_home) have_home = 1, memcpy(home, p, 12);
+            float hx = m[3] - home[0], hz = m[11] - home[2];
+            if (hx * hx + hz * hz > (float)(leash * leash)) {
+                if (said++ < 40) rt_log("coop: test: strike: %s %llx is %.1f m from this Link's place, past its leash of %.0f m: not put at %.1f s", coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, sqrtf(hx * hx + hz * hz), leash, now / 1e6);
+                return;
+            }
+        }
+    }
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
     if (said++ < 40) rt_log("coop: test: strike: this Link put %.1f m from %s %llx (it was %.1f m off)%s, facing it, at %.1f s", reach, coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, d,
                             up > 0 ? ", on its back" : "", now / 1e6);

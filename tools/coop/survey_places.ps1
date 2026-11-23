@@ -254,7 +254,9 @@ $specials += @(
       note = 'the keese-swarm-spawn case with the flock carry on: the copy shows its owner swarm members'}
     # (the same at the flat west camp: at the Aerocuda ledge both Links followed the swarm down and fell 24 m, so its
     # member deaths went unjudged, build/survey-swarm2; the swarm made 2.5 m above the ground between the Links)
-    @{s = 'keese-swarm-flock-camp'; of = 'Bokoblin'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1;TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
+    # (the Links' spots are the Bokoblin place's, recorded stands: animals-d120bc build/survey/Bokoblin, A's put at log line
+    # 1358 and B's at 1323, every landing of that run within 20 m between y 132.1 and 134.4; the strike leashed to 12 m)
+    @{s = 'keese-swarm-flock-camp'; of = 'Bokoblin'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1;TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0;TOTK_COOP_TEST_STRIKE_LEASH=12';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=-448.2,136.0,610.2';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'keese-swarm-flock at the flat west camp: the swarm member deaths, each once in each game'}

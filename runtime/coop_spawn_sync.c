@@ -264,7 +264,7 @@ static int reserve_child_name(const char *nm) {
     if (!strncmp(nm, "Enemy_Golem", 11) && strstr(nm, "WeakPoint")) return 1;
     if (!strncmp(nm, "Enemy_Treant", 12) && !strstr(nm, "_Dummy")) return 1;
     // An enemy's shots, the census's Shooter reserves of enemy names (research enemy/gaps/R3-data q1_child_actors.tsv,
-    // "shootable"; "Bullet" without the underscore, for the Rito boss's SpreadBullet): bullets, tar, tornadoes and a Stal Hinox's thrown bones, all from their Shooter's own table (R65),
+    // "shootable"): bullets, tar, tornadoes and a Stal Hinox's thrown bones, all from their Shooter's own table (R65),
     // which the relation walks. Each game's parent makes its own reserve at its load, the same in every game, and a
     // shot is the parent's Shooter's own record put to use, which the copies replay on their own record
     // (coop_enemy_shot.c). Sent under a place key before the relation knew them, they were made by name in the other
@@ -272,8 +272,13 @@ static int reserve_child_name(const char *nm) {
     // its record (main+0x232153c: the shootable [comps+0x440] finds it through its shooter link, +0x70, by main+0x1bf6488)
     // and game B read address 0x7c (build/survey-ds-gerudo, 2026-11-23); the Rito boss's tornado and SpreadBullets and
     // the Stalnox's Rib, Chin and Arm_L were made twice the same way (build/survey-ds-rito, build/survey-parts).
-    static const char *const w[] = {"Attention", "Giant_Bone_Eye", "Keese_Cadaver", "Thorns",
-                                    "Bullet", "_Tornado", "Giant_Bone_Arm", "Giant_Bone_Chin", "Giant_Bone_Rib"};
+    // (the census's names exactly: a broader "Bullet" took Enemy_MiasmaBullet too, which no census enemy shoots, so it
+    // would never have been sent)
+    static const char *const w[] = {"Attention", "Giant_Bone_Eye", "Keese_Cadaver", "DungeonBoss_Rito_Thorns",
+                                    "CaveMaster_Bullet", "Dragon_Darkness_Bullet_00", "DungeonBoss_Gerudo_Tornado",
+                                    "DungeonBoss_Rito_SpreadBullet", "DungeonBoss_Rito_Tornado", "DungeonBoss_Zora_Bullet_",
+                                    "LikeLike_Bullet", "MiddleBoss_Goron_Bullet", "Zombie_Bullet",
+                                    "Giant_Bone_Arm", "Giant_Bone_Chin", "Giant_Bone_Rib"};
     for (size_t i = 0; i < sizeof w / sizeof *w; i++) if (strstr(nm, w[i])) return 1;
     return 0;
 }
