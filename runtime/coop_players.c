@@ -1992,7 +1992,6 @@ static void arrow_copies(Cpu *c, Slot *s) {
             int life = coop_life_of(s->mir[k].actor);
             if (life >= 0) coop_set_life(s->mir[k].actor, 0);
             else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, s->mir[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
-            { void en_blast_note(const float pos[3], int whose, const char *name); en_blast_note(s->mir[k].pos, s->net_id + 1, s->mir[k].name); }   // (coop_enemy_hit.c: its loss on a copy is its owner's game's)
             static int said;
             if (said++ < 20) rt_log("coop: slot %d: %.2f s: the fused %s (%u) went off in its owner's game: set off here (life %d%s, at %.2f %.2f %.2f; wall %llu ms)",
                                     (int)(s - slots), frame_step_world_us() / 1e6, s->mir[k].name, s->mir[k].id, life,
@@ -3728,8 +3727,7 @@ static void destroy_watch(uint64_t me) {
     uint16_t h[2] = {(uint16_t)ng, 3};
     memcpy(pk, h, 4), memcpy(pk + 4, gone, ng * sizeof(CoopObj));
     coop_net_objs_send(pk, 4 + ng * (int)sizeof(CoopObj));
-    void en_blast_note(const float pos[3], int whose, const char *name);   // (coop_enemy_hit.c: each game sets it off, so a copy's loss to it is its owner's game's)
-    for (int i = 0; i < ng; i++) en_blast_note(gone[i].pos, 0, gone[i].name), rt_log("coop: %s (key %08x) was destroyed here; the others are told", gone[i].name, gone[i].id & ~COOP_OBJ_KEYED);
+    for (int i = 0; i < ng; i++) rt_log("coop: %s (key %08x) was destroyed here; the others are told", gone[i].name, gone[i].id & ~COOP_OBJ_KEYED);
 }
 // Another game's notice: its placed objects destroyed there go here too.
 // Within m metres of the stand-in of player `from` (LIVE here), as a place another game reports about its own Link's
@@ -3773,7 +3771,6 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     if (life > 0) coop_set_life(a, 0);
     else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
     dkilled[dkilled_n++ % 64] = a;
-    { void en_blast_note(const float pos[3], int whose, const char *name); en_blast_note(ap, from + 1, o->name); }   // (coop_enemy_hit.c: its loss on a copy is its owner's game's)
     rt_log("coop: player %d destroyed %s (key %08x): set off here too (%s)", from, o->name, o->id & ~COOP_OBJ_KEYED, life > 0 ? "life taken" : "deleted");
 }
 static void props_receive(Cpu *c) {

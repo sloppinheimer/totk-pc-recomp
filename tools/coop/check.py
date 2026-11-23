@@ -1313,18 +1313,18 @@ LIFT_HOLD_END = re.compile(r"coop: en: lift: this Link's lift of (\S+) [0-9a-f]+
 
 BLAST_HERE = re.compile(r"went off in its owner's game: set off here|the copy of \S+ \(\d+\) went off \d+ ticks after|destroyed \S+ \(key [0-9a-f]+\): set off here too|the fused material of my arrow \d+, (\S+) .* ends here: death|\(key [0-9a-f]+\) was destroyed here; the others are told")
 LOSS_SENT = re.compile(r"coop: en: hit: this player took (\d+) life from the copy of (\S+) ([0-9a-f]{16}) \(hit \d+\): sent to its owner \((.*)\)\s*$")
-LOSS_BLAST = re.compile(r"coop: en: hit: the copy of (\S+) ([0-9a-f]{16}) lost (\d+) life by a blast \(([^,]*), (this player's|another player's), ([\d.]+) m from it\): its owner's game has the same blast, not sent")
+LOSS_BLAST = re.compile(r"coop: contact: a blast on the copy (\S+)(?:, a part of (\S+))?: taken out \(its owner's game has the same blast\); its source (\S+)")
 
 
 def blasts_judged(args, fail):
-    """A blast's loss on a copy is its owner's game's (coop_enemy_hit.c, "A blast's loss stays where its enemy runs";
-    PLAN.md "A blast is counted where its enemy runs"): an explosive or fused material goes off in every game, the
-    owner's enemy takes it there, and a copy's game that sent its copy's loss to it counted it twice (the tester's King
-    Gleeok fight, 2026-11-22: B sent the 40 its copy of player 1's bomb arrow took, and A took it on top of its own). Each
-    copy loss sent names its cause (a contact of this Link's kept, this Link's blow on anything, or none), and each loss
-    left to a blast names the blast and its player. A FAIL: a loss sent with no blow of this player's within 3 s after a
-    blast went off in that game (by the clock lines: no place is compared here, so this can name a loss beside, not by,
-    the blast). Returns the FAIL count."""
+    """A blast's loss on a copy is its owner's game's (coop_contact.c blasts_filter; PLAN.md "A blast is counted where
+    its enemy runs"): an explosive or fused material goes off in every game, the owner's enemy takes it there, and a
+    copy's game that sent its copy's loss to it counted it twice (the tester's King Gleeok fight, 2026-11-22: B sent the
+    40 its copy of player 1's bomb arrow took, and A took it on top of its own). A copy's blast entries are taken out
+    before the game applies them, so it loses nothing to a blast. Each copy loss sent names its cause (a contact of
+    this Link's kept, this Link's blow on anything, or none); the blasts taken out are counted by source. A FAIL: a
+    loss sent with no blow of this player's within 3 s after a blast went off in that game (by the clock lines: no
+    place is compared here, so this can name a loss beside, not by, the blast). Returns the FAIL count."""
     n = 0
     causes, left = defaultdict(int), defaultdict(int)
     bad = []
@@ -1342,7 +1342,7 @@ def blasts_judged(args, fail):
                 continue
             m = LOSS_BLAST.search(l)
             if m:
-                left[("AB"[g], m.group(5))] += 1
+                left[("AB"[g], m.group(3))] += 1
                 continue
             m = LOSS_SENT.search(l)
             if m:
@@ -1355,7 +1355,7 @@ def blasts_judged(args, fail):
     for (g, c), k in sorted(causes.items()):
         print(f'  {g}: {k} losses sent ({c})')
     for (g, w), k in sorted(left.items()):
-        print(f'  {g}: {k} losses left to their owner\'s game: a blast, {w}')
+        print(f'  {g}: {k} blasts on a copy taken out, source {w}')
     for b in bad[:20]:
         print(f'  FAIL {b}')
     n = len(bad)

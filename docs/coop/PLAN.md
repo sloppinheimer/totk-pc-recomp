@@ -7757,49 +7757,52 @@ play.
   - A, the owner, took that 40 on top of its own bomb's damage: "taken over: its life 11619 -> 11579".
   - check.py's new blasts_judged on these records finds two more: B's copy of a Frox lost 40 twice within 3 s after
     a copy went off in B.
-- **Read** (coop_players.c, coop_contact.c, coop_enemy_hit.c; the explosion's own code is not read):
+- **Read** (coop_players.c, coop_contact.c, coop_enemy_hit.c):
   - Every game sets off its copy of another player's explosive where its owner's went off. arrow_copies does this
     for a shot arrow's fused material ("set off here", its life taken or a death of kind 16); destroy_apply does it for
     a placed object another game destroyed ("set off here too").
   - The copy's blast then strikes what is there, an owner's enemy and a copy alike. The 40 above is one such strike.
-  - The contact filter takes out contacts naming another player's object. The 40 still landed with no kept contact,
-    so a blast's damage reaches a copy by a contact the filter does not see, or by no contact at all; which one is not
-    read.
+- **Read: the blast's own path** (research note blast-damage-path.md in the shared notes; Ghidra):
+  - A blast's damage does not come through the contact list that contacts_filter cleans. FN_REACT's Blast case
+    (main+0x18d2cfc; main+0x18dc31c, material 14; main+0x18dac84) adds an entry per source actor to a second list,
+    O = [dc+0x1900] (writer main+0x1b35b70) [read].
+  - The hit update main+0x300a30 applies it when [dc+0x1148] bit 3 is set and [O+0x120] is not 0. It passes O to
+    main+0x1cd16c4, which walks the nodes (first [O+0x118], head O+0x110, link offset [O+0x124]), skips a node whose
+    first byte has bit 2 set (main+0x190415c), and adds each to the hit through main+0x1cd4e64 and main+0x31dbc0 as hit
+    kind 3 [read: main+0x300a30 at +0xc4c to +0xc98, main+0x1cd16c4].
+  - The node's source is [[node+0x48]+0x270] when the handle is its object [guess]; the record main+0x1cbed2c builds
+    from it names the exploding actor and its root owner [read, research note].
 - **The rule, by the owner's truth.** A player's own blast goes off in the enemy owner's game too, as the copy there,
   so the owner's enemy takes it there; either way the owner's game holds the loss.
-  - So a copy's loss with no contact of this Link kept on it, within 3 s after a blast went off within 15 m of it, is
-    not sent, whose ever the blast.
+  - So a copy loses nothing to a blast: coop_contact.c blasts_filter, at the hit update's entry before the contact
+    filter, marks each blast node of a copy (or of a part a copy holds) skipped, the way the game marks one, and logs
+    the first ones with their source ("a blast on the copy ...: taken out (its owner's game has the same blast)").
+    Nothing of a blast is ever sent; no place or time window is guessed.
   - The lead's first rule, "send this player's own blasts", would count them twice through the owner's copy of the
     bomb.
-  - A blow of this Link's goes whole (ENM_BLOW), and the owner takes that life itself; what a blast added to it is
-    not sent.
+  - A blow of this Link's goes whole (ENM_BLOW), and the owner takes that life itself.
   - A hot copy's loss with no blow of this player's is not counted (as before). This player's own fire-fruit fire is
     each game's own: each makes its own field (coop_players.c "each game makes its own or none"), so the owner's enemy
     burns in its own game.
-- **The blasts noted** (en_blast_note: the place, whose, the name):
-  - this Link's fused arrow material at its death (coop_life.c fuse_end_log);
-  - this game's placed object destroyed and told to the others (coop_players.c);
-  - another player's material set off here (arrow_copies), and another player's destroyed object set off here
-    (destroy_apply).
 - **Each loss names its cause.** A sent loss's line says whether a contact of this Link was kept, this Link struck
-  something, or nothing. A blast's loss says "lost N life by a blast (name, this player's or another player's, d m
-  from it): its owner's game has the same blast, not sent".
-- **Not covered:**
-  - [open] A blast the owner's game never sets off: its copy of the arrow or object out of its range, or a hand-thrown
-    runtime bomb, whose copy is deleted rather than set off. That loss is lost; a run says whether it happens.
-  - Zonai devices: a followed device's contacts are taken out already; its blasts are not noted.
-  - Explosive barrels and bomb flowers: only as placed objects destroyed.
-- **Settings.** TOTK_COOP_EN_BLAST_SEND=1: sent as before.
+  something, or nothing; a blast on a copy is taken out before it is a loss.
+- **Not covered yet** (the next part: every blast in every game):
+  - A blast the owner's game never sets off: its copy of the arrow or object out of its range, or a hand-thrown
+    runtime bomb, whose copy is deleted rather than set off (not synced at all, as far as read). That damage is lost
+    until the owner's game makes every blast.
+  - Zonai devices (the time bomb, cannon balls) and barrels: whether their blasts take this same path and go off in
+    every game is not read.
+- **Settings.** TOTK_COOP_EN_BLAST_SEND=1: a copy keeps its blasts and sends the loss as before.
 - **check.py blasts_judged.**
-  - Counts the losses sent by cause, and the losses left to a blast by whose.
+  - Counts the losses sent by cause, and the blasts taken out on copies by source.
   - FAILs a loss sent with no blow of this player's within 3 s after a blast went off in that game. It goes by the
     clock lines only, so a loss beside a blast can be named.
   - On the fight's records it FAILs 3: the Gleeok's 40 and the Frox's two.
 - **Pass** (one pair, after the play; a Frox or a Moblin with both players' bombs):
   - Each player shoots bomb arrows and throws bombs at an enemy the other game runs, and at one its own game runs.
-  - blasts_judged: no FAIL, and at least one "by a blast" line of each kind, this player's and another player's.
-  - The owner's life ledger takes each blast once: for each blast, the owner's loss within 1 s equals the loss its
-    copy showed, within 5 life.
+  - blasts_judged: no FAIL, and at least one "a blast on the copy" line in each game.
+  - The owner's life ledger takes each blast once: no "another player's hits take" line within 2 s after a blast
+    that no blow of that player's came with, and the owner's enemy loses life at each blast that reached it.
   - Not judged below 58 fps.
 
 ### The swallow: the eaten player's stand-in in the copy's mouth (2026-11-22, the parts-hang builder; the tester's Like Like play)
