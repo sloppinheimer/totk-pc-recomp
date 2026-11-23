@@ -1562,9 +1562,11 @@ static int copy_sees(Cpu *c, uint64_t actor) {   // (the copy's game) its copy i
     fk[0] = MOD_MAIN_BASE + QUERY_INSIDE_VT;
     fk[1] = (uint64_t)(uintptr_t)p1, p1[1] = (uint64_t)(uintptr_t)p2, p2[0x1f8 / 8] = actor;
     fk[0x20 / 8] = (uint64_t)(uintptr_t)&res;
+    uint64_t pc0 = c->pc;
     tl_view_in = 1;
     coop_guest_call(c, MOD_MAIN_BASE + 0xabf024, (uint64_t)(uintptr_t)fk, 0, 0, 0);
     tl_view_in = 0;
+    c->pc = pc0;
     return (res & 0xff) != 0;
 }
 static void seen_tick(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
@@ -1580,6 +1582,12 @@ static void seen_tick(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its p
     MSeen q = {0};
     q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.key = en_state_key(q.id) ^ SEEN_KEY, q.seen = (uint8_t)s;
     coop_ctr_send(owner, ENM_SEEN, 0, &q, sizeof q);
+    {   // (how often it acts: the play log's count, sends and the yes among them)
+        static _Atomic uint32_t n_sent, n_yes;
+        uint32_t ns = atomic_fetch_add(&n_sent, 1), ny = s ? atomic_fetch_add(&n_yes, 1) + 1 : atomic_load(&n_yes);
+        if (ns < 20 || !((ns + 1) % 300))
+            rt_log("coop: en: view: the copy %s %llx is %s this game's camera: told to player %d (%u told, %u of them in view)", nm, (unsigned long long)actor, s ? "in" : "out of", owner, ns + 1, ny);
+    }
     m->seen_sent = (uint8_t)s, m->seen_frame = fr;
 }
 // (the owner: the calc's entry) 1: answered here
@@ -1593,9 +1601,13 @@ int en_view_calc(Cpu *c) {
     if (i < 0 || i >= EN_N || !en_tab[i].used) return 0;
     Enid id = en_tab[i].id;
     uint32_t ep = en_tab[i].epoch;
+    // (the calc reads only the node's class, its actor's chain [[[node+8]+8]+0x1f8] by main+0xb58158 and the result
+    // pointer [node+0x20]: f_7000abf024, f_700272ca78 [read]; coop_guest_call keeps the registers and sp, pc kept here)
+    uint64_t pc0 = c->pc;
     tl_view_in = 1;
     coop_guest_call(c, MOD_MAIN_BASE + 0xabf024, node, 0, 0, 0);   // (its own camera first, as the game asks it)
     tl_view_in = 0;
+    c->pc = pc0;
     uint8_t own = 0;
     if (!coop_rd(out, &own, 1) || own) return 1;
     float pos[COOP_MAX_PLAYERS][3];
