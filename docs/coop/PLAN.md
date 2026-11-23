@@ -7605,6 +7605,26 @@ moved for half a second running, and not while an earlier put is still being hel
   the code; the ticks' clock values were not logged]. Now it counts the world's time since it last stood (half a
   second), and a waiting request says why every 5 s (`coop: travel file: request <n>: <family> waits: ...`).
 
+### Copies' clips held or jumped, every family (2026-11-22, the lead's live checker run, pose-pack)
+
+check.py on the live logs of the tester's play (build\check_live.txt) failed "the copy's clip held or jumped" for
+every family since the Toby launch, the copies 2 to 10 times their owners: Keese_Electric 21 % (owner 2 %),
+Golem_Little 10 % (1 %), Golem_Fort_A 9 % (0 %), Zombie_Boss_Junior 9 % (1 %), Chuchu_Electric 8 % (1 %),
+Bokoblin_Guard_Junior 6 % (0 %). The measure (check.py clip_uneven): within one command's frame-by-frame stretch, a
+step of the clip clock that stands (under 1e-4), goes back, or is over CLIP_JUMP times the stretch's median step.
+- **Pass condition** (the lead's): every copy's held-or-jumped share within 2 points of its owner's, at the families
+  above and one pair at the survey's Bokoblin camp, at 58 fps or more in both games; with the cause's switch off the
+  same window over it, so the difference is the fix's.
+- **The cause** [read: both live records, 2026-11-22]. The LOD manager thins an enemy past its near area (one calc in
+  four or five frames); an owner within 40 m of another player's stand-in is held out of that (LOD+0x90 bit 19, cause
+  C), a copy was not. By the copy's distance to the nearest Link: within 20 m 1 to 7 % of its steps held, from 20 to
+  40 m 11 to 47 %. Drawn or not: copies held 4.4 % (A) and 1.8 % (B) of drawn steps against their owners' 1.3 and
+  0.3 %, and 6.6 and 9.5 % undrawn; a drawn copy's holds come as runs of three or four frames then one step of 2.0
+  to 2.5 units, the thinning's rhythm.
+- **Fix** (coop_enemy_copy.c): a copy within 40 m of this game's own Link is held as its owner is held near the
+  stand-in (let go past 45 m). `TOTK_COOP_EN_TEST_SKIP=L` leaves copies unheld, the pass condition's off window. Its
+  cost is a copy's full calc each frame within 40 m (its AI does not run), as the owner's hold costs.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

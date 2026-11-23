@@ -3964,7 +3964,8 @@ static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
     coop_guest_call(c, MOD_MAIN_BASE + (want ? 0x4e6a4c : 0x2b244fc), lod, LOD_HOLD_N, 0, 0);
     m->lod_held = (uint8_t)want;
     static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: lod: %llx %s (LOD+0x90 bit %d)", (unsigned long long)actor, want ? "held for another player's view: a stand-in is near" : "let go", LOD_HOLD_N + 3);
+    int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: lod: %llx %s (LOD+0x90 bit %d)", (unsigned long long)actor, !want ? "let go" : copy ? "a copy held: this game's Link is near" : "held for another player's view: a stand-in is near", LOD_HOLD_N + 3);
 }
 // ---- A random pick (the Hinox's WaitChance, research enemy/gaps/R58-hand-pose-sources.md, R60-anim-branch-sources.md) --
 // An animation's random selector (node type 14: the Hinox's WaitChance root, 0.5 and 0.5 between Wait_Chance_Loop and
@@ -4157,6 +4158,21 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             float reach = m->lod_held || frn - lod_own_from[cix] < 60 ? LOD_FAR_M : CLIP_NEAR_M;
             if (coop_rd(actor + COOP_ACTOR_POS, p, 12))
                 for (int i = 0; i < nst && !want; i++) want = (p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= reach * reach;
+        }
+        // A copy is held too, within CLIP_NEAR_M of this game's own Link (let go past LOD_FAR_M), as its owner is held
+        // within that of this player's stand-in in the owner's game: not held, the LOD manager thinned a copy past its near
+        // area to one calc in four or five frames, drawn or not, and its clip stood three or four frames and jumped two
+        // units, while its owner, held, stepped every frame. In the tester's play of 2026-11-22 (the lead's live
+        // checker run) every family's copies held or jumped 2 to 10 times their owners' share; within 20 m of a Link 1
+        // to 7 % of their steps, from 20 to 40 m 11 to 47 % (a Keese_Electric copy 47 %, a Golem_Little 42 %, a
+        // Zombie_Boss_Junior 33 %), and drawn copies' holds came as runs of three or four frames then a step of 2.0 to
+        // 2.5 units. TOTK_COOP_EN_TEST_SKIP=L: copies not held.
+        if (st == EM_COPY && !en_test_skip('L') && coop_enemy_flip_hold() != 0) {
+            float p[3], lp[COOP_MAX_PLAYERS + 1][3];
+            int nst = 0, nl = clip_links(lp, &nst);
+            float reach = m->lod_held ? LOD_FAR_M : CLIP_NEAR_M;
+            if (coop_rd(actor + COOP_ACTOR_POS, p, 12))
+                for (int i = nst; i < nl && !want; i++) want = (p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= reach * reach;
         }
         if (st != EM_OWNED) lod_was_own[(m - en_map) & 4095] = 0;   // (its first second as this game's begins again when it is next)
         if (want != m->lod_held) {
