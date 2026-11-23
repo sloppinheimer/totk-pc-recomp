@@ -6544,8 +6544,9 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           line is followed in the other game within 1 s by "no-hit: Enemy_Ganondorf ... (a copy) put" the same way. NOT
           JUDGED with no owner line.
         - *Perception apply and a stand inside a stand-in's hold* (Gloom-hold with the test sets, SWARM_HOLD, SWARM_HELD,
-          MASH 999,1 and tools\coop\survey_b_gloomstand.txt, B's inventory opened 2.5 s every 9 s from 95 s; floor
-          58): each owner "perception" line followed in the other game by the copy's; each B stand while its hand holds
+          MASH 999,1 and tools\coop\survey_b_gloomstand.txt, B's inventory opened 2.5 s every 9 s from 95 s; yes/no,
+          45, the lead's word after cov-gstand2; its 60 s dry run first, test-run rule 10, asks only that the blocked
+          frames were counted in a hold and the hold went on): each owner "perception" line followed in the other game by the copy's; each B stand while its hand holds
           player 1's stand-in logs "held through this game's stand", the stand-in still on the hand after the stand
           (its "holding a stand-in" lines go on past the stand's end, no "lets player 1's stand-in go" inside it), and
           no offer of the swarm in it. NOT JUDGED with no stand-in hold met by a stand.
