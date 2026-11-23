@@ -7523,6 +7523,19 @@ Enemy_Lizalfos_Ice 9f515e79a8f0453b and drew a white mist and a trail of ice chu
   `fx_found`), with the tester's eye as the final check. The first run with the recorder also answers whether a
   trigger's effect goes through main+0x340b94 at all: an owner's `HornAttackSharp_A` with no `Horn_Attack_Ice` "y"
   would say it does not.
+- **The recorder's first run** (build/survey-fx on 217194eb, the survey's Chuchu, Lizalfos and Sandworm places, one pair
+  on slot 1, 47 to 59 fps): it saw 392, 2738 and 436 effects and sounds made, where the old by-key record saw 0, 0 and
+  32. So the triggers' effects go through main+0x340b94: the Ice Lizalfos's owners made `Horn_Attack_Ice` and its copies
+  did not. The copies' share of their owners' effects, by name (fx_found, target 95 %):
+  - Ice Chuchus 6 of 14 and 5 of 13 (missing `Charge_Ice`, `ChemicalAttack`, `JumpAttack`, `Damage_Dead`, `VoNotice`, `Walk`);
+  - Lizalfos: the Middle 118 of 365 and 51 of 303, the Guard 19 of 85 and 25 of 70, the Ice 60 of 352 and 120 of 343
+    (missing `AttackTongue`, `AttackTongueReady`, `BackStep`, `FootStep`, `Footprint`, `Horn_Attack_Ice` and voices);
+  - the Molduga 7 of 18 and 21 of 64 (missing `Appear`, `Body`, `Dive`, `JumpAttack`, `Anger`), and its copies made
+    28 and 51 the owner had not;
+  - a captain construct beside the Chuchus 6 of 55 and 18 of 64 (`Mvmt_*` and `AttackRushStart`).
+  - So the fix's work is all of it: footsteps, voices, attacks and deaths alike. The cause placed above (a copy's effect
+    user follows no change of its AS[0] action) fits the clip-driven ones. The extras on the Molduga's copies are
+    its own triggers firing off its own state: they are the same fault seen from the other side.
 - **An effect that never ends: the Frox's inhale** (the tester's Frox play, 2026-11-22, Enemy_Mogurudo_Junior
   26b7746911947d00; logs kept in the session notes, frox-inhale) [seen in the logs; read in the ELink2 data]. Its tall
   whirlwind is the key `Inhale`, an action trigger of AS[0] on `InhaleStart`, `InhaleLoop` and `InhaleTurn`, held while
