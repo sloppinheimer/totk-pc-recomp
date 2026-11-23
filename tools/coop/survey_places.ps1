@@ -74,7 +74,7 @@ $families = @(
     @{f = 'Mogurudo_Baby'; place = 'Depths 4444 -347 -2279: two Mogurudo_Baby_Junior (baby Froxes, p25b10c3e375b41f2) 10 m apart'; a = '4446.0,-347.3,-2280.7'; b = '4446.0,-348.5,-2282.7'; names = 'Enemy_Mogurudo_Baby_Junior'; counted = 'Enemy_Mogurudo_Baby_Junior'; dies = 1}
     @{f = 'Lizalfos_Dark'; place = 'Depths -3178 -677 -3503 (B-1): Lizalfos_Dark p9c66c85b52702571, a wall-mimic Lizalfos_Dark 12 m off and two Bokoblin_Dark'; a = '-3178.3,-675.1,-3507.1'; b = '-3175.8,-675.1,-3507.1'; names = 'Enemy_Lizalfos_Dark'; counted = 'Enemy_Lizalfos_Dark'}
     @{f = 'Giant_Bone'; place = 'Depths -1093 -380 -47: Giant_Bone_AllDay (Stalnox) p50103a8a84649d4f, alone; both Links put 10 m on its -z side, B 2.5 m beside A'; a = '-1092.7,-379.1,-56.5'; b = '-1090.2,-379.1,-56.5'; names = 'Enemy_Giant_Bone_AllDay'; counted = 'Enemy_Giant_Bone_'; reach = '4.0'}
-    @{f = 'Assassin_Rider'; place = 'Depths -2419 -308 3514 (a Yiga base): Assassin_Junior_Rider p891bc8a30f631ce3 at the stick of a built vehicle (IsRideNoMoveRidable), a Rider_Bow 45 m off on a rail'; a = '-2409.0,-305.0,3513.0'; b = '-2409.0,-305.0,3516.0'; names = 'Enemy_Assassin_Junior_Rider*'; counted = 'Enemy_Assassin_Junior_Rider'}
+    @{f = 'Assassin_Rider'; place = 'Depths -2419 -308 3514 (a Yiga base): Assassin_Junior_Rider p891bc8a30f631ce3 at the stick of a built vehicle (IsRideNoMoveRidable), a Rider_Bow 45 m off on a rail'; a = '-2419.3,-336.4,3508.1'; b = '-2416.8,-336.4,3508.1'; names = 'Enemy_Assassin_Junior_Rider*'; counted = 'Enemy_Assassin_Junior_Rider'}
     # (the Gleeok: at D-6 its Fire form stood in Wait in all three runs and its flight never started. Its land battle
     # passes to the air battles by SelectorDrakeLandBattleNextPhase, whose one input is a blackboard bool
     # ExternalChangeRequest, and its game parameters hold LandPhaseTime 700 and AirPhaseTime 700 (Enemy_Drake's
@@ -262,6 +262,14 @@ $specials += @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'the keese-swarm-spawn case with the flock carry on: the copy shows its owner swarm members'}
+    # (what an enemy drives, PLAN.md "What an enemy carries or drives": the Yiga rider's vehicle with TOTK_COOP_EN_CARRY=1,
+    # judged by check.py's carry test; the Assassin_Rider place without it shows the fault)
+    @{s = 'rider-carry'; of = 'Assassin_Rider'; env = 'TOTK_COOP_EN_CARRY=1;TOTK_COOP_TEST_AIM=20,400,Enemy_Assassin_Junior_Rider,60,0';
+      note = 'the Assassin_Rider place with the carry on: the vehicle the rider drives is placed by the rider owner game in both'}
+    # (what an enemy carries, the same rule: the Aerocuda's barrel, the tester's play of 2026-11-22 20:53, with
+    # TOTK_COOP_EN_CARRY=1; both cameras on the Aerocuda from 20 s so the shots show the barrel in its claws)
+    @{s = 'toby-barrel'; of = 'Toby'; env = 'TOTK_COOP_EN_CARRY=1;TOTK_COOP_TEST_AIM=20,400,Enemy_Toby_Junior,60,0';
+      note = 'the Toby place with the carry on: the barrel the Aerocuda lifts is placed by its owner game in both'}
     # (the tester's own case, 2026-11-22 about 21:00: a Keese swarm made by spawn.ps1 beside game 1's Link at the Keese place
     # in the Lost Woods, its copy made in game 2 by the sync; there game 2's copy showed its bats in a grid in their bind
     # pose. The same spawn, 2 m from A's Link, both cameras on the swarm: without the flock carry, then with it)
@@ -290,10 +298,6 @@ $specials += @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=-1866.5,274.0,344.2';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'keese-swarm-flock with the swarm alone, at the deer control place D-5 -1868 271 343 (not the camp): the swarm member deaths, each once in each game'}
-    # (what an enemy drives, PLAN.md "What an enemy carries or drives": the Yiga rider's vehicle with TOTK_COOP_EN_CARRY=1,
-    # judged by check.py's carry test; the Assassin_Rider place without it shows the fault)
-    @{s = 'rider-carry'; of = 'Assassin_Rider'; env = 'TOTK_COOP_EN_CARRY=1';
-      note = 'the Assassin_Rider place with the carry on: the vehicle the rider drives is placed by the rider owner game in both'}
     @{s = 'bee-flock'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       nofight = 'a bee swarm flies about a Link: a sword blow on it is not certain';
