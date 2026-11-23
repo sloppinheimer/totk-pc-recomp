@@ -54,6 +54,24 @@ static uint64_t ridden_by(uint64_t enemy) {   // the actor the enemy's Rider rid
     if (!a || !coop_rd(rider + 0x30, &id, 4) || id == ~0u || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
     return a;
 }
+// What the enemy's Lifter holds, 0 none (PLAN.md "What an enemy carries or drives": an Aerocuda's barrel). The Lifter
+// is [comps+0x308] (a Moblin's, coop_enemy_copy.c lift_let_go; the same component slot for every enemy [guess]), its
+// phase +0x98 (2 lifting, 3 holding), and its held reference an actor link at +0xc8: the actor's id at +0xc8 (its
+// +0x3f0), the link's holder at +0xd8 and the id it was made with at +0xe0, valid while the holder's +0x48 is that id;
+// the actor is the holder's +0x40, while its state +0x24 is not 7 to 11 (going away) [ghidra: main+0x43da30 checks the
+// link so, main+0x1ba7388 resolves it]. Read without the game's call, which takes a reference on the actor. An enemy
+// held (a Moblin's Bokoblin) is its own enemy sync's, not this file's.
+static uint64_t lifted_by(uint64_t enemy) {
+    uint64_t k = en_comps(enemy), lf = k ? coop_rd_ptr(k + 0x308) : 0;
+    int32_t ph = 0, lid = -1, hid = 0, aid = 0, own = 0, st = 0;
+    if (!lf || !coop_rd(lf + 0x98, &ph, 4) || (ph & ~1) != 2) return 0;
+    uint64_t h = coop_rd_ptr(lf + 0xd8);
+    if (!h || !coop_rd(lf + 0xe0, &lid, 4) || lid == -1 || !coop_rd(h + 0x48, &hid, 4) || hid != lid) return 0;
+    uint64_t a = coop_rd_ptr(h + 0x40);
+    if (!a || a == enemy || !coop_rd(a + 0x24, &st, 4) || (uint32_t)(st - 7) < 5) return 0;
+    if (!coop_rd(lf + 0xc8, &aid, 4) || !coop_rd(a + 0x3f0, &own, 4) || own != aid || en_cell_of(a)) return 0;
+    return a;
+}
 static int island_of(Cpu *c, uint64_t first, uint64_t out[CARRY_N]) {   // the ridable, then the parts glued to it
     int n = 0;
     out[n++] = first;
@@ -89,7 +107,7 @@ uint64_t en_state_key(Enid id);                     // coop_enemy_copy.c
 // turn and its world time (lt_*), and the frame of the last time the whole build was put at once (snap_at).
 static struct {
     int cell; uint32_t gen; int n, no; uint64_t own[CARRY_N], part[CARRY_N]; uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_N]; uint32_t local_at;
-    float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at;
+    float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go;
 } cs[CARRY_SLOTS];
 static int slot_of(int cell, int make) {
     uint32_t gen = atomic_load(&en_map[cell].gen), fr = coop_sess_frame_no();
@@ -114,10 +132,22 @@ void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
     int on = carry_on();
     if ((!on && !coop_check_recording()) || cell < 0 || cell >= EN_MAP_N) return;
     uint64_t v = ridden_by(enemy);
+    if (!v) v = lifted_by(enemy);   // (what it carries: its parts the same way, a lone body its root)
     int s = v ? slot_of(cell, 1) : slot_of(cell, 0);
     if (s < 0) return;
     uint32_t fr = coop_sess_frame_no();
-    if (!v) { cs[s].no = 0; return; }
+    if (!v) {   // (let go: an empty statement for a few frames, so the copy's game lets its own go at once)
+        if (cs[s].no) cs[s].no = 0, cs[s].let_go = on ? 8 : 0;
+        if (cs[s].let_go > 0 && !(fr & 1)) {
+            MCarry m;
+            memset(&m, 0, offsetof(MCarry, part));
+            m.key = en_state_key(id) ^ CARRY_KEY, m.id = id, m.ns = (int64_t)coop_sess_frame_ns(), m.n = 0;
+            if (coop_ctr_send(0, ENM_CARRY, 0, &m, (int)offsetof(MCarry, part))) atomic_fetch_add(&n_sent, 1);
+            cs[s].let_go--;
+        }
+        return;
+    }
+    cs[s].let_go = 0;
     if (!cs[s].no || cs[s].own[0] != v || fr - cs[s].scan_at >= 30) {   // (the build read again twice a second)
         cs[s].no = island_of(c, v, cs[s].own), cs[s].scan_at = fr;
         static int said;
@@ -174,6 +204,7 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
     int s = slot_of(cell, 1);
     if (s < 0) return;
     if (!cs[s].have_m || m.ns > cs[s].m.ns) cs[s].m = m, cs[s].have_m = 1, atomic_fetch_add(&n_taken, 1);
+    if (!cs[s].m.n) { cs[s].n = 0; memset(cs[s].part, 0, sizeof cs[s].part); }   // (its owner let go: nothing put here)
     cs[s].at = coop_sess_frame_no();
 }
 typedef struct { const MCarry *m; uint64_t *part; float at[3]; } KeyScan;
