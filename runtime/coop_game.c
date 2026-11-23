@@ -124,6 +124,16 @@ int coop_request_create(Cpu *c, const char *name, const float pos[3], const floa
 int coop_request_create_autobuilt(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle) {
     return request_create(c, name, pos, rot, handle, MOD_MAIN_BASE + AUTOBUILD_TYPE);
 }
+// With an instance-parameter list, as an enemy's drop makes its drops (main+0x1c78060): the list's address goes in the
+// create argument's +0x58, and requestCreateActor copies it before it returns (main+0x59a9f0 into main+0x59ec50), so it
+// may live on the caller's side only for the call. The list's layout: coop_chest.c, chest_params.
+static uint64_t create_params;
+int coop_request_create_params(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t list) {
+    create_params = list;
+    int r = request_create(c, name, pos, rot, handle, 0);
+    create_params = 0;
+    return r;
+}
 // Every create this code asks runs with coop_ent_creating set, so the entity sync's create hook knows the request is
 // ours and mints no identity for the actor (coop_ent_id.c).
 static int request_create_do(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle, uint64_t tag);
@@ -149,6 +159,7 @@ static int request_create_do(Cpu *c, const char *name, const float pos[3], const
     memcpy(arg + 0x30, one, 12);
     ST64(sp + 0x28 + 0x40, (uint64_t)(uintptr_t)empty);
     if (tag) ST64(sp + 0x28 + 0x80, tag);
+    if (create_params) ST64(sp + 0x28 + 0x58, create_params);
     arg[0x90] = 3;
     coop_handle_release(c, handle);   // (a request still held there, failed or pending, would be lost: released first)
     memset(handle, 0, 0x40);

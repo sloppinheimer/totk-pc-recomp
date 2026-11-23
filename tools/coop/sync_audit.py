@@ -38,7 +38,7 @@ lines pair by time (both games on one PC). For each pair, both ways (the owner's
               reason: its name never sent, no object of it seen, ...); one made as an object but not sent within 5 s
               while a Link was within 100 m of it; one sent in 3
               snapshots or more with no copy of it in the other game while it was sent or 10 s after (not while that
-              game's Link was over 200 m off). Counted at once. Only drops whose dropper is an Enemy_; the others (a
+              game's Link was over 200 m off). Counted at once. Only drops whose dropper is an Enemy_, a horse or an animal (synced_dropper); the others (a
               tree's, a pot's) are counted and printed. An older record without "loot" is judged by counts from the two
               logs beside the records (totk.log): each name asked for by a drop against the objects of that name the
               owner sent as made (its audit, else its "I made" lines) and the copies the other game showed (its audit,
@@ -348,6 +348,15 @@ def _first_id(X):
     return next((x['id'] for x in reversed(X) if x.get('id', 0) > 0), 0)
 
 
+def synced_dropper(name):
+    """a dropper the enemy sync runs: an Enemy_, and since PLAN.md "Animals: one world" a horse or an animal (an Animal_
+    or GameRomHorse actor but tack), whose drops (a deer's meat, a rupee rabbit's rupees) go to the other game as an
+    enemy's do (coop_enemy_loot.c, the same entries)"""
+    if name.startswith(('Enemy_', 'Animal_')):
+        return True
+    return name.startswith('GameRomHorse') and not name.startswith(('GameRomHorseSaddle', 'GameRomHorseReins'))
+
+
 def loot_drops(A, B, add, logs):
     """each game's noted drops ("loot") against the copies the other game showed; an older record by counts (above)"""
     for X, Y, lx, ly in ((A, B, logs[0], logs[1]), (B, A, logs[1], logs[0])):
@@ -363,7 +372,7 @@ def loot_drops(A, B, add, logs):
         for t, e in evs:
             if e['ev'] == 'held':
                 continue
-            if not e.get('by', '').startswith('Enemy_'):
+            if not synced_dropper(e.get('by', '')):
                 others += e['ev'] == 'noted'
                 continue
             what = f"player {xid}'s {e['by']} {'let go of' if e.get('letgo') else 'dropped'} {e['name']} at {e['p'][0]:.1f} {e['p'][1]:.1f} {e['p'][2]:.1f}"
@@ -430,7 +439,7 @@ def loot_by_counts(X, Y, lx, ly, xid, yid, add):
     asks = Counter()
     for ln in lines:
         m = ASK_RE.search(ln)
-        if m and (m.group(1) is None or m.group(1).startswith('Enemy_')):
+        if m and (m.group(1) is None or synced_dropper(m.group(1))):
             asks[m.group(2)] += 1
     if not asks:
         return

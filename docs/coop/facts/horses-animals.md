@@ -107,6 +107,14 @@ Placed: 22 horses with a brain and about 840 land animals (deer 206, wolf and fo
   `GroundNormalSide`, `ForwardBent`, `PullAnmRate`, `Variation`; deer, bear, wolf and others `RequestGear`, `StickX`,
   `DirectionAngle`, `GroundNormal`, and `Distance` where the table has it. Whether the gear is selected by the command or
   by `RequestGear` is **open**. **read**
+- Their types and which ASB has which (2026-11-23, research animals/scratch-E, each ASB's blackboard read by type with
+  research enemy/gaps/R50-data asb_bb.py, and each actor's ASRef): `RequestGear` is an **int** and a horse's
+  `Variation` a **string**; the rest are floats. 31 horses use `Horse_Link`, the giant horses `GameRomHorse00L`, the
+  donkey `GameRomHorse00S`, the skeleton horses `GameRomHorseBone`, the Lord of the Mountain `GameRomHorseNushi`: each
+  has the horse floats above. Bear and wolf: `Distance` besides the four; fox: `GroundNormalSide` besides them; sand
+  seals `UserSpeed` (A, C, SP_A also `GroundNormal` and `PlayerDistance`); squirrel and rupee rabbit no
+  `GroundNormal`; the Kokkos only `DirectionAngle`, and no Quadruped component. The doe uses the deer's ASB, the goat the
+  sheep's, and Bear_B, Boar_B, Dog_B and _C, Fox_B, Wolf_B and _C their kind's _A's. **read**
 - FittingModelToSlope is a component that casts its own rays and tilts the model each frame; on the same ground it
   gives the same normal. Whether it writes the actor transform or only the model matrix is **open**. **read**
 - Death: a horse's Die (verb 159) runs ExecuteHorseDieAction (DyingFrames 500); an animal's dead clip is 70 frames.

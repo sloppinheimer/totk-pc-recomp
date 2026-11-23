@@ -665,7 +665,13 @@ int coop_hook(Cpu *c, uint64_t addr) {
     if (addr == MOD_MAIN_BASE + 0xa72b00) {
         { void coop_sess_phase0(void); coop_sess_phase0(); }   // the frame stamp (coop_sess.c), before every sync's pass
         { void coop_check_frame(Cpu *c); coop_check_frame(c); }   // the mismatch checker's frame line, at that stamp (coop_check.c)
-        { void coop_check_gait0(Cpu *c); coop_check_gait0(c); }   // and its gait reads (coop_check.c)
+        {   // and its gait reads (coop_check.c), guest calls: the registers kept as for the enemy pass below
+            void coop_check_gait0(Cpu *c);
+            uint64_t x[31], sp = c->sp, pc = c->pc;
+            memcpy(x, c->x, sizeof x);
+            coop_check_gait0(c);
+            memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+        }
         { void coop_swarm_held_phase0(Cpu *c); coop_swarm_held_phase0(c); }   // a Link held by a hand's owner's word: its release (coop_enemy_swarm.c, gate D)
         {   // the enemy sync's pass (coop_enemy.c)
             void coop_enemy_phase0(Cpu *c);
@@ -934,6 +940,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         }
         return calc_wrap(c, addr);
     }
+    if (addr == MOD_MAIN_BASE + 0x257310) { void en_take_warp_hook(Cpu *c); en_take_warp_hook(c); }   // (a new owner's first frames: its tracked bodies warped, coop_enemy_copy.c "A take-over throws no one")
     if (addr == MOD_MAIN_BASE + 0x257310) { int en_pose_weapon_hook(Cpu *c, uint64_t addr); if (en_pose_weapon_hook(c, addr)) return 1; }   // (test: a streamed copy's held weapon, coop_enemy_pose.c)
     if (addr == MOD_MAIN_BASE + 0x257310 && coop_puppet_place(c, addr)) return 1;   // coop_players.c: puppet mode
     if (addr == MOD_MAIN_BASE + INPUT_COPY) {
