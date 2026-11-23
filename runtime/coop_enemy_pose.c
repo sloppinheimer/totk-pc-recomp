@@ -917,6 +917,7 @@ static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
 static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put, n_lk_pre, n_trk_cleared;   // (n_lk_pre: of n_lk_put, those put at the entry of the phase's own push: look_pre_on)
 static _Atomic uint32_t trk_n[7];   // (the copies' trackers: en_track_hook)
+static _Atomic uint32_t bb_n[3];   // (bone-bound WarpMode 0 bodies of shown copies seen; of those carried, given a target; put: bone_bodies)
 static _Atomic uint64_t n_prepush, n_prepush_missed;   // (streamed puts made before the phase's own push, and those whose phase made none: en_pose_push)
 // (why a pose was not sent or not taken: no slot to keep it in, its latest message older than 0.3 s, its parts from two
 // poses, the same pose again: counted for the line once in 5 s)
@@ -1774,6 +1775,7 @@ void en_pose_phase0(void) {
                atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), atomic_load(&n_lk_pre), atomic_load(&n_trk_cleared), (double)(pose_bytes - bytes_was) / 1024.0 / span, span,
                (unsigned long long)atomic_load(&n_prepush), (unsigned long long)atomic_load(&n_prepush_missed), (unsigned long long)atomic_load(&n_tx_noslot),
                (unsigned long long)atomic_load(&n_rx_old), (unsigned long long)atomic_load(&n_rx_parts), (unsigned long long)atomic_load(&n_rx_noslot), (unsigned long long)atomic_load(&n_rx_same));
+        rt_log("coop: en: bonebody: bone-bound WarpMode 0 bodies of shown copies seen %u; of them carried by the warp and given their bone's target %u, put there %u", atomic_load(&bb_n[0]), atomic_load(&bb_n[1]), atomic_load(&bb_n[2]));
         rt_log("coop: en: track: the trackers' calls %u, in a copy's phase %u; their bodies %u, %u with the skip flag, %u of those untouched and marked; of those flagged, %u of the 0x10 kind, %u with +0x68 bit 11",
                atomic_load(&trk_n[0]), atomic_load(&trk_n[1]), atomic_load(&trk_n[2]), atomic_load(&trk_n[3]), atomic_load(&trk_n[4]), atomic_load(&trk_n[5]), atomic_load(&trk_n[6]));
         {   // (the wire: the old format's bytes for the same poses; keys and others, their bones, what the others sent)
@@ -2628,6 +2630,102 @@ int en_track_hook(Cpu *c, uint64_t off) {
     atomic_fetch_add_explicit(&trk_n[4], (uint32_t)__builtin_popcountll(marked), memory_order_relaxed);
     return 1;
 }
+// ---- A copy's bone-bound bodies that the warp carries with its root are put at their bones -------------------------
+// A shown copy's phase runs no rigid-body tracker (build/talus-dry1: 0 calls in any copy's phase; its put's
+// ForceSetMatrix leaves Ctl+0x188 bit 0, and the phase's gate L_700024a19c skips both trackers). Its warp
+// main+0x269b88 places the bodies instead, each through main+0x2a61c4 [read]:
+//   - a keyframed body with WarpMode (unit +0x10) 0 goes to its bone's target (main+0x469ba0, then SetTransform
+//     main+0x25a450 and main+0x40e490 with zero vectors). +0x68 bit 23 only adds a warning on the way;
+//   - a dynamic body (+0x68 bits 6 and 7 clear, or pending dynamic: +0x60's request with +0xd4 bit 2 and +0x80 2), or
+//     a keyframed or static one with WarpMode 1, is carried by the main body's move, qB qA^-1 times its pose, and not
+//     put at its bone.
+// The fort Talus's copy kept its deck on its root's turn while the owner's turned 14 to 34 degrees (talus-on15,
+// talus-on16): its fort body takes a carried branch on the copy [guess: dynamic, as its unit is WarpMode 0 by research
+// R76's census; which branch is not read, as no run is allowed: the tester's "Park it for hand play"]. So after a
+// shown copy's phase, each tracked body bound to a bone (unit +4 or +6 not 0xffff) with WarpMode 0 that the warp
+// would carry (not keyframed nor static) is given the keyframed branch's own sequence: qB from the main body's pose
+// (main+0x2922e4, as main+0x269b88 makes it from its record's second matrix), the bone's target from main+0x469ba0
+// with the body's pose as its start, SetTransform, zero velocities. Not for a copy shown in a ragdoll pose. A keyframed
+// body is the game's. Once a second the fort Talus's copy's bodies are logged: the branch inputs, whether this acted,
+// and the angle between the body and its bone's target before (coop: en: bonebody:). TOTK_COOP_EN_BONE_BODY=0 the
+// game's own placing.
+static int bone_body_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_BONE_BODY"); v = !(e && *e == '0'); }
+    return v;
+}
+static uint64_t guest_call5(Cpu *c, uint64_t fn, uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4) {
+    uint64_t saved_x[31], sp0 = c->sp;
+    memcpy(saved_x, c->x, sizeof saved_x);
+    c->sp = (sp0 - 0x100) & ~0xfull;
+    uint64_t r = rt_call(c, fn, 5, a0, a1, a2, a3, a4);
+    c->sp = sp0;
+    memcpy(c->x, saved_x, sizeof saved_x);
+    return r;
+}
+static float mat_angle_deg(const float a[12], const float b[12]) {   // (two 3x4 row matrices: the angle between their turns)
+    float t = 0;
+    for (int r = 0; r < 3; r++) for (int k = 0; k < 3; k++) t += a[r * 4 + k] * b[r * 4 + k];
+    float x = (t - 1) / 2;
+    x = x > 1 ? 1 : x < -1 ? -1 : x;
+    return acosf(x) * 57.29578f;
+}
+static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!bone_body_on() || m->show_rag) return;
+    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), model = enemy_model(actor);
+    uint64_t mainb = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+    _Alignas(16) float mb[12];
+    if (!ctl || !model || !mainb || !coop_rd(mainb + 0x98, mb, sizeof mb)) return;
+    _Alignas(16) uint8_t qb[64];   // (the QuatN main+0x2922e4 makes; 64 bytes is more than it writes [guess: its size not read])
+    memset(qb, 0, sizeof qb);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x2922e4, (uint64_t)(uintptr_t)qb, (uint64_t)(uintptr_t)mb, 0, 0);
+    uint64_t zv = coop_rd_ptr(MOD_MAIN_BASE + 0x395dab0);   // (the zero vector the keyframed branch passes, [main+0x395dab0])
+    char nm[48];
+    int fort = !strncmp(coop_actor_name(actor, nm, sizeof nm), "Enemy_Golem_Fort", 16);
+    static _Atomic uint64_t said_ns;
+    uint64_t now = plat_now_ns();
+    int say = fort && now - atomic_load(&said_ns) >= 1000000000ull;
+    if (say) atomic_store(&said_ns, now);
+    // (the bodies: the entity sets [Ctl+0x20] ([Ctl+0x18] of them), each set [entry+8] with its records 0x18 apart at
+    // [+0x18] ([+0x10]), the body at +8, and its units 0x18 apart at [+0x28] ([+0x20]), as main+0x29ac838 reads them)
+    int32_t ns = 0;
+    uint64_t sets = coop_rd_ptr(ctl + 0x20);
+    if (!sets || !coop_rd(ctl + 0x18, &ns, 4) || ns <= 0 || ns > 16) return;
+    for (int si = 0; si < ns; si++) {
+        uint64_t set = coop_rd_ptr(coop_rd_ptr(sets + (uint64_t)si * 8) + 8), recs = set ? coop_rd_ptr(set + 0x18) : 0, units = set ? coop_rd_ptr(set + 0x28) : 0;
+        uint32_t nb = 0, nu = 0;
+        if (!recs || !units || !coop_rd(set + 0x10, &nb, 4) || !coop_rd(set + 0x20, &nu, 4) || !nb || nb > 64) continue;
+        for (uint32_t i = 0; i < nb; i++) {
+            uint64_t body = coop_rd_ptr(recs + (uint64_t)i * 0x18 + 8), unit = units + (uint64_t)(i < nu ? i : 0) * 0x18;
+            int16_t bo[2] = {-1, -1};
+            uint32_t wm = 9, req = 0, rmt = 0;
+            uint64_t f68 = 0, pend = 0;
+            if (!body || body == mainb || !coop_rd(unit + 4, bo, 4) || !coop_rd(unit + 0x10, &wm, 4) || !coop_rd(body + 0x68, &f68, 8)) continue;
+            if (wm != 0 || (bo[0] == -1 && bo[1] == -1)) continue;
+            atomic_fetch_add_explicit(&bb_n[0], 1, memory_order_relaxed);
+            if ((pend = coop_rd_ptr(body + 0x60))) coop_rd(pend + 0xd4, &req, 4), coop_rd(pend + 0x80, &rmt, 4);
+            int keyf = (int)((f68 >> 7) & 1), stat = (int)((f68 >> 6) & 1), pdyn = pend && (req & 4) && rmt == 2;
+            int carried = pdyn || (!keyf && !stat);
+            _Alignas(16) float cur[12], out[12];
+            if (!coop_rd(body + 0x98, cur, sizeof cur)) continue;
+            memcpy(out, cur, sizeof out);
+            int ok = carried || say ? (int)(guest_call5(c, MOD_MAIN_BASE + 0x469ba0, (uint64_t)(uintptr_t)out, unit, (uint64_t)(uintptr_t)qb, model, ctl) & 1) : 0;
+            float before = ok ? mat_angle_deg(cur, out) : -1;
+            int acted = 0;
+            if (carried && ok) {
+                atomic_fetch_add_explicit(&bb_n[1], 1, memory_order_relaxed);
+                coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)out, 0, 0);
+                coop_guest_call(c, MOD_MAIN_BASE + 0x40e490, body, zv, zv, 0);
+                atomic_fetch_add_explicit(&bb_n[2], 1, memory_order_relaxed), acted = 1;
+            }
+            if (say)
+                rt_log("coop: en: bonebody: %s copy %llx set %d body %u: +0x68 keyframed %d static %d bit 23 %d, pending dynamic %d, WarpMode %u, bones %d %d; %s; the body %.1f degrees from its bone's target",
+                       nm, (unsigned long long)actor, si, i, keyf, stat, (int)((f68 >> 23) & 1), pdyn, wm, bo[0], bo[1],
+                       acted ? "carried by the warp, put at its bone here" : carried ? "carried by the warp, its target not had" : "keyframed or static: the game's", (double)before);
+        }
+    }
+}
+
 // The model phase (main+0x245030, x0 the actor). A shown copy's runs with tl_copy_phase set, here if no one below runs it.
 int en_pose_phase(Cpu *c, uint64_t addr) {
     if (tl_copy_phase || addr != MOD_MAIN_BASE + 0x245030 || !coop_enemy_new()) return en_pose_phase_in(c, addr);
@@ -2638,6 +2736,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
     int r = en_pose_phase_in(c, addr);
     if (!r) { c->pc = addr; rt_dispatch(c); r = 1; }   // (the phase as the game runs it, inside the copy's mark)
     tl_copy_phase = 0;
+    { uint64_t r0 = c->x[0]; bone_bodies(c, actor, m); c->x[0] = r0; }   // (after its warp placed its bodies: "A copy's bone-bound bodies")
     return r;
 }
 static int en_pose_phase_in(Cpu *c, uint64_t addr) {
