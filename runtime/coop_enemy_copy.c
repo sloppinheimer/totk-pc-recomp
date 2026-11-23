@@ -1256,14 +1256,21 @@ static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
 // must be). Not done here: the arm's rigid bodies. TOTK_COOP_EN_PART_MATS=0 leaves it out.
 // (the _Seal forms the node also names are not found by those names in the Junior's or the Fort's unit 0: the
 // survey's talus-throw run, "part materials" lines; with them in the list nothing was stated)
-static const char *const mat_talus[4] = {"Mt_Rock_R", "Mt_Rock_L", 0, 0};
-static const char *const mat_stal[4] = {"Mt_Head", "Mt_Eye", "Mt_Horn", 0};
+// (each list ends with 0; MAT_N at most. A list of more than four is a wide one: see mat_read)
+#define MAT_N 7
+static const char *const mat_talus[MAT_N + 1] = {"Mt_Rock_R", "Mt_Rock_L", 0};
+static const char *const mat_stal[MAT_N + 1] = {"Mt_Head", "Mt_Eye", "Mt_Horn", 0};
 // The Stalnox is a bone enemy whose "head" is its eye: its BoneEnemyParam (Enemy_Giant_Bone) names HeadMaterialName
 // Mt_Eye, HeadActorLinkKey "Eye" (its holder slot, the child Enemy_Giant_Bone_Eye(_AllDay)) and HeadBoneName Eyeball
 // [read: the actor pack]. So its eye is its Mt_Eye and its holder slot Eye, as a Stal's head is its Mt_Head and its slot
 // BoneHead (stal_head_follow). In the tester's Stalnox play (2026-11-22) the owner's eye lay on the ground while its copy
 // still showed it in its head, and no eye on the ground. Its parts (the eye, Rib, Chin, Arm_L) are not bodies.
-static const char *const mat_stalnox[4] = {"Mt_Eye", 0, 0, 0};
+// The bones it tears off itself to throw are materials of its body too: its prepare graph
+// (StalForestGiant.action.prepareweapon) hides Mt_Rib_1 to Mt_Rib_4, Mt_Chin or Mt_Arm_L with OneShotSetMaterialVisible
+// as the Shooter's prepare wakes that part, and its carry graph shows them again [read: the graph's names]. The copy's
+// body kept every bone its owner tore off (the tester, window 2, the same play). Seven materials: a wide list.
+static const char *const mat_stalnox[MAT_N + 1] = {"Mt_Eye", "Mt_Rib_1", "Mt_Rib_2", "Mt_Rib_3", "Mt_Rib_4", "Mt_Chin", "Mt_Arm_L", 0};
+static int mat_wide(const char *const *k) { return k[0] && k[1] && k[2] && k[3] && k[4]; }
 static const char *const *mat_kind(const char *n) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_PART_MATS"); on = !(e && *e == '0'); }
@@ -1279,19 +1286,21 @@ static int mat_look(Cpu *c, uint64_t actor, EnCell *m, const char *const *k) {  
     if (m->mat_looked && m->mat_unit == U) return U != 0;
     m->mat_looked = 1, m->mat_unit = U;
     int any = 0;
-    for (int i = 0; i < 4; i++) {
-        m->mat_idx[i] = -1;
-        if (!U || !k[i] || !coop_rd_ptr(U + 0xd8)) continue;
+    for (int i = 0; i < MAT_N; i++) m->mat_idx[i] = -1;
+    for (int i = 0; i < MAT_N && k[i]; i++) {
+        if (!U || !coop_rd_ptr(U + 0xd8)) continue;
         static __thread const char *nm;
         nm = k[i];
         int32_t ix = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x2843cc8, U, (uint64_t)(uintptr_t)&nm, 0, 0);
         if (ix >= 0 && ix < 4096) m->mat_idx[i] = (int16_t)ix, any = 1;
     }
-    char an[48];
+    char an[48], ls[256];
+    int lo = 0;
+    for (int i = 0; i < MAT_N && k[i] && lo < (int)sizeof ls - 40; i++) lo += snprintf(ls + lo, sizeof ls - lo, "%s%s %d", i ? ", " : "", k[i], m->mat_idx[i]);
+    ls[lo] = 0;
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 20)
-        rt_log("coop: en: part materials: %s %llx: unit %llx, %s %d, %s %d, %s %d, %s %d", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, (unsigned long long)U,
-               k[0], m->mat_idx[0], k[1] ? k[1] : "-", m->mat_idx[1], k[2] ? k[2] : "-", m->mat_idx[2], k[3] ? k[3] : "-", m->mat_idx[3]);
+        rt_log("coop: en: part materials: %s %llx: unit %llx, %s", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, (unsigned long long)U, ls);
     return any;
 }
 static int mat_bit(uint64_t U, int ix) {
@@ -1301,11 +1310,21 @@ static int mat_bit(uint64_t U, int ix) {
     return (int)(w >> (ix & 31) & 1);
 }
 // (the game that runs it, phase 0) 0x80 | its part materials shown (bit k) | which of the second to fourth were found
-// (bit 3 + k, k 1..3); 0 not a kind with them, or its first material not found
+// (bit 3 + k, k 1..3); 0 not a kind with them, or its first material not found. A wide list (more than four, the
+// Stalnox's seven) has no found bits: bit k is material k shown, and one not found is stated shown (the copy's
+// writer leaves alone a material it does not find itself; mat_write).
 static uint8_t mat_read(Cpu *c, uint64_t actor, const char *name, EnCell *m) {
     const char *const *k = mat_kind(name);
     if (!k || !mat_look(c, actor, m, k)) return 0;
     uint8_t v = 0x80;
+    if (mat_wide(k)) {
+        for (int i = 0; i < MAT_N && k[i]; i++) {
+            int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
+            if (b < 0 && !i) return 0;   // (its first not found: not stated)
+            v |= (uint8_t)((b != 0) << i);   // (not found: stated shown)
+        }
+        return v;
+    }
     for (int i = 0; i < 4; i++) {
         if (!k[i]) continue;
         int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
@@ -1318,14 +1337,14 @@ static uint8_t mat_read(Cpu *c, uint64_t actor, const char *name, EnCell *m) {
     }
     return v;
 }
-// (the mismatch checker's record, coop_check.c) what this actor's model shows of its part materials, from the indices
-// looked up before (no call): bit k shown, bit 4 + k that material found; -1 not looked up
+// (the mismatch checker's record "mats", coop_check.c) what this actor's model shows of its part materials, from the
+// indices looked up before (no call): bit k shown, bit 8 + k that material found; -1 not looked up
 int coop_enemy_mat_shown(const EnCell *m) {
     if (!m || !m->mat_looked || !m->mat_unit) return -1;
     int v = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < MAT_N; i++) {
         int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
-        if (b >= 0) v |= b << i | 1 << (4 + i);
+        if (b >= 0) v |= b << i | 1 << (8 + i);
     }
     return v;
 }
@@ -1476,8 +1495,9 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     uint8_t want = m->show_mat;
     const char *const *k = (want & 0x80) ? mat_kind(name) : NULL;
     if (!k || !mat_look(c, actor, m, k)) return;
-    for (int i = 0; i < 4; i++) {
-        if (!k[i] || m->mat_idx[i] < 0 || (i && !(want >> (3 + i) & 1))) continue;   // (one its owner did not find: left as it is)
+    int wide = mat_wide(k);
+    for (int i = 0; i < (wide ? MAT_N : 4) && k[i]; i++) {
+        if (m->mat_idx[i] < 0 || (!wide && i && !(want >> (3 + i) & 1))) continue;   // (one its owner did not find: left as it is)
         int is = mat_bit(m->mat_unit, m->mat_idx[i]), w = want >> i & 1;
         if (is < 0 || is == w) continue;
         uint64_t set = coop_rd_ptr(coop_rd_ptr(m->mat_unit) + 0x1c8);   // (the unit's own setter, as the node calls it)

@@ -107,7 +107,7 @@ typedef struct {
     uint8_t show_mv, mv_done;   // its owner's EnState.mv, and the value last given to this actor (mv_write)
     uint8_t show_hsm, show_hsm_on;   // its owner's head-shot mask (Life+0x114a) and whether it was stated (coop_enemy_hit.c, weak points)
     uint8_t show_mat, mat_looked;    // its owner's EnState.mat; whether this actor's part materials were looked up (mat_idx)
-    int16_t mat_idx[4];              // this actor's model's index of each part material of its kind (-1 none)
+    int16_t mat_idx[7];              // this actor's model's index of each part material of its kind (-1 none; MAT_N in coop_enemy_copy.c)
     uint64_t mat_unit;               // the model unit they were looked up in
     uint8_t show_bbn; float show_bbv[8][3];   // its owner's EnState.bbn and bbv
     int16_t show_brn; float show_brv[16];       // its owner's EnState.brn and brv

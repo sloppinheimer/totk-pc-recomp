@@ -7386,10 +7386,27 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
       copy out while its owner's is in.
     - Run on tonight's records (copied at 21:05), it reports "part-place Enemy_Giant_Bone_Eye_AllDay: 70 s: out in game
       B, which runs it ...; not shown in game A", beside parts-count and missing.
+  - **The bones it tears off kept on the copy's body** (same play, after game 1 took the Stalnox back; the tester:
+    window 2, the copy, "the bones being ripped off do not show on its body").
+    - Read (the graphs' names): its prepare graph StalForestGiant.action.prepareweapon hides the bone it takes, with
+      OneShotSetMaterialVisible on Mt_Rib_1 to Mt_Rib_4, Mt_Chin or Mt_Arm_L, as the Shooter's prepare wakes that part
+      (Enemy_Giant_Bone_Rib, _Chin, _Arm_L, its reserve children). Its carry graph shows them again. The interrupt
+      weakpointhit graph hides Mt_Eye and wakes the eye from its holder.
+    - The copy's body kept them all: its graphs do not run, and nothing stated them.
+    - The thrown part itself flew in both games: the copy's shot replay wakes its own reserve part, and the Rib's
+      flight lines match its owner's within 0.1 m. The pose stream sends no skeleton for the parts ("of 0 bones is
+      not sent"): their places are their actors'.
+    - **Fixed, built, not run:** the Stalnox's material list is seven, Mt_Eye and the six bones. The part-material byte
+      states a list of more than four as seven shown bits, with no found bits: one not found is stated shown, and the
+      copy sets each it finds itself. EnState does not grow.
+    - The checker's record field is now "mats" (bit k shown, 8 + k found). check.py reads it, or the older "mat".
+      The Stalnox's PARTS pair now includes the Rib, Chin and Arm_L, so part-place and parts-shown cover the bones.
   - **Pass condition** (a pair at the Giant_Bone place, the eye knocked out at least twice, once by each game's player,
-    and the Stalnox handed over once while its eye is out and once while it is in):
-    - no part-place, parts-count, parts-shown or missing finding for the eye or its body;
-    - both games' "part materials" lines find Mt_Eye on the body;
+    and the Stalnox handed over once while its eye is out and once while it is in; and at least two bones torn off and
+    thrown by each game as the owner):
+    - no part-place, parts-count, parts-shown or missing finding for the eye, the bones or its body;
+    - both games' "part materials" lines find Mt_Eye and the six bones' materials on the body; pictures of the copy
+      after a bone is torn off show it gone from its body;
     - pictures from both games while the eye is out show it on the ground and not in the head;
     - when the eye goes back, the copy's game logs it put back to sleep.
 
@@ -7641,8 +7658,19 @@ play.
   older build leaves the bit at 0.
   - Not read: whether anything else sets bit 2 of a Link's GMC+0x9b (a camera's fade, a cutscene). If something does,
     the stand-in hides then too. The pass condition's "hidden" lines outside a swallow would show it.
-- **Pass condition** (a pair at the Like Like cave; each player swallowed at least once, by a Like Like the other game
-  runs and by one their own game runs):
+- **The Frox, the same** (the tester's play, 2026-11-22 about 21:07, the survey place Mogurudo; Enemy_Mogurudo_Junior
+  26b7746911947d00, run by game 1 at its InhaleEatConnection, 46420.3).
+  - Game 1's Link actor stood at (-2249.5, -472.3, 1961.9) through the eat, and game 2's stand-in of it was within
+    0.2 m of that (the audits' `me.p` and `links`).
+  - Game 1's picture (mark 5) is from inside the Frox's mouth with no Link drawn. Game 2's shows the stand-in on the
+    copy's head.
+  - So the Frox's eat hides the eaten Link as the Like Like's does, and the stand-in stood where the hidden Link's
+    actor was. The same bit carries it: one fix for every eater whose eat hides its Link (the Like Like, the Frox, and
+    by the lead's word the Molduga).
+  - An eater whose eat leaves its Link drawn (the eaten reaction's type 2, which does not hide) is not covered. Which
+    eater uses that type is not read.
+- **Pass condition** (a pair at the Like Like cave and one at the Frox place; each player swallowed at least once, by
+  an eater the other game runs and by one their own game runs):
   - From the swallow to the spit-out, the other game's "stand-in: slot N: hidden" and "shown again" lines bracket the
     eaten player's audit `"eaten":1` seconds, within 0.2 s at each end.
   - Pictures from both games during the swallow show neither the Link nor its stand-in.

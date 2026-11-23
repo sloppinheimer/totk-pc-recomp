@@ -37,9 +37,11 @@ Nothing is compared in the first 10 s after both games are in the world.
 
 An enemy's parts made at run time (PARTS: a Talus's four arms, a Stal enemy's head, a Stalnox's eye), once a second, per enemy shown in
 both games:
-  parts-shown what an enemy's own model shows of its parts (the record's "mat": a Talus's arm materials Mt_Rock_R/L
-              and their _Seal forms, a Stal body's Mt_Head), of the materials both games found, differing: a Talus
-              bare of its arms in one game and armed in the other, a head off in one and on in the other
+  parts-shown what an enemy's own model shows of its parts (the record's "mats", "mat" before 2026-11-22: a Talus's
+              arm materials Mt_Rock_R/L, a Stal body's Mt_Head, Mt_Eye and Mt_Horn, a Stalnox's Mt_Eye and the bones it
+              tears off to throw, Mt_Rib_1 to 4, Mt_Chin and Mt_Arm_L), of the materials both games found, differing: a
+              Talus bare of its arms in one game and armed in the other, a head off in one and on in the other, a
+              Stalnox's rib torn off in one and on its body in the other
   part-owner  a part run by another game than its enemy (the tester's Stalkoblin play, 2026-11-20: a head knocked off
               was handed over by distance on its own, and the two games showed it on and off its body); not while the part
               is dying in either game (a thrown arm's death is the thrower's)
@@ -2171,10 +2173,20 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
 # A part's enemy: the nearest one within PART_NEAR that the parent pattern matches and, for a Stal head, whose name is the
 # head's without "_Head" (a head finds a body at run time, research enemy/gaps/R5).
 # A Stalnox's eye is its bone enemy's "head" (its BoneEnemyParam: HeadActorLinkKey Eye, HeadMaterialName Mt_Eye), a child
-# of its holder slot Eye.
+# of its holder slot Eye; the bones it tears off and throws (Rib, Chin, Arm_L) are its Shooter's reserve children.
 PARTS = [(re.compile(r'^Enemy_Golem(?!_Little)(?!.*_Arm_[LR]$)(?!.*WeakPoint)'), re.compile(r'^Enemy_Golem.*_(Upper|Lower)_Arm_[LR]$')),
          (re.compile(r'^Enemy_(?!Giant_)\w+_Bone_(?!.*_Head)'), re.compile(r'^Enemy_\w+_Bone_\w*_Head\w*$')),
-         (re.compile(r'^Enemy_Giant_Bone(_AllDay)?$'), re.compile(r'^Enemy_Giant_Bone_Eye(_AllDay)?$'))]
+         (re.compile(r'^Enemy_Giant_Bone(_AllDay)?$'), re.compile(r'^Enemy_Giant_Bone_(Eye(_AllDay)?|Rib|Chin|Arm_L)$'))]
+
+
+def mats_of(a):
+    """(shown, found) of an enemy's part materials as bit masks: the record's "mats" (bit k shown, bit 8 + k found), or
+    before it "mat" (found at 4 + k, four materials), None neither"""
+    if 'mats' in a:
+        return a['mats'] & 0xff, (a['mats'] >> 8) & 0xff
+    if 'mat' in a:
+        return a['mat'] & 0xf, (a['mat'] >> 4) & 0xf
+    return None
 
 
 def part_parent(part_name, parent_name):
@@ -2297,12 +2309,13 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
             parents = [i for i in acts[0] if i in acts[1] and pre.match(acts[0][i]['n'])]
             # what an enemy's model shows of its parts, of the materials found in both games
             for pi in parents:
-                ma, mb = acts[0][pi].get('mat'), acts[1][pi].get('mat')
+                ma, mb = (mats_of(acts[g][pi]) for g in (0, 1))
                 if ma is None or mb is None:
                     continue
-                found = (ma >> 4) & (mb >> 4) & 0xf
-                if (ma ^ mb) & found:
-                    report('parts-shown', pi, sec, f'its part materials shown: A {ma & 0xf:04b}, B {mb & 0xf:04b} (found in both {found:04b})')
+                found = ma[1] & mb[1]
+                if (ma[0] ^ mb[0]) & found:
+                    report('parts-shown', pi, sec, f'its part materials shown: A {ma[0]:07b}, B {mb[0]:07b} (found in both {found:07b}; '
+                           f'bit k the k-th of its kind\'s list, from the right)')
             # a copy of a part that stays where it was first shown while its owner's moves
             for g in (0, 1):
                 for i, a in acts[g].items():
