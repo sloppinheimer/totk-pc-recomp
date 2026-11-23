@@ -75,7 +75,7 @@ int coop_swarm_hold_on(void) {
 // One hold per hand that ran a hold node here lately: its node, its phase after its last update, the frame of that
 // update, and the stand-in it holds (player id and that stand-in's Rider), 0 none. The hooks and the hands' pre-calc
 // run on the game's own threads; the table is taken under its lock.
-typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries; int who, last_who, caught_standin, d_seated; } Hold;   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
+typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries, word_frame, gen; int who, last_who, caught_standin, d_seated; } Hold;   // (word_frame, gen: a copy hand's last frame its owner's word named this game's player, and the hand's generation then)   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
 static Hold holds[HOLD_N];
 static _Atomic int hold_lk;
 static void hl_lock(void) { while (atomic_exchange_explicit(&hold_lk, 1, memory_order_acquire)) { } }
@@ -153,8 +153,8 @@ static void put_off(Cpu *c, const Off *o) {   // (the lock let go)
     if (was) coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, o->rider, 1, 1, 0);
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 200)
-        rt_log("coop: swarm: hold: hand %llx lets player %d's stand-in go (%s) after %u frames, %u of them with that player's mash: it %s, and it %s", (unsigned long long)o->hand, o->who, o->why, o->held,
-               o->mashed, was ? "sat on the hand" : "had left the hand already", rides(o->rider) == o->hand ? "still sits on it" : "is off");
+        rt_log("coop: swarm: hold: hand %llx lets player %d's stand-in go (%s) after %u frames, %u of them with that player's mash: it %s, and it %s, at %.3f s (session clock)", (unsigned long long)o->hand, o->who, o->why, o->held,
+               o->mashed, was ? "sat on the hand" : "had left the hand already", rides(o->rider) == o->hand ? "still sits on it" : "is off", coop_sess_frame_ns() / 1e9);
 }
 
 // The hand's sync identity (its id, epoch and owner's relay id), 0 none
@@ -264,8 +264,8 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
             int on = rides(r) == hand;
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 100)
-                rt_log("coop: swarm: hold: hand %llx's Eat reached player %d's stand-in %llx (%d contacts): the seat claim answered %llu, the stand-in %s it",
-                       (unsigned long long)hand, p, (unsigned long long)sa, n_seen, (unsigned long long)(ok & 1), on ? "sits on" : "does not sit on");
+                rt_log("coop: swarm: hold: hand %llx's Eat reached player %d's stand-in %llx (%d contacts): the seat claim answered %llu, the stand-in %s it, at %.3f s (session clock)",
+                       (unsigned long long)hand, p, (unsigned long long)sa, n_seen, (unsigned long long)(ok & 1), on ? "sits on" : "does not sit on", coop_sess_frame_ns() / 1e9);
             if (on) {
                 hl_lock();
                 if ((h = hold_of(hand, 1)) != NULL) h->rider = r, h->who = p, h->seat_frame = fr;
@@ -407,13 +407,14 @@ static void held_answer(Cpu *c, uint64_t hand, EnCell *m) {   // (a copy hand: i
     if (h) {
         was = h->held_since;
         if (held && !was) h->held_since = fr, h->d_tries = 0;
+        if (held) h->word_frame = fr, h->gen = atomic_load_explicit(&m->gen, memory_order_relaxed);
         if (!held) h->held_since = 0;
         since = h->held_since;
     }
     hl_unlock();
-    if (held && !was) rt_log("coop: swarm: hold: this game's player is held by hand %llx, its owner's (player %d) word, phase %u", (unsigned long long)hand, owner, q.phase);
+    if (held && !was) rt_log("coop: swarm: hold: this game's player is held by hand %llx, its owner's (player %d) word, phase %u, at frame %u, %.3f s (session clock)", (unsigned long long)hand, owner, q.phase, fr, coop_sess_frame_ns() / 1e9);
     if (!held) {
-        if (was) rt_log("coop: swarm: hold: this game's player is let go by hand %llx after %u frames (its owner's word%s)", (unsigned long long)hand, fr - was, len == (int)sizeof q && q.kind == 1 && q.who == 0 ? "" : " gone");
+        if (was) rt_log("coop: swarm: hold: this game's player is let go by hand %llx after %u frames (its owner's word%s), at frame %u, %.3f s (session clock)", (unsigned long long)hand, fr - was, len == (int)sizeof q && q.kind == 1 && q.who == 0 ? "" : " gone", fr, coop_sess_frame_ns() / 1e9);
         return;
     }
     if (!h) return;   // (no room in the table: not answered)
@@ -458,6 +459,24 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
 // owner's word ends, slot 39's hook takes this Link off that hand, main+0xc448c8(Rider, 1, 1), the hold's own release;
 // the eaten node then ends on its lost mount. [guess: that the selector is calced every frame, read as far as its
 // calc; that a hit while held picks no HugeHit: the native guard is not read, logged when it comes]
+// On its own setting, TOTK_COOP_EN_SWARM_HELD=1, with TOTK_COOP_EN_SWARM_HOLD's (off unless 1), so gate C's runs are
+// run without it.
+static int held_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SWARM_HELD"); on = e && *e == '1'; if (on) rt_log("coop: swarm: held: on (this game's Link in its own eaten reaction by a hand's owner's word)"); }
+    return on && coop_swarm_hold_on();
+}
+// A hand the word was heard for is still that copy here: its cell, the same generation, a copy, a MiasmaTentacle, and
+// the word heard in the last 6 frames. A hand taken over here, deleted or another actor at its address is not.
+static int word_holds(const Hold *h, uint32_t fr) {
+    if (!h->held_since || fr - h->word_frame > 6) return 0;
+    EnCell *m = en_cell_of(h->hand);
+    uint32_t g = 0;
+    char nm[32] = "";
+    if (!m || atomic_load_explicit(&m->gen, memory_order_relaxed) != h->gen || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    if (!coop_rd(h->hand + 0x10, &g, 4) || g != h->gen) return 0;
+    return !strncmp(coop_actor_name(h->hand, nm, sizeof nm), "MiasmaTentacle", 14);
+}
 static uint64_t selector_actor(uint64_t sel) {
     uint64_t a = sel ? coop_rd_ptr(sel + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0;
     return b ? coop_rd_ptr(b + 0x1f8) : 0;
@@ -475,7 +494,7 @@ static uint64_t ref_of(uint64_t actor) {
     return 0;
 }
 int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 the selector)
-    if (!coop_swarm_hold_on()) return 0;
+    if (!held_on()) return 0;
     uint64_t sel = c->x[0], link = coop_player_actor();
     if (!link || selector_actor(sel) != link) return 0;
     uint64_t r = rider_of(link), on = r ? rides(r) : 0, want = 0, forced = 0;
@@ -485,7 +504,7 @@ int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 
     for (int i = 0; i < HOLD_N; i++) {
         Hold *h = &holds[i];
         if (!h->hand) continue;
-        if (h->held_since && !want) want = h->hand, hw = h;
+        if (!want && word_holds(h, fr)) want = h->hand, hw = h;
         if (h->d_seated && h->hand == on) forced = h->hand;
     }
     int try_now = hw && !on && r && hw->d_tries < 5 && fr - hw->d_try_frame >= 30;
@@ -495,7 +514,7 @@ int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 
     hl_unlock();
     if (forced && forced != want) {   // (its owner's word ended, or names another hand: the hold's own release)
         coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, r, 1, 1, 0);
-        rt_log("coop: swarm: held: this game's Link is taken off hand %llx (its owner's hold has ended): it %s", (unsigned long long)forced, rides(r) == forced ? "still sits on it" : "is off");
+        rt_log("coop: swarm: held: this game's Link is taken off hand %llx (its owner's hold has ended or its hand is gone) at frame %u, %.3f s (session clock): it %s", (unsigned long long)forced, fr, coop_sess_frame_ns() / 1e9, rides(r) == forced ? "still sits on it" : "is off");
         return 0;
     }
     if (!try_now) return 0;
@@ -521,14 +540,14 @@ int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 
     hl_lock();
     if (hw->hand == want) hw->d_seated = 1;
     hl_unlock();
-    rt_log("coop: swarm: held: this game's Link is put on hand %llx by its owner's word and its reaction picks Eaten (child %u)", (unsigned long long)want, eaten);
+    rt_log("coop: swarm: held: this game's Link is put on hand %llx by its owner's word (heard from frame %u) and its reaction picks Eaten (child %u) at frame %u, %.3f s (session clock)", (unsigned long long)want, hw->held_since, eaten, fr, coop_sess_frame_ns() / 1e9);
     c->x[0] = 1;
     return 1;
 }
 // The Eaten decision's call (main+0x2785b7c from main+0x2785278; x0 the selector, x1 &already): refused for this game's
 // Link while an Eat contact in its received list comes from a copy hand, unless a hand this game runs made one too.
 int en_swarm_eaten_hook(Cpu *c) {
-    if (!coop_swarm_hold_on() || c->x[30] != MOD_MAIN_BASE + RET_EATEN_PICK) return 0;
+    if (!held_on() || c->x[30] != MOD_MAIN_BASE + RET_EATEN_PICK) return 0;
     uint64_t link = coop_player_actor();
     if (!link || selector_actor(c->x[0]) != link) return 0;
     uint64_t k = en_comps(link), C = k ? coop_rd_ptr(k + 0x428) : 0, L = C ? coop_rd_ptr(C + 0x50) : 0, tab = L ? coop_rd_ptr(L + 0x10) : 0;
