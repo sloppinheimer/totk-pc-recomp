@@ -285,7 +285,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0, m->lift_let = 0, m->lift_st = -1;
         atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
         atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
-        m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
+        m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->show_qev = m->qev_asked = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
         atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0;
         m->node_said = 0, atomic_store(&m->lift_ask_ns, 0), atomic_store(&m->blow_ns, 0);

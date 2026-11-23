@@ -1078,7 +1078,7 @@ static uint64_t anim_bb(uint64_t actor) {
 }
 // (the owner, phase 0)
 static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
-    s->gon = 0;
+    s->gon = 0, s->qev = 0;
     uint64_t q = coop_rd_ptr(en_comps(actor) + 0x3e0), b = anim_bb(actor);
     if (!gear_family(name) || !q || !b) return;
     uint64_t vt = coop_rd_ptr(b), get_i = vt ? coop_rd_ptr(vt + 0x168) : 0, get_f = vt ? coop_rd_ptr(vt + 0x170) : 0;
@@ -1096,6 +1096,20 @@ static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
     for (int k = 0; k < 4; k++) if (!coop_rd(q + 0x20 + 4 * (uint64_t)k, &s->gq[k], 1)) return;   // (the gear type, gear, requested type and gear: one byte at each of +0x20, +0x24, +0x28, +0x2c)
     if (!coop_rd(q + 0x30, &s->g30, 4) || !isfinite(sx) || !isfinite(s->g30)) return;
     s->rgear = (uint8_t)(rg < 0xff ? rg : 0xff), s->stx = sx > 1.f ? 1.f : sx < -1.f ? -1.f : sx, s->gon = 1;
+    // A horse's or an animal's Quadruped event (Q+0x6c, 0x38 none): a wolf's battle actions play no command; their
+    // node ExecuteQuadrupedRequestEvent (calc main+0x2421074) asks main+0x1bdb640(Q, type), which stores the type at
+    // Q+0x6c when its priority (the event table at main+0x3635600, AttackFront first) allows, and the component plays
+    // that event's command (Roar, BattleTurn, Hit_BackStep); OneShotQuadrupedResetEvent (main+0x2561f60) ends it
+    // through main+0x1bdb6e0 [read]. A copy runs no node, so its event stayed none and its component played its gear's
+    // command: in the second judged wolf run the copies stood in Wait at clock 0 for 9 to 13 s while their owners
+    // fought, and in the third the copies of one game showed their owner's command in 72 to 86 % of frames
+    // (build/survey-animals-w2, -w3, 2026-11-23). 0 not stated: an enemy's (no reading shows the Lynel's or the Hinox's
+    // graphs asking a Quadruped event).
+    {
+        int coop_mount_kind(const char *nm);   // coop_mount.c
+        uint32_t ev = 0x38;
+        s->qev = coop_mount_kind(name) && coop_rd(q + 0x6c, &ev, 4) && ev <= 0x38 ? (uint8_t)ev : 0;
+    }
 }
 // An animal's STATE rates and budget: coop_animal.c (coop_an_plan, coop_an_due), called from en_copy_phase0.
 // A quadruped's gait as its game has it, for the checker's record (coop_check.c, PLAN.md "Animals: one world"): its
@@ -1140,6 +1154,18 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     c->v[0] = v0;
     memcpy((void *)(uintptr_t)(q + 0xe4), &m->show_stx, 4);
     for (int k = 0; k < 4; k++) memcpy((void *)(uintptr_t)(q + 0x20 + 4 * (uint64_t)k), &m->show_gq[k], 1);
+    // (its owner's Quadruped event, asked of the copy by the game's own request main+0x1bdb640 when it changes, as the
+    // owner's node asked it: the request keeps the game's priority rule; gear_of says why. Another game's number:
+    // under 0x38, the table's size, is an event; 0x38 none)
+    if (m->show_qev && m->show_qev != m->qev_asked) {
+        if (m->show_qev < 0x38) {
+            uint64_t ok = coop_guest_call(c, MOD_MAIN_BASE + 0x1bdb640, q, m->show_qev, 0, 0);
+            static _Atomic int said;
+            if (coop_debug() && atomic_fetch_add(&said, 1) < 60)
+                rt_log("coop: en: gear: the copy %llx is asked its owner's Quadruped event %u: the request answered %llu", (unsigned long long)actor, m->show_qev, (unsigned long long)(ok & 1));
+        }
+        m->qev_asked = m->show_qev;
+    }
     memcpy((void *)(uintptr_t)(q + 0x30), &m->show_g30, 4);
     m->gear_wrote = 1, m->gear_wrote_rg = m->show_rgear, m->gear_wrote_stx = m->show_stx;
 }
@@ -5214,9 +5240,9 @@ void en_copy_phase0(Cpu *c) {
             if (!((frame + (uint32_t)i) & 7)) attn_owner(e);
             {   // its AI memory (B.2)
                 {   // (a Hinox's or a Lynel's gear and turn: gear_of; a change of gear sends at once)
-                    uint8_t g0 = s->gon, r0 = s->rgear;
+                    uint8_t g0 = s->gon, r0 = s->rgear, q0 = s->qev;
                     gear_of(c, e->actor, e->name, s);
-                    if (s->gon != g0 || s->rgear != r0) e->send_burst = 3;
+                    if (s->gon != g0 || s->rgear != r0 || s->qev != q0) e->send_burst = 3;
                 }
                 uint8_t mv = mv_of(e->actor, e->name);   // (a Horriblin's way of moving: mv_of)
                 if (mv != s->mv) e->send_burst = 3;
@@ -5447,7 +5473,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
