@@ -319,7 +319,7 @@ static inline int en_kind_animal(int k) { return k == KIND_HORSE || k == KIND_AN
 #define ENM_ARMS 96
 #define ENM_ACTL 97
 // ENM_FLOCK (101), latest-only, outside the enemy range as ENM_ARMS is (95 to 100 are taken): an owner's swarm members
-// (coop_enemy_flock.c), every other frame with TOTK_COOP_EN_FLOCK=1.
+// (coop_enemy_flock.c), every other frame (TOTK_COOP_EN_FLOCK=0: not).
 #define ENM_FLOCK 101
 // ENM_CARRY (102), latest-only, as ENM_FLOCK: the parts an enemy drives, in its frame (coop_enemy_carry.c), with
 // TOTK_COOP_EN_CARRY=1.

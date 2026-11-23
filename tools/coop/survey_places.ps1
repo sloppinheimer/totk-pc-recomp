@@ -244,11 +244,11 @@ $specials += @(
     @{s = 'bubbulfrog-spawn'; of = 'Zombie_Boss'; names = 'Enemy_CaveMaster_Senior'; counted = 'Enemy_CaveMaster_';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_CaveMaster_Senior@30;TOTK_COOP_TEST_SPAWN_AT=-2494.1,65.3,3717.5';
       note = 'a Bubbulfrog made at 30 s on the cave floor between the Links, 19 m below and 19 m from the placed one (p6d4f284dfe6f6350 at -2513 89 3724, made in neither game in the fifth run)'}
-    @{s = 'bee-spawn'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm';
+    @{s = 'bee-spawn'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm'; env = 'TOTK_COOP_EN_FLOCK=0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       nofight = 'a bee swarm flies about a Link: a sword''s blow on it is not certain';
       note = 'a bee swarm made at 30 s between the Links at the Aerocuda place (none is placed; a BeeHome makes one)'}
-    @{s = 'keese-swarm-spawn'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
+    @{s = 'keese-swarm-spawn'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=0;TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'a Keese swarm (F41, no placement) made at 30 s, 2 m above the ground between the Links at the Aerocuda place'}
@@ -296,7 +296,7 @@ $specials += @(
     # (the tester's own case, 2026-11-22 about 21:00: a Keese swarm made by spawn.ps1 beside game 1's Link at the Keese place
     # in the Lost Woods, its copy made in game 2 by the sync; there game 2's copy showed its bats in a grid in their bind
     # pose. The same spawn, 2 m from A's Link, both cameras on the swarm: without the flock carry, then with it)
-    @{s = 'keese-place-swarm'; of = 'Keese'; nostrike = '1'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
+    @{s = 'keese-place-swarm'; of = 'Keese'; nostrike = '1'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=0;TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=724.9,287.0,-2311.2';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'the tester case: a Keese swarm spawned beside A at the Keese place, the copy in B, without the flock carry'}
