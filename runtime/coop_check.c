@@ -198,6 +198,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
 // cost a short scan, and nothing at all before the record is on. The table holds the first USERS_N of those within
 // 120 m of a Link, in the map's order; one left out is counted ("over" in the second's line) and fails the check.
 static _Atomic int ev_on;
+int coop_check_recording(void) { return atomic_load_explicit(&ev_on, memory_order_relaxed); }   // (coop_enemy_carry.c: its record with the setting off)
 #define USERS_N 256
 static struct { _Atomic uint64_t actor, eu, su; } users[2][USERS_N];
 static _Atomic int users_cur, users_n[2];

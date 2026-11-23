@@ -10,8 +10,9 @@
 // The rule: what an enemy drives is its enemy's. Both games put the vehicle's parts in the enemy-held set
 // (coop_enemy_copy.c en_held_add), so the object sync neither sends them nor takes reports for them. The enemy's owner
 // states each part's place and turn in the enemy's frame, latest-only (ENM_CARRY) every other frame; the other game
-// puts its own part of the same world key there each tick, from its copy of the enemy, so the vehicle stays under the
-// rider through every hand-over (the new owner states, the old one follows). Each game finds the build from its own
+// moves its own build's root (the ridable) toward its owner's place each tick by speed, from its copy of the enemy, and
+// its glue carries the rest (coop_enemy_carry_tick), so the vehicle stays under the rider through every hand-over (the
+// new owner states, the old one follows). Each game finds the build from its own
 // rider (owner or copy) and holds its parts as soon as the rider has it, so neither ever sends one; the message only
 // places them. Moving one glued part does not break its glue by force (an Autobuild or Ultrahand bond is made with
 // IsBreakable 0: research zonai/physics/README.md); a bond goes when a part is destroyed or removed. Off by default: TOTK_COOP_EN_CARRY=1.
@@ -82,8 +83,14 @@ static void from_local(const float P[3], const float R[9], const float lp[3], co
 void en_held_add(uint64_t actor, uint64_t holder);   // coop_enemy_copy.c
 uint64_t en_state_key(Enid id);                     // coop_enemy_copy.c
 
-// Per enemy (cell): its parts here, in the order its owner states them, and its owner's latest message (copies).
-static struct { int cell; uint32_t gen; int n; uint64_t part[CARRY_N]; uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_N]; uint32_t local_at; } cs[CARRY_SLOTS];   // local: (copies) the build its own rider holds here
+// Per enemy (cell). own: (the owner) the build its enemy drives, as it states them. part: (copies) this game's parts of
+// the keys its owner's latest message (m) states, in the message's order. local: (copies) the build its own rider holds
+// here. A game whose enemy is handed over keeps both, so the copy's order is always its owner's message's. The root's drive (copies): the root's last target place and
+// turn and its world time (lt_*), and the frame of the last time the whole build was put at once (snap_at).
+static struct {
+    int cell; uint32_t gen; int n, no; uint64_t own[CARRY_N], part[CARRY_N]; uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_N]; uint32_t local_at;
+    float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at;
+} cs[CARRY_SLOTS];
 static int slot_of(int cell, int make) {
     uint32_t gen = atomic_load(&en_map[cell].gen), fr = coop_sess_frame_no();
     int free = -1;
@@ -96,58 +103,74 @@ static int slot_of(int cell, int make) {
     cs[free].cell = cell, cs[free].gen = gen ? gen : 1, cs[free].at = fr;
     return free;
 }
-static _Atomic uint64_t n_sent, n_taken, n_put, n_bad;
+static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest;
+int coop_check_recording(void);   // coop_check.c
+// With the setting off, the builds are still found while the checker records, for its record alone (nothing held,
+// sent or put): the carry test then sees the fault the setting fixes.
+static int carry_seen(void) { return carry_on() || coop_check_recording(); }
 
 // The owner, at phase 0 for each enemy it runs: what it drives, stated every other frame.
 void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
-    if (!carry_on() || cell < 0 || cell >= EN_MAP_N) return;
+    int on = carry_on();
+    if ((!on && !coop_check_recording()) || cell < 0 || cell >= EN_MAP_N) return;
     uint64_t v = ridden_by(enemy);
     int s = v ? slot_of(cell, 1) : slot_of(cell, 0);
     if (s < 0) return;
     uint32_t fr = coop_sess_frame_no();
-    if (!v) { cs[s].n = 0; return; }
-    if (!cs[s].n || cs[s].part[0] != v || fr - cs[s].scan_at >= 30) {   // (the build read again twice a second)
-        cs[s].n = island_of(c, v, cs[s].part), cs[s].scan_at = fr;
+    if (!v) { cs[s].no = 0; return; }
+    if (!cs[s].no || cs[s].own[0] != v || fr - cs[s].scan_at >= 30) {   // (the build read again twice a second)
+        cs[s].no = island_of(c, v, cs[s].own), cs[s].scan_at = fr;
         static int said;
-        if (said++ < 20) rt_log("coop: en: carry: an enemy run here (%llx) drives a build of %d parts here", (unsigned long long)enemy, cs[s].n);
+        if (on && said++ < 20) rt_log("coop: en: carry: an enemy run here (%llx) drives a build of %d parts here", (unsigned long long)enemy, cs[s].no);
     }
     cs[s].at = fr;
-    for (int i = 0; i < cs[s].n; i++) en_held_add(cs[s].part[i], enemy);
+    if (!on) return;
+    for (int i = 0; i < cs[s].no; i++) en_held_add(cs[s].own[i], enemy);
     if (fr & 1) return;
     float P[3], R[9];
     if (!pose_of(enemy, P, R)) return;
     MCarry m;
     memset(&m, 0, offsetof(MCarry, part));
     int k = 0;
-    for (int i = 0; i < cs[s].n; i++) {
+    for (int i = 0; i < cs[s].no; i++) {
         float p[3], S[9];
-        if (!pose_of(cs[s].part[i], p, S)) continue;
+        if (!pose_of(cs[s].own[i], p, S)) continue;
         CPart *o = &m.part[k++];
-        o->okey = coop_actor_world_key(cs[s].part[i]);
+        o->okey = coop_actor_world_key(cs[s].own[i]);
         to_local(P, R, p, S, o->p, o->r);
     }
     m.key = en_state_key(id) ^ CARRY_KEY, m.id = id, m.ns = (int64_t)coop_sess_frame_ns(), m.n = (uint8_t)k;
     if (k && coop_ctr_send(0, ENM_CARRY, 0, &m, (int)(offsetof(MCarry, part) + k * sizeof(CPart)))) atomic_fetch_add(&n_sent, 1);
 }
+// A part's stated place and turn are finite, its place within reach of its enemy, its turn a turn's numbers.
+static int part_ok(const CPart *o) {
+    for (int j = 0; j < 3; j++) if (!isfinite(o->p[j]) || fabsf(o->p[j]) > 80.f) return 0;
+    for (int j = 0; j < 9; j++) if (!isfinite(o->r[j]) || fabsf(o->r[j]) > 1.01f) return 0;
+    return 1;
+}
 // The copy, at phase 0 (coop_enemy_copy.c pass 2): the build its own Rider holds here, held at once (before any
 // message names it, so this game never sends one of its parts), and its owner's newest message.
 void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
-    if (!carry_on() || cell < 0 || cell >= EN_MAP_N) return;
+    int on = carry_on();
+    if ((!on && !coop_check_recording()) || cell < 0 || cell >= EN_MAP_N) return;
     uint64_t v = ridden_by(enemy);
     if (v) {
         int sl = slot_of(cell, 1);
         uint32_t fr = coop_sess_frame_no();
         if (sl >= 0) {
             if (!cs[sl].nl || cs[sl].local[0] != v || fr - cs[sl].local_at >= 30) cs[sl].nl = island_of(c, v, cs[sl].local), cs[sl].local_at = fr;
-            for (int i = 0; i < cs[sl].nl; i++) en_held_add(cs[sl].local[i], enemy);
+            if (on) for (int i = 0; i < cs[sl].nl; i++) en_held_add(cs[sl].local[i], enemy);
             cs[sl].at = fr;
         }
     }
+    if (!on) return;
     MCarry m;
     uint64_t age = 0;
     int len = coop_ctr_latest(owner_peer, ENM_CARRY, en_state_key(id) ^ CARRY_KEY, &m, sizeof m, &age);
     if (len < (int)offsetof(MCarry, part) || age > 1000000000ull) return;
-    if (!enid_eq(m.id, id) || m.n > CARRY_N || len != (int)(offsetof(MCarry, part) + m.n * sizeof(CPart))) { atomic_fetch_add(&n_bad, 1); return; }
+    int ok = enid_eq(m.id, id) && m.n <= CARRY_N && len == (int)(offsetof(MCarry, part) + m.n * sizeof(CPart));
+    for (int i = 0; ok && i < m.n; i++) ok = part_ok(&m.part[i]);
+    if (!ok) { atomic_fetch_add(&n_bad, 1); return; }
     int s = slot_of(cell, 1);
     if (s < 0) return;
     if (!cs[s].have_m || m.ns > cs[s].m.ns) cs[s].m = m, cs[s].have_m = 1, atomic_fetch_add(&n_taken, 1);
@@ -164,12 +187,47 @@ static void key_scan_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
             if (dx * dx + dy * dy + dz * dz < 80.f * 80.f) ks->part[i] = a;   // (this game's part of that key near its copy)
         }
 }
-void coop_props_carry_put(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);   // coop_players.c
-// The copy's game, each tick of the object sync (coop_players.c, after its reports): each part where its owner's is,
-// in its copy of the enemy's frame.
+static void rot_delta(const float *ra, const float *rb, float w[3]) {   // the turn from rb to ra, as an axis times its angle
+    float d[9];
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) d[i * 3 + j] = ra[i * 3 + 0] * rb[j * 3 + 0] + ra[i * 3 + 1] * rb[j * 3 + 1] + ra[i * 3 + 2] * rb[j * 3 + 2];
+    float ca = (d[0] + d[4] + d[8] - 1) * 0.5f;
+    ca = ca > 1 ? 1 : ca < -1 ? -1 : ca;
+    float ang = acosf(ca), sa = sinf(ang);
+    w[0] = w[1] = w[2] = 0;
+    if (ang > 1e-4f && sa > 1e-4f) {
+        float f = ang / (2 * sa);
+        w[0] = (d[7] - d[5]) * f, w[1] = (d[2] - d[6]) * f, w[2] = (d[3] - d[1]) * f;
+    }
+}
+static float len3(const float v[3]) { return sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
+static int in_local(int s, uint64_t a) {   // a is glued to the build this game's own rider holds
+    for (int j = 0; j < cs[s].nl; j++) if (cs[s].local[j] == a) return 1;
+    return 0;
+}
+void coop_props_carry_put(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);              // coop_players.c
+void coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);            // coop_players.c
+int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3]);                 // coop_players.c
+void coop_props_carry_hold(uint64_t a);                                                             // coop_players.c
+#define CARRY_SNAP_M 0.5f     // the root this far from its owner's place (or CARRY_SNAP_RAD turned): the build put at once
+#define CARRY_SNAP_RAD 0.35f
+#define CARRY_SNAP_GAP 30     // frames between two such puts at least
+#define CARRY_REST_MPS 0.05f  // the owner's root moving slower than this (and turning slower than this in rad/s) is at rest
+#define CARRY_REST_M 0.05f    // and a copy's root at rest within this of it is left alone: no write at all
+// The copy's game, each tick of the object sync (coop_players.c, after its reports): the build where its owner's is,
+// in its copy of the enemy's frame. Writing every part each tick shook a still vehicle about its place and threw the
+// rail rider's (build/survey-carry1: the copy's parts travelled 15 to 58 times their owner's), each part's write
+// fighting the glue that holds it to the next. So only the root (the ridable, the owner's first part) is moved, by
+// speed: the owner's speed (the change of its target over the step) plus a pull of 5 per second toward the target, and
+// the rigid glue carries the rest (research zonai/physics/README.md, "What to drive in the co-op sync"). A root at rest
+// near its owner's place is not written at all. When the root is too far off for speed to close (a hand-over, the first
+// message), every part of the build is put at its owner's place in one step, so no bond is stretched, at most twice a
+// second. A part its owner states that is glued to no part of this game's build (a part broken off here) is moved on
+// its own, as a loose part is (coop_props_carry_put: by speed, put when far).
 void coop_enemy_carry_tick(Cpu *c) {
     if (!carry_on()) return;
     uint32_t fr = coop_sess_frame_no();
+    int64_t now = frame_step_world_us();
     for (int s = 0; s < CARRY_SLOTS; s++) {
         if (!cs[s].gen || !cs[s].have_m || fr - cs[s].at > 30) continue;
         EnCell *em = &en_map[cs[s].cell];
@@ -178,6 +236,9 @@ void coop_enemy_carry_tick(Cpu *c) {
         float P[3], R[9];
         if (!pose_of(enemy, P, R)) continue;
         int miss = 0;
+        for (int i = 0; i < cs[s].m.n; i++)   // (a part found for another key before: an older message's order)
+            if (cs[s].part[i] && coop_actor_world_key(cs[s].part[i]) != cs[s].m.part[i].okey) cs[s].part[i] = 0;
+        for (int i = cs[s].m.n; i < CARRY_N; i++) cs[s].part[i] = 0;
         for (int i = 0; i < cs[s].m.n; i++)   // (first from the build its own rider holds, by world key)
             for (int j = 0; !cs[s].part[i] && j < cs[s].nl; j++)
                 if (cs[s].local[j] && coop_actor_world_key(cs[s].local[j]) == cs[s].m.part[i].okey) cs[s].part[i] = cs[s].local[j];
@@ -188,35 +249,74 @@ void coop_enemy_carry_tick(Cpu *c) {
             coop_actors_all(key_scan_fn, &ks);
         }
         cs[s].n = cs[s].m.n;
+        uint64_t root = cs[s].part[0];
+        float tp[CARRY_N][3], tr[CARRY_N][9];
         for (int i = 0; i < cs[s].m.n; i++) {
-            uint64_t a = cs[s].part[i];
-            if (!a) continue;
-            float p[3], S[9];
-            from_local(P, R, cs[s].m.part[i].p, cs[s].m.part[i].r, p, S);
-            en_held_add(a, enemy);
-            coop_props_carry_put(c, a, p, S);
-            atomic_fetch_add(&n_put, 1);
+            from_local(P, R, cs[s].m.part[i].p, cs[s].m.part[i].r, tp[i], tr[i]);
+            if (cs[s].part[i]) en_held_add(cs[s].part[i], enemy), coop_props_carry_hold(cs[s].part[i]);
         }
+        for (int i = 1; i < cs[s].m.n; i++)   // (a part not glued to this game's build: on its own)
+            if (cs[s].part[i] && cs[s].nl && !in_local(s, cs[s].part[i])) coop_props_carry_put(c, cs[s].part[i], tp[i], tr[i]), atomic_fetch_add(&n_put, 1);
+        float rp[3], rr[9];
+        if (!root || !pose_of(root, rp, rr) || now < 0) continue;
+        if (cs[s].lt_us == now) continue;   // (the tick runs twice at one world time: once a frame)
+        float off[3] = {rp[0] - tp[0][0], rp[1] - tp[0][1], rp[2] - tp[0][2]}, turn[3];
+        rot_delta(tr[0], rr, turn);   // (the turn from where the root is to its target)
+        float gap = len3(off), tgap = len3(turn);
+        if ((gap > CARRY_SNAP_M || tgap > CARRY_SNAP_RAD) && fr - cs[s].snap_at >= CARRY_SNAP_GAP) {
+            for (int i = 0; i < cs[s].m.n; i++)
+                if (cs[s].part[i] && (i == 0 || !cs[s].nl || in_local(s, cs[s].part[i]))) coop_props_carry_place(c, cs[s].part[i], tp[i], tr[i]);
+            cs[s].snap_at = fr, atomic_fetch_add(&n_snap, 1);
+            static int said;
+            if (said++ < 20) rt_log("coop: en: carry: the build of a copy here (%llx, %d parts) put at its owner's places at once: its root %.2f m and %.2f rad off", (unsigned long long)enemy, cs[s].m.n, gap, tgap);
+        } else if (cs[s].lt_us > 0 && now - cs[s].lt_us <= 500000 && gap <= CARRY_SNAP_M) {
+            float dt = (float)(now - cs[s].lt_us) / 1e6f, tv[3], tw[3];
+            for (int j = 0; j < 3; j++) tv[j] = (tp[0][j] - cs[s].lt_p[j]) / dt;
+            rot_delta(tr[0], cs[s].lt_r, tw);
+            for (int j = 0; j < 3; j++) tw[j] /= dt;
+            if (len3(tv) < CARRY_REST_MPS && len3(tw) < CARRY_REST_MPS && gap < CARRY_REST_M) atomic_fetch_add(&n_rest, 1);   // (at rest, in place)
+            else {
+                float v[3], w[3];
+                for (int j = 0; j < 3; j++) v[j] = tv[j] - off[j] * 5, w[j] = tw[j] + turn[j] * 5;
+                if (coop_props_carry_speed(c, root, v, w)) atomic_fetch_add(&n_speed, 1);
+            }
+        }
+        memcpy(cs[s].lt_p, tp[0], 12), memcpy(cs[s].lt_r, tr[0], 36), cs[s].lt_us = now;
     }
     static uint32_t said;
     if (fr - said >= 600) {
         said = fr | 1;
         if (atomic_load(&n_sent) || atomic_load(&n_taken))
-            rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused, %llu part puts", (unsigned long long)atomic_load(&n_sent),
-                   (unsigned long long)atomic_load(&n_taken), (unsigned long long)atomic_load(&n_bad), (unsigned long long)atomic_load(&n_put));
+            rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu; %llu loose part puts",
+                   (unsigned long long)atomic_load(&n_sent), (unsigned long long)atomic_load(&n_taken), (unsigned long long)atomic_load(&n_bad),
+                   (unsigned long long)atomic_load(&n_speed), (unsigned long long)atomic_load(&n_rest), (unsigned long long)atomic_load(&n_snap),
+                   (unsigned long long)atomic_load(&n_put));
     }
 }
-// The checker's record (coop_check.c): the first four parts' places less the enemy's, as this game has them; the
-// count, 0 none.
+// The checker's record (coop_check.c): the first four parts by world key (so both games name the same four, with the
+// setting on or off), their places less the enemy's, as this game has them; the count, 0 none. A copy's parts are those
+// its owner's message matched here, else (the setting off, or no message yet) the build its own rider holds.
 int coop_enemy_carry_probe(uint64_t enemy, int cell, float out[12]) {
-    if (!carry_on() || cell < 0 || cell >= EN_MAP_N) return 0;
+    if (!carry_seen() || cell < 0 || cell >= EN_MAP_N) return 0;
     int s = slot_of(cell, 0);
     float P[3], R[9];
-    if (s < 0 || !cs[s].n || !pose_of(enemy, P, R)) return 0;
+    if (s < 0 || !pose_of(enemy, P, R)) return 0;
+    const uint64_t *src = cs[s].own;
+    int n = cs[s].no;
+    if (atomic_load(&en_map[cell].state) == EM_COPY) {
+        src = cs[s].part, n = cs[s].have_m && carry_on() ? cs[s].n : 0;
+        if (!n || !src[0]) src = cs[s].local, n = cs[s].nl;
+    }
+    if (!n) return 0;
+    struct { uint32_t key; uint64_t a; } by[CARRY_N];
+    int k = 0;
+    for (int i = 0; i < n && i < CARRY_N; i++) if (src[i]) by[k].a = src[i], by[k].key = coop_actor_world_key(src[i]), k++;
+    for (int i = 1; i < k; i++)   // (by key)
+        for (int j = i; j > 0 && by[j].key < by[j - 1].key; j--) { __typeof__(by[0]) t = by[j]; by[j] = by[j - 1], by[j - 1] = t; }
     for (int i = 0; i < 4; i++) {
         float p[3] = {0, 0, 0}, S[9];
-        if (i < cs[s].n && cs[s].part[i] && pose_of(cs[s].part[i], p, S)) for (int j = 0; j < 3; j++) out[i * 3 + j] = p[j] - P[j];
+        if (i < k && pose_of(by[i].a, p, S)) for (int j = 0; j < 3; j++) out[i * 3 + j] = p[j] - P[j];
         else for (int j = 0; j < 3; j++) out[i * 3 + j] = 0;
     }
-    return cs[s].n;
+    return n;
 }
