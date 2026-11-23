@@ -35,6 +35,7 @@ comes nearer, strikes the enemy, or the owner leaves, loads or pauses.
 | `runtime/coop_contact.c` | Which contacts of a blow count, and where. |
 | `runtime/coop_spawn_sync.c` | Enemies made at run time, made in the other games too. |
 | `runtime/coop_mount.c` | Horses and land animals as kinds of this sync (off by default). |
+| `runtime/coop_animal.c` | How often a horse's or an animal's STATE goes: tiers by distance, one budget (with `TOTK_COOP_MOUNTS=1`). |
 | `runtime/coop_check.c` | The mismatch checker's record of what this game shows of every listed actor near a Link (not part of the sync: it reads the game, never the sync's tables). |
 
 ## Threads
@@ -595,6 +596,8 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_SHS` | on (`0` off) | the Shooter-sleep replay |
 | `TOTK_COOP_EN_ACT` | on for three Bokoblins (`0` off, `1` every enemy) | the action layer (below); every game in the session must agree |
 | `TOTK_COOP_MOUNTS` | off (`1` on) | horses and land animals |
+| `TOTK_COOP_AN_KBS` | 80 | with `TOTK_COOP_MOUNTS=1`: the animals' STATE budget in KB/s (`coop_animal.c`) |
+| `TOTK_COOP_CHECK_ANIMALS` | off (`1` on) | the checker's record lists every horse and animal the sync does not take, as role "u" (`coop_check.c coop_check_wild`) |
 | `TOTK_COOP_FAR`, `TOTK_COOP_FAR_M` | on, 1000 | deleting far copies of run-time enemies |
 | `TOTK_COOP_DEBUG` | off (`1` on) | the owner's and copy's `coop: en: pos:` lines that `tools/coop/en_report.py` reads |
 
@@ -642,7 +645,12 @@ sync's key, else by its address (this game's alone); a Link by its player's id. 
 with it: o runs it for all, c a copy, l its own (unsynced) while this game runs it (`coop_enemy.c
 coop_enemy_cell_runs`, the ownership pass's test), r its own while nothing runs it here, h held, n new (the second's
 line has "v":2 since "r" came). The per-frame line also has each stand-in's weapon attack byte (EquipmentUser
-+0x660) and its weapon's place ("sl"). `tools/coop/check.py <dir A> <dir B>` pairs the two records by time and identity and lists each difference
++0x660) and its weapon's place ("sl"). With `TOTK_COOP_CHECK_ANIMALS=1` every horse and animal the sync does not take is listed too, as role "u", and each
+quadruped's gait ("gq": its gear, RequestGear, StickX) is read at phase 0 every 15th frame (`coop_check_gait0`).
+check.py's section "Horses and animals" judges them per class (PLAN.md "Animals: one world", gate 1) when a game
+logged `coop: mount: on`, or with `--animals` (a control); findings of an actor "u" in both records stay out of the
+run's differences.
+`tools/coop/check.py <dir A> <dir B>` pairs the two records by time and identity and lists each difference
 that holds two seconds (shown in one game only, not run for all by exactly one game unless both games hold it
 resting, place, rotation, life, death, ragdoll, drawn, command, equipment, a held thing shown in one game and
 hidden in the other: "shown", records from 2026-11-18 on), the owner's draws and put-aways of what a slot holds
@@ -759,7 +767,25 @@ Runs since commit 6287624e (see above). Not confirmed in play.
 
 `coop_mount.c`. Horses and animals become kinds of this sync, with their gait values, a horse's tack and riders in
 MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mount_keep`, `coop_mount_ridden` in
-`own_pass`). The file says it stays off "until the spec's runs pass". No run of it is recorded on this page's sources.
+`own_pass`). PLAN.md "Animals: one world" is the plan; gate 1 turns the setting on. Built, not run:
+- **Gait.** RequestGear (an int) and StickX go in STATE by the quadruped gear path (`coop_enemy_copy.c gear_family`
+  takes every `Animal_` and `GameRomHorse` name; one with no Quadruped component states none). MOUNT carries the
+  kind's other floats, read and written by name (the animation blackboard's getter vt+0x170 and setter vt+0xa8), each
+  name only its own ASB's keys (`coop_mount.c gait_names`). A received MOUNT with a value not finite, a rider's
+  place over 10 m off or a seat or type out of range is dropped (`coop_mount_take`).
+- **Send rate** (`coop_animal.c`). An owned horse's or animal's STATE goes by its distance to the nearest Link of
+  another game: within 20 m every frame, 50 m every third, 120 m every twelfth, else once a second; one standing
+  beyond 20 m once a second; 3 frames after a change. Once a frame the owned animals are ordered: the kept ones first
+  (within 20 m, a target naming a player, a battle verb 6, 10, 12 or 22, or ridden by this game's actor), then the
+  rest nearest first, against `TOTK_COOP_AN_KBS`. A kept one keeps its tier. Any other one past the budget drops
+  tiers until it fits or is sent once a second, so the farthest are cut first.
+  - With `TOTK_COOP_DEBUG=1`, once a second: `coop: an: sent: ...` and `coop: an: tiers ...`, each animal's worst
+    tier, its base tier, k when kept, and its distance.
+  - A copy past its newest state goes on along that state's velocity for up to 0.25 s (`en_copy_phase0` pass 2).
+- **Hand-over.** An animal is offered within 50 m (`HAND_AN_M`), and a pack (one name within 30 m) goes to the game
+  that runs most of it (`coop_enemy.c pack_to`).
+- **The table.** The once-a-second table line also gives the peak entries since the session began and the entries
+  refused for a full table.
 
 ## Leftovers in the code
 

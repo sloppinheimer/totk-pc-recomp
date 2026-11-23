@@ -311,7 +311,7 @@ static EnRest rest[EN_REST_N];
 static EnTomb tomb[EN_TOMB_N];
 static int n_rest, n_tomb;
 static uint32_t life_no = 1;          // 1 + the blood moons this session has stated
-static uint32_t n_full, n_dropped, n_changes;
+static uint32_t n_full, n_dropped, n_changes, n_full_ent;   // (n_full_ent: the entry table alone, of n_full's three tables)
 
 static En *en_find(Enid id) {
     for (int i = 0; i < EN_N; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, id)) return &en_tab[i];
@@ -434,7 +434,7 @@ static En *en_alloc(Enid id) {
             return e;
         }
     static uint64_t said;
-    n_full++;
+    n_full++, n_full_ent++;
     if (en_now() - said > 10 * SEC) said = en_now(), rt_log("coop: en: the table is full (%d entries): %016llx is not taken", EN_N, (unsigned long long)id.a);
     return NULL;
 }
@@ -1557,9 +1557,13 @@ void coop_enemy_net(void) {
                 x = fnv(x, &e->id.b, 4), x = fnv(x, &e->owner, 8), x = fnv(x, &e->epoch, 4), x = fnv(x, &e->life, 1);
                 h ^= x;
             }
+            // (the most entries in use at once since the session began, and the entries refused for a full table:
+            // PLAN.md "Animals: one world", item 7, whether horses, animals and enemies fit EN_N)
+            static int peak;
+            if (live + uns > peak) peak = live + uns;
             rt_log("coop: en: table: %d entries (%d this game's, %d with an actor here), %d unsynced, %d resting, %d tombstones; table number %08x; "
-                   "%u changes of owner, %u messages dropped, %u not sent (queue full), %u table full",
-                   live, mine, bound, uns, n_rest, n_tomb, h, n_changes, n_dropped, n_out_full, n_full);
+                   "%u changes of owner, %u messages dropped, %u not sent (queue full), %u table full; peak %d of %d entries, %u entries refused",
+                   live, mine, bound, uns, n_rest, n_tomb, h, n_changes, n_dropped, n_out_full, n_full, peak, EN_N, n_full_ent);
         }
     }
     plat_mutex_unlock(&en_lock);

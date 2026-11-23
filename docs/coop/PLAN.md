@@ -7664,6 +7664,39 @@ animal of the class within 60 m of both Links, or under 58 fps):
 **Messages**: 104 `ENM_AN_LEFT` and 105 `ENM_AN_CATCH` (reliable, small). STATE and MOUNT are unchanged in shape; the
 gait floats travel in MOUNT as now. Any EnState field added is told to the lead first.
 
+**Where it stands** (2026-11-23, the animal builder, on the moblin builder's 1adf4bd5 and 42e91371):
+- *Gate 1, built, not run.* The moblin builder's commits added:
+  - the record's animals ("u", with `TOTK_COOP_CHECK_ANIMALS=1`);
+  - the gait record ("gq");
+  - the gear carry for horses and animals;
+  - the 50 m hand-over with packs;
+  - the copy's carry past its newest state;
+  - the places `Animals_Wolves` and `Animals_Deer`.
+- On top of them:
+  - The gait floats are typed and set by name. The id calls (vt+0x290, vt+0x70) had never been tried. Variation, a
+    string key, is out [read: each ASB's blackboard, research animals/scratch-E].
+  - A received MOUNT is checked.
+  - The budget is ranked (`coop_animal.c`, the lead's rule of 2026-11-23). The kept animals keep their tier: within
+    20 m, aiming at a Link, in a battle verb, or ridden. The rest drop tiers, farthest first, until the budget holds.
+    Each animal's tier is logged every second.
+  - The table line gives its peak and the entries refused.
+  - check.py's section "Horses and animals" gives the gate's verdict per class, as the pass condition above states
+    it. The tiers are checked: no near or kept animal drops.
+  - Each place has a `-control` (`TOTK_COOP_CHECK_ANIMALS=1` alone, judged with `--animals`), plus
+    `Animals_Wolves_Night` and `Animals_Horse`. The horse place is the lead's word: MOUNTS turns the horses' code on.
+- On made-up records check.py passed a copied deer and failed a planted gait mismatch and a near animal's dropped
+  tier. The survey's Bokoblin record, with a bird and an insect added, kept its FAIL list.
+- Left for the run to show:
+  - whether a deer deleted by its own AI after its flight is taken over by the copy's game (until gate 3's 104);
+  - both games' area-made animals (until gate 2);
+  - the puts' heights [guess];
+  - a deer's kill: the swings come at 62 to 84 s, after the deer fled from the puts.
+- Not covered by gate 1:
+  - the densest place's table and bytes;
+  - the animals' drops (sync_audit.py);
+  - the 58 fps rule;
+  - a horse's tack and the wild-herd hook (no herd at the horse place).
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

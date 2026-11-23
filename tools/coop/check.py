@@ -1,6 +1,9 @@
 """The mismatch checker (docs/coop/PLAN.md step 1): what two co-op games on this PC show of the enemies near the Links.
 
-    python tools/coop/check.py build/v143 build/v143b [--all]
+    python tools/coop/check.py build/v143 build/v143b [--all] [--animals]
+
+--animals judges the horses and animals (the section "Horses and animals", PLAN.md "Animals: one world") though
+neither game logged TOTK_COOP_MOUNTS on: a control run of the animal gates.
 
 Reads each game's logs/check.jsonl (runtime/coop_check.c) and logs/totk.log. Both games stamp with the PC's
 performance counter, so their lines pair by time.
@@ -128,7 +131,7 @@ import math
 import os
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 TELEPORT_M = 1.5   # a step this long in one frame is a teleport (coop_enemy_copy.c: an owner's jump of 1.5 m in a frame)
 TELEPORT_FIRST_S = 0.5   # a copy's teleport is its first frames' snap to its owner's place only this soon
@@ -2378,6 +2381,207 @@ def animals_line(SA, SB, kinds, names, u_held):
               f'{len(allc) - synced} not taken ("u"){gs}; findings held: synced {fs}; not taken {us}')
 
 
+# ---- Horses and animals (PLAN.md "Animals: one world", gate 1) ---------------------------------------------------------
+AN_NEAR = 60.0       # an animal is judged in a second it stands within this of both games' own Links (horizontal)
+AN_SHARE = 0.02      # pos and anim: under this share of the class's paired seconds
+GAIT_SHARE = 0.95    # the gait alike (GAIT_STX, compare_snaps' "gait") in this share of the seconds both games read it
+AN_DEAD_S = 1.0      # dead in both games within this of each other
+AN_TABLE = re.compile(r'coop: en: table: (\d+) entries .* peak (\d+) of (\d+) entries, (\d+) entries refused')
+AN_SENT = re.compile(r'coop: an: sent: (\d+) states, (\d+) bytes with their MOUNTs in the last second \(to each peer\); budget (\d+); (\d+) animals run here, (\d+) frames of one dropped a tier')
+AN_TIERS = re.compile(r'coop: an: tiers \([^)]*\):(.*)$')
+AN_TIER = re.compile(r'([0-9a-f]{16}):(\d)/(\d)(k?)@(\d+)')
+AN_LAND = ('Animal_Bear', 'Animal_Boar', 'Animal_Bull', 'Animal_Cassowary', 'Animal_SkyCassowary', 'Animal_Cow', 'Animal_Deer',
+           'Animal_Doe', 'Animal_Elk', 'Animal_Dog', 'Animal_Fox', 'Animal_Goat', 'Animal_WildGoat', 'Animal_Sheep', 'Animal_Kokko',
+           'Animal_Pao', 'Animal_RupeeRabbit', 'Animal_Squirrel', 'Animal_Sunazarashi', 'Animal_Wolf')
+AN_BIRD = ('Animal_LittleBird', 'Animal_Crow', 'Animal_Gull', 'Animal_Pigeon', 'Animal_Hawk', 'Animal_Heron', 'Animal_WildDuck',
+           'Animal_Ptarmigan', 'Animal_Sky')
+
+AN_SKY_LAND = ('Animal_SkyCassowary',)   # (a land animal whose name begins as the sky birds' forms do)
+
+
+def an_class(name):
+    """'horse', 'land', 'bird', 'swarm', 'fish', 'insect', 'scenery' (a scenery horse or an event donkey: no brain),
+    'other', or None (not an animal)"""
+    if not name:
+        return None
+    if name.startswith('GameRomHorse'):
+        return None if name.startswith(('GameRomHorseSaddle', 'GameRomHorseReins')) else 'horse'
+    if not name.startswith('Animal_'):
+        return None
+    if name.endswith('_Swarm'):
+        return 'swarm'
+    if name.startswith(('Animal_Horse_', 'Animal_Donkey_')):
+        return 'scenery'
+    if name.startswith('Animal_Fish'):
+        return 'fish'
+    if name.startswith(('Animal_Insect', 'Animal_UnderInsect')):
+        return 'insect'
+    if name.startswith(AN_SKY_LAND):
+        return 'land'
+    if name.startswith(AN_BIRD):
+        return 'bird'
+    if name.startswith(AN_LAND):
+        return 'land'
+    return 'other'
+
+
+def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'land'), judge=True):
+    """Gate 1's conditions per class of horses and animals, for each animal within AN_NEAR of both games' own Links in a
+    second both record: no missing, unpaired or dup; pos and anim under AN_SHARE of the paired seconds; the gait
+    (the record's "gq": RequestGear the same, StickX within GAIT_STX) alike in GAIT_SHARE of the seconds both read
+    it; no near or kept animal dropped a send tier (the "an: tiers" lines); an animal dead in one game dead in the other within AN_DEAD_S; and, from the logs, the entries
+    the enemy table held at most and refused (EN_N), and the animals' bytes a second against their budget. Only the
+    classes given are judged (gate 1: horses and land animals); the others are listed. Returns (judged, the held keys
+    of animals): the main count leaves those out, judged here or not at all. judge False (an enemy run: neither game
+    logged "coop: mount: on" and --animals was not given): every animal is listed, as information, and fails nothing;
+    since 2026-11-23 the record lists each game's own animals, which differ by design while the setting is off."""
+    print('Horses and animals (PLAN.md "Animals: one world"):' + ('' if judge else
+          ' information only, not judged (TOTK_COOP_MOUNTS off in both games and no --animals: a control run takes --animals)'))
+    if not judge:
+        fail = []   # (listed, not counted)
+    bysec = [{int(x['t']): x for x in S} for S in (SA, SB)]
+    secs = sorted(set(bysec[0]) & set(bysec[1]))
+    start = next((s + SETTLE for s in secs if bysec[0][s].get('me') and bysec[1][s].get('me')), None)
+    judged_s = defaultdict(set)    # class -> {(id, sec)} within AN_NEAR of both Links
+    paired_s = defaultdict(set)    # class -> {(id, sec)} also listed by both games
+    roles = defaultdict(Counter)   # class -> role pairs seen (A's then B's)
+    owner_of = {}                  # (id, sec) -> 0 / 1, the game that runs it ("o", the other "c")
+    dead_at = [{}, {}]             # id -> first second dead in that game
+    cls_of = {}
+    for s in secs:
+        if start is None or s < start:
+            continue
+        snap = [bysec[0][s], bysec[1][s]]
+        own = [x['links'][0] if x.get('links') else None for x in snap]
+        if not own[0] or not own[1]:
+            continue
+        acts = [{a['id']: a for a in snap[k]['a']} for k in (0, 1)]
+        for k in (0, 1):
+            for i, a in acts[k].items():
+                c = an_class(a['n'])
+                if c:
+                    cls_of[i] = c
+                    if (a.get('hp', 1) == 0 or not alive(a.get('st', 0))) and i not in dead_at[k]:
+                        dead_at[k][i] = s
+        for i in set(acts[0]) | set(acts[1]):
+            c = cls_of.get(i)
+            if not c:
+                continue
+            x = acts[0].get(i) or acts[1].get(i)
+            if hdist(x['p'], own[0]) > AN_NEAR or hdist(x['p'], own[1]) > AN_NEAR:
+                continue
+            judged_s[c].add((i, s))
+            if i in acts[0] and i in acts[1]:
+                paired_s[c].add((i, s))
+                ra, rb = acts[0][i].get('r', '?'), acts[1][i].get('r', '?')
+                roles[c][ra + rb] += 1
+                if ra == 'o' and rb == 'c':
+                    owner_of[(i, s)] = 0
+                elif rb == 'o' and ra == 'c':
+                    owner_of[(i, s)] = 1
+    # the held findings by class, in the judged seconds
+    found = defaultdict(lambda: defaultdict(set))   # class -> kind -> {(id, sec)}
+    mine = []
+    for (kind, i), occ in held.items():
+        c = cls_of.get(i) or an_class(names.get(i))
+        if not c:
+            continue
+        mine.append((kind, i))
+        for sec, _ in occ:
+            if (i, sec) in judged_s.get(c, ()):
+                found[c][kind].add((i, sec))
+    # the gait (the record's "gq": RequestGear and StickX, read at phase 0 every 15th frame), per second both games
+    # read it (compare_snaps' gait_n and its "gait" finding), of the ones synced in a judged second
+    gait = defaultdict(lambda: [0, 0])   # class -> [seconds alike, seconds compared]
+    synced = {i for (i, _s) in owner_of}
+    for i, (ok, tot) in gait_n.items():
+        c = cls_of.get(i)
+        if c and i in synced:
+            gait[c][0] += ok
+            gait[c][1] += tot
+    judged = False
+    for c in sorted(set(judged_s) | set(gait)):
+        j, p = len(judged_s[c]), len(paired_s[c])
+        ids = len({i for i, _ in judged_s[c]})
+        f = found[c]
+        print(f"  {c:8} {ids} animals, {j} animal-seconds within {AN_NEAR:.0f} m of both Links, {p} listed by both; roles (A then B) "
+              + ', '.join(f'{k} {n}' for k, n in roles[c].most_common(4)))
+        cnt = {k: len(f[k]) for k in f}
+        if cnt:
+            print('           findings (animal-seconds): ' + ', '.join(f'{k} {n}' for k, n in sorted(cnt.items())))
+        g = gait.get(c)
+        if g and g[1]:
+            print(f'           gait alike (RequestGear the same, StickX within {GAIT_STX}) in {g[0]} of {g[1]} seconds both read it ({100.0 * g[0] / g[1]:.1f} %)')
+        if c not in classes:
+            print(f'           (class {c}: listed, not judged by this gate)')
+            continue
+        if not j:
+            continue
+        judged = True
+        for k in ('missing', 'unpaired', 'dup'):
+            if cnt.get(k):
+                fail.append(f'animals ({c}): {cnt[k]} animal-seconds "{k}" within {AN_NEAR:.0f} m of both Links')
+        for k in ('pos', 'anim'):
+            if p and cnt.get(k, 0) >= AN_SHARE * p:
+                fail.append(f'animals ({c}): "{k}" in {cnt[k]} of {p} paired animal-seconds ({100.0 * cnt[k] / p:.1f} %, the bar {100 * AN_SHARE:.0f} %)')
+        if cnt.get('owner'):
+            fail.append(f'animals ({c}): {cnt["owner"]} animal-seconds not run for all by exactly one game')
+        if not g or not g[1]:
+            fail.append(f'animals ({c}): no gait compared in both games (the record\'s "gq": TOTK_COOP_MOUNTS off, or no quadruped synced)')
+        elif g[0] < GAIT_SHARE * g[1]:
+            fail.append(f'animals ({c}): gait alike in {100.0 * g[0] / g[1]:.1f} % of the seconds both read it (the bar {100 * GAIT_SHARE:.0f} %)')
+    # deaths: an animal dead in one game is dead in the other within AN_DEAD_S
+    deaths = 0
+    for i, c in sorted(cls_of.items()):
+        if c not in classes:
+            continue
+        da, db = dead_at[0].get(i), dead_at[1].get(i)
+        if da is None and db is None:
+            continue
+        deaths += 1
+        if da is None or db is None or abs(da - db) > AN_DEAD_S:
+            fail.append(f'animals ({c}): {names.get(i, "?")} {i} dead in A at {da}, in B at {db}')
+        else:
+            print(f'  dead in both: {names.get(i, "?")} {i} (A {da}, B {db})')
+    print(f"  deaths judged: {deaths} (their drops are the loot audit's, sync_audit.py, not this check)")
+    # the table and the bytes, from the logs
+    for d, who in ((args[0], 'A'), (args[1], 'B')):
+        peak, size, refused, sent, nt, bad = 0, 0, 0, [], 0, []
+        for l in log_lines(d):
+            m = AN_TABLE.search(l)
+            if m:
+                peak, size, refused = max(peak, int(m.group(2))), int(m.group(3)), int(m.group(4))
+            m = AN_SENT.search(l)
+            if m:
+                sent.append((int(m.group(2)), int(m.group(3)), int(m.group(5))))
+            m = AN_TIERS.search(l)
+            if m:
+                for x in AN_TIER.finditer(m.group(1)):
+                    nt += 1
+                    worst, base, kept = int(x.group(2)), int(x.group(3)), bool(x.group(4))
+                    if worst > base and (base == 0 or kept):
+                        bad.append(f'{x.group(1)} tier {worst} of {base}{" kept" if kept else ""} at {x.group(5)} m')
+        # (the budget cuts the farthest first: one within 20 m of another Link (base tier 0) or kept (aiming at a
+        # Link, in a battle verb, ridden) never drops a tier: coop_animal.c, the lead's rule of 2026-11-23)
+        if nt:
+            print(f'  {who}: {nt} animal-seconds of tiers; a near or kept one dropped in {len(bad)}' + (f': {bad[0]}' if bad else ''))
+            if bad:
+                fail.append(f'animals: game {who}: a near or kept animal dropped a tier in {len(bad)} animal-seconds ({bad[0]})')
+        if size:
+            print(f'  {who}: the enemy table held at most {peak} of {size} entries; {refused} entries refused for a full table')
+        if sent:
+            over = [b for b, bud, _ in sent if b > bud]
+            print(f'  {who}: animals sent {pct([b for b, _, _ in sent], 0.5):.0f} bytes a second (median), {max(b for b, _, _ in sent)} at most, '
+                  f'budget {sent[-1][1]}; over it in {len(over)} of {len(sent)} seconds; {sum(x for _, _, x in sent)} animal-frames dropped a tier')
+            if over:
+                fail.append(f'animals: game {who} sent more than its animal budget in {len(over)} seconds')
+    if not judge:
+        return False, mine
+    if not judged:
+        print(f'  NOT JUDGED here: no {" or ".join(classes)} within {AN_NEAR:.0f} m of both Links in a second both recorded')
+    return judged, mine
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     show_all = '--all' in sys.argv
@@ -2705,7 +2909,10 @@ def main():
         kind, i = key
         return kind == 'pos' and any(i in ('p' + n['key'], 'r' + n['key']) and n['t0'] and
                                      all(n['t0'] - 2 <= s <= n['t1'] + 2 for s, _ in held[key]) for n in nudges)
-    counted = [k for k in held if not planted(k)]
+    an_run = '--animals' in sys.argv or any('coop: mount: on' in l for d in args for l in log_lines(d))
+    an_judged, an_keys = animals_judged(args, SA, SB, FA, FB, {**held, **u_held}, names, fail, judge=an_run)
+    an_keys = set(an_keys) if an_judged else set()   # (an animal run: the animals judged by the class shares there)
+    counted = [k for k in held if not planted(k) and k not in an_keys]
     if counted:
         fail.append(f'{len(counted)} differences held two seconds' + (' (the planted one aside)' if nudges else ''))
     print()
