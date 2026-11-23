@@ -1,6 +1,9 @@
 """The mismatch checker (docs/coop/PLAN.md step 1): what two co-op games on this PC show of the enemies near the Links.
 
-    python tools/coop/check.py build/v143 build/v143b [--all]
+    python tools/coop/check.py build/v143 build/v143b [--all] [--animals]
+
+--animals judges the horses and animals (the section "Horses and animals", PLAN.md "Animals: one world") though
+neither game logged TOTK_COOP_MOUNTS on: a control run of the animal gates.
 
 Reads each game's logs/check.jsonl (runtime/coop_check.c) and logs/totk.log. Both games stamp with the PC's
 performance counter, so their lines pair by time.
@@ -97,6 +100,8 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               replay. One within APPEAR_S of a game's first second's line of that enemy (within 120 m of a Link)
               is the actor's own at its load, made by each game for itself, and is left out (counted), with the
               other game's event it matches
+  made        every effect and sound made on an enemy's user by any path (main+0x340b94; records from 2026-11-22 on), by
+              the effect's name: of the owner's, the share the copy's game made too, and the copy's the owner had not
   effects     effects and sounds an enemy starts by key (ELink main+0xa98cf8, SLink main+0xa98d00): of the owner's, the
               share the copy's game made too (while it showed the enemy near a Link), and the copy's the owner had not
   shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
@@ -127,6 +132,16 @@ so the frames just after a take-over count as the new owner's. A FAIL, except in
 The count of take-overs of an enemy moving in its new owner's first 3 s is printed: a run with none judged nothing
 here. PLAN.md step 4a item 9.
 
+Deaths: every death of an enemy one game ran and the other showed, from the owner's last second alive to the removal,
+each copy frame drawn there against its owner's at the moment it shows: the three probe bones in world places (each
+frame from its own actor place and turn), p95 over DEATH_POSE_P95 or a stretch over DEATH_RUN_M longer than DEATH_RUN_S
+a FAIL, and the copy's last frame within DEATH_VANISH_S of its owner's (PLAN.md "The tester's construct deaths").
+
+Held projectiles and the model's enabled flag: every second both games list an enemy one runs and the other shows, the
+copy's model enabled flag against its owner's, and every projectile its owner's Shooter holds held in the copy's game by
+name, within HELD_M and equally hidden (the Mucktorok's shark); under HELD_SHARE of the seconds or HELD_RUN_S running a
+FAIL (PLAN.md "The tester's Mucktorok").
+
 A planted desync (TOTK_COOP_TEST_NUDGE, in either game's log) must show as "pos" on its enemy during its window;
 --expect-nudge (run_pair.ps1 -Nudge) fails the run when no game logged one.
 
@@ -140,7 +155,7 @@ import math
 import os
 import re
 import sys
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 TELEPORT_M = 1.5   # a step this long in one frame is a teleport (coop_enemy_copy.c: an owner's jump of 1.5 m in a frame)
 TELEPORT_FIRST_S = 0.5   # a copy's teleport is its first frames' snap to its owner's place only this soon
@@ -160,6 +175,56 @@ UNKEYED_S = 3            # an actor listed by its address is not counted unpaire
 MISS_NEAR = 60.0
 GAIT_STX = 0.05   # a quadruped's StickX alike within this (PLAN.md "Animals: one world", gate 1)
 gait_n = {}       # id -> (seconds its gait was alike, seconds both games read it)
+GAIT_FRAMED = set()   # ids the record's every-frame "g" lines give in both games: judged there, at the copy's lag
+
+
+def gait_lines(args):
+    """[A, B] of {id: [(t, [RequestGear, StickX])]} from the record's every-frame "g" lines (runtime/coop_check.c
+    gait_frame, since 2026-11-23)"""
+    gl = [defaultdict(list), defaultdict(list)]
+    for k, d in enumerate(args[:2]):
+        path = os.path.join(d, 'logs', 'check.jsonl')
+        if not os.path.exists(path):
+            continue
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                if '"gt"' in line and '"a"' not in line:
+                    try:
+                        r = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if r.get('k') != 'g':
+                        continue
+                    for i, v in r.get('gt', {}).items():
+                        gl[k][i].append((r['t'], v))
+    return gl
+
+
+def gait_alike(gl, i, owner_of, judged=None):
+    """(seconds alike, seconds compared) of one quadruped: each copy frame's RequestGear and StickX against its owner's
+    frame nearest it less the usual lag, a second alike when RequestGear is the same and the median StickX gap is under
+    GAIT_STX. owner_of(i, sec) gives 0, 1 or None; judged: the (id, sec) to count, None every one"""
+    lag = NOMINAL_LAG + NET_ADDED_S
+    tss = [[t for t, _ in gl[k][i]] for k in (0, 1)]
+    per_sec = defaultdict(list)
+    for k in (0, 1):
+        o = 1 - k
+        for t, v in gl[k][i]:
+            sec = int(t)
+            if owner_of(i, sec) != o or (judged is not None and (i, sec) not in judged):
+                continue
+            j = bisect.bisect_left(tss[o], t - lag)
+            cand = [x for x in (j - 1, j) if 0 <= x < len(tss[o])]
+            if not cand:
+                continue
+            jj = min(cand, key=lambda x: abs(tss[o][x] - (t - lag)))
+            if abs(tss[o][jj] - (t - lag)) > 0.05:
+                continue
+            w = gl[o][i][jj][1]
+            per_sec[sec].append((v[0] == w[0], abs(v[1] - w[1])))
+    ok = sum(1 for rows in per_sec.values()
+             if pct([1.0 if same else 0.0 for same, _ in rows], 0.5) >= 1.0 and pct([dx for _, dx in rows], 0.5) <= GAIT_STX)
+    return ok, len(per_sec)
 DRAWN_NEAR = 20.0   # the actor's drawn bit is compared only for an enemy this near both games' Links (horizontal)
 OWN_NEAR = 120.0   # a copy's frames are judged within this of its own game's Link (horizontal), as far as its seconds' lines list
 TRAVEL_M = 250.0        # a move of this game's own Link between two seconds' lines that is a travel (coop_notices.c TRAVEL_JUMP_M)
@@ -244,7 +309,20 @@ def stood_of(d):
                     out[-1] = (out[-1][0], r['t'] + 1)
                 else:
                     out.append((r['t'] - 1, r['t'] + 1))
-    return out
+    # (and its log's pause lines, from the second's clock line before "this Link is paused" to a second past the one
+    # before "this Link runs": a survey's pause menu, which the audit's once-a-second record can miss)
+    t = start = None
+    for line in log_lines(d):
+        if 'coop: clock:' in line:
+            m = re.search(r' t (\d+\.\d+) ', line)
+            if m:
+                t = float(m.group(1))
+        elif 'coop: this Link is paused' in line and t is not None:
+            start = t
+        elif 'coop: this Link runs' in line and start is not None and t is not None:
+            out.append((start, t + 1.0))
+            start = None
+    return sorted(out)
 
 
 HITCH_S = 0.25   # (a gap between a game's frame rows over this is a hitch)
@@ -572,7 +650,10 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 same = ga[1] == gb[1] and abs(ga[2] - gb[2]) <= GAIT_STX
                 gait_n[i] = gait_n.get(i, (0, 0))
                 gait_n[i] = (gait_n[i][0] + same, gait_n[i][1] + 1)
-                if not same:
+                # (a finding only where the record has no every-frame "g" lines for it: the seconds' "gq" are each
+                # game's own moment, and a Lynel turning in a fight read StickX -0.24 against 0.19 for 3 s there while
+                # its frames at the copy's lag agreed, build/survey-animals-lynel; gait_judged judges those)
+                if not same and i not in GAIT_FRAMED:
                     seen[('gait', i)].append((s, f"A RequestGear {ga[1]} StickX {ga[2]:.2f}, B {gb[1]} {gb[2]:.2f}"))
             d = dist(a['p'], b['p'])
             if d > 0.75 + 0.25 * sp:
@@ -619,7 +700,15 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             # hidden mask, which AI nodes set and the copy is given, is still compared everywhere)
             lka, lkb = own_link
             near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
-            if a['hide'] != b['hide'] or (a['vis'] != b['vis'] and near_both):
+            # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
+            # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
+            # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
+            # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
+            # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
+            pair = roles.count('o') == 1 and roles.count('c') == 1
+            hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
+            vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
+            if a['hide'] != b['hide'] or (vis_differs and near_both):
                 seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
             # (an enemy no game runs, "rr", whose clip stands in both games, its clock moving under a tenth of the clip
             # rate since the second before in each: each game's battle LOD manager parked it with a clip of its own, and
@@ -642,7 +731,17 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 # have reached yet: that second is not judged; research R34 2)
                 cx = a['anim'][k][1] if x else None
                 cy = b['anim'][k][1] if y else None
-                if x != y and not any(c is not None and c < fresh for c in (cx, cy)):
+                # (a clock held at 0 is no command just begun: one that read under 0.01 in the second before too, with
+                # the same command, stands where its play never took. A wolf's copy stood in Wait at 0.000 for 15 s while
+                # its owner played Roar, BattleTurn and Hit_BackStep, and this rule's "begun within the delay" hid all of
+                # it: build/survey-animals-w2, 2026-11-23)
+                def stuck(g, c, cmd):
+                    pa_ = (pa, pb)[g]
+                    if c is None or c >= 0.01 or not pa_:
+                        return False
+                    return bool(k < len(pa_['anim']) and pa_['anim'][k][0] == cmd and pa_['anim'][k][1] < 0.01)
+                young = [c is not None and c < fresh and not stuck(g, c, cmd) for g, (c, cmd) in enumerate(((cx, x), (cy, y)))]
+                if x != y and not any(young):
                     seen[('anim', i)].append((s, f'slot {k}: A {x or "-"} B {y or "-"}'))
             for k in range(min(len(a['eq']), len(b['eq']))):
                 if a['eq'][k] != b['eq'][k]:
@@ -1215,9 +1314,12 @@ def poses_judged(args, S, names, fail):
         for nm, nb in big[g]:
             print(f'    {"AB"[g]}: {nm}\'s skeleton of {nb} bones was not sent')
         # (the totals are the game's, every enemy's: one that sent nothing beside one that sent is told by its own line)
-        if big[g]:
+        # (a skeleton of 0 bones is none read, a part such as a Hinox's rib or a Talus's arm: listed, not failed; the
+        # play of 2026-11-22 failed on seven of them as "too large", and runtime now says "has no skeleton read")
+        too = [x for x in big[g] if int(x[1])]
+        if too:
             n += 1
-            fail.append(f'{"AB"[g]} could not send the pose of {len(big[g])} enemies in a ragdoll (their skeletons too large)')
+            fail.append(f'{"AB"[g]} could not send the pose of {len(too)} enemies in a ragdoll (their skeletons too large)')
         if miss[1 - g]:
             n += 1
             fail.append(f'{"AB"[1 - g]} could not put {miss[1 - g]} poses (another number of bones)')
@@ -1485,99 +1587,61 @@ CARRY_M = 0.5        # a part an enemy drives, its place less the enemy's, copy 
 FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
 
 
-def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M):
-    """A swarm's members on its copy (PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
-    game runs it or shows a copy, its member count, the hash of its members' animation command and its first four
-    members' places in its root's frame. Each copy frame is paired with its owner's (the other game's) at the copy's
-    lag, the lag (0 to 300 ms) that fits best over the run. A FAIL: the median gap over members and frames is over
-    FLOCK_M; or the copy's members travel less than FLOCK_TRAVEL of what its owner's do (a flock that stands still); or
-    in less than FLOCK_ANIM of the frames do they play the command its owner's played within 0.3 s (a flock in its bind
-    pose plays none). Returns the count."""
-    rec = ({}, {})   # game -> id -> [(t, role, n, [4 x xyz])]
-    for g, F in enumerate((FA, FB)):
-        for r in F:
-            for k, v in (r.get(field) or {}).items():
-                rec[g].setdefault(k, []).append((r['t'], v[0], v[1], [v[3 + 3 * i:6 + 3 * i] for i in range(4)], v[2]))
-    print(f"{what} (the first four in its enemy's frame, the copy against its owner at its lag; median within {gap_m} m, travel at least {FLOCK_TRAVEL:.0%}):")
-    n = judged = 0
-    for g in (0, 1):
-        for k, cop in sorted(rec[g].items()):
-            cop = [x for x in cop if x[1] == 0]
-            own = [x for x in rec[1 - g].get(k, []) if x[1] == 1]
-            if not cop or len(own) < 2:
-                continue
-            ts = [x[0] for x in own]
-
-            def own_at(t):
-                j = bisect.bisect_right(ts, t)
-                if j == 0 or j >= len(own) or own[j][0] - own[j - 1][0] > 0.25:
-                    return None
-                a, b = own[j - 1], own[j]
-                u = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0
-                return [[p + (q - p) * u for p, q in zip(ma, mb)] for ma, mb in zip(a[3], b[3])]
-
-            best = None
-            for lag_ms in range(0, 301, 10):
-                gaps = []
-                for t, _, nm, ms, _h in cop:
-                    o = own_at(t - lag_ms / 1000)
-                    if o is not None:
-                        gaps.append(sum(dist(a, b) for a, b in zip(ms, o)) / 4)
-                if len(gaps) >= FLOCK_MIN and (best is None or pct(gaps, 0.5) < best[1]):
-                    best = (lag_ms, pct(gaps, 0.5), len(gaps))
-            if best is None:
-                print(f'  {k} (copy in game {"AB"[g]}): fewer than {FLOCK_MIN} frames paired with the owner game, not judged')
-                continue
-            lag = best[0] / 1000
-            ct = ot = 0.0
-            prev = None
-            anim_ok = anim_n = 0
-            for t, _, nm, ms, h in cop:
-                j0, j1 = bisect.bisect_left(ts, t - lag - 0.3), bisect.bisect_right(ts, t - lag + 0.3)
-                hs = {own[j][4] for j in range(j0, j1)} - {0}
-                if hs:
-                    anim_n += 1
-                    anim_ok += h in hs
-                o = own_at(t - lag)
-                if o is None:
-                    prev = None
-                    continue
-                if prev is not None:
-                    ct += sum(dist(a, b) for a, b in zip(ms, prev[0]))
-                    ot += sum(dist(a, b) for a, b in zip(o, prev[1]))
-                prev = (ms, o)
-            share = ct / ot if ot > 0 else 1.0
-            judged += 1
-            anim = anim_ok / anim_n if anim_n else 1.0
-            bad = best[1] > gap_m or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM)
-            n += bad
-            print(f'  {"off " if bad else ""}{k} (copy in game {"AB"[g]}): {best[2]} frames at lag {best[0]} ms, median gap {best[1]:.2f} m, '
-                  f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames')
-            if bad:
-                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%})')
-    if not judged:
-        print('  no swarm copy with the owner game members in both records')
-    return n
-
 
 HITFX_S = 0.3      # the other game's post of a blow's hit reaction, within this many seconds of the striker's
 HITFX_SHARE = 0.9  # the share of a game's own blows' reactions the other game must post
 HITFX_MIN = 5      # reactions needed to judge one direction
 
 
-def hitfx_judged(EA, EB, fail):
+def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None), SA=(), SB=()):
     """A blow's spark and hit sound in the other game (PLAN.md step 3 part 8): each game records an "r" event per "Hit"
     reaction request on an enemy of the sync, its key "G<kind>:<properties' hash>" for its own Link's blow (kind 0)
     or an enemy's blow on its Link (kind 1), "T<kind>" for one its own calc posted for a stand-in's blow (or an enemy's
     on a stand-in), "S<kind>" for one coop_enemy_hitfx.c posted. Each "G" needs one "T" or "S" of the same enemy and
     kind in the other game within HITFX_S. A FAIL: under HITFX_SHARE of them have one (the spark missing there), or any
-    has two (the spark doubled), for a direction with HITFX_MIN or more. Returns the count."""
-    E = [[e for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
+    has two (the spark doubled), for a direction with HITFX_MIN or more. A "G" is left out while the other game's world
+    stood (stood: stood_of of each game; a menu or a load shows no spark), or before the other game's first frame row of
+    that enemy plus a second (FA, FB: its copy not made yet). Returns the count."""
+    # (and a blow while the other game hid that enemy, "hm" in its second's line within 1 s: a Lynel in its teleport,
+    # whose owner rightly took neither damage nor a reaction, build/survey-hitfx5's blow 1, research enemy/gaps/R77)
+    hid = [{}, {}]
+    for g, S in enumerate((SA, SB)):
+        for r in S:
+            for x in r.get('a') or ():
+                if isinstance(x, dict) and x.get('hm'):
+                    hid[g].setdefault(x.get('id'), []).append(r['t'])
+    first = [{}, {}]
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            for x in r.get('a') or ():
+                if isinstance(x, list) and x:
+                    first[g].setdefault(x[0], r['t'])
+    E = [[dict(e) for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
+    # (a "T" whose hit-stop ("h", within 50 ms, the same enemy) names this game's own Link as the striker is its own blow:
+    # a shockwave's or a shot's request names the shot as its source, not the Link or its gear, so the hook took it for
+    # a stand-in's. build/survey-hitfx5: three such "T0"s in A were A's own Link's Earthwake hits [seen: their "h" events])
+    for g, X in enumerate((EA, EB)):
+        if me_ids[g] is None:
+            continue
+        hs = [e for e in X if e.get('w') == 'h']
+        for e in E[g]:
+            if e['key'][0] == 'T' and any(h.get('a') == e['a'] and h.get('by') == f'L{me_ids[g]}' and abs(h['t'] - e['t']) <= 0.05 for h in hs):
+                e['key'] = 'G' + e['key'][1:]
     print(f"Hit reactions (each game's own blows' sparks and sounds posted once in the other game within {HITFX_S} s, at least {HITFX_SHARE:.0%}, none twice):")
     n = judged = 0
     for g in (0, 1):
-        mine = [e for e in E[g] if e['key'][0] == 'G']
+        other = 1 - g
+        left = [e for e in E[g] if e['key'][0] == 'G' and (any(t0 <= e['t'] <= t1 for t0, t1 in stood[other])
+                                                         or (FA or FB) and e['t'] < first[other].get(e['a'], float('inf')) + 1.0
+                                                         or any(abs(t - e['t']) <= 1.0 for t in hid[other].get(e['a'], ())))]
+        mine = [e for e in E[g] if e['key'][0] == 'G' and e not in left]
+        if left:
+            print(f'  game {"AB"[g]}: {len(left)} of its reactions left out (game {"BA"[g]} stood, had no copy of that enemy yet, or hid it)')
         theirs = [e for e in E[1 - g] if e['key'][0] in 'TS']
+        # (the other game's own blow on the same enemy in the same 50 ms shows a spark there too: its reaction manager
+        # takes one hit reaction per target in a frame [guess: build/survey-hitfx5, B's blow at 70137.92 and A's own
+        # 17 ms apart on the Lynel, A posting its own alone])
+        theirs_own = [e for e in E[1 - g] if e['key'][0] == 'G']
         for kind, what in (('0', 'its Link on an enemy'), ('1', 'an enemy on its Link')):
             ms = [e for e in mine if e['key'][1] == kind]
             if not ms:
@@ -1585,9 +1649,15 @@ def hitfx_judged(EA, EB, fail):
             used, found, doubled = set(), 0, 0
             for e in ms:
                 hits = [j for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) <= HITFX_S]
-                found += bool(hits)
-                doubled += len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1   # (two for one blow, within 6 frames)
-                used.update(hits[:2] if len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1 else hits[:1])
+                found += bool(hits) or any(x['a'] == e['a'] and x['key'][1] == '0' and abs(x['t'] - e['t']) <= 0.05 for x in theirs_own)
+                # (two for one blow, within 6 frames, only when the other game's burst there outnumbers this game's: a
+                # Flux Construct's blocks are separate bodies, and one swing on several posts one reaction per block in each
+                # game, build/survey-ds-bmd's 5 to 7 at once)
+                burst = sum(1 for x in ms if abs(x['t'] - e['t']) < 0.1)
+                their_burst = sum(1 for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) < 0.1)
+                two = len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1 and their_burst > burst
+                doubled += two
+                used.update(hits[:2] if two else hits[:1])
             share = found / len(ms)
             bad = len(ms) >= HITFX_MIN and (share < HITFX_SHARE or doubled > 0)
             judged += len(ms) >= HITFX_MIN
@@ -1665,10 +1735,6 @@ def mount_riders_judged(SA, SB, FA, FB, fail):
             print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, p50 {errs[len(errs) // 2]:.3f} p95 {p95:.3f} max {mx:.3f} m: {'PASS' if ok else 'FAIL'}")
             if not ok:
                 fail.append(f'player {pl}\'s stand-in on {mid} in {"AB"[g]}: p95 {p95:.3f} m, max {mx:.3f} m off its Link on the mount')
-FLOCK_M = 1.0        # a swarm member's place in its root's frame, copy against owner at the copy's lag: median, metres
-FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its owner's travel
-FLOCK_MIN = 60       # paired frames needed to judge
-FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
 
 
 def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=None):
@@ -1969,6 +2035,211 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             print(f'  the resume in {"AB"[g]}: ' + ', '.join(f'{k} {v}' for k, v in sorted(c.items())))
             if c.get('first pick NOT given it'):
                 fail.append(f'game {"AB"[g]}: {c["first pick NOT given it"]} first picks after a take-over not given the owner\'s step')
+
+
+DEATH_POSE_P95 = 0.3     # the copy's drawn bones through a death, in world places, p95 metres (PLAN.md, the constructs' deaths)
+DEATH_RUN_M = 1.0        # a stretch of frames over this far apart...
+DEATH_RUN_S = 0.25       # ...longer than this is a FAIL
+DEATH_VANISH_S = 0.5     # the copy's last frame this near its owner's
+
+
+def rot_of_quat(q):
+    """the rows of the rotation of a record's quaternion (x, y, z, w), as runtime/coop_enemy.c en_rot_of_quat makes them"""
+    x, y, z, w = q
+    return ((1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
+            (2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)),
+            (2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)))
+
+
+def probe_world(pos, quat, p):
+    """the probe's three bones from the actor's place, turned into world axes: the probe holds each from bone 0 in the
+    actor's root frame (coop_enemy_pose.c pose_probe_impl: R^T d, R the actor's rows), and bone 0 from its model's
+    place at its 17th to 19th values; so a bone lies at the actor's place plus R times (bone 0's offset plus the
+    bone's). pos None: the offsets alone, the actor's place left to the root's checks"""
+    R = rot_of_quat(quat)
+    b0 = p[16:19] if len(p) >= 19 else (0, 0, 0)
+    out = []
+    for k in (0, 3, 6):
+        v = [b0[j] + p[k + j] for j in range(3)]
+        out.append(tuple((pos[i] if pos else 0) + sum(R[i][j] * v[j] for j in range(3)) for i in range(3)))
+    return out
+
+
+def life_end(rows, t0):
+    """the last frame row of one life of an actor from t0 on: the rows stop at a gap of over a second (its removal,
+    or the range of the frame rows; an enemy back after a reload is another life)"""
+    last = None
+    for x in rows:
+        if x[0] < t0:
+            continue
+        if last is not None and x[0] - last > 1.0:
+            break
+        last = x[0]
+    return last
+
+
+def deaths_judged(SA, SB, FA, FB, fail):
+    """the copy's drawn pose through every death of an enemy one game ran and the other showed as its copy (PLAN.md "The
+    tester's construct deaths"): from the owner's last second alive (its seconds' life over 0, then 0) to the last frame
+    of either game, each copy frame drawn there (the probe's view 3) against its owner's at the moment the copy shows
+    (the frame line's "x", or the copy's own delay before the death, or NOMINAL_LAG), its owner's two frames around that
+    moment blended. The three probe bones from each game's own actor place, turned into world axes by each frame's own
+    actor turn (a root-frame offset of a dying enemy's pieces swings metres as its actor turns while the pieces lie
+    still), the largest of the three: p95 over DEATH_POSE_P95, or a stretch over DEATH_RUN_M longer than DEATH_RUN_S, a
+    FAIL. The actors' places are left to "pos" and the frame rows' error; their gap at the same moments is printed. Not
+    conditioned on a stream put: a death drawn by the copy's own clip is judged as one drawn by the stream. And the
+    copy's last frame within DEATH_VANISH_S of its owner's (both games within 40 m of a Link, the frame rows' range)."""
+    role = [defaultdict(dict), defaultdict(dict)]
+    hp = [defaultdict(dict), defaultdict(dict)]
+    name = {}
+    for g, S in enumerate((SA, SB)):
+        for r in S:
+            for e in r.get('a', []):
+                if 'id' in e:
+                    role[g][e['id']][int(r['t'])] = e.get('r')
+                    if isinstance(e.get('hp'), (int, float)):
+                        hp[g][e['id']][int(r['t'])] = e['hp']
+                    name[e['id']] = e.get('n', '?')
+    fr = [defaultdict(list), defaultdict(list)]
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            xs = {x[0]: x for x in r.get('x', []) if len(x) > 3 and isinstance(x[3], (int, float))}
+            for a in r['a']:
+                p = a[12] if len(a) > 12 and isinstance(a[12], list) and len(a[12]) >= 19 else None
+                fr[g][a[0]].append((r['t'], a[1:4], a[4:8], a[8], a[9], p, xs[a[0]][3] if a[0] in xs else -1))
+    rows, n = [], 0
+    for og in (0, 1):
+        cg = 1 - og
+        for i, secs in hp[og].items():
+            ss = sorted(secs)
+            for s0, s1 in zip(ss, ss[1:]):
+                if not (secs[s0] > 0 and secs[s1] <= 0 and role[og][i].get(s0) == 'o' and role[og][i].get(s1) == 'o'):
+                    continue
+                own = [x for x in fr[og][i] if x[0] >= s0 and x[5]]
+                cop = [x for x in fr[cg][i] if x[0] >= s0 and x[5] and role[cg][i].get(int(x[0])) in ('c', None)]
+                if len(own) < 10 or len(cop) < 10:
+                    continue
+                n += 1
+                end_o, end_c = life_end(fr[og][i], s0), life_end(fr[cg][i], s0)
+                if end_o is None or end_c is None:
+                    continue
+                ts = [x[0] for x in own]
+                before = sorted(x[0] - x[6] for x in fr[cg][i] if s0 - 3 <= x[0] < s0 and 0 < x[6] < x[0])
+                lag = before[len(before) // 2] if before else NOMINAL_LAG + NET_ADDED_S
+                gaps, roots = [], []   # (t, gap, streamed) per copy frame judged; and the actors' places apart then
+                for x in cop:
+                    if x[5][9] != 3 or x[0] > min(end_o, end_c):
+                        continue
+                    at = x[6] if x[6] > 0 else x[0] - lag
+                    k = bisect.bisect_left(ts, at)
+                    if 0 < k < len(own) and ts[k] - ts[k - 1] <= 0.05:
+                        o0, o1 = own[k - 1], own[k]
+                        if o0[5][9] not in (1, 3) or o1[5][9] not in (1, 3):
+                            continue
+                        w = (at - ts[k - 1]) / (ts[k] - ts[k - 1])
+                        w0, w1 = probe_world(None, o0[2], o0[5]), probe_world(None, o1[2], o1[5])
+                        ob = [tuple(w0[b][j] + (w1[b][j] - w0[b][j]) * w for j in range(3)) for b in range(3)]
+                        op = [o0[1][j] + (o1[1][j] - o0[1][j]) * w for j in range(3)]
+                    else:
+                        q = min((y for y in (k - 1, k) if 0 <= y < len(own)), key=lambda y: abs(ts[y] - at), default=None)
+                        if q is None or abs(ts[q] - at) > 0.02 or own[q][5][9] not in (1, 3):
+                            continue
+                        ob, op = probe_world(None, own[q][2], own[q][5]), own[q][1]
+                    cb = probe_world(None, x[2], x[5])
+                    roots.append(math.dist(x[1], op))
+                    gaps.append((x[0], max(math.dist(cb[b], ob[b]) for b in range(3)), len(x[5]) > 13 and 1 <= x[5][13] <= 2))
+                run, longest, t_run = None, 0.0, None
+                for t, d, _ in gaps:
+                    if d > DEATH_RUN_M:
+                        if run is None: run = t
+                        if t - run > longest: longest, t_run = t - run, run
+                    else:
+                        run = None
+                ds = sorted(d for _, d, _ in gaps)
+                roots.sort()
+                p95 = pct(ds, 0.95) if len(ds) >= 30 else None
+                nm = f'{name.get(i, "?")} {i} (run by {"AB"[og]}), its death at {s1 % 1000}'
+                vanish = end_c - end_o
+                # (the owner's bones at its frame line against where they stood at the stream's sample after its own model
+                # phase, the probe's 23rd value since 2026-11-22: a stage writing them after the sample; PLAN.md, the measure's b)
+                aft = sorted(x[5][22] for x in own if len(x[5]) > 23 and x[5][22] >= 0)
+                rows.append(f'  {nm}: {len(ds)} copy frames, {sum(1 for g in gaps if g[2])} of them streamed; '
+                            + (f'bones p50 {pct(ds, 0.5):.3f} p95 {p95:.3f} max {ds[-1]:.2f} m, ' if p95 is not None else 'not judged (under 30 frames), ')
+                            + f'longest stretch over {DEATH_RUN_M:g} m {longest:.2f} s' + (f' (from {t_run % 1000:.2f})' if t_run else '')
+                            + (f"; the actors' places apart then p95 {pct(roots, 0.95):.2f} m" if roots else '')
+                            + f'; the copy\'s last frame {vanish:+.2f} s after its owner\'s'
+                            + (f'; the owner\'s bones from its sample to its frame line p95 {pct(aft, 0.95):.3f} max {aft[-1]:.3f} m over {len(aft)} frames' if aft else ''))
+                if p95 is not None and p95 > DEATH_POSE_P95:
+                    fail.append(f'{nm}: the copy\'s drawn bones through the death p95 {p95:.2f} m, over {DEATH_POSE_P95}')
+                if longest > DEATH_RUN_S:
+                    fail.append(f'{nm}: the copy\'s drawn bones over {DEATH_RUN_M:g} m from its owner\'s for {longest:.2f} s running, over {DEATH_RUN_S}')
+                if abs(vanish) > DEATH_VANISH_S:
+                    fail.append(f'{nm}: the copy gone {vanish:+.2f} s after its owner, over {DEATH_VANISH_S}')
+    if n:
+        print(f'Deaths, the copy\'s drawn bones in world places from its owner\'s last second alive to its removal: {n}')
+        for ln in rows[:60]:
+            print(ln)
+
+
+HELD_M = 1.0        # a held projectile in the copy's game this near its owner's (the Mucktorok's shark at its Root)
+HELD_SHARE = 0.95   # of the seconds the owner held one, the share the copy's game must match
+HELD_RUN_S = 2      # seconds running without, a FAIL
+
+
+def held_judged(SA, SB, fail):
+    """the model's enabled flag ("me", +0x9c, OneShotSetOnlyModelVisible) and the projectiles an enemy's Shooter holds
+    ("pj": name, record state 1 prepared or 2 shot, place, hidden mask), every second both games list an enemy one runs
+    and the other shows (PLAN.md "The tester's Mucktorok": its shark is a projectile held at its Root). A second matches
+    when the copy's flag is its owner's and every projectile its owner holds (state 1) is held in the copy's game by the
+    same name, within HELD_M and with the same hidden mask. Of the seconds with something to compare, under HELD_SHARE
+    matching, or HELD_RUN_S seconds running unmatched, a FAIL. Records before 2026-11-22 have neither field."""
+    snap = [defaultdict(dict), defaultdict(dict)]
+    name = {}
+    for g, S in enumerate((SA, SB)):
+        for r in S:
+            for e in r.get('a', []):
+                if 'id' in e:
+                    snap[g][e['id']][int(r['t'])] = e
+                    name[e['id']] = e.get('n', '?')
+    rows = []
+    for i in sorted(set(snap[0]) & set(snap[1])):
+        n_me = bad_me = n_pj = bad_pj = 0
+        run = longest = 0
+        ex = []
+        for sec in sorted(set(snap[0][i]) & set(snap[1][i])):
+            a, b = snap[0][i][sec], snap[1][i][sec]
+            if a.get('r') == 'o' and b.get('r') == 'c': o, c = a, b
+            elif b.get('r') == 'o' and a.get('r') == 'c': o, c = b, a
+            else: continue
+            bad = False
+            if 'me' in o and 'me' in c:
+                n_me += 1
+                if o['me'] != c['me']:
+                    bad_me += 1; bad = True
+            held = [p for p in o.get('pj', []) if p[1] == 1]
+            if held:
+                n_pj += 1
+                for p in held:
+                    if not any(q[0] == p[0] and q[1] == 1 and math.dist(q[2:5], p[2:5]) <= HELD_M and q[5] == p[5] for q in c.get('pj', [])):
+                        bad_pj += 1; bad = True
+                        if len(ex) < 3: ex.append(f'{sec % 1000}: {p[0]}')
+                        break
+            run = run + 1 if bad else 0
+            longest = max(longest, run)
+        if not n_me and not n_pj:
+            continue
+        nm = f'{name.get(i, "?")} {i}'
+        rows.append(f'  {nm}: model enabled differed {bad_me} of {n_me} s; a held projectile missing, off or differently hidden {bad_pj} of {n_pj} s'
+                    + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; longest run {longest} s')
+        for k, (nb, nn) in (('model enabled', (bad_me, n_me)), ('held projectiles', (bad_pj, n_pj))):
+            if nn and 1 - nb / nn < HELD_SHARE:
+                fail.append(f'{nm}: its {k} matched in {100 * (1 - nb / nn):.0f} % of {nn} s, under {100 * HELD_SHARE:.0f} %')
+        if longest > HELD_RUN_S:
+            fail.append(f'{nm}: its model enabled flag or held projectiles unmatched {longest} s running, over {HELD_RUN_S}')
+    if rows:
+        print(f'Held projectiles and the model\'s enabled flag, the copy against its owner each second: {len(rows)} enemies')
+        for ln in rows[:60]:
+            print(ln)
 
 
 def keys_judged(args):
@@ -2785,6 +3056,261 @@ def animals_line(SA, SB, kinds, names, u_held):
               f'{len(allc) - synced} not taken ("u"){gs}; findings held: synced {fs}; not taken {us}')
 
 
+# ---- Horses and animals (PLAN.md "Animals: one world", gate 1) ---------------------------------------------------------
+AN_NEAR = 60.0       # an animal is judged in a second it stands within this of both games' own Links (horizontal)
+AN_SHARE = 0.02      # pos and anim: under this share of the class's paired seconds
+GAIT_SHARE = 0.95    # the gait alike (GAIT_STX, compare_snaps' "gait") in this share of the seconds both games read it
+AN_DEAD_S = 1.0      # dead in both games within this of each other
+AN_TABLE = re.compile(r'coop: en: table: (\d+) entries .* peak (\d+) of (\d+) entries, (\d+) entries refused')
+AN_SENT = re.compile(r'coop: an: sent: (\d+) states, (\d+) bytes with their MOUNTs in the last second \(to each peer\); budget (\d+); (\d+) animals run here, (\d+) frames of one dropped a tier')
+AN_TIERS = re.compile(r'coop: an: tiers \([^)]*\):(.*)$')
+AN_TIER = re.compile(r'([0-9a-f]{16}):(\d)/(\d)(k?)@(\d+)')
+AN_LAND = ('Animal_Bear', 'Animal_Boar', 'Animal_Bull', 'Animal_Cassowary', 'Animal_SkyCassowary', 'Animal_Cow', 'Animal_Deer',
+           'Animal_Doe', 'Animal_Elk', 'Animal_Dog', 'Animal_Fox', 'Animal_Goat', 'Animal_WildGoat', 'Animal_Sheep', 'Animal_Kokko',
+           'Animal_Pao', 'Animal_RupeeRabbit', 'Animal_Squirrel', 'Animal_Sunazarashi', 'Animal_Wolf')
+AN_BIRD = ('Animal_LittleBird', 'Animal_Crow', 'Animal_Gull', 'Animal_Pigeon', 'Animal_Hawk', 'Animal_Heron', 'Animal_WildDuck',
+           'Animal_Ptarmigan', 'Animal_Sky')
+
+AN_SKY_LAND = ('Animal_SkyCassowary',)   # (a land animal whose name begins as the sky birds' forms do)
+
+
+def an_class(name):
+    """'horse', 'land', 'bird', 'swarm', 'fish', 'insect', 'scenery' (a scenery horse or an event donkey: no brain),
+    'other', or None (not an animal)"""
+    if not name:
+        return None
+    if name.startswith('GameRomHorse'):
+        return None if name.startswith(('GameRomHorseSaddle', 'GameRomHorseReins')) else 'horse'
+    if not name.startswith('Animal_'):
+        return None
+    if name.endswith('_Swarm'):
+        return 'swarm'
+    if name.startswith(('Animal_Horse_', 'Animal_Donkey_')):
+        return 'scenery'
+    if name.startswith('Animal_Fish'):
+        return 'fish'
+    if name.startswith(('Animal_Insect', 'Animal_UnderInsect')):
+        return 'insect'
+    if name.startswith(AN_SKY_LAND):
+        return 'land'
+    if name.startswith(AN_BIRD):
+        return 'bird'
+    if name.startswith(AN_LAND):
+        return 'land'
+    return 'other'
+
+
+def gait_judged(SA, SB, gl, names, fail):
+    """A quadruped enemy's gait (a Lynel, a Hinox: the record's every-frame "g" lines), each copy frame against its
+    owner's at the copy's lag: under GAIT_SHARE of its seconds alike is a FAIL. Horses and animals are the animals
+    section's (animals_judged)."""
+    role = {}
+    for k, S in enumerate((SA, SB)):
+        for sn in S:
+            for a in sn['a']:
+                role[(a['id'], int(sn['t']), k)] = a.get('r')
+
+    def owner_of(i, s):
+        ra, rb = role.get((i, s, 0)), role.get((i, s, 1))
+        return 0 if (ra, rb) == ('o', 'c') else 1 if (ra, rb) == ('c', 'o') else None
+    for i in sorted(set(gl[0]) & set(gl[1])):
+        if an_class(names.get(i, '')):
+            continue
+        ok, n = gait_alike(gl, i, owner_of)
+        if n < 10:
+            continue
+        print(f'Gait (every frame, the copy at its lag): {names.get(i, "?")} {i}: alike in {ok} of {n} seconds ({100.0 * ok / n:.1f} %)')
+        if ok < GAIT_SHARE * n:
+            fail.append(f'{names.get(i, "?")} {i}: gait alike in {100.0 * ok / n:.1f} % of seconds (the bar {100 * GAIT_SHARE:.0f} %)')
+
+
+def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'land'), judge=True):
+    """Gate 1's conditions per class of horses and animals, for each animal within AN_NEAR of both games' own Links in a
+    second both record: no missing, unpaired or dup; pos and anim under AN_SHARE of the paired seconds; the gait
+    (the record's "gq": RequestGear the same, StickX within GAIT_STX) alike in GAIT_SHARE of the seconds both read
+    it; no near or kept animal dropped a send tier (the "an: tiers" lines); an animal dead in one game dead in the other within AN_DEAD_S; and, from the logs, the entries
+    the enemy table held at most and refused (EN_N), and the animals' bytes a second against their budget. Only the
+    classes given are judged (gate 1: horses and land animals); the others are listed. Returns (judged, the held keys
+    of animals): the main count leaves those out, judged here or not at all. judge False (an enemy run: neither game
+    logged "coop: mount: on" and --animals was not given): every animal is listed, as information, and fails nothing;
+    since 2026-11-23 the record lists each game's own animals, which differ by design while the setting is off."""
+    print('Horses and animals (PLAN.md "Animals: one world"):' + ('' if judge else
+          ' information only, not judged (TOTK_COOP_MOUNTS off in both games and no --animals: a control run takes --animals)'))
+    if not judge:
+        fail = []   # (listed, not counted)
+    bysec = [{int(x['t']): x for x in S} for S in (SA, SB)]
+    secs = sorted(set(bysec[0]) & set(bysec[1]))
+    start = next((s + SETTLE for s in secs if bysec[0][s].get('me') and bysec[1][s].get('me')), None)
+    judged_s = defaultdict(set)    # class -> {(id, sec)} within AN_NEAR of both Links
+    paired_s = defaultdict(set)    # class -> {(id, sec)} also listed by both games
+    roles = defaultdict(Counter)   # class -> role pairs seen (A's then B's)
+    owner_of = {}                  # (id, sec) -> 0 / 1, the game that runs it ("o", the other "c")
+    dead_at = [{}, {}]             # id -> first second dead in that game
+    cls_of = {}
+    for s in secs:
+        if start is None or s < start:
+            continue
+        snap = [bysec[0][s], bysec[1][s]]
+        own = [x['links'][0] if x.get('links') else None for x in snap]
+        if not own[0] or not own[1]:
+            continue
+        acts = [{a['id']: a for a in snap[k]['a']} for k in (0, 1)]
+        for k in (0, 1):
+            for i, a in acts[k].items():
+                c = an_class(a['n'])
+                if c:
+                    cls_of[i] = c
+                    if (a.get('hp', 1) == 0 or not alive(a.get('st', 0))) and i not in dead_at[k]:
+                        dead_at[k][i] = s
+        for i in set(acts[0]) | set(acts[1]):
+            c = cls_of.get(i)
+            if not c:
+                continue
+            x = acts[0].get(i) or acts[1].get(i)
+            if hdist(x['p'], own[0]) > AN_NEAR or hdist(x['p'], own[1]) > AN_NEAR:
+                continue
+            judged_s[c].add((i, s))
+            if i in acts[0] and i in acts[1]:
+                paired_s[c].add((i, s))
+                ra, rb = acts[0][i].get('r', '?'), acts[1][i].get('r', '?')
+                roles[c][ra + rb] += 1
+                if ra == 'o' and rb == 'c':
+                    owner_of[(i, s)] = 0
+                elif rb == 'o' and ra == 'c':
+                    owner_of[(i, s)] = 1
+    # the held findings by class, in the judged seconds
+    found = defaultdict(lambda: defaultdict(set))   # class -> kind -> {(id, sec)}
+    mine = []
+    for (kind, i), occ in held.items():
+        c = cls_of.get(i) or an_class(names.get(i))
+        if not c:
+            continue
+        mine.append((kind, i))
+        for sec, _ in occ:
+            if (i, sec) in judged_s.get(c, ()):
+                found[c][kind].add((i, sec))
+    # the gait: every frame at the copy's lag where the record has "g" lines (gait_alike), else the seconds' "gq"
+    gl = gait_lines(args)
+    gait = defaultdict(lambda: [0, 0])   # class -> [seconds alike, seconds compared]
+    gait_how = 'the copy at its lag, every frame' if gl[0] or gl[1] else "each game's own moment, once a second"
+    if gl[0] or gl[1]:
+        for i in set(gl[0]) & set(gl[1]):
+            c = cls_of.get(i)
+            if c:
+                ok, n_ = gait_alike(gl, i, lambda i_, s_: owner_of.get((i_, s_)), judged_s[c])
+                gait[c][0] += ok
+                gait[c][1] += n_
+    else:
+        synced = {i for (i, _s) in owner_of}
+        for i, (ok, tot) in gait_n.items():
+            c = cls_of.get(i)
+            if c and i in synced:
+                gait[c][0] += ok
+                gait[c][1] += tot
+    judged = False
+    for c in sorted(set(judged_s) | set(gait)):
+        j, p = len(judged_s[c]), len(paired_s[c])
+        ids = len({i for i, _ in judged_s[c]})
+        f = found[c]
+        print(f"  {c:8} {ids} animals, {j} animal-seconds within {AN_NEAR:.0f} m of both Links, {p} listed by both; roles (A then B) "
+              + ', '.join(f'{k} {n}' for k, n in roles[c].most_common(4)))
+        cnt = {k: len(f[k]) for k in f}
+        if cnt:
+            print('           findings (animal-seconds): ' + ', '.join(f'{k} {n}' for k, n in sorted(cnt.items())))
+        g = gait.get(c)
+        if g and g[1]:
+            print(f'           gait alike (RequestGear the same, StickX within {GAIT_STX}; {gait_how}) in {g[0]} of {g[1]} seconds ({100.0 * g[0] / g[1]:.1f} %)')
+        if c not in classes:
+            print(f'           (class {c}: listed, not judged by this gate)')
+            continue
+        if not j:
+            continue
+        judged = True
+        for k in ('missing', 'unpaired', 'dup'):
+            if cnt.get(k):
+                fail.append(f'animals ({c}): {cnt[k]} animal-seconds "{k}" within {AN_NEAR:.0f} m of both Links')
+        for k in ('pos', 'anim'):
+            if p and cnt.get(k, 0) >= AN_SHARE * p:
+                fail.append(f'animals ({c}): "{k}" in {cnt[k]} of {p} paired animal-seconds ({100.0 * cnt[k] / p:.1f} %, the bar {100 * AN_SHARE:.0f} %)')
+        if cnt.get('owner'):
+            fail.append(f'animals ({c}): {cnt["owner"]} animal-seconds not run for all by exactly one game')
+        if not g or not g[1]:
+            fail.append(f'animals ({c}): no gait compared in both games (the record\'s "gq": TOTK_COOP_MOUNTS off, or no quadruped synced)')
+        elif g[0] < GAIT_SHARE * g[1]:
+            fail.append(f'animals ({c}): gait alike in {100.0 * g[0] / g[1]:.1f} % of the seconds both read it (the bar {100 * GAIT_SHARE:.0f} %)')
+    # deaths: an animal dead in one game is dead in the other within AN_DEAD_S
+    deaths = 0
+    for i, c in sorted(cls_of.items()):
+        if c not in classes:
+            continue
+        da, db = dead_at[0].get(i), dead_at[1].get(i)
+        if da is None and db is None:
+            continue
+        deaths += 1
+        if da is None or db is None or abs(da - db) > AN_DEAD_S:
+            fail.append(f'animals ({c}): {names.get(i, "?")} {i} dead in A at {da}, in B at {db}')
+        else:
+            print(f'  dead in both: {names.get(i, "?")} {i} (A {da}, B {db})')
+    print(f"  deaths judged: {deaths} (their drops are the loot audit's, sync_audit.py, not this check)")
+    # the table and the bytes, from the logs
+    for d, who in ((args[0], 'A'), (args[1], 'B')):
+        peak, size, refused, sent, nt, bad, groups = 0, 0, 0, [], 0, [], []
+        for l in log_lines(d):
+            m = AN_TABLE.search(l)
+            if m:
+                peak, size, refused = max(peak, int(m.group(2))), int(m.group(3)), int(m.group(4))
+            m = AN_SENT.search(l)
+            if m:
+                sent.append((int(m.group(2)), int(m.group(3)), int(m.group(5))))
+                groups.append([])   # (the tier lines that follow, up to the next "sent", are that second's: coop_an_second)
+            m = AN_TIERS.search(l)
+            if m:
+                for x in AN_TIER.finditer(m.group(1)):
+                    nt += 1
+                    worst, base, kept = int(x.group(2)), int(x.group(3)), bool(x.group(4))
+                    if groups:
+                        groups[-1].append((worst, base, kept))
+                    if worst > base and (base == 0 or kept):
+                        bad.append(f'{x.group(1)} tier {worst} of {base}{" kept" if kept else ""} at {x.group(5)} m')
+        # (the budget cuts the farthest first: one within 40 m of another Link (base tier 0) or kept (aiming at a
+        # Link, in a battle verb, ridden) never drops a tier: coop_animal.c, the lead's rule of 2026-11-23)
+        if nt:
+            print(f'  {who}: {nt} animal-seconds of tiers; a near or kept one dropped in {len(bad)}' + (f': {bad[0]}' if bad else ''))
+            if bad:
+                fail.append(f'animals: game {who}: a near or kept animal dropped a tier in {len(bad)} animal-seconds ({bad[0]})')
+        if size:
+            print(f'  {who}: the enemy table held at most {peak} of {size} entries; {refused} entries refused for a full table')
+        if sent:
+            over = [b for b, bud, _ in sent if b > bud]
+            print(f'  {who}: animals sent {pct([b for b, _, _ in sent], 0.5):.0f} bytes a second (median), {max(b for b, _, _ in sent)} at most, '
+                  f'budget {sent[-1][1]}; over it in {len(over)} of {len(sent)} seconds; {sum(x for _, _, x in sent)} animal-frames dropped a tier')
+            # (over the budget, a second fails only when an animal the budget could cut stayed at its tier: not kept
+            # and not yet once a second. The kept ones (within 40 m, aiming at a Link, in a battle verb, ridden) never
+            # drop, by the lead's rule of 2026-11-23, and what they cost is reported)
+            uncut, kept_over = 0, []
+            for (b_, bud, _), grp in zip(sent, groups):
+                if b_ <= bud:
+                    continue
+                kept_over.append(sum(1 for _, _, kp in grp if kp))
+                uncut += any(not kp and w == bs and bs < 3 for w, bs, kp in grp)
+            if over:
+                print(f'  {who}: over the budget in {len(over)} seconds with {pct(kept_over, 0.5) if kept_over else 0:.0f} kept animals (median) '
+                      f'that never drop; in {uncut} of them an animal the budget could cut was not cut')
+            if uncut:
+                fail.append(f'animals: game {who} was over its animal budget in {uncut} seconds with an animal left uncut')
+    if not judge:
+        return False, mine
+    # (the per-copy motion lines of "Every frame" above, of a horse or an animal: its command the same under 95 % of
+    # frames, its clip's steps held or jumped over its owner's, its phase. They fail the run as an enemy's do and are
+    # gate 1's too, the lead's word of 2026-11-23: what a player sees as stutter)
+    motion = [f_ for f_ in fail if f_.startswith(('Animal_', 'GameRomHorse')) and '(run by' in f_]
+    print(f"  per-copy motion: {len(motion)} of the 'Every frame' fails are a horse's or an animal's (counted for the gate)"
+          + (': ' + '; '.join(motion[:4]) + (' ...' if len(motion) > 4 else '') if motion else ''))
+    if not judged:
+        print(f'  NOT JUDGED here: no {" or ".join(classes)} within {AN_NEAR:.0f} m of both Links in a second both recorded')
+    return judged, mine
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     show_all = '--all' in sys.argv
@@ -2832,6 +3358,9 @@ def main():
               f"{TARGET['lag_ms']} ms, the usual lag {(NOMINAL_LAG + NET_ADDED_S) * 1000:.0f} ms, the drawn-pose lag fit reaches "
               f"{(12 + round(NET_ADDED_S * 60)) * 1000 / 60:.0f} ms.")
     ser = [series(FA), series(FB)]
+    gl_all = gait_lines(args)
+    GAIT_FRAMED.clear()
+    GAIT_FRAMED.update(set(gl_all[0]) & set(gl_all[1]))
     held, far, compared, first, start, rest_old, in_load, in_stand, dying_kept = compare_snaps(
         SA, SB, names, clip_rate(ser), [load_stands(d) | travel_loads(S) for d, S in zip(args, (SA, SB))],
         [stood_of(d) for d in args], ser)
@@ -3079,18 +3608,20 @@ def main():
     boards_judged(args, fail)
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
-    flocks_judged(FA, FB, fail)
-    hitfx_judged(EA, EB, fail)
-    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     mount_riders_judged(SA, SB, FA, FB, fail)
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
+    hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
+    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
+    deaths_judged(SA, SB, FA, FB, fail)
+    held_judged(SA, SB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
+    nmade = sum(1 for E in (EA, EB) for e in E if e['w'] in 'yt')
     ndp = sum(1 for E in (EA, EB) for e in E if e['w'] in 'dp')
     nblow = sum(1 for E in (EA, EB) for e in E if e['w'] == 'h')
-    print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
+    print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {nmade} made by any path, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
     hits_judged(args, (SA, SB), (EA, EB), names, me_ids, fail)
     shots_aim(EA, EB, owner, names, fail)
     # (effects by key: only AI nodes and a few engine paths start them, so a fight may have none; that measure alone is
@@ -3118,7 +3649,11 @@ def main():
         kind, i = key
         return kind == 'pos' and any(i in ('p' + n['key'], 'r' + n['key']) and n['t0'] and
                                      all(n['t0'] - 2 <= s <= n['t1'] + 2 for s, _ in held[key]) for n in nudges)
-    counted = [k for k in held if not planted(k)]
+    gait_judged(SA, SB, gl_all, names, fail)
+    an_run = '--animals' in sys.argv or any('coop: mount: on' in l for d in args for l in log_lines(d))
+    an_judged, an_keys = animals_judged(args, SA, SB, FA, FB, {**held, **u_held}, names, fail, judge=an_run)
+    an_keys = set(an_keys) if an_judged else set()   # (an animal run: the animals judged by the class shares there)
+    counted = [k for k in held if not planted(k) and k not in an_keys]
     if counted:
         fail.append(f'{len(counted)} differences held two seconds' + (' (the planted one aside)' if nudges else ''))
     print()
@@ -3436,6 +3971,20 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # missed draw and put-away fell in the stand of the pause that had just made that game the copy's; the
                 # copy's graph ran 0 times in those seconds). Left out and counted, as a copy's arming is then)
                 # (only a miss is excused so: one the copy made all the same is judged as any)
+                # (an owner's effect or sound started while the copy's game stood: the copy's units ran no calc then, and its
+                # own start of the same came only when its world ran again; research R76 round 2: the Gloom swarm's
+                # MiasmaArea, started in A 2.56 s after B's, A's world standing 2.49 s in its scripted menu. Its late start,
+                # within half a second of the stand's end, is that one and is not counted as the copy's extra)
+                if g == ow and e['w'] in 'xs' and near(o, i, e['t']):
+                    st = next(((a, b) for a, b in stood[o] if a - 0.3 <= e['t'] <= b + MATCH_S), None)
+                    if st:
+                        late = next((x for x in E[o] if not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key']
+                                     and e['t'] - 0.3 <= x['t'] <= st[1] + 0.5), None)
+                        if late:
+                            late['used'] = late['load'] = 1
+                        in_stand[0] += 1
+                        e['used'] = 1
+                        continue
                 if g == ow and e['w'] in 'dp' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
                         and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
                     in_stand[0] += 1
@@ -3454,7 +4003,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # start it. The survey's Sandworm run: B's Molduga played 'BombNotEat' twice at 61831.84, A's copy
                 # appeared at 61831.96, just after A's put; near() takes half a second either side)
                 tss = shown[o].get(i)
-                if g == ow and e['w'] in 'xs' and tss and e['t'] < tss[0]:
+                if g == ow and e['w'] in 'xsyt' and tss and e['t'] < tss[0]:
                     before_copy[0] += 1
                     e['used'] = e['load'] = 1   # ("load": not counted as one the copy made, below)
                     continue
@@ -3525,6 +4074,12 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
 
     print('Effects and sounds started by key (the owner\'s against the copy\'s game):')
     judge('xs', ('', 'effects by key', 'started one by key', ''))
+    # (every effect and sound made on an enemy's user, by any path: AI nodes, the user's own triggers, components, the
+    # sync's replay; a record from 2026-11-22 on, main+0x340b94. What is drawn: a Molduga's dust, a Chuchu's ice, an Ice
+    # Lizalfos's horn trail are the user's own triggers, which "x" never saw)
+    if any(e['w'] in 'yt' for E in (EA, EB) for e in E):
+        print("Effects and sounds made, by any path (the owner's against the copy's game; key: the effect's name):")
+        judge('yt', ('', 'effects made', 'made one', ''))
     if before_copy[0]:
         print(f"  left out: {before_copy[0]} by an owner before its copy's first frame in the other game (no copy there yet)")
     # (draws and put-aways of what a slot holds, main+0x4f59ec modes 1 and 2: keyed by the slot; the copy's own action

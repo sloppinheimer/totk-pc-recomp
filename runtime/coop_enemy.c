@@ -96,8 +96,13 @@ static int kind_of(const char *nm) {
     // Test (TOTK_COOP_EN_KINDS=<prefix>[,<prefix>...]): more kinds by the start of their actor names, for trying a family
     // (asked first: a name the default list leaves out, a boss's, can be tried this way).
     static const char *more;
-    static int read;
+    static int read, gloom = -1;
     if (!read) more = cfg_get("TOTK_COOP_EN_KINDS"), read = 1;
+    // (the Gloom Hands, PLAN.md "The Gloom Hands" step 5: the swarm and its hands, names that are no Enemy_ ones, taken
+    // by default since the play build of 2026-11-23, gates A to D and step 3 passed; TOTK_COOP_EN_GLOOM=0 leaves them
+    // out, each game's own as before)
+    if (gloom < 0) { const char *e = cfg_get("TOTK_COOP_EN_GLOOM"); gloom = !(e && *e == '0'); }
+    if (gloom && (!strcmp(nm, "MiasmaSwarm") || !strcmp(nm, "MiasmaTentacle"))) return 100;
     for (const char *p = more; p && *p;) {
         const char *q = strchr(p, ',');
         size_t n = q ? (size_t)(q - p) : strlen(p);
@@ -285,7 +290,7 @@ static EnCell *map_touch(uint64_t actor) {
         m->clip_c_since = m->clip_c_last = 0, m->clip_our_frame = m->clip_poll_frame = 0, m->lift_let = 0, m->lift_st = -1;
         atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
         atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
-        m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
+        m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->show_qev = m->qev_asked = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
         atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0;
         m->node_said = 0, atomic_store(&m->lift_ask_ns, 0), atomic_store(&m->blow_ns, 0);
@@ -293,10 +298,13 @@ static EnCell *map_touch(uint64_t actor) {
         // and in the third survey's Golem_Little run game B, after its travel, asked a Little Construct copy at a gone
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
-        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
-        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
+        m->show_ntc = m->ntc_done = 0;
+        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
+        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
+        atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
+        { void en_seq_cell_reset(int cell); en_seq_cell_reset((int)(m - en_map)); }   // (nor its Sequential steps: coop_enemy_seq.c)
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
         atomic_store(&m->state, atomic_load(&en_active) ? EM_NEW : EM_OWN);
         return m;
@@ -311,7 +319,7 @@ static EnRest rest[EN_REST_N];
 static EnTomb tomb[EN_TOMB_N];
 static int n_rest, n_tomb;
 static uint32_t life_no = 1;          // 1 + the blood moons this session has stated
-static uint32_t n_full, n_dropped, n_changes;
+static uint32_t n_full, n_dropped, n_changes, n_full_ent;   // (n_full_ent: the entry table alone, of n_full's three tables)
 
 static En *en_find(Enid id) {
     for (int i = 0; i < EN_N; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, id)) return &en_tab[i];
@@ -434,7 +442,7 @@ static En *en_alloc(Enid id) {
             return e;
         }
     static uint64_t said;
-    n_full++;
+    n_full++, n_full_ent++;
     if (en_now() - said > 10 * SEC) said = en_now(), rt_log("coop: en: the table is full (%d entries): %016llx is not taken", EN_N, (unsigned long long)id.a);
     return NULL;
 }
@@ -529,6 +537,7 @@ static void out_flush(void) {
             c[best] = 0;
         }
         if (total || deepest) rt_log("coop: en: reliable: the last %.0f s, %.0f messages a second queued to the players (the busiest types:%s), at most %u waiting", s, total / s, o ? line : " none", deepest);
+        { void en_seq_counts(char *out, int n); char sq[160]; en_seq_counts(sq, sizeof sq); if (strstr(sq, "seq: 0 stated, 0 bad, 0 moved on, 0 held") != sq) rt_log("coop: en: %s", sq); }   // (coop_enemy_seq.c)
         said_ns = now, deepest = 0;
     }
 }
@@ -653,6 +662,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     // (nothing of the earlier owner is shown, and the life last written to the actor as a copy is forgotten: kept, a
     // game that became a copy again took the difference to it for its own player's hit, sent it, and the enemy lost
     // that life at every change of owner)
+    if (e->cell >= 0) en_map[e->cell].take_slots = owner == me ? en_map[e->cell].show_on : 0, en_map[e->cell].take_ns = en_now();   // (the copy's last stated slots, for the take-over's start: coop_enemy_copy.c)
     if (e->cell >= 0) en_map[e->cell].show_on = 0, en_map[e->cell].hp_written = 0, en_map[e->cell].show_rag = 0, atomic_store(&en_map[e->cell].state, owner == me ? EM_OWNED : EM_COPY);
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].woke, 0);   // (a copy's mark: its own deaths are this game's now, coop_enemy_hit.c en_reserve_prepared)
@@ -754,6 +764,7 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
         en_log_own(e, e->owner == me ? "this game's actor bound to its own entry" : "this game's actor is its copy", "the actor appeared");
         return;
     }
+    if (atomic_load(&m->put_away)) { atomic_store(&m->state, EM_OWN); return; }   // (an actor being put away: not claimed again; coop_animal.c ENM_AN_LEFT)
     if (!m->rt && en_tombed(m->hash)) {   // it died this session in another game: the placement's actor here is put away (S 9.4)
         atomic_store(&m->state, EM_OWN), atomic_store(&m->put_away, 1);
         return;
@@ -917,6 +928,12 @@ static void gone(En *e, const char *why) {
 #define HAND_BUDGET 3
 #define HAND_BUDGET_S 60
 #define HAND_TAKE_S 5
+#define STEADY_HOLD_S 20
+static int struck_any_test(void) {   // (TOTK_COOP_EN_TEST_HAND_STRUCK=1, below: a blow meets a hand-over whatever the rules)
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); on = v && *v == '1'; }
+    return on;
+}
 // An animal (PLAN.md "Animals: one world", design 8) notices only the Link of the game that runs it, by sight to 50 m
 // (facts/horses-animals.md 7), so it is offered to a nearer player within HAND_AN_M, not HAND_M. A pack is run by one
 // game: wolf orders are a noise and a dying wolf's message reaches predators within 30 m, both only among one game's
@@ -975,6 +992,26 @@ static void handover(En *e, uint64_t now) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HANDOVER"); on = !(v && *v == '0'); }
     int struck = e->hit_by_ns && now - e->hit_by_ns < 5 * SEC ? e->hit_by : 0;
     if (en_part_of(e, now) >= 0) return;   // (a part goes with its enemy: "An enemy's parts follow their enemy")
+    {   // Test (TOTK_COOP_EN_TEST_OFFER_HOLD=<frames>[,<times>]): a Gloom swarm offered to the first other game that runs
+        // once one of its hands here has held someone that many frames since its catch, at most <times> times (default
+        // 1): a change of owner in the middle of a hold by a rule other than a stand, the moment the hands were run by two
+        // games at once in build/gd-held (PLAN.md "The hands run by two games at once"); the hold's own release
+        // (coop_enemy_swarm.c coop_swarm_held_phase0) is what is tested
+        static int hon = -1, hfr, hmax = 1, hdone;
+        if (hon < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_HOLD"); hon = v && sscanf(v, "%d,%d", &hfr, &hmax) >= 1; }
+        if (hon && hdone < hmax && !strncmp(e->name, "MiasmaSwarm", 11) && hand_n && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
+            int coop_swarm_held_frames(void);
+            int held = coop_swarm_held_frames();
+            if (held >= hfr) {
+                int to = hand_ids[0];
+                hdone++;
+                e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
+                row_send(to, ENM_OFFER, e, 0);
+                rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_HOLD, a hand here holding for %d frames)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, held);
+                return;
+            }
+        }
+    }
     {   // Test (TOTK_COOP_EN_TEST_OFFER_IN=<clip>,<clock>): offered to the first other game that runs, whatever the
         // distances, once its slot 0 plays that clip at that clock or later and it has been this game's 2 s: a
         // take-over in the middle of a move (the Molduga's leap, PLAN.md "The take-over resumes the owner's step")
@@ -1013,6 +1050,23 @@ static void handover(En *e, uint64_t now) {
     }
     const float *at = hand_place(e, now);   // (where it is for the distances: not a warp's passing spots)
     if (!on || !hand_have_me || !hand_n || now - e->owner_ns < (struck ? 3 : HAND_HOLD) * SEC || (!struck && now < e->no_offer_until_ns)) return;
+    // A fight's owner held steady (PLAN.md, the tester's King Gleeok fight: about 23 changes in ten minutes, nearly all
+    // by the blow rule, as a boss that flies 30 to 90 m around two Links keeps this game's Link past HAND_FAR_M; each
+    // take-over restarted its AI). TOTK_COOP_EN_STEADY=0: the rules as before.
+    static int steady = -1;
+    if (steady < 0) { const char *v = cfg_get("TOTK_COOP_EN_STEADY"); steady = !(v && *v == '0'); }
+    uint32_t fr = coop_sess_frame_no();
+    EnCell *mc = e->cell >= 0 ? &en_map[e->cell] : NULL;
+    uint32_t atk = mc ? atomic_load(&mc->atk_frame) : 0, prep = mc ? atomic_load(&mc->prep_frame) : 0, fire = mc ? atomic_load(&mc->fire_frame) : 0;
+    // (in this game's fight: this player took its life in the last 10 s, or it targets this Link while this player
+    // acts, a blow of this Link's on anything in the last 30 s and this game not in a menu. An enemy that targets a Link
+    // in a menu, dead or idle, while the other player fights it, is not held by it: the review of c83f5203)
+    uint64_t coop_contact_link_blow_ns(void);   // coop_contact.c
+    uint64_t lb = coop_contact_link_blow_ns();
+    int coop_stood_for_ms(void);   // coop_players.c
+    int acting = lb && now >= lb && now - lb < 30 * SEC && coop_stood_for_ms() < 0;
+    int fight = (e->mine_hit_ns && now - e->mine_hit_ns < 10 * SEC) || (acting && e->tgt_me_ns && now - e->tgt_me_ns < 10 * SEC);
+    int attacking = (atk && fr - atk < 60) || (fire && fr - fire < 60) || (prep && (int32_t)(prep - fire) > 0 && fr - prep < 300);
     float dm = 0, best = 1e30f;
     int to = 0;
     for (int k = 0; k < 3; k++) dm += (at[k] - hand_me[k]) * (at[k] - hand_me[k]);
@@ -1033,12 +1087,26 @@ static void handover(En *e, uint64_t now) {
             }
     } else pk = 0;
     float reach = struck ? 80.f : an ? HAND_AN_M : HAND_M;
-    if (!to || !peer[to].ready || (!pk && best >= reach) || coop_sess_peer(to) != COOP_SESS_RUNS) return;   // (a blow from afar counts: an arrow)
+    // (each return before the margin's own clears its start, so the margin's 2 s are 2 s without a break: the lead's
+    // review of 77816a86)
+    if (!to || !peer[to].ready || (!pk && best >= reach) || coop_sess_peer(to) != COOP_SESS_RUNS) { e->near_since_ns = 0; return; }   // (a blow from afar counts: an arrow)
+    if (steady) {   // (its player left the place for the other's fight: only the attack waits)
+        int gone = dm > HAND_M && best <= HAND_FAR_M;
+        if (!gone && now - e->owner_ns < STEADY_HOLD_S * SEC) { e->near_since_ns = 0; return; }   // (a hold after any change: 20 s)
+        if (!gone && fight && !(struck && struck_any_test())) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays)
+        if (attacking) { e->near_since_ns = 0; return; }   // (no change mid-attack or mid-aim, nor 1 s after)
+    }
     // Test (TOTK_COOP_EN_TEST_HAND_STRUCK=1): an enemy struck by another game's player is offered to it whatever the
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
     static int struck_any = -1;
     if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
-    if (!pk && !(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) return;   // (this Link out of the fight; by distance the other nearer: above)
+    if (!pk && !(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
+    if (steady && !struck && !pk) {   // (the steady rule's margin: nearer by a third of this game's distance at least, for 2 s running)
+        float gain = dm / 3 > HAND_GAIN_M ? dm / 3 : HAND_GAIN_M;
+        if (best + gain >= dm) { e->near_since_ns = 0; return; }
+        if (!e->near_since_ns) e->near_since_ns = now;
+        if (now - e->near_since_ns < 2 * SEC) return;
+    }
     {   // (the owner's budget of changes: HAND_BUDGET above)
         uint64_t oldest = ~0ull;
         int recent = 0;
@@ -1087,7 +1155,9 @@ static void handover(En *e, uint64_t now) {
     e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
     row_send(to, ENM_OFFER, e, 0);
     e->hand_ns[e->hand_w++ % 3] = now;   // (the budget's count: HAND_BUDGET)
-    rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m%s)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm, pk ? "; with its pack" : "");
+    rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m; %s, %s; attack armed %d frames ago, shot prepared %d, shot %d%s)",
+           e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm, struck ? "by its blow" : "by distance", fight ? "this game's player in its fight" : "this game's player out of its fight",
+           atk ? (int)(fr - atk) : -1, prep ? (int)(fr - prep) : -1, fire ? (int)(fr - fire) : -1, pk ? "; with its pack" : "");
 }
 
 // A game whose world stands (a menu) offers every enemy it runs to every game once it has stood STAND_OFFER_MS, from
@@ -1103,6 +1173,63 @@ static void handover(En *e, uint64_t now) {
 // games within 50 ms).
 #define STAND_OFFER_MS 750
 
+// ---- What this game's Link stands on or climbs is this game's (PLAN.md "A Link flung off the fort Talus at a
+// take-over", design (a); spec 4.6's mount rule widened). The Talus play: game 2 offered the fort Talus by distance to
+// game 1, whose Link stood on it; game 1's first own frames threw its Link at 156 m/s. Only the game whose Link touches
+// an enemy has that Link and the enemy's bodies in one physics world; a copy's bodies are teleported and carry no one.
+// So the entry this Link stands on or climbs (coop_enemy_copy.c en_touch_scan, held 1 s after its last contact; a
+// part's enemy for a part) is not offered by distance, by a blow or to a lifter while this game runs it, and is claimed
+// by this game after TOUCH_CLAIM_NS of unbroken contact while another game runs it, unless that game states that its own
+// Link touches it (EnState.gb bit 1): two Links on one enemy leave it with its owner.
+#define TOUCH_CLAIM_NS 100000000ull
+static int rider_follows_on(void) {   // ("A rider goes with its platform", own_pass)
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RIDER_FOLLOWS"); on = !(v && *v == '0'); }
+    return on;
+}
+// The precedence of the ownership rules for an enemy (the review of cbc1408b): this game's Link's touch first, then a
+// rider going with its platform, then the fight and the steady rule, then distance. A rider follows its root platform:
+// the chain of what it stands on walked up to the enemy that stands on none (at most 4 steps), refused when it comes
+// back on itself (A on B in one game and B on A in the other would pass the two back and forth). Only while the root's
+// owner is available: this game, or a peer that runs (or has been paused under 60 s, known); else the normal rules.
+static En *rider_root(En *e) {
+    int en_rider_platform(const En *p, Enid *pid);   // coop_enemy_copy.c
+    En *seen[6] = {e}, *cur = e;
+    int n = 1;
+    for (int k = 0; k < 4; k++) {
+        Enid pid;
+        if (!en_rider_platform(cur, &pid)) break;
+        En *pl = en_find(pid);
+        if (!pl || pl->life != EN_LIVE) break;
+        for (int i = 0; i < n; i++) if (seen[i] == pl) return NULL;   // (a cycle: no platform to follow)
+        seen[n++] = pl, cur = pl;
+    }
+    return cur == e ? NULL : cur;
+}
+static int owner_available(const En *pl, uint64_t me, uint64_t now) {
+    if (pl->owner == me) return 1;
+    int id = en_peer_id(pl->owner), ps = id ? coop_sess_peer(id) : COOP_SESS_GONE;
+    return ps == COOP_SESS_RUNS || (ps == COOP_SESS_PAUSED && peer[id].paused_ns && now - peer[id].paused_ns < 60 * SEC);
+}
+static int16_t tch_idx = -1;   // (own_pass) the entry this Link touches, -1 none
+static uint64_t tch_since;
+static int tch_climb_now;
+static void touch_resolve(uint64_t now) {
+    uint64_t en_touch_raw(uint64_t now, uint64_t *first_ns, int *climb);   // coop_enemy_copy.c
+    uint64_t f = 0;
+    int cl = 0;
+    uint64_t a = en_touch_raw(now, &f, &cl);   // (f: the current unbroken contact's start, 0 when held only)
+    EnCell *m = a ? en_cell_of(a) : NULL;
+    int16_t i = m ? atomic_load(&m->en) : (int16_t)-1;
+    tch_idx = -1;
+    if (i >= 0 && en_tab[i].used && en_tab[i].life == EN_LIVE) {
+        int p = en_part_of(&en_tab[i], now);
+        tch_idx = p >= 0 ? (int16_t)p : i;
+    }
+    tch_since = f, tch_climb_now = cl;
+}
+int en_touched_here(const En *e) { return tch_idx >= 0 && e == &en_tab[tch_idx]; }
+
 // Every entry against this game's actors and the peers' states (S 4.4 to 4.6).
 static int swarm_word_held(const En *e) { int coop_swarm_word_held(const char *name); return coop_swarm_word_held(e->name); }
 static void own_pass(uint64_t now, uint32_t frame) {
@@ -1117,6 +1244,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
     hand_have_me = link && coop_rd(link + COOP_ACTOR_POS, hand_me, 12);
     hand_n = coop_player_positions_ids(hand_them, hand_ids, COOP_MAX_PLAYERS);
     coop_mount_scan();   // who of this game sits on what (coop_mount.c)
+    touch_resolve(now);   // what this Link stands on or climbs (above)
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->life == EN_UNSYNCED) continue;
@@ -1129,6 +1257,15 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->owner == me) {
             if (e->cell >= 0 && atomic_load(&en_map[e->cell].state) == EM_HELD && now >= e->hold_until_ns) atomic_store(&en_map[e->cell].state, EM_OWNED);
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
+            {   // (for the steady rule, "A fight's owner held steady": it targets this game's Link, this game's player takes its life;
+                // nothing carried from before this game took it, as its life before was another game's)
+                if (e->steady_epoch != e->epoch || e->steady_owner != e->owner) e->steady_epoch = e->epoch, e->steady_owner = e->owner, e->hp_prev = e->hp, e->mine_hit_ns = 0, e->tgt_me_ns = 0, e->menu_hold_ns = 0, e->near_since_ns = 0;   // (once per ownership, however late its first pass: the review of 429564c5)
+                if (e->tgt_cur && e->tgt_cur == 1 + coop_net_id()) e->tgt_me_ns = now;
+                uint64_t coop_contact_link_blow_ns(void);   // coop_contact.c
+                uint64_t lb = coop_contact_link_blow_ns();
+                if (e->hp_prev > 0 && e->hp < e->hp_prev && lb && now >= lb && now - lb < SEC / 2) e->mine_hit_ns = now;
+                e->hp_prev = e->hp;
+            }
             if (e->life == EN_DYING && e->cell < 0) { en_dead(e, "its actor is gone"); continue; }
             {   // A holder or reserve child's death ends in its sleep, and its next use wakes the same actor: a Talus's
                 // thrown arm asks its own death at its landing, its death table puts it back to sleep, and the next
@@ -1140,6 +1277,27 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 if (e->life == EN_DYING && en_reserve_woke(e)) continue;
             }
             if (e->life != EN_LIVE) continue;
+            int rider_held = 0;   // (and a rider on such an enemy, as it goes with its platform: the fort run's lookouts went to B at each of A's menus and came back)
+            if (stands && rider_follows_on()) {
+                int en_rider_platform(const En *p, Enid *pid);   // coop_enemy_copy.c
+                Enid pid;
+                En *pl = en_rider_platform(e, &pid) ? en_find(pid) : NULL;
+                rider_held = pl && pl != e && pl->owner == me && en_touched_here(pl);
+            }
+            if (stands && (en_touched_here(e) || rider_held)) {   // (what this Link stands on or climbs stays this game's through its menu, as a
+                // ridden mount: the lead's decision (i), 2026-11-23; logged with its length, for the checker)
+                if (!e->menu_hold_ns) {
+                    e->menu_hold_ns = now;
+                    en_log_own(e, "held through this game's menu", rider_held ? "it stands on what this game's Link stands on or climbs" : "this game's Link stands on or climbs it");
+                }
+                continue;
+            }
+            if (e->menu_hold_ns && !stands) {
+                char why[64];
+                snprintf(why, sizeof why, "after %.1f s", (double)(now - e->menu_hold_ns) / SEC);
+                en_log_own(e, "menu hold ended", why);
+                e->menu_hold_ns = 0;
+            }
             {   // (a Gloom swarm and its hands whose hand holds someone: kept through this game's stand, the hold pausing
                 // with its world, as a ridden mount; step 3 of PLAN.md "The Gloom Hands", the lead's decision, 2026-11-23.
                 // The same rule as the menu hold of what this game's Link stands on, net-builder's TOTK_COOP_EN_TOUCH)
@@ -1151,6 +1309,16 @@ static void own_pass(uint64_t now, uint32_t frame) {
                     continue;
                 }
                 if (kept[i] && !stands) kept[i] = 0, en_log_own(e, "stand hold ended", "this game runs again");
+            }
+            {   // (an animal its own AI asked deleted: offered to no game, by distance, with its pack or as this game's world
+                // stands, while its actor runs on and after; its owner ends it in every game, coop_animal.c ENM_AN_LEFT. Only
+                // the not-run offer was held back: a doe its AI asked deleted went to the other game with its pack while it
+                // still ran here, and that game ran it 21 s after its owner's was gone, build/survey-animals-r8-Animals_Deer)
+                int coop_an_leaving(const En *e);
+                if (coop_an_leaving(e)) {
+                    if (e->offered) e->offered = 0, e->offer_to = 0, e->offer_all = 0, en_log_own(e, "offer withdrawn", "its own AI asked it deleted");
+                    continue;
+                }
             }
             if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
                 // sits on, whose rider is in the menu: coop_mount.c). Not held for a ragdoll: one does not move on
@@ -1164,6 +1332,16 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 }
                 continue;   // (withdrawn when this game runs it again; with nobody taking it in 2 s it rests: the net tick)
             }
+            {   // A rider goes with its platform (the fort Talus run, build/talus-on3: the lookouts on A's walking Talus were
+                // B's, and B's copies of the deck carried B's riders 0.6 to 1.4 m off at p95, the boards 0.6 m off for
+                // seconds): a rider that stands on an enemy another game runs is not offered by itself; that game claims
+                // it (below), as a part's enemy's game does. TOTK_COOP_EN_RIDER_FOLLOWS=0: off.
+                En *pl = rider_follows_on() && !en_touched_here(e) ? rider_root(e) : NULL;
+                if (pl && pl->owner != me && owner_available(pl, me, now)) {
+                    if (e->offered && !e->offer_all) e->offered = 0, e->offer_to = 0, en_log_own(e, "offer withdrawn", "a rider goes with its platform");
+                    continue;
+                }
+            }
             if (en_part_of(e, now) >= 0) {   // (a part: never offered by itself; the game that runs its enemy claims it, below)
                 if (e->offered && !e->offer_all) e->offered = 0, e->offer_to = 0, en_log_own(e, "offer withdrawn", "a part goes with its enemy");
                 continue;
@@ -1173,7 +1351,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 if (e->offered && !e->offer_all && !e->offer_to) e->offered = 0, en_log_own(e, "offer withdrawn", "this game runs it again");
                 if (e->offered && e->offer_to && now - e->offer_ns >= 2 * SEC)   // the nearer player's game did not take it: not asked again for 10 s
                     e->offered = 0, e->offer_to = 0, e->no_offer_until_ns = now + 10 * SEC, en_log_own(e, "offer withdrawn", "the nearer player's game did not take it");
-                if (!e->offered && !coop_mount_keep(e)) handover(e, now);   // (not a horse this game's actor sits on: coop_mount.c)
+                if (!e->offered && !coop_mount_keep(e) && !en_touched_here(e)) handover(e, now);   // (not a horse this game's actor sits on: coop_mount.c; nor what this Link stands on or climbs)
                 continue;
             }
             if (e->offered && e->offer_to) e->offered = 0, e->offer_to = 0;   // (no longer run here: the open offer below takes over)
@@ -1218,6 +1396,26 @@ static void own_pass(uint64_t now, uint32_t frame) {
         }
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
+        // (its owner states its own Link's touch: kept whatever the owner's state, as the paused take-over keeps it, until
+        // the owner has been paused 60 s: an alt-tabbed owner holds nothing for good; the review of 8a05defe)
+        int opeer = en_peer_id(e->owner), ops = opeer ? coop_sess_peer(opeer) : COOP_SESS_GONE;
+        int own_touch = (en_map[e->cell].show_gb & 2) && (ops == COOP_SESS_RUNS ||
+                        (ops == COOP_SESS_PAUSED && peer[opeer].paused_ns && now - peer[opeer].paused_ns <= 60 * SEC));   // (not a silent one, nor one whose pause is not known: the review of cbc1408b)
+        if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch && stood_ms < 0) {   // (above: what this Link touches, unbroken for 0.1 s; never while this game sits in a menu, whose stand has just offered it: the fort Talus run passed it back and forth 31 times so)
+            take(e, tch_climb_now ? "this game's Link climbs it" : "this game's Link stands on it", now);
+            continue;
+        }
+        {   // (after the touch: a rider on an enemy this game runs is this game's, as its root platform; on another game's,
+            // while that game is available, that game's; else the normal rules below)
+            En *pl = rider_follows_on() && !en_touched_here(e) ? rider_root(e) : NULL;
+            if (pl && owner_available(pl, me, now)) {
+                if (pl->owner == me && (!e->rider_take_ns || now - e->rider_take_ns >= SEC)) {
+                    e->rider_take_ns = now;
+                    take(e, "it stands on an enemy this game runs", now);
+                }
+                if (pl->owner == me || pl->owner != e->owner) continue;
+            }
+        }
         int id = en_peer_id(e->owner), ps = id ? coop_sess_peer(id) : COOP_SESS_GONE;
         int here_stands = stood_ms >= 0;   // (this game sits in a menu: it takes nothing offered or paused, see above)
         // (an offer seen meanwhile is dropped: its owner may run the enemy again before this game does, and a withdrawn
@@ -1226,7 +1424,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
         else if (!id || ps == COOP_SESS_GONE) take(e, "its owner left", now);
         else if (ps == COOP_SESS_LOADING) take(e, "its owner is in a load", now);
-        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !swarm_word_held(e)) {   // (its rider is in a menu: coop_mount.c; nor a Gloom swarm whose hand its owner states holding someone: kept through that stand, step 3)
+        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !swarm_word_held(e) && (!(en_map[e->cell].show_gb & 2) || now - peer[id].paused_ns > 60 * SEC)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu; nor a Gloom swarm whose hand its owner states holding someone: kept through that stand, step 3)
             uint64_t p = now - peer[id].paused_ns;
             if (p >= 5 * SEC) take(e, "its owner has been paused 5 s", now);
             else if (p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC) take(e, "its owner is paused and this player fights it", now);
@@ -1410,7 +1608,8 @@ static void take_msg(const CoopCtrMsg *m) {
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
         const char *no = ls > 0 ? "it is lifted, carried or thrown here" : e->pend_dmg || (en_blow_hold_on() && en_blow_owed(e->id, e->actor)) || atomic_load(&en_map[e->cell].flinch) || (rq & 1) || rs ? "a hit, flinch or ragdoll is under way here" :
                          e->cur.hide ? "it is not drawn" :
-                         coop_sess_peer(from) != COOP_SESS_RUNS ? "that game does not run" : coop_mount_keep(e) ? "this game's Link sits on it" : NULL;
+                         coop_sess_peer(from) != COOP_SESS_RUNS ? "that game does not run" : coop_mount_keep(e) ? "this game's Link sits on it" :
+                         en_touched_here(e) ? "this game's Link stands on or climbs it" : NULL;
         if (no) {
             static int said_no;
             if (said_no++ < 40) rt_log("coop: en: own: %s %016llx/%u epoch %u: player %d's lifter would lift it: kept (%s)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, from, no);
@@ -1475,7 +1674,8 @@ static void take_msg(const CoopCtrMsg *m) {
     }
     default: {
         void en_hit_msg(const CoopCtrMsg *m, int from);   // coop_enemy_hit.c: events, hits, deaths
-        if (!en_copy_msg(m, from) && !en_shot_msg(m, from)) en_hit_msg(m, from);
+        int coop_an_msg(const CoopCtrMsg *msg, int from);   // coop_animal.c: an animal gone without dying
+        if (!en_copy_msg(m, from) && !en_shot_msg(m, from) && !coop_an_msg(m, from)) en_hit_msg(m, from);
     }
     }
 }
@@ -1653,9 +1853,13 @@ void coop_enemy_net(void) {
                 x = fnv(x, &e->id.b, 4), x = fnv(x, &e->owner, 8), x = fnv(x, &e->epoch, 4), x = fnv(x, &e->life, 1);
                 h ^= x;
             }
+            // (the most entries in use at once since the session began, and the entries refused for a full table:
+            // PLAN.md "Animals: one world", item 7, whether horses, animals and enemies fit EN_N)
+            static int peak;
+            if (live + uns > peak) peak = live + uns;
             rt_log("coop: en: table: %d entries (%d this game's, %d with an actor here), %d unsynced, %d resting, %d tombstones; table number %08x; "
-                   "%u changes of owner, %u messages dropped, %u not sent (queue full), %u table full",
-                   live, mine, bound, uns, n_rest, n_tomb, h, n_changes, n_dropped, n_out_full, n_full);
+                   "%u changes of owner, %u messages dropped, %u not sent (queue full), %u table full; peak %d of %d entries, %u entries refused",
+                   live, mine, bound, uns, n_rest, n_tomb, h, n_changes, n_dropped, n_out_full, n_full, peak, EN_N, n_full_ent);
         }
     }
     plat_mutex_unlock(&en_lock);
@@ -1717,6 +1921,7 @@ void coop_enemy_phase0(Cpu *c) {
         }
         if (st == EM_NEW || st == EM_OWN) cell_resolve(m, now, frame);
     }
+    { void en_touch_scan(Cpu *c, uint64_t now); en_touch_scan(c, now); }   // (what this Link stands on or climbs, for own_pass: coop_enemy_copy.c)
     own_pass(now, frame);
     remake_pass(now);
     en_hit_phase0();

@@ -35,6 +35,7 @@ comes nearer, strikes the enemy, or the owner leaves, loads or pauses.
 | `runtime/coop_contact.c` | Which contacts of a blow count, and where. |
 | `runtime/coop_spawn_sync.c` | Enemies made at run time, made in the other games too. |
 | `runtime/coop_mount.c` | Horses and land animals as kinds of this sync (off by default). |
+| `runtime/coop_animal.c` | How often a horse's or an animal's STATE goes: tiers by distance, one budget (with `TOTK_COOP_MOUNTS` on). |
 | `runtime/coop_check.c` | The mismatch checker's record of what this game shows of every listed actor near a Link (not part of the sync: it reads the game, never the sync's tables). |
 
 ## Threads
@@ -57,7 +58,7 @@ coop_mount_herd_hook`).
 `_Lynel`, `_Treant`, `_Zombie_`, `_Toby`, `_Giant`, `_Golem`, `_Mogurudo`, `_CaveMaster`, `_Drake`,
 `_Zonau_BlockMaster`, `_DungeonBoss_`, `_Ganondorf`, `_PhantomGanon`, `_Kohga_`, `_MiddleBoss_`, `_Sandworm`,
 `_CDungeon_`, `_Bee_Swarm` (in the code's words, "every whole enemy"; spec B.32 says what each was seen to do). Weak points, dummies, bullets, tornadoes, thorns, event starters and secret
-stones are left out. With `TOTK_COOP_MOUNTS=1`, horses and land animals are taken too (`coop_mount.c
+stones are left out. With `TOTK_COOP_MOUNTS` (on unless `=0`), horses and land animals are taken too (`coop_mount.c
 coop_mount_kind`). `TOTK_COOP_EN_KINDS=<prefix>,...` adds prefixes for a test.
 
 ## Identity
@@ -534,6 +535,8 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 | 89 | PICK | reliable | the owner's enemy picked up a weapon: the other games delete their lying one |
 | 96 | ARMS | latest per enemy | its node-armed requests with each run's first and last owner stamps, every second frame while any is on, at once at a start or end, 0.3 s after; the copy makes those whose run holds its T (`coop_enemy_arm.c`, "The node arms streamed") |
 | 97 | ACTL | latest per enemy | a repeat of its Main action request (same verb, variation and form, mode 0), put into the copy's queue through ACT's checks; a told request older than one put in is let go of (`coop_enemy_act.c`, "Main's repeats streamed") |
+| 104 | AN_LEFT | reliable | a horse or an animal its owner's own AI deleted (a flight's end, the far form): the copies put away, the entry freed with no rest, a placed one left with reason 0 tombed (`coop_animal.c`) |
+| 100 | SEQS | latest per enemy | the steps of its Element_Sequential nodes (file, node, running child, the one before, the change's stamp) while the action layer runs it, every second frame and at once at a change; the copy keeps its node's child to its owner's at T (`coop_enemy_seq.c`, `TOTK_COOP_EN_SEQ=1`) |
 
 73, 81 and 85 are free; 90 to 94 are the element sync's. Every message sent each frame for an enemy is latest-only: the
 reliable stream keeps 64 messages in flight per round trip, about 300 a second at a 200 ms round trip, and every-frame
@@ -564,6 +567,8 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
+| `TOTK_COOP_EN_SEQ` | off (`1` on) | a copy the action layer runs keeps each Element_Sequential node of its graphs at its owner's running child at T: moved one child on when its owner's is further, held (flag bit 13, bit 27 clear) when its own finished first (`coop_enemy_seq.c`; PLAN.md step 6.3 item 8) |
+| `TOTK_COOP_EN_SEQ_STATE` | unset (`all`) | with `TOTK_COOP_EN_SEQ=1`, the owner states the Element_Sequential steps of every enemy it runs, not only the action layer's, for a take-over to land at its old owner's step (`coop_enemy_seq.c en_seq_owner_step`); the copies still hold and move on only for the layer's |
 | `TOTK_COOP_EN_ARM_STREAM` | on (`0` off: each node arm call told as a reliable message, ENM_ARM) | an owner's node-armed attacks stated latest-only every second frame with each run's first and last stamps, and made on the copy while its T is inside the run (`coop_enemy_arm.c`, "The node arms streamed"); the reliable messages filled the reliable stream over a 200 ms round trip (PLAN.md, "The pose stream over an internet link") |
 | `TOTK_COOP_EN_ACT_STREAM` | on (`0` off: every Main request reliable, ENM_ACT) | Main's repeats (the same verb, variation and form as the last told, mode 0) sent latest-only as ENM_ACTL and put into the copy's queue at its phase 0; enters, stops and slots 1 to 4 stay reliable (`coop_enemy_act.c`, "Main's repeats streamed") |
 | `TOTK_COOP_EN_SWEEP` | on (`0` off) | an owner's sweep-out requests (an Evermean's swing: its bodies no-hit, then the push-out) made on its copy's own component (`coop_enemy_arm.c`, "A sweep-out request") |
@@ -577,19 +582,25 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_LOOK` | on (`0` off) | an owner's looks (LookIK: the bones its look controllers turn, as its model phase left them) stated and written over its copy's after the copy's model phase (`coop_enemy_pose.c`, "An owner's looks"; PLAN.md, the twist) |
 | `TOTK_COOP_EN_POSE` | on (`0` off) | ragdoll poses (in up to four parts of 89 bones each: a Lynel's or a Hinox's skeleton is more than one message) |
 | `TOTK_COOP_EN_POSE_STREAM` | on (`0` off) | the Molduga's whole pose sent always, as a ragdoll's, stamped with its owner's frame and shown at its copy's T (`coop_enemy_pose.c pose_stream`); with it the copy's drawn pose p95 0.05 to 0.12 m, without it 1.2 to 14 m |
+| `TOTK_COOP_EN_POSE_RUNON` | on (`0` off) | a streamed copy's pose past its owner's newest runs on from the two newest, as the root runs on, for 50 ms at most; off, the newest is held (`coop_enemy_pose.c`, POSE_RUNON_NS; PLAN.md "The tester's Talus play") |
 | `TOTK_COOP_EN_POSE_ALL` | off (`1` on) | every family's pose streamed as the Molduga's, for the owned enemies within 40 m of another player's stand-in, the nearest `TOTK_COOP_EN_POSE_ALL_N` (6) (`coop_enemy_pose.c pose_all_pick`; PLAN.md "The owner's pose for every family") |
 | `TOTK_COOP_EN_POSE_MODELROOT` | off (`1` on) | a streamed copy's model matrix (model+0x1f8) its own actor's times its owner's model matrix against its owner's actor, carried in the pose's root, instead of its actor's alone: a Lynel's body turns off its actor (PLAN.md, "The Lynel's gap, found by measurement") |
-| `TOTK_COOP_EN_POSE_SCALE` | off (`1` on) | the bones whose scale is off 1 streamed too; worse in its one run (PLAN.md) |
+| `TOTK_COOP_EN_POSE_SCALE` | the Gloom Hands' alone (`1` every streamed enemy, `0` none) | the bones whose scale is off 1 streamed too; worse in its one run of every family (PLAN.md); a Gloom hand animates its bones' scale up to 0.67 off 1 |
+| `TOTK_COOP_EN_GLOOM` | on (`0` off) | the Gloom Hands' MiasmaSwarm and MiasmaTentacle taken into the sync (no Enemy_ names), their pose always streamed as the Molduga's (PLAN.md "The Gloom Hands", step 5) |
+| `TOTK_COOP_EN_SWARM_HOLD` | on (`0` off) | a hand's hold of another player's stand-in, stated to that player's game (ENM_HOLD 99), kept through its game's menu (`coop_enemy_swarm.c`) |
+| `TOTK_COOP_EN_SWARM_HELD` | on (`0` off) | the held player's own Link in its own eaten reaction on its copy of the hand, by the owner's word (gate D) |
+| `TOTK_COOP_RIDE_SEAT` | on (`0` off) | a rider (a Lynel's, a horse's) on its mount's seat bone in the other game, not at its owner's place in the mount's frame (`coop_mount.c` coop_mount_seat) |
 | `TOTK_COOP_EN_TEST_FLIP` | off | `<prepush\|scale\|modelroot\|pickplace\|ease\|arms>,<s>`: that option on and off by turns of the session clock in both games, each frame line saying which, judged apart by check.py |
 | `TOTK_COOP_TEST_NET` | off | `<delay ms>,<jitter ms>,<loss %>`: a test link on every datagram this game sends, set in both games (`survey.ps1 -Net`): docs/agents/running.md, "Over a slow link"; check.py moves its lag figures by the logged delay and jitter |
 | `TOTK_COOP_TEST_CLOCK` | off | `<offset ms>,<ppm>`: this game's session stamp read as another PC's counter would, that far ahead and that many millionths fast (`coop_sess.c` clock_skew); the checker's record and the flip test stay on the PC's counter (`coop_sess_frame_pc_ns`), so check.py still pairs the games. Set for one game (`survey.ps1 -ClockB`) |
-| `TOTK_COOP_EN_TEST_REBUILD` | off | in one game, an enemy's drawn finals against finals its push builds again from its records (owner), from the stream's records (sent) and on a copy (copy), logged |
+| `TOTK_COOP_EN_TEST_REBUILD` | off | in one game, an enemy's drawn finals against finals its push builds again from its records (owner), from the stream's records (sent) and on a copy (copy), logged; every frame of an owner in a full ragdoll, and of every kind while the enemy is dying |
 | `TOTK_COOP_EN_POSE_PREPUSH` | off (`1` on) | a streamed copy's pose written into its records at the entry of its model phase's own push (main+0x24cc30 from main+0x245968), so its sensors, rigid bodies and equipment follow the stream in the same frame, instead of put after the phase (`coop_enemy_pose.c en_pose_push`; research enemy/gaps R69) |
 | `TOTK_COOP_EN_AI_HIDE` | on (`0` off) | the owner's AI's last OneShotModelSetVisible request stated as bit 1 of the state's hide byte, ORed into the copy's model "not drawn" byte (the Chuchu's spring-out, the Aerocuda's perch; `coop_enemy_copy.c` "The AI's hide") |
 | `TOTK_COOP_EN_BURIED` | off (`1` on) | a copy takes its owner's buried state: its Tgt sensor in or out of the world, its Tg sensor on or off and its lock-on valid or not, as a buried ambusher's graph (Lizalfos.action.appear) sets them; the owner states the three (EnState.bur), and the copy's game switches off what its owner's has off and puts back only what it switched off (`coop_enemy_copy.c` "A buried enemy"). The sensors' layer mask is not carried. Not run yet; PLAN.md "A buried copy" has its pass |
-| `TOTK_COOP_EN_FLOCK` | off (`1` on) | a copy shows its owner's swarm members (a Keese swarm's bats, a Bee swarm's bees: the records of the swarm component [comps+0x498], no actors): the owner states each member's place in the swarm root's frame, turn, fade, flags and model scale, latest-only (ENM_FLOCK, 101) every other frame, and the copy's game writes them at the owner's instant it shows and does the member update's last step, the model's matrix, scale and update (`coop_enemy_flock.c`). Not run yet; PLAN.md "A copy's flock" has its pass |
+| `TOTK_COOP_EN_FLOCK` | on (`0` off) | a copy shows its owner's swarm members (a Keese swarm's bats, a Bee swarm's bees: the records of the swarm component [comps+0x498], no actors): the owner states each member's place in the swarm root's frame, turn, fade, flags and model scale, latest-only (ENM_FLOCK, 101) every other frame, and the copy's game writes them at the owner's instant it shows and does the member update's last step, the model's matrix, scale and update (`coop_enemy_flock.c`). Not run yet; PLAN.md "A copy's flock" has its pass |
 | `TOTK_COOP_EN_CARRY` | on (`0` off) | what an enemy drives is its enemy's: the build its Rider's ridable belongs to (the ridable and every part glued to it) is put in the enemy-held set in both games, so the object sync neither sends it nor takes reports for it (nor for anything else an enemy holds), and the enemy's owner states each part's place and turn in the enemy's frame, latest-only (ENM_CARRY, 102), toward which the other game moves its own build's root (the ridable) by speed each tick, its glue carrying the rest, and puts the whole build at once when the root is over 0.5 m or 0.35 rad off (`coop_enemy_carry.c` coop_enemy_carry_tick). An enemy that rides nothing has what its Lifter holds ([comps+0x308], not an enemy) taken the same way, and at the let-go its owner states an empty build so the copy's game lets go at once. With the setting off the builds are still found while the checker records, for the carry test's record alone. First run shook (PLAN.md "The first carry run"); the root-only drive not run yet; PLAN.md "What an enemy carries or drives" has its pass |
-| `TOTK_COOP_EN_HITFX` | off (`1` on) | a blow's spark and hit sound in the other game: a hook at the reaction request (main+0x2b4f008) sends each "Hit" request whose source is this game's Link and whose target an enemy of the sync, or the other way round, reliably (ENM_HITFX, 106), with its users cleared and its place less the struck actor's; the other game posts it with its own users, the sender's stand-in and its own actor of that enemy (`coop_enemy_hitfx.c`). Not run yet; PLAN.md step 3 part 8 has its pass |
+| `TOTK_COOP_EN_HITFX` | on (`0` off) | a blow's spark and hit sound in the other game: a hook at the reaction request (main+0x2b4f008) sends each "Hit" request whose source is this game's Link and whose target an enemy of the sync, or the other way round, reliably (ENM_HITFX, 106), with its users cleared and its place less the struck actor's; the other game posts it with its own users, the sender's stand-in and its own actor of that enemy (`coop_enemy_hitfx.c`). Sent: an enemy's blow on the sender's Link, and the sender's Link's blow on an enemy the sender runs (not a blow on a copy there, sent whole: its owner's calc posts that). Posted at the manager the game's own posts pass, 120 ms after it came, unless this game's own calc posted one of that kind for that enemy and a stand-in in the last 0.3 s. Run: build/survey-hitfx4; PLAN.md step 3 part 8 has its pass and the first record |
+| `TOTK_COOP_EN_WORN` | on (`0` off) | what an enemy wears (an Octorok's grass, a horn, a greave, a held weapon), gone by a blow in one game, goes in the other by its enemy's identity and slot (coop_players.c destroy_watch, worn_apply; PLAN.md "What an enemy wears, gone by a blow"); off, it is told as a placed object by each game's own world key, which does not match |
 | `TOTK_COOP_EN_HAND_WARP` | on (`0` off) | the distance hand-over measures from the enemy's place before a warp while it warps: a step of 10 m or more between two looks holds the place it had before, until 0.75 s passes with no such step, then it is where the warp landed (`coop_enemy.c` hand_place). A Yiga's warp stands it one frame each at three or four spots 15 to 25 m off, and in the tester's play of 2026-11-22 the hand-over offered it from those spots. Not run yet |
 | `TOTK_COOP_EN_AMBUSH_OWN` | on (`0` off) | an ambush (an enemy the auto placement makes near a player, which warps beside its target: NearCreatableEnemy_SpringOutPrepare) appears beside its own game's Link only, for an enemy made at run time (EnCell.rt; a placed hidden enemy, an Octorok or a buried Chuchu, still springs at either player): its appear place (QueryCalcAppearPos, main+0x25f0c1c) is refused when its base stands within 2 m of another player's stand-in and 4 m or more from this game's Link, the calc's outputs set to its own "no place" values (`coop_enemy_act.c` en_appear_hook; the tester's play of 2026-11-22, where game A's desert Lizalfos lay buried under B's stand-in for 166 s). Not run yet |
 | `TOTK_COOP_EN_HITB` | on (`0` off) | an Aerocuda's Tgt bodies TgtArm, TgtTail, TgtArmWait in or out of the world as its owner's (`coop_enemy_copy.c` hitb_read, hitb_write) |
@@ -600,7 +611,9 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_BOARD_KF` | on (`0` off) | a board held on a copy's deck made keyframed while held, so its own constraint does not pull it off its owner's place (coop_players.c fix_held_release) |
 | `TOTK_COOP_EN_SHS` | on (`0` off) | the Shooter-sleep replay |
 | `TOTK_COOP_EN_ACT` | on for three Bokoblins (`0` off, `1` every enemy) | the action layer (below); every game in the session must agree |
-| `TOTK_COOP_MOUNTS` | off (`1` on) | horses and land animals |
+| `TOTK_COOP_MOUNTS` | on (`0` off; on by default since 2026-11-23, the tester's "sync all animals") | horses and land animals |
+| `TOTK_COOP_AN_KBS` | 80 | with `TOTK_COOP_MOUNTS` on: the animals' STATE budget in KB/s (`coop_animal.c`) |
+| `TOTK_COOP_CHECK_ANIMALS` | off (`1` on) | the checker's record lists every horse and animal the sync does not take, as role "u" (`coop_check.c coop_check_wild`) |
 | `TOTK_COOP_FAR`, `TOTK_COOP_FAR_M` | on, 1000 | deleting far copies of run-time enemies |
 | `TOTK_COOP_DEBUG` | off (`1` on) | the owner's and copy's `coop: en: pos:` lines that `tools/coop/en_report.py` reads |
 
@@ -612,7 +625,7 @@ For finding a fault (tests):
 | `TOTK_COOP_EN_LOG_KEY=<key>` | every action line ("told to its copies", the copy's per-call and per-second lines) and blow line of the one enemy with that key (16 hex digits, as the logs print it), past their caps (`coop_enemy.c coop_enemy_log_all`) |
 | `TOTK_COOP_EN_NOSWITCH=1` | ownership runs, no copy is switched off or moved |
 | `TOTK_COOP_EN_KEEP=<letters>` | put back a replay PLAN.md step 5 leaves out for the action layer's default names: `a` the node-armed attack queue (B.35a), `f` the effects started by key and the held effects (B.17a, B.23a), `s` a slot's shown byte (B.34), `d` the draw and put-away (B.11; read only with `TOTK_COOP_EN_TEST_SKIP=w`, as the replay is made for every copy since the seventh survey) |
-| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `e` a slot its owner emptied removed, `k` (the other way round: turns a rule on) a copy's lost life with no blow of this player's left unsent, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline), `w` the draw word followed by a copy whose actions the layer runs (its own Drawn and Sheathed actions draw instead, as before the seventh survey), `f` a new copy's draws its owner stated before it appeared, `c` the pace a clock runs on at past the newest state (the stated rate instead), `g` a copy body's owner asked for it when a lifter here would lift it (the lift refused as before), `j` the owner's verb asked again with force at a take-over when the brain already holds it (PLAN.md, the Lynel's take-over stall), `o` a quadruped copy's RequestGear, StickX and gear not written, `u` an enemy run here not driven near another player's stand-in when its game thins it, `i` no rider stated on the enemy it stands on, `m` an owned enemy's LOD not held near another player's stand-in, `z` a copy's rider and board put on the deck's pose as the game reads it, not carried a frame on (coop_enemy_copy.c deck_now) |
+| `TOTK_COOP_EN_TEST_SKIP=<letters>` | leave a part of the copy out: `b` take-over brain, `v` copy brain hold, `s` static body, `r` ragdoll refusal, `h` life write, `d` death switches, `t` target no-flicker, `q` the equipment user's update made for a create in flight on a copy in the reduced body, `a` the slot rates put back at a take-over, `l` the attack layer and hit-receive bytes while a copy runs an action, `n` the clip nodes moved with a written clock, `p` the play asked again when its owner's clock falls under the same command, `e` a slot its owner emptied removed, `k` (the other way round: turns a rule on) a copy's lost life with no blow of this player's left unsent, `x` a shot block's texts sent in the block (coop_enemy_shot.c texts_inline), `w` the draw word followed by a copy whose actions the layer runs (its own Drawn and Sheathed actions draw instead, as before the seventh survey), `f` a new copy's draws its owner stated before it appeared, `c` the pace a clock runs on at past the newest state (the stated rate instead), `g` a copy body's owner asked for it when a lifter here would lift it (the lift refused as before), `j` the owner's verb asked again with force at a take-over when the brain already holds it (PLAN.md, the Lynel's take-over stall), `o` a quadruped copy's RequestGear, StickX and gear not written, `u` an enemy run here not driven near another player's stand-in when its game thins it, `i` no rider stated on the enemy it stands on, `m` an owned enemy's LOD not held near another player's stand-in, `z` a copy's rider and board put on the deck's pose as the game reads it, not carried a frame on (coop_enemy_copy.c deck_now), `N` a copy's target slot 6 not given its owner's noticed player (coop_enemy_copy.c noticed_hold), `Y` a dying enemy dropped from the pose pick at its death (coop_enemy_pose.c), `L` a copy's LOD not held near this game's Link (coop_enemy_copy.c lod_hold) |
 | `TOTK_COOP_WALL_STAMP=1` | the frame stamp is the performance counter at phase 0, not paced by the game's step (coop_sess.c coop_sess_phase0) |
 | `TOTK_COOP_EN_TEST_BLIND=<s>` | take none of this game's own actors for that long after the session began |
 | `TOTK_COOP_EN_TEST_SHADOW=1` | keep this Link where the first other player's stand-in stands |
@@ -648,7 +661,14 @@ sync's key, else by its address (this game's alone); a Link by its player's id. 
 with it: o runs it for all, c a copy, l its own (unsynced) while this game runs it (`coop_enemy.c
 coop_enemy_cell_runs`, the ownership pass's test), r its own while nothing runs it here, h held, n new (the second's
 line has "v":2 since "r" came). The per-frame line also has each stand-in's weapon attack byte (EquipmentUser
-+0x660) and its weapon's place ("sl"). `tools/coop/check.py <dir A> <dir B>` pairs the two records by time and identity and lists each difference
++0x660) and its weapon's place ("sl"). With `TOTK_COOP_CHECK_ANIMALS=1` every horse and animal the sync does not take is listed too, as role "u", and each
+quadruped's gait ("gq": its gear, RequestGear, StickX) is read at phase 0 every 15th frame (`coop_check_gait0`); every
+frame a line "g" gives each synced horse's and animal's RequestGear and StickX within 40 m of a Link, which check.py
+compares at the copy's lag.
+check.py's section "Horses and animals" judges them per class (PLAN.md "Animals: one world", gate 1) when a game
+logged `coop: mount: on`, or with `--animals` (a control); findings of an actor "u" in both records stay out of the
+run's differences.
+`tools/coop/check.py <dir A> <dir B>` pairs the two records by time and identity and lists each difference
 that holds two seconds (shown in one game only, not run for all by exactly one game unless both games hold it
 resting, place, rotation, life, death, ragdoll, drawn, command, equipment, a held thing shown in one game and
 hidden in the other: "shown", records from 2026-11-18 on), the owner's draws and put-aways of what a slot holds
@@ -761,11 +781,36 @@ the deny table for a test. PLAN.md lists what was measured with it.
 
 Runs since commit 6287624e (see above). Not confirmed in play.
 
-### Horses and land animals (`TOTK_COOP_MOUNTS=1`, off)
+### Horses and land animals (`TOTK_COOP_MOUNTS`, on; `=0` off)
 
 `coop_mount.c`. Horses and animals become kinds of this sync, with their gait values, a horse's tack and riders in
 MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mount_keep`, `coop_mount_ridden` in
-`own_pass`). The file says it stays off "until the spec's runs pass". No run of it is recorded on this page's sources.
+`own_pass`). PLAN.md "Animals: one world" is the plan; gate 1 turns the setting on. Built, not run:
+- **Gait.** RequestGear (an int) and StickX go in STATE by the quadruped gear path (`coop_enemy_copy.c gear_family`
+  takes every `Animal_` and `GameRomHorse` name; one with no Quadruped component states none). MOUNT carries the
+  kind's other floats, read and written by name (the animation blackboard's getter vt+0x170 and setter vt+0xa8), each
+  name only its own ASB's keys (`coop_mount.c gait_names`). A received MOUNT with a value not finite, a rider's
+  place over 10 m off or a seat or type out of range is dropped (`coop_mount_take`).
+- **Send rate** (`coop_animal.c`). An owned horse's or animal's STATE goes by its distance to the nearest Link of
+  another game: within 40 m every frame (as an enemy), 60 m every third, 120 m every twelfth, else once a second; one
+  standing beyond 40 m once a second; 3 frames after a change. Once a frame the owned animals are ordered: the kept
+  ones first (within 40 m, a target naming a player, a battle verb 6, 10, 12 or 22, or ridden by this game's actor), then the
+  rest nearest first, against `TOTK_COOP_AN_KBS`. A kept one keeps its tier. Any other one past the budget drops
+  tiers until it fits or is sent once a second, so the farthest are cut first.
+  - With `TOTK_COOP_DEBUG=1`, once a second: `coop: an: sent: ...` and `coop: an: tiers ...`, each animal's worst
+    tier, its base tier, k when kept, and its distance.
+  - A copy past its newest state goes on along that state's velocity for up to 0.25 s (`en_copy_phase0` pass 2).
+- **Hand-over.** An animal is offered within 50 m (`HAND_AN_M`), and a pack (one name within 30 m) goes to the game
+  that runs most of it (`coop_enemy.c pack_to`).
+- **The table.** The once-a-second table line also gives the peak entries since the session began and the entries
+  refused for a full table.
+- **Gone without dying** (message 104, `coop_animal.c`). An owned animal deleted by its own AI node (the delete
+  request or its fade form from main+0x2534c7c, 0x2534c98, 0x2534d34 or 0x2534d50, `coop_life.c`) ends at phase 0:
+  - one left with reason 0 (a flight's end) and placed is tombed for the life;
+  - ENM_AN_LEFT goes to every game, whose copy is put away. The placement's dead call is made only for a tombed one.
+  - The entry is freed everywhere with no rest record.
+  - An actor being put away is not claimed again (`cell_resolve`).
+  - Before this, the game that ran it offered the entry, and another game took over an animal that stood on alone.
 
 ## Leftovers in the code
 
