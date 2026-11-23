@@ -562,8 +562,9 @@ static void cct_write(uint64_t actor, EnCell *m) {
     }
     memcpy((void *)(uintptr_t)(vb + 0xf8), m->show_cvel, 12);
 }
-// A copy's components see its owner's move state (coop_enemy_copy.c, at its calc's entry, before the actor job phase
-// main+0x2f9910 that runs its components). The foot component [comps+0x468] (main+0x3291a0, called from that phase) makes FootStep and Footprint
+// A copy's components see its owner's move state (coop_spawn.c, at the entry of the actor job phase main+0x2f9910 that
+// runs its components, and coop_enemy_copy.c at its calc's entry: the calc's write alone was undone before that phase, the
+// copies' foot clock frozen in build/survey-foot5). The foot component [comps+0x468] (main+0x3291a0, called from that phase) makes FootStep and Footprint
 // only while the controller's current state is not the air's (type 1): in the air it counts its time in the air (+0x9c)
 // and returns before any step [read in Ghidra: the state [[K+0x40]+0x38 + 8 * index]+8 == 1, then a parameter's +0xc1].
 // A copy's controller, its body static and its place written, stays in the air state between action asks, so the
@@ -571,7 +572,7 @@ static void cct_write(uint64_t actor, EnCell *m) {
 // ice trail; the foot line read +0x9c growing and +0xa8, the component's clock past that return, at 0 on every copy).
 // The owner states its index every state (EnState.cct); the index alone is written, as cct_write writes it, the
 // velocity being the action's. TOTK_COOP_EN_TEST_SKIP=F: not written.
-static _Atomic int n_cct_phases, n_phase_any;   // (copies' writes asked, at the calc or the component phase; and the component phase's hook entries, any actor: the foot line gives both)
+static _Atomic int n_cct_phases, n_phase_any;   // (copies' writes asked, at the calc or the job phase; and the job phase's hook entries, any actor: the foot line gives both)
 int en_act_cct_phases(void) { return atomic_load_explicit(&n_cct_phases, memory_order_relaxed); }
 int en_act_cct_phase_any(void) { return atomic_load_explicit(&n_phase_any, memory_order_relaxed); }
 void en_act_cct_phase_seen(void) { atomic_fetch_add_explicit(&n_phase_any, 1, memory_order_relaxed); }
@@ -587,7 +588,7 @@ void en_act_cct_phase(uint64_t actor) {
     memcpy((void *)(uintptr_t)(sm + 0x50), &want, 4);
     static _Atomic uint32_t n;
     uint32_t i = atomic_fetch_add(&n, 1);
-    if (i < 20 || (i & 4095) == 0) rt_log("coop: en: act: the copy %llx's controller in move state %u at its component phase, its owner's %u: given its owner's (%u so far)", (unsigned long long)actor, own, want, i + 1);
+    if (i < 20 || (i & 4095) == 0) rt_log("coop: en: act: the copy %llx's controller in move state %u at its job phase or calc, its owner's %u: given its owner's (%u so far)", (unsigned long long)actor, own, want, i + 1);
 }
 
 // ---- The form key on a copy ------------------------------------------------------------------------------------------

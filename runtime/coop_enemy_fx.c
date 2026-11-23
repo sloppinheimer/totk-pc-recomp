@@ -366,7 +366,7 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
         }
     }
     int en_act_cct_phases(void), en_act_cct_phase_any(void);   // coop_enemy_act.c
-    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, component phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; effect user slots %s; sound user slots %s",
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, job phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; effect user slots %s; sound user slots %s",
                                                  coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200,
                                                  (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, sl[0], sl[1]);
 }

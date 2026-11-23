@@ -8525,3 +8525,14 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
 - **The feet's measure, question written before its build:** the foot line gives each foot record's flags, last
   change and place. On a copy: places NaN (the height path not run), or placed but never changing down (its height
   test fails), or changing as the owner's (then the emit's own conditions are next). 45 fps floor.
+- **Run 5, the feet's measure** (build/survey-foot5, 392b0b1e; 58.7 and 58.6 fps) [read from the foot lines]. Both
+  owner and copy take the event path: their feet's places stay NaN, so the foot-height path does not run. A step
+  needs the time since that foot's last change, |F+0xa8 − record +0x74|, to pass the parameter's +0xb8. On every
+  copy the component clock +0xa8 stood still: 78.48 through the whole run for the Middle in A. Its feet's last
+  changes stood with it, while +0x9c, the air time, grew. The controller's index read flipped between 0 and 1: the
+  calc's write is undone before the actor job phase main+0x2f9910, which runs the foot component, and there the
+  air state returns before the clock moves.
+- **Changed:** the write is also made at the entry of main+0x2f9910 (coop_spawn.c), for the job's actor
+  ([x0+0x20], as f_70002f9910 loads it) and for x0, whichever is a copy. The count of the job phase's hook entries
+  shows the hook runs. Rule 10's dry run (60 s, its only question: it acted, and the copies' foot clock moved and
+  they made FootStep), then the full run against the pass condition above.
