@@ -6700,8 +6700,9 @@ plays over the internet.
       - That covers the states and their blend, the take-over windows' state times, the pose ring and its blend, the
         arms runs, the ACT queue's due times (en_shot_T_of) and the shots (peer_T).
       - ACT's newest-time rule compared one sender's stamps only, now reset for another sender (7a298bfb).
-    - The players' stand-ins use the owner's world clock with an offset of their own (`coop_players.c` woff_us), not
-      the counter.
+    - The players' stand-ins used the owner's world clock with an offset of their own (`coop_players.c` woff_us), not
+      the counter. Since the glide fix (below, "The stand-in's glide stutter") they are shown at their owner's T on
+      its frame stamps as well; the world clock stays for a state without one.
     - The entity sync, the transport's round trips, the spawn sync and the ground measure local durations only.
     - Not on the synced clock, by design: the flip test's windows and `TOTK_COOP_EN_TEST_DROP` (test only), and the
       checker's record, which pairs the games by the PC's counter.
@@ -7418,6 +7419,62 @@ The new owner's first own calc still moved some enemies about 1 m with TAKE_PLAC
     - So this is the restarted action [inference], not the controller's left-over state. Not read further.
   - Keeping TOTK_COOP_EN_TAKE_STATE on: it ends the controller's -200 m/s at every take-over from the air's state.
     The jump action's restart is open, the survey builder's resume work.
+
+### The stand-in's glide stutter (2026-11-22, net-sim, the tester's play)
+
+The tester: "watching the other player gliding, there's some stutter / rubber banding."
+- **Seen** (`build\sessions\20261122-201214`, game 1 watching slot 0; research players/glide-stutter-2026-11-22):
+  - The drawn mesh is where the stand-in is placed: "drawn root against placed" is 0.0 mm through the glide.
+  - The placed position strays from a straight line by 38 to 114 mm a frame on average while its owner glides
+    (about 12 m/s), up to 240 to 410 mm. Running: 10 to 60 mm, and the largest of a second was again and again
+    120.3 to 120.9 mm, one frame's travel. Standing: 0 to 5 mm.
+  - The top bone's per-frame steps show a steady 5.5 cm sink broken by bursts of short-then-long frames. The
+    watcher's own frame stamps never repeat. Game 2 watching game 1 shows the same.
+  - The owner's velocity as the stand-in used it read 0 in about every other second's sample, and once 13 m/s up
+    while its owner sank at 3 m/s.
+  - The 50 m jump at 45 to 52.6 s: the watching game was in a menu, its world paused. That one is by design.
+- **Read** (`coop_players.c`, `frame_rate.c`, `coop_sess.c`):
+  - A state's place was read in the input poll and stamped with `frame_step_world_us`. That clock is stepped in
+    `frame_step_present`, from `nvnQueuePresentTexture`. The poll runs twice in some frames (`coop_standin_anim.c`,
+    the clip rates).
+  - The enemy sync met the same race with its frame stamp (`coop_sess.c`, "This game": stamps 34 ms then 0.6 ms
+    apart, hundreds of times a run) and stamps once a frame at phase 0 instead.
+  - The owner's velocity was taken from arrival times: two states taken in one poll came 0 s apart.
+  - The offset `woff_us` went down at once to any earlier sample.
+  - Which thread calls `GetNpadStates` was not read. The fix build logs the poll's, phase 0's and the presents'
+    threads once.
+- **The fix** (`TOTK_COOP_PUPPET_FRAME_CLOCK`, on by default; 0 is the old way):
+  - Each game reads its Link's place and rotation at phase 0 with that frame's stamp and sends them with it
+    (`NetState.frame_ns`, 8 more bytes: the net version is the lead's to bump at merge, in `coop_net.h` and
+    `server/coop_relay.py`).
+  - The stand-in is shown at its owner's T on those stamps (`coop_sess_clock`, now stepped once a frame whoever asks
+    first, so the stand-in and its owner's enemies share one T). The owner's velocity is taken from the stamps. A
+    state of the same frame as the one before takes its place in the history.
+  - The world clock stays for a state without a stamp, and its offset now moves toward the smallest sample of the
+    last two seconds by at most 0.5 ms a state.
+  - Measured with `TOTK_COOP_DEBUG=1`:
+    - the jerk line counts which way each placement went (at T between two states, past the newest, before the
+      oldest, on the world clock) and carries its world time;
+    - every 600 polls, a line gives how far the world clock moved between two polls (0, 1, 2+ steps) and how far
+      apart the frame stamps sent were.
+- **The test** (`tools\coop\glide_test.ps1`, judged by `tools\coop\glide_check.py`):
+  - A's Link is put 60 m over the Chuchu_Ice place at its 34 s, opens the paraglider at 35.5 s and glides straight
+    for 16 s. B stands 20 m off below and watches. Pictures of B every second from 36 to 52 s.
+  - One pair, run twice back to back on one build: `-FrameClock off`, then on.
+  - The judge on the record of the tester's play gives: mean 54.4 mm, max 410.6 mm, both games 60.1 fps.
+- **Pass condition**:
+  - Off: the stutter shows, a jerk mean of 20 mm or more from 1.5 s to 11 s after B shows the paraglider's copy.
+  - On, over the same window:
+    - jerk mean under 10 mm and max under 30 mm;
+    - no placement on the world clock;
+    - both games at 58 fps or more in the 10 s window inside the glide;
+    - the pictures show the stand-in gliding, no FATAL.
+  - The cause's check is read, not asked: the threads line and the world clock's 0- and 2-step moves between polls.
+  - If the poll and the presents share a thread and the clock never moves 0 or 2 steps between polls, the cause is
+    elsewhere (the arrival-time velocity, the offset) and the run says which of those the fix's counts point at.
+- **Not covered by this test**: level motion is measured, but a glide that turns is not; a link with loss or delay
+  (`-Net`) is not run; a horse or a device ride is not run.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
