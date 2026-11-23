@@ -3123,7 +3123,9 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         }
         // (the claim counts from the start of the current unbroken contact, a gap of one frame allowed: a landing
         // that jumps off at once claims nothing; the review of daf0e272)
-        if (a != tch_raw || !tch_run_ns || now - tch_run_last > 40000000ull) tch_run_ns = now;
+        uint64_t gap = (uint64_t)frame_step_now_us() * 2500;   // (a frame's gap at this game's own step, 2.5 steps: the review of c83f5203)
+        if (gap < 40000000ull) gap = 40000000ull;
+        if (a != tch_raw || !tch_run_ns || now - tch_run_last > gap) tch_run_ns = now;
         tch_run_last = now;
         tch_raw = a, tch_last_ns = now, tch_climb = climb;
         // (the frames after a take-over of what this Link touches: its speed and the climb's state, for the pass
@@ -3134,11 +3136,18 @@ void en_touch_scan(Cpu *c, uint64_t now) {
             uint64_t lb = main_body(A), eb = main_body(a);
             if (lb) coop_rd(lb + 0xf8, lv, 12);
             if (eb) coop_rd(eb + 0xf8, ev, 12);
+            // (and its place in the frame of the body it stands on: carried, it stays put there; thrown, it leaves)
+            float lp[3] = {0}, bp[3], br[9], q[3] = {0};
+            int inb = body && coop_rd(A + COOP_ACTOR_POS, lp, 12) && body_pose(body, bp, br);
+            if (inb) {
+                float d[3] = {lp[0] - bp[0], lp[1] - bp[1], lp[2] - bp[2]};
+                for (int j = 0; j < 3; j++) q[j] = br[0 * 3 + j] * d[0] + br[1 * 3 + j] * d[1] + br[2 * 3 + j] * d[2];
+            }
             static _Atomic int said_v;
             if (atomic_fetch_add(&said_v, 1) < 600)
-                rt_log("coop: en: touch: frame %u after the take-over of %llx: this Link's velocity %.2f %.2f %.2f (%.2f m/s), the enemy's %.2f %.2f %.2f, %s",
+                rt_log("coop: en: touch: frame %u after the take-over of %llx: this Link's velocity %.2f %.2f %.2f (%.2f m/s), the enemy's %.2f %.2f %.2f, %s; in its body's frame %s%.2f %.2f %.2f",
                        (unsigned)(coop_sess_frame_no() - m->tw_frame0), (unsigned long long)a, lv[0], lv[1], lv[2], sqrtf(lv[0] * lv[0] + lv[1] * lv[1] + lv[2] * lv[2]),
-                       ev[0], ev[1], ev[2], climb ? "climbing" : "standing");
+                       ev[0], ev[1], ev[2], climb ? "climbing" : "standing", inb ? "" : "(none) ", q[0], q[1], q[2]);
         }
     } else if (tch_raw && now - tch_last_ns >= SEC) {
         static _Atomic int said_off;
@@ -3150,7 +3159,9 @@ void en_touch_scan(Cpu *c, uint64_t now) {
 // start (0 when this Link does not touch it now: the 1 s hold alone).
 uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb) {
     if (!tch_raw || now - tch_last_ns >= SEC) return 0;
-    if (run_ns) *run_ns = tch_run_last == tch_last_ns && now - tch_run_last <= 40000000ull ? tch_run_ns : 0;
+    uint64_t gap = (uint64_t)frame_step_now_us() * 2500;
+    if (gap < 40000000ull) gap = 40000000ull;
+    if (run_ns) *run_ns = tch_run_last == tch_last_ns && now - tch_run_last <= gap ? tch_run_ns : 0;
     if (climb) *climb = tch_climb;
     return tch_raw;
 }
@@ -3350,7 +3361,7 @@ void en_take_warp_hook(Cpu *c) {
     uint64_t actor = c->x[0];
     EnCell *m = actor > 1 ? en_cell_of(actor) : NULL;
     if (!m || !m->tw_left) return;
-    if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) { m->tw_left = 0; return; }
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || t - m->tw_t0_ns >= TW_NS) { m->tw_left = 0; return; }   // (its own 2 s, whatever other cells armed since: the review of c83f5203)
     char cmd[EN_SLOT_N][40];
     float clk[EN_SLOT_N];
     int ns = en_read_anim(actor, cmd, clk);

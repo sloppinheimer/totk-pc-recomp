@@ -1,0 +1,115 @@
+"""The fort Talus test's judge (tools/coop/talus_test.ps1, docs/coop/PLAN.md "A Link flung off the fort Talus at a
+take-over"). Reads game A's and B's logs and the run's output (the mismatch checker's report), prints what the pass
+condition asks and PASS, FAIL or NOT JUDGED:
+  - A's Link touches the fort Talus ("touch: this Link stands on Enemy_Golem_Fort_A") and A takes it by that touch;
+  - no distance or blow offer of the Talus by A while A's Link touches it;
+  - after each take-over in A, the take-over's warp ("tracked bodies teleported") and, in the frames logged after it,
+    this Link within 3 m of its first place in the frame of the body it stands on (carried, not thrown; its speed is
+    printed, not judged: a deck that rises carries it fast);
+  - the mismatch checker: no board off its copy deck, the riders b62de4a5 and 15dc7108 with error p95 under 0.3 m and
+    stutter under 1.5x in both games, no step back at a change of owner over the checker's limit for them;
+  - no FATAL; both games at 58 fps or more ("coop: perf" lines' mean frame time after A's put).
+
+    python tools/coop/talus_check.py <A totk.log> <B totk.log> <run.txt>
+"""
+import math
+import re
+import sys
+
+TALUS = 'c8344ccd6156d492'
+RIDERS = ('b62de4a57c0422ce', '15dc71083fb94263')
+
+
+def lines(path):
+    with open(path, encoding='utf-8', errors='replace') as f:
+        return f.read().replace('\x00', '').splitlines()
+
+
+def a_lines(a):
+    return a
+
+
+def main(argv):
+    if len(argv) < 3:
+        print(__doc__)
+        return 2
+    a, b, run = lines(argv[0]), lines(argv[1]), lines(argv[2])
+    fail, nj = [], []
+    touch = [x for x in a if 'touch: this Link stands on Enemy_Golem_Fort_A' in x or 'touch: this Link climbs Enemy_Golem_Fort_A' in x]
+    takes = [x for x in a if f'{TALUS}/' in x and 'taken over by this game' in x or f'Golem_Fort_A {TALUS}/' in x and 'claimed by this game' in x]
+    touch_takes = [x for x in a if f'Golem_Fort_A {TALUS}/' in x and "this game's Link stands on it" in x or f'Golem_Fort_A {TALUS}/' in x and "this game's Link climbs it" in x]
+    print(f"A's touches of the fort Talus: {len(touch)}; A's take-overs of it: {len(takes)}, by its Link's touch {len(touch_takes)}")
+    for x in a:
+        if 'climb begins' in x or 'climb ends' in x:
+            print('A ' + x.split('coop: ', 1)[1])
+    if not touch:
+        nj.append("A's Link never touched the Talus")
+    if touch and not touch_takes:
+        fail.append('A did not take the Talus by its touch')
+    # offers by A while touching: A's own offer lines of the Talus "by distance" or "by its blow"
+    offers = [x for x in a if f'{TALUS}/' in x and 'offered to player' in x]
+    for x in offers:
+        print('A offer: ' + x.split('own: ', 1)[-1][:200])
+    bad_off = [x for x in offers if 'by distance' in x or 'by its blow' in x]
+    if bad_off:
+        fail.append(f'{len(bad_off)} distance or blow offers by A (check they came while its Link was off the Talus)')
+    warps = [x for x in a if 'tracked bodies teleported' in x]
+    print(f"A's take-over warps: {len(warps)}")
+    for x in warps[:12]:
+        print('  ' + x.split('take: ', 1)[-1][:180])
+    worst, nfr, drift = 0.0, 0, 0.0
+    first = {}
+    for x in a_lines(a):
+        m = re.search(r'touch: frame (\d+) after the take-over of (\w+): this Link.s velocity (\S+) (\S+) (\S+) \(\S+ m/s\), the enemy.s (\S+) (\S+) (\S+) \w+; in its body.s frame (\(none\) )?(\S+) (\S+) (\S+)', x)
+        if not m:
+            continue
+        lv = [float(v.rstrip(',')) for v in m.group(3, 4, 5)]
+        worst = max(worst, math.sqrt(sum(v * v for v in lv)))
+        nfr += 1
+        if m.group(9):
+            continue
+        fr, q = int(m.group(1)), [float(v) for v in m.group(10, 11, 12)]
+        if fr <= 1 or m.group(2) not in first:
+            first[m.group(2)] = q
+        else:
+            p0 = first[m.group(2)]
+            drift = max(drift, math.sqrt(sum((q[k] - p0[k]) ** 2 for k in range(3))))
+        if fr <= 1:
+            first[m.group(2)] = q
+    print(f"frames logged after take-overs under this Link: {nfr}; its speed at most {worst:.2f} m/s; its place in its deck's frame moved at most {drift:.2f} m")
+    if takes and not nfr:
+        nj.append('no frame logged after a take-over under the Link')
+    if drift >= 3:
+        fail.append(f"this Link left its place on the deck by {drift:.1f} m after a take-over (thrown, not carried)")
+    # the mismatch checker's report, in the run's output
+    for x in run:
+        if re.search(r'board \S+ side \d+ in game \S+: off its copy deck', x):
+            fail.append(x.strip())
+        if any(r in x for r in RIDERS):
+            m = re.search(r'error p50 \S+ p95 ([\d.]+) max \S+ m, stutter ([\d.]+)x', x)
+            if m:
+                print('rider: ' + x.strip()[:200])
+                if float(m.group(1)) >= 0.3 or float(m.group(2)) >= 1.5:
+                    fail.append('rider over the limit: ' + x.strip()[:160])
+            if 'stepped back' in x:
+                fail.append(x.strip()[:200])
+    for name, ls in (('A', a), ('B', b)):
+        if any('FATAL' in x for x in ls):
+            fail.append(f'FATAL in {name}')
+        put = next((i for i, x in enumerate(ls) if 'test: travel: this Link put at' in x), None)
+        for x in ls[put or 0:]:
+            m = re.search(r'coop: perf: \d+ frames in 10 s: mean ([\d.]+) ms', x)
+            if m and 1000 / float(m.group(1)) < 58:
+                nj.append(f'{name} at {1000 / float(m.group(1)):.1f} fps')
+    if fail:
+        print('FAIL:\n  ' + '\n  '.join(fail))
+        return 1
+    if nj:
+        print('NOT JUDGED: ' + '; '.join(nj))
+        return 1
+    print('PASS')
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

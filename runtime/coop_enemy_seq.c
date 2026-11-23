@@ -163,7 +163,18 @@ void en_seq_stream_owner(int cell, Enid id) {
 }
 
 // ---- The copy: its owner's newest statement and the T it shows, read at phase 0, used at its nodes' updates ----
-static struct { _Atomic uint32_t frame; int64_t T, ns; int n; SeqRun r[SEQ_N]; } seq_copy[4096];
+static struct { _Atomic uint32_t frame, ver; int64_t T, ns; int n; SeqRun r[SEQ_N]; } seq_copy[4096];   // (ver odd while written: a read across a write is dropped)
+// A cell bound to another actor (coop_enemy.c, the cell's reset) keeps nothing of the last one's steps.
+void en_seq_cell_reset(int cell) {
+    if (cell < 0 || cell >= 4096) return;
+    atomic_fetch_add(&seq_copy[cell].ver, 1);
+    seq_copy[cell].n = -1;
+    atomic_store(&seq_copy[cell].frame, 0);
+    atomic_fetch_add(&seq_copy[cell].ver, 1);
+    plat_mutex_lock(&own_lk);
+    memset(&seq_own[cell], 0, sizeof seq_own[cell]);
+    plat_mutex_unlock(&own_lk);
+}
 
 // The copy, at phase 0 (coop_enemy_copy.c pass 2, beside en_arm_stream_copy, with its owner's T this frame).
 void en_seq_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
@@ -171,6 +182,7 @@ void en_seq_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
     MSeqS ms;
     uint64_t age = 0;
     int len = coop_ctr_latest(owner_peer, ENM_SEQS, en_state_key(id) ^ SEQ_KEY, &ms, sizeof ms, &age);
+    atomic_fetch_add_explicit(&seq_copy[cell].ver, 1, memory_order_acq_rel);   // (odd: being written)
     seq_copy[cell].n = -1;   // (none to go by: the node runs as the game's own)
     if (len >= (int)offsetof(MSeqS, r) && age <= 1000000000ull && enid_eq(ms.id, id) && ms.n <= SEQ_N && len == (int)(offsetof(MSeqS, r) + ms.n * sizeof(SeqRun))) {
         seq_copy[cell].n = ms.n, seq_copy[cell].ns = ms.ns;
@@ -178,24 +190,28 @@ void en_seq_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
     } else if (len > 0) atomic_fetch_add(&n_bad, 1);
     seq_copy[cell].T = T;
     atomic_store_explicit(&seq_copy[cell].frame, coop_sess_frame_no(), memory_order_release);
+    atomic_fetch_add_explicit(&seq_copy[cell].ver, 1, memory_order_acq_rel);   // (even: whole again)
 }
 
 // Its owner's running child of this node at T: 0..0xfe a slot, -1 its owner had not entered it yet (or not the one
 // after), -2 run as the game's own (its owner not in this node at T, or nothing to go by).
 static int owner_at_ex(int cell, uint32_t file, uint16_t node, int fresh) {
+    uint32_t v0 = atomic_load_explicit(&seq_copy[cell].ver, memory_order_acquire);
+    if (v0 & 1) return -2;   // (being written at this moment: the game's own, this once)
     uint32_t fr = atomic_load_explicit(&seq_copy[cell].frame, memory_order_acquire);
-    if (!fr || (fresh && coop_sess_frame_no() - fr > 2) || seq_copy[cell].n < 0) return -2;
-    int64_t T = seq_copy[cell].T;
-    if (T - seq_copy[cell].ns > SEQ_STALE_NS) return -2;   // (its statements stopped well before T)
-    for (int i = 0; i < seq_copy[cell].n; i++) {
-        const SeqRun *r = &seq_copy[cell].r[i];
-        if (r->file != file || r->node != node) continue;
-        int64_t end = r->on ? r->last_ns + SEQ_LEAD_NS : r->last_ns + SEQ_HALF_NS;
-        if (T >= end) return -2;   // (its owner had left this node by T)
-        if (T >= r->since_ns - SEQ_HALF_NS) return r->slot == 0xff ? -2 : r->slot;
-        return r->prev == 0xff ? -1 : r->prev;
-    }
-    return -2;   // (its owner does not run this node)
+    int n = seq_copy[cell].n;
+    if (!fr || (fresh && coop_sess_frame_no() - fr > 2) || n < 0 || n > SEQ_N) return -2;
+    int64_t T = seq_copy[cell].T, ns = seq_copy[cell].ns;
+    SeqRun r = {0};
+    int found = 0;
+    for (int i = 0; i < n && !found; i++) if (seq_copy[cell].r[i].file == file && seq_copy[cell].r[i].node == node) r = seq_copy[cell].r[i], found = 1;
+    if (atomic_load_explicit(&seq_copy[cell].ver, memory_order_acquire) != v0) return -2;   // (written meanwhile: dropped)
+    if (T - ns > SEQ_STALE_NS) return -2;   // (its statements stopped well before T)
+    if (!found) return -2;   // (its owner does not run this node)
+    int64_t end = r.on ? r.last_ns + SEQ_LEAD_NS : r.last_ns + SEQ_HALF_NS;
+    if (T >= end) return -2;   // (its owner had left this node by T)
+    if (T >= r.since_ns - SEQ_HALF_NS) return r.slot == 0xff ? -2 : r.slot;
+    return r.prev == 0xff ? -1 : r.prev;
 }
 static int owner_at(int cell, uint32_t file, uint16_t node) { return owner_at_ex(cell, file, node, 1); }
 
@@ -219,10 +235,25 @@ uint32_t en_seq_file_of(uint64_t node) { return node > 0x10000 ? file_of(node, N
 
 // The nodes a copy holds: the flags put on each at its update, put back at its next (any role), and since when it is
 // held. A place is taken only while its node is held and given up as soon as it is not, so the table holds the nodes
-// held at once, not every node ever held; saved flags older than 2 frames are dropped unput (its node may be gone and
-// its memory another's). Found by a scan of all places, so a place given up breaks no search.
+// held at once, not every node ever held. Its original flags are kept from the first update of a hold to its end and
+// put back at every update, however many frames the graph skipped (a hit-stop, a stagger, a slow update rate), and at
+// the end of the hold; never the flags this hold set, which the node would then keep for good (the review of the
+// ENM_SEQS commits). A node is put back only while it is still a Sequential of the same actor (its memory may be
+// another's once it is freed). Found by a scan of all places, so a place given up breaks no search.
 #define HELD_N 64
-static struct { _Atomic uint64_t node; uint32_t saved, frame; int64_t since; uint32_t frame_in, n_in; } held[HELD_N];
+#define HELD_MASK (FL_NOADV | FL_AGAIN)
+static struct { _Atomic uint64_t node; uint64_t actor; uint32_t orig; int64_t since; uint32_t frame_in, n_in; } held[HELD_N];   // (orig: the node's own bits, 0x80000000 set when kept)
+static uint64_t node_actor(uint64_t node) {
+    uint64_t inst = coop_rd_ptr(node + 8), ip = inst ? coop_rd_ptr(inst + 8) : 0;
+    return ip ? coop_rd_ptr(ip + 0x1f8) : 0;
+}
+static void held_put_back(int k, uint64_t node) {   // (the node's own bits back, if it is still that actor's Sequential)
+    uint32_t fl = 0;
+    if (!(held[k].orig & 0x80000000u) || node < 0x10000 || coop_rd_ptr(node) != MOD_MAIN_BASE + SEQ_VT || node_actor(node) != held[k].actor ||
+        !coop_rd(node + 0x18, &fl, 4)) return;
+    fl = (fl & ~HELD_MASK) | (held[k].orig & HELD_MASK);
+    memcpy((void *)(uintptr_t)(node + 0x18), &fl, 4);
+}
 static int held_find(uint64_t node) {
     for (int k = 0; k < HELD_N; k++) if (atomic_load_explicit(&held[k].node, memory_order_relaxed) == node) return k;
     return -1;
@@ -232,16 +263,22 @@ static int held_take(uint64_t node) {
     if (k >= 0) return k;
     uint32_t f = coop_sess_frame_no();
     for (k = 0; k < HELD_N; k++) {
-        // (a free place, or one whose node has had no update for 120 frames: its copy gone mid-hold, say)
+        // (a free place, or one whose node has had no update for 120 frames: its copy gone mid-hold, say; that node gets
+        // its own bits back first, if it is still there)
         uint64_t z = atomic_load_explicit(&held[k].node, memory_order_relaxed);
         if ((z == 0 || f - held[k].frame_in > 120) && atomic_compare_exchange_strong(&held[k].node, &z, node)) {
-            held[k].saved = 0, held[k].frame = 0, held[k].since = 0, held[k].frame_in = 0, held[k].n_in = 0;
+            if (z) held_put_back(k, z);
+            held[k].orig = 0, held[k].actor = 0, held[k].since = 0, held[k].frame_in = 0, held[k].n_in = 0;
             return k;
         }
     }
     return -1;
 }
-static void held_give_up(int k) { if (k >= 0) held[k].saved = 0, held[k].since = 0, atomic_store_explicit(&held[k].node, 0, memory_order_relaxed); }
+static void held_give_up(int k) {   // (at the end of a hold: the node's own bits back, then the place freed)
+    if (k < 0) return;
+    held_put_back(k, atomic_load_explicit(&held[k].node, memory_order_relaxed));
+    held[k].orig = 0, held[k].since = 0, atomic_store_explicit(&held[k].node, 0, memory_order_relaxed);
+}
 // The running child's result, read as the node's update reads it (R74; the lifted main+0xa82ffc's first lines).
 static int child_result(uint64_t node, int slot) {
     uint64_t inst = coop_rd_ptr(node + 8), g = inst ? coop_rd_ptr(inst + 0x10) : 0;
@@ -270,12 +307,9 @@ int en_seq_hook(Cpu *c) {
     uint32_t fl = 0, f = coop_sess_frame_no();
     if (!coop_rd(node + 0x18, &fl, 4)) return 0;
     int h = held_find(node);
-    if (h >= 0 && held[h].saved) {   // (flags put on at its last update: back as they were, whoever runs it now)
-        if (f - held[h].frame <= 2) {
-            fl = (fl & ~(FL_NOADV | FL_AGAIN)) | (held[h].saved & (FL_NOADV | FL_AGAIN));
-            memcpy((void *)(uintptr_t)(node + 0x18), &fl, 4);
-        }
-        held[h].saved = 0;
+    if (h >= 0 && (held[h].orig & 0x80000000u)) {   // (its own bits back at each update of a hold, whatever its age; set again below if it stays held)
+        held_put_back(h, node);
+        coop_rd(node + 0x18, &fl, 4);
     }
     uint64_t inst = coop_rd_ptr(node + 8), ip = inst ? coop_rd_ptr(inst + 8) : 0, actor = ip ? coop_rd_ptr(ip + 0x1f8) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
@@ -320,7 +354,7 @@ int en_seq_hook(Cpu *c) {
         held_give_up(h);
         return 0;
     }
-    held[h].saved = (fl & (FL_NOADV | FL_AGAIN)) | 0x80000000u, held[h].frame = f;   // (the top bit: saved, so a zero is told apart)
+    if (!(held[h].orig & 0x80000000u)) held[h].orig = (fl & HELD_MASK) | 0x80000000u, held[h].actor = actor;   // (the node's own, at the hold's first update only)
     uint32_t nf = (fl | FL_NOADV) & ~FL_AGAIN;
     memcpy((void *)(uintptr_t)(node + 0x18), &nf, 4);
     uint32_t k = atomic_fetch_add(&n_hold, 1);

@@ -1509,7 +1509,7 @@ static int frame_clock_on(void) {
     return on;
 }
 static PlatMutex me_lk = PLAT_MUTEX_INIT;
-static struct { uint64_t actor, ns; float pos[3], rot[9]; } me_at;   // under me_lk: this Link as the last phase 0 read it
+static struct { uint64_t actor, ns, pc_ns; float pos[3], rot[9]; } me_at;   // under me_lk: this Link as the last phase 0 read it, and when (the PC's counter)
 static _Atomic uint32_t phase0_tid, poll_tid, present_tid;   // (the cause's check: the threads, logged once)
 void coop_present_seen(void) { atomic_store_explicit(&present_tid, plat_thread_id(), memory_order_relaxed); }   // (frame_rate.c, each present)
 // At phase 0 (coop_spawn.c, GameDataMgr::calc, after the enemy sync's pass): this Link's place, and each stand-in's T.
@@ -1520,7 +1520,7 @@ void coop_players_phase0(void) {
     float p[3], r[9];
     if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && coop_rd(me + COOP_ACTOR_ROT, r, 36)) {
         plat_mutex_lock(&me_lk);
-        me_at.actor = me, me_at.ns = ns, memcpy(me_at.pos, p, 12), memcpy(me_at.rot, r, 36);
+        me_at.actor = me, me_at.ns = ns, me_at.pc_ns = plat_now_ns(), memcpy(me_at.pos, p, 12), memcpy(me_at.rot, r, 36);
         plat_mutex_unlock(&me_lk);
     }
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
@@ -5935,7 +5935,8 @@ void coop_players_tick(Cpu *c) {
         coop_rd(me + COOP_ACTOR_POS, st.pos, 12), coop_rd(me + COOP_ACTOR_ROT, st.rot, 36);
         if (frame_clock_on()) {   // this Link as phase 0 read it, with that frame's stamp ("The stand-ins' clock")
             plat_mutex_lock(&me_lk);
-            if (me_at.actor == me && me_at.ns) memcpy(st.pos, me_at.pos, 12), memcpy(st.rot, me_at.rot, 36), st.frame_ns = me_at.ns;
+            if (me_at.actor == me && me_at.ns && plat_now_ns() - me_at.pc_ns < 250000000ull)   // (phase 0 stopped, a menu or a load: the poll's own read, unstamped; the review)
+                memcpy(st.pos, me_at.pos, 12), memcpy(st.rot, me_at.rot, 36), st.frame_ns = me_at.ns;
             plat_mutex_unlock(&me_lk);
         }
         {   // The cause's check (research players/glide-stutter-2026-11-22): the threads of the poll, phase 0 and the

@@ -289,6 +289,8 @@ static EnCell *map_touch(uint64_t actor) {
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
+        atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
+        { void en_seq_cell_reset(int cell); en_seq_cell_reset((int)(m - en_map)); }   // (nor its Sequential steps: coop_enemy_seq.c)
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
         atomic_store(&m->state, atomic_load(&en_active) ? EM_NEW : EM_OWN);
         return m;
@@ -940,7 +942,14 @@ static void handover(En *e, uint64_t now) {
     uint32_t fr = coop_sess_frame_no();
     EnCell *mc = e->cell >= 0 ? &en_map[e->cell] : NULL;
     uint32_t atk = mc ? atomic_load(&mc->atk_frame) : 0, prep = mc ? atomic_load(&mc->prep_frame) : 0, fire = mc ? atomic_load(&mc->fire_frame) : 0;
-    int fight = (e->tgt_me_ns && now - e->tgt_me_ns < 10 * SEC) || (e->mine_hit_ns && now - e->mine_hit_ns < 10 * SEC);
+    // (in this game's fight: this player took its life in the last 10 s, or it targets this Link while this player
+    // acts, a blow of this Link's on anything in the last 30 s and this game not in a menu. An enemy that targets a Link
+    // in a menu, dead or idle, while the other player fights it, is not held by it: the review of c83f5203)
+    uint64_t coop_contact_link_blow_ns(void);   // coop_contact.c
+    uint64_t lb = coop_contact_link_blow_ns();
+    int coop_stood_for_ms(void);   // coop_players.c
+    int acting = lb && now >= lb && now - lb < 30 * SEC && coop_stood_for_ms() < 0;
+    int fight = (e->mine_hit_ns && now - e->mine_hit_ns < 10 * SEC) || (acting && e->tgt_me_ns && now - e->tgt_me_ns < 10 * SEC);
     int attacking = (atk && fr - atk < 60) || (fire && fr - fire < 60) || (prep && (int32_t)(prep - fire) > 0 && fr - prep < 300);
     float dm = 0, best = 1e30f;
     int to = 0;
@@ -1090,7 +1099,9 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->owner == me) {
             if (e->cell >= 0 && atomic_load(&en_map[e->cell].state) == EM_HELD && now >= e->hold_until_ns) atomic_store(&en_map[e->cell].state, EM_OWNED);
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
-            {   // (for the steady rule, "A fight's owner held steady": it targets this game's Link, this game's player takes its life)
+            {   // (for the steady rule, "A fight's owner held steady": it targets this game's Link, this game's player takes its life;
+                // nothing carried from before this game took it, as its life before was another game's)
+                if (now - e->owner_ns < SEC / 10) e->hp_prev = e->hp, e->mine_hit_ns = 0, e->tgt_me_ns = 0;
                 if (e->tgt_cur && e->tgt_cur == 1 + coop_net_id()) e->tgt_me_ns = now;
                 uint64_t coop_contact_link_blow_ns(void);   // coop_contact.c
                 uint64_t lb = coop_contact_link_blow_ns();
@@ -1175,7 +1186,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
         int own_touch = (en_map[e->cell].show_gb & 2) && coop_sess_peer(en_peer_id(e->owner)) == COOP_SESS_RUNS;   // (an owner gone quiet states nothing: its last bit not kept)
-        if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch) {   // (above: what this Link touches, unbroken for 0.1 s)
+        if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch && stood_ms < 0) {   // (above: what this Link touches, unbroken for 0.1 s; never while this game sits in a menu, whose stand has just offered it: the fort Talus run passed it back and forth 31 times so)
             take(e, tch_climb_now ? "this game's Link climbs it" : "this game's Link stands on it", now);
             continue;
         }
