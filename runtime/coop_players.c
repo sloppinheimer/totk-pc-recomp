@@ -6669,18 +6669,22 @@ int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3
     coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)av, 0, 0);   // SetAngularVelocity
     return 1;
 }
-void coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
-    float p[3];
-    if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || coop_far_from_players(p)) return;   // (far from every player: the game's own, as force_to)
-    _Alignas(16) float m[12];
+// The whole build is put in one physics flush (research enemy/gaps/R79 8): each part's one body set at once with
+// SetTransform (main+0x25a450, a request pushed on a lock-free ring the next flush applies, whatever the part's own
+// calc does), and the actor's own put with flags 1 (main+0x45ce70 with flags 0 also arms a warp at the part's slot-50
+// update, which may move it again a step later). The caller puts every part back to back, so no bond sees a step with
+// its ends apart. The far test is the caller's, for the build as a whole (a part left out stays behind its glue).
+// Returns the body put, 0 none.
+uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
+    _Alignas(16) static float m[12];
     for (int row = 0; row < 3; row++) {
         for (int j = 0; j < 3; j++) m[row * 4 + j] = rot[row * 3 + j];
         m[row * 4 + 3] = pos[row];
     }
     set_driven(a);
-    // (the game's teleport alone, as the entity sync puts a whole island, coop_ctn.c ctn_teleport: it moves all of the
-    // part's bodies together at its update. Writing the main body at once as well, as force_to does for a loose object,
-    // left a part's other bodies behind for a step, a bond stretched across the gap: the rail rider's copy lost its
-    // bonds at the first 9.45 m put in build/survey-carry5)
-    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, a, (uint64_t)(uintptr_t)m, 0, 0);
+    uint64_t body = main_body(a);
+    if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)m, 0, 0);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, a, (uint64_t)(uintptr_t)m, 1, 0);
+    memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), pos, 12), memcpy((void *)(uintptr_t)(a + COOP_ACTOR_ROT), rot, 36);
+    return body;
 }
