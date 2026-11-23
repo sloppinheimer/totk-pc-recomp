@@ -49,6 +49,7 @@
 #include "coop_world_int.h"
 #include "host.h"
 #include "layout.h"
+#include "platform/platform.h"
 
 #define FN_REACT_POST 0x2b4f008    // (manager+0x30, request): a reaction request, queued
 #define HIT_TYPE 0xfd30db51u       // "Hit"
@@ -108,6 +109,7 @@ static _Atomic uint64_t post_x0;   // (the x0 the game's own "Hit" posts pass: i
 #define STRK_N 16
 static struct { _Atomic uint64_t victim, ns; } strk[STRK_N];
 static _Atomic uint32_t strk_w;
+static void pend_match(uint64_t victim);   // (below)
 void en_hitfx_strikers(uint64_t dc) {
     if (!hitfx_on() && !coop_check_recording()) return;
     extern uint64_t coop_world_me;   // (this Link as the checker's record names it, coop_check.c link_ident)
@@ -121,6 +123,7 @@ void en_hitfx_strikers(uint64_t dc) {
         if (by != me) continue;
         uint32_t i = atomic_fetch_add(&strk_w, 1) % STRK_N;
         atomic_store(&strk[i].victim, v), atomic_store(&strk[i].ns, en_now());
+        pend_match(v);
         break;
     }
 }
@@ -151,6 +154,67 @@ static int standin_src(uint64_t src) {   // (the source is another player's stan
         for (int g = 0; g < 3; g++) { uint64_t w = coop_link_gear(co[i], g); if (w && user_of(w) == src) return 1; }
     }
     return 0;
+}
+// The request sent: an enemy's blow on this Link, and this Link's blow on an enemy this game runs, whose copy's game
+// throws the stand-in's contact away; not a blow on a copy here, sent whole, whose owner's calc posts its own (the head).
+static void send_fx(uint64_t e, int kind, const uint8_t *req, uint64_t me) {
+    EnCell *ec = en_cell_of(e);
+    int runs_here = ec && atomic_load_explicit(&ec->state, memory_order_relaxed) != EM_COPY;
+    if (!hitfx_on() || (kind == 0 && !runs_here)) return;
+    MHitFx m;
+    memset(&m, 0, sizeof m);
+    uint64_t ka = 0;
+    uint32_t kb = 0;
+    if (!coop_enemy_key(e, &ka, &kb)) return;
+    m.id.a = ka, m.id.b = kb, m.kind = (uint8_t)kind;
+    float at[3] = {0, 0, 0}, p[3];
+    coop_rd((kind == 0 ? e : me) + COOP_ACTOR_POS, at, 12);
+    memcpy(p, req, 12);
+    for (int j = 0; j < 3; j++) m.rel[j] = p[j] - at[j];
+    memcpy(m.req, req, REQ_SZ);
+    memset(m.req + 0x28, 0, 16);
+    if (coop_ctr_send(0, ENM_HITFX, COOP_CTR_RELIABLE, &m, (int)sizeof m)) atomic_fetch_add(&n_sent, 1);
+}
+// A Hit on an enemy from a source not known as this Link's and no stand-in's, with no note yet that this Link struck it,
+// waits up to PEND_NS for one: the victim's hit list is read where its damage update starts (coop_contact.c
+// coop_hit_update, en_hitfx_strikers), and whether that comes before the reaction request of the same blow
+// (main+0x2b4f008, which thirteen functions call) was not settled by the read. A shot or a shockwave whose Hit came
+// first found no note and was lost: B showed 7 of A's 10 blows in build/survey-hitfx9, the three lost A's shots, and
+// the tester saw the Lynel's sparks missing at random in window 2. Matched later, it is sent then and counted
+// ("late"); one never matched goes with nothing sent and is counted too.
+#define PEND_N 16
+#define PEND_NS 150000000ull
+static PlatMutex pend_lk = PLAT_MUTEX_INIT;
+static struct { uint64_t victim, me, ns; uint8_t req[REQ_SZ]; } pend[PEND_N];
+static uint32_t n_pend, n_late, n_lost;
+static void pend_add(uint64_t victim, const uint8_t *req, uint64_t me) {
+    uint64_t now = en_now();
+    int k = -1;
+    plat_mutex_lock(&pend_lk);
+    for (int i = 0; i < PEND_N; i++) {
+        if (pend[i].victim && now - pend[i].ns >= PEND_NS) pend[i].victim = 0, n_lost++;   // (not matched in time)
+        if (k < 0 && !pend[i].victim) k = i;
+    }
+    if (k >= 0) pend[k].victim = victim, pend[k].me = me, pend[k].ns = now, memcpy(pend[k].req, req, REQ_SZ), n_pend++;
+    plat_mutex_unlock(&pend_lk);
+}
+static void pend_match(uint64_t victim) {   // (en_hitfx_strikers, this Link's strike on it just noted)
+    static uint8_t req[REQ_SZ];   // (under pend_lk)
+    uint64_t now = en_now();
+    plat_mutex_lock(&pend_lk);
+    for (int i = 0; i < PEND_N; i++) {
+        if (pend[i].victim != victim) continue;
+        int fresh = now - pend[i].ns < PEND_NS;
+        uint64_t me = pend[i].me;
+        pend[i].victim = 0;
+        if (!fresh) { n_lost++; continue; }
+        memcpy(req, pend[i].req, REQ_SZ), n_late++;
+        static int said;
+        if (said++ < 40) rt_log("coop: en: hit fx: a Hit on %llx with no strike note yet taken as this Link's %.0f ms later, when its hit list named this Link (late %u, lost %u of %u held)",
+                                (unsigned long long)victim, (double)(now - pend[i].ns) / 1e6, n_late, n_lost, n_pend);
+        send_fx(victim, 0, req, me);
+    }
+    plat_mutex_unlock(&pend_lk);
 }
 int en_hitfx_hook(Cpu *c) {
     uint8_t req[REQ_SZ];
@@ -197,6 +261,10 @@ int en_hitfx_hook(Cpu *c) {
                    strike_age_ms(enemy_of_user(tgt)));
         }
     }
+    if (!mine_src && mu && !posting && hitfx_on() && !(src && standin_src(src))) {   // (no note yet: held for the strike's note, pend_match)
+        uint64_t et = enemy_of_user(tgt);
+        if (et && !struck_by_me(et)) pend_add(et, req, me);
+    }
     if (mine_src && (e = enemy_of_user(tgt))) kind = 0;
     else if (mu && tgt == mu && (e = enemy_of_user(src))) kind = 1;
     if (kind < 0) {   // (not this game's Link: a stand-in's blow on an enemy, an enemy's on a stand-in, or this file's post)
@@ -218,22 +286,7 @@ int en_hitfx_hook(Cpu *c) {
     coop_check_reaction(e, k);
     // (an enemy's blow on this Link, and this Link's blow on an enemy this game runs, whose copy's game throws the
     // stand-in's contact away; not a blow on a copy here, sent whole, whose owner's calc posts its own: see the head)
-    EnCell *ec = en_cell_of(e);
-    int runs_here = ec && atomic_load_explicit(&ec->state, memory_order_relaxed) != EM_COPY;
-    if (posting || !hitfx_on() || (kind == 0 && !runs_here)) return 0;
-    MHitFx m;
-    memset(&m, 0, sizeof m);
-    uint64_t ka = 0;
-    uint32_t kb = 0;
-    if (!coop_enemy_key(e, &ka, &kb)) return 0;
-    m.id.a = ka, m.id.b = kb, m.kind = (uint8_t)kind;
-    float at[3] = {0, 0, 0}, p[3];
-    coop_rd((kind == 0 ? e : me) + COOP_ACTOR_POS, at, 12);
-    memcpy(p, req, 12);
-    for (int j = 0; j < 3; j++) m.rel[j] = p[j] - at[j];
-    memcpy(m.req, req, REQ_SZ);
-    memset(m.req + 0x28, 0, 16);
-    if (coop_ctr_send(0, ENM_HITFX, COOP_CTR_RELIABLE, &m, (int)sizeof m)) atomic_fetch_add(&n_sent, 1);
+    if (!posting) send_fx(e, kind, req, me);
     return 0;
 }
 
