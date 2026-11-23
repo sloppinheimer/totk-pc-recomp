@@ -135,7 +135,14 @@ foreach ($g in @(@{dir = $a; prof = "build\prof-coop-a$Tag"; script = $ScriptA; 
     foreach ($kv in (($EnvA + ';' + $EnvB) -split ';' | Where-Object { $_ -match '=' })) { Remove-Item "Env:$(($kv -split '=', 2)[0])" -ErrorAction SilentlyContinue }
     $mine = if ($g.name -eq 'A') { $EnvA } else { $EnvB }
     if ($g.name -eq 'B' -and $Nudge) { $env:TOTK_COOP_TEST_NUDGE = $Nudge } else { Remove-Item Env:TOTK_COOP_TEST_NUDGE -ErrorAction SilentlyContinue }
-    foreach ($kv in ($mine -split ';' | Where-Object { $_ -match '=' })) { $k, $v = $kv -split '=', 2; Set-Item "Env:$k" $v }
+    # (a path a setting names, a folder or a file (TOTK_MODS_DIR, TOTK_ROMFS_PATCHES, ..._DIR, ..._PATH, ..._FILE), given
+    # relative is made absolute from the checkout: each game reads it from its own folder, build\v143 or build\v143b,
+    # and a relative build\mods-rider was found there by neither, 2026-11-22)
+    foreach ($kv in ($mine -split ';' | Where-Object { $_ -match '=' })) {
+        $k, $v = $kv -split '=', 2
+        if ($k -match '(_DIR|_PATCHES|_PATH|_FILE)$' -and $v -and -not [System.IO.Path]::IsPathRooted($v) -and $v -match '[\\/]') { $v = Join-Path $root $v }
+        Set-Item "Env:$k" $v
+    }
     $games += Start-Quiet (Join-Path $g.dir 'totk.exe') '' $g.dir
     Start-Sleep 3
 }
