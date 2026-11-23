@@ -15,7 +15,8 @@
 // new owner states, the old one follows). Each game finds the build from its own
 // rider (owner or copy) and holds its parts as soon as the rider has it, so neither ever sends one; the message only
 // places them. Moving one glued part does not break its glue by force (an Autobuild or Ultrahand bond is made with
-// IsBreakable 0: research zonai/physics/README.md); a bond goes when a part is destroyed or removed. Off by default: TOTK_COOP_EN_CARRY=1.
+// IsBreakable 0: research zonai/physics/README.md); a bond goes when a part is destroyed or removed. On by default (the tester's Yiga vehicles fell apart in both games with it
+// off, 2026-11-22); TOTK_COOP_EN_CARRY=0 turns it off.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -55,7 +56,7 @@ _Static_assert(sizeof(MCarry) <= COOP_CTR_PAYLOAD, "one ENM_CARRY in one message
 
 int carry_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_CARRY"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_CARRY"); on = !(e && *e == '0'); }
     return on;
 }
 static uint64_t ridden_by(uint64_t enemy) {   // the actor the enemy's Rider rides, 0 none (coop_mount.c mount_of_rider)
