@@ -6339,8 +6339,9 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         logged ("reaction picks child"), and none is HugeHit before the owner's let-go, the owner's hand's phase at
         that time logged in its own game; (4) the gloom rising on the held Link only (the held game's gloom values
         while held, the other Link's flat in those seconds; the fields from R75 round 3); (5) no FATAL, no hand made
-        by name. The control (without the setting) shows the held player's Link free in its own game while the
-        owner's stand-in is held. NOT JUDGED with no stand-in hold or under 58 fps.
+        by name; (6) one "put on" line per stated hold (the hook tries up to 5 times: more than one is a hold broken
+        and taken again, a fail). The control (without the setting) shows the held player's Link free in its own game
+        while the owner's stand-in is held. NOT JUDGED with no stand-in hold or under 58 fps.
     - **Pass condition for B to D** (written now, before their build): the hands' places within 0.3 m p95; in the held
       player's game its Link's seat taken within 10 frames of the owner's claim on its stand-in, and let go within 10
       frames of the owner's hold's end; the gloom rising on the held Link only (the other Link's gloom flat in those
@@ -7628,8 +7629,19 @@ sent, nothing of the copy's is suppressed):
    off terror (main+0x4cac5c), so one game's animals notice both players, is an option, not this step.
 9. **Riding** (the lead's report, 2026-11-22: a Lynel ridden by player 2 showed player 2's stand-in 1.9 m behind its
    saddle in game 1, not in a riding pose): the stand-in rides as the owner's Link does, on the seat's bone every frame,
-   in the owner's riding clip, through the bucking and the throw (research animals/D-rider-attach.md decides the way).
-   One rule for the Lynel, horses and the ridable animals (bear, deer, sand seal, the giant horse, the donkey).
+   in the owner's riding clip, through the bucking and the throw. **Read (research animals/D-rider-attach.md and
+   F-rider-pose.md):** the game seats a rider by its ModelBind, writing the rider actor's matrix every frame as the seat
+   bone's world matrix times a local one (main+0x25cf88, main+0x2af936c); MOUNT was sent every frame and its offset
+   re-read, so the stand-in was not left where it mounted, but it was placed from its owner's offset in the mount's
+   root frame, on a copy whose bones come about 50 ms late, with the owner's world turn and its velocity (spikes of
+   16 m/s); the riding Link's pose is packed every frame (main+0x257310 takes its ModelBind branch), so the stand-in had
+   its skeleton. The ride of 2026-11-22 lasted 10.4 s and ended in the Lynel's RodeoEnd, the game's own throw
+   [inferred]. **Built (26b1c805, the lead's choice (b)):** the owner states its riding Link's matrix in the seat bone's
+   frame (MOUNT's roff with sunit, sbone and rq; MOUNT grows 12 bytes: a net bump at the merge), and the other game puts
+   the stand-in's whole matrix on its own copy's seat bone as drawn, with no velocity of its own. One rule for the
+   Lynel, horses, the giant horse, the donkey, bears and deer; the sand seal tows its rider and is not seated so.
+   The checker's frame lines give each rider and riding stand-in in its mount's root frame ("rd"), and check.py's
+   riders block judges the stand-in against its owner's Link at the lag that fits each second (gate 6).
 10. **Kokko anger**: the owner's only; its `Kokko_Simple` go to the other game as shots; `Kokko_IsAngry` stays per game.
     The egg drop is sent as loot from the drop now (main+0x1b55b48), not only from a death.
 11. **Not synced on purpose**: NPCs; what an animal notices (each game's own Link, item 8).

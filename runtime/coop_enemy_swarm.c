@@ -597,6 +597,23 @@ void en_swarm_pick_seen(Cpu *c) {
         rt_log("coop: swarm: held: this game's Link's reaction picks child %u (%s; HugeHit %u, Eaten %u) at frame %u, %.3f s (session clock), %s", ch,
                ch == eaten ? "Eaten" : ch == huge ? "HugeHit" : "another", huge, eaten, fr, coop_sess_frame_ns() / 1e9, on ? "on a hand" : "off its hand");
 }
+// A contact on this game's Link taken out of its list before its reaction reads it (coop_contact.c contacts_filter,
+// after the outcome is told; research R75 round 4: refused or with its Eat bit cleared, a copy hand's Tongue is still a
+// hit, a flinch the owner's stand-in never had, and a further one on a held Link picks HugeHit, which ends the hold):
+// from a copy hand, its Eat (entry +0x1b2 bit 5: the catch is its owner's word, en_swarm_react_hook), and while this
+// Link sits on that hand, every contact of it. 1: take it out.
+int coop_swarm_contact_drop(uint64_t attacker, uint8_t f1b2) {
+    if (!held_on() || attacker <= 0x10000) return 0;
+    EnCell *m = en_cell_of(attacker);
+    char nm[32] = "";
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || strncmp(coop_actor_name(attacker, nm, sizeof nm), "MiasmaTentacle", 14)) return 0;
+    uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0;
+    int sits = r && rides(r) == attacker;
+    if (!sits && !(f1b2 & 0x20)) return 0;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: swarm: held: a contact of copy hand %llx on this game's Link is taken out (%s) at frame %u, %.3f s (session clock)", (unsigned long long)attacker, sits ? "this Link sits on it" : "its Eat: the catch is its owner's", coop_sess_frame_no(), coop_sess_frame_ns() / 1e9);
+    return 1;
+}
 // The Eaten decision's call (main+0x2785b7c from main+0x2785278; x0 the selector, x1 &already): refused for this game's
 // Link while an Eat contact in its received list comes from a copy hand, unless a hand this game runs made one too.
 int en_swarm_eaten_hook(Cpu *c) {

@@ -650,6 +650,13 @@ int coop_mount_place(int net_id, float out[3]) {
     return 0;
 }
 
+// The actor of this game's copy of the mount another game states that player on (the checker's riders, coop_check.c), 0 none.
+uint64_t coop_mount_rides(int net_id) {
+    if (!ride_on() || net_id < 0) return 0;
+    for (int i = 0; i < EN_N; i++)
+        if (mt_have[i] && mt[i].rider == 1 + net_id && en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner != coop_ctr_me()) return en_tab[i].actor;
+    return 0;
+}
 // The whole matrix of a remote rider's stand-in seated on this game's copy of its mount: that copy's seat bone as drawn
 // now times the rider's matrix in it, as its owner's game stated (seat_rel). 0: that player rides nothing here, or no
 // seat bone was stated (coop_mount_place's place then).
