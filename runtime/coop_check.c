@@ -135,13 +135,14 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     coop_actor_name(a, nm, sizeof nm);
     int32_t st = 0, rag = 0;
     uint32_t dw = 0, fl = 0;
-    uint8_t hide = 0;
+    uint8_t hide = 0, hm = 0;
     coop_rd(a + COOP_ACTOR_STATE, &st, 4);
     uint64_t comps = en_comps(a), dc = comps ? coop_rd_ptr(comps + 0x1c8) : 0, rg = comps ? coop_rd_ptr(comps + 0x3e8) : 0,
              gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
     if (dc) coop_rd(dc + 0x20, &dw, 4);          // the death word (what the sync states as dstate)
     if (rg) coop_rd(rg + 0x20, &rag, 4);         // the ragdoll state
     if (gmc) coop_rd(gmc + 0x9d, &hide, 1);      // the model controller's "not drawn" mask
+    if (gmc) coop_rd(gmc + 0x9b, &hm, 1);        // its hidden mask (SetVisible; a buried ambusher's 04: the tester's play of 2026-11-22, 18:09)
     {   // (an owner hidden by its AI shows it by its drawn bit, its copy by this mask: coop_enemy_copy.c "The AI's hide")
         int coop_enemy_ai_hidden(EnCell *m);
         if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED && coop_enemy_ai_hidden(m)) hide |= 1;
@@ -149,9 +150,9 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     coop_rd(a + 0x444, &fl, 4);                  // bit 23: the actor's own drawn bit
     fprintf(f, "%s{\"id\":\"%s\",\"n\":", first ? "" : ",", id);
     put_str(f, nm);
-    fprintf(f, ",\"r\":\"%c\",\"p\":[%.3f,%.3f,%.3f],\"q\":[%.4f,%.4f,%.4f,%.4f],\"hp\":%d,\"st\":%d,\"ds\":%u,\"rag\":%d,\"hide\":%u,\"vis\":%u",
+    fprintf(f, ",\"r\":\"%c\",\"p\":[%.3f,%.3f,%.3f],\"q\":[%.4f,%.4f,%.4f,%.4f],\"hp\":%d,\"st\":%d,\"ds\":%u,\"rag\":%d,\"hide\":%u,\"vis\":%u,\"hm\":%u",
             role(m), pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6],
-            en_hp_of(a), st, dw, rag, hide, (fl >> 23) & 1);
+            en_hp_of(a), st, dw, rag, hide, (fl >> 23) & 1, hm);
     {   // (its element generators on, bit k the k-th; -1 none: coop_enemy_copy.c chg_of, check.py's element touches)
         int coop_enemy_chg_bits(uint64_t actor);
         fprintf(f, ",\"chg\":%d", coop_enemy_chg_bits(a));
@@ -192,7 +193,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     {   // (what its model shows of its part materials, a Talus's arms, a Stal body's head: coop_enemy_copy.c; since 2026-11-20)
         int coop_enemy_mat_shown(const EnCell *m);
         int mt = coop_enemy_mat_shown(m);
-        if (mt >= 0) fprintf(f, ",\"mat\":%d", mt);
+        if (mt >= 0) fprintf(f, ",\"mats\":%d", mt);   // (bit k shown, bit 8 + k found; "mat" before 2026-11-22, its found bits at 4 + k)
     }
     {   // (its model enabled, the model controller's +0x9c that OneShotSetOnlyModelVisible writes, and the projectiles its
         // Shooter holds or has shot: name, record state, place, hidden mask; coop_enemy_shot.c; since 2026-11-22: the
@@ -381,7 +382,7 @@ static uint32_t arm_mask(uint64_t a) {   // armed in this frame or the one befor
 }
 // Events (effects, sounds, blows): a ring the hooks fill and the tick writes out as "e" lines.
 #define EV_N 1024
-typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; } Ev;   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
+typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; int32_t idx; float v[6]; } Ev;   // idx, v: a shot sample's record index, and its projectile's place and aim point ("j")   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
 static Ev evs[EV_N];
 static _Atomic uint32_t ev_w, ev_lost;
 static Ev *ev_take(void) {
@@ -405,6 +406,21 @@ static int any_ident(uint64_t a, char *out, size_t n) {   // a Link, or an actor
     if (!m) return 0;
     ident(m, a, out, n);
     return 1;
+}
+// A shot's sample ("j"): an enemy's shot of its Shooter record (name hash, index) d frames after its shoot, in the game
+// that runs the enemy or on its copy: its projectile's place and its aim point (the shootable's +0x100), so check.py
+// lays a copy's shot beside its owner's (coop_enemy_shot.c, "A held shot's aim"; PLAN.md "A held beam aimed as its
+// owner's").
+void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d, const float p[3], const float aim[3]) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    char id[24];
+    if (!enemy || !any_ident(enemy, id, sizeof id)) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = 'j', e->cls = (uint8_t)(d > 255 ? 255 : d), e->shot = (uint8_t)(copy != 0), e->aid = key, e->idx = idx, e->b[0] = 0, e->key[0] = 0;
+    memcpy(e->a, id, sizeof id);
+    memcpy(e->v, p, 12), memcpy(e->v + 3, aim, 12);
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
 // An effect (main+0xa98cf8) or a sound (main+0xa98d00) started by key on a user (x0), the key's string at x1: by an
 // AI node, the enemy sync's replay of one, or anything else that emits by key.
@@ -451,6 +467,20 @@ void coop_check_emit_made(Cpu *c) {
     memset(e->key, 0, sizeof e->key);
     coop_rd(kp, e->key, sizeof e->key - 1);
     for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
+// A blow's "Hit" reaction request on an enemy of the sync (coop_enemy_hitfx.c): an "r" event, its key "G" posted by
+// this game's own blow or "S" posted for the other game's, then 0 a Link struck the enemy or 1 the enemy struck a
+// Link, then the request's properties' hash (check.py "Hit reactions").
+int coop_check_ev_on(void) { return atomic_load_explicit(&ev_on, memory_order_relaxed); }   // (the event record runs: coop_enemy_hitfx.c asks before its scans)
+void coop_check_reaction(uint64_t actor, const char *key) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    char id[24];
+    if (!actor || !any_ident(actor, id, sizeof id)) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = 'r', e->cls = 0, e->shot = 0, e->aid = 0, e->b[0] = 0;
+    memcpy(e->a, id, sizeof id);
+    memset(e->key, 0, sizeof e->key);
+    snprintf(e->key, sizeof e->key, "%s", key);
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
 // A draw or put-away of what an equipment slot holds (main+0x4f59ec(equipment user, slot, mode), modes 1 draw and 2 put
@@ -546,6 +576,8 @@ static void ev_flush(FILE *f) {
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
         else if (e->kind == 'y' || e->kind == 't') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"from\":\"%#x\",\"from2\":\"%s\"}\n", e->aid, e->b);
+        else if (e->kind == 'j') fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f],\"aim\":[%.3f,%.3f,%.3f]}\n", e->aid, (int)e->idx, e->shot, e->cls,
+                                         e->v[0], e->v[1], e->v[2], e->v[3], e->v[4], e->v[5]);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
         atomic_store_explicit(&e->ready, 0, memory_order_release);
     }
@@ -787,6 +819,25 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
             fo += snprintf(fl + fo, sizeof fl - fo, "]");
         }
         if (fk) fo += snprintf(fl + fo, sizeof fl - fo, "}");
+    }
+    {   // (what each enemy drives, "fv": {id: [1 run here or 0 a copy, its part count, 0, then its first four parts'
+        // places less the enemy's, x y z each]}: check.py's carry test, PLAN.md "What an enemy carries or drives")
+        int coop_enemy_carry_probe(uint64_t enemy, int cell, float out[12]);   // coop_enemy_carry.c
+        int fv = 0;
+        for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 1024; i++) {
+            EnCell *m = &en_map[i];
+            uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+            float vp[12];
+            int st = atomic_load_explicit(&m->state, memory_order_relaxed), nv;
+            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || (nv = coop_enemy_carry_probe(a, i, vp)) <= 0) continue;
+            char id[24];
+            ident(m, a, id, sizeof id);
+            fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%d,%d,0", fv++ ? "," : ",\"fv\":{", id, st == EM_COPY ? 0 : 1, nv);
+            for (int k = 0; k < 12; k++) fo += snprintf(fl + fo, sizeof fl - fo, ",%.3f", isfinite(vp[k]) ? vp[k] : 0.f);
+            fo += snprintf(fl + fo, sizeof fl - fo, "]");
+        }
+        if (fv) fo += snprintf(fl + fo, sizeof fl - fo, "}");
     }
     if (xn && fo + xo + 16 < (int)sizeof fl) fo += snprintf(fl + fo, sizeof fl - fo, ",\"x\":[%.*s]", xo, xb);
     fo += stand_ins_json(fl + fo, (int)sizeof fl - fo);

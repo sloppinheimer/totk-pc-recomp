@@ -29,6 +29,7 @@
 
 #include "cfg.h"
 #include "coop_enemy.h"
+#include "coop_net.h"
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
@@ -41,6 +42,7 @@ typedef struct {
     _Atomic uint32_t key;
     uint64_t parent, pa;
     uint32_t pb, seen, idx, nh;   // nh: the child's name hash when it was found (coop_world_name_hash)
+    uint8_t derived;              // its key is its place's mixed with this game's id and a count (rel_put: a second child of one place)
     char kname[32];
 } Rel;
 uint32_t coop_world_name_hash(uint64_t a);   // coop_world.c
@@ -91,6 +93,31 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
         if (c == child) f = i;
         else if (free < 0 && !c) free = i;
     }
+    // A new child in a place whose key another live child of this game holds: a Keese swarm's fallen bodies, made into
+    // its holder slot Keese_Cadaver while the bodies the swarm made first (its ten children, woken as the first to fall)
+    // still lie dying under the same slot's keys. Given the place's key, two actors of this game carried one key: the
+    // checker's "dup: two in A" in build/survey-flock2, and the second was never sent, the key being known ("missing: in
+    // A only"). So such a child takes a key of its own, the place's mixed with this game's player id and a count, and is
+    // sent under it by the spawn sync (spawn_send takes a child's relation key), so the other games make it by name where
+    // this game's stands. Only a second live child of one place: a Talus's arm, a Stal head and every first child keep
+    // their place's key as before. (A derived key stays the child's for its life: rel_put keeps it at each walk.)
+    // (a holder slot's only: a Shooter's records are its own, one actor each, and a shot is replayed on the copies' own
+    // record, never made by name)
+    if (f < 0 && kname) {
+        for (int i = 0; i < REL_N; i++) {
+            uint64_t o = atomic_load_explicit(&rel[i].child, memory_order_relaxed);
+            if (!o || o == child || atomic_load_explicit(&rel[i].key, memory_order_relaxed) != key || !rel_live(&rel[i], o)) continue;
+            static uint32_t gen;
+            int id = coop_net_id();
+            uint32_t g = ++gen, k2 = fnv(fnv(key, &id, 4), &g, 4);
+            static int said_d;
+            char cn[48];
+            if (said_d++ < 40) rt_log("coop: en: rel: %s %llx comes to a place whose key %08x %llx holds: keyed %08x of its own", coop_actor_name(child, cn, sizeof cn), (unsigned long long)child, key, (unsigned long long)o, k2 ? k2 : 1);
+            key = k2 ? k2 : 1;
+            if (free >= 0) rel[free].derived = 1;
+            break;
+        }
+    }
     if (f < 0) {
         if ((f = free) < 0) return;
         atomic_fetch_add(&rel_n_used, 1);
@@ -101,6 +128,8 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
                    coop_actor_name(parent, pn, sizeof pn), kname ? "holder slot" : "Shooter reserve", kname ? kname : "(by name hash)", idx, key);
     }
     Rel *r = &rel[f];
+    if (r->derived && atomic_load_explicit(&r->child, memory_order_relaxed) == child) key = atomic_load_explicit(&r->key, memory_order_relaxed);   // (its own key, kept)
+    else if (atomic_load_explicit(&r->child, memory_order_relaxed) != child && key == rel_key_of(pa, pb, kname, khash, idx)) r->derived = 0;
     r->parent = parent, r->pa = pa, r->pb = pb, r->idx = idx, r->seen = frame, r->nh = coop_world_name_hash(child);
     snprintf(r->kname, sizeof r->kname, "%s", kname ? kname : "");
     atomic_store_explicit(&r->key, key, memory_order_relaxed);
@@ -133,7 +162,8 @@ static void walk_shooter(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t fra
     for (uint32_t s = 0; s < cap; s++) {
         uint64_t sl = base + 0x38ull * s, arr = 0;
         uint32_t h = 0, n = 0;
-        if (!coop_rd(sl, &h, 4) || !h || !coop_rd(sl + 8, &n, 4) || !n || n > 16 || !(arr = coop_rd_ptr(sl + 0x10))) continue;
+        // (up to 64 shots a name: the Rito boss's SpreadBullet reserve holds more than 16, build/survey-ds-rito)
+        if (!coop_rd(sl, &h, 4) || !h || !coop_rd(sl + 8, &n, 4) || !n || n > 64 || !(arr = coop_rd_ptr(sl + 0x10))) continue;
         for (uint32_t i = 0; i < n; i++) {
             uint64_t c = link_actor(arr + 0xf8ull * i + 0x20);
             if (c && c != parent) rel_put(c, parent, pa, pb, NULL, h, i, frame);
@@ -230,6 +260,29 @@ uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_
             return c;
         }
     }
+    return 0;
+}
+// (that parent's children in that holder slot here, each with its key and its index in the slot, those keyed by their
+// place only; how many, up to max)
+int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, int max) {
+    int n = 0;
+    if (!parent || !kname || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N && n < max; i++) {
+        uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
+        if (!c || rel[i].derived || rel[i].parent != parent || strcmp(rel[i].kname, kname) || !rel_live(&rel[i], c)) continue;
+        out[n] = c, keys[n] = atomic_load_explicit(&rel[i].key, memory_order_relaxed), idx[n] = rel[i].idx, n++;
+    }
+    return n;
+}
+int coop_enemy_rel_derived(uint64_t child) {   // 1: a second child of its place, with a key of its own (rel_put)
+    if (!child || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N; i++)
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && rel_live(&rel[i], child)) return rel[i].derived;
+    return 0;
+}
+int coop_enemy_rel_key_known(uint32_t key) {   // 1: a relation key this game gave a child of one of its enemies (the child here now or not)
+    if (!key || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N; i++) if (atomic_load_explicit(&rel[i].key, memory_order_relaxed) == key && rel[i].parent) return 1;
     return 0;
 }
 uint64_t coop_enemy_rel_child(uint32_t key) {   // this game's child of that relation key, 0 none

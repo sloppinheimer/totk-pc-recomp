@@ -34,6 +34,8 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     if (off == 0x883c3c) { int en_swarm_react_hook(Cpu *c); if (en_swarm_react_hook(c)) return 1; }   // (the Player's reaction selector: this Link put in its eaten reaction by a hand's owner's word, gate D, coop_enemy_swarm.c)
     if (off == 0x2785b7c) { int en_swarm_eaten_hook(Cpu *c); if (en_swarm_eaten_hook(c)) return 1; }   // (its Eaten decision: a copy hand's own catch refused, gate D)
     if (off == 0xd3c800) { void en_swarm_pick_seen(Cpu *c); en_swarm_pick_seen(c); }   // (test: its picks while this Link is held, gate D's log; the pick runs)
+    if (off == 0x2b4f008) { int en_hitfx_hook(Cpu *c); return en_hitfx_hook(c); }   // (a reaction request: a blow's spark and sound, coop_enemy_hitfx.c)
+    if (off == 0x25f0c1c) { int en_appear_hook(Cpu *c); return en_appear_hook(c); }   // (an ambush's appear place: never on another player's stand-in, coop_enemy_act.c)
     if (off == 0x243e81c || off == 0x243eb0c) { int en_test_eat_hook(Cpu *c, uint64_t off); return en_test_eat_hook(c, off); }   // (test: the Molduga's eat node, coop_enemy_act.c)
     // (a Shooter's shoot request: this Link's PlayerShockWave is noted for its stand-in elsewhere, whether or not the
     // enemy sync is on; coop_players.c, "The shockwave")

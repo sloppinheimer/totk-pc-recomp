@@ -274,7 +274,7 @@ static EnCell *map_touch(uint64_t actor) {
         atomic_store(&m->run_frame, 0), atomic_store(&m->warm, 0);
         m->born_frame = coop_sess_frame_no();
         m->kind = (uint8_t)kind, m->hash_read = 0, m->hash = 0, m->rt = 0, m->retry = 0, m->new_ns = en_now();
-        m->sw_on = m->sw_saved = m->body_static = 0, m->show_on = 0, m->new_put = 0;
+        m->sw_on = m->sw_saved = m->body_static = m->body_type0 = 0, m->show_on = 0, m->new_put = 0;
         memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
         atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
         for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], 0);
@@ -295,7 +295,7 @@ static EnCell *map_touch(uint64_t actor) {
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
         m->show_ntc = m->ntc_done = 0;
         m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
-        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
+        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         atomic_store(&m->atk_frame, 0), atomic_store(&m->prep_frame, 0), atomic_store(&m->fire_frame, 0);   // (an earlier actor's attacks: not this one's, "A fight's owner held steady")
@@ -723,6 +723,17 @@ int coop_enemy_cell_runs(EnCell *m) {
 }
 
 // An actor this game has and nobody has stated: what it is (S 4.2).
+// (the log's: why an enemy this game made at run time and sent to the others is left unclaimed here, once a cell. A Keese
+// swarm's later body that game A sent was never claimed by A and was claimed by B's copy five seconds on, and outlived
+// A's own body there: build/survey-swarm2, key 09241638.)
+static void unclaimed_why(EnCell *m, uint64_t actor, const char *why) {
+    int coop_spawn_sent_here(uint32_t key);   // coop_spawn_sync.c
+    if (!m->rt || !m->hash || m->why_actor == actor || !coop_spawn_sent_here(m->hash)) return;
+    m->why_actor = actor;
+    static _Atomic int said;
+    char nm[48];
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: own: %s %08x, made and sent by this game, is not claimed here: %s", coop_actor_name(actor, nm, sizeof nm), m->hash, why);
+}
 static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     uint64_t actor = atomic_load(&m->actor), me = coop_ctr_me();
     int st = atomic_load(&m->state);
@@ -740,9 +751,9 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     if (e) {
         char nm[64] = "";
         coop_actor_name(actor, nm, sizeof nm);
-        if (e->life == EN_UNSYNCED || e->id.b != idb) { atomic_store(&m->state, EM_OWN); return; }
-        if (e->cell >= 0 && &en_map[e->cell] != m && en_alive(e->actor, e->gen)) { atomic_store(&m->state, EM_OWN); return; }   // (a second actor of one placement)
-        if (e->have_decl && strcmp(e->name, nm)) { unsynced_set(m->hash, 1, 1); atomic_store(&m->state, EM_OWN); return; }
+        if (e->life == EN_UNSYNCED || e->id.b != idb) { unclaimed_why(m, actor, "its entry is unsynced or of another life"); atomic_store(&m->state, EM_OWN); return; }
+        if (e->cell >= 0 && &en_map[e->cell] != m && en_alive(e->actor, e->gen)) { unclaimed_why(m, actor, "another actor here holds its entry"); atomic_store(&m->state, EM_OWN); return; }   // (a second actor of one placement)
+        if (e->have_decl && strcmp(e->name, nm)) { unclaimed_why(m, actor, "its entry has another name"); unsynced_set(m->hash, 1, 1); atomic_store(&m->state, EM_OWN); return; }
         if (!e->name[0]) snprintf(e->name, sizeof e->name, "%s", nm);
         bind(e, m, actor, e->owner == me ? EM_OWNED : EM_COPY);
         en_log_own(e, e->owner == me ? "this game's actor bound to its own entry" : "this game's actor is its copy", "the actor appeared");
@@ -757,11 +768,12 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     uint32_t rf = atomic_load(&m->run_frame);
     if (st == EM_NEW && !rf && now - m->new_ns < SEC / 2) return;   // (a new actor: its runners have not come yet)
     if (frame - atomic_load(&m->frame) >= 30 || !en_gate_open(actor) || !rf || frame - rf >= 90) {   // not run here: the game's own, looked at again
+        unclaimed_why(m, actor, frame - atomic_load(&m->frame) >= 30 ? "not seen for 30 frames" : !en_gate_open(actor) ? "its gate is shut" : !rf ? "never run here" : "not run for 90 frames");
         atomic_store(&m->state, EM_OWN);
         return;
     }
     if (!allowed) {   // a join or a load is being answered: a new actor stays held, at most 5 s; one that thinks goes on
-        if (st == EM_NEW && now - m->new_ns > 5 * SEC) atomic_store(&m->state, EM_OWN);
+        if (st == EM_NEW && now - m->new_ns > 5 * SEC) unclaimed_why(m, actor, "claims held (a join or a load answered) for 5 s"), atomic_store(&m->state, EM_OWN);
         return;
     }
     {   // The game that made an enemy at run time keeps it (B.37). This game's actor of another game's announcement
@@ -947,6 +959,29 @@ static int pack_to(const En *e, uint64_t now) {
 }
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
+// The place the distance hand-over measures from. A warp (a Yiga's TeleportMove: research notes coverage\play-1809-
+// ambush-read.md, section 4) stands the actor one frame each at three or four spots 15 to 25 m from where it was before
+// it lands, and in the tester's play of 2026-11-22 the hand-over offered a Yiga from one of those spots ("its Link is
+// 15.8 m from it, this game's 22.0 m") and the new owner's AI began the warp again. So a step of HAND_WARP_M or more
+// between two looks starts a warp, and until 0.75 s (HAND_WARP_NS) passes with no such step the place stays the last one before
+// it; then it is where the warp landed. TOTK_COOP_EN_HAND_WARP=0 measures from the actor's place as before.
+#define HAND_WARP_M 10.0f
+#define HAND_WARP_NS 750000000ull
+static const float *hand_place(En *e, uint64_t now) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HAND_WARP"); on = !(v && *v == '0'); }
+    if (!on) return e->pose;
+    float d = 0;
+    for (int k = 0; k < 3; k++) d += (e->pose[k] - e->hand_last[k]) * (e->pose[k] - e->hand_last[k]);
+    if (!e->hand_have || now - e->look_ns > 500000000ull) e->hand_have = 1, memcpy(e->hand_at, e->pose, 12), e->warp_until_ns = 0;   // (no look for 0.5 s: a take-over, a load; begin again)
+    else if (d >= HAND_WARP_M * HAND_WARP_M) {
+        if (!e->warp_until_ns || now >= e->warp_until_ns) memcpy(e->hand_at, e->hand_last, 12);   // (the warp's start: its place before it)
+        e->warp_until_ns = now + HAND_WARP_NS;
+    } else if (!e->warp_until_ns || now >= e->warp_until_ns) e->warp_until_ns = 0, memcpy(e->hand_at, e->pose, 12);
+    memcpy(e->hand_last, e->pose, 12), e->look_ns = now;
+    return e->hand_at;
+}
+
 static void handover(En *e, uint64_t now) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HANDOVER"); on = !(v && *v == '0'); }
@@ -959,6 +994,22 @@ static void handover(En *e, uint64_t now) {
         static char tname[40];
         static float tclk;
         if (ton < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_IN"); ton = v && sscanf(v, "%39[^,],%f", tname, &tclk) == 2; }
+        // (TOTK_COOP_EN_TEST_OFFER_HELD=1: offered the same way once it holds a beam, a held shot of its own Shooter, for the
+        // held beam's end at a change of owner: coop_enemy_shot.c en_shot_end_held; slot 0 shows a Gleeok's body, not its
+        // heads' beam clips)
+        static int thon = -1;
+        if (thon < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_OFFER_HELD"); thon = v && *v == '1'; }
+        if (thon && hand_n && now - e->owner_ns >= 2 * SEC && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
+            int en_shot_held_n(uint64_t actor);   // coop_enemy_shot.c
+            int held = e->actor ? en_shot_held_n(e->actor) : 0;
+            if (held > 0) {
+                int to = hand_ids[0];
+                e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
+                row_send(to, ENM_OFFER, e, 0);
+                rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (test: TOTK_COOP_EN_TEST_OFFER_HELD, %d held shots)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, held);
+                return;
+            }
+        }
         if (ton && hand_n && now - e->owner_ns >= 2 * SEC && peer[hand_ids[0]].ready && coop_sess_peer(hand_ids[0]) == COOP_SESS_RUNS) {
             char cmd[EN_SLOT_N][40];
             float clk[EN_SLOT_N];
@@ -972,6 +1023,7 @@ static void handover(En *e, uint64_t now) {
             }
         }
     }
+    const float *at = hand_place(e, now);   // (where it is for the distances: not a warp's passing spots)
     if (!on || !hand_have_me || !hand_n || now - e->owner_ns < (struck ? 3 : HAND_HOLD) * SEC || (!struck && now < e->no_offer_until_ns)) return;
     // A fight's owner held steady (PLAN.md, the tester's King Gleeok fight: about 23 changes in ten minutes, nearly all
     // by the blow rule, as a boss that flies 30 to 90 m around two Links keeps this game's Link past HAND_FAR_M; each
@@ -992,11 +1044,11 @@ static void handover(En *e, uint64_t now) {
     int attacking = (atk && fr - atk < 60) || (fire && fr - fire < 60) || (prep && (int32_t)(prep - fire) > 0 && fr - prep < 300);
     float dm = 0, best = 1e30f;
     int to = 0;
-    for (int k = 0; k < 3; k++) dm += (e->pose[k] - hand_me[k]) * (e->pose[k] - hand_me[k]);
+    for (int k = 0; k < 3; k++) dm += (at[k] - hand_me[k]) * (at[k] - hand_me[k]);
     dm = sqrtf(dm);
     for (int i = 0; i < hand_n; i++) {
         float d = 0;
-        for (int k = 0; k < 3; k++) d += (e->pose[k] - hand_them[i][k]) * (e->pose[k] - hand_them[i][k]);
+        for (int k = 0; k < 3; k++) d += (at[k] - hand_them[i][k]) * (at[k] - hand_them[i][k]);
         d = sqrtf(d);
         if (struck ? hand_ids[i] == struck : d < best) best = d, to = hand_ids[i];
     }
@@ -1374,6 +1426,18 @@ static void remake_pass(uint64_t now) {
         En *e = &en_tab[i];
         if (!e->used || e->id.b != EN_RT || e->life != EN_LIVE || !e->owner || e->owner == me || e->cell >= 0) continue;
         if (!e->have_decl || !e->name[0] || (e->id.a >> 32) || (e->remake_ns && now - e->remake_ns < 10 * SEC)) continue;
+        // (not a part of one of this game's enemies by its relation key: a Shooter's reserve or a holder's child comes from
+        // this game's own copy of its parent, woken by the shot or holder replay, never made by name. A Stalnox's Chin,
+        // woken by its owner's prepare, was made here by name a frame before the replayed prepare woke this game's own:
+        // two Chins in game A, the one made by name never back in a reserve, its copy in B asleep (build/survey-parts,
+        // part-place 4 and 12 s; the tester's "ripped bones in one game only"))
+        int coop_enemy_rel_key_known(uint32_t key);   // coop_enemy_rel.c
+        if (coop_enemy_rel_key_known((uint32_t)e->id.a)) {
+            static int said_rk;
+            if (said_rk++ < 40) rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: a part of this game's own enemy by its relation, not made by name (its parent's replay wakes this game's own)", e->name, (unsigned long long)e->id.a, e->id.b, en_peer_id(e->owner));
+            e->remake_ns = now;
+            continue;
+        }
         int id = en_peer_id(e->owner);
         if (!id || coop_sess_peer(id) != COOP_SESS_RUNS) continue;
         float pos[3], quat[4], r[9];
@@ -1415,6 +1479,22 @@ int coop_enemy_rt_shown_elsewhere(uint32_t key) {
     }
     plat_mutex_unlock(&en_lock);
     return kept;
+}
+
+// The place another game's run-time enemy of that key is stated at (its entry's pose), for a copy woken from this game's
+// own sleeping child (coop_enemy_copy.c cadaver_follow). 1 when known.
+int coop_enemy_rt_place(uint32_t key, float out[3]) {
+    if (!coop_enemy_new() || !plat_mutex_trylock(&en_lock)) return 0;
+    uint64_t me = coop_ctr_me();
+    int got = 0;
+    for (int i = 0; i < EN_N && !got; i++) {
+        const En *e = &en_tab[i];
+        if (e->used && e->id.a == key && e->id.b == EN_RT && (e->life == EN_LIVE || e->life == EN_DYING) && e->owner && e->owner != me &&
+            (e->pose[0] != 0 || e->pose[1] != 0 || e->pose[2] != 0))
+            memcpy(out, e->pose, 12), got = 1;
+    }
+    plat_mutex_unlock(&en_lock);
+    return got;
 }
 
 // ---- Messages taken (the net tick) --------------------------------------------------------------------------------------

@@ -51,6 +51,8 @@ typedef struct {
     uint32_t seq, flags;              // flags bits 8..10: weapon, bow, shield in hand (puppet mode draws them);
                                       // bit 11: the shield is placed as shield_pos / shield_q say (a shield surf)
                                       // bit 12: lightning is about to strike this Link (its sparks; coop_players.c)
+                                      // bit 13: its weapon's attack is on; bit 14: its model hidden by its eaten
+                                      // reaction (a Like Like's swallow; the stand-in hidden the same)
     float pos[3], rot[9];
     uint64_t buttons;                 // Switch buttons (input_map.h B_*)
     char gear[6][32];                 // equipped actor names: weapon, bow, shield, head, body, legs ("" unknown, "-" none)
