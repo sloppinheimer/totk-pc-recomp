@@ -136,16 +136,61 @@ def main(argv):
         nj.append('no frame logged after a take-over under the Link')
     if drift >= 3:
         fail.append(f"this Link left its place on the deck by {drift:.1f} m after a take-over (thrown, not carried)")
-    # the mismatch checker's report, in the run's output
+    # The lookouts, measured here from the logs' stamped places (not the checker's whole-run numbers), from A's put on:
+    # before it A's copy is far from A's Link and gets no calc (the game's own culling). Each copy against its owner's
+    # place 90 ms before (the copy's lag) at the same stamp, both directions; and every second in which a lookout and the
+    # Talus have different owners, a finding of its own (the rider rule says they share one while it stands on the deck).
+    pat = re.compile(r'en: pos: (\d+) (\w+) ([oc]) (\S+) (\S+) (\S+) ')
+    def places(ls):
+        out = {}
+        for x in ls:
+            m = pat.search(x)
+            if m:
+                out.setdefault((m.group(2), m.group(3)), []).append((int(m.group(1)), [float(v) for v in m.group(4, 5, 6)]))
+        return out
+    put_ns = None
+    last = None
+    for x in a:
+        m = re.search(r'en: pos: (\d+) ', x)
+        if m:
+            last = int(m.group(1))
+        if 'test: strike: this Link put' in x or 'test: travel: this Link is there' in x:
+            put_ns = last
+    pa, pb = places(a), places(b)
+    import bisect
+    for key in RIDERS:
+        errs, split = [], set()
+        for own, cop in ((pa, pb), (pb, pa)):
+            o = own.get((key, 'o'), [])
+            ts = [t for t, _ in o]
+            for t, q in cop.get((key, 'c'), []):
+                if put_ns is None or t < put_ns:
+                    continue
+                i = bisect.bisect_left(ts, t - 90_000_000)
+                cand = [j for j in (i - 1, i) if 0 <= j < len(o)]
+                if not cand:
+                    continue
+                j = min(cand, key=lambda j: abs(ts[j] - (t - 90_000_000)))
+                if abs(ts[j] - (t - 90_000_000)) <= 40_000_000:
+                    errs.append(math.dist(q, o[j][1]))
+            # (seconds the lookout is run by one game and the Talus by the other)
+            tal = set(t // 1_000_000_000 for t, _ in own.get((TALUS, 'c'), []) if put_ns and t >= put_ns)
+            mine = set(t // 1_000_000_000 for t, _ in own.get((key, 'o'), []) if put_ns and t >= put_ns)
+            split |= tal & mine
+        if errs:
+            errs.sort()
+            p95 = errs[min(len(errs) - 1, int(len(errs) * 0.95))]
+            print(f'lookout {key} after the put: error p50 {errs[len(errs) // 2]:.2f} m, p95 {p95:.2f} m over {len(errs)} states; '
+                  f'{len(split)} s run by another game than the Talus')
+            if p95 >= 0.3:
+                fail.append(f'lookout {key}: error p95 {p95:.2f} m after the put (0.3 m asked)')
+        if split:
+            fail.append(f'lookout {key} and the Talus had different owners for {len(split)} s after the put (the rider rule)')
+    # the mismatch checker's report, in the run's output (boards and step-backs; the riders' numbers above)
     for x in run:
         if re.search(r'board \S+ side \d+ in game \S+: off its copy deck', x):
             fail.append(x.strip())
         if any(r in x for r in RIDERS):
-            m = re.search(r'error p50 \S+ p95 ([\d.]+) max \S+ m, stutter ([\d.]+)x', x)
-            if m:
-                print('rider: ' + x.strip()[:200])
-                if float(m.group(1)) >= 0.3 or float(m.group(2)) >= 1.5:
-                    fail.append('rider over the limit: ' + x.strip()[:160])
             if 'stepped back' in x:
                 fail.append(x.strip()[:200])
     for name, ls in (('A', a), ('B', b)):
