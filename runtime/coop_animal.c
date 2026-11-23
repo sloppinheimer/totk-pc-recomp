@@ -117,12 +117,19 @@ void coop_an_plan(void) {
     for (int k = 0; k < n; k++) {
         int i = r[k].i, t = base_t[i];
         double cost = cost_of(i, t, mb);
+        // (one that moves over 1 m/s goes no lower than every twelfth frame, 0.2 s, which its copy's carry covers: cut to
+        // once a second, a deer fleeing at 11 m/s past 40 m of the other Link left its copy holding a state up to 2 s
+        // old, 22 m off, while five kept deer filled the budget, build/survey-animals-Animals_Deer)
+        const float *vel = en_tab[i].cur.s.vel;
+        int floor_t = vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2] > 1.f ? 2 : 3;
         if (!r[k].keep)
-            while (used + cost > budget && t < 3) t++, cost = cost_of(i, t, mb);
+            while (used + cost > budget && t < floor_t) t++, cost = cost_of(i, t, mb);
         used += cost, tier[i] = (uint8_t)t;
         if (t != base_t[i]) sec_down++;
-        if (!s_seen[i] || t > s_tier[i]) s_tier[i] = (uint8_t)t, s_base[i] = base_t[i], s_dist[i] = dist_m[i];
-        s_kept[i] |= kept[i], s_seen[i] = 1;
+        // (the worst frame's base, distance and kept flag together: ORed over the second, an idle one kept at one frame
+        // read as a kept one dropped at the next, when it walked and was not, build/survey-animals-Animals_Deer)
+        if (!s_seen[i] || t > s_tier[i]) s_tier[i] = (uint8_t)t, s_base[i] = base_t[i], s_dist[i] = dist_m[i], s_kept[i] = kept[i];
+        s_seen[i] = 1;
     }
 }
 // Whether an owned animal's STATE goes this frame (in place of the enemies' rule). d2: how far it moved since its last

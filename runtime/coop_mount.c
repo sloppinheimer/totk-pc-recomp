@@ -419,10 +419,14 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     // as the rider's place in it moves each frame.
     static MMount sent[EN_N];
     static uint64_t sent_at[EN_N];
+    // (and at most every third frame: a running animal's DirectionAngle and GroundNormal move every frame, so its MOUNT
+    // went with every STATE, about 9 KB/s of a fleeing deer's 22; the copy's gait floats at 20 a second)
     if (mount && !m.rider && !m.ride.a && !changed && sent_at[i]) {
         int moved = 0;
         for (int k = 0; k < GAIT_N && !moved; k++) moved = fabsf(m.gait[k] - sent[i].gait[k]) > 0.02f;
-        if (!moved && en_now() - sent_at[i] < SEC / 2) return;
+        uint64_t since = en_now() - sent_at[i];
+        if (!moved && since < SEC / 2) return;
+        if (moved && since < 3 * 16666667ull) return;
     }
     sent[i] = m, sent_at[i] = en_now();
     coop_ctr_send(0, ENM_MOUNT, 0, &m, sizeof m);
