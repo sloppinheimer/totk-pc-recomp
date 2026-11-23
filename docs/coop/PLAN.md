@@ -6478,6 +6478,26 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         to its GrabEnd or the struggle; no Link held in both worlds at once (no "held by" line in a game whose Link sits
         on its own copy hand); a hold met by a change of owner by another rule ends within 10 frames with the release
         logged in both games.
+    - **Step 4, what both windows draw (research enemy/gaps/R76, 2026-11-23):**
+      - *The MiasmaArea.* It is a sound, not an effect, and no AI node starts it: main+0x1bb90c0, run every frame from
+        the swarm's model step (main+0x245030 -> main+0x1bb8fd0), copies included, plays it while the swarm's kernel
+        state is neither 0 nor 6 and a hand's miasma record (kernel+0xd8) has intensity over 0.01 within 100 m; the
+        intensity follows each hand's action. In build/mg-proof the copy's state was right at 2541.45 s but its hands took
+        their owner's verb only when the sync bound them, at 2543.85, and the sound started at 2543.87, 2.5 s after the
+        owner's: check.py's "missing" and "extra" MiasmaArea. Not relayed (ENM_FX would be fought by the gate each model
+        phase): the copy's hands are to take their owner's verb from the moment its kernel wakes them.
+      - *The Phantom Ganon* is the MiasmaSwarm actor itself in its Ganondorf body (stage 2), so it is synced as one entry
+        once MiasmaSwarm is a default kind; no separate actor to sync.
+      - *Visibility, no-hit, perception.* The owner's swarm hides, turns no-hit and turns its perception off by AI nodes a
+        copy does not run (OneShotGameModelControllerSetVisible or OneShotModelSetVisible, OneshotChangeForceNoHitMode,
+        OneShotPerceptionSetEnableOrDisable, and in the Ganon's hide OneShotModelSetAlpha and EnableDepthShadowOnly): in
+        mg-proof the owner's swarm stood not drawn and its copy drawn for 236 s (check.py "drawn"). Which of them the mod's
+        AI-hide path does not catch is R76 round 2's read.
+      - **Pass condition for step 4's run** (written before it; the Gloom place with the hands synced, one pair at 58 fps or
+        more): the MiasmaArea started in both games within 0.5 s of each other at each wake (check.py's effects-by-key
+        for the swarm at 95 % or more found), no "drawn" finding of the swarm or its hands, the swarm struck in one game
+        only while its owner's is open to hits; and with the gloom-spring case, the Phantom Ganon body in both games and
+        its death in both. NOT JUDGED with no wake of the swarm in the run or under 58 fps.
     - **Where the Gloom Hands stand (2026-11-23, the moblin builder, at the wind-down; branch claude/step6-moblins-8bd517):**
       - *Done:* gate A (the hands' places, with TOTK_COOP_EN_POSE_SCALE); stages 2 and 3 (the spring into Phantom Ganon,
         a hand's death in both); gate B (the owner holds the stand-in); gate C (the struggle stated; PASS on gc-cap2 and
