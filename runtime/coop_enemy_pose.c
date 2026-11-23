@@ -915,7 +915,7 @@ void en_pose_T(int cell, int64_t T) { atomic_store_explicit(&pose_T[cell & 4095]
 static PoseSlot slots[POSE_SLOTS];
 static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
-static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put, n_lk_pre;   // (n_lk_pre: of n_lk_put, those put at the entry of the phase's own push: look_pre_on)
+static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put, n_lk_pre, n_trk_cleared;   // (n_lk_pre: of n_lk_put, those put at the entry of the phase's own push: look_pre_on)
 static _Atomic uint64_t n_prepush, n_prepush_missed;   // (streamed puts made before the phase's own push, and those whose phase made none: en_pose_push)
 // (why a pose was not sent or not taken: no slot to keep it in, its latest message older than 0.3 s, its parts from two
 // poses, the same pose again: counted for the line once in 5 s)
@@ -1766,11 +1766,11 @@ void en_pose_phase0(void) {
     plat_mutex_unlock(&pose_lk);
     atomic_fetch_add(&tm_ns[TM_RECV], plat_now_ns() - tm_s1);
     static uint64_t said_ns, bytes_was, old_was;
-    if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put))) {
+    if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put) || atomic_load(&n_trk_cleared))) {
         double span = said_ns ? (double)(now - said_ns) / 1e9 : 5.0;
         said_ns = now;
-        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies (%u at the phase's own push); %.1f KB/s of poses sent in the last %.0f s; %llu streamed puts before the phase's own push, %llu after it (the phase made none); not sent for want of a slot %llu; not taken: older than 0.3 s %llu, parts of two poses %llu, no slot %llu, the same pose again %llu",
-               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), atomic_load(&n_lk_pre), (double)(pose_bytes - bytes_was) / 1024.0 / span, span,
+        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies (%u at the phase's own push), %u copy tracker runs with untouched bodies let track; %.1f KB/s of poses sent in the last %.0f s; %llu streamed puts before the phase's own push, %llu after it (the phase made none); not sent for want of a slot %llu; not taken: older than 0.3 s %llu, parts of two poses %llu, no slot %llu, the same pose again %llu",
+               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), atomic_load(&n_lk_pre), atomic_load(&n_trk_cleared), (double)(pose_bytes - bytes_was) / 1024.0 / span, span,
                (unsigned long long)atomic_load(&n_prepush), (unsigned long long)atomic_load(&n_prepush_missed), (unsigned long long)atomic_load(&n_tx_noslot),
                (unsigned long long)atomic_load(&n_rx_old), (unsigned long long)atomic_load(&n_rx_parts), (unsigned long long)atomic_load(&n_rx_noslot), (unsigned long long)atomic_load(&n_rx_same));
         {   // (the wire: the old format's bytes for the same poses; keys and others, their bones, what the others sent)
@@ -2547,7 +2547,75 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
 
 // The actor's model phase (main+0x245030, x0 the actor): for a copy with a fresh pose the phase runs, then the pose
 // goes over what it made. 1: the phase was run here.
+static int en_pose_phase_in(Cpu *c, uint64_t addr);
+// ---- A copy's tracked bodies follow its bones, touched or not ------------------------------------------------------
+// The model phase's rigid-body trackers (main+0x29ac838 over an entity set's bodies, main+0x29ad5a4 one body of the
+// [Ctl+0x160]+8 list) skip a body whose unit's flags (u16 +0) have bit 5 set while the body's +0x11c, low 26 bits, is 0
+// (its contacts [guess]) [read: lifted, L_70029ac91c to L_70029ac970, and L_70029ad640 to L_70029ad6a4; the second
+// read of +0x11c in each is the same test with a pending request's masks]. The fort Talus's fort body RigidBody_Fort is
+// such a one (IsSkipTrackingWhenNoHit, research R48 1). In its owner's game its lookouts stand on it and it is tracked;
+// on a copy they are put, not standing, so with no Link on it it was never tracked: its deck kept its root's turn while
+// the owner's turned 14 to 34 degrees with its look (build/talus-on15; in talus-on12 B's Link stood on it, and it
+// turned). A copy shows its owner's pose, so its bodies go where its bones are, touched or not: inside a shown copy's
+// phase, each such body of the trackers' with +0x11c 0 has bit 0 of it set for the tracker's run and cleared after,
+// both by compare-and-swap, so a contact the physics writes meanwhile is kept. The body's field, not the unit's: the
+// units come from the resource's parameters (research R76 3) and may be shared by every actor of a kind, whose trackers
+// run on other threads. TOTK_COOP_EN_TRACK_COPY=0 the game's own rule.
+static __thread uint64_t tl_copy_phase;   // (the copy whose model phase this thread runs, 0 none)
+static int track_copy_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TRACK_COPY"); v = !(e && *e == '0'); }
+    return v;
+}
+static int skips_untouched(uint64_t unit) { uint16_t f = 0; return unit && coop_rd(unit, &f, 2) && (f & 0x20); }
+// (the entry of main+0x29ac838 or main+0x29ad5a4) 1: run here, its untouched bodies marked touched for the run
+int en_track_hook(Cpu *c, uint64_t off) {
+    static __thread int deep;
+    if (deep || !tl_copy_phase || !track_copy_on()) return 0;
+    uint64_t b[64];
+    int n = 0;
+    if (off == 0x29ad5a4) {
+        if (c->x[0] && skips_untouched(c->x[2])) b[n++] = c->x[0];   // (its body, x0, and that body's unit, x2)
+    } else {
+        // (an entity set, x0: its bodies' records 0x18 apart at [+0x18], [+0x10] of them, the body at +8; its units
+        // 0x18 apart at [+0x28], [+0x20] of them, the record's index or 0 past them, as the tracker takes them)
+        uint64_t set = c->x[0], recs = set ? coop_rd_ptr(set + 0x18) : 0, units = set ? coop_rd_ptr(set + 0x28) : 0;
+        uint32_t nb = 0, nu = 0;
+        if (recs && units && coop_rd(set + 0x10, &nb, 4) && coop_rd(set + 0x20, &nu, 4) && nb && nb <= 64)
+            for (uint32_t i = 0; i < nb; i++) {
+                uint64_t body = coop_rd_ptr(recs + (uint64_t)i * 0x18 + 8);
+                if (body && skips_untouched(units + (uint64_t)(i < nu ? i : 0) * 0x18)) b[n++] = body;
+            }
+    }
+    uint64_t marked = 0;   // (bit i: body i's +0x11c was 0 and is marked here)
+    for (int i = 0; i < n; i++) {
+        uint32_t *f = (uint32_t *)(uintptr_t)(b[i] + 0x11c), was = __atomic_load_n(f, __ATOMIC_ACQUIRE);
+        if (!(was & 0x3ffffff) && __atomic_compare_exchange_n(f, &was, was | 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) marked |= 1ull << i;
+    }
+    deep = 1, c->pc = MOD_MAIN_BASE + off;
+    rt_dispatch(c);
+    deep = 0;
+    for (int i = 0; i < n; i++)
+        if (marked >> i & 1) {
+            uint32_t *f = (uint32_t *)(uintptr_t)(b[i] + 0x11c), want = __atomic_load_n(f, __ATOMIC_ACQUIRE);
+            if ((want & 0x3ffffff) == 1) __atomic_compare_exchange_n(f, &want, want & ~1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);   // (only our mark alone)
+        }
+    if (marked) atomic_fetch_add(&n_trk_cleared, 1);
+    return 1;
+}
+// The model phase (main+0x245030, x0 the actor). A shown copy's runs with tl_copy_phase set, here if no one below runs it.
 int en_pose_phase(Cpu *c, uint64_t addr) {
+    if (tl_copy_phase || addr != MOD_MAIN_BASE + 0x245030 || !coop_enemy_new()) return en_pose_phase_in(c, addr);
+    uint64_t actor = c->x[0];
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !track_copy_on()) return en_pose_phase_in(c, addr);
+    tl_copy_phase = actor;
+    int r = en_pose_phase_in(c, addr);
+    if (!r) { c->pc = addr; rt_dispatch(c); r = 1; }   // (the phase as the game runs it, inside the copy's mark)
+    tl_copy_phase = 0;
+    return r;
+}
+static int en_pose_phase_in(Cpu *c, uint64_t addr) {
     static __thread int deep;
     static __thread uint8_t pa[POSE_MAX], pb[POSE_MAX];
     if (deep || addr != MOD_MAIN_BASE + 0x245030 || !coop_enemy_new() || pose_off()) return 0;

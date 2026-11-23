@@ -8201,6 +8201,29 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
         net-sim's own between the two runs]
     - The Talus is the tester's again: on11 and on12 void (fps), on13 and on14 void (the guards), on15 judged FAIL.
     - Next, a read before any run: which path the copy's phase takes, and whether the trackers run in it.
+  - **The read (2026-11-23): the fort body is not tracked on a copy, because nothing touches it.**
+    - [read: lifted main+0x29ac838, L_70029ac91c to L_70029ac970; main+0x29ad5a4, L_70029ad640 to L_70029ad6a4]
+      Both rigid-body trackers skip a body whose unit's flags (u16 +0) have bit 5 set while the body's +0x11c is 0.
+      [guess: bit 5 is IsSkipTrackingWhenNoHit, +0x11c the body's contacts]
+    - RigidBody_Fort carries IsSkipTrackingWhenNoHit (R48 1).
+      - In the owner's game the lookouts stand on it, so it is tracked.
+      - On a copy the lookouts are put, not standing.
+      - In talus-on12 B's Link stood on or against the Talus, and the copy's deck turned. The attack lag was B being
+        knocked off.
+      - In talus-on15 B stood 20 m away, so nothing touched the copy's deck.
+      - So 3bfbe5a4 is not the cause; it stays.
+    - The fix (TOTK_COOP_EN_TRACK_COPY, on): inside a shown copy's model phase (marked by en_pose_phase,
+      coop_enemy_pose.c), both trackers are hooked (en_track_hook). For their run, each body of theirs whose unit has
+      bit 5 and whose +0x11c is 0 gets bit 0 of +0x11c set, then cleared after, both by compare-and-swap, so a
+      contact the physics writes meanwhile is kept. A copy shows its owner's pose, so its bodies go where its bones
+      are, touched or not.
+    - The body's field is changed, not the unit's bit: the units come from the resource's parameters (R76 3) and
+      may be shared by every actor of a kind, whose trackers run on other threads (the lead's review).
+    - The run after it (talus-on16, the last before the tester): the pass as above.
+      - The copy's fort body within 2 degrees of its owner's at rest and in the attacks, in both games.
+      - The lookouts' error p95 under 0.3 m after A's put.
+      - The tracker line's count of runs with the bits cleared above 0.
+      - Both games at 58 fps or more.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
