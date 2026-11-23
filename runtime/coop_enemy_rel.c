@@ -23,12 +23,14 @@
 // and the first run keyed them too. A child's name hash is kept with it and checked at each use: an actor freed and
 // another made at its address took the key in that run (a FireFruit's key on a TwnObj_FairySpringClose_E_01).
 // TOTK_COOP_EN_REL=0 turns it off.
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
 
 #include "cfg.h"
 #include "coop_enemy.h"
+#include "coop_net.h"
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
@@ -41,6 +43,7 @@ typedef struct {
     _Atomic uint32_t key;
     uint64_t parent, pa;
     uint32_t pb, seen, idx, nh;   // nh: the child's name hash when it was found (coop_world_name_hash)
+    uint8_t derived;              // its key is its place's mixed with this game's id and a count (rel_put: a second child of one place)
     char kname[32];
 } Rel;
 uint32_t coop_world_name_hash(uint64_t a);   // coop_world.c
@@ -91,6 +94,31 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
         if (c == child) f = i;
         else if (free < 0 && !c) free = i;
     }
+    // A new child in a place whose key another live child of this game holds: a Keese swarm's fallen bodies, made into
+    // its holder slot Keese_Cadaver while the bodies the swarm made first (its ten children, woken as the first to fall)
+    // still lie dying under the same slot's keys. Given the place's key, two actors of this game carried one key: the
+    // checker's "dup: two in A" in build/survey-flock2, and the second was never sent, the key being known ("missing: in
+    // A only"). So such a child takes a key of its own, the place's mixed with this game's player id and a count, and is
+    // sent under it by the spawn sync (spawn_send takes a child's relation key), so the other games make it by name where
+    // this game's stands. Only a second live child of one place: a Talus's arm, a Stal head and every first child keep
+    // their place's key as before. (A derived key stays the child's for its life: rel_put keeps it at each walk.)
+    // (a holder slot's only: a Shooter's records are its own, one actor each, and a shot is replayed on the copies' own
+    // record, never made by name)
+    if (f < 0 && kname) {
+        for (int i = 0; i < REL_N; i++) {
+            uint64_t o = atomic_load_explicit(&rel[i].child, memory_order_relaxed);
+            if (!o || o == child || atomic_load_explicit(&rel[i].key, memory_order_relaxed) != key || !rel_live(&rel[i], o)) continue;
+            static uint32_t gen;
+            int id = coop_net_id();
+            uint32_t g = ++gen, k2 = fnv(fnv(key, &id, 4), &g, 4);
+            static int said_d;
+            char cn[48];
+            if (said_d++ < 40) rt_log("coop: en: rel: %s %llx comes to a place whose key %08x %llx holds: keyed %08x of its own", coop_actor_name(child, cn, sizeof cn), (unsigned long long)child, key, (unsigned long long)o, k2 ? k2 : 1);
+            key = k2 ? k2 : 1;
+            if (free >= 0) rel[free].derived = 1;
+            break;
+        }
+    }
     if (f < 0) {
         if ((f = free) < 0) return;
         atomic_fetch_add(&rel_n_used, 1);
@@ -101,6 +129,8 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
                    coop_actor_name(parent, pn, sizeof pn), kname ? "holder slot" : "Shooter reserve", kname ? kname : "(by name hash)", idx, key);
     }
     Rel *r = &rel[f];
+    if (r->derived && atomic_load_explicit(&r->child, memory_order_relaxed) == child) key = atomic_load_explicit(&r->key, memory_order_relaxed);   // (its own key, kept)
+    else if (atomic_load_explicit(&r->child, memory_order_relaxed) != child && key == rel_key_of(pa, pb, kname, khash, idx)) r->derived = 0;
     r->parent = parent, r->pa = pa, r->pb = pb, r->idx = idx, r->seen = frame, r->nh = coop_world_name_hash(child);
     snprintf(r->kname, sizeof r->kname, "%s", kname ? kname : "");
     atomic_store_explicit(&r->key, key, memory_order_relaxed);
@@ -133,7 +163,8 @@ static void walk_shooter(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t fra
     for (uint32_t s = 0; s < cap; s++) {
         uint64_t sl = base + 0x38ull * s, arr = 0;
         uint32_t h = 0, n = 0;
-        if (!coop_rd(sl, &h, 4) || !h || !coop_rd(sl + 8, &n, 4) || !n || n > 16 || !(arr = coop_rd_ptr(sl + 0x10))) continue;
+        // (up to 64 shots a name: the Rito boss's SpreadBullet reserve holds more than 16, build/survey-ds-rito)
+        if (!coop_rd(sl, &h, 4) || !h || !coop_rd(sl + 8, &n, 4) || !n || n > 64 || !(arr = coop_rd_ptr(sl + 0x10))) continue;
         for (uint32_t i = 0; i < n; i++) {
             uint64_t c = link_actor(arr + 0xf8ull * i + 0x20);
             if (c && c != parent) rel_put(c, parent, pa, pb, NULL, h, i, frame);
@@ -177,6 +208,51 @@ static void dummy_one(uint64_t a, const char *name, uint32_t key, void *arg) {
     Dummies *d = arg;
     if (d->n < 32 && name && !strncmp(name, "Enemy_Treant", 12) && strstr(name, "_Dummy") && alive_st(a)) d->a[d->n++] = a;
 }
+// TOTK_COOP_TEST_DUMMY_PROBE=1: once a second, each Evermean Dummy here and its Real (holder slot Real): their states
+// (+0x24) and sleep masks (+0x28), and this Link's distance. The written question (research enemy/gaps R80 2): in the
+// game whose own Dummy made its Real, the Real woke 11 s after its make in build/survey-swarm5 and not at all in the
+// Deer run, the by-name copy's in about 1 s. The Dummy's graph wakes the Real within 70 m when the holder's test
+// (main+0x1b129f0) finds it in state 6 or 3. A Real held in another state answers that; a Real in 6 or 3 that stays
+// asleep points at the Dummy's own update (its AI's update count is not read here: no offset is known).
+static uint64_t holder_slot(uint64_t parent, const char *want, int *entries) {   // (walk_holder's tree read, one slot's first actor)
+    uint64_t H = coop_rd_ptr(en_comps(parent) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
+    int sp = 0, visited = 0;
+    *entries = -1;
+    if (root) stack[sp++] = root;
+    while (sp && visited++ < 64) {
+        uint64_t n = stack[--sp], l = coop_rd_ptr(n), r = coop_rd_ptr(n + 8), kp = coop_rd_ptr(n + 0x18), arr = coop_rd_ptr(n + 0x30);
+        if (l && sp < 64) stack[sp++] = l;
+        if (r && sp < 64) stack[sp++] = r;
+        uint32_t cnt = 0;
+        char kn[32] = "";
+        if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, want) || !arr || !coop_rd(n + 0x28, &cnt, 4) || cnt > 16) continue;
+        *entries = (int)cnt;
+        for (uint32_t i = 0; i < cnt; i++) {
+            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? link_actor(e + 0x28) : 0;
+            if (c && c != parent) return c;
+        }
+        return 0;
+    }
+    return 0;
+}
+static void dummy_probe(uint64_t dm, uint32_t key, int placed) {
+    static int on = -1, said;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_TEST_DUMMY_PROBE"); on = v && *v == '1'; }
+    if (!on || said >= 600) return;
+    int ents = -1;
+    uint64_t real = holder_slot(dm, "Real", &ents), me = coop_player_actor();
+    int32_t ds = -1, rs = -1;
+    uint32_t dmask = 0, rmask = 0;
+    float dp[3] = {0, 0, 0}, lp[3] = {0, 0, 0};
+    coop_rd(dm + COOP_ACTOR_STATE, &ds, 4), coop_rd(dm + 0x28, &dmask, 4), coop_rd(dm + COOP_ACTOR_POS, dp, 12);
+    if (real) coop_rd(real + COOP_ACTOR_STATE, &rs, 4), coop_rd(real + 0x28, &rmask, 4);
+    float d = -1;
+    if (me && coop_rd(me + COOP_ACTOR_POS, lp, 12))
+        d = sqrtf((dp[0] - lp[0]) * (dp[0] - lp[0]) + (dp[1] - lp[1]) * (dp[1] - lp[1]) + (dp[2] - lp[2]) * (dp[2] - lp[2]));
+    said++;
+    rt_log("coop: en: dummy probe: Dummy %llx (%s %08x) state %d sleep mask %08x at %.1f %.1f %.1f, %.1f m from this Link; its Real %llx state %d sleep mask %08x (slot Real: %d entries, -1 no slot)",
+           (unsigned long long)dm, placed ? "placed" : "made at run time", key, ds, dmask, dp[0], dp[1], dp[2], d, (unsigned long long)real, rs, rmask, ents);
+}
 static void walk_dummies(uint32_t frame) {
     static Dummies d;
     d.n = 0;
@@ -186,6 +262,7 @@ static void walk_dummies(uint32_t frame) {
         uint32_t k = h ? 0 : coop_world_spawn_key(d.a[i]);
         if (h) walk_holder(d.a[i], h, en_life_no(), frame);
         else if (k) walk_holder(d.a[i], k, EN_RT, frame);
+        dummy_probe(d.a[i], h ? (uint32_t)h : k, h != 0);
     }
 }
 // (phase 0, coop_enemy.c, under its lock) each enemy entry with an actor here, once in ten frames
@@ -230,6 +307,29 @@ uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_
             return c;
         }
     }
+    return 0;
+}
+// (that parent's children in that holder slot here, each with its key and its index in the slot, those keyed by their
+// place only; how many, up to max)
+int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t *out, uint32_t *keys, uint32_t *idx, int max) {
+    int n = 0;
+    if (!parent || !kname || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N && n < max; i++) {
+        uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
+        if (!c || rel[i].derived || rel[i].parent != parent || strcmp(rel[i].kname, kname) || !rel_live(&rel[i], c)) continue;
+        out[n] = c, keys[n] = atomic_load_explicit(&rel[i].key, memory_order_relaxed), idx[n] = rel[i].idx, n++;
+    }
+    return n;
+}
+int coop_enemy_rel_derived(uint64_t child) {   // 1: a second child of its place, with a key of its own (rel_put)
+    if (!child || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N; i++)
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && rel_live(&rel[i], child)) return rel[i].derived;
+    return 0;
+}
+int coop_enemy_rel_key_known(uint32_t key) {   // 1: a relation key this game gave a child of one of its enemies (the child here now or not)
+    if (!key || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N; i++) if (atomic_load_explicit(&rel[i].key, memory_order_relaxed) == key && rel[i].parent) return 1;
     return 0;
 }
 uint64_t coop_enemy_rel_child(uint32_t key) {   // this game's child of that relation key, 0 none

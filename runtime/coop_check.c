@@ -135,13 +135,14 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     coop_actor_name(a, nm, sizeof nm);
     int32_t st = 0, rag = 0;
     uint32_t dw = 0, fl = 0;
-    uint8_t hide = 0;
+    uint8_t hide = 0, hm = 0;
     coop_rd(a + COOP_ACTOR_STATE, &st, 4);
     uint64_t comps = en_comps(a), dc = comps ? coop_rd_ptr(comps + 0x1c8) : 0, rg = comps ? coop_rd_ptr(comps + 0x3e8) : 0,
              gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
     if (dc) coop_rd(dc + 0x20, &dw, 4);          // the death word (what the sync states as dstate)
     if (rg) coop_rd(rg + 0x20, &rag, 4);         // the ragdoll state
     if (gmc) coop_rd(gmc + 0x9d, &hide, 1);      // the model controller's "not drawn" mask
+    if (gmc) coop_rd(gmc + 0x9b, &hm, 1);        // its hidden mask (SetVisible; a buried ambusher's 04: the tester's play of 2026-11-22, 18:09)
     {   // (an owner hidden by its AI shows it by its drawn bit, its copy by this mask: coop_enemy_copy.c "The AI's hide")
         int coop_enemy_ai_hidden(EnCell *m);
         if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED && coop_enemy_ai_hidden(m)) hide |= 1;
@@ -149,9 +150,9 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     coop_rd(a + 0x444, &fl, 4);                  // bit 23: the actor's own drawn bit
     fprintf(f, "%s{\"id\":\"%s\",\"n\":", first ? "" : ",", id);
     put_str(f, nm);
-    fprintf(f, ",\"r\":\"%c\",\"p\":[%.3f,%.3f,%.3f],\"q\":[%.4f,%.4f,%.4f,%.4f],\"hp\":%d,\"st\":%d,\"ds\":%u,\"rag\":%d,\"hide\":%u,\"vis\":%u",
+    fprintf(f, ",\"r\":\"%c\",\"p\":[%.3f,%.3f,%.3f],\"q\":[%.4f,%.4f,%.4f,%.4f],\"hp\":%d,\"st\":%d,\"ds\":%u,\"rag\":%d,\"hide\":%u,\"vis\":%u,\"hm\":%u",
             role(m), pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6],
-            en_hp_of(a), st, dw, rag, hide, (fl >> 23) & 1);
+            en_hp_of(a), st, dw, rag, hide, (fl >> 23) & 1, hm);
     {   // (its element generators on, bit k the k-th; -1 none: coop_enemy_copy.c chg_of, check.py's element touches)
         int coop_enemy_chg_bits(uint64_t actor);
         fprintf(f, ",\"chg\":%d", coop_enemy_chg_bits(a));
@@ -192,7 +193,27 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     {   // (what its model shows of its part materials, a Talus's arms, a Stal body's head: coop_enemy_copy.c; since 2026-11-20)
         int coop_enemy_mat_shown(const EnCell *m);
         int mt = coop_enemy_mat_shown(m);
-        if (mt >= 0) fprintf(f, ",\"mat\":%d", mt);
+        if (mt >= 0) fprintf(f, ",\"mats\":%d", mt);   // (bit k shown, bit 8 + k found; "mat" before 2026-11-22, its found bits at 4 + k)
+    }
+    {   // (its model enabled, the model controller's +0x9c that OneShotSetOnlyModelVisible writes, and the projectiles its
+        // Shooter holds or has shot: name, record state, place, hidden mask; coop_enemy_shot.c; since 2026-11-22: the
+        // Mucktorok's shark, a projectile held at its Root, PLAN.md "The tester's Mucktorok")
+        uint8_t me = 0;
+        if (gmc && coop_rd(gmc + 0x9c, &me, 1)) fprintf(f, ",\"me\":%u", me & 1);
+        int coop_enemy_shots_held(uint64_t enemy, char names[][40], uint8_t st[], float pos[][3], uint8_t hid[], int max);
+        char pn[8][40];
+        uint8_t ps[8], ph[8];
+        float pp[8][3];
+        int np = coop_enemy_shots_held(a, pn, ps, pp, ph, 8);
+        if (np) {
+            fputs(",\"pj\":[", f);
+            for (int k = 0; k < np; k++) {
+                fprintf(f, "%s[", k ? "," : "");
+                put_str(f, pn[k]);
+                fprintf(f, ",%u,%.3f,%.3f,%.3f,%u]", ps[k], pp[k][0], pp[k][1], pp[k][2], ph[k]);
+            }
+            fputc(']', f);
+        }
     }
     {   // (what its body draws: three bones from bone 0, and bone 0 from its model's place: coop_enemy_pose.c coop_enemy_drawn)
         int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3]);
@@ -306,6 +327,7 @@ void coop_check_gait0(Cpu *c) {
 // cost a short scan, and nothing at all before the record is on. The table holds the first USERS_N of those within
 // 120 m of a Link, in the map's order; one left out is counted ("over" in the second's line) and fails the check.
 static _Atomic int ev_on;   // (declared above too, for coop_check_gait0)
+int coop_check_recording(void) { return atomic_load_explicit(&ev_on, memory_order_relaxed); }   // (coop_enemy_carry.c: its record with the setting off)
 #define USERS_N 256
 static struct { _Atomic uint64_t actor, eu, su; } users[2][USERS_N];
 static _Atomic int users_cur, users_n[2];
@@ -361,7 +383,7 @@ static uint32_t arm_mask(uint64_t a) {   // armed in this frame or the one befor
 }
 // Events (effects, sounds, blows): a ring the hooks fill and the tick writes out as "e" lines.
 #define EV_N 1024
-typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; } Ev;   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
+typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; int32_t idx; float v[6]; } Ev;   // idx, v: a shot sample's record index, and its projectile's place and aim point ("j")   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
 static Ev evs[EV_N];
 static _Atomic uint32_t ev_w, ev_lost;
 static Ev *ev_take(void) {
@@ -386,6 +408,21 @@ static int any_ident(uint64_t a, char *out, size_t n) {   // a Link, or an actor
     ident(m, a, out, n);
     return 1;
 }
+// A shot's sample ("j"): an enemy's shot of its Shooter record (name hash, index) d frames after its shoot, in the game
+// that runs the enemy or on its copy: its projectile's place and its aim point (the shootable's +0x100), so check.py
+// lays a copy's shot beside its owner's (coop_enemy_shot.c, "A held shot's aim"; PLAN.md "A held beam aimed as its
+// owner's").
+void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d, const float p[3], const float aim[3]) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    char id[24];
+    if (!enemy || !any_ident(enemy, id, sizeof id)) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = 'j', e->cls = (uint8_t)(d > 255 ? 255 : d), e->shot = (uint8_t)(copy != 0), e->aid = key, e->idx = idx, e->b[0] = 0, e->key[0] = 0;
+    memcpy(e->a, id, sizeof id);
+    memcpy(e->v, p, 12), memcpy(e->v + 3, aim, 12);
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
 // An effect (main+0xa98cf8) or a sound (main+0xa98d00) started by key on a user (x0), the key's string at x1: by an
 // AI node, the enemy sync's replay of one, or anything else that emits by key.
 void coop_check_emit(Cpu *c, int sound) {
@@ -400,6 +437,53 @@ void coop_check_emit(Cpu *c, int sound) {
     memset(e->key, 0, sizeof e->key);
     if (c->x[1]) coop_rd(c->x[1], e->key, sizeof e->key - 1);
     for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
+// Every effect or sound made on a user (main+0x340b94, the one place an XLink event is set up: x0 the user, x1 the
+// call table entry's pointer, whose first word is the key's string; event setup main+0x340f00 has no other caller),
+// "y" an effect, "t" a sound: by any path, an AI node's emit by key, the user's own triggers (an AS command's, a
+// property's), a component's (footsteps), or the enemy sync's replay. The copy's game made none of a Molduga's dust, a
+// Chuchu's ice or an Ice Lizalfos's horn trail (the tester's plays, 2026-11-22), which no node starts and so the "x"
+// record never saw; this one judges what is drawn.
+void coop_check_emit_made(Cpu *c) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || c->x[0] < 0x10000 || c->x[1] < 0x10000) return;
+    int what = 1;
+    uint64_t a = user_actor(c->x[0], 1);
+    if (!a) a = user_actor(c->x[0], 2), what = 2;
+    char id[24];
+    if (!a || !any_ident(a, id, sizeof id)) return;
+    uint64_t entry = coop_rd_ptr(c->x[1]), kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
+    if (kp < 0x10000) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = what == 2 ? 't' : 'y', e->cls = 0, e->shot = 0, e->aid = 0, e->b[0] = 0;
+    // (where it was called from, which places its source: "from" the emit's return, x30 at its entry; "from2" the
+    // return saved in its caller's frame record, [x29 + 8], which names the caller of a wrapper such as searchAndEmit
+    // main+0x340980. The foot component's FootStep and Footprint come from main+0x3291a0 and main+0x33fda4; PLAN.md,
+    // the Ice Lizalfos's ice trail)
+    uint64_t lr = c->x[30], lr2 = c->x[29] > 0x10000 ? coop_rd_ptr(c->x[29] + 8) : 0;
+    e->aid = lr >= MOD_MAIN_BASE && lr - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(lr - MOD_MAIN_BASE) : 0;
+    snprintf(e->b, sizeof e->b, "%#x", lr2 >= MOD_MAIN_BASE && lr2 - MOD_MAIN_BASE < 0x10000000ull ? (unsigned)(lr2 - MOD_MAIN_BASE) : 0u);
+    memcpy(e->a, id, sizeof id);
+    memset(e->key, 0, sizeof e->key);
+    coop_rd(kp, e->key, sizeof e->key - 1);
+    for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
+// A blow's "Hit" reaction request on an enemy of the sync (coop_enemy_hitfx.c): an "r" event, its key "G" posted by
+// this game's own blow or "S" posted for the other game's, then 0 a Link struck the enemy or 1 the enemy struck a
+// Link, then the request's properties' hash (check.py "Hit reactions").
+int coop_check_ev_on(void) { return atomic_load_explicit(&ev_on, memory_order_relaxed); }   // (the event record runs: coop_enemy_hitfx.c asks before its scans)
+void coop_check_reaction(uint64_t actor, const char *key) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    char id[24];
+    if (!actor || !any_ident(actor, id, sizeof id)) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = 'r', e->cls = 0, e->shot = 0, e->aid = 0, e->b[0] = 0;
+    memcpy(e->a, id, sizeof id);
+    memset(e->key, 0, sizeof e->key);
+    snprintf(e->key, sizeof e->key, "%s", key);
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
 // A draw or put-away of what an equipment slot holds (main+0x4f59ec(equipment user, slot, mode), modes 1 draw and 2 put
@@ -494,6 +578,9 @@ static void ev_flush(FILE *f) {
         fprintf(f, "{\"k\":\"e\",\"t\":%.6f,\"w\":\"%c\",\"a\":\"%s\"", e->ns / 1e9, e->kind, e->a);
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
+        else if (e->kind == 'y' || e->kind == 't') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"from\":\"%#x\",\"from2\":\"%s\"}\n", e->aid, e->b);
+        else if (e->kind == 'j') fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f],\"aim\":[%.3f,%.3f,%.3f]}\n", e->aid, (int)e->idx, e->shot, e->cls,
+                                         e->v[0], e->v[1], e->v[2], e->v[3], e->v[4], e->v[5]);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
         atomic_store_explicit(&e->ready, 0, memory_order_release);
     }
@@ -661,15 +748,16 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u,%u", fn++ ? "," : "", id,
                        pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], ns && cmd[0][0] ? h : 0u, ns ? clk[0] : 0.f, arm_mask(a), liftable_of(a));
         {   // (the drawn pose, TOTK_COOP_EN_TEST_POSE=1: three bones from bone 0 in the root frame, the 13th element: coop_enemy_pose.c)
-            int coop_enemy_pose_probe(uint64_t a, float out[22]);
-            float bp[22];
-            bp[19] = bp[20] = bp[21] = -1;
+            int coop_enemy_pose_probe(uint64_t a, float out[24]);
+            float bp[24];
+            bp[19] = bp[20] = bp[21] = bp[22] = bp[23] = -1;
             // (then a streamed pose's put: T from its older stamp and the span in ms, the blend, frames since; and its
             // shapes' bone targets read after the put: how many, the largest gap from the drawn bone in m; -1 none; and
             // bone 0 against its own model in the root frame; the ease's share; then the owner's moment the copy's root
-            // shows and the drawn pose's moment, in ms before this line's time)
+            // shows and the drawn pose's moment, in ms before this line's time; and of an enemy this game runs, its bones'
+            // largest gap from where they stood after its own model phase, the stream's sample, and the frames since it)
             if (coop_enemy_pose_probe(a, bp) == 3)
-                fo += snprintf(fl + fo, sizeof fl - fo, ",[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.1f,%.1f,%.2f,%d,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f]", bp[0], bp[1], bp[2], bp[3], bp[4], bp[5], bp[6], bp[7], bp[8], (int)bp[9], bp[10], bp[11], bp[12], (int)bp[13], (int)bp[14], bp[15], bp[16], bp[17], bp[18], bp[19], bp[20], bp[21]);
+                fo += snprintf(fl + fo, sizeof fl - fo, ",[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.1f,%.1f,%.2f,%d,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f,%.3f,%d]", bp[0], bp[1], bp[2], bp[3], bp[4], bp[5], bp[6], bp[7], bp[8], (int)bp[9], bp[10], bp[11], bp[12], (int)bp[13], (int)bp[14], bp[15], bp[16], bp[17], bp[18], bp[19], bp[20], bp[21], bp[22], (int)bp[23]);
         }
         fo += snprintf(fl + fo, sizeof fl - fo, "]");
         {   // (the extras: see xb above)
@@ -734,6 +822,25 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
             fo += snprintf(fl + fo, sizeof fl - fo, "]");
         }
         if (fk) fo += snprintf(fl + fo, sizeof fl - fo, "}");
+    }
+    {   // (what each enemy drives, "fv": {id: [1 run here or 0 a copy, its part count, 0, then its first four parts'
+        // places less the enemy's, x y z each]}: check.py's carry test, PLAN.md "What an enemy carries or drives")
+        int coop_enemy_carry_probe(uint64_t enemy, int cell, float out[12]);   // coop_enemy_carry.c
+        int fv = 0;
+        for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 1024; i++) {
+            EnCell *m = &en_map[i];
+            uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+            float vp[12];
+            int st = atomic_load_explicit(&m->state, memory_order_relaxed), nv;
+            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || (nv = coop_enemy_carry_probe(a, i, vp)) <= 0) continue;
+            char id[24];
+            ident(m, a, id, sizeof id);
+            fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%d,%d,0", fv++ ? "," : ",\"fv\":{", id, st == EM_COPY ? 0 : 1, nv);
+            for (int k = 0; k < 12; k++) fo += snprintf(fl + fo, sizeof fl - fo, ",%.3f", isfinite(vp[k]) ? vp[k] : 0.f);
+            fo += snprintf(fl + fo, sizeof fl - fo, "]");
+        }
+        if (fv) fo += snprintf(fl + fo, sizeof fl - fo, "}");
     }
     if (xn && fo + xo + 16 < (int)sizeof fl) fo += snprintf(fl + fo, sizeof fl - fo, ",\"x\":[%.*s]", xo, xb);
     fo += stand_ins_json(fl + fo, (int)sizeof fl - fo);

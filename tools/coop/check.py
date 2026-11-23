@@ -38,11 +38,13 @@ sync's key for one made at run time). A difference counts when it holds in two p
               both games (a record from 2026-11-18 on: "sh")
 Nothing is compared in the first 10 s after both games are in the world.
 
-An enemy's parts made at run time (PARTS: a Talus's four arms, a Stal enemy's head), once a second, per enemy shown in
+An enemy's parts made at run time (PARTS: a Talus's four arms, a Stal enemy's head, a Stalnox's eye), once a second, per enemy shown in
 both games:
-  parts-shown what an enemy's own model shows of its parts (the record's "mat": a Talus's arm materials Mt_Rock_R/L
-              and their _Seal forms, a Stal body's Mt_Head), of the materials both games found, differing: a Talus
-              bare of its arms in one game and armed in the other, a head off in one and on in the other
+  parts-shown what an enemy's own model shows of its parts (the record's "mats", "mat" before 2026-11-22: a Talus's
+              arm materials Mt_Rock_R/L, a Stal body's Mt_Head, Mt_Eye and Mt_Horn, a Stalnox's Mt_Eye and the bones it
+              tears off to throw, Mt_Rib_1 to 4, Mt_Chin and Mt_Arm_L), of the materials both games found, differing: a
+              Talus bare of its arms in one game and armed in the other, a head off in one and on in the other, a
+              Stalnox's rib torn off in one and on its body in the other
   part-owner  a part run by another game than its enemy (the tester's Stalkoblin play, 2026-11-20: a head knocked off
               was handed over by distance on its own, and the two games showed it on and off its body); not while the part
               is dying in either game (a thrown arm's death is the thrower's)
@@ -52,6 +54,11 @@ both games:
   part-stuck  a copy of a part standing within 0.5 m of where its game first showed it while its owner's is more than
               3 m from it and moved over 1 m in that second (that play: the copies of game 1's arms lay at the Talus's
               spawn spot in game 2)
+  part-place  a part out of its enemy (awake, not hidden: a Stal head knocked off, a Stalnox's eye popped out) in the
+              game that runs it and not out in the other, or out in both and its copy more than PART_PLACE_M (plus a
+              quarter second of the owner's speed) from the owner's; or a copy out while the game that runs it has it
+              asleep or not shown (the tester's Stalnox play, 2026-11-22: the eye on the ground in one game, in the head
+              in the other)
 Held two seconds in a row, as the differences above.
 
 What is drawn (records from 2026-11-20 on: "b0", "bn"; PLAN.md "The hand play's shared causes", cause E), per enemy
@@ -93,8 +100,15 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               replay. One within APPEAR_S of a game's first second's line of that enemy (within 120 m of a Link)
               is the actor's own at its load, made by each game for itself, and is left out (counted), with the
               other game's event it matches
+  made        every effect and sound made on an enemy's user by any path (main+0x340b94; records from 2026-11-22 on), by
+              the effect's name: of the owner's, the share the copy's game made too, and the copy's the owner had not
   effects     effects and sounds an enemy starts by key (ELink main+0xa98cf8, SLink main+0xa98d00): of the owner's, the
               share the copy's game made too (while it showed the enemy near a Link), and the copy's the owner had not
+  shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
+              projectile's place and aim point 1, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
+              projectile more than SHOT_START_M from its owner's at the first sample, or its direction to its aim
+              point more than SHOT_AIM_DEG off its owner's at any (the tester's King Gleeok fight, 2026-11-22: the
+              copy's held beams went up while its owner's went down at the Links)
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
               a Link must come while its owner had an attack armed, unless a shot struck it (an arrow, a thrown
               thing: the record's "shot", or for an older record the same game's log line of the contact): shots
@@ -117,6 +131,16 @@ copy shows the same clip standing: its slot-0 command and clock held over 1 s wh
 so the frames just after a take-over count as the new owner's. A FAIL, except in a ragdoll state or not alive (listed).
 The count of take-overs of an enemy moving in its new owner's first 3 s is printed: a run with none judged nothing
 here. PLAN.md step 4a item 9.
+
+Deaths: every death of an enemy one game ran and the other showed, from the owner's last second alive to the removal,
+each copy frame drawn there against its owner's at the moment it shows: the three probe bones in world places (each
+frame from its own actor place and turn), p95 over DEATH_POSE_P95 or a stretch over DEATH_RUN_M longer than DEATH_RUN_S
+a FAIL, and the copy's last frame within DEATH_VANISH_S of its owner's (PLAN.md "The tester's construct deaths").
+
+Held projectiles and the model's enabled flag: every second both games list an enemy one runs and the other shows, the
+copy's model enabled flag against its owner's, and every projectile its owner's Shooter holds held in the copy's game by
+name, within HELD_M and equally hidden (the Mucktorok's shark); under HELD_SHARE of the seconds or HELD_RUN_S running a
+FAIL (PLAN.md "The tester's Mucktorok").
 
 A planted desync (TOTK_COOP_TEST_NUDGE, in either game's log) must show as "pos" on its enemy during its window;
 --expect-nudge (run_pair.ps1 -Nudge) fails the run when no game logged one.
@@ -289,7 +313,20 @@ def stood_of(d):
                     out[-1] = (out[-1][0], r['t'] + 1)
                 else:
                     out.append((r['t'] - 1, r['t'] + 1))
-    return out
+    # (and its log's pause lines, from the second's clock line before "this Link is paused" to a second past the one
+    # before "this Link runs": a survey's pause menu, which the audit's once-a-second record can miss)
+    t = start = None
+    for line in log_lines(d):
+        if 'coop: clock:' in line:
+            m = re.search(r' t (\d+\.\d+) ', line)
+            if m:
+                t = float(m.group(1))
+        elif 'coop: this Link is paused' in line and t is not None:
+            start = t
+        elif 'coop: this Link runs' in line and start is not None and t is not None:
+            out.append((start, t + 1.0))
+            start = None
+    return sorted(out)
 
 
 HITCH_S = 0.25   # (a gap between a game's frame rows over this is a hitch)
@@ -667,7 +704,15 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             # hidden mask, which AI nodes set and the copy is given, is still compared everywhere)
             lka, lkb = own_link
             near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
-            if a['hide'] != b['hide'] or (a['vis'] != b['vis'] and near_both):
+            # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
+            # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
+            # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
+            # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
+            # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
+            pair = roles.count('o') == 1 and roles.count('c') == 1
+            hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
+            vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
+            if a['hide'] != b['hide'] or (vis_differs and near_both):
                 seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
             # (an enemy no game runs, "rr", whose clip stands in both games, its clock moving under a tenth of the clip
             # rate since the second before in each: each game's battle LOD manager parked it with a clip of its own, and
@@ -1273,9 +1318,12 @@ def poses_judged(args, S, names, fail):
         for nm, nb in big[g]:
             print(f'    {"AB"[g]}: {nm}\'s skeleton of {nb} bones was not sent')
         # (the totals are the game's, every enemy's: one that sent nothing beside one that sent is told by its own line)
-        if big[g]:
+        # (a skeleton of 0 bones is none read, a part such as a Hinox's rib or a Talus's arm: listed, not failed; the
+        # play of 2026-11-22 failed on seven of them as "too large", and runtime now says "has no skeleton read")
+        too = [x for x in big[g] if int(x[1])]
+        if too:
             n += 1
-            fail.append(f'{"AB"[g]} could not send the pose of {len(big[g])} enemies in a ragdoll (their skeletons too large)')
+            fail.append(f'{"AB"[g]} could not send the pose of {len(too)} enemies in a ragdoll (their skeletons too large)')
         if miss[1 - g]:
             n += 1
             fail.append(f'{"AB"[1 - g]} could not put {miss[1 - g]} poses (another number of bones)')
@@ -1535,6 +1583,96 @@ def boards_judged(args, fail):
     return n
 
 
+
+FLOCK_M = 1.0        # a swarm member's place in its root's frame, copy against owner at the copy's lag: median, metres
+FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its owner's travel
+FLOCK_MIN = 60       # paired frames needed to judge
+CARRY_M = 0.5        # a part an enemy drives, its place less the enemy's, copy against owner: median, metres
+FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
+
+
+
+HITFX_S = 0.3      # the other game's post of a blow's hit reaction, within this many seconds of the striker's
+HITFX_SHARE = 0.9  # the share of a game's own blows' reactions the other game must post
+HITFX_MIN = 5      # reactions needed to judge one direction
+
+
+def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None), SA=(), SB=()):
+    """A blow's spark and hit sound in the other game (PLAN.md step 3 part 8): each game records an "r" event per "Hit"
+    reaction request on an enemy of the sync, its key "G<kind>:<properties' hash>" for its own Link's blow (kind 0)
+    or an enemy's blow on its Link (kind 1), "T<kind>" for one its own calc posted for a stand-in's blow (or an enemy's
+    on a stand-in), "S<kind>" for one coop_enemy_hitfx.c posted. Each "G" needs one "T" or "S" of the same enemy and
+    kind in the other game within HITFX_S. A FAIL: under HITFX_SHARE of them have one (the spark missing there), or any
+    has two (the spark doubled), for a direction with HITFX_MIN or more. A "G" is left out while the other game's world
+    stood (stood: stood_of of each game; a menu or a load shows no spark), or before the other game's first frame row of
+    that enemy plus a second (FA, FB: its copy not made yet). Returns the count."""
+    # (and a blow while the other game hid that enemy, "hm" in its second's line within 1 s: a Lynel in its teleport,
+    # whose owner rightly took neither damage nor a reaction, build/survey-hitfx5's blow 1, research enemy/gaps/R77)
+    hid = [{}, {}]
+    for g, S in enumerate((SA, SB)):
+        for r in S:
+            for x in r.get('a') or ():
+                if isinstance(x, dict) and x.get('hm'):
+                    hid[g].setdefault(x.get('id'), []).append(r['t'])
+    first = [{}, {}]
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            for x in r.get('a') or ():
+                if isinstance(x, list) and x:
+                    first[g].setdefault(x[0], r['t'])
+    E = [[dict(e) for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
+    # (a "T" whose hit-stop ("h", within 50 ms, the same enemy) names this game's own Link as the striker is its own blow:
+    # a shockwave's or a shot's request names the shot as its source, not the Link or its gear, so the hook took it for
+    # a stand-in's. build/survey-hitfx5: three such "T0"s in A were A's own Link's Earthwake hits [seen: their "h" events])
+    for g, X in enumerate((EA, EB)):
+        if me_ids[g] is None:
+            continue
+        hs = [e for e in X if e.get('w') == 'h']
+        for e in E[g]:
+            if e['key'][0] == 'T' and any(h.get('a') == e['a'] and h.get('by') == f'L{me_ids[g]}' and abs(h['t'] - e['t']) <= 0.05 for h in hs):
+                e['key'] = 'G' + e['key'][1:]
+    print(f"Hit reactions (each game's own blows' sparks and sounds posted once in the other game within {HITFX_S} s, at least {HITFX_SHARE:.0%}, none twice):")
+    n = judged = 0
+    for g in (0, 1):
+        other = 1 - g
+        left = [e for e in E[g] if e['key'][0] == 'G' and (any(t0 <= e['t'] <= t1 for t0, t1 in stood[other])
+                                                         or (FA or FB) and e['t'] < first[other].get(e['a'], float('inf')) + 1.0
+                                                         or any(abs(t - e['t']) <= 1.0 for t in hid[other].get(e['a'], ())))]
+        mine = [e for e in E[g] if e['key'][0] == 'G' and e not in left]
+        if left:
+            print(f'  game {"AB"[g]}: {len(left)} of its reactions left out (game {"BA"[g]} stood, had no copy of that enemy yet, or hid it)')
+        theirs = [e for e in E[1 - g] if e['key'][0] in 'TS']
+        # (the other game's own blow on the same enemy in the same 50 ms shows a spark there too: its reaction manager
+        # takes one hit reaction per target in a frame [guess: build/survey-hitfx5, B's blow at 70137.92 and A's own
+        # 17 ms apart on the Lynel, A posting its own alone])
+        theirs_own = [e for e in E[1 - g] if e['key'][0] == 'G']
+        for kind, what in (('0', 'its Link on an enemy'), ('1', 'an enemy on its Link')):
+            ms = [e for e in mine if e['key'][1] == kind]
+            if not ms:
+                continue
+            used, found, doubled = set(), 0, 0
+            for e in ms:
+                hits = [j for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) <= HITFX_S]
+                found += bool(hits) or any(x['a'] == e['a'] and x['key'][1] == '0' and abs(x['t'] - e['t']) <= 0.05 for x in theirs_own)
+                # (two for one blow, within 6 frames, only when the other game's burst there outnumbers this game's: a
+                # Flux Construct's blocks are separate bodies, and one swing on several posts one reaction per block in each
+                # game, build/survey-ds-bmd's 5 to 7 at once)
+                burst = sum(1 for x in ms if abs(x['t'] - e['t']) < 0.1)
+                their_burst = sum(1 for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) < 0.1)
+                two = len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1 and their_burst > burst
+                doubled += two
+                used.update(hits[:2] if two else hits[:1])
+            share = found / len(ms)
+            bad = len(ms) >= HITFX_MIN and (share < HITFX_SHARE or doubled > 0)
+            judged += len(ms) >= HITFX_MIN
+            n += bad
+            print(f'  {"off " if bad else ""}game {"AB"[g]}, {what}: {len(ms)} reactions, {found} posted in game {"BA"[g]} ({share:.0%}), {doubled} twice')
+            if bad:
+                fail.append(f'hit reactions of game {"AB"[g]}, {what}: {found} of {len(ms)} posted in the other game, {doubled} twice')
+    if not judged:
+        print(f'  fewer than {HITFX_MIN} reactions in each direction: not judged')
+    return n
+
 KEY_LINE = re.compile(r"coop: en: key: (\S+) ([0-9a-f]{16}) \(copy\) (\S+): (\d+) frames, (\d+) its own value not its owner's \((\d+) after this game's write, its owner's unchanged\); its own (\S+), its owner's (\S+); (written|not written \(test\))")
 
 
@@ -1601,10 +1739,6 @@ def mount_riders_judged(SA, SB, FA, FB, fail):
             print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, p50 {errs[len(errs) // 2]:.3f} p95 {p95:.3f} max {mx:.3f} m: {'PASS' if ok else 'FAIL'}")
             if not ok:
                 fail.append(f'player {pl}\'s stand-in on {mid} in {"AB"[g]}: p95 {p95:.3f} m, max {mx:.3f} m off its Link on the mount')
-FLOCK_M = 1.0        # a swarm member's place in its root's frame, copy against owner at the copy's lag: median, metres
-FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its owner's travel
-FLOCK_MIN = 60       # paired frames needed to judge
-FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
 
 
 def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=None):
@@ -1780,6 +1914,7 @@ def bb_judged(SA, SB, FA, FB, fail):
 
 
 TAKE_WIN_S = 3.0     # the seconds after a change of owner judged
+WARP_STEP_M = 10.0   # a step this long in one frame, in both games together, is a warp, not motion (the take-over step leaves it out)
 TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the Molduga's c)
 TAKE_BACK_M = 1.0    # the old owner's game: its largest step back against its own motion, metres
 
@@ -1845,8 +1980,19 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             dp.sort()
             p95 = pct(dp, 0.95) if len(dp) >= 30 else None
             view = [r for r in fr[og][i] if s0 - 1.2 <= r[0] < s0 + 1.0]
+            # (a warp's frames left out: a step of WARP_STEP_M or more in one frame in both games, the old owner's view
+            # and the new owner's own frames within 0.15 s of each other. A Yiga's warp stands the actor one frame each
+            # at three or four spots 15 to 25 m apart before it lands, in the owner's game and its copy's alike, and
+            # those hops read as "the old owner's view back 25-42 m" at each of its hand-overs in the tester's play of
+            # 2026-11-22, session 20261122-175834; research notes coverage\play-1809-ambush-read.md, section 4)
+            nw = fr[ng][i]
+            big_new = [b[0] for a, b in zip(nw, nw[1:]) if s0 - 1.4 <= b[0] < s0 + 1.2 and math.dist(a[1], b[1]) >= WARP_STEP_M]
+            warp = set(k for k in range(1, len(view)) if math.dist(view[k][1], view[k - 1][1]) >= WARP_STEP_M
+                       and any(abs(view[k][0] - t) < 0.15 for t in big_new))
             back, held = 0.0, 0
             for k in range(11, len(view)):
+                if any(j in warp for j in range(k - 5, k + 1)):
+                    continue
                 st = [view[k][1][x] - view[k - 1][1][x] for x in range(3)]
                 mv = [view[k - 1][1][x] - view[k - 6][1][x] for x in range(3)]
                 mn = math.sqrt(sum(x * x for x in mv))
@@ -1893,6 +2039,211 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             print(f'  the resume in {"AB"[g]}: ' + ', '.join(f'{k} {v}' for k, v in sorted(c.items())))
             if c.get('first pick NOT given it'):
                 fail.append(f'game {"AB"[g]}: {c["first pick NOT given it"]} first picks after a take-over not given the owner\'s step')
+
+
+DEATH_POSE_P95 = 0.3     # the copy's drawn bones through a death, in world places, p95 metres (PLAN.md, the constructs' deaths)
+DEATH_RUN_M = 1.0        # a stretch of frames over this far apart...
+DEATH_RUN_S = 0.25       # ...longer than this is a FAIL
+DEATH_VANISH_S = 0.5     # the copy's last frame this near its owner's
+
+
+def rot_of_quat(q):
+    """the rows of the rotation of a record's quaternion (x, y, z, w), as runtime/coop_enemy.c en_rot_of_quat makes them"""
+    x, y, z, w = q
+    return ((1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
+            (2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)),
+            (2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)))
+
+
+def probe_world(pos, quat, p):
+    """the probe's three bones from the actor's place, turned into world axes: the probe holds each from bone 0 in the
+    actor's root frame (coop_enemy_pose.c pose_probe_impl: R^T d, R the actor's rows), and bone 0 from its model's
+    place at its 17th to 19th values; so a bone lies at the actor's place plus R times (bone 0's offset plus the
+    bone's). pos None: the offsets alone, the actor's place left to the root's checks"""
+    R = rot_of_quat(quat)
+    b0 = p[16:19] if len(p) >= 19 else (0, 0, 0)
+    out = []
+    for k in (0, 3, 6):
+        v = [b0[j] + p[k + j] for j in range(3)]
+        out.append(tuple((pos[i] if pos else 0) + sum(R[i][j] * v[j] for j in range(3)) for i in range(3)))
+    return out
+
+
+def life_end(rows, t0):
+    """the last frame row of one life of an actor from t0 on: the rows stop at a gap of over a second (its removal,
+    or the range of the frame rows; an enemy back after a reload is another life)"""
+    last = None
+    for x in rows:
+        if x[0] < t0:
+            continue
+        if last is not None and x[0] - last > 1.0:
+            break
+        last = x[0]
+    return last
+
+
+def deaths_judged(SA, SB, FA, FB, fail):
+    """the copy's drawn pose through every death of an enemy one game ran and the other showed as its copy (PLAN.md "The
+    tester's construct deaths"): from the owner's last second alive (its seconds' life over 0, then 0) to the last frame
+    of either game, each copy frame drawn there (the probe's view 3) against its owner's at the moment the copy shows
+    (the frame line's "x", or the copy's own delay before the death, or NOMINAL_LAG), its owner's two frames around that
+    moment blended. The three probe bones from each game's own actor place, turned into world axes by each frame's own
+    actor turn (a root-frame offset of a dying enemy's pieces swings metres as its actor turns while the pieces lie
+    still), the largest of the three: p95 over DEATH_POSE_P95, or a stretch over DEATH_RUN_M longer than DEATH_RUN_S, a
+    FAIL. The actors' places are left to "pos" and the frame rows' error; their gap at the same moments is printed. Not
+    conditioned on a stream put: a death drawn by the copy's own clip is judged as one drawn by the stream. And the
+    copy's last frame within DEATH_VANISH_S of its owner's (both games within 40 m of a Link, the frame rows' range)."""
+    role = [defaultdict(dict), defaultdict(dict)]
+    hp = [defaultdict(dict), defaultdict(dict)]
+    name = {}
+    for g, S in enumerate((SA, SB)):
+        for r in S:
+            for e in r.get('a', []):
+                if 'id' in e:
+                    role[g][e['id']][int(r['t'])] = e.get('r')
+                    if isinstance(e.get('hp'), (int, float)):
+                        hp[g][e['id']][int(r['t'])] = e['hp']
+                    name[e['id']] = e.get('n', '?')
+    fr = [defaultdict(list), defaultdict(list)]
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            xs = {x[0]: x for x in r.get('x', []) if len(x) > 3 and isinstance(x[3], (int, float))}
+            for a in r['a']:
+                p = a[12] if len(a) > 12 and isinstance(a[12], list) and len(a[12]) >= 19 else None
+                fr[g][a[0]].append((r['t'], a[1:4], a[4:8], a[8], a[9], p, xs[a[0]][3] if a[0] in xs else -1))
+    rows, n = [], 0
+    for og in (0, 1):
+        cg = 1 - og
+        for i, secs in hp[og].items():
+            ss = sorted(secs)
+            for s0, s1 in zip(ss, ss[1:]):
+                if not (secs[s0] > 0 and secs[s1] <= 0 and role[og][i].get(s0) == 'o' and role[og][i].get(s1) == 'o'):
+                    continue
+                own = [x for x in fr[og][i] if x[0] >= s0 and x[5]]
+                cop = [x for x in fr[cg][i] if x[0] >= s0 and x[5] and role[cg][i].get(int(x[0])) in ('c', None)]
+                if len(own) < 10 or len(cop) < 10:
+                    continue
+                n += 1
+                end_o, end_c = life_end(fr[og][i], s0), life_end(fr[cg][i], s0)
+                if end_o is None or end_c is None:
+                    continue
+                ts = [x[0] for x in own]
+                before = sorted(x[0] - x[6] for x in fr[cg][i] if s0 - 3 <= x[0] < s0 and 0 < x[6] < x[0])
+                lag = before[len(before) // 2] if before else NOMINAL_LAG + NET_ADDED_S
+                gaps, roots = [], []   # (t, gap, streamed) per copy frame judged; and the actors' places apart then
+                for x in cop:
+                    if x[5][9] != 3 or x[0] > min(end_o, end_c):
+                        continue
+                    at = x[6] if x[6] > 0 else x[0] - lag
+                    k = bisect.bisect_left(ts, at)
+                    if 0 < k < len(own) and ts[k] - ts[k - 1] <= 0.05:
+                        o0, o1 = own[k - 1], own[k]
+                        if o0[5][9] not in (1, 3) or o1[5][9] not in (1, 3):
+                            continue
+                        w = (at - ts[k - 1]) / (ts[k] - ts[k - 1])
+                        w0, w1 = probe_world(None, o0[2], o0[5]), probe_world(None, o1[2], o1[5])
+                        ob = [tuple(w0[b][j] + (w1[b][j] - w0[b][j]) * w for j in range(3)) for b in range(3)]
+                        op = [o0[1][j] + (o1[1][j] - o0[1][j]) * w for j in range(3)]
+                    else:
+                        q = min((y for y in (k - 1, k) if 0 <= y < len(own)), key=lambda y: abs(ts[y] - at), default=None)
+                        if q is None or abs(ts[q] - at) > 0.02 or own[q][5][9] not in (1, 3):
+                            continue
+                        ob, op = probe_world(None, own[q][2], own[q][5]), own[q][1]
+                    cb = probe_world(None, x[2], x[5])
+                    roots.append(math.dist(x[1], op))
+                    gaps.append((x[0], max(math.dist(cb[b], ob[b]) for b in range(3)), len(x[5]) > 13 and 1 <= x[5][13] <= 2))
+                run, longest, t_run = None, 0.0, None
+                for t, d, _ in gaps:
+                    if d > DEATH_RUN_M:
+                        if run is None: run = t
+                        if t - run > longest: longest, t_run = t - run, run
+                    else:
+                        run = None
+                ds = sorted(d for _, d, _ in gaps)
+                roots.sort()
+                p95 = pct(ds, 0.95) if len(ds) >= 30 else None
+                nm = f'{name.get(i, "?")} {i} (run by {"AB"[og]}), its death at {s1 % 1000}'
+                vanish = end_c - end_o
+                # (the owner's bones at its frame line against where they stood at the stream's sample after its own model
+                # phase, the probe's 23rd value since 2026-11-22: a stage writing them after the sample; PLAN.md, the measure's b)
+                aft = sorted(x[5][22] for x in own if len(x[5]) > 23 and x[5][22] >= 0)
+                rows.append(f'  {nm}: {len(ds)} copy frames, {sum(1 for g in gaps if g[2])} of them streamed; '
+                            + (f'bones p50 {pct(ds, 0.5):.3f} p95 {p95:.3f} max {ds[-1]:.2f} m, ' if p95 is not None else 'not judged (under 30 frames), ')
+                            + f'longest stretch over {DEATH_RUN_M:g} m {longest:.2f} s' + (f' (from {t_run % 1000:.2f})' if t_run else '')
+                            + (f"; the actors' places apart then p95 {pct(roots, 0.95):.2f} m" if roots else '')
+                            + f'; the copy\'s last frame {vanish:+.2f} s after its owner\'s'
+                            + (f'; the owner\'s bones from its sample to its frame line p95 {pct(aft, 0.95):.3f} max {aft[-1]:.3f} m over {len(aft)} frames' if aft else ''))
+                if p95 is not None and p95 > DEATH_POSE_P95:
+                    fail.append(f'{nm}: the copy\'s drawn bones through the death p95 {p95:.2f} m, over {DEATH_POSE_P95}')
+                if longest > DEATH_RUN_S:
+                    fail.append(f'{nm}: the copy\'s drawn bones over {DEATH_RUN_M:g} m from its owner\'s for {longest:.2f} s running, over {DEATH_RUN_S}')
+                if abs(vanish) > DEATH_VANISH_S:
+                    fail.append(f'{nm}: the copy gone {vanish:+.2f} s after its owner, over {DEATH_VANISH_S}')
+    if n:
+        print(f'Deaths, the copy\'s drawn bones in world places from its owner\'s last second alive to its removal: {n}')
+        for ln in rows[:60]:
+            print(ln)
+
+
+HELD_M = 1.0        # a held projectile in the copy's game this near its owner's (the Mucktorok's shark at its Root)
+HELD_SHARE = 0.95   # of the seconds the owner held one, the share the copy's game must match
+HELD_RUN_S = 2      # seconds running without, a FAIL
+
+
+def held_judged(SA, SB, fail):
+    """the model's enabled flag ("me", +0x9c, OneShotSetOnlyModelVisible) and the projectiles an enemy's Shooter holds
+    ("pj": name, record state 1 prepared or 2 shot, place, hidden mask), every second both games list an enemy one runs
+    and the other shows (PLAN.md "The tester's Mucktorok": its shark is a projectile held at its Root). A second matches
+    when the copy's flag is its owner's and every projectile its owner holds (state 1) is held in the copy's game by the
+    same name, within HELD_M and with the same hidden mask. Of the seconds with something to compare, under HELD_SHARE
+    matching, or HELD_RUN_S seconds running unmatched, a FAIL. Records before 2026-11-22 have neither field."""
+    snap = [defaultdict(dict), defaultdict(dict)]
+    name = {}
+    for g, S in enumerate((SA, SB)):
+        for r in S:
+            for e in r.get('a', []):
+                if 'id' in e:
+                    snap[g][e['id']][int(r['t'])] = e
+                    name[e['id']] = e.get('n', '?')
+    rows = []
+    for i in sorted(set(snap[0]) & set(snap[1])):
+        n_me = bad_me = n_pj = bad_pj = 0
+        run = longest = 0
+        ex = []
+        for sec in sorted(set(snap[0][i]) & set(snap[1][i])):
+            a, b = snap[0][i][sec], snap[1][i][sec]
+            if a.get('r') == 'o' and b.get('r') == 'c': o, c = a, b
+            elif b.get('r') == 'o' and a.get('r') == 'c': o, c = b, a
+            else: continue
+            bad = False
+            if 'me' in o and 'me' in c:
+                n_me += 1
+                if o['me'] != c['me']:
+                    bad_me += 1; bad = True
+            held = [p for p in o.get('pj', []) if p[1] == 1]
+            if held:
+                n_pj += 1
+                for p in held:
+                    if not any(q[0] == p[0] and q[1] == 1 and math.dist(q[2:5], p[2:5]) <= HELD_M and q[5] == p[5] for q in c.get('pj', [])):
+                        bad_pj += 1; bad = True
+                        if len(ex) < 3: ex.append(f'{sec % 1000}: {p[0]}')
+                        break
+            run = run + 1 if bad else 0
+            longest = max(longest, run)
+        if not n_me and not n_pj:
+            continue
+        nm = f'{name.get(i, "?")} {i}'
+        rows.append(f'  {nm}: model enabled differed {bad_me} of {n_me} s; a held projectile missing, off or differently hidden {bad_pj} of {n_pj} s'
+                    + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; longest run {longest} s')
+        for k, (nb, nn) in (('model enabled', (bad_me, n_me)), ('held projectiles', (bad_pj, n_pj))):
+            if nn and 1 - nb / nn < HELD_SHARE:
+                fail.append(f'{nm}: its {k} matched in {100 * (1 - nb / nn):.0f} % of {nn} s, under {100 * HELD_SHARE:.0f} %')
+        if longest > HELD_RUN_S:
+            fail.append(f'{nm}: its model enabled flag or held projectiles unmatched {longest} s running, over {HELD_RUN_S}')
+    if rows:
+        print(f'Held projectiles and the model\'s enabled flag, the copy against its owner each second: {len(rows)} enemies')
+        for ln in rows[:60]:
+            print(ln)
 
 
 def keys_judged(args):
@@ -2137,7 +2488,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                 same += 1
                 phase.append((r[3], r[4] - o[2]))
     res.update(err_p50=pct(errs, 0.5), err_p95=pct(errs, 0.95), err_max=max(errs) if errs else float('nan'),
-               cmd_share=same / both if both else None)
+               cmd_share=same / both if both else None, paired=len(errs), copy_frames=len(cop),
+               own_gap=max((b[0] - a[0] for a, b in zip(own, own[1:])), default=0.0))
     # attacks armed: of the copy's frames whose moment the owner had an attack armed (at the lag), the share where the
     # copy had one within 50 ms; of the copy's armed frames, the share the owner had none within 50 ms of
     if cop_arm[0][5] is not None and own[0][5] is not None:
@@ -2477,8 +2829,21 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
 # compare pairs them by key and cannot see a second set (each game's own and its copies of the other's all pair).
 # A part's enemy: the nearest one within PART_NEAR that the parent pattern matches and, for a Stal head, whose name is the
 # head's without "_Head" (a head finds a body at run time, research enemy/gaps/R5).
+# A Stalnox's eye is its bone enemy's "head" (its BoneEnemyParam: HeadActorLinkKey Eye, HeadMaterialName Mt_Eye), a child
+# of its holder slot Eye; the bones it tears off and throws (Rib, Chin, Arm_L) are its Shooter's reserve children.
 PARTS = [(re.compile(r'^Enemy_Golem(?!_Little)(?!.*_Arm_[LR]$)(?!.*WeakPoint)'), re.compile(r'^Enemy_Golem.*_(Upper|Lower)_Arm_[LR]$')),
-         (re.compile(r'^Enemy_\w+_Bone_(?!.*_Head)'), re.compile(r'^Enemy_\w+_Bone_\w*_Head\w*$'))]
+         (re.compile(r'^Enemy_(?!Giant_)\w+_Bone_(?!.*_Head)'), re.compile(r'^Enemy_\w+_Bone_\w*_Head\w*$')),
+         (re.compile(r'^Enemy_Giant_Bone(_AllDay)?$'), re.compile(r'^Enemy_Giant_Bone_(Eye(_AllDay)?|Rib|Chin|Arm_L)$'))]
+
+
+def mats_of(a):
+    """(shown, found) of an enemy's part materials as bit masks: the record's "mats" (bit k shown, bit 8 + k found), or
+    before it "mat" (found at 4 + k, four materials), None neither"""
+    if 'mats' in a:
+        return a['mats'] & 0xff, (a['mats'] >> 8) & 0xff
+    if 'mat' in a:
+        return a['mat'] & 0xf, (a['mat'] >> 4) & 0xf
+    return None
 
 
 def part_parent(part_name, parent_name):
@@ -2488,6 +2853,7 @@ def part_parent(part_name, parent_name):
     return True
 PART_NEAR = 25.0   # m: a part this near its enemy is counted as its
 PART_STILL = 0.5   # m from where its game first showed it: a copy standing there
+PART_PLACE_M = 1.0   # m: a part out of its enemy, its copy from its owner's (plus a quarter second of the owner's speed)
 DRAWN_BONE_M = 1.5   # m: a bone's place from bone 0, owner against copy: the seconds' samples are each game's own frame and the
                      # copy runs ~70 ms behind, so a fast bone is a metre apart by that alone (a Talus walking, 0.99 m held 71 s in
                      # the talus-throw run; the pose test, same moment, measured 2.3 cm median, 50 cm worst)
@@ -2502,7 +2868,7 @@ def wrap10(x):
 
 
 def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
-    """parts-count, parts-double and part-stuck (the docstring above), per paired second"""
+    """parts-count, parts-double, part-stuck and part-place (the docstring above), per paired second"""
     first_at = [{}, {}]   # (game) part id -> where that game first showed it
     by_sec = [{int(round(x['t'])): x for x in S} for S in (SA, SB)]
     prev = [{}, {}]
@@ -2600,12 +2966,13 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
             parents = [i for i in acts[0] if i in acts[1] and pre.match(acts[0][i]['n'])]
             # what an enemy's model shows of its parts, of the materials found in both games
             for pi in parents:
-                ma, mb = acts[0][pi].get('mat'), acts[1][pi].get('mat')
+                ma, mb = (mats_of(acts[g][pi]) for g in (0, 1))
                 if ma is None or mb is None:
                     continue
-                found = (ma >> 4) & (mb >> 4) & 0xf
-                if (ma ^ mb) & found:
-                    report('parts-shown', pi, sec, f'its part materials shown: A {ma & 0xf:04b}, B {mb & 0xf:04b} (found in both {found:04b})')
+                found = ma[1] & mb[1]
+                if (ma[0] ^ mb[0]) & found:
+                    report('parts-shown', pi, sec, f'its part materials shown: A {ma[0]:07b}, B {mb[0]:07b} (found in both {found:07b}; '
+                           f'bit k the k-th of its kind\'s list, from the right)')
             # a copy of a part that stays where it was first shown while its owner's moves
             for g in (0, 1):
                 for i, a in acts[g].items():
@@ -2617,6 +2984,32 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
                         names[i] = a['n']
                         report('part-stuck', i, sec, f"game {'AB'[g]}'s copy stands at {', '.join(f'{v:.1f}' for v in a['p'])}, where it "
                                f"was first shown, its owner's {dist(o['p'], a['p']):.1f} m off and moving")
+            # where a part is: awake in the game that runs it, its copy awake in the other within PART_PLACE_M; asleep or
+            # hidden in the game that runs it, not awake in the other (the tester's Stalnox play, 2026-11-22: the owner's
+            # eye lay on the ground, the other game had no eye out and showed it in the head). A part in its death is the
+            # game's that runs it alone.
+            for g in (0, 1):
+                for i, a in acts[g].items():
+                    if not part.match(a['n']) or a.get('ds'):
+                        continue
+                    b = acts[1 - g].get(i)
+                    out_a = a.get('st') != 6 and not a.get('hide')
+                    out_b = b is not None and b.get('st') != 6 and not b.get('hide')
+                    if a.get('r') == 'o':
+                        if out_a and not out_b:
+                            names[i] = a['n']
+                            report('part-place', i, sec, f"out in game {'AB'[g]}, which runs it, at {', '.join(f'{v:.1f}' for v in a['p'])}; "
+                                   f"{'asleep or hidden' if b is not None else 'not shown'} in game {'AB'[1 - g]}")
+                        elif out_a:
+                            op = prev[g].get(i)
+                            d, spd = dist(a['p'], b['p']), (dist(a['p'], op) if op is not None else 0.0)
+                            if d > PART_PLACE_M + 0.25 * spd:
+                                names[i] = a['n']
+                                report('part-place', i, sec, f"out in both games, game {'AB'[1 - g]}'s copy {d:.2f} m from the owner's")
+                    elif a.get('r') == 'c' and out_a and (b is None or not out_b):
+                        names[i] = a['n']
+                        report('part-place', i, sec, f"out in game {'AB'[g]} as a copy; {'asleep or hidden' if b is not None else 'not shown'} "
+                               f"in game {'AB'[1 - g]}")
         prev = [{i: a['p'] for i, a in acts[g].items()} for g in (0, 1)]
 
 
@@ -3030,7 +3423,7 @@ def main():
     for (kind, i), occ in held.items():
         kinds[kind].append((i, occ))
     order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'gait', 'equip', 'shown',
-             'parts-count', 'parts-double', 'part-stuck', 'part-owner', 'parts-shown', 'drawn-pose']
+             'parts-count', 'parts-double', 'part-stuck', 'part-owner', 'parts-shown', 'part-place', 'drawn-pose']
     for kind in order:
         for i, occ in sorted(kinds.get(kind, []), key=lambda x: x[1][0][0]):
             print(f'  {kind:8} {names.get(i, "?")} {i}: {len(occ)} s from {occ[0][0]}: {occ[0][1]}')
@@ -3234,14 +3627,20 @@ def main():
     bb_judged(SA, SB, FA, FB, fail)
     mount_riders_judged(SA, SB, FA, FB, fail)
     flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
+    hitfx_judged(EA, EB, fail, stood, FA, FB, me_ids, SA, SB)
+    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
+    deaths_judged(SA, SB, FA, FB, fail)
+    held_judged(SA, SB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
+    nmade = sum(1 for E in (EA, EB) for e in E if e['w'] in 'yt')
     ndp = sum(1 for E in (EA, EB) for e in E if e['w'] in 'dp')
     nblow = sum(1 for E in (EA, EB) for e in E if e['w'] == 'h')
-    print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
+    print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {nmade} made by any path, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
     hits_judged(args, (SA, SB), (EA, EB), names, me_ids, fail)
+    shots_aim(EA, EB, owner, names, fail)
     # (effects by key: only AI nodes and a few engine paths start them, so a fight may have none; that measure alone is
     # then not judged, and says so, while the run is judged on the rest)
     # (no armed frame, but every blow on a Link a shot: the fight was there and its attacks are shots, which no arming
@@ -3309,6 +3708,52 @@ HIT_TOOK = re.compile(r"coop: en: hit: player (\d+)'s blow (\d+) took (\d+) life
 HIT_FALLBACK = re.compile(r"coop: en: hit: player (\d+)'s \d+ life of dropped blow (\d+) taken from ")
 WHOLE_TAG = re.compile(r'blow (\d+) sent whole')
 HIT_HOT = re.compile(r'coop: en: hit: the copy of (\S+) ([0-9a-f]{16}) lost (\d+) life burning, frozen or charged as its owner\'s')
+
+
+SHOT_START_M = 1.5    # m: a copy's projectile from its owner's at its first sample (the heads that fire it move: a lag's worth)
+SHOT_AIM_DEG = 15.0   # degrees: a copy's direction from its projectile to its aim point, against its owner's
+SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, record and frame are this near in PC time
+
+
+def shots_aim(EA, EB, owner, names, fail):
+    """shot-aim (the docstring above): each copy's shot sample against its owner's of the same enemy, record and frame"""
+    samples = [[e for e in E if e.get('w') == 'j'] for E in (EA, EB)]
+    if not samples[0] and not samples[1]:
+        print('Shots aimed: no shot samples in either record (a record from before 2026-11-22, or no shot): not judged.')
+        return
+    pairs = bad = 0
+    worst = {}
+    for g in (0, 1):
+        for o in samples[g]:
+            if o.get('c'):
+                continue   # (an owner's sample, its copy's in the other game)
+            near = [x for x in samples[1 - g] if x.get('c') and x['a'] == o['a'] and x['rec'] == o['rec'] and x['fr'] == o['fr']
+                    and abs(x['t'] - o['t']) <= SHOT_PAIR_S]
+            if not near:
+                continue
+            x = min(near, key=lambda y: abs(y['t'] - o['t']))
+            pairs += 1
+            da = [o['aim'][k] - o['p'][k] for k in range(3)]
+            db = [x['aim'][k] - x['p'][k] for k in range(3)]
+            na, nb = math.sqrt(sum(v * v for v in da)), math.sqrt(sum(v * v for v in db))
+            ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(da, db)) / (na * nb))))) if na > 1e-3 and nb > 1e-3 else 0.0
+            off = dist(o['p'], x['p'])
+            why = []
+            if o['fr'] == 1 and off > SHOT_START_M:
+                why.append(f'its start {off:.2f} m from its owner\'s')
+            if ang > SHOT_AIM_DEG:
+                why.append(f'its aim {ang:.0f} degrees off its owner\'s')
+            if why:
+                bad += 1
+                k = (o['a'], o['rec'])
+                if k not in worst or ang > worst[k][0]:
+                    worst[k] = (ang, f"{names.get(o['a'], o['a'])} {o['rec']}: game {'AB'[1 - g]}'s copy at frame {o['fr']} after the shoot "
+                                     f"(t {o['t']:.1f}): {', '.join(why)} (owner's in game {'AB'[g]})")
+    print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees).')
+    for k, (ang, line) in sorted(worst.items(), key=lambda kv: -kv[1][0]):
+        print(f'  shot-aim {line}')
+    if bad:
+        fail.append(f'{bad} copy shot samples off their owner\'s (shot-aim)')
 
 
 def hits_judged(args, snaps, events, names, me_ids, fail):
@@ -3543,6 +3988,20 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # missed draw and put-away fell in the stand of the pause that had just made that game the copy's; the
                 # copy's graph ran 0 times in those seconds). Left out and counted, as a copy's arming is then)
                 # (only a miss is excused so: one the copy made all the same is judged as any)
+                # (an owner's effect or sound started while the copy's game stood: the copy's units ran no calc then, and its
+                # own start of the same came only when its world ran again; research R76 round 2: the Gloom swarm's
+                # MiasmaArea, started in A 2.56 s after B's, A's world standing 2.49 s in its scripted menu. Its late start,
+                # within half a second of the stand's end, is that one and is not counted as the copy's extra)
+                if g == ow and e['w'] in 'xs' and near(o, i, e['t']):
+                    st = next(((a, b) for a, b in stood[o] if a - 0.3 <= e['t'] <= b + MATCH_S), None)
+                    if st:
+                        late = next((x for x in E[o] if not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key']
+                                     and e['t'] - 0.3 <= x['t'] <= st[1] + 0.5), None)
+                        if late:
+                            late['used'] = late['load'] = 1
+                        in_stand[0] += 1
+                        e['used'] = 1
+                        continue
                 if g == ow and e['w'] in 'dp' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
                         and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
                     in_stand[0] += 1
@@ -3561,7 +4020,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # start it. The survey's Sandworm run: B's Molduga played 'BombNotEat' twice at 61831.84, A's copy
                 # appeared at 61831.96, just after A's put; near() takes half a second either side)
                 tss = shown[o].get(i)
-                if g == ow and e['w'] in 'xs' and tss and e['t'] < tss[0]:
+                if g == ow and e['w'] in 'xsyt' and tss and e['t'] < tss[0]:
                     before_copy[0] += 1
                     e['used'] = e['load'] = 1   # ("load": not counted as one the copy made, below)
                     continue
@@ -3632,6 +4091,12 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
 
     print('Effects and sounds started by key (the owner\'s against the copy\'s game):')
     judge('xs', ('', 'effects by key', 'started one by key', ''))
+    # (every effect and sound made on an enemy's user, by any path: AI nodes, the user's own triggers, components, the
+    # sync's replay; a record from 2026-11-22 on, main+0x340b94. What is drawn: a Molduga's dust, a Chuchu's ice, an Ice
+    # Lizalfos's horn trail are the user's own triggers, which "x" never saw)
+    if any(e['w'] in 'yt' for E in (EA, EB) for e in E):
+        print("Effects and sounds made, by any path (the owner's against the copy's game; key: the effect's name):")
+        judge('yt', ('', 'effects made', 'made one', ''))
     if before_copy[0]:
         print(f"  left out: {before_copy[0]} by an owner before its copy's first frame in the other game (no copy there yet)")
     # (draws and put-aways of what a slot holds, main+0x4f59ec modes 1 and 2: keyed by the slot; the copy's own action
@@ -3932,7 +4397,13 @@ def clip_uneven(rows):
 def report_motion(i, who, r, names, fail):
     tag = f"{names.get(i, '?')} {i} (run by {'AB'[who]})"
     if r.get('lag_ms') is None:
-        print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; error p95 {r.get('err_p95', float('nan')):.2f} m")
+        if r.get('paired'):
+            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; error p95 {r['err_p95']:.2f} m")
+        else:
+            # (no copy frame had its owner's frames on both sides within 0.25 s (at()), so there is no error to give: the
+            # coverage pass's Bubbulfrog, run by A, printed "error p95 nan m". Said with what the record had instead)
+            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; no copy frame paired with its owner's "
+                  f"({r.get('copy_frames', 0)} copy frames, the owner's frames up to {r.get('own_gap', 0):.2f} s apart): no place error")
     else:
         lf = '' if r.get('lag_fit_ms') is None else f" (least error at {r['lag_fit_ms']:.0f})"
         print(f"  {tag}: lag {r['lag_ms']} ms{lf}, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, "

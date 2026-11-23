@@ -67,9 +67,10 @@ BODY_EXTRA = ('Link_RaulSkin_RightHand',)
 PLAYER_ONLY = ('PlayerRef', 'PlayerCameraTargetRef', 'RiderRef', 'LifterRef', 'SpecialPowerRef', 'BSARef',
                'WorldInfoRef', 'GameBalanceClientRef', 'EventPerformerRef', 'PathFindingRef', 'PerimeterAnalyserRef',
                'ActiveCameraAlphaRef', 'AttentionReceiverRef', 'LifeRef', 'AIInfoRef')
-# (a test) of those, the ones the stand-ins keep: --keep, as make_puppet_pack.py's, none unless given. The Gloom hands'
-# hold of a stand-in needs its Rider (docs/coop/PLAN.md "The Gloom Hands", gate B); the play's sets keep none.
-KEEP = ()
+# Of those, the ones the stand-ins keep: --keep, as make_puppet_pack.py's, RiderRef unless given (--keep "" keeps none).
+# The Gloom hands' hold of a stand-in needs its Rider (docs/coop/PLAN.md "The Gloom Hands", gate B, and step 5, which
+# made it the play's default).
+KEEP = ('RiderRef',)
 API = 'https://gamebanana.com/apiv11'
 UA = 'totk-recomp-coop/1 (character mods)'
 
@@ -738,7 +739,7 @@ def main():
         s.add_argument('--romfs', type=Path, default=root / 'build/extracted/v143/romfs')
         s.add_argument('--overlay', type=Path, default=None, help='the RomFS overlay (default: romfs-patches beside mods)')
         s.add_argument('--status', type=Path, help='key<TAB>value status lines into this file (the game reads them)')
-        s.add_argument('--keep', default='', help='(a test) PLAYER_ONLY components the stand-ins keep, comma separated (e.g. RiderRef)')
+        s.add_argument('--keep', default='RiderRef', help='PLAYER_ONLY components the stand-ins keep, comma separated (RiderRef by default; "" none)')
     common(sub.add_parser('sets'))
     common(sub.add_parser('list'))
     s = sub.add_parser('info')
@@ -762,7 +763,7 @@ def main():
     common(s)
     args = ap.parse_args()
     global status, KEEP
-    KEEP = tuple(k for k in getattr(args, 'keep', '').split(',') if k)
+    KEEP = tuple(k for k in getattr(args, 'keep', 'RiderRef').split(',') if k)
     if any(k not in PLAYER_ONLY for k in KEEP): ap.error(f'--keep takes names from PLAYER_ONLY: {PLAYER_ONLY}')
     status = Status(args.status)
     status.set(state='running', text=args.cmd)

@@ -95,6 +95,10 @@ int coop_spawn_is_test_foe(uint64_t a) {
     return k && a && keyed_of(a) == k;
 }
 // Whether this game made that actor for another game's announcement (coop_enemy.c: its maker claims it, not this game).
+int coop_spawn_sent_here(uint32_t key) {   // 1: this game made an enemy of that key and sent it (spawned_mine)
+    for (int k = 0; key && k < 64; k++) if (spawned_mine[k].key == key) return 1;
+    return 0;
+}
 int coop_spawn_made_for_other(uint64_t actor) {
     for (int k = 0; actor && k < 64; k++) if (made_held[k].actor == actor) return 1;
     return 0;
@@ -259,9 +263,22 @@ static int reserve_child_name(const char *nm) {
     // own Dummy makes its own.)
     if (!strncmp(nm, "Enemy_Golem", 11) && strstr(nm, "WeakPoint")) return 1;
     if (!strncmp(nm, "Enemy_Treant", 12) && !strstr(nm, "_Dummy")) return 1;
-    // (holder children only besides those: bullets, thorns, tornadoes and a Stal Hinox's thrown bones are still sent as
-    // before, though all come from their Shooter's own table, which the relation walks: research enemy/gaps R65)
-    static const char *const w[] = {"Attention", "Giant_Bone_Eye", "Keese_Cadaver"};
+    // An enemy's shots, the census's Shooter reserves of enemy names (research enemy/gaps/R3-data q1_child_actors.tsv,
+    // "shootable"): bullets, tar, tornadoes and a Stal Hinox's thrown bones, all from their Shooter's own table (R65),
+    // which the relation walks. Each game's parent makes its own reserve at its load, the same in every game, and a
+    // shot is the parent's Shooter's own record put to use, which the copies replay on their own record
+    // (coop_enemy_shot.c). Sent under a place key before the relation knew them, they were made by name in the other
+    // game, where no Shooter record stands behind them: the Gerudo boss's tornado's first calc reads its direction from
+    // its record (main+0x232153c: the shootable [comps+0x440] finds it through its shooter link, +0x70, by main+0x1bf6488)
+    // and game B read address 0x7c (build/survey-ds-gerudo, 2026-11-23); the Rito boss's tornado and SpreadBullets and
+    // the Stalnox's Rib, Chin and Arm_L were made twice the same way (build/survey-ds-rito, build/survey-parts).
+    // (the census's names exactly: a broader "Bullet" took Enemy_MiasmaBullet too, which no census enemy shoots, so it
+    // would never have been sent)
+    static const char *const w[] = {"Attention", "Giant_Bone_Eye", "Keese_Cadaver", "DungeonBoss_Rito_Thorns",
+                                    "CaveMaster_Bullet", "Dragon_Darkness_Bullet_00", "DungeonBoss_Gerudo_Tornado",
+                                    "DungeonBoss_Rito_SpreadBullet", "DungeonBoss_Rito_Tornado", "DungeonBoss_Zora_Bullet_",
+                                    "LikeLike_Bullet", "MiddleBoss_Goron_Bullet", "Zombie_Bullet",
+                                    "Giant_Bone_Arm", "Giant_Bone_Chin", "Giant_Bone_Rib"};
     for (size_t i = 0; i < sizeof w / sizeof *w; i++) if (strstr(nm, w[i])) return 1;
     return 0;
 }
@@ -512,6 +529,15 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
         rt_log("coop: spawn sync: %s %08x: this game's own child of its relation takes the key of the one made here by name, which goes", coop_actor_name(a, nm0, sizeof nm0), key);
     }
     if (k == key) return;   // (keyed already: the check above runs at each call, for a copy whose making ended after)
+    // A second child of one place, with a key of its own (coop_enemy_rel.c rel_put: a Keese swarm's later fallen body)
+    // has no copy in the other games, whose own child of that place is the first body's: it is sent by that key, so they
+    // make it by name where it stands. Keyed only, as a first child is, it went to no one: born dying, it is no enemy the
+    // re-make makes again ("missing: in A only" for the five later bodies of build/survey-swarm, 2026-11-22).
+    int coop_enemy_rel_derived(uint64_t child);   // coop_enemy_rel.c
+    if (!k && coop_enemy_rel_derived(a)) {
+        char nm1[48];
+        if (spawn_send(a, coop_actor_name(a, nm1, sizeof nm1))) return;
+    }
     keyed_set(a, key);
     static int said;
     char nm[48];
