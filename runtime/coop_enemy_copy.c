@@ -4557,7 +4557,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); devon_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); devon_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
@@ -5421,7 +5421,11 @@ void en_copy_phase0(Cpu *c) {
                     s->devon = dv;
                 }
                 {   // (values its AI sets that a unit of its kind only applies: bb_read)
-                    float bv[8][3];
+                    // (zeroed first: bb_read fills only its kind's keys and leaves the rest, and every other enemy's whole
+                    // array, as it was. The stack's leftovers went with each state, about 9 changed words in every delta of
+                    // the fleeing deer of game B, build/survey-animals-r8-Animals_Deer ("an: delta words"); the copy reads
+                    // these only for a stated kind, so no copy changes)
+                    float bv[8][3] = {{0}};
                     uint8_t bn = bb_read(e->actor, e->name, bv);
                     if (bn != s->bbn) e->send_burst = 3;
                     s->bbn = bn;
@@ -5456,6 +5460,7 @@ void en_copy_phase0(Cpu *c) {
                 e->sent_ns = now;
             }
             { void en_arm_stream_owner(int cell, Enid id); en_arm_stream_owner(e->cell, e->id); }   // (its node arms stated: coop_enemy_arm.c)
+            { void en_flock_owner(Cpu *c, Enid id, uint64_t actor); en_flock_owner(c, e->id, e->actor); }   // (a swarm's members stated: coop_enemy_flock.c)
             coop_mount_owner(c, e, due);   // a horse's or an animal's gait, tack and rider, an enemy's horse (coop_mount.c)
             uint32_t let = atomic_exchange(&m->passed, 0);
             n_owned++, passed_sum += let;
@@ -5552,6 +5557,7 @@ void en_copy_phase0(Cpu *c) {
         if (st != EM_COPY || !id || !have_t[id] || !e->snap_w) continue;
         { void en_pose_T(int cell, int64_t T); en_pose_T(e->cell, T[id]); }   // (the owner's instant its pose is shown at: coop_enemy_pose.c)
         { void en_arm_stream_copy(int cell, Enid id, int owner_peer, int64_t T); en_arm_stream_copy(e->cell, e->id, id, T[id]); }   // (its owner's node arms that hold T: coop_enemy_arm.c)
+        { void en_flock_copy(int cell, Enid id, int owner_peer, int64_t T); en_flock_copy(e->cell, e->id, id, T[id]); }   // (its owner's swarm members about T: coop_enemy_flock.c)
         { void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer); en_act_stream_copy(e->cell, e->id, e->owner, id); }   // (its owner's newest Main repeat: coop_enemy_act.c)
         uint32_t cnt = e->snap_w < EN_SNAP_N ? e->snap_w : EN_SNAP_N;
         const EnState *a = NULL, *b = NULL;
