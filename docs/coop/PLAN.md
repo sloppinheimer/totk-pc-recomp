@@ -8488,3 +8488,11 @@ Horn_Attack_Ice (AS[0] on HornAttackSharp_*), the Molduga's Dive, Body, Appear a
   clip_drive), and the foot line counts the component phase's hook entries for any actor. **Pass condition**
   (unchanged; 45 fps floor): copies' FootStep and Footprint found at 95 % of their owners'; and copies at index 0
   in about the share their owners are.
+
+### Queued after the effects fix: the key-state trim (the lead's yes, 2026-11-23)
+
+Some EnState tails keep their last values past what is stated: lkq/lkb past lkn, brv while brn is -1, nd past ndn,
+pk past pkn, and the unstated akv/bkv/bbv entries. A delta pays nothing for them, but every key state sends them in
+full [read: the unset-bytes audit, which found no other stray memory in what is sent]. The fix: zero them when
+unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; otherwise send only up to each count.
+**Measure:** the key states' bytes per enemy at the survey's Boss Bokoblin camp, before and after.
