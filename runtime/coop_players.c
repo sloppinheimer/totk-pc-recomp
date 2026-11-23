@@ -4141,7 +4141,18 @@ static void hold_test(Cpu *c) {
     int32_t bst;
     uint32_t why;
     carrybox_state(c, &bst, &why);
-    rt_log("coop: test: hold: the CarryBox after the fill: state %d, sleep reasons %03x", bst, why);
+    // (what decided the fill: main+0x20b0040 fills the resident CarryBox only when not ([G+0x658] bit 24 and
+    // [G+0x6e4] == 6), G = [main+0x3a82e70], the UI's object by its other readers; and it always fills the actor linked
+    // at [[pouch+0x1ab8]+0x30] (main+0x20c2c70) [read]. throw-test6: the CarryBox got no entry)
+    uint64_t g = coop_rd_ptr(MOD_MAIN_BASE + 0x3a82e70), other = coop_rd_ptr(pouch + 0x1ab8);
+    uint64_t g658 = 0;
+    int32_t g6e4 = -1;
+    if (g) coop_rd(g + 0x658, &g658, 8), coop_rd(g + 0x6e4, &g6e4, 4);
+    uint64_t oref = other ? coop_rd_ptr(other + 0x30 + 8) : 0, oact = oref ? coop_rd_ptr(oref + 0x40) : 0;
+    char onm[48] = "";
+    if (oact) coop_actor_name(oact, onm, sizeof onm);
+    rt_log("coop: test: hold: the CarryBox after the fill: state %d, sleep reasons %03x; the UI's +0x658 bit 24 %d, +0x6e4 %d (the fill skipped when both); the other holder %s %llx",
+           bst, why, (int)(g658 >> 24 & 1), g6e4, onm[0] ? onm : "(none)", (unsigned long long)oact);
     if (held) atomic_store(&hold_wait, 90);
 }
 static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
