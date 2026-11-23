@@ -286,7 +286,7 @@ static EnCell *map_touch(uint64_t actor) {
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
         m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
-        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
+        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
@@ -1006,6 +1006,34 @@ static void handover(En *e, uint64_t now) {
 // games within 50 ms).
 #define STAND_OFFER_MS 750
 
+// ---- What this game's Link stands on or climbs is this game's (PLAN.md "A Link flung off the fort Talus at a
+// take-over", design (a); spec 4.6's mount rule widened). The Talus play: game 2 offered the fort Talus by distance to
+// game 1, whose Link stood on it; game 1's first own frames threw its Link at 156 m/s. Only the game whose Link touches
+// an enemy has that Link and the enemy's bodies in one physics world; a copy's bodies are teleported and carry no one.
+// So the entry this Link stands on or climbs (coop_enemy_copy.c en_touch_scan, held 1 s after its last contact; a
+// part's enemy for a part) is not offered by distance, by a blow or to a lifter while this game runs it, and is claimed
+// by this game TOUCH_CLAIM_NS after the touch began while another game runs it, unless that game states that its own
+// Link touches it (EnState.gb bit 1): two Links on one enemy leave it with its owner.
+#define TOUCH_CLAIM_NS 100000000ull
+static int16_t tch_idx = -1;   // (own_pass) the entry this Link touches, -1 none
+static uint64_t tch_since;
+static int tch_climb_now;
+static void touch_resolve(uint64_t now) {
+    uint64_t en_touch_raw(uint64_t now, uint64_t *first_ns, int *climb);   // coop_enemy_copy.c
+    uint64_t f = 0;
+    int cl = 0;
+    uint64_t a = en_touch_raw(now, &f, &cl);
+    EnCell *m = a ? en_cell_of(a) : NULL;
+    int16_t i = m ? atomic_load(&m->en) : (int16_t)-1;
+    tch_idx = -1;
+    if (i >= 0 && en_tab[i].used && en_tab[i].life == EN_LIVE) {
+        int p = en_part_of(&en_tab[i], now);
+        tch_idx = p >= 0 ? (int16_t)p : i;
+    }
+    tch_since = f, tch_climb_now = cl;
+}
+int en_touched_here(const En *e) { return tch_idx >= 0 && e == &en_tab[tch_idx]; }
+
 // Every entry against this game's actors and the peers' states (S 4.4 to 4.6).
 static void own_pass(uint64_t now, uint32_t frame) {
     int coop_stood_for_ms(void);   // coop_players.c
@@ -1019,6 +1047,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
     hand_have_me = link && coop_rd(link + COOP_ACTOR_POS, hand_me, 12);
     hand_n = coop_player_positions_ids(hand_them, hand_ids, COOP_MAX_PLAYERS);
     coop_mount_scan();   // who of this game sits on what (coop_mount.c)
+    touch_resolve(now);   // what this Link stands on or climbs (above)
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->life == EN_UNSYNCED) continue;
@@ -1063,7 +1092,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 if (e->offered && !e->offer_all && !e->offer_to) e->offered = 0, en_log_own(e, "offer withdrawn", "this game runs it again");
                 if (e->offered && e->offer_to && now - e->offer_ns >= 2 * SEC)   // the nearer player's game did not take it: not asked again for 10 s
                     e->offered = 0, e->offer_to = 0, e->no_offer_until_ns = now + 10 * SEC, en_log_own(e, "offer withdrawn", "the nearer player's game did not take it");
-                if (!e->offered && !coop_mount_keep(e)) handover(e, now);   // (not a horse this game's actor sits on: coop_mount.c)
+                if (!e->offered && !coop_mount_keep(e) && !en_touched_here(e)) handover(e, now);   // (not a horse this game's actor sits on: coop_mount.c; nor what this Link stands on or climbs)
                 continue;
             }
             if (e->offered && e->offer_to) e->offered = 0, e->offer_to = 0;   // (no longer run here: the open offer below takes over)
@@ -1108,6 +1137,10 @@ static void own_pass(uint64_t now, uint32_t frame) {
         }
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
+        if (en_touched_here(e) && now - tch_since >= TOUCH_CLAIM_NS && !(en_map[e->cell].show_gb & 2)) {   // (above: what this Link touches)
+            take(e, tch_climb_now ? "this game's Link climbs it" : "this game's Link stands on it", now);
+            continue;
+        }
         int id = en_peer_id(e->owner), ps = id ? coop_sess_peer(id) : COOP_SESS_GONE;
         int here_stands = stood_ms >= 0;   // (this game sits in a menu: it takes nothing offered or paused, see above)
         // (an offer seen meanwhile is dropped: its owner may run the enemy again before this game does, and a withdrawn
@@ -1269,7 +1302,8 @@ static void take_msg(const CoopCtrMsg *m) {
         if (bsa) coop_rd(bsa + 0x26a8, &status, 1);
         const char *no = ls > 0 ? "it is lifted, carried or thrown here" : e->pend_dmg || (en_blow_hold_on() && en_blow_owed(e->id, e->actor)) || atomic_load(&en_map[e->cell].flinch) || (rq & 1) || rs ? "a hit, flinch or ragdoll is under way here" :
                          e->cur.hide ? "it is not drawn" : status == 1 || status == 2 ? "it is in an interrupt action" :
-                         coop_sess_peer(from) != COOP_SESS_RUNS ? "that game does not run" : coop_mount_keep(e) ? "this game's Link sits on it" : NULL;
+                         coop_sess_peer(from) != COOP_SESS_RUNS ? "that game does not run" : coop_mount_keep(e) ? "this game's Link sits on it" :
+                         en_touched_here(e) ? "this game's Link stands on or climbs it" : NULL;
         if (no) {
             static int said_no;
             if (said_no++ < 40) rt_log("coop: en: own: %s %016llx/%u epoch %u: player %d's lifter would lift it: kept (%s)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, from, no);
@@ -1576,6 +1610,7 @@ void coop_enemy_phase0(Cpu *c) {
         }
         if (st == EM_NEW || st == EM_OWN) cell_resolve(m, now, frame);
     }
+    { void en_touch_scan(Cpu *c, uint64_t now); en_touch_scan(c, now); }   // (what this Link stands on or climbs, for own_pass: coop_enemy_copy.c)
     own_pass(now, frame);
     remake_pass(now);
     en_hit_phase0();

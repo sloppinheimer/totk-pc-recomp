@@ -7575,14 +7575,30 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
   throw at 156 m/s ends a play; (a) and (b) both, read first: R75, the climbed surface; R76, the warp at a take-over):**
   - (a) **The Link's game runs what its Link stands on or climbs.** Only that game has its Link's controller and the
     enemy's bodies in one physics world. A copy's bodies are teleported and carry no one.
-    - The game whose Link is in contact with an enemy's body claims it, as the mount rule does, through the
-      Link's controller contacts walked as R48 walks a rider's. The rider's support body is the one whose normal is
-      most upward; a climbed body is in the contact list [guess: not read].
+    - The game whose Link is in contact with an enemy's body claims it 0.1 s after the contact begins
+      (`TOTK_COOP_EN_TOUCH`, on; coop_enemy.c, "What this game's Link stands on or climbs").
+      - Standing: the controller contact with the most upward normal, walked as R48 walks a rider's.
+      - Climbing: the game's own test, read in R75 "Climbing now": bit 22 (Climb) of the Player's action-verb
+        attributes, as the enemies' QueryIsTargetClimb reads it. It is set exactly for the verbs 69 DashUp,
+        70 Climb and 71 ClimbLadder. Then the climb extension's link [K+0x1958] names the actor climbed, read
+        for 69 and 70 only, since a ladder keeps the last wall's link.
+      - A part's enemy is claimed for a part.
+      - Not claimed when the owner states its own Link touches it (EnState.gb bit 1).
     - The owner keeps it from the distance and struck offers while its Link stays in contact, and for 1 s after.
-  - (b) **A take-over under a Link throws no one.** For the first own frame after a take-over, Ctl+0x188 bit 0 stays
-    set, so the tracked bodies are teleported to the new owner's own pose with zero velocity instead of being driven
-    across the difference. The brain's restart (TAKE_RESUME) is the animation's half, the survey builder's resume work.
-    [guess: whether the bit set for one more frame also warps the root (it is put there anyway), not read]
+  - (b) **A take-over under a Link throws no one** (`TOTK_COOP_EN_TAKE_WARP`, on; coop_enemy_copy.c "A take-over
+    throws no one"). Research R76 [read]:
+    - The call: the game's own warp mark, main+0x2962ee0(Ctl), at the entry of main+0x257310. Slot 50 calls that
+      at main+0x245654, after the calc and before the model push.
+    - It sets Ctl+0x188 bits 0 and 1 and the ragdoll's or the controller's warp mark, nothing else. Slot 50 then
+      skips the velocity tracking, and main+0x269b88 teleports each tracked body to its bone's world matrix of this
+      frame with zero velocity.
+    - All 675 rigid-body units of the 306 Enemy packs have WarpMode 0 (AfterUpdateWorldMtx, the teleport). So the
+      path serves every enemy with tracked bodies.
+    - R57 3.3's route was wrong: the calc's own warp block (main+0x426c60) consumes a put's bits before slot 50.
+    - Made on the new owner's first own frame, and on each frame of its first 2 s in which slot 0's clip changes
+      (the brain restart's cut, the Talus's LargeDamageEnd to Turn).
+    - That frame carries no rider, and a dynamic body in the sets is put in place at velocity 0 [read].
+    - [guess: whether actor+0x5ad bit 1 skips main+0x257310 on a first own frame; each warp is logged]
   - (a) makes (b) the normal case: the Link's game takes the enemy over as its Link gets on.
 - **Pass condition** (the Golem_Fort place, one pair on a GPU slot):
   - A's Link is put on the fort Talus's deck while B runs the Talus; B pauses twice, A twice.
