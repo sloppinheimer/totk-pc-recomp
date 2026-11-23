@@ -85,7 +85,7 @@
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
-      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt')
+      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '')
 $ErrorActionPreference = 'Stop'
 if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -317,8 +317,13 @@ foreach ($x in $todo) {
         # enemy, which took both Links off the Lynel's plateau once it had walked to the edge, build\survey-force5)
         $strA = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6$up" }
         $strB = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=61.8,80,800,$reach,$pfx6$up" }
-        $exA = @(@($strA, $x.extra, $x.extraA) | Where-Object { $_ }) -join ';'
-        $exB = @(@($strB, $x.extra, $x.extraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
+        # (-StrikeA/-StrikeB '<from>,<to>,<period ms>': that window and period for one game's puts instead, the reach and
+        # names the family's; 'off' none. -ExtraA/-ExtraB: settings for one game only. The lift pass's scripts use them:
+        # survey_a_putdown.txt, survey_b_putdown.txt)
+        if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
+        if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
+        $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA) | Where-Object { $_ }) -join ';'
+        $exB = @(@($strB, $x.extra, $x.extraB, $ExtraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
         $args6 += @('-ExtraA', $exA, '-ExtraB', $exB)
         if ($Rejudge) { $args6 += '-Rejudge' }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
