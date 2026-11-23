@@ -429,6 +429,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     uint8_t via = 0;   // (the Shooter of the enemy itself, or of something it holds: a fire rod's flame is its ruby's shot)
     for (int k = 0; shooter != actor && !via && k < EN_EQ_N; k++) via = held_of(actor, k, 0) == shooter ? (uint8_t)(1 + k) : held_of(actor, k, 1) == shooter ? (uint8_t)(0x80 | (1 + k)) : 0;
     if (shooter != actor && !via) return 0;
+    atomic_store_explicit(off == FN_SHOOT ? &m->fire_frame : &m->prep_frame, coop_sess_frame_no(), memory_order_relaxed);   // (an aimed shot under way: coop_enemy.c handover)
     uint32_t index_arg = (uint32_t)c->x[2];
     float va[3] = {0}, vb[3] = {0};
     uint8_t flag = (uint8_t)c->x[4];

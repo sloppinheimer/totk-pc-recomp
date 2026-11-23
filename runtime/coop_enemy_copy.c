@@ -3058,7 +3058,8 @@ static uint64_t support_of(Cpu *c, uint64_t E, uint64_t *body_out) {
 // cleared when the climb ends (research R75 "Climbing now"; a ladder, 71, keeps the last wall's link: not read then).
 // [guess: that the cached verbs are this frame's or the last; R75] TOTK_COOP_EN_TOUCH=0: off.
 #define CLIMB_K_VT 0x36cebd8
-#define TW_FRAMES 120   // (frames a take-over's warp watch lasts: "A take-over throws no one", below)
+#define TW_NS 2000000000ull   // (how long a take-over's warp watch lasts: "A take-over throws no one", below)
+#define TW_LOG_NS 500000000ull   // (and how long the frames after it are logged for what this Link touches)
 static int touch_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TOUCH"); on = !(e && *e == '0'); }
@@ -3076,20 +3077,28 @@ static uint64_t link_climbed(uint64_t A, uint32_t *verb) {   // the listed enemy
         w |= row;
         if (v[i] == 69 || v[i] == 70) wall = 1, *verb = v[i];
     }
-    if (!(w >> 22 & 1) || !wall) return 0;
+    int climbing = (w >> 22 & 1) && wall;
     uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(A + 0x228) + 0x50) + 0x20), C = ctl ? coop_rd_ptr(ctl + 0x10) : 0;
     int32_t n = 0;
-    uint64_t arr = C ? coop_rd_ptr(C + 0x58) : 0;
-    if (!arr || !coop_rd(C + 0x50, &n, 4) || n <= 0 || n > 64) return 0;
-    for (int i = 0; i < n; i++) {
-        uint64_t K = coop_rd_ptr(arr + (uint64_t)i * 8);
-        if (!K || coop_rd_ptr(K) != MOD_MAIN_BASE + CLIMB_K_VT) continue;
-        uint64_t a = link_actor(coop_rd_ptr(K + 0x1958));
-        return a && a != A && en_cell_of(a) ? a : 0;
+    uint64_t arr = C ? coop_rd_ptr(C + 0x58) : 0, a = 0;
+    if (arr && coop_rd(C + 0x50, &n, 4) && n > 0 && n <= 64)
+        for (int i = 0; i < n; i++) {
+            uint64_t K = coop_rd_ptr(arr + (uint64_t)i * 8);
+            if (K && coop_rd_ptr(K) == MOD_MAIN_BASE + CLIMB_K_VT) { a = link_actor(coop_rd_ptr(K + 0x1958)); break; }
+        }
+    {   // (each climb's start and end: the verbs and the link then, to see that the cached verbs leave the climb when it
+        // ends and the link is not read after; the review of daf0e272, item 4)
+        static int was;
+        static _Atomic int said;
+        if (climbing != was && atomic_fetch_add(&said, 1) < 80)
+            rt_log("coop: en: touch: this Link's climb %s: verbs %u %u %u %u %u, the climb's link %llx%s", climbing ? "begins" : "ends", v[0], v[1], v[2], v[3], v[4],
+                   (unsigned long long)a, a && en_cell_of(a) ? " (a listed enemy)" : "");
+        was = climbing;
     }
-    return 0;
+    if (!climbing) return 0;
+    return a && a != A && en_cell_of(a) ? a : 0;
 }
-static uint64_t tch_raw, tch_first_ns, tch_last_ns;   // (phase 0, under the enemy lock) the actor, since when, when last
+static uint64_t tch_raw, tch_last_ns, tch_run_ns, tch_run_last;   // (phase 0, under the enemy lock) the actor, when last; the current unbroken contact's start and last frame
 static int tch_climb;
 // Once a phase 0, before the ownership pass (coop_enemy.c coop_enemy_phase0): what this Link touches now, held 1 s.
 void en_touch_scan(Cpu *c, uint64_t now) {
@@ -3106,18 +3115,21 @@ void en_touch_scan(Cpu *c, uint64_t now) {
     }
     if (a) {
         if (a != tch_raw || now - tch_last_ns >= SEC) {
-            tch_first_ns = now;
             static _Atomic int said;
             char nm[48];
             if (atomic_fetch_add(&said, 1) < 60)
                 rt_log("coop: en: touch: this Link %s %s %llx%s", climb ? "climbs" : "stands on", coop_actor_name(a, nm, sizeof nm), (unsigned long long)a,
                        climb ? (verb == 69 ? " (verb 69 DashUp)" : " (verb 70 Climb)") : "");
         }
+        // (the claim counts from the start of the current unbroken contact, a gap of one frame allowed: a landing
+        // that jumps off at once claims nothing; the review of daf0e272)
+        if (a != tch_raw || !tch_run_ns || now - tch_run_last > 40000000ull) tch_run_ns = now;
+        tch_run_last = now;
         tch_raw = a, tch_last_ns = now, tch_climb = climb;
         // (the frames after a take-over of what this Link touches: its speed and the climb's state, for the pass
         // condition; the enemy's own speed beside it, its main body's)
         EnCell *m = en_cell_of(a);
-        if (m && m->tw_left && m->tw_left + 30 > TW_FRAMES + 1) {
+        if (m && m->tw_left && now - m->tw_t0_ns < TW_LOG_NS) {
             float lv[3] = {0}, ev[3] = {0};
             uint64_t lb = main_body(A), eb = main_body(a);
             if (lb) coop_rd(lb + 0xf8, lv, 12);
@@ -3125,7 +3137,7 @@ void en_touch_scan(Cpu *c, uint64_t now) {
             static _Atomic int said_v;
             if (atomic_fetch_add(&said_v, 1) < 600)
                 rt_log("coop: en: touch: frame %u after the take-over of %llx: this Link's velocity %.2f %.2f %.2f (%.2f m/s), the enemy's %.2f %.2f %.2f, %s",
-                       TW_FRAMES + 1 - m->tw_left, (unsigned long long)a, lv[0], lv[1], lv[2], sqrtf(lv[0] * lv[0] + lv[1] * lv[1] + lv[2] * lv[2]),
+                       (unsigned)(coop_sess_frame_no() - m->tw_frame0), (unsigned long long)a, lv[0], lv[1], lv[2], sqrtf(lv[0] * lv[0] + lv[1] * lv[1] + lv[2] * lv[2]),
                        ev[0], ev[1], ev[2], climb ? "climbing" : "standing");
         }
     } else if (tch_raw && now - tch_last_ns >= SEC) {
@@ -3134,10 +3146,11 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         tch_raw = 0;
     }
 }
-// The actor this Link touched in the last second (0 none), since when, and whether by a climb.
-uint64_t en_touch_raw(uint64_t now, uint64_t *first_ns, int *climb) {
+// The actor this Link touched in the last second (0 none), whether by a climb, and its current unbroken contact's
+// start (0 when this Link does not touch it now: the 1 s hold alone).
+uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb) {
     if (!tch_raw || now - tch_last_ns >= SEC) return 0;
-    if (first_ns) *first_ns = tch_first_ns;
+    if (run_ns) *run_ns = tch_run_last == tch_last_ns && now - tch_run_last <= 40000000ull ? tch_run_ns : 0;
     if (climb) *climb = tch_climb;
     return tch_raw;
 }
@@ -3312,8 +3325,8 @@ int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn
 // WarpMode 0, which every rigid body unit of the 306 Enemy packs has) [read, R76]. The frame warped carries no rider
 // (a teleport moves nothing with it), and a dynamic body in its sets is put in place, at velocity 0, for that frame [read,
 // R76]. [guess: whether actor+0x5ad bit 1 skips main+0x257310 on a first own frame; the line below says each warp]
-// TOTK_COOP_EN_TAKE_WARP=0: off. (TW_FRAMES above, with the touch scan that logs those frames)
-static _Atomic uint32_t tw_until;   // (the frame after which no cell has a watch left: the hook returns at once then)
+// TOTK_COOP_EN_TAKE_WARP=0: off. (TW_NS above, with the touch scan that logs those frames)
+static _Atomic uint64_t tw_until;   // (when no cell has a watch left: the hook returns at once then)
 static int take_warp_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TAKE_WARP"); on = !(e && *e == '0'); }
@@ -3321,8 +3334,9 @@ static int take_warp_on(void) {
 }
 void en_take_warp_arm(EnCell *m) {
     if (!take_warp_on()) return;
-    m->tw_left = TW_FRAMES + 1, m->tw_clip = 0;
-    atomic_store(&tw_until, coop_sess_frame_no() + TW_FRAMES + 30);
+    uint64_t t = plat_now_ns();
+    m->tw_left = 1, m->tw_first = 1, m->tw_clip = 0, m->tw_t0_ns = t, m->tw_frame0 = coop_sess_frame_no();
+    atomic_store(&tw_until, t + TW_NS + SEC);
 }
 static uint32_t clip_hash(const char *s) {
     uint32_t h = 2166136261u;
@@ -3331,7 +3345,8 @@ static uint32_t clip_hash(const char *s) {
 }
 // (the entry of main+0x257310, x0 the actor, every actor's model phase: coop_spawn.c)
 void en_take_warp_hook(Cpu *c) {
-    if ((int32_t)(atomic_load_explicit(&tw_until, memory_order_relaxed) - coop_sess_frame_no()) < 0) return;
+    uint64_t t = plat_now_ns();
+    if (t > atomic_load_explicit(&tw_until, memory_order_relaxed)) return;
     uint64_t actor = c->x[0];
     EnCell *m = actor > 1 ? en_cell_of(actor) : NULL;
     if (!m || !m->tw_left) return;
@@ -3340,10 +3355,11 @@ void en_take_warp_hook(Cpu *c) {
     float clk[EN_SLOT_N];
     int ns = en_read_anim(actor, cmd, clk);
     uint32_t h = ns ? clip_hash(cmd[0]) : 0;
-    int first = m->tw_left == TW_FRAMES + 1, cut = !first && h && m->tw_clip && h != m->tw_clip;
-    unsigned since = TW_FRAMES + 1 - m->tw_left;
+    int first = m->tw_first, cut = !first && h && m->tw_clip && h != m->tw_clip;
+    unsigned since = coop_sess_frame_no() - (uint32_t)m->tw_frame0;
     if (h) m->tw_clip = h;
-    m->tw_left--;
+    m->tw_first = 0;
+    if (t - m->tw_t0_ns >= TW_NS) m->tw_left = 0;
     if (!first && !cut) return;
     uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20);
     if (!ctl) return;

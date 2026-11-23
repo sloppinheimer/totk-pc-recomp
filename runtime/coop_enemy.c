@@ -286,7 +286,7 @@ static EnCell *map_touch(uint64_t actor) {
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
         m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
-        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
+        m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
         // held from its first frame while a session is on (S 4.2); phase 0 says what it is
@@ -898,6 +898,12 @@ static void gone(En *e, const char *why) {
 #define HAND_BUDGET 3
 #define HAND_BUDGET_S 60
 #define HAND_TAKE_S 5
+#define STEADY_HOLD_S 20
+static int struck_any_test(void) {   // (TOTK_COOP_EN_TEST_HAND_STRUCK=1, below: a blow meets a hand-over whatever the rules)
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); on = v && *v == '1'; }
+    return on;
+}
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
 static void handover(En *e, uint64_t now) {
@@ -926,6 +932,16 @@ static void handover(En *e, uint64_t now) {
         }
     }
     if (!on || !hand_have_me || !hand_n || now - e->owner_ns < (struck ? 3 : HAND_HOLD) * SEC || (!struck && now < e->no_offer_until_ns)) return;
+    // A fight's owner held steady (PLAN.md, the tester's King Gleeok fight: about 23 changes in ten minutes, nearly all
+    // by the blow rule, as a boss that flies 30 to 90 m around two Links keeps this game's Link past HAND_FAR_M; each
+    // take-over restarted its AI). TOTK_COOP_EN_STEADY=0: the rules as before.
+    static int steady = -1;
+    if (steady < 0) { const char *v = cfg_get("TOTK_COOP_EN_STEADY"); steady = !(v && *v == '0'); }
+    uint32_t fr = coop_sess_frame_no();
+    EnCell *mc = e->cell >= 0 ? &en_map[e->cell] : NULL;
+    uint32_t atk = mc ? atomic_load(&mc->atk_frame) : 0, prep = mc ? atomic_load(&mc->prep_frame) : 0, fire = mc ? atomic_load(&mc->fire_frame) : 0;
+    int fight = (e->tgt_me_ns && now - e->tgt_me_ns < 10 * SEC) || (e->mine_hit_ns && now - e->mine_hit_ns < 10 * SEC);
+    int attacking = (atk && fr - atk < 60) || (fire && fr - fire < 60) || (prep && (int32_t)(prep - fire) > 0 && fr - prep < 300);
     float dm = 0, best = 1e30f;
     int to = 0;
     for (int k = 0; k < 3; k++) dm += (e->pose[k] - hand_me[k]) * (e->pose[k] - hand_me[k]);
@@ -937,11 +953,23 @@ static void handover(En *e, uint64_t now) {
         if (struck ? hand_ids[i] == struck : d < best) best = d, to = hand_ids[i];
     }
     if (!to || !peer[to].ready || best >= (struck ? 80.f : HAND_M) || coop_sess_peer(to) != COOP_SESS_RUNS) return;   // (a blow from afar counts: an arrow)
+    if (steady) {   // (its player left the place for the other's fight: only the attack waits)
+        int gone = dm > HAND_M && best <= HAND_FAR_M;
+        if (!gone && now - e->owner_ns < STEADY_HOLD_S * SEC) return;   // (a hold after any change: 20 s)
+        if (!gone && fight && !(struck && struck_any_test())) return;   // (this game's player is in its fight: it stays)
+        if (attacking) return;   // (no change mid-attack or mid-aim, nor 1 s after)
+    }
     // Test (TOTK_COOP_EN_TEST_HAND_STRUCK=1): an enemy struck by another game's player is offered to it whatever the
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
     static int struck_any = -1;
     if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
-    if (!(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) return;   // (this Link out of the fight; by distance the other nearer: above)
+    if (!(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
+    if (steady && !struck) {   // (the steady rule's margin: nearer by a third of this game's distance at least, for 2 s running)
+        float gain = dm / 3 > HAND_GAIN_M ? dm / 3 : HAND_GAIN_M;
+        if (best + gain >= dm) { e->near_since_ns = 0; return; }
+        if (!e->near_since_ns) e->near_since_ns = now;
+        if (now - e->near_since_ns < 2 * SEC) return;
+    }
     {   // (the owner's budget of changes: HAND_BUDGET above)
         uint64_t oldest = ~0ull;
         int recent = 0;
@@ -990,7 +1018,9 @@ static void handover(En *e, uint64_t now) {
     e->offered = 1, e->offer_all = 0, e->offer_to = peer[to].inc, e->offer_ns = now, e->hit_by_ns = 0;
     row_send(to, ENM_OFFER, e, 0);
     e->hand_ns[e->hand_w++ % 3] = now;   // (the budget's count: HAND_BUDGET)
-    rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m)", e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm);
+    rt_log("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m; %s, %s; attack armed %d frames ago, shot prepared %d, shot %d)",
+           e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to, best, dm, struck ? "by its blow" : "by distance", fight ? "this game's player in its fight" : "this game's player out of its fight",
+           atk ? (int)(fr - atk) : -1, prep ? (int)(fr - prep) : -1, fire ? (int)(fr - fire) : -1);
 }
 
 // A game whose world stands (a menu) offers every enemy it runs to every game once it has stood STAND_OFFER_MS, from
@@ -1012,7 +1042,7 @@ static void handover(En *e, uint64_t now) {
 // an enemy has that Link and the enemy's bodies in one physics world; a copy's bodies are teleported and carry no one.
 // So the entry this Link stands on or climbs (coop_enemy_copy.c en_touch_scan, held 1 s after its last contact; a
 // part's enemy for a part) is not offered by distance, by a blow or to a lifter while this game runs it, and is claimed
-// by this game TOUCH_CLAIM_NS after the touch began while another game runs it, unless that game states that its own
+// by this game after TOUCH_CLAIM_NS of unbroken contact while another game runs it, unless that game states that its own
 // Link touches it (EnState.gb bit 1): two Links on one enemy leave it with its owner.
 #define TOUCH_CLAIM_NS 100000000ull
 static int16_t tch_idx = -1;   // (own_pass) the entry this Link touches, -1 none
@@ -1022,7 +1052,7 @@ static void touch_resolve(uint64_t now) {
     uint64_t en_touch_raw(uint64_t now, uint64_t *first_ns, int *climb);   // coop_enemy_copy.c
     uint64_t f = 0;
     int cl = 0;
-    uint64_t a = en_touch_raw(now, &f, &cl);
+    uint64_t a = en_touch_raw(now, &f, &cl);   // (f: the current unbroken contact's start, 0 when held only)
     EnCell *m = a ? en_cell_of(a) : NULL;
     int16_t i = m ? atomic_load(&m->en) : (int16_t)-1;
     tch_idx = -1;
@@ -1060,6 +1090,13 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->owner == me) {
             if (e->cell >= 0 && atomic_load(&en_map[e->cell].state) == EM_HELD && now >= e->hold_until_ns) atomic_store(&en_map[e->cell].state, EM_OWNED);
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
+            {   // (for the steady rule, "A fight's owner held steady": it targets this game's Link, this game's player takes its life)
+                if (e->tgt_cur && e->tgt_cur == 1 + coop_net_id()) e->tgt_me_ns = now;
+                uint64_t coop_contact_link_blow_ns(void);   // coop_contact.c
+                uint64_t lb = coop_contact_link_blow_ns();
+                if (e->hp_prev > 0 && e->hp < e->hp_prev && lb && now >= lb && now - lb < SEC / 2) e->mine_hit_ns = now;
+                e->hp_prev = e->hp;
+            }
             if (e->life == EN_DYING && e->cell < 0) { en_dead(e, "its actor is gone"); continue; }
             {   // A holder or reserve child's death ends in its sleep, and its next use wakes the same actor: a Talus's
                 // thrown arm asks its own death at its landing, its death table puts it back to sleep, and the next
@@ -1137,7 +1174,8 @@ static void own_pass(uint64_t now, uint32_t frame) {
         }
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
-        if (en_touched_here(e) && now - tch_since >= TOUCH_CLAIM_NS && !(en_map[e->cell].show_gb & 2)) {   // (above: what this Link touches)
+        int own_touch = (en_map[e->cell].show_gb & 2) && coop_sess_peer(en_peer_id(e->owner)) == COOP_SESS_RUNS;   // (an owner gone quiet states nothing: its last bit not kept)
+        if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch) {   // (above: what this Link touches, unbroken for 0.1 s)
             take(e, tch_climb_now ? "this game's Link climbs it" : "this game's Link stands on it", now);
             continue;
         }
