@@ -2199,9 +2199,12 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
             float v2[3];
             en_act_cct_read(actor, &c2, v2);
             static _Atomic int said_free;
+            int en_act_cct_rot_dump(uint64_t actor, char *out, int n);   // coop_enemy_act.c
+            char rb[200];
+            en_act_cct_rot_dump(actor, rb, sizeof rb);
             if (atomic_fetch_add(&said_free, 1) < 40)
-                rt_log("coop: en: place: %llx taken over into its owner's Free (stated %02x): move state %u now, rotate type %d -> %d; its move up direction %.2f %.2f %.2f, its drawn up axis %.2f %.2f %.2f",
-                       (unsigned long long)actor, m->show_cct, c2 & 3, rt0, en_act_cct_rot(actor), up[0], up[1], up[2], rm[1], rm[4], rm[7]);
+                rt_log("coop: en: place: %llx taken over into its owner's Free (stated %02x): move state %u now, rotate type %d -> %d; its move up direction %.2f %.2f %.2f, its drawn up axis %.2f %.2f %.2f; rotate block +0x30.. %s",
+                       (unsigned long long)actor, m->show_cct, c2 & 3, rt0, en_act_cct_rot(actor), up[0], up[1], up[2], rm[1], rm[4], rm[7], rb);
         }
     }
     if (!coop_enemy_place_on()) return;
@@ -5243,9 +5246,12 @@ void en_copy_phase0(Cpu *c) {
                             coop_rd(e->actor + COOP_ACTOR_ROT, rm, 36);
                             static _Atomic int said_cl;
                             char nm[48];
+                            int en_act_cct_rot_dump(uint64_t actor, char *out, int n);   // coop_enemy_act.c
+                            char rb[200];
+                            en_act_cct_rot_dump(e->actor, rb, sizeof rb);
                             if (atomic_fetch_add(&said_cl, 1) < 40)
-                                rt_log("coop: en: cling: %s %llx (run here) in Free, rotate type %d: its move up direction %.2f %.2f %.2f, its up axis %.2f %.2f %.2f",
-                                       coop_actor_name(e->actor, nm, sizeof nm), (unsigned long long)e->actor, rt, up[0], up[1], up[2], rm[1], rm[4], rm[7]);
+                                rt_log("coop: en: cling: %s %llx (run here) in Free, rotate type %d: its move up direction %.2f %.2f %.2f, its up axis %.2f %.2f %.2f; rotate block +0x30.. %s",
+                                       coop_actor_name(e->actor, nm, sizeof nm), (unsigned long long)e->actor, rt, up[0], up[1], up[2], rm[1], rm[4], rm[7], rb);
                         }
                     }
                     if (ci != s->cct) e->send_burst = 3;

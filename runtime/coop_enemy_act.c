@@ -556,6 +556,15 @@ static uint64_t cct_rot_block(uint64_t actor) {
     uint64_t arr = cct && coop_rd(cct + 0xd8, &n, 4) ? coop_rd_ptr(cct + 0xe0) : 0;
     return arr ? coop_rd_ptr(arr + (n >= 4 ? 0x18 : 0)) : 0;
 }
+// (the log's: the rotate block's floats +0x30 to +0x5c, where the given up of AlignForwarDirGivenY is looked for)
+int en_act_cct_rot_dump(uint64_t actor, char *out, int n) {
+    uint64_t r = cct_rot_block(actor);
+    float f[12];
+    if (!r || !coop_rd(r + 0x30, f, sizeof f)) return snprintf(out, (size_t)n, "-");
+    int o = 0;
+    for (int i = 0; i < 12 && o < n - 16; i++) o += snprintf(out + o, (size_t)(n - o), "%s%.2f", i ? " " : "", f[i]);
+    return o;
+}
 int en_act_cct_rot(uint64_t actor) {
     uint64_t r = cct_rot_block(actor);
     uint32_t t = 0;
@@ -613,6 +622,19 @@ static void cct_write(Cpu *c, uint64_t actor, EnCell *m) {
         uint64_t r = cct_rot_block(actor);
         uint32_t t = (uint32_t)rt_want;
         if (r) put32(r + 0x34, t);
+    }
+    // AlignForwarDirGivenY (1) keeps the body's up along the block's given up, three floats at R+0x50: in a hanging
+    // Horriblin run here it is its body's up axis (0.19 -0.98 0.04 against its up axis 0.19 -0.98 0.04), and a game
+    // that never ran it holds the default 0 1 0, so its first own step turned it upright off its ceiling (the cling
+    // pass, build/survey-cling and -cling2, 2026-11-22). The copy is drawn with its owner's turn, so its own up axis
+    // (the rotation's second column) is given; nothing more is stated.
+    if (rt_said && rt_want == 1) {
+        uint64_t r = cct_rot_block(actor);
+        float rm[9];
+        if (r && coop_rd(actor + COOP_ACTOR_ROT, rm, 36)) {
+            float up[3] = {rm[1], rm[4], rm[7]}, n = sqrtf(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+            if (n > 0.5f && n < 1.5f) up[0] /= n, up[1] /= n, up[2] /= n, memcpy((void *)(uintptr_t)(r + 0x50), up, 12);
+        }
     }
     if (own != want) {
         static _Atomic int said;
