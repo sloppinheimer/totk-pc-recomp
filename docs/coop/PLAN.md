@@ -7948,3 +7948,20 @@ in A: their clips held or jumped in 94 and 95 % of their frame steps, their owne
   left. For those 45 seconds, A's clip lines for that copy show the same parked calc as run 5: 0 calc entries,
   actor+0x3fc 0x20002, LOD 0x48. A copy whose calc is never entered takes none of its owner's slot plays either. The
   same fix covers both.
+
+### A copy's looping clip sawed back past its loop (2026-11-23, animal-builder's case, the lead's hand-over)
+
+Record `build/survey-animals-r4-Animals_Wolves_Night`: the copy of Animal_Wolf_A pe88f16bcb74d7809 in A, run by B.
+Its clip held or jumped 8 % within 40 m, the owner's 0 %. Every bad step is in Wait, a looping clip. The copy's slot-0
+clock stepped -180.27 (its controller wrapped at the loop), then +181.91 (path 2, CT_WRITE), the catch-up writing its
+owner's 180.9 back. The owner's clock runs on past the loop length and never wraps. [Read in coop_enemy_copy.c
+slots_apply:] the clock error `e = wantc - (local + 0.5 * rate)` and the write it decides are not taken modulo the clip's
+length; only the nodes' error is (`node_wrap`, and `err` beside it). So every wrap of the copy's clock against an
+unwrapped owner's comes back as a write across the clip. Any enemy copy on a long looping idle is open to it.
+- **Not read:** why the copy's controller wraps when its owner's does not (one controller kept against a cross-fade
+  to a new one, or the copy's clock alone passing a length test), and where the slot's loop length is read for the
+  clock.
+- **The fix to make** (after reading that): for a looping slot, take the clock error modulo its length, as the nodes'
+  error is, and never write a looping clock back across its loop. **The question for its run, written now:** at the
+  Night wolf place, the copy's clip held or jumped within 5 points of its owner's, with no CT_WRITE of more than half
+  a loop at a wrap.
