@@ -7948,15 +7948,35 @@ recorded Link stand, every run in the ledger):
   - Left as they are: the 45 m every-frame tier (it ended the stutter), the wire's header and mask (a format change).
   - **Pass**: the deer place again, B's animals under 80 KB/s median, stutter at most 1.10x, lag 80 ms, gait alike at
     least 96.5 %, command the same 100 %.
-- The ridden horse: the copy's slot 0 command name is cleared by the game while the horse is in or just out of a ride
-  (research animals/ridden-horse-slot.md). Not the animation tree: research animals/horse-asb-reader.md finds no
-  blackboard key that can empty Wait, and the copy's RequestGear equalled its owner's. A reader is on the Quadruped
-  component's own command play. Its run (r6) was void for fps; one run with a change only.
+- The ridden horse (research animals/ridden-horse-slot.md, quadruped-slot-reader.md):
+  - The cause [seen, r7-Animals_Horse, 18 onsets]: the Quadruped component's own command driver, main+0x4be790, run in
+    every actor calc with no AI in the chain, so on a copy too. Each onset showed its gear reset (Q+0x20..0x2c 0 0 6 5)
+    and Q+0x220 changing, the copy's rider links ([[comps+0x88]+0x18]) 0 and its name at Q+0x38 empty or not a name.
+    The animation-set switch (the other suspect) held still.
+  - The fix (4a44d791a, ea9b3c645): the driver is not run for a horse's copy (a hook at its entry, which returns as its
+    own Q+0xac bit 3 test does), the copy is asked no events, and the skips are counted each second ("an: horse
+    driver"). Built; a 100 s dry run (it acted, slot 0 held), then the full run.
+  - **Why a wolf's or a deer's copy keeps the driver** [read: quadruped-slot-reader.md section 3; the records]: on a copy
+    the driver takes its not-ridden branch (its rider links are 0) and, unless an event is asked or in play, plays its
+    own name over slot 0 whenever slot 0 holds another command. Its name is "Move_" + its type while its gear is not 0,
+    else the name at Q+0x38. A copy is safe exactly when its owner's slot 0 command is that name or an event's:
+    gear_write copies the owner's type and gear words, and the event carry (Q+0x6c asked, Q+0x68 in play) gives it the
+    owner's events, which the driver plays. Wolves and deer: the owner's commands are of that kind; their copies'
+    command was the same in 100 % of frames in r7 and r8 of the deer, and the wolves' battle commands came back once
+    the events were carried (b0554371) [seen]. The ridden horse's owner plays Move_Ridden from its AI's ride node, and
+    on the copy the driver's gear words and Q+0x38 name differ, so it overwrote it.
+  - **Not covered, and the same fix's candidates** [inferred, not run]: any quadruped copy whose owner's slot 0
+    command is played by an AI node and is not the driver's own name: a deer or bear a player rides (both have a
+    Ridable seat, research horses/H1), a Lynel a player rides, an animal in a node-played clip (an eat, a death).
+    Each such copy reads 0 rider links, so it takes the branch that overwrites. The deer and wolves above show none in
+    their runs; a ridden deer, bear or Lynel has no place yet. The skip's rule could be any quadruped copy whose owner
+    states a rider (MOUNT rider not 0), keeping the driver, and so the events, for one no one rides; written when a
+    ridden-animal place shows it.
 - The ridden pair's owner flips (5 in 2 minutes): agreed with the moblin builder, written after the Gloom merge lands:
   a rider on a mount changes owner by distance only past HAND_GAIN_M + 10 m and 20 s after its last change, its mount
   offered with it in the same frame.
-- The unridden horse: its place makes GameRomHorse01 by the test spawn beside the Links' recorded stand; a 60 s dry run
-  first.
+- The unridden horse: GameRomHorse01 made in game A only at 40 s, its copy made by the sync in B; the dry rerun
+  (dry2-Animals_Horse_Wild) had it run by A and copied in B for 57 s, gait alike 98 %.
 
 ### The stand-in's glide stutter (2026-11-22, net-sim, the tester's play)
 
