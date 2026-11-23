@@ -36,8 +36,12 @@ $rp = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'run_pai
         '-ScriptA', 'tools\coop\talus_a.txt', '-ScriptB', 'tools\coop\talus_b.txt', '-EnvA', $envA, '-EnvB', $envB, '-ADir', $ADir, '-BDir', $BDir,
         '-Port', "$Port", '-Row', "$Row", '-ShotsA', 'w38-95:1', '-ShotsDir', "$Keep\shots", '-ShotsSmall')
 if ($Tag) { $rp += @('-Tag', $Tag) }
-try { powershell @rp | Out-File -Encoding utf8 (Join-Path $keepAbs 'run.txt')
+$rp += @('-RunId', $Keep, '-LedgerName', $Claim)
+try { powershell @rp | Out-File -Encoding utf8 (Join-Path $keepAbs 'run.txt'); $rc = $LASTEXITCODE
 } finally { if ($slot) { Release-Slot -Name $Claim } }
+# (a guard of run_pair.ps1 stopped the run or kept it from starting, 10 to 15: void, already logged to the run ledger;
+# nothing to judge)
+if ($rc -ge 10 -and $rc -le 15) { Get-Content (Join-Path $keepAbs 'run.txt') | Where-Object { $_ -match '^GUARD: ' }; "VOID: fix its cause before it runs again"; exit $rc }
 Copy-Item (Join-Path $root "$ADir\logs\totk.log") (Join-Path $keepAbs 'A.log')
 Copy-Item (Join-Path $root "$BDir\logs\totk.log") (Join-Path $keepAbs 'B.log')
 & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'talus_check.py') (Join-Path $keepAbs 'A.log') (Join-Path $keepAbs 'B.log') (Join-Path $keepAbs 'run.txt') |

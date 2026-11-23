@@ -2577,6 +2577,12 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         }
         if (!fresh && !unit && !brec) return 0;
         if (fresh && look_pre_on()) lkp.actor = actor, lkp.model = enemy_model(actor), lkp.m = m, lkp.done = 0;
+        // (the model marked changed before its phase, so the phase's push runs and takes the looks: its gate,
+        // L_7000245928 in main+0x245030, skips the push when model+0x240 bit 0 is clear and no unit is marked, which a
+        // copy whose own clip moved nothing that frame was, and its tracked bodies kept older finals. In the fort run
+        // build/talus-on12 a third of the Talus copy's frames in its attack had no push, and its deck lagged its owner's
+        // by about a second. Nothing in the phase clears the bit before that gate [read])
+        if (lkp.model) ST8(lkp.model + 0x240, LD8(lkp.model + 0x240) | 1);
         deep = 1, c->pc = addr;
         rt_dispatch(c);
         deep = 0;

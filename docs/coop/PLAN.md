@@ -7783,6 +7783,21 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
     - Left 2 (1464 on): after B took the Talus back, A's copies of the lookouts kept a steady 0.25 to 0.45 m.
       Not read.
     - Before A's put (1416 to 1429), A's far copies were 6 m off without a calc, as the judge expects.
+    - Left 1 read (no run). B's pose lines: in 1453 to 1463 the looks put at the phase's own push fell from all to
+      about 60 %. 414 of 633 puts were at the push, then 405 of 630; the rest were after the phase.
+      - So in those frames the phase made no push of its own, and the tracked bodies kept the finals of an
+        earlier push.
+      - [read: lifted main+0x245030, L_7000245928] The gate before the push at 0x245964:
+        - when model+0x240 bit 0 is set, it pushes if any unit's byte +0x1e has bit 4;
+        - when that bit is clear, it pushes only for a unit that also has +0x12 bit 8 [guess: a unit marked
+          changed].
+      - Nothing in the phase clears bit 0 before the gate. The phase sets it where it writes the model's matrix
+        (L_7000245b34).
+      - So a copy whose own clip changed nothing that frame skipped the push.
+      - The fix: when its owner's looks are fresh, mark the copy's model changed before its phase, so the push, the
+        looks at it and the trackers after it always run.
+      - Expected: B's looks put at the push equal all its looks put on the Talus, and the copy's deck within 2
+        degrees of its owner's through the attack too.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
