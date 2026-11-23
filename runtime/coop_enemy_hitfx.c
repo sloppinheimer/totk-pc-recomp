@@ -101,7 +101,7 @@ static _Atomic uint64_t post_x0;
 // striking object's user as its source, not the Link's or its gear's (build/survey-hitfx5: A's Link's four Earthwake hits
 // on the Lynel it ran had their spark in neither the replay nor game B), so a source user noted here in the last 0.25 s
 // is this Link's too.
-#define STRK_N 8
+#define STRK_N 16
 static struct { _Atomic uint64_t user, ns; } strk[STRK_N];
 static _Atomic uint32_t strk_w;
 void en_hitfx_strikers(uint64_t dc) {
@@ -113,10 +113,24 @@ void en_hitfx_strikers(uint64_t dc) {
     if (cnt > 64 || !(base = coop_rd_ptr(l + 0x10))) return;
     for (int k = 0; k < cnt; k++) {
         uint64_t en = base + (uint64_t)k * 0x1c0, r2 = coop_rd_ptr(en + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0;
-        uint64_t r1 = coop_rd_ptr(en + 0x68), w = r1 ? coop_rd_ptr(r1 + 0x40) : 0, u = w && by == me && w != me ? user_of(w) : 0;
-        if (!u) continue;
-        uint32_t i = atomic_fetch_add(&strk_w, 1) % STRK_N;
-        atomic_store(&strk[i].user, u), atomic_store(&strk[i].ns, en_now());
+        uint64_t r1 = coop_rd_ptr(en + 0x68), w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
+        if (by != me || !w || w == me) continue;
+        // (the striking object, and the actors of the entry's two links +0x60 and +0x78, an actor link each: the actor's
+        // id at +0, its holder at +0x10 whose +0x48 is the id at +0x18 while valid, the actor the holder's +0x40, as the
+        // Lifter's link at +0xc8 reads; the request's source is one of them [guess: build/survey-hitfx6's three Earthwake
+        // hits matched no striking object's user])
+        uint64_t cand[3] = {w, 0, 0};
+        for (int j = 0; j < 2; j++) {
+            uint64_t L = en + (j ? 0x78 : 0x60), h = coop_rd_ptr(L + 0x10);
+            int32_t lid = -1, hid = 0;
+            if (h && coop_rd(L + 0x18, &lid, 4) && lid != -1 && coop_rd(h + 0x48, &hid, 4) && hid == lid) cand[1 + j] = coop_rd_ptr(h + 0x40);
+        }
+        for (int j = 0; j < 3; j++) {
+            uint64_t u = cand[j] && cand[j] != me ? user_of(cand[j]) : 0;
+            if (!u) continue;
+            uint32_t i = atomic_fetch_add(&strk_w, 1) % STRK_N;
+            atomic_store(&strk[i].user, u), atomic_store(&strk[i].ns, en_now());
+        }
     }
 }
 static int struck_by_me(uint64_t user) {
@@ -140,6 +154,18 @@ int en_hitfx_hook(Cpu *c) {
     int mine_src = mu && src && src == mu;
     for (int g = 0; !mine_src && mu && src && g < 3; g++) { uint64_t w = coop_link_gear(me, g); mine_src = w && user_of(w) == src; }
     if (!mine_src && src) mine_src = struck_by_me(src);   // (a shot or a shockwave this Link struck with)
+    if (!mine_src && src && mu && !posting && enemy_of_user(tgt)) {   // (a source not known as this Link's on an enemy: said, to read which it is)
+        static int said;
+        if (said++ < 12) {
+            char ln[300];
+            int o = snprintf(ln, sizeof ln, "coop: en: hit fx: a Hit on an enemy from source user %llx, not this Link's (%llx) nor noted; noted:", (unsigned long long)src, (unsigned long long)mu);
+            for (int i = 0; i < STRK_N && o < (int)sizeof ln - 24; i++) {
+                uint64_t u = atomic_load(&strk[i].user);
+                if (u && en_now() - atomic_load(&strk[i].ns) < 1000000000ull) o += snprintf(ln + o, sizeof ln - o, " %llx", (unsigned long long)u);
+            }
+            rt_log("%s", ln);
+        }
+    }
     if (mine_src && (e = enemy_of_user(tgt))) kind = 0;
     else if (mu && tgt == mu && (e = enemy_of_user(src))) kind = 1;
     if (kind < 0) {   // (not this game's Link: a stand-in's blow on an enemy, an enemy's on a stand-in, or this file's post)

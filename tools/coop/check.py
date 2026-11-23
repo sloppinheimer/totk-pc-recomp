@@ -1613,8 +1613,14 @@ def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=(), me_ids=(None, None)
             for e in ms:
                 hits = [j for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) <= HITFX_S]
                 found += bool(hits) or any(x['a'] == e['a'] and x['key'][1] == '0' and abs(x['t'] - e['t']) <= 0.05 for x in theirs_own)
-                doubled += len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1   # (two for one blow, within 6 frames)
-                used.update(hits[:2] if len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1 else hits[:1])
+                # (two for one blow, within 6 frames, only when the other game's burst there outnumbers this game's: a
+                # Flux Construct's blocks are separate bodies, and one swing on several posts one reaction per block in each
+                # game, build/survey-ds-bmd's 5 to 7 at once)
+                burst = sum(1 for x in ms if abs(x['t'] - e['t']) < 0.1)
+                their_burst = sum(1 for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) < 0.1)
+                two = len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1 and their_burst > burst
+                doubled += two
+                used.update(hits[:2] if two else hits[:1])
             share = found / len(ms)
             bad = len(ms) >= HITFX_MIN and (share < HITFX_SHARE or doubled > 0)
             judged += len(ms) >= HITFX_MIN
