@@ -2184,6 +2184,7 @@ def deaths_judged(SA, SB, FA, FB, fail):
 HELD_M = 1.0        # a held projectile in the copy's game this near its owner's (the Mucktorok's shark at its Root)
 HELD_SHARE = 0.95   # of the seconds the owner held one, the share the copy's game must match
 HELD_RUN_S = 2      # seconds running without, a FAIL
+HELD_MIN_S = 10     # the share is judged only over this many seconds or more: a rock held 1 or 2 s, sampled once a second at the copy's lag, cannot give one
 
 
 def held_judged(SA, SB, fail):
@@ -2242,7 +2243,7 @@ def held_judged(SA, SB, fail):
         rows.append(f'  {nm}: model enabled differed {bad_me} of {n_me} s; a held projectile missing or differently hidden {bad_pj} of {n_pj} s'
                     + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; held over {HELD_M} m off {off_pj} s (its lag, not counted); longest run {longest} s, with the off ones {plong} s')
         for k, (nb, nn) in (('model enabled', (bad_me, n_me)), ('held projectiles', (bad_pj, n_pj))):
-            if nn and 1 - nb / nn < HELD_SHARE:
+            if nn >= HELD_MIN_S and 1 - nb / nn < HELD_SHARE:
                 fail.append(f'{nm}: its {k} matched in {100 * (1 - nb / nn):.0f} % of {nn} s, under {100 * HELD_SHARE:.0f} %')
         if longest > HELD_RUN_S:
             fail.append(f'{nm}: its model enabled flag or held projectiles unmatched {longest} s running, over {HELD_RUN_S}')
