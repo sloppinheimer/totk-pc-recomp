@@ -77,6 +77,8 @@ int coop_swarm_hold_on(void) {
 // run on the game's own threads; the table is taken under its lock.
 typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries, word_frame, gen; int who, last_who, caught_standin, d_seated; } Hold;   // (word_frame, gen: a copy hand's last frame its owner's word named this game's player, and the hand's generation then)   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
 static Hold holds[HOLD_N];
+static _Atomic int standin_catches;   // (stand-in holds caught here: TOTK_COOP_TEST_HELD_DYN ab's parity)
+int coop_swarm_holds_standin(uint64_t actor);
 static _Atomic int hold_lk;
 static void hl_lock(void) { while (atomic_exchange_explicit(&hold_lk, 1, memory_order_acquire)) { } }
 static void hl_unlock(void) { atomic_store_explicit(&hold_lk, 0, memory_order_release); }
@@ -317,8 +319,14 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
             int on = rides(r) == hand;
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 100)
-                rt_log("coop: swarm: hold: hand %llx's Eat reached player %d's stand-in %llx (%d contacts): the seat claim answered %llu, the stand-in %s it, at %.3f s (session clock)",
-                       (unsigned long long)hand, p, (unsigned long long)sa, n_seen, (unsigned long long)(ok & 1), on ? "sits on" : "does not sit on", coop_sess_frame_ns() / 1e9);
+                {
+                    int n = on ? atomic_fetch_add(&standin_catches, 1) + 1 : atomic_load(&standin_catches);
+                    const char *e = cfg_get("TOTK_COOP_TEST_HELD_DYN");
+                    int dyn = e && (*e == '1' || (!strcmp(e, "ab") && (n & 1)));
+                    rt_log("coop: swarm: hold: hand %llx's Eat reached player %d's stand-in %llx (%d contacts): the seat claim answered %llu, the stand-in %s it, at %.3f s (session clock); its body %s (catch %d)",
+                           (unsigned long long)hand, p, (unsigned long long)sa, n_seen, (unsigned long long)(ok & 1), on ? "sits on" : "does not sit on", coop_sess_frame_ns() / 1e9,
+                           dyn ? "dynamic, moved by its velocity" : "static, teleported", n);
+                }
             if (on) {
                 hl_lock();
                 if ((h = hold_of(hand, 1)) != NULL) h->rider = r, h->who = p, h->seat_frame = fr;
@@ -761,6 +769,19 @@ int en_swarm_eaten_hook(Cpu *c) {
     return 1;
 }
 
+// The held stand-in's body, dynamic or static (research R74 round 21): a held Link's main body is a dynamic body active
+// in the world (its +0x68 0x9404, the hand's too), which nothing writes during the hold; the stand-in's is asked to be
+// static (motion type 0) every tick and teleported onto the seat every tick (0x1444 | 0x04000000: static, the
+// teleport latch), an infinite mass inside the hand's tip that the solver can only resolve by pushing the hand, the
+// hand then carried 3 to 16 m off its kernel at 5 to 10 m/s and its far test tripping (build/gc-bodies, gc-groups).
+// Dynamic, the held stand-in is moved to its seat by its velocity (coop_players.c held_follow), not teleported.
+// TOTK_COOP_TEST_HELD_DYN: 1 dynamic in every hold, ab every second hold (both kinds in one run), 0 or unset static.
+int coop_swarm_held_dynamic(uint64_t actor) {
+    static int mode = -1;
+    if (mode < 0) { const char *e = cfg_get("TOTK_COOP_TEST_HELD_DYN"); mode = !e ? 0 : !strcmp(e, "ab") ? 2 : *e == '1'; }
+    if (!mode || !coop_swarm_holds_standin(actor)) return 0;
+    return mode == 1 || (atomic_load(&standin_catches) & 1);
+}
 // Whether this actor is a stand-in a hand here holds, sitting on it: its place is then the seat's, which its own Rider
 // gives it each frame (research R74 round 14: the Rider's pass seats its actor at the seat matrix times its own local
 // rows), not its owner's reported place, which before gate D is that of a Link standing free in its own game; placed

@@ -1615,6 +1615,21 @@ static void snap_velocity(Cpu *c, Slot *s) {
         said_us = now, worst = 0;
     }
 }
+// A held stand-in whose body is dynamic (coop_enemy_swarm.c coop_swarm_held_dynamic): its body given the velocity that
+// brings it to its seat in about a tenth of a second (capped at 30 m/s), not teleported there, so the solver can move
+// it as it moves a seated Link's and the hand's bodies are not pushed off by an immovable one (research R74 round 21).
+static void held_follow(Cpu *c, Slot *s) {
+    uint64_t ctn_main_body(uint64_t a);
+    uint64_t body = ctn_main_body(s->actor);
+    float m[12], bm[12];
+    if (!body || !coop_rd(body + 0x98, bm, sizeof bm)) return;
+    body_matrix(s, m);
+    _Alignas(16) float V[4] = {(m[3] - bm[3]) * 10.f, (m[7] - bm[7]) * 10.f, (m[11] - bm[11]) * 10.f, 0};
+    float sp = sqrtf(V[0] * V[0] + V[1] * V[1] + V[2] * V[2]);
+    if (!(sp == sp)) return;
+    if (sp > 30.f) for (int k = 0; k < 3; k++) V[k] *= 30.f / sp;
+    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)V, 0, 0);   // SetLinearVelocity
+}
 static void snap(Cpu *c, Slot *s) {
     float m[12];
     body_matrix(s, m);
@@ -6296,7 +6311,8 @@ void coop_players_tick(Cpu *c) {
                 uint64_t body = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x50) + 0x20) + 0x150);
                 static int mt = -1;   // TOTK_COOP_STANDIN_MOTION_TYPE=<n>: the type asked for (a test; default 0)
                 if (mt < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_MOTION_TYPE"); mt = e ? atoi(e) : 0; }
-                if (mo && body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)mt, 0, 0);
+                int coop_swarm_held_dynamic(uint64_t actor);   // (held by a Gloom hand, its body dynamic: coop_enemy_swarm.c)
+                if (mo && body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_held_dynamic(s->actor) ? 2 : mt), 0, 0);
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
                 ew_standin_tick(c, i, s);   // its owner's Earthwake ("The Earthwake" above)
                 wave_standin_tick(c, i, s);   // its owner's shockwave ("The shockwave" above)
@@ -6389,7 +6405,9 @@ void coop_players_tick(Cpu *c) {
                            om[3], om[7], om[11], rd);
                 int coop_swarm_holds_standin(uint64_t actor);   // (held by a Gloom hand here: the seat places it, coop_enemy_swarm.c)
                 int coop_mount_held_place_on(void);
+                int coop_swarm_held_dynamic(uint64_t actor);
                 if (coop_swarm_holds_standin(s->actor) && !coop_mount_held_place_on()) s->since_snap++;   // (test: left to the game's seat)
+                else if (coop_swarm_held_dynamic(s->actor)) held_follow(c, s), s->since_snap++;   // (dynamic: moved to its seat by its velocity)
                 else if (coop_swarm_holds_standin(s->actor)) snap(c, s), s->since_snap = 0;   // (on the hand's seat every tick: body_matrix)
                 else if ((!s->have_phys && !s->have_body) || dx * dx + dy * dy + dz * dz > lim * lim || rd > 0.02f) snap(c, s), s->since_snap = 0;
                 else s->since_snap++;
