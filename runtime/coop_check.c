@@ -552,6 +552,28 @@ void coop_check_frame(void) {
         }
         if (ct) fo += snprintf(fl + fo, sizeof fl - fo, "}");
     }
+    {   // (each swarm's first four members, "fk": {id: [1 run here or 0 a copy, its member count, then the four members'
+        // places in its root's frame, x y z each]}: check.py's flock test, PLAN.md "A copy's flock")
+        int coop_enemy_flock_probe(uint64_t actor, float out[12]);   // coop_enemy_flock.c
+        int fk = 0;
+        for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 1024; i++) {
+            EnCell *m = &en_map[i];
+            uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+            float mp[12];
+            int st = atomic_load_explicit(&m->state, memory_order_relaxed), nm;
+            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || (nm = coop_enemy_flock_probe(a, mp)) <= 0) continue;
+            float pose[7];
+            en_pose_of(a, pose);
+            if (near_link(pose, lp, nl) > CHECK_NEAR) continue;
+            char id[24];
+            ident(m, a, id, sizeof id);
+            fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%d,%d", fk++ ? "," : ",\"fk\":{", id, st == EM_COPY ? 0 : 1, nm);
+            for (int k = 0; k < 12; k++) fo += snprintf(fl + fo, sizeof fl - fo, ",%.3f", isfinite(mp[k]) ? mp[k] : 0.f);
+            fo += snprintf(fl + fo, sizeof fl - fo, "]");
+        }
+        if (fk) fo += snprintf(fl + fo, sizeof fl - fo, "}");
+    }
     if (xn && fo + xo + 16 < (int)sizeof fl) fo += snprintf(fl + fo, sizeof fl - fo, ",\"x\":[%.*s]", xo, xb);
     fo += stand_ins_json(fl + fo, (int)sizeof fl - fo);
     fo += snprintf(fl + fo, sizeof fl - fo, "}\n");

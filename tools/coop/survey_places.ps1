@@ -245,6 +245,16 @@ $specials += @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'a Keese swarm (F41, no placement) made at 30 s, 2 m above the ground between the Links at the Aerocuda place'}
+    # (the flock carry, PLAN.md "A copy's flock": the same swarms with TOTK_COOP_EN_FLOCK=1, judged by check.py's flock
+    # test; the cases above, without it, show the fault the test sees)
+    @{s = 'keese-swarm-flock'; of = 'Toby'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
+      nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
+      note = 'the keese-swarm-spawn case with the flock carry on: the copy shows its owner swarm members'}
+    @{s = 'bee-flock'; of = 'Toby'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
+      nofight = 'a bee swarm flies about a Link: a sword blow on it is not certain';
+      note = 'the bee-spawn case with the flock carry on: the copy shows its owner swarm members'}
     # (the bosses whose every placement waits on a quest flag or an event, made by a test spawn instead (the brief: "bosses
     # by spawn if no placement can be reached"). A spawned actor has no placement, so none of its placements' Dynamic
     # (BSA_ForbidCalcEventName, StartEvent...) [read: coop_spawn.c spawn asks the actor manager for the name at a place]; whether each starts its fight
