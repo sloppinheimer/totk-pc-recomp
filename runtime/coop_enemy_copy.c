@@ -3205,7 +3205,17 @@ static void rider_say(Cpu *c, En *e, uint64_t plat, int k, Enid pid, int copy) {
         float e2[3] = {bp[0] - ap[0], bp[1] - ap[1], bp[2] - ap[2]};
         for (int j = 0; j < 3; j++) bl[j] = ar[0 * 3 + j] * e2[0] + ar[1 * 3 + j] * e2[1] + ar[2 * 3 + j] * e2[2];
     }
-    rt_log("coop: en: rider: %s %016llx (%s) on %016llx body %d at %.3f %.3f %.3f in its frame; the body at %.2f %.2f %.2f in the platform's", e->name, (unsigned long long)e->id.a, copy ? "copy" : "run here", (unsigned long long)pid.a, k, lp[0], lp[1], lp[2], bl[0], bl[1], bl[2]);
+    // (and the body's turn against its platform's root, as its up and forward axes in the root's frame: in the fort run
+    // build/talus-on6 the lookouts' copies stood a steady 1.5 m forward of their owners in the Talus's frame, the
+    // Talus's root and yaw matched, the place on the deck matched: a deck pitched about 13 degrees would give that at
+    // their 6.7 m above it [guess, which this line tests])
+    float bu[3] = {0, 0, 0}, bf[3] = {0, 0, 0};
+    if (coop_rd(plat + COOP_ACTOR_ROT, ar, 36))
+        for (int j = 0; j < 3; j++) {
+            bu[j] = ar[0 * 3 + j] * br[0 * 3 + 1] + ar[1 * 3 + j] * br[1 * 3 + 1] + ar[2 * 3 + j] * br[2 * 3 + 1];
+            bf[j] = ar[0 * 3 + j] * br[0 * 3 + 2] + ar[1 * 3 + j] * br[1 * 3 + 2] + ar[2 * 3 + j] * br[2 * 3 + 2];
+        }
+    rt_log("coop: en: rider: %s %016llx (%s) on %016llx body %d at %.3f %.3f %.3f in its frame; the body at %.2f %.2f %.2f in the platform's, its up %.3f %.3f %.3f, forward %.3f %.3f %.3f", e->name, (unsigned long long)e->id.a, copy ? "copy" : "run here", (unsigned long long)pid.a, k, lp[0], lp[1], lp[2], bl[0], bl[1], bl[2], bu[0], bu[1], bu[2], bf[0], bf[1], bf[2]);
 }
 // (on since its fifth repro at the fort Talus passed, 2026-11-20: riders within 0.03 m over 99 to 102 seconds; the
 // first failed in the seconds after an owner change. TOTK_COOP_EN_RIDE_DECK=0 turns it off, in the game that runs the

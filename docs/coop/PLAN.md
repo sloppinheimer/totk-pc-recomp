@@ -7676,6 +7676,17 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
   - talus-on5: A's Link stepped onto a lookout's head and off the Talus before A's second menu, so that menu offered
     the Talus by the rules. The lookout that stayed on had error p95 0.06 m. The judge now counts a give-up as a
     fault only while A's Link touches the Talus.
+- **The lookouts' offset (read from build/talus-on6, no run; 2026-11-23):**
+  - Not a T: rider_copy puts a rider at its owner's T[id], the platform's T when one game runs both; on9's lags of
+    330 to 590 ms came while the two had different owners or while A's copy got no calc.
+  - At matched stamps (90 ms), each lookout's copy stood a steady 1.0 to 1.9 m along the Talus's forward axis (+z in
+    its root frame) from its owner, while the Talus's root matched (0.00 m), its yaw within 2 degrees, and the clips were
+    the same. The lookouts stand about 6.7 m above their deck's origin, so a deck pitched about 13 degrees in the copy
+    gives that. rider_say's place on the deck matched (0.01 m) but measures no turn.
+  - The run (talus test, one slot): the rider line now gives body 10's up and forward axes in the Talus's root frame
+    in both games. Expected if the deck's turn is the cause: the copy's up or forward axis off the owner's by 10 to 15
+    degrees while the place matches. Then the cause is in how the copy's deck is turned (its model matrix against
+    its actor's, R69 3 and TOTK_COOP_EN_POSE_MODELROOT, or the deck's bone), read before any fix.
 - **The climbed surface (R75) [read unless marked]:**
   - A climbing Link does not take its wall from the controller's contact list.
   - The climb is the controller extension `CharacterExternalPlayerClimb` (K: the entry of `[Ctl+0x10]`'s extension
