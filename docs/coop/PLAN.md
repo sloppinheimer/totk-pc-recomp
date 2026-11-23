@@ -7922,3 +7922,23 @@ The tester: "watching the other player gliding, there's some stutter / rubber ba
 - **Delay.** A copy starts each move one network delay after its owner.
 - **Facts read from the copy's own surroundings** (its target, the ground) may differ from the owner's; position and
   rotation are eased to the owner's, and the checker shows what remains.
+
+### The Like Like copies' held clips at the wolf place (2026-11-23, pose-pack, the lead's question)
+
+animal-builder's wolf run 5 (its worktree's `build/survey-animals-w5`, 59.9 and 59.8 fps) failed both Like Like copies
+in A: their clips held or jumped in 94 and 95 % of their frame steps, their owners' (in B) in 1 %.
+- **A real hold, not a misread idle loop** [read from the frame rows]. The copy's clock (the frame entry's tenth value)
+  stood at one value on 2531 of 2544 one-frame steps. The owner's clock moved 0.5 a frame on 2028 of them, its idle
+  running on.
+- **The cause is one step before part 7** [read from A's clip lines]. For 112 of 114 seconds, A's clip line for each
+  copy has "AS_update runs 0 … of 0 calc entries", with actor+0x3fc 0x20002 and LOD +0xb6 0x48. The game does not
+  enter the copy's calc at all. Part 7 (coop_enemy_copy.c clip_drive) acts at the calc's entry, so it never runs.
+  B's owners have 60 calc entries a second with actor+0x3fc 0.
+- **Why only here** [seen]. At the survey's own LikeLike place, the copies held 0.0 to 0.6 % (parts-hang's
+  survey-cling runs). At the wolf place, the Like Likes sit on a shelf about 25 m below the Links (y 384 against 409
+  to 413). So the copy's game parks a copy it judges far or out of sight, by its own Link, which the owner's game does
+  not do to an enemy it runs. That is the same kind of fact as gate C's [inference].
+- **Not read:** who calls the calc, and which test skips it for a copy (actor+0x3fc bit 1 together with bit 17, or the
+  LOD byte). The fix belongs there: drive a copy's clip in a frame its calc was not entered, as part 7 does for the
+  reduced body. The question for its run, written now: at the wolf place, each copy's clip held or jumped within 5
+  points of its owner's, with its clip lines' AS_update runs near 60 a second.
