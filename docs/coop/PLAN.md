@@ -7966,6 +7966,25 @@ The tester: "watching the other player gliding, there's some stutter / rubber ba
 - **Not covered by this test**: level motion is measured, but a glide that turns is not; a link with loss or delay
   (`-Net`) is not run; a horse or a device ride is not run.
 
+### A clinging enemy at its first claim (2026-11-23, the parts-hang builder)
+
+- **Seen.** A Horriblin claimed by the game that loaded it ("nobody had it") was held (EM_HELD, the claim's hold of at
+  most 0.4 s) and dropped about 4 m to stand upright under its ceiling at the release, with nothing of an owner's
+  written (the tester's play, 20:12:58; the 2026-11-20 survey runs, before TAKE_STATE). In build/survey-cling3 the
+  Horriblins dropped about 4 m and the wall Like Like 1.7 to 2 m the same way.
+- **Read** (coop_enemy_copy.c, en_copy_precalc). While an enemy is off (new, held or a copy) its main body is made
+  static (main+0xae4300, type 0). At its release it was made dynamic (type 2) always. Its own type before it was
+  made static was never kept.
+- **Cause** [guess: a clinging enemy's own body type on its wall or ceiling is not read; that it is not dynamic is
+  the guess]. The release turned a clinging body dynamic, and it fell from its hold.
+- **Fix** (built after the queued runs end): the type is read (body_type) when the body is made static and given
+  back at the release; "its body back to its own motion type" is logged when that is not dynamic.
+- **Pass** (a pair at the Horablin cave and the LikeLike place, both games at 58 fps or more): after the session's
+  first claim of each clinging enemy, it stays within 0.3 m of its hang place, its up axis kept, for 10 s in both
+  games' frame records (cling_judge.py), and the release logs its own type. If the log says nothing (its type was
+  dynamic after all), the guess is wrong: then what the hold turns away of its AI's first ticks (its utility root's
+  OneShotCorrectPlacement and OneShotRegisterCreepMover) is read next, and that run counts as judged (FAIL).
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

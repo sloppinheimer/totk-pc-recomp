@@ -4560,7 +4560,16 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         en_hit_leave(actor, m);
         if (!en_test_skip('a')) slots_release(actor, m);   // (its clips at their own rates again, before its first calc as this game's own)
         { void en_act_leave(Cpu *c, uint64_t actor, EnCell *m); en_act_leave(c, actor, m); }   // (its slots 1 to 4 left with None: coop_enemy_act.c)
-        if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 2, 0, 0);
+        // (its body back to its own type, as it was before it was made static, not dynamic always: a clinging enemy's
+        // body may hold its own type on the wall or ceiling, and the Horriblins and the wall Like Like dropped 1.7 to
+        // 4 m at their release from the load hold, nothing else written, PLAN.md "A clinging enemy at its first claim")
+        if (body && m->body_static) {
+            int to = m->body_type0 ? m->body_type0 - 1 : 2;
+            coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, (uint64_t)to, 0, 0);
+            static _Atomic int said_bt;
+            char bn[48];
+            if (to != 2 && atomic_fetch_add(&said_bt, 1) < 40) rt_log("coop: en: switch: %s %llx: its body back to its own motion type %d (not dynamic)", coop_actor_name(actor, bn, sizeof bn), (unsigned long long)actor, to);
+        }
         if (st == EM_OWNED) cct_place(c, actor, m);   // (its controller where it is drawn, before its first calc as this game's: "The controller's place at a take-over")
         if (st == EM_OWNED) { int en_shot_end_held(Cpu *c, uint64_t actor, const char *why); en_shot_end_held(c, actor, "taken over: its action starts afresh"); }   // (coop_enemy_shot.c, "A held shot at a change of owner")
         if (st == EM_OWNED && m->show_verb && !en_test_skip('b')) {   // this game runs it from here: its brain goes on where its owner's was
@@ -4645,7 +4654,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 atomic_store(&m->ai_vis, 0x80);
             }
         }
-        m->sw_on = m->sw_saved = m->body_static = m->pinned = 0;
+        m->sw_on = m->sw_saved = m->body_static = m->pinned = m->body_type0 = 0;
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         return;
     }
@@ -4658,7 +4667,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     // asked with force runs the game's own procedures for it (in battle: the head's look-at at target slot 0), and slot
     // 0 names this game's actor of the player its owner's enemy fights. Only at a change. TOTK_COOP_EN_TEST_SKIP=v: not.
     if (m->show_verb && !en_test_skip('v')) m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, brain_hold(c, actor, m, "a copy");
-    if (body && !m->body_static && !en_test_skip('s')) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0), m->body_static = 1;
+    if (body && !m->body_static && !en_test_skip('s')) m->body_type0 = (uint8_t)(body_type(body) + 1), coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0), m->body_static = 1;
     // What to show: phase 0 wrote it whole under the sequence.
     float pos[3], quat[4];
     static __thread EnSlot slot[EN_SLOT_N];
