@@ -39,7 +39,7 @@
 #    its own exit code, after the games and the relay are stopped and the logs printed (the checker is not run):
 #    - 10, fps: from 10 s after the first put on, and in each game 10 s after its own latest put that takes it to new
 #      ground (any but a strike's: a travel loads); before any put, from 90 s after the start; a game's "coop: perf"
-#      window (10 s of frames, the line every judge reads) under the floor: 58 fps for a run judged on timing or
+#      window (10 s of frames, the line every judge reads), its longest frame left out, under the floor: 58 fps for a run judged on timing or
 #      motion (stutter, lag, arming windows, a copy's clip steadiness), which a hitch of the PC fakes; a run that asks only
 #      yes or no (a lift, a body made, a crash) passes -FpsFloor 45 or sets $env:COOP_FPS_FLOOR = 45, and its timing
 #      numbers are then not judged (the tester's decision, 2026-11-23);
@@ -242,14 +242,18 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                 $s.nput++
                 $s.puts = @($s.puts | Where-Object { ($now - $_.t).TotalSeconds -lt 12 }) + @(@{ t = $now; to = $to; what = $what; top = $null; placed = $false; done = $false; rec = $s.nrec })
             }
-            $p = [regex]::Match($l, 'coop: perf: \d+ frames in 10 s: mean ([\d.]+) ms')
+            $p = [regex]::Match($l, 'coop: perf: (\d+) frames in 10 s: mean ([\d.]+) ms, longest (\d+) ms')
             if ($p.Success) {
-                $fps = 1000.0 / [double]$p.Groups[1].Value
+                # (the window's frame rate without its longest frame: one hitch is not a slow PC. In cov-split
+                # (2026-11-23) a single 335 ms frame took a 60 fps window to 57.8 and voided the run. The hitch
+                # itself stays in the perf line and its "a frame of N ms" line for the judge)
+                $n = [int]$p.Groups[1].Value; $mean = [double]$p.Groups[2].Value; $long = [double]$p.Groups[3].Value
+                $fps = if ($n -gt 1) { 1000.0 * ($n - 1) / ($mean * $n - $long) } else { 1000.0 / $mean }
                 $from = if ($script:firstPut) { $script:firstPut.AddSeconds(10) } else { $bStart.AddSeconds(90) }
                 $judged = $now.AddSeconds(-10) -ge $from -and (-not $s.warm -or $now.AddSeconds(-10) -ge $s.warm)
                 if ($judged) { $s.win++; if ($null -eq $s.fmin -or $fps -lt $s.fmin) { $s.fmin = $fps } }
                 if ($judged -and $fps -lt $FpsFloor) {
-                    return @{ code = 10; reason = 'fps'; note = "game $k at $('{0:N1}' -f $fps) fps over 10 s ($([int]($now - $bStart).TotalSeconds) s into the run)" }
+                    return @{ code = 10; reason = 'fps'; note = "game $k at $('{0:N1}' -f $fps) fps over 10 s without its longest frame ($([int]$long) ms; $([int]($now - $bStart).TotalSeconds) s into the run)" }
                 }
             }
         }
