@@ -8211,12 +8211,19 @@ play.
   - **Next.** The real throw (Hold + R beside an enemy the other game runs), then the pass above.
 - **The yes-or-no runs** (rule 8 of the test-run rules, the tester's decision of 2026-11-23: a run that asks only yes or
   no is judged at 45 fps, and its timing numbers are not judged):
-  - **The real throw** (build/throw-test6; TOTK_COOP_TEST_HOLD=60,BombFruit and survey_a_throw.txt's R at 63 s): yes
-    when A logs the CarryBox awake and the lift asked from this Link's calc, "this Link's hands hold BombFruit", its
-    number sent as this Link's made object and its death told once, and B sets its copy off at that place ("set off
-    here"). The box's state and sleep reasons are logged after the fill and at the lift. A no names the step that
-    failed. Run at 45 fps. Earlier runs: the held UP opened the shortcut list (build/throw-test); the box filled and
-    was never lifted, asked from the input poll's thread (throw-test2, throw-test3); void on fps (throw-test5).
+  - **The real throw: judged by hand** (the tester, 2026-11-23: "I'll throw by hand"). The scripted throw is dropped;
+    its hook TOTK_COOP_TEST_HOLD stays in coop_players.c, unused. Its runs: the held UP opened the shortcut list
+    (build/throw-test); the box filled and was never lifted (throw-test2, -3); void on fps (throw-test5); judged FAIL
+    at the fill (throw-test6: the hook's Hold was taken, the resident CarryBox got no entry; the game's Hold call
+    main+0x20b0040 skips the CarryBox fill under two flags of [main+0x3a82e70] and fills another holder, not read
+    further: the survey builder's notes carrybox-lift-check.md).
+  - **In the next hand play** a hand-thrown bomb (inventory Hold, R to throw) beside an enemy the other game runs is
+    judged: one blast goes off in the other game at the same place, and the enemy is hurt once, by its owner. The logs
+    answer it: the thrower's "this Link's hands hold BombFruit ... taken as this Link's made object" and "my made
+    BombFruit (number n) went off ... the others are told" once; the other game's "the made BombFruit (n) went off in
+    its owner's game: set off here" once; the owner's enemy losing life once (check.jsonl), no copy loss sent.
+  - **Watch-for for the tester:** throw a Bomb Flower by hand at an enemy near the other player; in the other game it
+    should blow up once at the same spot, and the enemy should lose one bomb's worth of health, not two.
   - **The blast made where no copy is** (build/spawn-test2; TOTK_COOP_TEST_BOMB in A, TOTK_COOP_TEST_NO_COPY=BombFruit
     in B): yes when B logs "no copy of it here, one made here to go off" once for A's bomb, and the enemies there
     lose the same life in both games at the same PC second (check.jsonl), B's own taking it once. Run at 45 fps.
