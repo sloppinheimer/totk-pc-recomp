@@ -1821,7 +1821,7 @@ void en_pose_phase0(void) {
                     tlen += snprintf(tl + tlen, sizeof tl - (size_t)tlen, "%s %s %.3f", k ? "," : "", tm_name[k], (double)(v - sec_tm[k]) / 1e6 / (double)(fno - sec_fr0));
                 }
                 rt_log("coop: en: pose: work: %u frames in %.2f s; the stream's work, ms of thread time a frame:%s; %u ragdoll (or streamed) poses sent so far, %u put",
-                       fno - sec_fr0, (double)(pc - sec_at) / 1e9, tl, atomic_load(&n_sent), atomic_load(&n_put));
+                       (unsigned)(fno - sec_fr0), (double)(pc - sec_at) / 1e9, tl, atomic_load(&n_sent), atomic_load(&n_put));
             }
             for (int k = 0; k < TM_N; k++) sec_tm[k] = atomic_load(&tm_ns[k]);
             sec_at = pc, sec_fr0 = fno;
@@ -2552,9 +2552,22 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     static const char *const kn[3] = {"owner", "sent", "copy"};
     char nm[48];
     static _Atomic int said_rag, said_die;
-    if (dying && atomic_fetch_add(&said_die, 1) < 1500)
-        rt_log("coop: en: pose: rebuild test (%s, dying, frame %u): %s %llx: largest %.3f m at bone %d, %d of %u bones over 1 cm; the probe's bones %d %d %d: %.3f %.3f %.3f m",
-               kn[kind], fr, coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, mx, mb, nover, n, n / 4, n / 2, 3 * n / 4, pg[0], pg[1], pg[2]);
+    if (dying && atomic_fetch_add(&said_die, 1) < 1500) {
+        // (and the records' word 0 as they stand: how many bones carry the bits 0x0c000000, built from their parent's
+        // final, which the stream does not write, and bone n/2's word; a death that switched its pieces' records to
+        // another build would show here, the copy's words staying its own)
+        int nbits = 0;
+        uint32_t w_mid = 0;
+        if (coop_rd(recs, raw, (size_t)n * 0x60))
+            for (int b = 0; b < n; b++) {
+                uint32_t w;
+                memcpy(&w, &raw[b][0], 4);
+                if (w & 0x0c000000u) nbits++;
+                if (b == n / 2) w_mid = w;
+            }
+        rt_log("coop: en: pose: rebuild test (%s, dying, frame %u): %s %llx: largest %.3f m at bone %d, %d of %u bones over 1 cm; the probe's bones %d %d %d: %.3f %.3f %.3f m; records with bits 0x0c000000 %d, bone %d's word 0 %08x",
+               kn[kind], fr, coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, mx, mb, nover, n, n / 4, n / 2, 3 * n / 4, pg[0], pg[1], pg[2], nbits, n / 2, w_mid);
+    }
     else if (every && !dying && atomic_fetch_add(&said_rag, 1) < 600)
         rt_log("coop: en: pose: rebuild test (owner, ragdoll full, frame %u): %s %llx: largest %.3f m at bone %d, %d of %u bones over 1 cm", fr, coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, mx, mb, nover, n);
     else if (!every && atomic_fetch_add(&said[kind], 1) < 80)

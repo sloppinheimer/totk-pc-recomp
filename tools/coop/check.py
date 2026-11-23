@@ -1616,16 +1616,30 @@ def rot_of_quat(q):
 
 
 def probe_world(pos, quat, p):
-    """the probe's three bones in world places: the probe holds each from bone 0 in the actor's root frame
-    (coop_enemy_pose.c pose_probe_impl: R^T d, R the actor's rows), and bone 0 from its model's place at its 17th to
-    19th values; so a bone's place is the actor's place plus R times (bone 0's offset plus the bone's)"""
+    """the probe's three bones from the actor's place, turned into world axes: the probe holds each from bone 0 in the
+    actor's root frame (coop_enemy_pose.c pose_probe_impl: R^T d, R the actor's rows), and bone 0 from its model's
+    place at its 17th to 19th values; so a bone lies at the actor's place plus R times (bone 0's offset plus the
+    bone's). pos None: the offsets alone, the actor's place left to the root's checks"""
     R = rot_of_quat(quat)
     b0 = p[16:19] if len(p) >= 19 else (0, 0, 0)
     out = []
     for k in (0, 3, 6):
         v = [b0[j] + p[k + j] for j in range(3)]
-        out.append(tuple(pos[i] + sum(R[i][j] * v[j] for j in range(3)) for i in range(3)))
+        out.append(tuple((pos[i] if pos else 0) + sum(R[i][j] * v[j] for j in range(3)) for i in range(3)))
     return out
+
+
+def life_end(rows, t0):
+    """the last frame row of one life of an actor from t0 on: the rows stop at a gap of over a second (its removal,
+    or the range of the frame rows; an enemy back after a reload is another life)"""
+    last = None
+    for x in rows:
+        if x[0] < t0:
+            continue
+        if last is not None and x[0] - last > 1.0:
+            break
+        last = x[0]
+    return last
 
 
 def deaths_judged(SA, SB, FA, FB, fail):
@@ -1633,9 +1647,10 @@ def deaths_judged(SA, SB, FA, FB, fail):
     tester's construct deaths"): from the owner's last second alive (its seconds' life over 0, then 0) to the last frame
     of either game, each copy frame drawn there (the probe's view 3) against its owner's at the moment the copy shows
     (the frame line's "x", or the copy's own delay before the death, or NOMINAL_LAG), its owner's two frames around that
-    moment blended. The three probe bones in world places, each frame rebuilt from its own actor place and turn (a
-    root-frame offset of a dying enemy's pieces swings metres as its actor turns while the pieces lie still), the largest
-    of the three: p95 over DEATH_POSE_P95, or a stretch over DEATH_RUN_M longer than DEATH_RUN_S, a FAIL. Not
+    moment blended. The three probe bones from each game's own actor place, turned into world axes by each frame's own
+    actor turn (a root-frame offset of a dying enemy's pieces swings metres as its actor turns while the pieces lie
+    still), the largest of the three: p95 over DEATH_POSE_P95, or a stretch over DEATH_RUN_M longer than DEATH_RUN_S, a
+    FAIL. The actors' places are left to "pos" and the frame rows' error; their gap at the same moments is printed. Not
     conditioned on a stream put: a death drawn by the copy's own clip is judged as one drawn by the stream. And the
     copy's last frame within DEATH_VANISH_S of its owner's (both games within 40 m of a Link, the frame rows' range)."""
     role = [defaultdict(dict), defaultdict(dict)]
@@ -1669,11 +1684,13 @@ def deaths_judged(SA, SB, FA, FB, fail):
                 if len(own) < 10 or len(cop) < 10:
                     continue
                 n += 1
-                end_o, end_c = max(x[0] for x in fr[og][i]), max(x[0] for x in fr[cg][i])
+                end_o, end_c = life_end(fr[og][i], s0), life_end(fr[cg][i], s0)
+                if end_o is None or end_c is None:
+                    continue
                 ts = [x[0] for x in own]
                 before = sorted(x[0] - x[6] for x in fr[cg][i] if s0 - 3 <= x[0] < s0 and 0 < x[6] < x[0])
                 lag = before[len(before) // 2] if before else NOMINAL_LAG + NET_ADDED_S
-                gaps = []   # (t, gap) per copy frame judged
+                gaps, roots = [], []   # (t, gap, streamed) per copy frame judged; and the actors' places apart then
                 for x in cop:
                     if x[5][9] != 3 or x[0] > min(end_o, end_c):
                         continue
@@ -1684,14 +1701,16 @@ def deaths_judged(SA, SB, FA, FB, fail):
                         if o0[5][9] not in (1, 3) or o1[5][9] not in (1, 3):
                             continue
                         w = (at - ts[k - 1]) / (ts[k] - ts[k - 1])
-                        w0, w1 = probe_world(o0[1], o0[2], o0[5]), probe_world(o1[1], o1[2], o1[5])
+                        w0, w1 = probe_world(None, o0[2], o0[5]), probe_world(None, o1[2], o1[5])
                         ob = [tuple(w0[b][j] + (w1[b][j] - w0[b][j]) * w for j in range(3)) for b in range(3)]
+                        op = [o0[1][j] + (o1[1][j] - o0[1][j]) * w for j in range(3)]
                     else:
                         q = min((y for y in (k - 1, k) if 0 <= y < len(own)), key=lambda y: abs(ts[y] - at), default=None)
                         if q is None or abs(ts[q] - at) > 0.02 or own[q][5][9] not in (1, 3):
                             continue
-                        ob = probe_world(own[q][1], own[q][2], own[q][5])
-                    cb = probe_world(x[1], x[2], x[5])
+                        ob, op = probe_world(None, own[q][2], own[q][5]), own[q][1]
+                    cb = probe_world(None, x[2], x[5])
+                    roots.append(math.dist(x[1], op))
                     gaps.append((x[0], max(math.dist(cb[b], ob[b]) for b in range(3)), len(x[5]) > 13 and 1 <= x[5][13] <= 2))
                 run, longest, t_run = None, 0.0, None
                 for t, d, _ in gaps:
@@ -1701,6 +1720,7 @@ def deaths_judged(SA, SB, FA, FB, fail):
                     else:
                         run = None
                 ds = sorted(d for _, d, _ in gaps)
+                roots.sort()
                 p95 = pct(ds, 0.95) if len(ds) >= 30 else None
                 nm = f'{name.get(i, "?")} {i} (run by {"AB"[og]}), its death at {s1 % 1000}'
                 vanish = end_c - end_o
@@ -1710,6 +1730,7 @@ def deaths_judged(SA, SB, FA, FB, fail):
                 rows.append(f'  {nm}: {len(ds)} copy frames, {sum(1 for g in gaps if g[2])} of them streamed; '
                             + (f'bones p50 {pct(ds, 0.5):.3f} p95 {p95:.3f} max {ds[-1]:.2f} m, ' if p95 is not None else 'not judged (under 30 frames), ')
                             + f'longest stretch over {DEATH_RUN_M:g} m {longest:.2f} s' + (f' (from {t_run % 1000:.2f})' if t_run else '')
+                            + (f"; the actors' places apart then p95 {pct(roots, 0.95):.2f} m" if roots else '')
                             + f'; the copy\'s last frame {vanish:+.2f} s after its owner\'s'
                             + (f'; the owner\'s bones from its sample to its frame line p95 {pct(aft, 0.95):.3f} max {aft[-1]:.3f} m over {len(aft)} frames' if aft else ''))
                 if p95 is not None and p95 > DEATH_POSE_P95:

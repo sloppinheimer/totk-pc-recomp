@@ -7653,11 +7653,19 @@ game 2 looked right. Read from the play's live records (build\v143play\logs of b
   - A put that won would have drawn on the copy what the stream carries. The Stal collapse found nothing that writes
     a copy's bones after the put (above). So the records the owner sends hold its clip's fall, not its pieces as it
     draws them.
-  - The construct's AI has `OneShotRRCRqeustAddEntityDynamicBody` (R19: families F04, F31, F52, F57, F95). [guess: its
-    death makes the pieces dynamic bodies of a ragdoll-reaction controller; their places reach the owner's drawn
-    matrices where the stream does not read them]. A copy runs none of its AI's nodes, so its pieces stay on the clip.
-  - Not read: where those bodies' places enter the owner's bones, after its model phase or in its finals. Also unread:
-    why its ragdoll state reads 0 through the death in both games.
+  - The constructs' death module `ZonauCommon.die.module` runs `OneShotRRCRqeustAddEntityDynamicBody` (R19: families
+    F04, F31, F52, F57, F95, the soldier and captain constructs among them). Its node, main+0x2571558, appends one
+    request (an entity number from its input, 3 or 5 in the data, and a vector) to the ragdoll-reaction component's
+    list at +0x1a0 (count; +0x1a4 capacity, +0x1a8 the entries, +0x1b0 the free list) [read]. That component is the
+    one whose state at +0x20 reads 0 through the deaths [seen]. [guess: the list turns those pieces into dynamic
+    bodies that fall where physics puts them, outside the ragdoll states the stream watches]. A copy runs none of its
+    AI's nodes, so its pieces stay on the clip.
+  - Not the other phase that reads bodies back into bones: main+0x2afa920, with its readback main+0x290b90 (its only
+    caller), is slot 50 of another class's table (main+0x3946420; slot 49 main+0x2afa5f8), not the enemies' phase
+    main+0x245030, and it calls no 0x245030 [read: the table and the lifted f_7002afa920]. The constructs ran
+    main+0x245030, one entry a frame with the put over it (the records' "pd").
+  - Not read: where the list's requests are taken, and how those bodies' places reach the owner's bones: its records
+    before or after the stream's sample, a record's build bits the stream does not write, or its finals.
 - **Pass condition** (the Zonau_Golem place, 58 fps or more in both games; one kill run by each game, by hand or forced):
   - Through every death, from the owner's last second alive to its removal, the copy's three probe bones are judged in
     world places, each frame rebuilt from its own actor place and turn. Against its owner's at the moment the copy
@@ -7667,18 +7675,25 @@ game 2 looked right. Read from the play's live records (build\v143play\logs of b
     - the two captain constructs, p95 11.1 and 12.9 m, over 1 m for 3.6 s;
     - two soldier constructs (Enemy_Zonau_Robot_Middle, run by game 2), p95 5.3 and 5.2 m, over 1 m for 2.9 and 1.9 s:
       the same fault, by its size;
-    - a Molduga, p95 1.10 m, and an Electric Chuchu, p95 0.45 m: not read yet.
-    - Passed: two Bokoblins, two cliff Bokoblins, a Zombie_Boss_Junior (p95 0.06 to 0.23 m) and the fort Talus (0.27 m).
+    - a Molduga, p95 1.10 m, and an Electric Chuchu, p95 0.45 m, their actors' places 0.00 m apart: their bones,
+      not read yet.
+    - Passed: a Bokoblin, two cliff Bokoblins, a Zombie_Boss_Junior (p95 0.04 to 0.11 m) and the fort Talus (0.27 m).
     - Every copy was removed 0.03 to 0.10 s after its owner.
 - **The measure** (after the play; TOTK_COOP_EN_TEST_POSE=1 TOTK_COOP_EN_TEST_REBUILD=1 at the place):
   - (a) The rebuild test runs on every frame of a dying enemy, the owner's and the copy's. At the owner's sample, are
-    its drawn finals the finals its records build? If not, the records lack the pieces.
+    its drawn finals the finals its records build? If not, the records lack the pieces. Its line also counts the
+    records whose word 0 carries the bits 0x0c000000 (built from the parent's final, not written by the stream) and
+    gives bone n/2's word, in both games.
   - (b) The probe gains the owner's own bones as they stood at its sample, beside the bones as drawn. Does anything
     write its bones after the sample?
   - (c) The rebuild test's copy kind: does the copy draw its records after the put?
 - **The fix follows the measure.** If (a) differs, the owner sends what it draws: each bone's record made from its
-  final and its parent's final. If (b) differs, the sample moves after that writer. If (c) differs, the copy's put
-  goes after what overwrites it. Not written until the measure has answered.
+  final and its parent's final. If the build bits differ between the games, the stream carries them. If (b) differs,
+  the sample moves after that writer. If (c) differs, the copy's put goes after what overwrites it. Not written until
+  the measure has answered.
+- **For the run.** It needs pose-pack's build: (a) and (c) fire only while a dying enemy stays streamed (7d9eddfa).
+  The dying lines stop at 1500, about three deaths of both kinds, so kill the constructs first. Read (b) at `Die` 0 to
+  10, before the actor turns: it is in the root frame.
 
 ## Open risks
 
