@@ -260,6 +260,15 @@ $specials += @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=-448.2,136.0,610.2';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'keese-swarm-flock at the flat west camp: the swarm member deaths, each once in each game'}
+    # (the same with the swarm alone, at the tester's word "Lighter spot": the camp run's game B dipped to 54.9 fps as the
+    # swarm and the camp's eight enemies met both Links, build/survey-swarm4. The Links on recorded stands at the deer
+    # control place, D-5, where no enemy stood within 190 m after the arrival and both games ran 58.7 to 60 fps:
+    # animals-d120bc build/survey-animals-Animals_Deer-control, A still at -1868.1 271.4 343.0 (A's log line 2083 on), B
+    # landed at -1868.2 270.6 345.3 (B's line 1474); the heights seen there 269.5 to 272.2, so the strike leashed to 6 m)
+    @{s = 'keese-swarm-flock-quiet'; of = 'Bokoblin'; a = '-1868.1,271.4,343.0'; b = '-1868.2,270.6,345.3'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1;TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0;TOTK_COOP_TEST_STRIKE_LEASH=6';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=-1866.5,274.0,344.2';
+      nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
+      note = 'keese-swarm-flock with the swarm alone, at the deer control place D-5 -1868 271 343 (not the camp): the swarm member deaths, each once in each game'}
     # (what an enemy drives, PLAN.md "What an enemy carries or drives": the Yiga rider's vehicle with TOTK_COOP_EN_CARRY=1,
     # judged by check.py's carry test; the Assassin_Rider place without it shows the fault)
     @{s = 'rider-carry'; of = 'Assassin_Rider'; env = 'TOTK_COOP_EN_CARRY=1';
