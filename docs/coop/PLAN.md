@@ -7516,6 +7516,154 @@ The new owner's first own calc still moved some enemies about 1 m with TAKE_PLAC
     - So this is the restarted action [inference], not the controller's left-over state. Not read further.
   - Keeping TOTK_COOP_EN_TAKE_STATE on: it ends the controller's -200 m/s at every take-over from the air's state.
     The jump action's restart is open, the survey builder's resume work.
+### Animals: one world (2026-11-22, the tester's decision; the moblin builder)
+
+**Why.** At the Pebblit place at night a wolf pack stood in one game and not in the other, and neither log named a
+wolf: no animal is synced (sync limits, item 7, `deny_pre`). The tester's decision: every animal exists once per world,
+with one owner and a copy in the other game; the game whose world did not make an animal makes none of its own. NPCs stay
+out. Readings: research animals/A-one-roll.md (area-made animals), B-small-animals.md (birds, fish, insects, swarms,
+catching), C-ai-on-world.md (fleeing, noticing, packs, attacks, drops, the Kokko), and D-rider-attach.md (a rider's
+stand-in on its mount; being read), on top of facts/horses-animals.md and research horses/H1 to H4.
+
+**What exists.** `coop_mount.c` already makes horses and 40 land animals kinds of the enemy table (identity, owner,
+copy switch, pose, animation, life and death are the enemy sync's), with their gait floats, a horse's tack, riders and
+wild herds in MOUNT (70). It is behind `TOTK_COOP_MOUNTS=1` and has never been run, so horses are not synced today
+either. Its riding rules alone run for a Lynel (`TOTK_COOP_RIDE_ENEMY`, on). Birds, fish, insects and swarms are in no
+list.
+
+**Read, and what it decides** [read unless marked; each reading's addresses are in its report]:
+1. *Area-made animals* (A): every class (land animals, birds, fish, insects) is made by the same auto-placement node and
+   manager as the ambient enemies: the push main+0xa80f28 (x0 the manager M, x1 a pointer to the name's pointer, w2 the
+   count, w3 0, s0 the group radius), then per member the confirm step main+0x53c7f0 and the create at main+0x538ca4.
+   The candidate point, at `[M+0x38]+0x48/+0x50`, is random in one 200 m cell of the 3x3 around the manager's tracked
+   place (inferred the local Link's; its writer not found), at least 10 m from it, so 10 m to about 300 m away. Wolves
+   have no time gate: the night pack can be area-made at any hour. The manager knows only its own slots: a copy the mod
+   makes counts toward none of its caps. A member deleted from outside frees its slot and may make a replacement.
+   **The veto `coop_enemy_fx.c en_fx_hook` (case 0xa80f28) reads the name from x3, which is 0 at the push's only call
+   (main+0xa80d58 `mov w3, wzr`; seen again here): it has never refused a push.** Its line ("spawner: this game's auto
+   placement ... is not asked for") is in no log of the tester's play of 2026-11-22. So the ambient enemies are made by
+   both games as before it was written [inferred].
+2. *Small animals* (B): birds, fish and insects are character-controller actors moved only by AI nodes, so the enemy
+   copy switch and put hold them; their self-deletes are AI nodes. A catch goes through main+0x1bd9f24 or main+0x1bda088,
+   main+0x1bd80b8, then the push main+0x1bd7ce4 (x0 the pouch component, the actor at [x0+0x18], the picker's link
+   +0x48, the mode +0x60), which adds to the pouch and asks death cause 7, PickedUp: deleted with no drop, the respawn
+   flag cleared [inferred for a pick outside an event]. A fish killed by a bomb dies with cause 16, which waits for its
+   own death clip's signal, then drops `Item_FishGet_A`. A bird swarm has the Keese swarm's component (members at
+   [comps+0x498]+0xf8, up to 100), its members driven by the native node ExecuteSwarmGullMove (main+0x2465ac0) and the
+   swarm's own calc main+0x1c14f3c; the bird a hit leaves is made ahead, asleep, through the create request
+   main+0x599670 from main+0x1c15bfc, so the spawn sync never sees it.
+3. *The AI on the world* (C): a fled animal is destroyed by its AI through main+0x63b6b0 (x30 main+0x2534c7c plain,
+   main+0x2534d34 the far form; the same nodes end an interrupted death, a vanish and an anger), not unloaded. An
+   animal's escape target comes from the terror list, and the stand-in gives off no terror [inferred], so an animal
+   reacts only to the Link of the game that runs it. Wolf orders are a noise (level 10) and the death message a
+   message to predators within 30 m: both work only among animals of one game. Bites and swipes are the enemy arm
+   (ExecuteSensorHitSetupAttack, main+0x1bf20cc). A Kokko's egg is a drop with no death (the drop now, main+0x1b55b48);
+   an angered Kokko writes game data `Kokko_IsAngry` and fires up to 16 homing `Kokko_Simple`.
+4. *Cost*: a STATE is about 220 bytes (median of the "en: sent" lines, build/gate-c2 and rider3; p95 350). At the
+   enemies' rate (every frame while a player is within 40 m) a moving animal is 13 KB/s. Placed animals (H1's
+   placements): the densest place, C-5 about -2481 317 612, has 99 within 40 m and 218 within 100 m (median 6 and 16),
+   before area-made ones; the table holds 256 entries (`EN_N`), enemies included.
+
+**The design** (each part on its setting, off until its gate passes; the sync's rule throughout: the owner's truth is
+sent, nothing of the copy's is suppressed):
+1. **Kinds** (`coop_mount.c coop_mount_kind`): the land animals and horses as now (`TOTK_COOP_MOUNTS`); birds, fish and
+   insects by class (`TOTK_COOP_AN_SMALL`); bird swarms (`TOTK_COOP_AN_SWARM`). Scenery horses and event donkeys (no
+   brain, no life) and the effect-only placed actors (`Animal_Insect_EP`, butterflies, small fish shoals) stay out.
+2. **One roll** (`TOTK_COOP_AN_ROLL`): while the Links stand within 300 m of each other (the 3x3 window of 200 m cells
+   a candidate point is drawn in), only the game of the lowest player number rolls, and every other game refuses each
+   push and each member at the confirm step (for records queued before, and for replacements): one roller, so no race
+   on a delayed remote place and no density doubled by two managers filling their caps. Apart, a game refuses a point
+   another game's Link is nearer to, and rolls the rest: no game can roll around another's Link (A Q4), so each rolls its
+   own surroundings. What the roller makes goes to the other game by the spawn sync (the kinds are spawn-synced:
+   `coop_enemy_spawn_synced`). A record's
+   replacement for a member another game now owns is refused at the confirm step. The enemy names' veto is fixed to
+   the same rule only on the lead's word (it changes the ambient enemies, which have run doubled all along).
+3. **Leaving without dying** (message 104, `ENM_AN_LEFT`): the owner's AI destroying its own animal (main+0x63b6b0 from
+   the two node sites, the brain verb telling a flight from an interrupted death) and a catch in the owner's game remove
+   the copies; the entry ends with a tombstone for the life, as a death's does, with no rest, so no other game claims it
+   and no game's placement makes it again. The owner's own placement is already off: the flight clears its respawn flag
+   and the destroy marks it destroyed (C 1) [inferred: not made again before the next life].
+4. **A catch on a copy** (message 105, `ENM_AN_CATCH`): the catcher's game keeps its own catch (the item goes to that
+   player's pouch now) and tells the owner, whose game removes its animal by the same death (cause 7: no drop, the
+   respawn flag cleared) and sends 104 to any other copy. Both players catching one insect in one network delay both
+   keep one (logged; not prevented).
+5. **Bird swarms** reuse coverage-builder's flock carry (`coop_enemy_flock.c`, ENM_FLOCK 101: members as stated by the
+   owner, written before the copy's calc), with its per-message member count raised or split for 100 members; the
+   copy's Gull node and swarm calc must not move its members; the dead bird the owner's swarm leaves is announced by
+   the spawn sync (its create call caught as the area-made ones are) and the copy's own is not made.
+6. **Rates and budget** (the enemies' pick, for animals): an animal's STATE is sent by its distance to the nearest Link of
+   another game: within 20 m every frame, within 50 m every third, within 120 m every twelfth, else once a second, and 3
+   frames after any change as for enemies; all animals' STATE share a budget (`TOTK_COOP_AN_KBS`, 80 KB/s), nearest
+   first, an animal past it dropping one tier. The enemies' sends are not charged to it.
+7. **The table**: whether animals and enemies fit 256 entries is measured at the C-5 place (gate 1's written question:
+   the peak entries and the "table full" count); if they do not, `EN_N` rises, or an animal is taken only within 150 m
+   of a Link, decided by that count.
+8. **Who runs an animal**: animals notice only their own game's Link, so the game of the nearer player runs one, by the
+   enemies' hand-over, with 50 m for an animal (its sight) in place of 35 m; a pack (animals of one name within 30 m of
+   each other) is handed over together, so its orders and death messages stay in one game. Letting the stand-in give
+   off terror (main+0x4cac5c), so one game's animals notice both players, is an option, not this step.
+9. **Riding** (the lead's report, 2026-11-22: a Lynel ridden by player 2 showed player 2's stand-in 1.9 m behind its
+   saddle in game 1, not in a riding pose): the stand-in rides as the owner's Link does, on the seat's bone every frame,
+   in the owner's riding clip, through the bucking and the throw (research animals/D-rider-attach.md decides the way).
+   One rule for the Lynel, horses and the ridable animals (bear, deer, sand seal, the giant horse, the donkey).
+10. **Kokko anger**: the owner's only; its `Kokko_Simple` go to the other game as shots; `Kokko_IsAngry` stays per game.
+    The egg drop is sent as loot from the drop now (main+0x1b55b48), not only from a death.
+11. **Not synced on purpose**: NPCs; what an animal notices (each game's own Link, item 8).
+
+**Checker tests** (`coop_check.c` and `check.py`; the record lists every Animal_ and GameRomHorse actor but tack within
+120 m of a Link whatever the settings, so a control run shows what the sync leaves out):
+- *Shown in both*: each animal within 60 m of both Links shown in both games, paired by placement or spawn key, per
+  class; a failure as `missing` or `unpaired` (an area-made animal of one game only), `dup` (two of one identity).
+- *Rolls*: each game records its manager's creates (name, candidate point, time; the create call main+0x538ca4); a
+  second in which both games created while their Links stood within 300 m of each other is a double roll. Two rolls
+  land at unrelated points of their cells, so pairing actors cannot show one: with the spawn sync both games' animals
+  are paired.
+- *Place and gait*: `pos` as for enemies, and from the frame lines within 40 m the error at the copy's delay against
+  H4 B7's bars by gait; the gait floats (RequestGear, StickX) alike within 0.05 in at least 95 % of the seconds both
+  record; `anim` the same command.
+- *Death and drops*: dead in both within 1 s; the drops (the loot audit) in both games where they lie.
+- *Gone in both*: an animal destroyed by its AI or caught in one game gone in the other within 1 s, not dead there.
+- *Riding*: while the record names a rider on a mount, its stand-in's drawn root in the mount's frame against the
+  owner's Link's in the owner's mount frame, every frame, at the copy's delay.
+
+**Survey places** (from H1's placements; C-5 holds most classes at once):
+- *fauna* (C-5, both Links at -2210 400 450 [guess: standable ground there, not read], by day and at 23:00): a pack of 4 Animal_Wolf_A (-2195 405 442,
+  pe88f16bcb74d7809), birds (-2229 374 601: 10 LittleBird_A, 6 Crow_A), 4 Boar_B (-2554 305 537), insects (-2198 271
+  794: 25 Insect_N); the table count runs here.
+- *deer* (D-5, -1858 269 343): 5 Doe_A and a Deer_A within 30 m.
+- *fish* (I-8, 3434 105 3947: 16 Fish_F, 14 Fish_G) [guess: water there, not read].
+- *swarm* (C-4, -2613 292 -322): Animal_Pigeon_B_Swarm.
+- *kokko* (F-6, 374 115 1106): 8 Kokko_A.
+- *Lynel* (the existing place) and a horse (TEST_SPAWN of a GameRomHorse beside the Links, ridden by
+  `TOTK_COOP_TEST_RIDE`) for riding.
+- *area-made*: the fauna place with both Links 120 m apart and then together, for the one-roll gate.
+
+**Gates** (written before the runs; each one pair alone at 58 fps or more, the run against the same run with its
+settings off, which must show the fault, else the pass says only that the setting changes nothing; NOT JUDGED with no
+animal of the class within 60 m of both Links, or under 58 fps):
+1. *Placed land animals and horses* (`TOTK_COOP_MOUNTS=1`, fauna and deer places): no `missing`, `unpaired` or `dup`
+   among them in the judged seconds; `pos` and `anim` findings under 2 % of the paired seconds; the gait floats alike in
+   95 %; one animal killed by each Link dead in both with its drops in both; the table count and the bytes a second
+   (the "en: sent" lines) under the budget, reported.
+2. *One roll* (`TOTK_COOP_AN_ROLL=1` with 1): over 5 minutes at the area-made place with the Links together, creates in
+   one game only (no double roll), and no area-made animal shown in one game only within 60 m of both Links; with the
+   Links 400 m apart each game creates around its own Link. The control (the setting off) shows creates in both games
+   in one second. NOT JUDGED when neither game's manager created an animal there (A did not read whether that area's
+   ecosystem lists any).
+3. *Gone in both* (with 1): a deer scared off by the owner's Link and one by the other Link (after its hand-over) gone in
+   both games within 1 s of its owner's delete, and back in neither for the rest of the run (no blood moon).
+4. *Small animals* (`TOTK_COOP_AN_SMALL=1`): gate 1's conditions for birds, fish and insects at their places; an insect
+   and a fish caught by each Link gone in both within 1 s, the item in the catcher's pouch only.
+5. *Bird swarms* (`TOTK_COOP_AN_SWARM=1` with coverage-builder's flock carry): the members' places within 0.5 m p95 of
+   the owner's; one dead bird per hit, in both games.
+6. *Riding* (the Lynel place, then a horse): the stand-in on its mount within 0.10 m p95 and 0.25 m at most of the
+   owner's Link in the mount's frame, every ridden frame; the riding clip the same command in 95 % of the frames; the
+   ride ends in both within 0.5 s of each other.
+7. *Kokko*: one angered Kokko's projectiles shown in both games; an egg laid in one game lying in both.
+
+**Messages**: 104 `ENM_AN_LEFT` and 105 `ENM_AN_CATCH` (reliable, small). STATE and MOUNT are unchanged in shape; the
+gait floats travel in MOUNT as now. Any EnState field added is told to the lead first.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
