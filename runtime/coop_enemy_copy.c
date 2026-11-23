@@ -1108,9 +1108,13 @@ static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
     // reach a graph that asks one; no other enemy, the Hinox none [read: research animals/scratch-E/qev_scan.py, every
     // AI graph that asks a Quadruped event and every actor whose AI reaches one]. One that never asks keeps 0x38, and
     // its copy is asked nothing.
+    // Q+0x6c is the request, which the component takes within the frame: phase 0 read 0x38 there in every frame of the
+    // fourth wolf run, and no copy was asked an event (build/survey-animals-w4). The reset (main+0x1bdb6e0 ->
+    // main+0x19749d8) writes 0x38 to both Q+0x68 and Q+0x6c, so the event in play is Q+0x68 [read; that the component
+    // moves the request there is inferred], and that is what is stated.
     {
         uint32_t ev = 0x38;
-        s->qev = coop_rd(q + 0x6c, &ev, 4) && ev <= 0x38 ? (uint8_t)ev : 0;
+        s->qev = coop_rd(q + 0x68, &ev, 4) && ev <= 0x38 ? (uint8_t)ev : 0;
     }
 }
 // An animal's STATE rates and budget: coop_animal.c (coop_an_plan, coop_an_due), called from en_copy_phase0.
@@ -1159,13 +1163,18 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     // (its owner's Quadruped event, asked of the copy by the game's own request main+0x1bdb640 when it changes, as the
     // owner's node asked it: the request keeps the game's priority rule; gear_of says why. Another game's number:
     // under 0x38, the table's size, is an event; 0x38 none)
+    // (and when its owner's event ends while the copy's still plays, the copy's is ended by the game's own reset,
+    // main+0x1bdb6e0(Q), as the owner's OneShotQuadrupedResetEvent ended it)
     if (m->show_qev && m->show_qev != m->qev_asked) {
-        if (m->show_qev < 0x38) {
-            uint64_t ok = coop_guest_call(c, MOD_MAIN_BASE + 0x1bdb640, q, m->show_qev, 0, 0);
-            static _Atomic int said;
-            if (coop_debug() && atomic_fetch_add(&said, 1) < 60)
-                rt_log("coop: en: gear: the copy %llx is asked its owner's Quadruped event %u: the request answered %llu", (unsigned long long)actor, m->show_qev, (unsigned long long)(ok & 1));
-        }
+        uint32_t mine = 0x38;
+        coop_rd(q + 0x68, &mine, 4);
+        uint64_t ok = 0;
+        if (m->show_qev < 0x38) ok = coop_guest_call(c, MOD_MAIN_BASE + 0x1bdb640, q, m->show_qev, 0, 0);
+        else if (mine != 0x38) ok = coop_guest_call(c, MOD_MAIN_BASE + 0x1bdb6e0, q, 0, 0, 0);
+        static _Atomic int said;
+        if (coop_debug() && atomic_fetch_add(&said, 1) < 80)
+            rt_log("coop: en: gear: the copy %llx is given its owner's Quadruped event %u (its own %u): %s answered %llu", (unsigned long long)actor, m->show_qev, mine,
+                   m->show_qev < 0x38 ? "the request" : mine != 0x38 ? "the reset" : "nothing to do,", (unsigned long long)(ok & 1));
         m->qev_asked = m->show_qev;
     }
     memcpy((void *)(uintptr_t)(q + 0x30), &m->show_g30, 4);
