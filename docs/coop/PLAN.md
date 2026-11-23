@@ -2490,6 +2490,13 @@ owner's child and goes on.
      - plays, pose and take-overs no worse than off's; take-overs mid-attack counted, none said so.
      - Before act_default takes any name with it on: the Bokoblin west camp with `TOTK_COOP_EN_SEQ=1` no worse than
        off (their Sequentials ran free when they passed).
+   - **The run** (2026-11-23, net-sim at 303da42c's build, tools/coop/chu_seq_test.ps1, one slot): build/chu-seq,
+     four cases in this order. Its question is the pass above.
+     - off0: TOTK_COOP_EN_SEQ=0 on this PC's link;
+     - on0: TOTK_COOP_EN_SEQ=1 on this PC's link;
+     - offnet: TOTK_COOP_EN_SEQ=0 at 100,20,1;
+     - onnet: TOTK_COOP_EN_SEQ=1 at 100,20,1.
+     The Bokoblin west camp check comes after, only if this passes.
    - **What the hook costs with the setting off** (the lead's ask, 2026-11-22: main+0xa82ffc is hooked in every game,
      and every graph's Sequential goes through it). The Bokoblin camp (the survey's Bokoblin place), one pair alone,
      `-Perf`, the same settings, twice back to back: a build of the same tree without the hook (the runtime as of
