@@ -697,7 +697,6 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     if (said++ < 40) rt_log("coop: test: strike: this Link put %.1f m from %s %llx (it was %.1f m off)%s, facing it, at %.1f s", reach, coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, d,
                             up > 0 ? ", on its back" : "", now / 1e6);
 }
-
 // TOTK_COOP_TEST_AIM=<from s>,<to s>,<prefixes>[,<radius m>[,<up m>]]: from world second <from> to <to>, this Link's
 // right stick turns the camera toward the nearest live enemy whose name begins with one of the prefixes ("|" between
 // them; within <radius> m, 60 by default, at any height; aimed <up> m above its origin, 0 by default), so the input
