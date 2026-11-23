@@ -900,6 +900,7 @@ int coop_enemy_shots_held(uint64_t enemy, char names[][40], uint8_t st[], float 
         }
     }
     return out;
+}
 // ---- A held shot's aim (the tester's King Gleeok fight, 2026-11-22; PLAN.md "A held beam aimed as its owner's") ----------
 // While a beam is held, its graph moves the shot's aim every frame with ExecuteShooterUpdateTargetPos: main+0x1bfa320(S,
 // &name hash, index, &place) finds the record of that name and index in the Shooter's table (S+0x20, 0x38 a slot, records

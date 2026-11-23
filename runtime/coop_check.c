@@ -467,6 +467,8 @@ void coop_check_emit_made(Cpu *c) {
     memset(e->key, 0, sizeof e->key);
     coop_rd(kp, e->key, sizeof e->key - 1);
     for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
 // A blow's "Hit" reaction request on an enemy of the sync (coop_enemy_hitfx.c): an "r" event, its key "G" posted by
 // this game's own blow or "S" posted for the other game's, then 0 a Link struck the enemy or 1 the enemy struck a
 // Link, then the request's properties' hash (check.py "Hit reactions").
