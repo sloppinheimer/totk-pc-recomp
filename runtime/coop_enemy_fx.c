@@ -269,10 +269,35 @@ static void xl_state(uint64_t eu, int *guard, int *res) {
     uint64_t r58 = coop_rd_ptr(eu + 0x58), r = r58 > 0x10000 ? coop_rd_ptr(r58 + 0x18) : 0;
     if (r > 0x10000 && coop_rd(r + 0x18, &ix, 4)) { uint64_t ur = coop_rd_ptr(r + 0x20 + (ix > 1 ? 0 : (uint64_t)ix) * 8); if (ur > 0x10000 && coop_rd(ur + 0xb0, &b, 1)) *res = b; }
 }
+// Its foot component, once in 2 s a cell, owner and copy alike: FootStep and Footprint are made only by the update of
+// [comps+0x468] (main+0x3291a0, from the component dispatch main+0x194fd7c), which decides a step by its own foot test,
+// not by a clip event, and a copy made none of either in the recorder's run (PLAN.md, the Ice Lizalfos's ice trail).
+// The fields that update reads first: +0xb8 (0: it returns at once), +0xb9 (set each frame, a step counts only while
+// set), +0x9c and +0xa8 (its times), and the word whose nonzero makes it return, [[F+0x18]+0x228]+0x68 then +200.
+static void foot_say(uint64_t actor, int cell, const char *role) {
+    static uint32_t said_at[4096];
+    static _Atomic int n;
+    uint32_t f = coop_sess_frame_no();
+    if (said_at[cell] && f - said_at[cell] < 120) return;
+    said_at[cell] = f | 1;
+    uint64_t F = coop_rd_ptr(en_comps(actor) + 0x468);
+    uint8_t b8 = 0xff, b9 = 0xff;
+    float t9c = NAN, ta8 = NAN;
+    int32_t w200 = -1;
+    if (F > 0x10000) {
+        coop_rd(F + 0xb8, &b8, 1), coop_rd(F + 0xb9, &b9, 1), coop_rd(F + 0x9c, &t9c, 4), coop_rd(F + 0xa8, &ta8, 4);
+        uint64_t p = coop_rd_ptr(F + 0x18), q = p > 0x10000 ? coop_rd_ptr(p + 0x228) : 0, r = q > 0x10000 ? coop_rd_ptr(q + 0x68) : 0;
+        if (r > 0x10000) coop_rd(r + 200, &w200, 4);
+    }
+    char nm[48];
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d",
+                                                 coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200);
+}
 static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness)
     static uint32_t said_at[4096];
     int cell = (int)(m - en_map) & 4095;
     uint32_t f = coop_sess_frame_no();
+    foot_say(actor, cell, role);
     if (said_at[cell] && f - said_at[cell] < 1800) return;
     said_at[cell] = f | 1;
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;

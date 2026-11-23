@@ -331,6 +331,13 @@ void coop_check_emit_made(Cpu *c) {
     Ev *e = ev_take();
     if (!e) return;
     e->kind = what == 2 ? 't' : 'y', e->cls = 0, e->shot = 0, e->aid = 0, e->b[0] = 0;
+    // (where it was called from, which places its source: "from" the emit's return, x30 at its entry; "from2" the
+    // return saved in its caller's frame record, [x29 + 8], which names the caller of a wrapper such as searchAndEmit
+    // main+0x340980. The foot component's FootStep and Footprint come from main+0x3291a0 and main+0x33fda4; PLAN.md,
+    // the Ice Lizalfos's ice trail)
+    uint64_t lr = c->x[30], lr2 = c->x[29] > 0x10000 ? coop_rd_ptr(c->x[29] + 8) : 0;
+    e->aid = lr >= MOD_MAIN_BASE && lr - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(lr - MOD_MAIN_BASE) : 0;
+    snprintf(e->b, sizeof e->b, "%#x", lr2 >= MOD_MAIN_BASE && lr2 - MOD_MAIN_BASE < 0x10000000ull ? (unsigned)(lr2 - MOD_MAIN_BASE) : 0u);
     memcpy(e->a, id, sizeof id);
     memset(e->key, 0, sizeof e->key);
     coop_rd(kp, e->key, sizeof e->key - 1);
@@ -429,6 +436,7 @@ static void ev_flush(FILE *f) {
         fprintf(f, "{\"k\":\"e\",\"t\":%.6f,\"w\":\"%c\",\"a\":\"%s\"", e->ns / 1e9, e->kind, e->a);
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
+        else if (e->kind == 'y' || e->kind == 't') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"from\":\"%#x\",\"from2\":\"%s\"}\n", e->aid, e->b);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
         atomic_store_explicit(&e->ready, 0, memory_order_release);
     }

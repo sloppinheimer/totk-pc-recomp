@@ -7609,6 +7609,32 @@ Enemy_Lizalfos_Ice 9f515e79a8f0453b and drew a white mist and a trail of ice chu
   its `GetUp`, `TOTK_COOP_EN_TEST_OFFER_IN=GetUp,<clip clock>`, its `Vibration` and `Unite`), and no effect of an enemy left in a
   game 5 s after its owner's ended. The record needs the effect's end for that: the event's kill (not yet hooked) is
   added with the fix.
+- **The cause, corrected** (2026-11-23, from the recorder's run build/survey-fx) [read from the records]. "A copy's
+  effect user follows no change of its AS[0] action" is one source of three, not the cause of the whole gap.
+  - The users are open on a copy. All 45 `fx: users:` lines of copies read guard 1 and resource 1, as their owners'
+    do.
+  - The clip's own events pair. Vo_Jump, SknSmall, Throw_*, Vo_Attack_* and HornAttack_Frozen came in both games
+    within 0.8 s, 85 to 100 % of them.
+  - A copy made none of the rest. Counted by the frame lines' copy list (each event placed by the nearest frame),
+    copies made 0 FootStep, 0 Footprint and 0 Horn_Attack_Ice, against owners' 517, 321 and 22 at the Lizalfos place.
+    Of 347 effects there, copies made 3.
+  - The sources [read in Ghidra]:
+    - **The foot component.** FootStep and Footprint are emitted only by comps+0x468's update, main+0x3291a0 (and
+      its Footprint part main+0x33fda4), called from the component dispatch main+0x194fd7c. It decides a step from
+      its own foot test (its +0xb8 enable, its +0xb9, a foot-contact pass over its +0xa0 feet), not from a clip event.
+    - **The ELink user's action triggers** (Horn_Attack_Ice; the Molduga's Dive, Body, Appear, JumpAttack).
+    - **A tail not yet placed** (SknBig, Vo_ArrowShoot, RagdollLand, Vo_Damage_S, Drag:*; the Chuchus' Walk and
+      Charge_Ice).
+- **The measure, its question written before the build:** each made effect and sound records where it was called
+  from: "from", the emit's return, and "from2", the frame above it. A once-in-2-s line per enemy ("fx: foot:")
+  gives its foot component's +0xb8, +0xb9, +0x9c and +0xa8, and the early-return word [[F+0x18]+0x228]+0x68 +200,
+  owner and copy alike. From one pair at the Lizalfos place and one at the Sandworm place, at 58 fps or more:
+  (1) every missing key of the copies goes into a source by its callers, with the share found per source;
+  (2) the foot component's values on a copy against its owner's, and which one differs.
+  The design is chosen per source after that:
+  - a source that can run from what a copy already has (bones, clip, action) gets the input it lacks;
+  - one that needs state only an owner has is carried by key from the owner's emit, and the copy's own emits of
+    that source are left out.
 - **Pass condition for the read** (one pair at the Lizalfos place, its Ice form fighting, `TOTK_COOP_DEBUG=1`):
   the copy's `users:` lines against its owner's: guard and resource equal, or the one that differs named; and every
   replayed SearchStart, BombNotEat or other key "made". Then the fix: either the copy's user given what it lacks, or,
@@ -7993,3 +8019,15 @@ Branch `claude/pose-pack-5d2baf`, main merged in at 44066ee7. None of its code c
 - **Next:** read and fix the effects user's action input, then the calc skip and the loop wrap. After that, the
   measure runs in the queue's order (Chuchu rerun at 58 fps or more, travel two-move, ragdoll ease, Talus, clip hold,
   boss bar, construct deaths, Mucktorok), one pair at a time.
+- **Read further, 2026-11-23: not a loop wrap** [read from the record's frame rows].
+  - **The four "wraps" are restarts.** The copy's clock went to exactly 0.0 for one frame at 180.3, 360.0, 259.9 and
+    120.4: no one loop length. Its owner's clock ran on smoothly through each, and the next frame's write put the copy
+    back at its owner's. A loop wrapping by its length would land near 0.3, not at 0.0. So the copy's clip was
+    started again in its game by something unread, and taking the error modulo the length (written above as the fix)
+    would not stop it.
+  - **Most of the 8 % is something else.** Only 27 of the copy's 143 bad steps fall within 0.6 s after a restart. The
+    rest are runs of held frames: A's clip lines show the copy held by the 0xc4 pause mask (gate C), with "AS_update
+    runs 30 (30 of them ours) … of 60 calc entries". Part 7 (coop_enemy_copy.c clip_drive) filled only half the
+    frames the game left without an update, and the slot's catch-up then wrote it forward (paths 4, 4, 2).
+  - **Open:** why clip_drive fills one frame in two under gate C (the "of 60 calc entries, 30 reading it" lines), and
+    what starts the copy's clip again. Both are in the shared copy path and come after the effects measure.
