@@ -174,7 +174,7 @@ if (-not $Rejudge) {
     # (a guard of run_pair.ps1 stopped the run: fps, fall, place, or a crash, 10 to 14, already logged void to the run
     # ledger. Nothing to judge: its line and its code, for survey.ps1 to put the case in again)
     # The games' logs are kept even so, in -Keep's A and B: what a void run reached is read from them.
-    if ($LASTEXITCODE -ge 10 -and $LASTEXITCODE -le 15) {
+    if ($LASTEXITCODE -ge 10 -and $LASTEXITCODE -le 19) {
         $g = $LASTEXITCODE
         foreach ($d in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
             $to = Join-Path (Join-Path $root $keepRel) $d.k
