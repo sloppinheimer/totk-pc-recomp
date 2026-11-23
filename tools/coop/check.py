@@ -152,6 +152,7 @@ MISS_NEAR = 60.0
 GAIT_STX = 0.05   # a quadruped's StickX alike within this (PLAN.md "Animals: one world", gate 1)
 gait_n = {}       # id -> (seconds its gait was alike, seconds both games read it)
 GAIT_FRAMED = set()   # ids the record's every-frame "g" lines give in both games: judged there, at the copy's lag
+FITTED_LAG = {}       # id -> the copy's fitted lag in seconds (motion(): the least place error, refined between 10 ms steps)
 
 
 def gait_lines(args):
@@ -180,7 +181,10 @@ def gait_alike(gl, i, owner_of, judged=None):
     """(seconds alike, seconds compared) of one quadruped: each copy frame's RequestGear and StickX against its owner's
     frame nearest it less the usual lag, a second alike when RequestGear is the same and the median StickX gap is under
     GAIT_STX. owner_of(i, sec) gives 0, 1 or None; judged: the (id, sec) to count, None every one"""
-    lag = NOMINAL_LAG + NET_ADDED_S
+    # (at the copy's own fitted lag where motion() fitted one: compared at the fixed usual lag, a fleeing deer's fast-turning
+    # StickX read off in 17 % of its copy's frames in r8 and 24 % in r9b while the copies ran about 86 and 88 ms behind,
+    # build/survey-animals-r8/r9b-Animals_Deer; the gait read 96.5 % and then 86 % of seconds for that alone)
+    lag = FITTED_LAG.get(i, NOMINAL_LAG + NET_ADDED_S)
     tss = [[t for t, _ in gl[k][i]] for k in (0, 1)]
     per_sec = defaultdict(list)
     for k in (0, 1):
@@ -2083,7 +2087,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     res = dict(frames=len(cop), moved_s=moved_s, stand_left=len(cop_arm) - len(cop))
     if not cop or len(own) < 2:
         return res
-    best, near = None, 0
+    best, near, by_lag = None, 0, {}
     if moved_s >= 2.0:
         # (the lag is fitted only when the usual lag itself pairs over 20 of the copy's frames with its owner moving:
         # a lag is taken only where over 20 pair, and where few do the count grows with the lag, so the fit took the
@@ -2102,6 +2106,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                         errs.append(dist(r[1], o[0]))
             if lag_ms == round(NOMINAL_LAG * 1000):
                 near = len(errs)
+            if len(errs) > 20:
+                by_lag[lag_ms] = sum(errs) / len(errs)
             if len(errs) > 20 and (best is None or sum(errs) / len(errs) < best[1]):
                 best = (lag_ms, sum(errs) / len(errs))
         if near <= 20:
@@ -2110,6 +2116,15 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # every command change of its owner would count that delay as a mismatch; research R34 1)
     lag = best[0] / 1000 if best else NOMINAL_LAG + NET_ADDED_S
     res['lag_ms'] = best[0] if best else None
+    # (and the least error between the 10 ms steps: the parabola through the best step and its two neighbours. The
+    # deer copies' least error lay at 84, 86 and 88 ms in three runs, which the steps read as 80, 80 or 90, and 90:
+    # build/survey-animals-r7/r8/r9b-Animals_Deer)
+    res['lag_fit_ms'] = None
+    if best and best[0] - 10 in by_lag and best[0] + 10 in by_lag:
+        e0, e1, e2 = by_lag[best[0] - 10], by_lag[best[0]], by_lag[best[0] + 10]
+        den = e0 - 2 * e1 + e2
+        if den > 0:
+            res['lag_fit_ms'] = best[0] + 5.0 * (e0 - e2) / den
     errs, same, both, phase = [], 0, 0, []
     for r in cop:
         o = at(own, ts, r[0] - lag)
@@ -3116,6 +3131,8 @@ def main():
             global COPY_GAME
             COPY_GAME = 1 - who
             r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who], hitch[1 - who], hitch[who])
+            if r.get('lag_fit_ms') is not None or r.get('lag_ms') is not None:   # (the gait is compared at it: gait_alike)
+                FITTED_LAG[i] = (r['lag_fit_ms'] if r.get('lag_fit_ms') is not None else r['lag_ms']) / 1000.0
             # (the owner's own steadiness, judged only where the other game's Link was within 40 m: one near its own Link
             # only, its game may thin as it would alone; research R47)
             seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
@@ -3917,7 +3934,8 @@ def report_motion(i, who, r, names, fail):
     if r.get('lag_ms') is None:
         print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; error p95 {r.get('err_p95', float('nan')):.2f} m")
     else:
-        print(f"  {tag}: lag {r['lag_ms']} ms, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, "
+        lf = '' if r.get('lag_fit_ms') is None else f" (least error at {r['lag_fit_ms']:.0f})"
+        print(f"  {tag}: lag {r['lag_ms']} ms{lf}, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, "
               f"stutter {r['stutter']:.2f}x" if r['stutter'] is not None else f"  {tag}: lag {r['lag_ms']} ms, error p95 {r['err_p95']:.2f} m, stutter not measured")
     cs = r.get('cmd_share')
     ph = r.get('phase_p95')
