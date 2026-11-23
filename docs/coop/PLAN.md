@@ -7541,6 +7541,62 @@ The tester: "watching the other player gliding, there's some stutter / rubber ba
 - **Not covered by this test**: level motion is measured, but a glide that turns is not; a link with loss or delay
   (`-Net`) is not run; a horse or a device ride is not run.
 
+### A Link flung off the fort Talus at a take-over (2026-11-22, net-sim, the tester's play)
+
+Game 1's Link climbed the fort Talus (the Golem_Fort place, Enemy_Golem_Fort_A c8344ccd6156d492) and was flung far
+off. Research enemy/talus-fling-2026-11-22; the records were copied while the games ran.
+- **Seen:**
+  - The Talus changed hands six times in about two minutes, all by the distance rule.
+  - Game 2 last held it back 13 s on the budget (3 offers in 65 s). It then offered it to game 1 at "10.4 m, this
+    game's 23.3 m". Game 1's Link was on the collapsed Talus then, 8.4 m above its root, in LargeDamageLoop/End.
+  - Game 1 took it over (epoch 6). The brain restarted verb 12 ("nothing to resume": the old owner's step -1). The
+    first own states went from the stream's LargeDamageEnd 36.6 to Turn 1.0.
+  - The Talus's root moved 0.03 m in the 6 frames after the take-over, its controller vy 0.
+  - Game 2's view of game 1's Link:
+    - in the second before the take-over: error 0.02 to 0.09 m, velocity at most 1.9 m/s (standing);
+    - in the second after: velocity 85.0 31.6 -127.1 m/s (156 m/s, up and outward), error to 10 m.
+  - Game 1's Link landed 84 m off.
+  - The hits before (134686..136113) were arrows from 23 to 30 m: the Link was not on the copy then.
+  - The copy's 10 m bone-0 flips (134621..135534) came while the Link was away; none came at the take-over.
+- **Read:**
+  - On a copy the deck is teleported to its bone each slot 50 with zero velocity (R57 3.3: the root put sets
+    Ctl+0x188 bit 0). It carries nothing and throws nothing.
+  - On the owner, every tracked body is driven by velocity, (next - curr) / dt (R57 0.3: main+0x25fd6c,
+    main+0x40e490). That is clamped to the body's class limit or 5000 m/s [read]; the fort's class limit was not read.
+  - At a take-over, curr is the copy's last teleported pose and next the new owner's own bone pose.
+  - **The cause [inference]:** the first own frames drove the bodies under the Link by velocity across the difference
+    between the stream's LargeDamageEnd pose and the new owner's own pose (its brain restarted at Turn). A difference of
+    2.5 m in a frame is 150 m/s.
+  - Which of the two made the difference, the tracking from the copy's pose or the animation cut, is not separated.
+    No body velocity was logged.
+  - Spec 4.6's mount rule is the precedent for the design: a game whose Link sits on an entry claims it and keeps it
+    while ridden (`coop_mount_claim`, `coop_mount_keep`). Standing on or climbing an enemy's body has no such rule.
+- **The design (to build after the glide test, the Ice run and the off-cost check):**
+  - (a) **The Link's game runs what its Link stands on or climbs.** Only that game has its Link's controller and the
+    enemy's bodies in one physics world. A copy's bodies are teleported and carry no one.
+    - The game whose Link is in contact with an enemy's body claims it, as the mount rule does, through the
+      Link's controller contacts walked as R48 walks a rider's. The rider's support body is the one whose normal is
+      most upward; a climbed body is in the contact list [guess: not read].
+    - The owner keeps it from the distance and struck offers while its Link stays in contact, and for 1 s after.
+  - (b) **A take-over under a Link throws no one.** For the first own frame after a take-over, Ctl+0x188 bit 0 stays
+    set, so the tracked bodies are teleported to the new owner's own pose with zero velocity instead of being driven
+    across the difference. The brain's restart (TAKE_RESUME) is the animation's half, the survey builder's resume work.
+    [guess: whether the bit set for one more frame also warps the root (it is put there anyway), not read]
+  - (a) makes (b) the normal case: the Link's game takes the enemy over as its Link gets on.
+- **Pass condition** (the Golem_Fort place, one pair on a GPU slot):
+  - A's Link is put on the fort Talus's deck while B runs the Talus; B pauses twice, A twice.
+  - With (a) on:
+    - A claims the Talus within 0.5 s of its Link's first contact with it;
+    - no distance or struck offer of it while A's Link is on it;
+    - every take-over of it logs the frames after with this Link's velocity.
+  - With (b) on: in the 30 frames after each take-over, this Link's speed stays under 10 m/s above the deck's own (the
+    deck's from its body's velocity), and this Link stays within 3 m of its place on the deck.
+  - Both games at 58+ fps; pictures each second; no FATAL.
+  - (b) off, the same run, is the flip. It may not throw: a take-over during the Talus's wait has no animation cut, so
+    the flip asks only for the logged body velocities, not for a throw.
+- **Not covered:** a Talus that walks or throws while ridden; a Link climbing (not standing on) the copy; the other
+  climbable enemies (a Hinox, a Lynel's back).
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
