@@ -7527,7 +7527,7 @@ Enemy_Lizalfos_Ice 9f515e79a8f0453b and drew a white mist and a trail of ice chu
   on slot 1, 47 to 59 fps): it saw 392, 2738 and 436 effects and sounds made, where the old by-key record saw 0, 0 and
   32. So the triggers' effects go through main+0x340b94: the Ice Lizalfos's owners made `Horn_Attack_Ice` and its copies
   did not. The copies' share of their owners' effects, by name (fx_found, target 95 %):
-  - Ice Chuchus 6 of 14 and 5 of 13 (missing `Charge_Ice`, `ChemicalAttack`, `JumpAttack`, `Damage_Dead`, `VoNotice`, `Walk`);
+  - Ice Chuchus 6 of 14 and 5 of 13 (that pair ran at 47.6 and 47.4 fps: under 58, not judged, to run again; missing `Charge_Ice`, `ChemicalAttack`, `JumpAttack`, `Damage_Dead`, `VoNotice`, `Walk`);
   - Lizalfos: the Middle 118 of 365 and 51 of 303, the Guard 19 of 85 and 25 of 70, the Ice 60 of 352 and 120 of 343
     (missing `AttackTongue`, `AttackTongueReady`, `BackStep`, `FootStep`, `Footprint`, `Horn_Attack_Ice` and voices);
   - the Molduga 7 of 18 and 21 of 64 (missing `Appear`, `Body`, `Dive`, `JumpAttack`, `Anger`), and its copies made
