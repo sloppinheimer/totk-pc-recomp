@@ -121,6 +121,9 @@ foreach ($g in @(@{dir = $a; n = 1; name = $Name1; pad = '0'}, @{dir = $b; n = 2
     # game 1 makes what tools\coop\spawn.ps1 asks for while it runs (TOTK_COOP_SPAWN_FILE; the file starts empty)
     $spawnFile = Join-Path $root 'build\spawn_cmd.txt'
     if ($g.n -eq 1) { Remove-Item $spawnFile -ErrorAction SilentlyContinue; $env:TOTK_COOP_SPAWN_FILE = $spawnFile } else { Remove-Item Env:TOTK_COOP_SPAWN_FILE -ErrorAction SilentlyContinue }
+    # each game puts its Link where tools\coop\play_next.ps1 asks while it runs (TOTK_COOP_TRAVEL_FILE, one file a game; it starts empty)
+    $travelFile = Join-Path $root "build\travel_cmd_$($g.n).txt"
+    Remove-Item $travelFile -ErrorAction SilentlyContinue; $env:TOTK_COOP_TRAVEL_FILE = $travelFile
     if ($Spawn -and $g.n -eq 1) { $env:TOTK_COOP_TEST_SPAWN = $(if ($Spawn -match '@') { $Spawn } else { "$Spawn@40" }) } else { Remove-Item Env:TOTK_COOP_TEST_SPAWN -ErrorAction SilentlyContinue }
     foreach ($kv in @("$Env1;$Env2" -split ';' | Where-Object { $_ -match '=' })) { Remove-Item "Env:$(($kv -split '=', 2)[0])" -ErrorAction SilentlyContinue }
     foreach ($kv in @($(if ($g.n -eq 1) { $Env1 } else { $Env2 }) -split ';' | Where-Object { $_ -match '=' })) { $nv = $kv -split '=', 2; Set-Item "Env:$($nv[0])" $nv[1] }
