@@ -7995,11 +7995,11 @@ recorded Link stand, every run in the ledger):
   - **Re-judged at each copy's fitted lag** (check.py: motion() now refines the least error between its 10 ms steps,
     "least error at", and gait_alike compares each copy at its own fitted lag; the lead's word, 2026-11-23): gait alike
     99.1 % (r7), 100 % (r8), 99.0 % (r9b), so the drop to 86 % was the fixed 70 ms comparison, not the copies. Least
-    error at 83 to 85 ms (r7), 84 to 87 (r8), 86 to 90 (r9b). **The lag bar is now 89 ms on the fitted minimum**; the 80
+    error at 83 to 84 ms (r7), 85 to 87 (r8), 85 to 90 (r9b). **The lag bar is now 89 ms on the fitted minimum**; the 80
     ms bar had been set from one reading. One r9b doe fits at 90. The 4 ms drift is left for later.
-  - The same re-judge gives every deer copy "clip held or jumped" in 6 to 16 % of its steps where r7's own judgment
-    said 1.1 %: HEAD's check.py before this change gives it too, so it came with main's check.py (merged in 0df19602d),
-    not the copies. Not this step's to change; told to the lead.
+  - A re-judge must stage each game's whole record (audit.jsonl and memory.txt with check.jsonl and totk.log): staged
+    without them, every deer copy read "clip held or jumped" in 6 to 16 % of its steps, with every check.py on main
+    since 1adf4bd56; staged whole, 0.1 to 3.3 % in all three runs, as their own judgments said. No checker change.
   - **The gait drop is StickX, not RequestGear** [seen, the "g" lines at check.py's fixed 70 ms]: StickX more than 0.05
     off in 24 % of copy frames in r9b, 17 % in r8; RequestGear alike in 99 % of both. Inferred: the same fault as the
     lag (a fleeing deer's StickX turns fast, and a copy later than the compared moment reads off).
