@@ -7687,6 +7687,27 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
     in both games. Expected if the deck's turn is the cause: the copy's up or forward axis off the owner's by 10 to 15
     degrees while the place matches. Then the cause is in how the copy's deck is turned (its model matrix against
     its actor's, R69 3 and TOTK_COOP_EN_POSE_MODELROOT, or the deck's bone), read before any fix.
+- **talus-on10 (2026-11-23): the deck's turn, confirmed.**
+  - The frame rate was 57.8 to 59.9 fps, with one of B's windows under 58, so the run is not judged as a pass. The
+    axes do not depend on it.
+  - The owner's fort body (body 10, RigidBody_Fort) turns against its root by 12 to 30 degrees of yaw and about 10
+    of pitch. Every copy's stays within 2 degrees of its root.
+  - Rotating each lookout's owner place by the owner's axes against the copy's predicts 0.65 to 3.9 m, the measured
+    error (p50 1.0 to 1.8 m, p95 2.1 to 4.5 m). The body's place matches to 0.26 m.
+  - There was no owner split: talus_check.py now compares the two by stamp. Its earlier 1 s and 2 to 4 s were
+    whole hand-over seconds.
+  - [read: data] The turn is the Fort's LookIK "Waist", which turns bone Spine_1 (record 2 here; 30 degrees left
+    and right, 20 down, 10 up). RigidBody_Fort tracks bone Fort, on Spine_1.
+  - look_put (coop_enemy_pose.c) writes the owner's Spine_1 turn after the copy's model phase. The copy draws its
+    fort turned, but its tracked bodies take their pose where that write never reaches them.
+  - Research: totkCoop-research enemy/talus-deck-turn-2026-11-23.md.
+  - Next, a read: where a bone-tracking kinematic body takes its pose (body+0x98), against main+0x289620 and
+    main+0x24cc30. Then the owner's look goes into the pose before the phase's own flush, so every tracked body
+    follows; or the tracking runs again after look_put.
+  - Expected in the run after the fix: the copy's body 10 up and forward within 2 degrees of the owner's, and the
+    lookouts' error p95 under 0.3 m.
+  - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
+    change of owner.
 - **The climbed surface (R75) [read unless marked]:**
   - A climbing Link does not take its wall from the controller's contact list.
   - The climb is the controller extension `CharacterExternalPlayerClimb` (K: the entry of `[Ctl+0x10]`'s extension
