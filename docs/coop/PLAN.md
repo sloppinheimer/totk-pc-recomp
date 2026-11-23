@@ -4235,7 +4235,54 @@ Pebblit cannot pick it up") [read: research enemy/gaps/R49-player-lift-of-copy.m
   let through whose body did not become this game's within 2 s, and a lifting let run with the body still a copy, are
   FAILs.
   The Pebblit play fails it eight times.
-### The hand play's shared causes (2026-11-20, the tester's rule: treat the cause, not the symptom)
+- **Still refused by the owner** (the tester at the Pebblits again, 2026-11-22: "which I brought up before. And it's
+  still not fixed"; build\v143\logs and build\v143play\logs, survey place Golem_Little B-3, game B running the four
+  Pebblits).
+  - Seen: game A's Link tried twice, at a907a704c6e46afb and 80c0251601b45b3a. Each setup was let through and the
+    owner asked. Each request was refused 149 and 144 ms after the setup, still a copy.
+  - B answered both asks "player 1's lifter would lift it: kept (it is in an interrupt action)". Each time B's own
+    lift had already ended (Liftable 5 -> 0, B 152147 and 154096), and the Pebblit lay in its "Lifted" action, which
+    it played to its end, about 3 s, before its death. B never offered it, so no later press could work.
+  - Read (coop_enemy.c, the ENM_LIFT case): the owner's answer copied the distance hand-over's tests. One of them keeps
+    an enemy whose BSA+0x26a8 status byte is 1 or 2 (an interrupt action under way). That test is the distance
+    hand-over's, for a move a take-over would restart from its root (the restart is skipped mid-interrupt,
+    coop_enemy_copy.c en_copy_precalc's take-over block). A lift needs no such wait: the lifter's own lift starts its
+    own Lifted action in its game, and the lift's own truth is the body's Liftable state, which the answer tests first.
+  - Timing [seen, one sample each]: the owner's answer reached the asker about 150 ms after the setup, and the Link's
+    request comes 8 frames (133 ms) after it. So even an offer would come after the request, and the first press
+    would be refused; the tester rejects a lift that takes two presses.
+- **Fixed** (coop_enemy.c ENM_LIFT): the owner keeps the body from another game's lifter only when it is lifted,
+  carried or thrown there (Liftable state above 0), a hit, flinch or ragdoll is under way, it is not drawn, the asker
+  does not run, or this game's Link sits on it. The interrupt-action test is gone from the lift's answer; the distance
+  hand-over keeps it.
+- **Fixed, the first press** (coop_enemy_copy.c lift_hold; a NEW HOOK on ExecutePlayerLift's update main+0x23f45b0,
+  COOP_HOOKED_EN: a hook-list change, a full rebuild). R49's rule 3: while the Link's request lifting is due (node
+  phase 0, P+0xad8 bit 0x100), its lifter is in phase 1, its lift action (action state 0x2a) runs and the recorded
+  body is still a copy, the update is not run, so the bit stays set and the request is asked again next frame. It ends
+  when the body is this game's (the request goes on), when the action ends, or after TOTK_COOP_EN_LIFT_HOLD_MS
+  (default 400, at most 800); then the update runs and the request is refused as before. [read: the update's three
+  phases and its getters, Ghidra; guess: that the hold shows only as the body reaching the Link's hands later than its
+  clip's grab, by the hold's length]
+- Read, why the put-down Pebblits died (B's own game, never handed over: 80c0 was B's from its claim to its death):
+  GolemLittle.interruptseq.root asks the death (OneShotDeathRequestDeath, reason 16) of a Pebblit lifted at least once
+  (QueryLiftedAtLeastOnce) that is on the ground (QueryLiftableIsOnGround) with its blackboard bool set, which the
+  graph sets from QueryLiftableIsThrown while it is off the ground; not thrown, it is given interrupt verb 173
+  instead. So B's game took both Pebblits as thrown. Each hung still at its hold height (1.2 and 1.4 m over where it had
+  stood, its Liftable 5 -> 0) for about 3 s, then died and dropped its ore. What state 5 is, and what held it in the
+  air, is not read. [open: a run with B's Link lifting and dropping a Pebblit, frame records on, decides whether the
+  hang is the game's or ours]
+- **check.py** (lifts_judged) judges a refusal by the owner's answer to that ask. Kept because the body is "lifted,
+  carried or thrown here" (held by the other game's lifter) is a correct refusal, counted apart. Every other refusal
+  is a FAIL, the owner's reason given. The holds are reported, the longest given.
+- **Pass** (one pair, the survey place Golem_Little B-3, after the tester's play):
+  - B's Link lifts a Pebblit B runs, puts it down, and A's Link presses lift at it once, within 2 s: B offers it, A
+    takes it, and A's first press lifts it (A's line "held N ms ...: the body is this game's: the request goes on",
+    then its Liftable 0 -> 2), on this PC and with TOTK_COOP_TEST_NET=100,20,1 in both games.
+  - While B's Link holds a Pebblit, A's press is refused with B's "kept (it is lifted, carried or thrown here)", and A's
+    first press after B's put-down lifts it.
+  - Handed back afterwards (A's Link far, B's near), the Pebblit acts again in both games: it leaves "Lifted", and B's
+    own AI moves it within 5 s of its take-over.
+  - lifts_judged: no FAIL; the pictures show the Pebblit in A's Link's hands in both windows. (2026-11-20, the tester's rule: treat the cause, not the symptom)
 
 The tester's hand play of eleven families on 0c71f55f and 19480123 found more than twenty faults that both reports had
 passed. Read against the readers' notes (research enemy/gaps R43 to R48, enemy/moves Talus-arms.md and
@@ -6911,8 +6958,9 @@ plays over the internet.
       - That covers the states and their blend, the take-over windows' state times, the pose ring and its blend, the
         arms runs, the ACT queue's due times (en_shot_T_of) and the shots (peer_T).
       - ACT's newest-time rule compared one sender's stamps only, now reset for another sender (7a298bfb).
-    - The players' stand-ins use the owner's world clock with an offset of their own (`coop_players.c` woff_us), not
-      the counter.
+    - The players' stand-ins used the owner's world clock with an offset of their own (`coop_players.c` woff_us), not
+      the counter. Since the glide fix (below, "The stand-in's glide stutter") they are shown at their owner's T on
+      its frame stamps as well; the world clock stays for a state without one.
     - The entity sync, the transport's round trips, the spawn sync and the ground measure local durations only.
     - Not on the synced clock, by design: the flip test's windows and `TOTK_COOP_EN_TEST_DROP` (test only), and the
       checker's record, which pairs the games by the PC's counter.
@@ -7787,6 +7835,74 @@ animal of the class within 60 m of both Links, or under 58 fps):
 
 **Messages**: 104 `ENM_AN_LEFT` and 105 `ENM_AN_CATCH` (reliable, small). STATE and MOUNT are unchanged in shape; the
 gait floats travel in MOUNT as now. Any EnState field added is told to the lead first.
+
+### The stand-in's glide stutter (2026-11-22, net-sim, the tester's play)
+
+The tester: "watching the other player gliding, there's some stutter / rubber banding."
+- **Seen** (`build\sessions\20261122-201214`, game 1 watching slot 0; research players/glide-stutter-2026-11-22):
+  - The drawn mesh is where the stand-in is placed: "drawn root against placed" is 0.0 mm through the glide.
+  - The placed position strays from a straight line by 38 to 114 mm a frame on average while its owner glides
+    (about 12 m/s), up to 240 to 410 mm. Running: 10 to 60 mm, and the largest of a second was again and again
+    120.3 to 120.9 mm, one frame's travel. Standing: 0 to 5 mm.
+  - The top bone's per-frame steps show a steady 5.5 cm sink broken by bursts of short-then-long frames. The
+    watcher's own frame stamps never repeat. Game 2 watching game 1 shows the same.
+  - The owner's velocity as the stand-in used it read 0 in about every other second's sample, and once 13 m/s up
+    while its owner sank at 3 m/s.
+  - The 50 m jump at 45 to 52.6 s: the watching game was in a menu, its world paused. That one is by design.
+- **Read** (`coop_players.c`, `frame_rate.c`, `coop_sess.c`):
+  - A state's place was read in the input poll and stamped with `frame_step_world_us`. That clock is stepped in
+    `frame_step_present`, from `nvnQueuePresentTexture`. The poll runs twice in some frames (`coop_standin_anim.c`,
+    the clip rates).
+  - The enemy sync met the same race with its frame stamp (`coop_sess.c`, "This game": stamps 34 ms then 0.6 ms
+    apart, hundreds of times a run) and stamps once a frame at phase 0 instead.
+  - The owner's velocity was taken from arrival times: two states taken in one poll came 0 s apart.
+  - The offset `woff_us` went down at once to any earlier sample.
+  - Which thread calls `GetNpadStates` was not read. The fix build logs the poll's, phase 0's and the presents'
+    threads once.
+- **The fix** (`TOTK_COOP_PUPPET_FRAME_CLOCK`, on by default; 0 is the old way):
+  - Each game reads its Link's place and rotation at phase 0 with that frame's stamp and sends them with it
+    (`NetState.frame_ns`, 8 more bytes: the net version is the lead's to bump at merge, in `coop_net.h` and
+    `server/coop_relay.py`).
+  - The stand-in is shown at its owner's T on those stamps (`coop_sess_clock`, now stepped once a frame whoever asks
+    first, so the stand-in and its owner's enemies share one T). The owner's velocity is taken from the stamps. A
+    state of the same frame as the one before takes its place in the history.
+  - The world clock stays for a state without a stamp, and its offset now moves toward the smallest sample of the
+    last two seconds by at most 0.5 ms a state.
+  - Measured with `TOTK_COOP_DEBUG=1`:
+    - the jerk line counts which way each placement went (at T between two states, past the newest, before the
+      oldest, on the world clock) and carries its world time;
+    - every 600 polls, a line gives how far the world clock moved between two polls (0, 1, 2+ steps) and how far
+      apart the frame stamps sent were.
+- **The test** (`tools\coop\glide_test.ps1`, judged by `tools\coop\glide_check.py`):
+  - A's Link is put 60 m over the Chuchu_Ice place at its 34 s, opens the paraglider at 35.5 s and glides straight
+    for 16 s. B stands 20 m off below and watches. Pictures of B every second from 36 to 52 s.
+  - One pair, run twice back to back on one build: `-FrameClock off`, then on.
+  - The judge on the record of the tester's play gives: mean 54.4 mm, max 410.6 mm, both games 60.1 fps.
+- **Pass condition**:
+  - Off: the stutter shows, a jerk mean of 20 mm or more from 1.5 s to 11 s after B shows the paraglider's copy.
+  - On, over the same window:
+    - jerk mean under 10 mm and max under 30 mm;
+    - no placement on the world clock;
+    - both games at 58 fps or more in the 10 s window inside the glide;
+    - the pictures show the stand-in gliding, no FATAL.
+  - The cause's check is read, not asked: the threads line and the world clock's 0- and 2-step moves between polls.
+  - If the poll and the presents share a thread and the clock never moves 0 or 2 steps between polls, the cause is
+    elsewhere (the arrival-time velocity, the offset) and the run says which of those the fix's counts point at.
+- **Run (2026-11-23, build of df29c8f4 and after, slot 2, A put 200 m up):**
+  - The cause, confirmed: in both games the input poll, phase 0 and the presents run on three threads. Between two
+    polls the world clock moved 0 steps 300 times, 1 step 300 and 2+ up to 2 times in 600: the poll runs twice a frame,
+    and a present lands between them now and then (0/1 splits of 273/326).
+  - Off (build/glide-off3): jerk mean 84.8 mm, max 394.0 mm, every placement on the world clock. One of A's
+    windows was at 57.5 fps, so the judge says NOT JUDGED; the stutter is plain.
+  - On (build/glide-on3): **PASS**. Jerk mean 2.3 mm, max 18.2 mm, 2160 placements between two reports at T, 0 past
+    the newest, 0 on the world clock, both games 59.9 fps, no FATAL. The stand-in's top bone sinks 5.4 to 6.1 cm
+    every frame, with no short-then-long frame.
+  - The first runs put A 60 m up; its glide met rising ground after 1.7 s, and its landing (146 mm, real motion)
+    fell in the judged window.
+  - Not shown: the pictures. B's camera faced the Chuchus attacking it, not A above, so no picture shows the
+    stand-in gliding.
+- **Not covered by this test**: level motion is measured, but a glide that turns is not; a link with loss or delay
+  (`-Net`) is not run; a horse or a device ride is not run.
 
 ## Open risks
 
