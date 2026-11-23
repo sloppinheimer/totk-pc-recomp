@@ -2,6 +2,8 @@
 take-over"). Reads game A's and B's logs and the run's output (the mismatch checker's report), prints what the pass
 condition asks and PASS, FAIL or NOT JUDGED:
   - A's Link touches the fort Talus ("touch: this Link stands on Enemy_Golem_Fort_A") and A takes it by that touch;
+  - A keeps it through its two menus ("menu hold ended after N s", printed: a long freeze in B shows) and never gives
+    it up;
   - no distance or blow offer of the Talus by A while A's Link touches it;
   - after each take-over in A, the take-over's warp ("tracked bodies teleported") and, in the frames logged after it,
     this Link within 3 m of its first place in the frame of the body it stands on (carried, not thrown; its speed is
@@ -46,6 +48,16 @@ def main(argv):
         nj.append("A's Link never touched the Talus")
     if touch and not touch_takes:
         fail.append('A did not take the Talus by its touch')
+    # the menu holds (the lead's decision (i)): A keeps the Talus through its menus, logged with their length
+    holds = [x for x in a if f'Golem_Fort_A {TALUS}/' in x and 'menu hold ended' in x]
+    for x in holds:
+        print('A ' + x.split('own: ', 1)[-1][:160])
+    gave = [x for x in a if f'Golem_Fort_A {TALUS}/' in x and "another game's now" in x]
+    print(f"A's menu holds of the Talus: {len(holds)}; A gave it up {len(gave)} times")
+    if touch_takes and len(holds) < 2:
+        fail.append(f'{len(holds)} menu holds logged, 2 asked (A pauses twice on the deck)')
+    if gave:
+        fail.append(f'A gave the Talus up {len(gave)} times while its Link stood on it')
     # offers by A while touching: A's own offer lines of the Talus "by distance" or "by its blow"
     offers = [x for x in a if f'{TALUS}/' in x and 'offered to player' in x]
     for x in offers:
@@ -58,7 +70,7 @@ def main(argv):
     for x in warps[:12]:
         print('  ' + x.split('take: ', 1)[-1][:180])
     worst, nfr, drift = 0.0, 0, 0.0
-    first = {}
+    first, last_fr = {}, {}
     for x in a_lines(a):
         m = re.search(r'touch: frame (\d+) after the take-over of (\w+): this Link.s velocity (\S+) (\S+) (\S+) \(\S+ m/s\), the enemy.s (\S+) (\S+) (\S+) \w+; in its body.s frame (\(none\) )?(\S+) (\S+) (\S+)', x)
         if not m:
@@ -69,7 +81,11 @@ def main(argv):
         if m.group(9):
             continue
         fr, q = int(m.group(1)), [float(v) for v in m.group(10, 11, 12)]
-        if fr <= 1 or m.group(2) not in first:
+        key = m.group(2)
+        if fr < last_fr.get(key, 1 << 30) or key not in first:   # (a new take-over: its own first place)
+            first[key] = q
+        last_fr[key] = fr
+        if fr <= 1 or key not in first:
             first[m.group(2)] = q
         else:
             p0 = first[m.group(2)]

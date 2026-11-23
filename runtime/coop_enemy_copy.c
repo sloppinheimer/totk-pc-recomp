@@ -3104,6 +3104,30 @@ static int tch_climb;
 void en_touch_scan(Cpu *c, uint64_t now) {
     if (!touch_on()) { tch_raw = 0; return; }
     uint64_t A = coop_player_actor(), body = 0, a = 0;
+    {   // A load, a warp (this Link 10 m or more from its last place in one pass) or this Link's death ends the touch at
+        // once; a menu keeps it, as a ridden mount (the lead's decision (i), 2026-11-23: the enemy stands in the other
+        // games while this one sits in its menu, logged by coop_enemy.c's menu hold)
+        static float last[3];
+        static int have_last;
+        float p[3];
+        int coop_life_of(uint64_t a);   // coop_world.c
+        int jump = 0;
+        if (A && coop_rd(A + COOP_ACTOR_POS, p, 12)) {
+            if (have_last) jump = (p[0] - last[0]) * (p[0] - last[0]) + (p[1] - last[1]) * (p[1] - last[1]) + (p[2] - last[2]) * (p[2] - last[2]) >= 100.0f;
+            memcpy(last, p, 12), have_last = 1;
+        }
+        const char *why = !A || coop_sess_loading() ? "a load" : jump ? "a warp" : coop_life_of(A) == 0 ? "this Link's death" : NULL;
+        if (why) {
+            if (tch_raw) {
+                static _Atomic int said_end;
+                if (atomic_fetch_add(&said_end, 1) < 40) rt_log("coop: en: touch: this Link is off %llx at once (%s)", (unsigned long long)tch_raw, why);
+            }
+            tch_raw = 0, tch_run_ns = 0;
+            return;
+        }
+        int coop_stood_for_ms(void);   // coop_players.c
+        if (tch_raw && coop_stood_for_ms() >= 0) { tch_last_ns = now; return; }   // (a menu: the touch is held as it was)
+    }
     uint32_t verb = 0;
     int climb = 0;
     if (A) {
@@ -3343,8 +3367,7 @@ static int take_warp_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TAKE_WARP"); on = !(e && *e == '0'); }
     return on;
 }
-void en_take_warp_arm(EnCell *m) {
-    if (!take_warp_on()) return;
+void en_take_warp_arm(EnCell *m) {   // (armed with the warp off too: the frames after a take-over are logged for the flip)
     uint64_t t = plat_now_ns();
     m->tw_left = 1, m->tw_first = 1, m->tw_clip = 0, m->tw_t0_ns = t, m->tw_frame0 = coop_sess_frame_no();
     atomic_store(&tw_until, t + TW_NS + SEC);
@@ -3371,7 +3394,7 @@ void en_take_warp_hook(Cpu *c) {
     if (h) m->tw_clip = h;
     m->tw_first = 0;
     if (t - m->tw_t0_ns >= TW_NS) m->tw_left = 0;
-    if (!first && !cut) return;
+    if ((!first && !cut) || !take_warp_on()) return;
     uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20);
     if (!ctl) return;
     uint64_t x[31], sp = c->sp, pc = c->pc;

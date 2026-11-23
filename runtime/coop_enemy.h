@@ -195,7 +195,7 @@ typedef struct {
     uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
     uint64_t hit_by_ns; int hit_by;   // when another game's player last struck this game's enemy, and that player's id
     uint64_t hand_ns[3]; uint8_t hand_w;   // its last three offers to one game, made here or to this game (handover's budget)
-    uint64_t tgt_me_ns, mine_hit_ns, near_since_ns; int32_t hp_prev;   // (run here) when it last targeted this game's Link, when this game's player last took its life, since when another Link is nearer by the steady rule's margin, its life last pass (coop_enemy.c "A fight's owner held steady")
+    uint64_t tgt_me_ns, mine_hit_ns, near_since_ns, menu_hold_ns; int32_t hp_prev;   // (run here) when it last targeted this game's Link, when this game's player last took its life, since when another Link is nearer by the steady rule's margin, its life last pass (coop_enemy.c "A fight's owner held steady")
     uint16_t sw_seen, sw_dead, sw_told, sw_ack;   // (a Gloom Hands swarm) its hands by holder index: seen alive, dead now, death told, the owner's word of it come (swarm_hands_phase0)
     uint32_t sw_resend;   // (a copy's game) the frame its kind 2 words were last sent
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it

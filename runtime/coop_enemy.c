@@ -1119,6 +1119,20 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 if (e->life == EN_DYING && en_reserve_woke(e)) continue;
             }
             if (e->life != EN_LIVE) continue;
+            if (stands && en_touched_here(e)) {   // (what this Link stands on or climbs stays this game's through its menu, as a
+                // ridden mount: the lead's decision (i), 2026-11-23; logged with its length, for the checker)
+                if (!e->menu_hold_ns) {
+                    e->menu_hold_ns = now;
+                    en_log_own(e, "held through this game's menu", "this game's Link stands on or climbs it");
+                }
+                continue;
+            }
+            if (e->menu_hold_ns && !stands) {
+                char why[64];
+                snprintf(why, sizeof why, "after %.1f s", (double)(now - e->menu_hold_ns) / SEC);
+                en_log_own(e, "menu hold ended", why);
+                e->menu_hold_ns = 0;
+            }
             if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
                 // sits on, whose rider is in the menu: coop_mount.c). Not held for a ragdoll: one does not move on
                 // while the world stands, and this game's copy is recovered at the switch (en_apply_owner). Nor kept
@@ -1198,7 +1212,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
         else if (!id || ps == COOP_SESS_GONE) take(e, "its owner left", now);
         else if (ps == COOP_SESS_LOADING) take(e, "its owner is in a load", now);
-        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e)) {   // (its rider is in a menu: coop_mount.c)
+        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !(en_map[e->cell].show_gb & 2)) {   // (its rider is in a menu: coop_mount.c; nor one its owner's Link stands on or climbs, held through that menu)
             uint64_t p = now - peer[id].paused_ns;
             if (p >= 5 * SEC) take(e, "its owner has been paused 5 s", now);
             else if (p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC) take(e, "its owner is paused and this player fights it", now);

@@ -1,8 +1,8 @@
 # The fort Talus test's game A (tools\coop\talus_test.ps1): the camp save. At its 40 s A's Link is put 2 m over the
 # sleeping fort Talus's deck (TOTK_COOP_TEST_TRAVEL), where B runs the Talus since its 21 s: A's Link lands on the
-# deck and A takes the Talus by its Link's touch. At 60 s A opens the inventory for 2.5 s (its world stands: it offers
-# the Talus to B, whose Link stands on the ground), and at 62.5 s it runs again and takes it back by touch, its Link
-# still on the deck. Again at 80 s and 82.5 s. Each of those take-overs is under A's standing Link.
+# deck and A takes the Talus by its Link's touch: the one take-over under A's standing Link, which judges the warp. At
+# 60 s A opens the inventory for 2.5 s, and again at 80 s: A keeps the Talus through each menu, as a ridden mount (the
+# lead's decision (i), 2026-11-23), and B shows it standing meanwhile.
 480 A 4
 700 A 4
 880 A 4

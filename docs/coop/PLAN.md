@@ -7644,6 +7644,25 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
 - **Not covered:** a Talus that walks or throws while ridden; a Link climbing (not standing on) the copy; the other
   climbable enemies (a Hinox, a Lynel's back).
 
+- **Runs (2026-11-23, slot 2, tools/coop/talus_test.ps1):**
+  - build/talus-on (the first): A, in its own menu, took back by its Link's touch what its menu's stand had just
+    offered, 31 times. Touch claims are now never made in a menu.
+  - build/talus-on2: at every take-over under A's standing Link, A's Link stayed within 1.13 m of its place in its
+    deck's frame, at speeds up to 104 m/s: the deck carried it (the warp on).
+  - The lead's decision (i), 2026-11-23: the touching game keeps the enemy through its own menu, as a ridden mount;
+    a load, a warp or its Link's death ends the touch at once. Each hold is logged with its length.
+  - build/talus-on3 (warp on) and talus-off3 (warp off), with the menu hold and the review fixes:
+    - the Talus part passes in both: one take-over, A's touch claim 0.1 s after the put; A kept it through both
+      menus (1.8 s each) and never gave it up; A's Link within 0.32 m (on) and 0.50 m (off) of its place on the
+      deck, at most 14.4 and 9.2 m/s; both games at 59.5 to 60 fps; no FATAL.
+    - The flip did not throw: that take-over in the Talus's Wait had no animation cut, as PLAN expected. The warp
+      is judged carried there, not shown needed.
+    - FAIL, the riders and the boards: in B, the lookouts' copies had error p95 0.60 and 1.41 m (stutter 8 to 11x),
+      and the boards were off the copy deck 0.62 to 0.65 m for 3 to 4 s (on); off, worse (15 s).
+    - The riders are enemies of their own. B claimed them and offered one to A by distance (8.5 against 17.1 m),
+      so the lookouts on A's walking Talus were run by B: copies of the deck carried B's riders. The touch and
+      steady rules do not cover a rider on an enemy. Proposed: a rider goes with its platform's owner, as a part goes
+      with its enemy (coop_enemy.c en_part_of), while it stands on it (the rider support, sup_on).
 - **The climbed surface (R75) [read unless marked]:**
   - A climbing Link does not take its wall from the controller's contact list.
   - The climb is the controller extension `CharacterExternalPlayerClimb` (K: the entry of `[Ctl+0x10]`'s extension
