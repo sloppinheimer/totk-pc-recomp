@@ -318,3 +318,6 @@ enum {
 // ENM_CARRY (102), latest-only, as ENM_FLOCK: the parts an enemy drives, in its frame (coop_enemy_carry.c), with
 // TOTK_COOP_EN_CARRY=1.
 #define ENM_CARRY 102
+// ENM_HITFX (105), reliable, routed to the enemy reader: a blow's "Hit" reaction request, for the other game to post
+// (coop_enemy_hitfx.c), with TOTK_COOP_EN_HITFX=1.
+#define ENM_HITFX 105

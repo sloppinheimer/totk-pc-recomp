@@ -1464,6 +1464,46 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M):
         print('  no swarm copy with the owner game members in both records')
     return n
 
+
+HITFX_S = 0.3      # the other game's post of a blow's hit reaction, within this many seconds of the striker's
+HITFX_SHARE = 0.9  # the share of a game's own blows' reactions the other game must post
+HITFX_MIN = 5      # reactions needed to judge one direction
+
+
+def hitfx_judged(EA, EB, fail):
+    """A blow's spark and hit sound in the other game (PLAN.md step 3 part 8): each game records an "r" event per "Hit"
+    reaction request on an enemy of the sync, its key "G<kind>:<properties' hash>" for its own Link's blow (kind 0)
+    or an enemy's blow on its Link (kind 1), "S<kind>:<hash>" for one it posted for the other game. Each "G" needs an
+    "S" of the same enemy, kind and hash in the other game within HITFX_S. A FAIL: under HITFX_SHARE of them, for a
+    direction with HITFX_MIN or more. Returns the count."""
+    E = [[e for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
+    print(f"Hit reactions (each game's own blows' sparks and sounds posted in the other game within {HITFX_S} s, at least {HITFX_SHARE:.0%}):")
+    n = judged = 0
+    for g in (0, 1):
+        mine = [e for e in E[g] if e['key'][0] == 'G']
+        theirs = [e for e in E[1 - g] if e['key'][0] == 'S']
+        for kind, what in (('0', 'its Link on an enemy'), ('1', 'an enemy on its Link')):
+            ms = [e for e in mine if e['key'][1] == kind]
+            if not ms:
+                continue
+            used, found = set(), 0
+            for e in ms:
+                for j, x in enumerate(theirs):
+                    if j not in used and x['a'] == e['a'] and x['key'][1:] == e['key'][1:] and abs(x['t'] - e['t']) <= HITFX_S:
+                        used.add(j)
+                        found += 1
+                        break
+            share = found / len(ms)
+            bad = len(ms) >= HITFX_MIN and share < HITFX_SHARE
+            judged += len(ms) >= HITFX_MIN
+            n += bad
+            print(f'  {"off " if bad else ""}game {"AB"[g]}, {what}: {len(ms)} reactions, {found} posted in game {"BA"[g]} ({share:.0%})')
+            if bad:
+                fail.append(f'hit reactions of game {"AB"[g]}, {what}: {found} of {len(ms)} posted in the other game')
+    if not judged:
+        print(f'  fewer than {HITFX_MIN} reactions in each direction: not judged')
+    return n
+
 KEY_LINE = re.compile(r"coop: en: key: (\S+) ([0-9a-f]{16}) \(copy\) (\S+): (\d+) frames, (\d+) its own value not its owner's \((\d+) after this game's write, its owner's unchanged\); its own (\S+), its owner's (\S+); (written|not written \(test\))")
 
 
@@ -2662,6 +2702,7 @@ def main():
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
     flocks_judged(FA, FB, fail)
+    hitfx_judged(EA, EB, fail)
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)

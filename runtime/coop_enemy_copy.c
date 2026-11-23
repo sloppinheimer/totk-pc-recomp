@@ -129,8 +129,8 @@ static void attn_copy(Cpu *c, uint64_t actor, En *e) {
 }
 static int swarm_msg(const CoopCtrMsg *m);   // (below: a Gloom Hands swarm's hand died)
 int en_copy_msg(const CoopCtrMsg *m, int from) {
-    (void)from;
     if (swarm_msg(m)) return 1;   // (a Gloom Hands swarm's hand died: above)
+    { int en_hitfx_msg(const CoopCtrMsg *m, int from); if (en_hitfx_msg(m, from)) return 1; }   // coop_enemy_hitfx.c: a blow's hit reaction
     { int en_fx_msg(const CoopCtrMsg *m); if (en_fx_msg(m)) return 1; }   // coop_enemy_fx.c
     { int en_arm_msg(const CoopCtrMsg *m); if (en_arm_msg(m)) return 1; }   // coop_enemy_arm.c
     { int en_sweep_msg(const CoopCtrMsg *m); if (en_sweep_msg(m)) return 1; }   // coop_enemy_arm.c: a sweep-out request
@@ -5098,6 +5098,7 @@ static void quat_slerp(const float a[4], const float b[4], float t, float out[4]
 }
 
 void en_copy_phase0(Cpu *c) {
+    { void en_hitfx_phase0(Cpu *c); en_hitfx_phase0(c); }   // (the other game's blows' hit reactions posted here: coop_enemy_hitfx.c)
     coop_mount_phase0(c);
     swarm_hands_phase0();   // (a Gloom Hands swarm's hands die in every game)
     uint64_t me = coop_ctr_me(), now = en_now(), stamp = coop_sess_frame_ns();

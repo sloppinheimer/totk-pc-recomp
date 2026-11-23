@@ -294,6 +294,21 @@ void coop_check_emit(Cpu *c, int sound) {
     for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
+// A blow's "Hit" reaction request on an enemy of the sync (coop_enemy_hitfx.c): an "r" event, its key "G" posted by
+// this game's own blow or "S" posted for the other game's, then 0 a Link struck the enemy or 1 the enemy struck a
+// Link, then the request's properties' hash (check.py "Hit reactions").
+void coop_check_reaction(uint64_t actor, const char *key) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    char id[24];
+    if (!actor || !any_ident(actor, id, sizeof id)) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = 'r', e->cls = 0, e->shot = 0, e->aid = 0, e->b[0] = 0;
+    memcpy(e->a, id, sizeof id);
+    memset(e->key, 0, sizeof e->key);
+    snprintf(e->key, sizeof e->key, "%s", key);
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
 // A draw or put-away of what an equipment slot holds (main+0x4f59ec(equipment user, slot, mode), modes 1 draw and 2 put
 // away; mode 0 is a drop), of an actor of the listed kinds: by its AI (OneShotEquipmentUserRequestChangeState, the
 // equipment user's calc), by a copy's action (under coop_enemy_act.c's mark), or by the enemy sync's replay

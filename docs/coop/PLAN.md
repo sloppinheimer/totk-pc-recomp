@@ -503,6 +503,24 @@ arms with its owner at 95 % or more; and the checker's difference list is read a
    - read before building: main+0x1b946f4, which runs after the requester's post on the struck actor [guess: the
      hit-stop, which would also be R34 item 4's missing pause], and which user is the source of a sword blow.
 
+   Built (2026-11-22, the tester's play: the Lynel showed no spark or hit sound in the other game; coverage session,
+   coop_enemy_hitfx.c, `TOTK_COOP_EN_HITFX=1`, off by default; message ENM_HITFX 105):
+   - main+0x1b946f4(C = [comps+0x298], type, flag) is no hit-stop: it sets C+0x1c bits 3 and 4 and writes the
+     reaction type into an int table of C+0x80 (+0x70 / +0x78, the values at +0x98, a changed bit at +0x88): the struck
+     actor's own state, carried with it, so the other game posts only the request [read].
+   - The source of a sword blow's request is the striker's user, request+0x28 = [[comps+0x80]+0x20] of the Link (R35
+     1.2). A hook at the request (main+0x2b4f008, type "Hit" 0xfd30db51) sends one when its source is this game's Link
+     and its target an enemy of the sync (owner or copy here), or its target this game's Link and its source such an
+     enemy: the 0x148-byte request with its two users cleared, the place less the struck actor's place. The other game
+     posts it to its own reaction manager ([main+0x395f518]+0x30) with its own users: the sender's stand-in and its
+     enemy, the place on its own struck actor. Its own posts are not sent again.
+   **Pass:** a fight where both Links strike one enemy (the Lynel place, or any enemy fought by both), with
+   `TOTK_COOP_EN_HITFX=1`. The checker's "r" events (check.py "Hit reactions"): for each request a game posted for its
+   Link's blow ("G"), the other game posts one for the same enemy with the same properties ("S") within 0.3 s, for at
+   least 90 % of them, both when the struck enemy is owned by the striker's game and when it is a copy there; the
+   same for an enemy's blow on a Link. A mark picture of each window at one blow shows the spark in both, and the
+   other player hears the hit (the tester). Without the setting the "S" events are missing (the test sees the fault).
+
 Built (2026-11-17, merge 606f6f71: seven commits, reviewed, the review's eight findings fixed; no warning; a second
 review's four findings fixed in 269c915d). Not checked in code: the request's +0x24 field from the other game, and the
 known form keys leave out keys that come through graph links.

@@ -255,6 +255,10 @@ $specials += @(
     # judged by check.py's carry test; the Assassin_Rider place without it shows the fault)
     @{s = 'rider-carry'; of = 'Assassin_Rider'; env = 'TOTK_COOP_EN_CARRY=1';
       note = 'the Assassin_Rider place with the carry on: the vehicle the rider drives is placed by the rider owner game in both'}
+    # (a blow's spark and hit sound in the other game, PLAN.md step 3 part 8: the Lynel place with TOTK_COOP_EN_HITFX=1,
+    # judged by check.py's hit reaction test; the Lynel place without it shows the fault)
+    @{s = 'lynel-hitfx'; of = 'Lynel'; env = 'TOTK_COOP_EN_HITFX=1';
+      note = 'the Lynel place with the hit reactions sent: each blow spark and hit sound in both games'}
     @{s = 'bee-flock'; of = 'Toby'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       nofight = 'a bee swarm flies about a Link: a sword blow on it is not certain';
