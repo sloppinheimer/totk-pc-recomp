@@ -386,6 +386,7 @@ void coop_check_emit(Cpu *c, int sound) {
 // A blow's "Hit" reaction request on an enemy of the sync (coop_enemy_hitfx.c): an "r" event, its key "G" posted by
 // this game's own blow or "S" posted for the other game's, then 0 a Link struck the enemy or 1 the enemy struck a
 // Link, then the request's properties' hash (check.py "Hit reactions").
+int coop_check_ev_on(void) { return atomic_load_explicit(&ev_on, memory_order_relaxed); }   // (the event record runs: coop_enemy_hitfx.c asks before its scans)
 void coop_check_reaction(uint64_t actor, const char *key) {
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
     char id[24];

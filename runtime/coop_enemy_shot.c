@@ -897,9 +897,16 @@ static void aim_owner_scan(void) {
     if (!aim_on()) return;
     uint64_t me = coop_ctr_me();
     uint32_t fr = coop_sess_frame_no();
+    // (cost: once every 3 frames, the rate the aims are told at, and an enemy whose last walk found no held shot only
+    // every 15th; the walk reads each record of each slot of its Shooter, and a camp of archers made it a part of the
+    // phase's time)
+    static uint32_t held_seen[EN_N];   // the frame + 1 its last walk found a held shot, 0 none
+    if (fr % 3) return;
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         if (!e->used || e->owner != me || e->cell < 0) continue;
+        if (!held_seen[i] && (fr + (uint32_t)i) % 15 >= 3) continue;
+        if (held_seen[i] && fr - (held_seen[i] - 1) > 90) held_seen[i] = 0;
         uint64_t actor = e->actor, s = actor ? coop_rd_ptr(en_comps(actor) + 0x448) : 0, tab = s ? coop_rd_ptr(s + 0x20) : 0;
         int32_t n = 0;
         if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) continue;
@@ -913,6 +920,7 @@ static void aim_owner_scan(void) {
                 uint8_t st = 0, fl = 0;
                 float p[3];
                 if (!coop_rd(r + 0xdf, &st, 1) || st != 2 || !coop_rd(r + 0xd9, &fl, 1) || !(fl & 0x40) || !coop_rd(r + 0xac, p, 12)) continue;
+                held_seen[i] = fr + 1;
                 int at = -1, old = 0, tell = 0;
                 for (int j = 0; j < 32; j++) {
                     if (aim_told[j].s == s && aim_told[j].key == key && aim_told[j].idx == idx) { at = j; break; }
@@ -937,10 +945,11 @@ int en_aim_msg(const CoopCtrMsg *m) {
     if (m->type != ENM_AIM) return 0;
     const MAim *q = (const MAim *)m->d;
     uint64_t me = coop_ctr_me();
-    if (m->len != (int)sizeof *q || !isfinite(q->p[0]) || !isfinite(q->p[1]) || !isfinite(q->p[2])) return 1;
+    if (m->len != (int)sizeof *q || !isfinite(q->p[0]) || !isfinite(q->p[1]) || !isfinite(q->p[2]) || q->idx < 0 || q->idx >= 64) return 1;
     uint32_t fr = coop_sess_frame_no();
     for (int i = 0; i < EN_N; i++) {
         if (!en_tab[i].used || !enid_eq(en_tab[i].id, q->id) || en_tab[i].owner == me || en_tab[i].cell < 0) continue;
+        if (en_tab[i].owner != m->from) break;   // (only its owner aims it: an aim from another game is dropped)
         int want = en_tab[i].cell + 1, at = -1;
         for (int k = 0; k < AIMQ && at < 0; k++) {   // (the same record's slot, else a free or stale one)
             int c = atomic_load(&aimq[k].cell);
@@ -1038,6 +1047,16 @@ void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         key = aimq[k].key, memcpy(p, aimq[k].p, 12), p[3] = 0;
         int32_t idx = aimq[k].idx;
         if (atomic_load_explicit(&aimq[k].cell, memory_order_acquire) != cell) continue;   // (rewritten meanwhile: the next frame's)
+        {   // (the index within this Shooter's slot of that name, before the game's call writes the record it names)
+            uint64_t tab = coop_rd_ptr(s + 0x20);
+            int32_t cap = 0, cnt = -1;
+            if (tab && coop_rd(s + 0x2c, &cap, 4) && cap > 0 && cap <= 64)
+                for (int j = 0; j < cap && cnt < 0; j++) {
+                    uint32_t h = 0;
+                    if (coop_rd(tab + (uint64_t)j * 0x38, &h, 4) && h == key && !coop_rd(tab + (uint64_t)j * 0x38 + 8, &cnt, 4)) cnt = -1;
+                }
+            if (idx < 0 || cnt <= 0 || idx >= cnt) continue;
+        }
         uint64_t x[31], sp = c->sp, pc = c->pc;
         memcpy(x, c->x, sizeof x);
         coop_guest_call(c, MOD_MAIN_BASE + 0x1bfa320, s, (uint64_t)(uintptr_t)&key, (uint64_t)(uint32_t)idx, (uint64_t)(uintptr_t)p);

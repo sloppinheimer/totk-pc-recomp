@@ -84,6 +84,8 @@ static _Atomic uint64_t n_sent, n_got, n_posted, n_none;
 int en_hitfx_hook(Cpu *c) {
     uint8_t req[REQ_SZ];
     uint32_t ty = 0;
+    int coop_check_ev_on(void);   // coop_check.c
+    if (!hitfx_on() && !coop_check_ev_on()) return 0;   // (neither the carry nor the checker's record: every Hit reaction goes on untouched, no scans)
     if (!c->x[1] || !coop_rd(c->x[1] + 0x38, &ty, 4) || ty != HIT_TYPE || !coop_rd(c->x[1], req, sizeof req)) return 0;
     uint64_t src = 0, tgt = 0, me = coop_player_actor(), mu = me ? user_of(me) : 0;
     memcpy(&src, req + 0x28, 8), memcpy(&tgt, req + 0x30, 8);
