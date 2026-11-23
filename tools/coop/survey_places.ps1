@@ -35,7 +35,10 @@ $families = @(
     # actor of a Banc/MainField/Cave group lies within 150 m, and a cave is an actor of its own group, Cave_<name> with
     # its Phive body. Which object's collision stood undrawn is not read; the new place has no tunnel, cliff part or
     # cave within 30 m, its nearest big objects rocks 8 to 14 m off and a Korok tent at 35 m [read: the map's Banc files])
-    @{f = 'LikeLike'; place = 'H-6 2652 128 1876: a LikeLike_Plane alone in the open (p120d18e4f2db2ea3), no tunnel, cliff part or cave within 30 m; A put 2.5 m in front of it'; a = '2651.9,128.8,1873.7'; b = '2654.9,128.8,1869.7'; names = 'Enemy_LikeLike_*'; counted = 'Enemy_LikeLike_'; stands = 'a Like Like stays where it is placed'}
+    # (the Links on the ground under the wall Like Like, recorded stands: in parts-hang build/survey-cling3 each Link put at
+    # y 128.8 fell 5.4 m and stood at 123.43, A's log line 1663 and B's line 1734; at 128.8 the fall guard stopped the
+    # family, build/survey-clingdry)
+    @{f = 'LikeLike'; place = 'H-6 2652 128 1876: a LikeLike_Plane alone in the open (p120d18e4f2db2ea3), no tunnel, cliff part or cave within 30 m; A put 2.5 m in front of it'; a = '2651.9,123.5,1873.7'; b = '2654.9,123.5,1869.7'; names = 'Enemy_LikeLike_*'; counted = 'Enemy_LikeLike_'; stands = 'a Like Like stays where it is placed'}
     @{f = 'Zombie'; place = 'B-7 -3544 108 2655 (desert), by a Gibdo nest: three Zombie_Junior (Gibdo, p99e735c93f785a2a) with no Presence'; a = '-3545.8,109.5,2650.9'; b = '-3541.8,109.5,2646.9'; names = 'Enemy_Zombie_Junior*'; counted = 'Enemy_Zombie_Junior'}
     @{f = 'Zombie_Boss'; place = 'cave under the desert, Cave_GerudoDesert_0044 -2495 70 3724: two Zombie_Boss_Junior (Moth Gibdo, p5f87d0dae1841936) with no Presence; a CaveMaster_Senior, Chuchus, Keese and Pebblits in the cave'; a = '-2496.1,64.3,3719.5'; b = '-2492.1,64.3,3715.5'; names = 'Enemy_Zombie_Boss_*'; counted = 'Enemy_Zombie_Boss_'; nofight = 'Moth Gibdos fly: a blow lands only when one comes down'}
     @{f = 'Chuchu'; place = 'Great Sky Island 694 1593 1448: two Chuchu_Ice_Junior (p18bd6337a937eaf5), seen in the Zonau_Golem run; a Zonau_Golem_Junior and a CaveMaster within 60 m'; a = '692.3,1593.6,1443.6'; b = '689.3,1593.6,1439.6'; names = 'Enemy_Chuchu_*'; counted = 'Enemy_Chuchu_'; dies = 1}
