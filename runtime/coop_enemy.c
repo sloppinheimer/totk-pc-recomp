@@ -266,7 +266,7 @@ static EnCell *map_touch(uint64_t actor) {
         atomic_store(&m->run_frame, 0), atomic_store(&m->warm, 0);
         m->born_frame = coop_sess_frame_no();
         m->kind = (uint8_t)kind, m->hash_read = 0, m->hash = 0, m->rt = 0, m->retry = 0, m->new_ns = en_now();
-        m->sw_on = m->sw_saved = m->body_static = 0, m->show_on = 0;
+        m->sw_on = m->sw_saved = m->body_static = 0, m->show_on = 0, m->new_put = 0;
         memset(m->rate_cmd, 0, sizeof m->rate_cmd);   // (another actor's stated rates are not put back on this one)
         atomic_store(&m->turned, 0), atomic_store(&m->leaks, 0);
         for (int k = 0; k < EN_EQ_N; k++) atomic_store(&m->eq_make[k], 0);
@@ -278,7 +278,7 @@ static EnCell *map_touch(uint64_t actor) {
         atomic_store(&m->clip_maskc, 0), atomic_store(&m->clip_calls, 0), atomic_store(&m->clip_seen_c, 0);
         atomic_store(&m->eq_drop, 0), atomic_store(&m->hit_dmg, 0), atomic_store(&m->dying, 0), atomic_store(&m->kill_req, 0), atomic_store(&m->put_away, 0), atomic_store(&m->flinch, 0), atomic_store(&m->rag_end, 0), atomic_store(&m->woke, 0);
         m->put_done = m->dc_saved = m->req_tries = m->pinned = 0, m->hit_ns = 0, m->show_dstate = 0, m->hp_written = 0;
-        atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0);   // (an earlier actor's: kept, a later enemy's Die would be cut short)
+        atomic_store(&m->death_word, 0), atomic_store(&m->death_sig_frame, 0), m->end_hold = 0;   // (an earlier actor's: kept, a later enemy's Die would be cut short)
         for (int k = 0; k < EN_SLOT_N; k++) m->slot_try[k] = 0, m->node_due[k] = 0, m->was_cmd[k] = 0, m->was_clk[k] = 0;
         m->node_said = 0, atomic_store(&m->lift_ask_ns, 0), atomic_store(&m->blow_ns, 0);
         // (nor an earlier actor's shown state or brain hold: a cell starts again for another actor in a gone one's memory,
@@ -1567,6 +1567,12 @@ void coop_enemy_phase0(Cpu *c) {
             continue;
         }
         int st = atomic_load(&m->state);
+        // (a copy that ended as its owner did and was not removed in its time: this game's own again, as a freed cell is)
+        if (st == EM_COPY && m->end_hold && atomic_load(&m->en) < 0 && (int32_t)(frame - m->end_hold) > 0) {
+            m->end_hold = 0, m->retry = 1, atomic_store(&m->state, EM_OWN), st = EM_OWN;
+            static int said_eh;
+            if (said_eh++ < 20) rt_log("coop: en: death: the copy %llx, ended as its owner did, was not removed in 2 s: this game's own again", (unsigned long long)a);
+        }
         if (st == EM_NEW || st == EM_OWN) cell_resolve(m, now, frame);
     }
     own_pass(now, frame);

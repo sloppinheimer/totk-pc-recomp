@@ -2336,6 +2336,104 @@ PASS, and `west` still PASS. No FATAL in any. The rest of the Bokoblin line (Mid
 Guard_Junior_Cliff, Senior, Armor_Senior) runs its own actions by default with its replays out; the forms no
 placement reaches stay off until a copy is judged. Next family: the Moblins (follow-up 1 above first).
 
+#### 6.3 The Chuchus (2026-11-22, net-sim; from the take-over pops)
+
+Why now: a Chuchu taken over mid-attack starts its attack again from the crouch, in the air, and dropped 2.95 m in its
+first own calc (R73 addendum 4; "The take-over pops"). A copy outside the action layer never runs its owner's module,
+so the module restarts at the take-over. A copy inside it runs the module with its owner, so it is already in its
+owner's child and goes on.
+
+1. **What their graphs have beyond the Bokoblin line** [read: R19's census tables, nodes_all_families.tsv and
+   map_part*.tsv, joined with the node table and runtime/coop_enemy_act_deny.inc, 2026-11-22].
+   - The family's four audited names are `Enemy_Chuchu_Electric_Junior` (F12), `_Fire_Junior` (F13), `_Ice_Junior`
+     (F14) and `Enemy_Chuchu_Junior` (F22). They use 67 node classes; 13 are not the Bokoblin line's.
+   - Denied already (four): ExecuteSpringOutEnemyDelete and OneShotGenericDeleteThisActor (actor delete),
+     OneShotChemicalSwitchGenerator (its element generators, stated by the chg sync), and
+     OneShotGameBalanceStartNewAttackInterval (GBClient).
+   - Allowed, as B.41 keeps (nine), all on the copy's own body, clips, arming or effects:
+     - ExecuteChuchuTackle (C1 and C2: its HighJump and JumpAttack plays and the body's flight);
+     - ExecuteIceChuchuLandAttack (N5 and C9: an armed frost attack and its effect by key);
+     - ExecuteSensorHitSetupAttack (N5);
+     - ExecutePrepopup (N4: the body pulled by its velocity);
+     - ExecuteModelChangeDynamicDisplayScale (model scale);
+     - OneShotModelSetVisible (C13);
+     - ExecuteLODHoldDisableCounter, ExecutePhysicsDisableCalcImpactIntensityAutoReset and
+       OneShotConditionSetNoTrigSightDown (LOCAL).
+   - So no new deny row. The interrupt and death modules are the Bokoblin line's shared ones (interruptdie,
+     interruptfrozen).
+2. **The layer on for them under a setting, no code.**
+   - `TOTK_COOP_EN_ACT_FAMILY` lists act_default's eight names and `Enemy_Chuchu`. When set it replaces the default
+     list (coop_enemy_act.c family_listed).
+   - `TOTK_COOP_EN_ACT_VERBS=all`: unset, a name outside act_default is told only 131, 145 and 108.
+   - The Chuchus keep their replays (en_act_replaces is act_default's only); their node-armed queue is left out while
+     their copy runs an action, as for any family.
+3. **Places:** the survey's Chuchu (two Ice Juniors, a Golem_Dark and a Keese swarm near), Zombie_Boss (the cave's
+   Chuchus, an Electric among them) and Keese (a Fire Chuchu near) places.
+4. **Pass condition**, the three places on a GPU slot with tonight's settings (`TOTK_COOP_EN_POSE_ALL`, `_PREPUSH`,
+   `_MODELROOT`, `_EASE`, `TOTK_COOP_EN_TAKE_RESUME`, `TOTK_COOP_EN_HO_EASE`, `TOTK_COOP_EN_TEST_POSE`) and
+   `TOTK_COOP_EN_TAKE_PLACE=1`, judged against the same places without the layer (the survey builder's gate runs):
+   - a Chuchu's first action told and run on its copy ("the first action of a Enemy_Chuchu... is told to its copies");
+   - refusals: no engine call refused under a Chuchu copy's action that nothing carries;
+   - plays: each copy's command the owner's in 95 % or more of frames, and no plays answered that the copy did not
+     make;
+   - arming: 95 % or more with the owner, 5 % or less without;
+   - effects by key: each owner's matched in the copy's game;
+   - drawn pose: no worse than the place's run without the layer;
+   - the take-over: a Chuchu taken over mid-attack continues its owner's child (first_frames.py: no first-frame step
+     over 0.3 m beyond its motion), counted, with none taken mid-attack said so.
+5. **Run** (build/chu-act, 9bf34428 on main, slot 1; the Keese place at 59.3 and 59.5 fps, judged; Chuchu at 51.9 and
+   53.8, Zombie_Boss at 54.2 and 55.0, read only).
+   - The layer ran for them: each place logged a Chuchu's first action told to its copies, Ice Junior, Electric Junior
+     and Fire **Senior**. The Senior is not one of R19's audited names (F12 to F14 and F22 are Juniors); its graphs
+     are not read.
+   - Refusals: 2 engine calls, both a Shooter's prepare by a Chuchu_Electric copy in verb 131, which the shot replay
+     carries (prepares stated and made). None that nothing carries. **Pass.**
+   - Plays: every Chuchu copy's command its owner's in 100 % of frames, phase p95 0.018 to 0.040 s. **Pass.**
+   - Arming and effects: no Chuchu armed frames or effects by key in these fights' records, so not judged.
+   - Drawn pose, streamed frames: p95 0.016 to 0.096 m, 0 or 1 over 0.15 m per copy. **Pass.**
+   - The take-over, the case this step is for:
+     - Keese: 26 take-overs, the Fire Senior's 5 while it moved 3 to 8 m in their 3 s (mid-tackle), each going on.
+       Its first frames stepped at most 0.05 m. **Pass.**
+     - Zombie_Boss: 19 take-overs, none over 0.3 m.
+     - The Chuchu place's one over 0.3 m (0.80 m) is its Zonau_Golem_Dark, which is not in the layer.
+   - **Fails: stutter at two copies' first frames.**
+     - The Fire Senior's copy in B jumped 0.99 m on its first frame as the old owner, at the take-over at 889. At the
+       tackle's top speed (MaxSpeed 12 m/s), 80 ms of lag is about 1 m, and TOTK_COOP_EN_HO_EASE was on. So it is the
+       old owner's view at a take-over during a fast move, the old owner's ease, the survey builder's.
+     - An Electric copy in A jumped 1.03 m on its first frame at 531, with no take-over logged then. Not read.
+   - Kept behind the family setting, not in act_default: two places are unjudged on fps, the Senior's graphs are
+     unread, and the old owner's step at a fast take-over is open.
+6. **The open items read, and the two places again** (build/chu-act2, f8926e2e, slot 2, 16:21 to 16:27 EST).
+   - The Fire Senior's graphs: its 20 AI files (the root graph and every module it loads) are byte-identical to the
+     Fire Junior's, which R19 audited (F12 to F14, F22). Nothing new to read or deny.
+   - The Electric copy's 1.03 m at 531: the step is on the copy's first record frame (frames since its put -1, then 1,
+     the frame after "the actor appeared"), with no take-over. It is a new copy's first state put on it while its
+     owner moved, the snap the pose-packet builder is fixing; not the layer's.
+   - Zombie_Boss at 59.4 and 59.5 fps, judged: every copy's command its owner's in 99 to 100 % of frames; streamed
+     pose p95 0.026 to 0.029 m; 24 take-overs, none over 0.3 m; one engine call refused, a Shooter's prepare by an
+     Electric copy in verb 131, which the shot replay carries. **Pass** on these. **Fails on stutter** at three copies
+     in A, each on its first record frame after the actor appeared (two Electrics 1.03 and 1.39 m, a
+     Zombie_Boss_Junior 0.56 m): the same new-copy snap, not the layer's.
+     Of its take-overs 5 are Chuchu_Electric ones, all going on, one while it moved 8.6 m in its 3 s; whether any was
+     mid-attack is not read.
+   - Chuchu at 51.1 and 52.6 fps again, as in chu-act (51.9 and 53.8): the place itself runs under 58, so it is read
+     only. Command the owner's in 98 to 100 %. Its three counted findings:
+     - An Ice Junior copy (p7351dfa, run by B) armed without its owner. It is a copy's clip run past its owner's: the
+       copy's 0824c623 (the crouch before HighJumpStart) began 85 ms after its owner's and ended 134 ms after, so it
+       ran to clock 10.4 where its owner's ended at 10.0, and armed on that last frame. Its owner's runs of the clip
+       end at 9.5 to 9.9 in this run and chu-act and never arm. The copy then stayed armed through HighJumpStart and
+       into HighJump to 29491.63, against its owner's arm in HighJump from 29491.13 to 29492.28, most of which A's
+       stand left out. In chu-act and the survey's gate6 the same Junior armed nothing outside the stand. The cause is
+       the copy's clip outrunning its owner's to an event at a late command change, not the checker; who fixes it
+       (the clip's end held to the owner's clock) is open.
+     - The other Ice Junior (p18bd6337): drawn pose p95 0.15 m, against 0.05 m in chu-act and gate6. Not read.
+     - The stretch of an enemy standing with a moving clip is the Zonau_Golem_Dark in A, outside the layer.
+   - So the layer passes for the Chuchus at the two judged places (Keese, Zombie_Boss); what fails there is the new
+     copy's first-state snap and the old owner's ease at a fast take-over, neither in the layer. The Ice Juniors are
+     judged at no place: their one place runs under 58 fps and carries the arming above.
+   - The runs let in every name starting `Enemy_Chuchu` (TOTK_COOP_EN_ACT_FAMILY matches prefixes, coop_enemy_act.c
+     family_listed), so sizes no run met were let in too; act_default takes exact names, and a name there is told every
+     verb without TOTK_COOP_EN_ACT_VERBS (verb_listed), so adding names leaves the Bokoblins as they are.
 ### Survey (2026-11-19): every overworld family as the sync is today
 
 Converting the families one by one, blind, is too slow for some 30 of them. The tester agreed to survey them first:
@@ -6892,7 +6990,112 @@ plays over the internet.
               - the Lynel's longest gap between two states 50 ms in both games. **Pass.**
               - eased frames 0 and 10.
               - stutter 0.66x (A's Lynel) and **1.23x (B's), just over the 1.2**. Its state gaps were at most 50 ms,
-                so not them; not placed.
+                so not them. **Placed** (from the records): A made the copy while its owner set off; the first state
+                put on it, 0.5 s later, moved it 1.12 m in one frame onto its owner (26419.08 s, Wait to Move_Normal).
+                That one second holds 36 % of the copy's summed acceleration, so without it the figure is about 1.0x
+                (an estimate). check.py leaves a copy's first-frame snap out only over 1.5 m (TELEPORT_M). In the other
+                runs the Lynel stood while its copy appeared (first steps 0.09 to 0.12 m). Not the key wire: a copy
+                made behind a moving owner.
+          - **The camp** (build/kack-camp, the flip every 7 s, 2026-11-22 15:39): **not judged**, 49.1 / 49.5 fps, as
+            net-builder's pair took the other slot a minute in. Read anyway:
+            - states refused in the on windows 0 of 9,377 and 0 of 4,928, against 1.42 and 1.26 % off;
+            - poses refused in the on windows 28 of 10,236 (0.27 %) and 13 of 6,297 (0.21 %), against 0.90 and
+              1.18 % off: **over the 0.1 %**. The camp's pick changes streams often, and a new stream's first round
+              trip has no answer (the case not covered); that they come there is unverified, as the poses have no
+              line per refusal yet;
+            - pose KB/s on 48.9 and 78.2 against off 54.6 and 83.7; frame time on 19.31 and 19.39 ms against 20.18
+              and 20.15;
+            - unstreamed copy frames 0.2 % on against 0.1 % off.
+          - **The camp's pose refusals placed** (build/kack-camp-refuse, the line for each refused pose, 52 fps, not
+            judged): 51 in A and 18 in B. Nearly all are in a copy slot whose newest pose came 3 to 54 s before: a
+            stream the pick dropped and took again. The owner's slot was made anew, so the stream began again from
+            pose 1 with a new key, then deltas told against it with no answer yet ("no answer from anyone"). Where
+            that key was lost or late, the next five poses were refused (A's cell 969: poses 2 to 6 naming 0c7b,
+            held 0be4 0bde 0bd8 0bcf from the stream before). The states' epoch case, in the poses.
+          - **The fix**, as the states': a new stream's poses go as keys until an answer names one of its kept keys,
+            0.6 s at most. Only one in POSE_KEY_EVERY of those is kept, by the owner and the copy alike; the others
+            are marked PK_UNKEPT (0x40 of the B byte) and go under their own part keys (+32), the copy taking them as
+            poses only.
+            - **Pass condition**, the camp over `-Net 100,20,1` with the flip every 7 s, both slots held
+              (gpu-slot.ps1 -Both), at 58 fps or more:
+              - poses refused in the on windows at most 0.1 % of those taken, in both games;
+              - pose KB/s on within +20 % of off;
+              - unstreamed copy frames on at most 1 point above off;
+              - frame time within 1 ms.
+            - **Result** (build/kack-camp2, both slots held, 59.1 / 59.4 fps): states pass (refused 0.02 and 0.04 % with
+              the answers on, 1.09 and 1.11 % off), unstreamed frames pass (0.0 % on, 0.1 % off), frame time within
+              0.2 ms. Poses refused with it on 0.30 % in A (28 of 9,344; off 1.01 %) and 0.07 % in B (6 of 8,088):
+              **A fails**. Pose KB/s on 56.5 against 46.1 in A (+23 %, over the +20 %), 66.0 against 58.7 in B.
+              - Every on-window refusal was again a stream taken back after a gap, of 10 to 56 s. This time the
+                owner's slot had lived through the gap, so its stream counted as running and never waited: the
+                copy's only answer was the stale one from before, and the deltas went against the owner's new key.
+                The wait came 9 times in A and none in B.
+              - **Fixed so:** a stream the pick left for more than 0.5 s (POSE_RESUME_NS) begins anew, with a key and
+                the wait.
+            - **Result** (build/kack-camp3, both slots held, 59.5 / 59.4 fps, 2026-11-22 16:10): **passed.**
+              - poses refused with the answers on: 6 of 9,147 in A (0.07 %), 0 of 5,617 in B; off 0.74 and 0.42 %;
+              - states refused with them on: 4 of 12,324 (0.03 %) and 0 of 6,552; off 1.13 and 1.18 %;
+              - pose KB/s on against off: 40.2 against 45.0, 64.6 against 68.3 (lower with the answers on);
+              - unstreamed copy frames 0.1 % on, 0.0 % off;
+              - frame time 16.76 and 16.78 ms on, 16.83 and 16.85 off;
+              - new streams waited for an answer 81 and 67 times; unkept keys taken 63 and 78.
+              - A's 6 left: one Bokoblin_Middle's four poses naming a key not yet come, and two single ones, in
+                steady streams (their newest pose 66 to 244 ms old).
+- **A new copy's first frame** (2026-11-22, the lead's order; build/kack-refuse2's B Lynel, stutter 1.23x).
+  - **Read.** A placed enemy's actor is made by the game when its area loads, at its own placement. Its cell is made
+    in its first calc, EM_NEW, and the game draws that frame where it made it. Phase 0 binds it as a copy only on the
+    next frame, and its pre-calc then puts it at its owner's place. The frame records (written at GameDataMgr::calc,
+    before the enemy pass, so each holds the frame before) show it: frame 2884's record has the game's place, turn
+    and Wait clip at clock 0.5, frame 2885's the owner's place and Move_Normal at 9.0, 1.12 m on.
+  - So a new copy stands one frame where the game made it. Pass 1 also read no states for an entry before its
+    actor was bound (`e->cell < 0`), so there was nothing to put it at sooner. A run-time copy is made at its owner's
+    place (spawn_make, from the SPAWN or the re-make's state), so only placed enemies show it.
+  - **The change.**
+    - Pass 1 reads the states of an entry another game runs before its actor here appears. Its keys and answers are
+      then warm when the actor comes.
+    - A new actor's first pre-calc (EM_NEW), whose placement's entry another game runs, is put at that entry's state
+      at its owner's T before its first calc and draw.
+  - **Pass condition**, the Lynel over `-Net 100,20,1`, the stream's settings: each copy that appears has its first
+    frame record within 0.3 m of its owner at T; the log says each such put; no other change in the run's figures
+    (stutter and drawn pose no worse than build/kack-refuse2, fps 58 or more).
+  - **Result** (build/newcopy, 2026-11-22 16:28, 59.6 fps both): the put came once, A's Lynel copy, **0.00 m** from
+    where the game made it, as its owner stood then. No figure worse: stutter 0.76 and 0.81x (1.23 before), drawn
+    pose p95 0.17 and 0.25 m. **The moving owner's case was not exercised**; net-builder's build/chu-act Zombie_Boss
+    (a Chuchu copy dropped 1.03 m from its placement height in its first put, 6.33x) is the next check.
+  - **Taken out of main for tonight's build** (the lead, 5721bcf4), its review's four points, **fixed so**:
+    - The put is put()'s teleport (main+0x45ce70), read: with no physics component (actor+0x228, then +0x50) or no
+      body record it writes only the actor's two transforms; with them, the body's own setter. Each step tests for
+      none, so an actor whose body is not made yet is safe.
+    - No lock in the pre-calc: phase 0, under en_lock, publishes the places (nc_publish), and the pre-calc reads them
+      by a seqlock. The put is looked for again next frame while the table is being written, and is given up only
+      when the table has nothing for it.
+    - An entry is published only as cell_resolve would bind it: this life (id.b), no live actor of it bound already,
+      its name (the actor's must match), its owner's newest state under 1 s old.
+    - Pass 1 reads an entry whose actor has not appeared one frame in 8, timed: at most 0.17 ms a second in all
+      (build/newcopy-zb, newcopy-ly).
+  - **Result** over `-Net 100,20,1` (2026-11-22 16:40, both runs beside net-builder's pair, 51 and 53 to 56 fps, not
+    judged on frame time):
+    - Zombie_Boss (build/newcopy-zb): six puts, 0.00 to 0.28 m. Net-builder's Chuchu (6.33x in build/chu-act) read
+      1.12 and 0.45x. Its own 1.03 m put did not come in this run. The run's FAILs (element touches with the Condition
+      bit off, 110; differences held) were in net-builder's run before the change too.
+    - The Lynel (build/newcopy-ly): one put, 0.01 m; stutter 0.96 and 1.06x. Its FAILs: error p95 0.41 m in A, and
+      draws and put-aways found 33 % in B's copy, new in this run. The copy's first-state draw lines read the same as
+      before the change, so not from it as far as read; not placed.
+    - **A moving owner at a copy's coming is still not exercised**: no run of these had one.
+  - **Net-builder's read** (its build/chu-snap at Zombie_Boss, on main e7cc749d: the put of 35c84507, before the rework; 49 to 51 fps, not judged): 13 puts
+    in A with real gaps, among them an Enemy_Chuchu_Electric_Junior at 1.02 m and another at 0.36 m, and two
+    Zombie_Boss_Junior at 0.23 m; none in B. No first-frame stutter FAIL left, stutter at most 1.14x. Before the put,
+    build/chu-act2 had three such copies at 0.56 to 1.39 m.
+  - **A copy made far from where the game makes it** (the survey case newcopy-moving, tools/coop/survey_places.ps1:
+    game B travels to the Lynel's place at 60 s, not 26, after A's Link has stood before it since 26 s;
+    build/newcopy-mv2, 2026-11-22 16:59, over 100,20,1, 57.4 / 56.8 fps): **proved**. B's new copy was put 28.54 m from
+    where the game made it, as the Lynel had walked from its placement. Its first frame record is at its owner's
+    place (0.00 m from A's 190 ms before), and so is each after. Its first frame still plays the game's own Wait
+    clip; its owner's clip from the next. Stutter 1.11 and 0.88x. The owner's root stood in those frames, so a root
+    in motion at that moment is still not seen; the put's place is its owner's at T either way.
+    - The first two tries put B elsewhere: a travel away and back (TOTK_COOP_TEST_TRAVEL_BACK) returns a Link to
+      where it stood before its one travel, its start, not the place (build/newcopy-mv); and survey.ps1 -Pair with
+      no -Families halves the cases between the pairs, so a lone case needs -Families special-<case>.
               - B's claim had no answer from anyone for its first 1.6 s (53 deltas told against its newest key, past
                 the 0.6 s): A's copy entry came late. None of them was refused.
 
@@ -7183,6 +7386,31 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
   - **Left.**
     - The 0.15 m pass condition, at 58 fps or more.
     - Whether TOTK_COOP_EN_POSE_RAGT still makes a Stal's collapse worse: its flip runs predate the fix.
+- **The woken head's steady gap (0.57 to 0.77 m, p50 equal to p95): its skeleton is collapsed** [seen: the per-frame
+  probe of build/stal-ease, stal-csum, stal-head3, stal-head-mori].
+  - Every head that stal_head_follow woke has all three probe bones exactly on bone 0 (0.000 m) on every frame. That
+    is 108 of 108, 79 of 79, 263 of 263, up to 4263 of 4263 frames per head, in each of the four runs.
+  - The same head woken by its own game's AI is posed: bones 0.13 to 0.46 m from bone 0, collapsed on 0 frames.
+  - So the steady gap is the head's own size. The copy draws neither its own clip nor the stream.
+  - **Is the head streamed?** Yes: the owner's pick chose it (build/stal-ease A, cell 3038, chosen at 1.4 m). The copy
+    took the stream's pose and pushed it, at share 1, with the pre-push ("skeleton (copy) ... 12 bones" at its push).
+    Its probe stayed 0.000 m through those frames too.
+  - **Does it draw its own clip?** Its clip runs: 28 AS updates a second, on its owner's command 3d692a71. Its bones
+    are collapsed before any put, during the puts and after them. In build/stal-ease they were collapsed even after B
+    came to run the head itself.
+  - **So our wake leaves something unset that the game's wake sets.** The game's node (main+0x24f39b8) passes its
+    OverwriteParam block at +0x40 (the velocity and the FirstDead and spin flags) where ours passes 0. With
+    IsDisconnectActorLink it also drops the holder link: main+0x1b113bc, the entry's virtual +0x28. Ours keeps the
+    link on purpose. [guess: a head still linked to its body's BoneHead slot is drawn as attached, its bones not built
+    or written over by the body's head constraint (HeadConstraintSettingBody Head)].
+  - Not read yet:
+    - The nodes' IsDisconnectActorLink and OverwriteParam values. The research AINB reader does not print those inputs.
+    - What the head's model push skips while it is linked.
+    - What the player in the copy's game sees: no picture of a woken copy head was taken.
+  - Folded in (the survey builder's final pass, the Moriblin_Bone place, its records not read here yet): game B had
+    two heads for one body (a parts-double finding), and that head's drawn pose stood 0.77 m off all run long. It
+    showed as a failed take-over. [guess: one head woken by stal_head_follow and the other by its own game's AI, the
+    first one collapsed as above].
 
 ### Drops in both games wherever they lie (2026-11-22, the parts-hang builder; net-builder's build\net-stop)
 
@@ -7226,6 +7454,20 @@ Bokoblin archer run by B was shocked and let go of its Weapon_Bow_003 (B's log: 
     let-go. A dying enemy's slot still holds its let-go weapon for a moment. The Bokoblin_Dark's sword in
     build\net-stop waited 7.7 s, by the same rule or by range [guess: not told apart there].
   - The survey line's FAIL is other findings: four Bokoblins' stutter, one draw, and a copy's refused Shooter prepare.
+- **The review's checks, rerun** (build/drops-far2 on 0b61a2ae, 37.7 and 38.0 fps; build/drops-far3 with the held
+  test narrowed, 50.0 and 51.1 fps). The other drops pass:
+  - The let-go weapons were sent 1.8 to 2.5 s after their let-go. Each first had the "held" event, its dying enemy's
+    slot still listing it.
+  - Every item but one was sent 0.2 to 1.0 s after it was made, and shown in A in every second both Links stood over
+    20 m from it (81 and 89 s).
+- **One drop missing in both runs.** The boss's horn, Item_Enemy_132, was never sent, and A never showed it.
+  - B's mirror took it as held, within a frame of making it, by the camp's one archer (Guard_Middle) that had fused
+    an ElectricalFruit to its arrow. In drops-far3 this was by coop_enemy_in_hand too: in one of its slots, or fused to
+    what is in one. No pick of it is logged.
+  - [guess: a link the archer keeps to the used fruit (an Item_ actor), whose memory the horn took]. Not read yet:
+    what clears the fruit's link after a shot.
+  - sync_audit's held excuse is kept for let-go weapons alone. A noted item listed as held counts as missing:
+    drops-far3 reads loot-missing 1, the horn. **Open.**
     They are not drops.
 
 ### The take-over pops (2026-11-22, net-sim, from the survey builder's take-over findings)
