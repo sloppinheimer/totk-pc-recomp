@@ -908,22 +908,30 @@ static void gone(En *e, const char *why) {
 // An animal (PLAN.md "Animals: one world", design 8) notices only the Link of the game that runs it, by sight to 50 m
 // (facts/horses-animals.md 7), so it is offered to a nearer player within HAND_AN_M, not HAND_M. A pack is run by one
 // game: wolf orders are a noise and a dying wolf's message reaches predators within 30 m, both only among one game's
-// animals (research animals/C 3). So an animal is offered at once to the game that runs, or was just offered, a mate
-// of its pack: one of its own name within HAND_PACK_M of it.
+// animals (research animals/C 3). So an animal goes to the game that runs most of its pack (its mates: those of its own
+// name within HAND_PACK_M of it, each counted for the game it was just offered to, else its owner's), offered there at
+// once while that game runs more of them than this one, or as many and its player number is lower: the pack gathers in
+// one game and never swaps both ways.
 #define HAND_AN_M 50.f
 #define HAND_PACK_M 30.f
 static int pack_to(const En *e, uint64_t now) {
     uint64_t me = coop_ctr_me();
+    int n[COOP_MAX_PLAYERS + 1] = {0}, mine = 1;   // (this one is this game's)
     for (int i = 0; i < EN_N; i++) {
         const En *f = &en_tab[i];
         if (!f->used || f == e || f->kind != e->kind || f->life != EN_LIVE || strcmp(f->name, e->name)) continue;
         float d = 0;
         for (int k = 0; k < 3; k++) d += (f->pose[k] - e->pose[k]) * (f->pose[k] - e->pose[k]);
         if (d > HAND_PACK_M * HAND_PACK_M) continue;
-        if (f->owner && f->owner != me) return coop_ctr_route(f->owner);
-        if (f->offered && !f->offer_all && now - f->offer_ns < 2 * SEC) return coop_ctr_route(f->offer_to);
+        uint64_t who = f->offered && !f->offer_all && now - f->offer_ns < 2 * SEC ? f->offer_to : f->owner;
+        if (who == me) { mine++; continue; }
+        int r = who ? coop_ctr_route(who) : 0;
+        if (r > 0 && r <= COOP_MAX_PLAYERS) n[r]++;
     }
-    return 0;
+    int best = 0;
+    for (int r = 1; r <= COOP_MAX_PLAYERS; r++) if (n[r] && (!best || n[r] > n[best])) best = r;
+    if (!best || n[best] < mine || (n[best] == mine && best > coop_net_id())) return 0;
+    return best;
 }
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
