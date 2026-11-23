@@ -320,11 +320,26 @@ static int8_t wx_from = -1, wx_to = -1;
 static float wx_fade = -1, wx_rain = -1;
 static int wx_have;
 static int wx_pinned;   // this game's weather is pinned to the host's state (WX_PIN), not only forced to its type
+// ---- The object the pin writes the host's rainfall into (the tester's play, 2026-11-22, build/sessions/20261122-200830:
+// the guest, pinned to the host's forecast, ended a load, and the next tick [W+0x248] held 0x1400000000, no object;
+// the pin wrote the rain to its +0x2b8 and the game crashed). The write goes only to the forecast climate object the
+// last state read found whole: W's own vtable (main+0x3737b08, research weather/W1), the object's types and fade in
+// range, its rainfall 0 to 4; and only while [W+0x248] still names it with the same first word. A load or a state read
+// that does not find it whole forgets it, so after a load nothing is written until a read of the new world finds it.
+#define WX_W_VT 0x3737b08
+static uint64_t wx_rain_obj, wx_rain_vt;
+// The weather manager's ready test, main+0x21cd370 (WX_READY) read in place: +0x60 bit 6 set and +0x64 bits 2 and 3
+// clear [read: its code]. In place so the pin can test it every tick without a guest call.
+static int wx_ready_now(uint64_t wx) {
+    uint8_t b = 0;
+    uint32_t f = 0;
+    return wx && coop_rd(wx + 0x60, &b, 1) && (b >> 6 & 1) && coop_rd(wx + 0x64, &f, 4) && !(f & 0xc);
+}
 static void weather_state_read(Cpu *c, uint64_t wm) {
     uint64_t W = coop_rd_ptr(wm + 0xd0), vt = W ? coop_rd_ptr(W) : 0, o = W ? coop_rd_ptr(W + 0x248) : 0;
     int32_t from = -1, to = -1;
     float fade = -1, rain = -1;
-    wx_have = 0;
+    wx_have = 0, wx_rain_obj = 0;
     {   // (the fields: "The weather's fields" above)
         float bl[3] = {-1, -1, -1};
         wx_obj_read(W ? coop_rd_ptr(W + 0x240) : 0, &wx_obj[0]), wx_obj_read(o, &wx_obj[1]), wx_obj_read(W ? coop_rd_ptr(W + 0x250) : 0, &wx_obj[2]);
@@ -339,6 +354,10 @@ static void weather_state_read(Cpu *c, uint64_t wm) {
     if (!coop_rd(o + 0x2b8, &rain, 4) || !(rain >= 0 && rain <= 4)) rain = -1;
     if (from < -1 || from > 100 || to < -1 || to > 100 || !(fade >= 0 && fade <= 1)) return;
     wx_from = (int8_t)from, wx_to = (int8_t)to, wx_fade = fade, wx_rain = rain, wx_have = 1;
+    if (rain >= 0 && vt == MOD_MAIN_BASE + WX_W_VT && (wx_rain_vt = coop_rd_ptr(o))) wx_rain_obj = o;   // (the pin's object: above)
+    static int said_vt;
+    if (vt != MOD_MAIN_BASE + WX_W_VT && !said_vt++)
+        rt_log("coop: weather: W's vtable is main+%#llx, not main+%#x: the host's rainfall is not written here", (unsigned long long)(vt - MOD_MAIN_BASE), WX_W_VT);
 }
 
 // (record, TOTK_COOP_DEBUG=1) What the weather is made of here, once a second from the first ready read, so the
@@ -492,6 +511,10 @@ static int pin_host_weather(Cpu *c, const NetState *h) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_WEATHER_PIN"); on = !(e && *e == '0'); }   // (0: the type alone, as before)
     uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
     if (!on || !wx || !h->wx_have) return 0;
+    // (this game in a load, or its weather manager not ready: the pin is held as it is, with no guest call and no write
+    // to the manager or its objects, and the rain's object is forgotten until a state read finds the new one. 1, not 0:
+    // 0 would send the tick to follow_host_weather, whose calls act on the same manager)
+    if (coop_sess_loading() || !wx_ready_now(wx)) { wx_rain_obj = 0; return 1; }
     {   // (this Link 50 m or more from where its place's field was read: the pin is kept as it is until the next read.
         // It does not cover a test put: in both split runs the guest, put into the Depths, was pinned in the put's own
         // tick, whose place is the old one, and its own game's below-height blend read 0 for two more reads while the
@@ -514,9 +537,12 @@ static int pin_host_weather(Cpu *c, const NetState *h) {
     static uint64_t last_ms;
     uint64_t now_ms = plat_now_ns() / 1000000;
     if (wx_pinned && k == 1 && h->wx_rain >= 0 && h->wx_rain <= 4) {   // (the host's rainfall, each tick, while its forecast is the one pinned: above)
-        uint64_t W = coop_rd_ptr(wx + 0xd0), o = W ? coop_rd_ptr(W + 0x248) : 0;
-        float r = h->wx_rain;
-        if (o) memcpy((void *)(uintptr_t)(o + 0x2b8), &r, 4);
+        uint64_t W = coop_rd_ptr(wx + 0xd0), o = W && coop_rd_ptr(W) == MOD_MAIN_BASE + WX_W_VT ? coop_rd_ptr(W + 0x248) : 0;
+        float r = h->wx_rain, now = -1;
+        // (only the object the last state read found whole, still named and still the same kind, its rain still read
+        // as rain: "The object the pin writes the host's rainfall into" above)
+        if (o && o == wx_rain_obj && coop_rd_ptr(o) == wx_rain_vt && coop_rd(o + 0x2b8, &now, 4) && now >= 0 && now <= 4)
+            memcpy((void *)(uintptr_t)(o + 0x2b8), &r, 4);
     }
     if (wx_pinned && k == wx_pin_k && hf == f0 && ht == t0 && fabsf(hd - d0) < 0.001f && now_ms - last_ms < 1000) return 1;
     if (!wx_pinned) guest_call6f(c, MOD_MAIN_BASE + WX_PIN, hd, 0, wx, (uint64_t)(uint32_t)(int32_t)hf, (uint64_t)(uint32_t)(int32_t)ht, 0, 0, 0);
@@ -543,6 +569,7 @@ static void follow_host_weather(Cpu *c, int32_t host) {   // host -1: no host (a
     uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
     static uint64_t last_ms;
     uint64_t now_ms = plat_now_ns() / 1000000;
+    if (coop_sess_loading()) return;   // (no calls on the weather manager in a load: pin_host_weather's hold above)
     if (wx && host < 0 && wx_pinned) {   // (a pin is let go of with the from and fade too: none left for a later force)
         rt_log("coop: weather back to this game's forecast (the pin let go of, at once)");
         coop_guest_call(c, MOD_MAIN_BASE + WX_UNPIN, wx, 0, 0, 0);
