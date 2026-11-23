@@ -2497,6 +2497,17 @@ owner's child and goes on.
      - offnet: TOTK_COOP_EN_SEQ=0 at 100,20,1;
      - onnet: TOTK_COOP_EN_SEQ=1 at 100,20,1.
      The Bokoblin west camp check comes after, only if this passes.
+   - **Result (judged, FAIL; 59.8+ fps in all four, no FATAL).**
+     - The hold engaged: 222 to 226 held updates and 22 to 27 moved on, none let go, no loops.
+     - Copies arming under 95 % with their owner: 1 off and 0 on at 0,0,0; 4 off and 0 on at 100,20,1. The hold
+       cures the copy that arms too little.
+     - Copies arming over 5 % without their owner: 1 off and 1 on at 0,0,0; 1 off and 3 on at 100,20,1. The hold
+       makes more copies arm without their owner on a delayed link, so it fails its pass.
+     - Counted findings: 3 off, 1 on at 0,0,0; 6 off, 4 on at 100,20,1.
+     - TOTK_COOP_EN_SEQ stays off and out of the play build. Not read yet: why a held copy arms while its owner
+       does not at 100 ms. [guess: the hold lets the copy's child run on its owner's T, but its arming node runs on
+       the copy's own clip, so a 100 ms late move-on lands inside the owner's next arming window]
+     - The Bokoblin camp check and the off-cost check are dropped for now (the lead's work plan, 2026-11-23).
    - **What the hook costs with the setting off** (the lead's ask, 2026-11-22: main+0xa82ffc is hooked in every game,
      and every graph's Sequential goes through it). The Bokoblin camp (the survey's Bokoblin place), one pair alone,
      `-Perf`, the same settings, twice back to back: a build of the same tree without the hook (the runtime as of
@@ -2504,6 +2515,15 @@ owner's child and goes on.
      frame time outside the fight is 0.3 ms or more above the build without it in either game, or that build holds
      58 fps where this one does not. If it does, the hook's early test moves before the dispatch (or the hook goes
      behind a build flag) before it merges.
+   - **The run** (2026-11-23, tools/coop/offcost_test.ps1, one slot, survey.ps1 -Family Bokoblin -Perf; its question
+     the paragraph above).
+     - Two builds of one tree, net-sim at the same commit: build/v143, the hook in; build/v143-nohook, made with
+       --runtime build/rt-nohook/runtime, whose coop_hooks.h alone lacks main+0xa82ffc.
+     - run_pair.ps1 links the slot's game folders from COOP_RUN_SRC when set (build/v143 by default).
+     - The order: the build without the hook, then this one, back to back. Each game's mean frame time from the
+       "coop: perf" windows before the strikes (windows 2 to 5, about 20 to 60 s), against the other build's.
+     - The hook costs real time if it is 0.3 ms or more higher in either game, or the build without it holds 58 fps
+       where this one does not.
 
 
 
@@ -8321,6 +8341,31 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
       - its unit's +0x10 and +0x14 and its bone indices (+4, +6).
     - Its question: which branch of main+0x2a61c4 the copy's fort body takes. The fix's own trial then asks whether
       the copy's deck turns with its owner's within 2 degrees, before the one full run.
+  - **Parked for hand play (the tester, 2026-11-23): no more scripted Talus runs.** The fix goes into the next
+    playtest build, and the tester climbs the Fort Talus there.
+    - Read, the gap closed:
+      - +0x68 bit 23 only adds a warning on the way (L_70002a6930 calls the body's first virtual and main+0x408590,
+        then rejoins the keyframed WarpMode 0 path). It does not change the place; ruled out.
+      - The keyframed WarpMode 0 sequence (L_70002a66f0 to L_70002a6778): main+0x469ba0(out, unit, qB, model, Ctl)
+        with out holding the body's pose, then SetTransform main+0x25a450(body, out), then main+0x40e490(body, zero,
+        zero, 0) with the zero vector at [main+0x395dab0].
+      - qB is main+0x2922e4(out, matrix) of the warp record's second matrix (main+0x269b88).
+    - The fix (TOTK_COOP_EN_BONE_BODY, on; coop_enemy_pose.c bone_bodies, after a shown copy's model phase): each
+      tracked body that is
+      - bound to a bone (unit +4 or +6 not 0xffff), with WarpMode 0,
+      - and that the warp carries with the root (dynamic or pending dynamic: neither keyframed nor static),
+      gets the keyframed branch's own sequence, qB taken from the main body's pose. Not for a copy shown in a
+      ragdoll pose; keyframed and static bodies stay the game's.
+    - What the hand play's log answers (both games' totk.log):
+      - every 5 s: "coop: en: bonebody: bone-bound WarpMode 0 bodies of shown copies seen N; of them carried by the
+        warp and given their bone's target M, put there M";
+      - once a second for the fort Talus's copy, each body: +0x68 keyframed, static and bit 23, pending dynamic,
+        WarpMode, bones, whether it was put at its bone here, and its angle from its bone's target before.
+      - So the first question (which branch) is the keyframed and static bits of the fort body's line. The second
+        (does the fix put the deck) is its angle before against the next second's line, and the deck's look in the
+        pictures.
+    - Watch for, in the play: the lookouts standing on the copy's fort deck (not floating beside it) while the other
+      player's Talus turns to face someone, in both windows.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
