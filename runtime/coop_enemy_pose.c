@@ -911,7 +911,7 @@ void en_pose_T(int cell, int64_t T) { atomic_store_explicit(&pose_T[cell & 4095]
 static PoseSlot slots[POSE_SLOTS];
 static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
-static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put;
+static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put, n_lk_pre;   // (n_lk_pre: of n_lk_put, those put at the entry of the phase's own push: look_pre_on)
 static _Atomic uint64_t n_prepush, n_prepush_missed;   // (streamed puts made before the phase's own push, and those whose phase made none: en_pose_push)
 // (why a pose was not sent or not taken: no slot to keep it in, its latest message older than 0.3 s, its parts from two
 // poses, the same pose again: counted for the line once in 5 s)
@@ -1765,8 +1765,8 @@ void en_pose_phase0(void) {
     if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put))) {
         double span = said_ns ? (double)(now - said_ns) / 1e9 : 5.0;
         said_ns = now;
-        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies; %.1f KB/s of poses sent in the last %.0f s; %llu streamed puts before the phase's own push, %llu after it (the phase made none); not sent for want of a slot %llu; not taken: older than 0.3 s %llu, parts of two poses %llu, no slot %llu, the same pose again %llu",
-               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), (double)(pose_bytes - bytes_was) / 1024.0 / span, span,
+        rt_log("coop: en: pose: %u ragdoll (or streamed) poses sent, %u taken, %u put on copies, %u not put (another number of bones); %u states with looks sent, %u looks put on copies (%u at the phase's own push); %.1f KB/s of poses sent in the last %.0f s; %llu streamed puts before the phase's own push, %llu after it (the phase made none); not sent for want of a slot %llu; not taken: older than 0.3 s %llu, parts of two poses %llu, no slot %llu, the same pose again %llu",
+               atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), atomic_load(&n_lk_pre), (double)(pose_bytes - bytes_was) / 1024.0 / span, span,
                (unsigned long long)atomic_load(&n_prepush), (unsigned long long)atomic_load(&n_prepush_missed), (unsigned long long)atomic_load(&n_tx_noslot),
                (unsigned long long)atomic_load(&n_rx_old), (unsigned long long)atomic_load(&n_rx_parts), (unsigned long long)atomic_load(&n_rx_noslot), (unsigned long long)atomic_load(&n_rx_same));
         {   // (the wire: the old format's bytes for the same poses; keys and others, their bones, what the others sent)
@@ -1923,8 +1923,9 @@ static void bone_req_put(Cpu *c, uint64_t actor, EnCell *m) {
 // When [read: R56 2]: the looks write the pose inside the model phase, main+0x245030 (0x34526c -> ... -> 0x485f34), and
 // the phase then turns the pose into the records (0x289620) and those into the final matrices (0x24cc30): read after
 // the phase, a record holds the clip's pose times the look. The owner sends the records' rotations (EnState lkq) each
-// state; the copy blends its two states at its T, writes the rotations after its own phase, marks the model changed and
-// pushes it, as a ragdoll's pose is put (not over a ragdoll's pose, which carries these bones already).
+// state; the copy blends its two states at its T and writes the rotations at the entry of its phase's own push, so the
+// bodies tracking its bones follow them (look_pre_on); after the phase, with a push of its own, only when the phase made
+// none (not over a ragdoll's pose, which carries these bones already).
 // TOTK_COOP_EN_LOOK=0 turns it off in both roles. [guess: that the two games' look bones are found in the same order;
 // the copy writes by record number, and the owner's numbers are checked against its own skeleton's size]
 static int look_off(void) {
@@ -2026,7 +2027,8 @@ void coop_enemy_look_set(int cell, const EnState *a, const EnState *b, float f) 
     plat_mutex_unlock(&lk_lk);
 }
 // (the copy, after its phase) its owner's looks written over its own; 1 done
-static int look_put(Cpu *c, uint64_t a, EnCell *m) {
+// (the owner's look rotations written into the copy's records, no push; 0 nothing written)
+static int look_write(uint64_t a, EnCell *m) {
     int cell = (int)(m - en_map), n = 0;
     uint8_t b[EN_LK_N];
     float q[EN_LK_N][4];
@@ -2045,10 +2047,27 @@ static int look_put(Cpu *c, uint64_t a, EnCell *m) {
         float *rec = (float *)(uintptr_t)(recs + (uint64_t)b[j] * 0x60);
         for (int cl = 0; cl < 3; cl++) for (int k = 0; k < 3; k++) rec[8 + cl * 4 + k] = R[k * 3 + cl];
     }
-    ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
     atomic_fetch_add(&n_lk_put, 1);
     return 1;
 }
+// (after the phase: written, then a push of its own; the way before look_pre_on, and its fallback)
+static int look_put(Cpu *c, uint64_t a, EnCell *m) {
+    uint64_t model = enemy_model(a);
+    if (!model || !look_write(a, m)) return 0;
+    ST8(model + 0x240, LD8(model + 0x240) | 1), coop_guest_call(c, MOD_MAIN_BASE + 0x24cc30, model, 0, 0, 0);
+    return 1;
+}
+// The looks go in at the entry of the phase's own push (en_pose_push), as a streamed pose does: put after the phase,
+// they were drawn, but the bodies tracking the bones after that push (main+0x29ac838, main+0x29ad5a4, R69 1 and 3)
+// had taken the copy's own unturned pose. The fort Talus's LookIK turns Spine_1, which its fort body RigidBody_Fort
+// rides: the owner's fort body turned 12 to 30 degrees against its root, every copy's under 2, and the lookouts and
+// boards on it stood 2 to 4 m off (build/talus-on10, PLAN.md "talus-on10"). TOTK_COOP_EN_LOOK_PREPUSH=0 the old way.
+static int look_pre_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_LOOK_PREPUSH"); v = !(e && *e == '0'); }
+    return v;
+}
+static __thread struct { uint64_t actor, model; EnCell *m; int done; } lkp;   // (the copy whose phase this thread runs, its looks due at its push)
 
 static int pose_fresh(EnCell *m, uint64_t now) {   // a pose of its owner's taken under 0.3 s ago
     plat_mutex_lock(&pose_lk);
@@ -2174,6 +2193,10 @@ static __thread struct { uint64_t model; int n; struct { uint64_t fin; float t[3
 static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk);
 // (the entry of main+0x24cc30, the model's push) the streamed pose written into the records before the phase's own push
 int en_pose_push(Cpu *c) {
+    if (lkp.model && !lkp.done && c->x[0] == lkp.model && c->x[30] == MOD_MAIN_BASE + 0x245968) {
+        lkp.done = look_write(lkp.actor, lkp.m) ? 1 : -1;   // (-1: nothing to write; the after-phase way is not tried again)
+        return 0;   // (the push runs as the game's, from records that carry the owner's looks)
+    }
     if (!pre.model || pre.done || c->x[0] != pre.model || c->x[30] != MOD_MAIN_BASE + 0x245968) return 0;
     if (!coop_enemy_bones_put(c, pre.actor, pre.pa, pre.pb, pre.f, 0)) { pre.model = 0; return 0; }   // (another number of bones: the old way's count)
     pre.done = 1, trk.model = pre.model, trk.n = 0;
@@ -2540,14 +2563,18 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
             plat_mutex_unlock(&lk_lk);
         }
         if (!fresh && !unit && !brec) return 0;
+        if (fresh && look_pre_on()) lkp.actor = actor, lkp.model = enemy_model(actor), lkp.m = m, lkp.done = 0;
         deep = 1, c->pc = addr;
         rt_dispatch(c);
         deep = 0;
         uint64_t r0 = c->x[0];
+        int lk_done = lkp.model ? lkp.done : 0;
+        lkp.model = 0;
+        if (lk_done > 0) atomic_fetch_add(&n_lk_pre, 1);
         if (unit) bm_apply(c, actor, m);
         if (brec) bone_req_put(c, actor, m);
         if (brec || unit) diag_put(actor, m);
-        if (fresh) look_put(c, actor, m);
+        if (fresh && !lk_done) look_put(c, actor, m);   // (the phase made no push of its own: written after it, as before)
         c->x[0] = r0;
         return 1;
     }

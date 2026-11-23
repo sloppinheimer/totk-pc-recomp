@@ -7706,6 +7706,11 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
     follows; or the tracking runs again after look_put.
   - Expected in the run after the fix: the copy's body 10 up and forward within 2 degrees of the owner's, and the
     lookouts' error p95 under 0.3 m.
+  - Built (TOTK_COOP_EN_LOOK_PREPUSH, on): coop_enemy_pose.c look_write puts the owner's look rotations into the
+    copy's records at the entry of the phase's own push (en_pose_push, x30 main+0x245968), as a streamed pose goes in;
+    the bone-tracking bodies after that push (R69) take them. After the phase, with a push of its own, only when the
+    phase made none. The pose line's "looks put on copies (N at the phase's own push)" counts both: nearly all should
+    be at the push.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
