@@ -8283,6 +8283,37 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
     - Next, before any build: read main+0x2a61c4 against the fort body's motion type and WarpMode. The next trial
       gives Ctl+0x188 at the tracker gate in a copy's phase, and the fort body's +0x68 bits 6 and 7 and its unit's
       +0x10.
+  - **Read: the warp's per-body place (main+0x2a61c4).** The lead's hold, 2026-11-23: reading only on the Talus
+    until the tester answers; no build or run.
+    - [read: lifted, L_70002a6224, L_70002a6638 to L_70002a666c, L_70002a658c, L_70002a66cc, L_70002a6850] By its
+      unit (x2) and its body (x0):
+      - WarpMode (+0x10) 2: nothing.
+      - A body pending a motion type (+0x60's request with +0xd4 bit 2): that one; pending dynamic (+0x80 2) goes as
+        dynamic.
+      - Dynamic (+0x68 bits 6 and 7 both clear): placed by the main body's move, qB qA^-1 times its pose. That
+        carries it with the root and does not move it to its bone.
+      - Keyframed or static with WarpMode 1, and a unit bound to no bone with target kind 7: the same move-carried
+        place.
+      - Keyframed with WarpMode 0: the bone's target, main+0x469ba0, then SetTransform. With +0x68 bit 23 set, the
+        branch at L_70002a6930 instead [not read].
+      - Static with WarpMode 0: main+0xa14d78, then the bone's target.
+    - So the copy's deck kept its root's turn because the fort body took a move-carried branch or bit 23's.
+      RigidBody_Fort's unit is WarpMode 0, by R76's census (all 675 enemy units), so the likely cause is that the
+      copy's fort body is dynamic (or pending dynamic), or has bit 23 set. [guess: which, not read]
+    - The fix, by what the trial reads:
+      - dynamic or pending dynamic: in the copy's phase, give the fort body (each tracked body of a shown copy whose
+        unit is WarpMode 0) the keyframed branch's sequence: the target from main+0x469ba0, SetTransform
+        main+0x25a450 and main+0x40e490, as the owner's tracking reaches it;
+      - or find what makes the copy's tracked bodies dynamic and leave them keyframed;
+      - bit 23: read L_70002a6930 first.
+    - The trial (after the tester's answer, 60 s, nothing else judged). In a copy's phase at the warp, logged once a
+      second for the fort body:
+      - Ctl+0x188 & 3;
+      - its +0x68 bits 6, 7 and 23;
+      - its pending request (+0x60, +0xd4 bit 2, +0x80);
+      - its unit's +0x10 and +0x14 and its bone indices (+4, +6).
+    - Its question: which branch of main+0x2a61c4 the copy's fort body takes. The fix's own trial then asks whether
+      the copy's deck turns with its owner's within 2 degrees, before the one full run.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
