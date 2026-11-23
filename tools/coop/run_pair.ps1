@@ -34,11 +34,29 @@
 #   Each game's memory commit (its private bytes) is sampled every second and the free memory of the PC every 5 s;
 #    each game's logs\memory.txt gets its peak and last commit and the PC's least free memory, and a "memory:" line
 #    is printed
+#   The guards (a run that cannot be judged is stopped at once, so its builder can run it again instead of waiting it
+#    out; the tester asked for 90 % of runs to count, 2026-11-23). Each prints a "GUARD:" line and ends the run with
+#    its own exit code, after the games and the relay are stopped and the logs printed (the checker is not run):
+#    - 10, fps: from 10 s after the first put on (before any put, from 90 s after the start), a game's "coop: perf"
+#      window (10 s of frames, the line every judge reads) under 58 fps;
+#    - 11, fall: a Link more than 5 m below the highest it stood in the 10 s after any put (logs\check.jsonl's place,
+#      once a second); -FallGuard 'B' guards B's Link alone (glide_test.ps1: A's glides down on purpose), '' none;
+#    - 12, place: a Link more than 3 m from the place it was put at, 3 s after the put (puts that name their place:
+#      "this Link put at", a travel's once it "is there", a travel back), with the put's line as the place's name.
+#   A run whose game wrote a FATAL ends with 13 (crash-ours), and one whose game closed before the end on its own with
+#    no FATAL with 14 (crash-game) [guess: that such a close is the game's own fault, not ours].
+#   Each of these is logged to the run ledger (C:\Dev\totkCoop\build\run-ledger.ps1) as void with its reason, named
+#    -LedgerName (else $env:COOP_RUN_BY, else 'run_pair') and -RunId (else the shots folder, else the tag and time).
+#    A run that ends well is not logged here: its builder logs it judged or void after judging.
+#   - 15, clash: at the start, any other totk.exe running (another pair, the tester's game), unless the lead's
+#     build\gpu-two-pairs.flag exists: no pair is started, logged void (clash).
+#   -NoGuards: none of them (a hand play, a test of the guards' own reading)
 param([int]$Seconds = 90, [string]$ScriptA = "tools\coop\walk.txt", [string]$ScriptB = "tools\coop\idle.txt", [string]$FakeGearA = "", [string]$FakeDyeA = "", [string]$FakeHandA = "",
       [string]$ShotsA = "", [string]$ShotsB = "", [string]$ShotsDir = "", [int]$QuitBAfter = 0, [string]$FakeAtA = "", [string]$SpawnA = "", [string]$SpawnB = "", [string]$Profile = "build\profile-v143", [switch]$ShotsSmall, [string]$BDir = "build\v143b",
       [string]$MarkShotsA = "", [string]$MarkShotsB = "", [switch]$MarkSelf, [string]$EnvA = "", [string]$EnvB = "", [int]$Port = 41900,
       [string]$StopWhen = "", [int]$StopGrace = 3, [string]$ADir = "build\v143", [string]$Tag = "", [int]$Row = 0, [string]$Nudge = "",
-      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512')
+      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512',
+      [string]$FallGuard = 'AB', [switch]$NoGuards, [string]$LedgerName = '', [string]$RunId = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -48,6 +66,22 @@ $src = Join-Path $root 'build\v143'; $a = Join-Path $root $ADir; $b = Join-Path 
 # someone playing.
 Get-Process totk -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path.StartsWith("$a\", [StringComparison]::OrdinalIgnoreCase) -or $_.Path.StartsWith("$b\", [StringComparison]::OrdinalIgnoreCase)) } | Stop-Process -Force
 Start-Sleep 2
+# The clash guard: no pair starts while any other game runs, another pair's or the tester's own, unless the lead's
+# build\gpu-two-pairs.flag allows two pairs. A slot's claim alone did not stop it: a builder ran a second pair in slot
+# 1's folders while it held slot 2's lock (the lead, 2026-11-23). Exit 15, logged void (clash); the runner that claimed
+# the slot releases it on its way out. -NoGuards skips it.
+if (-not $NoGuards -and -not (Test-Path 'C:\Dev\totkCoop\build\gpu-two-pairs.flag')) {
+    $others = @(Get-Process totk -ErrorAction SilentlyContinue)
+    if ($others.Count) {
+        $note = "$($others.Count) totk.exe already running: $(($others | ForEach-Object { "$($_.Id) $($_.Path)" }) -join '; ')"
+        "GUARD: clash: $note; no pair started (exit 15)"
+        $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+        $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
+        $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
+        if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason clash -Note $note }
+        exit 15
+    }
+}
 
 # build\v143b (and -ADir when it is not build\v143): hard links to build\v143's files, junctions to its folders, a logs
 # folder of its own. Made again each run, so a new build's totk.exe is linked.
@@ -111,8 +145,93 @@ $deadline = (Get-Date).AddSeconds($Seconds)
 $bStart = Get-Date
 $stops = @($StopWhen -split '\|\|' | Where-Object { $_ -match '^[AB]:' })
 $logs = @{ A = (Join-Path $a 'logs\totk.log'); B = (Join-Path $b 'logs\totk.log') }
+# (the guards' reading: each game's log and record read from where the last read stopped, a part line kept for the next)
+$gd = @{}
+foreach ($k in 'A', 'B') {
+    $gd[$k] = @{ log = $logs[$k]; rec = (Join-Path $(if ($k -eq 'A') { $a } else { $b }) 'logs\check.jsonl'); logPos = 0L; recPos = 0L; logRest = ''; recRest = '';
+                 puts = @(); here = $null; travel = $null; fatal = $false; win = 0; fmin = $null; nput = 0 }
+}
+$firstPut = $null; $guard = $null; $stopped = $false
+function Read-New($s, $w) {   # the new whole lines of a game's log ($w 'log') or record ('rec'), from where the last read stopped
+    # (the place kept in the game's own table, $s.logPos or $s.recPos: a [ref] to a table's entry refers to a copy, and
+    # the whole file was read again every second)
+    $path = $s[$w]
+    if (-not (Test-Path $path)) { return @() }
+    try {
+        $fs = [IO.File]::Open($path, 'Open', 'Read', 'ReadWrite, Delete')
+        try {
+            if ($fs.Length -lt $s["${w}Pos"]) { $s["${w}Pos"] = 0L; $s["${w}Rest"] = '' }   # (made again: from its start)
+            [void]$fs.Seek($s["${w}Pos"], 'Begin')
+            $sr = New-Object IO.StreamReader($fs)
+            $txt = $s["${w}Rest"] + $sr.ReadToEnd()
+            $s["${w}Pos"] = $fs.Length
+        } finally { $fs.Dispose() }
+    } catch { return @() }
+    $ls = $txt -split "`n"
+    $s["${w}Rest"] = $ls[-1]
+    if ($ls.Count -le 1) { return @() }
+    return $ls[0..($ls.Count - 2)]
+}
+function Step-Guards {   # one second's reading; the first guard that trips, as @{code; reason; note}, else $null
+    $now = Get-Date
+    foreach ($k in 'A', 'B') {
+        $s = $gd[$k]
+        foreach ($l in (Read-New $s 'log')) {
+            if ($l -match 'FATAL: ') { $s.fatal = $true }
+            $m = [regex]::Match($l, 'coop: (?:(test: [a-z ]+)|travel file: request \d+: [^:]*): this Link (?:put(?: back)?(?: by the copy)? at|is there)')
+            if ($l -match 'this Link put' -or $m.Success) {
+                $c = [regex]::Match($l, 'this Link put(?: back)? at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)')
+                $what = ($l -replace '^.*?coop: ', '').Trim()
+                if ($what.Length -gt 90) { $what = $what.Substring(0, 90) }
+                $to = if ($c.Success) { @([double]$c.Groups[1].Value, [double]$c.Groups[2].Value, [double]$c.Groups[3].Value) } else { $null }
+                # (a travel's put is held and put again while its ground loads, coop_notices.c travel_hold: its place,
+                # its fall and the frame rate's warm-up are counted from "is there", not from the first put)
+                if ($l -match 'test: travel: this Link put at') { $s.travel = @{ to = $to; what = $what }; continue }
+                if ($l -match 'this Link is there' -and $s.travel) { $to = $s.travel.to; $what = $s.travel.what }
+                if (-not $script:firstPut) { $script:firstPut = $now }
+                $s.nput++
+                $s.puts = @($s.puts | Where-Object { ($now - $_.t).TotalSeconds -lt 12 }) + @(@{ t = $now; to = $to; what = $what; top = $null; placed = $false })
+            }
+            $p = [regex]::Match($l, 'coop: perf: \d+ frames in 10 s: mean ([\d.]+) ms')
+            if ($p.Success) {
+                $fps = 1000.0 / [double]$p.Groups[1].Value
+                $from = if ($script:firstPut) { $script:firstPut.AddSeconds(10) } else { $bStart.AddSeconds(90) }
+                if ($now.AddSeconds(-10) -ge $from) { $s.win++; if ($null -eq $s.fmin -or $fps -lt $s.fmin) { $s.fmin = $fps } }
+                if ($now.AddSeconds(-10) -ge $from -and $fps -lt 58) {
+                    return @{ code = 10; reason = 'fps'; note = "game $k at $('{0:N1}' -f $fps) fps over 10 s ($([int]($now - $bStart).TotalSeconds) s into the run)" }
+                }
+            }
+        }
+        foreach ($l in (Read-New $s 'rec')) {
+            $r = [regex]::Match($l, '"k":"s".*?"links":\[\[(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\]')
+            if ($r.Success) { $s.here = @([double]$r.Groups[1].Value, [double]$r.Groups[2].Value, [double]$r.Groups[3].Value) }
+        }
+        if (-not $s.here) { continue }
+        foreach ($u in $s.puts) {
+            $age = ($now - $u.t).TotalSeconds
+            if ($age -le 10 -and $FallGuard -match $k) {
+                if ($null -eq $u.top -or $s.here[1] -gt $u.top) { $u.top = $s.here[1] }
+                if ($u.top - $s.here[1] -gt 5) {
+                    return @{ code = 11; reason = 'fall'; note = "game $k's Link fell $('{0:N1}' -f ($u.top - $s.here[1])) m within $([int]$age) s of its put ($($u.what))" }
+                }
+            }
+            if ($u.to -and -not $u.placed -and $age -ge 3) {
+                $u.placed = $true
+                $d = [math]::Sqrt([math]::Pow($s.here[0] - $u.to[0], 2) + [math]::Pow($s.here[1] - $u.to[1], 2) + [math]::Pow($s.here[2] - $u.to[2], 2))
+                if ($d -gt 3) {
+                    return @{ code = 12; reason = 'place'; note = "game $k's Link $('{0:N1}' -f $d) m from its put's place 3 s after it, at $(($s.here | ForEach-Object { '{0:N1}' -f $_ }) -join ' ') ($($u.what))" }
+                }
+            }
+        }
+    }
+    return $null
+}
 while ((Get-Date) -lt $deadline -and ($games | Where-Object { -not $_.HasExited })) {
     Start-Sleep 1
+    if (-not $NoGuards) {
+        $guard = Step-Guards
+        if ($guard) { "GUARD: $($guard.reason): $($guard.note); the run is stopped (exit $($guard.code))"; break }
+    }
     for ($i = 0; $i -lt 2; $i++) {   # (each game's commit, its private bytes, every second)
         try { $games[$i].Refresh(); if (-not $games[$i].HasExited) { $lastCommit[$i] = $games[$i].PrivateMemorySize64; if ($lastCommit[$i] -gt $peak[$i]) { $peak[$i] = $lastCommit[$i] } } } catch { }
     }
@@ -137,9 +256,11 @@ while ((Get-Date) -lt $deadline -and ($games | Where-Object { -not $_.HasExited 
         if ($all) { "stop: every pattern seen after $([int]((Get-Date) - $bStart).TotalSeconds) s"; Start-Sleep $StopGrace; break }
     }
     if ($QuitBAfter -and -not $games[1].HasExited -and ((Get-Date) - $bStart).TotalSeconds -ge $QuitBAfter) {
-        "game B closed"; Stop-Process -Id $games[1].Id -Force
+        "game B closed"; Stop-Process -Id $games[1].Id -Force; $stopped = $true
     }
 }
+# (a game that closed on its own before the end: not stopped by the deadline, a stop pattern, -QuitBAfter or a guard)
+$earlyExit = @($games | Where-Object { $_.HasExited }).Count -gt 0 -and (Get-Date) -lt $deadline -and -not $guard -and -not ($stopped -and @($games | Where-Object { $_.HasExited }).Count -eq 1)
 $games | Where-Object { -not $_.HasExited } | Stop-Process -Force
 Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue
 $gb = { param($v) '{0:N1}' -f ($v / 1GB) }
@@ -157,4 +278,23 @@ foreach ($d in $a, $b) {
     Select-String -Path (Join-Path $d 'logs\totk.log') -Pattern 'coop net|coop: (slot|player slot|remote|markers|notice|test: notice|test: travel)|FATAL' | Select-Object -ExpandProperty Line
 }
 "=== relay"; Get-Content (Join-Path $root $relayLog)
+# (what the guards read: each game's puts, its frame-rate windows after the warm-up and the least of them)
+if (-not $NoGuards) {
+    "guards: " + (@('A', 'B' | ForEach-Object { "$_ $($gd[$_].nput) puts, $($gd[$_].win) fps windows judged, the least $(if ($null -ne $gd[$_].fmin) { '{0:N1}' -f $gd[$_].fmin } else { '-' })" }) -join '; ') + "$(if (-not $firstPut) { ' (no put: the warm-up ran 90 s from the start)' })"
+}
+# (the guards' ending: a crash ahead of a guard, as it may be the guard's cause; logged void to the run ledger)
+$fatal = @('A', 'B' | Where-Object { (Test-Path $logs[$_]) -and (Select-String -Path $logs[$_] -Pattern 'FATAL: ' -SimpleMatch -Quiet) })
+$end = if ($NoGuards) { $null }
+       elseif ($fatal.Count) { @{ code = 13; reason = 'crash-ours'; note = "FATAL in game $($fatal -join ' and ')'s log" } }
+       elseif ($earlyExit) { @{ code = 14; reason = 'crash-game'; note = "a game closed $([int]((Get-Date) - $bStart).TotalSeconds) s into the run with no FATAL" } }
+       else { $guard }
+if ($end) {
+    if ($end -ne $guard) { "GUARD: $($end.reason): $($end.note) (exit $($end.code))" }
+    $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+    $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
+    $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
+    if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason $end.reason -Note $end.note }
+    else { "no run ledger at ${ledger}: not logged" }
+    exit $end.code
+}
 "=== check"; & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'check.py') $a $b $(if ($Nudge) { '--expect-nudge' })
