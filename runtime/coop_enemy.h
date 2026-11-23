@@ -315,3 +315,6 @@ enum {
 // ENM_FLOCK (101), latest-only, outside the enemy range as ENM_ARMS is (95 to 100 are taken): an owner's swarm members
 // (coop_enemy_flock.c), every other frame with TOTK_COOP_EN_FLOCK=1.
 #define ENM_FLOCK 101
+// ENM_CARRY (102), latest-only, as ENM_FLOCK: the parts an enemy drives, in its frame (coop_enemy_carry.c), with
+// TOTK_COOP_EN_CARRY=1.
+#define ENM_CARRY 102

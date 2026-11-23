@@ -3780,6 +3780,7 @@ static void props_receive(Cpu *c) {
                 !near_sender(want_from[i], want[i]->pos, 100.0f)) continue;
         }
         if (part_or_followed(a)) continue;   // (a build's part, or a followed device: the core's, plan 44.2 item 1)
+        { int carry_on(void), coop_enemy_holds(uint64_t actor); if (carry_on() && coop_enemy_holds(a)) continue; }   // (an enemy's: its enemy's owner places it, coop_enemy_carry.c)
         for (int k = 0; k < 128; k++)   // the last place sent, for after the reports stop
             if (key_found[k].actor == a)
                 memcpy(key_found[k].pos, want[i]->pos, 12), memcpy(key_found[k].q, want[i]->q, 16), key_found[k].last = prop_tick,
@@ -3797,6 +3798,7 @@ static void props_hold(Cpu *c) {
         int age = prop_tick - key_found[k].last;
         if (!key_found[k].actor || !key_found[k].last || age < 1 || age > 150) continue;
         if (!key_cached(key_found[k].key, key_found[k].name) || part_or_followed(key_found[k].actor)) continue;
+        { int carry_on(void), coop_enemy_holds(uint64_t actor); if (carry_on() && coop_enemy_holds(key_found[k].actor)) continue; }
         set_driven(key_found[k].actor);
         force_to(c, key_found[k].actor, key_found[k].pos, key_found[k].q);
     }
@@ -5964,6 +5966,7 @@ void coop_players_tick(Cpu *c) {
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
         props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c);   // placed objects co-op players move; riding them; destroyed
+        { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         pickup_test(c, me), chest_test(c, me), link_hit_test(me);
     }
     zonai_test(c, me);
@@ -6379,4 +6382,13 @@ void coop_obj_entity(uint64_t actor) {
 int coop_obj_made_here(uint64_t actor) {
     for (int e = 0; actor && e < PROPS_N; e++) if (props[e].actor == actor && props[e].made) return 1;
     return 0;
+}
+
+// A part an enemy drives, where its enemy's owner states it (coop_enemy_carry.c): held at that place as a reported
+// object is, and not taken for one this game moved.
+void coop_props_carry_put(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
+    float q[4];
+    mat_quat(rot, q);
+    set_driven(a);
+    force_to(c, a, pos, q);
 }

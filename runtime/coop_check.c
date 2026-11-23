@@ -575,6 +575,25 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         }
         if (fk) fo += snprintf(fl + fo, sizeof fl - fo, "}");
     }
+    {   // (what each enemy drives, "fv": {id: [1 run here or 0 a copy, its part count, 0, then its first four parts'
+        // places less the enemy's, x y z each]}: check.py's carry test, PLAN.md "What an enemy carries or drives")
+        int coop_enemy_carry_probe(uint64_t enemy, int cell, float out[12]);   // coop_enemy_carry.c
+        int fv = 0;
+        for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 1024; i++) {
+            EnCell *m = &en_map[i];
+            uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+            uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
+            float vp[12];
+            int st = atomic_load_explicit(&m->state, memory_order_relaxed), nv;
+            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || (nv = coop_enemy_carry_probe(a, i, vp)) <= 0) continue;
+            char id[24];
+            ident(m, a, id, sizeof id);
+            fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%d,%d,0", fv++ ? "," : ",\"fv\":{", id, st == EM_COPY ? 0 : 1, nv);
+            for (int k = 0; k < 12; k++) fo += snprintf(fl + fo, sizeof fl - fo, ",%.3f", isfinite(vp[k]) ? vp[k] : 0.f);
+            fo += snprintf(fl + fo, sizeof fl - fo, "]");
+        }
+        if (fv) fo += snprintf(fl + fo, sizeof fl - fo, "}");
+    }
     if (xn && fo + xo + 16 < (int)sizeof fl) fo += snprintf(fl + fo, sizeof fl - fo, ",\"x\":[%.*s]", xo, xb);
     fo += stand_ins_json(fl + fo, (int)sizeof fl - fo);
     fo += snprintf(fl + fo, sizeof fl - fo, "}\n");

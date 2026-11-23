@@ -1386,10 +1386,11 @@ def boards_judged(args, fail):
 FLOCK_M = 1.0        # a swarm member's place in its root's frame, copy against owner at the copy's lag: median, metres
 FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its owner's travel
 FLOCK_MIN = 60       # paired frames needed to judge
+CARRY_M = 0.5        # a part an enemy drives, its place less the enemy's, copy against owner: median, metres
 FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
 
 
-def flocks_judged(FA, FB, fail):
+def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M):
     """A swarm's members on its copy (PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
     game runs it or shows a copy, its member count, the hash of its members' animation command and its first four
     members' places in its root's frame. Each copy frame is paired with its owner's (the other game's) at the copy's
@@ -1400,9 +1401,9 @@ def flocks_judged(FA, FB, fail):
     rec = ({}, {})   # game -> id -> [(t, role, n, [4 x xyz])]
     for g, F in enumerate((FA, FB)):
         for r in F:
-            for k, v in (r.get('fk') or {}).items():
+            for k, v in (r.get(field) or {}).items():
                 rec[g].setdefault(k, []).append((r['t'], v[0], v[1], [v[3 + 3 * i:6 + 3 * i] for i in range(4)], v[2]))
-    print(f"Flocks (a swarm's first four members in its root's frame, the copy against its owner at its lag; median within {FLOCK_M} m, travel at least {FLOCK_TRAVEL:.0%}):")
+    print(f"{what} (the first four in its enemy's frame, the copy against its owner at its lag; median within {gap_m} m, travel at least {FLOCK_TRAVEL:.0%}):")
     n = judged = 0
     for g in (0, 1):
         for k, cop in sorted(rec[g].items()):
@@ -1453,12 +1454,12 @@ def flocks_judged(FA, FB, fail):
             share = ct / ot if ot > 0 else 1.0
             judged += 1
             anim = anim_ok / anim_n if anim_n else 1.0
-            bad = best[1] > FLOCK_M or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM)
+            bad = best[1] > gap_m or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM)
             n += bad
             print(f'  {"off " if bad else ""}{k} (copy in game {"AB"[g]}): {best[2]} frames at lag {best[0]} ms, median gap {best[1]:.2f} m, '
                   f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames')
             if bad:
-                fail.append(f'flock {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%})')
+                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%})')
     if not judged:
         print('  no swarm copy with the owner game members in both records')
     return n
@@ -2661,6 +2662,7 @@ def main():
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
     flocks_judged(FA, FB, fail)
+    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
