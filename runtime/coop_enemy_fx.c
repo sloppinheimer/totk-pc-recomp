@@ -497,11 +497,19 @@ static void copy_as_poll(Cpu *c, uint64_t actor) {
     if (en_test_skip('X')) return;
     uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x48), lst = ai ? coop_rd_ptr(ai + 0x28) : 0;
     uint32_t ix = 0, n = 0;
-    if (!lst || !coop_rd(ai + 0x10, &ix, 4) || !coop_rd(lst, &n, 4) || ix >= n) return;
+    static _Atomic int why_said[4];
+    int ok = lst && coop_rd(ai + 0x10, &ix, 4) && coop_rd(lst, &n, 4) && ix < n;
+    if (!ok) {
+        if (atomic_fetch_add(&why_said[0], 1) < 5) rt_log("coop: en: fx: poll: %llx: no AI holder list (comps+0x48 %llx, its +0x28 %llx, index %u of %u)", (unsigned long long)actor, (unsigned long long)ai, (unsigned long long)lst, ix, n);
+        return;
+    }
     uint64_t arr = coop_rd_ptr(lst + 8), e = arr ? coop_rd_ptr(arr + 8ull * ix) : 0, holder = e ? coop_rd_ptr(e + 0x18) : 0;
     uint64_t l = holder ? coop_rd_ptr(holder + 0x58) : 0, poll = l > 0x10010 ? l - 0x10 : 0;
     uint64_t pa = poll ? coop_rd_ptr(poll + 0x80) : 0;
-    if (!poll || pa != actor) return;   // (the listener is a poll of this actor: its +0x80, as the setup reads it)
+    if (!poll || pa != actor) {   // (the listener is a poll of this actor: its +0x80, as the setup reads it)
+        if (atomic_fetch_add(&why_said[1], 1) < 5) rt_log("coop: en: fx: poll: %llx: holder %llx (entry %llx), its listener %llx, the poll's +0x80 %llx: not this actor's poll", (unsigned long long)actor, (unsigned long long)holder, (unsigned long long)e, (unsigned long long)l, (unsigned long long)pa);
+        return;
+    }
     coop_guest_call(c, MOD_MAIN_BASE + 0x2b7ffcc, poll, 0, 0, 0);
     uint32_t k = atomic_fetch_add_explicit(&n_as_poll, 1, memory_order_relaxed);
     if (k < 3 || (k & 0xffff) == 0) rt_log("coop: en: fx: a copy's XLink users given its AS slots by the game's poll (%u so far)", k + 1);
