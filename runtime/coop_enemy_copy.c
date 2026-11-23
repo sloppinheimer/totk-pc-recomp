@@ -1778,6 +1778,10 @@ static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
         uint64_t holder = coop_rd_ptr(en_comps(body) + 0xc8);
         float p[3];
         if (!holder || !coop_rd(body + COOP_ACTOR_POS, p, 12)) return;
+        // (woken where its owner's body is stated, not at the swarm: the game's own wake puts it where the block says, and
+        // at the copy swarm's place two of three bodies lay 9 and 13 m from their owners', build/survey-swarm5)
+        int coop_enemy_rt_place(uint32_t key, float out[3]);   // coop_enemy.c
+        int at_owner = coop_enemy_rt_place(keys[i], p);
         static __thread const char *kp;
         static __thread _Alignas(16) uint8_t blk[0x50];
         kp = "Keese_Cadaver";
@@ -1795,8 +1799,9 @@ static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
         coop_rd(ch[i] + COOP_ACTOR_STATE, &st2, 4);
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 40)
-            rt_log("coop: en: swarm: the copy %s %llx's body %08x (index %u) falls in its owner's game: this game's own woken: %s, and that child is %s now (state %d)",
-                   name, (unsigned long long)body, keys[i], ix[i], r ? "yes" : "refused", st2 == 6 || st2 == 3 ? "still asleep (another index woke)" : "awake", (int)st2);
+            rt_log("coop: en: swarm: the copy %s %llx's body %08x (index %u) falls in its owner's game: this game's own woken %s %.1f %.1f %.1f: %s, and that child is %s now (state %d)",
+                   name, (unsigned long long)body, keys[i], ix[i], at_owner ? "at its owner's place" : "at the swarm (its owner's place not known)", p[0], p[1], p[2],
+                   r ? "yes" : "refused", st2 == 6 || st2 == 3 ? "still asleep (another index woke)" : "awake", (int)st2);
         return;   // (one a pass: the next in 30 frames)
     }
 }

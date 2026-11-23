@@ -1280,6 +1280,22 @@ int coop_enemy_rt_shown_elsewhere(uint32_t key) {
     return kept;
 }
 
+// The place another game's run-time enemy of that key is stated at (its entry's pose), for a copy woken from this game's
+// own sleeping child (coop_enemy_copy.c cadaver_follow). 1 when known.
+int coop_enemy_rt_place(uint32_t key, float out[3]) {
+    if (!coop_enemy_new() || !plat_mutex_trylock(&en_lock)) return 0;
+    uint64_t me = coop_ctr_me();
+    int got = 0;
+    for (int i = 0; i < EN_N && !got; i++) {
+        const En *e = &en_tab[i];
+        if (e->used && e->id.a == key && e->id.b == EN_RT && (e->life == EN_LIVE || e->life == EN_DYING) && e->owner && e->owner != me &&
+            (e->pose[0] != 0 || e->pose[1] != 0 || e->pose[2] != 0))
+            memcpy(out, e->pose, 12), got = 1;
+    }
+    plat_mutex_unlock(&en_lock);
+    return got;
+}
+
 // ---- Messages taken (the net tick) --------------------------------------------------------------------------------------
 static void peer_left(uint64_t inc) {
     uint64_t now = en_now();
