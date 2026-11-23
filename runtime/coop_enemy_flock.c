@@ -13,6 +13,13 @@
 // swarm's nodes (patterns, movement modules) and their random draws, which no copy runs. In the tester's play of
 // 2026-11-22 a copy's Keese swarm showed its bats in their start grid, wings out, still, while its owner's flew.
 //
+// The members' animation is no update of theirs either: the swarm's nodes ExecuteASPlayForSwarm and OneShotASPlayForSwarm
+// play an animation command on each member's animation instance, held by the component A = [comps+0x1f0] (count
+// A+0x20, the instances at A+0x28), through main+0x1b567b8(play rate, A, &command, ignore the same, slot, 0, 0); an
+// instance's current command in a slot is main+0x2ad40c(instance, slot) [read: the node's enter main+0x24fc838 and the
+// play]. A copy runs no node, so its members were given no command: the bind pose the tester saw. main+0x24cc30, the
+// member update's last call, only puts the matrix and scale on the model's parts and plays nothing.
+//
 // So the owner states each member as it is: its place in the swarm root's frame (the root's place, not its turn), its
 // turn, fade, flags and model scale, latest-only (ENM_FLOCK) every other frame. The copy's game keeps the two newest,
 // takes the pair about the owner's instant it shows (the same T the copy's state is shown at), and before the copy's
@@ -35,9 +42,11 @@
 #define FLOCK_N 60                         // members a message carries (18 bytes each, within one message)
 #define FLOCK_SLOTS 16                     // swarm copies kept at once
 #define FN_MODEL_UPDATE 0x24cc30           // a model instance's own update, as the member's update calls it last
+#define FN_SWARM_AS_PLAY 0x1b567b8         // (rate, A, &command, ignore the same, slot, 0, 0): a command on every member's instance
+#define FN_AS_COMMAND 0x2ad40c             // (instance, slot) -> its current command's name
 
 typedef struct { int16_t p[3]; int16_t q[4]; uint8_t alpha, flags; uint16_t scale; } FMember;   // p in cm; q x y z w over 32767; scale over 4096
-typedef struct { uint64_t key; Enid id; int64_t ns; float root[3]; uint8_t n, pad[3]; FMember m[FLOCK_N]; } MFlock;
+typedef struct { uint64_t key; Enid id; int64_t ns; float root[3]; uint8_t n, pad[3]; char cmd[32]; FMember m[FLOCK_N]; } MFlock;   // cmd: member 0's slot-0 command, "" none
 
 int flock_on(void) {
     static int on = -1;
@@ -52,6 +61,20 @@ static int members_of(uint64_t actor, uint64_t *tab) {
     if (!s || !*tab || !coop_rd(s + 0xf0, &n, 4) || n <= 0) return 0;
     return n > 255 ? 255 : n;
 }
+// The members' animation component's first instance (0 none), and its slot-0 command into out ("" none).
+static uint64_t as_first(uint64_t actor, uint64_t *A) {
+    int32_t n = 0;
+    *A = coop_rd_ptr(en_comps(actor) + 0x1f0);
+    uint64_t arr = *A ? coop_rd_ptr(*A + 0x28) : 0;
+    return arr && coop_rd(*A + 0x20, &n, 4) && n > 0 ? coop_rd_ptr(arr) : 0;
+}
+static void as_command(Cpu *c, uint64_t inst, char out[32]) {
+    out[0] = 0;
+    uint64_t p = inst ? coop_guest_call(c, MOD_MAIN_BASE + FN_AS_COMMAND, inst, 0, 0, 0) : 0;
+    if (p && coop_rd(p, out, 31)) out[31] = 0;
+    else out[0] = 0;
+    for (int i = 0; i < 31 && out[i]; i++) if ((unsigned char)out[i] < 0x20 || (unsigned char)out[i] > 0x7e) { out[0] = 0; break; }
+}
 static int16_t q16(float x, float k) {
     float v = x * k;
     return (int16_t)(v > 32767.f ? 32767 : v < -32767.f ? -32767 : lrintf(v));
@@ -59,7 +82,7 @@ static int16_t q16(float x, float k) {
 
 // The owner, at phase 0 for each enemy it runs: its members stated, every other frame.
 static _Atomic uint64_t n_sent, n_taken, n_bad, n_put;
-void en_flock_owner(Enid id, uint64_t actor) {
+void en_flock_owner(Cpu *c, Enid id, uint64_t actor) {
     if (!flock_on() || (coop_sess_frame_no() & 1)) return;
     uint64_t tab;
     int n = members_of(actor, &tab);
@@ -69,6 +92,7 @@ void en_flock_owner(Enid id, uint64_t actor) {
     float pose[7];
     en_pose_of(actor, pose);
     memcpy(f.root, pose, 12);
+    { uint64_t A; as_command(c, as_first(actor, &A), f.cmd); }
     int k = 0;
     for (int i = 0; i < n && k < FLOCK_N; i++) {
         uint64_t m = coop_rd_ptr(tab + (uint64_t)i * 8), M = m ? coop_rd_ptr(m + 0x10) : 0;
@@ -174,6 +198,29 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
         coop_guest_call(c, MOD_MAIN_BASE + FN_MODEL_UPDATE, M, 0, 0, 0);
         atomic_fetch_add(&n_put, 1);
     }
+    {   // the members' command, as its owner's: played on all of them when this copy's first differs, once in 15 frames
+        static char played[FLOCK_SLOTS][32];
+        static uint32_t at[FLOCK_SLOTS];
+        uint64_t A, inst = as_first(actor, &A);
+        char now[32];
+        as_command(c, inst, now);
+        if (inst && b->cmd[0] && strncmp(now, b->cmd, 31) && fs[s].t_frame - at[s] >= 15) {
+            at[s] = fs[s].t_frame;
+            memcpy(played[s], b->cmd, 32), played[s][31] = 0;
+            const char *cp = played[s];
+            uint32_t rate = 0x3f800000;   // (1.0: the nodes' PlayRate is not stated)
+            {   // (as coop_guest_call, with the play's seven arguments: rate, A, &command, ignore the same, slot 0, 0, 0)
+                uint64_t saved_x[31], sp0 = c->sp;
+                memcpy(saved_x, c->x, sizeof saved_x);
+                c->sp = (sp0 - 0x100) & ~0xfull;
+                rt_call(c, MOD_MAIN_BASE + FN_SWARM_AS_PLAY, 7, (uint64_t)rate, A, (uint64_t)(uintptr_t)&cp, (uint64_t)1, (uint64_t)0, (uint64_t)0, (uint64_t)0);
+                c->sp = sp0;
+                memcpy(c->x, saved_x, sizeof saved_x);
+            }
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: flock: the copy %llx's members play %s, as its owner's (theirs was \"%s\")", (unsigned long long)actor, played[s], now);
+        }
+    }
     static uint32_t said_frame;
     uint32_t fr = coop_sess_frame_no();
     if (fr - said_frame >= 600 || !said_frame) {   // (every 10 s: what the flock carry did)
@@ -184,13 +231,21 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
     }
 }
 // The checker's record (coop_check.c): the first four members' places in the swarm root's frame, as this game draws
-// them now; the count, 0 none.
-int coop_enemy_flock_probe(uint64_t actor, float out[12]) {
+// them now, and their animation command's hash; the count, 0 none.
+int coop_enemy_flock_probe(Cpu *c, uint64_t actor, float out[12], uint32_t *cmd_hash) {
     uint64_t tab;
     int n = members_of(actor, &tab);
     if (!n) return 0;
     float pose[7];
     en_pose_of(actor, pose);
+    {   // (its members' slot-0 command, FNV-1a of the name, 0 none)
+        uint64_t A;
+        char cm[32];
+        uint32_t h = 2166136261u;
+        as_command(c, as_first(actor, &A), cm);
+        for (const char *t = cm; *t; t++) h = (h ^ (uint8_t)*t) * 16777619u;
+        *cmd_hash = cm[0] ? h : 0;
+    }
     for (int i = 0; i < 4; i++) {
         uint64_t m = i < n ? coop_rd_ptr(tab + (uint64_t)i * 8) : 0;
         float t[3] = {0, 0, 0};

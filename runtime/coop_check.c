@@ -456,7 +456,7 @@ static unsigned liftable_of(uint64_t a) {
     if (coop_rd(lb + 0x30, &on, 1) && (on & 1)) coop_rd(lb + 0x34, &ls, 4);
     return 0x80u | (ls >= 0 && ls < 16 ? (unsigned)ls : 0x7fu);
 }
-void coop_check_frame(void) {
+void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the flock record, coop_enemy_flock.c)
     uint64_t me = atomic_load_explicit(&rec_me, memory_order_relaxed);
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || !me) return;
     static char fl[64 * 1024];
@@ -553,22 +553,23 @@ void coop_check_frame(void) {
         if (ct) fo += snprintf(fl + fo, sizeof fl - fo, "}");
     }
     {   // (each swarm's first four members, "fk": {id: [1 run here or 0 a copy, its member count, then the four members'
-        // places in its root's frame, x y z each]}: check.py's flock test, PLAN.md "A copy's flock")
-        int coop_enemy_flock_probe(uint64_t actor, float out[12]);   // coop_enemy_flock.c
+        // places in its root's frame, x y z each, after the hash of their animation command (0 none)]}: check.py's flock test, PLAN.md "A copy's flock")
+        int coop_enemy_flock_probe(Cpu *c, uint64_t actor, float out[12], uint32_t *cmd_hash);   // coop_enemy_flock.c
         int fk = 0;
         for (int i = 0; i < EN_MAP_N && fo < (int)sizeof fl - 1024; i++) {
             EnCell *m = &en_map[i];
             uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
             uint32_t gen = atomic_load_explicit(&m->gen, memory_order_relaxed), g = 0;
             float mp[12];
+            uint32_t mh = 0;
             int st = atomic_load_explicit(&m->state, memory_order_relaxed), nm;
-            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || (nm = coop_enemy_flock_probe(a, mp)) <= 0) continue;
+            if (a <= 1 || !coop_rd(a + 0x10, &g, 4) || g != gen || (nm = coop_enemy_flock_probe(flock_cpu, a, mp, &mh)) <= 0) continue;
             float pose[7];
             en_pose_of(a, pose);
             if (near_link(pose, lp, nl) > CHECK_NEAR) continue;
             char id[24];
             ident(m, a, id, sizeof id);
-            fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%d,%d", fk++ ? "," : ",\"fk\":{", id, st == EM_COPY ? 0 : 1, nm);
+            fo += snprintf(fl + fo, sizeof fl - fo, "%s\"%s\":[%d,%d,%u", fk++ ? "," : ",\"fk\":{", id, st == EM_COPY ? 0 : 1, nm, mh);
             for (int k = 0; k < 12; k++) fo += snprintf(fl + fo, sizeof fl - fo, ",%.3f", isfinite(mp[k]) ? mp[k] : 0.f);
             fo += snprintf(fl + fo, sizeof fl - fo, "]");
         }

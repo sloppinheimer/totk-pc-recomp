@@ -1386,19 +1386,22 @@ def boards_judged(args, fail):
 FLOCK_M = 1.0        # a swarm member's place in its root's frame, copy against owner at the copy's lag: median, metres
 FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its owner's travel
 FLOCK_MIN = 60       # paired frames needed to judge
+FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
 
 
 def flocks_judged(FA, FB, fail):
     """A swarm's members on its copy (PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
-    game runs it or shows a copy, its member count and its first four members' places in its root's frame. Each copy
-    frame is paired with its owner's (the other game's) at the copy's lag, the lag (0 to 300 ms) that fits best over the
-    run. A FAIL: the median gap over members and frames is over FLOCK_M, or the copy's members travel less than
-    FLOCK_TRAVEL of what its owner's do (a flock that stands still). Returns the count."""
+    game runs it or shows a copy, its member count, the hash of its members' animation command and its first four
+    members' places in its root's frame. Each copy frame is paired with its owner's (the other game's) at the copy's
+    lag, the lag (0 to 300 ms) that fits best over the run. A FAIL: the median gap over members and frames is over
+    FLOCK_M; or the copy's members travel less than FLOCK_TRAVEL of what its owner's do (a flock that stands still); or
+    in less than FLOCK_ANIM of the frames do they play the command its owner's played within 0.3 s (a flock in its bind
+    pose plays none). Returns the count."""
     rec = ({}, {})   # game -> id -> [(t, role, n, [4 x xyz])]
     for g, F in enumerate((FA, FB)):
         for r in F:
             for k, v in (r.get('fk') or {}).items():
-                rec[g].setdefault(k, []).append((r['t'], v[0], v[1], [v[2 + 3 * i:5 + 3 * i] for i in range(4)]))
+                rec[g].setdefault(k, []).append((r['t'], v[0], v[1], [v[3 + 3 * i:6 + 3 * i] for i in range(4)], v[2]))
     print(f"Flocks (a swarm's first four members in its root's frame, the copy against its owner at its lag; median within {FLOCK_M} m, travel at least {FLOCK_TRAVEL:.0%}):")
     n = judged = 0
     for g in (0, 1):
@@ -1420,7 +1423,7 @@ def flocks_judged(FA, FB, fail):
             best = None
             for lag_ms in range(0, 301, 10):
                 gaps = []
-                for t, _, nm, ms in cop:
+                for t, _, nm, ms, _h in cop:
                     o = own_at(t - lag_ms / 1000)
                     if o is not None:
                         gaps.append(sum(dist(a, b) for a, b in zip(ms, o)) / 4)
@@ -1432,7 +1435,13 @@ def flocks_judged(FA, FB, fail):
             lag = best[0] / 1000
             ct = ot = 0.0
             prev = None
-            for t, _, nm, ms in cop:
+            anim_ok = anim_n = 0
+            for t, _, nm, ms, h in cop:
+                j0, j1 = bisect.bisect_left(ts, t - lag - 0.3), bisect.bisect_right(ts, t - lag + 0.3)
+                hs = {own[j][4] for j in range(j0, j1)} - {0}
+                if hs:
+                    anim_n += 1
+                    anim_ok += h in hs
                 o = own_at(t - lag)
                 if o is None:
                     prev = None
@@ -1443,12 +1452,13 @@ def flocks_judged(FA, FB, fail):
                 prev = (ms, o)
             share = ct / ot if ot > 0 else 1.0
             judged += 1
-            bad = best[1] > FLOCK_M or (ot > 1.0 and share < FLOCK_TRAVEL)
+            anim = anim_ok / anim_n if anim_n else 1.0
+            bad = best[1] > FLOCK_M or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM)
             n += bad
             print(f'  {"off " if bad else ""}{k} (copy in game {"AB"[g]}): {best[2]} frames at lag {best[0]} ms, median gap {best[1]:.2f} m, '
-                  f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%})')
+                  f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames')
             if bad:
-                fail.append(f'flock {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%})')
+                fail.append(f'flock {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%})')
     if not judged:
         print('  no swarm copy with the owner game members in both records')
     return n
