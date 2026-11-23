@@ -53,7 +53,7 @@ $families = @(
     # sets whose stand-ins keep the Rider, given by TOTK_MODS_DIR as the run's extra setting: tools/coop/charmod.py sets
     # --mods <folder> --keep RiderRef; with the play's sets nothing is held, and the hold's lines say so)
     @{f = 'Gloom-hold'; place = 'F-4 127 137 -954: a MiasmaSwarm (the Gloom Hands), no Presence flag; both Links put 3 m south of it (at 8 m no hand reached a Link: build/run-gloom2)'; a = '127.0,138.0,-951.0'; b = '129.0,138.0,-951.0'; names = 'Miasma*'; counted = 'Miasma'; env = 'TOTK_COOP_EN_KINDS=MiasmaSwarm,MiasmaTentacle;TOTK_COOP_EN_POSE_ALL=1;TOTK_COOP_EN_POSE_PREPUSH=1;TOTK_COOP_EN_POSE_MODELROOT=1;TOTK_COOP_EN_POSE_EASE=1;TOTK_COOP_EN_POSE_SCALE=1;TOTK_COOP_EN_SWARM_HOLD=1;TOTK_COOP_EN_TEST_POSE=1'}
-    @{f = 'Keese'; place = 'F-2 728 290 -2315 (the Lost Woods): three Keese_AllDay (p474785cbbbc9c023), seen in the Bokoblin_Bone run; a Fire Like Like, a Fire Chuchu, an Octorok within 60 m'; a = '726.2,286.6,-2319.1'; b = '730.2,286.8,-2323.1'; names = 'Enemy_Keese*'; counted = 'Enemy_Keese'; dies = 1; nofight = 'Keese fly: a blow lands only when one swoops to a Link'}
+    @{f = 'Keese'; place = 'F-2 728 290 -2315 (the Lost Woods): three Keese_AllDay (p474785cbbbc9c023), seen in the Bokoblin_Bone run; the Links put where each stood in the play of 2026-11-22 (the old spots put one inside a tree); a Fire Like Like, a Fire Chuchu, an Octorok within 60 m'; a = '722.9,286.0,-2313.2'; b = '728.7,286.3,-2317.2'; names = 'Enemy_Keese*'; counted = 'Enemy_Keese'; dies = 1; nofight = 'Keese fly: a blow lands only when one swoops to a Link'}
     @{f = 'Wizzrobe'; place = 'D-4 -1558 128 -529: Wizzrobe_Electric p3efd5bbba8516f79, alone'; a = '-1559.4,126.8,-535.0'; b = '-1555.4,126.8,-539.0'; names = 'Enemy_Wizzrobe_*'; counted = 'Enemy_Wizzrobe_'; nofight = 'the Wizzrobe floats and blinks away: a blow lands only when it comes down'}
     @{f = 'Treant'; place = 'H-7 2368 335 2664: Treant_D_Dummy pd8f591beb2b2e689 and two Treant_Broadleaf_Dummy (Evermeans); a Bokoblin_Senior; both Links put on the +x side, where an Evermean walked in the first run (put on the -x side, A was struck 30 m west in the fifth run, slid off the slope by the cliff wall at 2358 2648 and fell 58 m)'; a = '2379.5,335.4,2657.5'; b = '2382.5,335.5,2653.5'; names = 'Enemy_Treant_*'; counted = 'Enemy_Treant_'}
     @{f = 'Toby'; place = 'H-6 2738 224 1193: Toby_Junior (Aerocuda) pcd315cc9ade95df8, alone'; a = '2736.7,225.0,1197.9'; b = '2740.7,225.0,1201.9'; names = 'Enemy_Toby_*'; counted = 'Enemy_Toby_'; dies = 1; nofight = 'the Aerocuda flies: a blow lands only when it swoops to a Link'}
@@ -174,10 +174,32 @@ $specials += @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       nofight = 'a bee swarm flies about a Link: a sword''s blow on it is not certain';
       note = 'a bee swarm made at 30 s between the Links at the Aerocuda place (none is placed; a BeeHome makes one)'}
-    @{s = 'keese-swarm-spawn'; of = 'Toby'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm';
+    @{s = 'keese-swarm-spawn'; of = 'Toby'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'a Keese swarm (F41, no placement) made at 30 s, 2 m above the ground between the Links at the Aerocuda place'}
+    # (the flock carry, PLAN.md "A copy's flock": the same swarms with TOTK_COOP_EN_FLOCK=1, judged by check.py's flock
+    # test; the cases above, without it, show the fault the test sees. The Keese cases turn each Link's camera onto the
+    # swarm from 32 s (TOTK_COOP_TEST_AIM), so the shots of both games show its bats)
+    @{s = 'keese-swarm-flock'; of = 'Toby'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1;TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
+      nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
+      note = 'the keese-swarm-spawn case with the flock carry on: the copy shows its owner swarm members'}
+    # (the tester's own case, 2026-11-22 about 21:00: a Keese swarm made by spawn.ps1 beside game 1's Link at the Keese place
+    # in the Lost Woods, its copy made in game 2 by the sync; there game 2's copy showed its bats in a grid in their bind
+    # pose. The same spawn, 2 m from A's Link, both cameras on the swarm: without the flock carry, then with it)
+    @{s = 'keese-place-swarm'; of = 'Keese'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=724.9,287.0,-2311.2';
+      nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
+      note = 'the tester case: a Keese swarm spawned beside A at the Keese place, the copy in B, without the flock carry'}
+    @{s = 'keese-place-swarm-flock'; of = 'Keese'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1;TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=724.9,287.0,-2311.2';
+      nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
+      note = 'the tester case with the flock carry on'}
+    @{s = 'bee-flock'; of = 'Toby'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1';
+      extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
+      nofight = 'a bee swarm flies about a Link: a sword blow on it is not certain';
+      note = 'the bee-spawn case with the flock carry on: the copy shows its owner swarm members'}
     # (the bosses whose every placement waits on a quest flag or an event, made by a test spawn instead (the brief: "bosses
     # by spawn if no placement can be reached"). A spawned actor has no placement, so none of its placements' Dynamic
     # (BSA_ForbidCalcEventName, StartEvent...) [read: coop_spawn.c spawn asks the actor manager for the name at a place]; whether each starts its fight
