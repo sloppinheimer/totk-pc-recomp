@@ -8271,6 +8271,18 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
     - Its question: is the hook's count of copy tracker runs with a body marked above 0, and does the copy's deck
       turn follow its owner's (within 2 degrees)? Yes: the one full run. No: the counts name which test stops it,
       and that is fixed before anything else runs.
+  - **talus-dry1 (2026-11-23, 75 s, judged): no.** The two trackers were never called in a copy's phase.
+    - B: 0 calls in 11 windows, while it ran the sleeping Talus and then held a copy.
+    - A: 0 while it held a copy; 596 in the window after it took the Talus over (its own, about 2 a frame).
+    - So the copy's phase does not run the trackers at all, and the contact mark had nothing to work on.
+    - Read: the phase skips both trackers while Ctl+0x188 bit 0 is set (L_700024a19c), and its warp main+0x269b88
+      places the bodies instead (main+0x2a61c4 by the unit's WarpMode and the body's motion type, R76 2).
+      - A shown copy's put sets that bit every frame (ForceSetMatrix).
+      - The deck kept on its root's turn, which fits the warp carrying a body by the main body's move (qB qA^-1
+        pose), not to its bone. [guess: which branch the fort body takes, not read]
+    - Next, before any build: read main+0x2a61c4 against the fort body's motion type and WarpMode. The next trial
+      gives Ctl+0x188 at the tracker gate in a copy's phase, and the fort body's +0x68 bits 6 and 7 and its unit's
+      +0x10.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
