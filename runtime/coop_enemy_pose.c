@@ -2194,7 +2194,20 @@ static void skel_traits_say(const char *who, uint64_t actor, uint64_t sk);
 // (the entry of main+0x24cc30, the model's push) the streamed pose written into the records before the phase's own push
 int en_pose_push(Cpu *c) {
     if (lkp.model && !lkp.done && c->x[0] == lkp.model && c->x[30] == MOD_MAIN_BASE + 0x245968) {
+        uint8_t was = LD8(lkp.model + 0x240);
         lkp.done = look_write(lkp.actor, lkp.m) ? 1 : -1;   // (-1: nothing to write; the after-phase way is not tried again)
+        // (the push builds the finals only for a model marked changed, bit 0 of model+0x240, as coop_enemy_bones_put
+        // marks it for a streamed pose)
+        if (lkp.done > 0) ST8(lkp.model + 0x240, was | 1);
+        static _Atomic int said;
+        if (lkp.done > 0 && atomic_fetch_add(&said, 1) < 8) {   // (once an actor or so: the model's mark and the controller set's warp bits at this push)
+            uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(lkp.actor + 0x228) + 0x50) + 0x20);
+            uint32_t f188 = 0;
+            char nm[48];
+            if (ctl) coop_rd(ctl + 0x188, &f188, 4);
+            rt_log("coop: en: look: %s %llx (copy): its looks put at the phase's own push; the model was marked changed %d, its controller set's warp bits +0x188 & 3 = %u",
+                   coop_actor_name(lkp.actor, nm, sizeof nm), (unsigned long long)lkp.actor, was & 1, f188 & 3);
+        }
         return 0;   // (the push runs as the game's, from records that carry the owner's looks)
     }
     if (!pre.model || pre.done || c->x[0] != pre.model || c->x[30] != MOD_MAIN_BASE + 0x245968) return 0;

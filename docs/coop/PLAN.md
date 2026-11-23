@@ -7711,6 +7711,17 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
     the bone-tracking bodies after that push (R69) take them. After the phase, with a push of its own, only when the
     phase made none. The pose line's "looks put on copies (N at the phase's own push)" counts both: nearly all should
     be at the push.
+  - talus-on11 (36 to 43 fps: another session's pair ran in the other slot, so the run is not judged): the looks went
+    in at the push (B: 6011 of 6291), and the copy's fort body still stayed on its root's axes (to 0.02), the owner's
+    turning 12 to 27 degrees; the lookouts p95 2.1 and 4.4 m.
+    - [read: lifted main+0x245030, R76 1 and 2] On a shown copy the bone trackers are skipped (Ctl+0x188 bit 0,
+      set by put's ForceSetMatrix every frame). Its bodies go through the warp main+0x269b88 -> main+0x2a61c4
+      instead, which sets a keyframed WarpMode 0 body to its bone's world matrix from the push.
+    - The look write did not mark the model changed (model+0x240 bit 0), which the push needs to rebuild the finals
+      (coop_enemy_bones_put marks it for a streamed pose). It does now. The next run's look line gives the mark as
+      found and the warp bits at the push.
+    - Expected: the copy's fort body turns with its owner's, within 2 degrees. If it still does not, the warp's
+      target for this body is the next thing to read: main+0x469ba0, and the unit's mode.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
