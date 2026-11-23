@@ -271,16 +271,17 @@ $specials += @(
       note = 'the Toby place with the carry on: the barrel the Aerocuda lifts is placed by its owner game in both'}
     # (an enemy's blow on the other game's Link, its spark in this game: coop_enemy_hitfx.c's replay of those alone, judged
     # by check.py's hit reactions; the Lynel place without it, build/survey-hitfx0, had 1 of 4)
-    # (the Evermean's late wake in the game whose own Dummy made it, research enemy/gaps R80 2: at the deer control place
-    # D-5 the auto placement made an Evermean Dummy about 20 m from the Links in parts-hang's build/survey-swarm5 and in the
-    # Deer run, the Links on the stands recorded there (animals-d120bc build/survey-animals-Animals_Deer-control, A's log
-    # line 2083 on, B's line 1474). The written question: in the maker's game, is its Real held in a state other than 6 or
-    # 3 until it wakes, or in 6 or 3 while it stays asleep? TOTK_COOP_TEST_DUMMY_PROBE logs both each second. Whether a
-    # Dummy is made this run is the auto placement's: none made, the run answers nothing)
-    @{s = 'evermean-wake'; of = 'Bokoblin'; a = '-1868.1,271.4,343.0'; b = '-1868.2,270.6,345.3'; nostrike = '1'; names = 'Enemy_Treant_*'; counted = 'Enemy_Treant_'; env = 'TOTK_COOP_TEST_DUMMY_PROBE=1';
-      logproof = 'dummy probe: .*made at run time';
+    # (the Evermean's late wake in the game whose own Dummy made it, research enemy/gaps R80 2: the survey's Treant place
+    # H-7, its two placed Evermean Dummies and the Treant_D one, both Links on the place's stands (they stood there in
+    # step2-refusals build/survey-rel4, A's log line 1285 on), put there at 26 s from the camp, outside every Dummy's 80 m
+    # make and 70 m wake, so each game's wake of each Real is in the record. That run showed the pattern of the late wake:
+    # B claimed the Reals and A said "lives on in player 2's game ... made again here" (its lines 1395 to 1410). The written
+    # question: in the game whose Real wakes late, is it held in a state other than 6 or 3 until it wakes, or asleep in 6
+    # or 3? TOTK_COOP_TEST_DUMMY_PROBE logs both each second, in both games)
+    @{s = 'evermean-wake'; of = 'Treant'; nostrike = '1'; env = 'TOTK_COOP_TEST_DUMMY_PROBE=1';
+      logproof = 'dummy probe: Dummy [0-9a-f]+ \(placed .*its Real [0-9a-f]*[1-9a-f][0-9a-f]* state';
       nofight = 'an Evermean stands as a tree until its Dummy wakes it';
-      note = 'the deer control place D-5 with the Dummy probe on: each Evermean Dummy and its Real, state and sleep mask, once a second in both games'}
+      note = 'the Treant place H-7 with the Dummy probe on: each Evermean Dummy and its Real, state and sleep mask, once a second in both games, from the arrival'}
     @{s = 'lynel-hitfx'; of = 'Lynel'; env = 'TOTK_COOP_EN_HANDOVER=0;TOTK_COOP_EN_HITFX=1';
       note = 'the Lynel place with the hit spark replay of an enemy blow on a Link on'}
     # (the tester's own case, 2026-11-22 about 21:00: a Keese swarm made by spawn.ps1 beside game 1's Link at the Keese place
