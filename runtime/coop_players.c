@@ -6567,10 +6567,9 @@ void coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float 
         m[row * 4 + 3] = pos[row];
     }
     set_driven(a);
+    // (the game's teleport alone, as the entity sync puts a whole island, coop_ctn.c ctn_teleport: it moves all of the
+    // part's bodies together at its update. Writing the main body at once as well, as force_to does for a loose object,
+    // left a part's other bodies behind for a step, a bond stretched across the gap: the rail rider's copy lost its
+    // bonds at the first 9.45 m put in build/survey-carry5)
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, a, (uint64_t)(uintptr_t)m, 0, 0);
-    uint64_t body = main_body(a);   // (the body at once too, so every part of the build is in place in the same step)
-    if (body) {
-        coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)m, 0, 0);
-        memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), pos, 12);
-    }
 }

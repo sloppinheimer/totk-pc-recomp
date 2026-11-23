@@ -257,8 +257,10 @@ $specials += @(
     @{s = 'rider-carry'; of = 'Assassin_Rider'; env = 'TOTK_COOP_EN_CARRY=1;TOTK_COOP_TEST_AIM=20,400,Enemy_Assassin_Junior_Rider,60,0';
       note = 'the Assassin_Rider place with the carry on: the vehicle the rider drives is placed by the rider owner game in both'}
     # (what an enemy carries, the same rule: the Aerocuda's barrel, the tester's play of 2026-11-22 20:53, with
-    # TOTK_COOP_EN_CARRY=1; both cameras on the Aerocuda from 20 s so the shots show the barrel in its claws)
-    @{s = 'toby-barrel'; of = 'Toby'; env = 'TOTK_COOP_EN_CARRY=1;TOTK_COOP_TEST_AIM=20,400,Enemy_Toby_Junior,60,0';
+    # TOTK_COOP_EN_CARRY=1; both cameras on the Aerocuda from 20 s so the shots show the barrel in its claws. The Links stand
+    # where the tester's did, between the Aerocuda and the four placed barrels 11 m from it: from the Toby place's spots
+    # beyond it, build/survey-barrel1, it lifted none)
+    @{s = 'toby-barrel'; of = 'Toby'; env = 'TOTK_COOP_EN_CARRY=1;TOTK_COOP_TEST_AIM=20,400,Enemy_Toby_Junior,60,0'; a = '2739.0,224.6,1188.0'; b = '2743.0,224.6,1191.0';
       note = 'the Toby place with the carry on: the barrel the Aerocuda lifts is placed by its owner game in both'}
     # (an enemy's blow on the other game's Link, its spark in this game: coop_enemy_hitfx.c's replay of those alone, judged
     # by check.py's hit reactions; the Lynel place without it, build/survey-hitfx0, had 1 of 4)

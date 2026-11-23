@@ -361,11 +361,17 @@ void coop_enemy_carry_tick(Cpu *c) {
                     float q[3], S[9];
                     uint64_t a = cs[s].part[i];
                     float g = a && pose_of(a, q, S) ? sqrtf((q[0] - tp[i][0]) * (q[0] - tp[i][0]) + (q[1] - tp[i][1]) * (q[1] - tp[i][1]) + (q[2] - tp[i][2]) * (q[2] - tp[i][2])) : -1.f;
-                    o += snprintf(d + o, sizeof d - o, "; %s %s %.2f m", a ? coop_actor_name(a, nm, sizeof nm) : "-", a && in_local(s, a) ? "glued" : "loose", g);
+                    uint64_t bb[8];
+                    uint8_t bk[8];
+                    int nb = a ? ctn_bodies(c, a, bb, bk, 8) : 0;
+                    o += snprintf(d + o, sizeof d - o, "; %s %s %.2f m %d bodies", a ? coop_actor_name(a, nm, sizeof nm) : "-", a && in_local(s, a) ? "glued" : "loose", g, nb);
                 }
                 rt_log("coop: en: carry: the build of a copy here (%llx, %d parts, its own rider's %d) put at its owner's places at once: its root %.2f m and %.2f rad off%s",
                        (unsigned long long)enemy, cs[s].m.n, cs[s].nl, gap, tgap, d);
             }
+        } else if (cs[s].snap_at && fr - cs[s].snap_at < 3) {
+            // (the game's teleport takes at each part's update: no speed is written until it has, or the root would be
+            // pulled back across the gap it was put over)
         } else if (cs[s].lt_us > 0 && now - cs[s].lt_us <= 500000 && gap <= CARRY_SNAP_M) {
             float dt = (float)(now - cs[s].lt_us) / 1e6f, tv[3], tw[3];
             for (int j = 0; j < 3; j++) tv[j] = (tp[0][j] - cs[s].lt_p[j]) / dt;
