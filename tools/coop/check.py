@@ -2736,6 +2736,7 @@ def main():
     gear_judged(args, names, fail)
     arrows_judged(args, names, fail)
     lifts_judged(args, fail)
+    blasts_judged(args, fail)
     riders_judged(args, names, fail)
     boards_judged(args, fail)
     keys_judged(args)
