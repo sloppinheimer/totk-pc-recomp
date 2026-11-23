@@ -9931,3 +9931,11 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   matches the name it is given against the user's own action list for that slot. **Next measure:** each slot
   record's +0x20, the CRC32 of the name it was last given (HornAttackSharp_A 089f2dd2, _B 91967c68, _C e6914cfe,
   Start 30a706aa), owner and copy: whether a copy's effect user is given another name, or none.
+- **The name measure's run** (build/survey-fx6, 1003c9ea with main at 0c7186cb; 59.8 and 59.9 fps). The owner's
+  effect user took HornAttackSharp_A and _B into its record 2, the AS[0] record, and matched them (a=1). The copy's
+  record 2 took names too, Run (683be220) and AttackIce (e283d224) among them, but no horn name in any sampled line.
+  Yet in fx5 the copy's slot 0 played HornAttackSharpStart, _A, _B and _C for as many frames as its owner's
+  (A: 121, 289, 83, 42). The AS poll's name is the slot object's +0x10 (main+0x2ad40c: [[AS+0x20] + 0x48 k] + 0x10).
+  So on a copy that name does not read the horn while its clip plays it [inferred; the 2 s samples could miss it].
+  **Next:** per frame, count the frames a copy's AS slot 0 name reads HornAttackSharp*, and of those, the frames
+  its effect record 2 holds that name's CRC.
