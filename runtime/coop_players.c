@@ -3938,6 +3938,10 @@ static void blast_tick(Cpu *c) {
                 bmk[k].actor = coop_claim(c, bmk[k].handle, bmk[k].link, &ref);
                 if (!bmk[k].actor) { bmk[k].state = 0; continue; }
                 bmk[k].state = 2, bmk[k].frames = 0;
+                // (a Zonai device: an entity of the device sync, as one this player put out from a capsule; the sync
+                // makes its copies and sends its death, coop_ctn.c deaths_put. A create of this code's own gets no
+                // identity otherwise: coop_ent_id.c coop_ent_create_hook, "ours")
+                if (!strncmp(bmk[k].name, "SpObj_", 6)) { void coop_ent_test_mint(uint64_t actor); coop_ent_test_mint(bmk[k].actor); }
                 if (bmk[k].made) {   // (this Link's made object, as obj_take_over makes one)
                     int e = -1;
                     for (int i = 0; i < PROPS_N && e < 0; i++) if (!props[i].actor) e = i;
@@ -3960,7 +3964,10 @@ static void blast_tick(Cpu *c) {
         int32_t ast = 0;
         if (coop_rd(bmk[k].actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6) {
             int life = coop_life_of(bmk[k].actor);
-            if (life >= 0) coop_set_life(bmk[k].actor, 0);
+            // (a Zonai device goes off by the death of kind 8, exploded, the one its fuse asks and the device sync
+            // sends to its copies: research notes sync-v3/m2/p5/rocket-timebomb)
+            if (!strncmp(bmk[k].name, "SpObj_", 6)) life = -8, coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 8, 0, 0);
+            else if (life >= 0) coop_set_life(bmk[k].actor, 0);
             else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 16, 0, 0);
             rt_log("coop: blast: %s set off (life %d)", bmk[k].name, life);
         }

@@ -7840,6 +7840,23 @@ play.
     - Zonai blasts: read to go off in every game already (a copied device runs its own emitters; a time bomb's death
       is sent to its copies); not run.
   - **Next.** The real throw (Hold + R beside an enemy the other game runs), judged at 58 fps, then the pass above.
+- **Zonai blasts** (the survey builder, 2026-11-23; read, code written, not built while the spawn and throw runs wait):
+  - **Read.** A Zonai device put out from a capsule is an entity of the device sync, minted by its player's game
+    (coop_ent_id.c coop_ent_create_hook: the capsule's create, return main+0x1b7f8c8, with this Link as its Player).
+    Its owner sends each death its device is asked (kind 8 exploded, 9 burned, 16 life gone), and every other game
+    asks the same death of its copy at actor phase 0 (coop_ctn.c deaths_put), so a time bomb's blast plays on the copy
+    at the copy's place. Each game's blast strikes what is there; a copy enemy's share is taken out (blasts_filter), the
+    owner's enemy takes it in its owner's game: the same structure as a BombFruit. A cannon's ball and an emitter's
+    fire run in each game from the copied device (research p6 emitter-harm) [read].
+  - **Not covered.** A device whose copy is out of the other game's range has no copy to set off (the same gap as a
+    made object; the no-copy blast of blast_make covers names with "Bomb" only, not SpObj_). A copy's fuse runs at the
+    owner's time only while the copy is loaded.
+  - **The test.** TOTK_COOP_TEST_BOMB=60,SpObj_TimerBomb_A_01,Enemy_Bokoblin: the bomb is made over an enemy B runs,
+    minted as this player's device (coop_ent_test_mint, as a capsule's would be), and set off by the death of kind 8
+    1.5 s later. A create of this code's own gets no identity otherwise, so before this the test bomb was never sent.
+  - **Pass** (one pair, this PC, 58 fps): A logs the device minted and its death 8; B makes its copy and logs that
+    death put on it at the same place; the enemies near it lose the same life in both games at the same PC second,
+    taken once by their owner (check.jsonl), and blasts_judged has no FAIL.
 
 ### The swallow: the eaten player's stand-in in the copy's mouth (2026-11-22, the parts-hang builder; the tester's Like Like play)
 
