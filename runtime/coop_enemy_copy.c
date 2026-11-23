@@ -1247,17 +1247,37 @@ static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
 // (-1 none), its bit at [U+0xe8] (bit index&31 of word index>>5), and the unit's virtual +0x1c8(U, index, visible)
 // (main+0x284444c) sets it and rebuilds the shapes drawn, as the node calls it [read: their code]. Unit 0 for both [read for the Talus's node
 // (ModelAccessIndex 0); guess for the Stal body, whose BodyModelUnitAccessIndex default is not read: a name not found
-// there is not stated, and the copy is left as it is]. Not done here: the arm's rigid bodies and the Stal head's eye
-// and horn materials (their names not read), which the nodes turn too. TOTK_COOP_EN_PART_MATS=0 leaves it out.
+// there is not stated, and the copy is left as it is]. The Stal body's eye and horn are materials of its own too, Mt_Eye
+// and Mt_Horn (BoneEnemyParam's EyeMaterialName and HornMaterialName; their defaults, which no Stal actor's parameter
+// file overrides, set by main+0x1dc8b20 [read]), which the same nodes hide with Mt_Head: the copy kept them shown, and
+// the tester saw a Stal's eyes and horn floating where its head had been (the Stal play, 2026-11-22). The horn's unit
+// is HornModelUnitAccessIndex, whose default is not read: looked up in unit 0 as the others, and a material of the list
+// not found there is left out alone (bits 4..6 of the statement say which of the second to fourth were found; the first
+// must be). Not done here: the arm's rigid bodies. TOTK_COOP_EN_PART_MATS=0 leaves it out.
 // (the _Seal forms the node also names are not found by those names in the Junior's or the Fort's unit 0: the
 // survey's talus-throw run, "part materials" lines; with them in the list nothing was stated)
-static const char *const mat_talus[4] = {"Mt_Rock_R", "Mt_Rock_L", 0, 0};
-static const char *const mat_stal[4] = {"Mt_Head", 0, 0, 0};
+// (each list ends with 0; MAT_N at most. A list of more than four is a wide one: see mat_read)
+#define MAT_N 7
+static const char *const mat_talus[MAT_N + 1] = {"Mt_Rock_R", "Mt_Rock_L", 0};
+static const char *const mat_stal[MAT_N + 1] = {"Mt_Head", "Mt_Eye", "Mt_Horn", 0};
+// The Stalnox is a bone enemy whose "head" is its eye: its BoneEnemyParam (Enemy_Giant_Bone) names HeadMaterialName
+// Mt_Eye, HeadActorLinkKey "Eye" (its holder slot, the child Enemy_Giant_Bone_Eye(_AllDay)) and HeadBoneName Eyeball
+// [read: the actor pack]. So its eye is its Mt_Eye and its holder slot Eye, as a Stal's head is its Mt_Head and its slot
+// BoneHead (stal_head_follow). In the tester's Stalnox play (2026-11-22) the owner's eye lay on the ground while its copy
+// still showed it in its head, and no eye on the ground. Its parts (the eye, Rib, Chin, Arm_L) are not bodies.
+// The bones it tears off itself to throw are materials of its body too: its prepare graph
+// (StalForestGiant.action.prepareweapon) hides Mt_Rib_1 to Mt_Rib_4, Mt_Chin or Mt_Arm_L with OneShotSetMaterialVisible
+// as the Shooter's prepare wakes that part, and its carry graph shows them again [read: the graph's names]. The copy's
+// body kept every bone its owner tore off (the tester, window 2, the same play). Seven materials: a wide list.
+static const char *const mat_stalnox[MAT_N + 1] = {"Mt_Eye", "Mt_Rib_1", "Mt_Rib_2", "Mt_Rib_3", "Mt_Rib_4", "Mt_Chin", "Mt_Arm_L", 0};
+static int mat_wide(const char *const *k) { return k[0] && k[1] && k[2] && k[3] && k[4]; }
 static const char *const *mat_kind(const char *n) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_PART_MATS"); on = !(e && *e == '0'); }
     if (!on) return NULL;
     if (!strncmp(n, "Enemy_Golem", 11) && strncmp(n, "Enemy_Golem_Little", 18) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint")) return mat_talus;
+    if (!strcmp(n, "Enemy_Giant_Bone") || !strcmp(n, "Enemy_Giant_Bone_AllDay")) return mat_stalnox;
+    if (!strncmp(n, "Enemy_Giant_Bone", 16)) return NULL;   // (its eye, Rib, Chin, Arm_L)
     if (strstr(n, "_Bone_") && !strstr(n, "_Head")) return mat_stal;
     return NULL;
 }
@@ -1266,19 +1286,21 @@ static int mat_look(Cpu *c, uint64_t actor, EnCell *m, const char *const *k) {  
     if (m->mat_looked && m->mat_unit == U) return U != 0;
     m->mat_looked = 1, m->mat_unit = U;
     int any = 0;
-    for (int i = 0; i < 4; i++) {
-        m->mat_idx[i] = -1;
-        if (!U || !k[i] || !coop_rd_ptr(U + 0xd8)) continue;
+    for (int i = 0; i < MAT_N; i++) m->mat_idx[i] = -1;
+    for (int i = 0; i < MAT_N && k[i]; i++) {
+        if (!U || !coop_rd_ptr(U + 0xd8)) continue;
         static __thread const char *nm;
         nm = k[i];
         int32_t ix = (int32_t)(uint32_t)coop_guest_call(c, MOD_MAIN_BASE + 0x2843cc8, U, (uint64_t)(uintptr_t)&nm, 0, 0);
         if (ix >= 0 && ix < 4096) m->mat_idx[i] = (int16_t)ix, any = 1;
     }
-    char an[48];
+    char an[48], ls[256];
+    int lo = 0;
+    for (int i = 0; i < MAT_N && k[i] && lo < (int)sizeof ls - 40; i++) lo += snprintf(ls + lo, sizeof ls - lo, "%s%s %d", i ? ", " : "", k[i], m->mat_idx[i]);
+    ls[lo] = 0;
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 20)
-        rt_log("coop: en: part materials: %s %llx: unit %llx, %s %d, %s %d, %s %d, %s %d", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, (unsigned long long)U,
-               k[0], m->mat_idx[0], k[1] ? k[1] : "-", m->mat_idx[1], k[2] ? k[2] : "-", m->mat_idx[2], k[3] ? k[3] : "-", m->mat_idx[3]);
+        rt_log("coop: en: part materials: %s %llx: unit %llx, %s", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, (unsigned long long)U, ls);
     return any;
 }
 static int mat_bit(uint64_t U, int ix) {
@@ -1287,27 +1309,42 @@ static int mat_bit(uint64_t U, int ix) {
     if (!bits || ix < 0 || !coop_rd(bits + (uint64_t)(ix >> 5) * 4, &w, 4)) return -1;
     return (int)(w >> (ix & 31) & 1);
 }
-// (the game that runs it, phase 0) 0x80 | its part materials shown, 0 not a kind with them or not all found
+// (the game that runs it, phase 0) 0x80 | its part materials shown (bit k) | which of the second to fourth were found
+// (bit 3 + k, k 1..3); 0 not a kind with them, or its first material not found. A wide list (more than four, the
+// Stalnox's seven) has no found bits: bit k is material k shown, and one not found is stated shown (the copy's
+// writer leaves alone a material it does not find itself; mat_write).
 static uint8_t mat_read(Cpu *c, uint64_t actor, const char *name, EnCell *m) {
     const char *const *k = mat_kind(name);
     if (!k || !mat_look(c, actor, m, k)) return 0;
     uint8_t v = 0x80;
+    if (mat_wide(k)) {
+        for (int i = 0; i < MAT_N && k[i]; i++) {
+            int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
+            if (b < 0 && !i) return 0;   // (its first not found: not stated)
+            v |= (uint8_t)((b != 0) << i);   // (not found: stated shown)
+        }
+        return v;
+    }
     for (int i = 0; i < 4; i++) {
         if (!k[i]) continue;
         int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
-        if (b < 0) return 0;   // (a material of its kind not found: not stated)
+        if (b < 0) {
+            if (!i) return 0;   // (its first not found: not stated)
+            continue;           // (another not found: that one left out, its found bit clear)
+        }
         v |= (uint8_t)(b << i);
+        if (i) v |= (uint8_t)(1u << (3 + i));
     }
     return v;
 }
-// (the mismatch checker's record, coop_check.c) what this actor's model shows of its part materials, from the indices
-// looked up before (no call): bit k shown, bit 4 + k that material found; -1 not looked up
+// (the mismatch checker's record "mats", coop_check.c) what this actor's model shows of its part materials, from the
+// indices looked up before (no call): bit k shown, bit 8 + k that material found; -1 not looked up
 int coop_enemy_mat_shown(const EnCell *m) {
     if (!m || !m->mat_looked || !m->mat_unit) return -1;
     int v = 0;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < MAT_N; i++) {
         int b = m->mat_idx[i] >= 0 ? mat_bit(m->mat_unit, m->mat_idx[i]) : -1;
-        if (b >= 0) v |= b << i | 1 << (4 + i);
+        if (b >= 0) v |= b << i | 1 << (8 + i);
     }
     return v;
 }
@@ -1458,8 +1495,9 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     uint8_t want = m->show_mat;
     const char *const *k = (want & 0x80) ? mat_kind(name) : NULL;
     if (!k || !mat_look(c, actor, m, k)) return;
-    for (int i = 0; i < 4; i++) {
-        if (!k[i] || m->mat_idx[i] < 0) continue;
+    int wide = mat_wide(k);
+    for (int i = 0; i < (wide ? MAT_N : 4) && k[i]; i++) {
+        if (m->mat_idx[i] < 0 || (!wide && i && !(want >> (3 + i) & 1))) continue;   // (one its owner did not find: left as it is)
         int is = mat_bit(m->mat_unit, m->mat_idx[i]), w = want >> i & 1;
         if (is < 0 || is == w) continue;
         uint64_t set = coop_rd_ptr(coop_rd_ptr(m->mat_unit) + 0x1c8);   // (the unit's own setter, as the node calls it)
@@ -1479,21 +1517,24 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // sleeping head as there) [seen]. So the copy body follows its owner's body: with the head stated off (its Mt_Head,
 // mat_write above) while its owner's head lives, this game's own head is woken by the same call, at this body's place,
 // and is then bound as the copy of its owner's head by its key; with the head stated on again, a copy head awake is put
-// back to sleep. The wake does not drop the slot's link, so the head stays the body's. TOTK_COOP_EN_STAL_HEAD=0 leaves
-// it out.
+// back to sleep. The wake does not drop the slot's link, so the head stays the body's. A Stalnox's eye is its head
+// (mat_stalnox): its Mt_Eye and its slot Eye. TOTK_COOP_EN_STAL_HEAD=0 leaves it out.
 static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
-    if (!on || !(m->show_mat & 0x80) || mat_kind(name) != mat_stal) return;
+    const char *const *kind = on && (m->show_mat & 0x80) ? mat_kind(name) : NULL;
+    if (kind != mat_stal && kind != mat_stalnox) return;
+    // (a Stal's head in its holder slot BoneHead, a Stalnox's eye in its slot Eye: mat_stalnox)
+    const char *slot = kind == mat_stalnox ? "Eye" : "BoneHead";
     uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_t *key);   // coop_enemy_rel.c
     int coop_enemy_rt_shown_elsewhere(uint32_t key);                                         // coop_enemy.c
     uint32_t key = 0;
-    uint64_t head = coop_enemy_rel_holder_child(body, "BoneHead", &key);
+    uint64_t head = coop_enemy_rel_holder_child(body, slot, &key);
     int32_t st = 0;
     static uint8_t said[4096];   // (per cell: why a head off in its owner's game was not woken here, said once)
     uint8_t *sd = &said[(m - en_map) & 4095];
     if (!head || !key || !coop_rd(head + COOP_ACTOR_STATE, &st, 4)) {
-        if (!(m->show_mat & 1) && !(*sd & 1)) *sd |= 1, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head is not found in its BoneHead slot", name, (unsigned long long)body);
+        if (!(m->show_mat & 1) && !(*sd & 1)) *sd |= 1, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head is not found in its %s slot", name, (unsigned long long)body, slot);
         return;
     }
     // (asleep: the holder's own test of a slot's actor takes state 6 or 3, main+0x1b129f0; research parts-and-rain.md 1)
@@ -1513,7 +1554,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         if (!holder || !coop_rd(body + COOP_ACTOR_POS, p, 12)) return;
         static __thread const char *kp;
         static __thread _Alignas(16) uint8_t blk[0x50];
-        kp = "BoneHead";
+        kp = slot;
         memset(blk, 0, sizeof blk);
         p[1] += 1.0f;   // (about where a body's head stands; its owner's place comes with the first state it is shown)
         memcpy(blk, p, 12);
@@ -1535,6 +1576,31 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         rt_log("coop: en: stal head: the copy %s %llx's head is on in its owner's game: puts this game's own head %s %llx back to sleep", name,
                (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head);
     }
+}
+
+// ---- A thrown part back to sleep as its owner's goes (the tester's Stalnox play, 2026-11-22) ---------------------------
+// A Stalnox's bones (Enemy_Giant_Bone_Rib, _Chin, _Arm_L) are its Shooter's reserve children: woken at its prepare,
+// thrown, and asleep again a few seconds after landing, as a Talus's arm is [seen: the owner's records, state 4 to 6
+// about 5 s after the throw]. The copy's part, woken by the replayed prepare, lay on the ground awake 8 to 20 s longer
+// (the checker's part-place on that play's records: a Rib 25 s, a Chin 8 s), since nothing stated its owner's sleep
+// and its own landing does not run as its owner's. So the owner states whether its actor sleeps (EnState.slp), and a
+// copy that is a child of an enemy by the relation (coop_enemy_rel.c) is put to sleep by the same call a Stal head's
+// carry back makes (main+0x55251c(actor, 0)) when its owner's is asleep and it is awake. Its wake stays the replayed
+// prepare's, or for a head or the Stalnox's eye stal_head_follow's. Once a second at most per cell.
+static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
+    if ((m->show_slp & 0x81) != 0x81) return;
+    int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
+    uint64_t pa = 0;
+    uint32_t pb = 0;
+    int32_t st = 0;
+    if (!coop_rd(actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 5 || !coop_enemy_rel_parent(actor, &pa, &pb)) return;
+    static uint32_t tried[4096];
+    uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
+    if (*t && fr - *t < 60) return;
+    *t = fr;
+    coop_guest_call(c, MOD_MAIN_BASE + 0x55251c, actor, 0, 0, 0);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: part: the copy %s %llx is awake while its owner's sleeps: put to sleep", name, (unsigned long long)actor);
 }
 
 // ---- Values its owner's AI sets, which a unit that only applies them reads (PLAN.md "The hand play's shared causes",
@@ -2098,8 +2164,9 @@ static void cct_say(const char *when, uint64_t actor) {
     float v[3];
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
     if (!d || !en_act_cct_read(actor, &ci, v) || !coop_rd(d + 0xa0, mx, sizeof mx) || !coop_rd(d + 0xf8, v1, 12) || !coop_rd(d + 0x104, v2, 12)) return;
-    rt_log("coop: en: place: %llx %s: move state %u; D+0xa0 rows %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f; D+0xf8 %.2f %.2f %.2f; D+0x104 %.2f %.2f %.2f",
-           (unsigned long long)actor, when, ci & 3, mx[0], mx[1], mx[2], mx[3], mx[4], mx[5], mx[6], mx[7], mx[8], mx[9], mx[10], mx[11], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
+    int en_act_cct_rot(uint64_t actor);   // coop_enemy_act.c
+    rt_log("coop: en: place: %llx %s: move state %u, rotate type %d; D+0xa0 rows %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f | %.2f %.2f %.2f %.2f; D+0xf8 %.2f %.2f %.2f; D+0x104 %.2f %.2f %.2f",
+           (unsigned long long)actor, when, ci & 3, en_act_cct_rot(actor), mx[0], mx[1], mx[2], mx[3], mx[4], mx[5], mx[6], mx[7], mx[8], mx[9], mx[10], mx[11], v1[0], v1[1], v1[2], v2[0], v2[1], v2[2]);
 }
 static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
     int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]);   // coop_enemy_act.c
@@ -2110,9 +2177,31 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
         static _Atomic int said_air;
         say = (ci & 3) == 1 && atomic_fetch_add(&said_air, 1) < 24;
         if (say) cct_say("taken over from the air's state, before its owner's state", actor);
-        void en_act_cct_put(uint64_t actor, EnCell *m);   // coop_enemy_act.c
-        en_act_cct_put(actor, m);
+        void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m);   // coop_enemy_act.c
+        int en_act_cct_rot(uint64_t actor);   // coop_enemy_act.c
+        int free_in = (m->show_cct & 0x83) == 0x82, rt0 = en_act_cct_rot(actor);
+        en_act_cct_put(c, actor, m);
         if (say) cct_say("given its owner's state and velocity", actor);
+        if (free_in) {   // (into its owner's Free: the cling given, and the controller's move up direction, not given, said)
+            uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, get = vt && cct_vt_ok(vt, "up direction") ? coop_rd_ptr(vt + 0x50) : 0;
+            float up[3] = {0, 0, 0}, rm[9] = {0};
+            uint64_t at = 0;
+            if (get) {
+                uint64_t x[31], sp = c->sp, pc = c->pc;
+                memcpy(x, c->x, sizeof x);
+                at = coop_guest_call(c, get, k, 0, 0, 0);
+                memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+            }
+            if (at) coop_rd(at, up, 12);
+            coop_rd(actor + COOP_ACTOR_ROT, rm, 36);
+            uint8_t c2 = 0;
+            float v2[3];
+            en_act_cct_read(actor, &c2, v2);
+            static _Atomic int said_free;
+            if (atomic_fetch_add(&said_free, 1) < 40)
+                rt_log("coop: en: place: %llx taken over into its owner's Free (stated %02x): move state %u now, rotate type %d -> %d; its move up direction %.2f %.2f %.2f, its drawn up axis %.2f %.2f %.2f",
+                       (unsigned long long)actor, m->show_cct, c2 & 3, rt0, en_act_cct_rot(actor), up[0], up[1], up[2], rm[1], rm[4], rm[7]);
+        }
     }
     if (!coop_enemy_place_on()) return;
     if (!en_act_cct_read(actor, &ci, v) || !coop_rd(actor + COOP_ACTOR_POS, pos, 12) || !coop_rd(actor + COOP_ACTOR_ROT, r, 36)) return;
@@ -2163,8 +2252,8 @@ static void leap_write(Cpu *c, uint64_t actor, EnCell *m) {
         coop_guest_call(c, set, k, (uint64_t)(uintptr_t)gv, 0, 0);
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
     }
-    void en_act_cct_put(uint64_t actor, EnCell *m);   // coop_enemy_act.c
-    en_act_cct_put(actor, m);
+    void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m);   // coop_enemy_act.c
+    en_act_cct_put(c, actor, m);
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 60)
         rt_log("coop: en: resume: %llx after its first tick: its controller's gravity %.2f %.2f %.2f and velocity y %.2f (move state %u) given its owner's %.2f %.2f %.2f and %.2f",
@@ -2172,12 +2261,12 @@ static void leap_write(Cpu *c, uint64_t actor, EnCell *m) {
 }
 #define RESUME_N 8
 static struct { _Atomic uint64_t sched; int8_t idx; uint8_t verb; uint32_t until; uint64_t actor; } resume_tab[RESUME_N];
-static void resume_arm(uint64_t actor, EnCell *m, uint64_t bsa) {
-    void en_act_cct_put(uint64_t actor, EnCell *m);   // coop_enemy_act.c
+static void resume_arm(Cpu *c, uint64_t actor, EnCell *m, uint64_t bsa) {
+    void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m);   // coop_enemy_act.c
     int8_t ix = m->show_sidx;
     uint32_t vb = 0;
     if (!bsa || !coop_rd(bsa + 0x58, &vb, 4)) return;
-    en_act_cct_put(actor, m);
+    en_act_cct_put(c, actor, m);
     if ((m->show_cct & 0x83) == 0x81 && (m->show_cgrav[0] || m->show_cgrav[1] || m->show_cgrav[2]))   // (its owner's in the air: written again after the first tick, below)
         m->lp_frame = coop_sess_frame_no() + 1, m->lp_left = 3;
     else if ((m->show_cct & 0x80) && (m->show_cct & 3) != 0) {   // (in the air or jumping by its owner's statement, and not written: why)
@@ -4372,7 +4461,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             int tl_brain_same_was = tl_brain_same;
             brain_hold(c, actor, m, "taken over");
             tl_brain_same = 0, m->verb_forced = 0;
-            if (restarted && coop_enemy_resume_on()) resume_arm(actor, m, bsa);
+            if (restarted && coop_enemy_resume_on()) resume_arm(c, actor, m, bsa);
             { static int tp = -1; if (tp < 0) tp = cfg_get("TOTK_COOP_EN_TEST_POSE") != NULL; if (tp) m->tk_probe = 6; }   // (test: the first frames' log above)
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
             static _Atomic int said_t;
@@ -4449,7 +4538,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); devon_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); devon_write(c, actor, m, an); }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
@@ -5244,6 +5333,29 @@ void en_copy_phase0(Cpu *c) {
                     uint8_t ci = 0;
                     float cv[3] = {0};
                     if (!en_act_cct_read(e->actor, &ci, cv)) ci = 0;
+                    {   // (and its rotate type, bits 2 and 3 with 0x40: the cling of a Free controller, coop_enemy_act.c cct_write)
+                        int en_act_cct_rot(uint64_t actor);   // coop_enemy_act.c
+                        int rt = ci ? en_act_cct_rot(e->actor) : -1;
+                        if (rt >= 0) ci |= (uint8_t)(0x40 | rt << 2);
+                        if ((ci & 3) == 2 && rt > 0 && ci != s->cct) {   // (an owner's cling as its own game holds it, for the take-over's line in cct_place)
+                            uint64_t k = cct_k(e->actor), vt = k ? coop_rd_ptr(k) : 0, get = vt && cct_vt_ok(vt, "up direction") ? coop_rd_ptr(vt + 0x50) : 0;
+                            float up[3] = {0, 0, 0}, rm[9] = {0};
+                            uint64_t at = 0;
+                            if (get) {
+                                uint64_t x[31], sp = c->sp, pc = c->pc;
+                                memcpy(x, c->x, sizeof x);
+                                at = coop_guest_call(c, get, k, 0, 0, 0);
+                                memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+                            }
+                            if (at) coop_rd(at, up, 12);
+                            coop_rd(e->actor + COOP_ACTOR_ROT, rm, 36);
+                            static _Atomic int said_cl;
+                            char nm[48];
+                            if (atomic_fetch_add(&said_cl, 1) < 40)
+                                rt_log("coop: en: cling: %s %llx (run here) in Free, rotate type %d: its move up direction %.2f %.2f %.2f, its up axis %.2f %.2f %.2f",
+                                       coop_actor_name(e->actor, nm, sizeof nm), (unsigned long long)e->actor, rt, up[0], up[1], up[2], rm[1], rm[4], rm[7]);
+                        }
+                    }
                     if (ci != s->cct) e->send_burst = 3;
                     s->cct = ci, memcpy(s->cvel, cv, 12);
                     if (!coop_enemy_resume_on() || !cct_gravity(c, e->actor, s->cgrav)) memset(s->cgrav, 0, 12);   // (only with the resume: the slot is the character controller's getter, not read for other controllers)
@@ -5301,6 +5413,12 @@ void en_copy_phase0(Cpu *c) {
                     if (s->mat && mt) rt_log("coop: en: part materials: %s %016llx (run here) %02x -> %02x", e->name, (unsigned long long)e->id.a, s->mat, mt);
                 }
                 s->mat = mt;
+                {   // (asleep or awake: part_sleep_follow)
+                    int32_t ast = 0;
+                    uint8_t sl = coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) ? (uint8_t)(0x80 | (ast == 6 || ast == 3)) : 0;
+                    if (sl != s->slp) e->send_burst = 3;
+                    s->slp = sl;
+                }
                 { uint8_t hb = hitb_read(c, e->actor, m, e->name); if (hb != s->hitb) e->send_burst = 3; s->hitb = hb; }   // (an Aerocuda's hit bodies)
                 {   // (a captain's device)
                     uint8_t dv = devon_read(e->actor, e->name);
@@ -5510,7 +5628,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)

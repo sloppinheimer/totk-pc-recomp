@@ -544,21 +544,81 @@ int en_act_cct_read(uint64_t actor, uint8_t *idx, float vel[3]) {
     *idx = (uint8_t)(0x80 | i);
     return 1;
 }
+// The controller's rotate type: how its step turns the body. The block R = [[cct+0xe0] + 0x18 if [cct+0xd8] >= 4,
+// else + 0], the type at R+0x34, as the node OneShotPhysicsSetCharacterControllerUpdateRotateType writes it
+// (main+0x255d54c; cct = [[[comps+0x50]+0x20]+0x10], main+0xc3c734) [read]. Its values are the names after
+// "AlignForwarDirUnitY" in the data (main+0x3927538): 0 AlignForwarDirUnitY (the body kept upright), 1
+// AlignForwarDirGivenY, 2 None, 3 Zero [read]. -1: not read.
+static void put32(uint64_t a, uint32_t v) { memcpy((void *)(uintptr_t)a, &v, 4); }
+static uint64_t cct_rot_block(uint64_t actor) {
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint32_t n = 0;
+    uint64_t arr = cct && coop_rd(cct + 0xd8, &n, 4) ? coop_rd_ptr(cct + 0xe0) : 0;
+    return arr ? coop_rd_ptr(arr + (n >= 4 ? 0x18 : 0)) : 0;
+}
+int en_act_cct_rot(uint64_t actor) {
+    uint64_t r = cct_rot_block(actor);
+    uint32_t t = 0;
+    return r && coop_rd(r + 0x34, &t, 4) && t <= 3 ? (int)t : -1;
+}
+// A move state changed as the game changes it: the node OneShotPhysicsCctChangeMoveState (main+0x2553ef0) and the
+// controller's own step (main+0x240440) both keep the state left at +0x54, call the left state object's leave (its
+// vtable +0x30), clear its +0xc and its byte +0x10, and only then set the index at +0x50 [read]. A bare write of the
+// index skipped all of it. (The step also marks a landing or a take-off at +0x58 and +0x59; the node does not, nor
+// does this.)
+static void cct_state_set(Cpu *c, uint64_t sm, uint32_t want) {
+    uint32_t own = 0;
+    if (!sm || want > 2 || !coop_rd(sm + 0x50, &own, 4) || own == want || own > 2) return;
+    uint64_t old = coop_rd_ptr(sm + 0x38 + 8ull * own), leave = old ? coop_rd_ptr(coop_rd_ptr(old) + 0x30) : 0;
+    put32(sm + 0x54, own);
+    if (leave) {
+        uint64_t x[31], sp = c->sp, pc = c->pc;
+        memcpy(x, c->x, sizeof x);
+        coop_guest_call(c, leave, old, 0, 0, 0);
+        memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+        uint8_t z8 = 0;
+        put32(old + 0xc, 0);
+        memcpy((void *)(uintptr_t)(old + 0x10), &z8, 1);
+    }
+    put32(sm + 0x50, want);
+}
 // The copy's controller given its owner's move state and velocity, before its action is asked for.
-static void cct_write(uint64_t actor, EnCell *m);
+static void cct_write(Cpu *c, uint64_t actor, EnCell *m);
 // (the same at a take-over, before the new owner's first step: coop_enemy_copy.c, "The take-over resumes the owner's step")
-void en_act_cct_put(uint64_t actor, EnCell *m) { cct_write(actor, m); }
-static void cct_write(uint64_t actor, EnCell *m) {
+void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m) { cct_write(c, actor, m); }
+// The owner's state is EnState.cct: bits 0 and 1 the move state, 0x80 stated, and its rotate type in bits 2 and 3 with
+// 0x40 stated (coop_enemy_copy.c, where the owner fills its state).
+// A controller in Free (state 2: no gravity, the flyers' and the clingers' state) held to a wall or a ceiling with a
+// rotate type other than the upright one is its enemy's cling (the tester's Like Like play, 2026-11-22: a wall Like Like
+// hangs tilted in Free). Given Free alone, as a bare index, the take-over's first step turned the Like Like upright
+// and pushed it out of the wall at vy 59.94, and it floated there in Free (session 20261122-202207, A's lines 5026 to
+// 5045); a Horriblin taken over on its ceiling came off it the same way. So the owner's rotate type goes with the
+// state, before it; an owner's Free without a stated rotate type (an older build) is not given at all, the cling or
+// nothing. Whether the controller's move up direction (K vtable +0x50, set by +0x58) must go too is not known: it is
+// logged at a take-over into Free (coop_enemy_copy.c cct_place).
+static void cct_write(Cpu *c, uint64_t actor, EnCell *m) {
     if (!(m->show_cct & 0x80)) return;
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0, vb = k ? coop_rd_ptr(k + 0x18) : 0;
     uint32_t own = 0, want = m->show_cct & 3;
     float ov[3] = {0};
     if (!sm || !vb || !coop_rd(sm + 0x50, &own, 4) || !coop_rd(vb + 0xf8, ov, 12) || want > 2) return;
+    int rt_said = (m->show_cct & 0x40) != 0, rt_want = (m->show_cct >> 2) & 3, rt_own = en_act_cct_rot(actor);
+    if (want == 2 && own != 2 && !rt_said) {   // (Free without its rotate type: nothing)
+        static _Atomic int said_nr;
+        if (atomic_fetch_add(&said_nr, 1) < 20) rt_log("coop: en: act: %llx's owner's controller is in Free with no rotate type stated: its move state (%u here) left as it is", (unsigned long long)actor, own);
+        return;
+    }
+    if (rt_said && rt_own >= 0 && rt_own != rt_want) {
+        uint64_t r = cct_rot_block(actor);
+        uint32_t t = (uint32_t)rt_want;
+        if (r) put32(r + 0x34, t);
+    }
     if (own != want) {
         static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: act: the copy %llx's controller is in move state %u (velocity %.2f %.2f %.2f), its owner's in %u (%.2f %.2f %.2f): given its owner's", (unsigned long long)actor, own, ov[0], ov[1], ov[2], want, m->show_cvel[0], m->show_cvel[1], m->show_cvel[2]);
-        memcpy((void *)(uintptr_t)(sm + 0x50), &want, 4);
+        if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: act: %llx's controller is in move state %u (velocity %.2f %.2f %.2f, rotate type %d), its owner's in %u (%.2f %.2f %.2f, rotate type %d): given its owner's",
+                                                    (unsigned long long)actor, own, ov[0], ov[1], ov[2], rt_own, want, m->show_cvel[0], m->show_cvel[1], m->show_cvel[2], rt_said ? rt_want : -1);
+        cct_state_set(c, sm, want);
     }
     memcpy((void *)(uintptr_t)(vb + 0xf8), m->show_cvel, 12);
 }
@@ -753,7 +813,7 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (stop || (s && ready)) atomic_store(&actq[k].cell, 0);
             continue;
         }
-        if (!wrote) cct_write(actor, m), wrote = 1;
+        if (!wrote) cct_write(c, actor, m), wrote = 1;
         act_call(c, actor, bsa, k, stop, frame);
         if (stop) atomic_store(&actq[k].cell, 0);
         else if (!s) run = 1;

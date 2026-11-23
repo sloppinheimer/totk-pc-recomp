@@ -3789,7 +3789,8 @@ Whether the Ultrahand glue effect between parts shows the same in both games is 
 `coop_ent_id.c`); `coop_life.c`'s G1 and G4, which keep this game's writes and deaths off parts another game runs
 (that game's state is sent).
 
-**Design (the tester's decision):** `TBox_`, chests, each player's own.
+**Design (the tester's decision):** `TBox_`, chests, each player's own: map chests. A chest an enemy dropped (a boss's
+death chests) is in every game and opened once (coop_chest.c; "A boss's death chests in both games, opened once").
 
 ### Weak points and riding a Lynel (2026-11-20, from the moves reader's notes)
 
@@ -7356,10 +7357,117 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
     - The nodes' IsDisconnectActorLink and OverwriteParam values. The research AINB reader does not print those inputs.
     - What the head's model push skips while it is linked.
     - What the player in the copy's game sees: no picture of a woken copy head was taken.
-  - Folded in (the survey builder's final pass, the Moriblin_Bone place, its records not read here yet): game B had
-    two heads for one body (a parts-double finding), and that head's drawn pose stood 0.77 m off all run long. It
-    showed as a failed take-over. [guess: one head woken by stal_head_follow and the other by its own game's AI, the
-    first one collapsed as above].
+  - **Folded in: the Moriblin_Bone "two heads for one body"** (the survey builder's step2-refusals worktree,
+    build/rerun2, read 2026-11-22). The finding: parts-double 4 s, B had 2 Moriblin heads about pb0f19..., and the
+    heads drew 0.72 and 0.77 m off, one as a take-over finding.
+    - They are two bodies' heads. stal_head_follow woke c59adac3 for the copy body 15e93df68 (B line 7509) and
+      14824de6 for the copy body 15f1f04e8 (B line 7854), each from its own BoneHead slot.
+    - check.py assigns a part to its nearest enemy of the kind (part_parent and rivals by distance), and in B both
+      lay nearer pb0f19. So the parts-double is the checker's, not a second head. [guess: the other body's copy stood
+      off its owner's place in B then]. Better: assign a Stal head by its relation key, which the runtime knows.
+    - Both heads in B are collapsed on every frame (310 of 310, 149 of 149). In A, which ran them, neither is. So
+      the 0.72 and 0.77 m are the collapse above, and so is the take-over finding.
+  - **Read further (2026-11-22, no run: the tester's play holds the GPU)**:
+    - The wake itself is the game's. main+0x24f39b8 builds the same block ours does (place +0, rotation +0xc with the
+      byte 7 at +0x48, else 5; velocity +0x30; OverwriteParam +0x40). Both go through main+0x1b11a5c and the entry's
+      wake to main+0x9d5414(head, mask 1, params). That clears sleep reason bit 0 of head+0x28. When no reason is
+      left (0x7ff clear) it calls the actor's virtual +0xf8 for each reason cleared and 0xb for the whole wake.
+    - The game passes OverwriteParam, which ours leaves 0.
+    - With IsDisconnectActorLink it drops the link (main+0x1b113bc, the entry's virtual +0x28).
+    - The head's own graph then runs in the game that runs it. Bone_Head_Common.utility.root's Enter runs
+      OneShotEnemyHandleCreateEffectAndFadeIn and OneShotSetupCctGroundEdgeUnstuckerParam. Its brain root runs
+      OneShotActorHolderDisconnectActorLinkAndRequestResetDependency (main+0x24f2ec8, again main+0x1b113bc).
+    - A copy runs none of these. [guess: the head's model is built only once one of them has run (the fade-in's
+      model start, or the link's drop with its dependency reset), so a copy head keeps its sleeping skeleton].
+    - **Next, a measure when the GPU is free.** For each woken head, in both games, the first frames and once a
+      second:
+      - head+0x28 (the sleep reasons), its state, its model's +0x240 bits and fade;
+      - whether its finals are all zero or only equal;
+      - the BoneHead slot's link.
+      The question: which of these the owner's head has and the copy's lacks. The fix makes that step on the copy
+      head too (as the owner's game does), never hides it.
+- **The eyes and horn left floating** (the tester's Stal play, 2026-11-22, build\sessions\20261122-181854 in the
+  main checkout; no picture). B ran both Stals (its "part materials ... 81 -> 80": its head hidden); A showed the
+  copies and woke its own heads (Bokoblin 1d5e0b650, Moriblin 1d23a2788).
+  - Cause [read]: the separation's nodes (BoneEnemyCommon.SeparateHeadDeadSpinning and .action.interruptsmash; the
+    carry module shows them again) hide three materials of the body's own model, BoneEnemyParam's HeadMaterialName,
+    EyeMaterialName and HornMaterialName. Their defaults, which no Stal's parameter file overrides, are Mt_Head, Mt_Eye
+    and Mt_Horn (main+0x1dc8b20). The copy was given Mt_Head alone (A's "part materials" lines list no other), so its
+    body went on drawing its eyes and horn where its head had been.
+  - **Fixed, built, not run:** the part-material statement carries Mt_Eye and Mt_Horn too, each with a found bit
+    (EnState.mat bits 4..6; no size change), and the copy sets each its owner found. The horn's unit is
+    HornModelUnitAccessIndex, whose default is not read: it is looked up in unit 0, and if not found there it is left
+    out alone (the "part materials" line says). check.py's parts-shown compares the found ones.
+  - The pass: at the next Stal run, A's "part materials" line finds Mt_Eye and Mt_Horn, and when the owner's head
+    comes off its copy logs both hidden, as its owner's. A picture of the copy after a separation shows no eyes or
+    horn on the body.
+- **The Stalnox's eye seen out in one game only** (the tester's Stalnox play, 2026-11-22 about 21:04; the survey place
+  Giant_Bone, body 50103a8a84649d4f, eye `Enemy_Giant_Bone_Eye_AllDay` keyed a67458bf by its holder slot Eye):
+  - **Seen.** B ran the Stalnox after a take-over and knocked its eye out (DamageNoEye at 1 life). B claimed the woken
+    eye ("nobody had it") and ran it on the ground.
+    - A, showing the copy, logged eight times "lives on in player 2's game and has no actor here: made again here".
+      That made nothing, as it did for Stal heads before the head work: the spawn sync counts this game's own
+      sleeping eye as there.
+    - A's picture shows the eye still in the copy's head and none on the ground. B's shows it on the ground.
+    - Both pictures' boss bars read "Defeated" at 1 life, B's (the owner's) too, so it is not the copy's bar.
+      3928720f (pack-builder) is about a copy's bar coming up, not this.
+  - **Read** (the actor pack). The Stalnox is a bone enemy whose "head" is its eye. Its BoneEnemyParam
+    (Enemy_Giant_Bone) names HeadActorLinkKey "Eye" (the holder slot: Eye -> Enemy_Giant_Bone_Eye(_AllDay),
+    dependency Parent, one actor), HeadMaterialName Mt_Eye and HeadBoneName Eyeball. The eye's own
+    BoneEnemyPartsParam names its bodies, a catch area of 3 m and its way back (Stal_Giant_Eye_LandBattle_MoveToBody).
+    So the eye goes out and back as a Stal head does: the body's Mt_Eye hidden and its slot's sleeping child woken,
+    then shown again and put back to sleep.
+    - Inference: the body's Mt_Eye is what draws the eye in the copy's head (its game never hid it). Whether the
+      material is in the body's unit 0 is not read; the "part materials" line will say.
+  - **Fixed, built, not run** (coop_enemy_copy.c `mat_stalnox`, `stal_head_follow`):
+    - A Stalnox body (Enemy_Giant_Bone, _AllDay) states its Mt_Eye as a Stal body states its Mt_Head.
+    - Its copy follows it: Mt_Eye hidden when its owner's is, and its own eye woken from its slot Eye while its
+      owner's eye is out and run by the owner's game, then bound as that eye's copy by its key. When the owner's
+      Mt_Eye is shown again, the copy eye is put back to sleep.
+    - Its parts (the eye, Rib, Chin, Arm_L) are not taken as bodies; before, they took the Stal list and found nothing.
+    - After a hand-over the eye goes with its body's owner as a Stal head does (coop_enemy.c en_part_of).
+  - **Checker** (tools/coop/check.py):
+    - The Stalnox and its eye are a PARTS pair, so parts-count, parts-shown and part-owner apply.
+    - The new **part-place** test: a part out (awake, not hidden) in the game that runs it and not out in the other,
+      or out in both with its copy more than 1 m (plus a quarter second of its owner's speed) from its owner's; or a
+      copy out while its owner's is in.
+    - Run on tonight's records (copied at 21:05), it reports "part-place Enemy_Giant_Bone_Eye_AllDay: 70 s: out in game
+      B, which runs it ...; not shown in game A", beside parts-count and missing.
+  - **The bones it tears off kept on the copy's body** (same play, after game 1 took the Stalnox back; the tester:
+    window 2, the copy, "the bones being ripped off do not show on its body").
+    - Read (the graphs' names): its prepare graph StalForestGiant.action.prepareweapon hides the bone it takes, with
+      OneShotSetMaterialVisible on Mt_Rib_1 to Mt_Rib_4, Mt_Chin or Mt_Arm_L, as the Shooter's prepare wakes that part
+      (Enemy_Giant_Bone_Rib, _Chin, _Arm_L, its reserve children). Its carry graph shows them again. The interrupt
+      weakpointhit graph hides Mt_Eye and wakes the eye from its holder.
+    - The copy's body kept them all: its graphs do not run, and nothing stated them.
+    - The thrown part itself flew in both games: the copy's shot replay wakes its own reserve part, and the Rib's
+      flight lines match its owner's within 0.1 m. The pose stream sends no skeleton for the parts ("of 0 bones is
+      not sent"): their places are their actors'.
+    - **Fixed, built, not run:** the Stalnox's material list is seven, Mt_Eye and the six bones. The part-material byte
+      states a list of more than four as seven shown bits, with no found bits: one not found is stated shown, and the
+      copy sets each it finds itself. EnState does not grow.
+    - The checker's record field is now "mats" (bit k shown, 8 + k found). check.py reads it, or the older "mat".
+      The Stalnox's PARTS pair now includes the Rib, Chin and Arm_L, so part-place and parts-shown cover the bones.
+    - **The landed bones stayed out on the copy.** check.py with the bones as parts, on the play's records (copied at
+      21:12), found:
+      - part-place for a Rib (25 s) and the Chin (8 s): "out in game B as a copy; asleep or hidden in game A";
+      - parts-double: game B had both Ribs out about the Stalnox for 158 s.
+      - The owner's thrown part goes back to sleep about 5 s after it lands (state 4 to 6). The copy's lay awake on
+        the ground 8 to 20 s longer, until its own logic or a hand-over slept it. Nothing stated its owner's sleep.
+      - **Fixed, built, not run:** the owner states whether its actor sleeps, in a byte that was padding
+        (EnState.slp; EnState does not grow). A copy that is a relation child of an enemy, awake while its owner's
+        sleeps, is put to sleep by the call a Stal head's carry back makes (main+0x55251c(actor, 0)), at most once a
+        second (`part_sleep_follow`). Its wake stays the replayed prepare's, or stal_head_follow's.
+      - Not read: whether the owner's game still sends state for an actor that sleeps. If it does not, the copy keeps
+        its owner's last awake state and nothing changes, which the next run's "put to sleep" lines will show.
+  - **Pass condition** (a pair at the Giant_Bone place, the eye knocked out at least twice, once by each game's player,
+    and the Stalnox handed over once while its eye is out and once while it is in; and at least two bones torn off and
+    thrown by each game as the owner):
+    - no part-place, parts-count, parts-shown or missing finding for the eye, the bones or its body;
+    - both games' "part materials" lines find Mt_Eye and the six bones' materials on the body; pictures of the copy
+      after a bone is torn off show it gone from its body;
+    - pictures from both games while the eye is out show it on the ground and not in the head;
+    - when the eye goes back, the copy's game logs it put back to sleep.
 
 ### Drops in both games wherever they lie (2026-11-22, the parts-hang builder; net-builder's build\net-stop)
 
@@ -7419,6 +7527,55 @@ Bokoblin archer run by B was shocked and let go of its Weapon_Bow_003 (B's log: 
     drops-far3 reads loot-missing 1, the horn. **Open.**
     They are not drops.
 
+### A boss's death chests in both games, opened once (2026-11-22, the parts-hang builder; the tester's Molduga play)
+
+The tester killed a Molduga (A ran it) and A showed its two chests while B showed none (both games' mark-009.png).
+- **What the game does** [read: the actor packs; TreasureBox.module and its local module; Ghidra].
+  - The chests are the Molduga's drops: its table Enemy_Sandworm_Normal_02 drops TBox_Field_Iron_Sandworm twice
+    (MaxNumberOfDropChance 2) with DropActorDropTable "Sandworm". A's loot record noted both (drops 8 and 9).
+  - The drop makes each chest with an instance-parameter list at create argument +0x58 holding Drop__DropTable
+    "Sandworm" (main+0x1c78060, list adder main+0xaf2648; requestCreateActor main+0x599670 copies the list in
+    main+0x59a9f0 and main+0x59ec50 before it returns). A list entry is 200 bytes: type at +0 (1 a string), the name
+    pointer at +8, its capacity at +0x10, the name at +0x14, a string's value pointer at +0x98.
+  - A chest decides its content once, when its AI starts (TreasureBox.module, its local module): from its
+    Drop__DropTable when that is set (main+0x2624df0 rolls it), else its Drop__DropActor, else its
+    DefaultDropActorName (Item_Ore_E for this one). The content lives in the graph's own blackboard (Content), which is
+    not read here. A chest made by name has no table, so it would hold the wrong thing.
+  - Opening: pressing at the chest requests the event DmF_SY_Treasurebox with Content as its ContentName; the event's
+    EventTriggerTreasureBoxOpened sets the actor blackboard's IsOpened (a bool, key 0xbf903519) and turns the chest's
+    drop and its open prompt off. While IsOpened (or its placement's IsTreasureBoxOpen) is set, the graph shows the
+    chest opened and gives no prompt.
+  - Why B had none [read: A's log]: the mirror refused both chests by name (prop_skip's "TBox_", the tester's earlier
+    decision for chests) before the loot record could take them. Drop 9's "no object ... within 20 m" was the refused
+    reason going to the first note of the name only (coop_enemy_loot_refused stops at one).
+  - The Molduga's items did reach B [seen: build\sessions\20261122-175834 in the main checkout]: B's audit had live
+    copies of A's objects 66 to 73 (Item_Enemy_210, _24, _25) from world 389.6 s, each within a few millimetres of
+    A's, and B's mark-004 shows them by A's stand-in. In B's mark-003 they stand behind the Yiga and the stand-in.
+    Only the chests were missing.
+- **The design (the owner's truth).**
+  - A chest the loot record took is sent as a made object, as its other drops are. Map chests stay each player's own.
+  - Its owner reads its instance strings (Drop__DropTable, Drop__DropActor) from its blackboard and sends them in a
+    chest record (an OBJS packet of its own kind) with its opened state. The other games make their copy only once
+    that record is in, with the same instance list, so the copy rolls from the same table.
+  - Opened once: the game whose player opens a chest (its IsOpened set by its own event) is the opener. A copy's
+    opener tells the chest's owner; the owner takes the first and sets its own chest opened, and its record carries
+    the state to every copy, which is set opened (IsOpened written by the game's own setter). A second opener after the
+    first is logged as "opened twice".
+  - **Not the owner's truth yet, said plainly:**
+    - The content. Each game rolls its own from the same table, and only the opener's roll is given. The owner's
+      roll is in its graph's blackboard, not read; reading it and passing it as Drop__DropActor would make it exact.
+    - The press. IsOpened is set inside the event, after the press. Two players who press within that time each get
+      a content. Closing that needs the press itself (the open prompt's reserved state, the event request) or one
+      prompt for one game at a time, neither read yet.
+- **Pass condition** (a pair at the Molduga's place; states and pictures, not tied to 58 fps):
+  - The Molduga is killed by the game that runs it. Within 5 s of its chests being made, the other game shows a copy
+    of each within 1 m of the owner's, and its log says each copy was made with the owner's Drop__DropTable.
+  - The other game's player opens one copy: that game's Link is given one item and plays the open; within 2 s the
+    owner's chest shows opened in its picture, and no prompt is offered on it.
+  - The owner's player opens the other chest: within 2 s the copy shows opened and offers no prompt.
+  - No "opened twice". No freeze of either Link's input after an open (the chest test's 2026-11-05 question).
+  - Both press one chest within 100 ms: reported, not passed: the press race above.
+
 ### The take-over pops (2026-11-22, net-sim, from the survey builder's take-over findings)
 
 The new owner's first own calc still moved some enemies about 1 m with TAKE_PLACE on.
@@ -7465,6 +7622,118 @@ The new owner's first own calc still moved some enemies about 1 m with TAKE_PLAC
     - So this is the restarted action [inference], not the controller's left-over state. Not read further.
   - Keeping TOTK_COOP_EN_TAKE_STATE on: it ends the controller's -200 m/s at every take-over from the air's state.
     The jump action's restart is open, the survey builder's resume work.
+
+### A clinging enemy at a take-over: the cling, or nothing (2026-11-22, the parts-hang builder; the tester's Like Like and Horriblin plays)
+
+TOTK_COOP_EN_TAKE_STATE took enemies off their walls and ceilings. The lead turned it off for the rest of that night's
+play.
+
+- **Seen.**
+  - **The wall Like Like** (session 20261122-202207, `Enemy_LikeLike_Plane` 120d18e4f2db2ea3; A's lines 5026 to 5045):
+    - A took it over from B's game. Its copy's controller was in move state 1 (the air's); B's was in 2 (Free).
+    - The write changed the index alone, from 1 to 2.
+    - The first calc turned the body from tilted (up axis 0.41) to upright and moved it 0.7 m out of the wall, the
+      controller at vy 59.94. From the third frame it hung there upright at vy 0, for the rest of the record. B's copy
+      followed it.
+    - The control: B's own claim of it, released from the load hold with its own state 1 kept (nothing was stated to
+      write), stayed on the wall within 0.02 m, its tilt kept, for 22 s.
+  - **The Horriblin's second drop** (the tester's play at 20:15:20): a take-over with its owner in Free ("stated 82",
+    A's line 10617). It came off its ceiling to stand upright 3.7 m below it, at the same place as its first drop.
+  - **The Horriblin's first drop** was not this (its session's first claim, 20:12:58). A's own actor, released from the
+    load hold after 12 frames, had nothing stated to write and was left in state 1. It came off on the first calc after
+    the release, 4.06 m. The same drop is in the 2026-11-20 survey runs, before TAKE_STATE existed.
+    - Inference: a hanging Horriblin holds Free natively. B's own Horriblin stated 2 at its hand-over, and A's own
+      resting one stayed on its ceiling for 20 s. The hold stopped A's actor before its own set-up gave it its cling.
+    - What gives a Horriblin its cling is not read: its utility root's OneShotCorrectPlacement and
+      OneShotRegisterCreepMover, and its creep mover.
+- **Read** (Ghidra):
+  - **The game's state change.** OneShotPhysicsCctChangeMoveState (main+0x2553ef0) and the controller's own step
+    (main+0x240440) change the state machine [K+0x40] the same way:
+    - they keep the state left at +0x54;
+    - they call the left state object's leave (its vtable +0x30) and clear its +0xc and its byte +0x10;
+    - only then do they set the index at +0x50.
+    - The step also marks a landing or a take-off at +0x58 and +0x59.
+  - **The states:** 0 ground, 1 air, 2 Free. Free's wanted-state handler keeps Free (research G4-movement), so a
+    controller in Free stays there with no gravity.
+  - **The rotate type.** It is at R+0x34, where R = [[cct+0xe0] + 0x18 if [cct+0xd8] >= 4, else + 0] and cct =
+    [[[comps+0x50]+0x20]+0x10]. The node OneShotPhysicsSetCharacterControllerUpdateRotateType (main+0x255d54c) writes it.
+    - Its values are 0 AlignForwarDirUnitY (the body kept upright), 1 AlignForwarDirGivenY, 2 None, 3 Zero (the names
+      at main+0x3927538).
+    - Most enemies' default is 0 (research G4-movement).
+  - **The move up direction** is read through K's vtable +0x50 (QueryPhysicsCctGetMoveUpDir) and set through +0x58
+    (ExecutePhysicsCctSetMoveUpDir).
+- **Cause** [inference: the step's rotation code is not read]. A copy's AI never runs, so its controller keeps its
+  kind's defaults: the air's state and the upright rotate type. Free given alone kept the copy's upright rotate type.
+  The first step turned the body upright against its wall, which pushed it out, and Free kept it floating.
+- **The fix** (coop_enemy_act.c cct_write, coop_enemy_copy.c where the owner fills its state):
+  1. The owner states its rotate type with its move state in EnState.cct: bits 2 and 3, with 0x40 for "stated".
+     EnState does not grow.
+  2. A take-over, and the act layer's copy before its action, give the controller the owner's rotate type first.
+     Then they change the state the way the node does (`cct_state_set`), not as a bare index.
+  3. An owner in Free with no rotate type stated (an older build) is not given its state at all: the cling, or
+     nothing.
+  4. The move up direction is not given. The owner's game logs it, once per change, for a controller in Free with a
+     rotate type other than 0 ("en: cling:"). The new owner's game logs its own at a take-over into Free ("taken over
+     into its owner's Free"). A run settles whether it must go too; it would take 4 bytes of MState's last 4.
+  5. The Horriblin's first drop, the load hold's, is left for its own read (above).
+- **Pass condition** (a pair at the Like Like cave and at the Horriblin cave; TOTK_COOP_EN_TAKE_STATE on, the frame
+  record):
+  - Each enemy is taken over at least twice while on its wall or ceiling (the Like Like after a swallow; a Horriblin by
+    walking under it).
+  - The new owner's enemy stays within 0.3 m of its place and 10 degrees of its tilt for 5 s, in both games.
+  - No frame within 1 s of a take-over shows its controller above 5 m/s while its owner held still, and none of the
+    first 3 frames after it does at all.
+  - In those first 3 frames, the body's up axis stays within 0.05 of its old owner's last stated one (net-builder's
+    condition).
+  - The "taken over into its owner's Free" lines show the owner's rotate type given, and the move up direction against
+    the drawn up axis.
+  - Not judged below 58 fps.
+
+### The swallow: the eaten player's stand-in in the copy's mouth (2026-11-22, the parts-hang builder; the tester's Like Like play)
+
+- **Seen** (session 20261122-202207, mark 1):
+  - B ran the Like Like and swallowed B's own Link. B's picture shows the mouth from in front, and no Link.
+  - A's picture shows B's stand-in outside the copy's mouth.
+  - The stand-in stood where B's Link's actor stood (A's audit `links` against B's `me.p`, within 0.05 m, 43760 to
+    43764). So B does not draw its eaten Link at its actor's place.
+  - Nothing synced a swallow:
+    - the relation (coop_enemy_rel.c) keys only enemy children;
+    - the audit's `ride` does not count the Like Like's seat;
+    - the stand-in's only seat code is the Gloom hand's (coop_enemy_swarm.c), behind a test setting, for the hand's
+      owner game.
+- **Read** (Ghidra). The eaten Link's node is ExecutePlayerReactionEaten (vtable main+0x3798168). Its enter
+  (main+0x23fdd58):
+  - picks its eaten type from the player component's +0xb00 bits 15 to 17;
+  - for types 0 and 1, hides the Link's model with main+0xbb0dd0(GMC, 0, 2). That sets bit 2 of the model
+    controller's hidden byte GMC+0x9b (GMC = [comps+0x280], main+0x1b9ce0) and the model's update flag GMC+0xac bit 0
+    when the byte goes from none to some.
+  - So the eaten Link is not drawn: it is hidden, not drawn by the seat.
+  - Not read: which eater gives which type, and the node's leave (no function defined at its vtable's later slots).
+    The bit going back is inferred from the Link showing again after a spit-out.
+- **The fix** (coop_players.c, NetState flags bit 14). The eaten player's game sends its Link's GMC+0x9b bit 2 every
+  state. The other games set the same bit on its stand-in, by the same steps as main+0xbb0dd0, and clear it when it is
+  cleared (`standin_eaten_hide`). Nothing is seated: the eaten Link is hidden in its own game, and the stand-in is
+  hidden where it stands. The audit's `me` record gains `"eaten"`. The packet's layout and version are unchanged; an
+  older build leaves the bit at 0.
+  - Not read: whether anything else sets bit 2 of a Link's GMC+0x9b (a camera's fade, a cutscene). If something does,
+    the stand-in hides then too. The pass condition's "hidden" lines outside a swallow would show it.
+- **The Frox, the same** (the tester's play, 2026-11-22 about 21:07, the survey place Mogurudo; Enemy_Mogurudo_Junior
+  26b7746911947d00, run by game 1 at its InhaleEatConnection, 46420.3).
+  - Game 1's Link actor stood at (-2249.5, -472.3, 1961.9) through the eat, and game 2's stand-in of it was within
+    0.2 m of that (the audits' `me.p` and `links`).
+  - Game 1's picture (mark 5) is from inside the Frox's mouth with no Link drawn. Game 2's shows the stand-in on the
+    copy's head.
+  - So the Frox's eat hides the eaten Link as the Like Like's does, and the stand-in stood where the hidden Link's
+    actor was. The same bit carries it: one fix for every eater whose eat hides its Link (the Like Like, the Frox, and
+    by the lead's word the Molduga).
+  - An eater whose eat leaves its Link drawn (the eaten reaction's type 2, which does not hide) is not covered. Which
+    eater uses that type is not read.
+- **Pass condition** (a pair at the Like Like cave and one at the Frox place; each player swallowed at least once, by
+  an eater the other game runs and by one their own game runs):
+  - From the swallow to the spit-out, the other game's "stand-in: slot N: hidden" and "shown again" lines bracket the
+    eaten player's audit `"eaten":1` seconds, within 0.2 s at each end.
+  - Pictures from both games during the swallow show neither the Link nor its stand-in.
+  - The stand-in is shown and standing within 1 s of the spit-out.
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

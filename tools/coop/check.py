@@ -35,11 +35,13 @@ sync's key for one made at run time). A difference counts when it holds in two p
               both games (a record from 2026-11-18 on: "sh")
 Nothing is compared in the first 10 s after both games are in the world.
 
-An enemy's parts made at run time (PARTS: a Talus's four arms, a Stal enemy's head), once a second, per enemy shown in
+An enemy's parts made at run time (PARTS: a Talus's four arms, a Stal enemy's head, a Stalnox's eye), once a second, per enemy shown in
 both games:
-  parts-shown what an enemy's own model shows of its parts (the record's "mat": a Talus's arm materials Mt_Rock_R/L
-              and their _Seal forms, a Stal body's Mt_Head), of the materials both games found, differing: a Talus
-              bare of its arms in one game and armed in the other, a head off in one and on in the other
+  parts-shown what an enemy's own model shows of its parts (the record's "mats", "mat" before 2026-11-22: a Talus's
+              arm materials Mt_Rock_R/L, a Stal body's Mt_Head, Mt_Eye and Mt_Horn, a Stalnox's Mt_Eye and the bones it
+              tears off to throw, Mt_Rib_1 to 4, Mt_Chin and Mt_Arm_L), of the materials both games found, differing: a
+              Talus bare of its arms in one game and armed in the other, a head off in one and on in the other, a
+              Stalnox's rib torn off in one and on its body in the other
   part-owner  a part run by another game than its enemy (the tester's Stalkoblin play, 2026-11-20: a head knocked off
               was handed over by distance on its own, and the two games showed it on and off its body); not while the part
               is dying in either game (a thrown arm's death is the thrower's)
@@ -49,6 +51,11 @@ both games:
   part-stuck  a copy of a part standing within 0.5 m of where its game first showed it while its owner's is more than
               3 m from it and moved over 1 m in that second (that play: the copies of game 1's arms lay at the Talus's
               spawn spot in game 2)
+  part-place  a part out of its enemy (awake, not hidden: a Stal head knocked off, a Stalnox's eye popped out) in the
+              game that runs it and not out in the other, or out in both and its copy more than PART_PLACE_M (plus a
+              quarter second of the owner's speed) from the owner's; or a copy out while the game that runs it has it
+              asleep or not shown (the tester's Stalnox play, 2026-11-22: the eye on the ground in one game, in the head
+              in the other)
 Held two seconds in a row, as the differences above.
 
 What is drawn (records from 2026-11-20 on: "b0", "bn"; PLAN.md "The hand play's shared causes", cause E), per enemy
@@ -2236,8 +2243,21 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
 # compare pairs them by key and cannot see a second set (each game's own and its copies of the other's all pair).
 # A part's enemy: the nearest one within PART_NEAR that the parent pattern matches and, for a Stal head, whose name is the
 # head's without "_Head" (a head finds a body at run time, research enemy/gaps/R5).
+# A Stalnox's eye is its bone enemy's "head" (its BoneEnemyParam: HeadActorLinkKey Eye, HeadMaterialName Mt_Eye), a child
+# of its holder slot Eye; the bones it tears off and throws (Rib, Chin, Arm_L) are its Shooter's reserve children.
 PARTS = [(re.compile(r'^Enemy_Golem(?!_Little)(?!.*_Arm_[LR]$)(?!.*WeakPoint)'), re.compile(r'^Enemy_Golem.*_(Upper|Lower)_Arm_[LR]$')),
-         (re.compile(r'^Enemy_\w+_Bone_(?!.*_Head)'), re.compile(r'^Enemy_\w+_Bone_\w*_Head\w*$'))]
+         (re.compile(r'^Enemy_(?!Giant_)\w+_Bone_(?!.*_Head)'), re.compile(r'^Enemy_\w+_Bone_\w*_Head\w*$')),
+         (re.compile(r'^Enemy_Giant_Bone(_AllDay)?$'), re.compile(r'^Enemy_Giant_Bone_(Eye(_AllDay)?|Rib|Chin|Arm_L)$'))]
+
+
+def mats_of(a):
+    """(shown, found) of an enemy's part materials as bit masks: the record's "mats" (bit k shown, bit 8 + k found), or
+    before it "mat" (found at 4 + k, four materials), None neither"""
+    if 'mats' in a:
+        return a['mats'] & 0xff, (a['mats'] >> 8) & 0xff
+    if 'mat' in a:
+        return a['mat'] & 0xf, (a['mat'] >> 4) & 0xf
+    return None
 
 
 def part_parent(part_name, parent_name):
@@ -2247,6 +2267,7 @@ def part_parent(part_name, parent_name):
     return True
 PART_NEAR = 25.0   # m: a part this near its enemy is counted as its
 PART_STILL = 0.5   # m from where its game first showed it: a copy standing there
+PART_PLACE_M = 1.0   # m: a part out of its enemy, its copy from its owner's (plus a quarter second of the owner's speed)
 DRAWN_BONE_M = 1.5   # m: a bone's place from bone 0, owner against copy: the seconds' samples are each game's own frame and the
                      # copy runs ~70 ms behind, so a fast bone is a metre apart by that alone (a Talus walking, 0.99 m held 71 s in
                      # the talus-throw run; the pose test, same moment, measured 2.3 cm median, 50 cm worst)
@@ -2261,7 +2282,7 @@ def wrap10(x):
 
 
 def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
-    """parts-count, parts-double and part-stuck (the docstring above), per paired second"""
+    """parts-count, parts-double, part-stuck and part-place (the docstring above), per paired second"""
     first_at = [{}, {}]   # (game) part id -> where that game first showed it
     by_sec = [{int(round(x['t'])): x for x in S} for S in (SA, SB)]
     prev = [{}, {}]
@@ -2359,12 +2380,13 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
             parents = [i for i in acts[0] if i in acts[1] and pre.match(acts[0][i]['n'])]
             # what an enemy's model shows of its parts, of the materials found in both games
             for pi in parents:
-                ma, mb = acts[0][pi].get('mat'), acts[1][pi].get('mat')
+                ma, mb = (mats_of(acts[g][pi]) for g in (0, 1))
                 if ma is None or mb is None:
                     continue
-                found = (ma >> 4) & (mb >> 4) & 0xf
-                if (ma ^ mb) & found:
-                    report('parts-shown', pi, sec, f'its part materials shown: A {ma & 0xf:04b}, B {mb & 0xf:04b} (found in both {found:04b})')
+                found = ma[1] & mb[1]
+                if (ma[0] ^ mb[0]) & found:
+                    report('parts-shown', pi, sec, f'its part materials shown: A {ma[0]:07b}, B {mb[0]:07b} (found in both {found:07b}; '
+                           f'bit k the k-th of its kind\'s list, from the right)')
             # a copy of a part that stays where it was first shown while its owner's moves
             for g in (0, 1):
                 for i, a in acts[g].items():
@@ -2376,6 +2398,32 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
                         names[i] = a['n']
                         report('part-stuck', i, sec, f"game {'AB'[g]}'s copy stands at {', '.join(f'{v:.1f}' for v in a['p'])}, where it "
                                f"was first shown, its owner's {dist(o['p'], a['p']):.1f} m off and moving")
+            # where a part is: awake in the game that runs it, its copy awake in the other within PART_PLACE_M; asleep or
+            # hidden in the game that runs it, not awake in the other (the tester's Stalnox play, 2026-11-22: the owner's
+            # eye lay on the ground, the other game had no eye out and showed it in the head). A part in its death is the
+            # game's that runs it alone.
+            for g in (0, 1):
+                for i, a in acts[g].items():
+                    if not part.match(a['n']) or a.get('ds'):
+                        continue
+                    b = acts[1 - g].get(i)
+                    out_a = a.get('st') != 6 and not a.get('hide')
+                    out_b = b is not None and b.get('st') != 6 and not b.get('hide')
+                    if a.get('r') == 'o':
+                        if out_a and not out_b:
+                            names[i] = a['n']
+                            report('part-place', i, sec, f"out in game {'AB'[g]}, which runs it, at {', '.join(f'{v:.1f}' for v in a['p'])}; "
+                                   f"{'asleep or hidden' if b is not None else 'not shown'} in game {'AB'[1 - g]}")
+                        elif out_a:
+                            op = prev[g].get(i)
+                            d, spd = dist(a['p'], b['p']), (dist(a['p'], op) if op is not None else 0.0)
+                            if d > PART_PLACE_M + 0.25 * spd:
+                                names[i] = a['n']
+                                report('part-place', i, sec, f"out in both games, game {'AB'[1 - g]}'s copy {d:.2f} m from the owner's")
+                    elif a.get('r') == 'c' and out_a and (b is None or not out_b):
+                        names[i] = a['n']
+                        report('part-place', i, sec, f"out in game {'AB'[g]} as a copy; {'asleep or hidden' if b is not None else 'not shown'} "
+                               f"in game {'AB'[1 - g]}")
         prev = [{i: a['p'] for i, a in acts[g].items()} for g in (0, 1)]
 
 
@@ -2460,7 +2508,7 @@ def main():
     for (kind, i), occ in held.items():
         kinds[kind].append((i, occ))
     order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'equip', 'shown',
-             'parts-count', 'parts-double', 'part-stuck', 'part-owner', 'parts-shown', 'drawn-pose']
+             'parts-count', 'parts-double', 'part-stuck', 'part-owner', 'parts-shown', 'part-place', 'drawn-pose']
     for kind in order:
         for i, occ in sorted(kinds.get(kind, []), key=lambda x: x[1][0][0]):
             print(f'  {kind:8} {names.get(i, "?")} {i}: {len(occ)} s from {occ[0][0]}: {occ[0][1]}')

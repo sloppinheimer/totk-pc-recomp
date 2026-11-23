@@ -62,7 +62,9 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   (such a stand-in wears its character's bare body). Zip and 7z archives work; rar is untested.
   docs/coop/character-mods.md has the details.
 
-Not yet: menus for remote players, arrow trails on the others' arrows. Chests stay each player's own.
+Not yet: menus for remote players, arrow trails on the others' arrows. Map chests stay each player's own. A chest an
+enemy drops (a boss's death chests) is in every game and opens for whoever opens it first; two players opening it in
+the same second may each get its content (not tested yet).
 
 Off by default, not for play yet: horses and animals (`coop_mounts = 1`), fire, ice and lightning shared between the
 games (`coop_elem = 1`), shared world progress (`coop_share_world = 1`).

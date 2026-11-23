@@ -409,3 +409,20 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
     if (got == 2) atomic_fetch_add(&n_taken, 1);
     return got != 0;
 }
+// Whether coop_enemy_loot_take would take a, without taking it: an object made for a note, or one of a noted name
+// near its dropper. For a name the mirror never sends of itself (a chest, coop_chest.c), so that its noted drop is let
+// through to the take.
+int coop_enemy_loot_noted(uint64_t a, const char *nm) {
+    if (!coop_enemy_new()) return 0;
+    for (int k = 0; k < MADE_N; k++) if (atomic_load_explicit(&made_ring[k], memory_order_relaxed) == a) return 1;
+    float p[3];
+    int coop_actor_placed(uint64_t a);   // coop_world.c
+    if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12) || coop_actor_placed(a)) return 0;
+    int got = 0;
+    plock();
+    for (int i = 0; i < PEND_N && !got; i++)
+        got = (pend[i].state == 3 && pend[i].taken == a) ||
+              (pend[i].state == 2 && !strncmp(pend[i].name, nm, sizeof pend[i].name) && pend_near(&pend[i], p));
+    punlock();
+    return got;
+}

@@ -168,7 +168,7 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
     {   // (what its model shows of its part materials, a Talus's arms, a Stal body's head: coop_enemy_copy.c; since 2026-11-20)
         int coop_enemy_mat_shown(const EnCell *m);
         int mt = coop_enemy_mat_shown(m);
-        if (mt >= 0) fprintf(f, ",\"mat\":%d", mt);
+        if (mt >= 0) fprintf(f, ",\"mats\":%d", mt);   // (bit k shown, bit 8 + k found; "mat" before 2026-11-22, its found bits at 4 + k)
     }
     {   // (what its body draws: three bones from bone 0, and bone 0 from its model's place: coop_enemy_pose.c coop_enemy_drawn)
         int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3]);
