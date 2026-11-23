@@ -7965,3 +7965,31 @@ unwrapped owner's comes back as a write across the clip. Any enemy copy on a lon
   error is, and never write a looping clock back across its loop. **The question for its run, written now:** at the
   Night wolf place, the copy's clip held or jumped within 5 points of its owner's, with no CT_WRITE of more than half
   a loop at a wrap.
+
+### pose-pack: where it stands (2026-11-23, wind-down)
+
+Branch `claude/pose-pack-5d2baf`, main merged in at 44066ee7. None of its code commits are on main.
+- **Done (measured):** the effects recorder's first run (build/survey-fx). The copies made 17 to 43 % of their
+  owners' effects by name. Its Chuchu pair ran at 47 fps and is not judged.
+- **Built, not run:**
+  - 3928720f boss bar (slot 6 target).
+  - 7d9eddfa dying pick and pose run-on.
+  - 805fe37e effect users' readiness lines.
+  - a17e5bac ragdoll ease.
+  - 8423afe2 and cf6a49b8 travel file.
+  - 272d9416 effects recorder hook.
+  - ade6e9d9 a near copy's LOD held.
+  - 6b35fb36 and 5559130 the Deaths judge.
+  - 44c9f921 and the "pj"/"me" measure (Mucktorok).
+  - d198efa4 0-bone refusal text.
+- **Open, read, not fixed:**
+  - The effects fix: a copy's ELink user does not follow its owner's AS[0] action changes. The pass condition is
+    95 % by name at the Chuchu, Lizalfos and Molduga places.
+  - The Like Like copies' calc never entered (wolf runs 5 and 6).
+  - A looping clip's clock written back across its loop (slots_apply).
+  - Constructs' death poses (the measure run).
+  - The Mucktorok runs, including a lone game for the circling.
+  - Key-table list 2, after take-mode lands on main.
+- **Next:** read and fix the effects user's action input, then the calc skip and the loop wrap. After that, the
+  measure runs in the queue's order (Chuchu rerun at 58 fps or more, travel two-move, ragdoll ease, Talus, clip hold,
+  boss bar, construct deaths, Mucktorok), one pair at a time.
