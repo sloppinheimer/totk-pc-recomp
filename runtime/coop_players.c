@@ -3748,6 +3748,11 @@ static struct { uint64_t actor; uint32_t key; char name[48]; int seen; uint64_t 
 static struct { uint64_t obj, ha; uint8_t rt, slot; } worn_now[256];
 static int worn_now_n;
 static uint32_t worn_sent, worn_matched, worn_unmatched, worn_left, worn_with_enemy;   // (left: out of its slot alive; with_enemy: gone with its enemy)
+static int worn_on(void) {   // (on by default; TOTK_COOP_EN_WORN=0: worn objects are told as placed ones were, by world key)
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_WORN"); on = !(e && *e == '0'); }
+    return on;
+}
 static void worn_note(int i, uint64_t a) {
     dwatch[i].worn = 0;
     for (int k = 0; k < worn_now_n; k++)
@@ -3841,7 +3846,7 @@ static void destroy_watch(uint64_t me) {
         static uint64_t prev[256], prev_ha[256];
         static uint8_t prev_sl[256];
         static int prev_n;
-        worn_now_n = coop_enemy_worn_list(o, ha, rt, sl, 256);
+        worn_now_n = worn_on() ? coop_enemy_worn_list(o, ha, rt, sl, 256) : 0;
         for (int k = 0; k < prev_n; k++) {   // (worn at the last scan, in no slot now and still there: dropped, disarmed or picked up)
             int still = 0;
             for (int j = 0; j < worn_now_n && !still; j++) still = o[j] == prev[k];
@@ -4340,7 +4345,7 @@ static void objs_receive(Cpu *c) {
         memcpy(h, pk, 4);
         if (h[0] > COOP_OBJS_PER_PACKET || 4 + h[0] * (int)sizeof(CoopObj) > n) continue;
         if (h[1] == 4) {   // what an enemy wore, gone in another player's game (destroy_watch, worn_apply)
-            for (int e = 0; e < h[0]; e++) {
+            for (int e = 0; e < h[0] && worn_on(); e++) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
                 o.name[sizeof o.name - 1] = 0;

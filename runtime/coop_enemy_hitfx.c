@@ -58,9 +58,9 @@
 int coop_enemy_key(uint64_t actor, uint64_t *a, uint32_t *b);   // coop_enemy.c
 typedef struct { Enid id; uint8_t kind, pad[3]; float rel[3]; uint8_t req[REQ_SZ]; } MHitFx;   // kind 0 a Link struck the enemy, 1 the enemy struck a Link
 
-int hitfx_on(void) {
+int hitfx_on(void) {   // (on by default since the play build of 2026-11-23: TOTK_COOP_EN_HITFX=0 turns it off)
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_HITFX"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_HITFX"); on = !(e && *e == '0'); }
     return on;
 }
 static uint64_t user_of(uint64_t a) {
