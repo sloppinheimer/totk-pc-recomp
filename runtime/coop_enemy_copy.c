@@ -2593,8 +2593,89 @@ static void lift_rec_drop(uint64_t lifter) {
     for (int i = 0; i < 8; i++) if (lift_rec[i].lifter == lifter) lift_rec[i].lifter = 0;
     plat_mutex_unlock(&lift_lk);
 }
+// ---- The Link's lift held for its take-over (the tester at the Pebblits, 2026-11-22: a press that does nothing and a
+// second that works is not a lift). The Link's node ExecutePlayerLift asks the request lifting from its update,
+// main+0x23f45b0 [read: its code], in its phase 0 (node+0x20) on the frame its Player's word P+0xad8 has bit 0x100, the
+// pick-up's event, 8 frames (133 ms) after the setup [seen, R49]; a false answer fails the node (node+0x24 = 1) at
+// once. The owner's offer and this game's take take a round trip and the ticks between: about 150 ms on one PC [seen],
+// 250 to 300 ms over a link of 100 ms each way (TOTK_COOP_TEST_NET=100,20,1) [guess, from the code]. So while that
+// request is due, the lifter is in its phase 1 (the setup made), the Link's lift action (action state 0x2a) still runs
+// and the recorded body is still a copy here, the update is not run: the bit stays set, and the next frame asks again.
+// Each frame of the hold is one the node would have spent in the same phase; the Link's own clip plays on. The hold
+// ends when the body is this game's (the update runs and the request goes on), or after TOTK_COOP_EN_LIFT_HOLD_MS
+// (default 400, two round trips of that link; at most 800: the action runs about 0.85 s past the request [seen, the
+// owner's own lift: Liftable 2 to 3]), or when the action ends; then the update runs and the request is refused as
+// before (FN_LIFT_REQ below). R49 section 2, "Holding instead of refusing". Every field is read as the node's own
+// getters read it: the actor [[[node+8]+8]+0x1f8] (main+0x6bc918), its Player component [[actor+0x228]+0x3a8]
+// (main+0xbd3698), its lifter [[actor+0x228]+0x308] (main+0x194fcd4), and the action state of slot 0 (main+0xb1fee0:
+// [[[[P+0x18]+0x228]+0x158]+0x1f0], its +0x28, or +0x4c when +0x28 is 0x11c) [read].
+#define FN_PLIFT_UPD 0x23f45b0
+static uint64_t hold_lifter, hold_body, hold_rec_ns, hold_since, hold_given_up;   // (under lift_lk; one Link here)
+static int lift_hold_ms(void) {
+    static int v = -1;
+    if (v < 0) {
+        const char *e = cfg_get("TOTK_COOP_EN_LIFT_HOLD_MS");
+        int n = 400;
+        if (e && *e >= '0' && *e <= '9') for (n = 0; *e >= '0' && *e <= '9' && n < 100000; e++) n = n * 10 + (*e - '0');
+        v = n > 800 ? 800 : n;
+    }
+    return v;
+}
+static int player_action_is(uint64_t P, int want) {
+    uint64_t pa = coop_rd_ptr(P + 0x18), comps = pa ? coop_rd_ptr(pa + 0x228) : 0, as = comps ? coop_rd_ptr(comps + 0x158) : 0;
+    uint64_t s = as ? coop_rd_ptr(as + 0x1f0) : 0;
+    int32_t id = 0, alt = 0;
+    if (!s || !coop_rd(s + 0x28, &id, 4)) return 0;
+    if (id == 0x11c && coop_rd(s + 0x4c, &alt, 4)) id = alt;
+    return id == want;
+}
+static int lift_hold(Cpu *c) {
+    uint64_t node = c->x[0], me = coop_player_actor();
+    uint64_t actor = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : 0;
+    int32_t nph = -1;
+    if (!me || actor != me || !coop_rd(node + 0x20, &nph, 4) || nph != 0) return 0;
+    uint64_t comps = coop_rd_ptr(actor + 0x228), P = comps ? coop_rd_ptr(comps + 0x3a8) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
+    uint8_t due = 0;
+    if (!P || !lifter || !coop_rd(P + 0xad9, &due, 1) || !(due & 1)) return 0;   // (the request is not due this frame)
+    uint64_t body = 0, rns = 0, now = en_now();
+    int32_t lph = -1;
+    coop_rd(lifter + 0x98, &lph, 4);
+    plat_mutex_lock(&lift_lk);
+    for (int i = 0; i < 8; i++)
+        if (lift_rec[i].lifter == lifter && now - lift_rec[i].ns <= 2 * SEC) body = lift_rec[i].body, rns = lift_rec[i].ns;
+    plat_mutex_unlock(&lift_lk);
+    EnCell *mb = body ? en_cell_of(body) : NULL;   // (outside lift_lk: no other lock is taken under it)
+    int copy = mb && atomic_load_explicit(&mb->state, memory_order_relaxed) == EM_COPY;
+    int acting = player_action_is(P, 0x2a);
+    plat_mutex_lock(&lift_lk);
+    int held_this = hold_lifter == lifter && hold_body == body && hold_rec_ns == rns;
+    const char *end = NULL;
+    int hold = 0;
+    if (!body || rns == hold_given_up) end = held_this ? "its record is gone" : NULL;
+    else if (!copy) end = held_this ? "the body is this game's: the request goes on" : NULL;
+    else if (lph != 1) end = held_this ? "the lifter left its setup" : NULL;
+    else if (!acting) end = held_this ? "the Link's lift action ended: refused at its request" : NULL;
+    else {
+        if (!held_this) hold_lifter = lifter, hold_body = body, hold_rec_ns = rns, hold_since = now;
+        if (now - hold_since > (uint64_t)lift_hold_ms() * 1000000ull) end = "held its longest: refused at its request", hold_given_up = rns;
+        else hold = 1;
+    }
+    uint64_t since = hold_since, setup = rns;
+    if (!hold && held_this) hold_lifter = 0;
+    plat_mutex_unlock(&lift_lk);
+    char bn[48];
+    static _Atomic int said;
+    if (hold && !held_this && atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: lift: this Link's lift of the copy %s %llx held at its request (%.0f ms after its setup), for its take-over",
+               coop_actor_name(body, bn, sizeof bn), (unsigned long long)body, (double)(now - setup) / 1e6);
+    if (end && atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: lift: this Link's lift of %s %llx held %.0f ms (%.0f ms after its setup): %s", coop_actor_name(body, bn, sizeof bn), (unsigned long long)body,
+               (double)(now - since) / 1e6, (double)(now - setup) / 1e6, end);
+    return hold;
+}
 int en_copy_hook(Cpu *c, uint64_t off) {
     if (!atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;
+    if (off == FN_PLIFT_UPD) return lift_hold(c);   // (the Link's lift held for its take-over: above)
     if (off == FN_LIFT_REQ) {
         uint64_t lifter = c->x[0], body = 0, ns = 0, now = en_now();
         plat_mutex_lock(&lift_lk);
