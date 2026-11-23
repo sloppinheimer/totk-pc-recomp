@@ -25,10 +25,13 @@ if (-not $NoClaim) {
 trap { if ($slot) { Release-Slot -Name $Claim }; break }   # (any error after the claim frees the slot)
 $both = if ($Warp -eq 'off') { 'TOTK_COOP_EN_TAKE_WARP=0' } else { 'TOTK_COOP_EN_TAKE_WARP=1' }
 # (A put near the Talus at 40 s, then on its deck at 41 s by the strike test's put, wherever the Talus has walked: at a
-# fixed place over its sleeping deck, A missed it in build	alus-on8, B having woken it; the deck stands about 12 m over
+# fixed place over its sleeping deck, A missed it in build\talus-on8, B having woken it; the deck stands about 12 m over
 # the Talus's origin awake, the lookouts at 154 m against its 140 m)
 $envA = "$both;TOTK_COOP_TEST_TRAVEL=40,-108.9,150.7,800.9;TOTK_COOP_TEST_STRIKE=41,41.5,1000,0.5,Enemy_Golem_Fort_A,13"
-$envB = "$both;TOTK_COOP_TEST_TRAVEL=21,-111.7,145.3,800.4"
+# (B on open ground 19.9 m south of the sleeping Talus's root: a Link stood still there in build\survey\Golem_Fort's
+# A record, check.jsonl world 112 to 115 s, at -108.54 140.29 782.08. At the survey's spot, 3.5 m from the root, the
+# waking Talus lifted B's Link 8 m and set it down 16 m off within 5 s of its put: build\talus-on13, B's check.jsonl)
+$envB = "$both;TOTK_COOP_TEST_TRAVEL=21,-108.5,140.3,782.1"
 $keepAbs = Join-Path $root $Keep
 New-Item -ItemType Directory -Force $keepAbs | Out-Null
 foreach ($d in $ADir, $BDir) { Remove-Item (Join-Path $root "$d\logs\totk.log") -ErrorAction SilentlyContinue }

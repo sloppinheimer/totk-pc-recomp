@@ -7803,6 +7803,17 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
         looks at it and the trackers after it always run.
       - Expected: B's looks put at the push equal all its looks put on the Talus, and the copy's deck within 2
         degrees of its owner's through the attack too.
+  - talus-on13 (2026-11-23): void. run_pair.ps1's first fall guard counted B's Link lifted by the waking Talus as a
+    fall: put 3.5 m from its root, B's Link was raised 8 m and set down 16 m off within 5 s. The guard now measures from
+    where a put leaves a Link (main a37ce8c2b).
+  - The test's B now stands 19.9 m south of the sleeping Talus, on open ground where a Link stood still in
+    build/survey/Golem_Fort's A record (check.jsonl world 112 to 115 s, -108.54 140.29 782.08).
+  - The next run is the Talus's last before it goes back to the tester (talus-on14). Its pass, as written above:
+    - the lookouts' error p95 under 0.3 m after A's put, and no owner split;
+    - the copy's fort body within 2 degrees of its owner's, the attack included;
+    - every look put on the Talus copy at the phase's own push (its motion line's count);
+    - A's Link carried on the deck through both take-overs;
+    - both games at 58 fps or more.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
