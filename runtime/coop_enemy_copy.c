@@ -3227,7 +3227,8 @@ static int ride_deck_on(void) {
 // enemies are never each other's: in the game that runs the rider (rider_owner) and in the copy's (rider_copy, where
 // the two may be run by different games).
 // The enemy a rider stands on, by id (0 none): the game that runs it, the support it holds (rider_owner); a copy here,
-// its owner's newest state. For coop_enemy.c own_pass, "A rider goes with its platform".
+// its owner's newest state, if it came within 0.5 s. For coop_enemy.c own_pass, "A rider goes with its platform", at
+// phase 0 under the enemy lock, the same thread and lock as the writers of sup_* (rider_owner) and st[] (pass 1).
 int en_rider_platform(const En *p, Enid *pid) {
     EnCell *pm = p->actor ? en_cell_of(p->actor) : NULL;
     int st = pm ? atomic_load_explicit(&pm->state, memory_order_relaxed) : -1;
@@ -3236,7 +3237,7 @@ int en_rider_platform(const En *p, Enid *pid) {
         *pid = p->sup_id;
         return 1;
     }
-    if (st != EM_COPY || !p->snap_w) return 0;
+    if (st != EM_COPY || !p->snap_w || en_now() - p->st_new_ns > RIDE_HOLD_NS + 200000000ull) return 0;   // (its owner silent: no support kept)
     const EnState *x = &p->st[(p->snap_w - 1) % EN_SNAP_N];
     if (!x->sup_on) return 0;
     *pid = x->sup_id;
@@ -4428,6 +4429,32 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_fetch_add(&said, 1) < 12) rt_log("coop: en: switch: %llx thinks again: its interrupt graph gets back queue count %u, bits %x, root %d, pending root %d", (unsigned long long)actor, m->sw_qcount, m->sw_bits, (int)m->sw_root, (int)m->sw_pend);
         }
         en_hit_leave(actor, m);
+        // A take-over starts from its old owner's last stated clips and clocks, put on its slots before its first own calc
+        // as a copy's are each frame (slots_apply), whatever this game's copy last showed. A copy far from this game's
+        // Link gets no calc (the fort Talus run, build/talus-on6: A's copy had 0 calc entries a second at 270 m and held
+        // SleepForward_A at 69.97 while its owner stood up, turned and waited), and the take-over that came 0.1 s after
+        // A's Link landed on it started from that lying pose: its tracked bodies crossed the gap in its first own
+        // frames, the tester's fling's shape. TOTK_COOP_EN_TAKE_CLIPS=0: off.
+        {
+            static int tc = -1;
+            if (tc < 0) { const char *v = cfg_get("TOTK_COOP_EN_TAKE_CLIPS"); tc = !(v && *v == '0'); }
+            static __thread EnSlot tslot[EN_SLOT_N];
+            int ton = 0, tn = 0;
+            for (int tries = 0; tc && st == EM_OWNED && tries < 4; tries++) {
+                uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
+                if (s0 & 1) continue;
+                ton = m->show_on, tn = m->show_nslot;
+                memcpy(tslot, m->show_slot, sizeof tslot);
+                if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
+                ton = 0;
+            }
+            if (ton && tn > 0) {
+                slots_apply(c, actor, m, tslot, tn, 0, coop_sess_frame_no());
+                static _Atomic int said_tc;
+                if (atomic_fetch_add(&said_tc, 1) < 60)
+                    rt_log("coop: en: take: %llx starts from its old owner's stated clips (slot 0 %08x at %.2f)", (unsigned long long)actor, (unsigned)tslot[0].cmd, tslot[0].c[tslot[0].cur < EN_CTRL_N ? tslot[0].cur : 0].clock);
+            }
+        }
         if (!en_test_skip('a')) slots_release(actor, m);   // (its clips at their own rates again, before its first calc as this game's own)
         { void en_act_leave(Cpu *c, uint64_t actor, EnCell *m); en_act_leave(c, actor, m); }   // (its slots 1 to 4 left with None: coop_enemy_act.c)
         if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 2, 0, 0);
@@ -5522,7 +5549,7 @@ void en_copy_phase0(Cpu *c) {
                 EnState *d = &e->st[e->snap_w++ % EN_SNAP_N];
                 memset(d, 0, sizeof *d);
                 memcpy(d, &ms.st, offsetof(EnState, sl) + ms.st.nslot * sizeof ms.st.sl[0]);
-                e->st_used++;
+                e->st_used++, e->st_new_ns = en_now();   // (when its newest state came: a stated support ages out with it, en_rider_platform)
                 if (e->st_last_ns && ms.st.s.ns - e->st_last_ns > (int64_t)e->st_gap_ms * 1000000) e->st_gap_ms = (uint32_t)((ms.st.s.ns - e->st_last_ns) / 1000000);
                 e->st_last_ns = ms.st.s.ns;
                 if (ms.st.s.ns > newest[id]) newest[id] = ms.st.s.ns;

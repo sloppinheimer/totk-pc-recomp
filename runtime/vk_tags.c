@@ -353,6 +353,7 @@ void vk_tags_draw(VkExec *ex) {
     if (!T.armed || T.done || !T.hud || ex->color[0].img != T.hud || ++T.count < 2) return;
     T.done = 1;
     __atomic_store_n(&point_frame, frame_now() + 1, __ATOMIC_RELAXED);
+    { void vk_tags_vp_publish(void); vk_tags_vp_publish(); }   // (the frame's view-projection, for vk_tags_viewproj)
     record(ex);
 }
 
@@ -360,6 +361,25 @@ static const float *block(uint64_t addr, uint64_t off, uint64_t n) {
     if (!addr) return NULL;
     const float *p = (const float *)vk_usnap_bytes(addr + off, n);
     return p ? p : (const float *)(uintptr_t)(addr + off);   // guest memory, as vk_contact.c reads it
+}
+// The scene camera's view-projection of the last frame the HUD point was found in (rows, as the tags project with it),
+// for the aim test (coop_notices.c, TOTK_COOP_TEST_AIM): copied under a lock, with the PC's time.
+static PlatMutex vp_lk = PLAT_MUTEX_INIT;
+static float vp_last[16];
+static uint64_t vp_ns;
+void vk_tags_vp_publish(void) {
+    const float *vp = block(T.cam_vs, 48, 64);
+    if (!vp) return;
+    plat_mutex_lock(&vp_lk);
+    memcpy(vp_last, vp, sizeof vp_last), vp_ns = plat_now_ns();
+    plat_mutex_unlock(&vp_lk);
+}
+int vk_tags_viewproj(float out[16]) {   // 1: a view-projection from the last 0.2 s
+    plat_mutex_lock(&vp_lk);
+    int ok = vp_ns && plat_now_ns() - vp_ns < 200000000ull;
+    if (ok) memcpy(out, vp_last, sizeof vp_last);
+    plat_mutex_unlock(&vp_lk);
+    return ok;
 }
 
 // Every vkCmd* here goes through the recorder thread's wrappers (vk_rec.h): a command without one is made at once on

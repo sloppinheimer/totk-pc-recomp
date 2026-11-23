@@ -1059,6 +1059,30 @@ static int rider_follows_on(void) {   // ("A rider goes with its platform", own_
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_RIDER_FOLLOWS"); on = !(v && *v == '0'); }
     return on;
 }
+// The precedence of the ownership rules for an enemy (the review of cbc1408b): this game's Link's touch first, then a
+// rider going with its platform, then the fight and the steady rule, then distance. A rider follows its root platform:
+// the chain of what it stands on walked up to the enemy that stands on none (at most 4 steps), refused when it comes
+// back on itself (A on B in one game and B on A in the other would pass the two back and forth). Only while the root's
+// owner is available: this game, or a peer that runs (or has been paused under 60 s, known); else the normal rules.
+static En *rider_root(En *e) {
+    int en_rider_platform(const En *p, Enid *pid);   // coop_enemy_copy.c
+    En *seen[6] = {e}, *cur = e;
+    int n = 1;
+    for (int k = 0; k < 4; k++) {
+        Enid pid;
+        if (!en_rider_platform(cur, &pid)) break;
+        En *pl = en_find(pid);
+        if (!pl || pl->life != EN_LIVE) break;
+        for (int i = 0; i < n; i++) if (seen[i] == pl) return NULL;   // (a cycle: no platform to follow)
+        seen[n++] = pl, cur = pl;
+    }
+    return cur == e ? NULL : cur;
+}
+static int owner_available(const En *pl, uint64_t me, uint64_t now) {
+    if (pl->owner == me) return 1;
+    int id = en_peer_id(pl->owner), ps = id ? coop_sess_peer(id) : COOP_SESS_GONE;
+    return ps == COOP_SESS_RUNS || (ps == COOP_SESS_PAUSED && peer[id].paused_ns && now - peer[id].paused_ns < 60 * SEC);
+}
 static int16_t tch_idx = -1;   // (own_pass) the entry this Link touches, -1 none
 static uint64_t tch_since;
 static int tch_climb_now;
@@ -1106,7 +1130,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (e->cell >= 0) e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
             {   // (for the steady rule, "A fight's owner held steady": it targets this game's Link, this game's player takes its life;
                 // nothing carried from before this game took it, as its life before was another game's)
-                if (e->steady_epoch != e->epoch) e->steady_epoch = e->epoch, e->hp_prev = e->hp, e->mine_hit_ns = 0, e->tgt_me_ns = 0, e->menu_hold_ns = 0, e->near_since_ns = 0;   // (once per ownership, however late its first pass: the review of 429564c5)
+                if (e->steady_epoch != e->epoch || e->steady_owner != e->owner) e->steady_epoch = e->epoch, e->steady_owner = e->owner, e->hp_prev = e->hp, e->mine_hit_ns = 0, e->tgt_me_ns = 0, e->menu_hold_ns = 0, e->near_since_ns = 0;   // (once per ownership, however late its first pass: the review of 429564c5)
                 if (e->tgt_cur && e->tgt_cur == 1 + coop_net_id()) e->tgt_me_ns = now;
                 uint64_t coop_contact_link_blow_ns(void);   // coop_contact.c
                 uint64_t lb = coop_contact_link_blow_ns();
@@ -1161,14 +1185,10 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 // B's, and B's copies of the deck carried B's riders 0.6 to 1.4 m off at p95, the boards 0.6 m off for
                 // seconds): a rider that stands on an enemy another game runs is not offered by itself; that game claims
                 // it (below), as a part's enemy's game does. TOTK_COOP_EN_RIDER_FOLLOWS=0: off.
-                int en_rider_platform(const En *p, Enid *pid);   // coop_enemy_copy.c
-                Enid pid;
-                if (rider_follows_on() && en_rider_platform(e, &pid)) {
-                    En *pl = en_find(pid);
-                    if (pl && pl != e && pl->owner != me && pl->life == EN_LIVE) {
-                        if (e->offered && !e->offer_all) e->offered = 0, e->offer_to = 0, en_log_own(e, "offer withdrawn", "a rider goes with its platform");
-                        continue;
-                    }
+                En *pl = rider_follows_on() && !en_touched_here(e) ? rider_root(e) : NULL;
+                if (pl && pl->owner != me && owner_available(pl, me, now)) {
+                    if (e->offered && !e->offer_all) e->offered = 0, e->offer_to = 0, en_log_own(e, "offer withdrawn", "a rider goes with its platform");
+                    continue;
                 }
             }
             if (en_part_of(e, now) >= 0) {   // (a part: never offered by itself; the game that runs its enemy claims it, below)
@@ -1224,29 +1244,26 @@ static void own_pass(uint64_t now, uint32_t frame) {
             if (pk >= 0) continue;   // (its enemy is another game's: that game claims it, not this one by distance or offer)
         }
         if (e->life != EN_LIVE || !r) continue;
-        {   // (a rider on an enemy this game runs: this game's, as its platform; on another game's platform: that game's)
-            int en_rider_platform(const En *p, Enid *pid);   // coop_enemy_copy.c
-            Enid pid;
-            if (rider_follows_on() && en_rider_platform(e, &pid)) {
-                En *pl = en_find(pid);
-                if (pl && pl != e && pl->life == EN_LIVE) {
-                    if (pl->owner == me && (!e->rider_take_ns || now - e->rider_take_ns >= SEC)) {
-                        e->rider_take_ns = now;
-                        take(e, "it stands on an enemy this game runs", now);
-                    }
-                    continue;
-                }
-            }
-        }
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
         // (its owner states its own Link's touch: kept whatever the owner's state, as the paused take-over keeps it, until
         // the owner has been paused 60 s: an alt-tabbed owner holds nothing for good; the review of 8a05defe)
         int opeer = en_peer_id(e->owner), ops = opeer ? coop_sess_peer(opeer) : COOP_SESS_GONE;
-        int own_touch = (en_map[e->cell].show_gb & 2) && ops != COOP_SESS_GONE && ops != COOP_SESS_LOADING &&
-                        !(ops == COOP_SESS_PAUSED && peer[opeer].paused_ns && now - peer[opeer].paused_ns > 60 * SEC);
+        int own_touch = (en_map[e->cell].show_gb & 2) && (ops == COOP_SESS_RUNS ||
+                        (ops == COOP_SESS_PAUSED && peer[opeer].paused_ns && now - peer[opeer].paused_ns <= 60 * SEC));   // (not a silent one, nor one whose pause is not known: the review of cbc1408b)
         if (en_touched_here(e) && tch_since && now - tch_since >= TOUCH_CLAIM_NS && !own_touch && stood_ms < 0) {   // (above: what this Link touches, unbroken for 0.1 s; never while this game sits in a menu, whose stand has just offered it: the fort Talus run passed it back and forth 31 times so)
             take(e, tch_climb_now ? "this game's Link climbs it" : "this game's Link stands on it", now);
             continue;
+        }
+        {   // (after the touch: a rider on an enemy this game runs is this game's, as its root platform; on another game's,
+            // while that game is available, that game's; else the normal rules below)
+            En *pl = rider_follows_on() && !en_touched_here(e) ? rider_root(e) : NULL;
+            if (pl && owner_available(pl, me, now)) {
+                if (pl->owner == me && (!e->rider_take_ns || now - e->rider_take_ns >= SEC)) {
+                    e->rider_take_ns = now;
+                    take(e, "it stands on an enemy this game runs", now);
+                }
+                if (pl->owner == me || pl->owner != e->owner) continue;
+            }
         }
         int id = en_peer_id(e->owner), ps = id ? coop_sess_peer(id) : COOP_SESS_GONE;
         int here_stands = stood_ms >= 0;   // (this game sits in a menu: it takes nothing offered or paused, see above)
