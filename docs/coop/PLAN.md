@@ -6477,7 +6477,7 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         someone logs "held through this game's stand" and no offer of the swarm in it, the hold going on after the stand
         to its GrabEnd or the struggle; no Link held in both worlds at once (no "held by" line in a game whose Link sits
         on its own copy hand); a hold met by a change of owner by another rule ends within 10 frames with the release
-        logged in both games.
+        logged in both games. **Floor 58 fps** (test-run rule 8): the 10-frame release is a timing number.
     - **Step 4, what both windows draw (research enemy/gaps/R76, 2026-11-23):**
       - *The MiasmaArea.* It is a sound, not an effect, and no AI node starts it: main+0x1bb90c0, run every frame from
         the swarm's model step (main+0x245030 -> main+0x1bb8fd0), copies included, plays it while the swarm's kernel
@@ -6506,7 +6506,10 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         more): the MiasmaArea started in both games within 0.5 s of each other at each wake (check.py's effects-by-key
         for the swarm at 95 % or more found), no "drawn" finding of the swarm or its hands, the swarm struck in one game
         only while its owner's is open to hits; and with the gloom-spring case, the Phantom Ganon body in both games and
-        its death in both. NOT JUDGED with no wake of the swarm in the run or under 58 fps.
+        its death in both. NOT JUDGED with no wake of the swarm in the run or under 58 fps. **Floor 58 fps** (test-run
+        rule 8): the MiasmaArea's 0.5 s is a timing number. The no-hit and perception carry (4e315dc8), judged in the
+        same run, asks only yes or no: each "no-hit" and "perception" line of the owner's followed by the copy's state
+        alike (a copy of a no-hit enemy not struck there, a stand-in's blow on it refused) would alone run at 45 fps.
     - **Where the Gloom Hands stand (2026-11-23, the moblin builder, at the wind-down; branch claude/step6-moblins-8bd517):**
       - *Done:* gate A (the hands' places, with TOTK_COOP_EN_POSE_SCALE); stages 2 and 3 (the spring into Phantom Ganon,
         a hand's death in both); gate B (the owner holds the stand-in); gate C (the struggle stated; PASS on gc-cap2 and
