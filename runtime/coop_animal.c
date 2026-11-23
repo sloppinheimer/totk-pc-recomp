@@ -48,7 +48,7 @@ static const float tier_m[3] = {45.f, 60.f, 120.f};   // a tier's outer distance
 static uint8_t tier[EN_N], base_t[EN_N], kept[EN_N], idle_near[EN_N], flee_half[EN_N];   // (idle_near: within 40 m, put to every third frame by the idle rule; flee_half: the 30 Hz test below)
 static float dist_m[EN_N];
 static float est[EN_N];                               // the entry's bytes per STATE lately (0: none sent yet)
-static uint32_t sec_states, sec_bytes, sec_down;
+static uint32_t sec_states, sec_bytes, sec_down, sec_half;
 // Per entry over the last second: its worst (highest) tier, its base tier then, whether it was kept, and its nearest.
 static uint8_t s_tier[EN_N], s_base[EN_N], s_kept[EN_N], s_seen[EN_N];
 static float s_dist[EN_N];
@@ -112,13 +112,15 @@ void coop_an_plan(void) {
         // frame: the copies stated every third frame within 40 m stuttered while they moved, the first judged wolf run.
         // The lead's word of 2026-11-23: a kept animal's 11 KB/s was too much)
         idle_near[i] = 0, flee_half[i] = 0;
-        // (the test of 30 Hz, TOTK_COOP_AN_FLEE30=1, off by default: a near one that only moves, no target, no battle
-        // verb, not ridden, goes every second frame, its copy carrying on along its velocity between them
-        // (coop_enemy_copy.c, the animals' carry). The lead's second pass of the bytes, 2026-11-23: the six fleeing
-        // deer of game B were still 47 KB/s at every frame, build/survey-animals-r8-Animals_Deer; it is judged on the
-        // deer place's stutter and lag before it is a default)
+        // (30 Hz, on by default, TOTK_COOP_AN_FLEE30=0 off: a near one that only moves, no target, no battle verb, not
+        // ridden, goes every second frame, its copy carrying on along its velocity between them (coop_enemy_copy.c, the
+        // animals' carry). The lead's second pass of the bytes, 2026-11-23: the six fleeing deer of game B were still
+        // 47 KB/s at every frame, build/survey-animals-r8-Animals_Deer. Judged at the deer place before it was made the
+        // default, build/survey-animals-r10-Animals_Deer against r9b: about 30 states a second for each fleeing deer
+        // in place of 60, its busiest second 6.8 KB an animal in place of 12.4; lag fitted at 82 to 83 ms (84 to 88
+        // at every frame), stutter 0.42x to 1.03x, gait alike 96 %)
         static int f30 = -1;
-        if (f30 < 0) { const char *v = cfg_get("TOTK_COOP_AN_FLEE30"); f30 = v && *v == '1'; }
+        if (f30 < 0) { const char *v = cfg_get("TOTK_COOP_AN_FLEE30"); f30 = !(v && *v == '0'); }
         if (t == 0 && !busy && f30) flee_half[i] = 1;
         if (t == 0 && !busy) {
             uint8_t v = e->cur.verb;
@@ -165,7 +167,7 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
 void coop_an_sent(const En *e, uint32_t bytes) {
     int i = (int)(e - en_tab);
     est[i] = est[i] > 0 ? 0.9f * est[i] + 0.1f * (float)bytes : (float)bytes;
-    sec_states++, sec_bytes += bytes;
+    sec_states++, sec_bytes += bytes, sec_half += flee_half[i];
 }
 void coop_an_mount_sent(uint32_t bytes) { sec_bytes += bytes; }
 void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, tier[i] = 0, s_seen[i] = 0; }   // (leave[] is checked by id and epoch)
@@ -185,8 +187,8 @@ void coop_an_second(void) {
         int n = 0;
         for (int i = 0; i < EN_N; i++) n += s_seen[i];
         if (n || sec_states)
-            rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier",
-                   sec_states, sec_bytes, budget_bps(), n, sec_down);
+            rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier, %u states at 30 Hz (moving, no target)",
+                   sec_states, sec_bytes, budget_bps(), n, sec_down, sec_half);
         char line[1400];
         int lo = 0, in_line = 0;
         for (int i = 0; i <= EN_N; i++) {
@@ -199,7 +201,7 @@ void coop_an_second(void) {
         }
     }
     memset(s_seen, 0, sizeof s_seen), memset(s_kept, 0, sizeof s_kept);
-    sec_states = sec_bytes = sec_down = 0;
+    sec_states = sec_bytes = sec_down = sec_half = 0;
 }
 
 // ---- Leaving without dying (message 104, ENM_AN_LEFT; PLAN.md "Animals: one world", design item 3) ----------------------

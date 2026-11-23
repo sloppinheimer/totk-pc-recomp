@@ -8891,6 +8891,14 @@ recorded Link stand, every run in the ledger):
     return 1 skips it, so the test cannot have skipped a deer's driver unseen. Off by default since 21f8c804f
     (TOTK_COOP_AN_DRIVER=1), and it now counts every call and each way out, for its next batch.
   - Tonight's batch: 21f8c804f, TOTK_COOP_MOUNTS on by default (=0 off), the driver test off.
+  - **30 Hz for a moving animal with no target, on by default** (TOTK_COOP_AN_FLEE30=0 off; coop_animal.c coop_an_plan)
+    [seen, r10-Animals_Deer against r9b, both judged at the 58 floor]: each fleeing deer of game B sent about 30 states
+    a second in place of 60; B's busiest second 47.8 KB for 7 animals in place of 75.7 KB for 6 (6.8 KB an animal in
+    place of 12.4). Lag fitted at 82 to 83 ms (84 to 88 at every frame), stutter 0.42 to 1.03x, gait alike 96.3 %
+    (86 % in r9b at the fixed 70 ms). Counted: "an: sent: ... N states at 30 Hz". r10's FAIL is the new "effects made,
+    by any path" gate from main: each copy missing or adding some FootStep and VoiceEspace sounds (85 to 89 % found,
+    22 to 23 % extra) [not compared: r9b predates the gate, and no run at every frame has it]. The copy's own clip
+    times its footsteps; the tester judges the sound.
 - **Area-made animals under the one roll** (moblin-builder's hook at main+0xa80f28, 6b97c8a4 on its branch, for the next batch; with
   TOTK_COOP_MOUNTS on, coop_enemy_spawn_synced takes animals, so the roll covers them) [read: coop_spawn_sync.c,
   coop_world.c; the lead's questions, 2026-11-23]:
