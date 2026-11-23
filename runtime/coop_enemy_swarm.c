@@ -230,11 +230,33 @@ static void hold_place_log(Cpu *c, uint64_t hand, uint64_t node, uint32_t ph, in
     if (rider) coop_rd(rider + COOP_ACTOR_POS, rp, 12);
     coop_rd(node + 0xa8, a8, 12), coop_rd(node + 0xcc, cc, 12), coop_rd(node + 0xd8, &d8, 4);
     coop_rd(hand + COOP_ACTOR_POS, hp, 12);
+    uint64_t swarm = 0;
     for (int i = 0; i < EN_N; i++) {   // (its swarm: the one whose kernel names it)
         En *e = &en_tab[i];
         if (!e->used || strncmp(e->name, "MiasmaSwarm", 11)) continue;
         coop_rd(e->actor + COOP_ACTOR_POS, sp, 12);
+        swarm = e->actor;
         break;
+    }
+    {   // (research R74 round 18, the two candidates left: the holding hand's root springs toward the swarm kernel's body
+        // kernel+0xa8, not the swarm actor's place; or a body in contact holds the root. Per line: that body's place and
+        // velocity, the hand's and the rider's main bodies (place, velocity) and their distance, kernel+0x80, and the
+        // rider's Rider+0x12c)
+        uint64_t ctn_main_body(uint64_t a);   // coop_players.c
+        uint64_t K = swarm ? coop_rd_ptr(en_comps(swarm) + 0x340) : 0, kb = K ? coop_rd_ptr(K + 0xa8) : 0;
+        uint64_t hb = ctn_main_body(hand), rb = rider ? ctn_main_body(rider) : 0, rr = rider ? rider_of(rider) : 0;
+        float km[12] = {NAN}, kv[3] = {NAN, NAN, NAN}, hm[12] = {NAN}, hv[3] = {NAN, NAN, NAN}, rm[12] = {NAN}, r12c = NAN;
+        int32_t k80 = -1;
+        km[3] = km[7] = km[11] = hm[3] = hm[7] = hm[11] = rm[3] = rm[7] = rm[11] = NAN;
+        if (kb) coop_rd(kb + 0x98, km, sizeof km), coop_rd(kb + 0xf8, kv, 12);
+        if (hb) coop_rd(hb + 0x98, hm, sizeof hm), coop_rd(hb + 0xf8, hv, 12);
+        if (rb) coop_rd(rb + 0x98, rm, sizeof rm);
+        if (K) coop_rd(K + 0x80, &k80, 4);
+        if (rr) coop_rd(rr + 0x12c, &r12c, 4);
+        float dx = hm[3] - rm[3], dy = hm[7] - rm[7], dz = hm[11] - rm[11];
+        rt_log("coop: swarm: hold: bodies: hand %llx, %u frames in: the kernel's body %llx at %.2f %.2f %.2f moving %.2f %.2f %.2f (the swarm actor at %.2f %.2f %.2f); the hand's body at %.2f %.2f %.2f moving %.2f %.2f %.2f; the rider's body at %.2f %.2f %.2f, %.2f m from the hand's; kernel+0x80 %d; the rider's Rider+0x12c %.3f",
+               (unsigned long long)hand, since, (unsigned long long)kb, km[3], km[7], km[11], kv[0], kv[1], kv[2], sp[0], sp[1], sp[2], hm[3], hm[7], hm[11], hv[0], hv[1], hv[2],
+               rm[3], rm[7], rm[11], sqrtf(dx * dx + dy * dy + dz * dz), k80, r12c);
     }
     uint64_t bb = coop_guest_call(c, MOD_MAIN_BASE + 0x9f7a78, hand, 0, 0, 0);
     float td = bb > 0x10000 ? bb_float(bb, 0x621a8dd8u) : NAN, cd = bb > 0x10000 ? bb_float(bb, 0x27d2cc41u) : NAN;
