@@ -289,6 +289,7 @@ $step6 = Join-Path $PSScriptRoot 'step6_run.ps1'
 # (step6_run.ps1's counted names when -Counted is not given: the Bokoblin line, its $family)
 $line6 = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark,Enemy_Bokoblin_Middle,Enemy_Bokoblin_Guard_Middle,Enemy_Bokoblin_Armor_,Enemy_Bokoblin_Senior'
 $i = 0
+$voided = @(); $voidRc = 0
 foreach ($x in $todo) {
     $i++
     $rel = "$Records\$($x.f)"
@@ -459,7 +460,10 @@ foreach ($x in $todo) {
     } else { $nj += 'the fight: no counts from the checker' }
     $last = ($out | Where-Object { $_ -match '^(PASS|FAIL|NOT JUDGED)' } | Select-Object -Last 1)
     $why = @($out | Where-Object { $_ -match 'Cannot|error|exception|stopped' } | Select-Object -First 1) + @($out | Where-Object { $_.Trim() } | Select-Object -Last 1)
-    $verdict = if (-not $last) { "NOT JUDGED (the run did not finish: $($why[0].Trim()))" }
+    # (a guard of run_pair.ps1 stopped the run, exit 10 to 14: void, logged so by run_pair.ps1; its builder runs it again)
+    $gl = @($out | Where-Object { $_ -match '^GUARD: ' } | Select-Object -Last 1)
+    $verdict = if ($rc -ge 10 -and $rc -le 15) { "VOID (run it again: $(if ($gl) { $gl[0] -replace '^GUARD: ', '' } else { "guard exit $rc" }))" }
+               elseif (-not $last) { "NOT JUDGED (the run did not finish: $($why[0].Trim()))" }
                elseif ($fail) { "FAIL ($(($fail | Select-Object -Unique) -join '; '))" }
                elseif ($nj) { "NOT JUDGED ($(($nj | Select-Object -Unique) -join '; '))" }
                elseif ($standing) { "PASS standing (lag and stutter not measured: $standing)" }
@@ -522,5 +526,8 @@ foreach ($x in $todo) {
     $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
     Add-Content $summary $line
     "  $line"
+    if ($rc -ge 10 -and $rc -le 15) { $voidRc = $rc; $voided += $x.f }
 }
 "Summary: $($summary.Substring($root.Length + 1))"
+# (a family a guard stopped: the survey ends with that guard's code, the last one, so its builder runs those again)
+if ($voided) { "VOID, to run again: $($voided -join ',')"; exit $voidRc }
