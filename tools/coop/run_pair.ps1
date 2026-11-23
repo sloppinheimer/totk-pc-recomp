@@ -37,7 +37,8 @@
 #   The guards (a run that cannot be judged is stopped at once, so its builder can run it again instead of waiting it
 #    out; the tester asked for 90 % of runs to count, 2026-11-23). Each prints a "GUARD:" line and ends the run with
 #    its own exit code, after the games and the relay are stopped and the logs printed (the checker is not run):
-#    - 10, fps: from 10 s after the first put on (before any put, from 90 s after the start), a game's "coop: perf"
+#    - 10, fps: from 10 s after the first put on, and in each game 10 s after its own latest put that takes it to new
+#      ground (any but a strike's: a travel loads); before any put, from 90 s after the start; a game's "coop: perf"
 #      window (10 s of frames, the line every judge reads) under the floor: 58 fps for a run judged on timing or
 #      motion (stutter, lag, arming windows, a copy's clip steadiness), which a hitch of the PC fakes; a run that asks only
 #      yes or no (a lift, a body made, a crash) passes -FpsFloor 45 or sets $env:COOP_FPS_FLOOR = 45, and its timing
@@ -46,6 +47,10 @@
 #      once a second); -FallGuard 'B' guards B's Link alone (glide_test.ps1: A's glides down on purpose), '' none;
 #    - 12, place: a Link more than 3 m from the place it was put at, 3 s after the put (puts that name their place:
 #      "this Link put at", a travel's once it "is there", a travel back), with the put's line as the place's name.
+#      A strike's put names none and has no place check: it puts the Link by an enemy that moves (a Link on a walking
+#      Talus, a Link the fight knocks back), so 3 s on it stands where the fight took it; its fall is guarded.
+#    - Any put ends the older puts' place and fall checks in that game: it moves the Link on purpose (the fort test's
+#      strike put A on the Talus 1 s after A's travel, build/talus-on14).
 #   A run whose game wrote a FATAL ends with 13 (crash-ours), and one whose game closed before the end on its own with
 #    no FATAL with 14 (crash-game) [guess: that such a close is the game's own fault, not ours].
 #   Each of these is logged to the run ledger (C:\Dev\totkCoop\build\run-ledger.ps1) as void with its reason, named
@@ -85,6 +90,18 @@ if (-not $NoGuards -and -not (Test-Path 'C:\Dev\totkCoop\build\gpu-two-pairs.fla
         if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason clash -Note $note }
         exit 15
     }
+}
+# The setup guard: no pair starts from a game folder without its RomFS patches (the stand-in's PlayerPuppet pack among
+# them, made by tools\make_puppet_pack.py after tools\make_romfs_patches.py). A worktree's build\v143 without them ran
+# a day of runs on stand-ins not made from the pack (the lead, 2026-11-23). Exit 16, logged void (path).
+if (-not $NoGuards -and -not (Test-Path (Join-Path $src 'romfs-patches\Pack\Actor\PlayerPuppet.pack.zs'))) {
+    $note = "$src has no romfs-patches\Pack\Actor\PlayerPuppet.pack.zs: run tools\make_romfs_patches.py and tools\make_puppet_pack.py (or copy the main checkout's build\v143\romfs-patches)"
+    "GUARD: path: $note; no pair started (exit 16)"
+    $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+    $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
+    $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
+    if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason path -Note $note }
+    exit 16
 }
 
 # build\v143b (and -ADir when it is not build\v143): hard links to build\v143's files, junctions to its folders, a logs
@@ -160,7 +177,7 @@ $logs = @{ A = (Join-Path $a 'logs\totk.log'); B = (Join-Path $b 'logs\totk.log'
 $gd = @{}
 foreach ($k in 'A', 'B') {
     $gd[$k] = @{ log = $logs[$k]; rec = (Join-Path $(if ($k -eq 'A') { $a } else { $b }) 'logs\check.jsonl'); logPos = 0L; recPos = 0L; logRest = ''; recRest = '';
-                 puts = @(); here = $null; travel = $null; fatal = $false; win = 0; fmin = $null; nput = 0; nrec = 0 }
+                 puts = @(); here = $null; travel = $null; fatal = $false; win = 0; fmin = $null; nput = 0; nrec = 0; warm = $null }
 }
 $firstPut = $null; $guard = $null; $stopped = $false
 function Read-New($s, $w) {   # the new whole lines of a game's log ($w 'log') or record ('rec'), from where the last read stopped
@@ -197,18 +214,26 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                 $to = if ($c.Success) { @([double]$c.Groups[1].Value, [double]$c.Groups[2].Value, [double]$c.Groups[3].Value) } else { $null }
                 # (a travel's put is held and put again while its ground loads, coop_notices.c travel_hold: its place,
                 # its fall and the frame rate's warm-up are counted from "is there", not from the first put)
+                # (any put moves the Link on purpose: the older puts' place and fall checks end there, a travel's at its
+                # first put already, as it may land far lower. In the fort test build/talus-on14 the strike test put A on
+                # the Talus 1 s after its travel, and the travel's place check stopped the run)
+                foreach ($o in $s.puts) { $o.placed = $true; $o.done = $true }
+                # (each game's frame rate judged from 10 s after its own latest put that takes it to new ground, not a
+                # strike's: a travel loads)
+                if ($l -notmatch 'test: strike: ') { $s.warm = $now.AddSeconds(10) }
                 if ($l -match 'test: travel: this Link put at') { $s.travel = @{ to = $to; what = $what }; continue }
                 if ($l -match 'this Link is there' -and $s.travel) { $to = $s.travel.to; $what = $s.travel.what }
                 if (-not $script:firstPut) { $script:firstPut = $now }
                 $s.nput++
-                $s.puts = @($s.puts | Where-Object { ($now - $_.t).TotalSeconds -lt 12 }) + @(@{ t = $now; to = $to; what = $what; top = $null; placed = $false; rec = $s.nrec })
+                $s.puts = @($s.puts | Where-Object { ($now - $_.t).TotalSeconds -lt 12 }) + @(@{ t = $now; to = $to; what = $what; top = $null; placed = $false; done = $false; rec = $s.nrec })
             }
             $p = [regex]::Match($l, 'coop: perf: \d+ frames in 10 s: mean ([\d.]+) ms')
             if ($p.Success) {
                 $fps = 1000.0 / [double]$p.Groups[1].Value
                 $from = if ($script:firstPut) { $script:firstPut.AddSeconds(10) } else { $bStart.AddSeconds(90) }
-                if ($now.AddSeconds(-10) -ge $from) { $s.win++; if ($null -eq $s.fmin -or $fps -lt $s.fmin) { $s.fmin = $fps } }
-                if ($now.AddSeconds(-10) -ge $from -and $fps -lt $FpsFloor) {
+                $judged = $now.AddSeconds(-10) -ge $from -and (-not $s.warm -or $now.AddSeconds(-10) -ge $s.warm)
+                if ($judged) { $s.win++; if ($null -eq $s.fmin -or $fps -lt $s.fmin) { $s.fmin = $fps } }
+                if ($judged -and $fps -lt $FpsFloor) {
                     return @{ code = 10; reason = 'fps'; note = "game $k at $('{0:N1}' -f $fps) fps over 10 s ($([int]($now - $bStart).TotalSeconds) s into the run)" }
                 }
             }
@@ -220,7 +245,7 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
         if (-not $s.here) { continue }
         foreach ($u in $s.puts) {
             $age = ($now - $u.t).TotalSeconds
-            if ($age -le 10 -and $FallGuard -match $k) {
+            if ($age -le 10 -and -not $u.done -and $FallGuard -match $k) {
                 # (from where it landed: the first place recorded after the put, not the highest since. In the fort test
                 # build/talus-on13 the waking Talus lifted B's Link 8 m and set it down where it was put, and a fall
                 # from the highest stopped a good run)
