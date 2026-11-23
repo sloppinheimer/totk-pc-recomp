@@ -127,7 +127,12 @@ static const char *const *gait_names(int kind, const char *nm, int *n) {
     if (!strcmp(nm, "Animal_Sunazarashi_B") || !strcmp(nm, "Animal_SunazarashiSP_C")) return GN(gait_seal_b);
     if (!strncmp(nm, "Animal_Sunazarashi", 18)) return GN(gait_seal);
     if (!strncmp(nm, "Animal_Kokko_", 13) || !strcmp(nm, "Animal_Squirrel_A") || !strcmp(nm, "Animal_RupeeRabbit_A")) return GN(gait_small);
-    return GN(gait_plain);
+    // (the plain list only for the ASBs it was read for; an animal not named here gets no gait: what the blackboard's getter
+    // and setter by name do with a key its ASB lacks is not read, the lead's review of 2026-11-23)
+    static const char *const plain[] = {"Animal_Deer_", "Animal_Doe_", "Animal_Elk_", "Animal_Boar_", "Animal_Bull_", "Animal_Cow_", "Animal_Sheep_",
+                                        "Animal_Goat_", "Animal_WildGoat_", "Animal_Cassowary_", "Animal_SkyCassowary_", "Animal_Dog_", "Animal_Pao_"};
+    for (size_t k = 0; k < sizeof plain / sizeof *plain; k++) if (!strncmp(nm, plain[k], strlen(plain[k]))) return GN(gait_plain);
+    return NULL;
 }
 #undef GN
 static uint64_t asbb_of(uint64_t actor) {
@@ -348,7 +353,9 @@ static int seat_rel(uint64_t rider_actor, uint64_t mount, uint16_t *unit, uint16
         for (int k = 0; k < 3; k++) Rr[r * 3 + k] = F[0 * 4 + r] * R[0 * 3 + k] + F[1 * 4 + r] * R[1 * 3 + k] + F[2 * 4 + r] * R[2 * 3 + k];   // F^T R
     float q[4];
     mat_quat(Rr, q);
+    for (int k = 0; k < 4; k++) if (!isfinite(q[k])) return 0;   // (a bone matrix that did not normalise: no seat bone, the place in the mount's frame instead)
     for (int k = 0; k < 4; k++) { float v = q[k] > 1 ? 1 : q[k] < -1 ? -1 : q[k]; rq[k] = (int16_t)lrintf(v * 32767.f); }
+    if (!rq[0] && !rq[1] && !rq[2] && !rq[3]) return 0;   // (never a unit quaternion's; coop_mount_take refuses it, so not stated)
     *unit = u, *bone = b;
     return 1;
 }
@@ -479,7 +486,11 @@ void coop_mount_take(En *e, int from) {
     // and within 10 m, the seat and type of what it rides small: the ride call is given them.)
     for (int k = 0; k < GAIT_N; k++) if (!isfinite(m.gait[k]) || fabsf(m.gait[k]) > 1e5f) return;
     for (int k = 0; k < 3; k++) if (!isfinite(m.roff[k]) || fabsf(m.roff[k]) > 10.f) return;
-    if (m.ride.a && (m.ride_type > 3 || m.ride_seat > 7)) return;
+    // (what it rides: its seat and type are the game's own, read from the owner's Rider component (+0x3c, +0x44), which
+    // the ride call main+0x502e60 stores as it was given; the game checks the seat against the mount's seat count itself
+    // (main+0x504adc) and refuses type 0, and neither indexes a table there [read]. So only nonsense is refused here: a
+    // tighter bound (type 3, seat 7) would have dropped a real MOUNT the game allows, and left its rider unseated)
+    if (m.ride.a && (m.ride_type > 15 || m.ride_seat > 31)) return;
     if (m.rider > COOP_MAX_PLAYERS + 1 && m.rider != 0xff) return;   // (1 + a player id, ids 1 to COOP_MAX_PLAYERS)
     // (the seat bone: both stated or neither; a model unit under 16, every mount's 0; its turn a quaternion over
     // 32767, so not all zero. The bone's own range is checked where it is used, coop_enemy_bone_matrix)

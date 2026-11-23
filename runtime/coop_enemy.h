@@ -310,7 +310,7 @@ enum {
 // ENM_HOLD (99), latest-only: a Gloom hand's hold, the owner's word and the held player's game's answer (coop_enemy_swarm.c).
 #define ENM_HOLD 99
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
-// (coop_animal.c). 105 ENM_AN_CATCH is kept for the catch on a copy (PLAN.md "Animals: one world", design item 4).
+// (coop_animal.c).
 #define ENM_AN_LEFT 104
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of
 #define KIND_HORSE 200

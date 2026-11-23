@@ -220,7 +220,9 @@ int coop_an_ai_delete(uint64_t actor, uint64_t reason, uint64_t ret_off) {
     if (!coop_mounts_on() || actor <= 0x10000) return 0;
     if (ret_off != 0x2534c7c && ret_off != 0x2534c98 && ret_off != 0x2534d34 && ret_off != 0x2534d50) return 0;
     EnCell *m = en_cell_of(actor);
-    if (!m || !en_kind_animal(m->kind) || atomic_load(&m->state) != EM_OWNED) return 0;
+    // (not a horse: the four AI-node deletes are not read to spare a horse the player has registered, called or ridden, so
+    // a horse goes by the enemy sync's own end, never by ENM_AN_LEFT; the lead's review of 2026-11-23)
+    if (!m || m->kind != KIND_ANIMAL || atomic_load(&m->state) != EM_OWNED) return 0;
     for (int i = 0; i < AN_LEFT_Q; i++) {
         uint64_t z = 0;
         if (atomic_compare_exchange_strong(&left_q[i], &z, actor)) { atomic_store(&left_why[i], reason & 0xff); return 1; }
