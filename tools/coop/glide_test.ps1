@@ -27,7 +27,7 @@ if ($Tag) { $rp += @('-Tag', $Tag) }
 # (-FallGuard B: run_pair.ps1's fall guard for B's Link alone, A's glides down from 200 m on purpose)
 powershell @rp | Out-File (Join-Path $keepAbs 'run.txt')
 # (a guard of run_pair.ps1 stopped the run, 10 to 14: void, already logged to the run ledger; nothing to judge)
-if ($LASTEXITCODE -ge 10 -and $LASTEXITCODE -le 15) { $g = $LASTEXITCODE; Get-Content (Join-Path $keepAbs 'run.txt') | Where-Object { $_ -match '^GUARD: ' }; "VOID: run it again"; exit $g }
+if ($LASTEXITCODE -ge 10 -and $LASTEXITCODE -le 19) { $g = $LASTEXITCODE; Get-Content (Join-Path $keepAbs 'run.txt') | Where-Object { $_ -match '^GUARD: ' }; "VOID: run it again"; exit $g }
 Copy-Item (Join-Path $root "$ADir\logs\totk.log") (Join-Path $keepAbs 'A.log')
 Copy-Item (Join-Path $root "$BDir\logs\totk.log") (Join-Path $keepAbs 'B.log')
 $ck = @((Join-Path $keepAbs 'A.log'), (Join-Path $keepAbs 'B.log'))

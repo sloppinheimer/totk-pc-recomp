@@ -659,7 +659,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     // manager) and setEventBool (main+0xc6a9f0).
     if (addr == MOD_MAIN_BASE + 0xa72b00) {
         { void coop_sess_phase0(void); coop_sess_phase0(); }   // the frame stamp (coop_sess.c), before every sync's pass
-        { void coop_check_frame(void); coop_check_frame(); }   // the mismatch checker's frame line, at that stamp (coop_check.c)
+        { void coop_check_frame(Cpu *c); coop_check_frame(c); }   // the mismatch checker's frame line, at that stamp (coop_check.c)
         {   // and its gait reads (coop_check.c), guest calls: the registers kept as for the enemy pass below
             void coop_check_gait0(Cpu *c);
             uint64_t x[31], sp = c->sp, pc = c->pc;
