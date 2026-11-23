@@ -8454,3 +8454,14 @@ Horn_Attack_Ice (AS[0] on HornAttackSharp_*), the Molduga's Dive, Body, Appear a
   game. `TOTK_COOP_EN_TEST_SKIP=G`: as before. **Pass condition** (the Night wolf place, animal-builder's family): the
   wolf copies' clip lines show 55 or more AS_update runs a second under gate C, and their clips held or jumped within
   5 points of their owners' share. The restarts to 0.0 are a separate question, left open.
+- **Its run, judged FAIL** (build/survey-foot1, 2b79ad38 plus main's guards; one pair at the Lizalfos place,
+  59.9 and 59.9 fps, a fight in both games). Copies made 0 of their owners' 514 FootStep and 0 of 238 Footprint.
+  No "controller in move state … at its component phase" line came, so the write never ran: every copy's move-state
+  index already equalled its owner's. Yet the foot lines read as before: on copies +0x9c grew (0.5, then 61 s) with
+  +0xa8 at 0; on owners +0xa8 ran on (60.5, 120.5). So the copies' current state is the air's while its index is
+  their owners'. Either the state objects behind one index differ between the games, or the foot test reads more
+  than the index says [not read].
+- **The measure, question written before its build:** the foot line gains the controller's state index, the type
+  (+8) of each of its three state objects, the machine's +0x58 byte and the controller's +0x189, owner and copy; and
+  a count of copies' component phases reached (en_act_cct_phase), to prove the hook runs. One pair at the Lizalfos
+  place, 45 fps floor (yes or no: which field differs).

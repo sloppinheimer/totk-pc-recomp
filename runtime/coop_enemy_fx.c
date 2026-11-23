@@ -312,8 +312,24 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
     char nm[48], sl[2][160];
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68);
     for (int u = 0; u < 2; u++) xl_slots(xl ? coop_rd_ptr(xl + 0x70 + 8ull * u) : 0, sl[u], sizeof sl[u]);
-    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; effect user slots %s; sound user slots %s",
-                                                 coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200, sl[0], sl[1]);
+    // (the controller the foot test reads, by its own path: cc = [[comps+0x50]+0x20], its +0x189; K = [[cc+0x10]+8];
+    // the machine [K+0x40]: its index +0x50, its +0x58 byte, and the type (+8) of each of its three state objects from
+    // +0x38. The foot test counts air time while the current object's type is 1; a copy's index matched its owner's
+    // and still read air in build/survey-foot1)
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
+    uint32_t six = 9;
+    int32_t ty[3] = {-1, -1, -1};
+    uint8_t b58 = 0xff, b189 = 0xff;
+    if (cc) coop_rd(cc + 0x189, &b189, 1);
+    if (sm) {
+        coop_rd(sm + 0x50, &six, 4), coop_rd(sm + 0x58, &b58, 1);
+        for (int j = 0; j < 3; j++) { uint64_t so = coop_rd_ptr(sm + 0x38 + 8ull * j); if (so > 0x10000) coop_rd(so + 8, &ty[j], 4); }
+    }
+    int en_act_cct_phases(void);   // coop_enemy_act.c
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' component phases so far %d); effect user slots %s; sound user slots %s",
+                                                 coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200,
+                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), sl[0], sl[1]);
 }
 static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness)
     static uint32_t said_at[4096];

@@ -571,9 +571,13 @@ static void cct_write(uint64_t actor, EnCell *m) {
 // ice trail; the foot line read +0x9c growing and +0xa8, the component's clock past that return, at 0 on every copy).
 // The owner states its index every state (EnState.cct); the index alone is written, as cct_write writes it, the
 // velocity being the action's. TOTK_COOP_EN_TEST_SKIP=F: not written.
+static _Atomic int n_cct_phases;   // (copies' component phases reached: the foot line gives it)
+int en_act_cct_phases(void) { return atomic_load_explicit(&n_cct_phases, memory_order_relaxed); }
 void en_act_cct_phase(uint64_t actor) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !(m->show_cct & 0x80) || en_test_skip('F')) return;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;
+    atomic_fetch_add_explicit(&n_cct_phases, 1, memory_order_relaxed);
+    if (!(m->show_cct & 0x80) || en_test_skip('F')) return;
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
     uint32_t own = 0, want = m->show_cct & 3;
