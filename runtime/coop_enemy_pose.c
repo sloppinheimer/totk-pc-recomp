@@ -916,6 +916,7 @@ static PoseSlot slots[POSE_SLOTS];
 static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;
 static _Atomic uint32_t n_sent, n_taken, n_put, n_miss, n_lk_sent, n_lk_put, n_lk_pre, n_trk_cleared;   // (n_lk_pre: of n_lk_put, those put at the entry of the phase's own push: look_pre_on)
+static _Atomic uint32_t trk_n[7];   // (the copies' trackers: en_track_hook)
 static _Atomic uint64_t n_prepush, n_prepush_missed;   // (streamed puts made before the phase's own push, and those whose phase made none: en_pose_push)
 // (why a pose was not sent or not taken: no slot to keep it in, its latest message older than 0.3 s, its parts from two
 // poses, the same pose again: counted for the line once in 5 s)
@@ -1773,6 +1774,8 @@ void en_pose_phase0(void) {
                atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_put), atomic_load(&n_miss), atomic_load(&n_lk_sent), atomic_load(&n_lk_put), atomic_load(&n_lk_pre), atomic_load(&n_trk_cleared), (double)(pose_bytes - bytes_was) / 1024.0 / span, span,
                (unsigned long long)atomic_load(&n_prepush), (unsigned long long)atomic_load(&n_prepush_missed), (unsigned long long)atomic_load(&n_tx_noslot),
                (unsigned long long)atomic_load(&n_rx_old), (unsigned long long)atomic_load(&n_rx_parts), (unsigned long long)atomic_load(&n_rx_noslot), (unsigned long long)atomic_load(&n_rx_same));
+        rt_log("coop: en: track: the trackers' calls %u, in a copy's phase %u; their bodies %u, %u with the skip flag, %u of those untouched and marked; of those flagged, %u of the 0x10 kind, %u with +0x68 bit 11",
+               atomic_load(&trk_n[0]), atomic_load(&trk_n[1]), atomic_load(&trk_n[2]), atomic_load(&trk_n[3]), atomic_load(&trk_n[4]), atomic_load(&trk_n[5]), atomic_load(&trk_n[6]));
         {   // (the wire: the old format's bytes for the same poses; keys and others, their bones, what the others sent)
             uint64_t nk = atomic_exchange(&n_pk_key, 0), nd = atomic_exchange(&n_pk_delta, 0), nbn = atomic_exchange(&n_pk_bones, 0), nr = atomic_exchange(&n_pk_rot, 0),
                      nt = atomic_exchange(&n_pk_tr, 0), nbits = atomic_exchange(&n_pk_bits, 0);
@@ -2568,13 +2571,29 @@ static int track_copy_on(void) {
     return v;
 }
 static int skips_untouched(uint64_t unit) { uint16_t f = 0; return unit && coop_rd(unit, &f, 2) && (f & 0x20); }
+// (what the copies' trackers met, for the pose line: calls, calls in a copy's phase, bodies, bodies with the skip flag,
+// those whose +0x11c was 0 (marked), and those the tracker's other skip tests would stop: [+0x140]+8 & 0x3f == 0x10,
+// +0x68 bit 11 [read: L_70029ac93c to L_70029ac960])
+static void trk_say_body(uint64_t actor, uint64_t body, uint64_t unit) {   // (the fort Talus's bodies once, their fields)
+    static _Atomic int said;
+    char nm[48];
+    if (atomic_load(&said) >= 40 || strncmp(coop_actor_name(actor, nm, sizeof nm), "Enemy_Golem_Fort", 16)) return;
+    atomic_fetch_add(&said, 1);
+    uint16_t f = 0; uint32_t h = 0, t = 0; uint64_t q = 0, p140 = 0;
+    coop_rd(unit, &f, 2), coop_rd(body + 0x11c, &h, 4), coop_rd(body + 0x68, &q, 8);
+    if ((p140 = coop_rd_ptr(body + 0x140))) coop_rd(p140 + 8, &t, 4);
+    rt_log("coop: en: track: %s copy %llx body %llx: unit flags %04x (skip if untouched %d), +0x11c %08x, [+0x140]+8 & 0x3f %u, +0x68 bit 11 %d", nm, (unsigned long long)actor, (unsigned long long)body, f, (f >> 5) & 1, h, t & 0x3f, (int)((q >> 11) & 1));
+}
 // (the entry of main+0x29ac838 or main+0x29ad5a4) 1: run here, its untouched bodies marked touched for the run
 int en_track_hook(Cpu *c, uint64_t off) {
     static __thread int deep;
+    atomic_fetch_add_explicit(&trk_n[0], 1, memory_order_relaxed);
     if (deep || !tl_copy_phase || !track_copy_on()) return 0;
+    atomic_fetch_add_explicit(&trk_n[1], 1, memory_order_relaxed);
     uint64_t b[64];
     int n = 0;
     if (off == 0x29ad5a4) {
+        if (c->x[0]) atomic_fetch_add_explicit(&trk_n[2], 1, memory_order_relaxed), trk_say_body(tl_copy_phase, c->x[0], c->x[2]);
         if (c->x[0] && skips_untouched(c->x[2])) b[n++] = c->x[0];   // (its body, x0, and that body's unit, x2)
     } else {
         // (an entity set, x0: its bodies' records 0x18 apart at [+0x18], [+0x10] of them, the body at +8; its units
@@ -2583,12 +2602,17 @@ int en_track_hook(Cpu *c, uint64_t off) {
         uint32_t nb = 0, nu = 0;
         if (recs && units && coop_rd(set + 0x10, &nb, 4) && coop_rd(set + 0x20, &nu, 4) && nb && nb <= 64)
             for (uint32_t i = 0; i < nb; i++) {
-                uint64_t body = coop_rd_ptr(recs + (uint64_t)i * 0x18 + 8);
-                if (body && skips_untouched(units + (uint64_t)(i < nu ? i : 0) * 0x18)) b[n++] = body;
+                uint64_t body = coop_rd_ptr(recs + (uint64_t)i * 0x18 + 8), unit = units + (uint64_t)(i < nu ? i : 0) * 0x18;
+                if (body) atomic_fetch_add_explicit(&trk_n[2], 1, memory_order_relaxed), trk_say_body(tl_copy_phase, body, unit);
+                if (body && skips_untouched(unit)) b[n++] = body;
             }
     }
     uint64_t marked = 0;   // (bit i: body i's +0x11c was 0 and is marked here)
+    atomic_fetch_add_explicit(&trk_n[3], (uint32_t)n, memory_order_relaxed);
     for (int i = 0; i < n; i++) {
+        uint32_t t = 0; uint64_t q = 0, p140 = coop_rd_ptr(b[i] + 0x140);
+        if (p140 && coop_rd(p140 + 8, &t, 4) && (t & 0x3f) == 0x10) atomic_fetch_add_explicit(&trk_n[5], 1, memory_order_relaxed);
+        if (coop_rd(b[i] + 0x68, &q, 8) && (q >> 11 & 1)) atomic_fetch_add_explicit(&trk_n[6], 1, memory_order_relaxed);
         uint32_t *f = (uint32_t *)(uintptr_t)(b[i] + 0x11c), was = __atomic_load_n(f, __ATOMIC_ACQUIRE);
         if (!(was & 0x3ffffff) && __atomic_compare_exchange_n(f, &was, was | 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) marked |= 1ull << i;
     }
@@ -2601,6 +2625,7 @@ int en_track_hook(Cpu *c, uint64_t off) {
             if ((want & 0x3ffffff) == 1) __atomic_compare_exchange_n(f, &want, want & ~1u, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE);   // (only our mark alone)
         }
     if (marked) atomic_fetch_add(&n_trk_cleared, 1);
+    atomic_fetch_add_explicit(&trk_n[4], (uint32_t)__builtin_popcountll(marked), memory_order_relaxed);
     return 1;
 }
 // The model phase (main+0x245030, x0 the actor). A shown copy's runs with tl_copy_phase set, here if no one below runs it.
