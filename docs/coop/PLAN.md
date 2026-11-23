@@ -8366,6 +8366,12 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
         pictures.
     - Watch for, in the play: the lookouts standing on the copy's fort deck (not floating beside it) while the other
       player's Talus turns to face someone, in both windows.
+    - From the lead's review of 77816a86:
+      - bone_bodies acts on the Talus kinds alone (Enemy_Golem*), its kind read once per cell.
+      - The take-over warp is skipped while this game's Link stands on or climbs the enemy, as it carries no rider.
+        Whether actor+0x5ad bit 1 skips main+0x257310 on a first own frame is unread.
+      - The old owner's clips apply only on a first own calc within 0.5 s of the change of owner.
+      - Every early return in handover clears the steady margin's start.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**

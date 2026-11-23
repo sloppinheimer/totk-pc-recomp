@@ -656,7 +656,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     // (nothing of the earlier owner is shown, and the life last written to the actor as a copy is forgotten: kept, a
     // game that became a copy again took the difference to it for its own player's hit, sent it, and the enemy lost
     // that life at every change of owner)
-    if (e->cell >= 0) en_map[e->cell].take_slots = owner == me ? en_map[e->cell].show_on : 0;   // (the copy's last stated slots, for the take-over's start: coop_enemy_copy.c)
+    if (e->cell >= 0) en_map[e->cell].take_slots = owner == me ? en_map[e->cell].show_on : 0, en_map[e->cell].take_ns = en_now();   // (the copy's last stated slots, for the take-over's start: coop_enemy_copy.c)
     if (e->cell >= 0) en_map[e->cell].show_on = 0, en_map[e->cell].hp_written = 0, en_map[e->cell].show_rag = 0, atomic_store(&en_map[e->cell].state, owner == me ? EM_OWNED : EM_COPY);
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].rag_end, 0);   // (its own again before the recovery came: its ragdoll is its own)
     if (e->cell >= 0 && owner == me) atomic_store(&en_map[e->cell].woke, 0);   // (a copy's mark: its own deaths are this game's now, coop_enemy_hit.c en_reserve_prepared)
@@ -1008,12 +1008,14 @@ static void handover(En *e, uint64_t now) {
             }
     } else pk = 0;
     float reach = struck ? 80.f : an ? HAND_AN_M : HAND_M;
-    if (!to || !peer[to].ready || (!pk && best >= reach) || coop_sess_peer(to) != COOP_SESS_RUNS) return;   // (a blow from afar counts: an arrow)
+    // (each return before the margin's own clears its start, so the margin's 2 s are 2 s without a break: the lead's
+    // review of 77816a86)
+    if (!to || !peer[to].ready || (!pk && best >= reach) || coop_sess_peer(to) != COOP_SESS_RUNS) { e->near_since_ns = 0; return; }   // (a blow from afar counts: an arrow)
     if (steady) {   // (its player left the place for the other's fight: only the attack waits)
         int gone = dm > HAND_M && best <= HAND_FAR_M;
-        if (!gone && now - e->owner_ns < STEADY_HOLD_S * SEC) return;   // (a hold after any change: 20 s)
-        if (!gone && fight && !(struck && struck_any_test())) return;   // (this game's player is in its fight: it stays)
-        if (attacking) return;   // (no change mid-attack or mid-aim, nor 1 s after)
+        if (!gone && now - e->owner_ns < STEADY_HOLD_S * SEC) { e->near_since_ns = 0; return; }   // (a hold after any change: 20 s)
+        if (!gone && fight && !(struck && struck_any_test())) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays)
+        if (attacking) { e->near_since_ns = 0; return; }   // (no change mid-attack or mid-aim, nor 1 s after)
     }
     // Test (TOTK_COOP_EN_TEST_HAND_STRUCK=1): an enemy struck by another game's player is offered to it whatever the
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")

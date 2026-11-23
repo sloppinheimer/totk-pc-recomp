@@ -2670,8 +2670,19 @@ static float mat_angle_deg(const float a[12], const float b[12]) {   // (two 3x4
     x = x > 1 ? 1 : x < -1 ? -1 : x;
     return acosf(x) * 57.29578f;
 }
+// (only for the Talus kinds, the bodies the reading covered (Enemy_Golem: their fort and arm units are WarpMode 0,
+// R76, and the fort's deck is the one read): not a behaviour change for enemies it was not read for, nor a cost per
+// frame for them; the kind read once per cell and actor. The lead's review of 77816a86)
+static struct { uint64_t actor; int8_t kind; } bb_cell[4096];   // (kind: 1 a Talus, 2 a fort Talus, -1 neither)
 static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
     if (!bone_body_on() || m->show_rag) return;
+    int cell = (int)(m - en_map) & 4095;
+    if (bb_cell[cell].actor != actor) {
+        char kn[48];
+        const char *s = coop_actor_name(actor, kn, sizeof kn);
+        bb_cell[cell].actor = actor, bb_cell[cell].kind = !strncmp(s, "Enemy_Golem_Fort", 16) ? 2 : !strncmp(s, "Enemy_Golem", 11) ? 1 : -1;
+    }
+    if (bb_cell[cell].kind < 0) return;
     uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20), model = enemy_model(actor);
     uint64_t mainb = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
     _Alignas(16) float mb[12];
@@ -2680,12 +2691,13 @@ static void bone_bodies(Cpu *c, uint64_t actor, EnCell *m) {
     memset(qb, 0, sizeof qb);
     coop_guest_call(c, MOD_MAIN_BASE + 0x2922e4, (uint64_t)(uintptr_t)qb, (uint64_t)(uintptr_t)mb, 0, 0);
     uint64_t zv = coop_rd_ptr(MOD_MAIN_BASE + 0x395dab0);   // (the zero vector the keyframed branch passes, [main+0x395dab0])
-    char nm[48];
-    int fort = !strncmp(coop_actor_name(actor, nm, sizeof nm), "Enemy_Golem_Fort", 16);
+    int fort = bb_cell[cell].kind == 2;
     static _Atomic uint64_t said_ns;
     uint64_t now = plat_now_ns();
     int say = fort && now - atomic_load(&said_ns) >= 1000000000ull;
     if (say) atomic_store(&said_ns, now);
+    char nm[48];
+    if (say) coop_actor_name(actor, nm, sizeof nm);
     // (the bodies: the entity sets [Ctl+0x20] ([Ctl+0x18] of them), each set [entry+8] with its records 0x18 apart at
     // [+0x18] ([+0x10]), the body at +8, and its units 0x18 apart at [+0x28] ([+0x20]), as main+0x29ac838 reads them)
     int32_t ns = 0;

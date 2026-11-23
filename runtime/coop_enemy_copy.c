@@ -3538,7 +3538,8 @@ int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn
 // main+0x269b88 teleports each tracked body to its bone's world matrix of this frame with zero velocity (main+0x2a61c4,
 // WarpMode 0, which every rigid body unit of the 306 Enemy packs has) [read, R76]. The frame warped carries no rider
 // (a teleport moves nothing with it), and a dynamic body in its sets is put in place, at velocity 0, for that frame [read,
-// R76]. [guess: whether actor+0x5ad bit 1 skips main+0x257310 on a first own frame; the line below says each warp]
+// R76]. Not read: whether actor+0x5ad bit 1 skips main+0x257310 on a first own frame (the line below says each warp
+// that was made). Not while this game's Link stands on or climbs the enemy (below).
 // TOTK_COOP_EN_TAKE_WARP=0: off. (TW_NS above, with the touch scan that logs those frames)
 static _Atomic uint64_t tw_until;   // (when no cell has a watch left: the hook returns at once then)
 static int take_warp_on(void) {
@@ -3574,6 +3575,19 @@ void en_take_warp_hook(Cpu *c) {
     m->tw_first = 0;
     if (t - m->tw_t0_ns >= TW_NS) m->tw_left = 0;
     if ((!first && !cut) || !take_warp_on()) return;
+    // (not while this game's Link stands on or climbs it: the warp teleports the tracked bodies and carries no rider, so
+    // a Link on the deck would be left where the deck was, the fling's shape again; the lead's review of 77816a86. The
+    // take-over's clip start puts the new owner's first own pose at its old owner's, so the step left to the velocity
+    // drive is small [guess: not measured since the clip start])
+    {
+        int en_touched_here(const En *e);   // coop_enemy.c
+        int16_t ei = atomic_load(&m->en);
+        if (ei >= 0 && en_tab[ei].used && en_touched_here(&en_tab[ei])) {
+            static _Atomic int said_t;
+            if (atomic_fetch_add(&said_t, 1) < 60) rt_log("coop: en: take: %llx's warp skipped: this game's Link stands on or climbs it (%s, frame %u after its take-over)", (unsigned long long)actor, first ? "its first own frame" : "its clip changed", since);
+            return;
+        }
+    }
     uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20);
     if (!ctl) return;
     uint64_t x[31], sp = c->sp, pc = c->pc;
@@ -4611,6 +4625,13 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 ton = 0;
             }
             m->take_slots = 0;
+            // (only on a first own calc within 0.5 s of the change of owner: one later starts from clips its old owner
+            // has since left; the lead's review of 77816a86)
+            if (ton && tn > 0 && en_now() - m->take_ns > 500000000ull) {
+                static _Atomic int said_old;
+                if (atomic_fetch_add(&said_old, 1) < 20) rt_log("coop: en: take: %llx's first own calc came %.2f s after its take-over: its old owner's clips not applied", (unsigned long long)actor, (double)(en_now() - m->take_ns) / 1e9);
+                ton = 0;
+            }
             if (ton && tn > 0) {
                 slots_apply(c, actor, m, tslot, tn, 0, coop_sess_frame_no());
                 static _Atomic int said_tc;
