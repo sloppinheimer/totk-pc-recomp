@@ -1999,6 +1999,34 @@ int coop_my_arrow_fuse(uint64_t a, char *name, size_t n) {
     return 0;
 }
 static int key_missing(uint32_t id);
+// A copy set off where its owner's went off: a fused arrow material where its arrow hit (arrow_copies), a made object
+// its owner's game killed (made_died_apply). Its life taken, or the death of kind 16 when it has no life component (a
+// Farosh horn: arrow_copies says why), at the place its owner's was last stated; then left to go off (arrow_copies'
+// "going off" branch lets it go after 3 s).
+static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
+    int coop_life_of(uint64_t a);
+    void coop_set_life(uint64_t a, int v);
+    s->mir[k].blowing = 1, s->mir[k].ticks = COPY_WARMUP;   // ticks: from now on, how long it has been going off
+    blown[blown_n % 16].key = (uint64_t)s->net_id << 32 | s->mir[k].id, blown[blown_n++ % 16].until_ms = plat_now_ns() / 1000000 + 10000;
+    // back where it is shown first: its place and body were kept 300 m under it (place_copy), and it goes off there
+    uint64_t a = s->mir[k].actor;
+    _Alignas(16) float mb[12];
+    for (int r = 0; r < 3; r++) {
+        for (int j = 0; j < 3; j++) mb[r * 4 + j] = s->mir[k].rot[r * 3 + j];
+        mb[r * 4 + 3] = s->mir[k].pos[r];
+    }
+    memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), s->mir[k].pos, 12);
+    uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+    if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
+    int life = coop_life_of(s->mir[k].actor);
+    if (life >= 0) coop_set_life(s->mir[k].actor, 0);
+    else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, s->mir[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
+    static int said;
+    if (said++ < 40) rt_log("coop: slot %d: %.2f s: %s %s (%u) went off in its owner's game: set off here (life %d%s, at %.2f %.2f %.2f; wall %llu ms)",
+                            (int)(s - slots), frame_step_world_us() / 1e6, what, s->mir[k].name, s->mir[k].id, life,
+                            life < 0 ? ": no life component, so given the death request, kind 16" : "", s->mir[k].pos[0],
+                            s->mir[k].pos[1], s->mir[k].pos[2], (unsigned long long)(plat_now_ns() / 1000000));
+}
 static void arrow_copies(Cpu *c, Slot *s) {
     for (int k = 0; k < COOP_OBJS; k++) {   // copies whose arrow is gone
         if (!s->mir[k].state) continue;
@@ -2037,28 +2065,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // another way, and coop_life.c logs it.
         if (s->mir[k].state == 3 && s->mir[k].actor && (s->mir[k].flags & COOP_OBJ_FUSED) && !(s->mir[k].flags & COOP_OBJ_LOCAL) &&
             !s->mir[k].blowing && copy_alive(s, k)) {
-            int coop_life_of(uint64_t a);
-            void coop_set_life(uint64_t a, int v);
-            s->mir[k].blowing = 1, s->mir[k].ticks = COPY_WARMUP;   // ticks: from now on, how long it has been going off
-            blown[blown_n % 16].key = (uint64_t)s->net_id << 32 | s->mir[k].id, blown[blown_n++ % 16].until_ms = plat_now_ns() / 1000000 + 10000;
-            // back where it is shown first: its place and body were kept 300 m under it (place_copy), and it goes off there
-            uint64_t a = s->mir[k].actor;
-            _Alignas(16) float mb[12];
-            for (int r = 0; r < 3; r++) {
-                for (int j = 0; j < 3; j++) mb[r * 4 + j] = s->mir[k].rot[r * 3 + j];
-                mb[r * 4 + 3] = s->mir[k].pos[r];
-            }
-            memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), s->mir[k].pos, 12);
-            uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
-            if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
-            int life = coop_life_of(s->mir[k].actor);
-            if (life >= 0) coop_set_life(s->mir[k].actor, 0);
-            else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, s->mir[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
-            static int said;
-            if (said++ < 20) rt_log("coop: slot %d: %.2f s: the fused %s (%u) went off in its owner's game: set off here (life %d%s, at %.2f %.2f %.2f; wall %llu ms)",
-                                    (int)(s - slots), frame_step_world_us() / 1e6, s->mir[k].name, s->mir[k].id, life,
-                                    life < 0 ? ": no life component, so given the death request, kind 16" : "", s->mir[k].pos[0],
-                                    s->mir[k].pos[1], s->mir[k].pos[2], (unsigned long long)(plat_now_ns() / 1000000));
+            copy_set_off(c, s, k, "the fused");
             continue;
         }
         // (A beam's copy is deleted when the owner's beam ends. Left to fly on 0.25 s so it could burst where it hits
@@ -3739,7 +3746,47 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     dwatch[free].actor = a, dwatch[free].key = key & ~COOP_OBJ_KEYED, dwatch[free].seen = dtick;
     snprintf(dwatch[free].name, sizeof dwatch[free].name, "%s", nm);
 }
+// A made object of this game's (a thing this Link held and let go: a thrown BombFruit, a bomb flower, a Chuchu jelly)
+// that the game killed, by a death request or its death component (coop_life.c): it went off or broke, as a pick-up,
+// which deletes it, never does. Every other game holds a copy of it (arrow_copies), which was let go when this game no
+// longer listed it, so no blast happened there and an enemy another game runs took none of it (the lead, 2026-11-23:
+// "make every blast go off in every game"). Told at once as a destroy notice by its number (no COOP_OBJ_KEYED), which
+// sets the copy off there (made_died_apply). Not a fused arrow material: its copy goes off by arrow_copies already.
+static PlatMutex mdied_lk = PLAT_MUTEX_INIT;
+static CoopObj mdied[COOP_OBJS_PER_PACKET];
+static int mdied_n;
+void coop_players_death_seen(uint64_t a) {   // (any thread: a death request's or a death component's hook)
+    if (!a) return;
+    for (int e = 0; e < PROPS_N; e++) {
+        if (props[e].actor != a || !props[e].made || !props[e].id) continue;
+        CoopObj o;
+        memset(&o, 0, sizeof o);
+        o.id = props[e].id;
+        snprintf(o.name, sizeof o.name, "%s", props[e].name);
+        if (!coop_rd(a + COOP_ACTOR_POS, o.pos, 12)) memcpy(o.pos, props[e].last, 12);
+        plat_mutex_lock(&mdied_lk);
+        int dup = 0;
+        for (int i = 0; i < mdied_n; i++) dup |= mdied[i].id == o.id;
+        if (!dup && mdied_n < COOP_OBJS_PER_PACKET) mdied[mdied_n++] = o;
+        plat_mutex_unlock(&mdied_lk);
+        return;
+    }
+}
 static void destroy_watch(uint64_t me) {
+    {   // (the made objects killed since the last tick: told at once, whatever the scan's own beat or quiet)
+        CoopObj gone[COOP_OBJS_PER_PACKET];
+        plat_mutex_lock(&mdied_lk);
+        int ng = mdied_n;
+        memcpy(gone, mdied, sizeof gone), mdied_n = 0;
+        plat_mutex_unlock(&mdied_lk);
+        if (ng) {
+            uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
+            uint16_t h[2] = {(uint16_t)ng, 3};
+            memcpy(pk, h, 4), memcpy(pk + 4, gone, ng * sizeof(CoopObj));
+            coop_net_objs_send(pk, 4 + ng * (int)sizeof(CoopObj));
+            for (int i = 0; i < ng; i++) rt_log("coop: my made %s (number %u) went off or broke here; the others are told", gone[i].name, gone[i].id);
+        }
+    }
     if (++dtick % 10) return;
     float p[3];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
@@ -3804,6 +3851,21 @@ static int near_sender(int from, const float p[3], float m) {
     return d2 <= m * m;
 }
 static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
+    if (!(o->id & COOP_OBJ_KEYED)) {   // (another player's made object killed there: its copy here set off, coop_players_death_seen)
+        for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+            Slot *s = &slots[i];
+            if (s->state != LIVE || s->net_id != from) continue;
+            for (int k = 0; k < COOP_OBJS; k++) {
+                if (s->mir[k].id != o->id || !s->mir[k].actor || s->mir[k].blowing || !copy_alive(s, k)) continue;
+                memcpy(s->mir[k].pos, o->pos, 12);
+                copy_set_off(c, s, k, "the made");
+                return;
+            }
+        }
+        static int said_nc;
+        if (said_nc++ < 40) rt_log("coop: player %d's made %s (number %u) went off or broke there: no copy of it here, nothing set off (at %.1f %.1f %.1f)", from, o->name, o->id, o->pos[0], o->pos[1], o->pos[2]);
+        return;
+    }
     {   // at most 30 a second from each player (its sender sends at most 4 a scan, a scan every 10 ticks)
         static uint64_t since[COOP_MAX_PLAYERS + 1];
         static int n[COOP_MAX_PLAYERS + 1];
