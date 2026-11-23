@@ -26,6 +26,6 @@ try {
                  -ExtraEnv "TOTK_COOP_EN_ACT_FAMILY=Enemy_Chuchu;$($all[$c])")
         $rc = $LASTEXITCODE
         $out | Where-Object { $_ -match '^  Chuchu_Ice \||^GUARD|VOID' }
-        if ($rc -ge 10 -and $rc -le 15) { "the series stops at $c (guard exit $rc)"; break }
+        if ($rc -ge 10 -and $rc -le 19) { "the series stops at $c (guard exit $rc)"; break }
     }
 } finally { if ($slot) { Release-Slot -Name $Claim } }

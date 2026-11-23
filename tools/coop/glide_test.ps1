@@ -38,7 +38,7 @@ if ($Tag) { $rp += @('-Tag', $Tag) }
 try { powershell @rp | Out-File (Join-Path $keepAbs 'run.txt'); $rc = $LASTEXITCODE
 } finally { if ($slot) { Release-Slot -Name $Claim } }
 # (a guard of run_pair.ps1 stopped the run, 10 to 15: void, already logged to the run ledger; nothing to judge)
-if ($rc -ge 10 -and $rc -le 15) { Get-Content (Join-Path $keepAbs 'run.txt') | Where-Object { $_ -match '^GUARD: ' }; "VOID: run it again"; exit $rc }
+if ($rc -ge 10 -and $rc -le 19) { Get-Content (Join-Path $keepAbs 'run.txt') | Where-Object { $_ -match '^GUARD: ' }; "VOID: run it again"; exit $rc }
 Copy-Item (Join-Path $root "$ADir\logs\totk.log") (Join-Path $keepAbs 'A.log')
 Copy-Item (Join-Path $root "$BDir\logs\totk.log") (Join-Path $keepAbs 'B.log')
 $ck = @((Join-Path $keepAbs 'A.log'), (Join-Path $keepAbs 'B.log'))
