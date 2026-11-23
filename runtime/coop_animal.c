@@ -45,7 +45,7 @@ static const uint8_t period[4] = {1, 3, 12, 0};       // frames between sends by
 // acceleration spiking at 39 to 42 m: two fleeing deer's stutter fails in the fourth deer run,
 // build/survey-animals-r4-Animals_Deer)
 static const float tier_m[3] = {45.f, 60.f, 120.f};   // a tier's outer distance
-static uint8_t tier[EN_N], base_t[EN_N], kept[EN_N], idle_near[EN_N];   // (idle_near: within 40 m, put to every third frame by the idle rule)
+static uint8_t tier[EN_N], base_t[EN_N], kept[EN_N], idle_near[EN_N], flee_half[EN_N];   // (idle_near: within 40 m, put to every third frame by the idle rule; flee_half: the 30 Hz test below)
 static float dist_m[EN_N];
 static float est[EN_N];                               // the entry's bytes per STATE lately (0: none sent yet)
 static uint32_t sec_states, sec_bytes, sec_down;
@@ -79,7 +79,8 @@ static int by_rank(const void *a, const void *b) {
 }
 static double cost_of(int i, int t, double mb) {
     double per = (est[i] > 0 ? est[i] : 220.f) + mb;
-    return per * (period[t] ? 60.0 / period[t] : 1.0);
+    int p = t == 0 && flee_half[i] ? 2 : period[t];
+    return per * (p ? 60.0 / p : 1.0);
 }
 // Once a frame, before the owner's pass (en_copy_phase0, under en_lock): each owned animal's tier.
 static void left_phase0(void);
@@ -108,11 +109,19 @@ void coop_an_plan(void) {
         // and a command change sends at once (send_burst). One that walks, flees, fights or is ridden keeps every
         // frame: the copies stated every third frame within 40 m stuttered while they moved, the first judged wolf run.
         // The lead's word of 2026-11-23: a kept animal's 11 KB/s was too much)
-        idle_near[i] = 0;
+        idle_near[i] = 0, flee_half[i] = 0;
+        // (the test of 30 Hz, TOTK_COOP_AN_FLEE30=1, off by default: a near one that only moves, no target, no battle
+        // verb, not ridden, goes every second frame, its copy carrying on along its velocity between them
+        // (coop_enemy_copy.c, the animals' carry). The lead's second pass of the bytes, 2026-11-23: the six fleeing
+        // deer of game B were still 47 KB/s at every frame, build/survey-animals-r8-Animals_Deer; it is judged on the
+        // deer place's stutter and lag before it is a default)
+        static int f30 = -1;
+        if (f30 < 0) { const char *v = cfg_get("TOTK_COOP_AN_FLEE30"); f30 = v && *v == '1'; }
+        if (t == 0 && !busy && f30) flee_half[i] = 1;
         if (t == 0 && !busy) {
             uint8_t v = e->cur.verb;
             const float *vel = e->cur.s.vel;
-            if ((v == 0 || v == 1 || v == 9 || v == 18) && vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2] < 0.09f) t = 1, idle_near[i] = 1;
+            if ((v == 0 || v == 1 || v == 9 || v == 18) && vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2] < 0.09f) t = 1, idle_near[i] = 1, flee_half[i] = 0;
         }
         r[n].i = (int16_t)i, r[n].keep = (uint8_t)keep, r[n].d = d, n++;
         base_t[i] = (uint8_t)t, kept[i] = (uint8_t)keep, dist_m[i] = d;
@@ -142,7 +151,7 @@ void coop_an_plan(void) {
 int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
     int i = (int)(e - en_tab);
     if (e->send_burst || !e->sent_ns || now - e->sent_ns >= SEC) return 1;
-    uint8_t t = tier[i] & 3, p = period[t];
+    uint8_t t = tier[i] & 3, p = t == 0 && flee_half[i] ? 2 : period[t];
     // (one standing still goes once a second only by its distance: a near one put to every third frame by the idle rule
     // goes every third frame. With both, a wolf that stopped near the other Link went once a second, and its copy, its
     // last state still moving, held its clip 0.7 s while its owner's Wait ran on: 41 of the 60 held or jumped steps of
