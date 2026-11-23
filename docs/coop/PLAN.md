@@ -7490,6 +7490,34 @@ on the body's bone 5 (the probe's bones 5, 11, 16 of 22); the arms are actors of
   greps over the generated code ran at 36212 (23:17:27 UTC), inside the second dip and not the first; other sessions'
   work then is not known.
 
+### The tester's Lizalfos play: the Ice Lizalfos's ice trail (2026-11-22, pose-pack)
+
+Mark 2 at 19:16:18 (copies of both logs and pictures in the session notes, lizalfos-ice-mark2): game A ran
+Enemy_Lizalfos_Ice 9f515e79a8f0453b and drew a white mist and a trail of ice chunks; B's copy drew none.
+- **What it is** [read, seen]. Not the breath: the breath is `AttackIce`, six Lizalfos_IceBall shots (785be7ce/0 to
+  5), and B's copy shot all six by the shot sync and made its own ExpandIceField where they landed (B's log, twice in
+  the play). At the mark A played the horn charge, `HornAttackSharpStart`, `_A`, `_B`. The ELink2 data
+  (elink2.Product.140.belnk.zs, user Enemy_Lizalfos_Ice) ties `HornAttackSharp`, `_A`, `_B` and `_C` on the action
+  slot AS[0] to the key `Horn_Attack_Ice`, a plain asset held from frame 12 to 28 (and 38 to 50) of the command. No
+  AI node starts it, so the effect replay never sees it; B's copy played `HornAttackSharpStart` and the rest, and drew
+  no Horn_Attack_Ice. The chunks are particles: what hurts a Link in the charge is its clip-armed horn attack, which
+  a copy arms by its clip (Lizalfos.md, "armed 100 %").
+- **The same gap as the Molduga's dust**: a copy's ELink user does not play its own triggers, action (AS[0], Act)
+  or property, while the command and clock are its owner's. Which input it lacks is not read: the AS slot's action
+  push into the user was not found (the XLink component's setup main+0xa5aef0 names the slots AS[0] to AS[16], Act,
+  ActSub and the rest; its per-frame push is not among the class's methods read), and the user's own trigger pass is
+  not found. "Act" is the AI's action slot: a copy, running no AI, has no Act actions, so a Molduga's InterruptSmash
+  landing dust cannot come that way at all.
+- **Logged now** (coop_enemy_fx.c xl_say, `coop: en: fx: users:` once in 30 s an enemy, owner and copy): each effect
+  and sound user's emit guard (main+0x4db630: its current buffer's +0x20) and its resource's +0xb0 (searchAndEmit,
+  main+0x340980 refuses at 0); and the replay's handle read back ("effect 1 made, 0 not"), so a replayed key the
+  copy's user refuses shows.
+- **Pass condition for the read** (one pair at the Lizalfos place, its Ice form fighting, `TOTK_COOP_DEBUG=1`):
+  the copy's `users:` lines against its owner's: guard and resource equal, or the one that differs named; and every
+  replayed SearchStart, BombNotEat or other key "made". Then the fix: either the copy's user given what it lacks, or,
+  if the trigger pass cannot run on a copy, the owner's trigger emits carried by key as the replay carries node emits
+  (a hook at the emit, main+0x340b94, which is a new COOP_HOOKED_EN address and a rebuild of the generated code).
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

@@ -4121,6 +4121,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_NEW) new_copy_put(c, actor, m);   // (a placed enemy another game runs: at its owner's place from its first draw)
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
+    if (st == EM_OWNED) { void en_fx_owned(uint64_t actor, EnCell *m); en_fx_owned(actor, m); }   // (coop_enemy_fx.c: its effect users' readiness, beside its copies')
     if (st == EM_OWNED && m->tk_probe) {   // (test, TOTK_COOP_EN_TEST_POSE=1: the new owner's first frames, before each calc)
         // (a new owner's first own frames moved off its old owner's motion: a Talus 1.0 m back, a Lizalfos 3.3 m down in
         // one frame, the survey's gate batches 2 and 4; its actor, its body and its controller, to tell which moved it)

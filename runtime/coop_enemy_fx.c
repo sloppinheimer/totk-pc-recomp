@@ -253,12 +253,44 @@ int en_fx_msg(const CoopCtrMsg *m) {
 // The copy's pre-calc: the emits stated for it, its owner's swift-attack bit, and its owner's weather request. For a
 // copy whose family's actions replace the emits (coop_enemy_act.c en_act_replaces, letter `f`, PLAN.md step 5) the
 // stated emits, one-shot and held, are not made: each is logged and let go of. The swift bit and the weather stay.
+// An effect user's readiness as searchAndEmit reads it (main+0x340980, its wrappers main+0xa98cf8 and main+0xa98d00):
+// the guard main+0x4db630 refuses an emit while the byte +0x20 of the user's current buffer ([user+0x48 + 8 * (bit 0 of
+// user+0x18)]) is 0, and searchAndEmit makes none while its user resource ([[[user+0x58]+0x18]+0x20 + 8 * index]) has
+// +0xb0 at 0 [read]. -1: not read. A copy of an Ice Lizalfos played its owner's HornAttackSharp_A and _B and drew none
+// of the key the ELink2 data ties to them (Horn_Attack_Ice, an action trigger of the slot AS[0], frames 12 to 28 and
+// 38 to 50), nor a Molduga copy its swim, jump and land dust (the tester's plays, 2026-11-22; PLAN.md); which input of
+// the copy's user is missing is not read, and these lines, with the replay's handle, place it.
+static void xl_state(uint64_t eu, int *guard, int *res) {
+    *guard = *res = -1;
+    if (eu < 0x10000) return;
+    uint32_t w18 = 0, ix = 0;
+    uint8_t b = 0;
+    if (coop_rd(eu + 0x18, &w18, 4)) { uint64_t g = coop_rd_ptr(eu + 0x48 + (uint64_t)(w18 & 1) * 8); if (g > 0x10000 && coop_rd(g + 0x20, &b, 1)) *guard = b; }
+    uint64_t r58 = coop_rd_ptr(eu + 0x58), r = r58 > 0x10000 ? coop_rd_ptr(r58 + 0x18) : 0;
+    if (r > 0x10000 && coop_rd(r + 0x18, &ix, 4)) { uint64_t ur = coop_rd_ptr(r + 0x20 + (ix > 1 ? 0 : (uint64_t)ix) * 8); if (ur > 0x10000 && coop_rd(ur + 0xb0, &b, 1)) *res = b; }
+}
+static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness)
+    static uint32_t said_at[4096];
+    int cell = (int)(m - en_map) & 4095;
+    uint32_t f = coop_sess_frame_no();
+    if (said_at[cell] && f - said_at[cell] < 1800) return;
+    said_at[cell] = f | 1;
+    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    int eg, er, sg, sr;
+    xl_state(eu, &eg, &er), xl_state(su, &sg, &sr);
+    char nm[48];
+    static _Atomic int n;
+    if (atomic_fetch_add(&n, 1) < 200) rt_log("coop: en: fx: users: %s %llx (%s): effect user %llx guard %d resource %d; sound user %llx guard %d resource %d",
+                                                coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)eu, eg, er, (unsigned long long)su, sg, sr);
+}
+void en_fx_owned(uint64_t actor, EnCell *m) { if (fx_on()) xl_say(actor, m, "run here"); }   // (en_copy_precalc: the same line for an enemy run here)
 void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     static __thread _Alignas(16) char key[48];
     static __thread _Alignas(16) uint8_t handle[16];
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
     if (!fx_on()) return;
+    xl_say(actor, m, "copy");
     int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
     int replaced = en_act_replaces(actor, 'f');
     // The copy's own node has started a held effect that the stated start had already started here (the node came
@@ -303,9 +335,12 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 rt_log("coop: en: fx: the copy %llx stops the held '%s', as its owner's graph did", (unsigned long long)actor, key);
             }
         } else if (frame - fxq[k].frame < 60) {
-            if (fxq[k].elink && eu) { memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff; coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0); }
-            if (fxq[k].slink && su) { memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff; coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0); }
-            if (atomic_fetch_add(&n_fx_made, 1) < 40) rt_log("coop: en: fx: the copy %llx starts '%s' (effect %u, sound %u), as its owner's graph did", (unsigned long long)actor, key, fxq[k].elink && eu, fxq[k].slink && su);
+            // (each handle read back: one the emit left as set here was not made, the user refusing it or finding no key)
+            static const uint8_t blank[16] = {0xff, 0, 0xff, 0xff};
+            int e_made = -1, s_made = -1;
+            if (fxq[k].elink && eu) { memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff; coop_guest_call(c, MOD_MAIN_BASE + 0xa98cf8, eu, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0); e_made = memcmp(handle, blank, 16) != 0; }
+            if (fxq[k].slink && su) { memset(handle, 0, sizeof handle), handle[0] = 0xff, handle[2] = handle[3] = 0xff; coop_guest_call(c, MOD_MAIN_BASE + 0xa98d00, su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)handle, 0); s_made = memcmp(handle, blank, 16) != 0; }
+            if (atomic_fetch_add(&n_fx_made, 1) < 40) rt_log("coop: en: fx: the copy %llx starts '%s' (effect %d, sound %d: 1 made, 0 not, -1 not asked), as its owner's graph did", (unsigned long long)actor, key, e_made, s_made);
         }
         atomic_store(&fxq[k].cell, 0);
     }
