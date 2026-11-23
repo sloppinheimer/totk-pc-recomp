@@ -30,9 +30,7 @@
 void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
 
 #define SEC 1000000000ull
-#define KIND_HORSE 200
-#define KIND_ANIMAL 201
-#define GAIT_N 12
+#define GAIT_N 12   // (KIND_HORSE and KIND_ANIMAL: coop_enemy.h)
 #define FN_RIDE 0x502e60    // (rider component, mount link, type, seat): seat a rider (research R20, H3)
 #define FN_GET_OFF 0xc448c8 // (rider component, flag, flags*): take a rider off
 #define FN_TACK 0xc48ac0    // (equipment user, slot, &name, dye, 0, 1): what a horse's tack node calls (H2 section 4)
