@@ -8891,6 +8891,21 @@ recorded Link stand, every run in the ledger):
     return 1 skips it, so the test cannot have skipped a deer's driver unseen. Off by default since 21f8c804f
     (TOTK_COOP_AN_DRIVER=1), and it now counts every call and each way out, for its next batch.
   - Tonight's batch: 21f8c804f, TOTK_COOP_MOUNTS on by default (=0 off), the driver test off.
+- **Area-made animals under the one roll** (moblin-builder's hook at main+0xa80f28, in main since 0c7186cb1; with
+  TOTK_COOP_MOUNTS on, coop_enemy_spawn_synced takes animals, so the roll covers them) [read: coop_spawn_sync.c,
+  coop_world.c; the lead's questions, 2026-11-23]:
+  - **One key per animal of a pack.** The spawn sync keys each actor the game hands over (main+0x89841c) by its name and
+    its place in half metres (coop_world.c enemy_key), and sends it (SPAWN) on its own. A pack's animals are made at
+    their own places (the group radius 10 m, research horses/H1), so each gets its own key and its own copy [inferred
+    from the radius]. Two of one name within half a metre would share a key: the second is refused as "a second actor
+    of one placement" and stays that game's own (coop_enemy.c cell_resolve).
+  - **The sequence's despawn ends the copies.** When the maker's actor goes without dying (unloaded or despawned),
+    SPAWN_GONE deletes the other games' (coop_spawn_sync.c, spawned_mine), unless another game runs it alive
+    (coop_enemy_rt_kept_elsewhere): then the others keep theirs, and the maker's game makes it again when its Link
+    comes near (coop_enemy.c remake_pass). A death goes by the enemy sync; an AI-node delete by ENM_AN_LEFT.
+  - **Open:** an animal another game runs after its maker's despawn is no longer its sequence's, so nothing of the area
+    manager despawns it when that game's Link leaves too [inferred; not seen]. KEYED_N is 128 actors a game.
+  - Seen: r7-Animals_Deer, A's area-made Animal_Fox_A sent (SPAWN) and made in B as its copy.
 - The ridden pair's owner flips (5 in 2 minutes): agreed with the moblin builder, written after the Gloom merge lands:
   a rider on a mount changes owner by distance only past HAND_GAIN_M + 10 m and 20 s after its last change, its mount
   offered with it in the same frame.
