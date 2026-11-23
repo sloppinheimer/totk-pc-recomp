@@ -9954,3 +9954,15 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
 - **Confirmed** (build/survey-fx7, 891551e7; 59.8 and 59.9 fps): in the frames the Ice Lizalfos's AS slot 0 was named
   HornAttackSharp*, the owner's effect and sound users held that name in 1,002 of 1,012 and the copy's in 133 of
   1,106. So the game's poll does not reach a copy, as read above; copy_as_poll (29208194) is the fix.
+- **copy_as_poll's first run, judged: it never acted** (build/survey-fx8, 29208194; 59.8 fps). There was no count
+  line, and the copy's users were given the horn's name in 0 of 103 frames: the poll object was not found through
+  the AI holder [inferred: a copy's AI never set it up]. fx9, which carried only a log of why, was stopped before any
+  copy appeared and is logged void.
+- **The second way** (read, written now): when the poll is not found, the copy makes the poll's AS part itself, as
+  main+0x2b7ffcc makes it. For each AS slot k it gives the slot's +0x10 name and +0xf8 frame (main+0x2934a74) to
+  main+0x2b7b308 when the name changed, else to main+0x2b7b374. The index is the record whose slot definition
+  (record +0x18: {name, first action, last action}) is named "AS[k]". Every way out is counted: no AI holder, its
+  listener not this actor's poll, the poll called, made here, nothing to make, names changed. **Its run** (the lead's
+  one more, fx10; the question written before it): the count line shows "made here" or "the poll called" acting,
+  and the Ice copy's users are given the horn's name in most of its horn frames. If not, it stops and goes to the
+  tester as a blocking question.

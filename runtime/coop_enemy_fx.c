@@ -492,27 +492,83 @@ void en_fx_owned(uint64_t actor, EnCell *m) { if (fx_on()) xl_say(actor, m, "run
 // action holder's listener: the setup writes poll + 0x10 at the holder's +0x58, the holder being main+0x2af5190(actor),
 // [[[comps+0x48]+0x28]+8 + 8 [[comps+0x48]+0x10]]+0x18. Its AS part, main+0x2b7ffcc, is called once a frame for a copy;
 // its Act part (the AI's own slots) is not. TOTK_COOP_EN_TEST_SKIP=X: not called.
-static _Atomic uint32_t n_as_poll;
-static void copy_as_poll(Cpu *c, uint64_t actor) {
+// Each way out is counted (the lead's rule for a fix's second run), and the count line gives them.
+// When the poll object is not found (a copy whose AI never set it up, the likely case: build/survey-fx8 saw no call),
+// the poll's AS part is made here as main+0x2b7ffcc makes it [read]: for each AS slot k its command name (the slot
+// object's +0x10, main+0x2ad40c) and its frame (+0xf8, main+0x2934a74, as an unsigned), given to main+0x2b7b308
+// (xl, name, frame, index) when the name changed since the last frame, else main+0x2b7b374 (xl, frame, index). The
+// index is the users' record whose slot definition (record +0x18, {name, first action, last action}, as main+0x288df0
+// reads its +8 and +10) is named "AS[k]", in the effect user or else the sound user, found once per enemy.
+static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's listener not this actor's poll, 2 called the poll, 3 made here, 4 nothing to make, 5 a name changed
+static struct { uint64_t actor; int8_t rec[4]; uint64_t last[4]; } asp[4096];
+static int xl_slot_rec(uint64_t U, const char *want) {   // (the record index whose slot definition is named want, -1 none)
+    uint32_t ix = 0, cnt = 0;
+    if (U < 0x10000 || !coop_rd(U + 0xb0, &ix, 4)) return -1;
+    uint64_t cur = coop_rd_ptr(U + 0xb8 + (ix == 1 ? 8 : 0)), arr = cur > 0x10000 ? coop_rd_ptr(cur + 0x38) : 0;
+    if (!arr || !coop_rd(cur + 0x30, &cnt, 4)) return -1;
+    for (uint32_t k = 0; k < cnt && k < 64; k++) {
+        uint64_t rec = coop_rd_ptr(arr + 8ull * k), def = rec > 0x10000 ? coop_rd_ptr(rec + 0x18) : 0, np = def > 0x10000 ? coop_rd_ptr(def) : 0;
+        char nm[8] = "";
+        if (np > 0x10000 && coop_rd(np, nm, 7) && !strncmp(nm, want, 6)) return (int)k;
+    }
+    return -1;
+}
+static void copy_as_make(Cpu *c, uint64_t actor, int cell) {
+    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
+    int32_t nsl = 0;
+    if (!xl || !tb || !coop_rd(AS + 0x18, &nsl, 4) || nsl <= 0) { atomic_fetch_add_explicit(&n_asp[4], 1, memory_order_relaxed); return; }
+    if (asp[cell].actor != actor) {
+        asp[cell].actor = actor;
+        for (int k = 0; k < 4; k++) {
+            char want[8];
+            snprintf(want, sizeof want, "AS[%d]", k);
+            int r = xl_slot_rec(eu, want);
+            if (r < 0) r = xl_slot_rec(su, want);
+            asp[cell].rec[k] = (int8_t)r, asp[cell].last[k] = 0;
+        }
+    }
+    int made = 0;
+    for (int k = 0; k < 4 && k < nsl; k++) {
+        int r = asp[cell].rec[k];
+        uint64_t so = r >= 0 ? coop_rd_ptr(tb + 0x48ull * (uint64_t)k) : 0, name = so ? coop_rd_ptr(so + 0x10) : 0;
+        float fr = 0;
+        if (!so || !name || !coop_rd(so + 0xf8, &fr, 4) || !isfinite(fr)) continue;
+        uint64_t u = (uint64_t)(fr > 0 ? (uint32_t)fr : 0u);
+        if (name != asp[cell].last[k]) {
+            coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, name, u, (uint64_t)(uint32_t)r);
+            asp[cell].last[k] = name, atomic_fetch_add_explicit(&n_asp[5], 1, memory_order_relaxed);
+        } else coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
+        made = 1;
+    }
+    atomic_fetch_add_explicit(&n_asp[made ? 3 : 4], 1, memory_order_relaxed);
+}
+static void copy_as_poll(Cpu *c, uint64_t actor, int cell) {
     if (en_test_skip('X')) return;
     uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x48), lst = ai ? coop_rd_ptr(ai + 0x28) : 0;
     uint32_t ix = 0, n = 0;
-    static _Atomic int why_said[4];
-    int ok = lst && coop_rd(ai + 0x10, &ix, 4) && coop_rd(lst, &n, 4) && ix < n;
-    if (!ok) {
-        if (atomic_fetch_add(&why_said[0], 1) < 5) rt_log("coop: en: fx: poll: %llx: no AI holder list (comps+0x48 %llx, its +0x28 %llx, index %u of %u)", (unsigned long long)actor, (unsigned long long)ai, (unsigned long long)lst, ix, n);
-        return;
+    __uint128_t v[2];
+    memcpy(v, c->v, sizeof v);   // (the calls below leave their results in v0 and v1; the calc's own are put back)
+    if (!(lst && coop_rd(ai + 0x10, &ix, 4) && coop_rd(lst, &n, 4) && ix < n)) {
+        atomic_fetch_add_explicit(&n_asp[0], 1, memory_order_relaxed);
+        copy_as_make(c, actor, cell);
+    } else {
+        uint64_t arr = coop_rd_ptr(lst + 8), e = arr ? coop_rd_ptr(arr + 8ull * ix) : 0, holder = e ? coop_rd_ptr(e + 0x18) : 0;
+        uint64_t l = holder ? coop_rd_ptr(holder + 0x58) : 0, poll = l > 0x10010 ? l - 0x10 : 0;
+        uint64_t pa = poll ? coop_rd_ptr(poll + 0x80) : 0;
+        if (!poll || pa != actor) {   // (the listener is a poll of this actor: its +0x80, as the setup reads it)
+            atomic_fetch_add_explicit(&n_asp[1], 1, memory_order_relaxed);
+            copy_as_make(c, actor, cell);
+        } else {
+            coop_guest_call(c, MOD_MAIN_BASE + 0x2b7ffcc, poll, 0, 0, 0);
+            atomic_fetch_add_explicit(&n_asp[2], 1, memory_order_relaxed);
+        }
     }
-    uint64_t arr = coop_rd_ptr(lst + 8), e = arr ? coop_rd_ptr(arr + 8ull * ix) : 0, holder = e ? coop_rd_ptr(e + 0x18) : 0;
-    uint64_t l = holder ? coop_rd_ptr(holder + 0x58) : 0, poll = l > 0x10010 ? l - 0x10 : 0;
-    uint64_t pa = poll ? coop_rd_ptr(poll + 0x80) : 0;
-    if (!poll || pa != actor) {   // (the listener is a poll of this actor: its +0x80, as the setup reads it)
-        if (atomic_fetch_add(&why_said[1], 1) < 5) rt_log("coop: en: fx: poll: %llx: holder %llx (entry %llx), its listener %llx, the poll's +0x80 %llx: not this actor's poll", (unsigned long long)actor, (unsigned long long)holder, (unsigned long long)e, (unsigned long long)l, (unsigned long long)pa);
-        return;
-    }
-    coop_guest_call(c, MOD_MAIN_BASE + 0x2b7ffcc, poll, 0, 0, 0);
+    memcpy(c->v, v, sizeof v);
     uint32_t k = atomic_fetch_add_explicit(&n_as_poll, 1, memory_order_relaxed);
-    if (k < 3 || (k & 0xffff) == 0) rt_log("coop: en: fx: a copy's XLink users given its AS slots by the game's poll (%u so far)", k + 1);
+    if (k < 3 || (k & 0x3fff) == 0)
+        rt_log("coop: en: fx: a copy's XLink users given its AS slots (%u so far): no AI holder %u, its listener not this actor's poll %u, the poll called %u, made here %u, nothing to make %u, names changed %u",
+               k + 1, n_asp[0], n_asp[1], n_asp[2], n_asp[3], n_asp[4], n_asp[5]);
 }
 void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     static __thread _Alignas(16) char key[48];
@@ -520,7 +576,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
     if (!fx_on()) return;
-    copy_as_poll(c, actor);
+    copy_as_poll(c, actor, (cell - 1) & 4095);
     xl_say(actor, m, "copy");
     int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
     int replaced = en_act_replaces(actor, 'f');
