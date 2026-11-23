@@ -1537,7 +1537,7 @@ FLOCK_MIN = 60       # paired frames needed to judge
 FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
 
 
-def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M):
+def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M, logs=None):
     """A swarm's members on its copy (PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
     game runs it or shows a copy, its member count, the hash of its members' animation command and its first four
     members' places in its root's frame. Each copy frame is paired with its owner's (the other game's) at the copy's
@@ -1545,7 +1545,11 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M):
     FLOCK_M; or the copy's members travel less than FLOCK_TRAVEL of what its owner's do (a flock that stands still); or
     in less than FLOCK_ANIM of the frames do they play the command its owner's played within 0.3 s (a flock in its bind
     pose plays none); or they travel more than twice their owner's plus 5 m (it shakes about the right place). Returns
-    the count."""
+    the count. Judged only in a run whose games said the members' carry is on (coop_enemy_flock.c flock_on): with it
+    off, the default, a copy's swarm is the game's own and no record is made."""
+    if logs is not None and not any(any("the members' carry is on" in ln for ln in L) for L in logs):
+        print(f"{what}: not judged, the members' carry is off in both games (TOTK_COOP_EN_FLOCK)")
+        return 0
     rec = ({}, {})   # game -> id -> [(t, role, n, [4 x xyz])]
     for g, F in enumerate((FA, FB)):
         for r in F:
@@ -2888,7 +2892,7 @@ def main():
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
     mount_riders_judged(SA, SB, FA, FB, fail)
-    flocks_judged(FA, FB, fail)
+    flocks_judged(FA, FB, fail, logs=[log_lines(d) for d in args])
     takeovers_judged(args, SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
