@@ -86,6 +86,18 @@ if (-not $NoGuards -and -not (Test-Path 'C:\Dev\totkCoop\build\gpu-two-pairs.fla
         exit 15
     }
 }
+# The setup guard: no pair starts from a game folder without its RomFS patches (the stand-in's PlayerPuppet pack among
+# them, made by tools\make_puppet_pack.py after tools\make_romfs_patches.py). A worktree's build\v143 without them ran
+# a day of runs on stand-ins not made from the pack (the lead, 2026-11-23). Exit 16, logged void (path).
+if (-not $NoGuards -and -not (Test-Path (Join-Path $src 'romfs-patches\Pack\Actor\PlayerPuppet.pack.zs'))) {
+    $note = "$src has no romfs-patches\Pack\Actor\PlayerPuppet.pack.zs: run tools\make_romfs_patches.py and tools\make_puppet_pack.py (or copy the main checkout's build\v143\romfs-patches)"
+    "GUARD: path: $note; no pair started (exit 16)"
+    $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+    $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
+    $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
+    if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason path -Note $note }
+    exit 16
+}
 
 # build\v143b (and -ADir when it is not build\v143): hard links to build\v143's files, junctions to its folders, a logs
 # folder of its own. Made again each run, so a new build's totk.exe is linked.
