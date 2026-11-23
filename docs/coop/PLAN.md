@@ -7523,6 +7523,22 @@ Enemy_Lizalfos_Ice 9f515e79a8f0453b and drew a white mist and a trail of ice chu
   `fx_found`), with the tester's eye as the final check. The first run with the recorder also answers whether a
   trigger's effect goes through main+0x340b94 at all: an owner's `HornAttackSharp_A` with no `Horn_Attack_Ice` "y"
   would say it does not.
+- **An effect that never ends: the Frox's inhale** (the tester's Frox play, 2026-11-22, Enemy_Mogurudo_Junior
+  26b7746911947d00; logs kept in the session notes, frox-inhale) [seen in the logs; read in the ELink2 data]. Its tall
+  whirlwind is the key `Inhale`, an action trigger of AS[0] on `InhaleStart`, `InhaleLoop` and `InhaleTurn`, held while
+  that action runs and ended by the trigger when the action changes. Game 2 ran it and played `InhaleStart` (its log
+  line 126460), and 28 lines later handed it to game 1 (126488) while still in `InhaleStart`: its actor became a copy,
+  and window 2's whirlwind stayed for good. Its copy then played `InhaleStart` and `InhaleLoop` again (from 127473) and
+  drew none, and game 1's copy drew none at all. So it is one cause, seen from both ends: a copy's effect user follows
+  no change of its AS[0] action, neither the start of a trigger's effect nor its end, and an enemy that becomes a copy
+  mid-action keeps whatever its triggers had started. TOTK_COOP_EN_TAKE_STATE was 0 that night; the new owner did not
+  inherit the effect (window 1 showed none).
+- **Pass condition, the end** (added for the fix): an effect a game started for an enemy ends in that game when its
+  owner's ends, wherever the enemy's ownership is by then: in the record, every "y" of a held effect in a game is
+  followed by its end within 1 s of the owner's end, across a hand-over too (a Frox handed over mid-inhale, forced as
+  the survey forces a hand-over, `TOTK_COOP_EN_TEST_OFFER_IN=InhaleStart,<clip clock>`), and no effect of an enemy left in a
+  game 5 s after its owner's ended. The record needs the effect's end for that: the event's kill (not yet hooked) is
+  added with the fix.
 - **Pass condition for the read** (one pair at the Lizalfos place, its Ice form fighting, `TOTK_COOP_DEBUG=1`):
   the copy's `users:` lines against its owner's: guard and resource equal, or the one that differs named; and every
   replayed SearchStart, BombNotEat or other key "made". Then the fix: either the copy's user given what it lacks, or,
