@@ -481,12 +481,38 @@ static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 
                                                 coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)eu, eg, er, (unsigned long long)su, sg, sr);
 }
 void en_fx_owned(uint64_t actor, EnCell *m) { if (fx_on()) xl_say(actor, m, "run here"); }   // (en_copy_precalc: the same line for an enemy run here)
+// A copy's XLink users given its AS slots' commands and frames as an owner's are, by the game's own poll. The poll
+// object (the class whose setup is main+0x2b7f83c and whose calc is main+0x2b7fec8) reads each AS slot's command name
+// ([[AS+0x20] + 0x48 k] + 0x10, main+0x2ad40c) and frame, and gives a changed name to the effect and sound users
+// (main+0x2b7b308) and an unchanged one's frame (main+0x2b7b374); there the users' action triggers start and end their
+// effects (main+0x288df0). Its calc runs with the actor's AI, which a copy does not run, so a copy's users kept the names
+// the AI had last given them (Run, AttackIce) while its clip played its owner's commands: an Ice Lizalfos copy played
+// HornAttackSharp_A for 289 frames and its effect user held no action in 7,442 frames, its owner's in 698, and made no
+// Horn_Attack_Ice (build/survey-fx5, -fx6; PLAN.md, "The copies' action-trigger effects"). The poll object is the AI
+// action holder's listener: the setup writes poll + 0x10 at the holder's +0x58, the holder being main+0x2af5190(actor),
+// [[[comps+0x48]+0x28]+8 + 8 [[comps+0x48]+0x10]]+0x18. Its AS part, main+0x2b7ffcc, is called once a frame for a copy;
+// its Act part (the AI's own slots) is not. TOTK_COOP_EN_TEST_SKIP=X: not called.
+static _Atomic uint32_t n_as_poll;
+static void copy_as_poll(Cpu *c, uint64_t actor) {
+    if (en_test_skip('X')) return;
+    uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x48), lst = ai ? coop_rd_ptr(ai + 0x28) : 0;
+    uint32_t ix = 0, n = 0;
+    if (!lst || !coop_rd(ai + 0x10, &ix, 4) || !coop_rd(lst, &n, 4) || ix >= n) return;
+    uint64_t arr = coop_rd_ptr(lst + 8), e = arr ? coop_rd_ptr(arr + 8ull * ix) : 0, holder = e ? coop_rd_ptr(e + 0x18) : 0;
+    uint64_t l = holder ? coop_rd_ptr(holder + 0x58) : 0, poll = l > 0x10010 ? l - 0x10 : 0;
+    uint64_t pa = poll ? coop_rd_ptr(poll + 0x80) : 0;
+    if (!poll || pa != actor) return;   // (the listener is a poll of this actor: its +0x80, as the setup reads it)
+    coop_guest_call(c, MOD_MAIN_BASE + 0x2b7ffcc, poll, 0, 0, 0);
+    uint32_t k = atomic_fetch_add_explicit(&n_as_poll, 1, memory_order_relaxed);
+    if (k < 3 || (k & 0xffff) == 0) rt_log("coop: en: fx: a copy's XLink users given its AS slots by the game's poll (%u so far)", k + 1);
+}
 void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     static __thread _Alignas(16) char key[48];
     static __thread _Alignas(16) uint8_t handle[16];
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
     if (!fx_on()) return;
+    copy_as_poll(c, actor);
     xl_say(actor, m, "copy");
     int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
     int replaced = en_act_replaces(actor, 'f');

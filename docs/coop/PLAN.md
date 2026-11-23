@@ -9939,3 +9939,15 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   So on a copy that name does not read the horn while its clip plays it [inferred; the 2 s samples could miss it].
   **Next:** per frame, count the frames a copy's AS slot 0 name reads HornAttackSharp*, and of those, the frames
   its effect record 2 holds that name's CRC.
+- **The cause, read** (2026-11-23 evening). The copy's slot 0 name, +0x10 of [[AS+0x20]], is the field our own
+  anim_cmd reads, and the frame rows read HornAttackSharp_* there on copies for hundreds of frames. So the name is
+  right, and what is missing is the poll that hands it to the users. Its object, the class whose setup is
+  main+0x2b7f83c and whose calc is main+0x2b7fec8, is the AI action holder's listener: the setup writes poll + 0x10 at
+  holder +0x58, the holder being main+0x2af5190(actor). Its calc runs with the AI [inferred: a copy's users kept the
+  names its AI last gave them, Run and AttackIce]. **Fixed** (coop_enemy_fx.c copy_as_poll, called in the copy's
+  pre-calc): once a frame, a copy's poll object's AS part (main+0x2b7ffcc) is called, if its +0x80 is this actor.
+  It is counted ("a copy's XLink users given its AS slots by the game's poll"), and `TOTK_COOP_EN_TEST_SKIP=X` turns
+  it off. This covers every action trigger on AS slots, not only the horn. What the tester should look at: the Ice
+  Lizalfos's horn ice trail, the Molduga's swim, dive and land dust, the Frox's inhale whirlwind and its end, and a
+  fort Talus's rise dust ending, all in both windows. Not covered: Act-slot triggers (the AI's own actions), which a
+  copy has none of.
