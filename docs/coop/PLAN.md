@@ -7722,6 +7722,20 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
       found and the warp bits at the push.
     - Expected: the copy's fort body turns with its owner's, within 2 degrees. If it still does not, the warp's
       target for this body is the next thing to read: main+0x469ba0, and the unit's mode.
+  - talus-on12 (35 to 47 fps, other sessions' pairs in both slots: not judged): **the deck turns.**
+    - The look line: the model was marked changed already at the push, and the warp bits were 0, so on this copy
+      the bone trackers ran from the push's finals.
+    - While A ran the Talus and it was not attacking (1442 to 1457 in the logs' seconds): the copy's fort body
+      within 0 to 2 degrees of its owner's. The error its turn predicts is 0.01 to 0.14 m, and the lookouts' error
+      per second p50 0.1 to 0.3 m.
+    - Left 1 (1458 to 1464): the Talus struck A's Link off its deck. The copy's deck turned about 1 s behind its
+      owner's: the owner's turn at one second showed at the next. The lookouts were 1.1 to 4.7 m off, which is all
+      of the p95 (3.1 and 4.6 m). Not read yet. The copy's state delay was 70 to 86 ms then, so it is not the
+      copy's T. [guess: the attack's clips on the copy, whose nodes never pair on the Talus ("nodes 0 paired, 60
+      with none or another length", controller weights off by 1.00 in its motion lines)]
+    - Left 2 (1464 on): after B took the Talus back, A's copies of the lookouts kept a steady 0.25 to 0.45 m.
+      Not read.
+    - Before A's put (1416 to 1429), A's far copies were 6 m off without a calc, as the judge expects.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
