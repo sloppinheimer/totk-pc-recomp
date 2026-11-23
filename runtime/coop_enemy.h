@@ -332,3 +332,6 @@ void en_mode_write(uint64_t actor, int ei, const char *why);       // (a take-ov
 uint32_t en_bb_hash(const char *name);                             // coop_enemy_copy.c: a blackboard key's hash
 int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash);           // coop_enemy_copy.c: its index in a section, or -1
 uint64_t en_bb_of(uint64_t actor);                                 // coop_enemy_copy.c: the actor's blackboard
+// ENM_FLOCK (101), latest-only, outside the enemy range as ENM_ARMS is (95 to 100 are taken): an owner's swarm members
+// (coop_enemy_flock.c), every other frame with TOTK_COOP_EN_FLOCK=1.
+#define ENM_FLOCK 101
