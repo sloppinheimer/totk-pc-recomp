@@ -7496,12 +7496,12 @@ Mark 2 at 19:16:18 (copies of both logs and pictures in the session notes, lizal
 Enemy_Lizalfos_Ice 9f515e79a8f0453b and drew a white mist and a trail of ice chunks; B's copy drew none.
 - **What it is** [read, seen]. Not the breath: the breath is `AttackIce`, six Lizalfos_IceBall shots (785be7ce/0 to
   5), and B's copy shot all six by the shot sync and made its own ExpandIceField where they landed (B's log, twice in
-  the play). At the mark A played the horn charge, `HornAttackSharpStart`, `_A`, `_B`. The ELink2 data
+  the play). At the mark A played its horn slash, `HornAttackSharpStart`, `_A`, `_B` (the tester: the ice trail follows the horn's swing). Its module, `Lizalfos.action.sharphornattack`, only plays those commands (ExecuteASPlay): no emit node, no Shooter. The ELink2 data
   (elink2.Product.140.belnk.zs, user Enemy_Lizalfos_Ice) ties `HornAttackSharp`, `_A`, `_B` and `_C` on the action
   slot AS[0] to the key `Horn_Attack_Ice`, a plain asset held from frame 12 to 28 (and 38 to 50) of the command. No
   AI node starts it, so the effect replay never sees it; B's copy played `HornAttackSharpStart` and the rest, and drew
   no Horn_Attack_Ice. The chunks are particles: what hurts a Link in the charge is its clip-armed horn attack, which
-  a copy arms by its clip (Lizalfos.md, "armed 100 %").
+  a copy arms by its clip (Lizalfos.md, "armed 100 %"); the trail itself hurts nothing [inferred: an effect asset, not an actor or a shot].
 - **The same gap as the Molduga's dust**: a copy's ELink user does not play its own triggers, action (AS[0], Act)
   or property, while the command and clock are its owner's. Which input it lacks is not read: the AS slot's action
   push into the user was not found (the XLink component's setup main+0xa5aef0 names the slots AS[0] to AS[16], Act,
