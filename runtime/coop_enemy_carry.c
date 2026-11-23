@@ -125,6 +125,7 @@ static struct {
     int cell; uint32_t gen; int n, no; uint64_t own[CARRY_HOLD], part[CARRY_N]; uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_HOLD]; uint32_t local_at;
     float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go;
     float fp[3], fq[4]; uint32_t f_at; int f_on;   // (copies) the owner's world place and turn of the enemy at the instant shown (en_carry_frame)
+    uint32_t mkey[CARRY_N];   // (copies) the key each part was matched for, by key or by name: a new message's other key finds it again
 } cs[CARRY_SLOTS];
 static int slot_of(int cell, int make) {
     uint32_t gen = atomic_load(&en_map[cell].gen), fr = coop_sess_frame_no();
@@ -300,7 +301,7 @@ void coop_enemy_carry_tick(Cpu *c) {
         else if (!pose_of(enemy, P, R)) continue;
         int miss = 0;
         for (int i = 0; i < cs[s].m.n; i++)   // (a part found for another key before: an older message's order)
-            if (cs[s].part[i] && coop_actor_world_key(cs[s].part[i]) != cs[s].m.part[i].okey) cs[s].part[i] = 0;
+            if (cs[s].part[i] && cs[s].mkey[i] != cs[s].m.part[i].okey) cs[s].part[i] = 0;
         for (int i = cs[s].m.n; i < CARRY_N; i++) cs[s].part[i] = 0;
         for (int i = 0; i < cs[s].m.n; i++)   // (first from the build its own rider holds, by world key)
             for (int j = 0; !cs[s].part[i] && j < cs[s].nl; j++)
@@ -320,6 +321,7 @@ void coop_enemy_carry_tick(Cpu *c) {
             }
             if (cs[s].part[i]) atomic_fetch_add(&n_byname, 1);
         }
+        for (int i = 0; i < cs[s].m.n; i++) if (cs[s].part[i]) cs[s].mkey[i] = cs[s].m.part[i].okey;
         for (int i = 0; i < cs[s].m.n; i++) miss |= !cs[s].part[i];
         if (miss && fr - cs[s].scan_at >= 60) {
             static int said;

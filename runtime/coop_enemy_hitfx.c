@@ -172,8 +172,9 @@ void en_hitfx_phase0(Cpu *c) {
     // main+0x1b91844 loads it and then the manager through it, x0 = [[main+0x395f518]] + 0x30 [ghidra: 0x1b91c64 to
     // 0x1b91ca8]. Read once, as this file did, the post went to the slot's neighbour in main's data, and
     // build/survey-hitfx1's first replay crashed game A in main+0x7c574c reading through garbage. None is posted
-    // before the game posted one itself)
-    uint64_t x0 = atomic_load(&post_x0), mgr = x0 ? x0 - 0x30 : 0;
+    // before the game posted one itself; until then the slot read twice, as the poster reads it: build/survey-hitfx5's one
+    // missed blow was a replay that came before this game had posted any)
+    uint64_t x0 = atomic_load(&post_x0), mgr = x0 ? x0 - 0x30 : coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395f518));
     uint32_t r = atomic_load(&hq_r), w = atomic_load(&hq_w);
     // (each held HOLD_NS after it came before it is posted, so this game's own post for the same blow, when its own
     // calc makes one, comes first and the replay is dropped: in build/survey-hitfx3 one replay came 19 ms after the
@@ -184,7 +185,7 @@ void en_hitfx_phase0(Cpu *c) {
         if (!mgr || !eu || !su) {
             static int said;
             if (said++ < 20) rt_log("coop: en: hit fx: a kind %d request from player %d not posted: %s", m->kind, hq[r % HQ_N].from,
-                                    !mgr ? "no post of this game's own seen yet" : !e ? "no actor of its enemy here" : !eu ? "its enemy has no user" : !s ? "no stand-in of that player" : "the stand-in has no user");
+                                    !mgr ? "no reaction manager" : !e ? "no actor of its enemy here" : !eu ? "its enemy has no user" : !s ? "no stand-in of that player" : "the stand-in has no user");
             atomic_fetch_add(&n_none, 1);
             continue;
         }
