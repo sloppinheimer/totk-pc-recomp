@@ -7951,27 +7951,22 @@ recorded Link stand, every run in the ledger):
 - The ridden horse (research animals/ridden-horse-slot.md, quadruped-slot-reader.md):
   - The cause [seen, r7-Animals_Horse, 18 onsets]: the Quadruped component's own command driver, main+0x4be790, run in
     every actor calc with no AI in the chain, so on a copy too. Each onset showed its gear reset (Q+0x20..0x2c 0 0 6 5)
-    and Q+0x220 changing, the copy's rider links ([[comps+0x88]+0x18]) 0 and its name at Q+0x38 empty or not a name.
+    and Q+0x220 changing, the copy's rider links ([[comps+0x88]+0x18]) 0 (its name was read wrongly there, see below).
     The animation-set switch (the other suspect) held still.
-  - The fix (4a44d791a, ea9b3c645): the driver is not run for a horse's copy (a hook at its entry, which returns as its
-    own Q+0xac bit 3 test does), the copy is asked no events, and the skips are counted each second ("an: horse
-    driver"). Built; a 100 s dry run (it acted, slot 0 held), then the full run.
-  - **Why a wolf's or a deer's copy keeps the driver** [read: quadruped-slot-reader.md section 3; the records]: on a copy
-    the driver takes its not-ridden branch (its rider links are 0) and, unless an event is asked or in play, plays its
-    own name over slot 0 whenever slot 0 holds another command. Its name is "Move_" + its type while its gear is not 0,
-    else the name at Q+0x38. A copy is safe exactly when its owner's slot 0 command is that name or an event's:
-    gear_write copies the owner's type and gear words, and the event carry (Q+0x6c asked, Q+0x68 in play) gives it the
-    owner's events, which the driver plays. Wolves and deer: the owner's commands are of that kind; their copies'
-    command was the same in 100 % of frames in r7 and r8 of the deer, and the wolves' battle commands came back once
-    the events were carried (b0554371) [seen]. The ridden horse's owner plays Move_Ridden from its AI's ride node, and
-    on the copy the driver's gear words and Q+0x38 name differ, so it overwrote it.
-  - **Not covered, and the same fix's candidates** [inferred, not run]: any quadruped copy whose owner's slot 0
-    command is played by an AI node and is not the driver's own name: a deer or bear a player rides (both have a
-    Ridable seat, research horses/H1), a Lynel a player rides, an animal in a node-played clip (an eat, a death).
-    Each such copy reads 0 rider links, so it takes the branch that overwrites. The deer and wolves above show none in
-    their runs; a ridden deer, bear or Lynel has no place yet. The skip's rule could be any quadruped copy whose owner
-    states a rider (MOUNT rider not 0), keeping the driver, and so the events, for one no one rides; written when a
-    ridden-animal place shows it.
+  - The fix (cdbb97837, the lead's word: by mechanism, not by case): on any quadruped's copy the driver runs only where
+    an event is asked or in play (it plays the carried event) or where its own name is the owner's stated slot-0
+    command, and returns at once elsewhere, as its own Q+0xac bit 3 test does. Its name (main+0x1974e50) [read]: "Move_"
+    and its type (Normal, Escape, Attack, Ridden, EscapeEx, AttackEx, main+0x36359b8) while its gear is not 0, else the
+    string [Q+0x38] points at (a pointer: the "en: slot empty" record read its bytes as a name until cdbb97837).
+    Counted by reason once a second ("an: driver"); TOTK_COOP_AN_DRIVER=0 runs it always.
+  - Why the wolves' and deer's copies kept their commands [read: section 3 of the reader; seen]: their owners' commands
+    are the driver's own names or events, and gear_write copies the type and gear words and the event carry the events,
+    so the copy's driver names the owner's command and plays nothing over it (command the same in every frame, deer r7
+    and r8). Move_Ridden is the driver's own name too (type 3), so the ridden horse's copy failed elsewhere: at its
+    onsets its gear words had been reset, which only the ridden branch's reset does, and with gear 0 its name is the
+    string [Q+0x38] points at, not the owner's command. Which state first set the copy apart is not read; the test
+    covers it whichever it was, and a ridden deer, bear or Lynel, or an eat or death clip a node plays, by the same test.
+  - Run: a 100 s dry run first (its question: the test acted, and the horse copy's slot 0 held), then the full run.
 - The ridden pair's owner flips (5 in 2 minutes): agreed with the moblin builder, written after the Gloom merge lands:
   a rider on a mount changes owner by distance only past HAND_GAIN_M + 10 m and 20 s after its last change, its mount
   offered with it in the same frame.
