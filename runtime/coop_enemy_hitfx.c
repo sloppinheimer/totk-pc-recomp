@@ -46,6 +46,7 @@
 #include "coop_ctr.h"
 #include "coop_enemy.h"
 #include "coop_sess.h"
+#include "coop_world_int.h"
 #include "host.h"
 #include "layout.h"
 
@@ -136,6 +137,12 @@ void en_hitfx_strikers(uint64_t dc) {
         }
     }
 }
+typedef struct { uint64_t user, a; char nm[48]; } WhoScan;
+static void who_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
+    WhoScan *w = arg;
+    (void)key;
+    if (!w->a && user_of(a) == w->user) w->a = a, snprintf(w->nm, sizeof w->nm, "%s", nm ? nm : "?");
+}
 static int struck_by_me(uint64_t user) {
     for (int i = 0; i < STRK_N; i++)
         if (atomic_load(&strk[i].user) == user && en_now() - atomic_load(&strk[i].ns) < 250000000ull) return 1;
@@ -166,7 +173,9 @@ int en_hitfx_hook(Cpu *c) {
                 uint64_t u = atomic_load(&strk[i].user);
                 if (u && en_now() - atomic_load(&strk[i].ns) < 1000000000ull) o += snprintf(ln + o, sizeof ln - o, " %llx", (unsigned long long)u);
             }
-            rt_log("%s", ln);
+            WhoScan ws = {src, 0, ""};
+            coop_actors_all(who_fn, &ws);   // (whose user it is, by name)
+            rt_log("%s; the source user's actor: %s %llx", ln, ws.a ? ws.nm : "none found", (unsigned long long)ws.a);
         }
     }
     if (mine_src && (e = enemy_of_user(tgt))) kind = 0;
