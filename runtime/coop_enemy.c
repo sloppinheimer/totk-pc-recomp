@@ -710,6 +710,17 @@ int coop_enemy_cell_runs(EnCell *m) {
 }
 
 // An actor this game has and nobody has stated: what it is (S 4.2).
+// (the log's: why an enemy this game made at run time and sent to the others is left unclaimed here, once a cell. A Keese
+// swarm's later body that game A sent was never claimed by A and was claimed by B's copy five seconds on, and outlived
+// A's own body there: build/survey-swarm2, key 09241638.)
+static void unclaimed_why(EnCell *m, uint64_t actor, const char *why) {
+    int coop_spawn_sent_here(uint32_t key);   // coop_spawn_sync.c
+    if (!m->rt || !m->hash || m->why_actor == actor || !coop_spawn_sent_here(m->hash)) return;
+    m->why_actor = actor;
+    static _Atomic int said;
+    char nm[48];
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: own: %s %08x, made and sent by this game, is not claimed here: %s", coop_actor_name(actor, nm, sizeof nm), m->hash, why);
+}
 static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     uint64_t actor = atomic_load(&m->actor), me = coop_ctr_me();
     int st = atomic_load(&m->state);
@@ -727,9 +738,9 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     if (e) {
         char nm[64] = "";
         coop_actor_name(actor, nm, sizeof nm);
-        if (e->life == EN_UNSYNCED || e->id.b != idb) { atomic_store(&m->state, EM_OWN); return; }
-        if (e->cell >= 0 && &en_map[e->cell] != m && en_alive(e->actor, e->gen)) { atomic_store(&m->state, EM_OWN); return; }   // (a second actor of one placement)
-        if (e->have_decl && strcmp(e->name, nm)) { unsynced_set(m->hash, 1, 1); atomic_store(&m->state, EM_OWN); return; }
+        if (e->life == EN_UNSYNCED || e->id.b != idb) { unclaimed_why(m, actor, "its entry is unsynced or of another life"); atomic_store(&m->state, EM_OWN); return; }
+        if (e->cell >= 0 && &en_map[e->cell] != m && en_alive(e->actor, e->gen)) { unclaimed_why(m, actor, "another actor here holds its entry"); atomic_store(&m->state, EM_OWN); return; }   // (a second actor of one placement)
+        if (e->have_decl && strcmp(e->name, nm)) { unclaimed_why(m, actor, "its entry has another name"); unsynced_set(m->hash, 1, 1); atomic_store(&m->state, EM_OWN); return; }
         if (!e->name[0]) snprintf(e->name, sizeof e->name, "%s", nm);
         bind(e, m, actor, e->owner == me ? EM_OWNED : EM_COPY);
         en_log_own(e, e->owner == me ? "this game's actor bound to its own entry" : "this game's actor is its copy", "the actor appeared");
@@ -743,11 +754,12 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     uint32_t rf = atomic_load(&m->run_frame);
     if (st == EM_NEW && !rf && now - m->new_ns < SEC / 2) return;   // (a new actor: its runners have not come yet)
     if (frame - atomic_load(&m->frame) >= 30 || !en_gate_open(actor) || !rf || frame - rf >= 90) {   // not run here: the game's own, looked at again
+        unclaimed_why(m, actor, frame - atomic_load(&m->frame) >= 30 ? "not seen for 30 frames" : !en_gate_open(actor) ? "its gate is shut" : !rf ? "never run here" : "not run for 90 frames");
         atomic_store(&m->state, EM_OWN);
         return;
     }
     if (!allowed) {   // a join or a load is being answered: a new actor stays held, at most 5 s; one that thinks goes on
-        if (st == EM_NEW && now - m->new_ns > 5 * SEC) atomic_store(&m->state, EM_OWN);
+        if (st == EM_NEW && now - m->new_ns > 5 * SEC) unclaimed_why(m, actor, "claims held (a join or a load answered) for 5 s"), atomic_store(&m->state, EM_OWN);
         return;
     }
     {   // The game that made an enemy at run time keeps it (B.37). This game's actor of another game's announcement

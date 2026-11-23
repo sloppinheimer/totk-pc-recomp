@@ -95,6 +95,10 @@ int coop_spawn_is_test_foe(uint64_t a) {
     return k && a && keyed_of(a) == k;
 }
 // Whether this game made that actor for another game's announcement (coop_enemy.c: its maker claims it, not this game).
+int coop_spawn_sent_here(uint32_t key) {   // 1: this game made an enemy of that key and sent it (spawned_mine)
+    for (int k = 0; key && k < 64; k++) if (spawned_mine[k].key == key) return 1;
+    return 0;
+}
 int coop_spawn_made_for_other(uint64_t actor) {
     for (int k = 0; actor && k < 64; k++) if (made_held[k].actor == actor) return 1;
     return 0;

@@ -179,6 +179,7 @@ typedef struct {
     uint32_t hb_frame[3];             // (copy) the frame each was last asked to be added or removed
     uint8_t show_devon, devon_want, devon_tries;   // (copy) its owner's EnState.devon; the state the tries are for, and how many
     uint32_t devon_frame;             // (copy) the frame its device was last switched
+    uint64_t why_actor;               // the actor unclaimed_why last told of (coop_enemy.c: once an actor)
 } EnCell;
 
 typedef struct {
