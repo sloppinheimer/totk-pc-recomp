@@ -1266,6 +1266,10 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     if (coop_swarm_holds_standin(s->actor) && coop_mount_bind_matrix(s->actor, m)) {   // (seated on a Gloom hand here: where the game's seat puts a rider)
         static int said_h;
         if (!said_h++) rt_log("coop: stand-in: slot %d is held by a Gloom hand here: put on the hand's seat bone", (int)(s - slots));
+    } else if (coop_swarm_holds_standin(s->actor)) {   // (its seat not read this frame: it stays where it is, never at its owner's place 15 to 29 m off; the lead's review)
+        float hp[3], hr[9];
+        if (!coop_rd(actor + COOP_ACTOR_POS, hp, 12) || !coop_rd(actor + COOP_ACTOR_ROT, hr, 36)) return 1;
+        for (int r = 0; r < 3; r++) { for (int k = 0; k < 3; k++) m[r * 4 + k] = hr[r * 3 + k]; m[r * 4 + 3] = hp[r]; }
     } else if (coop_mount_seat(s->net_id, m)) {
         static int said_s;
         if (!said_s++) rt_log("coop: stand-in: slot %d rides its owner's mount here, on its copy's seat bone", (int)(s - slots));
@@ -1634,6 +1638,11 @@ static void body_matrix(Slot *s, float m[12]) {
     int coop_mount_seat(int net_id, float out[12]);   // (seated on this game's copy of its mount: the seat bone's, whole)
     int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]), coop_swarm_holds_standin(uint64_t actor);
     if (coop_swarm_holds_standin(s->actor) && coop_mount_bind_matrix(s->actor, m)) return;   // (held by a Gloom hand here)
+    if (coop_swarm_holds_standin(s->actor)) {   // (its seat not read this frame: its body keeps its own matrix, the lead's review)
+        uint64_t ctn_main_body(uint64_t a), b = ctn_main_body(s->actor);
+        float bm[12];
+        if (b && coop_rd(b + 0x98, bm, sizeof bm)) { memcpy(m, bm, sizeof bm); return; }
+    }
     if (coop_mount_seat(s->net_id, m)) return;
     if (ride_place(s, rp)) m[3] = rp[0], m[7] = rp[1], m[11] = rp[2];
 }
