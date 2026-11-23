@@ -246,7 +246,14 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
         }
         rt_log("coop: an: left: %s %016llx/%u epoch %u: its owner's AI deleted it (reason %u): this game's copy is put away", e->name,
                (unsigned long long)e->id.a, e->id.b, e->epoch, (unsigned)l->reason);
+        int cell = e->cell;
         en_entry_free(e);
+        // (its cell kept a copy of no entry until the put-away in its next pre-calc (coop_enemy_hit.c en_hit_end_hold),
+        // as a copy ended by its owner's death is: freed, it was this game's own at once and its AI ran a frame before
+        // the delete, and the copy moved off its owner's last place, up to 1 m in a frame: five fleeing deer's copies'
+        // stutter fails in the second deer run, build/survey-animals-r2-Animals_Deer)
+        if (cell >= 0 && atomic_load(&en_map[cell].en) < 0 && atomic_load(&en_map[cell].state) == EM_OWN)
+            en_map[cell].end_hold = coop_sess_frame_no() + 120, en_map[cell].retry = 0, atomic_store(&en_map[cell].state, EM_COPY);
     }
     return 1;
 }
