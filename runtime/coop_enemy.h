@@ -143,6 +143,9 @@ typedef struct {
     int8_t show_sidx;                 // its owner's running action-sequence index under its brain verb, as EnState.sidx (-1 none)
     uint8_t ho_arm, ho_on;            // (this game ran it and another game took it) its last own place to be eased from, and the ease under way (coop_enemy_copy.c, "The old owner's ease")
     uint32_t ho_frame; float ho_dp[3], ho_dq[4];   // the ease's first frame, and the offset of its last own place and turn from the stream's first
+    uint8_t take_slots;   // (taken over here) its last stated slots (show_slot, show_nslot) are its old owner's, kept for the take-over's start
+    uint64_t take_ns;     // (taken over here) when: its first own calc applies take_slots only within TAKE_SLOTS_NS of it
+    uint8_t tw_left, tw_first; uint32_t tw_clip; uint64_t tw_t0_ns, tw_frame0;   // (taken over here) the take-over's warp watch on, its first own frame still to come, slot 0's clip hash last frame, when it began and its frame (2 s) (coop_enemy_copy.c "A take-over throws no one")
     uint32_t lp_frame; uint8_t lp_left, tk_probe;   // tk_probe: (test) frames left of the take-over's first-frames log   // (taken over here) the frame its owner's controller gravity and velocity are written again after its first tick, and how many frames more (coop_enemy_copy.c "The take-over resumes the owner's step")
     uint8_t show_cct; float show_cvel[3], show_cgrav[3];   // its owner's character controller: the move state's index (0x80 stated) and velocity, as EnState.cct and cvel (B.38)
     uint8_t show_arm[2];   // its owner's attack layer override and hit-receive-off bit (0x80 stated), as EnState.arm (B.35)
@@ -167,6 +170,7 @@ typedef struct {
     _Atomic uint8_t eq_pend;          // slots (a bit each) whose create this code made and the game has not finished (eq_create_state; driven in the reduced body)
     _Atomic uint32_t eq_drives;       // the equipment user updates this code made for the copy in its reduced body (eq_drive), all told
     uint8_t eq_str[2][0x60];          // the strings of that create (the game may read them after the call)
+    _Atomic uint32_t atk_frame, prep_frame, fire_frame;   // (run here) the frame an attack of it was last armed, a shot of its last prepared and last shot (coop_enemy_arm.c, coop_enemy_shot.c; coop_enemy.c "A fight's owner held steady")
     _Atomic uint8_t dying, kill_req, put_away, flinch;   // asked of pre-calc: the copy's death, the owner's death, the actor of a dead placement put away, a flinch
     _Atomic uint8_t rag_end;          // asked of pre-calc: this game's actor became a copy in its own full ragdoll or get-up, which is to be ended (coop_enemy_hit.c)
     _Atomic uint8_t woke;             // (a copy of a holder or reserve child) its owner said it woke for its next use: no death is asked of it until a new DEATH comes (coop_enemy_hit.c en_reserve_woke)
@@ -196,6 +200,7 @@ typedef struct {
     uint64_t lift_sent_ns;            // (another game's) when this game last asked its owner for it, for a lift here (ENM_LIFT)
     uint64_t hit_by_ns; int hit_by;   // when another game's player last struck this game's enemy, and that player's id
     uint64_t hand_ns[3]; uint8_t hand_w;   // its last three offers to one game, made here or to this game (handover's budget)
+    uint64_t tgt_me_ns, mine_hit_ns, near_since_ns, menu_hold_ns, rider_take_ns; int32_t hp_prev; uint32_t steady_epoch; uint64_t steady_owner, st_new_ns;   // (run here) when it last targeted this game's Link, when this game's player last took its life, since when another Link is nearer by the steady rule's margin, its life last pass (coop_enemy.c "A fight's owner held steady")
     uint16_t sw_seen, sw_dead, sw_told, sw_ack;   // (a Gloom Hands swarm) its hands by holder index: seen alive, dead now, death told, the owner's word of it come (swarm_hands_phase0)
     uint32_t sw_resend;   // (a copy's game) the frame its kind 2 words were last sent
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
@@ -308,6 +313,8 @@ enum {
 };
 // ENM_KACK (98), latest-only: the pose and state keys a copy holds, to its owner (coop_enemy_pose.c, "Keys the copies hold").
 #define ENM_KACK 98
+// ENM_SEQS (100), latest-only: the steps of an owner's Element_Sequential nodes, for its copies' (coop_enemy_seq.c).
+#define ENM_SEQS 100
 // ENM_HOLD (99), latest-only: a Gloom hand's hold, the owner's word and the held player's game's answer (coop_enemy_swarm.c).
 #define ENM_HOLD 99
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death

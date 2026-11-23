@@ -2392,14 +2392,17 @@ owner's child and goes on.
    - Arming and effects: no Chuchu armed frames or effects by key in these fights' records, so not judged.
    - Drawn pose, streamed frames: p95 0.016 to 0.096 m, 0 or 1 over 0.15 m per copy. **Pass.**
    - The take-over, the case this step is for:
-     - Keese: 26 take-overs, the Fire Senior's 5 while it moved 3 to 8 m in their 3 s (mid-tackle), each going on.
-       Its first frames stepped at most 0.05 m. **Pass.**
+     - Keese: 26 take-overs, the Fire Senior's 5 while it moved 3 to 8 m in their 3 s, each going on. Its first
+       frames stepped at most 0.05 m. **Pass** on the step. Read later (item 6): all five were in its looping move
+       clip 22ccd730, not its attack's clips, so none was mid-attack.
      - Zombie_Boss: 19 take-overs, none over 0.3 m.
      - The Chuchu place's one over 0.3 m (0.80 m) is its Zonau_Golem_Dark, which is not in the layer.
    - **Fails: stutter at two copies' first frames.**
-     - The Fire Senior's copy in B jumped 0.99 m on its first frame as the old owner, at the take-over at 889. At the
-       tackle's top speed (MaxSpeed 12 m/s), 80 ms of lag is about 1 m, and TOTK_COOP_EN_HO_EASE was on. So it is the
-       old owner's view at a take-over during a fast move, the old owner's ease, the survey builder's.
+     - The Fire Senior's copy in B jumped 0.99 m on its first frame at 889. First read as the old owner's ease at a
+       fast take-over; the survey builder's read corrects it: B has no row of that actor before frame 2741, its log
+       says "this game's actor is its copy (the actor appeared)" after B's world stood, and the next frame put it at
+       the stream 0.99 m off, while A's rows move about 0.02 m a frame. It is a new copy's first state, the same snap
+       as the Electric's below (fixed in main by e7cc749d, a new copy put at its owner's state before its first draw).
      - An Electric copy in A jumped 1.03 m on its first frame at 531, with no take-over logged then. Not read.
    - Kept behind the family setting, not in act_default: two places are unjudged on fps, the Senior's graphs are
      unread, and the old owner's step at a fast take-over is open.
@@ -2414,26 +2417,116 @@ owner's child and goes on.
      Electric copy in verb 131, which the shot replay carries. **Pass** on these. **Fails on stutter** at three copies
      in A, each on its first record frame after the actor appeared (two Electrics 1.03 and 1.39 m, a
      Zombie_Boss_Junior 0.56 m): the same new-copy snap, not the layer's.
-     Of its take-overs 5 are Chuchu_Electric ones, all going on, one while it moved 8.6 m in its 3 s; whether any was
-     mid-attack is not read.
+     Of its take-overs 5 are Chuchu_Electric ones, all going on, one while it moved 8.6 m in its 3 s; those in the
+     record were in Wait (0bd501c0) or the move clip 22ccd730, none mid-attack. The Electric copy's own Shooter
+     prepare came after its owner's replayed shot in B's log, so its module was not ahead there.
    - Chuchu at 51.1 and 52.6 fps again, as in chu-act (51.9 and 53.8): the place itself runs under 58, so it is read
      only. Command the owner's in 98 to 100 %. Its three counted findings:
-     - An Ice Junior copy (p7351dfa, run by B) armed without its owner. It is a copy's clip run past its owner's: the
-       copy's 0824c623 (the crouch before HighJumpStart) began 85 ms after its owner's and ended 134 ms after, so it
-       ran to clock 10.4 where its owner's ended at 10.0, and armed on that last frame. Its owner's runs of the clip
-       end at 9.5 to 9.9 in this run and chu-act and never arm. The copy then stayed armed through HighJumpStart and
-       into HighJump to 29491.63, against its owner's arm in HighJump from 29491.13 to 29492.28, most of which A's
-       stand left out. In chu-act and the survey's gate6 the same Junior armed nothing outside the stand. The cause is
-       the copy's clip outrunning its owner's to an event at a late command change, not the checker; who fixes it
-       (the clip's end held to the owner's clock) is open.
+     - An Ice Junior copy (p7351dfa, run by B) armed without its owner, from 29490.57 to 29491.63, where its owner
+       armed in HighJump from 29491.13 (most of the owner's arm fell in A's stand). It is the action layer, not the
+       checker. A's log: the copy's own node armed it (main+0x2444e70, about 40 calls in that second), at the end of
+       its crouch clip JumpAttackStart_A, while its owner at T was still on the ground (the stated places rise only in
+       HighJumpStart, from 29490.51). Its module, ChuchuIce.action.basicattack (verb 131; node 8 an Element_Sequential:
+       10 the crouch, ExecuteASPlay; 12 the jump, two OneShotASPlay and OneShotPhysicsCctJump; 16 in the air until
+       QueryPhysicsCctIsPreLand; 32 ExecuteChuchuTackle with ExecuteSensorHitSetupAttack, the arm), went through 12
+       and 16 at once and armed in 32 about 0.55 s early. The layer gives the copy's controller its owner's move state
+       at T every frame ("given its owner's"), and at that moment the owner's was still the ground's, so the in-air
+       wait passed [inference: the query was not read]. In chu-act the other Ice copy armed 55 ms after its owner,
+       late in HighJumpStart: there the owner's air state at T came first. (First read here as the copy's clip run
+       past its owner's to an arm event; Chuchus are armed by nodes only, coop_enemy_arm.c, so that reading was
+       wrong.) Open, with the lead: how a copy's own module is kept to its owner's.
      - The other Ice Junior (p18bd6337): drawn pose p95 0.15 m, against 0.05 m in chu-act and gate6. Not read.
      - The stretch of an enemy standing with a moving clip is the Zonau_Golem_Dark in A, outside the layer.
-   - So the layer passes for the Chuchus at the two judged places (Keese, Zombie_Boss); what fails there is the new
-     copy's first-state snap and the old owner's ease at a fast take-over, neither in the layer. The Ice Juniors are
-     judged at no place: their one place runs under 58 fps and carries the arming above.
+   - So at the two judged places (Keese, Zombie_Boss) the layer passes on plays, pose and refusals, and what fails
+     there is the new copy's first-state snap (both copies' first-frame steps, the Senior's 0.99 m too), not the
+     layer. Not passed: no Chuchu was taken over mid-attack at any place, so the case this step is for is not shown;
+     no Fire Chuchu armed as a copy in any record, so its own-node arm, the Ice's above, is not judged; the Ice
+     Juniors' one place runs under 58 fps and shows the copy's module ahead of its owner's.
    - The runs let in every name starting `Enemy_Chuchu` (TOTK_COOP_EN_ACT_FAMILY matches prefixes, coop_enemy_act.c
      family_listed), so sizes no run met were let in too; act_default takes exact names, and a name there is told every
      verb without TOTK_COOP_EN_ACT_VERBS (verb_listed), so adding names leaves the Bokoblins as they are.
+7. **The new-copy put, Zombie_Boss again** (build/chu-snap, main e7cc749d merged, slot 2, 16:43 to 16:46 EST; no
+   pass condition was written before it: the question was only whether the first-frame steps went). At 49.2 and
+   50.8 fps, so not judged. A logged 13 new copies put at their owners' places before their first calc, an Electric
+   among them 1.02 m from where its game made it, others 0.00 to 0.36 m; B none. No first-frame stutter finding is
+   left (stutter max 1.14x, against chu-act2's three at 0.56 to 1.39 m).
+8. **The copy's module kept to its owner's** (from item 6's Ice arming; the lead chose this, 2026-11-22). The cause:
+   a copy's own module advances on its own frames (its clip's end, its own queries), so it can run a child ahead of
+   its owner's. The fix: the copy's module Sequential does not move past the child its owner's is in, and moves on
+   when its owner's has. Read first (research R74, the Sequential's advance), then built.
+   - **Places** (the Chuchu place runs at 47 to 54 fps): `tools/coop/survey_places.ps1` Chuchu_Fire, F-2 797 280
+     -2374 in the Lost Woods, two Fire Juniors, and Chuchu_Ice, D-7 -1330 250 2010, two Ice Juniors; neither with
+     another enemy within 60 m [read: the map's Banc files].
+   - **The places' check, before the fix** (build/chu-place, this branch, the layer on for the Chuchus as in item 4,
+     the run's question only whether the places serve): each runs at 58 fps or more in both games, and at each a
+     Chuchu copy shows its owner armed (owner armed frames counted for a copy). The copies' arming figures are kept
+     as the before for the fix.
+   - **The check** (build/chu-place, c25b05a5, slot 2, 16:59 to 17:05 EST):
+     - Chuchu_Ice serves: 59.7 and 59.8 fps, and all four copies (two Juniors, each copied both ways) have their
+       owner's arming to judge, 67 to 206 owner armed frames each, with their own node arming them ("the copy ... 's
+       own node arms an attack" in both logs). The before: three copies armed in 100 % of their owner's armed frames
+       and one (p8e4ae24a1a176712, run by B) in 65 %; none armed without its owner. Also one stretch of an enemy moving
+       with its clip standing in the game that runs it, not read.
+     - Chuchu_Fire does not: A's Link fell 149 m below its put at 41 s (the put is not on the ground there), and both
+       games ran at 54 fps. Another Fire place is to be found; the Fire Juniors' basic attack arms by the same tackle
+       node as the Ice's, so the Ice place judges the fix.
+   - **The fix** (`runtime/coop_enemy_seq.c`, `TOTK_COOP_EN_SEQ=1`, off by default; message 100 ENM_SEQS, latest-only):
+     at each update of an Element_Sequential node (main+0xa82ffc, hooked) of an enemy the layer runs, the owner notes
+     its running child, and states each such node at phase 0 with the child's slot, the one before and the stamp of
+     the change (as ARMS states its runs). The copy, at its own node's update, with its owner's at T: further on, one
+     child on by the node's own set-child call (main+0x244be0, as its update makes it); its own child finished and its
+     owner's not further on, the update run under flag bit 13 (no move on) with bit 27 clear, both put back at the
+     next update. Its owner not in the node at T, or no statement within 0.5 s of T: the game's own. A hold over 2 s
+     lets go and is logged. [read: R74; the lifted node tick tests bit 27 with bit 21, and the set-child call leaves
+     the old child, writes +0x1e and makes the new one]
+   - **Pass condition** (build/chu-seq, the Chuchu_Ice place, the layer on for the Chuchus as in item 4, at 58 fps or
+     more in both games; the same build with `TOTK_COOP_EN_SEQ` off, then on, at 0,0,0 and at 100,20,1):
+     - the hook works where it should: its first lines name a Chuchu's actor and `ChuchuIce.action.basicattack` (the
+       actor path of R74 5), and with it on the copies' counts show held updates or moves on (a clean run with
+       neither says nothing of the fix);
+     - arming: every Ice copy with its owner armed in 95 % or more of its owner's armed frames and without it in 5 %
+       or less, on, at both links, against off's;
+     - no hold let go (the 2 s line), no loop-guard line, and no FATAL;
+     - plays, pose and take-overs no worse than off's; take-overs mid-attack counted, none said so.
+     - Before act_default takes any name with it on: the Bokoblin west camp with `TOTK_COOP_EN_SEQ=1` no worse than
+       off (their Sequentials ran free when they passed).
+   - **The run** (2026-11-23, net-sim at 303da42c's build, tools/coop/chu_seq_test.ps1, one slot): build/chu-seq,
+     four cases in this order. Its question is the pass above.
+     - off0: TOTK_COOP_EN_SEQ=0 on this PC's link;
+     - on0: TOTK_COOP_EN_SEQ=1 on this PC's link;
+     - offnet: TOTK_COOP_EN_SEQ=0 at 100,20,1;
+     - onnet: TOTK_COOP_EN_SEQ=1 at 100,20,1.
+     The Bokoblin west camp check comes after, only if this passes.
+   - **Result (judged, FAIL; 59.8+ fps in all four, no FATAL).**
+     - The hold engaged: 222 to 226 held updates and 22 to 27 moved on, none let go, no loops.
+     - Copies arming under 95 % with their owner: 1 off and 0 on at 0,0,0; 4 off and 0 on at 100,20,1. The hold
+       cures the copy that arms too little.
+     - Copies arming over 5 % without their owner: 1 off and 1 on at 0,0,0; 1 off and 3 on at 100,20,1. The hold
+       makes more copies arm without their owner on a delayed link, so it fails its pass.
+     - Counted findings: 3 off, 1 on at 0,0,0; 6 off, 4 on at 100,20,1.
+     - TOTK_COOP_EN_SEQ stays off and out of the play build. Not read yet: why a held copy arms while its owner
+       does not at 100 ms. [guess: the hold lets the copy's child run on its owner's T, but its arming node runs on
+       the copy's own clip, so a 100 ms late move-on lands inside the owner's next arming window]
+     - The Bokoblin camp check and the off-cost check are dropped for now (the lead's work plan, 2026-11-23).
+   - **What the hook costs with the setting off** (the lead's ask, 2026-11-22: main+0xa82ffc is hooked in every game,
+     and every graph's Sequential goes through it). The Bokoblin camp (the survey's Bokoblin place), one pair alone,
+     `-Perf`, the same settings, twice back to back: a build of the same tree without the hook (the runtime as of
+     5639888b, build/v143-nohook) and this one with `TOTK_COOP_EN_SEQ` unset. The hook costs real time if the mean
+     frame time outside the fight is 0.3 ms or more above the build without it in either game, or that build holds
+     58 fps where this one does not. If it does, the hook's early test moves before the dispatch (or the hook goes
+     behind a build flag) before it merges.
+   - **The run** (2026-11-23, tools/coop/offcost_test.ps1, one slot, survey.ps1 -Family Bokoblin -Perf; its question
+     the paragraph above).
+     - Two builds of one tree, net-sim at the same commit: build/v143, the hook in; build/v143-nohook, made with
+       --runtime build/rt-nohook/runtime, whose coop_hooks.h alone lacks main+0xa82ffc.
+     - run_pair.ps1 links the slot's game folders from COOP_RUN_SRC when set (build/v143 by default).
+     - The order: the build without the hook, then this one, back to back. Each game's mean frame time from the
+       "coop: perf" windows before the strikes (windows 2 to 5, about 20 to 60 s), against the other build's.
+     - The hook costs real time if it is 0.3 ms or more higher in either game, or the build without it holds 58 fps
+       where this one does not.
+
+
+
 ### Survey (2026-11-19): every overworld family as the sync is today
 
 Converting the families one by one, blind, is too slow for some 30 of them. The tester agreed to survey them first:
@@ -8463,6 +8556,460 @@ The tester: "watching the other player gliding, there's some stutter / rubber ba
     stand-in gliding.
 - **Not covered by this test**: level motion is measured, but a glide that turns is not; a link with loss or delay
   (`-Net`) is not run; a horse or a device ride is not run.
+
+### A Link flung off the fort Talus at a take-over (2026-11-22, net-sim, the tester's play)
+
+Game 1's Link climbed the fort Talus (the Golem_Fort place, Enemy_Golem_Fort_A c8344ccd6156d492) and was flung far
+off. Research enemy/talus-fling-2026-11-22; the records were copied while the games ran.
+- **Seen:**
+  - The Talus changed hands six times in about two minutes, all by the distance rule.
+  - Game 2 last held it back 13 s on the budget (3 offers in 65 s). It then offered it to game 1 at "10.4 m, this
+    game's 23.3 m". Game 1's Link was on the collapsed Talus then, 8.4 m above its root, in LargeDamageLoop/End.
+  - Game 1 took it over (epoch 6). The brain restarted verb 12 ("nothing to resume": the old owner's step -1). The
+    first own states went from the stream's LargeDamageEnd 36.6 to Turn 1.0.
+  - The Talus's root moved 0.03 m in the 6 frames after the take-over, its controller vy 0.
+  - Game 2's view of game 1's Link:
+    - in the second before the take-over: error 0.02 to 0.09 m, velocity at most 1.9 m/s (standing);
+    - in the second after: velocity 85.0 31.6 -127.1 m/s (156 m/s, up and outward), error to 10 m.
+  - Game 1's Link landed 84 m off.
+  - The hits before (134686..136113) were arrows from 23 to 30 m: the Link was not on the copy then.
+  - The copy's 10 m bone-0 flips (134621..135534) came while the Link was away; none came at the take-over.
+- **Read:**
+  - On a copy the deck is teleported to its bone each slot 50 with zero velocity (R57 3.3: the root put sets
+    Ctl+0x188 bit 0). It carries nothing and throws nothing.
+  - On the owner, every tracked body is driven by velocity, (next - curr) / dt (R57 0.3: main+0x25fd6c,
+    main+0x40e490). That is clamped to the body's class limit or 5000 m/s [read]; the fort's class limit was not read.
+  - At a take-over, curr is the copy's last teleported pose and next the new owner's own bone pose.
+  - **The cause [inference]:** the first own frames drove the bodies under the Link by velocity across the difference
+    between the stream's LargeDamageEnd pose and the new owner's own pose (its brain restarted at Turn). A difference of
+    2.5 m in a frame is 150 m/s.
+  - Which of the two made the difference, the tracking from the copy's pose or the animation cut, is not separated.
+    No body velocity was logged.
+  - Spec 4.6's mount rule is the precedent for the design: a game whose Link sits on an entry claims it and keeps it
+    while ridden (`coop_mount_claim`, `coop_mount_keep`). Standing on or climbing an enemy's body has no such rule.
+- **The design (the lead, 2026-11-22: built right after the glide test, before the Ice run and the off-cost check, as a
+  throw at 156 m/s ends a play; (a) and (b) both, read first: R75, the climbed surface; R76, the warp at a take-over):**
+  - (a) **The Link's game runs what its Link stands on or climbs.** Only that game has its Link's controller and the
+    enemy's bodies in one physics world. A copy's bodies are teleported and carry no one.
+    - The game whose Link is in contact with an enemy's body claims it 0.1 s after the contact begins
+      (`TOTK_COOP_EN_TOUCH`, on; coop_enemy.c, "What this game's Link stands on or climbs").
+      - Standing: the controller contact with the most upward normal, walked as R48 walks a rider's.
+      - Climbing: the game's own test, read in R75 "Climbing now": bit 22 (Climb) of the Player's action-verb
+        attributes, as the enemies' QueryIsTargetClimb reads it. It is set exactly for the verbs 69 DashUp,
+        70 Climb and 71 ClimbLadder. Then the climb extension's link [K+0x1958] names the actor climbed, read
+        for 69 and 70 only, since a ladder keeps the last wall's link.
+      - A part's enemy is claimed for a part.
+      - Not claimed when the owner states its own Link touches it (EnState.gb bit 1).
+    - The owner keeps it from the distance and struck offers while its Link stays in contact, and for 1 s after.
+  - (b) **A take-over under a Link throws no one** (`TOTK_COOP_EN_TAKE_WARP`, on; coop_enemy_copy.c "A take-over
+    throws no one"). Research R76 [read]:
+    - The call: the game's own warp mark, main+0x2962ee0(Ctl), at the entry of main+0x257310. Slot 50 calls that
+      at main+0x245654, after the calc and before the model push.
+    - It sets Ctl+0x188 bits 0 and 1 and the ragdoll's or the controller's warp mark, nothing else. Slot 50 then
+      skips the velocity tracking, and main+0x269b88 teleports each tracked body to its bone's world matrix of this
+      frame with zero velocity.
+    - All 675 rigid-body units of the 306 Enemy packs have WarpMode 0 (AfterUpdateWorldMtx, the teleport). So the
+      path serves every enemy with tracked bodies.
+    - R57 3.3's route was wrong: the calc's own warp block (main+0x426c60) consumes a put's bits before slot 50.
+    - Made on the new owner's first own frame, and on each frame of its first 2 s in which slot 0's clip changes
+      (the brain restart's cut, the Talus's LargeDamageEnd to Turn).
+    - That frame carries no rider, and a dynamic body in the sets is put in place at velocity 0 [read].
+    - [guess: whether actor+0x5ad bit 1 skips main+0x257310 on a first own frame; each warp is logged]
+  - (a) makes (b) the normal case: the Link's game takes the enemy over as its Link gets on.
+- **Pass condition** (the Golem_Fort place, one pair on a GPU slot):
+  - A's Link is put on the fort Talus's deck while B runs the Talus; B pauses twice, A twice.
+  - With (a) on:
+    - A claims the Talus within 0.5 s of its Link's first contact with it;
+    - no distance or struck offer of it while A's Link is on it;
+    - every take-over of it logs the frames after with this Link's velocity.
+  - With (b) on: in the 30 frames after each take-over, this Link's speed stays under 10 m/s above the deck's own (the
+    deck's from its body's velocity), and this Link stays within 3 m of its place on the deck.
+  - Both games at 58+ fps; pictures each second; no FATAL.
+  - (b) off, the same run, is the flip. It may not throw: a take-over during the Talus's wait has no animation cut, so
+    the flip asks only for the logged body velocities, not for a throw.
+  - From the review of daf0e272 (the lead's reviewer):
+    - The claim counts from the start of an unbroken contact (a gap of one frame allowed), so a landing that
+      jumps off at once claims nothing.
+    - The warp watch is 2 s of time, not 120 frames.
+    - No spike of this Link's velocity on a frame warped for a clip change: the "touch: frame N after the
+      take-over" lines against the "tracked bodies teleported" lines. If one spikes, that warp must carry the
+      rider or wait while a Link touches.
+    - Each climb's end logs the cached verbs and the climb's link ("this Link's climb ends"). No claim names the
+      link's enemy after an end.
+  - The fort's boards and riders (the lead, from the play's check_report, build\sessions\20261122-205154): no
+    "board 2962985f ... off its copy deck by more than 0.15 m" line in either game. The riders b62de4a5 and 15dc7108
+    keep error p95 under 0.3 m and stutter under 1.5x in both games. No rider steps back over 0.5 m at a change of
+    the fort's owner. These are asked as fixed, not as fewer, with every change of owner of the run counted
+    beside them.
+  - A climbing Link stays on through a take-over (the lead, 2026-11-22): put A's Link on the Talus's side, climbing,
+    with a take-over during the climb; it is still climbing 1 s after, the climbed body's level speed under 40 m/s
+    in every frame of it (the game ends a climb above that, R75).
+- **Not covered:** a Talus that walks or throws while ridden; a Link climbing (not standing on) the copy; the other
+  climbable enemies (a Hinox, a Lynel's back).
+
+- **Runs (2026-11-23, slot 2, tools/coop/talus_test.ps1):**
+  - build/talus-on (the first): A, in its own menu, took back by its Link's touch what its menu's stand had just
+    offered, 31 times. Touch claims are now never made in a menu.
+  - build/talus-on2: at every take-over under A's standing Link, A's Link stayed within 1.13 m of its place in its
+    deck's frame, at speeds up to 104 m/s: the deck carried it (the warp on).
+  - The lead's decision (i), 2026-11-23: the touching game keeps the enemy through its own menu, as a ridden mount;
+    a load, a warp or its Link's death ends the touch at once. Each hold is logged with its length.
+  - build/talus-on3 (warp on) and talus-off3 (warp off), with the menu hold and the review fixes:
+    - the Talus part passes in both: one take-over, A's touch claim 0.1 s after the put; A kept it through both
+      menus (1.8 s each) and never gave it up; A's Link within 0.32 m (on) and 0.50 m (off) of its place on the
+      deck, at most 14.4 and 9.2 m/s; both games at 59.5 to 60 fps; no FATAL.
+    - The flip did not throw: that take-over in the Talus's Wait had no animation cut, as PLAN expected. The warp
+      is judged carried there, not shown needed.
+    - FAIL, the riders and the boards: in B, the lookouts' copies had error p95 0.60 and 1.41 m (stutter 8 to 11x),
+      and the boards were off the copy deck 0.62 to 0.65 m for 3 to 4 s (on); off, worse (15 s).
+    - The riders are enemies of their own. B claimed them and offered one to A by distance (8.5 against 17.1 m),
+      so the lookouts on A's walking Talus were run by B: copies of the deck carried B's riders. The touch and
+      steady rules do not cover a rider on an enemy. Proposed: a rider goes with its platform's owner, as a part goes
+      with its enemy (coop_enemy.c en_part_of), while it stands on it (the rider support, sup_on).
+- **Runs with a rider going with its platform (cbc1408b; build/talus-on5, talus-on6):**
+  - The lookouts went to A with the Talus ("it stands on an enemy this game runs") and were held through A's menus.
+  - talus-on6, the Link on the deck throughout: A kept the Talus through both menus (1.8 s and 4.3 s for the 5 s
+    menu) and never gave it up. B drew the Talus and both lookouts unmoved during each hold (0.00 m). A's Link stayed
+    within 1.28 m of its deck place. No FATAL.
+  - In the deck's frame the copies sit where their owner states them, to 0.01 m (B's "put on body 10" lines against
+    A's "run here" lines). The world error that remains is the Talus copy's own pose:
+    - check.py: "anim slot 0: A SleepForward_A B GetUp" for 14 s, "rot 26 degrees apart" for 6 s;
+    - so the lookouts' copies were 1.6 m off at p50 (2.0 m p95) and the boards 2 s off the copy deck.
+    - Not the rider rule: the Talus copy's clip in B did not follow its owner's after A's take-over. Not read yet.
+  - talus-on5: A's Link stepped onto a lookout's head and off the Talus before A's second menu, so that menu offered
+    the Talus by the rules. The lookout that stayed on had error p95 0.06 m. The judge now counts a give-up as a
+    fault only while A's Link touches the Talus.
+- **The lookouts' offset (read from build/talus-on6, no run; 2026-11-23):**
+  - Not a T: rider_copy puts a rider at its owner's T[id], the platform's T when one game runs both; on9's lags of
+    330 to 590 ms came while the two had different owners or while A's copy got no calc.
+  - At matched stamps (90 ms), each lookout's copy stood a steady 1.0 to 1.9 m along the Talus's forward axis (+z in
+    its root frame) from its owner, while the Talus's root matched (0.00 m), its yaw within 2 degrees, and the clips were
+    the same. The lookouts stand about 6.7 m above their deck's origin, so a deck pitched about 13 degrees in the copy
+    gives that. rider_say's place on the deck matched (0.01 m) but measures no turn.
+  - The run (talus test, one slot): the rider line now gives body 10's up and forward axes in the Talus's root frame
+    in both games. Expected if the deck's turn is the cause: the copy's up or forward axis off the owner's by 10 to 15
+    degrees while the place matches. Then the cause is in how the copy's deck is turned (its model matrix against
+    its actor's, R69 3 and TOTK_COOP_EN_POSE_MODELROOT, or the deck's bone), read before any fix.
+- **talus-on10 (2026-11-23): the deck's turn, confirmed.**
+  - The frame rate was 57.8 to 59.9 fps, with one of B's windows under 58, so the run is not judged as a pass. The
+    axes do not depend on it.
+  - The owner's fort body (body 10, RigidBody_Fort) turns against its root by 12 to 30 degrees of yaw and about 10
+    of pitch. Every copy's stays within 2 degrees of its root.
+  - Rotating each lookout's owner place by the owner's axes against the copy's predicts 0.65 to 3.9 m, the measured
+    error (p50 1.0 to 1.8 m, p95 2.1 to 4.5 m). The body's place matches to 0.26 m.
+  - There was no owner split: talus_check.py now compares the two by stamp. Its earlier 1 s and 2 to 4 s were
+    whole hand-over seconds.
+  - [read: data] The turn is the Fort's LookIK "Waist", which turns bone Spine_1 (record 2 here; 30 degrees left
+    and right, 20 down, 10 up). RigidBody_Fort tracks bone Fort, on Spine_1.
+  - look_put (coop_enemy_pose.c) writes the owner's Spine_1 turn after the copy's model phase. The copy draws its
+    fort turned, but its tracked bodies take their pose where that write never reaches them.
+  - Research: totkCoop-research enemy/talus-deck-turn-2026-11-23.md.
+  - Next, a read: where a bone-tracking kinematic body takes its pose (body+0x98), against main+0x289620 and
+    main+0x24cc30. Then the owner's look goes into the pose before the phase's own flush, so every tracked body
+    follows; or the tracking runs again after look_put.
+  - Expected in the run after the fix: the copy's body 10 up and forward within 2 degrees of the owner's, and the
+    lookouts' error p95 under 0.3 m.
+  - Built (TOTK_COOP_EN_LOOK_PREPUSH, on): coop_enemy_pose.c look_write puts the owner's look rotations into the
+    copy's records at the entry of the phase's own push (en_pose_push, x30 main+0x245968), as a streamed pose goes in;
+    the bone-tracking bodies after that push (R69) take them. After the phase, with a push of its own, only when the
+    phase made none. The pose line's "looks put on copies (N at the phase's own push)" counts both: nearly all should
+    be at the push.
+  - talus-on11 (36 to 43 fps: another session's pair ran in the other slot, so the run is not judged): the looks went
+    in at the push (B: 6011 of 6291), and the copy's fort body still stayed on its root's axes (to 0.02), the owner's
+    turning 12 to 27 degrees; the lookouts p95 2.1 and 4.4 m.
+    - [read: lifted main+0x245030, R76 1 and 2] On a shown copy the bone trackers are skipped (Ctl+0x188 bit 0,
+      set by put's ForceSetMatrix every frame). Its bodies go through the warp main+0x269b88 -> main+0x2a61c4
+      instead, which sets a keyframed WarpMode 0 body to its bone's world matrix from the push.
+    - The look write did not mark the model changed (model+0x240 bit 0), which the push needs to rebuild the finals
+      (coop_enemy_bones_put marks it for a streamed pose). It does now. The next run's look line gives the mark as
+      found and the warp bits at the push.
+    - Expected: the copy's fort body turns with its owner's, within 2 degrees. If it still does not, the warp's
+      target for this body is the next thing to read: main+0x469ba0, and the unit's mode.
+  - talus-on12 (35 to 47 fps, other sessions' pairs in both slots: not judged): **the deck turns.**
+    - The look line: the model was marked changed already at the push, and the warp bits were 0, so on this copy
+      the bone trackers ran from the push's finals.
+    - While A ran the Talus and it was not attacking (1442 to 1457 in the logs' seconds): the copy's fort body
+      within 0 to 2 degrees of its owner's. The error its turn predicts is 0.01 to 0.14 m, and the lookouts' error
+      per second p50 0.1 to 0.3 m.
+    - Left 1 (1458 to 1464): the Talus struck A's Link off its deck. The copy's deck turned about 1 s behind its
+      owner's: the owner's turn at one second showed at the next. The lookouts were 1.1 to 4.7 m off, which is all
+      of the p95 (3.1 and 4.6 m). Not read yet. The copy's state delay was 70 to 86 ms then, so it is not the
+      copy's T. [guess: the attack's clips on the copy, whose nodes never pair on the Talus ("nodes 0 paired, 60
+      with none or another length", controller weights off by 1.00 in its motion lines)]
+    - Left 2 (1464 on): after B took the Talus back, A's copies of the lookouts kept a steady 0.25 to 0.45 m.
+      - Read, no run: it is the deck's turn again, on A's side. B's fort body turned about 14 degrees against its
+        root, and A's copy's stayed under 2 (its rider lines, 1465 to 1482).
+      - It is not the copy's lag: A's copy delay was 74 to 76 ms, against the judge's 90 ms.
+      - A put looks on its copies, 650 of every 670 at the push, but its counters are for all copies together.
+      - Whether the Talus copy was among them is not known. The motion line now gives each copy's own count of
+        looks put at the push, after the phase, or not fresh (built after the Gleeok run).
+    - Before A's put (1416 to 1429), A's far copies were 6 m off without a calc, as the judge expects.
+    - Left 1 read (no run). B's pose lines: in 1453 to 1463 the looks put at the phase's own push fell from all to
+      about 60 %. 414 of 633 puts were at the push, then 405 of 630; the rest were after the phase.
+      - So in those frames the phase made no push of its own, and the tracked bodies kept the finals of an
+        earlier push.
+      - [read: lifted main+0x245030, L_7000245928] The gate before the push at 0x245964:
+        - when model+0x240 bit 0 is set, it pushes if any unit's byte +0x1e has bit 4;
+        - when that bit is clear, it pushes only for a unit that also has +0x12 bit 8 [guess: a unit marked
+          changed].
+      - Nothing in the phase clears bit 0 before the gate. The phase sets it where it writes the model's matrix
+        (L_7000245b34).
+      - So a copy whose own clip changed nothing that frame skipped the push.
+      - The fix: when its owner's looks are fresh, mark the copy's model changed before its phase, so the push, the
+        looks at it and the trackers after it always run.
+      - Expected: B's looks put at the push equal all its looks put on the Talus, and the copy's deck within 2
+        degrees of its owner's through the attack too.
+  - talus-on13 (2026-11-23): void. run_pair.ps1's first fall guard counted B's Link lifted by the waking Talus as a
+    fall: put 3.5 m from its root, B's Link was raised 8 m and set down 16 m off within 5 s. The guard now measures from
+    where a put leaves a Link (main a37ce8c2b).
+  - The test's B now stands 19.9 m south of the sleeping Talus, on open ground where a Link stood still in
+    build/survey/Golem_Fort's A record (check.jsonl world 112 to 115 s, -108.54 140.29 782.08).
+  - The next run is the Talus's last before it goes back to the tester (talus-on14). Its pass, as written above:
+    - the lookouts' error p95 under 0.3 m after A's put, and no owner split;
+    - the copy's fort body within 2 degrees of its owner's, the attack included;
+    - every look put on the Talus copy at the phase's own push (its motion line's count);
+    - A's Link carried on the deck through both take-overs;
+    - both games at 58 fps or more.
+  - **talus-on15 (2026-11-23): judged, FAIL** (59.5 and 59.9 fps at the least, no guard; logged judged).
+    - The lookouts were 2.04 and 4.63 m off at p95 (p50 1.24 and 2.11 m), with step-backs of 1.34 and 4.22 m at
+      changes of owner. A's Link was carried on the deck through both take-overs (0.34 m at most).
+    - The copy's fort deck turned in neither game: the owner's 14 to 34 degrees, every copy's under 3.
+    - Yet the Talus copy's motion line has its owner's looks put at its phase's own push in nearly every frame:
+      60 to 61 a second in B, and in A once it settled.
+    - In talus-on12 the same path turned the copy's deck while the Talus was not attacking. What is new since:
+      3bfbe5a4 (the model marked changed before the phase) and the merge of main, whose copy and pose changes are
+      about animals.
+    - Read so far (lifted main+0x245030 and main+0x24cc30):
+      - the push builds the finals only for a model marked changed (model+0x240 bit 0) and clears the mark at its
+        end;
+      - the phase's call to main+0x34526c (at 0x246690) and the push at 0x245964 are on separate paths: neither
+        reaches the other (R69-data/cfg.py), and only the push at 0x245964 reaches the bone trackers.
+      - So why 3bfbe5a4 would stop the turn is not shown. [guess: 3bfbe5a4, as the one runtime change of
+        net-sim's own between the two runs]
+    - The Talus is the tester's again: on11 and on12 void (fps), on13 and on14 void (the guards), on15 judged FAIL.
+    - Next, a read before any run: which path the copy's phase takes, and whether the trackers run in it.
+  - **The read (2026-11-23): the fort body is not tracked on a copy, because nothing touches it.**
+    - [read: lifted main+0x29ac838, L_70029ac91c to L_70029ac970; main+0x29ad5a4, L_70029ad640 to L_70029ad6a4]
+      Both rigid-body trackers skip a body whose unit's flags (u16 +0) have bit 5 set while the body's +0x11c is 0.
+      [guess: bit 5 is IsSkipTrackingWhenNoHit, +0x11c the body's contacts]
+    - RigidBody_Fort carries IsSkipTrackingWhenNoHit (R48 1).
+      - In the owner's game the lookouts stand on it, so it is tracked.
+      - On a copy the lookouts are put, not standing.
+      - In talus-on12 B's Link stood on or against the Talus, and the copy's deck turned. The attack lag was B being
+        knocked off.
+      - In talus-on15 B stood 20 m away, so nothing touched the copy's deck.
+      - So 3bfbe5a4 is not the cause; it stays.
+    - The fix (TOTK_COOP_EN_TRACK_COPY, on): inside a shown copy's model phase (marked by en_pose_phase,
+      coop_enemy_pose.c), both trackers are hooked (en_track_hook). For their run, each body of theirs whose unit has
+      bit 5 and whose +0x11c is 0 gets bit 0 of +0x11c set, then cleared after, both by compare-and-swap, so a
+      contact the physics writes meanwhile is kept. A copy shows its owner's pose, so its bodies go where its bones
+      are, touched or not.
+    - The body's field is changed, not the unit's bit: the units come from the resource's parameters (R76 3) and
+      may be shared by every actor of a kind, whose trackers run on other threads (the lead's review).
+    - The run after it (talus-on16, the last before the tester): the pass as above.
+      - The copy's fort body within 2 degrees of its owner's at rest and in the attacks, in both games.
+      - The lookouts' error p95 under 0.3 m after A's put.
+      - The tracker line's count of runs with the bits cleared above 0.
+      - Both games at 58 fps or more.
+  - **talus-on16 (2026-11-23): judged, FAIL; the Talus is the tester's again.**
+    - 58.5 and 59.2 fps at the least, no guard. The lookouts were 2.02 and 2.60 m off at p95.
+    - The menu hold (1.8 s, B's three held 0.00 m), the touch take-over, the carry on the deck (0.09 m), no owner
+      split and no step-back over 1 m all held.
+    - The copy's fort deck still kept its root's turn: the owner's 14 to 28 degrees, the copy's under 2.
+    - The tracker fix never engaged: "0 copy tracker runs with untouched bodies let track" in both games' pose
+      lines, so no copy's body was marked.
+    - Not known which of these:
+      - the trackers were not called in the copy's phase (Ctl+0x188 bit 0 and the warp path instead);
+      - the entity set's layout read is wrong;
+      - the hook was not reached for copies.
+    - A further point against the bone being turned at all on the copy: the calc's own warp (main+0x269b88 at
+      main+0x427390, R76) teleports a keyframed WarpMode 0 body to its bone's target with no skip test, and the
+      copy's deck did not turn either.
+      - So whether bone Fort is under Spine_1 in the skeleton is the next read, and whether a written Spine_1
+        record reaches Fort's final at all.
+      - [guess, not read: that Fort is Spine_1's child]
+    - The lesson: a fix's own count goes in a 60 s dry run before the judged one.
+  - **The read for which of the three (2026-11-23, the tester: "Read, trial, then one run").**
+    - Not the build: main_0026.o, which holds main+0x29ac838, was rebuilt at 15:18:40, after coop_hooks.h took the
+      two addresses at 15:13:24.
+    - Not the warp path, as far as read:
+      - R70 and R76 say the copy's calc runs its own warps (main+0x269b88 and main+0x267504, from main+0x427390 and
+        main+0x4273a4), which clear Ctl+0x188's put bits before the phase;
+      - the phase's look line read the bits as 0 at its push.
+    - So either the hook ran outside a marked copy phase, or it met no body with the skip flag and +0x11c at 0.
+      - The tracker's other skip tests come before +0x11c: [body+0x140]+8 & 0x3f equal to 0x10, and +0x68 bit 11.
+        Either stops a body before the touch test, and this fix does not answer them.
+    - The trial (talus-dry1, 75 s, the talus test's A and B, nothing judged but this). It gives:
+      - the hook's counts every 5 s: calls, calls in a copy's phase, bodies, with the skip flag, marked, stopped by
+        the 0x10 kind, by +0x68 bit 11;
+      - once, the fort Talus copy's bodies with their unit flags, +0x11c, kind and bit 11.
+    - Its question: is the hook's count of copy tracker runs with a body marked above 0, and does the copy's deck
+      turn follow its owner's (within 2 degrees)? Yes: the one full run. No: the counts name which test stops it,
+      and that is fixed before anything else runs.
+  - **talus-dry1 (2026-11-23, 75 s, judged): no.** The two trackers were never called in a copy's phase.
+    - B: 0 calls in 11 windows, while it ran the sleeping Talus and then held a copy.
+    - A: 0 while it held a copy; 596 in the window after it took the Talus over (its own, about 2 a frame).
+    - So the copy's phase does not run the trackers at all, and the contact mark had nothing to work on.
+    - Read: the phase skips both trackers while Ctl+0x188 bit 0 is set (L_700024a19c), and its warp main+0x269b88
+      places the bodies instead (main+0x2a61c4 by the unit's WarpMode and the body's motion type, R76 2).
+      - A shown copy's put sets that bit every frame (ForceSetMatrix).
+      - The deck kept on its root's turn, which fits the warp carrying a body by the main body's move (qB qA^-1
+        pose), not to its bone. [guess: which branch the fort body takes, not read]
+    - Next, before any build: read main+0x2a61c4 against the fort body's motion type and WarpMode. The next trial
+      gives Ctl+0x188 at the tracker gate in a copy's phase, and the fort body's +0x68 bits 6 and 7 and its unit's
+      +0x10.
+  - **Read: the warp's per-body place (main+0x2a61c4).** The lead's hold, 2026-11-23: reading only on the Talus
+    until the tester answers; no build or run.
+    - [read: lifted, L_70002a6224, L_70002a6638 to L_70002a666c, L_70002a658c, L_70002a66cc, L_70002a6850] By its
+      unit (x2) and its body (x0):
+      - WarpMode (+0x10) 2: nothing.
+      - A body pending a motion type (+0x60's request with +0xd4 bit 2): that one; pending dynamic (+0x80 2) goes as
+        dynamic.
+      - Dynamic (+0x68 bits 6 and 7 both clear): placed by the main body's move, qB qA^-1 times its pose. That
+        carries it with the root and does not move it to its bone.
+      - Keyframed or static with WarpMode 1, and a unit bound to no bone with target kind 7: the same move-carried
+        place.
+      - Keyframed with WarpMode 0: the bone's target, main+0x469ba0, then SetTransform. With +0x68 bit 23 set, the
+        branch at L_70002a6930 instead [not read].
+      - Static with WarpMode 0: main+0xa14d78, then the bone's target.
+    - So the copy's deck kept its root's turn because the fort body took a move-carried branch or bit 23's.
+      RigidBody_Fort's unit is WarpMode 0, by R76's census (all 675 enemy units), so the likely cause is that the
+      copy's fort body is dynamic (or pending dynamic), or has bit 23 set. [guess: which, not read]
+    - The fix, by what the trial reads:
+      - dynamic or pending dynamic: in the copy's phase, give the fort body (each tracked body of a shown copy whose
+        unit is WarpMode 0) the keyframed branch's sequence: the target from main+0x469ba0, SetTransform
+        main+0x25a450 and main+0x40e490, as the owner's tracking reaches it;
+      - or find what makes the copy's tracked bodies dynamic and leave them keyframed;
+      - bit 23: read L_70002a6930 first.
+    - The trial (after the tester's answer, 60 s, nothing else judged). In a copy's phase at the warp, logged once a
+      second for the fort body:
+      - Ctl+0x188 & 3;
+      - its +0x68 bits 6, 7 and 23;
+      - its pending request (+0x60, +0xd4 bit 2, +0x80);
+      - its unit's +0x10 and +0x14 and its bone indices (+4, +6).
+    - Its question: which branch of main+0x2a61c4 the copy's fort body takes. The fix's own trial then asks whether
+      the copy's deck turns with its owner's within 2 degrees, before the one full run.
+  - **Parked for hand play (the tester, 2026-11-23): no more scripted Talus runs.** The fix goes into the next
+    playtest build, and the tester climbs the Fort Talus there.
+    - Read, the gap closed:
+      - +0x68 bit 23 only adds a warning on the way (L_70002a6930 calls the body's first virtual and main+0x408590,
+        then rejoins the keyframed WarpMode 0 path). It does not change the place; ruled out.
+      - The keyframed WarpMode 0 sequence (L_70002a66f0 to L_70002a6778): main+0x469ba0(out, unit, qB, model, Ctl)
+        with out holding the body's pose, then SetTransform main+0x25a450(body, out), then main+0x40e490(body, zero,
+        zero, 0) with the zero vector at [main+0x395dab0].
+      - qB is main+0x2922e4(out, matrix) of the warp record's second matrix (main+0x269b88).
+    - The fix (TOTK_COOP_EN_BONE_BODY, on; coop_enemy_pose.c bone_bodies, after a shown copy's model phase): each
+      tracked body that is
+      - bound to a bone (unit +4 or +6 not 0xffff), with WarpMode 0,
+      - and that the warp carries with the root (dynamic or pending dynamic: neither keyframed nor static),
+      gets the keyframed branch's own sequence, qB taken from the main body's pose. Not for a copy shown in a
+      ragdoll pose; keyframed and static bodies stay the game's.
+    - What the hand play's log answers (both games' totk.log):
+      - every 5 s: "coop: en: bonebody: bone-bound WarpMode 0 bodies of shown copies seen N; of them carried by the
+        warp and given their bone's target M, put there M";
+      - once a second for the fort Talus's copy, each body: +0x68 keyframed, static and bit 23, pending dynamic,
+        WarpMode, bones, whether it was put at its bone here, and its angle from its bone's target before.
+      - So the first question (which branch) is the keyframed and static bits of the fort body's line. The second
+        (does the fix put the deck) is its angle before against the next second's line, and the deck's look in the
+        pictures.
+    - Watch for, in the play: the lookouts standing on the copy's fort deck (not floating beside it) while the other
+      player's Talus turns to face someone, in both windows.
+    - From the lead's review of 77816a86:
+      - bone_bodies acts on the Talus kinds alone (Enemy_Golem*), its kind read once per cell.
+      - The take-over warp is skipped while this game's Link stands on or climbs the enemy, as it carries no rider.
+        Whether actor+0x5ad bit 1 skips main+0x257310 on a first own frame is unread.
+      - The old owner's clips apply only on a first own calc within 0.5 s of the change of owner.
+      - Every early return in handover clears the steady margin's start.
+  - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
+    change of owner.
+- **The climbed surface (R75) [read unless marked]:**
+  - A climbing Link does not take its wall from the controller's contact list.
+  - The climb is the controller extension `CharacterExternalPlayerClimb` (K: the entry of `[Ctl+0x10]`'s extension
+    array whose vptr is main+0x36cebd8). It probes on its own and keeps the climbed actor as an ActorLink at
+    `[K+0x1958]`, set each climb update from that frame's hit body (main+0x1f4705c) and not cleared when the climb ends.
+  - So the claim reads that link only while the Link is climbing. The gate `[P+0x18] == [K+0x40]` (the controller on
+    the climb body) is [guess]; the first run logs it beside the link.
+  - The game ends a climb whose body moves over 40 m/s level: a take-over spike tears a climbing Link off too.
+
+### A fight's owner held steady (2026-11-22, net-sim; the lead, from the tester's King Gleeok fight)
+
+The King Gleeok (Drake_Mix f337052fe9b2958d, the Depths F-1) changed owner 9 times by game 1's log in its first part,
+about 23 by the lead's count over ten minutes. Each take-over restarted its AI (the survey builder's ENM_MODE carries
+that); the tester saw it "getting stuck in one pose multiple times".
+- **Read (the two games' logs):**
+  - Nearly every change is the struck rule: a blow of the other player's, sent whole, then an offer to the striker 3 s
+    after the take-over, wherever it stands within 80 m. This game's Link is past HAND_FAR_M (15 m) all the time
+    around a boss that flies 30 to 90 m off.
+  - The offer to the farther Link (game 2, "its Link is 35.9 m from it, this game's 29.1 m") is that rule: player 1's
+    blow 25 came 1 s after game 2's take-over, and the offer 3.3 s after it. Likewise "35.3 m, this game's 28.5 m".
+  - The others are game 1's stands ("this game's world stands", menus in the fight), each taken back by game 1's next
+    blow about 1 s after its world runs again. And two distance offers inside 3 m (44.4 against 41.7 m, 41.7 against
+    40.2 m), past the 6 m gain only because the numbers were read at different moments [guess].
+  - The budget (3 offers to one game in 65 s) is counted per game, so two games passing it back and forth spend two
+    budgets: up to 6 changes a minute.
+- **The rule (built with the Talus claim, after the glide test):**
+  - A fight's owner: an enemy that this game's player struck, or that targeted this game's Link, in the last 10 s is
+    in this game's fight. While it is, neither the distance rule nor the struck rule offers it, whatever the distances.
+    The struck rule stays for an owner out of the fight (an archer from afar, edd71000's case).
+  - Hysteresis: the distance rule asks the other Link nearer by the greater of HAND_GAIN_M and a third of this game's
+    distance, for 2 s running.
+  - A hold: after any change of owner, no distance or struck offer for 20 s; after a stand's the game that stood waits
+    out the same 20 s. An owner whose player left the place (past HAND_M, the other's Link within HAND_FAR_M) is not
+    held. TOTK_COOP_EN_STEADY=0: the rules as before (the flip).
+  - No offer while it attacks: not while an attack of it is armed (its node or animation arms, coop_enemy_arm.c) or a
+    shot of its is prepared and not yet released, nor for 1 s after. [guess: where the Gleeok's breath aim shows; read
+    before building]
+  - The stands stay as they are, since a game in a menu runs nothing. After a stand's take-over, the game that stood
+    gets it back only by its world standing again or by the rules above, not by its first blow.
+- **Pass condition** (the Drake_Mix place, one pair, 5 minutes of both Links striking, two pauses each):
+  - at most 4 changes beyond the four pauses' own;
+  - none while an attack is armed or a shot prepared (each offer line says the arm and shot state);
+  - none to a farther Link while the owner's player is in the fight;
+  - every Link blow on it reaches its owner, the ones landed across an offer or a claim too: each game's blows sent
+    against the owner's blows taken, by number (the hit lines' "blow N sent whole" and "is its blow N's, added to its
+    hits"), none missing and its life down by their sum (the tester, 2026-11-22: "I can't even damage it now", while
+    the logged hits all landed, 12000 to 10609);
+  - an eye hit stuns it in both games: the owner's stun (its reaction to the eye) and the copy showing it within the
+    copy's lag;
+  - both games at 58+ fps, pictures each 5 s, no FATAL.
+- **gleeok-on3 (2026-11-23, both slots, 59.2+ fps, judged): the owner rules PASS.**
+  - 5 changes of owner: the 4 stands' own and 1 beyond (the first run had 9). That one was an offer by A's blow,
+    with no attack armed and no shot prepared.
+  - Not exercised: about 9 arrows hit early (12000 to 11860 life), then none. Only 1 blow crossed an owner change,
+    and it reached its owner; there was no eye stun.
+  - The tester's decision: these two items are judged by hand in the next hand play; the arrow and stun scripting
+    is dropped.
+  - Watch for: after the Gleeok changes owner, every hit still takes its life down in both games' health bars, and
+    an arrow to an eye stuns it in both windows at once.
+
+### Where net-sim stands (2026-11-23, at the wind-down)
+
+- **Done:**
+  - The stand-in's glide stutter passed (jerk mean 2.3 mm, max 18.2 mm).
+  - A Link on the fort Talus's deck is carried through take-overs (0.00 to 1.28 m in the deck's frame). The rule
+    for this: the touch claim, the menu hold, riders going with their root platform, and the take-over starting
+    from the old owner's clips.
+  - The lookouts' error is read to its cause, the deck's turn (talus-on10, above): the Fort's LookIK on Spine_1
+    reaches the copy's drawing but not its tracked fort body.
+  - talus_check.py judges the lookouts from A's put on, and an owner split by stamp.
+- **Built, not run:**
+  - The steady rule for fights (TOTK_COOP_EN_STEADY), with the Gleeok test: bow shots aimed by
+    TOTK_COOP_TEST_AIM, run by tools\coop\gleeok_test.ps1 -BothSlots. It waits for the lead's word that the tester
+    is not gaming.
+- **Open:**
+  - The lookouts, 2.1 to 4.5 m off at p95.
+  - The boards off the copy deck, and the 1.47 m step-back at a change of owner, probably the same cause.
+  - The shockwave redraw on a reused pool actor, not shown either way: the question goes in the next run with the
+    stand-in swinging the Master Sword, with pictures.
+- **Next, in order:**
+  1. The read of where a bone-tracking body takes its pose (body+0x98) against main+0x289620 and main+0x24cc30,
+     through the lifted C, as R56 did (Ghidra has no function there).
+  2. The fix, preferably the owner's look put into the pose before the phase's own flush. The Hinox and Like Like
+     look tests run again with it.
+  3. The talus test, judged by the pass written above.
+  4. The Ice place run (PLAN 6.3 item 8).
+  5. The off-cost check (the nohook build remade at this base).
+  6. The Gleeok -BothSlots run, when told.
 
 ## Open risks
 

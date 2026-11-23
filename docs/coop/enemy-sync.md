@@ -536,6 +536,7 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 | 96 | ARMS | latest per enemy | its node-armed requests with each run's first and last owner stamps, every second frame while any is on, at once at a start or end, 0.3 s after; the copy makes those whose run holds its T (`coop_enemy_arm.c`, "The node arms streamed") |
 | 97 | ACTL | latest per enemy | a repeat of its Main action request (same verb, variation and form, mode 0), put into the copy's queue through ACT's checks; a told request older than one put in is let go of (`coop_enemy_act.c`, "Main's repeats streamed") |
 | 104 | AN_LEFT | reliable | a horse or an animal its owner's own AI deleted (a flight's end, the far form): the copies put away, the entry freed with no rest, a placed one left with reason 0 tombed (`coop_animal.c`) |
+| 100 | SEQS | latest per enemy | the steps of its Element_Sequential nodes (file, node, running child, the one before, the change's stamp) while the action layer runs it, every second frame and at once at a change; the copy keeps its node's child to its owner's at T (`coop_enemy_seq.c`, `TOTK_COOP_EN_SEQ=1`) |
 
 73, 81 and 85 are free; 90 to 94 are the element sync's. Every message sent each frame for an enemy is latest-only: the
 reliable stream keeps 64 messages in flight per round trip, about 300 a second at a 200 ms round trip, and every-frame
@@ -566,6 +567,8 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_CONTACT_FILTER` | on (`0` off) | which contacts count where |
 | `TOTK_COOP_EN_FX` | on (`0` off) | node effects, weather, pick-up, ambient veto |
 | `TOTK_COOP_EN_ARM` | on (`0` off) | the node-armed attack replay |
+| `TOTK_COOP_EN_SEQ` | off (`1` on) | a copy the action layer runs keeps each Element_Sequential node of its graphs at its owner's running child at T: moved one child on when its owner's is further, held (flag bit 13, bit 27 clear) when its own finished first (`coop_enemy_seq.c`; PLAN.md step 6.3 item 8) |
+| `TOTK_COOP_EN_SEQ_STATE` | unset (`all`) | with `TOTK_COOP_EN_SEQ=1`, the owner states the Element_Sequential steps of every enemy it runs, not only the action layer's, for a take-over to land at its old owner's step (`coop_enemy_seq.c en_seq_owner_step`); the copies still hold and move on only for the layer's |
 | `TOTK_COOP_EN_ARM_STREAM` | on (`0` off: each node arm call told as a reliable message, ENM_ARM) | an owner's node-armed attacks stated latest-only every second frame with each run's first and last stamps, and made on the copy while its T is inside the run (`coop_enemy_arm.c`, "The node arms streamed"); the reliable messages filled the reliable stream over a 200 ms round trip (PLAN.md, "The pose stream over an internet link") |
 | `TOTK_COOP_EN_ACT_STREAM` | on (`0` off: every Main request reliable, ENM_ACT) | Main's repeats (the same verb, variation and form as the last told, mode 0) sent latest-only as ENM_ACTL and put into the copy's queue at its phase 0; enters, stops and slots 1 to 4 stay reliable (`coop_enemy_act.c`, "Main's repeats streamed") |
 | `TOTK_COOP_EN_SWEEP` | on (`0` off) | an owner's sweep-out requests (an Evermean's swing: its bodies no-hit, then the push-out) made on its copy's own component (`coop_enemy_arm.c`, "A sweep-out request") |

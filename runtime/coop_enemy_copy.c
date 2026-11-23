@@ -3246,6 +3246,150 @@ static uint64_t support_of(Cpu *c, uint64_t E, uint64_t *body_out) {
     *body_out = best_body;
     return best;
 }
+// ---- What this Link stands on or climbs (PLAN.md "A Link flung off the fort Talus at a take-over", design (a)) ------
+// The game whose Link stands on or climbs an enemy runs it (coop_enemy.c own_pass, en_touched_here): only that game has
+// its Link's controller and the enemy's bodies in one physics world, and a copy's bodies are teleported each frame, so
+// they carry no one. Standing: the listed enemy whose body this Link's controller touches with the most upward normal
+// (support_of, as an enemy rider's, research R48; R75 3: the Player's controller is the same chain). Climbing: the
+// game's own test, bit 22 (Climb) of the Player's action-verb attributes, as the enemies' node QueryIsTargetClimb reads
+// it (main+0x1b083e8: BSA = [[A+0x228]+0x158], the five slots' verbs u32 [BSA+0x84 + 4i], each verb's row
+// u64 [BSA+0x4e0 + v*0x10 + 8], v over 0x11b taken as 0), set exactly for the verbs 69 DashUp, 70 Climb and 71
+// ClimbLadder; and then the actor the climb extension holds, link [K+0x1958] of the controller's extension K whose
+// vtable is main+0x36cebd8 (CharacterExternalPlayerClimb), set each climb update from that frame's hit body and not
+// cleared when the climb ends (research R75 "Climbing now"; a ladder, 71, keeps the last wall's link: not read then).
+// [guess: that the cached verbs are this frame's or the last; R75] TOTK_COOP_EN_TOUCH=0: off.
+#define CLIMB_K_VT 0x36cebd8
+#define TW_NS 2000000000ull   // (how long a take-over's warp watch lasts: "A take-over throws no one", below)
+#define TW_LOG_NS 500000000ull   // (and how long the frames after it are logged for what this Link touches)
+static int touch_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TOUCH"); on = !(e && *e == '0'); }
+    return on;
+}
+static uint64_t link_climbed(uint64_t A, uint32_t *verb) {   // the listed enemy actor this Link climbs, 0 none
+    uint64_t bsa = coop_rd_ptr(coop_rd_ptr(A + 0x228) + 0x158);
+    uint32_t v[5];
+    if (!bsa || !coop_rd(bsa + 0x84, v, sizeof v)) return 0;
+    uint64_t w = 0;
+    int wall = 0;
+    for (int i = 0; i < 5; i++) {
+        uint64_t row = 0;
+        coop_rd(bsa + 0x4e0 + (uint64_t)(v[i] <= 0x11b ? v[i] : 0) * 0x10 + 8, &row, 8);
+        w |= row;
+        if (v[i] == 69 || v[i] == 70) wall = 1, *verb = v[i];
+    }
+    int climbing = (w >> 22 & 1) && wall;
+    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(A + 0x228) + 0x50) + 0x20), C = ctl ? coop_rd_ptr(ctl + 0x10) : 0;
+    int32_t n = 0;
+    uint64_t arr = C ? coop_rd_ptr(C + 0x58) : 0, a = 0;
+    if (arr && coop_rd(C + 0x50, &n, 4) && n > 0 && n <= 64)
+        for (int i = 0; i < n; i++) {
+            uint64_t K = coop_rd_ptr(arr + (uint64_t)i * 8);
+            if (K && coop_rd_ptr(K) == MOD_MAIN_BASE + CLIMB_K_VT) { a = link_actor(coop_rd_ptr(K + 0x1958)); break; }
+        }
+    {   // (each climb's start and end: the verbs and the link then, to see that the cached verbs leave the climb when it
+        // ends and the link is not read after; the review of daf0e272, item 4)
+        static int was;
+        static _Atomic int said;
+        if (climbing != was && atomic_fetch_add(&said, 1) < 80)
+            rt_log("coop: en: touch: this Link's climb %s: verbs %u %u %u %u %u, the climb's link %llx%s", climbing ? "begins" : "ends", v[0], v[1], v[2], v[3], v[4],
+                   (unsigned long long)a, a && en_cell_of(a) ? " (a listed enemy)" : "");
+        was = climbing;
+    }
+    if (!climbing) return 0;
+    return a && a != A && en_cell_of(a) ? a : 0;
+}
+static uint64_t tch_raw, tch_last_ns, tch_run_ns, tch_run_last;   // (phase 0, under the enemy lock) the actor, when last; the current unbroken contact's start and last frame
+static int tch_climb;
+// Once a phase 0, before the ownership pass (coop_enemy.c coop_enemy_phase0): what this Link touches now, held 1 s.
+void en_touch_scan(Cpu *c, uint64_t now) {
+    if (!touch_on()) { tch_raw = 0; return; }
+    uint64_t A = coop_player_actor(), body = 0, a = 0;
+    {   // A load, a warp (this Link 10 m or more from its last place in one pass) or this Link's death ends the touch at
+        // once; a menu keeps it, as a ridden mount (the lead's decision (i), 2026-11-23: the enemy stands in the other
+        // games while this one sits in its menu, logged by coop_enemy.c's menu hold)
+        static float last[3];
+        static int have_last;
+        float p[3];
+        int coop_life_of(uint64_t a);   // coop_world.c
+        int jump = 0;
+        if (A && coop_rd(A + COOP_ACTOR_POS, p, 12)) {
+            if (have_last) jump = (p[0] - last[0]) * (p[0] - last[0]) + (p[1] - last[1]) * (p[1] - last[1]) + (p[2] - last[2]) * (p[2] - last[2]) >= 100.0f;
+            memcpy(last, p, 12), have_last = 1;
+        }
+        const char *why = !A || coop_sess_loading() ? "a load" : jump ? "a warp" : coop_life_of(A) == 0 ? "this Link's death" : NULL;
+        if (why) {
+            if (tch_raw) {
+                static _Atomic int said_end;
+                if (atomic_fetch_add(&said_end, 1) < 40) rt_log("coop: en: touch: this Link is off %llx at once (%s)", (unsigned long long)tch_raw, why);
+            }
+            tch_raw = 0, tch_run_ns = 0;
+            return;
+        }
+        int coop_stood_for_ms(void);   // coop_players.c
+        if (tch_raw && coop_stood_for_ms() >= 0) { tch_last_ns = now; return; }   // (a menu: the touch is held as it was)
+    }
+    uint32_t verb = 0;
+    int climb = 0;
+    if (A) {
+        uint64_t x[31], sp = c->sp, pc = c->pc;
+        memcpy(x, c->x, sizeof x);
+        if ((a = link_climbed(A, &verb)) != 0) climb = 1;
+        else a = support_of(c, A, &body);
+        memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    }
+    if (a) {
+        if (a != tch_raw || now - tch_last_ns >= SEC) {
+            static _Atomic int said;
+            char nm[48];
+            if (atomic_fetch_add(&said, 1) < 60)
+                rt_log("coop: en: touch: this Link %s %s %llx%s", climb ? "climbs" : "stands on", coop_actor_name(a, nm, sizeof nm), (unsigned long long)a,
+                       climb ? (verb == 69 ? " (verb 69 DashUp)" : " (verb 70 Climb)") : "");
+        }
+        // (the claim counts from the start of the current unbroken contact, a gap of one frame allowed: a landing
+        // that jumps off at once claims nothing; the review of daf0e272)
+        uint64_t gap = (uint64_t)frame_step_now_us() * 2500;   // (a frame's gap at this game's own step, 2.5 steps: the review of c83f5203)
+        if (gap < 40000000ull) gap = 40000000ull;
+        if (a != tch_raw || !tch_run_ns || now - tch_run_last > gap) tch_run_ns = now;
+        tch_run_last = now;
+        tch_raw = a, tch_last_ns = now, tch_climb = climb;
+        // (the frames after a take-over of what this Link touches: its speed and the climb's state, for the pass
+        // condition; the enemy's own speed beside it, its main body's)
+        EnCell *m = en_cell_of(a);
+        if (m && m->tw_left && now - m->tw_t0_ns < TW_LOG_NS) {
+            float lv[3] = {0}, ev[3] = {0};
+            uint64_t lb = main_body(A), eb = main_body(a);
+            if (lb) coop_rd(lb + 0xf8, lv, 12);
+            if (eb) coop_rd(eb + 0xf8, ev, 12);
+            // (and its place in the frame of the body it stands on: carried, it stays put there; thrown, it leaves)
+            float lp[3] = {0}, bp[3], br[9], q[3] = {0};
+            int inb = body && coop_rd(A + COOP_ACTOR_POS, lp, 12) && body_pose(body, bp, br);
+            if (inb) {
+                float d[3] = {lp[0] - bp[0], lp[1] - bp[1], lp[2] - bp[2]};
+                for (int j = 0; j < 3; j++) q[j] = br[0 * 3 + j] * d[0] + br[1 * 3 + j] * d[1] + br[2 * 3 + j] * d[2];
+            }
+            static _Atomic int said_v;
+            if (atomic_fetch_add(&said_v, 1) < 600)
+                rt_log("coop: en: touch: frame %u after the take-over of %llx: this Link's velocity %.2f %.2f %.2f (%.2f m/s), the enemy's %.2f %.2f %.2f, %s; in its body's frame %s%.2f %.2f %.2f",
+                       (unsigned)(coop_sess_frame_no() - m->tw_frame0), (unsigned long long)a, lv[0], lv[1], lv[2], sqrtf(lv[0] * lv[0] + lv[1] * lv[1] + lv[2] * lv[2]),
+                       ev[0], ev[1], ev[2], climb ? "climbing" : "standing", inb ? "" : "(none) ", q[0], q[1], q[2]);
+        }
+    } else if (tch_raw && now - tch_last_ns >= SEC) {
+        static _Atomic int said_off;
+        if (atomic_fetch_add(&said_off, 1) < 60) rt_log("coop: en: touch: this Link is off %llx (1 s since its last contact)", (unsigned long long)tch_raw);
+        tch_raw = 0;
+    }
+}
+// The actor this Link touched in the last second (0 none), whether by a climb, and its current unbroken contact's
+// start (0 when this Link does not touch it now: the 1 s hold alone).
+uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb) {
+    if (!tch_raw || now - tch_last_ns >= SEC) return 0;
+    uint64_t gap = (uint64_t)frame_step_now_us() * 2500;
+    if (gap < 40000000ull) gap = 40000000ull;
+    if (run_ns) *run_ns = tch_run_last == tch_last_ns && now - tch_run_last <= gap ? tch_run_ns : 0;
+    if (climb) *climb = tch_climb;
+    return tch_raw;
+}
 // (the record, once a second in both games: a rider's place in its platform's body k frame, for check.py "riders")
 static void rider_say(Cpu *c, En *e, uint64_t plat, int k, Enid pid, int copy) {
     uint64_t b[64];
@@ -3262,7 +3406,17 @@ static void rider_say(Cpu *c, En *e, uint64_t plat, int k, Enid pid, int copy) {
         float e2[3] = {bp[0] - ap[0], bp[1] - ap[1], bp[2] - ap[2]};
         for (int j = 0; j < 3; j++) bl[j] = ar[0 * 3 + j] * e2[0] + ar[1 * 3 + j] * e2[1] + ar[2 * 3 + j] * e2[2];
     }
-    rt_log("coop: en: rider: %s %016llx (%s) on %016llx body %d at %.3f %.3f %.3f in its frame; the body at %.2f %.2f %.2f in the platform's", e->name, (unsigned long long)e->id.a, copy ? "copy" : "run here", (unsigned long long)pid.a, k, lp[0], lp[1], lp[2], bl[0], bl[1], bl[2]);
+    // (and the body's turn against its platform's root, as its up and forward axes in the root's frame: in the fort run
+    // build/talus-on6 the lookouts' copies stood a steady 1.5 m forward of their owners in the Talus's frame, the
+    // Talus's root and yaw matched, the place on the deck matched: a deck pitched about 13 degrees would give that at
+    // their 6.7 m above it [guess, which this line tests])
+    float bu[3] = {0, 0, 0}, bf[3] = {0, 0, 0};
+    if (coop_rd(plat + COOP_ACTOR_ROT, ar, 36))
+        for (int j = 0; j < 3; j++) {
+            bu[j] = ar[0 * 3 + j] * br[0 * 3 + 1] + ar[1 * 3 + j] * br[1 * 3 + 1] + ar[2 * 3 + j] * br[2 * 3 + 1];
+            bf[j] = ar[0 * 3 + j] * br[0 * 3 + 2] + ar[1 * 3 + j] * br[1 * 3 + 2] + ar[2 * 3 + j] * br[2 * 3 + 2];
+        }
+    rt_log("coop: en: rider: %s %016llx (%s) on %016llx body %d at %.3f %.3f %.3f in its frame; the body at %.2f %.2f %.2f in the platform's, its up %.3f %.3f %.3f, forward %.3f %.3f %.3f", e->name, (unsigned long long)e->id.a, copy ? "copy" : "run here", (unsigned long long)pid.a, k, lp[0], lp[1], lp[2], bl[0], bl[1], bl[2], bu[0], bu[1], bu[2], bf[0], bf[1], bf[2]);
 }
 // (on since its fifth repro at the fort Talus passed, 2026-11-20: riders within 0.03 m over 99 to 102 seconds; the
 // first failed in the seconds after an owner change. TOTK_COOP_EN_RIDE_DECK=0 turns it off, in the game that runs the
@@ -3283,6 +3437,23 @@ static int ride_deck_on(void) {
 // over 1.5x of both copies. A deck is under its rider: the rider's root (its feet) not below its deck's root; and two
 // enemies are never each other's: in the game that runs the rider (rider_owner) and in the copy's (rider_copy, where
 // the two may be run by different games).
+// The enemy a rider stands on, by id (0 none): the game that runs it, the support it holds (rider_owner); a copy here,
+// its owner's newest state, if it came within 0.5 s. For coop_enemy.c own_pass, "A rider goes with its platform", at
+// phase 0 under the enemy lock, the same thread and lock as the writers of sup_* (rider_owner) and st[] (pass 1).
+int en_rider_platform(const En *p, Enid *pid) {
+    EnCell *pm = p->actor ? en_cell_of(p->actor) : NULL;
+    int st = pm ? atomic_load_explicit(&pm->state, memory_order_relaxed) : -1;
+    if (st == EM_OWNED) {
+        if (!p->sup_actor || en_now() - p->sup_ns > RIDE_HOLD_NS) return 0;
+        *pid = p->sup_id;
+        return 1;
+    }
+    if (st != EM_COPY || !p->snap_w || en_now() - p->st_new_ns > RIDE_HOLD_NS + 200000000ull) return 0;   // (its owner silent: no support kept)
+    const EnState *x = &p->st[(p->snap_w - 1) % EN_SNAP_N];
+    if (!x->sup_on) return 0;
+    *pid = x->sup_id;
+    return 1;
+}
 // (does enemy p stand on enemy e? The game that runs p: the support it holds; a copy of p here: its newest state)
 static int stands_on(const En *p, const En *e) {
     EnCell *pm = p->actor ? en_cell_of(p->actor) : NULL;
@@ -3404,6 +3575,80 @@ int coop_enemy_deck_frame_now(uint64_t talus, float pe[3], float re[9], float pn
     int n = bodies_cached(NULL, talus, b, 64);
     return n > FORT_DECK && body_type(b[FORT_DECK]) == 1 && deck_now(b[FORT_DECK], pe, re, pn, rn);
 }   // (either role: its boards' frame)
+// ---- A take-over throws no one (PLAN.md "A Link flung off the fort Talus at a take-over", design (b); research R76) ---
+// A copy is put each frame, and its calc's own warp block (main+0x426c60, after its animation and ragdoll drive) warps
+// its tracked bodies; the new owner's slot 50 then drives them by velocity, (next - curr) / dt (main+0x25fd6c ->
+// main+0x40e490, R57 0.3), from the copy's last pose to its own bone pose. In the Talus play that first step crossed the
+// difference between the stream's LargeDamageEnd and the new owner's Turn, its brain restarted at the take-over, and
+// threw the Link standing on it at 156 m/s. So on the new owner's first own frame, and on each frame of its first 2 s in
+// which slot 0's clip changes (a restart's cut), the game's own warp mark main+0x2962ee0(Ctl) is set at the entry of
+// main+0x257310, which slot 50 calls at main+0x245654 after the calc and before the model push: it sets Ctl+0x188 bits 0
+// and 1 and the ragdoll's or the controller's warp mark, nothing else; slot 50 then skips the tracking (bit 0) and
+// main+0x269b88 teleports each tracked body to its bone's world matrix of this frame with zero velocity (main+0x2a61c4,
+// WarpMode 0, which every rigid body unit of the 306 Enemy packs has) [read, R76]. The frame warped carries no rider
+// (a teleport moves nothing with it), and a dynamic body in its sets is put in place, at velocity 0, for that frame [read,
+// R76]. Not read: whether actor+0x5ad bit 1 skips main+0x257310 on a first own frame (the line below says each warp
+// that was made). Not while this game's Link stands on or climbs the enemy (below).
+// TOTK_COOP_EN_TAKE_WARP=0: off. (TW_NS above, with the touch scan that logs those frames)
+static _Atomic uint64_t tw_until;   // (when no cell has a watch left: the hook returns at once then)
+static int take_warp_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TAKE_WARP"); on = !(e && *e == '0'); }
+    return on;
+}
+void en_take_warp_arm(EnCell *m) {   // (armed with the warp off too: the frames after a take-over are logged for the flip)
+    uint64_t t = plat_now_ns();
+    m->tw_left = 1, m->tw_first = 1, m->tw_clip = 0, m->tw_t0_ns = t, m->tw_frame0 = coop_sess_frame_no();
+    atomic_store(&tw_until, t + TW_NS + SEC);
+}
+static uint32_t clip_hash(const char *s) {
+    uint32_t h = 2166136261u;
+    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    return h ? h : 1;
+}
+// (the entry of main+0x257310, x0 the actor, every actor's model phase: coop_spawn.c)
+void en_take_warp_hook(Cpu *c) {
+    uint64_t t = plat_now_ns();
+    if (t > atomic_load_explicit(&tw_until, memory_order_relaxed)) return;
+    uint64_t actor = c->x[0];
+    EnCell *m = actor > 1 ? en_cell_of(actor) : NULL;
+    if (!m || !m->tw_left) return;
+    if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || t - m->tw_t0_ns >= TW_NS) { m->tw_left = 0; return; }   // (its own 2 s, whatever other cells armed since: the review of c83f5203)
+    char cmd[EN_SLOT_N][40];
+    float clk[EN_SLOT_N];
+    int ns = en_read_anim(actor, cmd, clk);
+    uint32_t h = ns ? clip_hash(cmd[0]) : 0;
+    int first = m->tw_first, cut = !first && h && m->tw_clip && h != m->tw_clip;
+    unsigned since = coop_sess_frame_no() - (uint32_t)m->tw_frame0;
+    if (h) m->tw_clip = h;
+    m->tw_first = 0;
+    if (t - m->tw_t0_ns >= TW_NS) m->tw_left = 0;
+    if ((!first && !cut) || !take_warp_on()) return;
+    // (not while this game's Link stands on or climbs it: the warp teleports the tracked bodies and carries no rider, so
+    // a Link on the deck would be left where the deck was, the fling's shape again; the lead's review of 77816a86. The
+    // take-over's clip start puts the new owner's first own pose at its old owner's, so the step left to the velocity
+    // drive is small [guess: not measured since the clip start])
+    {
+        int en_touched_here(const En *e);   // coop_enemy.c
+        int16_t ei = atomic_load(&m->en);
+        if (ei >= 0 && en_tab[ei].used && en_touched_here(&en_tab[ei])) {
+            static _Atomic int said_t;
+            if (atomic_fetch_add(&said_t, 1) < 60) rt_log("coop: en: take: %llx's warp skipped: this game's Link stands on or climbs it (%s, frame %u after its take-over)", (unsigned long long)actor, first ? "its first own frame" : "its clip changed", since);
+            return;
+        }
+    }
+    uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20);
+    if (!ctl) return;
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x2962ee0, ctl, 0, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 120)
+        rt_log("coop: en: take: %llx's tracked bodies teleported to its own pose, %s, frame %u after its take-over (slot 0 %s)",
+               (unsigned long long)actor, first ? "its first own frame" : "its clip changed", since, ns ? cmd[0] : "-");
+}
+
 // ---- The old owner's ease (cause D; PLAN.md "The take-over resumes the owner's step") ---------------------------------
 // A copy shows its owner of about 80 ms before (its lag). So when another game takes an enemy over, this game, which
 // ran it, goes from its own place to the stream's, its new owner's of 80 ms before: back by 80 ms of motion, and held
@@ -4489,10 +4734,45 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_fetch_add(&said, 1) < 12) rt_log("coop: en: switch: %llx thinks again: its interrupt graph gets back queue count %u, bits %x, root %d, pending root %d", (unsigned long long)actor, m->sw_qcount, m->sw_bits, (int)m->sw_root, (int)m->sw_pend);
         }
         en_hit_leave(actor, m);
+        // A take-over starts from its old owner's last stated clips and clocks, put on its slots before its first own calc
+        // as a copy's are each frame (slots_apply), whatever this game's copy last showed. A copy far from this game's
+        // Link gets no calc (the fort Talus run, build/talus-on6: A's copy had 0 calc entries a second at 270 m and held
+        // SleepForward_A at 69.97 while its owner stood up, turned and waited), and the take-over that came 0.1 s after
+        // A's Link landed on it started from that lying pose: its tracked bodies crossed the gap in its first own
+        // frames, the tester's fling's shape. TOTK_COOP_EN_TAKE_CLIPS=0: off.
+        {
+            static int tc = -1;
+            if (tc < 0) { const char *v = cfg_get("TOTK_COOP_EN_TAKE_CLIPS"); tc = !(v && *v == '0'); }
+            static __thread EnSlot tslot[EN_SLOT_N];
+            int ton = 0, tn = 0;
+            for (int tries = 0; tc && st == EM_OWNED && tries < 4; tries++) {
+                uint32_t s0 = atomic_load_explicit(&m->seq, memory_order_acquire);
+                if (s0 & 1) continue;
+                ton = m->take_slots, tn = m->show_nslot;   // (show_on is cleared at the change of owner: take_slots keeps it, coop_enemy.c)
+                memcpy(tslot, m->show_slot, sizeof tslot);
+                if (atomic_load_explicit(&m->seq, memory_order_acquire) == s0) break;
+                ton = 0;
+            }
+            m->take_slots = 0;
+            // (only on a first own calc within 0.5 s of the change of owner: one later starts from clips its old owner
+            // has since left; the lead's review of 77816a86)
+            if (ton && tn > 0 && en_now() - m->take_ns > 500000000ull) {
+                static _Atomic int said_old;
+                if (atomic_fetch_add(&said_old, 1) < 20) rt_log("coop: en: take: %llx's first own calc came %.2f s after its take-over: its old owner's clips not applied", (unsigned long long)actor, (double)(en_now() - m->take_ns) / 1e9);
+                ton = 0;
+            }
+            if (ton && tn > 0) {
+                slots_apply(c, actor, m, tslot, tn, 0, coop_sess_frame_no());
+                static _Atomic int said_tc;
+                if (atomic_fetch_add(&said_tc, 1) < 60)
+                    rt_log("coop: en: take: %llx starts from its old owner's stated clips (slot 0 %08x at %.2f)", (unsigned long long)actor, (unsigned)tslot[0].cmd, tslot[0].c[tslot[0].cur < EN_CTRL_N ? tslot[0].cur : 0].clock);
+            }
+        }
         if (!en_test_skip('a')) slots_release(actor, m);   // (its clips at their own rates again, before its first calc as this game's own)
         { void en_act_leave(Cpu *c, uint64_t actor, EnCell *m); en_act_leave(c, actor, m); }   // (its slots 1 to 4 left with None: coop_enemy_act.c)
         if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 2, 0, 0);
         if (st == EM_OWNED) cct_place(c, actor, m);   // (its controller where it is drawn, before its first calc as this game's: "The controller's place at a take-over")
+        if (st == EM_OWNED) { void en_take_warp_arm(EnCell *m); en_take_warp_arm(m); }   // ("A take-over throws no one")
         if (st == EM_OWNED && m->show_verb && !en_test_skip('b')) {   // this game runs it from here: its brain goes on where its owner's was
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
@@ -5454,6 +5734,10 @@ void en_copy_phase0(Cpu *c) {
                 uint64_t cl = coop_rd_ptr(en_comps(e->actor) + 0x268);
                 uint32_t w34 = 0;
                 uint8_t gb = cl && coop_rd(cl + 0x34, &w34, 4) ? (uint8_t)(0x80 | (w34 >> 7 & 1)) : 0;
+                // (bit 1: this game's Link stands on or climbs it, so no other game claims it by its own Link's touch:
+                // coop_enemy.c en_touched_here; read with bit 0 alone by the swift bit's reader)
+                int en_touched_here(const En *e);   // coop_enemy.c
+                if (en_touched_here(e)) gb |= 2;
                 if (gb != s->gb) e->send_burst = 3;
                 s->gb = gb;
                 {   // its character controller's move state and velocity, for a copy that runs its action (B.38)
@@ -5573,6 +5857,7 @@ void en_copy_phase0(Cpu *c) {
                 e->sent_ns = now;
             }
             { void en_arm_stream_owner(int cell, Enid id); en_arm_stream_owner(e->cell, e->id); }   // (its node arms stated: coop_enemy_arm.c)
+            { void en_seq_stream_owner(int cell, Enid id); en_seq_stream_owner(e->cell, e->id); }   // (its Sequential nodes' steps stated: coop_enemy_seq.c)
             { void en_flock_owner(Cpu *c, Enid id, uint64_t actor); en_flock_owner(c, e->id, e->actor); }   // (a swarm's members stated: coop_enemy_flock.c)
             coop_mount_owner(c, e, due);   // a horse's or an animal's gait, tack and rider, an enemy's horse (coop_mount.c)
             uint32_t let = atomic_exchange(&m->passed, 0);
@@ -5636,7 +5921,7 @@ void en_copy_phase0(Cpu *c) {
                 EnState *d = &e->st[e->snap_w++ % EN_SNAP_N];
                 memset(d, 0, sizeof *d);
                 memcpy(d, &ms.st, offsetof(EnState, sl) + ms.st.nslot * sizeof ms.st.sl[0]);
-                e->st_used++;
+                e->st_used++, e->st_new_ns = en_now();   // (when its newest state came: a stated support ages out with it, en_rider_platform)
                 if (e->st_last_ns && ms.st.s.ns - e->st_last_ns > (int64_t)e->st_gap_ms * 1000000) e->st_gap_ms = (uint32_t)((ms.st.s.ns - e->st_last_ns) / 1000000);
                 e->st_last_ns = ms.st.s.ns;
                 if (ms.st.s.ns > newest[id]) newest[id] = ms.st.s.ns;
@@ -5670,6 +5955,7 @@ void en_copy_phase0(Cpu *c) {
         if (st != EM_COPY || !id || !have_t[id] || !e->snap_w) continue;
         { void en_pose_T(int cell, int64_t T); en_pose_T(e->cell, T[id]); }   // (the owner's instant its pose is shown at: coop_enemy_pose.c)
         { void en_arm_stream_copy(int cell, Enid id, int owner_peer, int64_t T); en_arm_stream_copy(e->cell, e->id, id, T[id]); }   // (its owner's node arms that hold T: coop_enemy_arm.c)
+        { void en_seq_stream_copy(int cell, Enid id, int owner_peer, int64_t T); en_seq_stream_copy(e->cell, e->id, id, T[id]); }   // (its owner's Sequential steps, read with T: coop_enemy_seq.c)
         { void en_flock_copy(int cell, Enid id, int owner_peer, int64_t T); en_flock_copy(e->cell, e->id, id, T[id]); }   // (its owner's swarm members about T: coop_enemy_flock.c)
         { void en_act_stream_copy(int cell, Enid id, uint64_t owner_inc, int owner_peer); en_act_stream_copy(e->cell, e->id, e->owner, id); }   // (its owner's newest Main repeat: coop_enemy_act.c)
         uint32_t cnt = e->snap_w < EN_SNAP_N ? e->snap_w : EN_SNAP_N;
@@ -5892,6 +6178,14 @@ void en_copy_phase0(Cpu *c) {
                    atomic_exchange(&m->n_soft, 0), atomic_exchange(&m->n_off, 0), atomic_exchange(&m->n_nd_put, 0), atomic_exchange(&m->n_nd_back, 0), atomic_exchange(&m->n_nd_pair, 0), atomic_exchange(&m->n_nd_in, 0), atomic_exchange(&m->n_nd_miss, 0),
                    (double)m->nd_err_max, nodes_on() ? "steered" : "measured only", (double)m->w_err_max, (double)m->fd_err_max);
             m->nd_err_max = m->w_err_max = m->fd_err_max = 0;
+            {   // (its owner's looks this second: put at its phase's own push, after the phase, or none fresh; coop_enemy_pose.c)
+                void coop_enemy_look_counts(int cell, uint32_t out[3]);
+                uint32_t lc[3];
+                coop_enemy_look_counts(e->cell, lc);
+                // (said for a copy whose looks were put, or whose owner's newest state carries looks: not for every copy)
+                int stated = e->snap_w && e->st[(e->snap_w - 1) % EN_SNAP_N].lkn > 0;
+                if (lc[0] || lc[1] || (lc[2] && stated)) rt_log("coop: en: motion: %016llx %s: its owner's looks put at its phase's push %u frames, after its phase %u, none fresh %u", (unsigned long long)e->id.a, e->name, lc[0], lc[1], lc[2]);
+            }
             e->st_used = e->st_held = e->st_stood = e->st_paced = 0, e->st_gap_ms = e->st_pass_ms = 0;
             m->own_have = 0;   // (the owner's line counts afresh when this game runs it again)
             if (coop_debug() && e->cp_actor && sl->sup_on) rider_say(c, e, e->cp_actor, e->cp_k, sl->sup_id, 1);

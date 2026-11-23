@@ -60,7 +60,7 @@ int en_arm_hook(Cpu *c, uint64_t off) {
         uint64_t ac0 = c->x[0], a0 = ac0 > 0x10000 ? coop_rd_ptr(ac0 + 0x18) : 0;
         EnCell *m0 = a0 > 0x10000 ? en_cell_of(a0) : NULL;
         int st0 = m0 ? atomic_load_explicit(&m0->state, memory_order_relaxed) : 0;
-        if (st0 == EM_OWNED) atomic_fetch_add(&n_own, 1);
+        if (st0 == EM_OWNED) atomic_fetch_add(&n_own, 1), atomic_store_explicit(&m0->atk_frame, coop_sess_frame_no(), memory_order_relaxed);   // (an attack under way: coop_enemy.c handover)
         else if (st0 == EM_COPY) atomic_fetch_add(&n_copy, 1);
         if (st0 == EM_OWNED || st0 == EM_COPY) {
             uint32_t k = atomic_fetch_add(&n_log, 1);
@@ -70,6 +70,11 @@ int en_arm_hook(Cpu *c, uint64_t off) {
             }
         }
         return 0;
+    }
+    {   // (a node's arm of an enemy run here: an attack under way, coop_enemy.c handover)
+        uint64_t ac1 = c->x[0], a1 = ac1 > 0x10000 ? coop_rd_ptr(ac1 + 0x18) : 0;
+        EnCell *m1 = a1 > 0x10000 ? en_cell_of(a1) : NULL;
+        if (m1 && atomic_load_explicit(&m1->state, memory_order_relaxed) == EM_OWNED) atomic_store_explicit(&m1->atk_frame, coop_sess_frame_no(), memory_order_relaxed);
     }
     if (!arm_on()) return 0;
     uint64_t ac = c->x[0], actor = ac > 0x10000 ? coop_rd_ptr(ac + 0x18) : 0;
