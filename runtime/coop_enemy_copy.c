@@ -2514,6 +2514,19 @@ uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float 
             s = e ? e + 1 : s + n;
         }
         if (!ok) continue;
+        {   // (TOTK_COOP_TEST_STRIKE_AWAKE=1: not one whose slot 0 plays a Sleep or Hide clip. A buried Pebblit can be
+            // neither struck nor lifted: in the lift pass over the test link every put chose one in SleepForward_A, and
+            // no press of the 18 started a lift, build/lift-pass/net. =2: only one whose slot 0 plays Lifted, a
+            // Pebblit held or just put down by the other player: the tester's case, PLAN.md "A Link's lift of a copy
+            // enemy")
+            static int awake = -1;
+            if (awake < 0) { const char *v = cfg_get("TOTK_COOP_TEST_STRIKE_AWAKE"); awake = v && (*v == '1' || *v == '2') ? *v - '0' : 0; }
+            char cmd[EN_SLOT_N][40];
+            float clk[EN_SLOT_N];
+            int read = awake && en_read_anim(a, cmd, clk);
+            if (awake == 1 && read && (!strncmp(cmd[0], "Sleep", 5) || !strncmp(cmd[0], "Hide", 4))) continue;
+            if (awake == 2 && !(read && !strcmp(cmd[0], "Lifted"))) continue;
+        }
         if (high) {   // (too high to reach: noted, and the next nearest one is looked for)
             high_d = d;
             if (above) *above = q[1] - p[1];
