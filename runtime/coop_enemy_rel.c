@@ -23,6 +23,7 @@
 // and the first run keyed them too. A child's name hash is kept with it and checked at each use: an actor freed and
 // another made at its address took the key in that run (a FireFruit's key on a TwnObj_FairySpringClose_E_01).
 // TOTK_COOP_EN_REL=0 turns it off.
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <string.h>
@@ -177,6 +178,51 @@ static void dummy_one(uint64_t a, const char *name, uint32_t key, void *arg) {
     Dummies *d = arg;
     if (d->n < 32 && name && !strncmp(name, "Enemy_Treant", 12) && strstr(name, "_Dummy") && alive_st(a)) d->a[d->n++] = a;
 }
+// TOTK_COOP_TEST_DUMMY_PROBE=1: once a second, each Evermean Dummy here and its Real (holder slot Real): their states
+// (+0x24) and sleep masks (+0x28), and this Link's distance. The written question (research enemy/gaps R80 2): in the
+// game whose own Dummy made its Real, the Real woke 11 s after its make in build/survey-swarm5 and not at all in the
+// Deer run, the by-name copy's in about 1 s. The Dummy's graph wakes the Real within 70 m when the holder's test
+// (main+0x1b129f0) finds it in state 6 or 3. A Real held in another state answers that; a Real in 6 or 3 that stays
+// asleep points at the Dummy's own update (its AI's update count is not read here: no offset is known).
+static uint64_t holder_slot(uint64_t parent, const char *want, int *entries) {   // (walk_holder's tree read, one slot's first actor)
+    uint64_t H = coop_rd_ptr(en_comps(parent) + 0xc8), root = H ? coop_rd_ptr(H + 0x28) : 0, stack[64];
+    int sp = 0, visited = 0;
+    *entries = -1;
+    if (root) stack[sp++] = root;
+    while (sp && visited++ < 64) {
+        uint64_t n = stack[--sp], l = coop_rd_ptr(n), r = coop_rd_ptr(n + 8), kp = coop_rd_ptr(n + 0x18), arr = coop_rd_ptr(n + 0x30);
+        if (l && sp < 64) stack[sp++] = l;
+        if (r && sp < 64) stack[sp++] = r;
+        uint32_t cnt = 0;
+        char kn[32] = "";
+        if (!kp || !coop_rd(kp, kn, sizeof kn - 1) || strcmp(kn, want) || !arr || !coop_rd(n + 0x28, &cnt, 4) || cnt > 16) continue;
+        *entries = (int)cnt;
+        for (uint32_t i = 0; i < cnt; i++) {
+            uint64_t e = coop_rd_ptr(arr + 8ull * i), c = e ? link_actor(e + 0x28) : 0;
+            if (c && c != parent) return c;
+        }
+        return 0;
+    }
+    return 0;
+}
+static void dummy_probe(uint64_t dm, uint32_t key, int placed) {
+    static int on = -1, said;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_TEST_DUMMY_PROBE"); on = v && *v == '1'; }
+    if (!on || said >= 600) return;
+    int ents = -1;
+    uint64_t real = holder_slot(dm, "Real", &ents), me = coop_player_actor();
+    int32_t ds = -1, rs = -1;
+    uint32_t dmask = 0, rmask = 0;
+    float dp[3] = {0, 0, 0}, lp[3] = {0, 0, 0};
+    coop_rd(dm + COOP_ACTOR_STATE, &ds, 4), coop_rd(dm + 0x28, &dmask, 4), coop_rd(dm + COOP_ACTOR_POS, dp, 12);
+    if (real) coop_rd(real + COOP_ACTOR_STATE, &rs, 4), coop_rd(real + 0x28, &rmask, 4);
+    float d = -1;
+    if (me && coop_rd(me + COOP_ACTOR_POS, lp, 12))
+        d = sqrtf((dp[0] - lp[0]) * (dp[0] - lp[0]) + (dp[1] - lp[1]) * (dp[1] - lp[1]) + (dp[2] - lp[2]) * (dp[2] - lp[2]));
+    said++;
+    rt_log("coop: en: dummy probe: Dummy %llx (%s %08x) state %d sleep mask %08x at %.1f %.1f %.1f, %.1f m from this Link; its Real %llx state %d sleep mask %08x (slot Real: %d entries, -1 no slot)",
+           (unsigned long long)dm, placed ? "placed" : "made at run time", key, ds, dmask, dp[0], dp[1], dp[2], d, (unsigned long long)real, rs, rmask, ents);
+}
 static void walk_dummies(uint32_t frame) {
     static Dummies d;
     d.n = 0;
@@ -186,6 +232,7 @@ static void walk_dummies(uint32_t frame) {
         uint32_t k = h ? 0 : coop_world_spawn_key(d.a[i]);
         if (h) walk_holder(d.a[i], h, en_life_no(), frame);
         else if (k) walk_holder(d.a[i], k, EN_RT, frame);
+        dummy_probe(d.a[i], h ? (uint32_t)h : k, h != 0);
     }
 }
 // (phase 0, coop_enemy.c, under its lock) each enemy entry with an actor here, once in ten frames
