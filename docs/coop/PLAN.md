@@ -6303,6 +6303,20 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           is over): the Gloom-hold place on f35abf70 and its test log (every 15 frames of each hold, a stand-in's and a
           Link's: the rider point, the catch point and height goal, the hand's and swarm's places, both ground diffs), to
           read the sink with the stand-in left to its seat.
+        - **The place log's run, 2026-11-22** (build/gc-diag, aaa709dc's exe with the RiderRef test sets by an absolute
+          path, one slot; 54.9 and 55.9 fps, a diagnostic, not judged; the first try that night held no stand-in: the
+          sets' relative path was read from each game's own folder, now made absolute by run_pair.ps1). Two stand-in
+          holds, 125 and 262 frames, each ended by the stop rule with the stand-in already off. **The sink read:** both
+          ground diffs stood 0 in every line, stand-in's and Link's, so the height goal is not it. In the stand-in's holds
+          the rider's place stood still to 0.02 m for the whole hold, at the place of the catch, while the hand went from
+          its swarm's height to 2.6, 4.1, 4.7, 5.2 m under it (A) or 0.7 to 2.2 m (B); in this game's Link's holds the
+          Link rose 1.3 m onto the hand and moved with it, and the hand stayed at its swarm's height. So the seat moves a
+          Link and not the stand-in: a stand-in's own update does not run, the game's per-frame placement of a seated
+          rider (main+0x2af936c, the seat bone times the bind's local matrix, research animals/D-rider-attach) is part of
+          it, and the hold, aiming the hand's tip at a rider that does not come, pulls the hand down to it. **Fixed (not
+          yet run):** a stand-in held by a hand here is put each frame where the seat would put a rider, the hand's seat
+          bone as drawn times its ModelBind's local matrix (coop_mount.c coop_mount_bind_matrix; coop_players.c places
+          and snaps it there, with no velocity of its own), not left to a seat that never moves it.
         - Two faults of the build, since fixed (not yet run): the held player's game kept its "held since" per thread, so
           it logged each hold's "held by" three times (the hands' pre-calc runs on more than one thread), now per hand
           under the table's lock; and the rumble skip was keyed on the hold still holding its stand-in, which the let-go

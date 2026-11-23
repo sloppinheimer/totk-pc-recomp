@@ -1228,7 +1228,7 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     }
     Slot *s = slot_of_actor(c->x[0]);
     if (!s || s->state != LIVE || s->source != SRC_NET || !s->have_want) return 0;
-    { int coop_swarm_holds_standin(uint64_t actor); if (coop_swarm_holds_standin(c->x[0])) return 0; }   // (held by a Gloom hand here: the seat places it, coop_enemy_swarm.c)
+    // (held by a Gloom hand here: put where the seat would put it, coop_mount.c coop_mount_bind_matrix, below)
     static int place = -1;   // TOTK_COOP_PUPPET_PLACE: bit 0 the actor's transform, bit 1 the model's (default 3; 0 off)
     if (place < 0) { const char *e = cfg_get("TOTK_COOP_PUPPET_PLACE"); place = e ? atoi(e) : 3; }
     if (!place) return 0;
@@ -1251,7 +1251,11 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     float m[12], pos[3] = {0}, rot[9];
     owner_matrix(s, m);
     int coop_mount_seat(int net_id, float out[12]);   // coop_mount.c: on this game's copy of its mount's seat bone, whole
-    if (coop_mount_seat(s->net_id, m)) {
+    int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]), coop_swarm_holds_standin(uint64_t actor);
+    if (coop_swarm_holds_standin(s->actor) && coop_mount_bind_matrix(s->actor, m)) {   // (seated on a Gloom hand here: where the game's seat puts a rider)
+        static int said_h;
+        if (!said_h++) rt_log("coop: stand-in: slot %d is held by a Gloom hand here: put on the hand's seat bone", (int)(s - slots));
+    } else if (coop_mount_seat(s->net_id, m)) {
         static int said_s;
         if (!said_s++) rt_log("coop: stand-in: slot %d rides its owner's mount here, on its copy's seat bone", (int)(s - slots));
     } else
@@ -1564,6 +1568,8 @@ static void body_matrix(Slot *s, float m[12]) {
     float rp[3];
     owner_matrix(s, m);
     int coop_mount_seat(int net_id, float out[12]);   // (seated on this game's copy of its mount: the seat bone's, whole)
+    int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]), coop_swarm_holds_standin(uint64_t actor);
+    if (coop_swarm_holds_standin(s->actor) && coop_mount_bind_matrix(s->actor, m)) return;   // (held by a Gloom hand here)
     if (coop_mount_seat(s->net_id, m)) return;
     if (ride_place(s, rp)) m[3] = rp[0], m[7] = rp[1], m[11] = rp[2];
 }
@@ -1589,7 +1595,8 @@ static void snap_velocity(Cpu *c, Slot *s) {
         // its own; its owner's spiked to 16 m/s through a Lynel's rodeo and moved it 0.26 m between placements)
         float sm[12];
         int coop_mount_seat(int net_id, float out[12]);
-        if (coop_mount_seat(s->net_id, sm)) V[0] = V[1] = V[2] = 0, riding = 2;
+        int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]), coop_swarm_holds_standin(uint64_t actor);
+        if (coop_mount_seat(s->net_id, sm) || (coop_swarm_holds_standin(s->actor) && coop_mount_bind_matrix(s->actor, sm))) V[0] = V[1] = V[2] = 0, riding = 2;
     }
     for (int k = 0; k < 3; k++) if (!(V[k] == V[k]) || fabsf(V[k]) > 200) return;   // (a state not yet taken, or nonsense: left as it is)
     coop_rd(body + 0xf8, was, sizeof was);
@@ -6379,7 +6386,7 @@ void coop_players_tick(Cpu *c) {
                     rt_log("coop: puppet: slot %d body %.2f %.2f %.2f, owner %.2f %.2f %.2f, rotation off %.3f", i, bp[0], bp[1], bp[2],
                            om[3], om[7], om[11], rd);
                 int coop_swarm_holds_standin(uint64_t actor);   // (held by a Gloom hand here: the seat places it, coop_enemy_swarm.c)
-                if (coop_swarm_holds_standin(s->actor)) s->since_snap++;
+                if (coop_swarm_holds_standin(s->actor)) snap(c, s), s->since_snap = 0;   // (on the hand's seat every tick: body_matrix)
                 else if ((!s->have_phys && !s->have_body) || dx * dx + dy * dy + dz * dz > lim * lim || rd > 0.02f) snap(c, s), s->since_snap = 0;
                 else s->since_snap++;
                 static int said_snap;

@@ -650,6 +650,30 @@ int coop_mount_place(int net_id, float out[3]) {
     return 0;
 }
 
+// Where the game's seat puts a rider actor this game has seated (its Rider rides X here): X's seat bone as drawn now
+// ([[rider's comps]+0x18], the ModelBind: the bone's model unit +0x38 and bone +0x3a) times the bind's local matrix
+// (+0x40, three rows of rotation and place), as main+0x25cf88 makes it and main+0x2af936c writes it into the rider
+// actor each frame (research animals/D-rider-attach 1.2, 1.3). A stand-in's own update does not run (coop_check.c,
+// links_of), so the game never places it so: held by a Gloom hand it stood where it was caught while the hand's hold
+// pulled the hand 4 to 5 m down to it (build/gc-diag, 2026-11-22: the rider's place still to 0.02 m for 120 frames,
+// the hand from its swarm's height to 4.05, 4.69, 5.16 m under it, both ground diffs 0; this game's Link held by a hand
+// rose 1.3 m onto it, the hand at its swarm's height). The stand-in is put there by coop_players.c instead. 0: it rides
+// nothing here, or no seat bone is bound.
+int coop_mount_bind_matrix(uint64_t rider_actor, float out[12]) {
+    int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);
+    uint64_t r = rider_of(rider_actor), mount = r ? mount_of_rider(r, NULL, NULL) : 0, mb = mount ? coop_rd_ptr(en_comps(rider_actor) + 0x18) : 0;
+    uint16_t u = 0xffff, b = 0xffff;
+    float F[12], L[12];
+    if (!mb || !coop_rd(mb + 0x38, &u, 2) || !coop_rd(mb + 0x3a, &b, 2) || u == 0xffff || b == 0xffff || !coop_rd(mb + 0x40, L, sizeof L)) return 0;
+    if (!coop_enemy_bone_matrix(mount, u, b, F)) return 0;
+    orthonorm(F);
+    for (int k = 0; k < 12; k++) if (!isfinite(L[k])) return 0;
+    for (int r2 = 0; r2 < 3; r2++) {
+        for (int k = 0; k < 3; k++) out[r2 * 4 + k] = F[r2 * 4 + 0] * L[0 * 4 + k] + F[r2 * 4 + 1] * L[1 * 4 + k] + F[r2 * 4 + 2] * L[2 * 4 + k];
+        out[r2 * 4 + 3] = F[r2 * 4 + 0] * L[3] + F[r2 * 4 + 1] * L[7] + F[r2 * 4 + 2] * L[11] + F[r2 * 4 + 3];
+    }
+    return 1;
+}
 // The actor of this game's copy of the mount another game states that player on (the checker's riders, coop_check.c), 0 none.
 uint64_t coop_mount_rides(int net_id) {
     if (!ride_on() || net_id < 0) return 0;
