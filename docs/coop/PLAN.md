@@ -7572,6 +7572,13 @@ moved for half a second running, and not while an earlier put is still being hel
   after the first's; a request written while a game sits in its load screen or a menu is logged only after it leaves
   them, and no crash or hang in either game; the session's check.jsonl and logs carry both lines so the record splits.
   Not covered: a request while a Link is in a shrine or riding.
+- **First play (2026-11-22, build/sessions/20261122-203932): no move.** A Wizzrobe request at about 20:47 was logged by
+  neither game in 15 s of a running world. The setting reached them (cfg_get reads the environment for any key; the
+  start's own travel held in both, 0.6 and 0.7 s). The gate counted 30 of this Link's ticks with the world clock moving
+  and started again at any tick that read the same clock; that clock moves at the game's presents (frame_rate.c
+  world_clock), not at the Link's tick, so a repeat came often enough that the count seldom reached 30 [inferred from
+  the code; the ticks' clock values were not logged]. Now it counts the world's time since it last stood (half a
+  second), and a waiting request says why every 5 s (`coop: travel file: request <n>: <family> waits: ...`).
 
 ## Open risks
 
