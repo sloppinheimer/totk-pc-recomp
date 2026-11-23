@@ -230,7 +230,20 @@ def stood_of(d):
                     out[-1] = (out[-1][0], r['t'] + 1)
                 else:
                     out.append((r['t'] - 1, r['t'] + 1))
-    return out
+    # (and its log's pause lines, from the second's clock line before "this Link is paused" to a second past the one
+    # before "this Link runs": a survey's pause menu, which the audit's once-a-second record can miss)
+    t = start = None
+    for line in log_lines(d):
+        if 'coop: clock:' in line:
+            m = re.search(r' t (\d+\.\d+) ', line)
+            if m:
+                t = float(m.group(1))
+        elif 'coop: this Link is paused' in line and t is not None:
+            start = t
+        elif 'coop: this Link runs' in line and start is not None and t is not None:
+            out.append((start, t + 1.0))
+            start = None
+    return sorted(out)
 
 
 HITCH_S = 0.25   # (a gap between a game's frame rows over this is a hitch)
@@ -1472,18 +1485,31 @@ HITFX_SHARE = 0.9  # the share of a game's own blows' reactions the other game m
 HITFX_MIN = 5      # reactions needed to judge one direction
 
 
-def hitfx_judged(EA, EB, fail):
+def hitfx_judged(EA, EB, fail, stood=((), ()), FA=(), FB=()):
     """A blow's spark and hit sound in the other game (PLAN.md step 3 part 8): each game records an "r" event per "Hit"
     reaction request on an enemy of the sync, its key "G<kind>:<properties' hash>" for its own Link's blow (kind 0)
     or an enemy's blow on its Link (kind 1), "T<kind>" for one its own calc posted for a stand-in's blow (or an enemy's
     on a stand-in), "S<kind>" for one coop_enemy_hitfx.c posted. Each "G" needs one "T" or "S" of the same enemy and
     kind in the other game within HITFX_S. A FAIL: under HITFX_SHARE of them have one (the spark missing there), or any
-    has two (the spark doubled), for a direction with HITFX_MIN or more. Returns the count."""
+    has two (the spark doubled), for a direction with HITFX_MIN or more. A "G" is left out while the other game's world
+    stood (stood: stood_of of each game; a menu or a load shows no spark), or before the other game's first frame row of
+    that enemy plus a second (FA, FB: its copy not made yet). Returns the count."""
+    first = [{}, {}]
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            for x in r.get('a') or ():
+                if isinstance(x, list) and x:
+                    first[g].setdefault(x[0], r['t'])
     E = [[e for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
     print(f"Hit reactions (each game's own blows' sparks and sounds posted once in the other game within {HITFX_S} s, at least {HITFX_SHARE:.0%}, none twice):")
     n = judged = 0
     for g in (0, 1):
-        mine = [e for e in E[g] if e['key'][0] == 'G']
+        other = 1 - g
+        left = [e for e in E[g] if e['key'][0] == 'G' and (any(t0 <= e['t'] <= t1 for t0, t1 in stood[other])
+                                                         or (FA or FB) and e['t'] < first[other].get(e['a'], float('inf')) + 1.0)]
+        mine = [e for e in E[g] if e['key'][0] == 'G' and e not in left]
+        if left:
+            print(f'  game {"AB"[g]}: {len(left)} of its reactions left out (game {"BA"[g]} stood, or had no copy of that enemy yet)')
         theirs = [e for e in E[1 - g] if e['key'][0] in 'TS']
         for kind, what in (('0', 'its Link on an enemy'), ('1', 'an enemy on its Link')):
             ms = [e for e in mine if e['key'][1] == kind]
@@ -2704,7 +2730,7 @@ def main():
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
     flocks_judged(FA, FB, fail)
-    hitfx_judged(EA, EB, fail)
+    hitfx_judged(EA, EB, fail, stood, FA, FB)
     flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)

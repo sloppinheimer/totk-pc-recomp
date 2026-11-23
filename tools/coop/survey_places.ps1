@@ -260,6 +260,10 @@ $specials += @(
     # TOTK_COOP_EN_CARRY=1; both cameras on the Aerocuda from 20 s so the shots show the barrel in its claws)
     @{s = 'toby-barrel'; of = 'Toby'; env = 'TOTK_COOP_EN_CARRY=1;TOTK_COOP_TEST_AIM=20,400,Enemy_Toby_Junior,60,0';
       note = 'the Toby place with the carry on: the barrel the Aerocuda lifts is placed by its owner game in both'}
+    # (an enemy's blow on the other game's Link, its spark in this game: coop_enemy_hitfx.c's replay of those alone, judged
+    # by check.py's hit reactions; the Lynel place without it, build/survey-hitfx0, had 1 of 4)
+    @{s = 'lynel-hitfx'; of = 'Lynel'; env = 'TOTK_COOP_EN_HANDOVER=0;TOTK_COOP_EN_HITFX=1';
+      note = 'the Lynel place with the hit spark replay of an enemy blow on a Link on'}
     # (the tester's own case, 2026-11-22 about 21:00: a Keese swarm made by spawn.ps1 beside game 1's Link at the Keese place
     # in the Lost Woods, its copy made in game 2 by the sync; there game 2's copy showed its bats in a grid in their bind
     # pose. The same spawn, 2 m from A's Link, both cameras on the swarm: without the flock carry, then with it)

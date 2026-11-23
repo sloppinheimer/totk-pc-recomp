@@ -26,6 +26,15 @@
 // Link struck it (or it struck this Link), "T" this game's own calc posted one for a stand-in's blow (or an enemy's on
 // a stand-in), "S" this file posted one. check.py pairs each "G" with the other game's "T" or "S": a blow with none
 // lacked its spark there, one with two had it twice.
+//
+// The first record (build/survey-hitfx0, the Lynel, 59.8 fps): an enemy's blow on the other game's Link had its spark
+// in this game in 1 of 4 (game A, the Lynel's owner in one of them and its copy in the others): this game posts one only
+// when its own enemy's attack happens to touch its stand-in, whose contacts are otherwise thrown away by design, and an
+// owner's "its blow on another player landed" posts none [seen: A's log at 65398, B's "G1" records]. That is a path no
+// calc here reaches, so with the setting on only those (kind 1) are sent: a Link's blow on an enemy (kind 0) keeps its
+// spark from the owner's own calc, which adds the blow sent whole to its hits. A replay is not posted when this game's
+// own calc posted one for that enemy on a stand-in in the last 0.3 s (the attack touched the stand-in here too).
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -78,7 +87,9 @@ static uint32_t sig_of(const uint8_t *req) {   // FNV-1a of the type, flags, pro
 }
 void coop_check_reaction(uint64_t actor, const char *key);   // coop_check.c: an "r" event
 static __thread int posting;
-static _Atomic uint64_t n_sent, n_got, n_posted, n_none;
+static _Atomic uint64_t n_sent, n_got, n_posted, n_none, n_own;
+#define OWN_N 16
+static struct { _Atomic uint64_t enemy, ns; } own_t1[OWN_N];   // (an enemy's blow on a stand-in this game's own calc posted, and when)
 
 // The hook at main+0x2b4f008's entry (coop_enemy_hooks.c): x0 the manager+0x30, x1 the request. 0: run it.
 int en_hitfx_hook(Cpu *c) {
@@ -89,7 +100,13 @@ int en_hitfx_hook(Cpu *c) {
     memcpy(&src, req + 0x28, 8), memcpy(&tgt, req + 0x30, 8);
     int kind = -1;
     uint64_t e = 0;
-    if (mu && src == mu && (e = enemy_of_user(tgt))) kind = 0;
+    // (a Link's own blow: its source this Link's user, or its weapon's, bow's or shield's. build/survey-hitfx0 had no
+    // "G0" in either game for 11 landed blows while the other game recorded its "T0"s: the blow's attacker, whose user
+    // fills the source (main+0x1b92340, R35), is the weapon [guess: from that run and R35's attacker link])
+    uint64_t coop_link_gear(uint64_t actor, int kind);   // coop_players.c
+    int mine_src = mu && src && src == mu;
+    for (int g = 0; !mine_src && mu && src && g < 3; g++) { uint64_t w = coop_link_gear(me, g); mine_src = w && user_of(w) == src; }
+    if (mine_src && (e = enemy_of_user(tgt))) kind = 0;
     else if (mu && tgt == mu && (e = enemy_of_user(src))) kind = 1;
     if (kind < 0) {   // (not this game's Link: a stand-in's blow on an enemy, an enemy's on a stand-in, or this file's post)
         uint64_t t = enemy_of_user(tgt), s = t ? 0 : enemy_of_user(src);
@@ -97,13 +114,17 @@ int en_hitfx_hook(Cpu *c) {
             char k[40];
             snprintf(k, sizeof k, "%c%d:%08x", posting ? 'S' : 'T', t ? 0 : 1, sig_of(req));
             coop_check_reaction(t ? t : s, k);
+            if (s && !posting) {   // (this game's own post of an enemy's blow on a stand-in: a replay of it is not posted too)
+                uint32_t h = (uint32_t)(s >> 4) % OWN_N;
+                atomic_store(&own_t1[h].enemy, s), atomic_store(&own_t1[h].ns, en_now());
+            }
         }
         return 0;
     }
     char k[40];
     snprintf(k, sizeof k, "G%d:%08x", kind, sig_of(req));
     coop_check_reaction(e, k);
-    if (posting || !hitfx_on()) return 0;
+    if (posting || !hitfx_on() || kind != 1) return 0;   // (only an enemy's blow on this Link: see the head of this file)
     MHitFx m;
     memset(&m, 0, sizeof m);
     uint64_t ka = 0;
@@ -144,6 +165,11 @@ void en_hitfx_phase0(Cpu *c) {
         const MHitFx *m = &hq[r % HQ_N].m;
         uint64_t e = enemy_of_id(m->id), s = coop_player_standin(hq[r % HQ_N].from), eu = e ? user_of(e) : 0, su = s ? user_of(s) : 0;
         if (!mgr || !eu || !su) { atomic_fetch_add(&n_none, 1); continue; }
+        uint32_t h = (uint32_t)(e >> 4) % OWN_N;
+        int ok = m->kind == 1;   // (another game's kind 0: its owner's calc posts those; and the place within 20 m of its stand-in)
+        for (int j = 0; j < 3; j++) ok &= isfinite(m->rel[j]) && fabsf(m->rel[j]) < 20.f;
+        if (!ok) { atomic_fetch_add(&n_none, 1); continue; }
+        if (atomic_load(&own_t1[h].enemy) == e && en_now() - atomic_load(&own_t1[h].ns) < 300000000ull) { atomic_fetch_add(&n_own, 1); continue; }
         static _Alignas(16) uint8_t req[REQ_SZ];
         float at[3] = {0, 0, 0}, p[3];
         memcpy(req, m->req, REQ_SZ);
@@ -162,8 +188,8 @@ void en_hitfx_phase0(Cpu *c) {
     uint32_t fr = coop_sess_frame_no();
     if (fr - said >= 600 && (atomic_load(&n_sent) || atomic_load(&n_got))) {
         said = fr | 1;
-        rt_log("coop: en: hit fx: %llu requests sent, %llu taken, %llu posted here, %llu with no enemy or stand-in here",
+        rt_log("coop: en: hit fx: %llu requests sent, %llu taken, %llu posted here, %llu with no enemy or stand-in here, %llu posted by this game's own calc already",
                (unsigned long long)atomic_load(&n_sent), (unsigned long long)atomic_load(&n_got), (unsigned long long)atomic_load(&n_posted),
-               (unsigned long long)atomic_load(&n_none));
+               (unsigned long long)atomic_load(&n_none), (unsigned long long)atomic_load(&n_own));
     }
 }

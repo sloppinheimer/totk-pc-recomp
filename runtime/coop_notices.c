@@ -690,8 +690,10 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     // lower on a slope, and a put at that height lands this Link inside the ground beside it, through which it falls.
     // A Frox burrows: put at its origin 8 m under the Depths' floor, A's Link fell 1892 m through the world in the first
     // Frox run, build/survey-depths1; put 8 m from it at its height, on ground about 2 m higher, B's Link sank from its
-    // put at 74.6 s and fell 2116 m, build/survey-cand1)
-    float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 0.3f;
+    // put at 74.6 s and fell 2116 m, build/survey-cand1. Put 0.3 m over the higher of the two, A's Link still fell 2498 m
+    // from its put at 69.0 s in build/survey-v34-frox, starting at 11.9 m/s down at once: the ground 8 m off stands
+    // higher than both. So it is put 2.5 m over that and lands on the ground there)
+    float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 2.5f;
     _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
     if (said++ < 40) rt_log("coop: test: strike: this Link put %.1f m from %s %llx (it was %.1f m off)%s, facing it, at %.1f s", reach, coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, d,

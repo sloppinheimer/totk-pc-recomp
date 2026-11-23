@@ -4601,6 +4601,8 @@ static uint64_t eq_item(uint64_t eq, int kind) {
     }
     return 0;
 }
+// An actor's gear of a synced slot kind (0 weapon, 1 bow, 2 shield), or 0 (coop_enemy_hitfx.c: a blow's source).
+uint64_t coop_link_gear(uint64_t actor, int kind) { return actor ? eq_item(eq_of_actor(actor), kind) : 0; }
 // The reference object of an actor's EquipmentUser row (0 the weapon), or 0 (coop_world.c: a stand-in's sword's
 // handle in a contact it sends on).
 // A row that holds no actor by the game's test of a link (gear_row_actor) gives 0, as eq_item does: a row left on a
