@@ -1773,6 +1773,27 @@ void en_pose_phase0(void) {
     if (!(coop_sess_frame_no() & 1)) kack_send(me);
     plat_mutex_unlock(&pose_lk);
     atomic_fetch_add(&tm_ns[TM_RECV], plat_now_ns() - tm_s1);
+    {   // (TOTK_COOP_DEBUG=1: once a second, the frames and the stream's own work by part, thread time a frame, so a play's
+        // slow seconds split into the stream's share and the rest: in the tester's Moblin play both games fell to 18 to 20
+        // fps at seven deaths, with seven ragdolls streamed, and nothing logged split it, build/sessions/20261122-192216)
+        static uint64_t sec_at, sec_fr0, sec_tm[TM_N];
+        uint64_t pc = plat_now_ns();
+        uint32_t fno = coop_sess_frame_no();
+        if (coop_debug() && pc - sec_at >= 1000000000ull) {
+            if (sec_at && fno > sec_fr0) {
+                char tl[300];
+                int tlen = 0;
+                for (int k = 0; k < TM_N; k++) {
+                    uint64_t v = atomic_load(&tm_ns[k]);
+                    tlen += snprintf(tl + tlen, sizeof tl - (size_t)tlen, "%s %s %.3f", k ? "," : "", tm_name[k], (double)(v - sec_tm[k]) / 1e6 / (double)(fno - sec_fr0));
+                }
+                rt_log("coop: en: pose: work: %u frames in %.2f s; the stream's work, ms of thread time a frame:%s; %u ragdoll (or streamed) poses sent so far, %u put",
+                       fno - sec_fr0, (double)(pc - sec_at) / 1e9, tl, atomic_load(&n_sent), atomic_load(&n_put));
+            }
+            for (int k = 0; k < TM_N; k++) sec_tm[k] = atomic_load(&tm_ns[k]);
+            sec_at = pc, sec_fr0 = fno;
+        }
+    }
     static uint64_t said_ns, bytes_was, old_was;
     if (now - said_ns > 5000000000ull && (atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_lk_sent) || atomic_load(&n_lk_put))) {
         double span = said_ns ? (double)(now - said_ns) / 1e9 : 5.0;
@@ -2605,7 +2626,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         // while its root ran on (the tester's Talus play, game B's first second as owner at about 25 fps,
         // build/sessions/20261122-181507: A's motion line "19 run on at a stated pace"). TOTK_COOP_EN_POSE_RUNON=0: held.
         float f_max = 1;
-        if (T && ia >= 0 && ib < 0 && runon_on() && !m->show_rag) {
+        if (T && ia >= 0 && ib < 0 && runon_on()) {   // (a ragdoll's too: a thrown body goes on as it went)
             int i2 = -1;
             for (int k = 0; k < n; k++) if (k != inw && s->in_t[k] < s->in_t[inw] && (i2 < 0 || s->in_t[k] > s->in_t[i2])) i2 = k;
             int64_t sp = i2 >= 0 ? s->in_t[inw] - s->in_t[i2] : 0;
@@ -2625,7 +2646,10 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         if (f < 0) f = 0;
         if (ease_on()) {   // (the stream's share steps toward 1 while its pose holds T, toward 0 while it is stale)
             double stale_ms = T > s->in_t[inw] ? (double)(T - s->in_t[inw]) / 1e6 : 0;
-            float want = fresh_in && stale_ms <= 33.0 ? 1.f : 0.f, w = ease_w[ecell];
+            // (never off a ragdoll's: its own clips cannot be its owner's thrown body. Eased onto its own death clip while
+            // its owner's ragdoll flew metres, a Bokoblin copy drew 1.8 to 4.5 m off it, its stream 60 to 100 ms stale as
+            // both games fell to 18 to 20 fps at seven deaths; the tester's Moblin play, build/sessions/20261122-192216)
+            float want = (fresh_in && stale_ms <= 33.0) || (m->show_rag && fresh_in) ? 1.f : 0.f, w = ease_w[ecell];
             // (held where it stands once there: stepped down when want and w were both 1, the share went 1 and 0.875 frame by
             // frame, and every streamed copy drew 12 % of its own clip every other frame; a Molduga, its own sand offset
             // metres off, stood 1.0 m off its owner in half its frames, survey-builder's build/gate5/Sandworm, 2026-11-22)

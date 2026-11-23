@@ -7518,6 +7518,33 @@ Enemy_Lizalfos_Ice 9f515e79a8f0453b and drew a white mist and a trail of ice chu
   if the trigger pass cannot run on a copy, the owner's trigger emits carried by key as the replay carries node emits
   (a hook at the emit, main+0x340b94, which is a new COOP_HOOKED_EN address and a rebuild of the generated code).
 
+### The tester's Moblin play: seven deaths at once (2026-11-22, pose-pack)
+
+build/sessions/20261122-192216. The Bokoblin copies' drawn-pose tails (p95 0.45 to 4.0 m) are one stretch, 40188.5 to
+40190.9 [read: both records, per frame]: A won the camp's group of seven at 40187.4 and its Link killed them in a second
+(electricity, fire, ragdolls, 14 and 10 drop requests in the two games). Both games fell to 18 to 20 fps (A 21 frames
+in the second 40189, B 15, from 60) until 40190.5. The owner sent each ragdoll's pose every frame, 34 to 50 ms apart;
+the copy's T ran 60 to 100 ms past its newest pose (B took one pose a 60 ms frame, latest-only, seq 49, 53, 55, 57, 61
+never put), the ease stepped it off a stream stale over 33 ms, and the copy drew its own death clip, the same command
+and clock as its owner's, while its owner's body was a ragdoll thrown metres: 1.8 to 4.5 m. Not a pick drop (a ragdoll
+is sent unpicked) and no riders. Notes: pose-pack-moblin-play-placed.md.
+- **Fix** (coop_enemy_pose.c): a copy whose owner states a ragdoll is never eased onto its own clips while its stream
+  is fresh (under 300 ms), and its pose runs on past the newest like any stream's (POSE_RUNON_NS, 50 ms at most).
+- **Pass condition** (a pair at the survey's Bokoblin camp, a ragdoll forced there as the survey forces one, both games
+  held at 30 fps by `TOTK_FPS_LIMIT=30` for the window so the stream is 30 to 60 ms stale): no frame of a
+  ragdoll-stated copy at an ease share under 1; its drawn pose p95 under 0.30 m in the ragdoll's seconds (against
+  1.8 to 4.5 m here); with `TOTK_COOP_EN_POSE_EASE=0` the same window as a check that the ease was the difference.
+- **The frame rate: not split.** The play logged no part's time (the stream's work timers printed only in a flip
+  window). In both games the slowest seconds are the deaths' seconds, with 19 burning cells in A and 17 in B, 6 to 7
+  deaths, 7 ragdolls starting and 10 to 14 drop requests; five other dips (40215, 40274, 40312, 40325, 40337, 26 to 41
+  fps, in both games in the same seconds) have nothing logged beside them. This session ran no tool at 40188 to
+  40191; other sessions' work then is not known.
+  - Logged now under `TOTK_COOP_DEBUG=1`: `coop: en: pose: work:` once a second, the frames and the stream's work by
+    part (pick, pack and encode, send, receive and decode, put) in ms of thread time a frame.
+  - **Pass condition for the split** (one run after the play, the same camp, debug on): in the seconds of a group's
+    death the stream's parts summed under 2 ms a frame, or named as the cost; then the same deaths in one game run alone, with
+    no other player joined (the setting for that is not read), for the game's own cost against the pair's.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
