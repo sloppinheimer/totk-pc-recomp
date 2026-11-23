@@ -1609,6 +1609,14 @@ int en_view_calc(Cpu *c) {
     tl_view_in = 0;
     c->pc = pc0;
     uint8_t own = 0;
+    {   // (how often an owned enemy asks it, and how often its own camera says yes: the OR's count alone does not say the
+        // query was asked at all; build/cov-view's ORs were 0)
+        static _Atomic uint32_t n_ask, n_own;
+        uint32_t na = atomic_fetch_add(&n_ask, 1), no = (coop_rd(out, &own, 1) && own) ? atomic_fetch_add(&n_own, 1) + 1 : atomic_load(&n_own);
+        char an[48];
+        if (na < 10 || !((na + 1) % 600))
+            rt_log("coop: en: view: %s %llx (run here) asks whether it is in view (%u asked, %u of them yes by this game's camera)", coop_actor_name(a, an, sizeof an), (unsigned long long)a, na + 1, no);
+    }
     if (!coop_rd(out, &own, 1) || own) return 1;
     float pos[COOP_MAX_PLAYERS][3];
     int ids[COOP_MAX_PLAYERS], n = coop_player_positions_ids(pos, ids, COOP_MAX_PLAYERS);
