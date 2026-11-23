@@ -85,7 +85,7 @@
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
-      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt')
+      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '')
 $ErrorActionPreference = 'Stop'
 if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -289,6 +289,7 @@ $step6 = Join-Path $PSScriptRoot 'step6_run.ps1'
 # (step6_run.ps1's counted names when -Counted is not given: the Bokoblin line, its $family)
 $line6 = 'Enemy_Bokoblin_Junior,Enemy_Bokoblin_Guard_Junior,Enemy_Bokoblin_Dark,Enemy_Bokoblin_Middle,Enemy_Bokoblin_Guard_Middle,Enemy_Bokoblin_Armor_,Enemy_Bokoblin_Senior'
 $i = 0
+$voided = @(); $voidRc = 0
 foreach ($x in $todo) {
     $i++
     $rel = "$Records\$($x.f)"
@@ -317,8 +318,13 @@ foreach ($x in $todo) {
         # enemy, which took both Links off the Lynel's plateau once it had walked to the edge, build\survey-force5)
         $strA = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=65.8,84,800,$reach,$pfx6$up" }
         $strB = if ($x.nostrike) { '' } else { "TOTK_COOP_TEST_STRIKE=61.8,80,800,$reach,$pfx6$up" }
-        $exA = @(@($strA, $x.extra, $x.extraA) | Where-Object { $_ }) -join ';'
-        $exB = @(@($strB, $x.extra, $x.extraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
+        # (-StrikeA/-StrikeB '<from>,<to>,<period ms>': that window and period for one game's puts instead, the reach and
+        # names the family's; 'off' none. -ExtraA/-ExtraB: settings for one game only. The lift pass's scripts use them:
+        # survey_a_putdown.txt, survey_b_putdown.txt)
+        if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
+        if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
+        $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA) | Where-Object { $_ }) -join ';'
+        $exB = @(@($strB, $x.extra, $x.extraB, $ExtraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
         $args6 += @('-ExtraA', $exA, '-ExtraB', $exB)
         if ($Rejudge) { $args6 += '-Rejudge' }
         # (anything the run writes to stderr is kept as a line of its output: under 'Stop' Windows PowerShell 5.1
@@ -451,7 +457,10 @@ foreach ($x in $todo) {
     } else { $nj += 'the fight: no counts from the checker' }
     $last = ($out | Where-Object { $_ -match '^(PASS|FAIL|NOT JUDGED)' } | Select-Object -Last 1)
     $why = @($out | Where-Object { $_ -match 'Cannot|error|exception|stopped' } | Select-Object -First 1) + @($out | Where-Object { $_.Trim() } | Select-Object -Last 1)
-    $verdict = if (-not $last) { "NOT JUDGED (the run did not finish: $($why[0].Trim()))" }
+    # (a guard of run_pair.ps1 stopped the run, exit 10 to 14: void, logged so by run_pair.ps1; its builder runs it again)
+    $gl = @($out | Where-Object { $_ -match '^GUARD: ' } | Select-Object -Last 1)
+    $verdict = if ($rc -ge 10 -and $rc -le 15) { "VOID (run it again: $(if ($gl) { $gl[0] -replace '^GUARD: ', '' } else { "guard exit $rc" }))" }
+               elseif (-not $last) { "NOT JUDGED (the run did not finish: $($why[0].Trim()))" }
                elseif ($fail) { "FAIL ($(($fail | Select-Object -Unique) -join '; '))" }
                elseif ($nj) { "NOT JUDGED ($(($nj | Select-Object -Unique) -join '; '))" }
                elseif ($standing) { "PASS standing (lag and stutter not measured: $standing)" }
@@ -514,5 +523,8 @@ foreach ($x in $todo) {
     $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
     Add-Content $summary $line
     "  $line"
+    if ($rc -ge 10 -and $rc -le 15) { $voidRc = $rc; $voided += $x.f }
 }
 "Summary: $($summary.Substring($root.Length + 1))"
+# (a family a guard stopped: the survey ends with that guard's code, the last one, so its builder runs those again)
+if ($voided) { "VOID, to run again: $($voided -join ',')"; exit $voidRc }

@@ -169,7 +169,11 @@ if (-not $Rejudge) {
             '-ScriptA', $ScriptA, '-ScriptB', $ScriptB, '-EnvA', $envA, '-EnvB', $envB, '-BDir', $BDir, '-ADir', $aRel, '-Port', "$Port", '-Row', "$Row",
             '-OutputRes', $OutputRes, '-RenderScale', $RenderScale, '-ShadowRes', $ShadowRes, '-ShotsA', $ShotsA, '-ShotsB', $ShotsB, '-ShotsDir', $shots, '-ShotsSmall')
     if ($Tag) { $rp += @('-Tag', $Tag) }
-    powershell @rp | Out-Null
+    if ($Label) { $rp += @('-RunId', $Label) }
+    $rpOut = @(powershell @rp)
+    # (a guard of run_pair.ps1 stopped the run: fps, fall, place, or a crash, 10 to 14, already logged void to the run
+    # ledger. Nothing to judge: its line and its code, for survey.ps1 to put the case in again)
+    if ($LASTEXITCODE -ge 10 -and $LASTEXITCODE -le 15) { $g = $LASTEXITCODE; $rpOut | Where-Object { $_ -match '^GUARD: ' }; "VOID: run_pair.ps1's guard stopped the run"; exit $g }
 }
 
 function Lines($g, $pat) { if (Test-Path $logs[$g]) { @(Select-String -Path $logs[$g] -Pattern $pat) } else { @() } }

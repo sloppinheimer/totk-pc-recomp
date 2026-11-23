@@ -1,0 +1,23 @@
+# The lift pass's put-down case, game B (PLAN.md "A Link's lift of a copy enemy", Pass; the tester at the Pebblits,
+# 2026-11-22): this game's Link lifts a Pebblit this game runs, puts it down (B, not thrown) and walks off, and A's Link
+# presses lift at it at once (survey_a_putdown.txt). Run at the Golem_Little place:
+#   survey.ps1 -Families Golem_Little -ScriptA tools\coop\survey_a_putdown.txt -ScriptB tools\coop\survey_b_putdown.txt
+#     -StrikeA 65.8,84,400 -StrikeB 61.8,70.2,8400 -ExtraA TOTK_COOP_TEST_STRIKE_AWAKE=2 -ExtraB TOTK_COOP_TEST_STRIKE_AWAKE=1
+# No pause of this game's (survey_b.txt's at 50 and 114 s): A's pause at its 32 s gives this game the place's
+# Pebblits, and this game keeps them, so the one lifted is this game's own. World seconds of this game (its clock
+# runs some 3 to 6 s behind A's):
+#   61.8  put beside the nearest awake Pebblit (TOTK_COOP_TEST_STRIKE with ..._AWAKE=1)
+#   62    A: lift it
+#   64.5  B: put it down
+#   65    the stick back 1.5 s: this Link walks off
+#   70.2  put beside the nearest awake Pebblit again; 70.4 A: lift; 72.9 B: put down; 73.4 the stick back 1.5 s
+480 A 4
+700 A 4
+880 A 4
+1080 A 4
+@62000 A 150
+@64500 B 150
+@65000 LSTICK 0 -32767 1500
+@70400 A 150
+@72900 B 150
+@73400 LSTICK 0 -32767 1500
