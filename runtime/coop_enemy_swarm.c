@@ -75,7 +75,7 @@ int coop_swarm_hold_on(void) {
 // One hold per hand that ran a hold node here lately: its node, its phase after its last update, the frame of that
 // update, and the stand-in it holds (player id and that stand-in's Rider), 0 none. The hooks and the hands' pre-calc
 // run on the game's own threads; the table is taken under its lock.
-typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries, word_frame, gen; int who, last_who, caught_standin, d_seated; } Hold;   // (word_frame, gen: a copy hand's last frame its owner's word named this game's player, and the hand's generation then)   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
+typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries, word_frame, gen, last_tick, any_word_frame; int who, last_who, caught_standin, d_seated; } Hold;   // (last_tick: the frame of the hand's last pre-calc here; any_word_frame: a copy hand's last frame its owner's word named any player held)   // (word_frame, gen: a copy hand's last frame its owner's word named this game's player, and the hand's generation then)   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
 static Hold holds[HOLD_N];
 static _Atomic int standin_catches;   // (stand-in holds caught here: TOTK_COOP_TEST_HELD_DYN ab's parity)
 int coop_swarm_holds_standin(uint64_t actor);
@@ -402,7 +402,10 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
         h->phase = ph, h->frame = fr;
         if (h->rider && (ph == 18 || ph == 19)) o = take_off(h, ph == 18 ? "its GrabEnd" : "its GrabFailed");
         else holding = h->rider != 0;
-        say = holding ? h->who : h->end_frame && fr - h->end_frame <= HOLD_TAIL_FRAMES ? 0 : -1;
+        // (a hold of this game's own Link is said too, with this game's player: the other game keeps the swarm with this
+        // one through this game's stand, as for a stand-in's hold; held_answer acts only on its own player's number)
+        int own = !h->rider && (ph == 16 || ph == 17 || ph == 20);
+        say = holding ? h->who : own ? coop_net_id() : h->end_frame && fr - h->end_frame <= HOLD_TAIL_FRAMES ? 0 : -1;
     }
     hl_unlock();
     if (say >= 0) hold_say(m, say, ph);
@@ -480,10 +483,16 @@ static void held_answer(Cpu *c, uint64_t hand, EnCell *m) {   // (a copy hand: i
     uint64_t age = ~0ull;
     if (!hand_id(m, &r.id, &r.epoch, &owner) || owner <= 0) return;
     int len = coop_ctr_latest(owner, ENM_HOLD, en_state_key(r.id) ^ HOLD_KEY, &q, sizeof q, &age);
-    int held = len == (int)sizeof q && q.kind == 1 && q.epoch == r.epoch && age < 200000000ull && q.who == coop_net_id() && coop_net_id() > 0;
+    // (while the owner's game is paused its word stands with its world, up to 60 s: the hold pauses with the world of
+    // the game that holds, as a ridden mount and a stood-on enemy are kept through a menu; the lead's decision for step
+    // 3, 2026-11-23)
+    uint64_t max_age = coop_sess_peer(owner) == COOP_SESS_PAUSED ? 60 * 1000000000ull : 200000000ull;
+    int word = len == (int)sizeof q && q.kind == 1 && q.epoch == r.epoch && age < max_age && q.who != 0;
+    int held = word && q.who == coop_net_id() && coop_net_id() > 0;
     uint32_t fr = coop_sess_frame_no(), since = 0, was = 0;
     hl_lock();
-    Hold *h = hold_of(hand, held);
+    Hold *h = hold_of(hand, word);
+    if (h && word) h->any_word_frame = fr;
     if (h) {
         was = h->held_since;
         if (held && !was) h->held_since = fr, h->d_tries = 0;
@@ -513,6 +522,10 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
     hl_lock();
     Hold *h = hold_of(hand, 0);
     uint32_t fr = coop_sess_frame_no();
+    if (h) {   // (frames this hand's own calc did not run, its world standing, are not frames its hold stopped in: step 3)
+        if (h->last_tick && fr - h->last_tick > 1) h->frame += fr - h->last_tick - 1;
+        h->last_tick = fr;
+    }
     if (h && h->rider) {
         if (atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) o = take_off(h, "the hand is no longer run here");
         else if (fr - h->frame > HOLD_LOST_FRAMES) o = take_off(h, "its hold stopped without its end");
@@ -799,6 +812,34 @@ int coop_swarm_holds_standin(uint64_t actor) {
     return hand && rides(r) == hand;
 }
 
+// Step 3 (the lead's decision, 2026-11-23): the game whose hand holds someone keeps the swarm and its hands through its
+// own stand, as a ridden mount; the hold pauses with that world. coop_enemy.c own_pass asks the first in a stand: a
+// hand this game runs that holds a rider (15 to 18, or 20, the struggle), its update run up to 4 frames before the stand
+// began. coop_enemy.c's paused take-over asks the second: a copy hand here whose owner's word names someone held,
+// heard in the last 6 frames (the word is kept through the owner's pause, held_answer).
+int coop_swarm_keep_through_stand(const char *name) {
+    if (!coop_swarm_hold_on() || !name || strncmp(name, "Miasma", 6)) return 0;
+    int coop_stood_for_ms(void);   // coop_players.c
+    int ms = coop_stood_for_ms();
+    uint32_t fr = coop_sess_frame_no(), stand = ms >= 0 ? (uint32_t)(ms * 60 / 1000) + 1 : 0;
+    int any = 0;
+    hl_lock();
+    for (int i = 0; i < HOLD_N && !any; i++) {
+        const Hold *h = &holds[i];
+        any = h->hand && h->node && ((h->phase >= 15 && h->phase <= 18) || h->phase == 20) && fr - h->frame <= HOLD_LOST_FRAMES + stand;
+    }
+    hl_unlock();
+    return any;
+}
+int coop_swarm_word_held(const char *name) {
+    if (!coop_swarm_hold_on() || !name || strncmp(name, "Miasma", 6)) return 0;
+    uint32_t fr = coop_sess_frame_no();
+    int any = 0;
+    hl_lock();
+    for (int i = 0; i < HOLD_N && !any; i++) any = holds[i].hand && holds[i].any_word_frame && fr - holds[i].any_word_frame <= 6;
+    hl_unlock();
+    return any;
+}
 // Whether a hand this game runs is in a hold now (phases 14 to 18, its update run in the last HOLD_LOST_FRAMES): the
 // hand-over offers no swarm while one is (coop_enemy.c handover), so a hold is not torn across games.
 int coop_swarm_holding(void) {
