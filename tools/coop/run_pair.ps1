@@ -107,6 +107,20 @@ if (-not $NoGuards -and -not (Test-Path (Join-Path $src 'romfs-patches\Pack\Acto
     exit 16
 }
 
+# The profile: no pair starts without the save profile both games copy (-Profile, a folder under the checkout). A
+# worktree without build\profile-v143-camp had run_pair stop at its copy below, after the relay had started: the relay
+# kept the output pipe step6_run.ps1 reads, and that run waited 26 min with no game (the animal builder's
+# survey-animals-r9-Animals_Deer, 2026-11-23). Exit 16, logged void (path).
+if (-not (Test-Path (Join-Path $root $Profile))) {
+    $note = "no save profile $Profile under $root (copy the main checkout's build\$(Split-Path -Leaf $Profile) there)"
+    "GUARD: path: $note; no pair started (exit 16)"
+    $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+    $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
+    $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
+    if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason path -Note $note }
+    exit 16
+}
+
 # build\v143b (and -ADir when it is not build\v143): hard links to build\v143's files, junctions to its folders, a logs
 # folder of its own. Made again each run, so a new build's totk.exe is linked.
 foreach ($d in @($a, $b) | Where-Object { $_ -ne $src }) {
@@ -124,6 +138,15 @@ foreach ($d in $a, $b) { Remove-Item -Force (Join-Path $d 'logs\check.jsonl') -E
 . (Join-Path $PSScriptRoot 'quiet.ps1')   # no consoles, no mouse capture, the windows stay behind
 $relayLog = "build\relay$Tag.log"
 $relay = Start-Quiet (Join-Path $root '.venv\Scripts\pythonw.exe') "server\coop_relay.py --port $Port --log $relayLog" $root
+# (any error that ends this script from here on stops the relay and the games it started, and exits 19: the relay
+# inherits this script's output pipe, and a relay left running kept step6_run.ps1 reading it with no game for 26 min,
+# the animal builder's survey-animals-r9-Animals_Deer)
+$games = @()
+trap {
+    foreach ($q in @($games) + @($relay)) { if ($q -and -not $q.HasExited) { try { $q.Kill() } catch {} } }
+    "GUARD: error: run_pair stopped by an error before its end: $($_.Exception.Message) (exit 19)"
+    exit 19
+}
 # (the net versions where they can be read: the relay script's, and the runtime source's the build came from; each
 # game's own when it logs it, "coop net: relay ..., net version N", in builds since 2026-11-23. A game and a relay of
 # two versions ignore each other's packets: survey-builder's runs never joined, an exe at 40 and a relay at 41)
