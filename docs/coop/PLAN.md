@@ -6811,6 +6811,9 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       - *Not done:* SharkSleep (message 0x6c280005) and SharkModelBindClear (0x6c280001), posted by the owner's nodes to
         the shark (main+0x251f2d4, main+0x251f698, through main+0x22042a0), have no carry: they need a stated event
         (the lead's word on the wire first). The beams the shark fires are each game's own.
+      - *Since (the lead's word, for the batch of 2026-11-24):* the shark's sleep and bind stated (EnState.akpad, applied on
+        a 0 to 1 change, a stuck one logged), two more of its boss's values as bound keys (EN_BK_N 6), and any player's
+        camera for QueryUserPerceptionIsInsideSphere (ENM_SEEN 107, every enemy whose graphs ask it). Built, not run.
       - *It stops attacking when no Link looks at it:* the game's own [read]: it circles (ExecuteDungeonBossZoraAimForPrey,
         10 m) until QueryUserPerceptionIsInsideSphere finds it inside the camera's view of the game that runs it
         (main+0xabf024, a frustum test). In co-op only the owner's camera counts; the other player looking does

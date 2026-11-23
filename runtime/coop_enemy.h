@@ -182,7 +182,8 @@ typedef struct {
     _Atomic uint8_t ai_vis;           // (owner) 0x80 | the last IsVisible its AI asked (OneShotModelSetVisible, coop_enemy_copy.c "The AI's hide"), 0 none
     _Atomic uint8_t ai_nohit, ai_percept;   // (owner) 0x80 | the last IsNoHit / IsEnable its AI's node set (coop_enemy_copy.c "No-hit and perception"), 0 none
     uint8_t show_nohit, show_percept, nohit_app, percept_app;   // (copy) its owner's, from EnState.ndpad[0..1]; and what was last applied here
-    uint8_t show_shark, shark_app;   // (copy) the Mucktorok's shark state, from EnState.akpad, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind")
+    uint8_t show_shark, shark_app, seen_sent;
+    uint32_t seen_frame;   // (copy) what its game last said of seeing it (ENM_SEEN) and when   // (copy) the Mucktorok's shark state, from EnState.akpad, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind")
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
     uint8_t show_bur, bur_set; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)
     uint64_t hb_actor, hb_body[3];    // the actor they were looked up for, and its Tgt bodies TgtArm, TgtTail, TgtArmWait (0 none)
@@ -325,6 +326,9 @@ enum {
 #define ENM_SEQS 100
 // ENM_HOLD (99), latest-only: a Gloom hand's hold, the owner's word and the held player's game's answer (coop_enemy_swarm.c).
 #define ENM_HOLD 99
+// ENM_SEEN (107), latest-only: a copy's game has its copy inside its camera's view, to its owner (coop_enemy_copy.c "Any
+// player's camera").
+#define ENM_SEEN 107
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
 // (coop_animal.c).
 #define ENM_AN_LEFT 104

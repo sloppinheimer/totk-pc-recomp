@@ -1528,6 +1528,94 @@ void en_nohit_calc(uint64_t node, int perception) {   // (the calc's entry, any 
         rt_log("coop: en: %s: %s %llx (run here) %s", perception ? "perception" : "no-hit", coop_actor_name(a, an, sizeof an), (unsigned long long)a,
                perception ? (v & 1 ? "on" : "off") : (v & 1 ? "no-hit" : "can be hit"));
 }
+// ---- Any player's camera (the Mucktorok's idle when no Link looks at it; research enemy/gaps R81, R82 A) ---------------
+// QueryUserPerceptionIsInsideSphere (its plain class, vtable main+0x38d9330) asks whether its actor's own sphere is inside
+// this game's camera view: its calc main+0xabf024(node) tests the sphere against the camera block at [[main+0x395e090]]
+// +0x42e0..0x44a4 and writes the answer to the byte at [node+0x20] & ~3 [read: Ghidra]. A Mucktorok circles until it is
+// true (shark_preparatory), and so the boss went idle for two minutes when its owner's camera did not see it though the
+// other player's might; Keese and Wizzrobes returning home, an Octorok's approach, the Aerocuda, the cave boss and the
+// Stal giant's eye ask the same [read: R82, the graphs]. In co-op the rule is any player's camera: the copy's game runs the
+// same test on its copy with a node of its own (the class, the chain to the actor, a result byte) four times a second
+// and says it to the owner (ENM_SEEN, latest-only, on a change and once a second); the owner's calc, when its own camera
+// says no, takes yes from a copy's game that said so within 1.5 s. Each answer it changes is counted in the log.
+// TOTK_COOP_EN_ANY_VIEW=0 turns it off.
+#define SEEN_KEY 0x5345454e00000000ull
+uint64_t en_state_key(Enid id);   // (below: the latest-only key of an enemy's messages)
+#define QUERY_INSIDE_VT 0x38d9330
+typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t seen, pad[3]; } MSeen;
+static int any_view_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ANY_VIEW"); on = !(e && *e == '0'); }
+    return on;
+}
+static int any_view_kind(const char *nm) {
+    static const char *const pre[] = { "Enemy_DungeonBoss_Zora", "Enemy_Keese", "Enemy_Wizzrobe", "Enemy_Octarock", "Enemy_Toby",
+                                       "Enemy_CaveMaster", "Enemy_Giant_Bone" };
+    for (size_t i = 0; i < sizeof pre / sizeof *pre; i++) if (!strncmp(nm, pre[i], strlen(pre[i]))) return 1;
+    return 0;
+}
+static __thread int tl_view_in;   // (this thread is inside the calc on behalf of the hook or a copy's test)
+static int copy_sees(Cpu *c, uint64_t actor) {   // (the copy's game) its copy inside this game's camera view
+    static __thread uint64_t fk[0x40], p1[4], p2[0x48];
+    static __thread uint32_t res;
+    memset(fk, 0, sizeof fk), memset(p1, 0, sizeof p1), memset(p2, 0, sizeof p2), res = 0;
+    fk[0] = MOD_MAIN_BASE + QUERY_INSIDE_VT;
+    fk[1] = (uint64_t)(uintptr_t)p1, p1[1] = (uint64_t)(uintptr_t)p2, p2[0x1f8 / 8] = actor;
+    fk[0x20 / 8] = (uint64_t)(uintptr_t)&res;
+    tl_view_in = 1;
+    coop_guest_call(c, MOD_MAIN_BASE + 0xabf024, (uint64_t)(uintptr_t)fk, 0, 0, 0);
+    tl_view_in = 0;
+    return (res & 0xff) != 0;
+}
+static void seen_tick(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
+    if (!any_view_on() || (coop_sess_frame_no() + (uint32_t)(m - en_map)) % 15) return;
+    char nm[48];
+    if (!any_view_kind(coop_actor_name(actor, nm, sizeof nm))) return;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    int owner = en_peer_id(en_tab[i].owner), s = copy_sees(c, actor);
+    if (owner <= 0) return;
+    uint32_t fr = coop_sess_frame_no();
+    if (s == m->seen_sent && fr - m->seen_frame < 60) return;
+    MSeen q = {0};
+    q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.key = en_state_key(q.id) ^ SEEN_KEY, q.seen = (uint8_t)s;
+    coop_ctr_send(owner, ENM_SEEN, 0, &q, sizeof q);
+    m->seen_sent = (uint8_t)s, m->seen_frame = fr;
+}
+// (the owner: the calc's entry) 1: answered here
+int en_view_calc(Cpu *c) {
+    uint64_t node = c->x[0];
+    if (tl_view_in || !any_view_on() || node <= 0x10000 || coop_rd_ptr(node) != MOD_MAIN_BASE + QUERY_INSIDE_VT) return 0;
+    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0, out = coop_rd_ptr(node + 0x20) & ~3ull;
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    if (!m || !out || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return 0;
+    Enid id = en_tab[i].id;
+    uint32_t ep = en_tab[i].epoch;
+    tl_view_in = 1;
+    coop_guest_call(c, MOD_MAIN_BASE + 0xabf024, node, 0, 0, 0);   // (its own camera first, as the game asks it)
+    tl_view_in = 0;
+    uint8_t own = 0;
+    if (!coop_rd(out, &own, 1) || own) return 1;
+    float pos[COOP_MAX_PLAYERS][3];
+    int ids[COOP_MAX_PLAYERS], n = coop_player_positions_ids(pos, ids, COOP_MAX_PLAYERS);
+    for (int k = 0; k < n; k++) {
+        MSeen q;
+        uint64_t age = ~0ull;
+        if (ids[k] <= 0 || coop_ctr_latest(ids[k], ENM_SEEN, en_state_key(id) ^ SEEN_KEY, &q, sizeof q, &age) != (int)sizeof q) continue;
+        if (!q.seen || q.epoch != ep || !enid_eq(q.id, id) || age > 1500000000ull) continue;
+        uint8_t one = 1;
+        memcpy((void *)(uintptr_t)out, &one, 1);
+        static _Atomic uint32_t n_or;
+        uint32_t nn = atomic_fetch_add(&n_or, 1);
+        char an[48];
+        if (nn < 40 || !((nn + 1) % 300))
+            rt_log("coop: en: view: %s %llx (run here) is seen by player %d's camera, not this game's: the query answers yes (%u so far)", coop_actor_name(a, an, sizeof an), (unsigned long long)a, ids[k], nn + 1);
+        break;
+    }
+    return 1;
+}
 // ---- The shark's sleep and bind (the Mucktorok; research enemy/gaps R80, R82) ------------------------------------------
 // Two of the boss's nodes act on its shark by message: OneShotDungeonBossZoraSharkModelBindClear (main+0x251f2d4, message
 // 0x6c280005, applied at once: main+0x954074 clears the shark's ModelBind [comps+0x18]) and OneShotDungeonBossZoraSharkSleep
@@ -5426,6 +5514,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
         shark_apply(c, actor, m);  // (a Mucktorok's shark asleep or unbound as its owner's)
+        seen_tick(c, actor, m);    // (this game's camera seeing it, to its owner: "Any player's camera")
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
         chg_write(c, actor, m);   // (its owner's element generators: what its body's touch gives a Link here)
         ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
