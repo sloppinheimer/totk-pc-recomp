@@ -136,6 +136,7 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
     { int en_sweep_msg(const CoopCtrMsg *m); if (en_sweep_msg(m)) return 1; }   // coop_enemy_arm.c: a sweep-out request
     { int en_act_msg(const CoopCtrMsg *m); if (en_act_msg(m)) return 1; }   // coop_enemy_act.c
     { int en_shs_msg(const CoopCtrMsg *m); if (en_shs_msg(m)) return 1; }   // coop_enemy_shot.c
+    { int en_aim_msg(const CoopCtrMsg *m); if (en_aim_msg(m)) return 1; }   // coop_enemy_shot.c: a held shot's aim
     if (m->type == ENM_ATTN) {
         const MAttn *q = (const MAttn *)m->d;
         if (m->len != (int)sizeof *q) return 1;
@@ -4301,6 +4302,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { void en_act_leave(Cpu *c, uint64_t actor, EnCell *m); en_act_leave(c, actor, m); }   // (its slots 1 to 4 left with None: coop_enemy_act.c)
         if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 2, 0, 0);
         if (st == EM_OWNED) cct_place(c, actor, m);   // (its controller where it is drawn, before its first calc as this game's: "The controller's place at a take-over")
+        if (st == EM_OWNED) { int en_shot_end_held(Cpu *c, uint64_t actor, const char *why); en_shot_end_held(c, actor, "taken over: its action starts afresh"); }   // (coop_enemy_shot.c, "A held shot at a change of owner")
         if (st == EM_OWNED && m->show_verb && !en_test_skip('b')) {   // this game runs it from here: its brain goes on where its owner's was
             m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, m->grace_frame = coop_sess_frame_no() + BRAIN_GRACE;
             mem_write(actor, m->show_mem, "the enemy taken over");
@@ -4389,6 +4391,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     }
     { void en_pose_copy_precalc(uint64_t actor, EnCell *m); en_pose_copy_precalc(actor, m); }   // (test: coop_enemy_pose.c)
     if (m->end_hold && atomic_load(&m->en) < 0) { void en_hit_end_hold(uint64_t actor, EnCell *m); en_hit_end_hold(actor, m); }   // (ended as its owner did: its death's signal, coop_enemy_hit.c)
+    if (!m->sw_on && st == EM_COPY) { int en_shot_end_held(Cpu *c, uint64_t actor, const char *why); en_shot_end_held(c, actor, "become a copy: its own action stops"); }   // (coop_enemy_shot.c, "A held shot at a change of owner")
     m->sw_on = 1;
     four_writes(actor, m);
     // A copy holds its owner's brain verb and battle target all the time, not only when it is taken over (B.21): the verb
@@ -4680,6 +4683,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 { void en_sweep_precalc(Cpu *c, uint64_t actor, EnCell *m); en_sweep_precalc(c, actor, m); }   // (its owner's sweep-out requests: coop_enemy_arm.c)
             }
             { void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m); en_shs_precalc(c, actor, m); }   // coop_enemy_shot.c
+            { void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m); en_aim_precalc(c, actor, m); }   // coop_enemy_shot.c: its owner's held shots' aim
             if (m->show_lk[3]) {   // its owner's model looks, each written with its dirty bit as the game's setters do (B.33)
                 uint64_t g = coop_rd_ptr(en_comps(actor) + 0x280);
                 static const struct { uint16_t off; uint32_t bit; } F[4] = {{0x4c, 0x1000}, {0x54, 0x10000000}, {0x58, 0x100}, {0x5c, 0x20000}};

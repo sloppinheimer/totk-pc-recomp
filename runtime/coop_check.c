@@ -252,7 +252,7 @@ static uint32_t arm_mask(uint64_t a) {   // armed in this frame or the one befor
 }
 // Events (effects, sounds, blows): a ring the hooks fill and the tick writes out as "e" lines.
 #define EV_N 1024
-typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; } Ev;   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
+typedef struct { _Atomic int ready; char kind; uint8_t cls, shot, b92, ty; uint32_t aid; uint64_t ns; char a[24], b[24], key[40]; int32_t idx; float v[6]; } Ev;   // idx, v: a shot sample's record index, and its projectile's place and aim point ("j")   // ty: a blow's kind (entry +0x90; 10 fire, 11 ice, 12 electric touches)
 static Ev evs[EV_N];
 static _Atomic uint32_t ev_w, ev_lost;
 static Ev *ev_take(void) {
@@ -276,6 +276,21 @@ static int any_ident(uint64_t a, char *out, size_t n) {   // a Link, or an actor
     if (!m) return 0;
     ident(m, a, out, n);
     return 1;
+}
+// A shot's sample ("j"): an enemy's shot of its Shooter record (name hash, index) d frames after its shoot, in the game
+// that runs the enemy or on its copy: its projectile's place and its aim point (the shootable's +0x100), so check.py
+// lays a copy's shot beside its owner's (coop_enemy_shot.c, "A held shot's aim"; PLAN.md "A held beam aimed as its
+// owner's").
+void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d, const float p[3], const float aim[3]) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    char id[24];
+    if (!enemy || !any_ident(enemy, id, sizeof id)) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = 'j', e->cls = (uint8_t)(d > 255 ? 255 : d), e->shot = (uint8_t)(copy != 0), e->aid = key, e->idx = idx, e->b[0] = 0, e->key[0] = 0;
+    memcpy(e->a, id, sizeof id);
+    memcpy(e->v, p, 12), memcpy(e->v + 3, aim, 12);
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
 // An effect (main+0xa98cf8) or a sound (main+0xa98d00) started by key on a user (x0), the key's string at x1: by an
 // AI node, the enemy sync's replay of one, or anything else that emits by key.
@@ -385,6 +400,8 @@ static void ev_flush(FILE *f) {
         fprintf(f, "{\"k\":\"e\",\"t\":%.6f,\"w\":\"%c\",\"a\":\"%s\"", e->ns / 1e9, e->kind, e->a);
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
+        else if (e->kind == 'j') fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f],\"aim\":[%.3f,%.3f,%.3f]}\n", e->aid, (int)e->idx, e->shot, e->cls,
+                                         e->v[0], e->v[1], e->v[2], e->v[3], e->v[4], e->v[5]);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
         atomic_store_explicit(&e->ready, 0, memory_order_release);
     }

@@ -7687,6 +7687,63 @@ play.
     eaten player's audit `"eaten":1` seconds, within 0.2 s at each end.
   - Pictures from both games during the swallow show neither the Link nor its stand-in.
   - The stand-in is shown and standing within 1 s of the spit-out.
+
+### A held beam aimed as its owner's (2026-11-22, the parts-hang builder; the tester's King Gleeok fight)
+
+- **Seen** (survey place Drake_Mix, Enemy_Drake_Mix f337052fe9b2958d, run by game 2; mark 12 at 21:47:42):
+  - Game 2's picture shows the heads' beams going down at the Links. Game 1's, the copy's, shows them going straight
+    up.
+  - The copy shot each beam on time: each owner line "shoots c3eba457/0", "8e6b2aae/0", "35aa5f41/0" (one per head)
+    has the copy's "the copy ... shoots" line beside it.
+- **Read.**
+  - A Gleeok's held beam (EnemyCommon.action.beamrangedattack, Drake.action.rangedattack) is prepared and shot as any
+    Shooter shot, which the shot replay carries with the owner's velocity and target (coop_enemy_shot.c). While held,
+    its graph moves the shot's aim every frame with ExecuteShooterUpdateTargetPos (research moves/Gleeok.md; R19 names
+    it "not carried").
+  - Its call, main+0x1bfa320(S, &name hash, index, &place) (Ghidra), finds the record of that name and index in the
+    Shooter's table (S+0x20, 0x38 a slot, records of 0xf8). It writes the place to the record's +0xac and sets bit 0x40
+    of its +0xd9.
+  - A copy's graph does not run, so its record kept no aim of its owner's. Inference: the beam then points by its own
+    default, up. The step that turns the record's aim into the beam's direction is not read.
+  - The research census finds the node in three families: the Gleeok (Drake), the Gerudo boss (beamrangedattack) and
+    the Electric Like Like (electricattack). The Hinox's eye shot, the constructs' beams and the Lizalfos' breath do not
+    use it: their aim is the prepare's and the shoot's, which the replay carries. The checker below measures all of
+    them.
+- **The fix** (coop_enemy_shot.c, "A held shot's aim"):
+  - The game that runs the enemy reads, at phase 0, each record of the enemy's own Shooter that is shot (state +0xdf 2)
+    with bit 0x40 of +0xd9 set. It tells the record's aim (+0xac) to its copies at most once every three frames per
+    record, and at once when it moved over 0.5 m since the last told.
+    - It is read rather than hooked: a new entry hook changes coop_hooks.h, whose test every generated function folds,
+      so the whole game rebuilds.
+    - A Shooter held by the enemy's equipment is not read.
+  - The copy's game keeps the newest aim per record and makes the same call on its own Shooter's record before each
+    calc, for as long as the aims keep coming (half a second after the last).
+- **Checker** (coop_check.c "j" events, tools/coop/check.py `shot-aim`):
+  - Each game records every shot its enemies shoot, owner and copy alike: the projectile's place and its aim point (its
+    shootable's +0x100) 1, 10, 30, 60 and 90 frames after the shoot.
+  - check.py pairs the owner's and the copy's samples by enemy, record and frame. It reports a copy whose start is more
+    than 1.5 m from the owner's, or whose direction to its aim point is more than 15 degrees off the owner's.
+- **Beams on forever** (same fight, mark 13 at 21:49:28: both pictures show a beam held from a fallen head; the tester:
+  "the beams seem to get stuck on forever"). The Gleeok changed owner about 23 times in ten minutes.
+  - A held beam is a Shooter shot, not an effect: its projectile (Drake_Beam_*) lives while its record is shot. Its
+    end is its action's own sleep of the shot (main+0x1bfa698 and its kin), which en_shs_hook tells to the copies.
+  - At a change of owner, neither game's action reaches that end. The game that gives the enemy away stops its AI
+    where it stood. The game that takes it over starts its brain's verb afresh (the scheduler's stop and start).
+  - So a beam shot before the change, the old owner's own or the new owner's replayed one, is held by no action in
+    either game and stays [inference: no per-shot record of the beams in this build's logs].
+  - **Fixed, built, not run** (coop_enemy_shot.c `en_shot_end_held`, from the switch both ways in coop_enemy_copy.c):
+    - At each change, in both games, each shot record of the enemy's own Shooter whose aim is held (state 2, +0xd9
+      bit 0x40) is put to sleep with main+0x1bfa698(S, name hash, index).
+    - In the new owner's game the call goes through en_shs_hook and reaches the copies too.
+    - A shot in flight that no action aims (an arrow, a rock) is left to land.
+    - Not pack-builder's effect recorder: the beam is a projectile actor, not an effect by key.
+- **Pass condition** (a pair at the Drake_Mix place, King Gleeok beams from each game as owner, at 58 fps or more; and
+  one each at a Hinox, a construct with a beam, and a fire Lizalfos):
+  - A hand-over during a held beam (the flip test's turns, or walking): both games' "held shot ... put to sleep" lines
+    at the change, and no beam drawn in either game's picture 2 s after it unless the new owner shoots a new one.
+  - `shot-aim` reports nothing.
+  - At least 10 beam samples are compared per owner.
+  - Pictures from both games during a beam show it at the same Link.
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

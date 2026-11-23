@@ -99,6 +99,11 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               other game's event it matches
   effects     effects and sounds an enemy starts by key (ELink main+0xa98cf8, SLink main+0xa98d00): of the owner's, the
               share the copy's game made too (while it showed the enemy near a Link), and the copy's the owner had not
+  shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
+              projectile's place and aim point 1, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
+              projectile more than SHOT_START_M from its owner's at the first sample, or its direction to its aim
+              point more than SHOT_AIM_DEG off its owner's at any (the tester's King Gleeok fight, 2026-11-22: the
+              copy's held beams went up while its owner's went down at the Links)
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
               a Link must come while its owner had an attack armed, unless a shot struck it (an arrow, a thrown
               thing: the record's "shot", or for an older record the same game's log line of the contact): shots
@@ -2622,6 +2627,7 @@ def main():
     nblow = sum(1 for E in (EA, EB) for e in E if e['w'] == 'h')
     print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
     hits_judged(args, (SA, SB), (EA, EB), names, me_ids, fail)
+    shots_aim(EA, EB, owner, names, fail)
     # (effects by key: only AI nodes and a few engine paths start them, so a fight may have none; that measure alone is
     # then not judged, and says so, while the run is judged on the rest)
     # (no armed frame, but every blow on a Link a shot: the fight was there and its attacks are shots, which no arming
@@ -2685,6 +2691,52 @@ HIT_TOOK = re.compile(r"coop: en: hit: player (\d+)'s blow (\d+) took (\d+) life
 HIT_FALLBACK = re.compile(r"coop: en: hit: player (\d+)'s \d+ life of dropped blow (\d+) taken from ")
 WHOLE_TAG = re.compile(r'blow (\d+) sent whole')
 HIT_HOT = re.compile(r'coop: en: hit: the copy of (\S+) ([0-9a-f]{16}) lost (\d+) life burning, frozen or charged as its owner\'s')
+
+
+SHOT_START_M = 1.5    # m: a copy's projectile from its owner's at its first sample (the heads that fire it move: a lag's worth)
+SHOT_AIM_DEG = 15.0   # degrees: a copy's direction from its projectile to its aim point, against its owner's
+SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, record and frame are this near in PC time
+
+
+def shots_aim(EA, EB, owner, names, fail):
+    """shot-aim (the docstring above): each copy's shot sample against its owner's of the same enemy, record and frame"""
+    samples = [[e for e in E if e.get('w') == 'j'] for E in (EA, EB)]
+    if not samples[0] and not samples[1]:
+        print('Shots aimed: no shot samples in either record (a record from before 2026-11-22, or no shot): not judged.')
+        return
+    pairs = bad = 0
+    worst = {}
+    for g in (0, 1):
+        for o in samples[g]:
+            if o.get('c'):
+                continue   # (an owner's sample, its copy's in the other game)
+            near = [x for x in samples[1 - g] if x.get('c') and x['a'] == o['a'] and x['rec'] == o['rec'] and x['fr'] == o['fr']
+                    and abs(x['t'] - o['t']) <= SHOT_PAIR_S]
+            if not near:
+                continue
+            x = min(near, key=lambda y: abs(y['t'] - o['t']))
+            pairs += 1
+            da = [o['aim'][k] - o['p'][k] for k in range(3)]
+            db = [x['aim'][k] - x['p'][k] for k in range(3)]
+            na, nb = math.sqrt(sum(v * v for v in da)), math.sqrt(sum(v * v for v in db))
+            ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(da, db)) / (na * nb))))) if na > 1e-3 and nb > 1e-3 else 0.0
+            off = dist(o['p'], x['p'])
+            why = []
+            if o['fr'] == 1 and off > SHOT_START_M:
+                why.append(f'its start {off:.2f} m from its owner\'s')
+            if ang > SHOT_AIM_DEG:
+                why.append(f'its aim {ang:.0f} degrees off its owner\'s')
+            if why:
+                bad += 1
+                k = (o['a'], o['rec'])
+                if k not in worst or ang > worst[k][0]:
+                    worst[k] = (ang, f"{names.get(o['a'], o['a'])} {o['rec']}: game {'AB'[1 - g]}'s copy at frame {o['fr']} after the shoot "
+                                     f"(t {o['t']:.1f}): {', '.join(why)} (owner's in game {'AB'[g]})")
+    print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees).')
+    for k, (ang, line) in sorted(worst.items(), key=lambda kv: -kv[1][0]):
+        print(f'  shot-aim {line}')
+    if bad:
+        fail.append(f'{bad} copy shot samples off their owner\'s (shot-aim)')
 
 
 def hits_judged(args, snaps, events, names, me_ids, fail):
