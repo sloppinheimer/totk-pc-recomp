@@ -9038,6 +9038,17 @@ play.
   while it is mapped (stack_move), and a module's data pages can be set to no access (mem_set_permission). The check and
   the copy under the same lock is what keeps a copy from faulting; memory.c's mem_guest_readable layout answer, which
   the menu readers use, does not see those three. Counted: "coop: reads: 1000000 copied directly, N through the OS".
+- **The shipped readers that had the same gap** (fixed in the same series): every caller of mem_guest_readable read
+  guest memory directly on its answer, and that answer said yes for a MapMemory source and a no-access module page. It
+  now takes the locked check, and each reader's loads go through mem_guest_read (0 when the page is gone):
+  - menu_cursor.c: rd64, rd32, rd8, rdf, layout_name's name copy, and the camera matrices' copy (DI_PROJ, DI_VIEW);
+  - mouse_direct.c: guest_pointer, guest_s32, guest_float, and the input object's state byte read in its poll;
+  - ov_ability.c: u64_at and u32_at (faults() asks whether the game's own code can follow an actor);
+  - audio_cat.c: audio_cat_lookup_coef's 32 bytes, copied before they are hashed.
+  Left direct, as before: their writes into game objects (menu_cursor.c's focus node, mouse_direct.c's guest_float_store
+  and its few stores), each behind a readable or game_object check; a write needs the page writable, which a read
+  check does not tell, and a page gone between the check and the write is the same narrow race the game's own threads
+  have.
 - **Pass** (numbers, 58 fps rule): the camp at 16.7 to 17.4 ms a frame through the fight span with the sync on, as
   perf-camp8 with it off.
 

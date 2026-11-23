@@ -67,10 +67,11 @@ static uint64_t main_lo, main_hi;
 static int ok_at(uint64_t p, uint64_t n) {
     return p >= 0x10000 && p < (1ull << 47) && (p & 7) == 0 && mem_guest_readable(p, n);
 }
-static uint64_t rd64(uint64_t a) { uint64_t v; memcpy(&v, (const void *)(uintptr_t)a, 8); return v; }
-static uint32_t rd32(uint64_t a) { uint32_t v; memcpy(&v, (const void *)(uintptr_t)a, 4); return v; }
-static uint8_t rd8(uint64_t a) { return *(const volatile uint8_t *)(uintptr_t)a; }
-static float rdf(uint64_t a) { float v; memcpy(&v, (const void *)(uintptr_t)a, 4); return v; }
+// (read through memory.c mem_guest_read, 0 when the page is gone: a page checked by ok_at can go before the read)
+static uint64_t rd64(uint64_t a) { uint64_t v = 0; mem_guest_read(a, &v, 8); return v; }
+static uint32_t rd32(uint64_t a) { uint32_t v = 0; mem_guest_read(a, &v, 4); return v; }
+static uint8_t rd8(uint64_t a) { uint8_t v = 0; mem_guest_read(a, &v, 1); return v; }
+static float rdf(uint64_t a) { float v = 0; mem_guest_read(a, &v, 4); return v; }
 // An object of the game: readable, its vtable in main's image
 static int game_object(uint64_t p, uint64_t n) {
     if (!ok_at(p, n)) return 0;
@@ -107,8 +108,8 @@ static Xf screen_xf(uint64_t scr) {
     Xf x = {0};
     uint64_t di = rd64(scr + SCR_DRAW_INFO);
     if (!ok_at(di, DI_VIEW + sizeof x.v)) return x;
-    memcpy(x.p, (const void *)(uintptr_t)(di + DI_PROJ), sizeof x.p);
-    memcpy(x.v, (const void *)(uintptr_t)(di + DI_VIEW), sizeof x.v);
+    mem_guest_read(di + DI_PROJ, x.p, sizeof x.p);
+    mem_guest_read(di + DI_VIEW, x.v, sizeof x.v);
     for (int i = 0; i < 16; i++) if (!isfinite(x.p[i])) return x;
     for (int i = 0; i < 12; i++) if (!isfinite(x.v[i])) return x;
     x.ok = x.p[0] != 0 && x.p[5] != 0 && fabsf(x.p[1]) < 1e-5f && fabsf(x.p[4]) < 1e-5f && fabsf(x.v[1]) < 1e-4f &&
@@ -169,8 +170,7 @@ static Focus focus_now(void) {
 static void layout_name(uint64_t scr, char *out, size_t n) {
     snprintf(out, n, "?");
     uint64_t lyt = rd64(scr + SCR_LAYOUT), name = ok_at(lyt, LYT_NAME + 8) ? rd64(lyt + LYT_NAME) : 0;
-    if (name < 0x10000 || name >= (1ull << 47) || !mem_guest_readable(name, n)) return;
-    memcpy(out, (const void *)(uintptr_t)name, n - 1);
+    if (name < 0x10000 || name >= (1ull << 47) || !mem_guest_read(name, out, n - 1)) return;
     out[n - 1] = 0;
     for (char *q = out; *q; q++) if (*q < 0x20 || *q > 0x7e) { *q = 0; break; }
 }

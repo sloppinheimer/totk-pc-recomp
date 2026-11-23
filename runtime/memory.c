@@ -320,15 +320,18 @@ uint32_t mem_set_heap_size(uint64_t size, uint64_t *addr) {
 // and its globals in the modules' images, which are readable for as long as they are mapped: those answer from the
 // layout. Any other range asks the OS. The heap only shrinks when the game asks for it (mem_set_heap_size), not while
 // it runs.
+// (It answered from the heap's size and the module bounds alone, which said yes for a heap page that a MapMemory had
+// made no-access and for a module page set to no access: its callers then read it directly. It now takes the same
+// locked check as mem_guest_read. Its callers' direct reads read through mem_guest_read where a helper does them:
+// menu_cursor.c rd64 and its siblings, mouse_direct.c guest_pointer, guest_s32 and guest_float, ov_ability.c u64_at
+// and u32_at, audio_cat.c audio_cat_lookup_coef.)
+static int guest_ok_locked(uint64_t a, uint64_t n);
 int mem_guest_readable(uint64_t a, uint64_t n) {
     static uint64_t fast, slow;
     if (a + n < a) return 0;
-    uint64_t hs = __atomic_load_n(&heap_size, __ATOMIC_ACQUIRE);
-    int ok = a >= L.heap.base && a + n <= L.heap.base + hs;
-    for (int i = 0; !ok && i < ldr_count(); i++) {
-        const RtLoaded *m = ldr_module(i);
-        ok = a >= m->base && a + n <= m->base + m->size;
-    }
+    plat_mutex_lock_shared(&lock);
+    int ok = guest_ok_locked(a, n ? n : 1);
+    plat_mutex_unlock_shared(&lock);
     if (ok) {
         if (__atomic_add_fetch(&fast, 1, __ATOMIC_RELAXED) == 100000)
             rt_log("memory: 100000 guest reads checked by the layout, %llu by the OS",
@@ -385,9 +388,7 @@ static int module_data(uint64_t a, uint64_t n) {
 // `lock` shared: none of those can run between them. Answered here: the committed heap outside every mapped stack
 // source, and a module's pages whose permission is readable. Anything else returns 0, and the caller asks the OS.
 // mem_guest_readable's layout answer, which the menu readers use, does not see those three.
-int mem_guest_read(uint64_t a, void *out, uint64_t n) {
-    if (!n || a + n < a) return 0;
-    plat_mutex_lock_shared(&lock);
+static int guest_ok_locked(uint64_t a, uint64_t n) {   // under lock (shared is enough)
     int ok = a >= L.heap.base && a + n <= L.heap.base + heap_size;
     for (unsigned i = 0; ok && i < nstack_maps; i++)
         if (overlaps(a, n, stack_maps[i].src, stack_maps[i].size)) ok = 0;
@@ -400,6 +401,12 @@ int mem_guest_read(uint64_t a, void *out, uint64_t n) {
             for (uint64_t q = off & ~(uint64_t)(PAGE - 1); ok && q < off + n; q += PAGE) ok = (module_page_perm(i, q) & PERM_R) != 0;   // (bit 0, read; the lock attribute is bit 4)
         }
     }
+    return ok;
+}
+int mem_guest_read(uint64_t a, void *out, uint64_t n) {
+    if (!n || a + n < a) return 0;
+    plat_mutex_lock_shared(&lock);
+    int ok = guest_ok_locked(a, n);
     if (ok) memcpy(out, (const void *)(uintptr_t)a, n);
     plat_mutex_unlock_shared(&lock);
     return ok;
