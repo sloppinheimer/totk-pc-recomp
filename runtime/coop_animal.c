@@ -40,7 +40,7 @@ int coop_mount_msg_bytes(void);               // coop_mount.c: one MOUNT's size
 
 static const uint8_t period[4] = {1, 3, 12, 0};       // frames between sends by tier (0: once a second)
 static const float tier_m[3] = {40.f, 60.f, 120.f};   // a tier's outer distance
-static uint8_t tier[EN_N], base_t[EN_N], kept[EN_N];
+static uint8_t tier[EN_N], base_t[EN_N], kept[EN_N], idle_near[EN_N];   // (idle_near: within 40 m, put to every third frame by the idle rule)
 static float dist_m[EN_N];
 static float est[EN_N];                               // the entry's bytes per STATE lately (0: none sent yet)
 static uint32_t sec_states, sec_bytes, sec_down;
@@ -103,10 +103,11 @@ void coop_an_plan(void) {
         // and a command change sends at once (send_burst). One that walks, flees, fights or is ridden keeps every
         // frame: the copies stated every third frame within 40 m stuttered while they moved, the first judged wolf run.
         // The lead's word of 2026-11-23: a kept animal's 11 KB/s was too much)
+        idle_near[i] = 0;
         if (t == 0 && !busy) {
             uint8_t v = e->cur.verb;
             const float *vel = e->cur.s.vel;
-            if ((v == 0 || v == 1 || v == 9 || v == 18) && vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2] < 0.09f) t = 1;
+            if ((v == 0 || v == 1 || v == 9 || v == 18) && vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2] < 0.09f) t = 1, idle_near[i] = 1;
         }
         r[n].i = (int16_t)i, r[n].keep = (uint8_t)keep, r[n].d = d, n++;
         base_t[i] = (uint8_t)t, kept[i] = (uint8_t)keep, dist_m[i] = d;
@@ -130,7 +131,11 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
     int i = (int)(e - en_tab);
     if (e->send_burst || !e->sent_ns || now - e->sent_ns >= SEC) return 1;
     uint8_t t = tier[i] & 3, p = period[t];
-    if (t && d2 <= 1e-6f) return 0;
+    // (one standing still goes once a second only by its distance: a near one put to every third frame by the idle rule
+    // goes every third frame. With both, a wolf that stopped near the other Link went once a second, and its copy, its
+    // last state still moving, held its clip 0.7 s while its owner's Wait ran on: 41 of the 60 held or jumped steps of
+    // one wolf's copy in the sixth wolf run, build/survey-animals-w6)
+    if (t && d2 <= 1e-6f && !idle_near[i]) return 0;
     return p && !((frame + (uint32_t)i) % p);
 }
 // What one send of an animal's STATE cost (its MOUNT is counted by coop_mount.c).
