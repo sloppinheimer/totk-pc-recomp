@@ -8510,3 +8510,8 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   of these differs on a copy is not read. Next: read the window's two ends exactly; if they come from fields the
   copy's clip path writes or skips (slots_apply's clock writes, the nodes), give the copy those, else carry the
   owner's FootStep and Footprint by key with the contact's place.
+- **The window's measure, question written before its build:** the foot line gains, for the AS's slots 0 to 2
+  (AS = [[[comps+0x40]+0x18]+0x18], its slot objects [[AS+0x20] + 0x48 k]): the slot's frame (+0xfc), its byte +200
+  (bit 4 makes the component skip the window test), whether it holds an event set (+0x60), and that set's counts
+  (+0xa0 and +0x20, the foot loop's bounds). One pair at the Lizalfos place, 45 fps floor (yes or no: which input
+  differs between owner and copy).

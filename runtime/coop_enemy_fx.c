@@ -326,10 +326,30 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
         coop_rd(sm + 0x50, &six, 4), coop_rd(sm + 0x58, &b58, 1);
         for (int j = 0; j < 3; j++) { uint64_t so = coop_rd_ptr(sm + 0x38 + 8ull * j); if (so > 0x10000) coop_rd(so + 8, &ty[j], 4); }
     }
+    // (the foot test's window inputs, per AS slot 0 to 2: [[AS+0x20] + 0x48 k] its frame +0xfc, byte +200 (bit 4: the
+    // window test skipped), its event set +0x60 and that set's counts +0xa0 and +0x20 (main+0x3291a0's foot loop))
+    char ws[160];
+    {
+        uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
+        int32_t nsl = 0;
+        size_t o = (size_t)snprintf(ws, sizeof ws, "-");
+        if (tb && coop_rd(AS + 0x18, &nsl, 4)) {
+            o = (size_t)snprintf(ws, sizeof ws, "n %d:", nsl);
+            for (int k = 0; k < 3 && k < nsl && o < sizeof ws; k++) {
+                uint64_t so = coop_rd_ptr(tb + 0x48ull * (uint64_t)k), ev = so ? coop_rd_ptr(so + 0x60) : 0;
+                float fr = NAN;
+                uint8_t f200 = 0xff;
+                int32_t na0 = -1, n20 = -1;
+                if (so) coop_rd(so + 0xfc, &fr, 4), coop_rd(so + 200, &f200, 1);
+                if (ev) coop_rd(ev + 0xa0, &na0, 4), coop_rd(ev + 0x20, &n20, 4);
+                o += (size_t)snprintf(ws + o, sizeof ws - o, " %d:%.1f/%02x/%d/%d", k, fr, f200, na0, n20);
+            }
+        }
+    }
     int en_act_cct_phases(void), en_act_cct_phase_any(void);   // coop_enemy_act.c
-    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, component phase hooks %d); effect user slots %s; sound user slots %s",
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, component phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; effect user slots %s; sound user slots %s",
                                                  coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200,
-                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), sl[0], sl[1]);
+                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, sl[0], sl[1]);
 }
 static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness)
     static uint32_t said_at[4096];
