@@ -24,16 +24,21 @@ static void rd_fail_note(uint64_t site) {
     }
     atomic_fetch_add(&rd_fail_lost, 1);
 }
-// A read inside the guest's committed heap or a loaded module's image is copied directly: those ranges stay readable
-// while they are mapped (memory.c mem_guest_readable, which answers them from the layout and counts its answers).
+// A read inside the guest's committed heap or a readable module page is copied without a system call (memory.c
+// mem_guest_read: checked and copied under the memory lock, so a page that goes away meanwhile is never touched).
 // Every other address is read through the OS (plat_mem_read: ReadProcessMemory), which fails instead of faulting. That
 // call is a system call: the enemy sync's thousands of reads a frame through it cost the camp 1.5 to 2.5 ms a frame
-// (build/perf-camp3 and -camp4 against -camp8 with the sync off; perf-camp7: coop_rd's reads 3.8 % of the game
-// thread's samples).
+// (build/perf-camp3 and -camp4 against -camp8 with the sync off; perf-camp9: plat_mem_read under coop_rd the top
+// co-op cost, about 1.5 ms of thread time a frame). The reads each path took are counted and logged.
+static _Atomic uint64_t rd_n_fast, rd_n_os;
 static inline int rd_fast(uint64_t a, void *out, size_t n) {
-    if (!mem_guest_readable(a, n)) return 0;
-    memcpy(out, (const void *)(uintptr_t)a, n);
-    return 1;
+    if (mem_guest_read(a, out, n)) {
+        if (atomic_fetch_add_explicit(&rd_n_fast, 1, memory_order_relaxed) == 1000000)
+            rt_log("coop: reads: 1000000 copied directly, %llu through the OS", (unsigned long long)atomic_load(&rd_n_os));
+        return 1;
+    }
+    atomic_fetch_add_explicit(&rd_n_os, 1, memory_order_relaxed);
+    return 0;
 }
 __attribute__((noinline)) int coop_rd(uint64_t a, void *out, size_t n) {
     if (!a) return 0;

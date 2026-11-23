@@ -378,6 +378,33 @@ static int module_data(uint64_t a, uint64_t n) {
     return off >= m->data_off && n <= m->size - off ? i : -1;
 }
 
+// A copy of [a, a+n) for the co-op code's readers (coop_game.c coop_rd), without a system call when it can be answered
+// here, and never a fault. Guest pages do go away while the game runs, each under `lock`: the heap shrinks
+// (mem_set_heap_size, decommit), a MapMemory source in the heap is made no-access while it is mapped (stack_move), and
+// a module's data pages can be set to no access (mem_set_permission). So the check and the copy are both done holding
+// `lock` shared: none of those can run between them. Answered here: the committed heap outside every mapped stack
+// source, and a module's pages whose permission is readable. Anything else returns 0, and the caller asks the OS.
+// mem_guest_readable's layout answer, which the menu readers use, does not see those three.
+int mem_guest_read(uint64_t a, void *out, uint64_t n) {
+    if (!n || a + n < a) return 0;
+    plat_mutex_lock_shared(&lock);
+    int ok = a >= L.heap.base && a + n <= L.heap.base + heap_size;
+    for (unsigned i = 0; ok && i < nstack_maps; i++)
+        if (overlaps(a, n, stack_maps[i].src, stack_maps[i].size)) ok = 0;
+    if (!ok) {
+        int i = module_index(a);
+        if (i >= 0) {
+            const RtLoaded *m = ldr_module(i);
+            uint64_t off = a - m->base;
+            ok = n <= m->size - off;
+            for (uint64_t q = off & ~(uint64_t)(PAGE - 1); ok && q < off + n; q += PAGE) ok = (module_page_perm(i, q) & PERM_R) != 0;   // (bit 0, read; the lock attribute is bit 4)
+        }
+    }
+    if (ok) memcpy(out, (const void *)(uintptr_t)a, n);
+    plat_mutex_unlock_shared(&lock);
+    return ok;
+}
+
 uint32_t mem_set_permission(uint64_t a, uint64_t n, uint32_t perm) {
     if (a & (PAGE - 1)) return R_INVALID_ADDRESS;
     if (!n || (n & (PAGE - 1))) return R_INVALID_SIZE;

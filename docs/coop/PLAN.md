@@ -9022,6 +9022,25 @@ play.
     Horriblin's CurrentHorablinMovingType.
   - Not judged below 58 fps.
 
+### The camp's frame cost: the co-op reads were system calls (2026-11-23, the survey builder)
+
+- **Measured** (the west camp, one pair, the survey's own scripts and strikes; each record's settings.txt has its
+  commit and settings): 17.4 to 19.7 ms a frame while the camp's enemies are active with the enemy sync on, with or
+  without the pose stream's settings (build/perf-camp3, -camp4), against 16.7 to 17.4 ms with TOTK_COOP_ENEMY=0
+  (-camp8). The strike puts cost nothing visible (no spikes, longest frames 25 to 33 ms), and the game thread waits on
+  the others 69 % of its time (-camp7). In the all-thread profile with call chains (-camp9), plat_mem_read under
+  coop_rd and coop_rd_ptr is the top co-op cost: 1,766 samples in 20 s, about 1.5 ms of thread time a frame. Each read
+  was a ReadProcessMemory system call.
+- **Fix** (coop_game.c rd_fast, memory.c mem_guest_read): a read inside the committed heap, outside every mapped stack
+  source, or in a module page whose permission is readable, is checked and copied under the memory lock (held shared),
+  and anything else goes through the OS as before. Guest pages do go away while the game runs, each under that lock
+  [read: memory.c]: the heap shrinks (mem_set_heap_size, decommit), a MapMemory source in the heap is made no-access
+  while it is mapped (stack_move), and a module's data pages can be set to no access (mem_set_permission). The check and
+  the copy under the same lock is what keeps a copy from faulting; memory.c's mem_guest_readable layout answer, which
+  the menu readers use, does not see those three. Counted: "coop: reads: 1000000 copied directly, N through the OS".
+- **Pass** (numbers, 58 fps rule): the camp at 16.7 to 17.4 ms a frame through the fight span with the sync on, as
+  perf-camp8 with it off.
+
 ### A blast is counted where its enemy runs (2026-11-23, the survey builder; net-builder's read of the King Gleeok fight)
 
 - **Seen** (the tester's play, 2026-11-22; logs kept in the survey worktree's build/bomb-twice-logs):
