@@ -893,6 +893,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     }
     if (addr == MOD_MAIN_BASE + ACTOR_CALC) {
         coop_actor_seen(c->x[0]);   // every live actor passes here each frame (coop_world.c)
+        { void coop_players_hold_calc(Cpu *c, uint64_t actor); coop_players_hold_calc(c, c->x[0]); }   // (test: TOTK_COOP_TEST_HOLD's lift, coop_players.c)
     if (prof4 && !enemy_calc && c->x[0]) {   // an enemy's calc, bracketed for the profiler
         char en[16];
         actor_name(c->x[0], en, sizeof en);

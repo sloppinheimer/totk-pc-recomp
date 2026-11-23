@@ -4017,21 +4017,40 @@ static void bomb_test(Cpu *c) {
 // main+0x23ddbb0: when main+0x459460() says the CarryBox holds something, the lift at once main+0x1ba75d0(lifter,
 // main+0x4cf044() the CarryBox's resident record, [main+0x395db70], 0) [read]. So once the box says so (its materials
 // made, within 3 s) this test asks the same lift, as that node would. Once.
-static void hold_test(Cpu *c) {
-    static int parsed, done, wait;
-    if (wait > 0) {   // (the box filled: lifted as the Player's node lifts it, once it holds something)
-        wait--;
+static _Atomic int hold_wait;   // Player calcs left to lift the filled box in (hold_test sets it)
+// The lift step of TOTK_COOP_TEST_HOLD, at the entry of this Link's own calc (coop_spawn.c coop_hook, ACTOR_CALC): the
+// thread and phase where the Player's node main+0x23ddbb0 asks it. main+0x459460 says 0 off the thread at
+// [main+0x3add238]+0x428 while that object's +0x468 bit 5 is set [read], and asked from the input poll (coop_tick) it
+// said 0 on all 90 frames of build/throw-test3: the poll runs while the actors' calc does, on another thread
+// [inference]. Asked here as the game asks it.
+void coop_players_hold_calc(Cpu *c, uint64_t actor) {
+    if (atomic_load_explicit(&hold_wait, memory_order_relaxed) <= 0 || actor != coop_player_actor()) return;
+    int wait = atomic_fetch_sub(&hold_wait, 1) - 1;
+    {   // (the box filled: lifted as the Player's node lifts it, once it holds something)
         if (!(coop_guest_call(c, MOD_MAIN_BASE + 0x459460, 0, 0, 0, 0) & 1)) {
-            if (!wait) rt_log("coop: test: hold: the CarryBox held nothing within 3 s: not lifted");
+            if (!wait) {   // (what the box is: its resident record's actor, its state, its container's counts)
+                uint64_t rec = coop_guest_call(c, MOD_MAIN_BASE + 0x4cf044, 0, 0, 0, 0), ref = rec ? coop_rd_ptr(rec + 8) : 0;
+                uint64_t box = ref ? coop_rd_ptr(ref + 0x40) : 0, bc = box ? coop_rd_ptr(box + 0x228) : 0, dac = bc ? coop_rd_ptr(bc + 0x200) : 0;
+                int32_t bst = -1, slotted = -1, n = -1, rs = -1, hs = -1;
+                uint8_t fl = 0;
+                if (rec) coop_rd(rec + 0x10, &rs, 4);
+                if (ref) coop_rd(ref + 0x48, &hs, 4);
+                if (box) coop_rd(box + COOP_ACTOR_STATE, &bst, 4);
+                if (dac) coop_rd(dac + 0x28, &slotted, 4), coop_rd(dac + 0x40, &n, 4), coop_rd(dac + 0xc5c, &fl, 1);
+                rt_log("coop: test: hold: the CarryBox held nothing in 90 of this Link's calcs: not lifted (record %llx serial %d/%d, box %llx state %d, container %llx: %d slotted of %d, flags %02x)",
+                       (unsigned long long)rec, rs, hs, (unsigned long long)box, bst, (unsigned long long)dac, slotted, n, fl);
+            }
             return;
         }
-        wait = 0;
+        atomic_store(&hold_wait, 0);
         uint64_t me = coop_player_actor(), comps = me ? coop_rd_ptr(me + 0x228) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
         uint64_t rec = coop_guest_call(c, MOD_MAIN_BASE + 0x4cf044, 0, 0, 0, 0);
         uint64_t ok = lifter && rec ? coop_guest_call(c, MOD_MAIN_BASE + 0x1ba75d0, lifter, rec, coop_rd_ptr(MOD_MAIN_BASE + 0x395db70), 0) & 1 : 0;
-        rt_log("coop: test: hold: the CarryBox holds it: lifted at once %s (lifter %llx)", ok ? "asked" : "refused", (unsigned long long)lifter);
-        return;
+        rt_log("coop: test: hold: the CarryBox holds it: lifted at once %s (lifter %llx, from this Link's calc)", ok ? "asked" : "refused", (unsigned long long)lifter);
     }
+}
+static void hold_test(Cpu *c) {
+    static int parsed, done;
     static double at_s = -1;
     static char name[48];
     static uint64_t name_ptr;
@@ -4051,7 +4070,7 @@ static void hold_test(Cpu *c) {
     if (!found) { rt_log("coop: test: hold: %s is not in the pouch's materials", name); return; }
     uint64_t held = coop_guest_call(c, MOD_MAIN_BASE + 0x20b0040, pouch, 5, (uint32_t)idx, 1) & 1;
     rt_log("coop: test: hold: %s (material %d) held from the pouch: %s", name, idx, held ? "taken" : "refused (the held list full, or the box not filled)");
-    if (held) wait = 90;
+    if (held) atomic_store(&hold_wait, 90);
 }
 static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     if (!(o->id & COOP_OBJ_KEYED)) {   // (another player's made object killed there: its copy here set off, coop_players_death_seen)
