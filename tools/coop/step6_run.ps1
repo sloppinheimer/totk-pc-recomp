@@ -91,7 +91,7 @@
 # -Layered) runs on its replays and tells no first action, so no layer line is asked of it. -Rejudge runs nothing:
 # it judges the records already kept in -Keep (or build\step6\<place>) again, as a run would have.
 param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][string]$Place = 'west', [int]$Seconds = 135, [string]$BDir = "build\v143b", [switch]$Layered, [switch]$Moblin,
-      [string]$PutA = '', [string]$PutB = '', [string]$Names = '', [string]$Label = '', [string]$Keep = '', [string]$Counted = '',
+      [string]$PutA = '', [string]$PutB = '', [string]$Names = '', [string]$Label = '', [string]$Keep = '', [string]$Counted = '', [string]$RunId = '',
       [string]$ScriptA = 'tools\coop\step6_a.txt', [string]$ScriptB = 'tools\coop\step6_b.txt',
       [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge, [string]$GameEnv = '', [string]$ExtraA = '', [string]$ExtraB = '',
       [string]$ADir = 'build\v143', [string]$Tag = '', [int]$Port = 41900, [int]$Row = 0,
@@ -169,11 +169,20 @@ if (-not $Rejudge) {
             '-ScriptA', $ScriptA, '-ScriptB', $ScriptB, '-EnvA', $envA, '-EnvB', $envB, '-BDir', $BDir, '-ADir', $aRel, '-Port', "$Port", '-Row', "$Row",
             '-OutputRes', $OutputRes, '-RenderScale', $RenderScale, '-ShadowRes', $ShadowRes, '-ShotsA', $ShotsA, '-ShotsB', $ShotsB, '-ShotsDir', $shots, '-ShotsSmall')
     if ($Tag) { $rp += @('-Tag', $Tag) }
-    if ($Label) { $rp += @('-RunId', $Label) }
+    if ($RunId) { $rp += @('-RunId', $RunId) } elseif ($Label) { $rp += @('-RunId', $Label) }   # (-RunId: the ledger's name for the run, else the label)
     $rpOut = @(powershell @rp)
     # (a guard of run_pair.ps1 stopped the run: fps, fall, place, or a crash, 10 to 14, already logged void to the run
     # ledger. Nothing to judge: its line and its code, for survey.ps1 to put the case in again)
-    if ($LASTEXITCODE -ge 10 -and $LASTEXITCODE -le 15) { $g = $LASTEXITCODE; $rpOut | Where-Object { $_ -match '^GUARD: ' }; "VOID: run_pair.ps1's guard stopped the run"; exit $g }
+    # The games' logs are kept even so, in -Keep's A and B: what a void run reached is read from them.
+    if ($LASTEXITCODE -ge 10 -and $LASTEXITCODE -le 15) {
+        $g = $LASTEXITCODE
+        foreach ($d in @(@{d = $aDir; k = 'A'}, @{d = $bPath; k = 'B'})) {
+            $to = Join-Path (Join-Path $root $keepRel) $d.k
+            New-Item -ItemType Directory -Force $to | Out-Null
+            Copy-Item (Join-Path $d.d 'logs\totk.log'), (Join-Path $d.d 'logs\audit.jsonl'), (Join-Path $d.d 'logs\check.jsonl'), (Join-Path $d.d 'logs\memory.txt') $to -ErrorAction SilentlyContinue
+        }
+        $rpOut | Where-Object { $_ -match '^GUARD: ' }; "VOID: run_pair.ps1's guard stopped the run (the games' logs kept in $keepRel)"; exit $g
+    }
 }
 
 function Lines($g, $pat) { if (Test-Path $logs[$g]) { @(Select-String -Path $logs[$g] -Pattern $pat) } else { @() } }
