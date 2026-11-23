@@ -170,13 +170,13 @@ void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, tier[i] = 0, s_
 // Once a second, the record (with TOTK_COOP_DEBUG=1): the animals' bytes against the budget, and each animal's worst
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
-static _Atomic uint32_t drv_skips;   // (coop_an_driver_hook: the horse copies' driver calls not run, since the last second's line)
+static _Atomic uint32_t drv_n[3];
 void coop_an_second(void) {
-    {   // (how often the horse copies' driver skip acted: a fix's own count, the test-run rules' rule 10; once a second)
-        uint32_t k = atomic_exchange(&drv_skips, 0);
+    {   // (how often the quadruped copies' driver test acted, by reason: a fix's own count, the test-run rules' rule 10)
+        uint32_t k0 = atomic_exchange(&drv_n[0], 0), k1 = atomic_exchange(&drv_n[1], 0), k2 = atomic_exchange(&drv_n[2], 0);
         static uint32_t quiet;
-        if (k || quiet++ % 10 == 0)
-            if (coop_mounts_on() && coop_debug()) rt_log("coop: an: horse driver: %u calls of a horse copy's Quadruped driver not run in the last second", k);
+        if ((k0 || k1 || k2 || quiet++ % 10 == 0) && coop_debug())
+            rt_log("coop: an: driver: on quadruped copies in the last second, %u calls not run (its name not its owner's command), %u run for an event, %u run as its name is its owner's", k0, k1, k2);
     }
     if (coop_mounts_on() && coop_debug()) {
         uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
@@ -300,29 +300,50 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
     return 1;
 }
 
-// ---- A horse's copy: the Quadruped component's own command driver is not run ------------------------------------------
-// The component's driver, main+0x4be790 (x0 the component's state Q+0x20, x1 the actor), runs in every actor calc
-// (main+0x41bb20 -> main+0x4910c0 at 0x421b34 -> 0x4913bc), with no AI in the chain, so it runs on a copy too. It owns
-// slot [Q+0x74], slot 0 on a horse, and plays its own command there: "Move_" with its type while its gear is not 0, else
-// the name at Q+0x38; when the horse counts as ridden (a link of [[comps+0x88]+0x18] set) it resets its gear words
-// through main+0xb003b4 instead [read: research animals/quadruped-slot-reader.md]. On a horse's copy the slot plays its
-// owner's command (coop_enemy_copy.c slots_apply), which is not the driver's own: the copy horse's slot 0 was emptied
-// by its calc in 90 % of its frames (build/survey-animals-r5-Animals_Horse), and at each onset of the seventh horse run
-// the gear words read 0 0 6 5, the reset's, its rider links 0 and its name at Q+0x38 empty or not a name
-// (build/survey-animals-r7-Animals_Horse, "en: slot empty"); the animation-set switch, the other suspect, held still.
-// So for a horse's copy the driver returns at once, as its own first test does when Q+0xac bit 3 is set (the registers
-// as they came; it answers nothing). Animals keep it: a wolf's copy plays its owner's battle commands through the
-// events it is asked (coop_enemy_copy.c gear_write), which this driver plays. TOTK_COOP_AN_HORSE_DRIVER=1 runs it.
+// ---- A quadruped's copy: the Quadruped component's own command driver, run only where it plays its owner's command ------
+// The component's driver, main+0x4be790 (x0 the component's state QS = Q+0x20, x1 the actor), runs in every actor calc
+// (main+0x41bb20 -> main+0x4910c0 at 0x421b34 -> 0x4913bc) with no AI in the chain, so on a copy too. It owns slot
+// [Q+0x74] (slot 0) and, unless an event is asked or in play (Q+0x6c, Q+0x68; 0x38 none), plays its own name there over
+// any other command, or, counting itself ridden, resets its gear words through main+0xb003b4 (research
+// animals/quadruped-slot-reader.md section 3) [read]. Its name (main+0x1974e50) [read]: while its gear (QS+4) is not 0,
+// "Move_" and its type (QS+0) from Normal, Escape, Attack, Ridden, EscapeEx, AttackEx (main+0x36359b8); with gear 0
+// the string [QS+0x18] points at. A copy's slot 0 plays its owner's command (coop_enemy_copy.c slots_apply), which a
+// node may have played on the owner and so is not the driver's: the ridden horse's copy had its slot 0 emptied by its
+// calc in 90 % of its frames (build/survey-animals-r5-Animals_Horse; at each onset of the seventh horse run the driver's
+// reset showed, build/survey-animals-r7-Animals_Horse). So on any quadruped's copy the driver runs where an event is
+// asked or in play (it plays the carried event) or where its own name is the owner's stated slot-0 command (the wolves'
+// and deer's gaits: their copies' command was the same in every frame, build/survey-animals-r7/r8-Animals_Deer), and
+// returns at once elsewhere, as its own first test does when Q+0xac bit 3 is set (the registers as they came; it answers
+// nothing). That covers a ridden horse, deer, bear or Lynel, and an eat or death clip, by the same test. Counted by
+// reason once a second ("an: driver"). TOTK_COOP_AN_DRIVER=0 runs it always.
+// (drv_n, above coop_an_second: 0 not run, its name not its owner's command; 1 run for an event; 2 run, its name its owner's)
+static uint32_t drv_fnv(const char *s) {
+    uint32_t h = 2166136261u;
+    for (; *s; s++) h = (h ^ (uint8_t)*s) * 16777619u;
+    return h ? h : 1;   // (as coop_enemy_copy.c fnv_str, the stated command's hash)
+}
 int coop_an_driver_hook(Cpu *c) {
-    static int run = -1;
-    if (run < 0) { const char *v = cfg_get("TOTK_COOP_AN_HORSE_DRIVER"); run = v && *v == '1'; }
-    if (run || !coop_mounts_on()) return 0;
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_DRIVER"); on = !(v && *v == '0'); }
+    if (!on || !coop_enemy_new()) return 0;
+    uint64_t qs = c->x[0];
     EnCell *m = c->x[1] > 0x10000 ? en_cell_of(c->x[1]) : NULL;
-    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
-    int16_t ei = atomic_load_explicit(&m->en, memory_order_relaxed);
-    if (ei < 0 || ei >= EN_N || en_tab[ei].kind != KIND_HORSE) return 0;
-    static _Atomic uint32_t n;
-    if (atomic_fetch_add(&n, 1) == 0) rt_log("coop: an: a horse's copy %llx: its Quadruped driver is not run (its slot 0 plays its owner's command)", (unsigned long long)c->x[1]);
-    atomic_fetch_add_explicit(&drv_skips, 1, memory_order_relaxed);
+    if (!m || !qs || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !m->show_nslot) return 0;
+    uint32_t want = m->show_slot[0].cmd;   // (its owner's stated slot-0 command, the name's hash; 0 none stated)
+    if (!want) return 0;
+    uint32_t type = 0, gear = 0, ev_in = 0x38, ev_ask = 0x38;
+    if (!coop_rd(qs, &type, 4) || !coop_rd(qs + 4, &gear, 4)) return 0;
+    coop_rd(qs + 0x48, &ev_in, 4), coop_rd(qs + 0x4c, &ev_ask, 4);
+    if (ev_in != 0x38 || ev_ask != 0x38) { atomic_fetch_add_explicit(&drv_n[1], 1, memory_order_relaxed); return 0; }
+    static const char *const types[6] = {"Normal", "Escape", "Attack", "Ridden", "EscapeEx", "AttackEx"};
+    char nm[64] = "";
+    if (gear) snprintf(nm, sizeof nm, "Move_%s", type < 6 ? types[type] : "");
+    else {
+        uint64_t p = coop_rd_ptr(qs + 0x18);
+        if (p && coop_rd(p, nm, sizeof nm - 1)) nm[sizeof nm - 1] = 0; else nm[0] = 0;
+        for (char *k = nm; *k; k++) if (*k < 0x20 || *k >= 0x7f) { *k = 0; break; }
+    }
+    if (nm[0] && drv_fnv(nm) == want) { atomic_fetch_add_explicit(&drv_n[2], 1, memory_order_relaxed); return 0; }
+    atomic_fetch_add_explicit(&drv_n[0], 1, memory_order_relaxed);
     return 1;
 }

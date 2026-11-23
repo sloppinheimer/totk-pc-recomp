@@ -1165,12 +1165,6 @@ static void gear_write(Cpu *c, uint64_t actor, EnCell *m) {
     // under 0x38, the table's size, is an event; 0x38 none)
     // (and when its owner's event ends while the copy's still plays, the copy's is ended by the game's own reset,
     // main+0x1bdb6e0(Q), as the owner's OneShotQuadrupedResetEvent ended it)
-    // (not a horse's copy: its Quadruped driver, which plays an asked event's command, is not run there, coop_animal.c
-    // coop_an_driver_hook, and its slot 0 plays its owner's command, the event's among them, every frame)
-    int horse = 0;
-    { int16_t ei = atomic_load_explicit(&m->en, memory_order_relaxed); horse = ei >= 0 && ei < EN_N && en_tab[ei].kind == KIND_HORSE; }
-    { static int run = -1; if (run < 0) { const char *v = cfg_get("TOTK_COOP_AN_HORSE_DRIVER"); run = v && *v == '1'; } if (run) horse = 0; }
-    if (horse) m->qev_asked = m->show_qev;
     if (m->show_qev && m->show_qev != m->qev_asked) {
         uint32_t mine = 0x38;
         coop_rd(q + 0x68, &mine, 4);
@@ -3575,7 +3569,7 @@ static void nodes_follow(uint64_t actor, EnCell *m, uint64_t g, int slot, float 
 // slot's command, called by a slot's stop (main+0xb008e8), the slots' copy at an animation-set switch (main+0x2934d00)
 // and a full reset (main+0x9dcc50) [read: research animals/quadruped-slot-reader.md]. The two suspects' fields: the
 // Quadruped component's own driver (main+0x4be790: Q+0x20..0x2c, Q+0x74/0x78 its slots, Q+0xac, Q+0x220, its name at
-// Q+0x38) and the set switch (G+0x60 the set object M: M+8 its count, M+0x18 its current; the component at comps+0xf8,
+// [Q+0x38]) and the set switch (G+0x60 the set object M: M+8 its count, M+0x18 its current; the component at comps+0xf8,
 // +0x164 and +0x168), with [[comps+0x88]+0x18]'s four rider links. 40 onsets at most.)
 static void slot_empty_say(uint64_t actor, Enid id, int cell) {
     typedef struct { uint64_t g, s0, m, m18, lk[4]; uint32_t q20, q24, q28, q2c, q68, q6c, q74, q78, qac, q220, f164, f168; char cmd[32], qn[24]; uint8_t have; } Snap;
@@ -3591,7 +3585,8 @@ static void slot_empty_say(uint64_t actor, Enid id, int cell) {
     if (q) {
         coop_rd(q + 0x20, &n.q20, 4), coop_rd(q + 0x24, &n.q24, 4), coop_rd(q + 0x28, &n.q28, 4), coop_rd(q + 0x2c, &n.q2c, 4), coop_rd(q + 0x68, &n.q68, 4), coop_rd(q + 0x6c, &n.q6c, 4);
         coop_rd(q + 0x74, &n.q74, 4), coop_rd(q + 0x78, &n.q78, 4), coop_rd(q + 0xac, &n.qac, 4), coop_rd(q + 0x220, &n.q220, 4);
-        if (!coop_rd(q + 0x38, n.qn, sizeof n.qn - 1)) n.qn[0] = 0;
+        uint64_t qp = coop_rd_ptr(q + 0x38);   // (a pointer to the name: main+0x1974e50 copies the string it points at)
+        if (!qp || !coop_rd(qp, n.qn, sizeof n.qn - 1)) n.qn[0] = 0;
         for (char *k = n.qn; *k; k++) if (*k < 0x20 || *k >= 0x7f) { *k = 0; break; }
     }
     if (rl) for (int k = 0; k < 4; k++) n.lk[k] = coop_rd_ptr(rl + 0x10 + 0x38 * (uint64_t)k);
