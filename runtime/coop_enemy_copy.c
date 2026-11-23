@@ -1258,11 +1258,19 @@ static void mv_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {
 // survey's talus-throw run, "part materials" lines; with them in the list nothing was stated)
 static const char *const mat_talus[4] = {"Mt_Rock_R", "Mt_Rock_L", 0, 0};
 static const char *const mat_stal[4] = {"Mt_Head", "Mt_Eye", "Mt_Horn", 0};
+// The Stalnox is a bone enemy whose "head" is its eye: its BoneEnemyParam (Enemy_Giant_Bone) names HeadMaterialName
+// Mt_Eye, HeadActorLinkKey "Eye" (its holder slot, the child Enemy_Giant_Bone_Eye(_AllDay)) and HeadBoneName Eyeball
+// [read: the actor pack]. So its eye is its Mt_Eye and its holder slot Eye, as a Stal's head is its Mt_Head and its slot
+// BoneHead (stal_head_follow). In the tester's Stalnox play (2026-11-22) the owner's eye lay on the ground while its copy
+// still showed it in its head, and no eye on the ground. Its parts (the eye, Rib, Chin, Arm_L) are not bodies.
+static const char *const mat_stalnox[4] = {"Mt_Eye", 0, 0, 0};
 static const char *const *mat_kind(const char *n) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_PART_MATS"); on = !(e && *e == '0'); }
     if (!on) return NULL;
     if (!strncmp(n, "Enemy_Golem", 11) && strncmp(n, "Enemy_Golem_Little", 18) && !strstr(n, "_Arm_") && !strstr(n, "WeakPoint")) return mat_talus;
+    if (!strcmp(n, "Enemy_Giant_Bone") || !strcmp(n, "Enemy_Giant_Bone_AllDay")) return mat_stalnox;
+    if (!strncmp(n, "Enemy_Giant_Bone", 16)) return NULL;   // (its eye, Rib, Chin, Arm_L)
     if (strstr(n, "_Bone_") && !strstr(n, "_Head")) return mat_stal;
     return NULL;
 }
@@ -1489,21 +1497,24 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // sleeping head as there) [seen]. So the copy body follows its owner's body: with the head stated off (its Mt_Head,
 // mat_write above) while its owner's head lives, this game's own head is woken by the same call, at this body's place,
 // and is then bound as the copy of its owner's head by its key; with the head stated on again, a copy head awake is put
-// back to sleep. The wake does not drop the slot's link, so the head stays the body's. TOTK_COOP_EN_STAL_HEAD=0 leaves
-// it out.
+// back to sleep. The wake does not drop the slot's link, so the head stays the body's. A Stalnox's eye is its head
+// (mat_stalnox): its Mt_Eye and its slot Eye. TOTK_COOP_EN_STAL_HEAD=0 leaves it out.
 static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
-    if (!on || !(m->show_mat & 0x80) || mat_kind(name) != mat_stal) return;
+    const char *const *kind = on && (m->show_mat & 0x80) ? mat_kind(name) : NULL;
+    if (kind != mat_stal && kind != mat_stalnox) return;
+    // (a Stal's head in its holder slot BoneHead, a Stalnox's eye in its slot Eye: mat_stalnox)
+    const char *slot = kind == mat_stalnox ? "Eye" : "BoneHead";
     uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_t *key);   // coop_enemy_rel.c
     int coop_enemy_rt_shown_elsewhere(uint32_t key);                                         // coop_enemy.c
     uint32_t key = 0;
-    uint64_t head = coop_enemy_rel_holder_child(body, "BoneHead", &key);
+    uint64_t head = coop_enemy_rel_holder_child(body, slot, &key);
     int32_t st = 0;
     static uint8_t said[4096];   // (per cell: why a head off in its owner's game was not woken here, said once)
     uint8_t *sd = &said[(m - en_map) & 4095];
     if (!head || !key || !coop_rd(head + COOP_ACTOR_STATE, &st, 4)) {
-        if (!(m->show_mat & 1) && !(*sd & 1)) *sd |= 1, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head is not found in its BoneHead slot", name, (unsigned long long)body);
+        if (!(m->show_mat & 1) && !(*sd & 1)) *sd |= 1, rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head is not found in its %s slot", name, (unsigned long long)body, slot);
         return;
     }
     // (asleep: the holder's own test of a slot's actor takes state 6 or 3, main+0x1b129f0; research parts-and-rain.md 1)
@@ -1523,7 +1534,7 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         if (!holder || !coop_rd(body + COOP_ACTOR_POS, p, 12)) return;
         static __thread const char *kp;
         static __thread _Alignas(16) uint8_t blk[0x50];
-        kp = "BoneHead";
+        kp = slot;
         memset(blk, 0, sizeof blk);
         p[1] += 1.0f;   // (about where a body's head stands; its owner's place comes with the first state it is shown)
         memcpy(blk, p, 12);

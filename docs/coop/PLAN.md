@@ -7354,6 +7354,44 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
   - The pass: at the next Stal run, A's "part materials" line finds Mt_Eye and Mt_Horn, and when the owner's head
     comes off its copy logs both hidden, as its owner's. A picture of the copy after a separation shows no eyes or
     horn on the body.
+- **The Stalnox's eye seen out in one game only** (the tester's Stalnox play, 2026-11-22 about 21:04; the survey place
+  Giant_Bone, body 50103a8a84649d4f, eye `Enemy_Giant_Bone_Eye_AllDay` keyed a67458bf by its holder slot Eye):
+  - **Seen.** B ran the Stalnox after a take-over and knocked its eye out (DamageNoEye at 1 life). B claimed the woken
+    eye ("nobody had it") and ran it on the ground.
+    - A, showing the copy, logged eight times "lives on in player 2's game and has no actor here: made again here".
+      That made nothing, as it did for Stal heads before the head work: the spawn sync counts this game's own
+      sleeping eye as there.
+    - A's picture shows the eye still in the copy's head and none on the ground. B's shows it on the ground.
+    - Both pictures' boss bars read "Defeated" at 1 life, B's (the owner's) too, so it is not the copy's bar.
+      3928720f (pack-builder) is about a copy's bar coming up, not this.
+  - **Read** (the actor pack). The Stalnox is a bone enemy whose "head" is its eye. Its BoneEnemyParam
+    (Enemy_Giant_Bone) names HeadActorLinkKey "Eye" (the holder slot: Eye -> Enemy_Giant_Bone_Eye(_AllDay),
+    dependency Parent, one actor), HeadMaterialName Mt_Eye and HeadBoneName Eyeball. The eye's own
+    BoneEnemyPartsParam names its bodies, a catch area of 3 m and its way back (Stal_Giant_Eye_LandBattle_MoveToBody).
+    So the eye goes out and back as a Stal head does: the body's Mt_Eye hidden and its slot's sleeping child woken,
+    then shown again and put back to sleep.
+    - Inference: the body's Mt_Eye is what draws the eye in the copy's head (its game never hid it). Whether the
+      material is in the body's unit 0 is not read; the "part materials" line will say.
+  - **Fixed, built, not run** (coop_enemy_copy.c `mat_stalnox`, `stal_head_follow`):
+    - A Stalnox body (Enemy_Giant_Bone, _AllDay) states its Mt_Eye as a Stal body states its Mt_Head.
+    - Its copy follows it: Mt_Eye hidden when its owner's is, and its own eye woken from its slot Eye while its
+      owner's eye is out and run by the owner's game, then bound as that eye's copy by its key. When the owner's
+      Mt_Eye is shown again, the copy eye is put back to sleep.
+    - Its parts (the eye, Rib, Chin, Arm_L) are not taken as bodies; before, they took the Stal list and found nothing.
+    - After a hand-over the eye goes with its body's owner as a Stal head does (coop_enemy.c en_part_of).
+  - **Checker** (tools/coop/check.py):
+    - The Stalnox and its eye are a PARTS pair, so parts-count, parts-shown and part-owner apply.
+    - The new **part-place** test: a part out (awake, not hidden) in the game that runs it and not out in the other,
+      or out in both with its copy more than 1 m (plus a quarter second of its owner's speed) from its owner's; or a
+      copy out while its owner's is in.
+    - Run on tonight's records (copied at 21:05), it reports "part-place Enemy_Giant_Bone_Eye_AllDay: 70 s: out in game
+      B, which runs it ...; not shown in game A", beside parts-count and missing.
+  - **Pass condition** (a pair at the Giant_Bone place, the eye knocked out at least twice, once by each game's player,
+    and the Stalnox handed over once while its eye is out and once while it is in):
+    - no part-place, parts-count, parts-shown or missing finding for the eye or its body;
+    - both games' "part materials" lines find Mt_Eye on the body;
+    - pictures from both games while the eye is out show it on the ground and not in the head;
+    - when the eye goes back, the copy's game logs it put back to sleep.
 
 ### Drops in both games wherever they lie (2026-11-22, the parts-hang builder; net-builder's build\net-stop)
 
