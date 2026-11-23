@@ -173,19 +173,38 @@ def main(argv):
                 j = min(cand, key=lambda j: abs(ts[j] - (t - 90_000_000)))
                 if abs(ts[j] - (t - 90_000_000)) <= 40_000_000:
                     errs.append(math.dist(q, o[j][1]))
-            # (seconds the lookout is run by one game and the Talus by the other)
-            tal = set(t // 1_000_000_000 for t, _ in own.get((TALUS, 'c'), []) if put_ns and t >= put_ns)
-            mine = set(t // 1_000_000_000 for t, _ in own.get((key, 'o'), []) if put_ns and t >= put_ns)
-            split |= tal & mine
+            # (the lookout run here while this game's Talus, at the nearest stamp within 40 ms, is a copy: by stamp, not
+            # by whole second, which counted every hand-over second, the two switching in the same frame or not)
+            tl = sorted([(t, 'o') for t, _ in own.get((TALUS, 'o'), [])] + [(t, 'c') for t, _ in own.get((TALUS, 'c'), [])])
+            tts = [t for t, _ in tl]
+            for t, _ in o:
+                if put_ns is None or t < put_ns:
+                    continue
+                i = bisect.bisect_left(tts, t)
+                cand = [j for j in (i - 1, i) if 0 <= j < len(tl)]
+                if not cand:
+                    continue
+                j = min(cand, key=lambda j: abs(tts[j] - t))
+                if abs(tts[j] - t) <= 40_000_000 and tl[j][1] == 'c':
+                    split.add(t)
+        spans = []   # (runs of split stamps, a gap over 100 ms ends one): start, end
+        for t in sorted(split):
+            if spans and t - spans[-1][1] <= 100_000_000:
+                spans[-1][1] = t
+            else:
+                spans.append([t, t])
+        longest = max((b - a for a, b in spans), default=0) / 1e6
         if errs:
             errs.sort()
             p95 = errs[min(len(errs) - 1, int(len(errs) * 0.95))]
             print(f'lookout {key} after the put: error p50 {errs[len(errs) // 2]:.2f} m, p95 {p95:.2f} m over {len(errs)} states; '
-                  f'{len(split)} s run by another game than the Talus')
+                  f'run by another game than the Talus at {len(split)} stamps in {len(spans)} spans, the longest {longest:.0f} ms')
             if p95 >= 0.3:
                 fail.append(f'lookout {key}: error p95 {p95:.2f} m after the put (0.3 m asked)')
-        if split:
-            fail.append(f'lookout {key} and the Talus had different owners for {len(split)} s after the put (the rider rule)')
+        # (a hand-over may switch the two a frame or two apart, the rider rule acting on the pass after the Talus's switch;
+        # a span over 100 ms is the rule not holding)
+        if longest > 100:
+            fail.append(f'lookout {key} and the Talus had different owners for {longest:.0f} ms running after the put (the rider rule)')
     # the mismatch checker's report, in the run's output (boards and step-backs; the riders' numbers above)
     for x in run:
         if re.search(r'board \S+ side \d+ in game \S+: off its copy deck', x):
