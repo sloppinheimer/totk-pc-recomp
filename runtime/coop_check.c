@@ -293,6 +293,30 @@ void coop_check_emit(Cpu *c, int sound) {
     for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
+// Every effect or sound made on a user (main+0x340b94, the one place an XLink event is set up: x0 the user, x1 the
+// call table entry's pointer, whose first word is the key's string; event setup main+0x340f00 has no other caller),
+// "y" an effect, "t" a sound: by any path, an AI node's emit by key, the user's own triggers (an AS command's, a
+// property's), a component's (footsteps), or the enemy sync's replay. The copy's game made none of a Molduga's dust, a
+// Chuchu's ice or an Ice Lizalfos's horn trail (the tester's plays, 2026-11-22), which no node starts and so the "x"
+// record never saw; this one judges what is drawn.
+void coop_check_emit_made(Cpu *c) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || c->x[0] < 0x10000 || c->x[1] < 0x10000) return;
+    int what = 1;
+    uint64_t a = user_actor(c->x[0], 1);
+    if (!a) a = user_actor(c->x[0], 2), what = 2;
+    char id[24];
+    if (!a || !any_ident(a, id, sizeof id)) return;
+    uint64_t entry = coop_rd_ptr(c->x[1]), kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
+    if (kp < 0x10000) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = what == 2 ? 't' : 'y', e->cls = 0, e->shot = 0, e->aid = 0, e->b[0] = 0;
+    memcpy(e->a, id, sizeof id);
+    memset(e->key, 0, sizeof e->key);
+    coop_rd(kp, e->key, sizeof e->key - 1);
+    for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
 // A draw or put-away of what an equipment slot holds (main+0x4f59ec(equipment user, slot, mode), modes 1 draw and 2 put
 // away; mode 0 is a drop), of an actor of the listed kinds: by its AI (OneShotEquipmentUserRequestChangeState, the
 // equipment user's calc), by a copy's action (under coop_enemy_act.c's mark), or by the enemy sync's replay

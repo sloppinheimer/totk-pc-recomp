@@ -7512,6 +7512,17 @@ Enemy_Lizalfos_Ice 9f515e79a8f0453b and drew a white mist and a trail of ice chu
   and sound user's emit guard (main+0x4db630: its current buffer's +0x20) and its resource's +0xb0 (searchAndEmit,
   main+0x340980 refuses at 0); and the replay's handle read back ("effect 1 made, 0 not"), so a replayed key the
   copy's user refuses shows.
+- **The record of what is drawn** (the lead's rule, the tester's verdict of the night: the copies' particle effects
+  are missing for every enemy and must always be synced). Every XLink event is set up in one place, `emit(%s)`
+  main+0x340b94 (event setup main+0x340f00 has no other caller [read]), so an entry hook there records each effect
+  ("y") and sound ("t") made on an enemy's user by its key, whatever made it: a node, the user's own trigger, a
+  component, the replay (coop_check.c coop_check_emit_made; a new COOP_HOOKED address, so the generated code is
+  rebuilt). check.py judges them as it does effects by key: "Effects and sounds made, by any path".
+- **Pass condition for the fix** (the lead's): at the Chuchu, Lizalfos and Molduga places, one pair each with the
+  record on, the copy's effects made match its owner's by key in 95 % or more (check.py "effects made" found share,
+  `fx_found`), with the tester's eye as the final check. The first run with the recorder also answers whether a
+  trigger's effect goes through main+0x340b94 at all: an owner's `HornAttackSharp_A` with no `Horn_Attack_Ice` "y"
+  would say it does not.
 - **Pass condition for the read** (one pair at the Lizalfos place, its Ice form fighting, `TOTK_COOP_DEBUG=1`):
   the copy's `users:` lines against its owner's: guard and resource equal, or the one that differs named; and every
   replayed SearchStart, BombNotEat or other key "made". Then the fix: either the copy's user given what it lacks, or,

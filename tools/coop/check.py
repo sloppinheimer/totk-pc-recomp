@@ -90,6 +90,8 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               replay. One within APPEAR_S of a game's first second's line of that enemy (within 120 m of a Link)
               is the actor's own at its load, made by each game for itself, and is left out (counted), with the
               other game's event it matches
+  made        every effect and sound made on an enemy's user by any path (main+0x340b94; records from 2026-11-22 on), by
+              the effect's name: of the owner's, the share the copy's game made too, and the copy's the owner had not
   effects     effects and sounds an enemy starts by key (ELink main+0xa98cf8, SLink main+0xa98d00): of the owner's, the
               share the copy's game made too (while it showed the enemy near a Link), and the copy's the owner had not
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
@@ -2570,9 +2572,10 @@ def main():
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')
+    nmade = sum(1 for E in (EA, EB) for e in E if e['w'] in 'yt')
     ndp = sum(1 for E in (EA, EB) for e in E if e['w'] in 'dp')
     nblow = sum(1 for E in (EA, EB) for e in E if e['w'] == 'h')
-    print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
+    print(f'Records: {armed} armed frames, {nfx} effects and sounds by key, {nmade} made by any path, {ndp} draws and put-aways, {nblow} blow contacts (both games).')
     hits_judged(args, (SA, SB), (EA, EB), names, me_ids, fail)
     # (effects by key: only AI nodes and a few engine paths start them, so a fight may have none; that measure alone is
     # then not judged, and says so, while the run is judged on the rest)
@@ -2889,7 +2892,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # start it. The survey's Sandworm run: B's Molduga played 'BombNotEat' twice at 61831.84, A's copy
                 # appeared at 61831.96, just after A's put; near() takes half a second either side)
                 tss = shown[o].get(i)
-                if g == ow and e['w'] in 'xs' and tss and e['t'] < tss[0]:
+                if g == ow and e['w'] in 'xsyt' and tss and e['t'] < tss[0]:
                     before_copy[0] += 1
                     e['used'] = e['load'] = 1   # ("load": not counted as one the copy made, below)
                     continue
@@ -2960,6 +2963,12 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
 
     print('Effects and sounds started by key (the owner\'s against the copy\'s game):')
     judge('xs', ('', 'effects by key', 'started one by key', ''))
+    # (every effect and sound made on an enemy's user, by any path: AI nodes, the user's own triggers, components, the
+    # sync's replay; a record from 2026-11-22 on, main+0x340b94. What is drawn: a Molduga's dust, a Chuchu's ice, an Ice
+    # Lizalfos's horn trail are the user's own triggers, which "x" never saw)
+    if any(e['w'] in 'yt' for E in (EA, EB) for e in E):
+        print("Effects and sounds made, by any path (the owner's against the copy's game; key: the effect's name):")
+        judge('yt', ('', 'effects made', 'made one', ''))
     if before_copy[0]:
         print(f"  left out: {before_copy[0]} by an owner before its copy's first frame in the other game (no copy there yet)")
     # (draws and put-aways of what a slot holds, main+0x4f59ec modes 1 and 2: keyed by the slot; the copy's own action

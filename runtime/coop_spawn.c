@@ -598,6 +598,11 @@ int coop_hook(Cpu *c, uint64_t addr) {
         coop_check_emit(c, addr == MOD_MAIN_BASE + 0xa98d00);
         return 0;
     }
+    if (addr == MOD_MAIN_BASE + 0x340b94) {   // every XLink event made, by any path, hot: the record's "y" and "t" (coop_check.c)
+        void coop_check_emit_made(Cpu *c);
+        coop_check_emit_made(c);
+        return 0;
+    }
     if (addr == MOD_MAIN_BASE + 0x40a240) {   // the body-pair collision predicate (hot): stand-ins off contraptions (coop_life.c)
         int coop_life_veto(Cpu *c);
         return coop_life_veto(c);
