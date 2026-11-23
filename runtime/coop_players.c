@@ -6652,3 +6652,36 @@ void coop_props_carry_put(Cpu *c, uint64_t a, const float pos[3], const float ro
     set_driven(a);
     force_to(c, a, pos, q);
 }
+// The build a copy of an enemy drives (coop_enemy_carry.c), moved as the research says a remote contraption is: its
+// root by speed, the rigid glue carrying the rest (research zonai/physics/README.md, "What to drive in the co-op sync"),
+// and the whole build put at its owner's places at once when it is too far off for speed to close.
+void coop_props_carry_hold(uint64_t a) { set_driven(a); }   // (held at another game's word: not moved here)
+static uint64_t main_body(uint64_t a) {
+    uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0;
+    return ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+}
+int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3]) {   // 0: it has no body
+    uint64_t body = main_body(a);
+    if (!body) return 0;
+    _Alignas(16) float lv[4] = {v[0], v[1], v[2], 0}, av[4] = {w[0], w[1], w[2], 0};
+    set_driven(a);
+    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)lv, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)av, 0, 0);   // SetAngularVelocity
+    return 1;
+}
+void coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
+    float p[3];
+    if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || coop_far_from_players(p)) return;   // (far from every player: the game's own, as force_to)
+    _Alignas(16) float m[12];
+    for (int row = 0; row < 3; row++) {
+        for (int j = 0; j < 3; j++) m[row * 4 + j] = rot[row * 3 + j];
+        m[row * 4 + 3] = pos[row];
+    }
+    set_driven(a);
+    coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, a, (uint64_t)(uintptr_t)m, 0, 0);
+    uint64_t body = main_body(a);   // (the body at once too, so every part of the build is in place in the same step)
+    if (body) {
+        coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)m, 0, 0);
+        memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), pos, 12);
+    }
+}
