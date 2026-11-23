@@ -7819,6 +7819,38 @@ play.
   - `shot-aim` reports nothing.
   - At least 10 beam samples are compared per owner.
   - Pictures from both games during a beam show it at the same Link.
+### Where the parts-hang builder stands (2026-11-23, wind-down)
+
+- **Done, run and passed:**
+  - A boss's shots wait for their relation key (2e95df82, 537faa68). Coverage2's FATAL was game B's tornado, made
+    by name with no Shooter record behind it (main+0x232153c, a read of 0x7c). In build/survey-bossshots the Gerudo
+    boss's 12 tornados were keyed alike in both games, none were sent or made by name, and there was no FATAL.
+  - In build/survey-bossshots2 the Rito boss's 21 SpreadBullet, 14 Tornado_Short, 4 Tornado and 3 Thorns were keyed
+    the same way and none were made by name. Both runs were at 59.7 fps or more. Both places are still FAIL or NOT
+    JUDGED on findings unrelated to the shots: Gerudo's drawn pose; at Rito a Link fell.
+- **Built, not run or not judged:**
+  - The element-touch pass with TOTK_COOP_EN_COND=1 (build/survey-cond) was NOT JUDGED: Chuchu ran at 52 fps,
+    Keese at 57.3 to 57.9. Keese showed 0 arming mismatches; Chuchu showed 3, plus 12 fire touches from
+    Zonau_Golem_Dark. It needs a rerun at 58 fps or more, and a control with COND off.
+  - The swarm member deaths (476f5a5c, 54763fbe, coverage-builder's flock live count) were NOT JUDGED: the Links
+    fell in build/survey-swarm2. That run saw 8 Keese_Cadaver deaths in both games with 0 dup, and only A's player
+    killed.
+  - The Stalnox thrown bones: 2e95df82 also stops sending its Rib, Chin and Arm_L by place, the likely cause of
+    survey-parts' "two ribs in B". Not rerun.
+- **Open:**
+  - A freshly loaded clinging enemy is released from EM_HELD with a default controller and drops: Horriblins about
+    4 m, the Like Like 1.7 to 2 m.
+  - The Gleeok copy's beam does not follow R+0xac: shot-aim 23 of 58 off. The j sample's aim field is the start
+    place.
+  - The held-beam end at a hand-over (en_shot_end_held) is untested.
+  - A dying swarm body is claimed by the other game's copy (09241638 lingered in B).
+  - The Stalnox eye knock-out is untested.
+  - Zora and Goron boss shots are uncovered: Zora has no survey place, and Goron's shots are not enemy names.
+  - The net version needs a bump for the cct byte, flags bit 14, the mat byte, slp, ENM_AIM 81 and the flock's live
+    count.
+- **Next:** rerun the element pass and the swarm pass, judged at 58 fps or more. Then the cling load-hold drop. Then
+  the Gleeok beam steering.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
