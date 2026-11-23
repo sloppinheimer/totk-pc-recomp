@@ -172,6 +172,16 @@ static void hold_say(EnCell *m, int who, uint32_t phase) {   // (the owner: kind
     coop_ctr_send(0, ENM_HOLD, 0, &q, sizeof q);
 }
 // The stand-in's Rider word, bit 26, set or cleared by its player's answer (fresh, and of this hold's epoch); 1 set
+// The held player's game says its Link left the hand by itself (kind 2, phase 1, under 100 ms old): gate D
+static int left_said(EnCell *m, int who) {
+    MHold q;
+    Enid id;
+    uint32_t ep = 0;
+    uint64_t age = ~0ull;
+    if (!hand_id(m, &id, &ep, NULL)) return 0;
+    int len = coop_ctr_latest(who, ENM_HOLD, en_state_key(id) ^ MASH_KEY, &q, sizeof q, &age);
+    return len == (int)sizeof q && q.kind == 2 && q.epoch == ep && age < MASH_FRESH_NS && q.phase == 1;
+}
 static int struggle_put(EnCell *m, uint64_t rider, int who) {
     MHold q;
     Enid id;
@@ -298,6 +308,13 @@ int en_swarm_hold_hook(Cpu *c, uint64_t off) {
             uint32_t ty = 0;
             if (coop_rd(node + 0xf0, &ty, 4) && ty != 0) ST32(node + 0xf0, 0);
         }
+        if (r && left_said(m, who)) {   // (its player's Link left the hand in its own game: the stand-in let go, gate D)
+            hl_lock();
+            Off lo = (h = hold_of(hand, 0)) != NULL && h->rider == r ? take_off(h, "its player's Link left the hand in its own game") : (Off){0};
+            hl_unlock();
+            put_off(c, &lo);
+            r = 0;
+        }
         if (r && struggle_put(m, r, who)) {
             hl_lock();
             if ((h = hold_of(hand, 0)) != NULL && h->rider == r) h->mashed++;
@@ -375,7 +392,19 @@ static int held_rider(uint64_t r) {
     return any;
 }
 void en_swarm_getoff_seen(Cpu *c, uint64_t off) {   // (coop_enemy_hooks.c: the three get-offs, before they run)
-    if (!coop_swarm_hold_on() || !c->x[0] || !held_rider(c->x[0])) return;
+    if (!coop_swarm_hold_on() || !c->x[0]) return;
+    {   // (this game's Link, put on a hand by its owner's word: what takes it off, gate D; research R75 round 5)
+        int coop_swarm_me_seated(void);
+        uint64_t link = coop_player_actor();
+        if (link && c->x[0] == rider_of(link) && coop_swarm_me_seated()) {
+            static _Atomic int said_me;
+            if (atomic_fetch_add(&said_me, 1) < 60)
+                rt_log("coop: swarm: held: this game's Link's Rider is taken off by main+0x%llx, called from main+0x%llx, at frame %u, %.3f s (session clock)", (unsigned long long)off,
+                       (unsigned long long)(c->x[30] - MOD_MAIN_BASE), coop_sess_frame_no(), coop_sess_frame_ns() / 1e9);
+            return;
+        }
+    }
+    if (!held_rider(c->x[0])) return;
     static _Atomic int said;
     if (atomic_fetch_add(&said, 1) < 60)
         rt_log("coop: swarm: hold: a held stand-in's Rider %llx is taken off by main+0x%llx, called from main+0x%llx (x1 %llx, x2 %llx)", (unsigned long long)c->x[0],
@@ -421,6 +450,7 @@ static void held_answer(Cpu *c, uint64_t hand, EnCell *m) {   // (a copy hand: i
     uint64_t link = coop_player_actor();
     int t = mash_test(fr - since);
     r.key = en_state_key(r.id) ^ MASH_KEY, r.kind = 2, r.who = (uint8_t)coop_net_id();
+    { int me_left_of(uint64_t hand); r.phase = (uint8_t)me_left_of(hand); }   // (1: this game's Link left the hand by itself, gate D)
     r.mash = (uint8_t)(t >= 0 ? t : link ? (int)(coop_guest_call(c, MOD_MAIN_BASE + FN_MASH, link, 0, 0, 0) & 1) : 0);
     coop_ctr_send(owner, ENM_HOLD, 0, &r, sizeof r);
 }
@@ -524,31 +554,64 @@ static void gloom_log(uint64_t link, int on_hand) {
         rt_log("coop: swarm: held: gloom: this game's Link %s: gloom %d, life %d of %d; condition request %#x state %#x%s; world flags %#x; its reaction selector entered %u times in %u frames; at frame %u, %.3f s (session clock)",
                on_hand ? "on a hand" : "free", gl, lf, mx, rq, st, cr2 && cr2 != cr ? " (Life's record differs)" : "", fl, calls, frames, fr, coop_sess_frame_ns() / 1e9);
 }
+// This game's Link's seat by a hand's owner's word, this game's own (the lead's review, 2026-11-22: kept apart from
+// the hand table, whose entries may be reused): the hand and its generation, and whether it left that hand by itself
+// while the word still held (its struggle's GrabEnd is the owner's; a hit's HugeHit or its death here are its own).
+static struct { uint64_t hand; uint32_t gen, frame; int seated, left; } me_seat;
+static void seat_bit(uint64_t link, int on) {   // (the eaten node's enter needs Player +0xb00 bit 0x20000: R75 round 1)
+    uint64_t pc = coop_rd_ptr(en_comps(link) + 0x3a8);
+    uint32_t w = 0;
+    if (pc && coop_rd(pc + 0xb00, &w, 4)) ST32(pc + 0xb00, on ? w | 0x20000 : w & ~0x20000u);
+}
+// The word for this game's player: the copy hand it names (word_holds), 0 none
+static uint64_t word_hand(uint32_t fr, Hold **out) {
+    uint64_t want = 0;
+    for (int i = 0; i < HOLD_N && !want; i++) if (holds[i].hand && word_holds(&holds[i], fr)) want = holds[i].hand, *out = &holds[i];
+    return want;
+}
+// Each frame at phase 0 (coop_spawn.c, beside the checker's), whatever runs of the Link: the release, when the word for
+// the hand it was put on ends or names another (its owner's hold over, the hand taken over here or gone), with the
+// hold's own get-off main+0xc448c8(Rider, 1, 1); and a Link off that hand by itself while the word still holds is told
+// to the hand's owner (ENM_HOLD kind 2, phase 1: "left"), whose game then lets its stand-in go, and is not put back
+// for that hold.
+void coop_swarm_held_phase0(Cpu *c) {
+    if (!held_on() || !me_seat.seated) return;
+    uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0, on = r ? rides(r) : 0;
+    uint32_t fr = coop_sess_frame_no();
+    Hold *hw = NULL;
+    hl_lock();
+    uint64_t want = word_hand(fr, &hw);
+    hl_unlock();
+    if (want != me_seat.hand) {
+        if (r && on == me_seat.hand) coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, r, 1, 1, 0);
+        if (link) seat_bit(link, 0);
+        rt_log("coop: swarm: held: this game's Link is taken off hand %llx (its owner's hold has ended or its hand is gone) at frame %u, %.3f s (session clock): it %s",
+               (unsigned long long)me_seat.hand, fr, coop_sess_frame_ns() / 1e9, r && rides(r) == me_seat.hand ? "still sits on it" : "is off");
+        me_seat.seated = 0, me_seat.left = 0;
+        return;
+    }
+    if (on != me_seat.hand) {   // (off it by itself, the word still holding)
+        if (link) seat_bit(link, 0);
+        me_seat.seated = 0, me_seat.left = 1;
+        rt_log("coop: swarm: held: this game's Link left hand %llx by itself (%s) at frame %u, %.3f s (session clock): told to its owner", (unsigned long long)me_seat.hand,
+               on ? "it sits on something else" : "it sits on nothing", fr, coop_sess_frame_ns() / 1e9);
+    }
+}
 int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 the selector)
     if (!held_on()) return 0;
     uint64_t sel = c->x[0], link = coop_player_actor();
     if (!link || selector_actor(sel) != link) return 0;
-    { uint64_t r0 = rider_of(link), on0 = r0 ? rides(r0) : 0; char nm0[32] = ""; gloom_log(link, on0 && !strncmp(coop_actor_name(on0, nm0, sizeof nm0), "MiasmaTentacle", 14)); }
-    uint64_t r = rider_of(link), on = r ? rides(r) : 0, want = 0, forced = 0;
+    uint64_t r = rider_of(link), on = r ? rides(r) : 0;
+    { char nm0[32] = ""; gloom_log(link, on && !strncmp(coop_actor_name(on, nm0, sizeof nm0), "MiasmaTentacle", 14)); }
     uint32_t fr = coop_sess_frame_no();
     Hold *hw = NULL;
     hl_lock();
-    for (int i = 0; i < HOLD_N; i++) {
-        Hold *h = &holds[i];
-        if (!h->hand) continue;
-        if (!want && word_holds(h, fr)) want = h->hand, hw = h;
-        if (h->d_seated && h->hand == on) forced = h->hand;
-    }
-    int try_now = hw && !on && r && hw->d_tries < 5 && fr - hw->d_try_frame >= 30;
+    uint64_t want = word_hand(fr, &hw);
+    if (!want || (me_seat.left && want != me_seat.hand)) me_seat.left = 0;   // (a word for another hold, or none: a new one may seat it)
+    int try_now = want && !on && r && !me_seat.seated && !me_seat.left && hw->d_tries < 5 && fr - hw->d_try_frame >= 30;
     if (try_now) hw->d_try_frame = fr, hw->d_tries++;
-    if (forced && forced != want)
-        for (int i = 0; i < HOLD_N; i++) if (holds[i].hand == forced) holds[i].d_seated = 0, holds[i].d_tries = 0;
+    uint32_t since = hw ? hw->held_since : 0, tries = hw ? hw->d_tries : 0, gen = hw ? hw->gen : 0;
     hl_unlock();
-    if (forced && forced != want) {   // (its owner's word ended, or names another hand: the hold's own release)
-        coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, r, 1, 1, 0);
-        rt_log("coop: swarm: held: this game's Link is taken off hand %llx (its owner's hold has ended or its hand is gone) at frame %u, %.3f s (session clock): it %s", (unsigned long long)forced, fr, coop_sess_frame_ns() / 1e9, rides(r) == forced ? "still sits on it" : "is off");
-        return 0;
-    }
     if (!try_now) return 0;
     uint64_t ref = ref_of(want);
     if (!ref) { rt_log("coop: swarm: held: hand %llx has no link reference found: this game's Link is not put on it", (unsigned long long)want); return 0; }
@@ -558,24 +621,22 @@ int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 
     memset(lk, 0, sizeof lk);
     lk[0] = coop_rd_ptr(r + 0x20), lk[1] = ref, memcpy(&lk[2], &id, 4);
     uint64_t ok = coop_guest_call(c, MOD_MAIN_BASE + FN_RIDE, r, (uint64_t)(uintptr_t)lk, 1, 0) & 1;
-    int sits = rides(r) == want;
-    if (!sits) {
-        rt_log("coop: swarm: held: the seat claim on hand %llx for this game's Link answered %llu and it does not sit on it: not put in its eaten reaction (try %u)", (unsigned long long)want, (unsigned long long)ok, hw->d_tries);
+    if (rides(r) != want) {
+        rt_log("coop: swarm: held: the seat claim on hand %llx for this game's Link answered %llu and it does not sit on it: not put in its eaten reaction (try %u)", (unsigned long long)want, (unsigned long long)ok, tries);
         return 0;
     }
-    uint64_t pc = coop_rd_ptr(en_comps(link) + 0x3a8);
-    uint32_t w = 0;
-    if (pc && coop_rd(pc + 0xb00, &w, 4)) ST32(pc + 0xb00, w | 0x20000);
+    seat_bit(link, 1);
     uint8_t eaten = 0;
     coop_rd(sel + 0x2b, &eaten, 1);
     coop_guest_call(c, MOD_MAIN_BASE + FN_REACT_PICK, sel, eaten, 0, 0);
-    hl_lock();
-    if (hw->hand == want) hw->d_seated = 1;
-    hl_unlock();
-    rt_log("coop: swarm: held: this game's Link is put on hand %llx by its owner's word (heard from frame %u) and its reaction picks Eaten (child %u) at frame %u, %.3f s (session clock)", (unsigned long long)want, hw->held_since, eaten, fr, coop_sess_frame_ns() / 1e9);
+    me_seat.hand = want, me_seat.gen = gen, me_seat.frame = fr, me_seat.seated = 1, me_seat.left = 0;
+    rt_log("coop: swarm: held: this game's Link is put on hand %llx by its owner's word (heard from frame %u) and its reaction picks Eaten (child %u) at frame %u, %.3f s (session clock)", (unsigned long long)want, since, eaten, fr, coop_sess_frame_ns() / 1e9);
     c->x[0] = 1;
     return 1;
 }
+// Whether this game's Link left the hand by itself in this hold (coop_swarm_held_phase0): held_answer tells the owner.
+int me_left_of(uint64_t hand) { return me_seat.left && me_seat.hand == hand; }
+int coop_swarm_me_seated(void) { return me_seat.seated; }
 // The selector's picks (main+0xd3c800, x0 the selector, w1 the child) of this game's Link while it sits on a Gloom hand
 // or in the 2 s after: logged with its HugeHit child (byte selector+0x26) and its Eaten child (+0x2b), so a run shows
 // whether a hit while held breaks the hold (PLAN.md "The Gloom Hands", gate D's measured items). The pick runs.
@@ -607,6 +668,13 @@ int coop_swarm_contact_drop(uint64_t attacker, uint8_t f1b2) {
     EnCell *m = en_cell_of(attacker);
     char nm[32] = "";
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || strncmp(coop_actor_name(attacker, nm, sizeof nm), "MiasmaTentacle", 14)) return 0;
+    {   // (only while the hand's owner's game runs: one gone, paused or loading leaves a copy that no word comes from until
+        // the hand-over takes it, and its Eat is then this game's to decide; the lead's review, 2026-11-22)
+        Enid id;
+        uint32_t ep = 0;
+        int owner = 0;
+        if (!hand_id(m, &id, &ep, &owner) || owner <= 0 || coop_sess_peer(owner) != COOP_SESS_RUNS) return 0;
+    }
     uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0;
     int sits = r && rides(r) == attacker;
     if (!sits && !(f1b2 & 0x20)) return 0;
