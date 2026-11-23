@@ -8236,6 +8236,24 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
       - The lookouts' error p95 under 0.3 m after A's put.
       - The tracker line's count of runs with the bits cleared above 0.
       - Both games at 58 fps or more.
+  - **talus-on16 (2026-11-23): judged, FAIL; the Talus is the tester's again.**
+    - 58.5 and 59.2 fps at the least, no guard. The lookouts were 2.02 and 2.60 m off at p95.
+    - The menu hold (1.8 s, B's three held 0.00 m), the touch take-over, the carry on the deck (0.09 m), no owner
+      split and no step-back over 1 m all held.
+    - The copy's fort deck still kept its root's turn: the owner's 14 to 28 degrees, the copy's under 2.
+    - The tracker fix never engaged: "0 copy tracker runs with untouched bodies let track" in both games' pose
+      lines, so no copy's body was marked.
+    - Not known which of these:
+      - the trackers were not called in the copy's phase (Ctl+0x188 bit 0 and the warp path instead);
+      - the entity set's layout read is wrong;
+      - the hook was not reached for copies.
+    - A further point against the bone being turned at all on the copy: the calc's own warp (main+0x269b88 at
+      main+0x427390, R76) teleports a keyframed WarpMode 0 body to its bone's target with no skip test, and the
+      copy's deck did not turn either.
+      - So whether bone Fort is under Spine_1 in the skeleton is the next read, and whether a written Spine_1
+        record reaches Fort's final at all.
+      - [guess, not read: that Fort is Spine_1's child]
+    - The lesson: a fix's own count goes in a 60 s dry run before the judged one.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
