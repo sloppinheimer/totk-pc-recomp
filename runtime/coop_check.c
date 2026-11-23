@@ -170,6 +170,26 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         int mt = coop_enemy_mat_shown(m);
         if (mt >= 0) fprintf(f, ",\"mat\":%d", mt);
     }
+    {   // (its model enabled, the model controller's +0x9c that OneShotSetOnlyModelVisible writes, and the projectiles its
+        // Shooter holds or has shot: name, record state, place, hidden mask; coop_enemy_shot.c; since 2026-11-22: the
+        // Mucktorok's shark, a projectile held at its Root, PLAN.md "The tester's Mucktorok")
+        uint8_t me = 0;
+        if (gmc && coop_rd(gmc + 0x9c, &me, 1)) fprintf(f, ",\"me\":%u", me & 1);
+        int coop_enemy_shots_held(uint64_t enemy, char names[][40], uint8_t st[], float pos[][3], uint8_t hid[], int max);
+        char pn[8][40];
+        uint8_t ps[8], ph[8];
+        float pp[8][3];
+        int np = coop_enemy_shots_held(a, pn, ps, pp, ph, 8);
+        if (np) {
+            fputs(",\"pj\":[", f);
+            for (int k = 0; k < np; k++) {
+                fprintf(f, "%s[", k ? "," : "");
+                put_str(f, pn[k]);
+                fprintf(f, ",%u,%.3f,%.3f,%.3f,%u]", ps[k], pp[k][0], pp[k][1], pp[k][2], ph[k]);
+            }
+            fputc(']', f);
+        }
+    }
     {   // (what its body draws: three bones from bone 0, and bone 0 from its model's place: coop_enemy_pose.c coop_enemy_drawn)
         int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3]);
         float br[3][3], bo[3], p5[3], r3[3];

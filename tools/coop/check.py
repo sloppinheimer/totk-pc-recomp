@@ -122,6 +122,11 @@ each copy frame drawn there against its owner's at the moment it shows: the thre
 frame from its own actor place and turn), p95 over DEATH_POSE_P95 or a stretch over DEATH_RUN_M longer than DEATH_RUN_S
 a FAIL, and the copy's last frame within DEATH_VANISH_S of its owner's (PLAN.md "The tester's construct deaths").
 
+Held projectiles and the model's enabled flag: every second both games list an enemy one runs and the other shows, the
+copy's model enabled flag against its owner's, and every projectile its owner's Shooter holds held in the copy's game by
+name, within HELD_M and equally hidden (the Mucktorok's shark); under HELD_SHARE of the seconds or HELD_RUN_S running a
+FAIL (PLAN.md "The tester's Mucktorok").
+
 A planted desync (TOTK_COOP_TEST_NUDGE, in either game's log) must show as "pos" on its enemy during its window;
 --expect-nudge (run_pair.ps1 -Nudge) fails the run when no game logged one.
 
@@ -1745,6 +1750,67 @@ def deaths_judged(SA, SB, FA, FB, fail):
             print(ln)
 
 
+HELD_M = 1.0        # a held projectile in the copy's game this near its owner's (the Mucktorok's shark at its Root)
+HELD_SHARE = 0.95   # of the seconds the owner held one, the share the copy's game must match
+HELD_RUN_S = 2      # seconds running without, a FAIL
+
+
+def held_judged(SA, SB, fail):
+    """the model's enabled flag ("me", +0x9c, OneShotSetOnlyModelVisible) and the projectiles an enemy's Shooter holds
+    ("pj": name, record state 1 prepared or 2 shot, place, hidden mask), every second both games list an enemy one runs
+    and the other shows (PLAN.md "The tester's Mucktorok": its shark is a projectile held at its Root). A second matches
+    when the copy's flag is its owner's and every projectile its owner holds (state 1) is held in the copy's game by the
+    same name, within HELD_M and with the same hidden mask. Of the seconds with something to compare, under HELD_SHARE
+    matching, or HELD_RUN_S seconds running unmatched, a FAIL. Records before 2026-11-22 have neither field."""
+    snap = [defaultdict(dict), defaultdict(dict)]
+    name = {}
+    for g, S in enumerate((SA, SB)):
+        for r in S:
+            for e in r.get('a', []):
+                if 'id' in e:
+                    snap[g][e['id']][int(r['t'])] = e
+                    name[e['id']] = e.get('n', '?')
+    rows = []
+    for i in sorted(set(snap[0]) & set(snap[1])):
+        n_me = bad_me = n_pj = bad_pj = 0
+        run = longest = 0
+        ex = []
+        for sec in sorted(set(snap[0][i]) & set(snap[1][i])):
+            a, b = snap[0][i][sec], snap[1][i][sec]
+            if a.get('r') == 'o' and b.get('r') == 'c': o, c = a, b
+            elif b.get('r') == 'o' and a.get('r') == 'c': o, c = b, a
+            else: continue
+            bad = False
+            if 'me' in o and 'me' in c:
+                n_me += 1
+                if o['me'] != c['me']:
+                    bad_me += 1; bad = True
+            held = [p for p in o.get('pj', []) if p[1] == 1]
+            if held:
+                n_pj += 1
+                for p in held:
+                    if not any(q[0] == p[0] and q[1] == 1 and math.dist(q[2:5], p[2:5]) <= HELD_M and q[5] == p[5] for q in c.get('pj', [])):
+                        bad_pj += 1; bad = True
+                        if len(ex) < 3: ex.append(f'{sec % 1000}: {p[0]}')
+                        break
+            run = run + 1 if bad else 0
+            longest = max(longest, run)
+        if not n_me and not n_pj:
+            continue
+        nm = f'{name.get(i, "?")} {i}'
+        rows.append(f'  {nm}: model enabled differed {bad_me} of {n_me} s; a held projectile missing, off or differently hidden {bad_pj} of {n_pj} s'
+                    + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; longest run {longest} s')
+        for k, (nb, nn) in (('model enabled', (bad_me, n_me)), ('held projectiles', (bad_pj, n_pj))):
+            if nn and 1 - nb / nn < HELD_SHARE:
+                fail.append(f'{nm}: its {k} matched in {100 * (1 - nb / nn):.0f} % of {nn} s, under {100 * HELD_SHARE:.0f} %')
+        if longest > HELD_RUN_S:
+            fail.append(f'{nm}: its model enabled flag or held projectiles unmatched {longest} s running, over {HELD_RUN_S}')
+    if rows:
+        print(f'Held projectiles and the model\'s enabled flag, the copy against its owner each second: {len(rows)} enemies')
+        for ln in rows[:60]:
+            print(ln)
+
+
 def keys_judged(args):
     """A stated key's test (coop_enemy_copy.c kc_note: the bound keys and the animation floats): per game and key, the
     copy's own value before the write against its owner's stated one, summed over the run's once-a-second lines. With
@@ -2719,6 +2785,7 @@ def main():
     bb_judged(SA, SB, FA, FB, fail)
     takeovers_judged(args, SA, SB, FA, FB, fail)
     deaths_judged(SA, SB, FA, FB, fail)
+    held_judged(SA, SB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
     nfx = sum(1 for E in (EA, EB) for e in E if e['w'] in 'xs')

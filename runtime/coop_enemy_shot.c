@@ -830,3 +830,35 @@ void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         atomic_store(&shsq[k].cell, 0);
     }
 }
+
+// ---- For the record: the projectiles an enemy's Shooter holds or has shot (the Mucktorok's shark: PLAN.md "The tester's
+// Mucktorok") ------------------------------------------------------------------------------------------------------------
+// Every record of the Shooter's first table whose state byte (+0xdf, the flight log's "record state": 1 prepared, 2 shot)
+// is set, with its projectile ([[record+0x28]+0x40]) alive (state 2..6): the projectile's actor name, the record's state,
+// its place and its model's hidden mask. Its own Shooter only, not what its equipment holds. The number written, at most max.
+int coop_enemy_shots_held(uint64_t enemy, char names[][40], uint8_t st[], float pos[][3], uint8_t hid[], int max) {
+    uint64_t s = enemy > 0x10000 ? coop_rd_ptr(en_comps(enemy) + 0x448) : 0, tab = s ? coop_rd_ptr(s + 0x20) : 0;
+    int32_t n = 0;
+    int out = 0;
+    if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return 0;
+    for (int i = 0; i < n && out < max; i++) {
+        uint64_t arr = coop_rd_ptr(tab + (uint64_t)i * 0x38 + 0x10);
+        int32_t cnt = 0;
+        if (!arr || !coop_rd(tab + (uint64_t)i * 0x38 + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
+        for (int k = 0; k < cnt && out < max; k++) {
+            uint64_t r = arr + (uint64_t)k * 0xf8, ref = coop_rd_ptr(r + 0x28), p = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            uint8_t rs = 0;
+            int32_t ast = 0;
+            if (!coop_rd(r + 0xdf, &rs, 1) || !rs || !p || !coop_rd(p + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6) continue;
+            uint64_t gmc = coop_rd_ptr(en_comps(p) + 0x280);
+            hid[out] = 0;
+            if (gmc) coop_rd(gmc + 0x9d, &hid[out], 1);
+            pos[out][0] = pos[out][1] = pos[out][2] = 0;
+            coop_rd(p + COOP_ACTOR_POS, pos[out], 12);
+            coop_actor_name(p, names[out], 40);
+            st[out] = rs;
+            out++;
+        }
+    }
+    return out;
+}

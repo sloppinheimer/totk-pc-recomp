@@ -7695,6 +7695,61 @@ game 2 looked right. Read from the play's live records (build\v143play\logs of b
   The dying lines stop at 1500, about three deaths of both kinds, so kill the constructs first. Read (b) at `Die` 0 to
   10, before the actor turns: it is in the root frame.
 
+### The tester's Mucktorok: the copy's shark lies on the floor (2026-11-22, pose-pack)
+
+The tester's words: "Mucktorok needs the molduga fix wherein the molduga wasn't doing its in-the-ground pose properly".
+Enemy_DungeonBoss_Zora_Underground 382c9d3a1d195e40, the survey place DungeonBoss_Underground (Depths), from the travel
+request 16 in both games' live logs. Game 2 (build143play) claimed it and ran it until a hand-over at epoch 2; game 1
+(build143) had its copy. The tester's mark 14 (22:00:55, both games, at the start of an `AttackSharkSwim`):
+- game 1, the copy: the whole shark lies on top of the arena floor, its body, fins and eye in full view;
+- game 2, the owner: a dark heap in the muck with one glowing spine above it.
+- **Not the Molduga's mechanism** [seen: both records at the mark]. The boss's own skeleton is drawn the same in both
+  games: its actor at the same place and height (-443.631), bone 0 on its actor's place in both, its three probe bones
+  within 0.02 m of each other, both drawn (view 3), the stream put on the copy every frame. The Molduga's depth was a
+  bone offset of its own skeleton; the Mucktorok's skeleton has none that differs.
+- **What its shark is** [read: the census of its graphs, R19's node map, Ghidra]. In its Main graph (which a copy never
+  runs):
+  - `ExecuteShooterPrepare` readies a projectile actor of its Shooter, `Enemy_DungeonBoss_Zora_Bullet_Shark` or
+    `Enemy_DungeonBoss_Zora_Bullet_SharkFin`, held at its bone `Root` with the parent-child dependency on;
+  - `OneShotDungeonBossZoraSharkAsPlay` (main+0x251ef4c) sets the value SharkASName (main+0x196d460) that picks the
+    shark's clip (`SharkSwim`, `SharkTurn`, `SharkWaveJumpStart`, `TarSharkRush` and the rest);
+  - `OneShotDungeonBossZoraSharkSleep` and `...SharkModelBindClear` send messages to the shark actor
+    (main+0x22042a0);
+  - `OneShotSetOnlyModelVisible` (main+0x2588c64) shows or hides the boss's own model: main+0x1b87b50 writes the model
+    controller's +0x9c with dirty bit 0x100000, or, with no controller, the actor's +0x444 bit 16.
+  - The sync covers some of these: the shot replay makes every prepare and shoot of the owner's on the copy
+    (coop_enemy_shot.c), and a copy takes its owner's +0x9c with its dirty bit (coop_enemy_copy.c, the model looks).
+    The shark's clip value and the two messages have no carry [read]. Not seen in the records: the boss's +0x9c and
+    the shark actors (the record lists enemies, not their projectiles).
+  - [guess: the owner shows the shark actor in its tar clip in place of the boss's hidden model, and the copy shows its
+    own boss model, or a shark with no clip of its owner's]. The measure decides.
+- **The other swimmers and diggers, by mechanism** [read: the census of every Enemy_ actor's graphs]. The Molduga's
+  depth runs in a NoCalcSkip unit with `ExecutePhysicsBoneMatrixControl` and `ExecuteSandWormHeightField`: of all
+  enemies, only Enemy_Sandworm has bone-matrix control in such a unit (Sandworm.utility.nocalcskip and its
+  SandOffsetUpdate module). Every other `ExecutePhysicsBoneMatrixControl` is in a Main graph (the sleeping and ragdoll
+  deaths, the Stal carry, a Like Like's eat, a Lizalfos's mimic, a Hinox's punch), whose bone requests the bone record
+  (TOTK_COOP_EN_BONE_REC, on) and the pose stream already carry. Other NoCalcSkip units (the Talus kinds, the Treants,
+  the Wizzrobes) move no bones. `OneShotConditionSetHidingInGround` (Talus, Octorok) and
+  `QueryWorldInfoGetUndergroundRate` set or read states, not poses. So a rule by mechanism picks the Molduga alone
+  today; it belongs in the generated key table (below), not in a second list.
+- **Pass condition** (the DungeonBoss_Underground place, 58 fps or more in both games, each game owning it once, through
+  `AttackSharkSwim`, `SharkTurn` and a wave jump):
+  - every second both games list it, the copy's model enabled flag (+0x9c) is its owner's;
+  - every projectile the owner holds (its record prepared) is held in the copy's game too, by name, within 1 m of the
+    owner's and with the same hidden mask, in 95 % of those seconds, no stretch of over 2 s without;
+  - the boss's drawn pose stays as it is now (check.py's drawn pose p95 0.15 m);
+  - and a mark picture of each game through a swim shows the same shark.
+  - check.py's "Held projectiles and the model's enabled flag" judges the first two from the records' "me" and "pj".
+- **The measure** (the records, every enemy): the seconds' line gains "me", the model controller's +0x9c, and "pj",
+  each projectile its Shooter holds or has shot (record state 1 or 2): its actor's name, the record's state, its place
+  and its hidden mask. Run at the place after the play: which of the guesses holds names the fix (the shark's clip
+  value carried, its messages replayed, or the copy's own model hidden).
+- **Keys, one table.** The Molduga's keys (bb_kinds in coop_enemy_copy.c) and its whole pose always sent
+  (pose_stream_molduga) are by name. Survey-builder's coop_mode_keys.py reads the RomFS for the take-over's keys (R59's
+  T). The rule by mechanism belongs there as a second list, generated the same way: the keys a NoCalcSkip unit reads
+  that only graphs a copy does not run write, and the kinds whose NoCalcSkip unit has bone-matrix control (stated every
+  frame in EnState, its unit let run, its pose always sent). Done after that generator lands on main, not beside it.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
