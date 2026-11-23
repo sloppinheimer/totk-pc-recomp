@@ -194,6 +194,26 @@ static void snap_actor(FILE *f, int first, EnCell *m, uint64_t a, const char *id
         int mt = coop_enemy_mat_shown(m);
         if (mt >= 0) fprintf(f, ",\"mat\":%d", mt);
     }
+    {   // (its model enabled, the model controller's +0x9c that OneShotSetOnlyModelVisible writes, and the projectiles its
+        // Shooter holds or has shot: name, record state, place, hidden mask; coop_enemy_shot.c; since 2026-11-22: the
+        // Mucktorok's shark, a projectile held at its Root, PLAN.md "The tester's Mucktorok")
+        uint8_t me = 0;
+        if (gmc && coop_rd(gmc + 0x9c, &me, 1)) fprintf(f, ",\"me\":%u", me & 1);
+        int coop_enemy_shots_held(uint64_t enemy, char names[][40], uint8_t st[], float pos[][3], uint8_t hid[], int max);
+        char pn[8][40];
+        uint8_t ps[8], ph[8];
+        float pp[8][3];
+        int np = coop_enemy_shots_held(a, pn, ps, pp, ph, 8);
+        if (np) {
+            fputs(",\"pj\":[", f);
+            for (int k = 0; k < np; k++) {
+                fprintf(f, "%s[", k ? "," : "");
+                put_str(f, pn[k]);
+                fprintf(f, ",%u,%.3f,%.3f,%.3f,%u]", ps[k], pp[k][0], pp[k][1], pp[k][2], ph[k]);
+            }
+            fputc(']', f);
+        }
+    }
     {   // (what its body draws: three bones from bone 0, and bone 0 from its model's place: coop_enemy_pose.c coop_enemy_drawn)
         int coop_enemy_phase_diag(uint64_t a, uint32_t out[4], float put5[3], float r3[3]);
         float br[3][3], bo[3], p5[3], r3[3];
@@ -367,6 +387,37 @@ void coop_check_emit(Cpu *c, int sound) {
     for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
+// Every effect or sound made on a user (main+0x340b94, the one place an XLink event is set up: x0 the user, x1 the
+// call table entry's pointer, whose first word is the key's string; event setup main+0x340f00 has no other caller),
+// "y" an effect, "t" a sound: by any path, an AI node's emit by key, the user's own triggers (an AS command's, a
+// property's), a component's (footsteps), or the enemy sync's replay. The copy's game made none of a Molduga's dust, a
+// Chuchu's ice or an Ice Lizalfos's horn trail (the tester's plays, 2026-11-22), which no node starts and so the "x"
+// record never saw; this one judges what is drawn.
+void coop_check_emit_made(Cpu *c) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || c->x[0] < 0x10000 || c->x[1] < 0x10000) return;
+    int what = 1;
+    uint64_t a = user_actor(c->x[0], 1);
+    if (!a) a = user_actor(c->x[0], 2), what = 2;
+    char id[24];
+    if (!a || !any_ident(a, id, sizeof id)) return;
+    uint64_t entry = coop_rd_ptr(c->x[1]), kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
+    if (kp < 0x10000) return;
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = what == 2 ? 't' : 'y', e->cls = 0, e->shot = 0, e->aid = 0, e->b[0] = 0;
+    // (where it was called from, which places its source: "from" the emit's return, x30 at its entry; "from2" the
+    // return saved in its caller's frame record, [x29 + 8], which names the caller of a wrapper such as searchAndEmit
+    // main+0x340980. The foot component's FootStep and Footprint come from main+0x3291a0 and main+0x33fda4; PLAN.md,
+    // the Ice Lizalfos's ice trail)
+    uint64_t lr = c->x[30], lr2 = c->x[29] > 0x10000 ? coop_rd_ptr(c->x[29] + 8) : 0;
+    e->aid = lr >= MOD_MAIN_BASE && lr - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(lr - MOD_MAIN_BASE) : 0;
+    snprintf(e->b, sizeof e->b, "%#x", lr2 >= MOD_MAIN_BASE && lr2 - MOD_MAIN_BASE < 0x10000000ull ? (unsigned)(lr2 - MOD_MAIN_BASE) : 0u);
+    memcpy(e->a, id, sizeof id);
+    memset(e->key, 0, sizeof e->key);
+    coop_rd(kp, e->key, sizeof e->key - 1);
+    for (char *q = e->key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
 // A draw or put-away of what an equipment slot holds (main+0x4f59ec(equipment user, slot, mode), modes 1 draw and 2 put
 // away; mode 0 is a drop), of an actor of the listed kinds: by its AI (OneShotEquipmentUserRequestChangeState, the
 // equipment user's calc), by a copy's action (under coop_enemy_act.c's mark), or by the enemy sync's replay
@@ -459,6 +510,7 @@ static void ev_flush(FILE *f) {
         fprintf(f, "{\"k\":\"e\",\"t\":%.6f,\"w\":\"%c\",\"a\":\"%s\"", e->ns / 1e9, e->kind, e->a);
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
+        else if (e->kind == 'y' || e->kind == 't') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"from\":\"%#x\",\"from2\":\"%s\"}\n", e->aid, e->b);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
         atomic_store_explicit(&e->ready, 0, memory_order_release);
     }
@@ -626,15 +678,16 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
         fo += snprintf(fl + fo, sizeof fl - fo, "%s[\"%s\",%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,\"%08x\",%.3f,%u,%u", fn++ ? "," : "", id,
                        pose[0], pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], ns && cmd[0][0] ? h : 0u, ns ? clk[0] : 0.f, arm_mask(a), liftable_of(a));
         {   // (the drawn pose, TOTK_COOP_EN_TEST_POSE=1: three bones from bone 0 in the root frame, the 13th element: coop_enemy_pose.c)
-            int coop_enemy_pose_probe(uint64_t a, float out[22]);
-            float bp[22];
-            bp[19] = bp[20] = bp[21] = -1;
+            int coop_enemy_pose_probe(uint64_t a, float out[24]);
+            float bp[24];
+            bp[19] = bp[20] = bp[21] = bp[22] = bp[23] = -1;
             // (then a streamed pose's put: T from its older stamp and the span in ms, the blend, frames since; and its
             // shapes' bone targets read after the put: how many, the largest gap from the drawn bone in m; -1 none; and
             // bone 0 against its own model in the root frame; the ease's share; then the owner's moment the copy's root
-            // shows and the drawn pose's moment, in ms before this line's time)
+            // shows and the drawn pose's moment, in ms before this line's time; and of an enemy this game runs, its bones'
+            // largest gap from where they stood after its own model phase, the stream's sample, and the frames since it)
             if (coop_enemy_pose_probe(a, bp) == 3)
-                fo += snprintf(fl + fo, sizeof fl - fo, ",[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.1f,%.1f,%.2f,%d,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f]", bp[0], bp[1], bp[2], bp[3], bp[4], bp[5], bp[6], bp[7], bp[8], (int)bp[9], bp[10], bp[11], bp[12], (int)bp[13], (int)bp[14], bp[15], bp[16], bp[17], bp[18], bp[19], bp[20], bp[21]);
+                fo += snprintf(fl + fo, sizeof fl - fo, ",[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%d,%.1f,%.1f,%.2f,%d,%d,%.4f,%.3f,%.3f,%.3f,%.3f,%.2f,%.2f,%.3f,%d]", bp[0], bp[1], bp[2], bp[3], bp[4], bp[5], bp[6], bp[7], bp[8], (int)bp[9], bp[10], bp[11], bp[12], (int)bp[13], (int)bp[14], bp[15], bp[16], bp[17], bp[18], bp[19], bp[20], bp[21], bp[22], (int)bp[23]);
         }
         fo += snprintf(fl + fo, sizeof fl - fo, "]");
         {   // (the extras: see xb above)

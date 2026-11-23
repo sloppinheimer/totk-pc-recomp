@@ -7848,6 +7848,399 @@ animal of the class within 60 m of both Links, or under 58 fps):
 **Messages**: 104 `ENM_AN_LEFT` and 105 `ENM_AN_CATCH` (reliable, small). STATE and MOUNT are unchanged in shape; the
 gait floats travel in MOUNT as now. Any EnState field added is told to the lead first.
 
+### The tester's Molduga play: the boss bar, the sand dust, the light (2026-11-22, pose-pack)
+
+Mark 1 at 18:03:55; game B ran Enemy_Sandworm 0a00113ed5e79610, game A had its copy. The tester: B showed the
+Molduga's name and life bar and big sand clouds, A showed neither, and A's picture was greenish and hazy.
+
+- **The boss bar** [read: main+0x4f8328, main+0x4f8f90, main+0x4faf4c, main+0x4f911c]. The battle-info component
+  ([comps+0x140]) builds its flags afresh each frame. "Targeting" (+0x38 bit 0x100) is set when the target holder's
+  slot 0 holds an actor; otherwise, under a condition not decoded (main+0x4f8da8's value 10), when slot 6 (the noticed
+  one) holds anything. The same call judges the presentation's start and end and sets 0x400 (the bar, the music
+  focus). The Molduga's start is TargetingOrConfusing (0x100, or the blackboard bool IsConfusePresentation) and
+  InRange (100 m); its end InRangeAndOnGround and Targeting.
+  - Seen in the play: A's copy had flags 0x20 against its owner's 0x520, and its slot 0 was "no one" at every hold,
+    because its owner's slot 0 named no actor (stated tgt 0). When A ran the Molduga after a take-over, its flags went
+    0x20 -> 0x520 with slot 0 empty: the Molduga targets from slot 6. A's copy after handing it back kept 0x520.
+  - Fix (coop_enemy_copy.c noticed_hold): the owner states whom slot 6 names (EnState ntc, the spare byte after
+    sidx), and a copy's slot 6 is given this game's actor of that player at a change (FN_SLOT_FILL), cleared once when
+    the owner's names no one again. `TOTK_COOP_EN_TEST_SKIP=N` leaves it out.
+  - **Pass condition** (one pair at the Sandworm place, `TOTK_COOP_EN_BB_UNIT=1`, 58 fps or more, both games'
+    pictures at the Molduga's first surfacing): the copy's battle flags have 0x100 and 0x400 in 95 % of the seconds
+    its owner's do (the `battle info` lines); the copy's game shows the name and life bar in its picture whenever the
+    owner's does; and the `noticed:` line says "given". The life the bar shows is the copy's own, which is its
+    owner's ("hp" in the `pos` lines). Not covered: a Molduga that targets from slot 0, the other boss families.
+- **The sand dust** [read: ELink2/elink2.Product.140.belnk.zs, user Enemy_Sandworm]. No node starts it: the swim
+  dust is the ELink user's property trigger on 水平速度 (horizontal speed) -> Move, switched on the property 状態
+  (state); the jump, dive, rise and land effects are action triggers on the slot AS[0] (the AS's command) and Act.
+  The copy's calc runs in full (A's `clip:` lines: 0 calcs in the reduced body), so the copy's ELink user lacks an
+  input: its 水平速度 [guess: from its body, which a copy has static and moved by puts], its 状態, or its calc's
+  XLink part (LODParam EnableXLinkSkip). Not fixed. Settled by one probe run: a log of every emit
+  (main+0x340b94: user, key) in both games, which is a new entry hook (COOP_HOOKED_EN) and a rebuild of the
+  generated code.
+- **The light**: both games logged weather 0 with B pinned to the host's forecast, and B's time of day set to the
+  host's about 85 s before the mark. Nothing logged explains A's greenish haze. Not read: the area's environment and
+  post effects, or whether B's look is the boss battle's own environment, which A lacked with the bar.
+
+### The tester's Talus play: a slow owner and a death (2026-11-22, pose-pack)
+
+build/sessions/20261122-181507, Enemy_Golem_Junior p4eacdd6cc5cfa8b0; the checker read the drawn pose p95 0.30 m (run by
+A) and 0.15 m (by B), 0.54 and 0.80 m in the 3 s after two changes of owner. The tester saw nothing wrong. All of it is
+on the body's bone 5 (the probe's bones 5, 11, 16 of 22); the arms are actors of their own, outside this measure.
+- **B's first second as owner (36204.7 to 36205.9).** Both games slowed then, B to 39 to 41 ms frames (about 25 fps),
+  A to 27 to 28. The owner still sent a pose each frame (pose_send_frame's 36 ms rule), but the copy's T ran 0 to
+  40 ms past its newest pose while its root ran on past its newest state (A's motion line: "19 run on at a stated
+  pace"), and the pose was held at the newest: drawn up to 40 ms late, then a jump, 0.2 to 1.3 m frame by frame.
+  - **Fix**: past the newest, the pose runs on from the two newest, for 50 ms at most (coop_enemy_pose.c,
+    POSE_RUNON_NS; `TOTK_COOP_EN_POSE_RUNON=0` holds as before). The clock's own delay (coop_sess.c, two state
+    intervals of a fixed 16.7 ms) is unchanged: it moves T 0.25 ms a frame, too slow for a two-second dip.
+  - **Pass condition** (a held slow owner: one pair at the Talus place, the owner's game held at 30 fps by
+    `TOTK_FPS_LIMIT=30` (its lowest; the play's dip was about 25), the copy's at 58 or more; the case covered is an owner whose frames stay
+    slow, and the dip in the play is the same rule over 2 s): the copy's drawn pose p95 under 0.15 m on its streamed
+    frames; the frames whose T is past the newest pose (the probe's span 0) under 5 % of them, against about two thirds
+    in the play's dip; the `run on past the newest pose` count in the pose line above 0; and in a second run with
+    `TOTK_COOP_EN_POSE_RUNON=0` the same window over 0.15 m, so the difference is the run-on's. Not covered: a
+    reversal inside the 50 ms (the run-on overshoots by up to that motion).
+- **The death (36213.9 on, run by A).** The pick dropped the dying Talus ("not live") at 36214.21, and its copy in B
+  eased off and played the death clip alone for 2.2 s, until A's ragdoll poses came at 36216.8: unstreamed, p95
+  1.165 m over 115 frames.
+  - **Fix**: a dying enemy whose actor lives stays in the pick (coop_enemy_pose.c, pose_all_pick;
+    `TOTK_COOP_EN_TEST_SKIP=Y` drops it as before). Its ragdoll's poses go by the same one stream (phase 0 sends a
+    picked enemy and a ragdoll alike), and a dying copy took puts in the play (B, 36216.8).
+  - **Pass condition**: a Talus killed in a pair run (the survey's Golem_Junior place, its death forced as the survey
+    forces it): the copy streamed in 95 % of the frames from its owner's death to its actor's end; its drawn pose p95
+    under 0.15 m over them; with `Y` the unstreamed stretch back, so the difference is the pick's.
+- **What cost the frames.** By frames a second in both records: the Talus with its arms, alive and fighting, ran 56 to
+  61 in both games (36190 to 36203). Every slow second sat on a grass fire from bomb arrows, burning in both games: 46
+  cells at 36204 (A 54 and 38 frames, B 52 and 26, back at 36206 when they went out), and 141, 101 and 39 cell lines at
+  36210 to 36214 (A 40 to 28, B 55 to 22, back at 36215). The Talus died inside the second fire, not before the dip.
+  Not split: the game's fire (its effects on one GPU, two games) against our element sync's work per burning cell,
+  as the minute's frame-cost breakdown was cut by the session's end at 36219. Another load on the PC: this session's
+  greps over the generated code ran at 36212 (23:17:27 UTC), inside the second dip and not the first; other sessions'
+  work then is not known.
+
+### The tester's Lizalfos play: the Ice Lizalfos's ice trail (2026-11-22, pose-pack)
+
+Mark 2 at 19:16:18 (copies of both logs and pictures in the session notes, lizalfos-ice-mark2): game A ran
+Enemy_Lizalfos_Ice 9f515e79a8f0453b and drew a white mist and a trail of ice chunks; B's copy drew none.
+- **What it is** [read, seen]. Not the breath: the breath is `AttackIce`, six Lizalfos_IceBall shots (785be7ce/0 to
+  5), and B's copy shot all six by the shot sync and made its own ExpandIceField where they landed (B's log, twice in
+  the play). At the mark A played its horn slash, `HornAttackSharpStart`, `_A`, `_B` (the tester: the ice trail follows the horn's swing). Its module, `Lizalfos.action.sharphornattack`, only plays those commands (ExecuteASPlay): no emit node, no Shooter. The ELink2 data
+  (elink2.Product.140.belnk.zs, user Enemy_Lizalfos_Ice) ties `HornAttackSharp`, `_A`, `_B` and `_C` on the action
+  slot AS[0] to the key `Horn_Attack_Ice`, a plain asset held from frame 12 to 28 (and 38 to 50) of the command. No
+  AI node starts it, so the effect replay never sees it; B's copy played `HornAttackSharpStart` and the rest, and drew
+  no Horn_Attack_Ice. The chunks are particles: what hurts a Link in the charge is its clip-armed horn attack, which
+  a copy arms by its clip (Lizalfos.md, "armed 100 %"); the trail itself hurts nothing [inferred: an effect asset, not an actor or a shot].
+- **The same gap as the Molduga's dust**: a copy's ELink user does not play its own triggers, action (AS[0], Act)
+  or property, while the command and clock are its owner's. Which input it lacks is not read: the AS slot's action
+  push into the user was not found (the XLink component's setup main+0xa5aef0 names the slots AS[0] to AS[16], Act,
+  ActSub and the rest; its per-frame push is not among the class's methods read), and the user's own trigger pass is
+  not found. "Act" is the AI's action slot: a copy, running no AI, has no Act actions, so a Molduga's InterruptSmash
+  landing dust cannot come that way at all.
+- **Logged now** (coop_enemy_fx.c xl_say, `coop: en: fx: users:` once in 30 s an enemy, owner and copy): each effect
+  and sound user's emit guard (main+0x4db630: its current buffer's +0x20) and its resource's +0xb0 (searchAndEmit,
+  main+0x340980 refuses at 0); and the replay's handle read back ("effect 1 made, 0 not"), so a replayed key the
+  copy's user refuses shows.
+- **The record of what is drawn** (the lead's rule, the tester's verdict of the night: the copies' particle effects
+  are missing for every enemy and must always be synced). Every XLink event is set up in one place, `emit(%s)`
+  main+0x340b94 (event setup main+0x340f00 has no other caller [read]), so an entry hook there records each effect
+  ("y") and sound ("t") made on an enemy's user by its key, whatever made it: a node, the user's own trigger, a
+  component, the replay (coop_check.c coop_check_emit_made; a new COOP_HOOKED address, so the generated code is
+  rebuilt). check.py judges them as it does effects by key: "Effects and sounds made, by any path".
+- **Pass condition for the fix** (the lead's): at the Chuchu, Lizalfos and Molduga places, one pair each with the
+  record on, the copy's effects made match its owner's by key in 95 % or more (check.py "effects made" found share,
+  `fx_found`), with the tester's eye as the final check. The first run with the recorder also answers whether a
+  trigger's effect goes through main+0x340b94 at all: an owner's `HornAttackSharp_A` with no `Horn_Attack_Ice` "y"
+  would say it does not.
+- **The recorder's first run** (build/survey-fx on 217194eb, the survey's Chuchu, Lizalfos and Sandworm places, one pair
+  on slot 1, 47 to 59 fps): it saw 392, 2738 and 436 effects and sounds made, where the old by-key record saw 0, 0 and
+  32. So the triggers' effects go through main+0x340b94: the Ice Lizalfos's owners made `Horn_Attack_Ice` and its copies
+  did not. The copies' share of their owners' effects, by name (fx_found, target 95 %):
+  - Ice Chuchus 6 of 14 and 5 of 13 (that pair ran at 47.6 and 47.4 fps: under 58, not judged, to run again; missing `Charge_Ice`, `ChemicalAttack`, `JumpAttack`, `Damage_Dead`, `VoNotice`, `Walk`);
+  - Lizalfos: the Middle 118 of 365 and 51 of 303, the Guard 19 of 85 and 25 of 70, the Ice 60 of 352 and 120 of 343
+    (missing `AttackTongue`, `AttackTongueReady`, `BackStep`, `FootStep`, `Footprint`, `Horn_Attack_Ice` and voices);
+  - the Molduga 7 of 18 and 21 of 64 (missing `Appear`, `Body`, `Dive`, `JumpAttack`, `Anger`), and its copies made
+    28 and 51 the owner had not;
+  - a captain construct beside the Chuchus 6 of 55 and 18 of 64 (`Mvmt_*` and `AttackRushStart`).
+  - So the fix's work is all of it: footsteps, voices, attacks and deaths alike. The cause placed above (a copy's effect
+    user follows no change of its AS[0] action) fits the clip-driven ones. The extras on the Molduga's copies are
+    its own triggers firing off its own state: they are the same fault seen from the other side.
+- **An effect that never ends: the Frox's inhale** (the tester's Frox play, 2026-11-22, Enemy_Mogurudo_Junior
+  26b7746911947d00; logs kept in the session notes, frox-inhale) [seen in the logs; read in the ELink2 data]. Its tall
+  whirlwind is the key `Inhale`, an action trigger of AS[0] on `InhaleStart`, `InhaleLoop` and `InhaleTurn`, held while
+  that action runs and ended by the trigger when the action changes. Game 2 ran it and played `InhaleStart` (its log
+  line 126460), and 28 lines later handed it to game 1 (126488) while still in `InhaleStart`: its actor became a copy,
+  and window 2's whirlwind stayed for good. Its copy then played `InhaleStart` and `InhaleLoop` again (from 127473) and
+  drew none, and game 1's copy drew none at all. So it is one cause, seen from both ends: a copy's effect user follows
+  no change of its AS[0] action, neither the start of a trigger's effect nor its end, and an enemy that becomes a copy
+  mid-action keeps whatever its triggers had started. TOTK_COOP_EN_TAKE_STATE was 0 that night; the new owner did not
+  inherit the effect (window 1 showed none).
+- **The fort Talus's rise dust, the same cause** (the tester's play, 2026-11-22, Enemy_Golem_Fort_A c8344ccd6156d492;
+  logs kept in the session notes, fort-talus-dust) [seen in the logs; read in the ELink2 data]. Its rise is `GetUp`
+  (and `Unite`), whose AS[0] action triggers start the keys `Vibration` and `Unite`. Game 1 claimed it (its line
+  129493), played `GetUp` as its owner (129578), and handed it to game 2 at 130180 still in `GetUp`: its actor a copy
+  from then, the dust lasted until about 131002 (its copy's `Wait`) or 131502 (game 1 took it back), some 10 s of
+  clock lines [inferred which: an owner's user follows its actions again]. No effect replay was involved (no "told to
+  its copies" line for it then), so not a start told back. Six hand-overs followed (A 130175, 131502, 134203, 136763);
+  the case is a hand-over within an action that a trigger holds an effect for.
+- **Pass condition, the end** (added for the fix): an effect a game started for an enemy ends in that game when its
+  owner's ends, wherever the enemy's ownership is by then: in the record, every "y" of a held effect in a game is
+  followed by its end within 1 s of the owner's end, across a hand-over too (a Frox handed over mid-inhale, forced as
+  the survey forces a hand-over, `TOTK_COOP_EN_TEST_OFFER_IN=InhaleStart,<clip clock>`; and a fort Talus handed over in
+  its `GetUp`, `TOTK_COOP_EN_TEST_OFFER_IN=GetUp,<clip clock>`, its `Vibration` and `Unite`), and no effect of an enemy left in a
+  game 5 s after its owner's ended. The record needs the effect's end for that: the event's kill (not yet hooked) is
+  added with the fix.
+- **The cause, corrected** (2026-11-23, from the recorder's run build/survey-fx) [read from the records]. "A copy's
+  effect user follows no change of its AS[0] action" is one source of three, not the cause of the whole gap.
+  - The users are open on a copy. All 45 `fx: users:` lines of copies read guard 1 and resource 1, as their owners'
+    do.
+  - The clip's own events pair. Vo_Jump, SknSmall, Throw_*, Vo_Attack_* and HornAttack_Frozen came in both games
+    within 0.8 s, 85 to 100 % of them.
+  - A copy made none of the rest. Counted by the frame lines' copy list (each event placed by the nearest frame),
+    copies made 0 FootStep, 0 Footprint and 0 Horn_Attack_Ice, against owners' 517, 321 and 22 at the Lizalfos place.
+    Of 347 effects there, copies made 3.
+  - The sources [read in Ghidra]:
+    - **The foot component.** FootStep and Footprint are emitted only by comps+0x468's update, main+0x3291a0 (and
+      its Footprint part main+0x33fda4), called from the component dispatch main+0x194fd7c. It decides a step from
+      its own foot test (its +0xb8 enable, its +0xb9, a foot-contact pass over its +0xa0 feet), not from a clip event.
+    - **The ELink user's action triggers** (Horn_Attack_Ice; the Molduga's Dive, Body, Appear, JumpAttack).
+    - **A tail not yet placed** (SknBig, Vo_ArrowShoot, RagdollLand, Vo_Damage_S, Drag:*; the Chuchus' Walk and
+      Charge_Ice).
+- **The measure, its question written before the build:** each made effect and sound records where it was called
+  from: "from", the emit's return, and "from2", the frame above it. A once-in-2-s line per enemy ("fx: foot:")
+  gives its foot component's +0xb8, +0xb9, +0x9c and +0xa8, and the early-return word [[F+0x18]+0x228]+0x68 +200,
+  owner and copy alike. From one pair at the Lizalfos place and one at the Sandworm place, at 58 fps or more:
+  (1) every missing key of the copies goes into a source by its callers, with the share found per source;
+  (2) the foot component's values on a copy against its owner's, and which one differs.
+  The design is chosen per source after that:
+  - a source that can run from what a copy already has (bones, clip, action) gets the input it lacks;
+  - one that needs state only an owner has is carried by key from the owner's emit, and the copy's own emits of
+    that source are left out.
+- **Pass condition for the read** (one pair at the Lizalfos place, its Ice form fighting, `TOTK_COOP_DEBUG=1`):
+  the copy's `users:` lines against its owner's: guard and resource equal, or the one that differs named; and every
+  replayed SearchStart, BombNotEat or other key "made". Then the fix: either the copy's user given what it lacks, or,
+  if the trigger pass cannot run on a copy, the owner's trigger emits carried by key as the replay carries node emits
+  (a hook at the emit, main+0x340b94, which is a new COOP_HOOKED_EN address and a rebuild of the generated code).
+
+### The tester's Moblin play: seven deaths at once (2026-11-22, pose-pack)
+
+build/sessions/20261122-192216. The Bokoblin copies' drawn-pose tails (p95 0.45 to 4.0 m) are one stretch, 40188.5 to
+40190.9 [read: both records, per frame]: A won the camp's group of seven at 40187.4 and its Link killed them in a second
+(electricity, fire, ragdolls, 14 and 10 drop requests in the two games). Both games fell to 18 to 20 fps (A 21 frames
+in the second 40189, B 15, from 60) until 40190.5. The owner sent each ragdoll's pose every frame, 34 to 50 ms apart;
+the copy's T ran 60 to 100 ms past its newest pose (B took one pose a 60 ms frame, latest-only, seq 49, 53, 55, 57, 61
+never put), the ease stepped it off a stream stale over 33 ms, and the copy drew its own death clip, the same command
+and clock as its owner's, while its owner's body was a ragdoll thrown metres: 1.8 to 4.5 m. Not a pick drop (a ragdoll
+is sent unpicked) and no riders. Notes: pose-pack-moblin-play-placed.md.
+- **Fix** (coop_enemy_pose.c): a copy whose owner states a ragdoll is never eased onto its own clips while its stream
+  is fresh (under 300 ms), and its pose runs on past the newest like any stream's (POSE_RUNON_NS, 50 ms at most).
+- **Pass condition** (a pair at the survey's Bokoblin camp, a ragdoll forced there as the survey forces one, both games
+  held at 30 fps by `TOTK_FPS_LIMIT=30` for the window so the stream is 30 to 60 ms stale): no frame of a
+  ragdoll-stated copy at an ease share under 1; its drawn pose p95 under 0.30 m in the ragdoll's seconds (against
+  1.8 to 4.5 m here); with `TOTK_COOP_EN_POSE_EASE=0` the same window as a check that the ease was the difference.
+- **The frame rate: not split.** The play logged no part's time (the stream's work timers printed only in a flip
+  window). In both games the slowest seconds are the deaths' seconds, with 19 burning cells in A and 17 in B, 6 to 7
+  deaths, 7 ragdolls starting and 10 to 14 drop requests; five other dips (40215, 40274, 40312, 40325, 40337, 26 to 41
+  fps, in both games in the same seconds) have nothing logged beside them. This session ran no tool at 40188 to
+  40191; other sessions' work then is not known.
+  - Logged now under `TOTK_COOP_DEBUG=1`: `coop: en: pose: work:` once a second, the frames and the stream's work by
+    part (pick, pack and encode, send, receive and decode, put) in ms of thread time a frame.
+  - **Pass condition for the split** (one run after the play, the same camp, debug on): in the seconds of a group's
+    death the stream's parts summed under 2 ms a frame, or named as the cost; then the same deaths in one game run alone, with
+    no other player joined (the setting for that is not read), for the game's own cost against the pair's.
+
+### "Next family" in a hand play (2026-11-22, the tester's request, pose-pack)
+
+Both Links are moved to another family's survey place while the games run, without a restart:
+`tools\coop\play_next.ps1 -Family <name>` writes each game's place from tools\coop\survey_places.ps1 (A's to game
+1, B's to game 2) into the travel files play_two.ps1 gives the games (`TOTK_COOP_TRAVEL_FILE`, build\travel_cmd_1.txt
+and _2.txt). Each game reads its file four times a second from its Link's tick and puts its Link there as the test
+travel does (coop_notices.c travel_file, held and put again as travel_keep holds a put), and logs `coop: travel file:
+request <n>: <family>: this Link put at x y z`, the line a session record splits by. A request is acted on only while
+the world runs: not in a load (coop_sess_loading), not while phase 0 stands (a menu), only after the world clock has
+moved for half a second running, and not while an earlier put is still being held; until then it waits.
+- **Pass condition** (a short scripted pair after the play, play_two's settings, no input script needed): a request
+  written at the world's 30 s and another at 60 s (two families' places) each logged once in both games, each Link
+  within 20 m of its place 2 s after its line ("is there" from travel_keep), the second request's line in each game
+  after the first's; a request written while a game sits in its load screen or a menu is logged only after it leaves
+  them, and no crash or hang in either game; the session's check.jsonl and logs carry both lines so the record splits.
+  Not covered: a request while a Link is in a shrine or riding.
+- **First play (2026-11-22, build/sessions/20261122-203932): no move.** A Wizzrobe request at about 20:47 was logged by
+  neither game in 15 s of a running world. The setting reached them (cfg_get reads the environment for any key; the
+  start's own travel held in both, 0.6 and 0.7 s). The gate counted 30 of this Link's ticks with the world clock moving
+  and started again at any tick that read the same clock; that clock moves at the game's presents (frame_rate.c
+  world_clock), not at the Link's tick, so a repeat came often enough that the count seldom reached 30 [inferred from
+  the code; the ticks' clock values were not logged]. Now it counts the world's time since it last stood (half a
+  second), and a waiting request says why every 5 s (`coop: travel file: request <n>: <family> waits: ...`).
+
+### Copies' clips held or jumped, every family (2026-11-22, the lead's live checker run, pose-pack)
+
+check.py on the live logs of the tester's play (build\check_live.txt) failed "the copy's clip held or jumped" for
+every family since the Toby launch, the copies 2 to 10 times their owners: Keese_Electric 21 % (owner 2 %),
+Golem_Little 10 % (1 %), Golem_Fort_A 9 % (0 %), Zombie_Boss_Junior 9 % (1 %), Chuchu_Electric 8 % (1 %),
+Bokoblin_Guard_Junior 6 % (0 %). The measure (check.py clip_uneven): within one command's frame-by-frame stretch, a
+step of the clip clock that stands (under 1e-4), goes back, or is over CLIP_JUMP times the stretch's median step.
+- **Pass condition** (the lead's): every copy's held-or-jumped share within 2 points of its owner's, at the families
+  above and one pair at the survey's Bokoblin camp, at 58 fps or more in both games; with the cause's switch off the
+  same window over it, so the difference is the fix's.
+- **The cause** [read: both live records, 2026-11-22]. The LOD manager thins an enemy past its near area (one calc in
+  four or five frames); an owner within 40 m of another player's stand-in is held out of that (LOD+0x90 bit 19, cause
+  C), a copy was not. By the copy's distance to the nearest Link: within 20 m 1 to 7 % of its steps held, from 20 to
+  40 m 11 to 47 %. Drawn or not: copies held 4.4 % (A) and 1.8 % (B) of drawn steps against their owners' 1.3 and
+  0.3 %, and 6.6 and 9.5 % undrawn; a drawn copy's holds come as runs of three or four frames then one step of 2.0
+  to 2.5 units, the thinning's rhythm.
+- **Fix** (coop_enemy_copy.c): a copy within 40 m of this game's own Link is held as its owner is held near the
+  stand-in (let go past 45 m). `TOTK_COOP_EN_TEST_SKIP=L` leaves copies unheld, the pass condition's off window. Its
+  cost is a copy's full calc each frame within 40 m (its AI does not run), as the owner's hold costs.
+
+### The tester's construct deaths: the copy draws a fall of its own (2026-11-22, pose-pack)
+
+Two captain constructs (Enemy_Zonau_Golem_Junior 8b8794b694997f47 and 84e5b7e44c215358, the Zonau_Golem place on the
+Great Sky Island), both run by game 2, died "weird on one screen": window 1, game 1, the copy. Their owners' deaths in
+game 2 looked right. Read from the play's live records (build\v143play\logs of both games, at the games' 21:24 and
+21:25), frame by frame with the pose probe (TOTK_COOP_EN_TEST_POSE=1 was on).
+- **What follows the owner** [seen]. The copy's actor place and turn follow its owner's through the whole death, the
+  rise of 2.6 m and the turns at `Die` 61 to 108 included (its "asked" place is the owner's). Its `Die` clock runs
+  2.4 units behind its owner's (about 80 ms). Its last frame came 0.04 and 0.07 s after its owner's.
+- **What does not: the drawn bones** [seen]. Before the death the copy's three probe bones stood within 0.01 to 0.02 m
+  of its owner's at the moment its root shows. From `Die` 0.5 they part: 1.0 m at the owner's `Die` 1.5, 4.7 m at its `Die` 6, then
+  7 to 14 m to the removal, both deaths. check.py's whole-play drawn pose read p95 9.6 and 11.7 m for the two.
+  - The owner falls one way, and its two deaths ended in different lies (their probe bones 1.6 to 1.9 m apart).
+  - The copy falls the other way after rising, and its two deaths ended in the same pose to the centimetre (at `Die` 55).
+  - From `Die` 41 on, the copy's bones stand still in its root frame. So when the actor rises and turns at `Die` 61
+    to 76, the copy's pieces rise and turn with it. The owner's stay where they lie in the world.
+- **The stream at the death** [seen].
+  1. The play build dropped the construct from the pick 0.35 s after its death ("dropped at 7.8 m", "not live 1").
+     That build predates 7d9eddfa (on pose-pack, not on main), which keeps a dying enemy in the pick while its actor is
+     in state 2 to 6. The constructs' actors stayed in state 4 until their removal (the records' "st").
+  2. In the 0.35 s it was still streamed, the copy was put on every frame: the pose one frame old, the stream's share
+     1, the drawn moment 78 ms behind. Its bones still went its own way: 1.0 m off at the third frame of `Die`,
+     6.9 m at the twentieth. So keeping the stream through the death does not fix it alone.
+- **Not the size refusal** [seen: the play's report, build\sessions\20261122-205154, and both logs]. "Could not send
+  the pose of 5 (A) and 2 (B) enemies in a ragdoll (their skeletons too large)" counted skeletons of 0 bones: a
+  Hinox's rib, chin and eye, the Talus's two arms and a bee swarm, parts with no skeleton read. No construct was
+  refused. The runtime now says "has no skeleton read" for those, and check.py lists them without failing.
+- **The reading** [inferred, not read in the game's code].
+  - The owner's pieces vary from death to death: physics. The copy's fall is the same each time: a clip.
+  - A put that won would have drawn on the copy what the stream carries. The Stal collapse found nothing that writes
+    a copy's bones after the put (above). So the records the owner sends hold its clip's fall, not its pieces as it
+    draws them.
+  - The constructs' death module `ZonauCommon.die.module` runs `OneShotRRCRqeustAddEntityDynamicBody` (R19: families
+    F04, F31, F52, F57, F95, the soldier and captain constructs among them). Its node, main+0x2571558, appends one
+    request (an entity number from its input, 3 or 5 in the data, and a vector) to the ragdoll-reaction component's
+    list at +0x1a0 (count; +0x1a4 capacity, +0x1a8 the entries, +0x1b0 the free list) [read]. That component is the
+    one whose state at +0x20 reads 0 through the deaths [seen]. [guess: the list turns those pieces into dynamic
+    bodies that fall where physics puts them, outside the ragdoll states the stream watches]. A copy runs none of its
+    AI's nodes, so its pieces stay on the clip.
+  - Not the other phase that reads bodies back into bones: main+0x2afa920, with its readback main+0x290b90 (its only
+    caller), is slot 50 of another class's table (main+0x3946420; slot 49 main+0x2afa5f8), not the enemies' phase
+    main+0x245030, and it calls no 0x245030 [read: the table and the lifted f_7002afa920]. The constructs ran
+    main+0x245030, one entry a frame with the put over it (the records' "pd").
+  - Not read: where the list's requests are taken, and how those bodies' places reach the owner's bones: its records
+    before or after the stream's sample, a record's build bits the stream does not write, or its finals.
+- **Pass condition** (the Zonau_Golem place, 58 fps or more in both games; one kill run by each game, by hand or forced):
+  - Through every death, from the owner's last second alive to its removal, the copy's three probe bones are judged in
+    world places, each frame rebuilt from its own actor place and turn. Against its owner's at the moment the copy
+    shows: within 0.3 m at p95, with no stretch over 1 m longer than 0.25 s.
+  - The copy is removed within 0.5 s of its owner.
+  - check.py's "Deaths" judges both. On the saved records of this play it judged 11 deaths and failed six:
+    - the two captain constructs, p95 11.1 and 12.9 m, over 1 m for 3.6 s;
+    - two soldier constructs (Enemy_Zonau_Robot_Middle, run by game 2), p95 5.3 and 5.2 m, over 1 m for 2.9 and 1.9 s:
+      the same fault, by its size;
+    - a Molduga, p95 1.10 m, and an Electric Chuchu, p95 0.45 m, their actors' places 0.00 m apart: their bones,
+      not read yet.
+    - Passed: a Bokoblin, two cliff Bokoblins, a Zombie_Boss_Junior (p95 0.04 to 0.11 m) and the fort Talus (0.27 m).
+    - Every copy was removed 0.03 to 0.10 s after its owner.
+- **The measure** (after the play; TOTK_COOP_EN_TEST_POSE=1 TOTK_COOP_EN_TEST_REBUILD=1 at the place):
+  - (a) The rebuild test runs on every frame of a dying enemy, the owner's and the copy's. At the owner's sample, are
+    its drawn finals the finals its records build? If not, the records lack the pieces. Its line also counts the
+    records whose word 0 carries the bits 0x0c000000 (built from the parent's final, not written by the stream) and
+    gives bone n/2's word, in both games.
+  - (b) The probe gains the owner's own bones as they stood at its sample, beside the bones as drawn. Does anything
+    write its bones after the sample?
+  - (c) The rebuild test's copy kind: does the copy draw its records after the put?
+- **The fix follows the measure.** If (a) differs, the owner sends what it draws: each bone's record made from its
+  final and its parent's final. If the build bits differ between the games, the stream carries them. If (b) differs,
+  the sample moves after that writer. If (c) differs, the copy's put goes after what overwrites it. Not written until
+  the measure has answered.
+- **For the run.** It needs pose-pack's build: (a) and (c) fire only while a dying enemy stays streamed (7d9eddfa).
+  The dying lines stop at 1500, about three deaths of both kinds, so kill the constructs first. Read (b) at `Die` 0 to
+  10, before the actor turns: it is in the root frame.
+
+### The tester's Mucktorok: the copy's shark lies on the floor (2026-11-22, pose-pack)
+
+The tester's words: "Mucktorok needs the molduga fix wherein the molduga wasn't doing its in-the-ground pose properly".
+Enemy_DungeonBoss_Zora_Underground 382c9d3a1d195e40, the survey place DungeonBoss_Underground (Depths), from the travel
+request 16 in both games' live logs. Game 2 (build143play) claimed it and ran it until a hand-over at epoch 2; game 1
+(build143) had its copy. The tester's mark 14 (22:00:55, both games, at the start of an `AttackSharkSwim`):
+- game 1, the copy: the whole shark lies on top of the arena floor, its body, fins and eye in full view;
+- game 2, the owner: a dark heap in the muck with one glowing spine above it.
+- **Not the Molduga's mechanism** [seen: both records at the mark]. The boss's own skeleton is drawn the same in both
+  games: its actor at the same place and height (-443.631), bone 0 on its actor's place in both, its three probe bones
+  within 0.02 m of each other, both drawn (view 3), the stream put on the copy every frame. The Molduga's depth was a
+  bone offset of its own skeleton; the Mucktorok's skeleton has none that differs.
+- **What its shark is** [read: the census of its graphs, R19's node map, Ghidra]. In its Main graph (which a copy never
+  runs):
+  - `ExecuteShooterPrepare` readies a projectile actor of its Shooter, `Enemy_DungeonBoss_Zora_Bullet_Shark` or
+    `Enemy_DungeonBoss_Zora_Bullet_SharkFin`, held at its bone `Root` with the parent-child dependency on;
+  - `OneShotDungeonBossZoraSharkAsPlay` (main+0x251ef4c) sets the value SharkASName (main+0x196d460) that picks the
+    shark's clip (`SharkSwim`, `SharkTurn`, `SharkWaveJumpStart`, `TarSharkRush` and the rest);
+  - `OneShotDungeonBossZoraSharkSleep` and `...SharkModelBindClear` send messages to the shark actor
+    (main+0x22042a0);
+  - `OneShotSetOnlyModelVisible` (main+0x2588c64) shows or hides the boss's own model: main+0x1b87b50 writes the model
+    controller's +0x9c with dirty bit 0x100000, or, with no controller, the actor's +0x444 bit 16.
+  - The sync covers some of these: the shot replay makes every prepare and shoot of the owner's on the copy
+    (coop_enemy_shot.c), and a copy takes its owner's +0x9c with its dirty bit (coop_enemy_copy.c, the model looks).
+    The shark's clip value and the two messages have no carry [read]. Not seen in the records: the boss's +0x9c and
+    the shark actors (the record lists enemies, not their projectiles).
+  - [guess: the owner shows the shark actor in its tar clip in place of the boss's hidden model, and the copy shows its
+    own boss model, or a shark with no clip of its owner's]. The measure decides.
+- **The other swimmers and diggers, by mechanism** [read: the census of every Enemy_ actor's graphs]. The Molduga's
+  depth runs in a NoCalcSkip unit with `ExecutePhysicsBoneMatrixControl` and `ExecuteSandWormHeightField`: of all
+  enemies, only Enemy_Sandworm has bone-matrix control in such a unit (Sandworm.utility.nocalcskip and its
+  SandOffsetUpdate module). Every other `ExecutePhysicsBoneMatrixControl` is in a Main graph (the sleeping and ragdoll
+  deaths, the Stal carry, a Like Like's eat, a Lizalfos's mimic, a Hinox's punch), whose bone requests the bone record
+  (TOTK_COOP_EN_BONE_REC, on) and the pose stream already carry. Other NoCalcSkip units (the Talus kinds, the Treants,
+  the Wizzrobes) move no bones. `OneShotConditionSetHidingInGround` (Talus, Octorok) and
+  `QueryWorldInfoGetUndergroundRate` set or read states, not poses. So a rule by mechanism picks the Molduga alone
+  today; it belongs in the generated key table (below), not in a second list.
+- **Pass condition** (the DungeonBoss_Underground place, 58 fps or more in both games, each game owning it once, through
+  `AttackSharkSwim`, `SharkTurn` and a wave jump):
+  - every second both games list it, the copy's model enabled flag (+0x9c) is its owner's;
+  - every projectile the owner holds (its record prepared) is held in the copy's game too, by name, within 1 m of the
+    owner's and with the same hidden mask, in 95 % of those seconds, no stretch of over 2 s without;
+  - the boss's drawn pose stays as it is now (check.py's drawn pose p95 0.15 m);
+  - and a mark picture of each game through a swim shows the same shark.
+  - check.py's "Held projectiles and the model's enabled flag" judges the first two from the records' "me" and "pj".
+- **The measure** (the records, every enemy): the seconds' line gains "me", the model controller's +0x9c, and "pj",
+  each projectile its Shooter holds or has shot (record state 1 or 2): its actor's name, the record's state, its place
+  and its hidden mask. Run at the place after the play: which of the guesses holds names the fix (the shark's clip
+  value carried, its messages replayed, or the copy's own model hidden).
+- **"One muck was shooting, the other was just idle"** [seen: both games' seconds records from the travel request to
+  the boss's rest, 204 seconds listed in both]. The boss's own slot-0 clip was its owner's in 203 of the 204 seconds,
+  both before and after the hand-over at epoch 2: the boss itself did not stand idle on either screen. What shoots and
+  swims is its projectiles: the shark (above) and the muck shots (Bullet_TarCreator, _SeaAnemone, _AirRaid, _Beam).
+  Each game made its own reserve of them at the boss's home at load ("made here ... sent to the others"; one request
+  answered each way), and the shot replay drives the copy's own records ("taken from owners, made on copies" rose with
+  the owner's shots). Which projectiles stood still on the copy is not in these records: the "pj" field above records
+  them, and the same pass condition judges them.
+- **"If neither link is looking at it, it ... stops attacking"** [seen: game 1's records, 9684 to 9808 on the session
+  clock's seconds mod 10000, game 1 then running it]. From 9684 the boss swam `AttackSharkSwim` in a 10 m circle for
+  over two minutes and attacked no more, its clip running at 30 a second and its place moving, so it was not paused
+  (the LOD's pause holds the clip and the place). Both Links stood still 25 m from it the whole time. Its view class
+  was 1 (outside game 1's cameras) then, but it had also turned, beamed and turned again at view 1 (9663 to 9677), so
+  not being seen is not what stopped it [inferred]. [guess: its AI waits for a target that moves or comes into its
+  range: `ExecuteDungeonBossZoraAimForPrey`, `ExecuteDungeonBossZoraMetaAI`, `ExecuteDoungeonBossZoraSharkMigration`
+  (radius 22) are its own nodes, not read]. Whether vanilla does the same is the question: one game alone at the place,
+  its Link standing still 25 m off for 90 s, facing the boss and facing away, against the same with the other game's
+  Link there. If the lone game also circles, it is the boss's own; if not, the co-op stand-in or the LOD hold is.
+  The frame-drop item (the culling stutter) is not this: here the clip ran on.
+- **Keys, one table.** The Molduga's keys (bb_kinds in coop_enemy_copy.c) and its whole pose always sent
+  (pose_stream_molduga) are by name. Survey-builder's coop_mode_keys.py reads the RomFS for the take-over's keys (R59's
+  T). The rule by mechanism belongs there as a second list, generated the same way: the keys a NoCalcSkip unit reads
+  that only graphs a copy does not run write, and the kinds whose NoCalcSkip unit has bone-matrix control (stated every
+  frame in EnState, its unit let run, its pose always sent). Done after that generator lands on main, not beside it.
+
 ### The stand-in's glide stutter (2026-11-22, net-sim, the tester's play)
 
 The tester: "watching the other player gliding, there's some stutter / rubber banding."
@@ -7936,3 +8329,210 @@ The tester: "watching the other player gliding, there's some stutter / rubber ba
 - **Delay.** A copy starts each move one network delay after its owner.
 - **Facts read from the copy's own surroundings** (its target, the ground) may differ from the owner's; position and
   rotation are eased to the owner's, and the checker shows what remains.
+
+### The Like Like copies' held clips at the wolf place (2026-11-23, pose-pack, the lead's question)
+
+animal-builder's wolf run 5 (its worktree's `build/survey-animals-w5`, 59.9 and 59.8 fps) failed both Like Like copies
+in A: their clips held or jumped in 94 and 95 % of their frame steps, their owners' (in B) in 1 %.
+- **A real hold, not a misread idle loop** [read from the frame rows]. The copy's clock (the frame entry's tenth value)
+  stood at one value on 2531 of 2544 one-frame steps. The owner's clock moved 0.5 a frame on 2028 of them, its idle
+  running on.
+- **The cause is one step before part 7** [read from A's clip lines]. For 112 of 114 seconds, A's clip line for each
+  copy has "AS_update runs 0 … of 0 calc entries", with actor+0x3fc 0x20002 and LOD +0xb6 0x48. The game does not
+  enter the copy's calc at all. Part 7 (coop_enemy_copy.c clip_drive) acts at the calc's entry, so it never runs.
+  B's owners have 60 calc entries a second with actor+0x3fc 0.
+- **Why only here** [seen]. At the survey's own LikeLike place, the copies held 0.0 to 0.6 % (parts-hang's
+  survey-cling runs). At the wolf place, the Like Likes sit on a shelf about 25 m below the Links (y 384 against 409
+  to 413). So the copy's game parks a copy it judges far or out of sight, by its own Link, which the owner's game does
+  not do to an enemy it runs. That is the same kind of fact as gate C's [inference].
+- **Not read:** who calls the calc, and which test skips it for a copy (actor+0x3fc bit 1 together with bit 17, or the
+  LOD byte). The fix belongs there: drive a copy's clip in a frame its calc was not entered, as part 7 does for the
+  reduced body. The question for its run, written now: at the wolf place, each copy's clip held or jumped within 5
+  points of its owner's, with its clip lines' AS_update runs near 60 a second.
+- **Run 6 (`build/survey-animals-w6`, animal-builder's 421f5cad) has the same cause** [read]. Its one held anim
+  difference is "Enemy_LikeLike_Plane pe90df0990f971964: 44 s from 63207: slot 2: A - B WeakOff". The copy in A has
+  nothing in slot 2 while its owner plays WeakOff, so the copy is missing the owner's clip, not holding one its owner
+  left. For those 45 seconds, A's clip lines for that copy show the same parked calc as run 5: 0 calc entries,
+  actor+0x3fc 0x20002, LOD 0x48. A copy whose calc is never entered takes none of its owner's slot plays either. The
+  same fix covers both.
+
+### A copy's looping clip sawed back past its loop (2026-11-23, animal-builder's case, the lead's hand-over)
+
+Record `build/survey-animals-r4-Animals_Wolves_Night`: the copy of Animal_Wolf_A pe88f16bcb74d7809 in A, run by B.
+Its clip held or jumped 8 % within 40 m, the owner's 0 %. Every bad step is in Wait, a looping clip. The copy's slot-0
+clock stepped -180.27 (its controller wrapped at the loop), then +181.91 (path 2, CT_WRITE), the catch-up writing its
+owner's 180.9 back. The owner's clock runs on past the loop length and never wraps. [Read in coop_enemy_copy.c
+slots_apply:] the clock error `e = wantc - (local + 0.5 * rate)` and the write it decides are not taken modulo the clip's
+length; only the nodes' error is (`node_wrap`, and `err` beside it). So every wrap of the copy's clock against an
+unwrapped owner's comes back as a write across the clip. Any enemy copy on a long looping idle is open to it.
+- **Not read:** why the copy's controller wraps when its owner's does not (one controller kept against a cross-fade
+  to a new one, or the copy's clock alone passing a length test), and where the slot's loop length is read for the
+  clock.
+- **The fix to make** (after reading that): for a looping slot, take the clock error modulo its length, as the nodes'
+  error is, and never write a looping clock back across its loop. **The question for its run, written now:** at the
+  Night wolf place, the copy's clip held or jumped within 5 points of its owner's, with no CT_WRITE of more than half
+  a loop at a wrap.
+
+### pose-pack: where it stands (2026-11-23, wind-down)
+
+Branch `claude/pose-pack-5d2baf`, main merged in at 44066ee7. None of its code commits are on main.
+- **Done (measured):** the effects recorder's first run (build/survey-fx). The copies made 17 to 43 % of their
+  owners' effects by name. Its Chuchu pair ran at 47 fps and is not judged.
+- **Built, not run:**
+  - 3928720f boss bar (slot 6 target).
+  - 7d9eddfa dying pick and pose run-on.
+  - 805fe37e effect users' readiness lines.
+  - a17e5bac ragdoll ease.
+  - 8423afe2 and cf6a49b8 travel file.
+  - 272d9416 effects recorder hook.
+  - ade6e9d9 a near copy's LOD held.
+  - 6b35fb36 and 5559130 the Deaths judge.
+  - 44c9f921 and the "pj"/"me" measure (Mucktorok).
+  - d198efa4 0-bone refusal text.
+- **Open, read, not fixed:**
+  - The effects fix: a copy's ELink user does not follow its owner's AS[0] action changes. The pass condition is
+    95 % by name at the Chuchu, Lizalfos and Molduga places.
+  - The Like Like copies' calc never entered (wolf runs 5 and 6).
+  - A looping clip's clock written back across its loop (slots_apply).
+  - Constructs' death poses (the measure run).
+  - The Mucktorok runs, including a lone game for the circling.
+  - Key-table list 2, after take-mode lands on main.
+- **Next:** read and fix the effects user's action input, then the calc skip and the loop wrap. After that, the
+  measure runs in the queue's order (Chuchu rerun at 58 fps or more, travel two-move, ragdoll ease, Talus, clip hold,
+  boss bar, construct deaths, Mucktorok), one pair at a time.
+- **Read further, 2026-11-23: not a loop wrap** [read from the record's frame rows].
+  - **The four "wraps" are restarts.** The copy's clock went to exactly 0.0 for one frame at 180.3, 360.0, 259.9 and
+    120.4: no one loop length. Its owner's clock ran on smoothly through each, and the next frame's write put the copy
+    back at its owner's. A loop wrapping by its length would land near 0.3, not at 0.0. So the copy's clip was
+    started again in its game by something unread, and taking the error modulo the length (written above as the fix)
+    would not stop it.
+  - **Most of the 8 % is something else.** Only 27 of the copy's 143 bad steps fall within 0.6 s after a restart. The
+    rest are runs of held frames: A's clip lines show the copy held by the 0xc4 pause mask (gate C), with "AS_update
+    runs 30 (30 of them ours) … of 60 calc entries". Part 7 (coop_enemy_copy.c clip_drive) filled only half the
+    frames the game left without an update, and the slot's catch-up then wrote it forward (paths 4, 4, 2).
+  - **Open:** why clip_drive fills one frame in two under gate C (the "of 60 calc entries, 30 reading it" lines), and
+    what starts the copy's clip again. Both are in the shared copy path and come after the effects measure.
+
+### The copies' foot steps: the controller's air state (2026-11-23, pose-pack)
+
+The effects measure (build/survey-fx2, fc7763bb; void at 50 to 55 fps and logged so in the ledger) still placed the
+foot source by its callers, which a frame rate does not change [seen, not judged]. Every FootStep came from
+main+0x32a5e8 and every Footprint from main+0x340520, both inside the foot component's update main+0x3291a0, and
+copies made none.
+- **The cause** [read in Ghidra, seen in the foot lines]. On every copy the foot line read +0x9c growing (65 s) and
+  +0xa8 at 0.000; on owners +0xa8 ran on (26 to 62 s). +0xa8 is the component's clock, advanced only at the update's
+  end. +0x9c counts time while the character controller's current state is the air's: its type is 1, the
+  state machine [K+0x40] of coop_enemy_act.c en_act_cct_read. In that state a parameter's +0xc1 makes the update
+  return before any step. A copy's controller stays in the air state between action asks, because its body is
+  static and its place written; cct_write gives it its owner's state only at an ask and at a take-over.
+- **Fixed** (coop_enemy_act.c en_act_cct_phase, called from coop_spawn.c at the entry of the component phase
+  main+0x194fd7c): a copy whose owner stated its move state is given that state index before its components run,
+  as cct_write gives it. `TOTK_COOP_EN_TEST_SKIP=F`: not given.
+- **Pass condition**, written before the run. One pair at the Lizalfos place, at 45 fps or more (rule 8):
+  - the copies' FootStep and Footprint found against their owners' (check.py "effects made") at 95 % or more;
+  - (rule 8: a yes-or-no run, at a 45 fps floor; the copies' motion is listed, and judged only if both games ran at 58 or more)
+  - the "controller in move state … at its component phase" lines present.
+  Then a second run with `F`: their FootStep and Footprint back at 0, so the difference is this write's. Not covered:
+  the action triggers' effects (Horn_Attack_Ice) and the tail, which are the next sources.
+
+### Next: the copies' action-trigger effects (2026-11-23, pose-pack, written while the foot fix builds)
+
+Horn_Attack_Ice (AS[0] on HornAttackSharp_*), the Molduga's Dive, Body, Appear and JumpAttack: copies made none.
+- **Read** [Ghidra]. The XLink component's setup (main+0xa5aef0, the component at [comps+0x68]+…, its actor at +0x70)
+  builds one table of named slots: Act, ActSub, ActSp*, the Shootable, Liftable and Equipment states, AS[0] to AS[16]
+  (from the AS at [[comps+0x40]+0x18]+0x18, up to 17), Skl[*], Mat[*] and RagdollReaction. Each is an entry {name,
+  index, value string} in the list at component+0x48 (count +0x40), the value starting as "". The AI's action holder
+  is given the component as its listener for good (holder+0x58 = component+0x10). The AS gets one only for the setup
+  call (AS+0x80 set, then cleared). So what writes AS[0]'s value each frame is not yet read.
+- **The question, for a logged measure (no run of its own: it rides on the foot fix's run, in the same build: the foot line gains each user's slots, "mask m n c: k:a/f", a slot's a 1 when it holds one of the user's actions, f its frame):** each enemy's
+  AS[0] entry value against its AS slot 0's command, owner and copy, once in 2 s. If a copy's value stays "" or
+  stale while its command changes, the push is in the owner's play path (the AI node's play), not in the AS, and the
+  copy's play (coop_enemy_copy.c slots_apply, FN_PLAY) needs it. If the value is right on the copy, the trigger pass
+  itself is skipped on a copy, which the emit callers of an owner's Horn_Attack_Ice name.
+- **Pass condition for its fix:** at the Lizalfos place, the Ice's copies' Horn_Attack_Ice found at 95 % of their
+  owners' (check.py "effects made"); at the Sandworm place, Dive, Body, Appear and JumpAttack likewise.
+- **Read further, 2026-11-23: probably covered by ade6e9d9 (built, not run)** [inferred from the code; the wolf
+  runs were made on animal-builder's branch, which lacks it]. The calc the clip lines count is the actor calc
+  (main+0x41bb20, coop_enemy_copy.c's calc-entry hook). In B, owners near the other player's stand-in are held by
+  the LOD hold (LOD+0x90) and enter it 60 times a second. ade6e9d9 holds a copy the same way within CLIP_NEAR_M
+  (40 m, level distance) of its game's own Link. The Like Likes stood about 25 m from the Links, so they would be
+  held. The wolf place is only on animal-builder's branch (its survey family Animals_Wolves), so its run waits for
+  ade6e9d9 on main, or comes from animal-builder. **Pass condition:** at the wolf place, the Like Like copies' clip
+  lines show 55 or more calc entries a second; their clips held or jumped within 5 points of their owners' share; and
+  no slot-2 difference (WeakOff) held over 1 s.
+- **The held frames under gate C: written, not built** (2026-11-23). coop_enemy_copy.c clip_drive acted only on
+  entries whose mask read set. A copy's entry with no mask read, within CLIP_MASK_GAP_NS (0.1 s) of a masked one in
+  a hold, is now driven as the masked entries are. The "missed" test still leaves any frame the game updated to the
+  game. `TOTK_COOP_EN_TEST_SKIP=G`: as before. **Pass condition** (the Night wolf place, animal-builder's family): the
+  wolf copies' clip lines show 55 or more AS_update runs a second under gate C, and their clips held or jumped within
+  5 points of their owners' share. The restarts to 0.0 are a separate question, left open.
+- **Its run, judged FAIL** (build/survey-foot1, 2b79ad38 plus main's guards; one pair at the Lizalfos place,
+  59.9 and 59.9 fps, a fight in both games). Copies made 0 of their owners' 514 FootStep and 0 of 238 Footprint.
+  No "controller in move state … at its component phase" line came, so the write never ran: every copy's move-state
+  index already equalled its owner's. Yet the foot lines read as before: on copies +0x9c grew (0.5, then 61 s) with
+  +0xa8 at 0; on owners +0xa8 ran on (60.5, 120.5). So the copies' current state is the air's while its index is
+  their owners'. Either the state objects behind one index differ between the games, or the foot test reads more
+  than the index says [not read].
+- **The measure, question written before its build:** the foot line gains the controller's state index, the type
+  (+8) of each of its three state objects, the machine's +0x58 byte and the controller's +0x189, owner and copy; and
+  a count of copies' component phases reached (en_act_cct_phase), to prove the hook runs. One pair at the Lizalfos
+  place, 45 fps floor (yes or no: which field differs).
+- **The measure's run** (build/survey-foot2, c273bf29; one pair at the Lizalfos place, 58.3 and 58.5 fps, a fight)
+  [read from the foot lines]. The state objects are typed alike in every enemy: 0 ground, 1 air, 2 a third. Owners
+  stood at index 0 in 146 of 169 lines. Copies stood at 1, the air, in 143 of 169; a copy's foot clock ran only
+  while it stood at 0. So the cause is the one placed above: a copy's controller is in the air state. The write
+  never ran because en_act_cct_phase was never reached for a copy: "copies' component phases so far 0" through the
+  run. The hook at the component phase's entry is not reached for an enemy copy, for a reason not read (it is
+  reached for co-op Links: coop_players_phase).
+- **Changed, not yet run:** the write is also asked at the copy's calc entry (coop_enemy_copy.c, beside
+  clip_drive), and the foot line counts the component phase's hook entries for any actor. **Pass condition**
+  (unchanged; 45 fps floor): copies' FootStep and Footprint found at 95 % of their owners'; and copies at index 0
+  in about the share their owners are.
+
+### Queued after the effects fix: the key-state trim (the lead's yes, 2026-11-23)
+
+Some EnState tails keep their last values past what is stated: lkq/lkb past lkn, brv while brn is -1, nd past ndn,
+pk past pkn, and the unstated akv/bkv/bbv entries. A delta pays nothing for them, but every key state sends them in
+full [read: the unset-bytes audit, which found no other stray memory in what is sent]. The fix: zero them when
+unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; otherwise send only up to each count.
+**Measure:** the key states' bytes per enemy at the survey's Boss Bokoblin camp, before and after.
+- **Run 3, judged FAIL** (build/survey-foot3, f04fe35c merged with main at db537378; 59.7 and 59.7 fps, a fight in
+  both games). The write at the calc ran (16,731 asks; copies on the ground state, index 0, in 152 of 181 foot lines
+  against their owners' 142 of 181). The copies' foot clock now ran in 129 of 181 lines (owners' 171). Yet copies
+  made 0 of their owners' 399 FootStep and 0 of 128 Footprint. So the air state was one gate, and another stops the
+  step. The component-phase hook counted 0 entries for any actor: main+0x194fd7c is reached without FN_ENTER's hook
+  [inferred: the phase's callers reach its body some other way; not read]. The write at the calc stands; the
+  component-phase call is dead code and goes.
+- **The other gate, as read so far** [Ghidra, main+0x3291a0]. A step comes from the component's own read of the AS
+  node's event track: event types 0x12 and 0x13 (per foot) whose time falls in a window taken from the node's
+  current frame (+0xfc of the node record at the AS's +0x20, index from the component's parameter +0xb0) and a
+  floor of 0.25 or a constant. Then +0xb9 (this AS being the list's second) decides whether the edge counts. Which
+  of these differs on a copy is not read. Next: read the window's two ends exactly; if they come from fields the
+  copy's clip path writes or skips (slots_apply's clock writes, the nodes), give the copy those, else carry the
+  owner's FootStep and Footprint by key with the contact's place.
+- **The window's measure, question written before its build:** the foot line gains, for the AS's slots 0 to 2
+  (AS = [[[comps+0x40]+0x18]+0x18], its slot objects [[AS+0x20] + 0x48 k]): the slot's frame (+0xfc), its byte +200
+  (bit 4 makes the component skip the window test), whether it holds an event set (+0x60), and that set's counts
+  (+0xa0 and +0x20, the foot loop's bounds). One pair at the Lizalfos place, 45 fps floor (yes or no: which input
+  differs between owner and copy).
+- **Run 4, the window's measure** (build/survey-foot4, f6eebd56; 59.8 and 59.8 fps): the AS slots' event sets and
+  flags read the same on owner and copy (two slots; slot 0's event count 0 to 5 alike; +200 = 0x08). So the event
+  track is not the difference. Two corrections [the advisor's reading, checked]: the foot component is run from
+  the actor job phase main+0x2f9910 (its FootStep's from2, main+0x2fac1c, lies in it), not from main+0x194fd7c,
+  whose hook never fires and whose call is removed; and the step itself is a foot record's edge (records [F+0x30],
+  count F+0x28: bit 1 of +0x70 the foot down, changed when the frame's computed down bit differs), the down bits
+  coming from the foot-height path (each foot's place written to +0x98..+0xa0, NaN first) or the event path.
+- **The feet's measure, question written before its build:** the foot line gives each foot record's flags, last
+  change and place. On a copy: places NaN (the height path not run), or placed but never changing down (its height
+  test fails), or changing as the owner's (then the emit's own conditions are next). 45 fps floor.
+- **Run 5, the feet's measure** (build/survey-foot5, 392b0b1e; 58.7 and 58.6 fps) [read from the foot lines]. Both
+  owner and copy take the event path: their feet's places stay NaN, so the foot-height path does not run. A step
+  needs the time since that foot's last change, |F+0xa8 − record +0x74|, to pass the parameter's +0xb8. On every
+  copy the component clock +0xa8 stood still: 78.48 through the whole run for the Middle in A. Its feet's last
+  changes stood with it, while +0x9c, the air time, grew. The controller's index read flipped between 0 and 1: the
+  calc's write is undone before the actor job phase main+0x2f9910, which runs the foot component, and there the
+  air state returns before the clock moves.
+- **Changed:** the write is also made at the entry of main+0x2f9910 (coop_spawn.c), for the job's actor
+  ([x0+0x20], as f_70002f9910 loads it) and for x0, whichever is a copy. The count of the job phase's hook entries
+  shows the hook runs. Rule 10's dry run (60 s, its only question: it acted, and the copies' foot clock moved and
+  they made FootStep), then the full run against the pass condition above.

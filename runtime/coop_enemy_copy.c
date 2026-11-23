@@ -2298,15 +2298,17 @@ static uint64_t brain_slot_actor(uint64_t slot) {
     if (!slot || !coop_rd(slot + 0xe2, &kind, 1) || kind != 2 || !(ref = coop_rd_ptr(slot + 0x10))) return 0;
     return coop_rd_ptr(ref + 0x40);
 }
+static uint8_t brain_who(uint64_t ta) {   // (an actor as a player: 0 no one, 1 + that player's net id, 0xff some other actor)
+    if (!ta) return 0;
+    if (ta == coop_player_actor()) return (uint8_t)(1 + coop_net_id());
+    for (int id = 0; id < 32; id++) if (coop_player_standin(id) == ta) return (uint8_t)(1 + id);
+    return 0xff;
+}
 static void brain_read(uint64_t actor, uint8_t *verb, uint8_t *tgt) {
     uint64_t bsa = brain_bsa(actor), ta = brain_slot_actor(brain_slot(actor, 0));
     uint32_t v = 0;
     if (bsa) coop_rd(bsa + 0x58, &v, 4);
-    *verb = v < 0xff ? (uint8_t)v : 0, *tgt = 0;
-    if (!ta) return;
-    *tgt = 0xff;
-    if (ta == coop_player_actor()) *tgt = (uint8_t)(1 + coop_net_id());
-    else for (int id = 0; id < 32; id++) if (coop_player_standin(id) == ta) { *tgt = (uint8_t)(1 + id); break; }
+    *verb = v < 0xff ? (uint8_t)v : 0, *tgt = brain_who(ta);
 }
 // An actor's link reference: the object the game's actor links point at ([ref+0x40] the actor, [ref+0x48] its id, which
 // is the u32 at actor+0x10). The actor keeps a pointer to it; found by its content, once per call.
@@ -2320,6 +2322,46 @@ static uint64_t brain_ref_of(uint64_t actor) {
     return 0;
 }
 static uint64_t inline_inst(uint64_t actor, uint64_t *ctrl_out);
+// A copy's target holder's slot 6, the one its enemy noticed, names this game's actor of the player its owner's names.
+// The battle-info component ([comps+0x140]) builds its flags afresh each frame (main+0x4f8328) and sets "Targeting"
+// (+0x38 bit 0x100) when slot 0 holds an actor or, otherwise, when slot 6 holds anything; the presentation's start and
+// end (main+0x4f8f90; a Molduga's: TargetingOrConfusing and InRange, main+0x4faf4c) are judged in the same call and
+// set 0x400, which puts the boss bar up and takes the battle music. A Molduga fights from slot 6 with slot 0 empty
+// (the tester's play, 2026-11-22: game A, running it after a take-over, flags 0x20 -> 0x520 with "slot 0: -"), and a
+// copy, which runs no perception of its owner's player, had flags 0x20 against its owner's 0x520: no bar, no music.
+// A copy that had run the enemy before kept its slot 6 and showed 0x520. Given at a change only; a stated "no one"
+// after a player clears the slot (main+0x83be9c), once, so the copy's own perception keeps what it notices itself.
+static void noticed_hold(Cpu *c, uint64_t actor, EnCell *m) {
+    uint8_t n = m->show_ntc;
+    if (n == m->ntc_done || !m->graph_started || n == 0xff) return;
+    uint64_t holder = coop_rd_ptr(en_comps(actor) + 0x4b0), slot6 = brain_slot(actor, 6);
+    if (!holder || !slot6) return;
+    char an[48] = "", tn[48] = "";
+    if (!n) {
+        coop_guest_call(c, MOD_MAIN_BASE + FN_SLOT_CLEAR, holder, 6, 0, 0);
+        m->ntc_done = 0;
+        rt_log("coop: en: noticed: the copy %s %llx's slot 6 cleared: its owner's names no one now", coop_actor_name(actor, an, sizeof an), (unsigned long long)actor);
+        return;
+    }
+    uint64_t want = n - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(n - 1), ref = want ? brain_ref_of(want) : 0;
+    if (!want || !ref) return;   // (asked again next frame: the stand-in may not be made yet)
+    if (brain_slot_actor(slot6) != want) {
+        static __thread _Alignas(16) uint64_t link[4];
+        static __thread _Alignas(16) uint8_t opts[16];
+        uint32_t id = 0;
+        coop_rd(want + 0x10, &id, 4);
+        memset(link, 0, sizeof link), memset(opts, 0, sizeof opts);
+        link[0] = coop_rd_ptr(slot6 + 8), link[1] = ref, memcpy(&link[2], &id, 4), opts[1] = 1;
+        coop_guest_call(c, MOD_MAIN_BASE + FN_SLOT_FILL, slot6, (uint64_t)(uintptr_t)link, (uint64_t)(uintptr_t)opts, 0);
+    }
+    int ok = brain_slot_actor(slot6) == want;
+    m->ntc_done = n;   // (one try a change: a refused fill is logged, not asked every frame)
+    uint32_t f = 0;
+    uint64_t bi = coop_rd_ptr(en_comps(actor) + 0x140);
+    if (bi) coop_rd(bi + 0x38, &f, 4);
+    rt_log("coop: en: noticed: the copy %s %llx's slot 6 %s %s, as its owner's names (its battle flags %08x before this frame's build)",
+           coop_actor_name(actor, an, sizeof an), (unsigned long long)actor, ok ? "given" : "NOT given", coop_actor_name(want, tn, sizeof tn), f);
+}
 static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
     // Nothing is asked of a brain whose graph has not started (B.37). A verb asked with force of an actor made a moment
     // before ran a node of a graph that was not there: the game died in the node's tick (main+0x1920, reading 0x1f),
@@ -3879,7 +3921,14 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
         uint32_t b8 = 0;
         if (!lod || !coop_rd(lod + 0xb8, &b8, 4) || !(b8 & 0x40)) maskc = 0;
     }
-    int gate = red || (maskc && cns - m->clip_c_since >= CLIP_MASK_NS), was_full = !m->clip_gate_prev;
+    // (a copy's entry with no mask read inside a hold, within CLIP_MASK_GAP_NS of the last masked one, is driven as the
+    // masked ones are: in animal-builder's Night wolf run (build/survey-animals-r4-Animals_Wolves_Night, game A, a copy of
+    // Animal_Wolf_A) the mask was read on every other calc entry, the game made no AS_update in the entries between
+    // either ("AS_update runs 30 (30 of them ours) ... of 60 calc entries, 30 reading it"), and the clip stood one frame
+    // in two: most of its 8 % held steps. The "missed" test still leaves a frame the game updated to the game. Not for an
+    // owner, whose unmasked entries are its own game's)
+    int in_hold = !own && m->clip_c_since && cns - m->clip_c_last <= CLIP_MASK_GAP_NS && !en_test_skip('G');
+    int gate = red || ((maskc || in_hold) && cns - m->clip_c_since >= CLIP_MASK_NS), was_full = !m->clip_gate_prev;
     m->clip_gate_prev = (uint8_t)gate;
     if (!gate) return;   // (the full body, or a short mask: the game's)
     missed |= was_full && m->clip_have;   // (the game made the last frame's update, and makes none in this one)
@@ -4074,7 +4123,8 @@ static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
     coop_guest_call(c, MOD_MAIN_BASE + (want ? 0x4e6a4c : 0x2b244fc), lod, LOD_HOLD_N, 0, 0);
     m->lod_held = (uint8_t)want;
     static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: lod: %llx %s (LOD+0x90 bit %d)", (unsigned long long)actor, want ? "held for another player's view: a stand-in is near" : "let go", LOD_HOLD_N + 3);
+    int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: lod: %llx %s (LOD+0x90 bit %d)", (unsigned long long)actor, !want ? "let go" : copy ? "a copy held: this game's Link is near" : "held for another player's view: a stand-in is near", LOD_HOLD_N + 3);
 }
 // ---- A random pick (the Hinox's WaitChance, research enemy/gaps/R58-hand-pose-sources.md, R60-anim-branch-sources.md) --
 // An animation's random selector (node type 14: the Hinox's WaitChance root, 0.5 and 0.5 between Wait_Chance_Loop and
@@ -4231,6 +4281,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_NEW) new_copy_put(c, actor, m);   // (a placed enemy another game runs: at its owner's place from its first draw)
     if (st == EM_OWNED && m->lp_left) leap_write(c, actor, m);
+    if (st == EM_OWNED) { void en_fx_owned(uint64_t actor, EnCell *m); en_fx_owned(actor, m); }   // (coop_enemy_fx.c: its effect users' readiness, beside its copies')
     if (st == EM_OWNED && m->tk_probe) {   // (test, TOTK_COOP_EN_TEST_POSE=1: the new owner's first frames, before each calc)
         // (a new owner's first own frames moved off its old owner's motion: a Talus 1.0 m back, a Lizalfos 3.3 m down in
         // one frame, the survey's gate batches 2 and 4; its actor, its body and its controller, to tell which moved it)
@@ -4267,6 +4318,21 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             if (coop_rd(actor + COOP_ACTOR_POS, p, 12))
                 for (int i = 0; i < nst && !want; i++) want = (p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= reach * reach;
         }
+        // A copy is held too, within CLIP_NEAR_M of this game's own Link (let go past LOD_FAR_M), as its owner is held
+        // within that of this player's stand-in in the owner's game: not held, the LOD manager thinned a copy past its near
+        // area to one calc in four or five frames, drawn or not, and its clip stood three or four frames and jumped two
+        // units, while its owner, held, stepped every frame. In the tester's play of 2026-11-22 (the lead's live
+        // checker run) every family's copies held or jumped 2 to 10 times their owners' share; within 20 m of a Link 1
+        // to 7 % of their steps, from 20 to 40 m 11 to 47 % (a Keese_Electric copy 47 %, a Golem_Little 42 %, a
+        // Zombie_Boss_Junior 33 %), and drawn copies' holds came as runs of three or four frames then a step of 2.0 to
+        // 2.5 units. TOTK_COOP_EN_TEST_SKIP=L: copies not held.
+        if (st == EM_COPY && !en_test_skip('L') && coop_enemy_flip_hold() != 0) {
+            float p[3], lp[COOP_MAX_PLAYERS + 1][3];
+            int nst = 0, nl = clip_links(lp, &nst);
+            float reach = m->lod_held ? LOD_FAR_M : CLIP_NEAR_M;
+            if (coop_rd(actor + COOP_ACTOR_POS, p, 12))
+                for (int i = nst; i < nl && !want; i++) want = (p[0] - lp[i][0]) * (p[0] - lp[i][0]) + (p[2] - lp[i][2]) * (p[2] - lp[i][2]) <= reach * reach;
+        }
         if (st != EM_OWNED) lod_was_own[(m - en_map) & 4095] = 0;   // (its first second as this game's begins again when it is next)
         if (want != m->lod_held) {
             uint64_t x1 = c->x[1];   // (clip_drive reads the calc's own x1 after this)
@@ -4274,6 +4340,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             c->x[1] = x1;
         }
     }
+    if (st == EM_COPY) { void en_act_cct_phase(uint64_t actor); en_act_cct_phase(actor); }   // (its owner's move state, at its calc as well as at its component phase: coop_enemy_act.c)
     if (st == EM_COPY) clip_drive(c, actor, m, 0), lift_let_go(c, actor, m);   // (clip_drive first: it reads the calc's own x1)
     else {   // (an enemy this game runs: driven too when another player's stand-in is near, clip_drive; its calc entries counted there)
         if (st == EM_OWNED && !en_test_skip('u')) clip_drive(c, actor, m, 1);
@@ -4458,6 +4525,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     // asked with force runs the game's own procedures for it (in battle: the head's look-at at target slot 0), and slot
     // 0 names this game's actor of the player its owner's enemy fights. Only at a change. TOTK_COOP_EN_TEST_SKIP=v: not.
     if (m->show_verb && !en_test_skip('v')) m->grace_verb = m->show_verb, m->grace_tgt = m->show_tgt, brain_hold(c, actor, m, "a copy");
+    if (!en_test_skip('N')) noticed_hold(c, actor, m);
     if (body && !m->body_static && !en_test_skip('s')) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, 0, 0, 0), m->body_static = 1;
     // What to show: phase 0 wrote it whole under the sequence.
     float pos[3], quat[4];
@@ -5241,6 +5309,7 @@ void en_copy_phase0(Cpu *c) {
                 memcpy(s->look, lf, sizeof lf), memcpy(s->lk, lb, sizeof lb);
             }
             brain_read(e->actor, &s->verb, &s->tgt);
+            s->ntc = brain_who(brain_slot_actor(brain_slot(e->actor, 6)));   // (its noticed one: noticed_hold)
             {   // One target at a time, no flicker (design 9.4; B.22). The game's own rule can swap between two players at
                 // about the same distance from one frame to the next (research G2 section 7). A change from one player to
                 // another less than three seconds after the last change is put back: the enemy keeps the player it had
@@ -5562,7 +5631,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)
