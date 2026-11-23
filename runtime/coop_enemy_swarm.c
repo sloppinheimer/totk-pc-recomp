@@ -477,6 +477,7 @@ static int word_holds(const Hold *h, uint32_t fr) {
     if (!coop_rd(h->hand + 0x10, &g, 4) || g != h->gen) return 0;
     return !strncmp(coop_actor_name(h->hand, nm, sizeof nm), "MiasmaTentacle", 14);
 }
+int coop_swarm_held_on(void) { return held_on(); }   // (coop_mount.c coop_mount_claim)
 static uint64_t selector_actor(uint64_t sel) {
     uint64_t a = sel ? coop_rd_ptr(sel + 8) : 0, b = a ? coop_rd_ptr(a + 8) : 0;
     return b ? coop_rd_ptr(b + 0x1f8) : 0;
