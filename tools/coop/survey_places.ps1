@@ -241,13 +241,14 @@ $specials += @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       nofight = 'a bee swarm flies about a Link: a sword''s blow on it is not certain';
       note = 'a bee swarm made at 30 s between the Links at the Aerocuda place (none is placed; a BeeHome makes one)'}
-    @{s = 'keese-swarm-spawn'; of = 'Toby'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm';
+    @{s = 'keese-swarm-spawn'; of = 'Toby'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'a Keese swarm (F41, no placement) made at 30 s, 2 m above the ground between the Links at the Aerocuda place'}
     # (the flock carry, PLAN.md "A copy's flock": the same swarms with TOTK_COOP_EN_FLOCK=1, judged by check.py's flock
-    # test; the cases above, without it, show the fault the test sees)
-    @{s = 'keese-swarm-flock'; of = 'Toby'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1';
+    # test; the cases above, without it, show the fault the test sees. The Keese cases turn each Link's camera onto the
+    # swarm from 32 s (TOTK_COOP_TEST_AIM), so the shots of both games show its bats)
+    @{s = 'keese-swarm-flock'; of = 'Toby'; names = 'Enemy_Keese_Swarm'; counted = 'Enemy_Keese_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1;TOTK_COOP_TEST_AIM=32,400,Enemy_Keese_Swarm,60,0';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,227.0,1199.9';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'the keese-swarm-spawn case with the flock carry on: the copy shows its owner swarm members'}

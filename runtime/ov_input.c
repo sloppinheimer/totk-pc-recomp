@@ -99,6 +99,7 @@ static void npad_states(Cpu *c, uint32_t want) {
     if (live) {
         s.attributes = ATTR_CONNECTED;
         input_poll(&s.buttons, &s.lx, &s.ly, &s.rx, &s.ry);
+        { void coop_test_aim_stick(int32_t *rx, int32_t *ry); coop_test_aim_stick(&s.rx, &s.ry); }   // co-op test: TOTK_COOP_TEST_AIM's stick (coop_notices.c)
         coop_local_input(s.buttons, s.lx, s.ly, s.rx, s.ry);   // this player's input for the co-op relay
         vk_reflex_marker(6, vk_reflex_frame());   // VK_LATENCY_MARKER_INPUT_SAMPLE_NV
     }
