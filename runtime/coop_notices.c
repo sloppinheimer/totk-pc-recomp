@@ -692,7 +692,9 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     // Frox run, build/survey-depths1; put 8 m from it at its height, on ground about 2 m higher, B's Link sank from its
     // put at 74.6 s and fell 2116 m, build/survey-cand1. Put 0.3 m over the higher of the two, A's Link still fell 2498 m
     // from its put at 69.0 s in build/survey-v34-frox, starting at 11.9 m/s down at once: the ground 8 m off stands
-    // higher than both. So it is put 2.5 m over that and lands on the ground there)
+    // higher than both, it was taken then. So it is put 2.5 m over that and lands on the ground there. That was not
+    // the cause: put so in build/survey-frox2, A's Link was driven down at 111 then 195 m/s to 3 m under the floor at
+    // 68.2 s, the second the Frox was handed over, and fell 2498 m; PLAN.md "The Frox and a Link through the floor")
     float y = up > 0 ? q[1] + (float)up : (q[1] > p[1] ? q[1] : p[1]) + 2.5f;
     _Alignas(16) float m[12] = {fz, 0, fx, q[0] + dx * (float)reach, 0, 1, 0, y, -fx, 0, fz, q[2] + dz * (float)reach};
     coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, me, (uint64_t)(uintptr_t)m, 0, 0);
