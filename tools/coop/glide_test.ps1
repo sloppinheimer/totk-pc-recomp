@@ -10,7 +10,7 @@
 # 6 s behind A's, so A goes up at its 34 s, after B's put at its 21 s. The two Chuchus there may go for B; what B shows
 # of A's stand-in is measured all the same.
 param([string]$FrameClock = 'on', [string]$Keep = 'build\glide', [string]$ADir = 'build\v143', [string]$BDir = 'build\v143b',
-      [int]$Port = 41900, [int]$Row = 0, [string]$Tag = '', [int]$Seconds = 100)
+      [int]$Port = 41900, [int]$Row = 0, [string]$Tag = '', [int]$Seconds = 100, [string]$FallGuard = 'B')
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 Set-Location $root
@@ -22,9 +22,12 @@ New-Item -ItemType Directory -Force $keepAbs | Out-Null
 foreach ($d in $ADir, $BDir) { Remove-Item (Join-Path $root "$d\logs\totk.log") -ErrorAction SilentlyContinue }
 $rp = @('-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'run_pair.ps1'), '-Seconds', "$Seconds", '-Profile', 'build\profile-v143-camp',
         '-ScriptA', 'tools\coop\glide_a.txt', '-ScriptB', 'tools\coop\glide_b.txt', '-EnvA', $envA, '-EnvB', $envB, '-ADir', $ADir, '-BDir', $BDir,
-        '-Port', "$Port", '-Row', "$Row", '-ShotsB', 'w36-52:1', '-ShotsDir', "$Keep\shots", '-ShotsSmall')
+        '-Port', "$Port", '-Row', "$Row", '-ShotsB', 'w36-52:1', '-ShotsDir', "$Keep\shots", '-ShotsSmall', '-RunId', $Keep, '-FallGuard', $FallGuard)
 if ($Tag) { $rp += @('-Tag', $Tag) }
+# (-FallGuard B: run_pair.ps1's fall guard for B's Link alone, A's glides down from 200 m on purpose)
 powershell @rp | Out-File (Join-Path $keepAbs 'run.txt')
+# (a guard of run_pair.ps1 stopped the run, 10 to 14: void, already logged to the run ledger; nothing to judge)
+if ($LASTEXITCODE -ge 10 -and $LASTEXITCODE -le 14) { $g = $LASTEXITCODE; Get-Content (Join-Path $keepAbs 'run.txt') | Where-Object { $_ -match '^GUARD: ' }; "VOID: run it again"; exit $g }
 Copy-Item (Join-Path $root "$ADir\logs\totk.log") (Join-Path $keepAbs 'A.log')
 Copy-Item (Join-Path $root "$BDir\logs\totk.log") (Join-Path $keepAbs 'B.log')
 $ck = @((Join-Path $keepAbs 'A.log'), (Join-Path $keepAbs 'B.log'))
