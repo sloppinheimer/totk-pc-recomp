@@ -1,7 +1,8 @@
 // Co-op: a Gloom hand's hold of another player's stand-in, in the game that runs the hand (PLAN.md "The Gloom Hands",
-// gate B; research enemy/gaps/R74-gloom-hands.md rounds 6 to 9). Test setting TOTK_COOP_EN_SWARM_HOLD=1, with the
-// hands in the enemy sync (TOTK_COOP_EN_KINDS) and a stand-in pack that keeps its Rider (make_puppet_pack.py --keep
-// RiderRef); with the default pack the stand-in has no Rider and nothing here acts.
+// gate B; research enemy/gaps/R74-gloom-hands.md rounds 6 to 9). On by default since step 5 (TOTK_COOP_EN_SWARM_HOLD=0
+// off), with the hands in the enemy sync (coop_enemy.c kind_of) and the stand-in pack keeping its Rider
+// (make_puppet_pack.py and charmod.py keep RiderRef by default); a pack made with --keep "" has no Rider, and nothing
+// here acts.
 //
 // A hand's hold is the node ExecuteMiasmaTentacleHoldAttack (update main+0x237326c), a phase machine in node+0x80 (u32):
 // 14 GrabStart, 15 the catch window, 16 GrabStartCatch, 17 GrabLoop, 18 GrabEnd, 19 GrabFailed. It seats no one: in
@@ -49,6 +50,7 @@ uint64_t coop_player_standin(int net_id);   // coop_players.c
 
 #define HOLD_N 16   // (the hands this game runs and its copy hands)
 #define HOLD_LOST_FRAMES 4
+#define BLOCKED_MAX 300   // (frames in a row a game's block of a hand's update is not counted as its hold stopped: 5 s)
 #define FN_RIDE 0x502e60      // (rider component, mount link, claim kind, seat)
 #define FN_GET_OFF 0xc448c8   // (rider component, 1, 1)
 #define FN_NODE_ACTOR 0x6bc918
@@ -75,7 +77,7 @@ int coop_swarm_hold_on(void) {
 // One hold per hand that ran a hold node here lately: its node, its phase after its last update, the frame of that
 // update, and the stand-in it holds (player id and that stand-in's Rider), 0 none. The hooks and the hands' pre-calc
 // run on the game's own threads; the table is taken under its lock.
-typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries, word_frame, gen, last_tick, any_word_frame, agen; int who, last_who, caught_standin, d_seated; } Hold;   // (last_tick: the frame of the hand's last pre-calc here; any_word_frame: a copy hand's last frame its owner's word named any player held)   // (word_frame, gen: a copy hand's last frame its owner's word named this game's player, and the hand's generation then)   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
+typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries, word_frame, gen, last_tick, any_word_frame, agen, blk_run; int who, last_who, caught_standin, d_seated; } Hold;   // (last_tick: the frame of the hand's last pre-calc here; any_word_frame: a copy hand's last frame its owner's word named any player held)   // (word_frame, gen: a copy hand's last frame its owner's word named this game's player, and the hand's generation then)   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
 static Hold holds[HOLD_N];
 static _Atomic int standin_catches;   // (stand-in holds caught here: TOTK_COOP_TEST_HELD_DYN ab's parity)
 int coop_swarm_holds_standin(uint64_t actor);
@@ -530,9 +532,16 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
         // ms (research zonai/sync-v3/run4/blocked: all 12 entries into "blocked 1" came before "this Link is paused").
         // The hold's update stops with it and comes back with it; in build/cov-gstand B let a held stand-in go 118
         // frames into its hold as its inventory opened)
+        // At most BLOCKED_MAX frames in a row: the game may set the bit for more than a menu (a hand asleep, a time
+        // stop), and past that the hold's take-off rules run as before, so no stand-in is held for good (the lead's
+        // review of 5d1ad282)
         uint32_t f5ac = 0;
-        if (h->last_tick != fr && coop_rd(hand + 0x5ac, &f5ac, 4) && (f5ac & 0x40) && h->frame < fr) {
-            h->frame++;
+        int blocked = h->last_tick != fr && coop_rd(hand + 0x5ac, &f5ac, 4) && (f5ac & 0x40);
+        if (!blocked && h->last_tick != fr) h->blk_run = 0;
+        if (blocked && h->frame < fr && h->blk_run < BLOCKED_MAX) {
+            h->frame++, h->blk_run++;
+            if (h->blk_run == BLOCKED_MAX)
+                rt_log("coop: swarm: hold: hand %llx blocked by the game %d frames in a row: its hold's take-off rules run again", (unsigned long long)hand, BLOCKED_MAX);
             // (how often it acts, test-run rule 10: the frames and the runs of them that met a hold)
             // (counted for an entry in a hold only, phases 14 to 20 or a stand-in on it: every hand of the swarm has an
             // entry, and dry-blk2 counted 600 for a 150-frame menu)
@@ -691,7 +700,7 @@ void coop_swarm_held_phase0(Cpu *c) {
     // stood in its own Link's hold, the stand offered the swarm, B took it, and A's Link sat 1,717 frames on A's copy of
     // the hand while B's hands caught A's stand-in: one Link held in each world. Ended cleanly here with the hold's own
     // release, as a load or a warp ends it (step 3; the stand itself no longer gives a holding swarm away).
-    if (on && !(me_seat.seated && on == me_seat.hand)) {
+    if (held_on() && on && !(me_seat.seated && on == me_seat.hand)) {   // (with SWARM_HELD off a copy hand never seats this Link: the lead's review)
         EnCell *hm = en_cell_of(on);
         char nm[32] = "";
         if (hm && atomic_load_explicit(&hm->state, memory_order_relaxed) == EM_COPY && !strncmp(coop_actor_name(on, nm, sizeof nm), "MiasmaTentacle", 14)) {

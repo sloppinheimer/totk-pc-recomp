@@ -242,8 +242,10 @@ static int scale_on(void) {   // (2: the Gloom's alone)
 static int scale_for(uint64_t a) {
     int on = scale_on();
     if (on != 2) return on;
-    char nm[48];
-    return !strncmp(coop_actor_name(a, nm, sizeof nm), "Miasma", 6);
+    // (the name's first 6 bytes alone: a read of 47 from a short name at a page's end would fail, the lead's review)
+    uint64_t np = a ? coop_rd_ptr(a + COOP_ACTOR_NAME) : 0;
+    char nm[6];
+    return np && coop_rd(np, nm, sizeof nm) && !memcmp(nm, "Miasma", 6);
 }
 // (a pose's scaled bones, read: each bone's scale, 1 where it is not listed; 0 when the list does not fit the pose)
 static int scale_read(const uint8_t *p, int n, float (*sc)[3]) {
@@ -309,7 +311,8 @@ static int coop_enemy_bones_pack(uint64_t a, uint8_t *out, int max) {
     // build/survey-prepush, 2026-11-21]; most bones stay at 1, so only those are sent)
     int at = POSE_ROOT + n * POSE_BONE, cnt = 0, cap = (max - at - 2) / POSE_SCALE_E;
     if (at + 2 > max) return 0;   // (no room for the count: integer division would not show it)
-    for (int b = 0; b < n && scale_for(a) && cnt < cap; b++) {
+    int scl = scale_for(a);   // (once a pose: its name read, not once a bone)
+    for (int b = 0; b < n && scl && cnt < cap; b++) {
         const float *f = rec[b];
         if (fabsf(f[4] - 1) <= 0.002f && fabsf(f[5] - 1) <= 0.002f && fabsf(f[6] - 1) <= 0.002f) continue;
         uint16_t bi = (uint16_t)b;
