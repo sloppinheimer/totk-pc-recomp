@@ -135,7 +135,8 @@ static struct {
     int cell; uint32_t gen; int n, no; uint64_t own[CARRY_HOLD], part[CARRY_N]; uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_HOLD]; uint32_t local_at;
     float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go;
     float fp[3], fq[4]; uint32_t f_at; int f_on;   // (copies) the owner's world place and turn of the enemy at the instant shown (en_carry_frame)
-    uint32_t mkey[CARRY_N];   // (copies) the key each part was matched for, by key or by name: a new message's other key finds it again
+    uint32_t mkey[CARRY_N];
+    uint64_t put_body[CARRY_N]; int n_put, put_pend, put_checked, put_tel; uint32_t put_at;   // (copies) the last put-at-once's bodies, for its check a frame on   // (copies) the key each part was matched for, by key or by name: a new message's other key finds it again
 } cs[CARRY_SLOTS];
 static int slot_of(int cell, int make) {
     uint32_t gen = atomic_load(&en_map[cell].gen), fr = coop_sess_frame_no();
@@ -281,7 +282,8 @@ static int in_local(int s, uint64_t a) {   // a is glued to the build this game'
     return 0;
 }
 void coop_props_carry_put(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);              // coop_players.c
-void coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);            // coop_players.c
+uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const float rot[9]);        // coop_players.c
+#include "coop_far.h"
 int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3]);                 // coop_players.c
 void coop_props_carry_hold(uint64_t a);                                                             // coop_players.c
 #define CARRY_SNAP_M 0.5f     // the root this far from its owner's place (or CARRY_SNAP_RAD turned): the build put at once
@@ -357,6 +359,18 @@ void coop_enemy_carry_tick(Cpu *c) {
         }
         for (int i = 1; i < cs[s].m.n; i++)   // (a part not glued to this game's build: on its own)
             if (cs[s].part[i] && cs[s].nl && !in_local(s, cs[s].part[i])) coop_props_carry_put(c, cs[s].part[i], tp[i], tr[i]), atomic_fetch_add(&n_put, 1);
+        if (cs[s].n_put && !cs[s].put_checked && fr - cs[s].put_at >= 1) {   // (a frame on: each put body's "teleported last step" bit 26 of body+0x68 together, R79)
+            int tel = 0;
+            for (int k = 0; k < cs[s].n_put; k++) {
+                uint64_t f = 0;
+                tel += cs[s].put_body[k] && coop_rd(cs[s].put_body[k] + 0x68, &f, 8) && (f >> 26 & 1);
+            }
+            cs[s].put_checked = 1, cs[s].put_tel = tel;
+        } else if (cs[s].n_put && cs[s].put_checked == 1 && fr - cs[s].put_at >= 40) {   // (and its own build read again since: whole or not)
+            cs[s].put_checked = 2;
+            static int said;
+            if (said++ < 20) rt_log("coop: en: carry: the put at once of %d bodies: %d pending right after, %d teleported in the step after; its own build %d parts 40 frames on", cs[s].n_put, cs[s].put_pend, cs[s].put_tel, cs[s].nl);
+        }
         float rp[3], rr[9];
         if (!root || !pose_of(root, rp, rr) || now < 0) continue;
         if (cs[s].lt_us == now) continue;   // (the tick runs twice at one world time: once a frame)
@@ -364,8 +378,24 @@ void coop_enemy_carry_tick(Cpu *c) {
         rot_delta(tr[0], rr, turn);   // (the turn from where the root is to its target)
         float gap = len3(off), tgap = len3(turn);
         if ((gap > CARRY_SNAP_M || tgap > CARRY_SNAP_RAD) && fr - cs[s].snap_at >= CARRY_SNAP_GAP) {
-            for (int i = 0; i < cs[s].m.n; i++)
-                if (cs[s].part[i] && (i == 0 || !cs[s].nl || in_local(s, cs[s].part[i]))) coop_props_carry_place(c, cs[s].part[i], tp[i], tr[i]);
+            // (all of it or none: far from every player the build is the game's own, as a loose object is; a part left
+            // out would stay behind its glue)
+            int far = coop_far_from_players(rp), nput = 0;
+            for (int i = 0; !far && i < cs[s].m.n; i++)
+                if (cs[s].part[i] && (i == 0 || !cs[s].nl || in_local(s, cs[s].part[i]))) {
+                    uint64_t b = coop_props_carry_place(c, cs[s].part[i], tp[i], tr[i]);
+                    if (nput < CARRY_N) cs[s].put_body[nput++] = b;
+                }
+            cs[s].n_put = nput, cs[s].put_at = fr, cs[s].put_checked = 0;
+            {   // (each put body's request pending, [body+0x60]+0xd4 bit 6, right after the puts: all of them should be)
+                int pend = 0;
+                for (int k = 0; k < nput; k++) {
+                    uint32_t w = 0;
+                    uint64_t rq = cs[s].put_body[k] ? coop_rd_ptr(cs[s].put_body[k] + 0x60) : 0;
+                    pend += rq && coop_rd(rq + 0xd4, &w, 4) && (w >> 6 & 1);
+                }
+                cs[s].put_pend = pend;
+            }
             cs[s].snap_at = fr, atomic_fetch_add(&n_snap, 1);
             static int said;
             if (said++ < 20) {   // (each part: its name, whether it is glued to this game's build, how far off its target)

@@ -106,9 +106,12 @@ static struct { _Atomic uint64_t user, ns; } strk[STRK_N];
 static _Atomic uint32_t strk_w;
 void en_hitfx_strikers(uint64_t dc) {
     if (!hitfx_on() && !coop_check_recording()) return;
-    uint64_t me = coop_player_actor(), v = coop_rd_ptr(dc + 0x198), o = coop_rd_ptr(dc + 0x1910), l = o ? coop_rd_ptr(o + 0x50) : 0, base;
+    // (this Link as the checker's record names it, coop_check.c link_ident: build/survey-hitfx7 noted nothing with
+    // coop_player_actor and the victim's cell asked, while the record named this Link the striker of every blow)
+    extern uint64_t coop_world_me;
+    uint64_t me = coop_world_me, v = coop_rd_ptr(dc + 0x198), o = coop_rd_ptr(dc + 0x1910), l = o ? coop_rd_ptr(o + 0x50) : 0, base;
     int32_t cnt = 0, cap = 0;
-    if (!me || !v || !en_cell_of(v) || !l || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0) return;
+    if (!me || !v || !l || !coop_rd(l + 0x18, &cnt, 4) || cnt <= 0 || !coop_rd(l + 8, &cap, 4) || cap <= 0) return;
     if (cnt > cap) cnt = cap;
     if (cnt > 64 || !(base = coop_rd_ptr(l + 0x10))) return;
     for (int k = 0; k < cnt; k++) {
