@@ -7625,6 +7625,61 @@ step of the clip clock that stands (under 1e-4), goes back, or is over CLIP_JUMP
   stand-in (let go past 45 m). `TOTK_COOP_EN_TEST_SKIP=L` leaves copies unheld, the pass condition's off window. Its
   cost is a copy's full calc each frame within 40 m (its AI does not run), as the owner's hold costs.
 
+### The tester's construct deaths: the copy draws a fall of its own (2026-11-22, pose-pack)
+
+Two captain constructs (Enemy_Zonau_Golem_Junior 8b8794b694997f47 and 84e5b7e44c215358, the Zonau_Golem place on the
+Great Sky Island), both run by game 2, died "weird on one screen": window 1, game 1, the copy. Their owners' deaths in
+game 2 looked right. Read from the play's live records (build\v143play\logs of both games, at the games' 21:24 and
+21:25), frame by frame with the pose probe (TOTK_COOP_EN_TEST_POSE=1 was on).
+- **What follows the owner** [seen]. The copy's actor place and turn follow its owner's through the whole death, the
+  rise of 2.6 m and the turns at `Die` 61 to 108 included (its "asked" place is the owner's). Its `Die` clock runs
+  2.4 units behind its owner's (about 80 ms). Its last frame came 0.04 and 0.07 s after its owner's.
+- **What does not: the drawn bones** [seen]. Before the death the copy's three probe bones stood within 0.01 to 0.02 m
+  of its owner's at the moment its root shows. From `Die` 0.5 they part: 1.0 m at the owner's `Die` 1.5, 4.7 m at its `Die` 6, then
+  7 to 14 m to the removal, both deaths. check.py's whole-play drawn pose read p95 9.6 and 11.7 m for the two.
+  - The owner falls one way, and its two deaths ended in different lies (their probe bones 1.6 to 1.9 m apart).
+  - The copy falls the other way after rising, and its two deaths ended in the same pose to the centimetre (at `Die` 55).
+  - From `Die` 41 on, the copy's bones stand still in its root frame. So when the actor rises and turns at `Die` 61
+    to 76, the copy's pieces rise and turn with it. The owner's stay where they lie in the world.
+- **The stream at the death** [seen].
+  1. The play build dropped the construct from the pick 0.35 s after its death ("dropped at 7.8 m", "not live 1").
+     That build predates 7d9eddfa (on pose-pack, not on main), which keeps a dying enemy in the pick while its actor is
+     in state 2 to 6. The constructs' actors stayed in state 4 until their removal (the records' "st").
+  2. In the 0.35 s it was still streamed, the copy was put on every frame: the pose one frame old, the stream's share
+     1, the drawn moment 78 ms behind. Its bones still went its own way: 1.0 m off at the third frame of `Die`,
+     6.9 m at the twentieth. So keeping the stream through the death does not fix it alone.
+- **The reading** [inferred, not read in the game's code].
+  - The owner's pieces vary from death to death: physics. The copy's fall is the same each time: a clip.
+  - A put that won would have drawn on the copy what the stream carries. The Stal collapse found nothing that writes
+    a copy's bones after the put (above). So the records the owner sends hold its clip's fall, not its pieces as it
+    draws them.
+  - The construct's AI has `OneShotRRCRqeustAddEntityDynamicBody` (R19: families F04, F31, F52, F57, F95). [guess: its
+    death makes the pieces dynamic bodies of a ragdoll-reaction controller; their places reach the owner's drawn
+    matrices where the stream does not read them]. A copy runs none of its AI's nodes, so its pieces stay on the clip.
+  - Not read: where those bodies' places enter the owner's bones, after its model phase or in its finals. Also unread:
+    why its ragdoll state reads 0 through the death in both games.
+- **Pass condition** (the Zonau_Golem place, 58 fps or more in both games; one kill run by each game, by hand or forced):
+  - Through every death, from the owner's last second alive to its removal, the copy's three probe bones are judged in
+    world places, each frame rebuilt from its own actor place and turn. Against its owner's at the moment the copy
+    shows: within 0.3 m at p95, with no stretch over 1 m longer than 0.25 s.
+  - The copy is removed within 0.5 s of its owner.
+  - check.py's "Deaths" judges both. On the saved records of this play it judged 11 deaths and failed six:
+    - the two captain constructs, p95 11.1 and 12.9 m, over 1 m for 3.6 s;
+    - two soldier constructs (Enemy_Zonau_Robot_Middle, run by game 2), p95 5.3 and 5.2 m, over 1 m for 2.9 and 1.9 s:
+      the same fault, by its size;
+    - a Molduga, p95 1.10 m, and an Electric Chuchu, p95 0.45 m: not read yet.
+    - Passed: two Bokoblins, two cliff Bokoblins, a Zombie_Boss_Junior (p95 0.06 to 0.23 m) and the fort Talus (0.27 m).
+    - Every copy was removed 0.03 to 0.10 s after its owner.
+- **The measure** (after the play; TOTK_COOP_EN_TEST_POSE=1 TOTK_COOP_EN_TEST_REBUILD=1 at the place):
+  - (a) The rebuild test runs on every frame of a dying enemy, the owner's and the copy's. At the owner's sample, are
+    its drawn finals the finals its records build? If not, the records lack the pieces.
+  - (b) The probe gains the owner's own bones as they stood at its sample, beside the bones as drawn. Does anything
+    write its bones after the sample?
+  - (c) The rebuild test's copy kind: does the copy draw its records after the put?
+- **The fix follows the measure.** If (a) differs, the owner sends what it draws: each bone's record made from its
+  final and its parent's final. If (b) differs, the sample moves after that writer. If (c) differs, the copy's put
+  goes after what overwrites it. Not written until the measure has answered.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

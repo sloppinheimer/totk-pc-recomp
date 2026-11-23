@@ -471,19 +471,13 @@ double coop_enemy_pose_shown_at(uint64_t a) {
     return d && d->frame && d->t_ns > 0 && coop_sess_frame_no() - d->frame <= 2 ? (double)d->t_ns / 1e9 : -1;
 }
 static struct { uint32_t frame; uint16_t n; float gap; } trk_diag[4096];   // (set by trk_judge, below)
-static int pose_probe_impl(uint64_t a, float out[22]);
-int coop_enemy_pose_probe(uint64_t a, float out[22]) {   // (timed: TM_PROBE)
-    if (!pose_test()) return 0;
-    uint64_t t0 = plat_now_ns();
-    int r = pose_probe_impl(a, out);
-    atomic_fetch_add(&tm_ns[TM_PROBE], plat_now_ns() - t0);
-    return r;
-}
-static int pose_probe_impl(uint64_t a, float out[22]) {
+// The probe's three bones (n/4, n/2, 3n/4 of the skeleton, each from bone 0 by its finals, turned into the actor's root
+// frame), and bone 0's final and the actor's rows for the probe's other values. 0: none read.
+static int probe3(uint64_t a, float out[9], float m0[16], float r[9]) {
     uint64_t sk = enemy_skeleton(a), wmx = sk ? coop_rd_ptr(sk + 0x20) : 0;
     uint16_t n = 0;
-    float m0[16], m[16], r[9];
-    if (!wmx || !coop_rd(sk + 0x48, &n, 2) || n < 4 || n > 1024 || !coop_rd(wmx, m0, sizeof m0) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
+    float m[16];
+    if (!wmx || !coop_rd(sk + 0x48, &n, 2) || n < 4 || n > 1024 || !coop_rd(wmx, m0, 64) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;
     const int bones[3] = {n / 4, n / 2, 3 * n / 4};
     for (int k = 0; k < 3; k++) {
         if (!coop_rd(wmx + (uint64_t)bones[k] * 0x40, m, sizeof m)) return 0;
@@ -491,6 +485,45 @@ static int pose_probe_impl(uint64_t a, float out[22]) {
         for (int j = 0; j < 3; j++) {
             out[k * 3 + j] = r[0 * 3 + j] * d[0] + r[1 * 3 + j] * d[1] + r[2 * 3 + j] * d[2];
             if (!isfinite(out[k * 3 + j])) return 0;
+        }
+    }
+    return 1;
+}
+// (test) per cell, an owned enemy's probe bones as they stood right after its own model phase, where the stream samples
+// its pose (en_pose_phase): the probe sets them beside the bones it reads at the frame line, so a stage that writes the
+// owner's bones after the sample shows as a gap. The constructs' deaths: their copies drew a fall of their own while put
+// on every frame (PLAN.md "The tester's construct deaths", the measure's b)
+static struct { uint32_t frame; float b[9]; } own_smp[4096];
+static void own_sample(uint64_t a, EnCell *m) {
+    float b[9], m0[16], r[9];
+    if (!pose_test() || !probe3(a, b, m0, r)) return;
+    own_smp[(m - en_map) & 4095].frame = coop_sess_frame_no();
+    memcpy(own_smp[(m - en_map) & 4095].b, b, sizeof b);
+}
+static int pose_probe_impl(uint64_t a, float out[24]);
+int coop_enemy_pose_probe(uint64_t a, float out[24]) {   // (timed: TM_PROBE)
+    if (!pose_test()) return 0;
+    uint64_t t0 = plat_now_ns();
+    int r = pose_probe_impl(a, out);
+    atomic_fetch_add(&tm_ns[TM_PROBE], plat_now_ns() - t0);
+    return r;
+}
+static int pose_probe_impl(uint64_t a, float out[24]) {
+    float m0[16], r[9];
+    if (!probe3(a, out, m0, r)) return 0;
+    out[22] = out[23] = -1;
+    {   // (an owned enemy: the largest of the three bones' gaps between its sample after its model phase and now, and the
+        // frames since that sample; -1 none within 2 frames or not this game's own)
+        EnCell *mc = en_cell_of(a);
+        const typeof(own_smp[0]) *o = mc ? &own_smp[(mc - en_map) & 4095] : NULL;
+        uint32_t fr = coop_sess_frame_no();
+        if (o && atomic_load_explicit(&mc->state, memory_order_relaxed) == EM_OWNED && o->frame && fr - o->frame <= 2) {
+            float g = 0;
+            for (int k = 0; k < 3; k++) {
+                float dx = out[k * 3] - o->b[k * 3], dy = out[k * 3 + 1] - o->b[k * 3 + 1], dz = out[k * 3 + 2] - o->b[k * 3 + 2], d = sqrtf(dx * dx + dy * dy + dz * dz);
+                if (d > g) g = d;
+            }
+            out[22] = g, out[23] = (float)(fr - o->frame);
         }
     }
     uint64_t lod = coop_rd_ptr(en_comps(a) + 0xb0);
@@ -2461,6 +2494,12 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     int32_t rs = 0;
     uint64_t rg = kind == 0 ? coop_rd_ptr(en_comps(actor) + 0x3e8) : 0;
     int every = rg && coop_rd(rg + 0x20, &rs, 4) && rs == 3;
+    // (and every frame of every kind while the enemy is dying: a construct's copy drew a fall of its own through its
+    // death while put on every frame, and its owner's pieces lay where physics put them; do its owner's records hold
+    // what it draws? PLAN.md "The tester's construct deaths", the measure's a and c)
+    int16_t ei = atomic_load(&m->en);
+    int dying = ei >= 0 && ei < EN_N && en_tab[ei].used && en_tab[ei].life == EN_DYING;
+    every |= dying;
     if (!every && fr - last[kind][cell] < 30) return;
     last[kind][cell] = fr;
     uint64_t sk = enemy_skeleton(actor), fins = sk ? coop_rd_ptr(sk + 0x20) : 0, recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(actor);
@@ -2512,8 +2551,11 @@ static void rebuild_test(Cpu *c, uint64_t actor, EnCell *m, int kind) {
     static _Atomic int said[3];
     static const char *const kn[3] = {"owner", "sent", "copy"};
     char nm[48];
-    static _Atomic int said_rag;
-    if (every && atomic_fetch_add(&said_rag, 1) < 600)
+    static _Atomic int said_rag, said_die;
+    if (dying && atomic_fetch_add(&said_die, 1) < 1500)
+        rt_log("coop: en: pose: rebuild test (%s, dying, frame %u): %s %llx: largest %.3f m at bone %d, %d of %u bones over 1 cm; the probe's bones %d %d %d: %.3f %.3f %.3f m",
+               kn[kind], fr, coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, mx, mb, nover, n, n / 4, n / 2, 3 * n / 4, pg[0], pg[1], pg[2]);
+    else if (every && !dying && atomic_fetch_add(&said_rag, 1) < 600)
         rt_log("coop: en: pose: rebuild test (owner, ragdoll full, frame %u): %s %llx: largest %.3f m at bone %d, %d of %u bones over 1 cm", fr, coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, mx, mb, nover, n);
     else if (!every && atomic_fetch_add(&said[kind], 1) < 80)
         rt_log("coop: en: pose: rebuild test (%s): %s %llx: its drawn finals against finals built from %s records: largest %.3f m at bone %d, %d of %u bones over 1 cm:%s; the probe's bones %d %d %d: %.3f %.3f %.3f m; rotation bits %d",
@@ -2552,6 +2594,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         rt_dispatch(c);
         deep = 0;
         uint64_t r0 = c->x[0];
+        own_sample(actor, m);   // (test: its bones at the stream's sample, for the probe)
         if (rag) en_pose_precalc(actor, m);
         if (rag && pose_stream(m)) rebuild_test(c, actor, m, 0), rebuild_test(c, actor, m, 1);
         if (!look_off()) look_read(actor, m);
@@ -2706,7 +2749,7 @@ int en_pose_phase(Cpu *c, uint64_t addr) {
         // per-frame line reads the same probe at the next phase 0: equal, nothing wrote them between; apart, something
         // did. PLAN.md "Stal heads and a Stal body's collapse" 2)
         static _Atomic int said;
-        float pb_[22];
+        float pb_[24];
         if (atomic_fetch_add(&said, 1) < 3000 && coop_enemy_pose_probe(actor, pb_) == 3)
             rt_log("coop: en: pose: test: phase end: frame %u copy %llx: %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f (put f %.2f, %s)", coop_sess_frame_no(), (unsigned long long)actor,
                    pb_[0], pb_[1], pb_[2], pb_[3], pb_[4], pb_[5], pb_[6], pb_[7], pb_[8], f, done ? "pre-push" : "after the phase");
