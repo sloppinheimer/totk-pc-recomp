@@ -4018,6 +4018,16 @@ static void bomb_test(Cpu *c) {
 // main+0x4cf044() the CarryBox's resident record, [main+0x395db70], 0) [read]. So once the box says so (its materials
 // made, within 3 s) this test asks the same lift, as that node would. Once.
 static _Atomic int hold_wait;   // Player calcs left to lift the filled box in (hold_test sets it)
+// The resident CarryBox's state (+0x24: 4 awake, 6 or 3 asleep) and its sleep reasons (+0x28 bits 0..10, 0 none).
+// The Hold's own fill wakes it: main+0x1b60ec4 ends with main+0x1b5c7c0, which for a box asleep (6 or 3) and not
+// flagged at +0x5ac bit 0 clears its sleep reason 3 (main+0x1b5c89c -> main+0x2ba758 -> main+0x9d5414, which wakes the
+// actor through its vtable +0xf8 once no reason is left) [read]. The state is logged at the hold and at the lift.
+static void carrybox_state(Cpu *c, int32_t *st, uint32_t *why) {
+    uint64_t rec = coop_guest_call(c, MOD_MAIN_BASE + 0x4cf044, 0, 0, 0, 0), ref = rec ? coop_rd_ptr(rec + 8) : 0, box = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    *st = -1, *why = 0;
+    if (box) coop_rd(box + COOP_ACTOR_STATE, st, 4), coop_rd(box + 0x28, why, 4);
+    *why &= 0x7ff;
+}
 // The lift step of TOTK_COOP_TEST_HOLD, at the entry of this Link's own calc (coop_spawn.c coop_hook, ACTOR_CALC): the
 // thread and phase where the Player's node main+0x23ddbb0 asks it. main+0x459460 says 0 off the thread at
 // [main+0x3add238]+0x428 while that object's +0x468 bit 5 is set [read], and asked from the input poll (coop_tick) it
@@ -4046,7 +4056,11 @@ void coop_players_hold_calc(Cpu *c, uint64_t actor) {
         uint64_t me = coop_player_actor(), comps = me ? coop_rd_ptr(me + 0x228) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
         uint64_t rec = coop_guest_call(c, MOD_MAIN_BASE + 0x4cf044, 0, 0, 0, 0);
         uint64_t ok = lifter && rec ? coop_guest_call(c, MOD_MAIN_BASE + 0x1ba75d0, lifter, rec, coop_rd_ptr(MOD_MAIN_BASE + 0x395db70), 0) & 1 : 0;
-        rt_log("coop: test: hold: the CarryBox holds it: lifted at once %s (lifter %llx, from this Link's calc)", ok ? "asked" : "refused", (unsigned long long)lifter);
+        int32_t bst;
+        uint32_t why;
+        carrybox_state(c, &bst, &why);
+        rt_log("coop: test: hold: the CarryBox holds it (state %d, sleep reasons %03x) after %d calcs: lifted at once %s (lifter %llx, from this Link's calc)",
+               bst, why, 90 - wait, ok ? "asked" : "refused", (unsigned long long)lifter);
     }
 }
 static void hold_test(Cpu *c) {
@@ -4070,6 +4084,10 @@ static void hold_test(Cpu *c) {
     if (!found) { rt_log("coop: test: hold: %s is not in the pouch's materials", name); return; }
     uint64_t held = coop_guest_call(c, MOD_MAIN_BASE + 0x20b0040, pouch, 5, (uint32_t)idx, 1) & 1;
     rt_log("coop: test: hold: %s (material %d) held from the pouch: %s", name, idx, held ? "taken" : "refused (the held list full, or the box not filled)");
+    int32_t bst;
+    uint32_t why;
+    carrybox_state(c, &bst, &why);
+    rt_log("coop: test: hold: the CarryBox after the fill: state %d, sleep reasons %03x", bst, why);
     if (held) atomic_store(&hold_wait, 90);
 }
 static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
