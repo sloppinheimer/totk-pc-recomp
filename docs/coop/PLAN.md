@@ -6344,6 +6344,16 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           build/gc-dyn, 59.8 fps: dynamic, the body read 0x9404 and the hand rested at 0.04 and 0.08 m/s in the two holds that
           ran to their GrabEnd, one of three stopping at 126 frames with the hand still converging; static, 3.3 and 5.0 m/s).
           TOTK_COOP_TEST_HELD_DYN=0 gives the static body again. Gate C's judged runs come next.
+        - **Gate C's judged runs again, 2026-11-23: PASS** (build/gc-cap2 with TOTK_COOP_TEST_MASH=999,1 and build/gc-mash2
+          with 3,60, 300 s each; fa4f017a, the held stand-in's body dynamic; the RiderRef test sets; one slot, 59.8 to 59.9
+          fps; no FATAL; no hand made by name). (1) The cap run: of the stand-in's 11 holds, 10 ran to their GrabEnd after 623
+          to 663 frames, as this game's Links' (623, one 2,285): the medians 623 and 623; each GrabEnd with its rumble "not
+          played here", and the held game logged 11 "held by" and 11 "let go". (2) The mash run: 4 of 5 stand-in holds ended
+          at their GrabEnd after 241 frames, 60 of them with the held player's mash, shorter than the cap run's; the Links'
+          own holds 623 as in (1). Left: one hold in each run still stopped early (361 and 94 frames, the hand's brain at
+          verb 31), where no Link's hold did in these runs; the survey's counted findings of the place (fx, arm-missed and
+          "other", the hands' effects and arms) are the hands' sync's, not the hold's, and stay with step 4 of the plan to
+          done. Whether any of the swarm's 3 offers per run fell inside a hold was not checked.
         - Two faults of the build, since fixed (not yet run): the held player's game kept its "held since" per thread, so
           it logged each hold's "held by" three times (the hands' pre-calc runs on more than one thread), now per hand
           under the table's lock; and the rumble skip was keyed on the hold still holding its stand-in, which the let-go
