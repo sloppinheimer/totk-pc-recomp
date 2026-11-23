@@ -9045,10 +9045,10 @@ play.
   - mouse_direct.c: guest_pointer, guest_s32, guest_float, and the input object's state byte read in its poll;
   - ov_ability.c: u64_at and u32_at (faults() asks whether the game's own code can follow an actor);
   - audio_cat.c: audio_cat_lookup_coef's 32 bytes, copied before they are hashed.
-  Left direct, as before: their writes into game objects (menu_cursor.c's focus node, mouse_direct.c's guest_float_store
-  and its few stores), each behind a readable or game_object check; a write needs the page writable, which a read
-  check does not tell, and a page gone between the check and the write is the same narrow race the game's own threads
-  have.
+  Their stores into game objects go through mem_guest_write (the write bit, under the same lock): menu_cursor.c
+  move_focus (its two node stores, and the request bit through mem_guest_or8) and mouse_direct.c guest_float_store.
+  Left direct: mouse_direct.c's stores into the running thread's own stack and the one it makes in place of the game's
+  own store instruction (ROLE_BASE_STORE), at the address the game itself stores to.
 - **Pass** (numbers, 58 fps rule): the camp at 16.7 to 17.4 ms a frame through the fight span with the sync on, as
   perf-camp8 with it off.
 

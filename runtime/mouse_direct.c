@@ -191,7 +191,7 @@ static int orbit_sample_once(uint64_t object, uint64_t generation) {
 }
 
 static float guest_float(uint64_t at) { float f = 0; mem_guest_read(at, &f, sizeof f); return f; }   // (memory.c: 0 when the page is gone)
-static void guest_float_store(uint64_t at, float f) { memcpy((void *)(uintptr_t)at, &f, sizeof f); }
+static void guest_float_store(uint64_t at, float f) { mem_guest_write(at, &f, sizeof f); }   // (memory.c: checked under its lock)
 static uint64_t guest_pointer(uint64_t at) { uint64_t p = 0; mem_guest_read(at, &p, sizeof p); return p; }
 static MouseSample sample_read(void) {
     plat_mutex_lock(&sample_lock);

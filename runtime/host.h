@@ -174,6 +174,8 @@ void mem_thaw(uint64_t a, uint64_t n);                     // makes the frozen r
 void mem_freeze_stats(uint64_t *frozen, uint64_t *freezes, uint64_t *fault_thaws, uint64_t *other_thaws);
                                                            // regions frozen now; freezes and thaws since the last call
 void mem_kernel_free(void *p, uint64_t size);              // TLR/TLS reuse after thread exit
+int mem_guest_write(uint64_t a, const void *in, uint64_t n);        // a store into [a, a+n), checked and stored under the
+int mem_guest_or8(uint64_t a, uint8_t bits);                       // memory lock (and an atomic OR into one byte); 0 not stored
 int mem_guest_read(uint64_t a, void *out, uint64_t n);             // a copy of [a, a+n), checked and copied under the
                                                                      // memory lock; 0 when it cannot be answered there
 int mem_guest_readable(uint64_t a, uint64_t n);            // [a, a+n) can be read without a fault: inside a loaded
