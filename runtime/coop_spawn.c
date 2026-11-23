@@ -667,6 +667,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
             coop_enemy_phase0(c);
             memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         }
+        { void coop_players_phase0(void); coop_players_phase0(); }   // this Link's place and the stand-ins' T (coop_players.c)
         { void coop_elem_phase0(Cpu *c); coop_elem_phase0(c); }   // the element sync's pass (coop_elem.c)
         // the contraption sync's pass, which needs every actor link to resolve: GameDataMgr::calc runs each frame at
         // actor phase 0, outside the parallel actor update

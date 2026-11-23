@@ -38,13 +38,21 @@ typedef struct {
     uint32_t last_seq;
     uint64_t last_ns;                  // when that report was sent, as plat_now_ns
     struct { uint64_t ns; float pos[3]; } seen[32];   // puppet mode: where the puppet was, for the error log
-    struct { uint64_t ns; int64_t w_us; float pos[3], q[4]; } hist[16];   // puppet mode: the owner's last reports
-                                       // (arrival time, and the owner's world clock then, -1 none)
+    struct { uint64_t ns; int64_t w_us; uint64_t f_ns; float pos[3], q[4]; } hist[16];   // puppet mode: the owner's last
+                                       // reports (arrival time, the owner's world clock then, -1 none, and its frame stamp,
+                                       // NetState.frame_ns, 0 none)
     unsigned nhist;                    // under lock
     float placed_pos[3];               // where the stand-in was last placed (the physics' own move is measured from it)
     int have_placed;
     int64_t woff_us;                   // this game's world clock less the owner's, the least delayed estimate
     int have_woff;
+    int64_t woff_b[2], woff_b_at;      // ... the smallest sample of this second and the one before, and this second
+    uint64_t f_last_ns;                // the frame stamp of the owner's last report (its velocity's time)
+    _Atomic uint64_t f_newest;         // ... the newest taken, for phase 0's clock sample (coop_players_phase0)
+    uint64_t f_sampled;                // (phase 0 only) the last one sampled
+    _Atomic int64_t t_ns;              // its owner's T of this frame on those stamps (phase 0; 0 none: the world clock)
+    unsigned br[4];                    // owner_smoothed's ways, for the jerk line: at T between two reports, past the
+                                       // newest, before the oldest, and on the world clock
     float jit_prev[2][3], jit_sum, jit_max;   // puppet mode: frame-to-frame jerk of the placed position (log)
     int jit_n, jit_have;
     int nseen;
@@ -320,11 +328,26 @@ static int8_t wx_from = -1, wx_to = -1;
 static float wx_fade = -1, wx_rain = -1;
 static int wx_have;
 static int wx_pinned;   // this game's weather is pinned to the host's state (WX_PIN), not only forced to its type
+// ---- The object the pin writes the host's rainfall into (the tester's play, 2026-11-22, build/sessions/20261122-200830:
+// the guest, pinned to the host's forecast, ended a load, and the next tick [W+0x248] held 0x1400000000, no object;
+// the pin wrote the rain to its +0x2b8 and the game crashed). The write goes only to the forecast climate object the
+// last state read found whole: W's own vtable (main+0x3737b08, research weather/W1), the object's types and fade in
+// range, its rainfall 0 to 4; and only while [W+0x248] still names it with the same first word. A load or a state read
+// that does not find it whole forgets it, so after a load nothing is written until a read of the new world finds it.
+#define WX_W_VT 0x3737b08
+static uint64_t wx_rain_obj, wx_rain_vt;
+// The weather manager's ready test, main+0x21cd370 (WX_READY) read in place: +0x60 bit 6 set and +0x64 bits 2 and 3
+// clear [read: its code]. In place so the pin can test it every tick without a guest call.
+static int wx_ready_now(uint64_t wx) {
+    uint8_t b = 0;
+    uint32_t f = 0;
+    return wx && coop_rd(wx + 0x60, &b, 1) && (b >> 6 & 1) && coop_rd(wx + 0x64, &f, 4) && !(f & 0xc);
+}
 static void weather_state_read(Cpu *c, uint64_t wm) {
     uint64_t W = coop_rd_ptr(wm + 0xd0), vt = W ? coop_rd_ptr(W) : 0, o = W ? coop_rd_ptr(W + 0x248) : 0;
     int32_t from = -1, to = -1;
     float fade = -1, rain = -1;
-    wx_have = 0;
+    wx_have = 0, wx_rain_obj = 0;
     {   // (the fields: "The weather's fields" above)
         float bl[3] = {-1, -1, -1};
         wx_obj_read(W ? coop_rd_ptr(W + 0x240) : 0, &wx_obj[0]), wx_obj_read(o, &wx_obj[1]), wx_obj_read(W ? coop_rd_ptr(W + 0x250) : 0, &wx_obj[2]);
@@ -339,6 +362,10 @@ static void weather_state_read(Cpu *c, uint64_t wm) {
     if (!coop_rd(o + 0x2b8, &rain, 4) || !(rain >= 0 && rain <= 4)) rain = -1;
     if (from < -1 || from > 100 || to < -1 || to > 100 || !(fade >= 0 && fade <= 1)) return;
     wx_from = (int8_t)from, wx_to = (int8_t)to, wx_fade = fade, wx_rain = rain, wx_have = 1;
+    if (rain >= 0 && vt == MOD_MAIN_BASE + WX_W_VT && (wx_rain_vt = coop_rd_ptr(o))) wx_rain_obj = o;   // (the pin's object: above)
+    static int said_vt;
+    if (vt != MOD_MAIN_BASE + WX_W_VT && !said_vt++)
+        rt_log("coop: weather: W's vtable is main+%#llx, not main+%#x: the host's rainfall is not written here", (unsigned long long)(vt - MOD_MAIN_BASE), WX_W_VT);
 }
 
 // (record, TOTK_COOP_DEBUG=1) What the weather is made of here, once a second from the first ready read, so the
@@ -492,6 +519,10 @@ static int pin_host_weather(Cpu *c, const NetState *h) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_WEATHER_PIN"); on = !(e && *e == '0'); }   // (0: the type alone, as before)
     uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
     if (!on || !wx || !h->wx_have) return 0;
+    // (this game in a load, or its weather manager not ready: the pin is held as it is, with no guest call and no write
+    // to the manager or its objects, and the rain's object is forgotten until a state read finds the new one. 1, not 0:
+    // 0 would send the tick to follow_host_weather, whose calls act on the same manager)
+    if (coop_sess_loading() || !wx_ready_now(wx)) { wx_rain_obj = 0; return 1; }
     {   // (this Link 50 m or more from where its place's field was read: the pin is kept as it is until the next read.
         // It does not cover a test put: in both split runs the guest, put into the Depths, was pinned in the put's own
         // tick, whose place is the old one, and its own game's below-height blend read 0 for two more reads while the
@@ -514,9 +545,12 @@ static int pin_host_weather(Cpu *c, const NetState *h) {
     static uint64_t last_ms;
     uint64_t now_ms = plat_now_ns() / 1000000;
     if (wx_pinned && k == 1 && h->wx_rain >= 0 && h->wx_rain <= 4) {   // (the host's rainfall, each tick, while its forecast is the one pinned: above)
-        uint64_t W = coop_rd_ptr(wx + 0xd0), o = W ? coop_rd_ptr(W + 0x248) : 0;
-        float r = h->wx_rain;
-        if (o) memcpy((void *)(uintptr_t)(o + 0x2b8), &r, 4);
+        uint64_t W = coop_rd_ptr(wx + 0xd0), o = W && coop_rd_ptr(W) == MOD_MAIN_BASE + WX_W_VT ? coop_rd_ptr(W + 0x248) : 0;
+        float r = h->wx_rain, now = -1;
+        // (only the object the last state read found whole, still named and still the same kind, its rain still read
+        // as rain: "The object the pin writes the host's rainfall into" above)
+        if (o && o == wx_rain_obj && coop_rd_ptr(o) == wx_rain_vt && coop_rd(o + 0x2b8, &now, 4) && now >= 0 && now <= 4)
+            memcpy((void *)(uintptr_t)(o + 0x2b8), &r, 4);
     }
     if (wx_pinned && k == wx_pin_k && hf == f0 && ht == t0 && fabsf(hd - d0) < 0.001f && now_ms - last_ms < 1000) return 1;
     if (!wx_pinned) guest_call6f(c, MOD_MAIN_BASE + WX_PIN, hd, 0, wx, (uint64_t)(uint32_t)(int32_t)hf, (uint64_t)(uint32_t)(int32_t)ht, 0, 0, 0);
@@ -543,6 +577,7 @@ static void follow_host_weather(Cpu *c, int32_t host) {   // host -1: no host (a
     uint64_t wx = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + WX_SLOT));
     static uint64_t last_ms;
     uint64_t now_ms = plat_now_ns() / 1000000;
+    if (coop_sess_loading()) return;   // (no calls on the weather manager in a load: pin_host_weather's hold above)
     if (wx && host < 0 && wx_pinned) {   // (a pin is let go of with the from and fade too: none left for a later force)
         rt_log("coop: weather back to this game's forecast (the pin let go of, at once)");
         coop_guest_call(c, MOD_MAIN_BASE + WX_UNPIN, wx, 0, 0, 0);
@@ -906,7 +941,8 @@ static Slot *slot_new(int source, int net_id) {
             Slot *s = &slots[i];
             s->source = source, s->net_id = net_id, s->prev = 0, s->have_want = 0;
             memset(s->vel, 0, sizeof s->vel), s->last_seq = 0, s->last_ns = 0, s->nseen = 0, s->err_n = 0;
-            s->nhist = 0, s->jit_n = 0, s->jit_have = 0, s->have_woff = 0;
+            s->nhist = 0, s->jit_n = 0, s->jit_have = 0, s->have_woff = 0, s->woff_b_at = INT64_MIN;   // (no second yet)
+            s->f_last_ns = 0, atomic_store(&s->f_newest, 0), s->f_sampled = 0, atomic_store(&s->t_ns, 0), memset(s->br, 0, sizeof s->br);
             memset(s->held, 0, sizeof s->held);
             memset(s->gear_want, 0, sizeof s->gear_want), memset(s->gear_have, 0, sizeof s->gear_have);
             memset(s->fuse_want, 0, sizeof s->fuse_want), memset(s->fuse_have, 0, sizeof s->fuse_have);
@@ -1315,9 +1351,11 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
         s->jit_sum += e, s->jit_n++;
         if (e > s->jit_max) s->jit_max = e;
         if (s->jit_n >= 60) {
-            rt_log("coop: puppet: slot %d jerk per frame: mean %.1f mm, max %.1f mm (delay %d ms)", (int)(s - slots),
-                   s->jit_sum / s->jit_n * 1000, s->jit_max * 1000, puppet_delay_ms());
-            s->jit_sum = s->jit_max = 0, s->jit_n = 0;
+            rt_log("coop: puppet: slot %d jerk per frame: mean %.1f mm, max %.1f mm (delay %d ms; at its owner's T %u between "
+                   "two reports, %u past the newest, %u before the oldest; %u on the world clock) at %.1f s", (int)(s - slots),
+                   s->jit_sum / s->jit_n * 1000, s->jit_max * 1000, puppet_delay_ms(), s->br[0], s->br[1], s->br[2], s->br[3],
+                   frame_step_world_us() / 1e6);
+            s->jit_sum = s->jit_max = 0, s->jit_n = 0, memset(s->br, 0, sizeof s->br);
         }
     }
     memcpy(s->jit_prev[0], s->jit_prev[1], 12), memcpy(s->jit_prev[1], pos, 12);
@@ -1451,12 +1489,59 @@ static int puppet_delay_ms(void) {
     if (d < 0) { const char *e = cfg_get("TOTK_COOP_PUPPET_DELAY_MS"); d = e ? atoi(e) : 60; }
     return d;
 }
+// ---- The stand-ins' clock (the tester's play, 2026-11-22: "watching the other player gliding, there's some stutter /
+// rubber banding"). A report's place was read in the input poll and stamped with the world clock there
+// (frame_step_world_us). That clock is stepped where the game presents (frame_rate.c frame_step_present, from
+// nvnQueuePresentTexture), and the poll reads it at no fixed moment of that; the poll also runs twice in some frames
+// (coop_standin_anim.c says so of the clip rates). Reports then carried a stamp a frame off the frame their place was
+// read in, and the stand-in, shown on those stamps, went short then long frames by a whole frame's travel: while its
+// owner glided (about 12 m/s) its placed position strayed 38 to 114 mm a frame from a straight line, 240 to 410 mm at
+// most, against 10 to 60 mm running, where the largest of a second was again and again one frame's travel, 120.4 mm
+// (research players/glide-stutter-2026-11-22). The enemy sync met the same race with its frame stamp (coop_sess.c,
+// "This game") and shows its copies at each owner's T (S 6.4). The stand-ins now do the same: this Link's place and
+// rotation are read at phase 0 with that frame's stamp and sent with it (NetState.frame_ns), and the stand-in is shown
+// at its owner's T on those stamps, its owner's velocity taken from them; T's delay is then the clock's (50 to 150 ms,
+// coop_sess.c clock_step), not TOTK_COOP_PUPPET_DELAY_MS. The world clock stays for a report without a stamp.
+// TOTK_COOP_PUPPET_FRAME_CLOCK=0: the world clock as before (the glide test's flip).
+static int frame_clock_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_PUPPET_FRAME_CLOCK"); on = !(e && *e == '0'); }
+    return on;
+}
+static PlatMutex me_lk = PLAT_MUTEX_INIT;
+static struct { uint64_t actor, ns; float pos[3], rot[9]; } me_at;   // under me_lk: this Link as the last phase 0 read it
+static _Atomic uint32_t phase0_tid, poll_tid, present_tid;   // (the cause's check: the threads, logged once)
+void coop_present_seen(void) { atomic_store_explicit(&present_tid, plat_thread_id(), memory_order_relaxed); }   // (frame_rate.c, each present)
+// At phase 0 (coop_spawn.c, GameDataMgr::calc, after the enemy sync's pass): this Link's place, and each stand-in's T.
+void coop_players_phase0(void) {
+    atomic_store(&phase0_tid, plat_thread_id());
+    if (!frame_clock_on()) return;
+    uint64_t me = coop_player_actor(), ns = coop_sess_frame_ns();
+    float p[3], r[9];
+    if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && coop_rd(me + COOP_ACTOR_ROT, r, 36)) {
+        plat_mutex_lock(&me_lk);
+        me_at.actor = me, me_at.ns = ns, memcpy(me_at.pos, p, 12), memcpy(me_at.rot, r, 36);
+        plat_mutex_unlock(&me_lk);
+    }
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+        Slot *s = &slots[i];
+        if (s->state == FREE || s->source != SRC_NET) { atomic_store(&s->t_ns, 0); continue; }
+        uint64_t f = atomic_load(&s->f_newest);
+        if (f && f != s->f_sampled) coop_sess_clock_sample(s->net_id, (int64_t)f), s->f_sampled = f;
+        int64_t T = 0;   // (once a frame per peer: the enemy sync's pass may have stepped it already, coop_sess_clock)
+        atomic_store(&s->t_ns, coop_sess_clock(s->net_id, 16666667ull, &T, NULL, NULL) && T > 0 ? T : 0);
+    }
+}
 static int owner_smoothed(Slot *s, float m[12]) {
     if (puppet_delay_ms() <= 0) return 0;
     float pos[3], q[4];
     int ok = 0;
     plat_mutex_lock(&lock);
     unsigned n = s->nhist < 16 ? s->nhist : 16;
+    // At its owner's T on the reports' frame stamps, when every kept report has one ("The stand-ins' clock").
+    int64_t T = atomic_load(&s->t_ns);
+    int use_f = T > 0 && n;
+    for (unsigned i = 0; use_f && i < n; i++) use_f = s->hist[(s->nhist - 1 - i) % 16].f_ns != 0;
     // On the owner's world clock when every kept report has it: this game's frames step its world clock evenly, so
     // the stand-in moves with the frame as everything else here does; by arrival time an uneven frame moved it by
     // that frame's own length, a jolt (game 1's stand-in: 20 to 90 mm off a straight line each frame, the tester's
@@ -1464,9 +1549,10 @@ static int owner_smoothed(Slot *s, float m[12]) {
     int64_t lw = frame_step_world_us();
     int use_w = s->have_woff && lw >= 0 && n;
     for (unsigned i = 0; use_w && i < n; i++) use_w = s->hist[(s->nhist - 1 - i) % 16].w_us >= 0;
-    #define HT(x) (use_w ? s->hist[x].w_us * 1000 : (int64_t)s->hist[x].ns)
-    int64_t t = use_w ? (lw - s->woff_us) * 1000 - (int64_t)puppet_delay_ms() * 1000000
+    #define HT(x) (use_f ? (int64_t)s->hist[x].f_ns : use_w ? s->hist[x].w_us * 1000 : (int64_t)s->hist[x].ns)
+    int64_t t = use_f ? T : use_w ? (lw - s->woff_us) * 1000 - (int64_t)puppet_delay_ms() * 1000000
                       : (int64_t)(plat_now_ns() - (uint64_t)puppet_delay_ms() * 1000000ull);
+    if (n && !use_f) s->br[3]++;
     if (n) {
         unsigned newest = (s->nhist - 1) % 16;
         if (t >= HT(newest)) {   // past the newest: carry on at its velocity, briefly
@@ -1475,6 +1561,7 @@ static int owner_smoothed(Slot *s, float m[12]) {
             for (int k = 0; k < 3; k++) pos[k] = s->hist[newest].pos[k] + s->vel[k] * (float)a;
             memcpy(q, s->hist[newest].q, sizeof q);
             ok = 1;
+            if (use_f) s->br[1]++;
         } else {
             for (unsigned i = 1; i < n && !ok; i++) {   // newest pair first
                 unsigned b = (s->nhist - i) % 16, a = (s->nhist - i - 1) % 16;
@@ -1487,11 +1574,13 @@ static int owner_smoothed(Slot *s, float m[12]) {
                 l = sqrtf(l);
                 for (int k = 0; k < 4; k++) q[k] = l > 0 ? q[k] / l : k == 3;
                 ok = 1;
+                if (use_f) s->br[0]++;
             }
             if (!ok) {   // older than everything kept: the oldest
                 unsigned o = (s->nhist - n) % 16;
                 memcpy(pos, s->hist[o].pos, 12), memcpy(q, s->hist[o].q, 16);
                 ok = 1;
+                if (use_f) s->br[2]++;
             }
         }
     }
@@ -5852,6 +5941,41 @@ void coop_players_tick(Cpu *c) {
         NetState st = {0};
         st.world_us = frame_step_world_us();
         coop_rd(me + COOP_ACTOR_POS, st.pos, 12), coop_rd(me + COOP_ACTOR_ROT, st.rot, 36);
+        if (frame_clock_on()) {   // this Link as phase 0 read it, with that frame's stamp ("The stand-ins' clock")
+            plat_mutex_lock(&me_lk);
+            if (me_at.actor == me && me_at.ns) memcpy(st.pos, me_at.pos, 12), memcpy(st.rot, me_at.rot, 36), st.frame_ns = me_at.ns;
+            plat_mutex_unlock(&me_lk);
+        }
+        {   // The cause's check (research players/glide-stutter-2026-11-22): the threads of the poll, phase 0 and the
+            // presents, once; with TOTK_COOP_DEBUG=1, every 600 polls, how far the world clock moved between two polls
+            // (0, 1, or 2 or more of the game's steps) and how far apart the frame stamps sent were.
+            static int64_t w_prev = -1;
+            static uint64_t f_prev;
+            static unsigned wn[3], fn[4], polls;
+            static int said_tid;
+            int64_t w = frame_step_world_us();
+            int64_t stp = frame_step_now_us();
+            atomic_store(&poll_tid, plat_thread_id());
+            if (w_prev >= 0 && stp > 0) { int64_t d = w - w_prev; wn[d * 2 < stp ? 0 : d * 2 < 3 * stp ? 1 : 2]++; }
+            w_prev = w;
+            if (st.frame_ns && f_prev && stp > 0) {
+                int64_t d = (int64_t)(st.frame_ns - f_prev) / 1000;
+                fn[d == 0 ? 0 : d * 2 < stp ? 1 : d * 2 < 3 * stp ? 2 : 3]++;
+            }
+            if (st.frame_ns) f_prev = st.frame_ns;
+            if (!said_tid && atomic_load(&phase0_tid) && atomic_load(&present_tid)) {
+                said_tid = 1;
+                rt_log("coop: clock: the input poll runs on thread %u, phase 0 on %u, the presents on %u", (unsigned)atomic_load(&poll_tid),
+                       (unsigned)atomic_load(&phase0_tid), (unsigned)atomic_load(&present_tid));
+            }
+            if (++polls >= 600) {
+                if (coop_debug())
+                    rt_log("coop: clock: between two input polls the world clock moved 0 steps %u, 1 step %u, 2 or more %u times; "
+                           "this Link's frame stamps sent: the same as the poll before %u, apart by under half a step %u, one step %u, "
+                           "more %u (of %u polls)", wn[0], wn[1], wn[2], fn[0], fn[1], fn[2], fn[3], polls);
+                memset(wn, 0, sizeof wn), memset(fn, 0, sizeof fn), polls = 0;
+            }
+        }
         st.buttons = local_buttons;
         st.earthwake = ew_owner_tick(me);   // (its Earthwake: the counters the stand-in plays, "The Earthwake" above)
         st.earthwake_as = (uint8_t)ew_as_code(me);   // (and its Doton AS command, whose effects the stand-in plays)
@@ -6049,35 +6173,54 @@ void coop_players_tick(Cpu *c) {
             // newest state they ran 60 ms ahead of the body, a jump's take-off before it left the ground and each step
             // of a slow walk out of time with its motion (a play session, "choppy on jumps and slow walks", 2026-11-08).
             // Negative: the newest state's frame taken back by its rate (a clip just begun waits at its start).
+            // On its owner's T when the body is shown on it ("The stand-ins' clock"): T less the state's frame stamp.
             int64_t aage = (int64_t)age;
-            int64_t lw2 = frame_step_world_us();
-            if (s->have_woff && st.world_us >= 0 && lw2 >= 0) aage = (lw2 - s->woff_us - st.world_us) * 1000;
-            aage -= (int64_t)puppet_delay_ms() * 1000000;
+            int64_t lw2 = frame_step_world_us(), Ta = atomic_load(&s->t_ns);
+            if (Ta > 0 && st.frame_ns) aage = Ta - (int64_t)st.frame_ns;
+            else {
+                if (s->have_woff && st.world_us >= 0 && lw2 >= 0) aage = (lw2 - s->woff_us - st.world_us) * 1000;
+                aage -= (int64_t)puppet_delay_ms() * 1000000;
+            }
             coop_anim_apply(c, s->actor, st.anim, aage);
             void coop_blur_apply(uint64_t standin, const NetState *st, uint64_t age_ns);   // coop_world.c: the sword trail
             coop_blur_apply(s->actor, &st, age);
         }
         if (st.seq != s->last_seq) {   // a new report: the owner's velocity since the previous one
             uint64_t at = plat_now_ns() - age;
+            // Over the time between the two reports' frame stamps when both have one ("The stand-ins' clock"): by their
+            // arrival, two reports taken in one poll came 0 s apart and the velocity read 0, in about every other
+            // second's sample while the owner glided, and once 13 m/s up while it sank at 3 (the tester's play,
+            // 2026-11-22). A report of the same frame as the one before (the owner's poll ran twice in it) has the same
+            // place: it takes the newest's place in the history, and the velocity stays.
+            int same_frame = st.frame_ns && st.frame_ns == s->f_last_ns;
             double dt = s->have_want && s->last_ns ? (double)(at - s->last_ns) / 1e9 : 0;
+            if (st.frame_ns && s->f_last_ns && st.frame_ns > s->f_last_ns) dt = (double)(st.frame_ns - s->f_last_ns) / 1e9;
             float d[3] = {st.pos[0] - s->want_pos[0], st.pos[1] - s->want_pos[1], st.pos[2] - s->want_pos[2]};
             float d2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            for (int k = 0; k < 3; k++) s->vel[k] = dt > 0.005 && dt < 0.5 && d2 < 100 ? (float)(d[k] / dt) : 0;   // 10 m: a warp
+            if (!same_frame) for (int k = 0; k < 3; k++) s->vel[k] = dt > 0.005 && dt < 0.5 && d2 < 100 ? (float)(d[k] / dt) : 0;   // 10 m: a warp
             s->last_seq = st.seq, s->last_ns = at;
+            if (st.frame_ns) s->f_last_ns = st.frame_ns, atomic_store(&s->f_newest, st.frame_ns);
             plat_mutex_lock(&lock);
             unsigned w = s->nhist % 16;
+            if (same_frame && s->nhist) w = (s->nhist - 1) % 16, s->nhist--;   // (in the newest's place)
             if (d2 >= 100) s->nhist = 0, w = 0;   // a warp: no blending across it
-            s->hist[w].ns = at;
+            s->hist[w].ns = at, s->hist[w].f_ns = st.frame_ns;
             int64_t lw = frame_step_world_us();
             s->hist[w].w_us = st.world_us >= 0 && lw >= 0 ? st.world_us : -1;
             if (st.world_us >= 0) {
                 if (s->owner_world_last > 0 && st.world_us + 2000000 < s->owner_world_last) atomic_store(&s->owner_reload_ns, plat_now_ns());
                 s->owner_world_last = st.world_us;
             }
-            if (s->hist[w].w_us >= 0) {   // the offset: down at once to a less delayed state, up slowly (clock drift)
-                int64_t sample = lw - st.world_us;
-                if (!s->have_woff || sample < s->woff_us || sample - s->woff_us > 2000000) s->woff_us = sample, s->have_woff = 1;
-                else s->woff_us += (sample - s->woff_us) / 64;
+            if (s->hist[w].w_us >= 0) {
+                // The offset: toward the smallest sample of this second and the one before, by at most 0.5 ms a report;
+                // set at once at first and when 2 s off. It went down at once to any less delayed sample and up by a
+                // 64th of each, so one early stamp pulled the stand-in a frame ahead at once ("The stand-ins' clock").
+                int64_t sample = lw - st.world_us, sec = lw / 1000000;
+                if (s->woff_b_at != sec) s->woff_b[1] = s->woff_b_at == sec - 1 ? s->woff_b[0] : INT64_MAX, s->woff_b[0] = INT64_MAX, s->woff_b_at = sec;
+                if (sample < s->woff_b[0]) s->woff_b[0] = sample;
+                int64_t target = s->woff_b[0] < s->woff_b[1] ? s->woff_b[0] : s->woff_b[1], dw = target - s->woff_us;
+                if (!s->have_woff || dw > 2000000 || dw < -2000000) s->woff_us = target, s->have_woff = 1;
+                else s->woff_us += dw > 500 ? 500 : dw < -500 ? -500 : dw;
             }
             memcpy(s->hist[w].pos, st.pos, 12);
             mat_quat(st.rot, s->hist[w].q);

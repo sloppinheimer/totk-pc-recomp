@@ -1282,16 +1282,19 @@ static void take_msg(const CoopCtrMsg *m) {
         if (m->len != (int)sizeof *l) break;
         En *e = en_find(l->id);
         if (!e || e->owner != me || e->epoch != l->epoch || e->life != EN_LIVE || e->cell < 0) { n_dropped++; break; }
-        // (given up only as the hand-over gives one: not lifted, carried or thrown here (Liftable state 0 or none), no
-        // hit, flinch or ragdoll under way, drawn, not mid-interrupt; and not to a game paused or loading)
+        // (given up unless it is lifted, carried or thrown here (Liftable state above 0), a hit, flinch or ragdoll is
+        // under way, it is not drawn, this game's Link sits on it, or the asker is paused or loading. Not kept for an
+        // interrupt action, as the distance hand-over keeps one: that wait is for a move a take-over would restart
+        // from its root, and a lift starts the lifter's own Lifted action in its game. The tester at the Pebblits,
+        // 2026-11-22: a Pebblit this game's Link had put down lay in its Lifted action, an interrupt, for about 3 s,
+        // and both of the other Link's presses then were kept for it. PLAN.md "A Link's lift of a copy enemy")
         int ls = lift_state_of(e->actor);
-        uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8), bsa = en_bsa(e->actor);
+        uint64_t rag = coop_rd_ptr(en_comps(e->actor) + 0x3e8);
         int32_t rs = 0;
-        uint8_t rq = 0, status = 0;
+        uint8_t rq = 0;
         if (rag) coop_rd(rag + 0x20, &rs, 4), coop_rd(rag + 0x149, &rq, 1);
-        if (bsa) coop_rd(bsa + 0x26a8, &status, 1);
         const char *no = ls > 0 ? "it is lifted, carried or thrown here" : e->pend_dmg || (en_blow_hold_on() && en_blow_owed(e->id, e->actor)) || atomic_load(&en_map[e->cell].flinch) || (rq & 1) || rs ? "a hit, flinch or ragdoll is under way here" :
-                         e->cur.hide ? "it is not drawn" : status == 1 || status == 2 ? "it is in an interrupt action" :
+                         e->cur.hide ? "it is not drawn" :
                          coop_sess_peer(from) != COOP_SESS_RUNS ? "that game does not run" : coop_mount_keep(e) ? "this game's Link sits on it" : NULL;
         if (no) {
             static int said_no;

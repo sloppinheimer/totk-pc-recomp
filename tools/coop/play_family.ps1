@@ -16,6 +16,8 @@
 # -Extra "NAME=value;NAME=value": settings for both games on top of the defaults, for a hand play of options still off
 #   by default (e.g. the pose stream, docs/coop/PLAN.md).
 # -Plan: prints what it would start and where the records go, and starts nothing.
+# The next family without a restart: tools\coop\play_next.ps1 -Family <name> moves both Links to that family's place
+# while the games run (each game logs the move, so the session's records split by family there).
 # Otherwise the defaults: no TOTK_COOP_EN_* reaches the games (any in this shell is removed), and TOTK_COOP_ELEM=1, the
 # element sync, as the survey's runs have it (tools\coop\step6_run.ps1). play_two.ps1 sets TOTK_COOP_DEBUG=1 for the
 # records. The play copies of the camp profile (build\prof-play-camp-1 and -2) get the camp save's saves again at each

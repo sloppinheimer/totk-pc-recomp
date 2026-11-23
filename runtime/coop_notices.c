@@ -801,12 +801,60 @@ static void travel_send(int64_t now, const float p[3], const char *label, uint8_
     out.left = 3, out.next_us = now;
 }
 
+// TOTK_COOP_TRAVEL_FILE=<path>: this Link put at a place asked for from outside while the game runs, for a hand play's
+// "next family" (tools/coop/play_next.ps1; play_two.ps1 gives each game its own file). The file holds one line,
+// "<number> <label> <x>,<y>,<z>"; four times a second it is read, and a number greater than the last one acted on puts
+// this Link there as the test travel does (travel_put, held by travel_keep) and logs the line a session record splits
+// by. Only while the world runs: not in a load (coop_sess_loading), not while phase 0 stands (a menu), once the world
+// clock has run half a second since the last of those, and not while an earlier put is still held; until then the
+// request waits, and says why every 5 s. (A load matters: the weather pin crashed the game when it acted in one,
+// PLAN.md.) The world clock moves at the game's presents (frame_rate.c world_clock), not at this Link's ticks, so two
+// ticks may read one value: the first version counted 30 ticks running and started again at any repeat, and in the
+// tester's play (build/sessions/20261122-203932) neither game acted on a request in 15 s of a running world.
+static void travel_file(Cpu *c, uint64_t me, int64_t now) {
+    static const char *path;
+    static int read;
+    static unsigned seen, tick;
+    static int64_t ran_from = -1;
+    static uint64_t said_ns;
+    if (!read) path = cfg_get("TOTK_COOP_TRAVEL_FILE"), read = 1;
+    if (!path || !*path) return;
+    int coop_sess_loading(void), coop_sess_paused(void);   // coop_sess.c
+    int stood = coop_sess_loading() || coop_sess_paused();
+    if (stood || ran_from < 0 || now < ran_from) ran_from = now;   // (the world's time since it last stood)
+    if (++tick % 15) return;
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    unsigned seq = 0;
+    char label[64] = "";
+    _Alignas(16) float m[12] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+    int got = fscanf(f, "%u %63s %f,%f,%f", &seq, label, &m[3], &m[7], &m[11]);
+    fclose(f);
+    if (got != 5 || seq <= seen) return;
+    int held = travel_hold.on && !travel_hold.held;
+    if (stood || now - ran_from < 500000 || held) {   // (waits: said every 5 s)
+        uint64_t ns = plat_now_ns();
+        if (ns - said_ns > 5000000000ull) {
+            said_ns = ns;
+            rt_log("coop: travel file: request %u: %s waits: %s", seq, label, stood ? "this game is in a load or a menu" : held ? "an earlier put is still being held" : "its world has run under half a second");
+        }
+        return;
+    }
+    seen = seq;
+    if (!isfinite(m[3]) || !isfinite(m[7]) || !isfinite(m[11])) { rt_log("coop: travel file: request %u: %s: no place read: not put", seq, label); return; }
+    static char what[96];
+    snprintf(what, sizeof what, "travel file %u (%s)", seq, label);
+    travel_put(c, me, m, now, what);
+    rt_log("coop: travel file: request %u: %s: this Link put at %.1f %.1f %.1f (world %.2f s)", seq, label, m[3], m[7], m[11], now / 1e6);
+}
+
 void coop_notices_tick(Cpu *c, uint64_t me) {
     if (!coop_notices_on()) return;
     static int started;   // the places load on a thread of their own (about 2 MB read and unpacked), not in a game tick
     if (!started) started = 1, plat_thread_spawn(places_thread, NULL, "coop-places", 0);
     int64_t now = frame_step_world_us();
     travel_test(c, me, now);
+    travel_file(c, me, now);
     strike_test(c, me, now);
     aim_test(me, now);
     if (out.left && now >= out.next_us && coop_net_id()) {
