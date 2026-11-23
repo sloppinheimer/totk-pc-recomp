@@ -512,6 +512,15 @@ void coop_spawn_key_child(uint64_t a, uint32_t key) {
         rt_log("coop: spawn sync: %s %08x: this game's own child of its relation takes the key of the one made here by name, which goes", coop_actor_name(a, nm0, sizeof nm0), key);
     }
     if (k == key) return;   // (keyed already: the check above runs at each call, for a copy whose making ended after)
+    // A second child of one place, with a key of its own (coop_enemy_rel.c rel_put: a Keese swarm's later fallen body)
+    // has no copy in the other games, whose own child of that place is the first body's: it is sent by that key, so they
+    // make it by name where it stands. Keyed only, as a first child is, it went to no one: born dying, it is no enemy the
+    // re-make makes again ("missing: in A only" for the five later bodies of build/survey-swarm, 2026-11-22).
+    int coop_enemy_rel_derived(uint64_t child);   // coop_enemy_rel.c
+    if (!k && coop_enemy_rel_derived(a)) {
+        char nm1[48];
+        if (spawn_send(a, coop_actor_name(a, nm1, sizeof nm1))) return;
+    }
     keyed_set(a, key);
     static int said;
     char nm[48];

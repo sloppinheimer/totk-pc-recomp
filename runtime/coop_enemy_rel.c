@@ -271,6 +271,12 @@ int coop_enemy_rel_holder_children(uint64_t parent, const char *kname, uint64_t 
     }
     return n;
 }
+int coop_enemy_rel_derived(uint64_t child) {   // 1: a second child of its place, with a key of its own (rel_put)
+    if (!child || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N; i++)
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && rel_live(&rel[i], child)) return rel[i].derived;
+    return 0;
+}
 uint64_t coop_enemy_rel_child(uint32_t key) {   // this game's child of that relation key, 0 none
     if (!key || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++) {
