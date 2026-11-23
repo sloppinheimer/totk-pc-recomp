@@ -9413,6 +9413,56 @@ that); the tester saw it "getting stuck in one pose multiple times".
   - Watch for: after the Gleeok changes owner, every hit still takes its life down in both games' health bars, and
     an arrow to an eye stuns it in both windows at once.
 
+### The Frox's inhale stuck forever, and its swallow (#4, the tester's play of 2026-11-22)
+
+The read: the shared notes' frox-read-2026-11-23.md.
+- **The inhale.** B ran the Frox when its first inhale began, and A took it over mid-inhale (46409.9, 46410.5).
+  - A copy's AI stops by its runner entries being turned away (R1 9), so no running node leaves. A held emit's leave
+    is its effect's stop (main+0x24902e0 is main+0x6e34e8(node+0x20, -1), read).
+  - So B's own inhale effect stayed on [guess: that the inhale's look is a node's held effect, not read].
+  - The fix (coop_enemy_fx.c, TOTK_COOP_EN_FX_SWITCH_STOP, on): the owner notes each held emit's node at its enter
+    and drops it at its leave. Phase 0 makes the node's own leave call for each still noted, once its enemy is no
+    longer this game's (the same actor).
+  - Logged: "coop: en: fx: ... no longer this game's: the held effect its own node ... started is stopped by that
+    node's leave (N so far)".
+  - Watch for: the Frox's inhale wind stops in both windows when the other player takes it over mid-inhale.
+  - The game's own graph stop, against the narrow leave (read: R52 1.2 to 1.4; for parts-builder's beams):
+    - main+0xafb76c(BSA), R52 layer 2, leaves every running brain instance (main+0x465eb4, root switch
+      main+0x565f74), stops the scheduler, and leaves the five action slots' graphs.
+    - Its caller update_B (main+0x4bfbf0) starts the AI again while BSA+0x24 bit 0 is set. On a copy that may
+      rerun the graph's enters, emits included [guess: whether a copy's BSA tick reaches that start, not read].
+    - So the narrow leave of each noted node is used, not the full stop.
+- **The swallow (net-builder's; for the batch after moblin-builder's RIDE_SEAT is in main, the lead, 2026-11-23).**
+  - The eaten Link sits in the enemy's Ridable seat, which nothing states. The stand-in is drawn at the player's actor
+    place, outside the copy's lagging mouth. In B the stand-in of A's eaten Link jerked 43 to 77 mm a frame
+    (frox-read 1).
+  - Which enemies eat through a seat [read: every Enemy pack's RidableParam, 306 packs]:
+    - "Predation": the Like Likes (11 packs; bone Attach, no offset, GetOffFromBone Head);
+    - "PredationMogurudo": the Frox, Junior, Middle and Senior (bone Link_Root, offset 4 m on x, turned 180 on x).
+    - The other Ridables are rides, not swallows: the Lynels, Enemy_Dragon_Light_002, Enemy_Kohga_Golem.
+    - The Molduga (Enemy_Sandworm) has none. The Gloom hand holds by its own, coop_enemy_swarm.c's.
+    - The Mucktorok: moblin-builder is reading it; the census found no Predation seat on any other pack.
+  - The design, on coop_mount's rider statement and moblin-builder's coop_mount_seat:
+    - the eaten player's game states "seated in enemy X (its id), seat 0, type Predation";
+    - the other game seats that player's stand-in in its copy of X's seat 0, placed by the seat's saddle bone and
+      offset on the copy each frame, as RIDE_SEAT seats a Lynel's rider;
+    - the stand-in is let go at the spit-out, when the statement ends;
+    - while seated, the stand-in's own place from its player's state is not used.
+  - Read before building:
+    - how the game shows its own eaten Link in the seat: drawn at the saddle, or hidden as the Like Like's mouth
+      covers it (the eaten node ExecutePlayerReactionEaten);
+    - coop_mount_seat, from moblin-builder (2026-11-23):
+      - it works by bone, not by seat index: the owner (seat_rel) reads the rider's ModelBind ([comps+0x18] +0x38 unit,
+        +0x3a bone) and states the unit, bone, offset and turn in that bone's frame (MOUNT 70: sunit, sbone, roff, rq);
+      - the copy's game returns the copy's bone matrix times that, every frame, for the stand-in's place, body matrix
+        and velocity (coop_players.c);
+      - RIDE_SEAT is on in moblin-builder's tip f5c397aa.
+    - So the first read: whether an eaten Link takes its eater's seat through the seat claim main+0x502e60 (hooked),
+      making the eater a mount entry with seats[], and its ModelBind carries the seat bone. If both, the swallow comes
+      from RIDE_SEAT once coop_mount takes the Predation kinds; if not, what binds the eaten Link instead.
+  - Logged per seat taken and let go, with the stand-in's distance from the copy's saddle, for the hand play.
+  - Watch for: the swallowed Link shows inside the Frox's or Like Like's mouth in the other window, not beside it.
+
 ### Where net-sim stands (2026-11-23, at the wind-down)
 
 - **Done:**

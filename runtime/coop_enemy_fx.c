@@ -51,6 +51,39 @@ static struct { _Atomic int cell; uint8_t elink, slink, mode; char key[48]; uint
 static struct { _Atomic uint32_t frame; int32_t owner; uint32_t id; float pos[3]; char name[48]; } pickq[8];         // ground weapons to delete here
 static _Atomic uint32_t n_fx_sent, n_fx_made, n_wx, n_pick_sent, n_pick_done, n_fx_own;
 
+// ---- A held effect of this game's own node, stopped when the enemy becomes a copy ----------------------------------
+// A held emit's node keeps its effect's handle pair at node+0x20, and its leave is that pair's stop:
+// main+0x24902e0 is main+0x6e34e8(node+0x20, -1) and nothing else [read: lifted]. When this game gives an enemy up, its
+// AI stops by its runner entries being turned away (research R1 9), so no running node leaves, and an effect its own
+// node held stayed on for good: the Frox's inhale in window 2 of the tester's play of 2026-11-22, its owner B when the
+// inhale began at 46409.9 and A's from 46410.5 (frox-read-2026-11-23.md 2) [guess: that the inhale's look is such a
+// held effect; not read]. So the owner notes each held emit's node at its enter, drops it at its leave, and phase 0
+// makes the node's own leave call for each still noted of an enemy no longer this game's, the same actor's.
+// TOTK_COOP_EN_FX_SWITCH_STOP=0: off.
+static struct { _Atomic int cell; uint64_t actor, node; } own_held[16];   // (cell + 1, 0 free, -1 being filled)
+static _Atomic uint32_t n_fx_switch_stop;
+static int fx_switch_stop_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_FX_SWITCH_STOP"); v = !(e && *e == '0'); }
+    return v;
+}
+static void own_held_enter(int cell, uint64_t actor, uint64_t node) {
+    for (int j = 0; j < 16; j++) if (atomic_load(&own_held[j].cell) == cell + 1 && own_held[j].node == node) return;   // (entered again)
+    for (int j = 0; j < 16; j++) {
+        int z = 0;
+        if (!atomic_compare_exchange_strong(&own_held[j].cell, &z, -1)) continue;
+        own_held[j].actor = actor, own_held[j].node = node;
+        atomic_store(&own_held[j].cell, cell + 1);
+        return;
+    }
+}
+static void own_held_leave(int cell, uint64_t node) {
+    for (int j = 0; j < 16; j++) {
+        int w = cell + 1;
+        if (own_held[j].node == node && atomic_compare_exchange_strong(&own_held[j].cell, &w, 0)) return;
+    }
+}
+
 // What a copy's own node started (a copy that runs its owner's action, B.41): the stated emit of the same key is then
 // not made a second time. One entry an emit, used up by the stated one it answers; an entry not asked for in three
 // seconds is forgotten.
@@ -133,7 +166,9 @@ int en_fx_hook(Cpu *c, uint64_t off) {
             }
             return 0;
         }
+        if (m && off == 0x24902e0) own_held_leave((int)(m - en_map), node);   // (its own leave: no longer held, whoever runs it)
         if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+        if (off == 0x24901b0 && fx_switch_stop_on()) own_held_enter((int)(m - en_map), actor, node);   // (this game's own node holds it now)
         uint64_t kc = coop_rd_ptr(node + 0x40) & ~3ull, kp = kc ? coop_rd_ptr(kc) : 0, ec = coop_rd_ptr(node + 0x50), sc = coop_rd_ptr(node + 0x58);
         MFx f;
         memset(&f, 0, sizeof f);
@@ -496,6 +531,20 @@ static int held_by_anyone(uint64_t a) {
 }
 // Phase 0: a weapon another game's enemy picked up is taken off this game's ground.
 void en_fx_phase0(Cpu *c) {
+    for (int j = 0; j < 16; j++) {   // held effects of this game's own nodes, of enemies no longer this game's: the node's own leave
+        int cell = atomic_load(&own_held[j].cell);
+        if (cell <= 0) continue;
+        EnCell *m = &en_map[cell - 1];
+        if (atomic_load(&m->state) == EM_OWNED && atomic_load(&m->actor) == own_held[j].actor) continue;
+        uint64_t node = own_held[j].node;
+        int w = cell;
+        if (!atomic_compare_exchange_strong(&own_held[j].cell, &w, 0)) continue;
+        if (atomic_load(&m->actor) == own_held[j].actor && node > 0x10000) {   // (the same actor still there: its graph's node lives)
+            coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, node + 0x20, (uint64_t)(uint32_t)-1, 0, 0);
+            uint32_t k = atomic_fetch_add(&n_fx_switch_stop, 1);
+            if (k < 40) rt_log("coop: en: fx: %llx is no longer this game's: the held effect its own node %llx started is stopped by that node's leave (%u so far)", (unsigned long long)own_held[j].actor, (unsigned long long)node, k + 1);
+        }
+    }
     for (int j = 0; j < 8; j++) {   // held effects of cells no longer a copy: stopped (the actor still there) and freed
         int cell = atomic_load(&held[j].cell);
         if (cell <= 0) continue;
