@@ -7729,6 +7729,35 @@ gait floats travel in MOUNT as now. Any EnState field added is told to the lead 
   - the 58 fps rule;
   - a horse's tack and the wild-herd hook (no herd at the horse place).
 
+**Where it stands at the wind-down** (2026-11-23 05:10 US Eastern, the animal builder; branch claude/animals-d120bc):
+- Done (judged on slot 1, both games over 58 fps; records in build/survey-animals-*):
+  - Wolves by day pass gate 1 for the animals (r2-Animals_Wolves): no animal finding, gait alike 97.7 %, bytes never
+    over the budget, no near or kept animal dropped a tier, wolves dead in both games with their drops in both.
+  - The controls (TOTK_COOP_MOUNTS off, judged with check.py --animals) show the fault:
+    - wolves: 51 missing animal-seconds, pos and anim each 5.3 %, a wolf dead in one game only;
+    - deer: 38 missing, pos 18.7 %.
+  - The Lynel control on 421f5cad passes check.py (frame-by-frame gait 100 %): the Quadruped event carry reaching
+    Lynels regresses nothing.
+- Built, not run (72092c25):
+  - animals stated every frame to 45 m, which ends the deer's stutter at 39 to 42 m [inferred from r4];
+  - a horse's bools and StickValue/StickY carried.
+- Open:
+  - Deer (r4, 59.7 fps): 2 fleeing copies with stutter over 1.5x; the 45 m change is meant for them.
+  - Night wolves (r4, 59.7 fps): one copy's clip held or jumped 8 % within 40 m (12 of 1075 steps), Wait looping.
+    The catch-up's clock error is not taken modulo the loop. pose-pack has it as a shared copy item ("A copy's
+    looping clip sawed back past its loop", its branch 101b8260).
+  - The ridden horse (r5-Animals_Horse, GameRomHorse21, a Bokoblin_Middle's mount, 59.9 fps): anim in 40.4 % of
+    paired seconds, the copy's slot dropping Move_Ridden. The horse bools did not change it; the cause is not read.
+    The Bokoblin rider fails error and stutter. The rider placement is moblin-builder's seat-bone code (abb05683).
+  - The unridden horse (r5-Animals_Horse_Wild, GameRomHorseSpPattern at E-5 -338 129 53): NOT JUDGED, no horse within
+    60 m of both Links. Whether it is there at the camp save's hour, or wanders off, is not read.
+  - Not run yet: the controls of both horse places and of the night wolves; deer and night wolves on 72092c25.
+- Next:
+  1. Read why the ridden horse's copy drops Move_Ridden. Its rider's ride state on the copy is the first suspect: the
+     copy Bokoblin seated by the ride call.
+  2. Find an unridden horse that stands at its placement.
+  3. Rerun the deer and the night wolves (after pose-pack's loop fix).
+  4. Gate 1 passes when wolves, deer, night wolves and both horse cases pass. Then gate 2, the one roll.
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
