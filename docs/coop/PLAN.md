@@ -6400,6 +6400,21 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         by name; (6) one "put on" line per stated hold (the hook tries up to 5 times: more than one is a hold broken
         and taken again, a fail). The control (without the setting) shows the held player's Link free in its own game
         while the owner's stand-in is held. NOT JUDGED with no stand-in hold or under 58 fps.
+      - **Gate D's run, 2026-11-23: PASS** (build/gd-held, fa4f017a with TOTK_COOP_EN_SWARM_HELD=1 and the cap setting, the
+        RiderRef test sets, 300 s, one slot, 59.7 fps in both, no FATAL, no hand made by name; its control is gc-cap2,
+        where the held player's Link stayed free in its own game). (1) A held B's stand-in five times; each time B's Link
+        was put on B's copy of that hand and its reaction picked Eaten 1 to 2 frames after A's catch (64600.982 against
+        64601.008 s on the session clock, and alike in the other four), and was taken off 1 frame after A's let-go
+        (64611.351 against 64611.388), by the hold's own release main+0xc448c8. (2) Every "put on" followed an "Eat reached"
+        of A's for that player, one per hold (6). (3) No pick of the Reaction selector (its table with HugeHit 6 and Eaten
+        11) came inside the five holds: no HugeHit while held. (The pick log names every selector of the Link, whose
+        children tables differ: only that table's picks are counted.) (4) The held Link lost its gloom in its own game,
+        4 quarter hearts at each hold's end, as at its native holds' ends (4 to 8), the eaten node's own. (5) Not judged
+        by it: B's hand held A's stand-in once (64636.4) while A's Link was already in a native hold of A's own hand
+        15ea5e9d0 in A's world, so A's Link was not put on B's hand (it sat on another): the swarm's hands stood run by
+        two games at that moment, a hold of one Link in each world. That split is the hands' ownership's (step 4), not
+        D's, and is the next finding to read. The struggle under D (the held player's own mash through its eaten node)
+        was not in this run (the cap setting).
     - **Pass condition for B to D** (written now, before their build): the hands' places within 0.3 m p95; in the held
       player's game its Link's seat taken within 10 frames of the owner's claim on its stand-in, and let go within 10
       frames of the owner's hold's end; the gloom rising on the held Link only (the other Link's gloom flat in those
