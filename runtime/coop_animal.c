@@ -72,8 +72,10 @@ static double cost_of(int i, int t, double mb) {
     return per * (period[t] ? 60.0 / period[t] : 1.0);
 }
 // Once a frame, before the owner's pass (en_copy_phase0, under en_lock): each owned animal's tier.
+static void left_phase0(void);
 void coop_an_plan(void) {
     if (!coop_mounts_on()) return;
+    left_phase0();   // (an animal its own AI deleted here: ENM_AN_LEFT, below)
     float lp[COOP_MAX_PLAYERS][3];
     int nl = coop_player_positions(lp, COOP_MAX_PLAYERS);   // (the other games' Links only)
     uint64_t me = coop_ctr_me();
@@ -148,4 +150,76 @@ void coop_an_second(void) {
     }
     memset(s_seen, 0, sizeof s_seen), memset(s_kept, 0, sizeof s_kept);
     sec_states = sec_bytes = sec_down = 0;
+}
+
+// ---- Leaving without dying (message 104, ENM_AN_LEFT; PLAN.md "Animals: one world", design item 3) ----------------------
+// A fled animal is destroyed by its own AI, not unloaded: at the end of its escape time the node
+// OneShotGenericDeleteThisActor asks main+0x63b6b0(actor, 0) (return main+0x2534c7c, its fade form; main+0x2534c98
+// without), and the far form OneShotGenericFarDeleteThisActor asks reason 3 (returns main+0x2534d34, 0x2534d50), which
+// leaves the actor a pre-actor (a Kokko's InterruptDie, a domestic animal's last resort) [read: research animals/C 1a,
+// 1b]. Before this, the game that ran it offered the entry ("this game's actor is gone"), another game took it over,
+// and that game's animal stood on alone until its own AI deleted it too: a rupee rabbit missing in one game for 3 s, 7 m
+// from its Link (build/survey-animals, Animals_Wolves, 2026-11-23). Now the owner's game ends the entry:
+// - reason 0, a placed animal: tombed for the life, as a death is, so no game's placement makes it again;
+// - any: ENM_AN_LEFT to every game, whose copy is put away (deleted, its placement's dead call only for a placed one
+//   left with reason 0), and the entry is freed everywhere with no rest record, so no game claims it again.
+// Only the game that runs the animal states it (checked where it is received: coop_an_msg).
+#define AN_LEFT_Q 16
+static _Atomic uint64_t left_q[AN_LEFT_Q], left_why[AN_LEFT_Q];
+// (coop_life.c, the delete request and its deferring form, any thread) 1: it was an AI node's own delete of an
+// animal: noted for phase 0; the delete goes on.
+int coop_an_ai_delete(uint64_t actor, uint64_t reason, uint64_t ret_off) {
+    if (!coop_mounts_on() || actor <= 0x10000) return 0;
+    if (ret_off != 0x2534c7c && ret_off != 0x2534c98 && ret_off != 0x2534d34 && ret_off != 0x2534d50) return 0;
+    EnCell *m = en_cell_of(actor);
+    if (!m || !en_kind_animal(m->kind) || atomic_load(&m->state) != EM_OWNED) return 0;
+    for (int i = 0; i < AN_LEFT_Q; i++) {
+        uint64_t z = 0;
+        if (atomic_compare_exchange_strong(&left_q[i], &z, actor)) { atomic_store(&left_why[i], reason & 0xff); return 1; }
+    }
+    return 0;
+}
+typedef struct { Enid id; uint32_t epoch; uint8_t reason, pad[3]; } MAnLeft;
+// Phase 0, under en_lock (coop_an_plan): the owner's side.
+static void left_phase0(void) {
+    uint64_t me = coop_ctr_me();
+    for (int q = 0; q < AN_LEFT_Q; q++) {
+        uint64_t a = atomic_exchange(&left_q[q], 0), why = atomic_load(&left_why[q]);
+        if (!a) continue;
+        EnCell *m = en_cell_of(a);
+        int16_t ei = m ? atomic_load(&m->en) : (int16_t)-1;
+        if (ei < 0) continue;
+        En *e = &en_tab[ei];
+        if (!e->used || e->owner != me || e->actor != a || !en_kind_animal(e->kind) || e->life != EN_LIVE) continue;
+        MAnLeft l;
+        memset(&l, 0, sizeof l);
+        l.id = e->id, l.epoch = e->epoch, l.reason = (uint8_t)why;
+        if (!why && e->id.b != EN_RT) en_tomb_add(e->id.a, e->id.b, 1);
+        en_send_all(ENM_AN_LEFT, &l, sizeof l);
+        rt_log("coop: an: left: %s %016llx/%u epoch %u (run here) deleted by its own AI (reason %u): ended in every game, %s", e->name,
+               (unsigned long long)e->id.a, e->id.b, e->epoch, (unsigned)why, !why && e->id.b != EN_RT ? "its placement tombed" : "no tomb");
+        m->put_done = 1, atomic_store(&m->put_away, 1);   // (not claimed again here while it fades; its own AI deletes it)
+        en_entry_free(e);
+    }
+}
+// A reliable message of another game (coop_enemy.c's reader). 1: it was this file's.
+int coop_an_msg(const CoopCtrMsg *msg, int from) {
+    (void)from;
+    if (msg->type != ENM_AN_LEFT) return 0;
+    const MAnLeft *l = (const MAnLeft *)msg->d;
+    if (msg->len != (int)sizeof *l || l->reason > 3) return 1;
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        // (only the game that runs it says so, of its own epoch, and only of a horse or an animal: README rule 7)
+        if (!e->used || !enid_eq(e->id, l->id) || e->owner != msg->from || e->epoch != l->epoch || !en_kind_animal(e->kind)) continue;
+        if (!l->reason && e->id.b != EN_RT && e->id.b >= en_life_no()) en_tomb_add(e->id.a, e->id.b, 1);
+        if (e->cell >= 0) {
+            EnCell *m = &en_map[e->cell];
+            m->put_done = 0, atomic_store(&m->put_away, 1);   // (en_hit_precalc: deleted; its placement's dead call only when tombed)
+        }
+        rt_log("coop: an: left: %s %016llx/%u epoch %u: its owner's AI deleted it (reason %u): this game's copy is put away", e->name,
+               (unsigned long long)e->id.a, e->id.b, e->epoch, (unsigned)l->reason);
+        en_entry_free(e);
+    }
+    return 1;
 }

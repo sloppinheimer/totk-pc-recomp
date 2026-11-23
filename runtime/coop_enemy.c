@@ -743,6 +743,7 @@ static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
         en_log_own(e, e->owner == me ? "this game's actor bound to its own entry" : "this game's actor is its copy", "the actor appeared");
         return;
     }
+    if (atomic_load(&m->put_away)) { atomic_store(&m->state, EM_OWN); return; }   // (an actor being put away: not claimed again; coop_animal.c ENM_AN_LEFT)
     if (!m->rt && en_tombed(m->hash)) {   // it died this session in another game: the placement's actor here is put away (S 9.4)
         atomic_store(&m->state, EM_OWN), atomic_store(&m->put_away, 1);
         return;
@@ -1379,7 +1380,8 @@ static void take_msg(const CoopCtrMsg *m) {
     }
     default: {
         void en_hit_msg(const CoopCtrMsg *m, int from);   // coop_enemy_hit.c: events, hits, deaths
-        if (!en_copy_msg(m, from) && !en_shot_msg(m, from)) en_hit_msg(m, from);
+        int coop_an_msg(const CoopCtrMsg *msg, int from);   // coop_animal.c: an animal gone without dying
+        if (!en_copy_msg(m, from) && !en_shot_msg(m, from) && !coop_an_msg(m, from)) en_hit_msg(m, from);
     }
     }
 }

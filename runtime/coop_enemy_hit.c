@@ -158,7 +158,10 @@ void en_hit_precalc(Cpu *c, uint64_t actor, EnCell *m, int off) {
             if ((!dc || (coop_rd(dc + 0x20, &w, 4) && !(w & 1))) && coop_rd(actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6 && coop_rd_ptr(actor + 0x1a8)) {
                 uint64_t x[31], sp = c->sp, pc = c->pc;
                 memcpy(x, c->x, sizeof x);
-                coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
+                // (the placement's dead call only for a tombed placement: an animal its owner's AI deleted otherwise,
+                // ENM_AN_LEFT of a far form or one made at run time, coop_animal.c, is only deleted)
+                int en_tombed(uint64_t hash);   // coop_enemy.c
+                if (!m->rt && en_tombed(m->hash)) coop_guest_call(c, MOD_MAIN_BASE + FN_SET_DEAD, actor, 1, 0, 0);
                 uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, actor, 0, 0, 0);
                 memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
                 rt_log("coop: en: death: %llx stands at a placement whose enemy died in another game: put away (the delete answered %llu)", (unsigned long long)actor, (unsigned long long)(r & 1));

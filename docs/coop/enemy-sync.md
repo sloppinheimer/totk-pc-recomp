@@ -535,6 +535,7 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 | 89 | PICK | reliable | the owner's enemy picked up a weapon: the other games delete their lying one |
 | 96 | ARMS | latest per enemy | its node-armed requests with each run's first and last owner stamps, every second frame while any is on, at once at a start or end, 0.3 s after; the copy makes those whose run holds its T (`coop_enemy_arm.c`, "The node arms streamed") |
 | 97 | ACTL | latest per enemy | a repeat of its Main action request (same verb, variation and form, mode 0), put into the copy's queue through ACT's checks; a told request older than one put in is let go of (`coop_enemy_act.c`, "Main's repeats streamed") |
+| 104 | AN_LEFT | reliable | a horse or an animal its owner's own AI deleted (a flight's end, the far form): the copies put away, the entry freed with no rest, a placed one left with reason 0 tombed (`coop_animal.c`) |
 
 73, 81 and 85 are free; 90 to 94 are the element sync's. Every message sent each frame for an enemy is latest-only: the
 reliable stream keeps 64 messages in flight per round trip, about 300 a second at a 200 ms round trip, and every-frame
@@ -788,6 +789,13 @@ MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mou
   that runs most of it (`coop_enemy.c pack_to`).
 - **The table.** The once-a-second table line also gives the peak entries since the session began and the entries
   refused for a full table.
+- **Gone without dying** (message 104, `coop_animal.c`). An owned animal deleted by its own AI node (the delete
+  request or its fade form from main+0x2534c7c, 0x2534c98, 0x2534d34 or 0x2534d50, `coop_life.c`) ends at phase 0:
+  - one left with reason 0 (a flight's end) and placed is tombed for the life;
+  - ENM_AN_LEFT goes to every game, whose copy is put away. The placement's dead call is made only for a tombed one.
+  - The entry is freed everywhere with no rest record.
+  - An actor being put away is not claimed again (`cell_resolve`).
+  - Before this, the game that ran it offered the entry, and another game took over an animal that stood on alone.
 
 ## Leftovers in the code
 

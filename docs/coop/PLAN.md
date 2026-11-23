@@ -7686,8 +7686,21 @@ gait floats travel in MOUNT as now. Any EnState field added is told to the lead 
     `Animals_Wolves_Night` and `Animals_Horse`. The horse place is the lead's word: MOUNTS turns the horses' code on.
 - On made-up records check.py passed a copied deer and failed a planted gait mismatch and a near animal's dropped
   tier. The survey's Bokoblin record, with a bird and an insect added, kept its FAIL list.
+- The first judged run (Animals_Wolves on af94dcda, 59.5 and 59.6 fps):
+  - 9 land animals within 60 m of both Links, one owner and one copy in every second;
+  - no pos, anim or owner finding;
+  - the gait alike in 97.5 % of seconds, compared every frame at the copy's lag;
+  - 4 wolves dead in both games in the same second;
+  - table peak 24 of 256 entries;
+  - animal bytes at most 73 KB/s, never over the budget;
+  - no near or kept animal dropped a tier.
+  It failed on 3 seconds of a rupee rabbit missing in game B, 7 m from its Link. B's own AI deleted it at its flight's
+  end, A took the offered entry over, and A's animal stood alone until A's AI deleted it too. So gate 3's message 104
+  is built now (`coop_animal.c`, ENM_AN_LEFT), not run.
+  - Both Links fell 25 m at 70 to 78 s, the strike chasing the wolves (the survey's line says NOT JUDGED for that).
+  - check.py's per-copy motion lines had the command the same under 95 % for two wolves and the rabbit, and clips
+    held or jumped 6 to 7 %. Gate 1 counts the second lines' anim findings, which were none.
 - Left for the run to show:
-  - whether a deer deleted by its own AI after its flight is taken over by the copy's game (until gate 3's 104);
   - both games' area-made animals (until gate 2);
   - the puts' heights [guess];
   - a deer's kill: the swings come at 62 to 84 s, after the deer fled from the puts.
