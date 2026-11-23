@@ -524,7 +524,11 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
     Hold *h = hold_of(hand, 0);
     uint32_t fr = coop_sess_frame_no();
     if (h) {   // (frames this hand's own calc did not run, its world standing, are not frames its hold stopped in: step 3)
+        int coop_world_still_frame(void);   // coop_players.c
         if (h->last_tick && fr - h->last_tick > 1) h->frame += fr - h->last_tick - 1;
+        // (nor frames this calc ran in a world that stood: a menu's first frames, before the stand is judged; its hold's
+        // update has stopped with the world, and comes back with it)
+        if (h->last_tick != fr && coop_world_still_frame() && h->frame < fr) h->frame++;
         h->last_tick = fr;
     }
     if (h && h->rider) {

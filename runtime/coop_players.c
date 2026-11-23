@@ -5051,6 +5051,29 @@ int coop_runs_for_ms(void) { return runs_since_ns ? (int)((plat_now_ns() - runs_
 // moment the later of the two last moved; -1 while it runs, or when the tick has not judged it for half a second
 // (coop_enemy.c own_pass: a game whose world stands offers its enemies).
 static _Atomic uint64_t stood_since_ns, stood_judged_ns;
+// Whether this game's world stood still this frame, as the menu judge below reads it but at once: the time of day
+// unchanged since the frame before and this Link moved under 2 cm. The judge waits 150 ms before it calls a stand; a
+// hold's update stops in the menu's first frame, and the swarm's hold would read it as stopped before (coop_enemy_swarm.c
+// coop_swarm_hand_tick, build/cov-gstand: a stand-in let go 118 frames into its hold as game B's inventory opened).
+int coop_world_still_frame(void) {
+    static uint32_t at = ~0u;
+    static int still;
+    static float last_t = -2, last_p[3];
+    uint32_t fr = coop_sess_frame_no();
+    if (fr == at) return still;
+    at = fr;
+    float t = day_seconds(), p[3] = {0};
+    uint64_t me = coop_player_actor();
+    int moved = 1;
+    if (me && coop_rd(me + COOP_ACTOR_POS, p, 12)) {
+        float dx = p[0] - last_p[0], dy = p[1] - last_p[1], dz = p[2] - last_p[2];
+        moved = dx * dx + dy * dy + dz * dz > 0.0004f;
+        memcpy(last_p, p, 12);
+    }
+    still = t >= 0 && t == last_t && !moved;
+    last_t = t;
+    return still;
+}
 int coop_stood_for_ms(void) {
     uint64_t s = atomic_load(&stood_since_ns), now = plat_now_ns();
     return s && now - atomic_load(&stood_judged_ns) < 500000000ull ? (int)((now - s) / 1000000ull) : -1;

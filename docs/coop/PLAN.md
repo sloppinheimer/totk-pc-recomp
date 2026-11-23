@@ -6554,6 +6554,25 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           of owner ends within 10 frames in the game whose Link or stand-in sat on the hand, logged in both games, and
           no Link held in both worlds at once (no game's Link seated on a hand that is its copy for over 10 frames).
           NOT JUDGED with no offer from the test.
+      - **build/cov-ganon (void) and build/cov-gstand (judged, A 59.8 / B 59.7 fps), 2026-11-23:**
+        - *Ganondorf:* 28 BackSteps a game and no "no-hit" line: its OneshotChangeForceNoHitMode (and the perception
+          node beside it) sit in Ganondorf.action.backstep's just-avoid state, entered only when a blackboard bool set
+          from QueryIsGetJustAvoidData is true [read: the AINB], which the scripted fight never gave. Not that place. The
+          temple bosses' DungeonBossBase.action.warp runs it on every warp with no gate (WarpOut: no-hit on, the model
+          hidden by OneShotSetOnlyModelVisible, attention off; WarpIn: the reverse) [read: the AINB].
+        - *No-hit and perception: PASS on the swarm itself* (it runs ForceNoHit too): B's owner said "no-hit" once and
+          "perception" off, on, off; A's copy applied each in turn ("put in no-hit", "off ... flag word now 2750", "on
+          ... now 2751", "off ... now 2750").
+        - *A stand inside a stand-in's hold: FAIL, fixed.* B's hand held player 1's stand-in when B's inventory opened at
+          its 50 s, and B let the stand-in go 118 frames in, "its hold stopped without its end", with no "held through"
+          line: the hold's update stops in the menu's first frame, and the stand is judged only after 150 ms of a still
+          clock and Link (coop_players.c), while the stand-in's release (coop_enemy_swarm.c coop_swarm_hand_tick) waits
+          HOLD_LOST_FRAMES, 4. Now a frame in which the time of day did not change and this Link moved under 2 cm
+          (coop_players.c coop_world_still_frame) is not counted as a frame the hold stopped in. The eleven later stands
+          all met holds of B's own Link, each "held through" and "stand hold ended".
+        - *Not counted, information:* "28 copies stood over 1 s while their owner's game stood" (the hold kept through
+          its game's stand stands the copies too, as designed), and player 1's stand-in in B 1.47 m p95 off its Link on
+          the hand (the held-stand-in place, gate C's, not this step's).
     - **Where the Gloom Hands stand (2026-11-23, the moblin builder, at the wind-down; branch claude/step6-moblins-8bd517):**
       - *Done:* gate A (the hands' places, with TOTK_COOP_EN_POSE_SCALE); stages 2 and 3 (the spring into Phantom Ganon,
         a hand's death in both); gate B (the owner holds the stand-in); gate C (the struggle stated; PASS on gc-cap2 and
