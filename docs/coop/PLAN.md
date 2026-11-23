@@ -8548,3 +8548,12 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
 - **The measure, question written before its build:** the foot line gives each user's +0x18 and +0x1c and both
   managers' +0x8c, owner and copy, at the Lizalfos place. Which of these differs on a copy's effect user names what
   to give it. One run, a field read (45 fps floor).
+- **The field read's run** (build/survey-fx3, ef3829b9 on 5200955f; 59.9 and 59.8 fps):
+  - **The foot fix acts.** Copies made 502 FootStep against their owners' 566, 89 % within 0.8 s. They made 203
+    Footprint against 230, 36 % paired in time. Some copies also made footsteps their owners had not: the Middle run
+    by B has 183 of its copy's 411 effects as extras, footsteps among them. Not judged here: the tester judges the
+    feet by hand.
+  - **The trigger pass's user gate is not the difference.** The effect users' +0x18/+0x1c read a00/0 on owner and
+    copy alike, the sound users' 200/0, and both managers' +0x8c read 1. Next, read the per-slot test of the same
+    pass: the slot record's action (+0x30), its frame against its previous frame (+0x24, +0x28) and the trigger's
+    frame range. A copy's effect user's AS[0] slot had no action matched in every foot line read so far.
