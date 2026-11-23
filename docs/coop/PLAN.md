@@ -4249,21 +4249,36 @@ Pebblit cannot pick it up") [read: research enemy/gaps/R49-player-lift-of-copy.m
     coop_enemy_copy.c en_copy_precalc's take-over block). A lift needs no such wait: the lifter's own lift starts its
     own Lifted action in its game, and the lift's own truth is the body's Liftable state, which the answer tests first.
   - Timing [seen, one sample each]: the owner's answer reached the asker about 150 ms after the setup, and the Link's
-    request comes 8 frames (133 ms) after it. So a first press may still be refused while the hand-over arrives, and
-    the next press finds the body this game's: a take by offer holds the body 10 s against hand-overs by distance
-    (no_offer_until_ns).
+    request comes 8 frames (133 ms) after it. So even an offer would come after the request, and the first press
+    would be refused; the tester rejects a lift that takes two presses.
 - **Fixed** (coop_enemy.c ENM_LIFT): the owner keeps the body from another game's lifter only when it is lifted,
   carried or thrown there (Liftable state above 0), a hit, flinch or ragdoll is under way, it is not drawn, the asker
   does not run, or this game's Link sits on it. The interrupt-action test is gone from the lift's answer; the distance
   hand-over keeps it.
-- **check.py** (lifts_judged) splits a refusal by the owner's answer to that ask. Kept because the body is "lifted,
-  carried or thrown here" (held by the other game's lifter) is a correct refusal, counted apart. A refusal at the
-  request (still a copy) whose body this game takes within 2 s is a first press that lost the race, counted apart.
-  Every other refusal is a FAIL, as is an owner's "kept" for any other reason.
+- **Fixed, the first press** (coop_enemy_copy.c lift_hold; a NEW HOOK on ExecutePlayerLift's update main+0x23f45b0,
+  COOP_HOOKED_EN: a hook-list change, a full rebuild). R49's rule 3: while the Link's request lifting is due (node
+  phase 0, P+0xad8 bit 0x100), its lifter is in phase 1, its lift action (action state 0x2a) runs and the recorded
+  body is still a copy, the update is not run, so the bit stays set and the request is asked again next frame. It ends
+  when the body is this game's (the request goes on), when the action ends, or after TOTK_COOP_EN_LIFT_HOLD_MS
+  (default 400, at most 800); then the update runs and the request is refused as before. [read: the update's three
+  phases and its getters, Ghidra; guess: that the hold shows only as the body reaching the Link's hands later than its
+  clip's grab, by the hold's length]
+- Read, why the put-down Pebblits died (B's own game, never handed over: 80c0 was B's from its claim to its death):
+  GolemLittle.interruptseq.root asks the death (OneShotDeathRequestDeath, reason 16) of a Pebblit lifted at least once
+  (QueryLiftedAtLeastOnce) that is on the ground (QueryLiftableIsOnGround) with its blackboard bool set, which the
+  graph sets from QueryLiftableIsThrown while it is off the ground; not thrown, it is given interrupt verb 173
+  instead. So B's game took both Pebblits as thrown. Each hung still at its hold height (1.2 and 1.4 m over where it had
+  stood, its Liftable 5 -> 0) for about 3 s, then died and dropped its ore. What state 5 is, and what held it in the
+  air, is not read. [open: a run with B's Link lifting and dropping a Pebblit, frame records on, decides whether the
+  hang is the game's or ours]
+- **check.py** (lifts_judged) judges a refusal by the owner's answer to that ask. Kept because the body is "lifted,
+  carried or thrown here" (held by the other game's lifter) is a correct refusal, counted apart. Every other refusal
+  is a FAIL, the owner's reason given. The holds are reported, the longest given.
 - **Pass** (one pair, the survey place Golem_Little B-3, after the tester's play):
-  - B's Link lifts a Pebblit B runs, puts it down, and A's Link presses lift at it within 2 s: B offers it, A takes it,
-    and A's Link holds it by its second press at most (A's Liftable 0 -> 2 on its copy turned its own).
-  - While B's Link holds a Pebblit, A's press is refused with B's "kept (it is lifted, carried or thrown here)", and the
+  - B's Link lifts a Pebblit B runs, puts it down, and A's Link presses lift at it once, within 2 s: B offers it, A
+    takes it, and A's first press lifts it (A's line "held N ms ...: the body is this game's: the request goes on",
+    then its Liftable 0 -> 2), on this PC and with TOTK_COOP_TEST_NET=100,20,1 in both games.
+  - While B's Link holds a Pebblit, A's press is refused with B's "kept (it is lifted, carried or thrown here)", and A's
     first press after B's put-down lifts it.
   - Handed back afterwards (A's Link far, B's near), the Pebblit acts again in both games: it leaves "Lifted", and B's
     own AI moves it within 5 s of its take-over.
