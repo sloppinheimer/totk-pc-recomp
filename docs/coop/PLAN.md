@@ -6350,6 +6350,64 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           is over): the Gloom-hold place on f35abf70 and its test log (every 15 frames of each hold, a stand-in's and a
           Link's: the rider point, the catch point and height goal, the hand's and swarm's places, both ground diffs), to
           read the sink with the stand-in left to its seat.
+        - **The place log's run, 2026-11-22** (build/gc-diag, aaa709dc's exe with the RiderRef test sets by an absolute
+          path, one slot; 54.9 and 55.9 fps, a diagnostic, not judged; the first try that night held no stand-in: the
+          sets' relative path was read from each game's own folder, now made absolute by run_pair.ps1). Two stand-in
+          holds, 125 and 262 frames, each ended by the stop rule with the stand-in already off. **The sink read:** both
+          ground diffs stood 0 in every line, stand-in's and Link's, so the height goal is not it. In the stand-in's holds
+          the rider's place stood still to 0.02 m for the whole hold, at the place of the catch, while the hand went from
+          its swarm's height to 2.6, 4.1, 4.7, 5.2 m under it (A) or 0.7 to 2.2 m (B); in this game's Link's holds the
+          Link rose 1.3 m onto the hand and moved with it, and the hand stayed at its swarm's height. So the seat moves a
+          Link and not the stand-in: a stand-in's own update does not run, the game's per-frame placement of a seated
+          rider (main+0x2af936c, the seat bone times the bind's local matrix, research animals/D-rider-attach) is part of
+          it, and the hold, aiming the hand's tip at a rider that does not come, pulls the hand down to it. **Fixed (not
+          yet run):** a stand-in held by a hand here is put each frame where the seat would put a rider, the hand's seat
+          bone as drawn times its ModelBind's local matrix (coop_mount.c coop_mount_bind_matrix; coop_players.c places
+          and snaps it there, with no velocity of its own), not left to a seat that never moves it.
+        - **Gate C's judged runs, 2026-11-23: FAIL** (build/gc-cap with TOTK_COOP_TEST_MASH=999,1 and build/gc-mash with
+          3,60; 871bac23, the RiderRef test sets, one slot, 59.6 to 59.9 fps, no FATAL). The sink is gone: in every stand-in
+          hold the hand stayed at its swarm's height (-0.37 m) with the stand-in on its seat bone. (1) The cap run: of the
+          stand-in's four holds two ended at their GrabEnd after 678 and 608 frames, as this game's Link's did (623 to 641,
+          one 2,792), each with its rumble "not played here" and the held game's held and let-go lines; two stopped after
+          181 and 185 frames, the hand's brain at verb 31 (MoveToSafePosition) and its Rider taken off by main+0xc448c8
+          from main+0x4689f4: the median 397 against 632, not within a quarter. (2) The mash run: three of four stand-in
+          holds ended at their GrabEnd after 241 to 246 frames, 60 to 66 of them with the held player's mash, shorter than
+          the cap run's, as asked; one stopped at 128 frames as in (1). What still differs: in the stopped holds the hand
+          stood 9 to 10 m off its swarm, which had crawled 8 m away from it during the hold (A: the swarm from 132.2 -947.9 to
+          133.5 -955.9 while the hand held at 126 to 131 -946 to -953), where in a Link's hold the swarm came to its hand
+          (127.4 to 120.9, 2 to 6 m off). The far test is a 20 m distance or a ground ray from 1 m above the hand to 1 m above
+          the swarm (research R74 round 15), so with the swarm that far the ray meets the ground. Why the swarm leaves a
+          hand holding a stand-in and comes to one holding a Link is the next read (R74 round 17: what moves a swarm during
+          its hand's hold, and which target it follows).
+        - **What carried the hand off (2026-11-23, research R74 rounds 17 to 21, the logs of build/gc-bodies, gc-groups,
+          gc-dyn):** the swarm walks the same way in both kinds of hold (its kernel's goal 9 m off the catch, round 17), the
+          hand's root springs to the kernel's body, which stands where the swarm does, and no joint ties a hand to its
+          rider (rounds 18, 19). What differed was the stand-in's body: static (motion type 0, which the mod asks of a
+          stand-in every tick) and teleported onto the seat every tick, its +0x68 word 0x04001444, where a held Link's is a
+          dynamic body active in the world, 0x9404 as the hand's own, which nothing writes in the hold (round 21). An
+          infinite mass put inside the hand's tip each step the solver could only resolve by pushing the hand, carried at
+          3 to 16 m/s round its rider until the far test tripped. **Fixed:** a held stand-in's body is dynamic and brought to
+          its seat by its velocity (coop_players.c held_follow), not teleported (f6f4a40f; on by default since the A/B run
+          build/gc-dyn, 59.8 fps: dynamic, the body read 0x9404 and the hand rested at 0.04 and 0.08 m/s in the two holds that
+          ran to their GrabEnd, one of three stopping at 126 frames with the hand still converging; static, 3.3 and 5.0 m/s).
+          TOTK_COOP_TEST_HELD_DYN=0 gives the static body again. Gate C's judged runs come next.
+        - **Gate C's judged runs again, 2026-11-23: PASS** (build/gc-cap2 with TOTK_COOP_TEST_MASH=999,1 and build/gc-mash2
+          with 3,60, 300 s each; fa4f017a, the held stand-in's body dynamic; the RiderRef test sets; one slot, 59.8 to 59.9
+          fps; no FATAL; no hand made by name). (1) The cap run: of the stand-in's 11 holds, 10 ran to their GrabEnd after 623
+          to 663 frames, as this game's Links' (623, one 2,285): the medians 623 and 623; each GrabEnd with its rumble "not
+          played here", and the held game logged 11 "held by" and 11 "let go". (2) The mash run: 4 of 5 stand-in holds ended
+          at their GrabEnd after 241 frames, 60 of them with the held player's mash, shorter than the cap run's; the Links'
+          own holds 623 as in (1). Left: one hold in each run still stopped early (361 and 94 frames, the hand's brain at
+          verb 31), where no Link's hold did in these runs; the survey's counted findings of the place (fx, arm-missed and
+          "other", the hands' effects and arms) are the hands' sync's, not the hold's, and stay with step 4 of the plan to
+          done. **The early stops, read from the logs (the lead's ask):** each fell as its game's world stood. In gc-cap2 A the
+          hold stopped at 63447.14 s (session clock), and the next lines are "this Link is paused (clock still 0.15 s)" and
+          the swarm "offered (this game's world stands)" at 63447.7; in gc-mash2 B it stopped at 63838.33 and the swarm was
+          offered on the stand at 63838.74. The hand's update did not run in the stand, and the table's rule (a hold whose
+          update has not run for 4 frames lets its stand-in go) ended the hold, 0.4 to 0.6 s before the stand's offer handed
+          the swarm to the other game. So they are step 3's case, a hold meeting a change of owner, ended cleanly with the
+          release stated (the held game's "let go" lines), not the hand's own AI; none of the other offers fell inside a
+          hold. Step 3 decides whether a short stand should keep the hold instead.
         - Two faults of the build, since fixed (not yet run): the held player's game kept its "held since" per thread, so
           it logged each hold's "held by" three times (the hands' pre-calc runs on more than one thread), now per hand
           under the table's lock; and the rumble skip was keyed on the hold still holding its stand-in, which the let-go
@@ -6364,6 +6422,61 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       stand-in it is written to 0 every frame between the hand's update and its animation's. The Eat on the stand-in is
       in the stand-in's SensorHit received-contact list ([[comps+0x428]+0x50], 0x1c0 entries, the attacker's link at
       +0x78 or +0x60) [inferred: the puppet keeps SensorHitRef].
+    - **Gate D, built (research enemy/gaps/R75 rounds 1 and 2; the lead's word of 2026-11-22: the held player's own Link
+      in its own eaten reaction).** Seating the held player's Link with the ride call does not reach the eaten node: the
+      only way in is the Player's reaction selector, its slot 39 (main+0x883c3c), whose Eaten decision main+0x2785b7c
+      claims the seat itself from a fresh Eat contact on a frame with a hit, sets Player +0xb00 bit 0x20000 (the eaten
+      node's enter needs it) and picks the selector's Eaten child [read]. A copy hand's own Eat contact would catch by
+      the held game's geometry, a network delay late or where the owner missed, with nothing on the copy to end it. So
+      (coop_enemy_swarm.c, "Gate D"): at slot 39's entry, while the owner's ENM_HOLD kind 1 names this player and this
+      Link sits on nothing, the claim on this game's copy of that hand, the bit and the pick (main+0xd3c800); at the
+      Eaten decision's call (main+0x2785274), a copy hand's Eat refused; when the word ends, main+0xc448c8(Rider, 1, 1).
+      The mount sync's claim of an entry this game's actor sits on leaves a MiasmaTentacle to its owner (coop_mount.c
+      coop_mount_claim). ENM_HOLD 99 is not on main yet: it needs a net bump at the merge. On its own setting,
+      TOTK_COOP_EN_SWARM_HELD=1 (with SWARM_HOLD), so gate C runs without it.
+      - **Pass condition for D's runs** (the lead's word, 2026-11-22; written before them; the Gloom-hold place with the
+        test sets and TOTK_COOP_EN_SWARM_HELD=1, one pair alone at 58 fps or more, against the same run without it):
+        (1) for each stand-in hold the owner's game logs (its "Eat reached" line, sits on), the held game's Link is
+        put on its copy of that hand and its reaction picks Eaten within 10 frames (the session clock of both logs;
+        this is the measure of the selector running every frame while held), and taken off within 10 frames of the
+        owner's let-go; (2) no stand-in hold the owner did not state: every "put on" line follows an owner's "Eat
+        reached" for that player; (3) a hit while held: each pick the held Link's reaction makes while on a hand is
+        logged ("reaction picks child"), and none is HugeHit before the owner's let-go, the owner's hand's phase at
+        that time logged in its own game; (4) the gloom rising on the held Link only (the held game's gloom values
+        while held, the other Link's flat in those seconds; the fields from R75 round 3); (5) no FATAL, no hand made
+        by name; (6) one "put on" line per stated hold (the hook tries up to 5 times: more than one is a hold broken
+        and taken again, a fail). The control (without the setting) shows the held player's Link free in its own game
+        while the owner's stand-in is held. NOT JUDGED with no stand-in hold or under 58 fps.
+      - **Gate D's run, 2026-11-23: PASS** (build/gd-held, fa4f017a with TOTK_COOP_EN_SWARM_HELD=1 and the cap setting, the
+        RiderRef test sets, 300 s, one slot, 59.7 fps in both, no FATAL, no hand made by name; its control is gc-cap2,
+        where the held player's Link stayed free in its own game). (1) A held B's stand-in five times; each time B's Link
+        was put on B's copy of that hand and its reaction picked Eaten 1 to 2 frames after A's catch (64600.982 against
+        64601.008 s on the session clock, and alike in the other four), and was taken off 1 frame after A's let-go
+        (64611.351 against 64611.388), by the hold's own release main+0xc448c8. (2) Every "put on" followed an "Eat reached"
+        of A's for that player, one per hold (6). (3) No pick of the Reaction selector (its table with HugeHit 6 and Eaten
+        11) came inside the five holds: no HugeHit while held. (The pick log names every selector of the Link, whose
+        children tables differ: only that table's picks are counted.) (4) The held Link lost its gloom in its own game,
+        4 quarter hearts at each hold's end, as at its native holds' ends (4 to 8), the eaten node's own. (5) Not judged
+        by it: B's hand held A's stand-in once (64636.4) while A's Link was already in a native hold of A's own hand
+        15ea5e9d0 in A's world, so A's Link was not put on B's hand (it sat on another): the swarm's hands stood run by
+        two games at that moment, a hold of one Link in each world. That split is the hands' ownership's (step 4), not
+        D's, and is the next finding to read. The struggle under D (the held player's own mash through its eaten node)
+        was not in this run (the cap setting).
+    - **Where the Gloom Hands stand (2026-11-23, the moblin builder, at the wind-down; branch claude/step6-moblins-8bd517):**
+      - *Done:* gate A (the hands' places, with TOTK_COOP_EN_POSE_SCALE); stages 2 and 3 (the spring into Phantom Ganon,
+        a hand's death in both); gate B (the owner holds the stand-in); gate C (the struggle stated; PASS on gc-cap2 and
+        gc-mash2, the held stand-in's body dynamic, fa4f017a); gate D (the held player's own Link in its eaten reaction by
+        the owner's word; PASS on gd-held).
+      - *Built, not run:* step 3, a hold kept through its game's own stand (a958fec9); the Lynel rider on its copy's seat
+        bone, with the checker's riders block (26b1c805 and after; MOUNT grows 12 bytes); every path a test setting names
+        made absolute by run_pair.ps1.
+      - *Open:* the swarm's hands run by two games at once (gd-held 64636.4: one Link held in each world); the place's
+        counted findings (the hands' effects and arms); the struggle under gate D (a mash run); the Phantom Ganons fully
+        synced and what both windows draw (step 4); the ambient-spawn one-roll for enemies and animals (the veto that never
+        fired, PLAN.md "Animals: one world" item 1); ENM_HOLD 99 and the MOUNT size need a net bump at the merge.
+      - *Next:* a run of a stand inside a hold (step 3), gate D with the mash, the hands-split read, then step 4 and the
+        defaults (MiasmaSwarm and MiasmaTentacle into kind_of, SWARM_HOLD, SWARM_HELD, POSE_SCALE on, RiderRef in the play's
+        stand-in sets).
     - **Pass condition for B to D** (written now, before their build): the hands' places within 0.3 m p95; in the held
       player's game its Link's seat taken within 10 frames of the owner's claim on its stand-in, and let go within 10
       frames of the owner's hold's end; the gloom rising on the held Link only (the other Link's gloom flat in those
@@ -7652,8 +7765,19 @@ sent, nothing of the copy's is suppressed):
    off terror (main+0x4cac5c), so one game's animals notice both players, is an option, not this step.
 9. **Riding** (the lead's report, 2026-11-22: a Lynel ridden by player 2 showed player 2's stand-in 1.9 m behind its
    saddle in game 1, not in a riding pose): the stand-in rides as the owner's Link does, on the seat's bone every frame,
-   in the owner's riding clip, through the bucking and the throw (research animals/D-rider-attach.md decides the way).
-   One rule for the Lynel, horses and the ridable animals (bear, deer, sand seal, the giant horse, the donkey).
+   in the owner's riding clip, through the bucking and the throw. **Read (research animals/D-rider-attach.md and
+   F-rider-pose.md):** the game seats a rider by its ModelBind, writing the rider actor's matrix every frame as the seat
+   bone's world matrix times a local one (main+0x25cf88, main+0x2af936c); MOUNT was sent every frame and its offset
+   re-read, so the stand-in was not left where it mounted, but it was placed from its owner's offset in the mount's
+   root frame, on a copy whose bones come about 50 ms late, with the owner's world turn and its velocity (spikes of
+   16 m/s); the riding Link's pose is packed every frame (main+0x257310 takes its ModelBind branch), so the stand-in had
+   its skeleton. The ride of 2026-11-22 lasted 10.4 s and ended in the Lynel's RodeoEnd, the game's own throw
+   [inferred]. **Built (26b1c805, the lead's choice (b)):** the owner states its riding Link's matrix in the seat bone's
+   frame (MOUNT's roff with sunit, sbone and rq; MOUNT grows 12 bytes: a net bump at the merge), and the other game puts
+   the stand-in's whole matrix on its own copy's seat bone as drawn, with no velocity of its own. One rule for the
+   Lynel, horses, the giant horse, the donkey, bears and deer; the sand seal tows its rider and is not seated so.
+   The checker's frame lines give each rider and riding stand-in in its mount's root frame ("rd"), and check.py's
+   riders block judges the stand-in against its owner's Link at the lag that fits each second (gate 6).
 10. **Kokko anger**: the owner's only; its `Kokko_Simple` go to the other game as shots; `Kokko_IsAngry` stays per game.
     The egg drop is sent as loot from the drop now (main+0x1b55b48), not only from a death.
 11. **Not synced on purpose**: NPCs; what an animal notices (each game's own Link, item 8).

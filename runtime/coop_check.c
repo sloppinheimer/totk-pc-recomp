@@ -550,6 +550,58 @@ static int stand_ins_json(char *out, int cap) {
     return n > 0 && n < cap ? n : 0;
 }
 
+// The riders (the frame line's "rd", PLAN.md "Animals: one world" item 9, the Lynel's report): this game's Link and each
+// stand-in that sits on, or is placed on, a mount the sync lists, as [who, the mount's id, its place in the mount's root
+// frame x y z]: who "me" for this Link, "L<id>" for a stand-in. Its mount: what its Rider rides (riding word +0x38 1, the
+// link +0x28/+0x30) or, for a stand-in, the mount its owner's game states it on (coop_mount.c coop_mount_rides).
+static uint64_t rider_mount(uint64_t actor) {
+    uint64_t k = en_comps(actor), r = k ? coop_rd_ptr(k + 0x410) : 0, ref = r ? coop_rd_ptr(r + 0x28) : 0, a = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    int32_t on = 0;
+    uint32_t id = 0, rid = 0;
+    if (!r || !coop_rd(r + 0x38, &on, 4) || on != 1 || !a || !coop_rd(r + 0x30, &id, 4) || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
+    return a;
+}
+static int rider_json(char *out, int cap, const char *who, uint64_t actor, uint64_t mount) {
+    EnCell *m = mount ? en_cell_of(mount) : NULL;
+    float pose[7], p[3];
+    if (!m || !coop_rd(actor + COOP_ACTOR_POS, p, 12)) return 0;
+    en_pose_of(mount, pose);
+    float x = pose[3], y = pose[4], z = pose[5], w = pose[6], d[3] = {p[0] - pose[0], p[1] - pose[1], p[2] - pose[2]};
+    // (R^T d, R the mount's turn as its quaternion)
+    float R[9] = {1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w),
+                  2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)};
+    float l[3];
+    for (int r = 0; r < 3; r++) l[r] = R[0 * 3 + r] * d[0] + R[1 * 3 + r] * d[1] + R[2 * 3 + r] * d[2];
+    for (int k = 0; k < 3; k++) if (!isfinite(l[k]) || fabsf(l[k]) > 1e4f) return 0;
+    char id[24];
+    ident(m, mount, id, sizeof id);
+    int n = snprintf(out, (size_t)cap, "[\"%s\",\"%s\",%.3f,%.3f,%.3f]", who, id, l[0], l[1], l[2]);
+    return n > 0 && n < cap ? n : 0;
+}
+static int riders_json(char *out, int cap) {
+    char rb[COOP_MAX_PLAYERS * 96 + 96];
+    int ro = 0, nr = 0;
+    uint64_t link = coop_player_actor(), lm = link ? rider_mount(link) : 0;
+    if (lm) { int r = rider_json(rb, (int)sizeof rb, "me", link, lm); if (r) ro += r, nr++; }
+    uint64_t acts[COOP_MAX_PLAYERS];
+    int ids[COOP_MAX_PLAYERS], k = coop_player_actors(acts, ids, COOP_MAX_PLAYERS);
+    uint64_t coop_mount_rides(int net_id);   // coop_mount.c: the actor of this game's copy of the mount its owner states that player on
+    for (int i = 0; i < k && ro < (int)sizeof rb - 96; i++) {
+        uint64_t mm = coop_mount_rides(ids[i]);
+        if (!mm) mm = rider_mount(acts[i]);
+        if (!mm) continue;
+        char who[12];
+        snprintf(who, sizeof who, "L%d", ids[i]);
+        if (nr && ro < (int)sizeof rb - 1) rb[ro++] = ',';
+        int r = rider_json(rb + ro, (int)sizeof rb - ro, who, acts[i], mm);
+        if (r) ro += r, nr++; else if (nr) ro--;
+    }
+    if (!nr) return 0;
+    rb[ro] = 0;
+    int n = snprintf(out, (size_t)cap, ",\"rd\":[%s]", rb);
+    return n > 0 && n < cap ? n : 0;
+}
+
 // Once a frame, at actor phase 0: the "f" line (above). The places, the clips and the attack bits are the previous
 // frame's, its update having ended; the attack bits are found by arm_mask, which takes "this frame or the one before".
 // An actor's Liftable state as EnState.lift states it (coop_enemy_copy.c en_copy_phase0): 0 with no Liftable, else
@@ -662,6 +714,7 @@ void coop_check_frame(void) {
     }
     if (xn && fo + xo + 16 < (int)sizeof fl) fo += snprintf(fl + fo, sizeof fl - fo, ",\"x\":[%.*s]", xo, xb);
     fo += stand_ins_json(fl + fo, (int)sizeof fl - fo);
+    fo += riders_json(fl + fo, (int)sizeof fl - fo);
     fo += snprintf(fl + fo, sizeof fl - fo, "}\n");
     if (fo < (int)sizeof fl) fq_put(fl, fo);
 }

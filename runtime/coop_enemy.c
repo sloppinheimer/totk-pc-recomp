@@ -1053,6 +1053,7 @@ static void handover(En *e, uint64_t now) {
 #define STAND_OFFER_MS 750
 
 // Every entry against this game's actors and the peers' states (S 4.4 to 4.6).
+static int swarm_word_held(const En *e) { int coop_swarm_word_held(const char *name); return coop_swarm_word_held(e->name); }
 static void own_pass(uint64_t now, uint32_t frame) {
     int coop_stood_for_ms(void);   // coop_players.c
     int stood_ms = coop_stood_for_ms();
@@ -1088,6 +1089,18 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 if (e->life == EN_DYING && en_reserve_woke(e)) continue;
             }
             if (e->life != EN_LIVE) continue;
+            {   // (a Gloom swarm and its hands whose hand holds someone: kept through this game's stand, the hold pausing
+                // with its world, as a ridden mount; step 3 of PLAN.md "The Gloom Hands", the lead's decision, 2026-11-23.
+                // The same rule as the menu hold of what this game's Link stands on, net-builder's TOTK_COOP_EN_TOUCH)
+                int coop_swarm_keep_through_stand(const char *name);
+                static uint8_t kept[EN_N];
+                int i = (int)(e - en_tab);
+                if (stands && coop_swarm_keep_through_stand(e->name)) {
+                    if (!kept[i]) kept[i] = 1, en_log_own(e, "held through this game's stand", "one of its hands holds someone");
+                    continue;
+                }
+                if (kept[i] && !stands) kept[i] = 0, en_log_own(e, "stand hold ended", "this game runs again");
+            }
             if (stands && !coop_mount_keep(e)) {   // offered to every game at once (above; not a horse this game's actor
                 // sits on, whose rider is in the menu: coop_mount.c). Not held for a ragdoll: one does not move on
                 // while the world stands, and this game's copy is recovered at the switch (en_apply_owner). Nor kept
@@ -1166,7 +1179,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         if (e->offer_seen_ns && now - e->offer_seen_ns < 3 * SEC && !here_stands) take(e, "its owner offered it and this game runs it", now), e->no_offer_until_ns = now + 10 * SEC;
         else if (!id || ps == COOP_SESS_GONE) take(e, "its owner left", now);
         else if (ps == COOP_SESS_LOADING) take(e, "its owner is in a load", now);
-        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e)) {   // (its rider is in a menu: coop_mount.c)
+        else if (ps == COOP_SESS_PAUSED && peer[id].paused_ns && !here_stands && !coop_mount_ridden(e) && !swarm_word_held(e)) {   // (its rider is in a menu: coop_mount.c; nor a Gloom swarm whose hand its owner states holding someone: kept through that stand, step 3)
             uint64_t p = now - peer[id].paused_ns;
             if (p >= 5 * SEC) take(e, "its owner has been paused 5 s", now);
             else if (p >= SEC && e->my_hit_ns && now - e->my_hit_ns < 5 * SEC) take(e, "its owner is paused and this player fights it", now);

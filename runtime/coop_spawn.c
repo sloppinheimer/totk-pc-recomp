@@ -667,6 +667,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
             coop_check_gait0(c);
             memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         }
+        { void coop_swarm_held_phase0(Cpu *c); coop_swarm_held_phase0(c); }   // a Link held by a hand's owner's word: its release (coop_enemy_swarm.c, gate D)
         {   // the enemy sync's pass (coop_enemy.c)
             void coop_enemy_phase0(Cpu *c);
             uint64_t x[31], sp = c->sp, pc = c->pc;

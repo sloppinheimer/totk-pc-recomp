@@ -1538,6 +1538,67 @@ BB_PLACE_M = 0.5   # the wake's base place and the sand offset, copy against own
 BB_SHARE = 0.95    # the share of frames they must match in
 
 
+RIDER_P95_M = 0.10   # a rider's stand-in on its mount against its owner's Link (PLAN.md "Animals: one world", gate 6)
+RIDER_MAX_M = 0.25
+
+
+def mount_riders_judged(SA, SB, FA, FB, fail):
+    # A riding player's stand-in on this game's copy of its mount, against that player's Link on the mount in its own
+    # game (the frame lines' "rd": [who, the mount's id, its place in the mount's root frame]): per frame of the stand-in,
+    # the Link's place at the lag that fits best over that second (0 to 200 ms: the copy shows its owner late), the
+    # error the distance between the two places in the mount's frame. Judged against RIDER_P95_M and RIDER_MAX_M when
+    # there are 60 frames or more; fewer are said and not judged.
+    me = [next((s.get('me') for s in S if s.get('me') is not None), None) for S in (SA, SB)]
+    own = [defaultdict(list), defaultdict(list)]   # game -> mount id -> [(t, xyz)] of its own Link
+    sd = [defaultdict(list), defaultdict(list)]    # game -> (player, mount id) -> [(t, xyz)] of a stand-in
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            for x in r.get('rd', []):
+                if len(x) < 5:
+                    continue
+                if x[0] == 'me':
+                    own[g][x[1]].append((r['t'], x[2:5]))
+                elif x[0].startswith('L'):
+                    sd[g][(int(x[0][1:]), x[1])].append((r['t'], x[2:5]))
+    said = False
+    for g in (0, 1):
+        og = 1 - g
+        for (pl, mid), cop in sd[g].items():
+            if pl != me[og] or mid not in own[og]:
+                continue
+            ow = own[og][mid]
+            ts = [x[0] for x in ow]
+            def near(t):
+                k = bisect.bisect_left(ts, t)
+                q = min((x for x in (k - 1, k) if 0 <= x < len(ow)), key=lambda x: abs(ts[x] - t), default=None)
+                return ow[q][1] if q is not None and abs(ts[q] - t) <= 0.02 else None
+            errs = []
+            by_sec = defaultdict(list)
+            for t, p in cop:
+                by_sec[int(t)].append((t, p))
+            for sec, xs in sorted(by_sec.items()):
+                best = None
+                for step in range(0, 13):
+                    lg = step / 60.0
+                    e = [math.dist(p, o) for t, p in xs for o in [near(t - lg)] if o is not None]
+                    if len(e) >= len(xs) // 2 and e and (best is None or sum(e) / len(e) < sum(best) / len(best)):
+                        best = e
+                if best:
+                    errs += best
+            if not said:
+                print('  riders (a riding player\'s stand-in on its mount, against its Link on the mount in its own game):')
+                said = True
+            if len(errs) < 60:
+                print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, not judged (60 needed)")
+                continue
+            errs.sort()
+            p95, mx = errs[int(len(errs) * 0.95)], errs[-1]
+            ok = p95 <= RIDER_P95_M and mx <= RIDER_MAX_M
+            print(f"    player {pl} on {mid} in {'AB'[g]}: {len(errs)} frames, p50 {errs[len(errs) // 2]:.3f} p95 {p95:.3f} max {mx:.3f} m: {'PASS' if ok else 'FAIL'}")
+            if not ok:
+                fail.append(f'player {pl}\'s stand-in on {mid} in {"AB"[g]}: p95 {p95:.3f} m, max {mx:.3f} m off its Link on the mount')
+
+
 def bb_judged(SA, SB, FA, FB, fail):
     """the values an owner states for its kind's unit (TOTK_COOP_EN_BB_UNIT: the Molduga's sand offset and wake), copy
     against owner, every frame the copy's game runs it as a copy and the other game as its own: the frame line's "x"
@@ -3067,6 +3128,7 @@ def main():
     boards_judged(args, fail)
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
+    mount_riders_judged(SA, SB, FA, FB, fail)
     takeovers_judged(args, SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
