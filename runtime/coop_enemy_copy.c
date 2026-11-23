@@ -1103,12 +1103,14 @@ static void gear_of(Cpu *c, uint64_t actor, const char *name, EnState *s) {
     // through main+0x1bdb6e0 [read]. A copy runs no node, so its event stayed none and its component played its gear's
     // command: in the second judged wolf run the copies stood in Wait at clock 0 for 9 to 13 s while their owners
     // fought, and in the third the copies of one game showed their owner's command in 72 to 86 % of frames
-    // (build/survey-animals-w2, -w3, 2026-11-23). 0 not stated: an enemy's (no reading shows the Lynel's or the Hinox's
-    // graphs asking a Quadruped event).
+    // (build/survey-animals-w2, -w3, 2026-11-23). Stated for every actor gear_of reads, by its Quadruped component, not
+    // by kind: of the RomFS's actors, 30 animals, all 37 horses and every Lynel (QuadrupedCommon.action.turn.module)
+    // reach a graph that asks one; no other enemy, the Hinox none [read: research animals/scratch-E/qev_scan.py, every
+    // AI graph that asks a Quadruped event and every actor whose AI reaches one]. One that never asks keeps 0x38, and
+    // its copy is asked nothing.
     {
-        int coop_mount_kind(const char *nm);   // coop_mount.c
         uint32_t ev = 0x38;
-        s->qev = coop_mount_kind(name) && coop_rd(q + 0x6c, &ev, 4) && ev <= 0x38 ? (uint8_t)ev : 0;
+        s->qev = coop_rd(q + 0x6c, &ev, 4) && ev <= 0x38 ? (uint8_t)ev : 0;
     }
 }
 // An animal's STATE rates and budget: coop_animal.c (coop_an_plan, coop_an_due), called from en_copy_phase0.

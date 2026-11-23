@@ -7704,6 +7704,21 @@ gait floats travel in MOUNT as now. Any EnState field added is told to the lead 
     an animal is stated every frame within 40 m, as an enemy is, and is kept there under the budget. A Like Like of the
     same run held or jumped 10 % with every frame stated: that cause is the enemies' and pack-builder's.
   - The strike's search is its 25 m again (no radius): at 150 m it chased the wolves and both Links fell off the place.
+- The copies' battle commands (the second and third judged wolf runs, build/survey-animals-w2 and -w3).
+  - What happened: the copies stood in Wait while their owners played Roar, BattleTurn and Hit_BackStep.
+  - The cause is the Quadruped event, not the AS_update gates: a wolf's battle actions ask an event
+    (ExecuteQuadrupedRequestEvent, main+0x1bdb640, Q+0x6c), and the component plays that event's command; a copy
+    asked none [read].
+  - The owner now states its event for every actor with a Quadruped component, and the copy's game asks the same
+    request when it changes (b0554371 and its follow-up).
+  - Which actors reach a graph that asks one [read: research animals/scratch-E/qev_scan.py over the RomFS's AI
+    graphs, 38 such graphs]:
+    - every Lynel: Junior, Middle, Senior, Dark and the four Boss forms, by QuadrupedCommon.action.turn.module;
+    - all 37 horses;
+    - 30 animals: bear A and B, boar A and B, bull, cassowary and sky cassowary, cow, deer, doe, dog A to C, elk,
+      fox A and B, goat, Pao, rupee rabbit, sheep, squirrel, the sand seals (A to C, SP_A, SP_C), wild goat, wolf A
+      to C.
+    - No other enemy: the Hinox, the Kokkos and the birds reach none.
 - Left for the run to show:
   - both games' area-made animals (until gate 2);
   - the puts' heights [guess];
