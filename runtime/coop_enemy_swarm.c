@@ -75,7 +75,7 @@ int coop_swarm_hold_on(void) {
 // One hold per hand that ran a hold node here lately: its node, its phase after its last update, the frame of that
 // update, and the stand-in it holds (player id and that stand-in's Rider), 0 none. The hooks and the hands' pre-calc
 // run on the game's own threads; the table is taken under its lock.
-typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries, word_frame, gen, last_tick, any_word_frame; int who, last_who, caught_standin, d_seated; } Hold;   // (last_tick: the frame of the hand's last pre-calc here; any_word_frame: a copy hand's last frame its owner's word named any player held)   // (word_frame, gen: a copy hand's last frame its owner's word named this game's player, and the hand's generation then)   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
+typedef struct { uint64_t hand, node, rider; uint32_t phase, frame, seat_frame, end_frame, mashed, catch_frame, held_since, d_try_frame, d_tries, word_frame, gen, last_tick, any_word_frame, agen; int who, last_who, caught_standin, d_seated; } Hold;   // (last_tick: the frame of the hand's last pre-calc here; any_word_frame: a copy hand's last frame its owner's word named any player held)   // (word_frame, gen: a copy hand's last frame its owner's word named this game's player, and the hand's generation then)   // (d_*: gate D, this game's Link put on this copy hand by its owner's word: the last try's frame, the tries, and whether it sits on it by that)   // (held_since: a copy hand here, the frame its owner first said it holds this game's player, 0 not held)
 static Hold holds[HOLD_N];
 static _Atomic int standin_catches;   // (stand-in holds caught here: TOTK_COOP_TEST_HELD_DYN ab's parity)
 int coop_swarm_holds_standin(uint64_t actor);
@@ -95,6 +95,7 @@ static Hold *hold_of(uint64_t hand, int make) {
     }
     memset(free_h, 0, sizeof *free_h);
     free_h->hand = hand;
+    coop_rd(hand + 0x10, &free_h->agen, 4);
     return free_h;
 }
 
@@ -638,8 +639,31 @@ static uint64_t word_hand(uint32_t fr, Hold **out) {
 // hold's own get-off main+0xc448c8(Rider, 1, 1); and a Link off that hand by itself while the word still holds is told
 // to the hand's owner (ENM_HOLD kind 2, phase 1: "left"), whose game then lets its stand-in go, and is not put back
 // for that hold.
+// A hand freed or gone mid-hold (its actor another or none: the generation at +0x10 changed) frees its place in the
+// table, its stand-in let go first; none would otherwise, and 16 such would leave no place for a hold (the lead's review)
+static void holds_sweep(Cpu *c) {
+    for (int i = 0; i < HOLD_N; i++) {
+        Off o = {0};
+        hl_lock();
+        Hold *h = &holds[i];
+        uint32_t g = 0;
+        int gone = h->hand && (!coop_rd(h->hand + 0x10, &g, 4) || g != h->agen);
+        if (gone) {
+            if (h->rider) o = take_off(h, "its hand is gone");
+            memset(h, 0, sizeof *h);
+        }
+        hl_unlock();
+        if (o.rider) {   // (the hand is gone: the get-off by the rider alone, its mount no longer resolving)
+            uint64_t r = o.rider;
+            int32_t riding = 0;
+            if (coop_rd(r + 0x38, &riding, 4) && riding == 1) coop_guest_call(c, MOD_MAIN_BASE + FN_GET_OFF, r, 1, 1, 0);
+            rt_log("coop: swarm: hold: player %d's stand-in let go: its hand %llx is gone", o.who, (unsigned long long)o.hand);
+        }
+    }
+}
 void coop_swarm_held_phase0(Cpu *c) {
     if (!coop_swarm_hold_on()) return;
+    holds_sweep(c);
     uint64_t link = coop_player_actor(), r = link ? rider_of(link) : 0, on = r ? rides(r) : 0;
     uint32_t fr = coop_sess_frame_no();
     // This game's Link held natively by a hand of this game's that has since gone to another game (a change of owner

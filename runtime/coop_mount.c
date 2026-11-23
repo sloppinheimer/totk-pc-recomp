@@ -637,8 +637,13 @@ void coop_mount_precalc(Cpu *c, uint64_t actor, EnCell *cell) {
 // ---- Where a remote rider's stand-in sits (coop_players.c ride_place) ------------------------------------------------------
 // On this game's copy of the horse its owner's game states that player on, at the stated place in its frame, from the
 // pose the copy is shown at this frame (spec 5.2). 0: that player rides no horse here.
+// (an offset stated in the seat bone's frame, sbone set, is not one in the mount's: when this game does not place by the
+// bone (TOTK_COOP_RIDE_SEAT off here, or its bone read failed this frame) the last place made here is held; the lead's
+// review of claude/merge-gloom)
+static float place_last[COOP_MAX_PLAYERS + 1][3];
+static uint8_t place_have[COOP_MAX_PLAYERS + 1];
 int coop_mount_place(int net_id, float out[3]) {
-    if (!ride_on() || net_id < 0) return 0;
+    if (!ride_on() || net_id < 0 || net_id > COOP_MAX_PLAYERS) return 0;
     for (int i = 0; i < EN_N; i++) {
         if (!mt_have[i] || mt[i].rider != 1 + net_id || !en_tab[i].used || en_tab[i].cell < 0 || en_tab[i].owner == coop_ctr_me()) continue;
         EnCell *m = &en_map[en_tab[i].cell];
@@ -652,7 +657,13 @@ int coop_mount_place(int net_id, float out[3]) {
             on = 0;
         }
         if (!on) return 0;
+        if (mt[i].sbone != 0xffff) {
+            if (!place_have[net_id]) return 0;
+            memcpy(out, place_last[net_id], 12);
+            return 1;
+        }
         from_frame(pos, q, mt[i].roff, out);
+        memcpy(place_last[net_id], out, 12), place_have[net_id] = 1;
         return 1;
     }
     return 0;
@@ -704,7 +715,8 @@ int coop_mount_seat(int net_id, float out[12]) {
     if (!ride_on() || !ride_seat_on() || net_id < 0) return 0;
     for (int i = 0; i < EN_N; i++) {
         if (!mt_have[i] || mt[i].rider != 1 + net_id || !en_tab[i].used || en_tab[i].cell < 0 || en_tab[i].owner == coop_ctr_me()) continue;
-        if (mt[i].sbone == 0xffff || mt[i].sunit == 0xffff) return 0;
+        if (mt[i].sbone == 0xffff || mt[i].sunit == 0xffff || mt[i].sunit >= 16) return 0;
+        for (int k = 0; k < 3; k++) if (!isfinite(mt[i].roff[k]) || fabsf(mt[i].roff[k]) > 10.f) return 0;   // (a seat offset is under a metre or two)
         float F[12], q[4], R[9];
         if (!coop_enemy_bone_matrix(en_tab[i].actor, mt[i].sunit, mt[i].sbone, F)) return 0;
         orthonorm(F);
@@ -718,6 +730,7 @@ int coop_mount_seat(int net_id, float out[12]) {
             for (int k = 0; k < 3; k++) out[r * 4 + k] = F[r * 4 + 0] * R[0 * 3 + k] + F[r * 4 + 1] * R[1 * 3 + k] + F[r * 4 + 2] * R[2 * 3 + k];
             out[r * 4 + 3] = F[r * 4 + 0] * mt[i].roff[0] + F[r * 4 + 1] * mt[i].roff[1] + F[r * 4 + 2] * mt[i].roff[2] + F[r * 4 + 3];
         }
+        if (net_id <= COOP_MAX_PLAYERS) place_last[net_id][0] = out[3], place_last[net_id][1] = out[7], place_last[net_id][2] = out[11], place_have[net_id] = 1;
         return 1;
     }
     return 0;
