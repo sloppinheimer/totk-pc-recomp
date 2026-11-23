@@ -3707,10 +3707,14 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     uint64_t a = kf.actor[0];
     char nm[48];
     // (never a Link's gear or a stand-in's, nor one of a name their gear has: a fused stick deleted in the other game
-    // was told as destroyed, and the stand-in's held stick of that name broke here)
+    // was told as destroyed, and the stand-in's held stick of that name broke here. Nor, with TOTK_COOP_EN_CARRY=1, what
+    // an enemy here holds or drives: in the tester's play of 2026-11-22 game 1's destroy of a Yiga vehicle's wing took
+    // the life of game 2's wing glued in its own vehicle, "player 1 destroyed SpObj_LiftGeneratorWing_A_01 (key
+    // 70d26726): set off here too"; its enemy's owner states what is left of it, coop_enemy_carry.c)
     float ap[3] = {0};
-    int coop_enemy_arrow_fruit(uint64_t a);
+    int coop_enemy_arrow_fruit(uint64_t a), carry_on(void), coop_enemy_holds(uint64_t actor);
     if (!a || strcmp(coop_actor_name(a, nm, sizeof nm), o->name) || coop_is_resident(a) || !strncmp(nm, "Parasail", 8) || fuse_on_held(a) || coop_enemy_arrow_fruit(a) ||
+        (carry_on() && coop_enemy_holds(a)) ||
         !coop_rd(a + COOP_ACTOR_POS, ap, 12) || !near_sender(from, ap, 40.0f)) {
         rt_log("coop: player %d destroyed %s (key %08x): not here (or one not to destroy)", from, o->name, o->id & ~COOP_OBJ_KEYED);
         return;
