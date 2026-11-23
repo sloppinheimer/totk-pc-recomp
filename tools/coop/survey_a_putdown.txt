@@ -1,0 +1,55 @@
+# The lift pass's put-down case, game A (survey_b_putdown.txt says the run): this game's pause at 32 s gives B the
+# place's Pebblits; from 66 s this Link is put every 0.4 s beside a Pebblit whose clip is Lifted (TOTK_COOP_TEST_STRIKE
+# with ..._AWAKE=2: one B's Link holds or has just put down) and presses A 0.2 s after each put. A press at one B holds
+# is refused rightly (B: "kept (it is lifted, carried or thrown here)"); at one B has put down, the first press lifts it.
+480 A 4
+700 A 4
+880 A 4
+1080 A 4
+@32000 PLUS 150
+@34500 PLUS 150
+@66000 A 150
+@66400 A 150
+@66800 A 150
+@67200 A 150
+@67600 A 150
+@68000 A 150
+@68400 A 150
+@68800 A 150
+@69200 A 150
+@69600 A 150
+@70000 A 150
+@70400 A 150
+@70800 A 150
+@71200 A 150
+@71600 A 150
+@72000 A 150
+@72400 A 150
+@72800 A 150
+@73200 A 150
+@73600 A 150
+@74000 A 150
+@74400 A 150
+@74800 A 150
+@75200 A 150
+@75600 A 150
+@76000 A 150
+@76400 A 150
+@76800 A 150
+@77200 A 150
+@77600 A 150
+@78000 A 150
+@78400 A 150
+@78800 A 150
+@79200 A 150
+@79600 A 150
+@80000 A 150
+@80400 A 150
+@80800 A 150
+@81200 A 150
+@81600 A 150
+@82000 A 150
+@82400 A 150
+@82800 A 150
+@83200 A 150
+@83600 A 150
