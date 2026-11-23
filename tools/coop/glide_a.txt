@@ -1,0 +1,9 @@
+# The glide test's game A (tools\coop\glide_test.ps1): the camp save. Put 60 m over open ground at 34 s
+# (TOTK_COOP_TEST_TRAVEL), it falls; at 35.5 s X opens the paraglider; from 35.6 s the left stick held forward for
+# 16 s, a straight glide down to the ground (about 3.3 m/s down) while game B's Link watches from below.
+480 A 4
+700 A 4
+880 A 4
+1080 A 4
+@35500 X 150
+@35600 LSTICK 0 32767 16000

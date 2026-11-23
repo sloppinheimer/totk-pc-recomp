@@ -272,6 +272,7 @@ static void world_clock(double dt, double step) {
 }
 
 void frame_step_present(uint64_t display_ns, int interval) {
+    { void coop_present_seen(void); coop_present_seen(); }   // co-op: the presenting thread, for the stand-ins' clock check
     frame_limit_live();
     double step = 0, dt = last_ns ? (double)(display_ns - last_ns) * 1e-9 : 0;
     if (step_word && last_ns) {
