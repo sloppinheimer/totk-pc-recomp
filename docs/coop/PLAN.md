@@ -7401,6 +7401,18 @@ streamed every frame. The owner was in a full ragdoll (state 3) through both, so
       copy sets each it finds itself. EnState does not grow.
     - The checker's record field is now "mats" (bit k shown, 8 + k found). check.py reads it, or the older "mat".
       The Stalnox's PARTS pair now includes the Rib, Chin and Arm_L, so part-place and parts-shown cover the bones.
+    - **The landed bones stayed out on the copy.** check.py with the bones as parts, on the play's records (copied at
+      21:12), found:
+      - part-place for a Rib (25 s) and the Chin (8 s): "out in game B as a copy; asleep or hidden in game A";
+      - parts-double: game B had both Ribs out about the Stalnox for 158 s.
+      - The owner's thrown part goes back to sleep about 5 s after it lands (state 4 to 6). The copy's lay awake on
+        the ground 8 to 20 s longer, until its own logic or a hand-over slept it. Nothing stated its owner's sleep.
+      - **Fixed, built, not run:** the owner states whether its actor sleeps, in a byte that was padding
+        (EnState.slp; EnState does not grow). A copy that is a relation child of an enemy, awake while its owner's
+        sleeps, is put to sleep by the call a Stal head's carry back makes (main+0x55251c(actor, 0)), at most once a
+        second (`part_sleep_follow`). Its wake stays the replayed prepare's, or stal_head_follow's.
+      - Not read: whether the owner's game still sends state for an actor that sleeps. If it does not, the copy keeps
+        its owner's last awake state and nothing changes, which the next run's "put to sleep" lines will show.
   - **Pass condition** (a pair at the Giant_Bone place, the eye knocked out at least twice, once by each game's player,
     and the Stalnox handed over once while its eye is out and once while it is in; and at least two bones torn off and
     thrown by each game as the owner):
