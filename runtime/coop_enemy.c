@@ -899,6 +899,29 @@ static void gone(En *e, const char *why) {
 #define HAND_TAKE_S 5
 static float hand_me[3], hand_them[COOP_MAX_PLAYERS][3];
 static int hand_ids[COOP_MAX_PLAYERS], hand_n, hand_have_me;
+// The place the distance hand-over measures from. A warp (a Yiga's TeleportMove: research notes coverage\play-1809-
+// ambush-read.md, section 4) stands the actor one frame each at three or four spots 15 to 25 m from where it was before
+// it lands, and in the tester's play of 2026-11-22 the hand-over offered a Yiga from one of those spots ("its Link is
+// 15.8 m from it, this game's 22.0 m") and the new owner's AI began the warp again. So a step of HAND_WARP_M or more
+// between two looks starts a warp, and until 0.75 s (HAND_WARP_NS) passes with no such step the place stays the last one before
+// it; then it is where the warp landed. TOTK_COOP_EN_HAND_WARP=0 measures from the actor's place as before.
+#define HAND_WARP_M 10.0f
+#define HAND_WARP_NS 750000000ull
+static const float *hand_place(En *e, uint64_t now) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HAND_WARP"); on = !(v && *v == '0'); }
+    if (!on) return e->pose;
+    float d = 0;
+    for (int k = 0; k < 3; k++) d += (e->pose[k] - e->hand_last[k]) * (e->pose[k] - e->hand_last[k]);
+    if (!e->hand_have || now - e->look_ns > 500000000ull) e->hand_have = 1, memcpy(e->hand_at, e->pose, 12), e->warp_until_ns = 0;   // (no look for 0.5 s: a take-over, a load; begin again)
+    else if (d >= HAND_WARP_M * HAND_WARP_M) {
+        if (!e->warp_until_ns || now >= e->warp_until_ns) memcpy(e->hand_at, e->hand_last, 12);   // (the warp's start: its place before it)
+        e->warp_until_ns = now + HAND_WARP_NS;
+    } else if (!e->warp_until_ns || now >= e->warp_until_ns) e->warp_until_ns = 0, memcpy(e->hand_at, e->pose, 12);
+    memcpy(e->hand_last, e->pose, 12), e->look_ns = now;
+    return e->hand_at;
+}
+
 static void handover(En *e, uint64_t now) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_HANDOVER"); on = !(v && *v == '0'); }
@@ -924,14 +947,15 @@ static void handover(En *e, uint64_t now) {
             }
         }
     }
+    const float *at = hand_place(e, now);   // (where it is for the distances: not a warp's passing spots)
     if (!on || !hand_have_me || !hand_n || now - e->owner_ns < (struck ? 3 : HAND_HOLD) * SEC || (!struck && now < e->no_offer_until_ns)) return;
     float dm = 0, best = 1e30f;
     int to = 0;
-    for (int k = 0; k < 3; k++) dm += (e->pose[k] - hand_me[k]) * (e->pose[k] - hand_me[k]);
+    for (int k = 0; k < 3; k++) dm += (at[k] - hand_me[k]) * (at[k] - hand_me[k]);
     dm = sqrtf(dm);
     for (int i = 0; i < hand_n; i++) {
         float d = 0;
-        for (int k = 0; k < 3; k++) d += (e->pose[k] - hand_them[i][k]) * (e->pose[k] - hand_them[i][k]);
+        for (int k = 0; k < 3; k++) d += (at[k] - hand_them[i][k]) * (at[k] - hand_them[i][k]);
         d = sqrtf(d);
         if (struck ? hand_ids[i] == struck : d < best) best = d, to = hand_ids[i];
     }

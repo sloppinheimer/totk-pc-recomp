@@ -1394,6 +1394,128 @@ def boards_judged(args, fail):
     return n
 
 
+
+FLOCK_M = 1.0        # a swarm member's place in its root's frame, copy against owner at the copy's lag: median, metres
+FLOCK_TRAVEL = 0.5   # the copy's members travel at least this share of what its owner's travel
+FLOCK_MIN = 60       # paired frames needed to judge
+CARRY_M = 0.5        # a part an enemy drives, its place less the enemy's, copy against owner: median, metres
+FLOCK_ANIM = 0.8     # the share of paired frames whose members play the owner's animation command (within 0.3 s)
+
+
+def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M):
+    """A swarm's members on its copy (PLAN.md "A copy's flock"): each frame line's "fk" gives, per swarm, whether this
+    game runs it or shows a copy, its member count, the hash of its members' animation command and its first four
+    members' places in its root's frame. Each copy frame is paired with its owner's (the other game's) at the copy's
+    lag, the lag (0 to 300 ms) that fits best over the run. A FAIL: the median gap over members and frames is over
+    FLOCK_M; or the copy's members travel less than FLOCK_TRAVEL of what its owner's do (a flock that stands still); or
+    in less than FLOCK_ANIM of the frames do they play the command its owner's played within 0.3 s (a flock in its bind
+    pose plays none). Returns the count."""
+    rec = ({}, {})   # game -> id -> [(t, role, n, [4 x xyz])]
+    for g, F in enumerate((FA, FB)):
+        for r in F:
+            for k, v in (r.get(field) or {}).items():
+                rec[g].setdefault(k, []).append((r['t'], v[0], v[1], [v[3 + 3 * i:6 + 3 * i] for i in range(4)], v[2]))
+    print(f"{what} (the first four in its enemy's frame, the copy against its owner at its lag; median within {gap_m} m, travel at least {FLOCK_TRAVEL:.0%}):")
+    n = judged = 0
+    for g in (0, 1):
+        for k, cop in sorted(rec[g].items()):
+            cop = [x for x in cop if x[1] == 0]
+            own = [x for x in rec[1 - g].get(k, []) if x[1] == 1]
+            if not cop or len(own) < 2:
+                continue
+            ts = [x[0] for x in own]
+
+            def own_at(t):
+                j = bisect.bisect_right(ts, t)
+                if j == 0 or j >= len(own) or own[j][0] - own[j - 1][0] > 0.25:
+                    return None
+                a, b = own[j - 1], own[j]
+                u = (t - a[0]) / (b[0] - a[0]) if b[0] > a[0] else 0
+                return [[p + (q - p) * u for p, q in zip(ma, mb)] for ma, mb in zip(a[3], b[3])]
+
+            best = None
+            for lag_ms in range(0, 301, 10):
+                gaps = []
+                for t, _, nm, ms, _h in cop:
+                    o = own_at(t - lag_ms / 1000)
+                    if o is not None:
+                        gaps.append(sum(dist(a, b) for a, b in zip(ms, o)) / 4)
+                if len(gaps) >= FLOCK_MIN and (best is None or pct(gaps, 0.5) < best[1]):
+                    best = (lag_ms, pct(gaps, 0.5), len(gaps))
+            if best is None:
+                print(f'  {k} (copy in game {"AB"[g]}): fewer than {FLOCK_MIN} frames paired with the owner game, not judged')
+                continue
+            lag = best[0] / 1000
+            ct = ot = 0.0
+            prev = None
+            anim_ok = anim_n = 0
+            for t, _, nm, ms, h in cop:
+                j0, j1 = bisect.bisect_left(ts, t - lag - 0.3), bisect.bisect_right(ts, t - lag + 0.3)
+                hs = {own[j][4] for j in range(j0, j1)} - {0}
+                if hs:
+                    anim_n += 1
+                    anim_ok += h in hs
+                o = own_at(t - lag)
+                if o is None:
+                    prev = None
+                    continue
+                if prev is not None:
+                    ct += sum(dist(a, b) for a, b in zip(ms, prev[0]))
+                    ot += sum(dist(a, b) for a, b in zip(o, prev[1]))
+                prev = (ms, o)
+            share = ct / ot if ot > 0 else 1.0
+            judged += 1
+            anim = anim_ok / anim_n if anim_n else 1.0
+            bad = best[1] > gap_m or (ot > 1.0 and share < FLOCK_TRAVEL) or (anim_n >= FLOCK_MIN and anim < FLOCK_ANIM)
+            n += bad
+            print(f'  {"off " if bad else ""}{k} (copy in game {"AB"[g]}): {best[2]} frames at lag {best[0]} ms, median gap {best[1]:.2f} m, '
+                  f'members travelled {ct:.1f} m against {ot:.1f} m in the owner game ({share:.0%}); the owner game command played in {anim:.0%} of {anim_n} frames')
+            if bad:
+                fail.append(f'{what.lower()} {k} in game {"AB"[g]}: its members do not follow the owner game (median {best[1]:.2f} m, travel {share:.0%}, command {anim:.0%})')
+    if not judged:
+        print('  no swarm copy with the owner game members in both records')
+    return n
+
+
+HITFX_S = 0.3      # the other game's post of a blow's hit reaction, within this many seconds of the striker's
+HITFX_SHARE = 0.9  # the share of a game's own blows' reactions the other game must post
+HITFX_MIN = 5      # reactions needed to judge one direction
+
+
+def hitfx_judged(EA, EB, fail):
+    """A blow's spark and hit sound in the other game (PLAN.md step 3 part 8): each game records an "r" event per "Hit"
+    reaction request on an enemy of the sync, its key "G<kind>:<properties' hash>" for its own Link's blow (kind 0)
+    or an enemy's blow on its Link (kind 1), "T<kind>" for one its own calc posted for a stand-in's blow (or an enemy's
+    on a stand-in), "S<kind>" for one coop_enemy_hitfx.c posted. Each "G" needs one "T" or "S" of the same enemy and
+    kind in the other game within HITFX_S. A FAIL: under HITFX_SHARE of them have one (the spark missing there), or any
+    has two (the spark doubled), for a direction with HITFX_MIN or more. Returns the count."""
+    E = [[e for e in X if e.get('w') == 'r' and isinstance(e.get('key'), str) and len(e['key']) > 2] for X in (EA, EB)]
+    print(f"Hit reactions (each game's own blows' sparks and sounds posted once in the other game within {HITFX_S} s, at least {HITFX_SHARE:.0%}, none twice):")
+    n = judged = 0
+    for g in (0, 1):
+        mine = [e for e in E[g] if e['key'][0] == 'G']
+        theirs = [e for e in E[1 - g] if e['key'][0] in 'TS']
+        for kind, what in (('0', 'its Link on an enemy'), ('1', 'an enemy on its Link')):
+            ms = [e for e in mine if e['key'][1] == kind]
+            if not ms:
+                continue
+            used, found, doubled = set(), 0, 0
+            for e in ms:
+                hits = [j for j, x in enumerate(theirs) if j not in used and x['a'] == e['a'] and x['key'][1] == e['key'][1] and abs(x['t'] - e['t']) <= HITFX_S]
+                found += bool(hits)
+                doubled += len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1   # (two for one blow, within 6 frames)
+                used.update(hits[:2] if len(hits) > 1 and abs(theirs[hits[1]]['t'] - theirs[hits[0]]['t']) < 0.1 else hits[:1])
+            share = found / len(ms)
+            bad = len(ms) >= HITFX_MIN and (share < HITFX_SHARE or doubled > 0)
+            judged += len(ms) >= HITFX_MIN
+            n += bad
+            print(f'  {"off " if bad else ""}game {"AB"[g]}, {what}: {len(ms)} reactions, {found} posted in game {"BA"[g]} ({share:.0%}), {doubled} twice')
+            if bad:
+                fail.append(f'hit reactions of game {"AB"[g]}, {what}: {found} of {len(ms)} posted in the other game, {doubled} twice')
+    if not judged:
+        print(f'  fewer than {HITFX_MIN} reactions in each direction: not judged')
+    return n
+
 KEY_LINE = re.compile(r"coop: en: key: (\S+) ([0-9a-f]{16}) \(copy\) (\S+): (\d+) frames, (\d+) its own value not its owner's \((\d+) after this game's write, its owner's unchanged\); its own (\S+), its owner's (\S+); (written|not written \(test\))")
 
 
@@ -1491,6 +1613,7 @@ def bb_judged(SA, SB, FA, FB, fail):
 
 
 TAKE_WIN_S = 3.0     # the seconds after a change of owner judged
+WARP_STEP_M = 10.0   # a step this long in one frame, in both games together, is a warp, not motion (the take-over step leaves it out)
 TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the Molduga's c)
 TAKE_BACK_M = 1.0    # the old owner's game: its largest step back against its own motion, metres
 
@@ -1556,8 +1679,19 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             dp.sort()
             p95 = pct(dp, 0.95) if len(dp) >= 30 else None
             view = [r for r in fr[og][i] if s0 - 1.2 <= r[0] < s0 + 1.0]
+            # (a warp's frames left out: a step of WARP_STEP_M or more in one frame in both games, the old owner's view
+            # and the new owner's own frames within 0.15 s of each other. A Yiga's warp stands the actor one frame each
+            # at three or four spots 15 to 25 m apart before it lands, in the owner's game and its copy's alike, and
+            # those hops read as "the old owner's view back 25-42 m" at each of its hand-overs in the tester's play of
+            # 2026-11-22, session 20261122-175834; research notes coverage\play-1809-ambush-read.md, section 4)
+            nw = fr[ng][i]
+            big_new = [b[0] for a, b in zip(nw, nw[1:]) if s0 - 1.4 <= b[0] < s0 + 1.2 and math.dist(a[1], b[1]) >= WARP_STEP_M]
+            warp = set(k for k in range(1, len(view)) if math.dist(view[k][1], view[k - 1][1]) >= WARP_STEP_M
+                       and any(abs(view[k][0] - t) < 0.15 for t in big_new))
             back, held = 0.0, 0
             for k in range(11, len(view)):
+                if any(j in warp for j in range(k - 5, k + 1)):
+                    continue
                 st = [view[k][1][x] - view[k - 1][1][x] for x in range(3)]
                 mv = [view[k - 1][1][x] - view[k - 6][1][x] for x in range(3)]
                 mn = math.sqrt(sum(x * x for x in mv))
@@ -1837,7 +1971,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                 same += 1
                 phase.append((r[3], r[4] - o[2]))
     res.update(err_p50=pct(errs, 0.5), err_p95=pct(errs, 0.95), err_max=max(errs) if errs else float('nan'),
-               cmd_share=same / both if both else None)
+               cmd_share=same / both if both else None, paired=len(errs), copy_frames=len(cop),
+               own_gap=max((b[0] - a[0] for a, b in zip(own, own[1:])), default=0.0))
     # attacks armed: of the copy's frames whose moment the owner had an attack armed (at the lag), the share where the
     # copy had one within 50 ms; of the copy's armed frames, the share the owner had none within 50 ms of
     if cop_arm[0][5] is not None and own[0][5] is not None:
@@ -2619,6 +2754,9 @@ def main():
     boards_judged(args, fail)
     keys_judged(args)
     bb_judged(SA, SB, FA, FB, fail)
+    flocks_judged(FA, FB, fail)
+    hitfx_judged(EA, EB, fail)
+    flocks_judged(FA, FB, fail, 'fv', 'Carried', CARRY_M)   # (what an enemy drives: PLAN.md "What an enemy carries or drives")
     takeovers_judged(args, SA, SB, FA, FB, fail)
     # (a hook that never fires records nothing, and nothing would fail: each record must have something in it)
     armed = sum(1 for g in (0, 1) for s in ser[g].values() for r in s if r[5])
@@ -3360,7 +3498,13 @@ def clip_uneven(rows):
 def report_motion(i, who, r, names, fail):
     tag = f"{names.get(i, '?')} {i} (run by {'AB'[who]})"
     if r.get('lag_ms') is None:
-        print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; error p95 {r.get('err_p95', float('nan')):.2f} m")
+        if r.get('paired'):
+            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; error p95 {r['err_p95']:.2f} m")
+        else:
+            # (no copy frame had its owner's frames on both sides within 0.25 s (at()), so there is no error to give: the
+            # coverage pass's Bubbulfrog, run by A, printed "error p95 nan m". Said with what the record had instead)
+            print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; no copy frame paired with its owner's "
+                  f"({r.get('copy_frames', 0)} copy frames, the owner's frames up to {r.get('own_gap', 0):.2f} s apart): no place error")
     else:
         print(f"  {tag}: lag {r['lag_ms']} ms, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, "
               f"stutter {r['stutter']:.2f}x" if r['stutter'] is not None else f"  {tag}: lag {r['lag_ms']} ms, error p95 {r['err_p95']:.2f} m, stutter not measured")

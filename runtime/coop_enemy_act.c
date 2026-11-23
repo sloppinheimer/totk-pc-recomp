@@ -1384,3 +1384,62 @@ int en_test_eat_hook(Cpu *c, uint64_t off) {
                n, atomic_load(&eat_bits), atomic_load(&eat_cand), atomic_load(&eat_acc));
     return 1;
 }
+
+// ---- An ambush appears beside this game's own Link only (the tester's play of 2026-11-22, 18:09) ---------------------
+// The enemies a game's auto placement makes near its player (the NearEnemy sequences: a desert Lizalfos, a Yiga, a
+// Chuchu, an Octorok; research enemy/gaps G6 2.1, 2.2) pick their target in their own AI: NearCreatableEnemy.nearcreate
+// takes the first perceived actor of player affinity 6 into target slot 0 (QueryPerceptionMakePerceiveDataList,
+// QueryPerceptionFilterAffinity, OneShotTargetSetInfoFromPerceiveData), and NearCreatableEnemy_SpringOutPrepare asks
+// QueryCalcAppearPos (calc main+0x25f0c1c) for a place around that target's last place (its BasePos, node+0x68) before
+// it warps there [read: the graphs, the calc's decompile]. In the play, game A's ambush Lizalfos took B's stand-in for
+// its target: A made it 1.6 m from the stand-in and 8 m from A's own Link, and it stayed buried under the stand-in for
+// 166 s while B's copy of it stood in B's own Link (research notes, coverage\play-1809-ambush-read.md). Single-player
+// has one ambush per player; here each game's spawner made its own as well. So an appear place whose base stands on
+// another player's stand-in (within 2 m, and 4 m or more from this game's own Link) is refused, for an enemy made at run
+// time only (the director's ambush; a placed hidden enemy springs at either player as before): the calc's outputs are
+// set as its own "no place" path sets them (the base and rotation outputs to their defaults, the found flag 0, the
+// index -1) and the calc is not run. Only this node: the enemies' targeting otherwise is left as it is. What the
+// ambusher does with no place is its own graph's (it waits and asks again; ExecuteSpringOutEnemyDelete may delete it)
+// [guess: not run yet]. TOTK_COOP_EN_AMBUSH_OWN=0 turns it off.
+#define APPEAR_CALC 0x25f0c1c
+static int ambush_own_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_AMBUSH_OWN"); v = !(e && *e == '0'); }
+    return v;
+}
+int en_appear_hook(Cpu *c) {
+    if (!ambush_own_on()) return 0;
+    uint64_t node = c->x[0], bp = coop_rd_ptr(node + 0x68) & ~3ull;
+    {   // (an ambush made at run time only, the director's: a placed hidden enemy, an Octorok, a buried Chuchu or Stal,
+        // a sand Lizalfos of the map, still springs out at either player, as only the game that runs it decides. The
+        // node's actor is [[[node+8]+8]+0x1f8], the calc's own getter main+0xb58158 [read]; a run-time enemy is one
+        // with no placement hash and a world spawn key, EnCell.rt, coop_enemy.c)
+        uint64_t n8 = coop_rd_ptr(node + 8), n88 = n8 ? coop_rd_ptr(n8 + 8) : 0, actor = n88 ? coop_rd_ptr(n88 + 0x1f8) : 0;
+        EnCell *m = actor ? en_cell_of(actor) : NULL;
+        if (!m || !m->rt) return 0;
+    }
+    float base[3], me_p[3], sp[3];
+    uint64_t coop_player_actor(void);   // coop_game.c
+    int coop_players_all(uint64_t *out, int max);   // coop_players.c
+    uint64_t me = coop_player_actor(), st[8];
+    if (!bp || !coop_rd(bp, base, 12) || !me || !coop_rd(me + COOP_ACTOR_POS, me_p, 12)) return 0;
+    float dme = hypotf(base[0] - me_p[0], base[2] - me_p[2]);
+    if (dme < 4.0f) return 0;
+    int n = coop_players_all(st, 8), hit = -1;
+    for (int i = 0; i < n && hit < 0; i++)
+        if (coop_rd(st[i] + COOP_ACTOR_POS, sp, 12) && hypotf(base[0] - sp[0], base[2] - sp[2]) < 2.0f && fabsf(base[1] - sp[1]) < 3.0f) hit = i;
+    if (hit < 0) return 0;
+    // (the calc's "no place" outputs, as its own early return writes them [read: main+0x25f0c1c])
+    uint64_t def = coop_rd_ptr(MOD_MAIN_BASE + 0x395dab0);   // (the default vector the calc gives its place output)
+    coop_guest_call(c, MOD_MAIN_BASE + 0xaece30, node + 0x90, def, 0, 0);
+    const uint32_t one = 0x3f800000u, zero = 0;
+    uint32_t *w = (uint32_t *)(uintptr_t)(node + 0x20);   // (its rotation output: identity, as the early return writes it)
+    w[0] = one, w[1] = zero, w[2] = zero, w[3] = zero, w[4] = one, w[5] = zero, w[6] = zero, w[7] = zero, w[8] = one;
+    coop_guest_call(c, MOD_MAIN_BASE + 0xaecd98, node + 0xa0, 0, 0, 0);
+    coop_guest_call(c, MOD_MAIN_BASE + 0xb5239c, node + 0xa8, (uint64_t)(int64_t)-1, 0, 0);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 20)
+        rt_log("coop: en: ambush: an appear place on another player's stand-in (base %.1f %.1f %.1f, %.1f m from this Link) refused: an ambush appears beside its own game's Link only (node %llx)",
+               base[0], base[1], base[2], dme, (unsigned long long)node);
+    return 1;
+}
