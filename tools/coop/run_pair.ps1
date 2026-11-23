@@ -213,6 +213,10 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                 if ($l -match 'this Link is there' -and $s.travel) { $to = $s.travel.to; $what = $s.travel.what }
                 if (-not $script:firstPut) { $script:firstPut = $now }
                 $s.nput++
+                # (a newer put moves the Link on purpose: an older put's place is no longer where it should stand. In the
+                # fort test build/talus-on14 the strike test put A on the Talus 1 s after its travel, and the travel's
+                # place check stopped the run)
+                foreach ($o in $s.puts) { $o.placed = $true }
                 $s.puts = @($s.puts | Where-Object { ($now - $_.t).TotalSeconds -lt 12 }) + @(@{ t = $now; to = $to; what = $what; top = $null; placed = $false; rec = $s.nrec })
             }
             $p = [regex]::Match($l, 'coop: perf: \d+ frames in 10 s: mean ([\d.]+) ms')
