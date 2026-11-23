@@ -7818,6 +7818,28 @@ play.
   - The owner's life ledger takes each blast once: no "another player's hits take" line within 2 s after a blast
     that no blow of that player's came with, and the owner's enemy loses life at each blast that reached it.
   - Not judged below 58 fps.
+- **Where it stands** (the survey builder's wind-down, 2026-11-23; branch claude/enemy-survey-ab1684):
+  - **Done, run (not judged: under 58 fps).** The test bomb (TOTK_COOP_TEST_BOMB, build/bomb-test2) went off once in
+    A, its owner, and B set its copy off once at the same place, on this PC and over the 100 ms test link. The
+    enemies there lost the same life in both games at the same PC second (the Dark Bokoblin 720 -> 672, two Juniors
+    25 -> 0), B, their owner, taking it once. A broken shield of the other game's is no longer made here
+    ("no explosive: nothing made").
+  - **Done.** check.py now calls blasts_judged (it never had); on build/bomb-test2 it finds no copy loss sent.
+  - **Built, not run.** A material held by hand ("Hold") is this Link's made object while it is in the list of the
+    CarryBox or ThrowBox its lifter holds (coop_players.c link_lift_holds; research notes hold-throw-path.md). Made
+    where another game's made explosive went off and this game has no copy of it (blast_make).
+  - **Open.**
+    - No game logged "a blast on the copy ... taken out": whether A's copies were in the blast's list and taken out,
+      or never reached, is not shown. The outcome (life the same in both games) is right either way.
+    - The real throw: survey_a_throw.txt's held UP opens the material shortcut list (Select, Drop, Back) on its
+      first material (the Silver Lynel Saber Horn in the camp save), and letting go holds nothing (build/throw-test,
+      net at 58.8/59 fps). Where the Bomb Flower sits in that list, and which button holds it, is not known: a short
+      picture run stepping through the list, or a test hook that puts it first, waits on the lead.
+    - Elemental Chuchu jelly is not made by the no-copy fallback (only names with "Bomb"); a copy that exists but is
+      dying sets off nothing.
+    - Zonai blasts: read to go off in every game already (a copied device runs its own emitters; a time bomb's death
+      is sent to its copies); not run.
+  - **Next.** The real throw (Hold + R beside an enemy the other game runs), judged at 58 fps, then the pass above.
 
 ### The swallow: the eaten player's stand-in in the copy's mouth (2026-11-22, the parts-hang builder; the tester's Like Like play)
 
