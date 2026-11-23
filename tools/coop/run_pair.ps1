@@ -48,6 +48,8 @@
 #   Each of these is logged to the run ledger (C:\Dev\totkCoop\build\run-ledger.ps1) as void with its reason, named
 #    -LedgerName (else $env:COOP_RUN_BY, else 'run_pair') and -RunId (else the shots folder, else the tag and time).
 #    A run that ends well is not logged here: its builder logs it judged or void after judging.
+#   - 15, clash: at the start, any other totk.exe running (another pair, the tester's game), unless the lead's
+#     build\gpu-two-pairs.flag exists: no pair is started, logged void (clash).
 #   -NoGuards: none of them (a hand play, a test of the guards' own reading)
 param([int]$Seconds = 90, [string]$ScriptA = "tools\coop\walk.txt", [string]$ScriptB = "tools\coop\idle.txt", [string]$FakeGearA = "", [string]$FakeDyeA = "", [string]$FakeHandA = "",
       [string]$ShotsA = "", [string]$ShotsB = "", [string]$ShotsDir = "", [int]$QuitBAfter = 0, [string]$FakeAtA = "", [string]$SpawnA = "", [string]$SpawnB = "", [string]$Profile = "build\profile-v143", [switch]$ShotsSmall, [string]$BDir = "build\v143b",
@@ -64,6 +66,22 @@ $src = Join-Path $root 'build\v143'; $a = Join-Path $root $ADir; $b = Join-Path 
 # someone playing.
 Get-Process totk -ErrorAction SilentlyContinue | Where-Object { $_.Path -and ($_.Path.StartsWith("$a\", [StringComparison]::OrdinalIgnoreCase) -or $_.Path.StartsWith("$b\", [StringComparison]::OrdinalIgnoreCase)) } | Stop-Process -Force
 Start-Sleep 2
+# The clash guard: no pair starts while any other game runs, another pair's or the tester's own, unless the lead's
+# build\gpu-two-pairs.flag allows two pairs. A slot's claim alone did not stop it: a builder ran a second pair in slot
+# 1's folders while it held slot 2's lock (the lead, 2026-11-23). Exit 15, logged void (clash); the runner that claimed
+# the slot releases it on its way out. -NoGuards skips it.
+if (-not $NoGuards -and -not (Test-Path 'C:\Dev\totkCoop\build\gpu-two-pairs.flag')) {
+    $others = @(Get-Process totk -ErrorAction SilentlyContinue)
+    if ($others.Count) {
+        $note = "$($others.Count) totk.exe already running: $(($others | ForEach-Object { "$($_.Id) $($_.Path)" }) -join '; ')"
+        "GUARD: clash: $note; no pair started (exit 15)"
+        $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+        $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
+        $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
+        if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason clash -Note $note }
+        exit 15
+    }
+}
 
 # build\v143b (and -ADir when it is not build\v143): hard links to build\v143's files, junctions to its folders, a logs
 # folder of its own. Made again each run, so a new build's totk.exe is linked.
