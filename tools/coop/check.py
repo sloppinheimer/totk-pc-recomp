@@ -1614,9 +1614,6 @@ def flocks_judged(FA, FB, fail, field='fk', what='Flocks', gap_m=FLOCK_M):
     return n
 
 
-HITFX_S = 0.3      # the other game's post of a blow's hit reaction, within this many seconds of the striker's
-HITFX_SHARE = 0.9  # the share of a game's own blows' reactions the other game must post
-HITFX_MIN = 5      # reactions needed to judge one direction
 
 
 def bb_judged(SA, SB, FA, FB, fail):
