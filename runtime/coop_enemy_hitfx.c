@@ -33,8 +33,8 @@
 // owner's "its blow on another player landed" posts none [seen: A's log at 65398, B's "G1" records]. That is a path no
 // calc here reaches, so with the setting on those (kind 1) are sent. A Link's blow (kind 0) on an enemy its own game
 // runs is the same path the other way (build/survey-bur3: game A's blows on its own Lizalfos had their spark in B, the
-// copy's game, in 2 of 5), so it is sent too; a blow on a copy, sent whole, is not: its owner's calc adds it to its hits
-// and posts the reaction. A replay is not posted when this game's own calc posted one of that kind for that enemy and a
+// copy's game, in 2 of 5), so it is sent too, and so is a blow on a copy: sent whole, its owner's calc adds it to its
+// hits but posted the reaction for 1 of 18 in build/perf-camp9 (survey-builder's worktree). A replay is not posted when this game's own calc posted one of that kind for that enemy and a
 // stand-in in the last 0.3 s (the blow touched the stand-in here too).
 #include <math.h>
 #include <stdatomic.h>
@@ -285,8 +285,7 @@ int en_hitfx_hook(Cpu *c) {
     char k[40];
     snprintf(k, sizeof k, "G%d:%08x", kind, sig_of(req));
     coop_check_reaction(e, k);
-    // (an enemy's blow on this Link, and this Link's blow on an enemy this game runs, whose copy's game throws the
-    // stand-in's contact away; not a blow on a copy here, sent whole, whose owner's calc posts its own: see the head)
+    // (an enemy's blow on this Link, and this Link's blow on an enemy, whichever game runs it: see the head)
     if (!posting) send_fx(e, kind, req, me);
     return 0;
 }
