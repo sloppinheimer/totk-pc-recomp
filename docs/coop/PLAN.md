@@ -7839,7 +7839,19 @@ play.
       dying sets off nothing.
     - Zonai blasts: read to go off in every game already (a copied device runs its own emitters; a time bomb's death
       is sent to its copies); not run.
-  - **Next.** The real throw (Hold + R beside an enemy the other game runs), judged at 58 fps, then the pass above.
+  - **Next.** The real throw (Hold + R beside an enemy the other game runs), then the pass above.
+- **The yes-or-no runs** (rule 8 of the test-run rules, the tester's decision of 2026-11-23: a run that asks only yes or
+  no is judged at 45 fps, and its timing numbers are not judged):
+  - **The real throw** (build/throw-test6; TOTK_COOP_TEST_HOLD=60,BombFruit and survey_a_throw.txt's R at 63 s): yes
+    when A logs the CarryBox awake and the lift asked from this Link's calc, "this Link's hands hold BombFruit", its
+    number sent as this Link's made object and its death told once, and B sets its copy off at that place ("set off
+    here"). The box's state and sleep reasons are logged after the fill and at the lift. A no names the step that
+    failed. Run at 45 fps. Earlier runs: the held UP opened the shortcut list (build/throw-test); the box filled and
+    was never lifted, asked from the input poll's thread (throw-test2, throw-test3); void on fps (throw-test5).
+  - **The blast made where no copy is** (build/spawn-test2; TOTK_COOP_TEST_BOMB in A, TOTK_COOP_TEST_NO_COPY=BombFruit
+    in B): yes when B logs "no copy of it here, one made here to go off" once for A's bomb, and the enemies there
+    lose the same life in both games at the same PC second (check.jsonl), B's own taking it once. Run at 45 fps.
+  - **The Zonai blast** (below): run at 45 fps.
 - **Zonai blasts** (the survey builder, 2026-11-23; read, code written, not built while the spawn and throw runs wait):
   - **Read.** A Zonai device put out from a capsule is an entity of the device sync, minted by its player's game
     (coop_ent_id.c coop_ent_create_hook: the capsule's create, return main+0x1b7f8c8, with this Link as its Player).
@@ -7854,7 +7866,7 @@ play.
   - **The test.** TOTK_COOP_TEST_BOMB=60,SpObj_TimerBomb_A_01,Enemy_Bokoblin: the bomb is made over an enemy B runs,
     minted as this player's device (coop_ent_test_mint, as a capsule's would be), and set off by the death of kind 8
     1.5 s later. A create of this code's own gets no identity otherwise, so before this the test bomb was never sent.
-  - **Pass** (one pair, this PC, 58 fps): A logs the device minted and its death 8; B makes its copy and logs that
+  - **Pass** (one pair, this PC, 45 fps: yes or no, rule 8): A logs the device minted and its death 8; B makes its copy and logs that
     death put on it at the same place; the enemies near it lose the same life in both games at the same PC second,
     taken once by their owner (check.jsonl), and blasts_judged has no FAIL.
 
