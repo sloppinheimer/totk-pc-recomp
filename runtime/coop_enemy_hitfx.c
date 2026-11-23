@@ -135,6 +135,12 @@ static int struck_by_me(uint64_t victim) {   // (this Link struck that actor in 
         if (atomic_load(&strk[i].victim) == victim && en_now() - atomic_load(&strk[i].ns) < 100000000ull) return 1;
     return 0;
 }
+static double strike_age_ms(uint64_t victim) {   // (the newest note of this Link's strike on that actor: its age in ms, -1 none)
+    uint64_t best = 0;
+    for (int i = 0; i < STRK_N; i++)
+        if (atomic_load(&strk[i].victim) == victim) { uint64_t t = atomic_load(&strk[i].ns); if (t > best) best = t; }
+    return best ? (double)(en_now() - best) / 1e6 : -1.0;
+}
 static int standin_src(uint64_t src) {   // (the source is another player's stand-in or its gear)
     uint64_t coop_link_gear(uint64_t actor, int kind);   // coop_players.c
     uint64_t co[COOP_MAX_PLAYERS];
@@ -179,13 +185,16 @@ int en_hitfx_hook(Cpu *c) {
     }
     if (!mine_src && mu && !posting && enemy_of_user(tgt)) {   // (a source not known as this Link's on an enemy: said, to read which it is)
         static int said;
-        if (said++ < 12) {
+        if (said++ < 40) {
             char ln[300];
             int o = snprintf(ln, sizeof ln, "coop: en: hit fx: a Hit on an enemy from source user %llx, not this Link's (%llx) nor this Link's strike on it in the last 0.1 s", (unsigned long long)src, (unsigned long long)mu);
             (void)o;
             WhoScan ws = {src, 0, ""};
             if (src) coop_actors_all(who_fn, &ws);   // (whose user it is, by name)
-            rt_log("%s; the source user's actor: %s %llx", ln, ws.a ? ws.nm : "none found", (unsigned long long)ws.a);
+            // (with the age of this Link's newest strike note on it: a shot's Hit posted before its own hit entry is
+            // noted would show the last sword blow's age, over 100 ms)
+            rt_log("%s; the source user's actor: %s %llx; this Link's newest strike on it %.0f ms ago (-1 none)", ln, ws.a ? ws.nm : "none found", (unsigned long long)ws.a,
+                   strike_age_ms(enemy_of_user(tgt)));
         }
     }
     if (mine_src && (e = enemy_of_user(tgt))) kind = 0;

@@ -685,6 +685,20 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         return;
     }
     if (above > 0 && said < 40) rt_log("coop: test: strike: a nearer one stands %.1f m above this Link: the nearest lower taken", above);
+    {   // (a flier is never struck by a put: the put lands this Link at the flier's height, and no ground under that spot
+        // is known here, no ray being read. A put 1.8 m from a Keese swarm 8.5 m off left A's Link to fall 17.4 m within
+        // 1 s in build/survey-mf3. The fliers: the families whose DefaultMoveState is Free, research enemy/gaps/G4
+        // (Keese, Aerocuda "Toby", Wizzrobe), and the swarms, which have no character controller of their own)
+        static const char *const fly[] = {"Enemy_Keese", "Enemy_Toby", "Enemy_Wizzrobe", "Enemy_Bee"};
+        coop_actor_name(en, nm, sizeof nm);
+        int flier = strstr(nm, "_Swarm") != NULL;
+        for (size_t i = 0; !flier && i < sizeof fly / sizeof fly[0]; i++) flier = !strncmp(nm, fly[i], strlen(fly[i]));
+        if (flier) {
+            static int said_fly;
+            if (said_fly++ < 20) rt_log("coop: test: strike: the nearest, %s %llx, flies: no put, a put by it could leave this Link in the air (at %.1f s)", nm, (unsigned long long)en, now / 1e6);
+            return;
+        }
+    }
     float dx = p[0] - q[0], dz = p[2] - q[2], d = sqrtf(dx * dx + dz * dz);
     if (d < 0.01f) dx = 0, dz = 1, d = 1;
     dx /= d, dz /= d;
