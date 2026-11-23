@@ -37,7 +37,8 @@
 #   The guards (a run that cannot be judged is stopped at once, so its builder can run it again instead of waiting it
 #    out; the tester asked for 90 % of runs to count, 2026-11-23). Each prints a "GUARD:" line and ends the run with
 #    its own exit code, after the games and the relay are stopped and the logs printed (the checker is not run):
-#    - 10, fps: from 10 s after the first put on (before any put, from 90 s after the start), a game's "coop: perf"
+#    - 10, fps: from 10 s after the first put on, and in each game 10 s after its own latest put that takes it to new
+#      ground (any but a strike's: a travel loads); before any put, from 90 s after the start; a game's "coop: perf"
 #      window (10 s of frames, the line every judge reads) under the floor: 58 fps for a run judged on timing or
 #      motion (stutter, lag, arming windows, a copy's clip steadiness), which a hitch of the PC fakes; a run that asks only
 #      yes or no (a lift, a body made, a crash) passes -FpsFloor 45 or sets $env:COOP_FPS_FLOOR = 45, and its timing
@@ -46,6 +47,13 @@
 #      once a second); -FallGuard 'B' guards B's Link alone (glide_test.ps1: A's glides down on purpose), '' none;
 #    - 12, place: a Link more than 3 m from the place it was put at, 3 s after the put (puts that name their place:
 #      "this Link put at", a travel's once it "is there", a travel back), with the put's line as the place's name.
+#      A strike's put names none and has no place check: it puts the Link by an enemy that moves (a Link on a walking
+#      Talus, a Link the fight knocks back), so 3 s on it stands where the fight took it; its fall is guarded.
+#    - Any put ends the older puts' place and fall checks in that game: it moves the Link on purpose (the fort test's
+#      strike put A on the Talus 1 s after A's travel, build/talus-on14).
+#    - 17, path: a game that has not logged "joined as player" 30 s after it started, the likely cause named (its net
+#      version against the relay script's, the relay gone, or another process on the port); the versions are printed
+#      at the start.
 #   A run whose game wrote a FATAL ends with 13 (crash-ours), and one whose game closed before the end on its own with
 #    no FATAL with 14 (crash-game) [guess: that such a close is the game's own fault, not ours].
 #   Each of these is logged to the run ledger (C:\Dev\totkCoop\build\run-ledger.ps1) as void with its reason, named
@@ -116,11 +124,19 @@ foreach ($d in $a, $b) { Remove-Item -Force (Join-Path $d 'logs\check.jsonl') -E
 . (Join-Path $PSScriptRoot 'quiet.ps1')   # no consoles, no mouse capture, the windows stay behind
 $relayLog = "build\relay$Tag.log"
 $relay = Start-Quiet (Join-Path $root '.venv\Scripts\pythonw.exe') "server\coop_relay.py --port $Port --log $relayLog" $root
+# (the net versions where they can be read: the relay script's, and the runtime source's the build came from; each
+# game's own when it logs it, "coop net: relay ..., net version N", in builds since 2026-11-23. A game and a relay of
+# two versions ignore each other's packets: survey-builder's runs never joined, an exe at 40 and a relay at 41)
+$relayVer = (Select-String -Path (Join-Path $root 'server\coop_relay.py') -Pattern "^MAGIC, VERSION = b'TKCO', (\d+)" | Select-Object -First 1)
+$relayVer = if ($relayVer) { $relayVer.Matches[0].Groups[1].Value } else { '?' }
+$srcVer = (Select-String -Path (Join-Path $root 'runtime\coop_net.h') -Pattern '#define COOP_NET_VERSION (\d+)' | Select-Object -First 1)
+$srcVer = if ($srcVer) { $srcVer.Matches[0].Groups[1].Value } else { '?' }
+"net versions: the relay script $relayVer, this tree's runtime source $srcVer (the exe's own is in its log once it starts)"
 # (the test run's graphics, for both games: 'game' is the game's own; nothing else of the picture changes)
 foreach ($gs in @(@('TOTK_OUTPUT_RES', $OutputRes), @('TOTK_RENDER_SCALE', $RenderScale), @('TOTK_SHADOW_RES', $ShadowRes))) {
     if ($gs[1] -and $gs[1] -ne 'game') { Set-Item "Env:$($gs[0])" $gs[1] } else { Remove-Item "Env:$($gs[0])" -ErrorAction SilentlyContinue }
 }
-$games = @()
+$games = @(); $launched = @()
 foreach ($g in @(@{dir = $a; prof = "build\prof-coop-a$Tag"; script = $ScriptA; name = 'A'; input = 'none'},
                  @{dir = $b; prof = "build\prof-coop-b$Tag"; script = $ScriptB; name = 'B'; input = 'none'})) {
     $p = Join-Path $root $g.prof
@@ -156,6 +172,7 @@ foreach ($g in @(@{dir = $a; prof = "build\prof-coop-a$Tag"; script = $ScriptA; 
         Set-Item "Env:$k" $v
     }
     $games += Start-Quiet (Join-Path $g.dir 'totk.exe') '' $g.dir
+    $launched += @(Get-Date)
     Start-Sleep 3
 }
 Add-Type -Namespace W -Name Pos -MemberDefinition @'
@@ -172,7 +189,7 @@ $logs = @{ A = (Join-Path $a 'logs\totk.log'); B = (Join-Path $b 'logs\totk.log'
 $gd = @{}
 foreach ($k in 'A', 'B') {
     $gd[$k] = @{ log = $logs[$k]; rec = (Join-Path $(if ($k -eq 'A') { $a } else { $b }) 'logs\check.jsonl'); logPos = 0L; recPos = 0L; logRest = ''; recRest = '';
-                 puts = @(); here = $null; travel = $null; fatal = $false; win = 0; fmin = $null; nput = 0; nrec = 0 }
+                 puts = @(); here = $null; travel = $null; fatal = $false; joined = $false; ver = $null; win = 0; fmin = $null; nput = 0; nrec = 0; warm = $null }
 }
 $firstPut = $null; $guard = $null; $stopped = $false
 function Read-New($s, $w) {   # the new whole lines of a game's log ($w 'log') or record ('rec'), from where the last read stopped
@@ -201,6 +218,9 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
         $s = $gd[$k]
         foreach ($l in (Read-New $s 'log')) {
             if ($l -match 'FATAL: ') { $s.fatal = $true }
+            if ($l -match 'coop net: joined as player') { $s.joined = $true }
+            $v = [regex]::Match($l, 'coop net: relay .*net version (\d+)')
+            if ($v.Success -and -not $s.ver) { $s.ver = $v.Groups[1].Value; "net version: game $k $($s.ver)" | Out-Host }
             $m = [regex]::Match($l, 'coop: (?:(test: [a-z ]+)|travel file: request \d+: [^:]*): this Link (?:put(?: back)?(?: by the copy)? at|is there)')
             if ($l -match 'this Link put' -or $m.Success) {
                 $c = [regex]::Match($l, 'this Link put(?: back)? at (-?[\d.]+) (-?[\d.]+) (-?[\d.]+)')
@@ -209,18 +229,26 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                 $to = if ($c.Success) { @([double]$c.Groups[1].Value, [double]$c.Groups[2].Value, [double]$c.Groups[3].Value) } else { $null }
                 # (a travel's put is held and put again while its ground loads, coop_notices.c travel_hold: its place,
                 # its fall and the frame rate's warm-up are counted from "is there", not from the first put)
+                # (any put moves the Link on purpose: the older puts' place and fall checks end there, a travel's at its
+                # first put already, as it may land far lower. In the fort test build/talus-on14 the strike test put A on
+                # the Talus 1 s after its travel, and the travel's place check stopped the run)
+                foreach ($o in $s.puts) { $o.placed = $true; $o.done = $true }
+                # (each game's frame rate judged from 10 s after its own latest put that takes it to new ground, not a
+                # strike's: a travel loads)
+                if ($l -notmatch 'test: strike: ') { $s.warm = $now.AddSeconds(10) }
                 if ($l -match 'test: travel: this Link put at') { $s.travel = @{ to = $to; what = $what }; continue }
                 if ($l -match 'this Link is there' -and $s.travel) { $to = $s.travel.to; $what = $s.travel.what }
                 if (-not $script:firstPut) { $script:firstPut = $now }
                 $s.nput++
-                $s.puts = @($s.puts | Where-Object { ($now - $_.t).TotalSeconds -lt 12 }) + @(@{ t = $now; to = $to; what = $what; top = $null; placed = $false; rec = $s.nrec })
+                $s.puts = @($s.puts | Where-Object { ($now - $_.t).TotalSeconds -lt 12 }) + @(@{ t = $now; to = $to; what = $what; top = $null; placed = $false; done = $false; rec = $s.nrec })
             }
             $p = [regex]::Match($l, 'coop: perf: \d+ frames in 10 s: mean ([\d.]+) ms')
             if ($p.Success) {
                 $fps = 1000.0 / [double]$p.Groups[1].Value
                 $from = if ($script:firstPut) { $script:firstPut.AddSeconds(10) } else { $bStart.AddSeconds(90) }
-                if ($now.AddSeconds(-10) -ge $from) { $s.win++; if ($null -eq $s.fmin -or $fps -lt $s.fmin) { $s.fmin = $fps } }
-                if ($now.AddSeconds(-10) -ge $from -and $fps -lt $FpsFloor) {
+                $judged = $now.AddSeconds(-10) -ge $from -and (-not $s.warm -or $now.AddSeconds(-10) -ge $s.warm)
+                if ($judged) { $s.win++; if ($null -eq $s.fmin -or $fps -lt $s.fmin) { $s.fmin = $fps } }
+                if ($judged -and $fps -lt $FpsFloor) {
                     return @{ code = 10; reason = 'fps'; note = "game $k at $('{0:N1}' -f $fps) fps over 10 s ($([int]($now - $bStart).TotalSeconds) s into the run)" }
                 }
             }
@@ -229,10 +257,23 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
             $r = [regex]::Match($l, '"k":"s".*?"links":\[\[(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)\]')
             if ($r.Success) { $s.here = @([double]$r.Groups[1].Value, [double]$r.Groups[2].Value, [double]$r.Groups[3].Value); $s.nrec++ }
         }
+        # (17, path: a game not joined 30 s after its start; the likely cause named: two net versions, or the port)
+        $since = ($now - $launched[$(if ($k -eq 'A') { 0 } else { 1 })]).TotalSeconds
+        if (-not $s.joined -and $since -ge 30) {
+            $why = @()
+            $gv = if ($s.ver) { $s.ver } else { $null }
+            if ($gv -and $gv -ne $relayVer) { $why += "the game's net version $gv against the relay script's $relayVer" }
+            elseif (-not $gv -and $srcVer -ne $relayVer) { $why += "this tree's runtime net version $srcVer against the relay script's $relayVer" }
+            elseif (-not $gv) { $why += "the exe's net version not logged (a build before 2026-11-23): it may be older than the relay script's $relayVer; rebuild" }
+            if ($relay.HasExited) { $why += "the relay script has exited (its log: $relayLog)" }
+            $holders = @(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -ne $relay.Id } | ForEach-Object { $_.OwningProcess } | Select-Object -Unique)
+            if ($holders) { $why += "UDP port $Port held by process $($holders -join ', ')" }
+            return @{ code = 17; reason = 'path'; note = "game $k has not joined the relay $([int]$since) s after its start: $(if ($why) { $why -join '; ' } else { 'no cause read' })" }
+        }
         if (-not $s.here) { continue }
         foreach ($u in $s.puts) {
             $age = ($now - $u.t).TotalSeconds
-            if ($age -le 10 -and $FallGuard -match $k) {
+            if ($age -le 10 -and -not $u.done -and $FallGuard -match $k) {
                 # (from where it landed: the first place recorded after the put, not the highest since. In the fort test
                 # build/talus-on13 the waking Talus lifted B's Link 8 m and set it down where it was put, and a fall
                 # from the highest stopped a good run)

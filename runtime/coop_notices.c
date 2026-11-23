@@ -730,6 +730,68 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     if (said++ < 40) rt_log("coop: test: strike: this Link put %.1f m from %s %llx (it was %.1f m off)%s, facing it, at %.1f s", reach, coop_actor_name(en, nm, sizeof nm), (unsigned long long)en, d,
                             up > 0 ? ", on its back" : "", now / 1e6);
 }
+// TOTK_COOP_TEST_AIM=<from s>,<to s>,<prefixes>[,<radius m>[,<up m>]]: from world second <from> to <to>, this Link's
+// right stick turns the camera toward the nearest live enemy whose name begins with one of the prefixes ("|" between
+// them; within <radius> m, 60 by default, at any height; aimed <up> m above its origin, 0 by default), so the input
+// script's bow shots (ZR held, let go) fly at it. A flier or an enemy on high is fought with arrows, as the tester
+// fought the King Gleeok (blows 23 to 26, arrows and BombFruit arrows); a sword's strike never reaches it (the strike
+// test: "stands 8.4 m above it, none lower: not reached", build/gleeok-on2). Each poll projects the target with the
+// frame's view-projection (vk_tags.c vk_tags_viewproj) and sets the stick from where it stands on the screen: right
+// of and above the middle, the stick right and up, more the farther off; behind the camera, a full turn right.
+static _Atomic int aim_on;
+static _Atomic int32_t aim_rx, aim_ry;
+static void aim_test(uint64_t me, int64_t now) {
+    static int parsed, said;
+    static double from_s = -1, to_s, radius = 60, up;
+    static char prefixes[256];
+    if (!parsed) {
+        parsed = 1;
+        const char *v = cfg_get("TOTK_COOP_TEST_AIM");
+        int n = 0;
+        if (!v || sscanf(v, "%lf,%lf,%n", &from_s, &to_s, &n) < 2 || n <= 0) {
+            if (v) rt_log("coop: test: aim: TOTK_COOP_TEST_AIM=%s is not <from>,<to>,<prefixes>[,<radius>[,<up>]]: off", v);
+            from_s = -1;
+            return;
+        }
+        snprintf(prefixes, sizeof prefixes, "%s", v + n);
+        char *cm = strchr(prefixes, ',');
+        if (cm) {
+            *cm = 0, radius = atof(cm + 1) > 0 ? atof(cm + 1) : 60;
+            const char *um = strchr(cm + 1, ',');
+            if (um) up = atof(um + 1);
+        }
+    }
+    if (from_s < 0 || now < (int64_t)(from_s * 1e6) || now > (int64_t)(to_s * 1e6)) { atomic_store(&aim_on, 0); return; }
+    uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above);   // coop_enemy_copy.c
+    int vk_tags_viewproj(float out[16]);   // vk_tags.c
+    float p[3], q[3], above = 0, vp[16];
+    if (!coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_enemy_nearest_named(p, prefixes, (float)radius, 1e9f, q, &above) || !vk_tags_viewproj(vp)) {
+        atomic_store(&aim_on, 0);
+        return;
+    }
+    q[1] += (float)up;
+    double cx = vp[0] * q[0] + vp[1] * q[1] + vp[2] * q[2] + vp[3], cy = vp[4] * q[0] + vp[5] * q[1] + vp[6] * q[2] + vp[7],
+           cw = vp[12] * q[0] + vp[13] * q[1] + vp[14] * q[2] + vp[15];
+    double nx = 2, ny = 0;
+    if (cw > 0.05) nx = cx / cw, ny = cy / cw;
+    int32_t rx = (int32_t)(nx * 45000), ry = (int32_t)(ny * 45000);
+    if (rx > 32767) rx = 32767;
+    if (rx < -32767) rx = -32767;
+    if (ry > 32767) ry = 32767;
+    if (ry < -32767) ry = -32767;
+    atomic_store(&aim_rx, rx), atomic_store(&aim_ry, ry), atomic_store(&aim_on, 1);
+    static int64_t said_us;
+    if (now - said_us > 2000000 && said++ < 120) {
+        said_us = now;
+        float d = sqrtf((q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]));
+        rt_log("coop: test: aim: the target %.1f m off, on the screen at %.2f %.2f%s; the stick %d %d at %.1f s", d, nx, ny, cw > 0.05 ? "" : " (behind)", rx, ry, now / 1e6);
+    }
+}
+// (ov_input.c, the npad state: the aim test's stick in place of the right stick while it aims)
+void coop_test_aim_stick(int32_t *rx, int32_t *ry) {
+    if (!atomic_load_explicit(&aim_on, memory_order_relaxed)) return;
+    *rx = atomic_load_explicit(&aim_rx, memory_order_relaxed), *ry = atomic_load_explicit(&aim_ry, memory_order_relaxed);
+}
 
 // TOTK_COOP_TEST_AIM=<from s>,<to s>,<prefixes>[,<radius m>[,<up m>]]: from world second <from> to <to>, this Link's
 // right stick turns the camera toward the nearest live enemy whose name begins with one of the prefixes ("|" between

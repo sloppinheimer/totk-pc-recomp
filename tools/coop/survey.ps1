@@ -463,7 +463,7 @@ foreach ($x in $todo) {
     $why = @($out | Where-Object { $_ -match 'Cannot|error|exception|stopped' } | Select-Object -First 1) + @($out | Where-Object { $_.Trim() } | Select-Object -Last 1)
     # (a guard of run_pair.ps1 stopped the run, exit 10 to 14: void, logged so by run_pair.ps1; its builder runs it again)
     $gl = @($out | Where-Object { $_ -match '^GUARD: ' } | Select-Object -Last 1)
-    $verdict = if ($rc -ge 10 -and $rc -le 15) { "VOID (run it again: $(if ($gl) { $gl[0] -replace '^GUARD: ', '' } else { "guard exit $rc" }))" }
+    $verdict = if ($rc -ge 10 -and $rc -le 19) { "VOID (run it again: $(if ($gl) { $gl[0] -replace '^GUARD: ', '' } else { "guard exit $rc" }))" }
                elseif (-not $last) { "NOT JUDGED (the run did not finish: $($why[0].Trim()))" }
                elseif ($fail) { "FAIL ($(($fail | Select-Object -Unique) -join '; '))" }
                elseif ($nj) { "NOT JUDGED ($(($nj | Select-Object -Unique) -join '; '))" }
@@ -527,7 +527,7 @@ foreach ($x in $todo) {
     $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
     Add-Content $summary $line
     "  $line"
-    if ($rc -ge 10 -and $rc -le 15) { $voidRc = $rc; $voided += $x.f }
+    if ($rc -ge 10 -and $rc -le 19) { $voidRc = $rc; $voided += $x.f }
 }
 "Summary: $($summary.Substring($root.Length + 1))"
 # (a family a guard stopped: the survey ends with that guard's code, the last one, so its builder runs those again)
