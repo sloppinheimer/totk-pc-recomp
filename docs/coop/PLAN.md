@@ -8447,6 +8447,12 @@ The read: the shared notes' frox-read-2026-11-23.md.
   - Logged: "coop: en: fx: ... no longer this game's: the held effect its own node ... started is stopped by that
     node's leave (N so far)".
   - Watch for: the Frox's inhale wind stops in both windows when the other player takes it over mid-inhale.
+  - The game's own graph stop, against the narrow leave (read: R52 1.2 to 1.4; for parts-builder's beams):
+    - main+0xafb76c(BSA), R52 layer 2, leaves every running brain instance (main+0x465eb4, root switch
+      main+0x565f74), stops the scheduler, and leaves the five action slots' graphs.
+    - Its caller update_B (main+0x4bfbf0) starts the AI again while BSA+0x24 bit 0 is set. On a copy that may
+      rerun the graph's enters, emits included [guess: whether a copy's BSA tick reaches that start, not read].
+    - So the narrow leave of each noted node is used, not the full stop.
 - **The swallow (net-builder's; for the batch after moblin-builder's RIDE_SEAT is in main, the lead, 2026-11-23).**
   - The eaten Link sits in the enemy's Ridable seat, which nothing states. The stand-in is drawn at the player's actor
     place, outside the copy's lagging mouth. In B the stand-in of A's eaten Link jerked 43 to 77 mm a frame
