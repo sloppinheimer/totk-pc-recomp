@@ -7759,6 +7759,35 @@ that); the tester saw it "getting stuck in one pose multiple times".
     copy's lag;
   - both games at 58+ fps, pictures each 5 s, no FATAL.
 
+### Where net-sim stands (2026-11-23, at the wind-down)
+
+- **Done:**
+  - The stand-in's glide stutter passed (jerk mean 2.3 mm, max 18.2 mm).
+  - A Link on the fort Talus's deck is carried through take-overs (0.00 to 1.28 m in the deck's frame). The rule
+    for this: the touch claim, the menu hold, riders going with their root platform, and the take-over starting
+    from the old owner's clips.
+  - The lookouts' error is read to its cause, the deck's turn (talus-on10, above): the Fort's LookIK on Spine_1
+    reaches the copy's drawing but not its tracked fort body.
+  - talus_check.py judges the lookouts from A's put on, and an owner split by stamp.
+- **Built, not run:**
+  - The steady rule for fights (TOTK_COOP_EN_STEADY), with the Gleeok test: bow shots aimed by
+    TOTK_COOP_TEST_AIM, run by tools\coop\gleeok_test.ps1 -BothSlots. It waits for the lead's word that the tester
+    is not gaming.
+- **Open:**
+  - The lookouts, 2.1 to 4.5 m off at p95.
+  - The boards off the copy deck, and the 1.47 m step-back at a change of owner, probably the same cause.
+  - The shockwave redraw on a reused pool actor, not shown either way: the question goes in the next run with the
+    stand-in swinging the Master Sword, with pictures.
+- **Next, in order:**
+  1. The read of where a bone-tracking body takes its pose (body+0x98) against main+0x289620 and main+0x24cc30,
+     through the lifted C, as R56 did (Ghidra has no function there).
+  2. The fix, preferably the owner's look put into the pose before the phase's own flush. The Hinox and Like Like
+     look tests run again with it.
+  3. The talus test, judged by the pass written above.
+  4. The Ice place run (PLAN 6.3 item 8).
+  5. The off-cost check (the nohook build remade at this base).
+  6. The Gleeok -BothSlots run, when told.
+
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
