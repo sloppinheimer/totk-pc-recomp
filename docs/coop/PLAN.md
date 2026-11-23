@@ -9604,7 +9604,8 @@ The read: the shared notes' frox-read-2026-11-23.md.
     - "PredationMogurudo": the Frox, Junior, Middle and Senior (bone Link_Root, offset 4 m on x, turned 180 on x).
     - The other Ridables are rides, not swallows: the Lynels, Enemy_Dragon_Light_002, Enemy_Kohga_Golem.
     - The Molduga (Enemy_Sandworm) has none. The Gloom hand holds by its own, coop_enemy_swarm.c's.
-    - The Mucktorok: moblin-builder is reading it; the census found no Predation seat on any other pack.
+    - The Mucktorok (Enemy_DungeonBoss_Zora and _Underground, with its bullets): no Ridable or Rider file in any of
+      its packs, so no seat to eat through. Its research (R80, R81) reads no eaten Link either (moblin-builder).
   - The design, on coop_mount's rider statement and moblin-builder's coop_mount_seat:
     - the eaten player's game states "seated in enemy X (its id), seat 0, type Predation";
     - the other game seats that player's stand-in in its copy of X's seat 0, placed by the seat's saddle bone and
@@ -9623,6 +9624,24 @@ The read: the shared notes' frox-read-2026-11-23.md.
     - So the first read: whether an eaten Link takes its eater's seat through the seat claim main+0x502e60 (hooked),
       making the eater a mount entry with seats[], and its ModelBind carries the seat bone. If both, the swallow comes
       from RIDE_SEAT once coop_mount takes the Predation kinds; if not, what binds the eaten Link instead.
+  - **Read (2026-11-23):**
+    - The game's RidableType names, in order (main+0x3665680):
+      0 Horse, 1 LargeHorse, 2 Donkey, 3 Lynel, 4 Bear, 5 ControlStick, 6 RaumiGolem, 7 Predation, 8 Sunazarashi,
+      9 Dragon, 10 Sled, 11 WagonSeat, 12 Deer, 13 TelescopeBase, 14 PredationMogurudo, 15 PredationMiasmaTentacle.
+    - The Player's ride mask 0x101b (R42) is Horse, LargeHorse, Lynel, Bear and Deer, no Predation: an eaten Link is
+      not seated by its own ride.
+    - It is seated by its Player AI's Eaten decision, main+0x2785b7c, through the same seat claim main+0x502e60(its
+      Rider, a link to the eater, kind 1, seat 0) [read there: R75, coop_enemy_swarm.c gate D].
+    - The Gloom hand's seat is PredationMiasmaTentacle, already seated and synced by coop_enemy_swarm.c.
+  - **Built (TOTK_COOP_RIDE_EATEN, on; coop_mount.c):** seatable_enemy takes the Like Likes and the Froxes (Junior,
+    Middle, Senior) beside the Lynels.
+    - So the owner states its own eaten Link's seat (MOUNT, seat_rel), and the other game puts the stand-in on its
+      copy's seat bone each frame (RIDE_SEAT).
+    - The eater is kept in its Link's game while it holds it (coop_mount_keep).
+    - The mount line logs the rider coming and going and the bone.
+    - [guess: that the eaten Link's ModelBind binds it to the saddle bone]
+    - Not covered: a stand-in eaten by the other game's eater, which needs the stand-in seated as the Gloom hand's hold
+      seats it (gate B).
   - Logged per seat taken and let go, with the stand-in's distance from the copy's saddle, for the hand play.
   - Watch for: the swallowed Link shows inside the Frox's or Like Like's mouth in the other window, not beside it.
 
