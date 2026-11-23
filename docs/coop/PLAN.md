@@ -6327,8 +6327,20 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
       Link sits on nothing, the claim on this game's copy of that hand, the bit and the pick (main+0xd3c800); at the
       Eaten decision's call (main+0x2785274), a copy hand's Eat refused; when the word ends, main+0xc448c8(Rider, 1, 1).
       The mount sync's claim of an entry this game's actor sits on leaves a MiasmaTentacle to its owner (coop_mount.c
-      coop_mount_claim). ENM_HOLD 99 is not on main yet: it needs a net bump at the merge. [guess, for the run to
-      confirm: the selector is calced every frame; a hit while held picks no HugeHit]
+      coop_mount_claim). ENM_HOLD 99 is not on main yet: it needs a net bump at the merge. On its own setting,
+      TOTK_COOP_EN_SWARM_HELD=1 (with SWARM_HOLD), so gate C runs without it.
+      - **Pass condition for D's runs** (the lead's word, 2026-11-22; written before them; the Gloom-hold place with the
+        test sets and TOTK_COOP_EN_SWARM_HELD=1, one pair alone at 58 fps or more, against the same run without it):
+        (1) for each stand-in hold the owner's game logs (its "Eat reached" line, sits on), the held game's Link is
+        put on its copy of that hand and its reaction picks Eaten within 10 frames (the session clock of both logs;
+        this is the measure of the selector running every frame while held), and taken off within 10 frames of the
+        owner's let-go; (2) no stand-in hold the owner did not state: every "put on" line follows an owner's "Eat
+        reached" for that player; (3) a hit while held: each pick the held Link's reaction makes while on a hand is
+        logged ("reaction picks child"), and none is HugeHit before the owner's let-go, the owner's hand's phase at
+        that time logged in its own game; (4) the gloom rising on the held Link only (the held game's gloom values
+        while held, the other Link's flat in those seconds; the fields from R75 round 3); (5) no FATAL, no hand made
+        by name. The control (without the setting) shows the held player's Link free in its own game while the
+        owner's stand-in is held. NOT JUDGED with no stand-in hold or under 58 fps.
     - **Pass condition for B to D** (written now, before their build): the hands' places within 0.3 m p95; in the held
       player's game its Link's seat taken within 10 frames of the owner's claim on its stand-in, and let go within 10
       frames of the owner's hold's end; the gloom rising on the held Link only (the other Link's gloom flat in those

@@ -493,10 +493,41 @@ static uint64_t ref_of(uint64_t actor) {
     }
     return 0;
 }
+// This game's Link's gloom (research R75 round 3; comps = [link+0x228]): the Life component L = [comps+0x2f8], its max
+// hearts lost to gloom [[L+0x1848]+8] (quarter hearts), its life [[L+0x1830]+8] and max [[L+0x1838]+8]; the Condition
+// component's record [[comps+0x1a8]+0x158], request word +0x18 (the eaten node sets 0x80) and state +0x1c; WorldInfo
+// [comps+0x518], flags [[wi+0x1e8]+8] (the eaten node sets 0x2000). Logged every 15 frames while it sits on a hand and
+// for 2 s after, and once a second otherwise, so the other Link's stands beside it (gate D, item 4).
+static uint32_t react_calls;   // (slot 39's entries for this Link since the last gloom line: whether the selector runs every frame)
+static void gloom_log(uint64_t link, int on_hand) {
+    static uint32_t last, last_on;
+    react_calls++;
+    uint32_t fr = coop_sess_frame_no();
+    if (on_hand) last_on = fr;
+    int near = last_on && fr - last_on <= 120;
+    if (fr - last < (near ? 15u : 60u)) return;
+    uint32_t frames = fr - last, calls = react_calls;
+    last = fr, react_calls = 0;
+    uint64_t k = en_comps(link), L = k ? coop_rd_ptr(k + 0x2f8) : 0, cond = k ? coop_rd_ptr(k + 0x1a8) : 0, wi = k ? coop_rd_ptr(k + 0x518) : 0;
+    uint64_t pg = L ? coop_rd_ptr(L + 0x1848) : 0, pl = L ? coop_rd_ptr(L + 0x1830) : 0, pm = L ? coop_rd_ptr(L + 0x1838) : 0;
+    uint64_t cr = cond ? coop_rd_ptr(cond + 0x158) : 0, wf = wi ? coop_rd_ptr(wi + 0x1e8) : 0, cr2 = L ? coop_rd_ptr(coop_rd_ptr(L + 0x1908) + 0x158) : 0;
+    int32_t gl = -1, lf = -1, mx = -1;
+    uint32_t rq = 0, st = 0, fl = 0;
+    if (pg) coop_rd(pg + 8, &gl, 4);
+    if (pl) coop_rd(pl + 8, &lf, 4);
+    if (pm) coop_rd(pm + 8, &mx, 4);
+    if (cr) coop_rd(cr + 0x18, &rq, 4), coop_rd(cr + 0x1c, &st, 4);
+    if (wf) coop_rd(wf + 8, &fl, 4);
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 2000)
+        rt_log("coop: swarm: held: gloom: this game's Link %s: gloom %d, life %d of %d; condition request %#x state %#x%s; world flags %#x; its reaction selector entered %u times in %u frames; at frame %u, %.3f s (session clock)",
+               on_hand ? "on a hand" : "free", gl, lf, mx, rq, st, cr2 && cr2 != cr ? " (Life's record differs)" : "", fl, calls, frames, fr, coop_sess_frame_ns() / 1e9);
+}
 int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 the selector)
     if (!held_on()) return 0;
     uint64_t sel = c->x[0], link = coop_player_actor();
     if (!link || selector_actor(sel) != link) return 0;
+    { uint64_t r0 = rider_of(link), on0 = r0 ? rides(r0) : 0; char nm0[32] = ""; gloom_log(link, on0 && !strncmp(coop_actor_name(on0, nm0, sizeof nm0), "MiasmaTentacle", 14)); }
     uint64_t r = rider_of(link), on = r ? rides(r) : 0, want = 0, forced = 0;
     uint32_t fr = coop_sess_frame_no();
     Hold *hw = NULL;
@@ -544,12 +575,37 @@ int en_swarm_react_hook(Cpu *c) {   // (the entry of slot 39, main+0x883c3c; x0 
     c->x[0] = 1;
     return 1;
 }
+// The selector's picks (main+0xd3c800, x0 the selector, w1 the child) of this game's Link while it sits on a Gloom hand
+// or in the 2 s after: logged with its HugeHit child (byte selector+0x26) and its Eaten child (+0x2b), so a run shows
+// whether a hit while held breaks the hold (PLAN.md "The Gloom Hands", gate D's measured items). The pick runs.
+void en_swarm_pick_seen(Cpu *c) {
+    if (!held_on()) return;
+    uint64_t sel = c->x[0], link = coop_player_actor();
+    if (!link || selector_actor(sel) != link) return;
+    static uint32_t last_on;
+    uint32_t fr = coop_sess_frame_no();
+    uint64_t r = rider_of(link), on = r ? rides(r) : 0;
+    char nm[32] = "";
+    if (on && !strncmp(coop_actor_name(on, nm, sizeof nm), "MiasmaTentacle", 14)) last_on = fr;
+    if (!last_on || fr - last_on > 120) return;
+    uint8_t huge = 0, eaten = 0;
+    coop_rd(sel + 0x26, &huge, 1), coop_rd(sel + 0x2b, &eaten, 1);
+    uint32_t ch = (uint32_t)c->x[1] & 0xff;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 200)
+        rt_log("coop: swarm: held: this game's Link's reaction picks child %u (%s; HugeHit %u, Eaten %u) at frame %u, %.3f s (session clock), %s", ch,
+               ch == eaten ? "Eaten" : ch == huge ? "HugeHit" : "another", huge, eaten, fr, coop_sess_frame_ns() / 1e9, on ? "on a hand" : "off its hand");
+}
 // The Eaten decision's call (main+0x2785b7c from main+0x2785278; x0 the selector, x1 &already): refused for this game's
 // Link while an Eat contact in its received list comes from a copy hand, unless a hand this game runs made one too.
 int en_swarm_eaten_hook(Cpu *c) {
     if (!held_on() || c->x[30] != MOD_MAIN_BASE + RET_EATEN_PICK) return 0;
     uint64_t link = coop_player_actor();
     if (!link || selector_actor(c->x[0]) != link) return 0;
+    // (not while this Link sits on a hand: there a refused Eat is a failed catch, which picks a hit by the hit level,
+    // and the hit's reaction ends the eaten node; research R75 round 3. The native "already riding" answer is left to
+    // the game, and the run logs what the reaction picks while held: en_swarm_pick_seen)
+    { uint64_t r = rider_of(link); if (r && rides(r)) return 0; }
     uint64_t k = en_comps(link), C = k ? coop_rd_ptr(k + 0x428) : 0, L = C ? coop_rd_ptr(C + 0x50) : 0, tab = L ? coop_rd_ptr(L + 0x10) : 0;
     uint32_t a = 0, b = 0;
     if (!tab || !coop_rd(L + 8, &a, 4) || !coop_rd(L + 0x18, &b, 4)) return 0;
