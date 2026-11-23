@@ -439,12 +439,17 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     static uint64_t sent_at[EN_N];
     // (and at most every third frame: a running animal's DirectionAngle and GroundNormal move every frame, so its MOUNT
     // went with every STATE, about 9 KB/s of a fleeing deer's 22; the copy's gait floats at 20 a second)
+    // (an animal's, not a horse's: at most every sixth frame. A horse's ASB takes its gait floats through calc entries
+    // that smooth them on their way to the blend (the ASB's calc table at header +0x40, a smoothing rate per entry:
+    // research animals/horse-asb-reader.md) [read]; an animal's ASB alike [inferred, not read]. The
+    // gate's gait judges RequestGear and StickX, which travel in STATE. At every third frame the
+    // MOUNTs of six fleeing deer were 15 KB/s of game B's 101 in the seventh deer run, build/survey-animals-r7-Animals_Deer)
     if (mount && !m.rider && !m.ride.a && !changed && sent_at[i]) {
         int moved = 0;
         for (int k = 0; k < GAIT_N && !moved; k++) moved = fabsf(m.gait[k] - sent[i].gait[k]) > 0.02f;
-        uint64_t since = en_now() - sent_at[i];
+        uint64_t since = en_now() - sent_at[i], least = (e->kind == KIND_ANIMAL ? 6 : 3) * 16666667ull;
         if (!moved && since < SEC / 2) return;
-        if (moved && since < 3 * 16666667ull) return;
+        if (moved && since < least) return;
     }
     sent[i] = m, sent_at[i] = en_now();
     coop_ctr_send(0, ENM_MOUNT, 0, &m, sizeof m);

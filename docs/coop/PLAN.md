@@ -7807,6 +7807,33 @@ gait floats travel in MOUNT as now. Any EnState field added is told to the lead 
   3. Rerun the deer and the night wolves (after pose-pack's loop fix).
   4. Gate 1 passes when wolves, deer, night wolves and both horse cases pass. Then gate 2, the one roll.
 
+**Where it stands** (2026-11-23 afternoon, the animal builder; the test-run rules of that day apply: a put only from a
+recorded Link stand, every run in the ledger):
+- Deer pass gate 1 (r7-Animals_Deer, judged, 58.3 fps or more): the six copies' stutter 1.01 to 1.10x (two were over
+  1.5x in r4), gait alike 96.5 %, command the same in every frame, lag 80 ms. The run's FAIL is a Treant in game A only
+  (coverage2's item).
+- **The bytes** (the lead's ask after r7): game B sent a median 89 KB/s of animals against the 80 KB/s budget, 15 KB/s a
+  fleeing deer; over it only with the six kept deer, which never drop, so the budget rule held. STATE_PACK was already
+  on (86 KB/s against 335 in the old form) and no animal streams a pose. Of B's 101 KB in one second: deltas about
+  60 KB (about 200 bytes each), keys about 22 KB (56 a second), MOUNT 15 KB; the 44-byte header of each send is in
+  those. The cuts, animals only:
+  - MOUNT of an animal no one rides at most every sixth frame (coop_mount.c coop_mount_owner);
+  - an animal's state keys by time alone, every 250 ms, not also one in six states (coop_enemy_copy.c st_send);
+  - with TOTK_COOP_DEBUG=1, the changed words of animal deltas by part of the state once a second ("an: delta words"),
+    for a second pass that snaps the floats that move without need.
+  - Left as they are: the 45 m every-frame tier (it ended the stutter), the wire's header and mask (a format change).
+  - **Pass**: the deer place again, B's animals under 80 KB/s median, stutter at most 1.10x, lag 80 ms, gait alike at
+    least 96.5 %, command the same 100 %.
+- The ridden horse: the copy's slot 0 command name is cleared by the game while the horse is in or just out of a ride
+  (research animals/ridden-horse-slot.md). Not the animation tree: research animals/horse-asb-reader.md finds no
+  blackboard key that can empty Wait, and the copy's RequestGear equalled its owner's. A reader is on the Quadruped
+  component's own command play. Its run (r6) was void for fps; one run with a change only.
+- The ridden pair's owner flips (5 in 2 minutes): agreed with the moblin builder, written after the Gloom merge lands:
+  a rider on a mount changes owner by distance only past HAND_GAIN_M + 10 m and 20 s after its last change, its mount
+  offered with it in the same frame.
+- The unridden horse: its place makes GameRomHorse01 by the test spawn beside the Links' recorded stand; a 60 s dry run
+  first.
+
 ### The stand-in's glide stutter (2026-11-22, net-sim, the tester's play)
 
 The tester: "watching the other player gliding, there's some stutter / rubber banding."

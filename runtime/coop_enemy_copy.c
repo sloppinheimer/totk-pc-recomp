@@ -4948,6 +4948,46 @@ static int st_unstream(const uint8_t *in, int ilen, int blen, const uint8_t *ref
     memcpy(body, tmp, (size_t)blen);
     return 1;
 }
+// (record, TOTK_COOP_DEBUG=1: an animal delta's changed words by part of its EnState, summed over all animals, once a
+// second: which values move every frame, for the bytes of PLAN.md "Animals: one world" gate 1 (the deer's 15 KB/s each))
+static void st_an_words(const uint8_t *body, int blen, const uint8_t *ref, int sl, uint64_t now) {
+    static const struct { const char *nm; size_t lo, hi; } part[] = {
+        {"snap", 0, sizeof(EnSnap)},
+        {"body", offsetof(EnState, cvel), offsetof(EnState, look)},
+        {"look", offsetof(EnState, look), offsetof(EnState, mv)},
+        {"gait", offsetof(EnState, gq), offsetof(EnState, sup_id)},
+        {"rider", offsetof(EnState, sup_id), offsetof(EnState, lkq)},
+        {"lookbones", offsetof(EnState, lkq), offsetof(EnState, bkm)},
+        {"keys", offsetof(EnState, bkm), offsetof(EnState, pkn)},
+        {"picks", offsetof(EnState, pkn), offsetof(EnState, bbn)},
+        {"bb", offsetof(EnState, bbn), offsetof(EnState, brn)},
+        {"bone", offsetof(EnState, brn), offsetof(EnState, ndn)},
+        {"nodes", offsetof(EnState, ndn), offsetof(EnState, fd)},
+        {"fade", offsetof(EnState, fd), offsetof(EnState, cdw)},
+        {"slots", offsetof(EnState, sl), sizeof(EnState)},
+    };
+    enum { NP = sizeof part / sizeof part[0] };
+    static uint64_t n[NP + 1], deltas, bytes, t0;
+    for (int w = 0; w < (blen + 3) / 4; w++) {
+        uint32_t v = 0, r = 0;
+        int nb = blen - w * 4 < 4 ? blen - w * 4 : 4;
+        memcpy(&v, body + w * 4, (size_t)nb), memcpy(&r, ref + w * 4, (size_t)nb);
+        if (v == r) continue;
+        size_t at = (size_t)w * 4;
+        int k = 0;
+        while (k < NP && !(at >= part[k].lo && at < part[k].hi)) k++;
+        n[k]++;
+    }
+    deltas++, bytes += (uint64_t)sl;
+    if (!t0) t0 = now;
+    if (now - t0 < 1000000000ull) return;
+    char line[400];
+    int o = snprintf(line, sizeof line, "coop: an: delta words: %llu deltas, %llu stream bytes in the last second; words changed by part:", (unsigned long long)deltas, (unsigned long long)bytes);
+    for (int k = 0; k <= NP && o < (int)sizeof line - 24; k++)
+        if (n[k]) o += snprintf(line + o, sizeof line - (size_t)o, " %s %llu", k < NP ? part[k].nm : "other", (unsigned long long)n[k]);
+    rt_log("%s", line);
+    memset(n, 0, sizeof n), deltas = bytes = 0, t0 = now;
+}
 // The owner's send of one MState (ms, len as the old format's): the old format, or the wire's key or delta in parts.
 static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
     int ix = (int)(e - en_tab) & (EN_N - 1), blen = len - (int)offsetof(MState, st);
@@ -4970,7 +5010,11 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
     }
     StKey *ref = &st_tx[ix].k[st_tx[ix].knew % ST_HELD];
     int first = now - st_tx[ix].epoch_ns < ST_KEY_FIRST_NS;
-    int key = !st_tx[ix].used || !ref->used || ref->blen != blen || st_tx[ix].epoch != ms->epoch || st_tx[ix].since >= ST_KEY_EVERY || now - st_tx[ix].ns >= ST_KEY_NS
+    // (an animal's keys by time alone, ST_KEY_NS: a near animal's state goes every frame, so one key in ST_KEY_EVERY
+    // states was ten keys a second; with four kept they still span a second, well over a round trip. The six fleeing
+    // deer of game B sent 56 keys of up to 416 bytes a second, of its 86 KB/s of states, build/survey-animals-r7-Animals_Deer)
+    int every = !en_kind_animal(e->kind) && st_tx[ix].since >= ST_KEY_EVERY;
+    int key = !st_tx[ix].used || !ref->used || ref->blen != blen || st_tx[ix].epoch != ms->epoch || every || now - st_tx[ix].ns >= ST_KEY_NS
               || first;
     if (!key) {   // (told against the newest key its copies say they hold; none answering, the newest)
         uint16_t ids[ST_HELD];
@@ -5001,6 +5045,7 @@ static void st_send(const En *e, const MState *ms, int len, uint32_t *bytes) {
     }
     static __thread uint8_t stream[ST_PARTS * (ST_PART - ST_HDR)];
     int sl = st_stream(body, blen, key ? NULL : ref->body, stream);
+    if (!key && en_kind_animal(e->kind) && coop_debug()) st_an_words(body, blen, ref->body, sl, now);
     // (a key is kept only one in ST_KEY_EVERY while an epoch sends every state as one: the 4 kept then span 0.4 s, not
     // 4 frames, on both sides, so an answer a round trip old still names a key kept here; the others go ST_F_UNKEPT)
     static __thread StKey unkept;
