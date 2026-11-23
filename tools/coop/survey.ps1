@@ -1,4 +1,4 @@
-# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
+﻿# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
 # sync is today, judged by the reports step6_run.ps1 already runs (check.py for the enemies, sync_audit.py for the
 # Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
 # survey_a.txt and survey_b.txt: both Links put by the group, a pause each, both swinging with the sword
@@ -326,8 +326,8 @@ foreach ($x in $todo) {
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
         $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA) | Where-Object { $_ }) -join ';'
         $exB = @(@($strB, $x.extra, $x.extraB, $ExtraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
-        # (each only when it has something: an empty one is a missing argument to step6_run.ps1, which stopped the
-        # Octarock place with no strike puts, build\survey-octa2)
+        # (only when not empty: an empty argument is dropped on its way through powershell -File, and -ExtraB was then taken
+        # as -ExtraA's value, so a family run with both strikes off failed to start, build/survey-cling4)
         if ($exA) { $args6 += @('-ExtraA', $exA) }
         if ($exB) { $args6 += @('-ExtraB', $exB) }
         if ($Rejudge) { $args6 += '-Rejudge' }
