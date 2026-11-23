@@ -332,7 +332,11 @@ def attack_effects(A, B, add):
 # (a noted drop or a weapon an enemy let go of (its events marked "letgo"), made as an object, is sent within
 # LOOT_SEND_S while a Link of either game is within LOOT_REACH_M of it: the mirror sends a drop wherever it lies within
 # that, not only within 20 m of a Link (coop_players.c LOOT_SEND_M; PLAN.md "Drops in both games wherever they lie":
-# an archer's bow let go 35 m from both Links was never sent, and nothing judged it)
+# an archer's bow let go 35 m from both Links was never sent, and nothing judged it). The bound, from the records of
+# the three days to 2026-11-22 (1026 audits): of 708 enemy drops made and sent, 706 went within 2 s of being made (p95
+# 1.1 s); the two later, 13.2 and 34.6 s, had a Link within 3 m of them. A drop an enemy held once more after it was
+# made (the record's "held" event: a let-go weapon picked up again, or a dying enemy's slot still listing it) is not
+# sent while held, rightly: its sending is not judged by this bound, only its showing once sent)
 LOOT_SEND_S = 5.0
 LOOT_REACH_M = 100.0
 LOOT_SHOW_S = 10.0   # and shown in the other game while it is sent, or this long after
@@ -354,8 +358,11 @@ def loot_drops(A, B, add, logs):
         _has['loot'] = True
         evs = sorted(((e['t'], e) for x in X for e in x.get('loot', [])), key=lambda v: v[0])
         ends = {e['n'] for _, e in evs if e['ev'] in ('made', 'lost')}
+        held = {e['id'] for _, e in evs if e['ev'] == 'held'}   # (made drops an enemy held again: their numbers)
         others = 0
         for t, e in evs:
+            if e['ev'] == 'held':
+                continue
             if not e.get('by', '').startswith('Enemy_'):
                 others += e['ev'] == 'noted'
                 continue
@@ -367,7 +374,17 @@ def loot_drops(A, B, add, logs):
                 add('loot-missing', subj, t, f"{what}: noted, and neither made nor given up by the record's end")
             elif e['ev'] == 'made':
                 sent = [x for x in X if t - 1 <= x['t'] and any(o['id'] == e['id'] for o in x.get('sent', []))]
-                if not sent or sent[0]['t'] - t > LOOT_SEND_S:
+                # (excused for a let-go weapon only: an enemy takes a weapon up again, and a dying enemy's slot lists its
+                # let-go weapon a moment, rightly unsent. A noted item listed as held was the boss's horn in drops-far2 and
+                # drops-far3, held by the one archer that had fused an ElectricalFruit to its arrow, in a slot or fused
+                # by its links, and never picked up [guess: a link left to the fruit, whose memory the horn took]: the
+                # other game never showed it, so it is judged)
+                if (not sent or sent[0]['t'] - t > LOOT_SEND_S) and e['id'] in held and e.get('letgo'):
+                    _loot_notes.append(f"{what}: made as object {e['id']}, held by an enemy again, "
+                                       + (f"sent {sent[0]['t'] - t:.0f} s after it was made" if sent else "never sent") + " (its sending not judged)")
+                    if not sent:
+                        continue
+                elif not sent or sent[0]['t'] - t > LOOT_SEND_S:
                     near = [x for x in X if t <= x['t'] <= t + LOOT_SEND_S]
                     yn = [y for y in Y if t <= y['t'] <= t + LOOT_SEND_S]
                     if any(dist(x['me']['p'], e['p']) < LOOT_REACH_M for x in near) or any(dist(y['me']['p'], e['p']) < LOOT_REACH_M for y in yn):

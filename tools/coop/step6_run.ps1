@@ -295,16 +295,35 @@ $carried = "the Shooter's prepare|a Shooter's shoot|a Shooter's sleep|the lifter
 # (a drop or throw record (main+0x1b738e4, main+0x1b73be4): the owner's game tells each let-go or throw of an enemy it
 # runs at once (coop_enemy_loot.c en_loot_hook, coop_enemy_copy.c en_equip_event), and the copy lets go of or throws
 # its own held thing as its owner's did. So a copy's refused record is carried when the same copy, in its own game,
-# let go of or threw a held thing as its owner's; one it did not FAILs. This judges the hand alone: the loose weapon
-# the owner's game let fall reaches the other game by the object mirror, which nothing here judges (net-builder's
-# build\net-stop: an archer's bow let go 35 m from both Links was never sent, the mirror sending a made object at rest
-# only within 20 m of a Link))
+# let go of or threw a held thing as its owner's within $dropWindowS of the refusal; one it did not FAILs. The log lines
+# carry no time, so each is stamped by the session clock of the enemy sync's last "pos:" line before it (one about
+# every 20 ms while enemies run). In net-builder's build\net-stop the archer copy's let-go came 0.36 s after its refused
+# drop record. This judges the hand alone: the loose weapon the owner's game let fall reaches the other game by the
+# object mirror, which sync_audit.py's loot-missing judges)
 $dropKinds = "the drop record|the throw record"
+$dropWindowS = 1.0
+$posStamps = @{}   # (per log: the line numbers and session-clock ns of its "pos:" lines, in order)
+function StampAt($path, [int]$line) {
+    if (-not $posStamps.ContainsKey($path)) {
+        $ls = New-Object System.Collections.Generic.List[int]; $ns = New-Object System.Collections.Generic.List[double]
+        foreach ($m in @(Select-String -Path $path -Pattern 'coop: en: pos: (\d+) ' -ErrorAction SilentlyContinue)) { $ls.Add($m.LineNumber); $ns.Add([double]$m.Matches[0].Groups[1].Value) }
+        $posStamps[$path] = @{ l = $ls.ToArray(); ns = $ns.ToArray() }
+    }
+    $s = $posStamps[$path]; $i = [Array]::BinarySearch($s.l, $line)
+    if ($i -lt 0) { $i = (-bnot $i) - 1 }
+    if ($i -lt 0) { return $null }
+    return $s.ns[$i]
+}
 $dropCarried = @($refusedCalls | Where-Object { $_.Matches[0].Groups[1].Value -match "^($dropKinds)$" } | Where-Object {
         $copy = if ($_.Line -match 'act: the copy (\S+) in verb') { $Matches[1] } else { '' }
-        $copy -and (Select-String -Path $_.Path -Pattern "equip: the copy $copy (lets go of|throws) its \S+ \(slot \d+\)" -Quiet -ErrorAction SilentlyContinue)
+        $t0 = StampAt $_.Path $_.LineNumber
+        $path = $_.Path
+        $copy -and $null -ne $t0 -and @(Select-String -Path $path -Pattern "equip: the copy $copy (lets go of|throws) its \S+ \(slot \d+\)" -ErrorAction SilentlyContinue | Where-Object {
+                $t1 = StampAt $path $_.LineNumber
+                $null -ne $t1 -and [math]::Abs($t1 - $t0) -le $dropWindowS * 1e9
+            }).Count
     })
-"  refused drop or throw records of a copy that its own game carried by its owner's let-go (EQUIP): $($dropCarried.Count)"
+"  refused drop or throw records of a copy that its own game carried by its owner's let-go (EQUIP) within $dropWindowS s: $($dropCarried.Count)"
 $uncarried = @($refusedCalls | Where-Object { $_.Matches[0].Groups[1].Value -notmatch "^($carried)$" -and $dropCarried -notcontains $_ })
 if ($uncarried) { $ok = $false; "  FAIL engine calls refused under a copy's action that nothing carries: $($uncarried.Count)"; $uncarried | Select-Object -First 6 | ForEach-Object { "    $($_.Line.Trim())" } }
 if ($refusedCalls.Count -gt $uncarried.Count) {

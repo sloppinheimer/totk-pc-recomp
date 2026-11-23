@@ -61,11 +61,12 @@ typedef struct {
 } Pend;
 static Pend pend[PEND_N];
 static atomic_flag pend_lock = ATOMIC_FLAG_INIT;
-static _Atomic int n_pend;
+static _Atomic int n_pend, n_letgo;   // (the noted drops and the let-go weapons pending: 0, nothing to look up)
 static uint32_t pend_serial;
 static void plock(void) { while (atomic_flag_test_and_set_explicit(&pend_lock, memory_order_acquire)) ; }
 static void punlock(void) { atomic_flag_clear_explicit(&pend_lock, memory_order_release); }
-// The record of each note (coop_enemy_loot_audit): 1 noted, 2 made (its object's number), 3 given up (why).
+// The record of each note (coop_enemy_loot_audit): 1 noted, 2 made (its object's number), 3 given up (why), 4 held
+// again (a made drop an enemy holds once more: its number, by the enemy's name; the mirror does not send it while held).
 // letgo: a weapon an enemy of this game's let go of or threw (below), not a noted drop: the same three events.
 typedef struct { double t; uint8_t kind, letgo; char name[48], by[48]; uint32_t serial, id; float p[3]; const char *why; } LootEv;
 static LootEv lev[64];
@@ -178,9 +179,11 @@ static int pend_near(const Pend *e, const float p[3]) {
 // The object mirror (coop_players.c prop_fn) did not take an object of a noted name, for why (a reason it states).
 void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
     float p[3];
-    plock();
-    for (int i = 0; i < LOOT_N; i++) if (atomic_load_explicit(&let_go[i].actor, memory_order_relaxed) == a) let_go[i].why = why;
-    punlock();
+    if (atomic_load(&n_letgo)) {
+        plock();
+        for (int i = 0; i < LOOT_N; i++) if (atomic_load_explicit(&let_go[i].actor, memory_order_relaxed) == a) let_go[i].why = why;
+        punlock();
+    }
     if (!atomic_load(&n_pend) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
     plock();
     for (int i = 0; i < PEND_N; i++) {
@@ -193,14 +196,14 @@ void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
 void coop_enemy_loot_made(uint64_t a, uint32_t id) {
     atomic_store(&made_ring[atomic_fetch_add(&made_n, 1) % MADE_N], a);
     plock();
-    for (int i = 0; i < LOOT_N; i++) {
+    for (int i = 0; i < LOOT_N && atomic_load(&n_letgo); i++) {
         if (atomic_load_explicit(&let_go[i].actor, memory_order_relaxed) != a || !let_go[i].taken) continue;
         float p[3];
         if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) memcpy(p, let_go[i].at, 12);
         ev_put(2, 1, let_go[i].name, let_go[i].by, let_go[i].serial, p, id, NULL);
         static int said;
         if (said++ < 40) rt_log("coop: en: loot: noted drop %u (%s let go of by %s) is this game's object %u, %.1f s after it", let_go[i].serial, let_go[i].name, let_go[i].by, id, (coop_sess_frame_no() - atomic_load(&let_go[i].frame)) / 60.0);
-        atomic_store(&let_go[i].actor, 0);
+        atomic_store(&let_go[i].actor, 0), atomic_fetch_sub(&n_letgo, 1);
         break;
     }
     punlock();
@@ -218,6 +221,16 @@ void coop_enemy_loot_made(uint64_t a, uint32_t id) {
     }
     punlock();
 }
+// The object mirror (coop_players.c report_props) found a drop it made under number id held by an enemy once more (a
+// let-go weapon picked up again, or a dying enemy's slot still listing it): told to the record once, as kind 4, so
+// sync_audit does not take the drop it does not send while held for one missing.
+void coop_enemy_loot_held(uint64_t a, uint32_t id, const char *nm, const char *holder) {
+    float p[3] = {0};
+    coop_rd(a + COOP_ACTOR_POS, p, 12);
+    plock();
+    ev_put(4, 0, nm, holder, 0, p, id, NULL);
+    punlock();
+}
 // (audit_tick, coop_players.c) the notes since the last line: ,"loot":[...],"loot_over":n
 static void audit_name(FILE *f, const char *s) {
     fputc('"', f);
@@ -231,10 +244,10 @@ void coop_enemy_loot_audit(FILE *f) {
     memcpy(v, lev, sizeof(LootEv) * (size_t)n);
     lev_n = 0;
     punlock();
-    static const char *const kind[4] = {"?", "noted", "made", "lost"};
+    static const char *const kind[8] = {"?", "noted", "made", "lost", "held", "?", "?", "?"};
     fputs(",\"loot\":[", f);
     for (int i = 0; i < n; i++) {
-        fprintf(f, "%s{\"t\":%.3f,\"ev\":\"%s\",\"n\":%u,\"id\":%u,\"p\":[%.2f,%.2f,%.2f],\"name\":", i ? "," : "", v[i].t, kind[v[i].kind & 3], v[i].serial, v[i].id,
+        fprintf(f, "%s{\"t\":%.3f,\"ev\":\"%s\",\"n\":%u,\"id\":%u,\"p\":[%.2f,%.2f,%.2f],\"name\":", i ? "," : "", v[i].t, kind[v[i].kind & 7], v[i].serial, v[i].id,
                 v[i].p[0], v[i].p[1], v[i].p[2]);
         audit_name(f, v[i].name);
         fputs(",\"by\":", f), audit_name(f, v[i].by);
@@ -276,7 +289,7 @@ int en_loot_hook(Cpu *c, uint64_t off) {
             let_go[i].thrown = off == 0x1b73be4, let_go[i].taken = 0, let_go[i].why = NULL, memset(let_go[i].last, 0, 12), memcpy(let_go[i].at, at, 12);
             snprintf(let_go[i].name, sizeof let_go[i].name, "%s", wn), snprintf(let_go[i].by, sizeof let_go[i].by, "%s", hn);
             let_go[i].serial = sn = ++pend_serial;
-            atomic_store(&let_go[i].frame, frame ? frame : 1), atomic_store(&let_go[i].actor, w);
+            atomic_store(&let_go[i].frame, frame ? frame : 1), atomic_store(&let_go[i].actor, w), atomic_fetch_add(&n_letgo, 1);
             ev_put(1, 1, wn, hn, sn, at, 0, NULL);
         }
         punlock();
@@ -331,7 +344,7 @@ void en_loot_phase0(Cpu *c) {
         ev_put(3, 1, let_go[i].name, let_go[i].by, let_go[i].serial, p, 0, why);
         static int said;
         if (said++ < 40) rt_log("coop: en: loot: noted drop %u (%s let go of by %s) given up, %.1f s after it: %s; the other games do not get it", let_go[i].serial, let_go[i].name, let_go[i].by, (frame - f) / 60.0, why);
-        atomic_store(&let_go[i].actor, 0);
+        atomic_store(&let_go[i].actor, 0), atomic_fetch_sub(&n_letgo, 1);
     }
     punlock();
     for (int i = 0; i < 16; i++) {

@@ -78,6 +78,10 @@ static void death_signal_due(uint64_t actor, EnCell *m, uint64_t dc) {
     if (atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: death: the copy %llx, freed at its owner's end, is given the signal at phase 3", (unsigned long long)actor);
 }
 
+// (a copy ended as its owner did, its cell kept a copy of no entry: its death is given the signal from the copy's
+// branch, which en_hit_leave below is not on; coop_enemy_hit.c, "A copy ends as its owner did")
+void en_hit_end_hold(uint64_t actor, EnCell *m) { death_signal_due(actor, m, dc_of(actor)); }
+
 // ---- The actor's own thread ---------------------------------------------------------------------------------------------
 void en_hit_leave(uint64_t actor, EnCell *m) {
     uint64_t dc = dc_of(actor);
@@ -1173,11 +1177,21 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
                 uint32_t w = 0;
                 uint64_t dc = e->cell >= 0 && e->actor ? dc_of(e->actor) : 0;
                 int ph = dc && coop_rd(dc + 0x20, &w, 4) && (w & 1) ? (int)((w >> 1) & 7) : -1;
-                if (e->cell >= 0 && e->owner != me && ph >= 0 && ph <= 3) atomic_store(&en_map[e->cell].death_sig_frame, coop_sess_frame_no() + 120);
+                int held = e->cell >= 0 && e->owner != me && ph >= 0 && ph <= 3, cell = e->cell;
+                if (held) atomic_store(&en_map[cell].death_sig_frame, coop_sess_frame_no() + 120);
                 if (ph < 0) snprintf(why, sizeof why, "its owner's actor is gone; no death here");
                 else snprintf(why, sizeof why, "its owner's actor is gone; its death here in phase %d", ph);
                 en_log_own(e, "dead", why);
                 en_entry_free(e);
+                // A copy ends as its owner did: freed, its cell was this game's own again (EM_OWN), so its AI went on
+                // in its last frames before the death removed it. In the survey's gate batch 8 a Zonau_Robot_Middle's
+                // copy in B, its owner's actor gone at A's frame 5809, started a clip of its own at clock 0 and moved
+                // 1.38 m in the two frames it was still drawn (build/gate8, B's frames 5597 and 5598). Its death under
+                // way here, the cell stays a copy of no entry: put where it was last shown, its AI turned away, its
+                // clips and pose its owner's last, until the death removes it; a phase 0 gives it back to this game
+                // after the signal's 120 frames if it is still there.
+                if (held && atomic_load(&en_map[cell].en) < 0 && atomic_load(&en_map[cell].state) == EM_OWN)
+                    en_map[cell].end_hold = coop_sess_frame_no() + 120, en_map[cell].retry = 0, atomic_store(&en_map[cell].state, EM_COPY);
             }
         }
         break;
