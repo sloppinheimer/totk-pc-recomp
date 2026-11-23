@@ -170,13 +170,13 @@ void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, tier[i] = 0, s_
 // Once a second, the record (with TOTK_COOP_DEBUG=1): the animals' bytes against the budget, and each animal's worst
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
-static _Atomic uint32_t drv_n[3];
+static _Atomic uint32_t drv_n[5];   // (coop_an_driver_hook: not run, run for an event, run as named, every call, passed as no copy of a stated command)
 void coop_an_second(void) {
     {   // (how often the quadruped copies' driver test acted, by reason: a fix's own count, the test-run rules' rule 10)
-        uint32_t k0 = atomic_exchange(&drv_n[0], 0), k1 = atomic_exchange(&drv_n[1], 0), k2 = atomic_exchange(&drv_n[2], 0);
+        uint32_t k0 = atomic_exchange(&drv_n[0], 0), k1 = atomic_exchange(&drv_n[1], 0), k2 = atomic_exchange(&drv_n[2], 0), k3 = atomic_exchange(&drv_n[3], 0), k4 = atomic_exchange(&drv_n[4], 0);
         static uint32_t quiet;
-        if ((k0 || k1 || k2 || quiet++ % 10 == 0) && coop_debug())
-            rt_log("coop: an: driver: on quadruped copies in the last second, %u calls not run (its name not its owner's command), %u run for an event, %u run as its name is its owner's", k0, k1, k2);
+        if ((k3 || quiet++ % 10 == 0) && coop_debug())
+            rt_log("coop: an: driver: %u calls in the last second: %u not run (its name not its owner's command), %u run for an event, %u run as its name is its owner's, %u run as no copy with a stated command", k3, k0, k1, k2, k4);
     }
     if (coop_mounts_on() && coop_debug()) {
         uint64_t en_state_key(Enid id);   // coop_enemy_copy.c
@@ -315,7 +315,7 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
 // and deer's gaits: their copies' command was the same in every frame, build/survey-animals-r7/r8-Animals_Deer), and
 // returns at once elsewhere, as its own first test does when Q+0xac bit 3 is set (the registers as they came; it answers
 // nothing). That covers a ridden horse, deer, bear or Lynel, and an eat or death clip, by the same test. Counted by
-// reason once a second ("an: driver"). TOTK_COOP_AN_DRIVER=0 runs it always.
+// reason once a second ("an: driver"). OFF by default: TOTK_COOP_AN_DRIVER=1 turns the test on.
 // (drv_n, above coop_an_second: 0 not run, its name not its owner's command; 1 run for an event; 2 run, its name its owner's)
 static uint32_t drv_fnv(const char *s) {
     uint32_t h = 2166136261u;
@@ -324,15 +324,17 @@ static uint32_t drv_fnv(const char *s) {
 }
 int coop_an_driver_hook(Cpu *c) {
     static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_DRIVER"); on = !(v && *v == '0'); }
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_DRIVER"); on = v && *v == '1'; }   // (OFF by default: its counts never moved in the ninth deer run, build/survey-animals-r9b-Animals_Deer; the lead's word, 2026-11-23)
     if (!on || !coop_enemy_new()) return 0;
+    atomic_fetch_add_explicit(&drv_n[3], 1, memory_order_relaxed);   // (every call, before any test: a 0 here means the hook is not reached)
     uint64_t qs = c->x[0];
     EnCell *m = c->x[1] > 0x10000 ? en_cell_of(c->x[1]) : NULL;
-    if (!m || !qs || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !m->show_nslot) return 0;
+    // (every return 0 runs the driver; only return 1, below, skips it. Each early way out is counted as "passed")
+    if (!m || !qs || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || !m->show_nslot) { atomic_fetch_add_explicit(&drv_n[4], 1, memory_order_relaxed); return 0; }
     uint32_t want = m->show_slot[0].cmd;   // (its owner's stated slot-0 command, the name's hash; 0 none stated)
-    if (!want) return 0;
+    if (!want) { atomic_fetch_add_explicit(&drv_n[4], 1, memory_order_relaxed); return 0; }
     uint32_t type = 0, gear = 0, ev_in = 0x38, ev_ask = 0x38;
-    if (!coop_rd(qs, &type, 4) || !coop_rd(qs + 4, &gear, 4)) return 0;
+    if (!coop_rd(qs, &type, 4) || !coop_rd(qs + 4, &gear, 4)) { atomic_fetch_add_explicit(&drv_n[4], 1, memory_order_relaxed); return 0; }
     coop_rd(qs + 0x48, &ev_in, 4), coop_rd(qs + 0x4c, &ev_ask, 4);
     if (ev_in != 0x38 || ev_ask != 0x38) { atomic_fetch_add_explicit(&drv_n[1], 1, memory_order_relaxed); return 0; }
     static const char *const types[6] = {"Normal", "Escape", "Attack", "Ridden", "EscapeEx", "AttackEx"};
