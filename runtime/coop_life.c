@@ -236,6 +236,11 @@ static void fuse_end_log(Cpu *c, uint64_t off) {
     uint64_t a = off == DEATH_COMPONENT ? coop_rd_ptr(c->x[0] + 0x18) : c->x[0];
     char nm[48] = "", now[48] = "";
     int arrow = a > 0x10000 ? coop_my_arrow_fuse(a, nm, sizeof nm) : 0;
+    if (arrow && (off == DEATH_REQUEST || off == DEATH_COMPONENT)) {   // (its blast: each game sets its copy off, so a copy's loss to it is its owner's game's; coop_enemy_hit.c)
+        void en_blast_note(const float pos[3], int whose, const char *name);
+        float p[3];
+        if (coop_rd(a + COOP_ACTOR_POS, p, 12)) en_blast_note(p, 0, nm);
+    }
     if (!arrow || atomic_fetch_add(&said, 1) >= 40) return;
     uint64_t lr[4];
     lr_chain(c, lr);

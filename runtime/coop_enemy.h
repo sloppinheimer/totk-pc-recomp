@@ -315,6 +315,9 @@ enum {
 // brain and its scheduler's conditions decide on (coop_enemy_mode.c, "A take-over carries the owner's mode"), sent when
 // they change, every 10 s and before each offer; a take-over writes them into the new owner's actor.
 #define ENM_MODE 103
+// A blast seen going off in this game (coop_enemy_hit.c, "A blast's loss stays where its enemy runs"): whose 0 this
+// player's, else the other player's net id + 1.
+void en_blast_note(const float pos[3], int whose, const char *name);
 typedef struct { const char *name; int type; } CoopModeKey;   // (coop_mode_keys.c, per install) type 1 a bool, 2 an int
 extern const CoopModeKey coop_mode_keys[];
 extern const int coop_mode_keys_n;

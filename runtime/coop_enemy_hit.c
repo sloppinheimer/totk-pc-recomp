@@ -13,6 +13,7 @@
 // switched-off enemy's does, and it is given the signal the action graph would give when the owner's death has passed
 // that phase. The copy's own death tick then ends it. An actor this game's placement makes at a tombstoned place is
 // put away by the placement's own dead call and a delete request.
+#include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -336,6 +337,52 @@ static uint32_t blow_serial;
 static int blow_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BLOW"); on = !(v && *v == '0'); }
+    return on;
+}
+// ---- A blast's loss stays where its enemy runs (PLAN.md "A blast is counted where its enemy runs") ------------------
+// An explosive or a fused material goes off in every game: the player's own where it went off, and its copy in each
+// other game at the same place, set off there (coop_players.c arrow_copies for a shot arrow's fused material, and
+// destroy_apply for a placed object another game destroyed). Each blast then strikes whatever is there, an owner's
+// enemy and a copy alike: in the tester's King Gleeok fight (2026-11-22, B's lines 277160 on) B's copy of player 1's
+// BombFruit arrow went off and took 40 life from B's copy of the Gleeok, which B sent as its own player's, and A, the
+// Gleeok's owner, took it on top of its own bomb's ("another player's hits take 40 life ... 11619 -> 11579"). Its owner's
+// game has the same blast, of its own bomb or of its copy of the other player's, so the owner's truth is the loss there.
+// A copy's loss with no contact of this Link kept on it, within 3 s after a blast went off within 15 m of it, is not
+// sent, whose ever the blast; its line names the blast and its player, as each sent loss names its cause. A blow of
+// this Link's goes whole (above), and the owner takes that life itself; what a blast added to that loss is not sent.
+// The blasts are noted by the game that sees them go off: this Link's fused material ending (coop_life.c fuse_end_log),
+// this game's placed object destroyed and told to the others (coop_players.c), another player's material and object
+// set off here. TOTK_COOP_EN_BLAST_SEND=1: sent as before.
+#define BLAST_N 32
+#define BLAST_M 15.0f
+static PlatMutex blast_lk = PLAT_MUTEX_INIT;
+static struct { uint64_t ns; float pos[3]; int whose; char name[40]; } blast_q[BLAST_N];
+static int blast_w;
+void en_blast_note(const float pos[3], int whose, const char *name) {   // whose: 0 this player's, else the other player's net id + 1
+    plat_mutex_lock(&blast_lk);
+    int k = blast_w++ % BLAST_N;
+    blast_q[k].ns = en_now(), memcpy(blast_q[k].pos, pos, 12), blast_q[k].whose = whose;
+    snprintf(blast_q[k].name, sizeof blast_q[k].name, "%s", name ? name : "?");
+    plat_mutex_unlock(&blast_lk);
+}
+// (the latest blast that could have taken a copy's life at pos now: its distance, whose and name; 0 none)
+static int blast_near(const float pos[3], uint64_t now, float *dist, int *whose, char *name, size_t n) {
+    int found = 0;
+    uint64_t best = 0;
+    plat_mutex_lock(&blast_lk);
+    for (int k = 0; k < BLAST_N; k++) {
+        if (!blast_q[k].ns || now < blast_q[k].ns || now - blast_q[k].ns > 3 * SEC) continue;
+        float dx = blast_q[k].pos[0] - pos[0], dy = blast_q[k].pos[1] - pos[1], dz = blast_q[k].pos[2] - pos[2], d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > BLAST_M * BLAST_M || blast_q[k].ns < best) continue;
+        best = blast_q[k].ns, found = 1, *dist = sqrtf(d2), *whose = blast_q[k].whose;
+        snprintf(name, n, "%s", blast_q[k].name);
+    }
+    plat_mutex_unlock(&blast_lk);
+    return found;
+}
+static int blast_send_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_BLAST_SEND"); on = v && *v == '1'; }
     return on;
 }
 void coop_blow_out(uint64_t copy, uint64_t entry) {   // (a hit update's thread)
@@ -997,6 +1044,18 @@ void en_hit_phase0(void) {
                 if (atomic_fetch_add(&said_hot, 1) < 60)
                     rt_log("coop: en: hit: the copy of %s %016llx lost %d life burning, frozen or charged as its owner's, with no blow of this player's: its owner's game takes that damage, not sent", e->name, (unsigned long long)e->id.a, d);
                 continue;
+            }
+            {   // (a blast's loss: its owner's game has the same blast, "A blast's loss stays where its enemy runs" above)
+                float ap[3], bd = 0;
+                int bw = 0;
+                char bn[40];
+                if (!kept && !blast_send_on() && e->actor && coop_rd(e->actor + COOP_ACTOR_POS, ap, 12) && blast_near(ap, now, &bd, &bw, bn, sizeof bn)) {
+                    static _Atomic int said_b;
+                    if (atomic_fetch_add(&said_b, 1) < 60)
+                        rt_log("coop: en: hit: the copy of %s %016llx lost %d life by a blast (%s, %s, %.1f m from it): its owner's game has the same blast, not sent", e->name,
+                               (unsigned long long)e->id.a, d, bn, bw ? "another player's" : "this player's", bd);
+                    continue;
+                }
             }
             if (!kept && !blow && en_test_skip('k')) {
                 static _Atomic int said_nk;
