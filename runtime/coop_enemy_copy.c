@@ -1398,6 +1398,10 @@ static void ai_hide_seen(uint64_t node) {   // (a node's tick, any thread) the r
     char an[48];
     if (was != want && atomic_fetch_add(&said, 1) < 60) rt_log("coop: en: ai hide: %s %llx (run here) asks to be %s", coop_actor_name(a, an, sizeof an), (unsigned long long)a, v & 1 ? "drawn" : "hidden");
 }
+// The node's calc itself (main+0x2545e18, x0 the node), for a node run by an ActionSeq's runner, not by the node tick
+// main+0x1920: the Gloom swarm's MiasmaSwarm_Follow.actionseq node 3 cleared bit 23 so in build/mg-proof (2545.67 s)
+// with no "ai hide" line, and its copy stood drawn 236 s while its owner was not (research enemy/gaps R76 round 2).
+void en_ai_hide_calc(uint64_t node) { if (ai_hide_on() && node > 0x10000) ai_hide_seen(node); }
 static uint8_t ai_hidden(EnCell *m) { return ai_hide_on() && (atomic_load_explicit(&m->ai_vis, memory_order_relaxed) & 0x81) == 0x80; }
 int coop_enemy_ai_hidden(EnCell *m) { return ai_hidden(m); }   // (coop_check.c: what the owner's model shows)
 

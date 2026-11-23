@@ -3110,6 +3110,20 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # missed draw and put-away fell in the stand of the pause that had just made that game the copy's; the
                 # copy's graph ran 0 times in those seconds). Left out and counted, as a copy's arming is then)
                 # (only a miss is excused so: one the copy made all the same is judged as any)
+                # (an owner's effect or sound started while the copy's game stood: the copy's units ran no calc then, and its
+                # own start of the same came only when its world ran again; research R76 round 2: the Gloom swarm's
+                # MiasmaArea, started in A 2.56 s after B's, A's world standing 2.49 s in its scripted menu. Its late start,
+                # within half a second of the stand's end, is that one and is not counted as the copy's extra)
+                if g == ow and e['w'] in 'xs' and near(o, i, e['t']):
+                    st = next(((a, b) for a, b in stood[o] if a - 0.3 <= e['t'] <= b + MATCH_S), None)
+                    if st:
+                        late = next((x for x in E[o] if not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key']
+                                     and e['t'] - 0.3 <= x['t'] <= st[1] + 0.5), None)
+                        if late:
+                            late['used'] = late['load'] = 1
+                        in_stand[0] += 1
+                        e['used'] = 1
+                        continue
                 if g == ow and e['w'] in 'dp' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
                         and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
                     in_stand[0] += 1

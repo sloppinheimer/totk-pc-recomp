@@ -6493,6 +6493,15 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         OneShotPerceptionSetEnableOrDisable, and in the Ganon's hide OneShotModelSetAlpha and EnableDepthShadowOnly): in
         mg-proof the owner's swarm stood not drawn and its copy drawn for 236 s (check.py "drawn"). Which of them the mod's
         AI-hide path does not catch is R76 round 2's read.
+      - *R76 round 2 corrects the lag:* the 2.5 s was game A's scripted menu (its inventory open 2.485 s, A's world
+        standing), not its hands; the sync binds a woken hand at its first calc, already the earliest point. check.py now
+        excuses an owner's effect or sound started while the copy's game stood, and the copy's own start of it within half
+        a second of the stand's end (tried on build/mg-proof: MiasmaArea no longer missing or extra). The swarm's hide in
+        mg-proof came by OneShotModelSetVisible run by an ActionSeq (MiasmaSwarm_Follow node 3), which the node tick hook
+        never sees: its calc main+0x2545e18 is hooked to the same AI-hide path (written, not built). ForceNoHit (calc
+        main+0xf58014, IsNoHit [node+0x30]; applied by main+0x3cc9b4([comps+0x258], 0, IsNoHit, 1)) and perception (calc
+        main+0xf6f240, IsEnable [node+0x30]; main+0x43abbc([comps+0x378]+0x20, [main+0x396c950], IsEnable) and bit 0 of
+        [comps+0x380]+0x34) are next, as stated bytes of the swarm's state (two EnState bytes: the lead's word first).
       - **Pass condition for step 4's run** (written before it; the Gloom place with the hands synced, one pair at 58 fps or
         more): the MiasmaArea started in both games within 0.5 s of each other at each wake (check.py's effects-by-key
         for the swarm at 95 % or more found), no "drawn" finding of the swarm or its hands, the swarm struck in one game
