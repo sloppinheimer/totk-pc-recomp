@@ -2533,13 +2533,24 @@ int coop_enemy_holds(uint64_t actor) {
 }
 // Whether an enemy of a listed kind that this game has had for under 3 s stands within m of p: what is made beside it
 // then is most likely its equipment on the way into its hand (the object mirror waits for it; coop_players.c prop_fn).
+// The young enemies' places are gathered once a frame (per thread), not walked for each object asked: coop_players.c
+// prop_fn asks for every object it scans, and the walk of every cell was the co-op code's top function in the camp's
+// profile (build/perf-camp6, about 0.1 ms a frame).
 int coop_enemy_young_near(const float p[3], float m) {
     if (!coop_enemy_new()) return 0;
     uint32_t frame = coop_sess_frame_no();
-    for (int i = 0; i < EN_MAP_N; i++) {
-        uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
-        float q[3];
-        if (a <= 1 || frame - en_map[i].born_frame > 180 || !coop_rd(a + COOP_ACTOR_POS, q, 12)) continue;
+    static __thread uint32_t at_frame = UINT32_MAX;
+    static __thread float young[32][3];
+    static __thread int n_young;
+    if (at_frame != frame) {
+        at_frame = frame, n_young = 0;
+        for (int i = 0; i < EN_MAP_N && n_young < 32; i++) {
+            uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
+            if (a > 1 && frame - en_map[i].born_frame <= 180 && coop_rd(a + COOP_ACTOR_POS, young[n_young], 12)) n_young++;
+        }
+    }
+    for (int k = 0; k < n_young; k++) {
+        const float *q = young[k];
         if ((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]) < m * m) return 1;
     }
     return 0;
