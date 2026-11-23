@@ -8465,3 +8465,14 @@ Horn_Attack_Ice (AS[0] on HornAttackSharp_*), the Molduga's Dive, Body, Appear a
   (+8) of each of its three state objects, the machine's +0x58 byte and the controller's +0x189, owner and copy; and
   a count of copies' component phases reached (en_act_cct_phase), to prove the hook runs. One pair at the Lizalfos
   place, 45 fps floor (yes or no: which field differs).
+- **The measure's run** (build/survey-foot2, c273bf29; one pair at the Lizalfos place, 58.3 and 58.5 fps, a fight)
+  [read from the foot lines]. The state objects are typed alike in every enemy: 0 ground, 1 air, 2 a third. Owners
+  stood at index 0 in 146 of 169 lines. Copies stood at 1, the air, in 143 of 169; a copy's foot clock ran only
+  while it stood at 0. So the cause is the one placed above: a copy's controller is in the air state. The write
+  never ran because en_act_cct_phase was never reached for a copy: "copies' component phases so far 0" through the
+  run. The hook at the component phase's entry is not reached for an enemy copy, for a reason not read (it is
+  reached for co-op Links: coop_players_phase).
+- **Changed, not yet run:** the write is also asked at the copy's calc entry (coop_enemy_copy.c, beside
+  clip_drive), and the foot line counts the component phase's hook entries for any actor. **Pass condition**
+  (unchanged; 45 fps floor): copies' FootStep and Footprint found at 95 % of their owners'; and copies at index 0
+  in about the share their owners are.

@@ -571,8 +571,10 @@ static void cct_write(uint64_t actor, EnCell *m) {
 // ice trail; the foot line read +0x9c growing and +0xa8, the component's clock past that return, at 0 on every copy).
 // The owner states its index every state (EnState.cct); the index alone is written, as cct_write writes it, the
 // velocity being the action's. TOTK_COOP_EN_TEST_SKIP=F: not written.
-static _Atomic int n_cct_phases;   // (copies' component phases reached: the foot line gives it)
+static _Atomic int n_cct_phases, n_phase_any;   // (copies' writes asked, at the calc or the component phase; and the component phase's hook entries, any actor: the foot line gives both)
 int en_act_cct_phases(void) { return atomic_load_explicit(&n_cct_phases, memory_order_relaxed); }
+int en_act_cct_phase_any(void) { return atomic_load_explicit(&n_phase_any, memory_order_relaxed); }
+void en_act_cct_phase_seen(void) { atomic_fetch_add_explicit(&n_phase_any, 1, memory_order_relaxed); }
 void en_act_cct_phase(uint64_t actor) {
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return;

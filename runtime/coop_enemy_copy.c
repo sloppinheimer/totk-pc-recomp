@@ -4340,6 +4340,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             c->x[1] = x1;
         }
     }
+    if (st == EM_COPY) { void en_act_cct_phase(uint64_t actor); en_act_cct_phase(actor); }   // (its owner's move state, at its calc as well as at its component phase: coop_enemy_act.c)
     if (st == EM_COPY) clip_drive(c, actor, m, 0), lift_let_go(c, actor, m);   // (clip_drive first: it reads the calc's own x1)
     else {   // (an enemy this game runs: driven too when another player's stand-in is near, clip_drive; its calc entries counted there)
         if (st == EM_OWNED && !en_test_skip('u')) clip_drive(c, actor, m, 1);
