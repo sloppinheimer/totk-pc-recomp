@@ -259,9 +259,17 @@ static int reserve_child_name(const char *nm) {
     // own Dummy makes its own.)
     if (!strncmp(nm, "Enemy_Golem", 11) && strstr(nm, "WeakPoint")) return 1;
     if (!strncmp(nm, "Enemy_Treant", 12) && !strstr(nm, "_Dummy")) return 1;
-    // (holder children only besides those: bullets, thorns, tornadoes and a Stal Hinox's thrown bones are still sent as
-    // before, though all come from their Shooter's own table, which the relation walks: research enemy/gaps R65)
-    static const char *const w[] = {"Attention", "Giant_Bone_Eye", "Keese_Cadaver"};
+    // An enemy's shots, the census's Shooter reserves of enemy names (research enemy/gaps/R3-data q1_child_actors.tsv,
+    // "shootable"): bullets, tar, tornadoes and a Stal Hinox's thrown bones, all from their Shooter's own table (R65),
+    // which the relation walks. Each game's parent makes its own reserve at its load, the same in every game, and a
+    // shot is the parent's Shooter's own record put to use, which the copies replay on their own record
+    // (coop_enemy_shot.c). Sent under a place key before the relation knew them, they were made by name in the other
+    // game, where no Shooter record stands behind them: the Gerudo boss's tornado's first calc reads its direction from
+    // its record (main+0x232153c: the shootable [comps+0x440] finds it through its shooter link, +0x70, by main+0x1bf6488)
+    // and game B read address 0x7c (build/survey-ds-gerudo, 2026-11-23); the Rito boss's tornado and SpreadBullets and
+    // the Stalnox's Rib, Chin and Arm_L were made twice the same way (build/survey-ds-rito, build/survey-parts).
+    static const char *const w[] = {"Attention", "Giant_Bone_Eye", "Keese_Cadaver", "Thorns",
+                                    "_Bullet", "_Tornado", "Giant_Bone_Arm", "Giant_Bone_Chin", "Giant_Bone_Rib"};
     for (size_t i = 0; i < sizeof w / sizeof *w; i++) if (strstr(nm, w[i])) return 1;
     return 0;
 }

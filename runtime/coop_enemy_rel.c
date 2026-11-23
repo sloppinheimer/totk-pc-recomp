@@ -101,7 +101,9 @@ static void rel_put(uint64_t child, uint64_t parent, uint64_t pa, uint32_t pb, c
     // sent under it by the spawn sync (spawn_send takes a child's relation key), so the other games make it by name where
     // this game's stands. Only a second live child of one place: a Talus's arm, a Stal head and every first child keep
     // their place's key as before. (A derived key stays the child's for its life: rel_put keeps it at each walk.)
-    if (f < 0) {
+    // (a holder slot's only: a Shooter's records are its own, one actor each, and a shot is replayed on the copies' own
+    // record, never made by name)
+    if (f < 0 && kname) {
         for (int i = 0; i < REL_N; i++) {
             uint64_t o = atomic_load_explicit(&rel[i].child, memory_order_relaxed);
             if (!o || o == child || atomic_load_explicit(&rel[i].key, memory_order_relaxed) != key || !rel_live(&rel[i], o)) continue;
@@ -160,7 +162,8 @@ static void walk_shooter(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t fra
     for (uint32_t s = 0; s < cap; s++) {
         uint64_t sl = base + 0x38ull * s, arr = 0;
         uint32_t h = 0, n = 0;
-        if (!coop_rd(sl, &h, 4) || !h || !coop_rd(sl + 8, &n, 4) || !n || n > 16 || !(arr = coop_rd_ptr(sl + 0x10))) continue;
+        // (up to 64 shots a name: the Rito boss's SpreadBullet reserve holds more than 16, build/survey-ds-rito)
+        if (!coop_rd(sl, &h, 4) || !h || !coop_rd(sl + 8, &n, 4) || !n || n > 64 || !(arr = coop_rd_ptr(sl + 0x10))) continue;
         for (uint32_t i = 0; i < n; i++) {
             uint64_t c = link_actor(arr + 0xf8ull * i + 0x20);
             if (c && c != parent) rel_put(c, parent, pa, pb, NULL, h, i, frame);
