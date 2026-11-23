@@ -6567,9 +6567,18 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
           its 50 s, and B let the stand-in go 118 frames in, "its hold stopped without its end", with no "held through"
           line: the hold's update stops in the menu's first frame, and the stand is judged only after 150 ms of a still
           clock and Link (coop_players.c), while the stand-in's release (coop_enemy_swarm.c coop_swarm_hand_tick) waits
-          HOLD_LOST_FRAMES, 4. Now a frame in which the time of day did not change and this Link moved under 2 cm
-          (coop_players.c coop_world_still_frame) is not counted as a frame the hold stopped in. The eleven later stands
-          all met holds of B's own Link, each "held through" and "stand hold ended".
+          HOLD_LOST_FRAMES, 4. Now a frame in which the game blocked the hand's update (its blocked bit, actor+0x5ac bit
+          6, which a game-wide pause tag sets on every actor from a menu's first frame: research zonai/sync-v3/run4/
+          blocked, all 12 entries into it before this mod's "this Link is paused") is not counted as a frame the hold
+          stopped in; each such frame is counted in the log (test-run rule 10). A first version read a still clock and
+          Link instead (01219165), an inference the lead turned down: a still Link in an event with time frozen would
+          read as a stand. The eleven later stands all met holds of B's own Link, each "held through" and "stand hold
+          ended".
+        - *build/cov-gstand2 and build/cov-split, both void (fps):* the runner's guard stopped them at B 32.7 fps (65 s
+          into the run, a picture at 34 s shows the Links on grass before any wake) and A 57.8 fps (one 335 ms frame at
+          world 82.88 s). Every 10 s perf line of cov-split in both games has a mean of 16.6 to 17.4 ms a frame; its low
+          windows (276 to 439 frames) are frames not presented (a put's load, a stand), not slow ones. The place is not
+          heavy; cov-gstand2 kept no frame log of its window.
         - *Not counted, information:* "28 copies stood over 1 s while their owner's game stood" (the hold kept through
           its game's stand stands the copies too, as designed), and player 1's stand-in in B 1.47 m p95 off its Link on
           the hand (the held-stand-in place, gate C's, not this step's).

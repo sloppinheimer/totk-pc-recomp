@@ -524,11 +524,23 @@ void coop_swarm_hand_tick(Cpu *c, uint64_t hand, EnCell *m) {
     Hold *h = hold_of(hand, 0);
     uint32_t fr = coop_sess_frame_no();
     if (h) {   // (frames this hand's own calc did not run, its world standing, are not frames its hold stopped in: step 3)
-        int coop_world_still_frame(void);   // coop_players.c
         if (h->last_tick && fr - h->last_tick > 1) h->frame += fr - h->last_tick - 1;
-        // (nor frames this calc ran in a world that stood: a menu's first frames, before the stand is judged; its hold's
-        // update has stopped with the world, and comes back with it)
-        if (h->last_tick != fr && coop_world_still_frame() && h->frame < fr) h->frame++;
+        // (nor frames the game blocked the hand's update in: its blocked bit, actor+0x5ac bit 6, which a game-wide pause
+        // tag sets on every actor from a menu's first frame, before this mod's own judge of a stand calls it after 150
+        // ms (research zonai/sync-v3/run4/blocked: all 12 entries into "blocked 1" came before "this Link is paused").
+        // The hold's update stops with it and comes back with it; in build/cov-gstand B let a held stand-in go 118
+        // frames into its hold as its inventory opened)
+        uint32_t f5ac = 0;
+        if (h->last_tick != fr && coop_rd(hand + 0x5ac, &f5ac, 4) && (f5ac & 0x40) && h->frame < fr) {
+            h->frame++;
+            // (how often it acts, test-run rule 10: the frames and the runs of them that met a hold)
+            static uint32_t blk_n, runs, last_fr;
+            blk_n++;
+            if (fr != last_fr && fr != last_fr + 1) runs++;
+            last_fr = fr;
+            if (blk_n == 1 || !(blk_n % 60))
+                rt_log("coop: swarm: hold: hand %llx holding %s: a frame its update was blocked by the game, not counted as its hold stopped; %u such frames in %u runs so far", (unsigned long long)hand, h->rider ? "a stand-in" : "this game's Link", blk_n, runs);
+        }
         h->last_tick = fr;
     }
     if (h && h->rider) {
