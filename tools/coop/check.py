@@ -1307,49 +1307,120 @@ def arrows_judged(args, names, fail):
     return n
 
 
-LIFT_REFUSED = re.compile(r'coop: en: lift: the lift(?:ing)? of the copy (\S+) [0-9a-f]+ by (Player) [0-9a-f]+ refused (?:at its request )?\(([^)]*)\)')
+LIFT_REFUSED = re.compile(r'coop: en: lift: the lift(?:ing)? of the copy (\S+) ([0-9a-f]+) by (Player) [0-9a-f]+ refused (?:at its request )?\(([^)]*)\)')
 
 
 LIFT_LET = re.compile(r'coop: en: lift: the setup of the lift of the copy (\S+) ([0-9a-f]+) by Player ')
 LIFT_GO = re.compile(r'coop: en: lift: the lifting of (\S+) ([0-9a-f]+) by Player [0-9a-f]+ goes on: the body (is this game\'s|is still a copy)')
+LIFT_ASK = re.compile(r'coop: en: own: (\S+) ([0-9a-f]{16})/\d+ epoch \d+: a lifter of this game would lift it: player \d+ asked for it')
+LIFT_KEPT = re.compile(r"coop: en: own: (\S+) ([0-9a-f]{16})/\d+ epoch \d+: player \d+'s lifter would lift it: kept \((.*)\)\s*$")
+LIFT_TAKE = re.compile(r'coop: en: own: (\S+) ([0-9a-f]{16})/\d+ epoch \d+ taken over by this game \(its owner offered it')
+LIFT_HELD = 'it is lifted, carried or thrown here'   # (the owner's lifter holds it: a refusal that is right)
+LIFT_HOLD_END = re.compile(r"coop: en: lift: this Link's lift of (\S+) [0-9a-f]+ held (\d+) ms \((\d+) ms after its setup\): (.*)$")
 
 
 def lifts_judged(args, fail):
     """A Link's lift of an enemy that is a copy in its game (the tester at the Pebblits on main 19480123: "the player
-    that does not own the Pebblit cannot pick it up"): its game's lift check (coop_enemy_copy.c en_copy_hook) refused
-    it, as the body is its owner's, and the player's lift came to nothing. Every such refusal is a FAIL: the body is to
-    be asked of its owner and taken over in time for the lift. Returns the count."""
-    n = 0
-    per = defaultdict(int)
+    that does not own the Pebblit cannot pick it up"; again 2026-11-22, the owner keeping a put-down Pebblit for its
+    interrupt action, and a second press that works not enough: the first must lift). Its game's lift check
+    (coop_enemy_copy.c en_copy_hook) lets the setup through and asks the owner, and the Link's request is held until the
+    body is this game's (lift_hold). Each refusal is judged by the owner's answer to that ask (coop_enemy.c, ENM_LIFT):
+    kept because the owner's lifter holds it ("it is lifted, carried or thrown here") is right and counted apart.
+    Every other refusal is a FAIL, the owner's reason given; so is a setup let through whose body neither became this
+    game's nor was held by the owner within 2 s, and a lifting let run with the body still a copy. The holds are
+    reported, the longest given. Returns the FAIL count."""
+    ev = []   # per game: (refusals, asks, kept, takes, lets, holds), each a list
     for g, d in enumerate(args):
-        t, waiting = None, {}
+        t, last_let = None, None
+        ref, asks, kept, takes, lets, holds = [], [], [], [], [], []
         for l in log_lines(d):
             mc = CLOCK_LINE.search(l)
             if mc:
                 t = float(mc.group(1))
-                for k, t0 in list(waiting.items()):   # (a let-through setup whose body never became this game's in 2 s)
-                    if t - t0 > 2.0:
-                        per[("AB"[g], k[0], 'its setup let through, the body not this game\'s within 2 s')] += 1
-                        del waiting[k]
+                continue
+            if t is None:
                 continue
             m = LIFT_REFUSED.search(l)
             if m:
-                per[("AB"[g], m.group(1), m.group(3))] += 1
+                ref.append((t, m.group(1), m.group(2), m.group(4), 'refused'))
                 continue
             m = LIFT_LET.search(l)
-            if m and t is not None:
-                waiting[(m.group(1), m.group(2))] = t
+            if m:
+                last_let = (t, m.group(1), m.group(2))
+                lets.append(last_let)
+                continue
+            m = LIFT_ASK.search(l)
+            if m:   # (the ask the owner is sent follows its setup's line in the same tick: the copy's actor -> its id)
+                asks.append((t, m.group(2), last_let[2] if last_let and t - last_let[0] <= 1.0 else None))
+                continue
+            m = LIFT_KEPT.search(l)
+            if m:
+                kept.append((t, m.group(2), m.group(3)))
+                continue
+            m = LIFT_TAKE.search(l)
+            if m:
+                takes.append((t, m.group(2)))
+                continue
+            m = LIFT_HOLD_END.search(l)
+            if m:
+                holds.append((m.group(1), float(m.group(2)), float(m.group(3)), m.group(4)))
                 continue
             m = LIFT_GO.search(l)
-            if m:
-                waiting.pop((m.group(1), m.group(2)), None)
-                if m.group(3) == 'is still a copy':
-                    per[("AB"[g], m.group(1), 'lifted while still a copy here (the lifter not in phase 1)')] += 1
-    print('Lifts of a copy enemy by a Link (each refusal a FAIL):')
-    for (g, nm, why), c in sorted(per.items()):
-        n += c
+            if m and m.group(3) == 'is still a copy':
+                ref.append((t, m.group(1), m.group(2), 'lifted while still a copy here (the lifter not in phase 1)', 'go'))
+        ev.append((ref, asks, kept, takes, lets, holds))
+    fails, right = defaultdict(int), defaultdict(int)
+    for g in range(len(ev)):
+        ref, asks, kept, takes, lets, holds = ev[g]
+        other = [ev[h] for h in range(len(ev)) if h != g]
+
+        def id_of(t, actor):   # (the id this game asked its owner for, for that copy's actor, at most 2 s before)
+            c = [a for a in asks if a[2] == actor and 0 <= t - a[0] <= 2.0]
+            return c[-1][1] if c else None
+
+        def owner_said(t, eid):   # (the owner's "kept" for that id within 2 s of t: its reason, or None)
+            c = [k for o in other for k in o[2] if k[1] == eid and abs(k[0] - t) <= 2.0]
+            return c[-1][2] if c else None
+
+        def taken(t, eid):
+            return any(k[1] == eid and 0 <= k[0] - t <= 2.0 for k in takes)
+
+        seen_lets = set()
+        for (t, nm, actor, why, kind) in ref:
+            eid = id_of(t, actor)
+            said = owner_said(t, eid) if eid else None
+            key = ("AB"[g], nm)
+            if kind == 'go':
+                fails[key + (why,)] += 1
+            elif said == LIFT_HELD:
+                right[key] += 1
+            elif said:
+                fails[key + (f'{why}; its owner kept it: {said}',)] += 1
+            else:
+                fails[key + (why,)] += 1
+            seen_lets.add((actor, eid))
+        for (t, nm, actor) in lets:   # (a let-through setup with no refusal: its body this game's, or held there, within 2 s)
+            eid = id_of(t + 0.001, actor)
+            if (actor, eid) in seen_lets or not eid:
+                continue
+            ok = taken(t, eid)
+            said = owner_said(t, eid)
+            if said == LIFT_HELD:
+                right[("AB"[g], nm)] += 1
+            elif not ok:
+                fails[("AB"[g], nm, "its setup let through, the body not this game's within 2 s" + (f'; its owner kept it: {said}' if said else ''))] += 1
+    n = sum(fails.values())
+    print('Lifts of a copy enemy by a Link (a refusal is a FAIL unless the owner\'s lifter held it):')
+    for (g, nm, why), c in sorted(fails.items()):
         print(f'  {g}: {c} lifts of the copy {nm} refused ({why})')
-    if not per:
+    for (g, nm), c in sorted(right.items()):
+        print(f'  {g}: {c} lifts of the copy {nm} refused rightly (its owner\'s lifter held it)')
+    for g in range(len(ev)):   # (the Link's lift held at its request for the take-over: lift_hold)
+        hs = ev[g][5]
+        if hs:
+            top = max(hs, key=lambda h: h[1])
+            print(f'  {"AB"[g]}: {len(hs)} lifts held at their request, the longest {top[1]:.0f} ms ({top[2]:.0f} ms after its setup: {top[3]})')
+    if not fails and not right:
         print('  none refused')
     if n:
         fail.append(f'{n} lifts of a copy enemy by a Link refused')
