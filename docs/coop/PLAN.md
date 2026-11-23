@@ -8434,6 +8434,23 @@ that); the tester saw it "getting stuck in one pose multiple times".
   - Watch for: after the Gleeok changes owner, every hit still takes its life down in both games' health bars, and
     an arrow to an eye stuns it in both windows at once.
 
+### The Frox's inhale stuck forever, and its swallow (#4, the tester's play of 2026-11-22)
+
+The read: the shared notes' frox-read-2026-11-23.md.
+- **The inhale.** B ran the Frox when its first inhale began, and A took it over mid-inhale (46409.9, 46410.5).
+  - A copy's AI stops by its runner entries being turned away (R1 9), so no running node leaves. A held emit's leave
+    is its effect's stop (main+0x24902e0 is main+0x6e34e8(node+0x20, -1), read).
+  - So B's own inhale effect stayed on [guess: that the inhale's look is a node's held effect, not read].
+  - The fix (coop_enemy_fx.c, TOTK_COOP_EN_FX_SWITCH_STOP, on): the owner notes each held emit's node at its enter
+    and drops it at its leave. Phase 0 makes the node's own leave call for each still noted, once its enemy is no
+    longer this game's (the same actor).
+  - Logged: "coop: en: fx: ... no longer this game's: the held effect its own node ... started is stopped by that
+    node's leave (N so far)".
+  - Watch for: the Frox's inhale wind stops in both windows when the other player takes it over mid-inhale.
+- **The swallow.** The eaten Link sits in the enemy's Ridable seat ("Predation"), which nothing states: the stand-in
+  is drawn at the player's actor place, outside the copy's lagging mouth. The fix is a seat, on coop_mount's rider
+  statement, after moblin-builder's Lynel seat (#3); the lead decides who does it.
+
 ### Where net-sim stands (2026-11-23, at the wind-down)
 
 - **Done:**
