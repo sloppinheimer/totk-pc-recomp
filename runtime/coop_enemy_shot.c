@@ -892,6 +892,7 @@ static int aim_on(void) {
 }
 // (phase 0, under the enemy lock: en_shot_phase0, from coop_enemy.c coop_enemy_phase0)
 static void aim_count(int owner, uint64_t s, uint32_t key, int32_t idx, const float p[3], uint32_t fr);   // (below)
+static _Atomic uint32_t aim_beam_n[4];   // per second: into the beam's own record when it is another, the same record, the beam's lookup empty, no beam
 static void aim_owner_scan(void) {
     if (!aim_on()) return;
     uint64_t me = coop_ctr_me();
@@ -989,9 +990,40 @@ static void aim_count(int owner, uint64_t s, uint32_t key, int32_t idx, const fl
     }
     static _Atomic int said;
     char bn[48];
+    if (!owner) {
+        uint32_t b0 = atomic_exchange(&aim_beam_n[0], 0), b1 = atomic_exchange(&aim_beam_n[1], 0), b2 = atomic_exchange(&aim_beam_n[2], 0), b3 = atomic_exchange(&aim_beam_n[3], 0);
+        static _Atomic int said_b;
+        if (atomic_fetch_add(&said_b, 1) < 120)
+            rt_log("coop: en: shot: aim: the copy's beams in the last second: %u aims put into the beam's own record (another than the owner's index's), %u where it is that same record, %u where the beam's lookup found none, %u with no beam", b0, b1, b2, b3);
+    }
     if (atomic_fetch_add(&said, 1) < 120)
         rt_log("coop: en: shot: aim: %s: %u %s in the last second; held shot %08x/%d: its slot's +0x24 %d (the beam's lookup empty where it equals the index), record state %u flags %02x; beam %s %llx at %.2f %.2f %.2f, its Y axis %.0f degrees from the way to the aim",
                owner ? "the owner (control)" : "the copy", got, owner ? "aims read" : "writes", key, (int)idx, (int)w24, st, fl, beam ? coop_actor_name(beam, bn, sizeof bn) : "-", (unsigned long long)beam, bp[0], bp[1], bp[2], deg);
+}
+static void aim_beam_write(Cpu *c, uint64_t s, uint32_t key, int32_t idx, const float p[3]) {
+    uint64_t tab = coop_rd_ptr(s + 0x20), rec = 0;
+    int32_t cap = 0;
+    if (tab && coop_rd(s + 0x2c, &cap, 4) && cap > 0 && cap <= 64)
+        for (int k = 0; k < cap && !rec; k++) {
+            uint32_t h = 0;
+            int32_t cnt = 0;
+            if (coop_rd(tab + (uint64_t)k * 0x38, &h, 4) && h == key && coop_rd(tab + (uint64_t)k * 0x38 + 8, &cnt, 4) && idx >= 0 && idx < cnt)
+                rec = coop_rd_ptr(tab + (uint64_t)k * 0x38 + 0x10) + (uint64_t)idx * 0xf8;
+        }
+    uint64_t ref = rec ? coop_rd_ptr(rec + 0x28) : 0, beam = ref ? coop_rd_ptr(ref + 0x40) : 0, sc = beam ? coop_rd_ptr(en_comps(beam) + 0x440) : 0;
+    if (!sc) { atomic_fetch_add(&aim_beam_n[3], 1); return; }
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    uint64_t own = coop_guest_call(c, MOD_MAIN_BASE + 0x1bf6488, sc, 0, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    if (!own || own < 0x10000) { atomic_fetch_add(&aim_beam_n[2], 1); return; }
+    if (own == rec) { atomic_fetch_add(&aim_beam_n[1], 1); return; }
+    uint8_t fl = 0;
+    coop_rd(own + 0xd9, &fl, 1);
+    fl |= 0x40;
+    memcpy((void *)(uintptr_t)(own + 0xac), p, 12);
+    memcpy((void *)(uintptr_t)(own + 0xd9), &fl, 1);
+    atomic_fetch_add(&aim_beam_n[0], 1);
 }
 void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map) + 1;
@@ -1010,6 +1042,14 @@ void en_aim_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         memcpy(x, c->x, sizeof x);
         coop_guest_call(c, MOD_MAIN_BASE + 0x1bfa320, s, (uint64_t)(uintptr_t)&key, (uint64_t)(uint32_t)idx, (uint64_t)(uintptr_t)p);
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+        // The record the beam itself reads. The beam's update (main+0x1d30ebc) finds its record by its own shootable's
+        // lookup, main+0x1bf6488(SC): the shooter its link names (SC+0x70), the name hash SC+0x128 and its own index
+        // (main+0x1bf6fa4), through main+0x1bfd18c, which gives none where the table slot's +0x24 holds that index;
+        // the call above writes the owner's record of the owner's index whatever that word says [read: Ghidra]. The
+        // copy's beams pointed up while the aims were written (build/survey-parts). So the aim is also put into the
+        // record the beam's own lookup returns, as main+0x1bfa320 writes one: +0xac..0xb4 and bit 0x40 of +0xd9.
+        // Counted by outcome in the per-second line (aim_count).
+        aim_beam_write(c, s, key, idx, p);
         static _Atomic int said;
         if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: aim: the copy %llx's held shot %08x/%d aimed at its owner's %.2f %.2f %.2f", (unsigned long long)actor, key, (int)idx, p[0], p[1], p[2]);
         aim_count(0, s, key, idx, p, fr);
