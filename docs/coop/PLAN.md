@@ -8183,6 +8183,24 @@ off. Research enemy/talus-fling-2026-11-22; the records were copied while the ga
     - every look put on the Talus copy at the phase's own push (its motion line's count);
     - A's Link carried on the deck through both take-overs;
     - both games at 58 fps or more.
+  - **talus-on15 (2026-11-23): judged, FAIL** (59.5 and 59.9 fps at the least, no guard; logged judged).
+    - The lookouts were 2.04 and 4.63 m off at p95 (p50 1.24 and 2.11 m), with step-backs of 1.34 and 4.22 m at
+      changes of owner. A's Link was carried on the deck through both take-overs (0.34 m at most).
+    - The copy's fort deck turned in neither game: the owner's 14 to 34 degrees, every copy's under 3.
+    - Yet the Talus copy's motion line has its owner's looks put at its phase's own push in nearly every frame:
+      60 to 61 a second in B, and in A once it settled.
+    - In talus-on12 the same path turned the copy's deck while the Talus was not attacking. What is new since:
+      3bfbe5a4 (the model marked changed before the phase) and the merge of main, whose copy and pose changes are
+      about animals.
+    - Read so far (lifted main+0x245030 and main+0x24cc30):
+      - the push builds the finals only for a model marked changed (model+0x240 bit 0) and clears the mark at its
+        end;
+      - the phase's call to main+0x34526c (at 0x246690) and the push at 0x245964 are on separate paths: neither
+        reaches the other (R69-data/cfg.py), and only the push at 0x245964 reaches the bone trackers.
+      - So why 3bfbe5a4 would stop the turn is not shown. [guess: 3bfbe5a4, as the one runtime change of
+        net-sim's own between the two runs]
+    - The Talus is the tester's again: on11 and on12 void (fps), on13 and on14 void (the guards), on15 judged FAIL.
+    - Next, a read before any run: which path the copy's phase takes, and whether the trackers run in it.
   - Also expected to go, with the same cause [guess]: the board off its copy deck and the 1.47 m step-back at a
     change of owner.
 - **The climbed surface (R75) [read unless marked]:**
