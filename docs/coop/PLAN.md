@@ -8447,9 +8447,28 @@ The read: the shared notes' frox-read-2026-11-23.md.
   - Logged: "coop: en: fx: ... no longer this game's: the held effect its own node ... started is stopped by that
     node's leave (N so far)".
   - Watch for: the Frox's inhale wind stops in both windows when the other player takes it over mid-inhale.
-- **The swallow.** The eaten Link sits in the enemy's Ridable seat ("Predation"), which nothing states: the stand-in
-  is drawn at the player's actor place, outside the copy's lagging mouth. The fix is a seat, on coop_mount's rider
-  statement, after moblin-builder's Lynel seat (#3); the lead decides who does it.
+- **The swallow (net-builder's; for the batch after moblin-builder's RIDE_SEAT is in main, the lead, 2026-11-23).**
+  - The eaten Link sits in the enemy's Ridable seat, which nothing states. The stand-in is drawn at the player's actor
+    place, outside the copy's lagging mouth. In B the stand-in of A's eaten Link jerked 43 to 77 mm a frame
+    (frox-read 1).
+  - Which enemies eat through a seat [read: every Enemy pack's RidableParam, 306 packs]:
+    - "Predation": the Like Likes (11 packs; bone Attach, no offset, GetOffFromBone Head);
+    - "PredationMogurudo": the Frox, Junior, Middle and Senior (bone Link_Root, offset 4 m on x, turned 180 on x).
+    - The other Ridables are rides, not swallows: the Lynels, Enemy_Dragon_Light_002, Enemy_Kohga_Golem.
+    - The Molduga (Enemy_Sandworm) has none. The Gloom hand holds by its own, coop_enemy_swarm.c's.
+    - The Mucktorok: moblin-builder is reading it; the census found no Predation seat on any other pack.
+  - The design, on coop_mount's rider statement and moblin-builder's coop_mount_seat:
+    - the eaten player's game states "seated in enemy X (its id), seat 0, type Predation";
+    - the other game seats that player's stand-in in its copy of X's seat 0, placed by the seat's saddle bone and
+      offset on the copy each frame, as RIDE_SEAT seats a Lynel's rider;
+    - the stand-in is let go at the spit-out, when the statement ends;
+    - while seated, the stand-in's own place from its player's state is not used.
+  - Read before building:
+    - how the game shows its own eaten Link in the seat: drawn at the saddle, or hidden as the Like Like's mouth
+      covers it (the eaten node ExecutePlayerReactionEaten);
+    - that coop_mount_seat takes a seat by index and places by the seat's bone each frame (asked of moblin-builder).
+  - Logged per seat taken and let go, with the stand-in's distance from the copy's saddle, for the hand play.
+  - Watch for: the swallowed Link shows inside the Frox's or Like Like's mouth in the other window, not beside it.
 
 ### Where net-sim stands (2026-11-23, at the wind-down)
 
