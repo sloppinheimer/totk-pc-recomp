@@ -660,6 +660,8 @@ int coop_hook(Cpu *c, uint64_t addr) {
     if (addr == MOD_MAIN_BASE + 0xa72b00) {
         { void coop_sess_phase0(void); coop_sess_phase0(); }   // the frame stamp (coop_sess.c), before every sync's pass
         { void coop_check_frame(void); coop_check_frame(); }   // the mismatch checker's frame line, at that stamp (coop_check.c)
+        { void coop_check_gait0(Cpu *c); coop_check_gait0(c); }   // and its gait reads (coop_check.c)
+        { void coop_swarm_held_phase0(Cpu *c); coop_swarm_held_phase0(c); }   // a Link held by a hand's owner's word: its release (coop_enemy_swarm.c, gate D)
         {   // the enemy sync's pass (coop_enemy.c)
             void coop_enemy_phase0(Cpu *c);
             uint64_t x[31], sp = c->sp, pc = c->pc;

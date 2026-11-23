@@ -40,10 +40,12 @@ static void lock_take(void) { plat_mutex_lock(&lock); }
 
 // The types in use: 40 to 55 the entity sync (coop_ent_msg.h), 60 to 89 the enemy sync (coop_enemy.h), 90 to 94 the
 // element sync (coop_elem.c ELM_*, the entity reader's), 95 the Gloom Hands' swarm (coop_enemy.h ENM_SWARM, the enemy
-// reader's), 96 and 97 the enemy sync's node arms and Main repeats (coop_enemy.h ENM_ARMS, ENM_ACTL; latest-only, so
-// read from their slots, and routed here should one come as a message), 103 the enemy owners' modes (coop_enemy.h
-// ENM_MODE). A new type takes a free number and is routed here by its number alone, never by widening a range.
-static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 103 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
+// reader's), 96 and 97 the enemy sync's node arms and Main repeats (coop_enemy.h ENM_ARMS, ENM_ACTL), 98 the keys a
+// copy holds (ENM_KACK), 99 a Gloom hand's hold (ENM_HOLD), 100 the enemy sync's ENM_SEQS (net-builder's, coming): all
+// latest-only, so read from their slots, and routed here should one come as a message; 103 the enemy owners' modes
+// (coop_enemy.h ENM_MODE). A new type takes a free number and is routed here by its number alone, never by widening a
+// range.
+static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 99 || type == 103 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
 
 void coop_msg_open(int reader) {
     if (reader < 0 || reader >= COOP_MSG_READERS) return;
