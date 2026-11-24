@@ -201,9 +201,14 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         // coop_enemy_spawn_synced: the enemies, and the animals with TOTK_COOP_MOUNTS): fish, insects, birds and
         // materials, which no game copies, are each game's own as before. A game whose world stands is not waited for:
         // the others roll then. (Until 2026-11-23 the name was read through x3, which the caller sets to 0: the old
-        // 60 m veto never acted.) TOTK_COOP_EN_ONE_ROLL=0 off.
+        // 60 m veto never acted.) OFF by default (TOTK_COOP_EN_ONE_ROLL=1 on), the lead's review of 2026-11-23: a whole push is
+        // held back for a lower-id Link within 100 m on x and z, while that game places only within 50 m of its own Link,
+        // so a player 50 to 100 m off got few ambient spawns or none, and a Link in the Depths below held back a surface
+        // roll. To come: hold back only a spawn whose point is within the lower-id game's 50 m, in 3D, of its Link.
+        // The caller ignores the push's return: f_7000a80c60 after its call at 0xa80da8 writes the node's status and returns
+        // with x0 as it is, and the push is void [read: the lifted call site; Ghidra].
         static int on = -1;
-        if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ONE_ROLL"); on = !(e && *e == '0'); }
+        if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ONE_ROLL"); on = e && *e == '1'; }
         if (!on) return 0;
         uint64_t np = c->x[1] > 0x10000 ? coop_rd_ptr(c->x[1]) : 0, link = coop_player_actor();
         char nm[64] = "";

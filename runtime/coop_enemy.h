@@ -182,7 +182,9 @@ typedef struct {
     _Atomic uint8_t ai_vis;           // (owner) 0x80 | the last IsVisible its AI asked (OneShotModelSetVisible, coop_enemy_copy.c "The AI's hide"), 0 none
     _Atomic uint8_t ai_nohit, ai_percept;   // (owner) 0x80 | the last IsNoHit / IsEnable its AI's node set (coop_enemy_copy.c "No-hit and perception"), 0 none
     uint8_t show_nohit, show_percept, nohit_app, percept_app;   // (copy) its owner's, from EnState.ndpad[0..1]; and what was last applied here
-    uint8_t show_shark, shark_app, seen_sent;
+    uint8_t show_shark, shark_app, seen_sent, seen_or;
+    uint64_t shark_actor;   // (copy) the shark shark_app was for: a new one starts with nothing applied
+    uint32_t seen_or_frame;   // (owner) a copy's game's "in view" looked up at this frame (en_view_calc), its answer seen_or
     uint32_t seen_frame;   // (copy) what its game last said of seeing it (ENM_SEEN) and when   // (copy) the Mucktorok's shark state, from EnState.akpad, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind")
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
     uint8_t show_bur, bur_set; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)

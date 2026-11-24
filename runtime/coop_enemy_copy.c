@@ -1618,6 +1618,14 @@ int en_view_calc(Cpu *c) {
             rt_log("coop: en: view: %s %llx (run here) asks whether it is in view (%u asked, %u of them yes by this game's camera)", coop_actor_name(a, an, sizeof an), (unsigned long long)a, na + 1, no);
     }
     if (!coop_rd(out, &own, 1) || own) return 1;
+    // (the peers' answers looked up once every 6 frames an enemy, not every frame: the players' list takes a lock and each
+    // latest slot the transport's; the lead's review)
+    uint32_t fr = coop_sess_frame_no();
+    if (m->seen_or_frame && fr - m->seen_or_frame < 6) {
+        if (m->seen_or) { uint8_t one = 1; memcpy((void *)(uintptr_t)out, &one, 1); }
+        return 1;
+    }
+    m->seen_or_frame = fr ? fr : 1, m->seen_or = 0;
     float pos[COOP_MAX_PLAYERS][3];
     int ids[COOP_MAX_PLAYERS], n = coop_player_positions_ids(pos, ids, COOP_MAX_PLAYERS);
     for (int k = 0; k < n; k++) {
@@ -1627,6 +1635,7 @@ int en_view_calc(Cpu *c) {
         if (!q.seen || q.epoch != ep || !enid_eq(q.id, id) || age > 1500000000ull) continue;
         uint8_t one = 1;
         memcpy((void *)(uintptr_t)out, &one, 1);
+        m->seen_or = 1;
         static _Atomic uint32_t n_or;
         uint32_t nn = atomic_fetch_add(&n_or, 1);
         char an[48];
@@ -1669,6 +1678,7 @@ static void shark_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its
     if (!shark_on() || !(m->show_shark & 0x80)) return;
     uint64_t sh = shark_of(actor);
     if (!sh) return;
+    if (sh != m->shark_actor) m->shark_actor = sh, m->shark_app = 0;   // (another shark: none of its states applied here yet)
     // (shark_app: bits 0 and 1 its owner's last stated bits, bits 2 and 3 the ones applied here and still seen on this
     // game's shark)
     uint8_t want = m->show_shark & 3, had = m->shark_app & 3, now = shark_state(sh) & 3, mine = (m->shark_app >> 2) & now & 3;
