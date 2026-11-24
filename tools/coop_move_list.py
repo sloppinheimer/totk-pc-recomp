@@ -11,15 +11,18 @@ own default is played). The verb ids are the action verb enum's, from the table 
 (build/re/enemy/verbs/action_verbs_ids.tsv: id, hex, name).
 
     .venv\\Scripts\\python tools\\coop_move_list.py <romfs dir> <verbs tsv> <actor> [<out file>]
-prints "<id>[@<slot>]|..." (the setting's list; a move on slot 0, Main, has no "@"), and with <out file> writes it there
-with one "<id> <name> <slot>" line per move.
+prints "<id>[@<slot>]|...|s<brain verb>:<index>:<count>|..." (the setting's list: the action verbs, a move on slot 0, Main,
+with no "@", then the battle containers' action sequences, below), and with <out file> writes it there with one line per
+move and per sequence.
 """
 import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / 'coop'))
 from coop_mode_keys import RomFS, u32   # (the RomFS and its packs, as the mode keys read them)
+import byml   # noqa: E402 (tools/coop/byml.py)
 
 # A move: a verb whose name holds one of these. Locomotion, waits, searches, sleeps, the reactions a hit chooses
 # (Interrupt*, *Damage) and the equipment's draws are left out: the tour forces what a plain fight rarely reaches.
@@ -96,6 +99,54 @@ def moves(romfs, verbs, actor):
     return ', '.join(n for _, n, _ in roots) or 'no action root found', out
 
 
+# ---- Action sequences: what the scheduler starts (PLAN.md "The move tour", the sequences) -------------------------
+# A brain verb's scheduler container is the actor's Game/BSA/ActionSeqContainer/<Family>_<BrainVerb>.bgyml: its
+# ActionSeqs in order, each an action sequence graph (AinPath) or a Simple one (ActionVerb, ActionVerbVariation), with
+# the conditions the picker tests (ConditionsRef). The runtime's container for brain verb v holds the same records in the
+# same order [inference from the names; the tour checks the count at run time and skips a container whose count differs].
+# Only the battle verbs' containers are toured (the brain verb table's attributes hold "Battle"): the fight's moves.
+def sequences(romfs, actor, brain):
+    """[(brain verb id, index, name, count)] of the actor's battle containers."""
+    key = 'Pack/Actor/%s.pack.zs' % actor
+    out = []
+    if key not in romfs.files:
+        return out
+    names = set()   # (a record in two battle containers, a Gleeok's LandBattle and ConfuseBattle, asked once: under LandBattle first)
+    files = sorted(romfs.pack(key).items(), key=lambda kv: ('_LandBattle.' not in kv[0], kv[0]))
+    for name, b in files:
+        m = re.search(r'ActionSeqContainer/([^/.]+)\.game__bsa__ActionSeqContainer\.bgyml$', name)
+        if not m:
+            continue
+        stem = m.group(1)
+        verb = next((brain[v] for v in sorted(brain, key=len, reverse=True) if stem.endswith('_' + v[0])), None)
+        if not verb or not verb[1]:
+            continue
+        try:
+            seqs = byml.read(b).get('ActionSeqs') or []
+        except Exception:
+            continue
+        for i, q in enumerate(seqs):
+            ain = (q.get('AinPath') or '').rsplit('/', 1)[-1].replace('.actionseq.root.ain', '')
+            nm = ain if ain and ain != 'Simple' else '%s%s' % (q.get('ActionVerb', '?'), (':' + q['ActionVerbVariation']) if q.get('ActionVerbVariation') else '')
+            if nm in names:
+                continue
+            names.add(nm)
+            out.append((verb[0], i, '%s/%s' % (stem, nm), len(seqs)))
+    return out
+
+
+def read_brain(tsv):
+    """{(name,): (id, battle)}: the brain verbs, a battle verb's attributes holding "Battle" (or its name)."""
+    v = {}
+    for line in Path(tsv).read_text(encoding='utf-8').splitlines()[1:]:
+        f = line.split('\t')
+        if len(f) >= 3 and f[0].isdigit():
+            battle = 'Battle' in f[2] or 'Battale' in f[2]   # (the fights: LandBattle, FlyingBattle, ConfuseBattle...; not the
+            #                                                       discovery, search and give-up verbs that carry the battle attribute)
+            v[(f[2],)] = (int(f[0]), battle)
+    return v
+
+
 def read_verbs(tsv):
     v = {}
     for line in Path(tsv).read_text(encoding='utf-8').splitlines()[1:]:
@@ -108,10 +159,19 @@ def read_verbs(tsv):
 if __name__ == '__main__':
     if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
-    root, found = moves(RomFS(Path(sys.argv[1])), read_verbs(sys.argv[2]), sys.argv[3])
-    ids = '|'.join('%d%s' % (i, '@%d' % sl if sl else '') for i, _, sl in found)
+    rom = RomFS(Path(sys.argv[1]))
+    root, found = moves(rom, read_verbs(sys.argv[2]), sys.argv[3])
+    # (the brain verb table beside the action verb table; the actor as moves() resolved a prefix)
+    actor = sys.argv[3]
+    if actor.endswith('*') or 'Pack/Actor/%s.pack.zs' % actor not in rom.files:
+        first = sorted(p for p in rom.files if p.startswith('Pack/Actor/' + actor.rstrip('*')) and p.endswith('.pack.zs'))
+        actor = first[0][len('Pack/Actor/'):-len('.pack.zs')] if first else actor
+    bt = Path(sys.argv[2]).with_name('brain_verbs_ids.tsv')
+    seqs = sequences(rom, actor, read_brain(bt)) if bt.exists() else []
+    ids = '|'.join(['%d%s' % (i, '@%d' % sl if sl else '') for i, _, sl in found] + ['s%d:%d:%d' % (v, i, n) for v, i, _, n in seqs])
     if len(sys.argv) == 5:
         out = Path(sys.argv[4])
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text('# %s: %s (%d moves)\n' % (sys.argv[3], root, len(found)) + ''.join('%d %s %d\n' % m for m in found), encoding='utf-8')
+        out.write_text('# %s: %s (%d moves, %d sequences)\n' % (sys.argv[3], root, len(found), len(seqs)) + ''.join('%d %s %d\n' % m for m in found)
+                       + ''.join('s%d:%d %s (of %d)\n' % (v, i, nm, n) for v, i, nm, n in seqs), encoding='utf-8')
     print(ids)
