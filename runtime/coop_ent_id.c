@@ -102,10 +102,15 @@ int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     static __thread int inner;
     if (inner) { inner = 0; return 0; }
     uint64_t actor = c->x[0];
-    if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8) || !ent_on()) return 0;
+    int coop_census_on(void);              // coop_check.c: the checker's census of every actor made near a Link
+    void coop_census_created(uint64_t a);
+    int ent = ent_on(), cen = coop_census_on();
+    if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8) || (!ent && !cen)) return 0;
     inner = 1;
     c->pc = addr;
     rt_dispatch(c);
+    if (cen) coop_census_created(actor);
+    if (!ent) return 1;
     uint64_t r = *(uint64_t *)(uintptr_t)(actor + 0x1b8);
     if (!r || (*(uint32_t *)(uintptr_t)r & 0xffff) != 3 || *(uint64_t *)(uintptr_t)(r + 8) != actor) return 1;
     for (int i = 0; i < PEND_N; i++) {
