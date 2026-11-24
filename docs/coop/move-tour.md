@@ -50,3 +50,42 @@ the census diff finds what does not sync.
   for the tour's span), and coverage2's census diff lists each attack whose clips, effects, sounds or made actors
   differ between the games. Not covered: what each attack looks like (the tester's hand play), the moves above that a
   verb cannot ask, and an action sequence's approach and recovery around its attack.
+
+## Action sequences (2026-11-24, the survey builder)
+
+Special attacks are mostly action sequences of several actions (a King Gleeok's rise, flight and rain), which the
+scheduler starts from its records, so a verb alone did not reach them (build/moves-gleeok1: 15 of 17 verbs rewritten,
+the census found no attack of the Gleeok made).
+
+- **How the scheduler starts one** [read: main+0x46edd4, main+0x46f770, main+0x4e10dc, main+0x1a2f168]. The scheduler
+  at BSA+0x1a88 keeps per brain verb v a container ([sched+0x58+v*0x30+0x20]: +0x10 the count, +0x18 the records, 0x120
+  bytes each). main+0x46f770 tests the records' conditions from a start index and returns the first that passes;
+  main+0x4e10dc(sched, record) starts it (sched+0xb80 the running record, entered through its vtable +0x20). It runs
+  until its graph's status (main+0x1a2f168) is 2 or 3; it is left early when the brain's verb is no longer the record's
+  (byte +0x11a), and a container whose byte +0x28 has bit 0 picks again every tick, so its first passing record takes
+  over at once (the Gleeok's LandBattle: FirstAirBattle, build/moves-gleeok2).
+- **The records' names** are in the data: Game/BSA/ActionSeqContainer/<Family>_<BrainVerb>.bgyml lists the records in
+  order (AinPath, or ActionVerb and its variation; ConditionsRef). tools/coop_move_list.py adds each family's battle
+  containers' records (a brain verb with "Battle" in its name; each record once, LandBattle's first) to its list as
+  `s<brain verb>:<index>:<count>`: the Gleeok's six (First and Second Land Battle, First, Second and Third Air Battle,
+  the gear-lapse attacks), the Lynel's seven, the Bokoblin Middle's twenty-one.
+- **How the tour asks one** (coop_enemy_act.c moves_seq_ask, from the enemy's own calc). A container whose record count
+  is not the data's is not asked (logged). The picker's answer (moves_seq_pick, at main+0x46f770's entry, through
+  en_take_resume_hook) is armed for the step and returns the tour's record untested at every pick. When the brain is in
+  another verb it is asked the container's verb with force (main+0xad9844); when it is in that verb the running record
+  is left as main+0x46edd4 leaves one (its vtable +0x30, sched+0xb80 cleared, +0xc26 0, +0xb88 the one left) and ours is
+  started with main+0x4e10dc.
+- **A sequence's step lasts until it ends**, 30 s at most (2 s at least; 5 s when no enemy could be asked). Each enemy
+  asked is followed from the frame after: its record's status while it runs, then "seq <i> of brain verb <v> ended:
+  success" (2), "failure" (3), "preempted by record <r>" or "left with no record after it". The arm is let go then and
+  at each step change. A verb step lasts -MovePeriodMs (5 s) and is asked once at its start.
+- **Each step answers "started" or "not started"** the frame after (a verb: its slot holds it with "action started", +0x4c
+  and +0x7c bit 0, read 8 frames on; a sequence: the scheduler runs its record). The pass counts "started".
+- **Runs.** moves-gleeok1 (verbs only): 15 of 17 rewritten, no attack actor made, the census listed voice and flap
+  effects in one game. moves-gleeok2 (sequences, picks not yet held): the sequences started and were replaced the next
+  frame; Main's four attacks started, about half the head steps did not (the head's slot held None or another attack 8
+  frames on); the census listed the ice beam's effects (Beam_Start_Ice, Burst_Beam_Small_Start_PRE_L,
+  Vo_RangeAttack_Inhole_L) made in game B only, whichever game ran it, and no ice actor. moves-gleeok3 (the picks held,
+  steps till the end): its question is whether each air battle starts and ends, and whether the census lists or pairs
+  the rain's ice.
+
