@@ -960,6 +960,25 @@ def takes_of(lines, any_pos=False):
     return out
 
 
+BECAME_COPY = re.compile(r"coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ another game's now: this game's is a copy")
+COPY_AT = [{}, {}]   # game -> enemy id ('p'/'r' + key) -> [PC seconds it became a copy there] (main fills it: copies_of)
+
+
+def copies_of(lines):
+    """when that game's actor of each enemy became a copy (key -> [PC seconds]), by the last position line before the
+    log's line, as takes_of stamps a take-over: the seconds' owner map names the old owner for the rest of that second"""
+    out, last = defaultdict(list), None
+    for l in lines:
+        m = POS_ANY.search(l)
+        if m:
+            last = int(m.group(1)) / 1e9
+            continue
+        m = BECAME_COPY.search(l)
+        if m and last is not None:
+            out[m.group(1)].append(last)
+    return out
+
+
 def fnv(s):
     h = 2166136261
     for ch in s.encode():
@@ -3432,13 +3451,13 @@ CENSUS_OWN = [
 def census_lines(d):
     """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links"""
     mk, rm, links, lost = [], [], [], 0
-    live = set()
+    live, by_id = set(), {}
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return mk, rm, links, lost
     with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
-            if '"k":"mk"' not in line and '"k":"rm"' not in line and '"k":"s"' not in line and '"mklost"' not in line:
+            if '"k":"mk' not in line and '"k":"rm"' not in line and '"k":"s"' not in line and '"mklost"' not in line:
                 continue
             try:
                 r = json.loads(line)
@@ -3452,6 +3471,13 @@ def census_lines(d):
                     continue
                 live.add(r.get('id'))
                 mk.append(r)
+                by_id[r.get('id')] = r
+            elif k == 'mkrel':   # (its relation key, known after its line: the record's own, merged in)
+                m = by_id.get(r.get('id'))
+                if m is not None:
+                    m['rk'] = r.get('rk')
+                    if r.get('by', '').startswith('rel:'):
+                        m['by'] = r['by']
             elif k == 'rm':
                 live.discard(r.get('id'))
                 rm.append(r)
@@ -3570,6 +3596,12 @@ def census_judged(args, fail, game_names=('A', 'B')):
                 continue
             o = 1 - g
             pl = lambda x: x.get('p0') or x['p']   # (its place as made, where the record has it)
+            if r.get('rk'):   # (first by its relation key: the same key is one thing in both games, wherever and whenever made)
+                m = next((j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and x.get('rk') == r['rk']), None)
+                if m is not None:
+                    used[g].add(k), used[o].add(m)
+                    by.setdefault(n, [0, 0, 0, None, None, 0, 0])[2] += 1
+                    continue
             cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and dist(pl(x), pl(r)) <= CENSUS_PAIR_M]
             m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
             e = by.setdefault(n, [0, 0, 0, None, None, 0, 0])
@@ -4143,6 +4175,8 @@ def main():
             print(f"  element generators (a copy's second against its owner's): {same} alike, {diff} not")
             for t, g, en, a_, b_ in sorted(dl)[:8]:
                 print(f"    at {t}: {names.get(en, en)} {en} in {'AB'[g]} has {a_:#x} on, its owner {b_:#x}")
+    for g, d in enumerate(args[:2]):
+        COPY_AT[g] = copies_of(log_lines(d))
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
@@ -4497,6 +4531,10 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     return t - e['t'] <= DP_GONE_S and k < len(eq) and not eq[k]
         return False
 
+    def became_copy_just(g, e):   # (that game's actor of it became a copy in the second before, by the log's moment)
+        k = e['a'][1:]
+        return any(0 <= e['t'] - t <= 1.0 for t in COPY_AT[g].get(k, []))
+
     def copy_start(g, e):
         # (an effect or sound of a copy in its first second after it appeared in that game or became the copy there: the
         # copy starting an action its owner began before the copy existed, through its first AS poll; right, not a gap.
@@ -4505,6 +4543,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             return False
         f = listed[g].get(e['a'])
         if f is not None and 0 <= e['t'] - f <= 1.0:
+            return True
+        if became_copy_just(g, e):
             return True
         ow = owner.get(e['a'], {})
         sec = int(e['t'])
@@ -4592,6 +4632,10 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     m = take([x for x in E[o] if x['w'] == e['w'] and x['a'] == i], e['t'], lambda x: x['key'] == e['key'])
                     if m:
                         m['load'] = 1
+                    continue
+                if g == ow and e['w'] in 'xsyt' and became_copy_just(g, e):   # (made as a copy: the owner map is by the whole second)
+                    at_copy_start[0] += 1
+                    e['used'] = 1
                     continue
                 if g == ow and near(o, i, e['t']):
                     fx[(i, ow)][0] += 1
