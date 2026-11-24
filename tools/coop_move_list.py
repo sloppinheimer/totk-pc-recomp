@@ -83,13 +83,14 @@ def moves(romfs, verbs, actor):
         if first:
             actor = first[0][len('Pack/Actor/'):-len('.pack.zs')]
     roots, out = action_roots(romfs, actor), []
+    seen = set()   # ((slot, verb): once per slot over all its roots: a family's root and its base's answer the same verbs,
+    #                and the first Bokoblin tour asked each of its 16 twice, build/moves-bokoblin1)
     for slot, _, d in roots:
-        seen = set()
         for c in commands(d):
             verb = c.split(':')[0].split('_')[-1]   # ("<FormKey>_<Verb>:<variation>" -> Verb)
-            if verb in seen or verb not in verbs:
+            if (slot, verb) in seen or verb not in verbs:
                 continue
-            seen.add(verb)
+            seen.add((slot, verb))
             if any(w in verb for w in MOVE_WORDS) and not any(w in verb for w in NOT_MOVES):
                 out.append((verbs[verb], verb, slot))
     return ', '.join(n for _, n, _ in roots) or 'no action root found', out
