@@ -873,7 +873,7 @@ static void link_cmd(uint64_t a, char out[40]) {   // (slot 0's command name, ""
 }
 static void players_frame(uint64_t me) {
     int coop_anim_slots(uint64_t actor, uint16_t *idx, float *w, int max);   // coop_standin_anim.c
-    static struct { uint64_t actor; uint16_t idx[PL_SLOTS]; char cmd[40]; } pl[PL_N];
+    static struct { uint64_t actor; uint16_t idx[PL_SLOTS]; float w[PL_SLOTS]; char cmd[40]; } pl[PL_N];
     uint64_t co[PL_N];
     int ids[PL_N], k = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
     co[k] = me, ids[k] = coop_net_id(), k++;
@@ -888,7 +888,13 @@ static void players_frame(uint64_t me) {
         float w[PL_SLOTS];
         int n = coop_anim_slots(co[i], idx, w, PL_SLOTS);
         for (int j = 0; j < n; j++) {
-            if (idx[j] == pl[id].idx[j]) continue;
+            // A start: another clip in the slot, or the same clip weighted again. A stand-in keeps the clip of a slot its
+            // owner let go of and plays it at weight 0 (coop_anim_apply), so its owner's next start of that clip there
+            // is the same clip weighted again: the Link's sword-charge hold (clip 451) restarts in slot 2 after a let-go
+            // every 0.8 s, and none of its 12 restarts had a "pa" line on the stand-in in build/survey-players1.
+            int rise = idx[j] == pl[id].idx[j] && !(pl[id].w[j] >= 0.05f) && w[j] >= 0.05f;
+            pl[id].w[j] = w[j] == w[j] ? w[j] : 0;
+            if (idx[j] == pl[id].idx[j] && !rise) continue;
             pl[id].idx[j] = idx[j];
             if (!(w[j] >= 0.05f)) continue;   // (a slot set with no weight shows nothing)
             int o = snprintf(ln, sizeof ln, "{\"k\":\"pa\",\"t\":%.6f,\"a\":\"L%d\",\"own\":%d,\"sl\":%d,\"clip\":%u,\"w\":%.2f,\"cmd\":\"%s\"}\n", t, id,
