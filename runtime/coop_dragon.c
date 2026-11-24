@@ -64,10 +64,20 @@ typedef struct {
     uint64_t owner;        // the incarnation that runs it, as this game decided (0 none yet)
     float t_prev; int64_t ns_prev; float rate;   // this game's own last t, its frame and its rate (for its own sends)
     uint32_t say;          // its lines so far
+    _Atomic int follow_id; // the relay id of the game whose dragon this one follows now, 0 none (the shots ask it)
 } Dr;
 static Dr dr[DR_N];
+static int dragons_on(void);
 static _Atomic uint32_t n_sent, n_taken, n_trim, n_put, n_skip_mode, n_skip_rail, n_owner, n_bad;
 
+// For the shots (coop_enemy_shot.c): which dragon a is (-1 none); whether this game runs dragon i; the game it
+// follows (0 none). Read from the actors' threads: words written at phase 0.
+int coop_dragon_index(uint64_t a) {
+    for (int i = 0; a && i < DR_N; i++) if (dr[i].actor == a) return i;
+    return -1;
+}
+int coop_dragon_runs_here(int i) { return i >= 0 && i < DR_N && (!dr[i].owner || dr[i].owner == coop_ctr_me()); }
+int coop_dragon_copy_peer(int i) { return i >= 0 && i < DR_N && dragons_on() ? atomic_load(&dr[i].follow_id) : 0; }
 // Whether a is one of this game's dragons (coop_enemy_copy.c support_of: what this Link stands on).
 int coop_dragon_is(uint64_t a) {
     for (int i = 0; a && i < DR_N; i++) if (dr[i].actor == a) return 1;
@@ -146,7 +156,7 @@ static float link_dist(uint64_t a) {
 // Once a frame, in the copies' pass of the enemy sync (coop_enemy_copy.c en_copy_phase0, after the peers' clocks are
 // set): T[id] is the time on peer id's clock its states are shown at now and delay[id] how far behind its present
 // that is.
-void coop_dragon_frame(const int64_t *T, const int64_t *delay, const int *have_t) {
+void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int *have_t) {
     if (!dragons_on()) return;
     uint32_t frame = coop_sess_frame_no();
     static uint32_t last_find;
@@ -155,7 +165,7 @@ void coop_dragon_frame(const int64_t *T, const int64_t *delay, const int *have_t
     int64_t now = (int64_t)coop_sess_frame_ns();
     for (int i = 0; i < DR_N; i++) {
         Dr *d = &dr[i];
-        if (!d->actor) continue;
+        if (!d->actor) { atomic_store(&d->follow_id, 0); continue; }
         DrNow cur;
         int ok = dragon_now(d->actor, &cur);
         if (!ok) continue;
@@ -216,6 +226,8 @@ void coop_dragon_frame(const int64_t *T, const int64_t *delay, const int *have_t
             m.t = cur.t, m.rate = d->rate, m.count = cur.count, m.closed = cur.closed, m.back = cur.back, m.mode = cur.mode, m.runs = cur.runs;
             if (coop_ctr_send(0, ENM_DRAGON, 0, &m, sizeof m)) atomic_fetch_add(&n_sent, 1);
         }
+        atomic_store(&d->follow_id, d->owner != me && have_best && best.inc == d->owner ? best_id : 0);
+        { void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor); if (atomic_load(&d->follow_id)) en_shot_dragon_replay(c, i, d->actor); }   // (its owner's due shots: coop_enemy_shot.c)
         if (d->owner == me || !have_best || best.inc != d->owner) continue;
 
         // A copy: trim its t toward the owner's at the owner's present.
@@ -261,7 +273,10 @@ void coop_dragon_second(void) {
              sm = atomic_exchange(&n_skip_mode, 0), sr = atomic_exchange(&n_skip_rail, 0), ow = atomic_exchange(&n_owner, 0), bad = atomic_exchange(&n_bad, 0);
     int here = 0;
     for (int i = 0; i < DR_N; i++) here += dr[i].actor != 0;
-    if (here || s || tk)
-        rt_log("coop: dragon: %d here; %u states sent, %u frames following another game's (%u trimmed, %u put at once, %u not: a mode or mover off, %u not: another rail), %u owner changes, %u refused",
-               here, s, tk, tr, pu, sm, sr, ow, bad);
+    uint32_t sh[4];
+    void en_shot_dragon_counts(uint32_t out[4]);   // coop_enemy_shot.c
+    en_shot_dragon_counts(sh);
+    if (here || s || tk || sh[0] || sh[1] || sh[2] || sh[3])
+        rt_log("coop: dragon: %d here; %u states sent, %u frames following another game's (%u trimmed, %u put at once, %u not: a mode or mover off, %u not: another rail), %u owner changes, %u refused; shots: %u of this game's stated, %u of its own refused (it follows), %u of the owners' made here, %u dropped",
+               here, s, tk, tr, pu, sm, sr, ow, bad, sh[0], sh[1], sh[2], sh[3]);
 }

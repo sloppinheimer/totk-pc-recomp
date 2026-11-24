@@ -60,8 +60,18 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    that body of this game's dragon, so it does not trail 80 ms behind a dragon at flight speed.
 5. **Parts and drops**: a part shot off in either game is its owner's to drop, sent as a made object, the copy's part
    hidden at the same moment; the bind items one set, a pickup in one game takes it in both. [open: read first]
-6. **Its shots and element**: the owner's AI shoots at its target; the bullets go as the other bosses' bullets do
-   (coop_spawn_sync.c bullet names).
+6. **Its shots** (piece 2, built): the AI's only work is to shoot. Its graph's module DragonShootBullet.module
+   prepares a fireball (ExecuteShooterPrepareWithTarget, target slot 0: this game's Link) and shoots it
+   (OneShotShooterShoot), through the Shooter's two calls an enemy's shot uses (main+0x1bf9af8, main+0x1bfbc44)
+   [read: the module's nodes; the Shooter param: DragonFlameBall, made on request, up to 20]. The game that runs the
+   dragon makes them and states them as an enemy's shots (ENM_PROJ), with the dragon's id (EN_DRAGON_A(i),
+   EN_DRAGON_B); a game whose dragon follows another's refuses its own (the call answers 0: no record prepared, as a
+   copy's refused calls) and makes the owner's on its own Shooter, [[dragon+0x228]+0x448], when it shows that owner at
+   the shot's time, from phase 0 (coop_enemy_shot.c en_shot_dragon_hook, en_shot_dragon_replay). So a fireball flies at
+   the owner's Link, in both games. [inferred: that the Shooter's calls may be made at phase 0, before the actors' calcs,
+   as well as from the AI's node in the dragon's calc; the copy's replay is the one place this is new]. The copy's
+   fireball is not marked a mirror for the element sync: it burns where it lands in each game, as the owner's does.
+   Counted in the dragon line ("shots: stated, own refused, owners' made here, dropped").
 7. Counts (TOTK_COOP_DEBUG=1): "dragon: state sent / taken / put at once", "dragon: ride on body N", the owner changes.
    TOTK_COOP_DRAGONS=0 off.
 

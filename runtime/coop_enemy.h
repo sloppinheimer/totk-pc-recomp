@@ -26,6 +26,9 @@ typedef struct { uint16_t def; uint8_t slot, fl; float t, len; } EnNode;   // an
 
 typedef struct { uint64_t a; uint32_t b, zero; } Enid;   // placed: (placement hash, life number); made at run time: (the spawn sync's key, EN_RT)
 #define EN_RT 0x80000001u
+// A sky dragon's id in the shots' messages (coop_dragon.c; no entry of the table): ("DRAG0" | its index, EN_DRAGON_B).
+#define EN_DRAGON_B 0x80000002u
+#define EN_DRAGON_A(i) (0x4452414730000000ull | (uint64_t)(i))
 static inline int enid_eq(Enid x, Enid y) { return x.a == y.a && x.b == y.b; }
 
 enum { EN_LIVE = 1, EN_DYING, EN_DEAD, EN_UNSYNCED };

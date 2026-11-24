@@ -3627,6 +3627,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
             EnCell *m0 = a0 > 0x10000 ? en_cell_of(a0) : NULL;
             if (!m0 && a0 > 0x10000) { uint64_t h0 = coop_enemy_holder(a0); m0 = h0 ? en_cell_of(h0) : NULL; }   // (the Shooter of a thing an enemy holds)
             if (m0 && en_shot_hook(c, off, m0)) return 1;
+            if (!m0 && a0 > 0x10000) { int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor); if (en_shot_dragon_hook(c, off, a0)) return 1; }   // (a sky dragon's: coop_enemy_shot.c)
         }
         static int on = -1;
         static _Atomic int said;
@@ -6690,7 +6691,7 @@ void en_copy_phase0(Cpu *c) {
         en_shot_T(id, have_t[id] ? T[id] : 0);
     }
     nc_publish(T, have_t, me);   // (the places a new copy's first pre-calc is put at: new_copy_put)
-    { void coop_dragon_frame(const int64_t *T, const int64_t *delay, const int *have_t); coop_dragon_frame(T, delay, have_t); }   // (the sky dragons' flight: coop_dragon.c)
+    { void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int *have_t); coop_dragon_frame(c, T, delay, have_t); }   // (the sky dragons' flight and shots: coop_dragon.c)
     if (rec && nb_n) {   // (the entries read before their actor appeared, and their time: the lead's review of 35c84507)
         rt_log("coop: en: copy pass: %u reads of entries whose actor has not appeared, %.3f ms in all in the last second; %d places for new copies", nb_n, (double)nb_ns / 1e6, nc_n);
         nb_n = 0, nb_ns = 0;
