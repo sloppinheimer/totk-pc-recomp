@@ -8336,6 +8336,64 @@ animal of the class within 60 m of both Links, or under 58 fps):
 **Messages**: 104 `ENM_AN_LEFT` and 105 `ENM_AN_CATCH` (reliable, small). STATE and MOUNT are unchanged in shape; the
 gait floats travel in MOUNT as now. Any EnState field added is told to the lead first.
 
+### The sky dragons: one dragon each (2026-11-24, the tester's item; animal-builder)
+
+The tester's item: the four dragons a Link rides on the back of (Farosh, Dinraal, Naydra, the Light Dragon) must be
+one dragon each in both games, a Link on its back shown there in both, its parts and drops one world. Reading notes:
+the shared notes' dragons-read.md. [read] / [inferred] / [open] as elsewhere.
+
+**What each game does today** [read: the romfs and main+0x1fa3f9c, 0x63bcf0, 0x1c6948c, 0x1c6ca50, 0x5f3410,
+0x5ed20c, 0x5edb58]:
+- One placed actor each, in the Depths' bank file Set_DragonRail_Static (Banc/MainField/DeepHole): Enemy_Dragon_Fire
+  (Dinraal), _Ice (Naydra), _Electric (Farosh), _Light_001 (the Light Dragon, in an AiGroup with the Master Sword's grab
+  event). Each names its rail: Rail_For_Dragon_Fire (31 points, closed), _Ice (17), _Electric (21); the Light Dragon five
+  (Low, High, First_Island and two connectors), picked by the game-data flags IsEnabled_*Rail_For_DragonLight.
+- A scene component, DragonMgr (Scene/Component/DragonMgrParam/Default), runs all four, not their AI: per dragon a rail
+  mover whose pose block holds the place and rotation the actor takes, a rail parameter t (a float, its whole part the
+  point index) and a speed. Each frame main+0x5ed20c(dt, mover) advances t by speed x dt (main+0x5edb58 through
+  main+0x5ee7bc) and, near the rail, puts the pose at the rail's place and tangent at t; off it, steers toward it
+  (main+0x1c6d264). Every tenth frame it re-finds the nearest enabled rail (main+0x5ed5b0, the Light Dragon's flags).
+- **IsWritePosToGameData**: each dragon's place and direction are written to the save (GameDataHashPos/Dir) and read
+  back at load. So each game has its own four dragons, each where its own save left it, moving on each game's own
+  clock: two games on one save start together and drift apart with each game's menus and loads [inferred]; on two
+  saves they start apart. coop_enemy.c kind_of takes no Enemy_Dragon_ name (Enemy_Drake is the Gleeok), so no sync
+  touches them.
+- Its AI (AI/Enemy_Dragon_*.root.ainb) only shoots: DragonShootBullet at Dragon_PlayerPos, this game's Link
+  (DragonFlameBall, DragonIceBall, DragonThunderBall). EnviromentSetting Distance 50: its element around it [open: what
+  reads it].
+- A Link on its back does not sit (no seat): ExecutePlayerRideDragon (main+0x2405fb8) sets player flags; the Link
+  stands on the dragon's 31 kinematic bodies (Enemy_Dragon_Body_0..30) along 35 spine bones [open: how the bodies follow
+  the head: sampled along the rail behind t, or a trail].
+- Parts (ActorHolder, Parent, one each): Scale, Claw, Fang, Horn (Fire: Item_Enemy_38, 39, 47, 211). Twelve bind points
+  on its back (ItemDropSetting, bones Item_01..12; Item_Enemy_228 for Fire) respawn by game data
+  (Enemy_Dragon_*_Item_Respawn, GameDataHashNextItemDropTime). [open: what a shot part does; the pickup of a bind item]
+
+**The design** (owner and copy, as the enemies; not built):
+1. **One owner per dragon: the game whose Link is nearest it**, handed over with the enemies' hysteresis, so its AI
+   shoots at a Link that is there. Keyed by name (four names, one actor each).
+2. **The owner sends its rail state, not a pose**: the rail's name, t, the speed, the mover's flags, and its pose
+   block (place and rotation) for the off-rail flight, a few dozen bytes, at the animals' rate. The copy's mover runs
+   on with the owner's t and speed set at each state, so its own advance carries it between states along the same
+   rail; the spine and bodies follow from the same path [inferred; the open read decides it]. A copy more than one
+   segment off is put at the owner's t at once (the mover's own warp, main+0x1c6cac8).
+3. **The copy's save keeps the owner's place** (its mover writes it to game data as the owner's does), so a game that
+   saves while it holds a copy has the same dragon at load.
+4. **A Link on its back**: the players' ride path (coop_players.c ride_objects, ride_place) gets a third kind, a body
+   of a dragon: the ride id names the dragon and the body, the offset is in that body's frame. The stand-in is put on
+   that body of this game's dragon, so it does not trail 80 ms behind a dragon at flight speed.
+5. **Parts and drops**: a part shot off in either game is its owner's to drop, sent as a made object, the copy's part
+   hidden at the same moment; the bind items one set, a pickup in one game takes it in both. [open: read first]
+6. **Its shots and element**: the owner's AI shoots at its target; the bullets go as the other bosses' bullets do
+   (coop_spawn_sync.c bullet names).
+7. Counts (TOTK_COOP_DEBUG=1): "dragon: state sent / taken / put at once", "dragon: ride on body N", the owner changes.
+   TOTK_COOP_DRAGONS=0 off.
+
+**Still to read before the build** (no runs): the bodies' and spine's update (the Dragon component); what writes the
+actor's place from the pose block, and whether an enemy copy's held calc (the 0xc4 pause mask) also holds the mover
+(the mover runs in the scene's update, main+0x502288, not the actor's calc [inferred]); a part's shot-off and its drop;
+the bind items; the Light Dragon's events and its off-rail flight (ExecuteDragonHoldDisableRailMove,
+ExecuteDragonSetTargetPos).
+
 ### The tester's Molduga play: the boss bar, the sand dust, the light (2026-11-22, pose-pack)
 
 Mark 1 at 18:03:55; game B ran Enemy_Sandworm 0a00113ed5e79610, game A had its copy. The tester: B showed the
