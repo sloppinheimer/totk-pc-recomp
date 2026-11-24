@@ -944,6 +944,7 @@ static int moves_parse(double *from_s, double *period_ms, double *hold_ms, char 
 static _Atomic int64_t mv_step_us = -1;    // when the step began (world us)
 static _Atomic int mv_seq_asked, mv_seq_open;   // the enemies a sequence step was asked of, and those not yet ended
 #define SEQ_CAP_US 30000000                  // a sequence step's longest (an air battle's rise, flight and rain)
+static void moves_seq_disarm(void);   // (a step's arm of the scheduler's pick, let go at the next step)
 static int moves_step(int64_t now, double from_s, double period_ms) {
     if (now < (int64_t)(from_s * 1e6)) return -1;
     int k = atomic_load(&mv_step);
@@ -965,6 +966,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
     }
     if (atomic_exchange(&mv_step, k) != k) {
         atomic_store(&mv_step_us, now), atomic_store(&mv_seq_asked, 0), atomic_store(&mv_seq_open, 0);
+        moves_seq_disarm();
         if (mv_seq[k]) atomic_store(&tv_verb, 0u);   // (a sequence: no request is rewritten in its step)
         else atomic_store(&tv_verb, mv_verb[k]), atomic_store(&tv_slot, mv_slot[k]), atomic_store(&tv_both, 1);
         if (mv_seq[k]) rt_log("coop: test: moves: step %d of %d: action sequence %u of %u in brain verb %u's container", k + 1, mv_n, mv_slot[k], mv_count[k], mv_verb[k]);
@@ -991,16 +993,21 @@ static uint64_t seq_record(uint64_t sched, uint32_t v, uint32_t ix, uint32_t *co
     *count = n;
     return arr && ix < n ? arr + (uint64_t)ix * 0x120 : 0;
 }
-// (the picker's entry, main+0x46f770: x0 the scheduler) an armed scheduler's pick returns the tour's record, untested
+// (the picker's entry, main+0x46f770: x0 the scheduler) an armed scheduler's pick returns the tour's record, untested,
+// for as long as the step holds it armed: a container that picks again each tick (its byte +0x28 bit 0, main+0x46edd4)
+// started its own first passing record over ours the next frame (build/moves-gleeok2: each air battle "started at
+// once", then FirstAirBattle ran), and a pick that returns the running record leaves it running.
 int moves_seq_pick(Cpu *c) {
     uint64_t sched = atomic_load_explicit(&seq_arm.sched, memory_order_relaxed);
     if (!sched || c->x[0] != sched) return 0;
-    atomic_store(&seq_arm.sched, 0);
-    if (coop_sess_frame_no() > seq_arm.until) return 0;
+    if (coop_sess_frame_no() > seq_arm.until) { atomic_store(&seq_arm.sched, 0); return 0; }
     c->x[0] = seq_arm.rec;
-    rt_log("coop: test: moves: the scheduler's pick answered with the tour's record %llx", (unsigned long long)seq_arm.rec);
+    static _Atomic uint64_t said_rec;
+    if (atomic_exchange(&said_rec, seq_arm.rec) != seq_arm.rec)
+        rt_log("coop: test: moves: the scheduler's pick answered with the tour's record %llx", (unsigned long long)seq_arm.rec);
     return 1;
 }
+static void moves_seq_disarm(void) { atomic_store(&seq_arm.sched, 0); }
 static void moves_seq_ask(Cpu *c, uint64_t actor, int k) {
     uint64_t bsa = en_bsa(actor), sched = bsa ? bsa + 0x1a88 : 0;
     uint32_t n = 0, bv = 0;
@@ -1012,9 +1019,10 @@ static void moves_seq_ask(Cpu *c, uint64_t actor, int k) {
         return;
     }
     coop_rd(bsa + 0x58, &bv, 4);
+    // (the picks answered with ours for the step: at most the sequence step's cap, cleared when it ends)
+    seq_arm.rec = rec, seq_arm.until = coop_sess_frame_no() + 30 * 31;
+    atomic_store(&seq_arm.sched, sched);
     if (bv != mv_verb[k]) {   // (the brain asked the container's verb, its scheduler's pick answered with ours)
-        seq_arm.rec = rec, seq_arm.until = coop_sess_frame_no() + 30;
-        atomic_store(&seq_arm.sched, sched);
         coop_guest_call(c, MOD_MAIN_BASE + FN_BRAIN_VERB_ASK, bsa, mv_verb[k], 1, 0);
     } else {   // (the brain already in it: the running record left, ours started, as main+0x46edd4 does)
         uint64_t cur = coop_rd_ptr(sched + 0xb80);
@@ -1128,7 +1136,13 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
                 char nm1[48];
                 if (cur == ma[e].rec) {   // (running: its graph's status, main+0x1a2f168: 0 running, else ended [read: 1 to 3])
                     ma[e].status = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1a2f168, ma[e].rec, 0, 0, 0) & 0xff);
-                } else {
+                }
+                if (cur == ma[e].rec && (ma[e].status == 2 || ma[e].status == 3)) {   // (its graph done: the step's arm let go)
+                    ma[e].ended = k, atomic_fetch_sub(&mv_seq_open, 1), moves_seq_disarm();
+                    coop_actor_name(actor, nm1, sizeof nm1);
+                    rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: %s", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k], ma[e].status == 2 ? "success" : "failure");
+                } else if (cur != ma[e].rec) {
+                    moves_seq_disarm();
                     ma[e].ended = k, atomic_fetch_sub(&mv_seq_open, 1);
                     coop_actor_name(actor, nm1, sizeof nm1);
                     if (ma[e].status == 2) rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: success", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k]);
