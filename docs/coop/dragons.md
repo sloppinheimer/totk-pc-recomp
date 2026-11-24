@@ -67,9 +67,9 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    dragon makes them and states them as an enemy's shots (ENM_PROJ), with the dragon's id (EN_DRAGON_A(i),
    EN_DRAGON_B); a game whose dragon follows another's refuses its own (the call answers 0: no record prepared, as a
    copy's refused calls) and makes the owner's on its own Shooter, [[dragon+0x228]+0x448], when it shows that owner at
-   the shot's time, from phase 0 (coop_enemy_shot.c en_shot_dragon_hook, en_shot_dragon_replay). So a fireball flies at
-   the owner's Link, in both games. [inferred: that the Shooter's calls may be made at phase 0, before the actors' calcs,
-   as well as from the AI's node in the dragon's calc; the copy's replay is the one place this is new]. The copy's
+   the shot's time, at the entry of its Dragon component's update (main+0x4ed370), in the dragon's own calc, as an enemy
+   copy's shots are made in its pre-calc (coop_enemy_shot.c en_shot_dragon_hook, en_shot_dragon_replay; coop_dragon.c
+   coop_dragon_precalc). So a fireball flies at the owner's Link, in both games. The copy's
    fireball is not marked a mirror for the element sync: it burns where it lands in each game, as the owner's does.
    Counted in the dragon line ("shots: stated, own refused, owners' made here, dropped").
 7. Counts (TOTK_COOP_DEBUG=1): "dragon: state sent / taken / put at once", "dragon: ride on body N", the owner changes.

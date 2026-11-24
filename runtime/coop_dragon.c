@@ -157,6 +157,7 @@ static float link_dist(uint64_t a) {
 // set): T[id] is the time on peer id's clock its states are shown at now and delay[id] how far behind its present
 // that is.
 void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int *have_t) {
+    (void)c;
     if (!dragons_on()) return;
     uint32_t frame = coop_sess_frame_no();
     static uint32_t last_find;
@@ -227,7 +228,6 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
             if (coop_ctr_send(0, ENM_DRAGON, 0, &m, sizeof m)) atomic_fetch_add(&n_sent, 1);
         }
         atomic_store(&d->follow_id, d->owner != me && have_best && best.inc == d->owner ? best_id : 0);
-        { void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor); if (atomic_load(&d->follow_id)) en_shot_dragon_replay(c, i, d->actor); }   // (its owner's due shots: coop_enemy_shot.c)
         if (d->owner == me || !have_best || best.inc != d->owner) continue;
 
         // A copy: trim its t toward the owner's at the owner's present.
@@ -266,6 +266,19 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
     }
 }
 
+// At the entry of a dragon's Dragon component update (main+0x4ed370, x0 the component; its actor at +0x18), in the
+// dragon's own calc, on the thread that runs it: the owner's due shots made on this game's dragon before its own AI and
+// mover run, as an enemy copy's are made in its pre-calc (coop_enemy_shot.c en_shot_precalc), so its Shooter is
+// touched by one thread at a time (the lead's review: not at phase 0, which was not read never to overlap the actors'
+// calcs). The registers are left as they came: the update runs next.
+void coop_dragon_precalc(Cpu *c) {
+    if (!dragons_on()) return;
+    uint64_t comp = c->x[0], a = comp > 0x10000 ? coop_rd_ptr(comp + 0x18) : 0;
+    int i = a ? coop_dragon_index(a) : -1;
+    if (i < 0 || coop_rd_ptr(en_comps(a) + DR_COMP) != comp || !atomic_load(&dr[i].follow_id)) return;
+    void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor);   // coop_enemy_shot.c
+    en_shot_dragon_replay(c, i, a);
+}
 // Once a second with the records (TOTK_COOP_DEBUG=1): how often it acted (the test-run rules' rule 10).
 void coop_dragon_second(void) {
     if (!dragons_on() || !coop_debug()) return;

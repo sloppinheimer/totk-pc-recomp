@@ -490,8 +490,8 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
 // enemy's [read: the module's nodes]. So the game that runs a dragon makes them and states them as an enemy's shots,
 // with the dragon's id (EN_DRAGON_A, EN_DRAGON_B); a game whose dragon follows another game's does not make its own
 // (the call refused, as a copy's refused calls in coop_enemy_act.c answer 0: no record prepared) and makes the owner's
-// on its own Shooter, [[dragon+0x228]+0x448], at the time it shows that owner at, from phase 0
-// (en_shot_dragon_replay). A dragon no other game runs keeps its own shots.
+// on its own Shooter, [[dragon+0x228]+0x448], at the time it shows that owner at, in the dragon's own calc
+// (en_shot_dragon_replay, from coop_dragon.c coop_dragon_precalc at its component update's entry). A dragon no other game runs keeps its own shots.
 static __thread int tl_dragon_replay;   // (this game's replay of an owner's call: let through)
 int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor) {
     static __thread int deep;
@@ -531,7 +531,7 @@ int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor) {
     atomic_store(&h->state, 2);
     return 1;
 }
-// Phase 0 (coop_dragon.c coop_dragon_frame): the owner's due shots made on this game's dragon i, a prepare before a
+// In the dragon's calc (coop_dragon.c coop_dragon_precalc): the owner's due shots made on this game's dragon i, a prepare before a
 // shoot of its record; a prepare whose fireball is not ready is asked for (main+0x1bfd6a8, as an enemy copy's) and
 // tried again for up to 150 frames.
 void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor) {
@@ -547,8 +547,8 @@ void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor) {
             }
             uint64_t r = s && coop_rd_ptr(s + 0x18) == actor ? rec_at(s, h->key, h->idx) : 0;
             if (!r) { atomic_fetch_add(&n_dr_miss, 1), atomic_store(&h->state, 0); continue; }
-            static _Alignas(16) uint8_t q[Q_SZ];
-            static _Alignas(16) float va[4], vb[4];
+            static __thread _Alignas(16) uint8_t q[Q_SZ];
+            static __thread _Alignas(16) float va[4], vb[4];
             int co = 0;
             if (block_here(h, q, &co) >= 0) { atomic_fetch_add(&n_dr_miss, 1), atomic_store(&h->state, 0); continue; }
             uint64_t here = (uint64_t)(uintptr_t)q, ret = 0;
