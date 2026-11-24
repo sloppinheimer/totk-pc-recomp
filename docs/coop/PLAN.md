@@ -5933,7 +5933,7 @@ sees are left to R50.
 | +0xb0 | LOD | R, both roles | The owner's thinning near a stand-in: held by the game's own hold (lod_hold, 547753cd). The copy's own LOD flags stay stale from its empty BSA slots [guess: their effect]. |
 | +0x140 | BattlePresentation | R | `binfo` stated, not written: the life gauge, marks and battle music follow the copy's own state. Open. |
 | +0x158 | BSA (AI) | O+S | Runners turned away; the brain verb and target slot 0 forced (brain_hold); every take-over restarts the scheduler (7c3c8628). |
-| +0x180, +0x1a8 | Chemical, Condition | R (S with TOTK_COOP_ELEM=1) | Burn, ice, shock and wet from the copy's own world: the element sync is off by default. |
+| +0x180, +0x1a8 | Chemical, Condition | R (S with TOTK_COOP_ELEM=1) | Burn, ice, shock and wet from the copy's own world: the element sync is on by default since 2026-11-24 (TOTK_COOP_ELEM=0 turns it off). |
 | +0x230 | EquipmentUser | R+S | `eq`, `att`, `eqs`, `dp`: creates, draws, throws replayed. The arrow attachment's wake (R46) not stated: a copy's shock arrows are plain. Open (mechanism d). |
 | +0x280 | model controller (looks) | R+S | `look`, `lk`, `hide`. |
 | +0x2f8 | Life | R+S | `hp`, `hsm`. The weak point is tested on the copy's own bones, the owner rebuilding it on its own (R44; the eye case passes, fefb6daf). |
