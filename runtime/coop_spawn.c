@@ -812,6 +812,9 @@ int coop_hook(Cpu *c, uint64_t addr) {
             uint64_t a20 = coop_rd_ptr(c->x[0] + 0x20);   // (the job's actor: f_70002f9910 loads it from x0 + 0x20)
             en_act_cct_phase_seen(), en_act_cct_phase(c->x[0]);
             if (a20 > 0x10000 && a20 != c->x[0]) en_act_cct_phase(a20);
+            void en_act_job_phase(uint64_t actor);   // (its landing and its speed, as its foot component reads them)
+            en_act_job_phase(c->x[0]);
+            if (a20 > 0x10000 && a20 != c->x[0]) en_act_job_phase(a20);
         }
         { int en_cond_phase(Cpu *c, uint64_t addr); if (en_cond_phase(c, addr)) return 1; }   // coop_enemy_copy.c: a copy's Condition slots take its owner's touch bits around the phase
         { int en_pose_phase(Cpu *c, uint64_t addr); if (en_pose_phase(c, addr)) return 1; }   // coop_enemy_pose.c: a copy shown in its owner's ragdoll pose

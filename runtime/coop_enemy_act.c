@@ -672,6 +672,54 @@ void en_act_cct_phase(uint64_t actor) {
     uint32_t i = atomic_fetch_add(&n, 1);
     if (i < 20 || (i & 4095) == 0) rt_log("coop: en: act: the copy %llx's controller in move state %u at its job phase or calc, its owner's %u: given its owner's (%u so far)", (unsigned long long)actor, own, want, i + 1);
 }
+// More of what a copy's foot component reads, at the entry of its job phase main+0x2f9910 (coop_spawn.c), as its
+// owner's game has it [read: main+0x3291a0]:
+// - the landing: FootStep_Land plays when the machine's byte +0x58 is set (the query QueryPhysicsCctIsTriggerOnGround
+//   reads the same byte, main+0x298f76c) after more than 4.5 of its air time (+0x9c). A copy's controller never sets it,
+//   its move state being written. So it is set for the one job phase in which the owner's stated state goes from the
+//   air's (1) to the ground's (0), and cleared at the next [inferred: a one-frame landing flag, from its two readers;
+//   its writer was not found]. In the Bokoblin move tour (build/moves-bokoblin1) owners made 13 FootStep_Land, their
+//   copies none.
+// - its speed: GrassTrackLoop starts while the actor's level speed (actor +0x320 and +0x328) is over a threshold and
+//   stops under it. A copy is placed, its body static, so the place's own change per second is written there, as the
+//   stand-ins' and arrow copies' velocity is (coop_enemy_hit.c, coop_players.c). The tour's owners made GrassTrackLoop
+//   from that call 10 times, their copies none.
+// TOTK_COOP_EN_TEST_SKIP=F: neither (with the move state).
+static struct { uint64_t actor; uint8_t want, land; float pos[3]; uint64_t ns; } jp[4096];
+static _Atomic uint32_t n_land, n_vel;
+void en_act_job_phase(uint64_t actor) {
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY || en_test_skip('F')) return;
+    int cell = (int)(m - en_map) & 4095;
+    if (jp[cell].actor != actor) memset(&jp[cell], 0, sizeof jp[cell]), jp[cell].actor = actor, jp[cell].want = 0xff;
+    uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
+    uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
+    if (sm && (m->show_cct & 0x80)) {
+        uint8_t want = m->show_cct & 3, on = jp[cell].want == 1 && want == 0;
+        if (on || jp[cell].land) {
+            memcpy((void *)(uintptr_t)(sm + 0x58), &on, 1);
+            jp[cell].land = on;
+            if (on) {
+                uint32_t i = atomic_fetch_add_explicit(&n_land, 1, memory_order_relaxed);
+                if (i < 10 || (i & 1023) == 0) rt_log("coop: en: act: the copy %llx landed with its owner: its controller's ground trigger set for a frame (%u so far)", (unsigned long long)actor, i + 1);
+            }
+        }
+        jp[cell].want = want;
+    }
+    float p[3];
+    uint64_t now = en_now();
+    if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
+    if (jp[cell].ns && now > jp[cell].ns && now - jp[cell].ns < 200000000ull) {
+        float dt = (float)(now - jp[cell].ns) / 1e9f, v[3];
+        for (int j = 0; j < 3; j++) v[j] = (p[j] - jp[cell].pos[j]) / dt;
+        if (isfinite(v[0]) && isfinite(v[1]) && isfinite(v[2]) && v[0] * v[0] + v[1] * v[1] + v[2] * v[2] < 900.f) {
+            memcpy((void *)(uintptr_t)(actor + 0x320), v, 12);
+            uint32_t i = atomic_fetch_add_explicit(&n_vel, 1, memory_order_relaxed);
+            if (i < 3 || (i & 0xffff) == 0) rt_log("coop: en: act: a copy's actor velocity written from its place (%u so far)", i + 1);
+        }
+    }
+    memcpy(jp[cell].pos, p, 12), jp[cell].ns = now;
+}
 
 // ---- The form key on a copy ------------------------------------------------------------------------------------------
 // The setter keeps the pointer it is given the address of, for as long as the form is set (main+0x88d524 stores
