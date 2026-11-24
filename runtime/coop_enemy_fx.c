@@ -272,7 +272,15 @@ int en_fx_msg(const CoopCtrMsg *m) {
         const MFx *f = (const MFx *)m->d;
         if (m->len != (int)sizeof *f || !memchr(f->key, 0, sizeof f->key)) return 1;
         for (int i = 0; i < EN_N; i++) {
-            if (!en_tab[i].used || !enid_eq(en_tab[i].id, f->id) || en_tab[i].owner == me || en_tab[i].cell < 0) continue;
+            if (!en_tab[i].used || !enid_eq(en_tab[i].id, f->id) || en_tab[i].cell < 0) continue;
+            // (also from the game this one has just offered the enemy to: at a change of owner the new owner's first
+            // emits came before its claim, while this game still counted itself the owner, and were dropped; queued, they
+            // are made once this game's actor is the copy, within their second. The King Gleeok's ice beam start, its
+            // pre-burst and its voice were missing in game A just after A gave the Gleeok away, build/moves-gleeok2 at
+            // 8299: the census's "made in game B only")
+            int to_new_owner = en_tab[i].owner == me && en_tab[i].offered && (en_tab[i].offer_to == m->from || !en_tab[i].offer_to);   // (offer_to 0: offered to any game, a pause's hand-over)
+            if (en_tab[i].owner == me && !to_new_owner) continue;
+            if (to_new_owner) { static _Atomic int said_no; if (atomic_fetch_add(&said_no, 1) < 40) rt_log("coop: en: fx: '%.47s' from player %d, offered %s: kept for the copy this game's actor is about to be", f->key, en_peer_id(m->from), en_tab[i].name); }
             for (int k = 0; k < FXQ; k++) {
                 int z = 0;
                 if (!atomic_compare_exchange_strong(&fxq[k].cell, &z, -1)) continue;
