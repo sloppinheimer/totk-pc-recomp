@@ -62,7 +62,7 @@ typedef struct {
 #define SHOT_N 16
 static Shot shots[SHOT_N];
 static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare;
-static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_sub;
+static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_shs_waited, n_sub;
 
 typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len; uint8_t tgt, pad2[5]; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
 _Static_assert(sizeof(MShot) <= COOP_CTR_PAYLOAD, "a shot fits one transport payload");
@@ -760,9 +760,9 @@ void en_shot_phase0(void) {
     uint64_t now = en_now();
     if (now - said >= 10 * SEC && (atomic_load(&n_cap) || atomic_load(&n_taken))) {
         said = now;
-        rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big; %u taken from owners, %u made on copies, %u dropped (no copy here); fruit: %u copies' own arrow prepares refused, %u replays by the equipment user, %u by the bare prepare; targets: %u given on copies, %u had it, %u refused, %u not found here, %u no player, %u let go, %u shoots waited; %u shots of a projectile's own Shooter not stated",
+        rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big; %u taken from owners, %u made on copies, %u dropped (no copy here); fruit: %u copies' own arrow prepares refused, %u replays by the equipment user, %u by the bare prepare; targets: %u given on copies, %u had it, %u refused, %u not found here, %u no player, %u let go, %u shoots waited; %u sleep frames waited for their owner's order; %u shots of a projectile's own Shooter not stated",
                atomic_load(&n_cap), atomic_load(&n_sent), atomic_load(&n_big), atomic_load(&n_taken), atomic_load(&n_done), atomic_load(&n_miss), atomic_load(&n_eu_refused), atomic_load(&n_eu_made), atomic_load(&n_eu_bare),
-               atomic_load(&n_tgt_given), atomic_load(&n_tgt_had), atomic_load(&n_tgt_refused), atomic_load(&n_tgt_miss), atomic_load(&n_tgt_other), atomic_load(&n_tgt_cleared), atomic_load(&n_tgt_waited), atomic_load(&n_sub));
+               atomic_load(&n_tgt_given), atomic_load(&n_tgt_had), atomic_load(&n_tgt_refused), atomic_load(&n_tgt_miss), atomic_load(&n_tgt_other), atomic_load(&n_tgt_cleared), atomic_load(&n_tgt_waited), atomic_load(&n_shs_waited), atomic_load(&n_sub));
     }
 }
 
@@ -936,10 +936,17 @@ int coop_enemy_shot_mirror(uint64_t proj) {
 // The three entries take the Shooter and plain numbers (main+0x1bfa698(S, name hash, index), main+0x1bfa4e0(S, name
 // hash, force), main+0x1bfa87c(S)), so the game that runs the enemy tells each call and the copy's game makes it on
 // its own Shooter before the copy's calc. TOTK_COOP_EN_SHS=0: not.
+// In its owner's order: each sleep carries its owner's frame time, as a shot does, and the copy makes it once it shows
+// that owner at that time, and after every shot of the same enemy stated as made no later (shots go before sleeps in the
+// copy's frame: coop_enemy_copy.c, en_shot_precalc then en_shs_precalc). Before, a sleep went out at once and was made on
+// arrival, while the prepare before it was stated a phase later and made when due: the copy put the Shooter to sleep
+// and then prepared, so its last prepared projectile stayed awake. A Lynel's fire breath prepares a LynelFlame and puts
+// the Shooter to sleep again (main+0x1bfa87c) while it charges: the copy's game showed 5 flames woken that its owner's
+// never did (survey-builder's Lynel move tour, build/moves-lynel2).
 void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
-typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad[3]; } MShs;
+typedef struct { Enid id; uint32_t fn, a1, a2; uint8_t via, pad[3]; int64_t ns; } MShs;
 #define SHSQ 16
-static struct { _Atomic int cell; uint32_t fn, a1, a2; uint8_t via; uint32_t frame; } shsq[SHSQ];   // cell + 1; 0 free, -1 being filled
+static struct { _Atomic int cell; uint32_t fn, a1, a2; uint8_t via; uint32_t frame; int64_t ns; Enid id; int owner; } shsq[SHSQ];   // cell + 1; 0 free, -1 being filled
 static int shs_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SHS"); on = !(e && *e == '0'); }
@@ -956,7 +963,7 @@ int en_shs_hook(Cpu *c, uint64_t off) {
     memset(&q, 0, sizeof q);
     for (int k = 0; shooter != actor && !q.via && k < EN_EQ_N; k++) q.via = held_of(actor, k, 0) == shooter ? (uint8_t)(1 + k) : held_of(actor, k, 1) == shooter ? (uint8_t)(0x80 | (1 + k)) : 0;
     if (shooter != actor && !q.via) return 0;
-    q.fn = (uint32_t)off, q.a1 = off == 0x1bfa87c ? 0 : (uint32_t)c->x[1], q.a2 = off == 0x1bfa87c ? 0 : (uint32_t)c->x[2];
+    q.fn = (uint32_t)off, q.a1 = off == 0x1bfa87c ? 0 : (uint32_t)c->x[1], q.a2 = off == 0x1bfa87c ? 0 : (uint32_t)c->x[2], q.ns = (int64_t)coop_sess_frame_ns();
     coop_lock_wait(&en_lock);
     int16_t ei = atomic_load(&m->en);
     if (ei >= 0 && en_tab[ei].used) {
@@ -983,6 +990,7 @@ int en_shs_msg(const CoopCtrMsg *m) {
             int z = 0;
             if (!atomic_compare_exchange_strong(&shsq[k].cell, &z, -1)) continue;
             shsq[k].fn = q->fn, shsq[k].a1 = q->a1, shsq[k].a2 = q->a2, shsq[k].via = q->via, shsq[k].frame = coop_sess_frame_no();
+            shsq[k].ns = q->ns, shsq[k].id = q->id, shsq[k].owner = en_peer_id(en_tab[i].owner);
             atomic_store(&shsq[k].cell, en_tab[i].cell + 1);
             break;
         }
@@ -993,6 +1001,14 @@ void en_shs_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map) + 1;
     for (int k = 0; k < SHSQ; k++) {
         if (atomic_load_explicit(&shsq[k].cell, memory_order_relaxed) != cell) continue;
+        if (coop_sess_frame_no() - shsq[k].frame < 60) {   // (in its owner's order, a second late at most)
+            int id = shsq[k].owner, wait = id >= 1 && id <= COOP_MAX_PLAYERS && peer_T[id] && peer_T[id] < shsq[k].ns;
+            for (int i = 0; i < SHOT_N && !wait; i++) {
+                int st = atomic_load_explicit(&shots[i].state, memory_order_relaxed);
+                wait = (st == 2 || st == 3) && !shots[i].actor && enid_eq(shots[i].id, shsq[k].id) && shots[i].ns <= shsq[k].ns;
+            }
+            if (wait) { atomic_fetch_add(&n_shs_waited, 1); continue; }
+        }
         uint64_t of = via_actor(actor, shsq[k].via), s = of ? coop_rd_ptr(en_comps(of) + 0x448) : 0;
         if (s && coop_sess_frame_no() - shsq[k].frame < 120) {
             coop_guest_call(c, MOD_MAIN_BASE + shsq[k].fn, s, shsq[k].a1, shsq[k].a2, 0);
