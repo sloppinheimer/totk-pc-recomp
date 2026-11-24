@@ -3491,12 +3491,13 @@ def census_lines(d):
 CENSUS_FX = []
 # (effects every enemy makes all the time, footsteps and the like: one summary line each in the census, not one per enemy,
 # so they neither flood the list nor hide a regression; the lead, 2026-11-24)
-CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise)')
+CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise)|Track|Loop$')   # (and a held loop, a trail: its start and stop a few frames apart in the two
+#  games, not a missing source: pose-pack's read of moves-four1's WaterTrack, 46 and 45 paired, 8 and 5 alone)
 CENSUS_KEYCNT = defaultdict(lambda: [0, 0, 0, set()])   # effect name -> owners' made, found in the copy's game, copy's extra, enemies short
 
 
 def census_common(k):
-    return bool(CENSUS_COMMON.match(k or ''))   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
+    return bool(CENSUS_COMMON.search(k or ''))   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
 
 
 SHOT_LINE = re.compile(r'coop: en: shot: arrow: (the copy )?\S+ ([0-9a-f]{16}) (?:\(run here\) )?shoots ([0-9a-f]{8})/')
@@ -3834,12 +3835,22 @@ def uses_judged(args, fail, game_names=('A', 'B')):
         if os.path.exists(path):
             with open(path, encoding='utf-8', errors='replace') as f:
                 for line in f:
-                    if '"k":"wk"' in line:
+                    if '"k":"wk"' in line or '"w":"u"' in line:
                         try:
-                            w.append(json.loads(line))
+                            r = json.loads(line)
                         except json.JSONDecodeError:
-                            pass
-        W.append(sorted(w, key=lambda r: r['t']))
+                            continue
+                        if r.get('w') == 'u':   # (a shot: every Shooter's shoot, its projectile and its shooter, coop_check.c coop_check_shot_use)
+                            r = {'k': 'wk', 't': r['t'], 'n': r.get('key'), 'p': r.get('p'), 'shot': 1,
+                                 'by': ('shooter:' + r['a']) if r.get('a') not in (None, '-') else '', 'byn': r.get('byn', '')}
+                        w.append(r)
+        w.sort(key=lambda r: r['t'])
+        dd = []   # (a shoot logged twice within 10 ms, by the hook's own re-dispatch in records before 2026-11-24's fix: once)
+        for r in w:
+            if r.get('shot') and dd and dd[-1].get('shot') and dd[-1]['n'] == r['n'] and dd[-1].get('by') == r.get('by') and r['t'] - dd[-1]['t'] < 0.01:
+                continue
+            dd.append(r)
+        W.append(dd)
     print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
           f"or {USE_MAKER_M:.0f} m with the same maker):")
     if not W[0] and not W[1]:
@@ -3864,10 +3875,10 @@ def uses_judged(args, fail, game_names=('A', 'B')):
             if k in used[g]:
                 continue
             n = r.get('n')
-            cand = [j for j, x in enumerate(W[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= USE_PAIR_S and
+            cand = [j for j, x in enumerate(W[o]) if j not in used[o] and x.get('n') == n and bool(x.get('shot')) == bool(r.get('shot')) and abs(x['t'] - r['t']) <= USE_PAIR_S and
                     (dist(x['p'], r['p']) <= USE_PAIR_M or (x.get('by') and x.get('by') == r.get('by') and dist(x['p'], r['p']) <= USE_MAKER_M))]
             m = min(cand, key=lambda j: abs(W[o][j]['t'] - r['t'])) if cand else None
-            e = by.setdefault(n, [0, 0, 0, None, 0, 0])
+            e = by.setdefault(n + (' (shot)' if r.get('shot') else ' (woken)'), [0, 0, 0, None, 0, 0])
             if m is not None:
                 used[g].add(k), used[o].add(m)
                 e[2] += 1
@@ -3876,11 +3887,12 @@ def uses_judged(args, fail, game_names=('A', 'B')):
                 continue
             e[g] += 1
             b = r.get('by', '')
-            if b.startswith(('rel:', 'near:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
+            if b.startswith(('rel:', 'near:', 'shooter:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
                 e[4 + g] += 1
             if e[3] is None:
                 bn = r.get('byn') or '?'
-                e[3] = (f"its shooter {bn} (by the relation, {b[4:]})" if b.startswith('rel:') else
+                e[3] = (f"its shooter {bn} {b[8:]} (its shoot)" if b.startswith('shooter:') else
+                        f"its shooter {bn} (by the relation, {b[4:]})" if b.startswith('rel:') else
                         f"maker not known; the nearest enemy at its make {bn} {b[5:]}" if b.startswith('near:') else 'maker not known')
     rows = sorted(((n, e) for n, e in by.items() if e[0] or e[1]), key=lambda x: -(x[1][0] + x[1][1]))
     for n, (ua, ub, pr, mk, ka, kb) in rows[:40]:
