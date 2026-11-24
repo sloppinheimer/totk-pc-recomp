@@ -9977,6 +9977,7 @@ The read: the shared notes' frox-read-2026-11-23.md.
   dynamic after all), the guess is wrong: then what the hold turns away of its AI's first ticks (its utility root's
   OneShotCorrectPlacement and OneShotRegisterCreepMover) is read next, and that run counts as judged (FAIL).
 
+- A weapon an enemy drops made once in both games, and effects kept across a change of owner: [drops-and-handover-effects.md](drops-and-handover-effects.md) (2026-11-24).
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.
