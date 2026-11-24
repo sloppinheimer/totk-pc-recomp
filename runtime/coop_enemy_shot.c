@@ -59,9 +59,14 @@ typedef struct {
     uint8_t tgt;                  // the record's target (rec_target) as a player: 0 none, 1 + that player's net id, 0xff another actor
     uint8_t q[Q_SZ];
 } Shot;
-#define SHOT_N 16
+// The shots waiting: those captured here until they are stated (the next phase 0), and those taken from an owner until
+// this game shows that owner at their time (and an arrow's equipment-user prepare up to 30 frames more). 16 were too
+// few: three Stal archers taken over at once readied their bows, a prepare and a sleep a record at a time, about 180
+// prepares a second, and the copy's game found no free slot for 135 of the owner's first 373 (survey-builder's move
+// tour, build/moves-b1, Bokoblin_Bone: 79 NormalArrows woken in the owner's game only). A slot is 6.6 KB.
+#define SHOT_N 128
 static Shot shots[SHOT_N];
-static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare;
+static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare, n_full_cap, n_full_take;
 static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_shs_waited, n_sub;
 
 typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len; uint8_t tgt, pad2[5]; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
@@ -557,6 +562,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     uint8_t flag = (uint8_t)c->x[4];
     if (off == FN_SHOOT) coop_rd(c->x[3], va, 12), coop_rd(c->x[5], vb, 12);
     Shot *h = q > 0x10000 ? shot_take() : NULL;
+    if (q > 0x10000 && !h) atomic_fetch_add(&n_full_cap, 1);   // (no free slot: made here, not stated)
     if (h && !coop_rd(q, h->q, Q_SZ)) atomic_store(&h->state, 0), h = NULL;   // (the block as the caller built it: the call may change it)
     if (h) {   // (a prepare's track bone name, read a byte at a time: it may end at the edge of what can be read)
         uint64_t fp = 0;
@@ -760,8 +766,8 @@ void en_shot_phase0(void) {
     uint64_t now = en_now();
     if (now - said >= 10 * SEC && (atomic_load(&n_cap) || atomic_load(&n_taken))) {
         said = now;
-        rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big; %u taken from owners, %u made on copies, %u dropped (no copy here); fruit: %u copies' own arrow prepares refused, %u replays by the equipment user, %u by the bare prepare; targets: %u given on copies, %u had it, %u refused, %u not found here, %u no player, %u let go, %u shoots waited; %u sleep frames waited for their owner's order; %u shots of a projectile's own Shooter not stated",
-               atomic_load(&n_cap), atomic_load(&n_sent), atomic_load(&n_big), atomic_load(&n_taken), atomic_load(&n_done), atomic_load(&n_miss), atomic_load(&n_eu_refused), atomic_load(&n_eu_made), atomic_load(&n_eu_bare),
+        rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big, %u not stated (no free slot); %u taken from owners, %u made on copies, %u dropped (no copy here), %u not taken (no free slot); fruit: %u copies' own arrow prepares refused, %u replays by the equipment user, %u by the bare prepare; targets: %u given on copies, %u had it, %u refused, %u not found here, %u no player, %u let go, %u shoots waited; %u sleep frames waited for their owner's order; %u shots of a projectile's own Shooter not stated",
+               atomic_load(&n_cap), atomic_load(&n_sent), atomic_load(&n_big), atomic_load(&n_full_cap), atomic_load(&n_taken), atomic_load(&n_done), atomic_load(&n_miss), atomic_load(&n_full_take), atomic_load(&n_eu_refused), atomic_load(&n_eu_made), atomic_load(&n_eu_bare),
                atomic_load(&n_tgt_given), atomic_load(&n_tgt_had), atomic_load(&n_tgt_refused), atomic_load(&n_tgt_miss), atomic_load(&n_tgt_other), atomic_load(&n_tgt_cleared), atomic_load(&n_tgt_waited), atomic_load(&n_shs_waited), atomic_load(&n_sub));
     }
 }
@@ -772,7 +778,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     const MShot *ms = (const MShot *)m->d;
     if (m->len < (int)offsetof(MShot, z) || ms->len > sizeof ms->z || m->len != (int)offsetof(MShot, z) + ms->len || (ms->kind != 1 && ms->kind != 2)) return 1;
     Shot *h = shot_take();
-    if (!h) { atomic_fetch_add(&n_miss, 1); return 1; }
+    if (!h) { atomic_fetch_add(&n_full_take, 1); return 1; }   // (no free slot: counted apart from a shot with no copy here)
     memset(h->q, 0, Q_SZ);
     int at = 0, n = 0, ok = 1;
     while (n + 4 <= ms->len && ok) {
