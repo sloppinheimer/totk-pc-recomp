@@ -8868,6 +8868,19 @@ recorded Link stand, every run in the ledger):
     how long B ran the herd, not its rate.
   - **The copies' delay did not grow** [seen, "en: motion" in A]: 61.7, 63.2, 62.5 ms in r7, r8, r9b. So the 90 ms the
     checker fits since r8 is not the delay a copy shows its owner at; where the other 10 ms come from is not read.
+  - **The lag fit** [read: check.py motion(); seen]: it takes the 10 ms step with the least mean place error over the
+    owner's moving frames. Each deer copy's error at 70, 80 and 90 ms (cm, game A): r7 about 11.6, 4.5, 5.5; r8 about
+    12.3, 4.6, 4.3; r9b about 14.0, 6.4, 5.2. Through those three points the least error lies near 84 ms in r7, 85 to 86
+    in r8, 88 in r9b: the lag moved about 4 ms over the three runs, and the 10 ms steps turn over at 85. The 80 ms bar
+    was set from r7's one reading (check.py's own target is 200 ms). Where the 4 ms come from is not read.
+  - **Re-judged at each copy's fitted lag** (check.py: motion() now refines the least error between its 10 ms steps,
+    "least error at", and gait_alike compares each copy at its own fitted lag; the lead's word, 2026-11-23): gait alike
+    99.1 % (r7), 100 % (r8), 99.0 % (r9b), so the drop to 86 % was the fixed 70 ms comparison, not the copies. Least
+    error at 83 to 84 ms (r7), 85 to 87 (r8), 85 to 90 (r9b). **The lag bar is now 89 ms on the fitted minimum**; the 80
+    ms bar had been set from one reading. One r9b doe fits at 90. The 4 ms drift is left for later.
+  - A re-judge must stage each game's whole record (audit.jsonl and memory.txt with check.jsonl and totk.log): staged
+    without them, every deer copy read "clip held or jumped" in 6 to 16 % of its steps, with every check.py on main
+    since 1adf4bd56; staged whole, 0.1 to 3.3 % in all three runs, as their own judgments said. No checker change.
   - **The gait drop is StickX, not RequestGear** [seen, the "g" lines at check.py's fixed 70 ms]: StickX more than 0.05
     off in 24 % of copy frames in r9b, 17 % in r8; RequestGear alike in 99 % of both. Inferred: the same fault as the
     lag (a fleeing deer's StickX turns fast, and a copy later than the compared moment reads off).
@@ -8878,6 +8891,35 @@ recorded Link stand, every run in the ledger):
     return 1 skips it, so the test cannot have skipped a deer's driver unseen. Off by default since 21f8c804f
     (TOTK_COOP_AN_DRIVER=1), and it now counts every call and each way out, for its next batch.
   - Tonight's batch: 21f8c804f, TOTK_COOP_MOUNTS on by default (=0 off), the driver test off.
+  - **30 Hz for a moving animal with no target, on by default** (TOTK_COOP_AN_FLEE30=0 off; coop_animal.c coop_an_plan)
+    [seen, r10-Animals_Deer against r9b, both judged at the 58 floor]: each fleeing deer of game B sent about 30 states
+    a second in place of 60; B's busiest second 47.8 KB for 7 animals in place of 75.7 KB for 6 (6.8 KB an animal in
+    place of 12.4). Lag fitted at 82 to 83 ms (84 to 88 at every frame), stutter 0.42 to 1.03x, gait alike 96.3 %
+    (86 % in r9b at the fixed 70 ms). Counted: "an: sent: ... N states at 30 Hz". r10's FAIL is the new "effects made,
+    by any path" gate from main: each copy missing or adding some FootStep and VoiceEspace sounds (85 to 89 % found,
+    22 to 23 % extra) [not compared: r9b predates the gate, and no run at every frame has it]. The copy's own clip
+    times its footsteps; the tester judges the sound.
+- **Area-made animals under the one roll** (moblin-builder's hook at main+0xa80f28, 6b97c8a4 on its branch, for the next batch; with
+  TOTK_COOP_MOUNTS on, coop_enemy_spawn_synced takes animals, so the roll covers them) [read: coop_spawn_sync.c,
+  coop_world.c; the lead's questions, 2026-11-23]:
+  - **One key per animal of a pack.** The spawn sync keys each actor the game hands over (main+0x89841c) by its name and
+    its place in half metres (coop_world.c enemy_key), and sends it (SPAWN) on its own. A pack's animals are made at
+    their own places (the group radius 10 m, research horses/H1), so each gets its own key and its own copy [inferred
+    from the radius]. Two of one name within half a metre would share a key: the second is refused as "a second actor
+    of one placement" and stays that game's own (coop_enemy.c cell_resolve).
+  - **The sequence's despawn ends the copies.** When the maker's actor goes without dying (unloaded or despawned),
+    SPAWN_GONE deletes the other games' (coop_spawn_sync.c, spawned_mine), unless another game runs it alive
+    (coop_enemy_rt_kept_elsewhere): then the others keep theirs, and the maker's game makes it again when its Link
+    comes near (coop_enemy.c remake_pass). A death goes by the enemy sync; an AI-node delete by ENM_AN_LEFT.
+  - **An animal another game runs after its maker let go is ended** (coop_animal.c orphans, the lead's word): it is no
+    longer its sequence's, and the far unload's test main+0x265928 answers "not far" at once for an actor with +0x440
+    bit 21 clear, unread for one the spawn sync made. Once a second the game that runs an area-made animal (its spawn-sync
+    key, not made there: coop_spawn_sync.c coop_spawn_made_here) ends it in every game when no game's Link is within its
+    own range: the far test's base, [R+0xac] + [R+0xa8] (DisplayRadius + DeleteRadiusOffset, R =
+    [[[actor+0x370]+0x18]+200]; 90 m for wolves) [read]; the test's size and per-name additions only widen it and are
+    not applied. Marked leaving, put away there, ENM_AN_LEFT reason 3 to the others; counted ("an: orphan").
+    TOTK_COOP_AN_ORPHAN=0 off. Built, not run. KEYED_N is 128 actors a game.
+  - Seen: r7-Animals_Deer, A's area-made Animal_Fox_A sent (SPAWN) and made in B as its copy.
 - The ridden pair's owner flips (5 in 2 minutes): agreed with the moblin builder, written after the Gloom merge lands:
   a rider on a mount changes owner by distance only past HAND_GAIN_M + 10 m and 20 s after its last change, its mount
   offered with it in the same frame.
