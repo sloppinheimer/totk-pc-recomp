@@ -423,6 +423,36 @@ void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d,
     memcpy(e->v, p, 12), memcpy(e->v + 3, aim, 12);
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
+// A shot's use (the uses' census, docs/coop/census.md): every Shooter's shoot (main+0x1bfbc44, x0 the Shooter S, x1 the
+// shot record), whoever's: an enemy's own in the game that runs it, a copy's replay of its owner's (the same call), and
+// a thing's own Shooter (a beam's shooting its impact). Its projectile is the record's link, [[record+0x28]+0x40] as
+// coop_enemy_shot.c jw_add reads it, there since the prepare. A "u" event: its name and place, and its shooter (the
+// enemy, by its identity, or the shooter actor's name). The 3-frame state look missed most of them: a pool actor woken
+// and put back within it (survey-builder's build/moves-gleeok4: 3 of a rain's 16 burst beams, no impact).
+void coop_check_shot_use(uint64_t S, uint64_t r) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || S < 0x10000 || r < 0x10000) return;
+    uint64_t shooter = coop_rd_ptr(S + 0x18), ref = coop_rd_ptr(r + 0x28), proj = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    if (proj < 0x10000) return;
+    float p[3];
+    char pn[40] = "";
+    if (!coop_rd(proj + COOP_ACTOR_POS, p, 12) || !isfinite(p[0]) || !coop_actor_name(proj, pn, sizeof pn) || !pn[0]) return;
+    char id[24] = "-", sn[24] = "";
+    if (shooter > 0x10000 && !any_ident(shooter, id, sizeof id)) {
+        uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
+        uint64_t h = coop_enemy_holder(shooter);
+        if (!h || !any_ident(h, id, sizeof id)) snprintf(id, sizeof id, "-");
+    }
+    if (shooter > 0x10000) coop_actor_name(shooter, sn, sizeof sn);
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = 'u', e->cls = 0, e->shot = 0, e->aid = 0, e->idx = 0;
+    memcpy(e->a, id, sizeof id), memcpy(e->b, sn, sizeof sn);
+    for (char *q = e->b; *q; q++) if (*q < 0x20 || *q == '"' || *q == '\\' || *q >= 0x7f) { *q = 0; break; }
+    memset(e->key, 0, sizeof e->key);
+    memcpy(e->key, pn, sizeof e->key - 1);
+    memcpy(e->v, p, 12);
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
 // An effect (main+0xa98cf8) or a sound (main+0xa98d00) started by key on a user (x0), the key's string at x1: by an
 // AI node, the enemy sync's replay of one, or anything else that emits by key.
 void coop_check_emit(Cpu *c, int sound) {
@@ -578,6 +608,7 @@ static void ev_flush(FILE *f) {
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
         else if (e->kind == 'y' || e->kind == 't') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"from\":\"%#x\",\"from2\":\"%s\"}\n", e->aid, e->b);
+        else if (e->kind == 'u') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"byn\":\"%s\",\"p\":[%.2f,%.2f,%.2f]}\n", e->b, e->v[0], e->v[1], e->v[2]);
         else if (e->kind == 'j') fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f],\"aim\":[%.3f,%.3f,%.3f]}\n", e->aid, (int)e->idx, e->shot, e->cls,
                                          e->v[0], e->v[1], e->v[2], e->v[3], e->v[4], e->v[5]);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);

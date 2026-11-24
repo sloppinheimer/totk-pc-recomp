@@ -3834,11 +3834,15 @@ def uses_judged(args, fail, game_names=('A', 'B')):
         if os.path.exists(path):
             with open(path, encoding='utf-8', errors='replace') as f:
                 for line in f:
-                    if '"k":"wk"' in line:
+                    if '"k":"wk"' in line or '"w":"u"' in line:
                         try:
-                            w.append(json.loads(line))
+                            r = json.loads(line)
                         except json.JSONDecodeError:
-                            pass
+                            continue
+                        if r.get('w') == 'u':   # (a shot: every Shooter's shoot, its projectile and its shooter, coop_check.c coop_check_shot_use)
+                            r = {'k': 'wk', 't': r['t'], 'n': r.get('key'), 'p': r.get('p'), 'shot': 1,
+                                 'by': ('shooter:' + r['a']) if r.get('a') not in (None, '-') else '', 'byn': r.get('byn', '')}
+                        w.append(r)
         W.append(sorted(w, key=lambda r: r['t']))
     print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
           f"or {USE_MAKER_M:.0f} m with the same maker):")
@@ -3876,11 +3880,12 @@ def uses_judged(args, fail, game_names=('A', 'B')):
                 continue
             e[g] += 1
             b = r.get('by', '')
-            if b.startswith(('rel:', 'near:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
+            if b.startswith(('rel:', 'near:', 'shooter:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
                 e[4 + g] += 1
             if e[3] is None:
                 bn = r.get('byn') or '?'
-                e[3] = (f"its shooter {bn} (by the relation, {b[4:]})" if b.startswith('rel:') else
+                e[3] = (f"its shooter {bn} {b[8:]} (its shoot)" if b.startswith('shooter:') else
+                        f"its shooter {bn} (by the relation, {b[4:]})" if b.startswith('rel:') else
                         f"maker not known; the nearest enemy at its make {bn} {b[5:]}" if b.startswith('near:') else 'maker not known')
     rows = sorted(((n, e) for n, e in by.items() if e[0] or e[1]), key=lambda x: -(x[1][0] + x[1][1]))
     for n, (ua, ub, pr, mk, ka, kb) in rows[:40]:
