@@ -3407,7 +3407,9 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
 
 # ---- The census (docs/coop/census.md): what one game made that the other did not.
 CENSUS_PAIR_M = 4.0    # a creation pairs with the other game's of the same name within this distance
-CENSUS_PAIR_S = 3.0    # and within this time (PC clock; each game's creation is stamped when the game marks it created)
+CENSUS_PAIR_S = 20.0   # and within this time, the nearest in time taken (PC clock, each creation stamped when the game marks it
+                       # created): the two games load an area seconds apart (build/survey-census2: the camp's FireFruit, 50 in
+                       # A and 105 in B and none paired at 3 s, B's load some 5 s after A's)
 CENSUS_NEAR_M = 120.0  # judged only where the other game had a Link (its own or a stand-in) this near at that second
 CENSUS_MIN = 2         # a name unpaired this many times in one game is a finding
 # Made by each game for itself, not a fault when the other game has none: (a regular expression on the actor's name,
@@ -3418,6 +3420,7 @@ CENSUS_OWN = [
     (r'^Obj_Grass|Grass_?Cut|^Obj_.*Cut$', "grass and the like cut by a game's own Link: not synced"),
     (r'^(Area|.*Tag$|.*Sensor|Camera|SpotBgm)', "an area, a tag, a sensor or a camera: a game's own system actor"),
     (r'^Dm_', "a demo's actor, made by that game's own event"),
+    (r'^Animal_Insect', "an insect, made by each game's own area spawner and no sync's (build/survey-census2: 23 and 19, none at the same place)"),
 ]
 
 
@@ -3469,6 +3472,14 @@ def census_judged(args, fail, game_names=('A', 'B')):
         j = min(range(max(0, bisect.bisect_left(ts, t) - 1), min(len(L), bisect.bisect_left(ts, t) + 1)), key=lambda k: abs(ts[k] - t))
         return any(dist(p, q) <= CENSUS_NEAR_M for q in L[j][1])
 
+    def on_a_link(g, t, p):   # (made within 3 m of a Link or stand-in in its own game: its gear, armour or held thing)
+        L = C[g][2]
+        if not L:
+            return False
+        ts = [x[0] for x in L]
+        k = bisect.bisect_left(ts, t)
+        return any(dist(p, q) <= 3.0 for j in (k - 1, k) if 0 <= j < len(L) for q in L[j][1])
+
     by = {}
     left_out = defaultdict(int)
     not_near = [0, 0]
@@ -3478,13 +3489,16 @@ def census_judged(args, fail, game_names=('A', 'B')):
         for k, r in enumerate(pool[g]):
             n = r.get('n', '?')
             why = next((w for rx, w in own if rx.search(n)), None)
+            if not why and re.match(r'^(Armor_|Weapon_)', n) and not r.get('byn') and on_a_link(g, r['t'], r['p']):
+                why = "a Link's or a stand-in's gear, made within 3 m of it by its own game (build/survey-census2: a stand-in's armour and sword)"
             if why:
                 left_out[(n, why)] += 1
                 continue
             if k in used[g]:
                 continue
             o = 1 - g
-            m = next((j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and dist(x['p'], r['p']) <= CENSUS_PAIR_M), None)
+            cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and dist(x['p'], r['p']) <= CENSUS_PAIR_M]
+            m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
             e = by.setdefault(n, [0, 0, 0, None, None])
             if m is not None:
                 used[g].add(k), used[o].add(m)
@@ -3497,7 +3511,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if e[3] is None:
                 e[3] = (r.get('byn') or '') + (' (' + r.get('by', '') + ')' if r.get('by') else '') or 'no maker known'
                 e[4] = (g, r['p'], r['t'])
-    print(f"Census (what one game made that the other did not; paired by name within {CENSUS_PAIR_M:.0f} m and {CENSUS_PAIR_S:.0f} s, "
+    print(f"Census (what one game made that the other did not; paired by name within {CENSUS_PAIR_M:.0f} m and {CENSUS_PAIR_S:.0f} s (the nearest in time), "
           f"judged where the other game had a Link within {CENSUS_NEAR_M:.0f} m):")
     rows = sorted(((n, e) for n, e in by.items() if e[0] or e[1]), key=lambda x: -(x[1][0] + x[1][1]))
     for n, (ua, ub, pr, mk_by, at) in rows[:60]:
