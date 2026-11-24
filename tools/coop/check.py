@@ -3462,7 +3462,15 @@ def census_lines(d):
     return mk, rm, links, lost
 
 
-CENSUS_FX = []   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
+CENSUS_FX = []
+# (effects every enemy makes all the time, footsteps and the like: one summary line each in the census, not one per enemy,
+# so they neither flood the list nor hide a regression; the lead, 2026-11-24)
+CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise)')
+CENSUS_KEYCNT = defaultdict(lambda: [0, 0, 0, set()])   # effect name -> owners' made, found in the copy's game, copy's extra, enemies short
+
+
+def census_common(k):
+    return bool(CENSUS_COMMON.match(k or ''))   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
 
 
 def census_judged(args, fail, game_names=('A', 'B')):
@@ -3555,9 +3563,14 @@ def census_judged(args, fail, game_names=('A', 'B')):
         print("  no creation lines in either record (a record from 2026-11-24 on, TOTK_COOP_CENSUS): only the effects below")
     elif not rows:
         print("  none unpaired")
+    for k, (made, found, extra, short) in sorted(CENSUS_KEYCNT.items(), key=lambda x: -x[1][0]):
+        if made:
+            print(f"  {k}: copies made {found * 100 // made} % of their owners' {made}" + (f", {len(short)} enemies short" if short else '') +
+                  (f"; {extra} made by a copy alone" if extra else ''))
     for (i, nm, ow, kind, miss, ext) in CENSUS_FX:
         from collections import Counter
         for lst, made_in in ((miss, ow), (ext, 1 - ow)):
+            lst = [x for x in lst if not census_common(x)]
             if not lst:
                 continue
             cnt = Counter(lst)
@@ -4286,11 +4299,17 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 if g == ow and near(o, i, e['t']):
                     fx[(i, ow)][0] += 1
                     by_kind[e['w']][0] += 1
+                    if kinds == 'yt' and census_common(e['key']):
+                        CENSUS_KEYCNT[e['key']][0] += 1
                     pool = [x for x in E[o] if x['w'] == e['w'] and x['a'] == i]
                     if take(pool, e['t'], lambda x: x['key'] == e['key']):
                         e['found'] = 1
                         fx[(i, ow)][1] += 1
                         by_kind[e['w']][1] += 1
+                        if kinds == 'yt' and census_common(e['key']):
+                            CENSUS_KEYCNT[e['key']][1] += 1
+                    elif kinds == 'yt' and census_common(e['key']):
+                        CENSUS_KEYCNT[e['key']][3].add(i)
                     else:
                         fx[(i, ow)][4].append(tagk(e))
         for g in (0, 1):   # the copy's game: what it made that the owner had not
@@ -4317,6 +4336,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 fx[(e['a'], ow)][2] += 1
                 fx[(e['a'], ow)][3] += 1
                 fx[(e['a'], ow)][5].append(tagk(e))
+                if kinds == 'yt' and census_common(e['key']):
+                    CENSUS_KEYCNT[e['key']][2] += 1
         for g in (0, 1):
             for e in E[g]:
                 if e['w'] in kinds and e.get('used') and not e.get('load') and not appearing(g, e):
