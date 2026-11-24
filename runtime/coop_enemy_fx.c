@@ -127,7 +127,7 @@ static int fx_on(void) {
     return v;
 }
 
-// ---- One roll for the players together (PLAN.md "The one roll by the member's own radius, and the rolled items
+// ---- One roll for the players together (docs/coop/one-roll.md "The one roll by the member's own radius, and the rolled items
 // announced"; research animals/A-one-roll.md Q2, Q5) ------------------------------------------------------------------
 // Each game's sequence auto-placement (SeqExecuteRequestCreateActorAutoPlacement) rolls around its own player: the push
 // main+0xa80f28 queues a record (a name, a count, a point anywhere in the 3x3 of 200 m cells around the manager's

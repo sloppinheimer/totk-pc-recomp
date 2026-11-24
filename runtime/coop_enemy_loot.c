@@ -147,7 +147,7 @@ void coop_enemy_loot_create(Cpu *c) {
     if (atomic_fetch_add(&n_items, 1) < 40)
         rt_log("coop: en: loot: %s's drop asks for %s (noted drop %u): this game's, wherever it lands, until its death has ended", by, nm, sn);
 }
-// ---- Items this game's auto placement made (PLAN.md "The one roll by the member's own radius, and the rolled items
+// ---- Items this game's auto placement made (docs/coop/one-roll.md "The one roll by the member's own radius, and the rolled items
 // announced"): coop_enemy_fx.c notes each at its create call (x30 main+0x538ca8) with its slot's place and the create's
 // handle cell, as a drop is noted, by "AutoPlacement". The game hands its actor over later (coop_actor_created): the
 // note is bound to that actor by its name and its pool record (the actor's +0x1b8 is the record the request wrote into
