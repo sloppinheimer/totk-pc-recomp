@@ -5659,12 +5659,11 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // before this game had its ENM_PICK (build/survey-droppick: a Bokoblin's let-go, its pick-up 2.5 s on, this
             // slot check first, and a second Weapon_Sword_108 made in game A)
             if (wn && k == 0 && m->own_drop && fr - m->own_drop_frame < 1200) {
-                uint64_t coop_enemy_holder(uint64_t actor);
                 uint64_t od = m->own_drop;
                 int32_t os = 0;
                 char on[48] = "";
                 m->own_drop = 0;
-                if (coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6 && !coop_enemy_holder(od)
+                if (coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6 && !coop_enemy_in_hand(od, 0)
                     && !strcmp(coop_actor_name(od, on, sizeof on), wn) && pick_lying(c, actor, od, 1)) {
                     void coop_enemy_drop_count(int k);
                     coop_enemy_drop_count(3);
@@ -5672,6 +5671,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                     continue;
                 }
             }
+            // (nor while a pick-up its owner's game told is waiting: the block below picks up the weapon lying here this
+            // pre-calc. ENM_PICK asks this slot check at once, coop_enemy_copy.c eq_pick_frame, and with the create first a
+            // copy took a second sword by name and then the lying one: build/survey-droppick, eight times in game A)
+            if (wn && atomic_load_explicit(&m->pick_actor, memory_order_relaxed)) { atomic_store_explicit(&m->eq_make[k], want, memory_order_relaxed); continue; }
             if (!wn || !eu || kind < 0 || fr - m->eq_made_frame < 120 || m->eq_tries[k] >= 2) continue;
             // Not again while this code's last create for the slot is in flight (eq_create_state), for up to 10 s: a
             // create first cancels the kind's pending record, and in the step 4a runs every second create of a
@@ -5890,11 +5893,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         {   // ("A dropped weapon, once") its owner's enemy picked up a weapon lying here: this game's own is picked up by
             // the copy with the game's call (main+0x1d71dfc(&its reference, the picker, the owner's w2)), not deleted and
             // made again by name in the copy's hand
-            // (a weapon already in a hand, the copy's own taken by the slot check below first, is left)
+            // (a weapon already in a hand, such as the copy's own taken up by the slot check above, is left)
             uint64_t pa = atomic_exchange(&m->pick_actor, 0);
             int32_t ps = 0;
-            uint64_t coop_enemy_holder(uint64_t actor);
-            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_holder(pa) && pick_lying(c, actor, pa, m->pick_arg)) {
+            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, m->pick_arg)) {
                 if (m->own_drop == pa) m->own_drop = 0;
                 void coop_enemy_drop_count(int k);
                 coop_enemy_drop_count(3);
