@@ -3411,7 +3411,12 @@ CENSUS_PAIR_S = 20.0   # and within this time, the nearest in time taken (PC clo
                        # created): the two games load an area seconds apart (build/survey-census2: the camp's FireFruit, 50 in
                        # A and 105 in B and none paired at 3 s, B's load some 5 s after A's)
 CENSUS_NEAR_M = 120.0  # judged only where the other game had a Link (its own or a stand-in) this near at that second
-CENSUS_MIN = 2         # a name unpaired this many times in one game is a finding
+CENSUS_MIN = 2         # a name unpaired this many times in one game is a finding (with no maker known)
+CENSUS_MIN_MADE = 1    # and this many with its maker known: its parent by the relation, or an enemy within CENSUS_ARM_M in an
+CENSUS_ARM_M = 10.0    # attack (a boss's one pillar, totem or minion: the miss the tester found by eye; the lead, 2026-11-24)
+CENSUS_MAKER_S = 60.0  # the second pass: the same name and the same maker (a sync identity, the same in both games) within this
+CENSUS_MAKER_M = 60.0  # time and place: a thrown rock flies, and the games load an area up to 27 s apart, the maker standing
+                       # elsewhere then (build/moves-bokoblin1: each Bokoblin's two held rocks 30.6 m apart in the two games)
 # Made by each game for itself, not a fault when the other game has none: (a regular expression on the actor's name,
 # why). Kept short and explained; a name added here is one no sync is meant to carry.
 CENSUS_OWN = [
@@ -3504,17 +3509,29 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if k in used[g]:
                 continue
             o = 1 - g
-            cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and dist(x['p'], r['p']) <= CENSUS_PAIR_M]
+            pl = lambda x: x.get('p0') or x['p']   # (its place as made, where the record has it)
+            cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and dist(pl(x), pl(r)) <= CENSUS_PAIR_M]
             m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
-            e = by.setdefault(n, [0, 0, 0, None, None])
+            e = by.setdefault(n, [0, 0, 0, None, None, 0, 0])
             if m is not None:
                 used[g].add(k), used[o].add(m)
                 e[2] += 1
                 continue
+            mk_id = r.get('by', '')
+            if mk_id.startswith(('rel:', 'near:')):   # (the second pass: the same maker, by its identity in both games)
+                cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and x.get('by') == mk_id and
+                        abs(x['t'] - r['t']) <= CENSUS_MAKER_S and dist(pl(x), pl(r)) <= CENSUS_MAKER_M]
+                m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
+                if m is not None:
+                    used[g].add(k), used[o].add(m)
+                    e[2] += 1
+                    continue
             if not other_near(g, r['t'], r['p']):
                 not_near[g] += 1
                 continue
             e[g] += 1
+            if mk_id.startswith('rel:') or (mk_id.startswith('near:') and r.get('arm') and (r.get('nm') or 99) <= CENSUS_ARM_M):
+                e[5 + g] += 1   # (its maker known: a single one is a finding)
             if e[3] is None:
                 b, bn = r.get('by', ''), r.get('byn') or '?'
                 # (who made it, as plainly as it is known: "near" is only the nearest enemy then, a guess, not its maker)
@@ -3525,12 +3542,12 @@ def census_judged(args, fail, game_names=('A', 'B')):
     print(f"Census (what one game made that the other did not; paired by name within {CENSUS_PAIR_M:.0f} m and {CENSUS_PAIR_S:.0f} s (the nearest in time), "
           f"judged where the other game had a Link within {CENSUS_NEAR_M:.0f} m):")
     rows = sorted(((n, e) for n, e in by.items() if e[0] or e[1]), key=lambda x: -(x[1][0] + x[1][1]))
-    for n, (ua, ub, pr, mk_by, at) in rows[:60]:
+    for n, (ua, ub, pr, mk_by, at, ka, kb) in rows[:60]:
         g, p0, t0 = at
         print(f"  {n}: made {ua} times in game {game_names[0]} and {ub} in game {game_names[1]} with no match in the other ({pr} paired); "
               f"the first {mk_by} at {p0[0]:.1f} {p0[1]:.1f} {p0[2]:.1f} in {game_names[g]} at {t0:.2f}")
-        for gg, u in ((0, ua), (1, ub)):
-            if u >= CENSUS_MIN:
+        for gg, u, kn in ((0, ua, ka), (1, ub, kb)):
+            if u >= CENSUS_MIN or kn >= CENSUS_MIN_MADE:
                 fail.append(f"census: {n} made {u} times in game {game_names[gg]} with none in game {game_names[1 - gg]} ({mk_by})")
     if len(rows) > 60:
         print(f"  ... {len(rows) - 60} names more")
@@ -4232,7 +4249,11 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                         in_stand[0] += 1
                         e['used'] = 1
                         continue
-                if g == ow and e['w'] in 'dp' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
+                # (and an effect or sound made by any path while the copy's game stood: a copy makes no animation event
+                # there, its AS not updated. The Bokoblin move tour (step2-refusals worktree, build/moves-bokoblin1):
+                # every one of the 24 owner-only jump and v_noise, and the Vo_HornAttack_Pre_02, pawing and
+                # Moriblin_Catch at 7638, fell in A's menu stands 7578.4 to 7582.4 and 7636.9 to 7640.0)
+                if g == ow and e['w'] in 'dpyt' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
                         and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
                     in_stand[0] += 1
                     e['used'] = 1

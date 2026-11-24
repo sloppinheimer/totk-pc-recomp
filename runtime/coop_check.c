@@ -718,7 +718,7 @@ static unsigned liftable_of(uint64_t a) {
 #define CENSUS_WAIT 10
 #define CENSUS_TRACK 2048
 #define CENSUS_GONE_EVERY 30
-static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; } cen[CENSUS_N];
+static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; float p0[3]; } cen[CENSUS_N];   // (p0: its place as the game marked it created)
 static _Atomic uint32_t cen_w, cen_lost;
 static struct { uint64_t actor; uint32_t gen; char name[40]; } cen_track[CENSUS_TRACK];
 int coop_census_on(void) {
@@ -731,6 +731,9 @@ void coop_census_created(uint64_t actor) {   // (coop_ent_id.c, after the game m
     uint32_t i = atomic_fetch_add(&cen_w, 1) % CENSUS_N;
     if (atomic_load_explicit(&cen[i].actor, memory_order_acquire)) { atomic_fetch_add(&cen_lost, 1); return; }   // (the drain is behind)
     cen[i].ns = plat_now_ns(), cen[i].frame = coop_sess_frame_no();
+    // (its place now, before it moves: a thrown rock has flown by the line's frame, and the two games' rocks are 50 to
+    // 100 ms apart in flight, the lead's read of survey-builder's build/moves-bokoblin1)
+    if (!coop_rd(actor + COOP_ACTOR_POS, cen[i].p0, 12)) cen[i].p0[0] = cen[i].p0[1] = cen[i].p0[2] = NAN;
     atomic_store_explicit(&cen[i].actor, actor, memory_order_release);
 }
 static void put_name(char *b, int *o, int n, const char *s) {   // (a name as a JSON string: printable, no quote or backslash)
@@ -753,6 +756,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         if (!a) { if (w - r < CENSUS_N / 2) break; r++; continue; }   // (being filled: next frame; a hole far behind is skipped)
         if (fr - cen[i].frame < CENSUS_WAIT) break;
         uint64_t ns = cen[i].ns;
+        float p0[3] = {cen[i].p0[0], cen[i].p0[1], cen[i].p0[2]};
         atomic_store_explicit(&cen[i].actor, 0, memory_order_release), r++;
         char nm[40] = "";
         float p[3];
@@ -783,6 +787,8 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         uint64_t pa = 0;
         uint32_t pb = 0;
         char by[32] = "", byn[40] = "";
+        float near_m = -1.f;
+        int near_armed = 0;
         if (coop_enemy_rel_parent(a, &pa, &pb)) {
             snprintf(by, sizeof by, "rel:%016llx", (unsigned long long)pa);
             for (int k = 0; k < ne; k++) if (eh_l[k] == pa) { coop_actor_name(ea_l[k], byn, sizeof byn); break; }
@@ -799,12 +805,15 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
                 char id[24];
                 if (!ident(m, ea, id, sizeof id)) continue;
                 bd = d, snprintf(by, sizeof by, "near:%s", id), coop_actor_name(ea, byn, sizeof byn);
+                near_m = sqrtf(d), near_armed = arm_mask(ea) != 0;   // (armed in this frame or the one before: an attack on)
             }
         }
         int o = snprintf(ln, sizeof ln, "{\"k\":\"mk\",\"t\":%.6f,\"n\":", ns / 1e9);
         put_name(ln, &o, (int)sizeof ln, nm);
         o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"p\":[%.2f,%.2f,%.2f],\"id\":\"%llx\",\"st\":%d,\"by\":\"%s\",\"byn\":", p[0], p[1], p[2], (unsigned long long)a, (int)st, by);
         put_name(ln, &o, (int)sizeof ln, byn);
+        if (isfinite(p0[0])) o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"p0\":[%.2f,%.2f,%.2f]", p0[0], p0[1], p0[2]);
+        if (near_m >= 0) o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"nm\":%.1f,\"arm\":%d", near_m, near_armed);
         o += snprintf(ln + o, sizeof ln - (size_t)o, "}\n");
         if (o < (int)sizeof ln) fq_put(ln, o);
         for (int k = 0; k < CENSUS_TRACK; k++) {   // (noted, for its "rm": a free entry, or one whose actor went unseen)
