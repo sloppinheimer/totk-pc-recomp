@@ -434,6 +434,14 @@ int mem_guest_read(uint64_t a, void *out, uint64_t n) {
     plat_mutex_unlock_shared(&lock);
     return ok;
 }
+// mem_guest_read, or the OS's checked copy (plat_mem_read) where the layout cannot answer: the alias region, a thread
+// stack, a host address. For the menu readers, which read those directly before (the lead's review of 24b955cb).
+int mem_guest_read_any(uint64_t a, void *out, uint64_t n) { return mem_guest_read(a, out, n) || plat_mem_read(a, out, n); }
+int mem_guest_write_any(uint64_t a, const void *in, uint64_t n) { return mem_guest_write(a, in, n) || plat_mem_write(a, in, n); }
+int mem_guest_or8_any(uint64_t a, uint8_t bits) {   // (outside the layout: read, OR and store through the OS, not atomically)
+    uint8_t v;
+    return mem_guest_or8(a, bits) || (plat_mem_read(a, &v, 1) && (v |= bits, plat_mem_write(a, &v, 1)));
+}
 
 uint32_t mem_set_permission(uint64_t a, uint64_t n, uint32_t perm) {
     if (a & (PAGE - 1)) return R_INVALID_ADDRESS;

@@ -4109,7 +4109,11 @@ static void blast_tick(Cpu *c) {
             if (st == 3) {
                 uint64_t ref = 0;
                 bmk[k].actor = coop_claim(c, bmk[k].handle, bmk[k].link, &ref);
-                if (!bmk[k].actor) { bmk[k].state = 0; continue; }
+                if (!bmk[k].actor) {   // (claimed nothing: the request released, as every handle not claimed is, coop_game.h)
+                    rt_log("coop: blast: %s at %.1f %.1f %.1f: its claim gave no actor; released", bmk[k].name, bmk[k].pos[0], bmk[k].pos[1], bmk[k].pos[2]);
+                    coop_handle_release(c, bmk[k].handle), bmk[k].state = 0;
+                    continue;
+                }
                 bmk[k].state = 2, bmk[k].frames = 0;
                 // (a Zonai device: an entity of the device sync, as one this player put out from a capsule; the sync
                 // makes its copies and sends its death, coop_ctn.c deaths_put. A create of this code's own gets no
@@ -4135,7 +4139,16 @@ static void blast_tick(Cpu *c) {
         }
         if (bmk[k].frames < bmk[k].delay) continue;
         int32_t ast = 0;
-        if (coop_rd(bmk[k].actor + COOP_ACTOR_STATE, &ast, 4) && ast >= 2 && ast <= 6) {
+        if (!coop_rd(bmk[k].actor + COOP_ACTOR_STATE, &ast, 4)) ast = 99;   // (unreadable: gone, never asked to delete)
+        int live = ast >= 2 && ast <= 6;
+        if (!live && ast < 7 && bmk[k].frames < bmk[k].delay + 180) continue;   // (not in the world yet: waited for)
+        if (!live) {   // (still not live 3 s after its time, and not going away by itself: deleted, never left unexploded)
+            if (ast < 7) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, bmk[k].actor, COOP_DELETE_REASON, 0, 0);
+            rt_log("coop: blast: %s not live %d frames after its time (state %d): %s", bmk[k].name, bmk[k].frames - bmk[k].delay, ast, ast < 7 ? "deleted" : "gone by itself");
+            bmk[k].state = 0;
+            continue;
+        }
+        {
             int life = coop_life_of(bmk[k].actor);
             // (a Zonai device goes off by the death of kind 8, exploded, the one its fuse asks and the device sync
             // sends to its copies: research notes sync-v3/m2/p5/rocket-timebomb)
@@ -4282,8 +4295,18 @@ static void hold_test(Cpu *c) {
     if (held) atomic_store(&hold_wait, 90);
 }
 static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
+    {   // at most 30 a second from each player (its sender sends at most 4 a scan, a scan every 10 ticks), the made
+        // objects' notices among them (the lead's review: a repeated notice made bombs over and over)
+        static uint64_t since[COOP_MAX_PLAYERS + 1];
+        static int n[COOP_MAX_PLAYERS + 1];
+        uint64_t now = plat_now_ns();
+        if (from < 1 || from > COOP_MAX_PLAYERS || deny_name(o->name)) return;
+        if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
+        if (n[from]++ >= 30) return;
+    }
     if (!(o->id & COOP_OBJ_KEYED)) {   // (another player's made object killed there: its copy here set off, coop_players_death_seen)
         uint64_t bkey = (uint64_t)(uint32_t)from << 32 | o->id, now_ms = plat_now_ns() / 1000000;
+        if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;   // (a place that is no number: nothing)
         for (int i = 0; i < 16; i++) if (blown[i].key == bkey && now_ms < blown[i].until_ms) return;   // (set off already)
         for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
             Slot *s = &slots[i];
@@ -4305,20 +4328,13 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
         // (only an explosive: a shield or a board that broke there is not made here to break again; in the first test run
         // a broken Weapon_Shield_035 of the other game's was made here twice)
         int bomb = strstr(o->name, "Bomb") != NULL;
+        // (recorded before the blast is asked: one notice of a number makes one blast here, whatever its request does)
+        if (near && bomb) blown[blown_n % 16].key = bkey, blown[blown_n++ % 16].until_ms = now_ms + 10000;
         int made = near && bomb && blast_make(c, o->name, o->pos, 0, 0);
-        if (made) blown[blown_n % 16].key = bkey, blown[blown_n++ % 16].until_ms = now_ms + 10000;
         static int said_nc;
         if (said_nc++ < 40) rt_log("coop: player %d's made %s (number %u) went off or broke there: no copy of it here, %s (at %.1f %.1f %.1f)", from, o->name, o->id,
                                    made ? "one made here to go off" : !bomb ? "no explosive: nothing made" : near ? "none could be asked" : "farther than 150 m: nothing made", o->pos[0], o->pos[1], o->pos[2]);
         return;
-    }
-    {   // at most 30 a second from each player (its sender sends at most 4 a scan, a scan every 10 ticks)
-        static uint64_t since[COOP_MAX_PLAYERS + 1];
-        static int n[COOP_MAX_PLAYERS + 1];
-        uint64_t now = plat_now_ns();
-        if (from < 1 || from > COOP_MAX_PLAYERS || deny_name(o->name)) return;
-        if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
-        if (n[from]++ >= 30) return;
     }
     KeyFind kf = {0};
     kf.key[0] = o->id & ~COOP_OBJ_KEYED, kf.name[0] = o->name, kf.n = 1;

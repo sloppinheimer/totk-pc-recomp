@@ -110,7 +110,7 @@ static void register_coef32(const uint8_t *coef, int cat) {
 
 int audio_cat_lookup_coef(uint64_t extra_addr, uint64_t extra_size) {
     uint8_t p[32];   // (a copy: memory.c mem_guest_read, as the page can go before a direct read)
-    if (!extra_addr || extra_size < 32 || extra_addr >= RT_ADDRESS_LIMIT || !mem_guest_read(extra_addr, p, 32))
+    if (!extra_addr || extra_size < 32 || extra_addr >= RT_ADDRESS_LIMIT || !mem_guest_read_any(extra_addr, p, 32))
         return AUDIO_CAT_UNKNOWN;
     if (all_zero32(p)) return AUDIO_CAT_UNKNOWN;
     uint64_t h = fnv1a32(p);

@@ -68,10 +68,10 @@ static int ok_at(uint64_t p, uint64_t n) {
     return p >= 0x10000 && p < (1ull << 47) && (p & 7) == 0 && mem_guest_readable(p, n);
 }
 // (read through memory.c mem_guest_read, 0 when the page is gone: a page checked by ok_at can go before the read)
-static uint64_t rd64(uint64_t a) { uint64_t v = 0; mem_guest_read(a, &v, 8); return v; }
-static uint32_t rd32(uint64_t a) { uint32_t v = 0; mem_guest_read(a, &v, 4); return v; }
-static uint8_t rd8(uint64_t a) { uint8_t v = 0; mem_guest_read(a, &v, 1); return v; }
-static float rdf(uint64_t a) { float v = 0; mem_guest_read(a, &v, 4); return v; }
+static uint64_t rd64(uint64_t a) { uint64_t v = 0; mem_guest_read_any(a, &v, 8); return v; }
+static uint32_t rd32(uint64_t a) { uint32_t v = 0; mem_guest_read_any(a, &v, 4); return v; }
+static uint8_t rd8(uint64_t a) { uint8_t v = 0; mem_guest_read_any(a, &v, 1); return v; }
+static float rdf(uint64_t a) { float v = 0; mem_guest_read_any(a, &v, 4); return v; }
 // An object of the game: readable, its vtable in main's image
 static int game_object(uint64_t p, uint64_t n) {
     if (!ok_at(p, n)) return 0;
@@ -108,8 +108,8 @@ static Xf screen_xf(uint64_t scr) {
     Xf x = {0};
     uint64_t di = rd64(scr + SCR_DRAW_INFO);
     if (!ok_at(di, DI_VIEW + sizeof x.v)) return x;
-    mem_guest_read(di + DI_PROJ, x.p, sizeof x.p);
-    mem_guest_read(di + DI_VIEW, x.v, sizeof x.v);
+    mem_guest_read_any(di + DI_PROJ, x.p, sizeof x.p);
+    mem_guest_read_any(di + DI_VIEW, x.v, sizeof x.v);
     for (int i = 0; i < 16; i++) if (!isfinite(x.p[i])) return x;
     for (int i = 0; i < 12; i++) if (!isfinite(x.v[i])) return x;
     x.ok = x.p[0] != 0 && x.p[5] != 0 && fabsf(x.p[1]) < 1e-5f && fabsf(x.p[4]) < 1e-5f && fabsf(x.v[1]) < 1e-4f &&
@@ -170,7 +170,7 @@ static Focus focus_now(void) {
 static void layout_name(uint64_t scr, char *out, size_t n) {
     snprintf(out, n, "?");
     uint64_t lyt = rd64(scr + SCR_LAYOUT), name = ok_at(lyt, LYT_NAME + 8) ? rd64(lyt + LYT_NAME) : 0;
-    if (name < 0x10000 || name >= (1ull << 47) || !mem_guest_read(name, out, n - 1)) return;
+    if (name < 0x10000 || name >= (1ull << 47) || !mem_guest_read_any(name, out, n - 1)) return;
     out[n - 1] = 0;
     for (char *q = out; *q; q++) if (*q < 0x20 || *q > 0x7e) { *q = 0; break; }
 }
@@ -301,9 +301,9 @@ static uint64_t node_at(int n, const uint64_t *node, const uint64_t *btn, const 
 // again until the focus is there.
 static void move_focus(const Focus *f, uint64_t node) {
     // (stored through memory.c, checked under its lock: a page checked when the focus was found can go before this)
-    mem_guest_write(f->control + CTL_RESERVED, &node, 8);
-    mem_guest_write(f->screen + SCR_RESERVED, &node, 8);
-    mem_guest_or8(f->screen + SCR_REQUEST, 4);
+    mem_guest_write_any(f->control + CTL_RESERVED, &node, 8);
+    mem_guest_write_any(f->screen + SCR_RESERVED, &node, 8);
+    mem_guest_or8_any(f->screen + SCR_REQUEST, 4);
 }
 
 // Screens with a focus box that are gameplay, not menus: the L ability wheel, the D-pad strips, Autobuild's list, the
