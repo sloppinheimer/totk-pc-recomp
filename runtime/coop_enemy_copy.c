@@ -70,6 +70,20 @@ static int name_add(uint32_t hash, const char *s) {
     }
     return 0;
 }
+// For the players' sync: an AS command's name hash learned and told to the other games as the enemies' are (under
+// en_lock, as name_add is), and a hash's name, a string that lives for the session (coop_players.c, "The Link's AS
+// actions"). 0: none.
+void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
+uint32_t coop_en_name_learn(const char *s) {
+    if (!s || !*s) return 0;
+    uint32_t h = fnv_str(s);
+    if (name_of(h)) return h;
+    coop_lock_wait(&en_lock);
+    if (name_add(h, s)) { MName m; memset(&m, 0, sizeof m); m.hash = h, snprintf(m.name, sizeof m.name, "%s", s); en_send_all(ENM_PLAY, &m, sizeof m); }
+    plat_mutex_unlock(&en_lock);
+    return h;
+}
+const char *coop_en_name_of(uint32_t hash) { return hash ? name_of(hash) : NULL; }
 void en_copy_burst(int id) {
     for (int i = 0; i < NAME_N; i++) {
         MName m;

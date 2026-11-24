@@ -92,13 +92,15 @@ typedef struct {
     int8_t wx_a_from, wx_a_to;        // its area and below-height climate objects' ([W+0x240], [W+0x250], the Depths')
     int8_t wx_l_from, wx_l_to;        // from and to types and fades, as the forecast's above (-1: not read). A guest is
     float wx_a_fade, wx_l_fade;       // pinned to the one its own place shows (coop_players.c, "The weather's fields")
-    uint8_t pad5[4];
+    uint8_t as_n, pad5[3];            // this Link's AS's running commands (coop_players.c, "The Link's AS actions"): how
+    uint32_t as_name[4];              // many (up to 4), each one's name as its hash (the enemy sync's name table, MName)
+    float as_frame[4];                // and its frame (entry +0xf8): its stand-in's XLink users are given them
     uint64_t frame_ns;                // this game's frame stamp (coop_sess_frame_ns) of the frame pos and rot were read
                                       // in, at phase 0 (coop_players.c, coop_players_phase0); 0 none. The stand-in is
                                       // shown at its owner's T on it (owner_smoothed), as the enemy copies are
 } NetState;
 #define COOP_RIDE_MOUNT 0xfe   // NetState.ride_owner for a horse (no player has this id; an older game rides nothing)
-_Static_assert(sizeof(NetState) == 536 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
+_Static_assert(sizeof(NetState) == 568 + 16 * COOP_ANIM_SLOTS + 88 * COOP_ANIM_MASKS, "NetState wire size");
 #define COOP_GEAR_SLOTS 6
 extern const int coop_gear_slot[COOP_GEAR_SLOTS];   // the EquipmentUser slots they are (coop_players.c)
 
