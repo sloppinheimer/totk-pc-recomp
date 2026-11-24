@@ -907,17 +907,80 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // 3.3), so a rewrite of +0x4c alone, once, was replaced the next frame and the forced RushAttack played HornAttack
 // [read: research enemy/moves Lynel.md, "Correction, 2026-11-21"; seen: build/survey-force3 lynel-charge].
 static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int first; } tv[16];
-static uint32_t tv_verb, tv_slot, tv_both;
+static _Atomic uint32_t tv_verb, tv_slot, tv_both;
+// TOTK_COOP_TEST_MOVES=<from s>,<period ms>,<hold ms>,<prefix>,<id>[@<slot>][|<id>[@<slot>]...] (the move tour, PLAN.md
+// "The move tour"; the list from tools/coop_move_list.py, tools/coop/survey.ps1 -Moves): TOTK_COOP_TEST_VERB's ask, with
+// its verb and slot stepped through the list, one each period from <from>, once round, each held at +0x28 and +0x4c
+// (",both"). This Link's life is kept at its value at the first ask (TOTK_COOP_TEST_KEEP_LIFE=0 leaves it), so an attack
+// does not end the tour. Each step's verb is logged when its first rewrite takes, and the count of the steps that took.
+#define MOVES_N 64
+static uint32_t mv_verb[MOVES_N], mv_slot[MOVES_N];
+static int mv_n;
+static _Atomic int mv_step = -1, mv_took;
+static int moves_parse(double *from_s, double *period_ms, double *hold_ms, char *prefix) {
+    const char *v = cfg_get("TOTK_COOP_TEST_MOVES");
+    char list[1024] = "";
+    if (!v || sscanf(v, "%lf,%lf,%lf,%63[^,],%1023s", from_s, period_ms, hold_ms, prefix, list) != 5 || *period_ms < 500) {
+        if (v) rt_log("coop: test: moves: TOTK_COOP_TEST_MOVES=%s is not <from>,<period ms>,<hold ms>,<prefix>,<id>[@<slot>]|...: off", v);
+        return 0;
+    }
+    for (char *t = strtok(list, "|"); t && mv_n < MOVES_N; t = strtok(NULL, "|")) {
+        char *at = strchr(t, '@');
+        mv_verb[mv_n] = (uint32_t)strtoul(t, NULL, 0), mv_slot[mv_n] = at ? (uint32_t)strtoul(at + 1, NULL, 0) : 0;
+        if (mv_slot[mv_n] <= 4 && mv_verb[mv_n] && mv_verb[mv_n] < 0x11c) mv_n++;
+    }
+    rt_log("coop: test: moves: %d moves from %.1f s, one every %.0f ms held %.0f ms, %s* this game runs within 40 m of its Link", mv_n, *from_s, *period_ms, *hold_ms, prefix);
+    return mv_n > 0;
+}
+// The step of the tour at world time now (-1 before it, mv_n after it): its verb and slot become the ask's.
+static int moves_step(int64_t now, double from_s, double period_ms) {
+    if (now < (int64_t)(from_s * 1e6)) return -1;
+    int k = (int)((now - (int64_t)(from_s * 1e6)) / (int64_t)(period_ms * 1e3));
+    if (k >= mv_n) {
+        int was = atomic_exchange(&mv_step, mv_n);
+        if (was != mv_n && was >= 0)
+            rt_log("coop: test: moves: the tour is done: %d of %d moves taken (a rewrite of the enemy's own request)", atomic_load(&mv_took), mv_n);
+        return mv_n;
+    }
+    if (atomic_exchange(&mv_step, k) != k) {
+        atomic_store(&tv_verb, mv_verb[k]), atomic_store(&tv_slot, mv_slot[k]), atomic_store(&tv_both, 1);
+        rt_log("coop: test: moves: step %d of %d: verb %u (%#x) on slot %u", k + 1, mv_n, mv_verb[k], mv_verb[k], mv_slot[k]);
+    }
+    return k;
+}
+// This Link's life kept at its value at the tour's first step (the life component's own setter, coop_world.c).
+static void moves_keep_life(void) {
+    static int on = -1, keep = -1;
+    static int64_t last_us;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_TEST_KEEP_LIFE"); on = !(v && *v == '0'); }
+    int64_t now = frame_step_world_us();
+    if (!on || now - last_us < 250000) return;
+    last_us = now;
+    int coop_life_of(uint64_t a);
+    void coop_set_life(uint64_t a, int v);
+    uint64_t me = coop_player_actor();
+    int hp = me ? coop_life_of(me) : -1;
+    if (hp < 0) return;
+    if (keep < 0) keep = hp, rt_log("coop: test: moves: this Link's life kept at %d through the tour", hp);
+    if (hp < keep && hp > 0) coop_set_life(me, keep);
+}
 void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
     static _Atomic int parsed;   // (0 not yet, 1 parsing, 2 on, 3 off: the calcs run on several threads)
     static double from_s, to_s, period_ms, hold_ms;
     static char prefix[64];
     static uint32_t verb, slot;
+    static int moves_on;
     int ps = atomic_load(&parsed);
     if (ps == 3) return;
     if (ps != 2) {
         int want = 0;
         if (!atomic_compare_exchange_strong(&parsed, &want, 1)) return;   // (another thread parses it)
+        if (cfg_get("TOTK_COOP_TEST_MOVES")) {   // (the move tour: the ask below, stepped through its list)
+            if (!moves_parse(&from_s, &period_ms, &hold_ms, prefix)) { atomic_store(&parsed, 3); return; }
+            to_s = from_s + mv_n * period_ms / 1e3, moves_on = 1;
+            atomic_store(&parsed, 2);
+            return;
+        }
         const char *v = cfg_get("TOTK_COOP_TEST_VERB");
         char vb[24] = "", px[64] = "", md[8] = "";
         int n = v ? sscanf(v, "%lf,%lf,%lf,%lf,%63[^,],%23[^,],%u,%7s", &from_s, &to_s, &period_ms, &hold_ms, px, vb, &slot, md) : 0;
@@ -928,15 +991,20 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
             return;
         }
         verb = (uint32_t)strtoul(vb, NULL, 0), slot = slot > 4 ? 0 : slot;
-        tv_verb = verb, tv_slot = slot, tv_both = n >= 8 && !strcmp(md, "both");
+        atomic_store(&tv_verb, verb), atomic_store(&tv_slot, slot), atomic_store(&tv_both, (uint32_t)(n >= 8 && !strcmp(md, "both")));
         memcpy(prefix, px, sizeof prefix);
         rt_log("coop: test: verb: from %.1f s to %.1f s, every %.0f ms for %.0f ms, %s* this game runs within 40 m of its Link: verb %u (%#x) on slot %u%s",
-               from_s, to_s, period_ms, hold_ms, prefix, verb, verb, slot, tv_both ? ", held at +0x28 and +0x4c with flag bit 8 on every request in the hold" : "");
+               from_s, to_s, period_ms, hold_ms, prefix, verb, verb, slot, atomic_load(&tv_both) ? ", held at +0x28 and +0x4c with flag bit 8 on every request in the hold" : "");
         atomic_store(&parsed, 2);
+    }
+    int64_t now = frame_step_world_us();
+    if (moves_on) {   // (the tour's step, and this Link kept alive, whichever enemy's calc comes first)
+        int k = moves_step(now, from_s, period_ms);
+        if (k >= 0) moves_keep_life();
+        if (k < 0 || k >= mv_n) return;
     }
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_COPY || st == EM_NEW || st == EM_FREE) return;   // (only an enemy this game runs)
-    int64_t now = frame_step_world_us();
     if (now < (int64_t)(from_s * 1e6) || now > (int64_t)(to_s * 1e6)) return;
     char nm[48];
     if (strncmp(coop_actor_name(actor, nm, sizeof nm), prefix, strlen(prefix))) return;
@@ -980,11 +1048,12 @@ void en_test_verb_req(Cpu *c) {
     if (!first && now > tv[k].hold_us) return;
     uint32_t s = ~0u, v0 = 0;
     uint16_t fl = 0;
-    if (!coop_rd(req + 0x48, &s, 4) || s != tv_slot || !coop_rd(req + 0x50, &fl, 2) || (fl & 1) || !coop_rd(req + 0x4c, &v0, 4)) return;   // (another slot, or an interrupt: the game's damage reactions pass)
+    uint32_t tvv = atomic_load(&tv_verb), tvs = atomic_load(&tv_slot), tvb = atomic_load(&tv_both);   // (the tour steps them)
+    if (!coop_rd(req + 0x48, &s, 4) || s != tvs || !coop_rd(req + 0x50, &fl, 2) || (fl & 1) || !coop_rd(req + 0x4c, &v0, 4)) return;   // (another slot, or an interrupt: the game's damage reactions pass)
     static __thread _Alignas(16) uint8_t rq[0x60];
     memcpy(rq, (const void *)(uintptr_t)req, 0x60);
-    uint32_t none = tv_both ? tv_verb : VERB_NONE;
-    memcpy(rq + 0x4c, &tv_verb, 4), memcpy(rq + 0x28, &none, 4);
+    uint32_t none = tvb ? tvv : VERB_NONE;
+    memcpy(rq + 0x4c, &tvv, 4), memcpy(rq + 0x28, &none, 4);
     uint32_t px = 0;
     memcpy(&px, rq, 4);
     if ((px & 0x7f800000u) == 0x7f800000u) {   // (no aim given: this game's Link's place, as a target's, e.g. the Talus's RangedAttack AttackPos)
@@ -992,17 +1061,20 @@ void en_test_verb_req(Cpu *c) {
         float lp[3];
         if (me && coop_rd(me + COOP_ACTOR_POS, lp, 12)) memcpy(rq, lp, 12);
     }
-    if (first || tv_both) fl |= 0x100, memcpy(rq + 0x50, &fl, 2);
+    if (first || tvb) fl |= 0x100, memcpy(rq + 0x50, &fl, 2);
     if (first) {
         c->x[2] |= 1;
         atomic_store(&tv[k].first, 0);
+        static _Atomic int counted_step = -1;
+        int step = atomic_load(&mv_step);
+        if (step >= 0 && step < mv_n && atomic_exchange(&counted_step, step) != step) atomic_fetch_add(&mv_took, 1);
     }
     c->x[1] = (uint64_t)(uintptr_t)rq;
     static _Atomic int said;
     char nm[48];
-    if (first && atomic_fetch_add(&said, 1) < 60)
+    if (first && atomic_fetch_add(&said, 1) < 300)
         rt_log("coop: test: verb: %s %llx (run here): its own request on slot %u (verb %u) rewritten to verb %u (%#x) at %.1f s, with the force",
-               coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, tv_slot, v0, tv_verb, tv_verb, now / 1e6);
+               coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, tvs, v0, tvv, tvv, now / 1e6);
 }
 
 // A cell's queues let go of (cell + 1): its copy thinks again, or the cell starts for another actor (coop_enemy.c

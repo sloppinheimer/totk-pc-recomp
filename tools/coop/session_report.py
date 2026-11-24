@@ -1,0 +1,85 @@
+"""What one game made that the other did not, in a finished hand-play session, by enemy family.
+
+    .venv\\Scripts\\python.exe tools\\coop\\session_report.py [build\\sessions\\<start time>]   (the newest when left out)
+
+A session is kept by tools\\coop\\play_two.ps1 in build\\sessions\\<start time>\\1 and \\2 (each game's check.jsonl,
+totk.log, audit.jsonl). This runs the mismatch checker (tools\\coop\\check.py) on the two and prints its census section
+(docs/coop/census.md: every actor made near a Link, paired with the other game's, and the effects made by one game
+only) grouped by the enemy family that made each thing, so after every play the list of what one window had and the
+other did not comes without the tester spotting it. The checker's whole report is written beside the session as
+census_report.txt.
+"""
+import os
+import re
+import subprocess
+import sys
+from collections import defaultdict
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def family(name):
+    """an enemy's family from its actor name: Enemy_Drake_Ice -> Drake, Enemy_Zonau_Robot_Middle -> Zonau_Robot"""
+    n = re.sub(r'^Enemy_', '', name or '')
+    if not n:
+        return 'no maker known'
+    parts = n.split('_')
+    if parts[0] in ('Zonau', 'Treant', 'Golem', 'Giant', 'Lizalfos', 'Bokoblin', 'Moriblin', 'Lynel', 'Drake', 'Keese', 'Octarock', 'Assassin'):
+        return '_'.join(parts[:2]) if parts[0] == 'Zonau' and len(parts) > 1 else parts[0]
+    return parts[0]
+
+
+def main():
+    args = [a for a in sys.argv[1:] if not a.startswith('--')]
+    if args:
+        ses = args[0]
+    else:
+        base = os.path.join(ROOT, 'build', 'sessions')
+        stamps = sorted(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d))) if os.path.isdir(base) else []
+        if not stamps:
+            print('no session in build\\sessions')
+            return 2
+        ses = os.path.join(base, stamps[-1])
+    a, b = os.path.join(ses, '1'), os.path.join(ses, '2')
+    if not os.path.isdir(a) or not os.path.isdir(b):
+        print(f'{ses}: no 1 and 2 folders (a session kept by play_two.ps1)')
+        return 2
+    py = os.path.join(ROOT, '.venv', 'Scripts', 'python.exe')
+    out = subprocess.run([py if os.path.exists(py) else sys.executable, os.path.join(ROOT, 'tools', 'coop', 'check.py'), a, b],
+                         capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
+    with open(os.path.join(ses, 'census_report.txt'), 'w', encoding='utf-8') as f:
+        f.write(out)
+    lines = out.splitlines()
+    i = next((k for k, l in enumerate(lines) if l.startswith('Census')), None)
+    if i is None:
+        print(f'{ses}: the checker printed no census (see census_report.txt there)')
+        return 1
+    sect = []
+    for l in lines[i + 1:]:
+        if not l.startswith('  '):
+            break
+        sect.append(l.strip())
+    groups, rest = defaultdict(list), []
+    for l in sect:
+        m = re.search(r'first from (\S+)', l) or re.search(r' on (Enemy_\S+) ', l)
+        if m and (l.startswith('Enemy_') or ' made in game ' in l or ' times in game ' in l):
+            groups[family(m.group(1))].append(l)
+        elif ' times in game ' in l:
+            groups['no maker known'].append(l)
+        else:
+            rest.append(l)
+    print(f'Session {os.path.basename(ses.rstrip(os.sep))}: what one game made that the other did not, by family (game 1 = A, game 2 = B)')
+    for fam in sorted(groups, key=lambda k: (k == 'no maker known', k)):
+        print(f'{fam}:')
+        for l in groups[fam]:
+            print(f'  {l}')
+    if not groups:
+        print('  nothing unpaired')
+    for l in rest:
+        print(l)
+    print(f"(the checker's whole report: {os.path.join(ses, 'census_report.txt')})")
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

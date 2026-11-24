@@ -104,6 +104,11 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
               the effect's name: of the owner's, the share the copy's game made too, and the copy's the owner had not
   effects     effects and sounds an enemy starts by key (ELink main+0xa98cf8, SLink main+0xa98d00): of the owner's, the
               share the copy's game made too (while it showed the enemy near a Link), and the copy's the owner had not
+  census     every actor each game made within 150 m of a Link (the record's "mk" lines, from 2026-11-24 on), paired
+              with the other game's by name, place within CENSUS_PAIR_M and time within CENSUS_PAIR_S: each name made
+              in one game with no match in the other, where the other game had a Link near, with what made it; a name
+              unpaired CENSUS_MIN times in one game is a finding (CENSUS_OWN lists what each game makes for itself).
+              The effects made by one game only (above) are listed in the same report
   shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
               projectile's place and aim point 1, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
               projectile more than SHOT_START_M from its owner's at the first sample, or its direction to its aim
@@ -184,7 +189,7 @@ def gait_lines(args):
     gait_frame, since 2026-11-23)"""
     gl = [defaultdict(list), defaultdict(list)]
     for k, d in enumerate(args[:2]):
-        path = os.path.join(d, 'logs', 'check.jsonl')
+        path = logf(d, 'check.jsonl')
         if not os.path.exists(path):
             continue
         with open(path, encoding='utf-8', errors='replace') as f:
@@ -261,8 +266,14 @@ CLIP_UNEVEN = 0.05       # a copy's held or jumped steps over its owner's share 
 CLIP_UNEVEN_OWN = 0.10   # an owner's own held or jumped steps over this share fail
 
 
+def logf(d, name):
+    """a game's file: <d>/logs/<name> in a game folder, <d>/<name> in a kept session (build/sessions/<stamp>/1 and 2)"""
+    p = os.path.join(d, 'logs', name)
+    return p if os.path.exists(p) or not os.path.exists(os.path.join(d, name)) else os.path.join(d, name)
+
+
 def load(d):
-    path = os.path.join(d, 'logs', 'check.jsonl')
+    path = logf(d, 'check.jsonl')
     snaps, frames, events, bad, lost = [], [], [], 0, 0
     if not os.path.exists(path):
         return snaps, frames, path, 0, events, 0
@@ -287,7 +298,7 @@ def load(d):
 
 
 def log_lines(d):
-    p = os.path.join(d, 'logs', 'totk.log')
+    p = logf(d, 'totk.log')
     if not os.path.exists(p):
         return []
     with open(p, encoding='utf-8', errors='replace') as f:
@@ -298,7 +309,7 @@ def stood_of(d):
     """when that game's world stood: (t0, t1) PC seconds about each second of its sync audit's record
     (logs/audit.jsonl) that says it sat in a menu or a load ("menu" 1, coop_runs_for_ms below 0), a second either side,
     as the record is taken once a second; [] with no such record"""
-    path = os.path.join(d, 'logs', 'audit.jsonl')
+    path = logf(d, 'audit.jsonl')
     out = []
     if not os.path.exists(path):
         return out
@@ -502,7 +513,7 @@ def load_stands(d):
     """the whole PC seconds that game sat in a load, or in the menu stand that a load began: from a sync audit sample
     (logs/audit.jsonl) with "loading" 1 to the last "menu" 1 sample after it. The game lets its copies go in a load
     (coop_enemy.c: "this game is in a load"), and its Link's place stays the one before the load until the stand ends"""
-    path = os.path.join(d, 'logs', 'audit.jsonl')
+    path = logf(d, 'audit.jsonl')
     out, on = set(), False
     if not os.path.exists(path):
         return out
@@ -771,7 +782,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
 def menu_samples(d):
     """the PC seconds of that game's sync audit samples (logs/audit.jsonl, once a second) that say it sat in a menu or a
     load ("menu" 1), unpadded"""
-    path = os.path.join(d, 'logs', 'audit.jsonl')
+    path = logf(d, 'audit.jsonl')
     out = []
     if not os.path.exists(path):
         return out
@@ -3394,6 +3405,333 @@ def animals_judged(args, SA, SB, FA, FB, held, names, fail, classes=('horse', 'l
     return judged, mine
 
 
+# ---- The census (docs/coop/census.md): what one game made that the other did not.
+CENSUS_PAIR_M = 4.0    # a creation pairs with the other game's of the same name within this distance
+CENSUS_PAIR_S = 20.0   # and within this time, the nearest in time taken (PC clock, each creation stamped when the game marks it
+                       # created): the two games load an area seconds apart (build/survey-census2: the camp's FireFruit, 50 in
+                       # A and 105 in B and none paired at 3 s, B's load some 5 s after A's)
+CENSUS_NEAR_M = 120.0  # judged only where the other game had a Link (its own or a stand-in) this near at that second
+CENSUS_MIN = 2         # a name unpaired this many times in one game is a finding (with no maker known)
+CENSUS_MIN_MADE = 1    # and this many with its maker known: its parent by the relation, or an enemy within CENSUS_ARM_M in an
+CENSUS_ARM_M = 10.0    # attack (a boss's one pillar, totem or minion: the miss the tester found by eye; the lead, 2026-11-24)
+CENSUS_MAKER_S = 60.0  # the second pass: the same name and the same maker (a sync identity, the same in both games) within this
+CENSUS_MAKER_M = 60.0  # time and place: a thrown rock flies, and the games load an area up to 27 s apart, the maker standing
+                       # elsewhere then (build/moves-bokoblin1: each Bokoblin's two held rocks 30.6 m apart in the two games)
+# Made by each game for itself, not a fault when the other game has none: (a regular expression on the actor's name,
+# why). Kept short and explained; a name added here is one no sync is meant to carry.
+CENSUS_OWN = [
+    (r'^(Player|PlayerPuppet)', "a Link and the stand-ins: each game's own, the players' sync shows them"),
+    (r'Arrow', "an arrow, and its copy before the object mirror makes it: the mirror's own record judges it"),
+    (r'^Obj_Grass|Grass_?Cut|^Obj_.*Cut$', "grass and the like cut by a game's own Link: not synced"),
+    (r'^(Area|.*Tag$|.*Sensor|Camera|SpotBgm)', "an area, a tag, a sensor or a camera: a game's own system actor"),
+    (r'^Dm_', "a demo's actor, made by that game's own event"),
+    (r'^Animal_Insect', "an insect, made by each game's own area spawner and no sync's (build/survey-census2: 23 and 19, none at the same place)"),
+]
+
+
+def census_lines(d):
+    """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links"""
+    mk, rm, links, lost = [], [], [], 0
+    live = set()
+    path = logf(d, 'check.jsonl')
+    if not os.path.exists(path):
+        return mk, rm, links, lost
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if '"k":"mk"' not in line and '"k":"rm"' not in line and '"k":"s"' not in line and '"mklost"' not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            k = r.get('k')
+            if k == 'mk':
+                # (one per actor: the game marks one created more than once, at state 3 and again at 4, and records
+                # before 2026-11-24's fix wrote a line each time; a new line for an address counts again only after its rm)
+                if r.get('id') in live:
+                    continue
+                live.add(r.get('id'))
+                mk.append(r)
+            elif k == 'rm':
+                live.discard(r.get('id'))
+                rm.append(r)
+            elif k == 's':
+                links.append((r['t'], r.get('links') or []))
+            elif k == 'mklost':
+                lost = r.get('n', 0)
+    return mk, rm, links, lost
+
+
+CENSUS_FX = []
+# (effects every enemy makes all the time, footsteps and the like: one summary line each in the census, not one per enemy,
+# so they neither flood the list nor hide a regression; the lead, 2026-11-24)
+CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise)')
+CENSUS_KEYCNT = defaultdict(lambda: [0, 0, 0, set()])   # effect name -> owners' made, found in the copy's game, copy's extra, enemies short
+
+
+def census_common(k):
+    return bool(CENSUS_COMMON.match(k or ''))   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
+
+
+def census_judged(args, fail, game_names=('A', 'B')):
+    """Each game's creations near a Link paired with the other game's (name, place within CENSUS_PAIR_M, time within
+    CENSUS_PAIR_S); each unpaired one where the other game had a Link within CENSUS_NEAR_M is listed by name, with what
+    made it; a name unpaired CENSUS_MIN times or more in one game is a finding. The effects and sounds made by any path
+    that one game made and the other did not (the effects compare above, CENSUS_FX) are listed in the same report.
+    Returns {name: [unpaired in A, unpaired in B, paired, first creator, first place]}"""
+    C = [census_lines(d) for d in args[:2]]
+    have_mk = any(c[0] for c in C)
+    own = [(re.compile(rx), why) for rx, why in CENSUS_OWN]
+    import bisect
+
+    def other_near(g, t, p):   # (the other game had a Link near p at about t)
+        L = C[1 - g][2]
+        if not L:
+            return False
+        ts = [x[0] for x in L]
+        j = min(range(max(0, bisect.bisect_left(ts, t) - 1), min(len(L), bisect.bisect_left(ts, t) + 1)), key=lambda k: abs(ts[k] - t))
+        return any(dist(p, q) <= CENSUS_NEAR_M for q in L[j][1])
+
+    def on_a_link(g, t, p):   # (made within 3 m of a Link or stand-in in its own game: its gear, armour or held thing)
+        L = C[g][2]
+        if not L:
+            return False
+        ts = [x[0] for x in L]
+        k = bisect.bisect_left(ts, t)
+        return any(dist(p, q) <= 3.0 for j in (k - 1, k) if 0 <= j < len(L) for q in L[j][1])
+
+    by = {}
+    left_out = defaultdict(int)
+    not_near = [0, 0]
+    pool = [sorted(C[g][0], key=lambda r: r['t']) for g in (0, 1)]
+    used = [set(), set()]
+    for g in (0, 1):
+        for k, r in enumerate(pool[g]):
+            n = r.get('n', '?')
+            why = next((w for rx, w in own if rx.search(n)), None)
+            if not why and re.match(r'^(Armor_|Weapon_)', n) and not r.get('byn') and on_a_link(g, r['t'], r['p']):
+                why = "a Link's or a stand-in's gear, made within 3 m of it by its own game (build/survey-census2: a stand-in's armour and sword)"
+            if why:
+                left_out[(n, why)] += 1
+                continue
+            if k in used[g]:
+                continue
+            o = 1 - g
+            pl = lambda x: x.get('p0') or x['p']   # (its place as made, where the record has it)
+            cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and dist(pl(x), pl(r)) <= CENSUS_PAIR_M]
+            m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
+            e = by.setdefault(n, [0, 0, 0, None, None, 0, 0])
+            if m is not None:
+                used[g].add(k), used[o].add(m)
+                e[2] += 1
+                continue
+            mk_id = r.get('by', '')
+            if mk_id.startswith(('rel:', 'near:')):   # (the second pass: the same maker, by its identity in both games)
+                cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and x.get('by') == mk_id and
+                        abs(x['t'] - r['t']) <= CENSUS_MAKER_S and dist(pl(x), pl(r)) <= CENSUS_MAKER_M]
+                m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
+                if m is not None:
+                    used[g].add(k), used[o].add(m)
+                    e[2] += 1
+                    continue
+            if not other_near(g, r['t'], r['p']):
+                not_near[g] += 1
+                continue
+            e[g] += 1
+            if mk_id.startswith('rel:') or (mk_id.startswith('near:') and r.get('arm') and (r.get('nm') or 99) <= CENSUS_ARM_M):
+                e[5 + g] += 1   # (its maker known: a single one is a finding)
+            if e[3] is None:
+                b, bn = r.get('by', ''), r.get('byn') or '?'
+                # (who made it, as plainly as it is known: "near" is only the nearest enemy then, a guess, not its maker)
+                e[3] = (f"made by {bn} (its parent by the relation, {b[4:]})" if b.startswith('rel:') else
+                        'made by the spawn sync, by name for the other game' if b == 'spawn' else
+                        f"maker not known; the nearest enemy then {bn} {b[5:]}" if b.startswith('near:') else 'maker not known, no enemy within 30 m')
+                e[4] = (g, r['p'], r['t'])
+    print(f"Census (what one game made that the other did not; paired by name within {CENSUS_PAIR_M:.0f} m and {CENSUS_PAIR_S:.0f} s (the nearest in time), "
+          f"judged where the other game had a Link within {CENSUS_NEAR_M:.0f} m):")
+    rows = sorted(((n, e) for n, e in by.items() if e[0] or e[1]), key=lambda x: -(x[1][0] + x[1][1]))
+    for n, (ua, ub, pr, mk_by, at, ka, kb) in rows[:60]:
+        g, p0, t0 = at
+        print(f"  {n}: made {ua} times in game {game_names[0]} and {ub} in game {game_names[1]} with no match in the other ({pr} paired); "
+              f"the first {mk_by} at {p0[0]:.1f} {p0[1]:.1f} {p0[2]:.1f} in {game_names[g]} at {t0:.2f}")
+        for gg, u, kn in ((0, ua, ka), (1, ub, kb)):
+            if u >= CENSUS_MIN or kn >= CENSUS_MIN_MADE:
+                fail.append(f"census: {n} made {u} times in game {game_names[gg]} with none in game {game_names[1 - gg]} ({mk_by})")
+    if len(rows) > 60:
+        print(f"  ... {len(rows) - 60} names more")
+    if not have_mk:
+        print("  no creation lines in either record (a record from 2026-11-24 on, TOTK_COOP_CENSUS): only the effects below")
+    elif not rows:
+        print("  none unpaired")
+    for k, (made, found, extra, short) in sorted(CENSUS_KEYCNT.items(), key=lambda x: -x[1][0]):
+        if made:
+            print(f"  {k}: copies made {found * 100 // made} % of their owners' {made}" + (f", {len(short)} enemies short" if short else '') +
+                  (f"; {extra} made by a copy alone" if extra else ''))
+    for (i, nm, ow, kind, miss, ext) in CENSUS_FX:
+        from collections import Counter
+        for lst, made_in in ((miss, ow), (ext, 1 - ow)):
+            lst = [x for x in lst if not census_common(x)]
+            if not lst:
+                continue
+            cnt = Counter(lst)
+            print(f"  {kind} on {nm} {i} (run by {game_names[ow]}): " + ', '.join(f"{k} {v} times" for k, v in cnt.most_common(8)) +
+                  f" made in game {game_names[made_in]} only")
+    paired = sum(e[2] for e in by.values())
+    print(f"  paired {paired}; not judged (no Link of the other game within {CENSUS_NEAR_M:.0f} m): {not_near[0]} of {game_names[0]}'s, {not_near[1]} of {game_names[1]}'s; "
+          f"creations the records lost: {C[0][3]} and {C[1][3]}")
+    if left_out:
+        print("  left out as each game's own: " + '; '.join(f"{n} {c} ({w})" for (n, w), c in sorted(left_out.items(), key=lambda x: -x[1])[:12]))
+    return by
+
+
+# ---- The players' census (docs/coop/census.md): each Link against its stand-in in the other game.
+PL_FX_BEFORE, PL_FX_AFTER = 0.3, 0.8   # an effect or sound of the stand-in's within this before and after its Link's (the pose stream's lag)
+PL_CLIP_S = 0.6                        # a clip the stand-in starts within this of its Link's start of it
+PL_CAUSE_S = 1.5                       # a blow or hit on that Link this long before is given as the cause
+PL_MIN = 2                             # a key one side made this many times with none on the other is a finding
+# What a Link makes that its stand-in is not meant to (each with why); filled from the first pair's record.
+PLAYER_OWN = [
+    (r'^(Se_Sys|Sys_|UI_|Ui_)', "a system or menu sound of the player's own game"),
+]
+
+
+# (a Link's effects made all the time, one summary line a kind for a player, as the enemies' footsteps: the lead, 2026-11-24)
+PL_KINDS = [('footsteps', r'^(FootStep|Footprint)'), ('voice', r'^PV\d'), ('trails', r'Track'), ('equipment noise', r'^EquipmentNoise'),
+            ('falls and landings', r'^(Fall|.*Land$)'), ('wind', r'^WindDirect')]
+
+
+def pl_kind(k):
+    return next((n for n, rx in PL_KINDS if re.search(rx, k or '')), None)
+
+
+def player_lines(d):
+    """[pa and pc records] of a game (runtime/coop_check.c players_frame) and its "me" (its player id)"""
+    pa, pc, me = [], [], None
+    path = logf(d, 'check.jsonl')
+    if not os.path.exists(path):
+        return pa, pc, me
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if '"k":"pa"' in line or '"k":"pc"' in line or (me is None and '"k":"s"' in line):
+                try:
+                    r = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                k = r.get('k')
+                if k == 'pa':
+                    pa.append(r)
+                elif k == 'pc':
+                    pc.append(r)
+                elif k == 's' and me is None:
+                    me = r.get('me')
+    return pa, pc, me
+
+
+def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
+    """Each player's Link in its own game against its stand-in in the other: the effects and sounds made on each ("y" and
+    "t" records of "L<id>", by key) and the clips each animation slot starts ("pa"); what one side made and the other did
+    not, by key, with the Link's AS command then and the blow or hit on it just before when the record has one."""
+    P = [player_lines(d) for d in args[:2]]
+    E = (EA, EB)
+    own = [(re.compile(rx), why) for rx, why in PLAYER_OWN]
+    print("Players (each Link in its own game against its stand-in in the other: effects and sounds by key, clips started):")
+    if P[0][2] is None or P[1][2] is None or not (P[0][0] or P[1][0]):
+        print("  no players' lines in the records (from 2026-11-24 on, with the census)")
+        return
+
+    def cmd_at(g, a, t):   # (the Link's AS command at t, from its game's "pc" lines)
+        c = ''
+        for r in P[g][1]:
+            if r['a'] != a or r['t'] > t:
+                continue
+            c = r.get('cmd', '')
+        return c
+
+    def cause_at(g, a, t):   # (a blow or a hit on that Link just before, in its own game's record)
+        for x in reversed(E[g]):
+            if x['t'] > t or x['t'] < t - PL_CAUSE_S:
+                continue
+            if x['w'] == 'h' and x.get('by') == a:
+                return f"after its own blow on {x.get('a')}"
+            if x['w'] == 'h' and x.get('a') == a:
+                return f"after a blow on it by {x.get('by')}"
+            if x['w'] == 'r' and x.get('key', '').startswith('G1'):
+                return "after an enemy's hit on it"
+        return ''
+
+    for g in (0, 1):
+        pid = P[g][2]
+        a, o = f'L{pid}', 1 - g
+        # effects and sounds
+        mine = [x for x in E[g] if x['w'] in 'yt' and x.get('a') == a]
+        theirs = [x for x in E[o] if x['w'] in 'yt' and x.get('a') == a]
+        used = set()
+        miss, extra = defaultdict(list), defaultdict(int)
+        left = defaultdict(int)
+        for x in mine:
+            why = next((w for rx, w in own if rx.search(x.get('key', ''))), None)
+            if why:
+                left[(x.get('key'), why)] += 1
+                continue
+            m = next((j for j, y in enumerate(theirs) if j not in used and y.get('key') == x.get('key') and x['t'] - PL_FX_BEFORE <= y['t'] <= x['t'] + PL_FX_AFTER), None)
+            if m is None:
+                miss[x.get('key')].append(x['t'])
+            else:
+                used.add(m)
+        for j, y in enumerate(theirs):
+            if j not in used and not any(rx.search(y.get('key', '')) for rx, _ in own):
+                extra[y.get('key')] += 1
+        # clips started
+        # (clip 65535 is a slot let go of, no clip: not judged)
+        cl_mine = [r for r in P[g][0] if r['a'] == a and r.get('own') and r['clip'] != 65535]
+        cl_theirs = [r for r in P[o][0] if r['a'] == a and not r.get('own') and r['clip'] != 65535]
+        usedc = set()
+        cmiss = defaultdict(list)
+        for r in cl_mine:
+            m = next((j for j, y in enumerate(cl_theirs) if j not in usedc and y['clip'] == r['clip'] and abs(y['t'] - r['t']) <= PL_CLIP_S), None)
+            if m is None:
+                cmiss[(r['clip'], r.get('cmd', ''))].append(r['t'])
+            else:
+                usedc.add(m)
+        cextra = defaultdict(int)
+        for j, y in enumerate(cl_theirs):
+            if j not in usedc:
+                cextra[y['clip']] += 1
+        print(f"  player {pid}'s Link (game {game_names[g]}) against its stand-in in game {game_names[o]}: effects and sounds {len(mine)} and {len(theirs)}, "
+              f"{len(mine) - sum(len(v) for v in miss.values()) - sum(left.values())} paired; clips started {len(cl_mine)} and {len(cl_theirs)}, {len(usedc)} paired")
+        kmiss, kext = defaultdict(int), defaultdict(int)
+        for k, ts in miss.items():
+            if pl_kind(k):
+                kmiss[pl_kind(k)] += len(ts)
+        for k, n in extra.items():
+            if pl_kind(k):
+                kext[pl_kind(k)] += n
+        for kn in sorted(set(kmiss) | set(kext)):
+            print(f"    {kn}: {kmiss[kn]} on the Link with none on its stand-in, {kext[kn]} on the stand-in with none on its Link")
+            if kmiss[kn] >= PL_MIN:
+                fail.append(f"players: player {pid}'s Link made {kmiss[kn]} {kn} its stand-in in game {game_names[o]} did not")
+        miss = {k: v for k, v in miss.items() if not pl_kind(k)}
+        extra = {k: v for k, v in extra.items() if not pl_kind(k)}
+        for k, ts in sorted(miss.items(), key=lambda x: -len(x[1]))[:15]:
+            cause = cause_at(g, a, ts[0])
+            print(f"    {k}: {len(ts)} times on the Link, its stand-in 0" + (f"; the first {cause}" if cause else '') + f" (AS command then {cmd_at(g, a, ts[0]) or '?'})")
+            if len(ts) >= PL_MIN:
+                fail.append(f"players: player {pid}'s Link made {k} {len(ts)} times, its stand-in in game {game_names[o]} none")
+        for k, n in sorted(extra.items(), key=lambda x: -x[1])[:8]:
+            print(f"    {k}: {n} times on the stand-in, its Link 0")
+            if n >= PL_MIN:
+                fail.append(f"players: player {pid}'s stand-in in game {game_names[o]} made {k} {n} times, its Link none")
+        for (clip, c), ts in sorted(cmiss.items(), key=lambda x: -len(x[1]))[:12]:
+            cause = cause_at(g, a, ts[0])
+            print(f"    clip {clip} ({c or 'AS command not known'}): {len(ts)} times started by the Link, its stand-in 0" + (f"; the first {cause}" if cause else ''))
+            if len(ts) >= PL_MIN:
+                fail.append(f"players: player {pid}'s Link started clip {clip} ({c}) {len(ts)} times, its stand-in in game {game_names[o]} none")
+        for clip, n in sorted(cextra.items(), key=lambda x: -x[1])[:6]:
+            print(f"    clip {clip}: {n} times started by the stand-in, its Link 0")
+        if left:
+            print("    left out as the player's own: " + '; '.join(f"{k} {n} ({w})" for (k, w), n in sorted(left.items(), key=lambda x: -x[1])[:8]))
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     show_all = '--all' in sys.argv
@@ -3679,6 +4017,8 @@ def main():
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
+    players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
+    census_judged(args, fail)   # (every actor made near a Link, one game's against the other's, with the effects compare's unmatched ones)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
     stuck_clips(ser, (SA, SB), owner, takeovers, [takes_of(log_lines(d)) for d in args], names, fail)
@@ -4071,7 +4411,11 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                         in_stand[0] += 1
                         e['used'] = 1
                         continue
-                if g == ow and e['w'] in 'dp' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
+                # (and an effect or sound made by any path while the copy's game stood: a copy makes no animation event
+                # there, its AS not updated. The Bokoblin move tour (step2-refusals worktree, build/moves-bokoblin1):
+                # every one of the 24 owner-only jump and v_noise, and the Vo_HornAttack_Pre_02, pawing and
+                # Moriblin_Catch at 7638, fell in A's menu stands 7578.4 to 7582.4 and 7636.9 to 7640.0)
+                if g == ow and e['w'] in 'dpyt' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
                         and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
                     in_stand[0] += 1
                     e['used'] = 1
@@ -4104,11 +4448,17 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 if g == ow and near(o, i, e['t']):
                     fx[(i, ow)][0] += 1
                     by_kind[e['w']][0] += 1
+                    if kinds == 'yt' and census_common(e['key']):
+                        CENSUS_KEYCNT[e['key']][0] += 1
                     pool = [x for x in E[o] if x['w'] == e['w'] and x['a'] == i]
                     if take(pool, e['t'], lambda x: x['key'] == e['key']):
                         e['found'] = 1
                         fx[(i, ow)][1] += 1
                         by_kind[e['w']][1] += 1
+                        if kinds == 'yt' and census_common(e['key']):
+                            CENSUS_KEYCNT[e['key']][1] += 1
+                    elif kinds == 'yt' and census_common(e['key']):
+                        CENSUS_KEYCNT[e['key']][3].add(i)
                     else:
                         fx[(i, ow)][4].append(tagk(e))
         for g in (0, 1):   # the copy's game: what it made that the owner had not
@@ -4135,12 +4485,17 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 fx[(e['a'], ow)][2] += 1
                 fx[(e['a'], ow)][3] += 1
                 fx[(e['a'], ow)][5].append(tagk(e))
+                if kinds == 'yt' and census_common(e['key']):
+                    CENSUS_KEYCNT[e['key']][2] += 1
         for g in (0, 1):
             for e in E[g]:
                 if e['w'] in kinds and e.get('used') and not e.get('load') and not appearing(g, e):
                     ow = owner_at(g, e)
                     if ow is not None:
                         fx[(e['a'], ow)][2] += 1
+        for (i, ow), (made, found, copys, extra, miss, ext) in fx.items():
+            if (miss or ext) and kinds in ('xs', 'yt'):
+                CENSUS_FX.append((i, names.get(i, '?'), ow, 'effects by key' if kinds == 'xs' else 'effects made', list(miss), list(ext)))
         if not fx:
             print(f'  none (no enemy near both Links {what[2]})')
         for (i, ow), (made, found, copys, extra, miss, ext) in sorted(fx.items()):
