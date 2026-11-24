@@ -22,9 +22,11 @@
 #include <stdatomic.h>
 #include <math.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cfg.h"
+#include "coop_ctr.h"
 #include "coop_enemy.h"
 #include "coop_sess.h"
 #include "host.h"
@@ -152,6 +154,7 @@ static int roll_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ONE_ROLL"); on = !(e && *e == '0'); }
     return on && coop_enemy_new();
 }
+int coop_enemy_roll_on(void) { return roll_on(); }   // (its heartbeat's COOP_CTR_HB_ROLL: coop_sess.c coop_sess_caps)
 static int roll_name(uint64_t np, char *nm, size_t n) {   // (a name's first 24 bytes at once, the rest after, so a short name at a page's end is not missed)
     nm[0] = 0;
     if (np < 0x10000 || n < 32 || !coop_rd(np, nm, 24)) return 0;
@@ -172,15 +175,33 @@ static int roll_kind(const char *nm) {
     if (strncmp(nm, "Item_", 5) && strncmp(nm, "Weapon_", 7) && strncmp(nm, "Obj_", 4)) return 0;
     return coop_players_obj_sent_name(nm) ? 2 : 0;
 }
-// The lower-id player whose Link (as this game shows it) is within r (xz) and ROLL_DY (y) of p, its game running; 0 none
+// The 200 m cell of a place, as the manager counts them (main+0xa80f28: x from -5000 and z from -4000, capped at 0x31 and
+// 0x27 [read: research animals/A-one-roll.md Q2])
+static void roll_cell(const float p[3], int *cx, int *cz) {
+    int x = (int)floorf((p[0] + 5000.0f) / 200.0f), z = (int)floorf((p[2] + 4000.0f) / 200.0f);
+    *cx = x < 0 ? 0 : x > 0x31 ? 0x31 : x, *cz = z < 0 ? 0 : z > 0x27 ? 0x27 : z;
+}
+// The lower-id player whose game would roll a member at p, so this game makes none there: its Link (as this game shows it)
+// within r (xz) and ROLL_DY (y) of p, and p in the 3x3 cells around that Link's, where alone its push queues records
+// (the lead's review of 48cd9d5e4: a radius reaches past the window, and outside it that game has no record to make
+// members of); its game running (coop_sess_peer RUNS: not loading, and its world clock moving, so no menu or pause and
+// a stand-in place at most a second old: coop_sess.c); and its heartbeat saying it holds and announces too
+// (COOP_CTR_HB_ROLL: a game with the one roll off, or of an older build, rolls its own and announces no items, so this
+// game holding for it would leave the place empty). 0 none.
 static int roll_lower(const float p[3], float r, float *d_out) {
     float them[COOP_MAX_PLAYERS][3];
-    int ids[COOP_MAX_PLAYERS], me = coop_net_id();
+    int ids[COOP_MAX_PLAYERS], me = coop_net_id(), pcx, pcz;
     if (me <= 0) return 0;
+    roll_cell(p, &pcx, &pcz);
     int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS);
     for (int i = 0; i < n; i++) {
         float dx = them[i][0] - p[0], dz = them[i][2] - p[2];
-        if (ids[i] > 0 && ids[i] < me && dx * dx + dz * dz < r * r && fabsf(them[i][1] - p[1]) < ROLL_DY && coop_sess_peer(ids[i]) == COOP_SESS_RUNS) {
+        int lcx, lcz;
+        roll_cell(them[i], &lcx, &lcz);
+        CoopCtrHb hb;
+        uint64_t age = 0;
+        if (ids[i] > 0 && ids[i] < me && dx * dx + dz * dz < r * r && fabsf(them[i][1] - p[1]) < ROLL_DY && abs(pcx - lcx) <= 1 && abs(pcz - lcz) <= 1 &&
+            coop_sess_peer(ids[i]) == COOP_SESS_RUNS && coop_ctr_hb(ids[i], &hb, &age) && (hb.flags & COOP_CTR_HB_ROLL)) {
             *d_out = sqrtf(dx * dx + dz * dz);
             return ids[i];
         }
@@ -220,15 +241,36 @@ int en_roll_confirm(Cpu *c) {
 // The create request main+0x599670, its outer entry (coop_spawn.c): the executor's create of a member (x30 main+0x538ca8,
 // its one create call; x1 &name, x3 the slot's handle cell slot+0x28, the slot's place at slot+0x38, +0x3c, +0x40
 // written before the call [read: 0x538c20..0x538ca4]) of an item the object mirror sends is noted for the mirror, as a
-// drop is (coop_enemy_loot.c "Items this game's auto placement made").
+// drop is (coop_enemy_loot.c "Items this game's auto placement made"), with the handle cell: the request writes the pool
+// record it made there, and the game's actor carries that record at +0x1b8 (coop_ent_id.c), which ties the note to
+// its actor at the hand-over whatever the item did since. Only an item within the mirror's reach of a Link (this one
+// or a co-op one, 100 m as drops are: coop_players.c LOOT_SEND_M) is noted: one farther is not sent while it is, and a
+// note for it would only take room (the lead's review of 48cd9d5e4).
+#define ROLL_REACH_M 100.0f
 void coop_enemy_roll_create(Cpu *c) {
     if (c->x[30] != MOD_MAIN_BASE + 0x538ca8 || !roll_on()) return;
     char nm[64];
     float p[3];
     uint64_t slot = c->x[3] - 0x28;
     if (c->x[3] < 0x10000 || !roll_name(coop_rd_ptr(c->x[1]), nm, sizeof nm) || roll_kind(nm) != 2 || !coop_rd(slot + 0x38, p, 12)) return;
-    void coop_enemy_loot_note_auto(const char *nm, const float at[3]);   // coop_enemy_loot.c
-    coop_enemy_loot_note_auto(nm, p);
+    float best = 1e18f, q[3], them[COOP_MAX_PLAYERS][3];
+    int ids[COOP_MAX_PLAYERS], n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS);
+    uint64_t me = coop_player_actor();
+    for (int i = -1; i < n; i++) {   // (this Link, then the co-op ones)
+        if (i < 0 && !(me && coop_rd(me + COOP_ACTOR_POS, q, 12))) continue;
+        const float *t = i < 0 ? q : them[i];
+        float dx = t[0] - p[0], dy = t[1] - p[1], dz = t[2] - p[2];
+        if (dx * dx + dy * dy + dz * dz < best) best = dx * dx + dy * dy + dz * dz;
+    }
+    if (best > ROLL_REACH_M * ROLL_REACH_M) {
+        static _Atomic uint32_t n_far;
+        uint32_t k = atomic_fetch_add(&n_far, 1);
+        if (k < 20 || !((k + 1) % 100))
+            rt_log("coop: en: roll: this game's auto placement makes %s at %.0f %.0f %.0f, over %.0f m from every Link: not noted, not sent while it is (%u so far)", nm, p[0], p[1], p[2], ROLL_REACH_M, k + 1);
+        return;
+    }
+    void coop_enemy_loot_note_auto(const char *nm, const float at[3], uint64_t cell);   // coop_enemy_loot.c
+    coop_enemy_loot_note_auto(nm, p, c->x[3]);
 }
 
 // From en_copy_hook, at the function's entry. Always 0: the function runs.

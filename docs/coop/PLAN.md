@@ -3873,10 +3873,28 @@ the items and holding alone leaves them missing):
 3. *The rolled items announced.* At the create call (x30 main+0x538ca8) a material's name and its slot's place are
    noted as a drop is (coop_enemy_loot.c, by "AutoPlacement", marked auto in the record, which sync_audit does not
    judge as an enemy's drop). The note is bound to its actor when the game hands that actor over (coop_actor_created:
-   its name, within 2 m of the slot's place), and the object mirror takes the bound actor as this game's made object,
+   its name and its pool record, review item 3), and the object mirror takes the bound actor as this game's made object,
    whether or not it ran its calc in the last second (a resting sword does not), so the others make it where it lies
    (sent within 100 m of a Link, as drops are). A note lives while this game's Link is within 300 m of it, at most 4 min,
    and is given up with its reason in the log and the record.
+
+**The review of 48cd9d5e4** (the lead's reviewer, 2026-11-24: nothing confirmed, four plausible holes), and what changed:
+1. *A hold where the lower-id game has no record*: its push queues records only in the 3x3 cells around its Link, while
+   a record's radius could reach past that. The hold now also needs the point in that game's window (the 200 m cells
+   as the manager counts them, from the lower Link as this game shows it), so a radius past it holds nothing. A game
+   loading or in a menu is not held for: coop_sess_peer is RUNS only while the peer's heartbeat is under a second old,
+   says no loading, and its world clock moved in the last 0.3 s (coop_ctr.c COOP_CTR_HB_PAUSED). A game that does not
+   hold and announce (the setting off, or an older build) is not held for either: its heartbeat now says it does
+   (COOP_CTR_HB_ROLL, a bit in the flags, no size change), and the hold needs it.
+2. *A freed actor read through a note*: a bound note's actor is checked alive (state 2..6) with its +0x10 as when bound
+   before each use, and the note is given up at once when it is not (picked up, unloaded, deleted, or its memory
+   another actor's).
+3. *Room and reach*: an item is noted only within 100 m of a Link (this one or a co-op one, the mirror's reach for drops);
+   a note the mirror refuses is given up at once with the mirror's reason; the full table is logged with a count. The
+   bind is by name and the create's pool record, not by place: the create's handle cell (x3, the slot's +0x28) holds the
+   pool record the request made, and the actor carries the same record at +0x1b8 (coop_ent_id.c), so an item that
+   falls or rolls before its hand-over still binds. Whether every auto-placed item is handed over through the hooked
+   hand-over sites (coop_spawn.c, main+0x50d6bc from the four queues) is not read: the bind count says so in the tour.
 
 **Not covered** (said in each result):
 - What each game rolled before the Links came within the radius stays, in both games: the items are announced both
