@@ -720,6 +720,7 @@ static unsigned liftable_of(uint64_t a) {
 #define CENSUS_GONE_EVERY 30
 static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; } cen[CENSUS_N];
 static _Atomic uint32_t cen_w, cen_lost;
+static uint32_t cen_again;   // (marks of an actor already noted: census_frame, the check's thread alone)
 static struct { uint64_t actor; uint32_t gen; char name[40]; } cen_track[CENSUS_TRACK];
 int coop_census_on(void) {
     static int on = -1;
@@ -754,6 +755,19 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         if (fr - cen[i].frame < CENSUS_WAIT) break;
         uint64_t ns = cen[i].ns;
         atomic_store_explicit(&cen[i].actor, 0, memory_order_release), r++;
+        {   // An actor already noted, the same one (its id word unchanged), is marked created again, not made again: in
+            // build/survey-census2 (coverage2's Octarock run) each game had 14 FireFruit actors in the camp's baskets,
+            // and the mark came every frame or two while they loaded, 50 lines in A and 105 in B (B's stayed in state 2
+            // longer). check.py took the 55 more for fire fruit B made a second time. So one "mk" per actor until its "rm".
+            uint32_t g = 0;
+            int again = 0;
+            coop_rd(a + 0x10, &g, 4);
+            for (int k = 0; k < CENSUS_TRACK && !again; k++) {
+                uint32_t h = (uint32_t)((a >> 4) + (uint64_t)k) % CENSUS_TRACK;
+                again = cen_track[h].actor == a && cen_track[h].gen == g;
+            }
+            if (again) { cen_again++; continue; }
+        }
         char nm[40] = "";
         float p[3];
         int32_t st = 0;
@@ -827,6 +841,11 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
     if (lost != lost_said) {
         int o = snprintf(ln, sizeof ln, "{\"k\":\"mklost\",\"n\":%u}\n", lost);
         fq_put(ln, o), lost_said = lost;
+    }
+    static uint32_t again_said;
+    if (cen_again != again_said) {   // (how many marks were of an actor already noted: no "mk" line for them)
+        int o = snprintf(ln, sizeof ln, "{\"k\":\"mkagain\",\"n\":%u}\n", cen_again);
+        fq_put(ln, o), again_said = cen_again;
     }
     (void)me;
 }
