@@ -3784,6 +3784,83 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
             print("    left out as the player's own: " + '; '.join(f"{k} {n} ({w})" for (k, w), n in sorted(left.items(), key=lambda x: -x[1])[:8]))
 
 
+# ---- The uses' census (docs/coop/census.md): each wake of a pooled actor ("wk": a shot fired, an impact shown) paired
+# between the games. A shot's wake is exact in time: the copy's shooter fires its owner's at the copy's delay.
+USE_PAIR_S = 1.0     # a wake pairs with the other game's of the same name within this time
+USE_PAIR_M = 8.0     # and this distance (where it woke: a copy's shooter stands where its owner's does, give or take its error)
+USE_MAKER_M = 40.0   # or, with the same maker, this distance (a beam that wakes at its head, whose turn differs a little)
+USE_MIN = 2          # unpaired with no maker known (or only the nearest enemy) this many times is a finding; one is with its maker known
+
+
+def uses_judged(args, fail, game_names=('A', 'B')):
+    """Each game's wakes of pooled actors paired with the other's; each name woken in one game only, where the other had
+    a Link near, with its maker; one with its Shooter's enemy known by the relation is a finding, two otherwise"""
+    W = []
+    for d in args[:2]:
+        w, live = [], {}
+        path = logf(d, 'check.jsonl')
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    if '"k":"wk"' in line:
+                        try:
+                            w.append(json.loads(line))
+                        except json.JSONDecodeError:
+                            pass
+        W.append(sorted(w, key=lambda r: r['t']))
+    print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
+          f"or {USE_MAKER_M:.0f} m with the same maker):")
+    if not W[0] and not W[1]:
+        print("  no wake lines in either record (from 2026-11-24 on, with the census)")
+        return
+    links = [census_lines(d)[2] for d in args[:2]]
+    import bisect
+
+    def other_near(g, t, p):
+        L = links[1 - g]
+        if not L:
+            return False
+        ts = [x[0] for x in L]
+        k = bisect.bisect_left(ts, t)
+        return any(dist(p, q) <= CENSUS_NEAR_M for j in (k - 1, k) if 0 <= j < len(L) for q in L[j][1])
+
+    used = [set(), set()]
+    by = {}
+    for g in (0, 1):
+        o = 1 - g
+        for k, r in enumerate(W[g]):
+            if k in used[g]:
+                continue
+            n = r.get('n')
+            cand = [j for j, x in enumerate(W[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= USE_PAIR_S and
+                    (dist(x['p'], r['p']) <= USE_PAIR_M or (x.get('by') and x.get('by') == r.get('by') and dist(x['p'], r['p']) <= USE_MAKER_M))]
+            m = min(cand, key=lambda j: abs(W[o][j]['t'] - r['t'])) if cand else None
+            e = by.setdefault(n, [0, 0, 0, None, 0, 0])
+            if m is not None:
+                used[g].add(k), used[o].add(m)
+                e[2] += 1
+                continue
+            if not other_near(g, r['t'], r['p']):
+                continue
+            e[g] += 1
+            b = r.get('by', '')
+            if b.startswith(('rel:', 'near:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
+                e[4 + g] += 1
+            if e[3] is None:
+                bn = r.get('byn') or '?'
+                e[3] = (f"its shooter {bn} (by the relation, {b[4:]})" if b.startswith('rel:') else
+                        f"maker not known; the nearest enemy at its make {bn} {b[5:]}" if b.startswith('near:') else 'maker not known')
+    rows = sorted(((n, e) for n, e in by.items() if e[0] or e[1]), key=lambda x: -(x[1][0] + x[1][1]))
+    for n, (ua, ub, pr, mk, ka, kb) in rows[:40]:
+        print(f"  {n}: woken {ua} times in game {game_names[0]} and {ub} in game {game_names[1]} with no match in the other ({pr} paired); {mk}")
+        for gg, u, kn in ((0, ua, ka), (1, ub, kb)):
+            if kn >= 1 or u >= USE_MIN:
+                fail.append(f"uses: {n} woken {u} times in game {game_names[gg]} with none in game {game_names[1 - gg]} ({mk})")
+    if not rows:
+        print("  none unpaired")
+    print(f"  paired {sum(e[2] for e in by.values())}; wakes recorded {len(W[0])} and {len(W[1])}")
+
+
 def main():
     args = [a for a in sys.argv[1:] if not a.startswith('--')]
     show_all = '--all' in sys.argv
@@ -4071,6 +4148,7 @@ def main():
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
     players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
     shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
+    uses_judged(args, fail)   # (each wake of a pooled actor, a shot or an impact: docs/coop/census.md)
     census_judged(args, fail)   # (every actor made near a Link, one game's against the other's, with the effects compare's unmatched ones)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)

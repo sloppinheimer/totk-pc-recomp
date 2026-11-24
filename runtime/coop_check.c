@@ -720,7 +720,8 @@ static unsigned liftable_of(uint64_t a) {
 #define CENSUS_GONE_EVERY 30
 static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; float p0[3]; } cen[CENSUS_N];   // (p0: its place as the game marked it created)
 static _Atomic uint32_t cen_w, cen_lost;
-static struct { uint64_t actor; uint32_t gen; char name[40]; } cen_track[CENSUS_TRACK];
+static struct { uint64_t actor; uint32_t gen; char name[40], by[32], byn[40]; int8_t st; } cen_track[CENSUS_TRACK];   // (st: its state at the last look, the uses' census)
+#define CENSUS_USE_EVERY 3   // frames between two looks at the noted actors' states (the uses' census)
 int coop_census_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_CENSUS"); on = !(v && *v == '0'); }
@@ -822,7 +823,51 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
             uint32_t g = 0;
             coop_rd(a + 0x10, &g, 4);
             cen_track[h].actor = a, cen_track[h].gen = g, snprintf(cen_track[h].name, sizeof cen_track[h].name, "%s", nm);
+            snprintf(cen_track[h].by, sizeof cen_track[h].by, "%s", by), snprintf(cen_track[h].byn, sizeof cen_track[h].byn, "%s", byn);
+            cen_track[h].st = (int8_t)st;
             break;
+        }
+    }
+    // The uses' census: a pooled actor (a Shooter's shots and impacts, made once at the load in both games: the King
+    // Gleeok's Drake_Burst_Beam_Small_Ice 33 in A and 32 in B in survey-builder's build/moves-gleeok1, none made by a
+    // rain) is used by waking it, its state going from 6 (asleep) to awake, and put back to sleep after. So each noted
+    // actor's state is looked at every CENSUS_USE_EVERY frames: a "wk" line when it wakes (its place then, a shot's start
+    // or an impact's place) and an "sl" line when it goes back to sleep (its place then: where a shot ended), with the
+    // maker noted at its make (its Shooter's enemy by the relation). docs/coop/census.md.
+    static uint32_t use_at;
+    if (fr - use_at >= CENSUS_USE_EVERY) {
+        use_at = fr;
+        for (int k = 0; k < CENSUS_TRACK; k++) {
+            uint64_t a = cen_track[k].actor;
+            int32_t st = 0;
+            uint32_t g = 0;
+            if (a <= 1 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_rd(a + 0x10, &g, 4) || g != cen_track[k].gen || st < 2 || st > 6) continue;
+            int was = cen_track[k].st;
+            cen_track[k].st = (int8_t)st;
+            int wake = was == 6 && st != 6, sleep = was != 6 && st == 6 && was >= 2;
+            if (!wake && !sleep) continue;
+            float p[3] = {0, 0, 0};
+            coop_rd(a + COOP_ACTOR_POS, p, 12);
+            if (!isfinite(p[0])) continue;
+            if (strncmp(cen_track[k].by, "rel:", 4)) {   // (its shooter by the relation, known now if not at its make: a pool
+                // made at the load is walked by its Shooter's enemy later, survey-uses1's bullets "near" at their make)
+                int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
+                uint64_t pa = 0;
+                uint32_t pb = 0;
+                if (coop_enemy_rel_parent(a, &pa, &pb)) {
+                    snprintf(cen_track[k].by, sizeof cen_track[k].by, "rel:%016llx", (unsigned long long)pa);
+                    for (int q = 0; q < EN_MAP_N; q++) {
+                        uint64_t ea = atomic_load_explicit(&en_map[q].actor, memory_order_relaxed);
+                        if (ea > 1 && en_map[q].hash == pa) { coop_actor_name(ea, cen_track[k].byn, sizeof cen_track[k].byn); break; }
+                    }
+                }
+            }
+            int o = snprintf(ln, sizeof ln, "{\"k\":\"%s\",\"t\":%.6f,\"n\":", wake ? "wk" : "sl", plat_now_ns() / 1e9);
+            put_name(ln, &o, (int)sizeof ln, cen_track[k].name);
+            o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"p\":[%.2f,%.2f,%.2f],\"id\":\"%llx\",\"by\":\"%s\",\"byn\":", p[0], p[1], p[2], (unsigned long long)a, cen_track[k].by);
+            put_name(ln, &o, (int)sizeof ln, cen_track[k].byn);
+            o += snprintf(ln + o, sizeof ln - (size_t)o, "}\n");
+            if (o < (int)sizeof ln) fq_put(ln, o);
         }
     }
     static uint32_t gone_at;
