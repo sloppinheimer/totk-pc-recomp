@@ -149,7 +149,7 @@ void coop_enemy_loot_create(Cpu *c) {
 }
 // ---- Items this game's auto placement made (docs/coop/one-roll.md "The one roll by the member's own radius, and the rolled items
 // announced"): coop_enemy_fx.c notes each at its create call (x30 main+0x538ca8) with its slot's place and the create's
-// handle cell, as a drop is noted, by "AutoPlacement". The game hands its actor over later (coop_actor_created): the
+// handle cell, as a drop is noted, by "AutoPlacement". The game marks its actor created later (main+0x54cb00): the
 // note is bound to that actor by its name and its pool record (the actor's +0x1b8 is the record the request wrote into
 // the handle cell: coop_ent_id.c), not by place, so an item that fell or rolled since is still its own (the lead's
 // review of 48cd9d5e4). A bound actor is checked before each use, alive (state 2..6) with its +0x10 as when bound, as
@@ -200,23 +200,38 @@ void coop_enemy_loot_note_auto(const char *nm, const float at[3], uint64_t cell)
     if (k < 40 || !((k + 1) % 100))
         rt_log("coop: en: roll: this game's auto placement makes %s at %.0f %.0f %.0f (noted drop %u): this game's object, sent to the others (%u so far)", nm, at[0], at[1], at[2], sn, k + 1);
 }
-// The game hands an actor over (coop_spawn_sync.c coop_actor_created, any thread): an auto note of its name whose
-// handle cell holds the actor's pool record takes it.
+// The game marks an actor created (coop_ent_id.c coop_ent_created_hook, main+0x54cb00, any thread): an auto note of its
+// name whose handle cell holds the actor's pool record takes it. (Not at the hand-over of the create queues,
+// coop_spawn_sync.c coop_actor_created: an auto-placed actor is not handed over there, and no note bound in
+// build/roll-items2.)
+int coop_enemy_loot_binding(void) { return atomic_load_explicit(&n_auto, memory_order_relaxed) > 0; }
 void coop_enemy_loot_bind(uint64_t a, const char *nm) {
     uint64_t r = 0;
     uint32_t g = 0;
     if (!atomic_load_explicit(&n_auto, memory_order_relaxed) || !(r = coop_rd_ptr(a + 0x1b8)) || !coop_rd(a + 0x10, &g, 4)) return;
-    int got = -1;
+    int got = -1, other_name = 0, miss_sn = 0;
+    uint64_t miss_cell = 0;
     plock();
-    for (int i = 0; i < PEND_N && got < 0; i++) {
+    for (int i = 0; i < PEND_N && got < 0; i++) {   // (by the pool record alone; a name that differs is only said)
         Pend *e = &pend[i];
-        if (e->state != 2 || !e->autop || atomic_load_explicit(&e->bound, memory_order_relaxed) || strncmp(e->name, nm, sizeof e->name)) continue;
-        if (e->cell && coop_rd_ptr(e->cell) == r) e->gen = g, atomic_store(&e->bound, a), got = (int)e->serial;
+        if (e->state != 2 || !e->autop || atomic_load_explicit(&e->bound, memory_order_relaxed) || !e->cell) continue;
+        uint64_t cr = coop_rd_ptr(e->cell);
+        int same = !strncmp(e->name, nm, sizeof e->name);
+        if (cr == r) e->gen = g, atomic_store(&e->bound, a), got = (int)e->serial, other_name = !same;
+        else if (same && !miss_sn) miss_sn = (int)e->serial, miss_cell = cr;
     }
     punlock();
-    if (got < 0) return;
+    if (got < 0) {   // (an actor of a noted name whose record is no note's: why a note did not bind, the third items run's question)
+        static _Atomic uint32_t n_miss;
+        uint32_t k = miss_sn ? atomic_fetch_add(&n_miss, 1) : 0;
+        if (miss_sn && (k < 20 || !((k + 1) % 100)))
+            rt_log("coop: en: roll: %s %llx marked created, of noted drop %d's name, its pool record %llx, the note's handle cell holds %llx: not bound (%u so far)",
+                   nm, (unsigned long long)a, miss_sn, (unsigned long long)r, (unsigned long long)miss_cell, k + 1);
+        return;
+    }
+    if (other_name) rt_log("coop: en: roll: noted drop %d binds %s %llx by its pool record, though the note names another", got, nm, (unsigned long long)a);
     uint32_t k = atomic_fetch_add(&n_auto_bound, 1);
-    if (k < 40 || !((k + 1) % 100)) rt_log("coop: en: roll: noted drop %d (%s) is the actor %llx the game handed over (%u bound so far)", got, nm, (unsigned long long)a, k + 1);
+    if (k < 40 || !((k + 1) % 100)) rt_log("coop: en: roll: noted drop %d (%s) is the actor %llx the game marked created (%u bound so far)", got, nm, (unsigned long long)a, k + 1);
 }
 // The bound auto notes' actors not taken yet, for the object mirror's scan (coop_players.c report_props): fn is called
 // for each that ran no calc in the last second (the scan of the live list has it otherwise), outside the lock.
@@ -268,7 +283,7 @@ static void pend_tick(uint32_t frame) {
         if (frame - e->alive <= PEND_GRACE && frame - e->frame <= PEND_MAX) continue;
         const char *why = e->state == 3 ? "taken by the object mirror and never made"
                           : e->refused ? e->why
-                          : e->autop ? (atomic_load(&e->bound) ? "its actor was never taken by the object mirror" : "the game never handed over its actor (by its pool record)")
+                          : e->autop ? (atomic_load(&e->bound) ? "its actor was never taken by the object mirror" : "the game never marked its actor created (by its pool record)")
                           : "no object of its name ran within 20 m of its dropper until 10 s after its death";
         ev_push(3, e, 0, why);
         static int said;

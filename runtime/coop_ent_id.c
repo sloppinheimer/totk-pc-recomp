@@ -104,12 +104,15 @@ int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     uint64_t actor = c->x[0];
     int coop_census_on(void);              // coop_check.c: the checker's census of every actor made near a Link
     void coop_census_created(uint64_t a);
-    int ent = ent_on(), cen = coop_census_on();
-    if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8) || (!ent && !cen)) return 0;
+    int coop_enemy_loot_binding(void);     // coop_enemy_loot.c: an item the auto placement made waits for its actor
+    void coop_enemy_loot_bind(uint64_t a, const char *nm);
+    int ent = ent_on(), cen = coop_census_on(), bind = coop_enemy_loot_binding();
+    if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8) || (!ent && !cen && !bind)) return 0;
     inner = 1;
     c->pc = addr;
     rt_dispatch(c);
     if (cen) coop_census_created(actor);
+    if (bind) { char bn[48]; coop_enemy_loot_bind(actor, coop_actor_name(actor, bn, sizeof bn)); }
     if (!ent) return 1;
     uint64_t r = *(uint64_t *)(uintptr_t)(actor + 0x1b8);
     if (!r || (*(uint32_t *)(uintptr_t)r & 0xffff) != 3 || *(uint64_t *)(uintptr_t)(r + 8) != actor) return 1;

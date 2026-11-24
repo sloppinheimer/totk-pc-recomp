@@ -44,7 +44,7 @@ the items and holding alone leaves them missing):
    own, unheld.
 3. *The rolled items announced.* At the create call (x30 main+0x538ca8) a material's name and its slot's place are
    noted as a drop is (coop_enemy_loot.c, by "AutoPlacement", marked auto in the record, which sync_audit does not
-   judge as an enemy's drop). The note is bound to its actor when the game hands that actor over (coop_actor_created:
+   judge as an enemy's drop). The note is bound to its actor when the game marks that actor created (main+0x54cb00:
    its name and its pool record, review item 3), and the object mirror takes the bound actor as this game's made object,
    whether or not it ran its calc in the last second (a resting sword does not), so the others make it where it lies
    (sent within 100 m of a Link, as drops are). A note lives while this game's Link is within 300 m of it, at most 4 min,
@@ -66,8 +66,9 @@ the items and holding alone leaves them missing):
    a note the mirror refuses is given up at once with the mirror's reason; the full table is logged with a count. The
    bind is by name and the create's pool record, not by place: the create's handle cell (x3, the slot's +0x28) holds the
    pool record the request made, and the actor carries the same record at +0x1b8 (coop_ent_id.c), so an item that
-   falls or rolls before its hand-over still binds. Whether every auto-placed item is handed over through the hooked
-   hand-over sites (coop_spawn.c, main+0x50d6bc from the four queues) is not read: the bind count says so in the tour.
+   falls or rolls before it is marked created still binds. It was first bound at the create queues' hand-over
+   (coop_actor_created), where no auto-placed item came in build/roll-items2; it is now bound at the created hook,
+   main+0x54cb00, which every actor passes (the census's hook).
 
 **Not covered** (said in each result):
 - What each game rolled before the Links came within the radius stays, in both games: the items are announced both
