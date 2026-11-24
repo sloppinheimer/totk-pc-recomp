@@ -175,6 +175,11 @@ Copy-Item -Force $report, $creport $keep -ErrorAction SilentlyContinue
 $marks = & (Join-Path $root '.venv/Scripts/python.exe') (Join-Path $PSScriptRoot 'ent_marks.py') (Join-Path $keep '1') (Join-Path $keep '2')
 $marks | Set-Content -Encoding utf8 (Join-Path $keep 'marks.txt')
 "(session kept in $keep; marks: $(@($marks | Where-Object { $_ -match '^== MARK' }).Count))"
+# What one game made that the other did not, by enemy family (tools\coop\session_report.py, docs/coop/census.md): in
+# census.txt beside the session, and shown here.
+$census = & (Join-Path $root '.venv/Scripts/python.exe') (Join-Path $PSScriptRoot 'session_report.py') $keep
+$census | Set-Content -Encoding utf8 (Join-Path $keep 'census.txt')
+$census
 if ($Bench) {
     $ent = Join-Path $root 'build/ent_report.txt'
     $lines = & (Join-Path $root '.venv/Scripts/python.exe') (Join-Path $PSScriptRoot 'ent_report.py') $a $b --bench $(if ($Expect) { "--expect=$Expect" })
