@@ -153,10 +153,12 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
                 EnCell *cm = &en_map[en_tab[i].cell];
                 // (a throw is made by the copy itself, with the request its owner's enemy threw with: what flies here
                 // is this game's own, and it is this game's Link it can hurt. A drop: the copy lets go at once.)
-                if (q->thrown) {   // (one at a time: a second one while the first waits is not made)
+                int coop_enemy_drop_own(void);   // ("A dropped weapon, once", the end of this file)
+                if (q->thrown || coop_enemy_drop_own()) {   // (one at a time: a second one while the first waits is not made)
                     if (!atomic_load_explicit(&cm->throw_due, memory_order_acquire))
                         memcpy(cm->throw_req, q->req, 0x30), cm->throw_x3 = q->x3, cm->throw_x4 = q->x4, cm->throw_slot = (uint8_t)q->slot,
-                        atomic_store_explicit(&cm->throw_due, 1, memory_order_release);
+                        cm->throw_drop = !q->thrown, atomic_store_explicit(&cm->throw_due, 1, memory_order_release);
+                    else if (!q->thrown) atomic_fetch_or(&cm->eq_drop, (uint8_t)(1u << q->slot));
                 }
                 else atomic_fetch_or(&cm->eq_drop, (uint8_t)(1u << q->slot));
                 // (which path asked a copy to let go: this message, or the compare below; PLAN.md step 6.1's cliff run
@@ -5797,11 +5799,21 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if (atomic_load_explicit(&m->throw_due, memory_order_acquire)) {   // its owner's enemy threw what this slot holds: the same throw, by the game's own call (main+0x1b73be4)
             static __thread _Alignas(16) uint8_t req[0x30];
             memcpy(req, m->throw_req, 0x30);
-            int slot = m->throw_slot;
+            int slot = m->throw_slot, dropped = m->throw_drop;
             uint64_t x3 = m->throw_x3, x4 = m->throw_x4;
+            m->throw_drop = 0;
             atomic_store_explicit(&m->throw_due, 0, memory_order_release);
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
-            if (eu && held) {
+            if (eu && held && dropped) {   // ("A dropped weapon, once": the copy's own falls where its owner's enemy let go)
+                char hn[40] = "";
+                uint64_t r = rt_call(c, MOD_MAIN_BASE + 0x1b738e4, 5, eu, (uint64_t)(uintptr_t)req, (uint64_t)slot, x3, x4);
+                void coop_obj_adoptable(uint64_t a);   // coop_players.c: paired with the owner's object of it when that comes
+                void coop_enemy_drop_count(int k);
+                coop_obj_adoptable(held);
+                m->own_drop = held, m->own_drop_frame = coop_sess_frame_no();
+                coop_enemy_drop_count(0);
+                rt_log("coop: en: equip: the copy %llx drops its own %s (slot %d), as its owner's enemy did (the call answered %llx): kept for the owner's object of it", (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), slot, (unsigned long long)r);
+            } else if (eu && held) {
                 void en_loot_thrown(uint64_t actor);   // coop_enemy_loot.c: this game's own flying copy, gone when it rests
                 char hn[40] = "";
                 en_loot_thrown(held);
@@ -5819,6 +5831,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
             int32_t hs = 0;
             if (!held || !coop_rd(held + COOP_ACTOR_STATE, &hs, 4) || hs < 2 || hs > 6 || !coop_rd_ptr(held + 0x1a8)) continue;
+            if (held == m->own_drop && coop_sess_frame_no() - m->own_drop_frame < 60) continue;   // (dropped by its owner's word this second: on its way out of the hand)
             char hn[40] = "";
             // (this code's delete, not told to the others as destroyed: the owner's dropped thing is a loose object
             // there, and told, the owner's game destroyed it; the first camp play, PLAN.md step 4a)
@@ -5826,6 +5839,27 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             coop_deleted_here(held);
             uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, held, 0, 0, 0);
             rt_log("coop: en: equip: the copy %llx lets go of its %s (slot %d): its owner's enemy holds nothing there (the delete answered %llu)", (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), k, (unsigned long long)(r & 1));
+        }
+        {   // ("A dropped weapon, once") its owner's enemy picked up a weapon lying here: this game's own is picked up by
+            // the copy with the game's call (main+0x1d71dfc(&its reference, the picker, the owner's w2)), not deleted and
+            // made again by name in the copy's hand
+            uint64_t pa = atomic_exchange(&m->pick_actor, 0);
+            int32_t ps = 0;
+            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6) {
+                uint64_t coop_actor_refobj(uint64_t a);   // coop_enemy_hit.c
+                void coop_enemy_drop_count(int k);
+                static __thread uint64_t box;
+                box = coop_actor_refobj(pa);
+                if (box) {
+                    uint64_t x[31], sp = c->sp, pc = c->pc;
+                    memcpy(x, c->x, sizeof x);
+                    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1d71dfc, (uint64_t)(uintptr_t)&box, actor, (uint64_t)m->pick_arg, 0);
+                    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+                    coop_enemy_drop_count(3);
+                    char pn[40] = "";
+                    rt_log("coop: en: equip: the copy %llx picks up this game's own %s %llx, as its owner's enemy did (the call answered %llu)", (unsigned long long)actor, coop_actor_name(pa, pn, sizeof pn), (unsigned long long)pa, (unsigned long long)(r & 1));
+                }
+            }
         }
         en_hit_precalc(c, actor, m, 1);
         en_shot_precalc(c, actor, m);
@@ -6996,4 +7030,26 @@ int en_owner_place(const En *e, float pos[3], float quat[4]) {
     for (int k = 0; k < 4; k++) if (!isfinite(ms.st.s.quat[k]) || fabsf(ms.st.s.quat[k]) > 2.f) return 0;
     memcpy(pos, ms.st.s.pos, 12), memcpy(quat, ms.st.s.quat, 16);
     return 1;
+}
+
+// ---- A dropped weapon, once (the census of build/moves-bokoblin1: Weapon_Sword_103 made twice in game B only) ---------
+// A weapon an enemy lets go of is one actor in the owner's game, from hand to ground to the next hand. The copy's game
+// deleted the copy's at the owner's let-go and made one by name in the next copy's hand, and showed nothing on the
+// ground meanwhile. Now the copy drops its own with the owner's request (main+0x1b738e4), the object mirror pairs it with
+// the owner's object of it when that comes (coop_players.c coop_obj_adoptable) instead of making a second, and when the
+// owner's enemy picks it up (ENM_PICK) the copy picks up that same actor (main+0x1d71dfc). A drop this game's Link picks
+// up first is told to the owner as a pick-up of its object, so its enemy cannot take a second. TOTK_COOP_EN_DROP_OWN=0:
+// the delete and the make by name, as before. Counts: drops made, pairings, taken by this Link before the pairing,
+// copies' pick-ups, mirror copies let go of to an enemy's hand, drops never paired (deleted).
+static _Atomic uint32_t n_dropc[6];
+int coop_enemy_drop_own(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DROP_OWN"); on = !(e && *e == '0'); }
+    return on;
+}
+void coop_enemy_drop_count(int k) {
+    if (k < 0 || k >= 6) return;
+    atomic_fetch_add(&n_dropc[k], 1);
+    rt_log("coop: en: drops: %u dropped by the copies, %u paired with their owner's object, %u taken by this Link first, %u picked up by a copy, %u let go to an enemy's hand by the mirror, %u never paired (deleted)",
+           atomic_load(&n_dropc[0]), atomic_load(&n_dropc[1]), atomic_load(&n_dropc[2]), atomic_load(&n_dropc[3]), atomic_load(&n_dropc[4]), atomic_load(&n_dropc[5]));
 }

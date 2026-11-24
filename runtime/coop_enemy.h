@@ -103,6 +103,9 @@ typedef struct {
     // a throw of its owner's enemy to make here (B.14): written by the net tick while throw_due is 0, then throw_due set
     // (release); the copy's pre-calc copies them out and clears it (acquire, then release)
     uint8_t throw_slot; _Atomic uint8_t throw_due; uint64_t throw_x3, throw_x4; uint8_t throw_req[0x30];
+    uint8_t throw_drop;               // (with throw_due) its owner's enemy let go of the slot, not threw it: the copy drops its own (main+0x1b738e4)
+    uint64_t own_drop; uint32_t own_drop_frame;   // what the copy dropped by its owner's word, and when: not deleted as "held otherwise" meanwhile
+    _Atomic uint64_t pick_actor; uint32_t pick_arg;   // a lying weapon of this game's its owner's enemy picked up: the copy picks it up itself (main+0x1d71dfc)
     _Atomic uint8_t tgt_back;   // the player (1 + net id) its target slot is to name again: a change too soon after the last (B.22)
     uint8_t show_gb;   // its owner's game-balance bits, as EnState.gb (B.31)
     uint8_t show_mv, mv_done;   // its owner's EnState.mv, and the value last given to this actor (mv_write)
