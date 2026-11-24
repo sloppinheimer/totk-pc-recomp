@@ -313,6 +313,11 @@ void en_rot_of_quat(const float q[4], float r[9]);
 #define ENM_LIFT 73
 // ENM_BLOW (81): a blow of the sender's player on its copy of this game's enemy, whole (coop_enemy_hit.c, "Blows whole").
 #define ENM_BLOW 81
+// ENM_AIM (108, routed to the enemy reader by coop_msg.c): a held shot's aim, its owner's to its copies (coop_enemy_shot.c,
+// "A held shot's aim"). It was 81 beside ENM_BLOW from 4857778f, and the aim's reader took every blow sent whole and
+// dropped it for its length: no blow of a copy's player reached its owner's damage step, so a weak-point hit took its
+// life by number with no stun or critical (the tester's King Gleeok, 2026-11-24).
+#define ENM_AIM 108
 // ENM_SWARM (95, outside the enemy range: 90 to 94 are the element sync's; coop_msg.c routes 95 to the enemy reader): a
 // Gloom Hands swarm's hand died (coop_enemy_copy.c "A swarm's hands die in every game").
 #define ENM_SWARM 95
@@ -320,7 +325,7 @@ enum {
     ENM_STATE = 60, ENM_ARM = 61, ENM_DECL = 62, ENM_PLAY = 63, ENM_SHS = 64, ENM_HIT = 65, ENM_ACT = 66,
     ENM_OUTCOME = 67, ENM_DEATH = 68, ENM_DEATH_END = 69, ENM_MOUNT = 70, ENM_TOMBS = 71, ENM_CLAIM = 72,
     ENM_REST = 74, ENM_OFFER = 75, ENM_GONE = 76, ENM_NEED = 77, ENM_INDEX = 78, ENM_SYNC_END = 79,
-    ENM_PROJ = 80, ENM_AIM = 81, ENM_EQUIP = 82, ENM_MOON = 83, ENM_UNSYNCED = 84, ENM_SWEEP = 85, ENM_POSE = 86, ENM_ATTN = 87, ENM_FX = 88, ENM_PICK = 89,
+    ENM_PROJ = 80, ENM_EQUIP = 82, ENM_MOON = 83, ENM_UNSYNCED = 84, ENM_SWEEP = 85, ENM_POSE = 86, ENM_ATTN = 87, ENM_FX = 88, ENM_PICK = 89,
 };
 // ENM_KACK (98), latest-only: the pose and state keys a copy holds, to its owner (coop_enemy_pose.c, "Keys the copies hold").
 #define ENM_KACK 98
@@ -343,6 +348,21 @@ static inline int en_kind_animal(int k) { return k == KIND_HORSE || k == KIND_AN
 // (coop_enemy_act.c, "Main's repeats streamed").
 #define ENM_ARMS 96
 #define ENM_ACTL 97
+// ENM_MODE (103, outside the enemy range as ENM_SWARM is), reliable: an owner's mode, the actor-blackboard keys its
+// brain and its scheduler's conditions decide on (coop_enemy_mode.c, "A take-over carries the owner's mode"), sent when
+// they change, every 10 s and before each offer; a take-over writes them into the new owner's actor.
+#define ENM_MODE 103
+typedef struct { const char *name; int type; } CoopModeKey;   // (coop_mode_keys.c, per install) type 1 a bool, 2 an int
+extern const CoopModeKey coop_mode_keys[];
+extern const int coop_mode_keys_n;
+int en_mode_on(void);
+void en_mode_phase0(void);                                         // (the owner) its enemies' modes stated
+void en_mode_offer(const En *e);                                   // (the owner) before an offer of e: its mode now
+void en_mode_take(const En *e, const void *d, int len);            // ENM_MODE from e's owner
+void en_mode_write(uint64_t actor, int ei, const char *why);       // (a take-over) the mode last stated for en_tab[ei]
+uint32_t en_bb_hash(const char *name);                             // coop_enemy_copy.c: a blackboard key's hash
+int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash);           // coop_enemy_copy.c: its index in a section, or -1
+uint64_t en_bb_of(uint64_t actor);                                 // coop_enemy_copy.c: the actor's blackboard
 // ENM_FLOCK (101), latest-only, outside the enemy range as ENM_ARMS is (95 to 100 are taken): an owner's swarm members
 // (coop_enemy_flock.c), every other frame (TOTK_COOP_EN_FLOCK=0: not).
 #define ENM_FLOCK 101

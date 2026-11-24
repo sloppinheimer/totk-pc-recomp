@@ -48,7 +48,7 @@ static const float tier_m[3] = {45.f, 60.f, 120.f};   // a tier's outer distance
 static uint8_t tier[EN_N], base_t[EN_N], kept[EN_N], idle_near[EN_N], flee_half[EN_N];   // (idle_near: within 40 m, put to every third frame by the idle rule; flee_half: the 30 Hz test below)
 static float dist_m[EN_N];
 static float est[EN_N];                               // the entry's bytes per STATE lately (0: none sent yet)
-static uint32_t sec_states, sec_bytes, sec_down;
+static uint32_t sec_states, sec_bytes, sec_down, sec_half;
 // Per entry over the last second: its worst (highest) tier, its base tier then, whether it was kept, and its nearest.
 static uint8_t s_tier[EN_N], s_base[EN_N], s_kept[EN_N], s_seen[EN_N];
 static float s_dist[EN_N];
@@ -84,9 +84,11 @@ static double cost_of(int i, int t, double mb) {
 }
 // Once a frame, before the owner's pass (en_copy_phase0, under en_lock): each owned animal's tier.
 static void left_phase0(void);
+static void orphans(void);
 void coop_an_plan(void) {
     if (!coop_mounts_on()) return;
     left_phase0();   // (an animal its own AI deleted here: ENM_AN_LEFT, below)
+    { static uint32_t last; uint32_t f = coop_sess_frame_no(); if (f - last >= 60) last = f, orphans(); }   // (once a second: below)
     float lp[COOP_MAX_PLAYERS][3];
     int nl = coop_player_positions(lp, COOP_MAX_PLAYERS);   // (the other games' Links only)
     uint64_t me = coop_ctr_me();
@@ -110,13 +112,15 @@ void coop_an_plan(void) {
         // frame: the copies stated every third frame within 40 m stuttered while they moved, the first judged wolf run.
         // The lead's word of 2026-11-23: a kept animal's 11 KB/s was too much)
         idle_near[i] = 0, flee_half[i] = 0;
-        // (the test of 30 Hz, TOTK_COOP_AN_FLEE30=1, off by default: a near one that only moves, no target, no battle
-        // verb, not ridden, goes every second frame, its copy carrying on along its velocity between them
-        // (coop_enemy_copy.c, the animals' carry). The lead's second pass of the bytes, 2026-11-23: the six fleeing
-        // deer of game B were still 47 KB/s at every frame, build/survey-animals-r8-Animals_Deer; it is judged on the
-        // deer place's stutter and lag before it is a default)
+        // (30 Hz, on by default, TOTK_COOP_AN_FLEE30=0 off: a near one that only moves, no target, no battle verb, not
+        // ridden, goes every second frame, its copy carrying on along its velocity between them (coop_enemy_copy.c, the
+        // animals' carry). The lead's second pass of the bytes, 2026-11-23: the six fleeing deer of game B were still
+        // 47 KB/s at every frame, build/survey-animals-r8-Animals_Deer. Judged at the deer place before it was made the
+        // default, build/survey-animals-r10-Animals_Deer against r9b: about 30 states a second for each fleeing deer
+        // in place of 60, its busiest second 6.8 KB an animal in place of 12.4; lag fitted at 82 to 83 ms (84 to 88
+        // at every frame), stutter 0.42x to 1.03x, gait alike 96 %)
         static int f30 = -1;
-        if (f30 < 0) { const char *v = cfg_get("TOTK_COOP_AN_FLEE30"); f30 = v && *v == '1'; }
+        if (f30 < 0) { const char *v = cfg_get("TOTK_COOP_AN_FLEE30"); f30 = !(v && *v == '0'); }
         if (t == 0 && !busy && f30) flee_half[i] = 1;
         if (t == 0 && !busy) {
             uint8_t v = e->cur.verb;
@@ -163,7 +167,7 @@ int coop_an_due(const En *e, uint32_t frame, uint64_t now, float d2) {
 void coop_an_sent(const En *e, uint32_t bytes) {
     int i = (int)(e - en_tab);
     est[i] = est[i] > 0 ? 0.9f * est[i] + 0.1f * (float)bytes : (float)bytes;
-    sec_states++, sec_bytes += bytes;
+    sec_states++, sec_bytes += bytes, sec_half += flee_half[i];
 }
 void coop_an_mount_sent(uint32_t bytes) { sec_bytes += bytes; }
 void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, tier[i] = 0, s_seen[i] = 0; }   // (leave[] is checked by id and epoch)
@@ -183,8 +187,8 @@ void coop_an_second(void) {
         int n = 0;
         for (int i = 0; i < EN_N; i++) n += s_seen[i];
         if (n || sec_states)
-            rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier",
-                   sec_states, sec_bytes, budget_bps(), n, sec_down);
+            rt_log("coop: an: sent: %u states, %u bytes with their MOUNTs in the last second (to each peer); budget %u; %d animals run here, %u frames of one dropped a tier, %u states at 30 Hz (moving, no target)",
+                   sec_states, sec_bytes, budget_bps(), n, sec_down, sec_half);
         char line[1400];
         int lo = 0, in_line = 0;
         for (int i = 0; i <= EN_N; i++) {
@@ -197,7 +201,7 @@ void coop_an_second(void) {
         }
     }
     memset(s_seen, 0, sizeof s_seen), memset(s_kept, 0, sizeof s_kept);
-    sec_states = sec_bytes = sec_down = 0;
+    sec_states = sec_bytes = sec_down = sec_half = 0;
 }
 
 // ---- Leaving without dying (message 104, ENM_AN_LEFT; PLAN.md "Animals: one world", design item 3) ----------------------
@@ -350,4 +354,51 @@ int coop_an_driver_hook(Cpu *c) {
     if (nm[0] && drv_fnv(nm) == want) { atomic_fetch_add_explicit(&drv_n[2], 1, memory_order_relaxed); return 0; }
     atomic_fetch_add_explicit(&drv_n[0], 1, memory_order_relaxed);
     return 1;
+}
+
+// ---- An area-made animal another game made, kept here: ended when no Link is within its own range ----------------------
+// An animal an area sequence made (SeqExecuteRequestCreateActorAutoPlacement -> main+0xa80f28) is removed by its own far
+// unload: main+0x265928 answers "far" when every observer point is beyond its range, whose base is [R+0xac] + [R+0xa8]
+// (DisplayRadius and DeleteRadiusOffset; R = [[[actor+0x370]+0x18]+200]; 80 + 10 m for wolves) [read: Ghidra,
+// research animals/A-one-roll.md]. The spawn sync makes it in the other games too, and when its maker's actor goes while
+// another game runs it alive, the others keep theirs and the maker makes it again only when its Link comes near
+// (coop_spawn_sync.c, coop_enemy.c remake_pass). The one kept is no longer its sequence's, and the far test answers "not
+// far" at once for an actor whose +0x440 bit 21 is clear, which was not read for one the spawn sync made [inferred]: so
+// nothing might end it (PLAN.md "Area-made animals under the one roll", the lead's word of 2026-11-23). So once a second the
+// game that runs such an animal (made at run time, its spawn-sync key; not made here) ends it in every game when no
+// game's Link is within that base range: it is marked leaving (no offer), put away here by the put-away delete
+// (coop_enemy_hit.c en_hit_precalc), and ENM_AN_LEFT, reason 3 as the far unload's, puts the copies away. The range's
+// size and per-name additions in main+0x265928 are not applied: the base alone, which they only widen [read]. Counted
+// in the log ("an: orphan"). TOTK_COOP_AN_ORPHAN=0 turns it off.
+static void orphans(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_ORPHAN"); on = !(v && *v == '0'); }
+    if (!on) return;
+    int coop_spawn_made_here(uint32_t key);   // coop_spawn_sync.c
+    float lp[COOP_MAX_PLAYERS + 1][3];
+    int nl = coop_player_positions(lp, COOP_MAX_PLAYERS);   // (the other games' Links)
+    uint64_t link = coop_player_actor(), me = coop_ctr_me(), now = plat_now_ns();
+    if (link && coop_rd(link + COOP_ACTOR_POS, lp[nl], 12)) nl++;   // (and this game's)
+    if (nl <= 0) return;
+    static uint32_t ended;
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || e->owner != me || e->cell < 0 || e->kind != KIND_ANIMAL || e->id.b != EN_RT || e->life != EN_LIVE || leave[i].on) continue;
+        if (coop_spawn_made_here((uint32_t)e->id.a)) continue;   // (its own sequence and far unload end it here)
+        uint64_t a = e->actor, p370 = a ? coop_rd_ptr(a + 0x370) : 0, p18 = p370 ? coop_rd_ptr(p370 + 0x18) : 0, R = p18 ? coop_rd_ptr(p18 + 200) : 0;
+        float dr = -1, off = -1, pos[3];
+        if (!R || !coop_rd(R + 0xac, &dr, 4) || !coop_rd(R + 0xa8, &off, 4) || !(dr >= 0) || !(off >= 0) || !coop_rd(a + COOP_ACTOR_POS, pos, 12)) continue;
+        float range = dr + off, near = 1e30f;
+        for (int k = 0; k < nl; k++) {
+            float dx = lp[k][0] - pos[0], dy = lp[k][1] - pos[1], dz = lp[k][2] - pos[2], q = dx * dx + dy * dy + dz * dz;
+            if (q < near) near = q;
+        }
+        if (near <= range * range) continue;
+        leave[i].id = e->id, leave[i].epoch = e->epoch, leave[i].reason = 3, leave[i].on = 1, leave[i].ns = now;
+        EnCell *m = &en_map[e->cell];
+        m->put_done = 0, atomic_store(&m->put_away, 1);   // (deleted at its next pre-calc here)
+        ended++;
+        rt_log("coop: an: orphan: %s %016llx/%u (run here, made in another game): no Link within its range %.0f m (the nearest %.0f m): ended in every game (%u so far)",
+               e->name, (unsigned long long)e->id.a, e->id.b, range, sqrtf(near), ended);
+    }
 }

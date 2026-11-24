@@ -125,8 +125,11 @@ Placed: 22 horses with a brain and about 840 land animals (deer 206, wolf and fo
 - **Placed**: placement hash, as enemies. **read**
 - **Area-made animals**: `Sequence/AutoPlacementAnimal.module` and its Bear, Boar, Deer, Fox and Wolf forms make
   animals around each game's own player (deer, doe and elk where there is forest, away from water: group radius 10,
-  water distance 15, forest density 0.6). They have no placement hash. Whether the animal sequences go through the
-  enemy push main+0xa80f28 is **open**. **read** (research horses/H4 A4)
+  water distance 15, forest density 0.6). They have no placement hash. They do go through main+0xa80f28 [read, 2026-11-23]: each
+  Sequence/AutoPlacementAnimal*.module (Bear, Boar, Deer, Fox, Wolf and the base module) holds the node
+  SeqExecuteRequestCreateActorAutoPlacement, whose method main+0xa80c60 (its vtable at main+0x36de180) is the only
+  caller of main+0xa80f28. The birds', fishes', insects' and materials' modules and the enemy auto-placements (Keese,
+  Lizalfos, Octorok, Treant, Zombie, the baby Mogurudo, the little Golem) hold it too. **read** (research horses/H4 A4)
 - **Wild herds**: not placed. A `WildHorseCreateTag*` actor (9 kinds, 77 placed: 50 on the surface, 27 in the depths)
   makes 2 to 4 horses in one call (ExecuteWildHorseCreate, main+0xd7ff68; its tag actor at [[[x0+8]+8]+0x1f8]; it
   returns true once the herd is made), drawn from a name list by the global random generator. The tag has a radius

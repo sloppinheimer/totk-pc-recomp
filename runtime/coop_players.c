@@ -2062,6 +2062,34 @@ int coop_my_arrow_fuse(uint64_t a, char *name, size_t n) {
     return 0;
 }
 static int key_missing(uint32_t id);
+// A copy set off where its owner's went off: a fused arrow material where its arrow hit (arrow_copies), a made object
+// its owner's game killed (made_died_apply). Its life taken, or the death of kind 16 when it has no life component (a
+// Farosh horn: arrow_copies says why), at the place its owner's was last stated; then left to go off (arrow_copies'
+// "going off" branch lets it go after 3 s).
+static void copy_set_off(Cpu *c, Slot *s, int k, const char *what) {
+    int coop_life_of(uint64_t a);
+    void coop_set_life(uint64_t a, int v);
+    s->mir[k].blowing = 1, s->mir[k].ticks = COPY_WARMUP;   // ticks: from now on, how long it has been going off
+    blown[blown_n % 16].key = (uint64_t)s->net_id << 32 | s->mir[k].id, blown[blown_n++ % 16].until_ms = plat_now_ns() / 1000000 + 10000;
+    // back where it is shown first: its place and body were kept 300 m under it (place_copy), and it goes off there
+    uint64_t a = s->mir[k].actor;
+    _Alignas(16) float mb[12];
+    for (int r = 0; r < 3; r++) {
+        for (int j = 0; j < 3; j++) mb[r * 4 + j] = s->mir[k].rot[r * 3 + j];
+        mb[r * 4 + 3] = s->mir[k].pos[r];
+    }
+    memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), s->mir[k].pos, 12);
+    uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+    if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
+    int life = coop_life_of(s->mir[k].actor);
+    if (life >= 0) coop_set_life(s->mir[k].actor, 0);
+    else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, s->mir[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
+    static int said;
+    if (said++ < 40) rt_log("coop: slot %d: %.2f s: %s %s (%u) went off in its owner's game: set off here (life %d%s, at %.2f %.2f %.2f; wall %llu ms)",
+                            (int)(s - slots), frame_step_world_us() / 1e6, what, s->mir[k].name, s->mir[k].id, life,
+                            life < 0 ? ": no life component, so given the death request, kind 16" : "", s->mir[k].pos[0],
+                            s->mir[k].pos[1], s->mir[k].pos[2], (unsigned long long)(plat_now_ns() / 1000000));
+}
 static void arrow_copies(Cpu *c, Slot *s) {
     for (int k = 0; k < COOP_OBJS; k++) {   // copies whose arrow is gone
         if (!s->mir[k].state) continue;
@@ -2100,28 +2128,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // another way, and coop_life.c logs it.
         if (s->mir[k].state == 3 && s->mir[k].actor && (s->mir[k].flags & COOP_OBJ_FUSED) && !(s->mir[k].flags & COOP_OBJ_LOCAL) &&
             !s->mir[k].blowing && copy_alive(s, k)) {
-            int coop_life_of(uint64_t a);
-            void coop_set_life(uint64_t a, int v);
-            s->mir[k].blowing = 1, s->mir[k].ticks = COPY_WARMUP;   // ticks: from now on, how long it has been going off
-            blown[blown_n % 16].key = (uint64_t)s->net_id << 32 | s->mir[k].id, blown[blown_n++ % 16].until_ms = plat_now_ns() / 1000000 + 10000;
-            // back where it is shown first: its place and body were kept 300 m under it (place_copy), and it goes off there
-            uint64_t a = s->mir[k].actor;
-            _Alignas(16) float mb[12];
-            for (int r = 0; r < 3; r++) {
-                for (int j = 0; j < 3; j++) mb[r * 4 + j] = s->mir[k].rot[r * 3 + j];
-                mb[r * 4 + 3] = s->mir[k].pos[r];
-            }
-            memcpy((void *)(uintptr_t)(a + COOP_ACTOR_POS), s->mir[k].pos, 12);
-            uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
-            if (body) coop_guest_call(c, MOD_MAIN_BASE + 0x25a450, body, (uint64_t)(uintptr_t)mb, 0, 0);
-            int life = coop_life_of(s->mir[k].actor);
-            if (life >= 0) coop_set_life(s->mir[k].actor, 0);
-            else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, s->mir[k].actor, 16, 0, 0);   // (no life: the owner's death, above)
-            static int said;
-            if (said++ < 20) rt_log("coop: slot %d: %.2f s: the fused %s (%u) went off in its owner's game: set off here (life %d%s, at %.2f %.2f %.2f; wall %llu ms)",
-                                    (int)(s - slots), frame_step_world_us() / 1e6, s->mir[k].name, s->mir[k].id, life,
-                                    life < 0 ? ": no life component, so given the death request, kind 16" : "", s->mir[k].pos[0],
-                                    s->mir[k].pos[1], s->mir[k].pos[2], (unsigned long long)(plat_now_ns() / 1000000));
+            copy_set_off(c, s, k, "the fused");
             continue;
         }
         // (A beam's copy is deleted when the owner's beam ends. Left to fly on 0.25 s so it could burst where it hits
@@ -2205,6 +2212,23 @@ static void arrow_copies(Cpu *c, Slot *s) {
         }
         if (s->mir[k].state == 1 && coop_far_from_players(s->mir[k].pos)) continue;
         if (s->mir[k].state == 1 && copy_wait(s, k)) continue;
+        // Test (TOTK_COOP_TEST_NO_COPY=<name>): no copy of another player's object of that name is made here, so its
+        // death finds none and the blast is made at its place (destroy_apply's "no copy of it here"): the test of the
+        // spawn-at-place blast, as when the copy was out of this game's range.
+        if (s->mir[k].state == 1) {
+            static int parsed;
+            static char nc[48];
+            if (!parsed) {
+                parsed = 1;
+                const char *v = cfg_get("TOTK_COOP_TEST_NO_COPY");
+                if (v) snprintf(nc, sizeof nc, "%s", v);
+            }
+            if (nc[0] && !strcmp(nc, s->mir[k].name)) {
+                static int said;
+                if (said++ < 5) rt_log("coop: test: no copy: %s (%u) of player %d not made here (TOTK_COOP_TEST_NO_COPY)", s->mir[k].name, s->mir[k].id, s->net_id);
+                continue;
+            }
+        }
         if (s->mir[k].state == 1 && !create_budget(s)) continue;
         // An owner's autobuilt device: made as an autobuild makes it with TOTK_COOP_AUTOBUILT=1 (autobuilt_on).
         if (s->mir[k].state == 1 && (coop_chest_name(s->mir[k].name)
@@ -3082,6 +3106,41 @@ static void shot_effect_note(uint64_t a, const char *nm, const float me_p[3]) {
            is_shot_effect(nm) ? "not sent (each game makes its own or none)"
            : d < 20 ? "sent as a made object (TOTK_COOP_TEST_DOME_SENT)" : "not sent: over 20 m from this Link (TOTK_COOP_TEST_DOME_SENT)");
 }
+// Whether this Link's own hands hold actor a: a material held from the inventory ("Hold") or let go from it. The hands
+// never hold the material: the lift at once (main+0x1ba75d0) is given the resident CarryBox (or ThrowBox), so this
+// Link's Lifter ([[Link+0x228]+0x308]) in phase 2 (lifting) or 3 (holding) names the box at its ActorRef +0xc8 (ref
+// +8: [ref+0x40] the actor, [ref+0x48] the serial at +0x10). The materials are ordinary actors that the box's
+// DynamicActorContainer ([[box+0x228]+0x200]) makes when they are chosen and keeps in its entry list (+0x40 count,
+// +0x48 the array; an entry: +0x34 state, 0 free [read], 2 made [guess: so not tested beyond 0]; +8 an ActorLink, [+0x10] its reference object with [+0x40] the
+// actor and [+0x48] the id, +0x18 the id, byte +0x1c 0 and byte +0x1d set), and release when thrown or dropped
+// (main+0x1b599ac) (research notes hold-throw-path.md, 2026-11-23 [read]). A material in the list of the box this
+// Link's hands hold is this Link's: taken as its made object while held, it stays one when thrown or dropped. Before
+// this, only an Ultrahand grab (coop_held_here) made an object this Link's: a BombFruit held and thrown by hand was
+// never sent, and no other game had a copy of it to set off (the lead, 2026-11-23). Materials put away again are
+// deleted (reason 0, no death), so their copies are only let go.
+static int link_lift_holds(uint64_t a) {
+    uint64_t me = coop_player_actor(), comps = me ? coop_rd_ptr(me + 0x228) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
+    int32_t ph = 0, serial = -1, have = 0, n = 0;
+    if (!a || !lifter || !coop_rd(lifter + 0x98, &ph, 4) || ph < 2 || ph > 3) return 0;
+    uint64_t h = lifter + 0xc8, ref = coop_rd_ptr(h + 8);
+    if (!ref || !coop_rd(h + 0x10, &serial, 4) || serial == -1 || !coop_rd(ref + 0x48, &have, 4) || have != serial) return 0;
+    uint64_t box = coop_rd_ptr(ref + 0x40), bc = box ? coop_rd_ptr(box + 0x228) : 0, dac = bc ? coop_rd_ptr(bc + 0x200) : 0;
+    uint64_t arr = dac ? coop_rd_ptr(dac + 0x48) : 0;
+    if (!arr || coop_rd_ptr(dac + 0x18) != box || !coop_rd(dac + 0x40, &n, 4) || n <= 0 || n > 64) return 0;
+    for (int i = 0; i < n; i++) {
+        uint64_t e = coop_rd_ptr(arr + 8 * (uint64_t)i), r = e ? coop_rd_ptr(e + 0x10) : 0;
+        int32_t st = 0, id = -1, rid = 0;
+        uint8_t f[2] = {1, 0};
+        if (!r || !coop_rd(e + 0x34, &st, 4) || !st || !coop_rd(e + 0x18, &id, 4) || id == -1 || !coop_rd(e + 0x1c, f, 2) || f[0] || !f[1] ||
+            !coop_rd(r + 0x48, &rid, 4) || rid != id || coop_rd_ptr(r + 0x40) != a) continue;
+        static int said;
+        char nm[48], bn[48];
+        if (said++ < 10) rt_log("coop: this Link's hands hold %s %llx (in %s's list, its lifter in phase %d): taken as this Link's made object",
+                                coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, coop_actor_name(box, bn, sizeof bn), ph);
+        return 1;
+    }
+    return 0;
+}
 static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *arg) {
     PropScan *ps = arg;
     attack_fx_scan(a, nm, ps->me);
@@ -3199,7 +3258,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             // game, which sends it). An object made at run time has a key of this game's alone: held here, it is taken
             // as this game's made object (sent by number), never sent by key.
             int coop_actor_placed(uint64_t a);   // coop_world.c
-            int held = coop_held_here(a);
+            int held = coop_held_here(a) || link_lift_holds(a);   // (Ultrahand's grab, or this Link's own hands: link_lift_holds)
             if (coop_actor_placed(a)) {
                 if (held || dco > 9) props[e].touched = 1;
             } else if (held && !props[e].made && !coop_ctn_part(a))
@@ -3837,7 +3896,49 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     snprintf(dwatch[free].name, sizeof dwatch[free].name, "%s", nm);
     worn_note(free, a);
 }
+// A made object of this game's (a thing this Link held and let go: a thrown BombFruit, a bomb flower, a Chuchu jelly)
+// that the game killed, by a death request or its death component (coop_life.c): it went off or broke, as a pick-up,
+// which deletes it, never does. Every other game holds a copy of it (arrow_copies), which was let go when this game no
+// longer listed it, so no blast happened there and an enemy another game runs took none of it (the lead, 2026-11-23:
+// "make every blast go off in every game"). Told at once as a destroy notice by its number (no COOP_OBJ_KEYED), which
+// sets the copy off there (made_died_apply). Not a fused arrow material: its copy goes off by arrow_copies already.
+static PlatMutex mdied_lk = PLAT_MUTEX_INIT;
+static CoopObj mdied[COOP_OBJS_PER_PACKET];
+static int mdied_n;
+void coop_players_death_seen(uint64_t a) {   // (any thread: a death request's or a death component's hook)
+    if (!a) return;
+    for (int e = 0; e < PROPS_N; e++) {
+        if (props[e].actor != a || !props[e].made || !props[e].id) continue;
+        CoopObj o;
+        memset(&o, 0, sizeof o);
+        o.id = props[e].id;
+        snprintf(o.name, sizeof o.name, "%s", props[e].name);
+        if (!coop_rd(a + COOP_ACTOR_POS, o.pos, 12)) memcpy(o.pos, props[e].last, 12);
+        static uint32_t told[32];   // (told already: a death request and its death component both come, the first
+        static int told_n;          // test sent number 1 four times, and the other game made three more BombFruit)
+        plat_mutex_lock(&mdied_lk);
+        int dup = 0;
+        for (int i = 0; i < 32; i++) dup |= told[i] == o.id;
+        if (!dup && mdied_n < COOP_OBJS_PER_PACKET) mdied[mdied_n++] = o, told[told_n++ % 32] = o.id;
+        plat_mutex_unlock(&mdied_lk);
+        return;
+    }
+}
 static void destroy_watch(uint64_t me) {
+    {   // (the made objects killed since the last tick: told at once, whatever the scan's own beat or quiet)
+        CoopObj gone[COOP_OBJS_PER_PACKET];
+        plat_mutex_lock(&mdied_lk);
+        int ng = mdied_n;
+        memcpy(gone, mdied, sizeof gone), mdied_n = 0;
+        plat_mutex_unlock(&mdied_lk);
+        if (ng) {
+            uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
+            uint16_t h[2] = {(uint16_t)ng, 3};
+            memcpy(pk, h, 4), memcpy(pk + 4, gone, ng * sizeof(CoopObj));
+            coop_net_objs_send(pk, 4 + ng * (int)sizeof(CoopObj));
+            for (int i = 0; i < ng; i++) rt_log("coop: my made %s (number %u) went off or broke here; the others are told", gone[i].name, gone[i].id);
+        }
+    }
     if (++dtick % 10) return;
     float p[3];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
@@ -3995,14 +4096,264 @@ static int near_sender(int from, const float p[3], float m) {
     for (int k = 0; k < 3; k++) d2 += (p[k] - sp[k]) * (p[k] - sp[k]);
     return d2 <= m * m;
 }
+// ---- A blast made here (the lead, 2026-11-23: every blast in every game) -------------------------------------------------
+// An explosive made by name at a place, claimed, and set off after a delay as a copy is (copy_set_off: its life taken,
+// or the death of kind 16): for a made object another game killed of which this game holds no copy (made_died_apply's
+// "no copy of it here"), and for the test TOTK_COOP_TEST_BOMB. The detonate call main+0x1b34b0c(chemical component,
+// flag, element index, place) sets off an actor's own explosive elements only [read], so a blast with no actor is
+// made with its actor. With `made`, the actor is also taken as this Link's made object (as obj_take_over takes one),
+// so the other games make their copy of it and its death is told to them (coop_players_death_seen): the test of the
+// whole path. One at a time per slot; a request not claimed in 3 s is released.
+#define BMK_N 4
+static struct { _Alignas(16) uint8_t handle[0x40], link[0x40]; int state, frames, delay, made; uint64_t actor; char name[48]; float pos[3]; } bmk[BMK_N];
+static int blast_make(Cpu *c, const char *name, const float pos[3], int made, int delay) {
+    int k = -1;
+    for (int i = 0; i < BMK_N && k < 0; i++) if (!bmk[i].state) k = i;
+    if (k < 0) return 0;
+    static const float rot[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    memset(&bmk[k], 0, sizeof bmk[k]);
+    if (!coop_request_create(c, name, pos, rot, bmk[k].handle)) return 0;
+    bmk[k].state = 1, bmk[k].made = made, bmk[k].delay = delay;
+    snprintf(bmk[k].name, sizeof bmk[k].name, "%s", name), memcpy(bmk[k].pos, pos, 12);
+    return 1;
+}
+static void blast_tick(Cpu *c) {
+    int coop_life_of(uint64_t a);
+    void coop_set_life(uint64_t a, int v);
+    for (int k = 0; k < BMK_N; k++) {
+        if (!bmk[k].state) continue;
+        bmk[k].frames++;
+        if (bmk[k].state == 1) {
+            int st = coop_handle_status(bmk[k].handle);
+            if (st == 3) {
+                uint64_t ref = 0;
+                bmk[k].actor = coop_claim(c, bmk[k].handle, bmk[k].link, &ref);
+                if (!bmk[k].actor) {   // (claimed nothing: the request released, as every handle not claimed is, coop_game.h)
+                    rt_log("coop: blast: %s at %.1f %.1f %.1f: its claim gave no actor; released", bmk[k].name, bmk[k].pos[0], bmk[k].pos[1], bmk[k].pos[2]);
+                    coop_handle_release(c, bmk[k].handle), bmk[k].state = 0;
+                    continue;
+                }
+                bmk[k].state = 2, bmk[k].frames = 0;
+                // (a Zonai device: an entity of the device sync, as one this player put out from a capsule; the sync
+                // makes its copies and sends its death, coop_ctn.c deaths_put. A create of this code's own gets no
+                // identity otherwise: coop_ent_id.c coop_ent_create_hook, "ours")
+                if (!strncmp(bmk[k].name, "SpObj_", 6)) { void coop_ent_test_mint(uint64_t actor); coop_ent_test_mint(bmk[k].actor); }
+                if (bmk[k].made) {   // (this Link's made object, as obj_take_over makes one)
+                    int e = -1;
+                    for (int i = 0; i < PROPS_N && e < 0; i++) if (!props[i].actor) e = i;
+                    if (e >= 0) {
+                        memset(&props[e], 0, sizeof props[e]);
+                        props[e].actor = bmk[k].actor, props[e].made = 1, props[e].id = next_arrow_id++, props[e].born = prop_tick - 10, props[e].seen = prop_tick;
+                        props[e].near_me = 1, props[e].moved = prop_tick;
+                        snprintf(props[e].name, sizeof props[e].name, "%s", bmk[k].name), memcpy(props[e].last, bmk[k].pos, 12);
+                    }
+                }
+                rt_log("coop: blast: %s made at %.1f %.1f %.1f%s; set off in %d frames", bmk[k].name, bmk[k].pos[0], bmk[k].pos[1], bmk[k].pos[2],
+                       bmk[k].made ? " as this Link's made object" : "", bmk[k].delay);
+            } else if (st == 4 || bmk[k].frames > 180) {
+                rt_log("coop: blast: %s at %.1f %.1f %.1f not made (request status %d after %d frames)", bmk[k].name, bmk[k].pos[0], bmk[k].pos[1], bmk[k].pos[2], st, bmk[k].frames);
+                coop_handle_release(c, bmk[k].handle), bmk[k].state = 0;
+            }
+            continue;
+        }
+        if (bmk[k].frames < bmk[k].delay) continue;
+        int32_t ast = 0;
+        if (!coop_rd(bmk[k].actor + COOP_ACTOR_STATE, &ast, 4)) ast = 99;   // (unreadable: gone, never asked to delete)
+        int live = ast >= 2 && ast <= 6;
+        if (!live && ast < 7 && bmk[k].frames < bmk[k].delay + 180) continue;   // (not in the world yet: waited for)
+        if (!live) {   // (still not live 3 s after its time, and not going away by itself: deleted, never left unexploded)
+            if (ast < 7) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, bmk[k].actor, COOP_DELETE_REASON, 0, 0);
+            rt_log("coop: blast: %s not live %d frames after its time (state %d): %s", bmk[k].name, bmk[k].frames - bmk[k].delay, ast, ast < 7 ? "deleted" : "gone by itself");
+            bmk[k].state = 0;
+            continue;
+        }
+        {
+            int life = coop_life_of(bmk[k].actor);
+            // (a Zonai device goes off by the death of kind 8, exploded, the one its fuse asks and the device sync
+            // sends to its copies: research notes sync-v3/m2/p5/rocket-timebomb)
+            if (!strncmp(bmk[k].name, "SpObj_", 6)) life = -8, coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 8, 0, 0);
+            else if (life >= 0) coop_set_life(bmk[k].actor, 0);
+            else coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, bmk[k].actor, 16, 0, 0);
+            rt_log("coop: blast: %s set off (life %d)", bmk[k].name, life);
+        }
+        bmk[k].state = 0;
+    }
+}
+// Test (TOTK_COOP_TEST_BOMB=<at s>,<name>[,<prefix>]): from that world second, <name> (BombFruit) is made 1.5 m above
+// the nearest enemy whose name begins with the prefix (Enemy_ without it) that this game holds a copy of, another game
+// running it (within 25 m; asked again each tick for 60 s till one is), taken as this Link's made object, and set off 1.5 s later: the other games make its copy, its death is told
+// to them, and their copy goes off where this one did (made_died_apply). Once.
+static void bomb_test(Cpu *c) {
+    static int parsed, done;
+    static double at_s = -1;
+    static char name[48], pfx[128];
+    if (!parsed) {
+        parsed = 1;
+        const char *v = cfg_get("TOTK_COOP_TEST_BOMB");
+        if (v && sscanf(v, "%lf,%47[^,],%127s", &at_s, name, pfx) < 2) at_s = -1;
+    }
+    if (done || at_s < 0 || frame_step_world_us() / 1e6 < at_s) return;
+    done = 1;
+    uint64_t me = coop_player_actor();
+    float mp[3], ep[3];
+    int coop_enemy_list_named(const char *prefix, uint64_t *out, int max), coop_enemy_is_copy(uint64_t actor);
+    uint64_t list[64];
+    int n = me && coop_rd(me + COOP_ACTOR_POS, mp, 12) ? coop_enemy_list_named(pfx[0] ? pfx : "Enemy_", list, 64) : 0;
+    float best = 25.0f * 25.0f;
+    int found = 0;
+    for (int i = 0; i < n; i++) {   // (the nearest copy: an enemy another game runs)
+        float q[3];
+        if (!coop_enemy_is_copy(list[i]) || !coop_rd(list[i] + COOP_ACTOR_POS, q, 12)) continue;
+        float d = (q[0] - mp[0]) * (q[0] - mp[0]) + (q[2] - mp[2]) * (q[2] - mp[2]);
+        if (d < best) best = d, memcpy(ep, q, 12), found = 1;
+    }
+    if (!found) {   // (asked again each tick for 60 s: the other game may not have taken one over yet)
+        static int said;
+        if (frame_step_world_us() / 1e6 < at_s + 60) done = 0;
+        if (!done ? !said++ : 1) rt_log("coop: test: bomb: no copy of an enemy within 25 m of this Link: none made%s", done ? " (given up after 60 s)" : " yet");
+        return;
+    }
+    ep[1] += 1.5f;
+    rt_log("coop: test: bomb: %s asked 1.5 m above the nearest enemy, at %.1f %.1f %.1f", name, ep[0], ep[1], ep[2]);
+    // (a Zonai device, SpObj_: left to the device sync, coop_ctn.c, which sends it and its death; the rest as this
+    // Link's made object)
+    blast_make(c, name, ep, strncmp(name, "SpObj_", 6) != 0, 90);
+}
+// Test (TOTK_COOP_TEST_HOLD=<at s>,<pouch name>): at that world second, the material of that name (BombFruit, the Bomb
+// Flower) is held from the pouch as the inventory's "Hold" holds it, so an input script can throw it with R: the real
+// throw of the blasts' pass (the lead, 2026-11-23). The inventory's Hold (main+0x1fe843c) finds each chosen
+// material's index in category 5, the materials, by name (main+0x20abdb8: pouch, &index, &name pointer, 5) and adds
+// it to the held list with main+0x20b0040 (pouch, 5, index, 1), which fills the resident CarryBox
+// (main+0x20b01b4) [read]; the pouch is [[main+0x39601e8]]. The box filled, the Player does not lift it by itself
+// (build/throw-test2: "taken", and no hold): the Player node whose enter is main+0x23ddb24 does, through
+// main+0x23ddbb0: when main+0x459460() says the CarryBox holds something, the lift at once main+0x1ba75d0(lifter,
+// main+0x4cf044() the CarryBox's resident record, [main+0x395db70], 0) [read]. So once the box says so (its materials
+// made, within 3 s) this test asks the same lift, as that node would. Once.
+static _Atomic int hold_wait;   // Player calcs left to lift the filled box in (hold_test sets it)
+// The resident CarryBox's state (+0x24: 4 awake, 6 or 3 asleep) and its sleep reasons (+0x28 bits 0..10, 0 none).
+// The Hold's own fill wakes it: main+0x1b60ec4 ends with main+0x1b5c7c0, which for a box asleep (6 or 3) and not
+// flagged at +0x5ac bit 0 clears its sleep reason 3 (main+0x1b5c89c -> main+0x2ba758 -> main+0x9d5414, which wakes the
+// actor through its vtable +0xf8 once no reason is left) [read]. The state is logged at the hold and at the lift.
+static void carrybox_state(Cpu *c, int32_t *st, uint32_t *why) {
+    uint64_t rec = coop_guest_call(c, MOD_MAIN_BASE + 0x4cf044, 0, 0, 0, 0), ref = rec ? coop_rd_ptr(rec + 8) : 0, box = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    *st = -1, *why = 0;
+    if (box) coop_rd(box + COOP_ACTOR_STATE, st, 4), coop_rd(box + 0x28, why, 4);
+    *why &= 0x7ff;
+}
+// The lift step of TOTK_COOP_TEST_HOLD, at the entry of this Link's own calc (coop_spawn.c coop_hook, ACTOR_CALC): the
+// thread and phase where the Player's node main+0x23ddbb0 asks it. main+0x459460 says 0 off the thread at
+// [main+0x3add238]+0x428 while that object's +0x468 bit 5 is set [read], and asked from the input poll (coop_tick) it
+// said 0 on all 90 frames of build/throw-test3: the poll runs while the actors' calc does, on another thread
+// [inference]. Asked here as the game asks it.
+void coop_players_hold_calc(Cpu *c, uint64_t actor) {
+    if (atomic_load_explicit(&hold_wait, memory_order_relaxed) <= 0 || actor != coop_player_actor()) return;
+    int wait = atomic_fetch_sub(&hold_wait, 1) - 1;
+    {   // (the box filled: lifted as the Player's node lifts it, once it holds something)
+        if (!(coop_guest_call(c, MOD_MAIN_BASE + 0x459460, 0, 0, 0, 0) & 1)) {
+            if (!wait) {   // (what the box is: its resident record's actor, its state, its container's counts)
+                uint64_t rec = coop_guest_call(c, MOD_MAIN_BASE + 0x4cf044, 0, 0, 0, 0), ref = rec ? coop_rd_ptr(rec + 8) : 0;
+                uint64_t box = ref ? coop_rd_ptr(ref + 0x40) : 0, bc = box ? coop_rd_ptr(box + 0x228) : 0, dac = bc ? coop_rd_ptr(bc + 0x200) : 0;
+                int32_t bst = -1, slotted = -1, n = -1, rs = -1, hs = -1;
+                uint8_t fl = 0;
+                if (rec) coop_rd(rec + 0x10, &rs, 4);
+                if (ref) coop_rd(ref + 0x48, &hs, 4);
+                if (box) coop_rd(box + COOP_ACTOR_STATE, &bst, 4);
+                if (dac) coop_rd(dac + 0x28, &slotted, 4), coop_rd(dac + 0x40, &n, 4), coop_rd(dac + 0xc5c, &fl, 1);
+                rt_log("coop: test: hold: the CarryBox held nothing in 90 of this Link's calcs: not lifted (record %llx serial %d/%d, box %llx state %d, container %llx: %d slotted of %d, flags %02x)",
+                       (unsigned long long)rec, rs, hs, (unsigned long long)box, bst, (unsigned long long)dac, slotted, n, fl);
+            }
+            return;
+        }
+        atomic_store(&hold_wait, 0);
+        uint64_t me = coop_player_actor(), comps = me ? coop_rd_ptr(me + 0x228) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
+        uint64_t rec = coop_guest_call(c, MOD_MAIN_BASE + 0x4cf044, 0, 0, 0, 0);
+        uint64_t ok = lifter && rec ? coop_guest_call(c, MOD_MAIN_BASE + 0x1ba75d0, lifter, rec, coop_rd_ptr(MOD_MAIN_BASE + 0x395db70), 0) & 1 : 0;
+        int32_t bst;
+        uint32_t why;
+        carrybox_state(c, &bst, &why);
+        rt_log("coop: test: hold: the CarryBox holds it (state %d, sleep reasons %03x) after %d calcs: lifted at once %s (lifter %llx, from this Link's calc)",
+               bst, why, 90 - wait, ok ? "asked" : "refused", (unsigned long long)lifter);
+    }
+}
+static void hold_test(Cpu *c) {
+    static int parsed, done;
+    static double at_s = -1;
+    static char name[48];
+    static uint64_t name_ptr;
+    static int32_t idx;
+    if (!parsed) {
+        parsed = 1;
+        const char *v = cfg_get("TOTK_COOP_TEST_HOLD");
+        if (v && sscanf(v, "%lf,%47s", &at_s, name) < 2) at_s = -1;
+    }
+    if (done || at_s < 0 || frame_step_world_us() / 1e6 < at_s) return;
+    done = 1;
+    uint64_t pouch = coop_rd_ptr(MOD_MAIN_BASE + 0x39601e8);
+    pouch = pouch ? coop_rd_ptr(pouch) : 0;
+    if (!pouch) { rt_log("coop: test: hold: no pouch object"); return; }
+    name_ptr = (uint64_t)(uintptr_t)name, idx = -1;
+    uint64_t found = coop_guest_call(c, MOD_MAIN_BASE + 0x20abdb8, pouch, (uint64_t)(uintptr_t)&idx, (uint64_t)(uintptr_t)&name_ptr, 5) & 1;
+    if (!found) { rt_log("coop: test: hold: %s is not in the pouch's materials", name); return; }
+    uint64_t held = coop_guest_call(c, MOD_MAIN_BASE + 0x20b0040, pouch, 5, (uint32_t)idx, 1) & 1;
+    rt_log("coop: test: hold: %s (material %d) held from the pouch: %s", name, idx, held ? "taken" : "refused (the held list full, or the box not filled)");
+    int32_t bst;
+    uint32_t why;
+    carrybox_state(c, &bst, &why);
+    // (what decided the fill: main+0x20b0040 fills the resident CarryBox only when not ([G+0x658] bit 24 and
+    // [G+0x6e4] == 6), G = [main+0x3a82e70], the UI's object by its other readers; and it always fills the actor linked
+    // at [[pouch+0x1ab8]+0x30] (main+0x20c2c70) [read]. throw-test6: the CarryBox got no entry)
+    uint64_t g = coop_rd_ptr(MOD_MAIN_BASE + 0x3a82e70), other = coop_rd_ptr(pouch + 0x1ab8);
+    uint64_t g658 = 0;
+    int32_t g6e4 = -1;
+    if (g) coop_rd(g + 0x658, &g658, 8), coop_rd(g + 0x6e4, &g6e4, 4);
+    uint64_t oref = other ? coop_rd_ptr(other + 0x30 + 8) : 0, oact = oref ? coop_rd_ptr(oref + 0x40) : 0;
+    char onm[48] = "";
+    if (oact) coop_actor_name(oact, onm, sizeof onm);
+    rt_log("coop: test: hold: the CarryBox after the fill: state %d, sleep reasons %03x; the UI's +0x658 bit 24 %d, +0x6e4 %d (the fill skipped when both); the other holder %s %llx",
+           bst, why, (int)(g658 >> 24 & 1), g6e4, onm[0] ? onm : "(none)", (unsigned long long)oact);
+    if (held) atomic_store(&hold_wait, 90);
+}
 static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
-    {   // at most 30 a second from each player (its sender sends at most 4 a scan, a scan every 10 ticks)
+    {   // at most 30 a second from each player (its sender sends at most 4 a scan, a scan every 10 ticks), the made
+        // objects' notices among them (the lead's review: a repeated notice made bombs over and over)
         static uint64_t since[COOP_MAX_PLAYERS + 1];
         static int n[COOP_MAX_PLAYERS + 1];
         uint64_t now = plat_now_ns();
         if (from < 1 || from > COOP_MAX_PLAYERS || deny_name(o->name)) return;
         if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
         if (n[from]++ >= 30) return;
+    }
+    if (!(o->id & COOP_OBJ_KEYED)) {   // (another player's made object killed there: its copy here set off, coop_players_death_seen)
+        uint64_t bkey = (uint64_t)(uint32_t)from << 32 | o->id, now_ms = plat_now_ns() / 1000000;
+        if (!isfinite(o->pos[0]) || !isfinite(o->pos[1]) || !isfinite(o->pos[2])) return;   // (a place that is no number: nothing)
+        for (int i = 0; i < 16; i++) if (blown[i].key == bkey && now_ms < blown[i].until_ms) return;   // (set off already)
+        for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
+            Slot *s = &slots[i];
+            if (s->state != LIVE || s->net_id != from) continue;
+            for (int k = 0; k < COOP_OBJS; k++) {
+                if (s->mir[k].id != o->id || !s->mir[k].actor) continue;
+                if (s->mir[k].blowing || !copy_alive(s, k)) return;
+                memcpy(s->mir[k].pos, o->pos, 12);
+                copy_set_off(c, s, k, "the made");
+                return;
+            }
+        }
+        // (no copy of it here: made here at its place and set off at once, when this Link is within 150 m of it; farther,
+        // this game has not loaded what it would strike)
+        uint64_t me = coop_player_actor();
+        float mp[3];
+        int near = me && coop_rd(me + COOP_ACTOR_POS, mp, 12) &&
+                   (mp[0] - o->pos[0]) * (mp[0] - o->pos[0]) + (mp[1] - o->pos[1]) * (mp[1] - o->pos[1]) + (mp[2] - o->pos[2]) * (mp[2] - o->pos[2]) < 150.0f * 150.0f;
+        // (only an explosive: a shield or a board that broke there is not made here to break again; in the first test run
+        // a broken Weapon_Shield_035 of the other game's was made here twice)
+        int bomb = strstr(o->name, "Bomb") != NULL;
+        // (recorded before the blast is asked: one notice of a number makes one blast here, whatever its request does)
+        if (near && bomb) blown[blown_n % 16].key = bkey, blown[blown_n++ % 16].until_ms = now_ms + 10000;
+        int made = near && bomb && blast_make(c, o->name, o->pos, 0, 0);
+        static int said_nc;
+        if (said_nc++ < 40) rt_log("coop: player %d's made %s (number %u) went off or broke there: no copy of it here, %s (at %.1f %.1f %.1f)", from, o->name, o->id,
+                                   made ? "one made here to go off" : !bomb ? "no explosive: nothing made" : near ? "none could be asked" : "farther than 150 m: nothing made", o->pos[0], o->pos[1], o->pos[2]);
+        return;
     }
     KeyFind kf = {0};
     kf.key[0] = o->id & ~COOP_OBJ_KEYED, kf.name[0] = o->name, kf.n = 1;
@@ -6355,7 +6706,7 @@ void coop_players_tick(Cpu *c) {
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
-        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c);   // placed objects co-op players move; riding them; destroyed
+        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         pickup_test(c, me), chest_test(c, me), link_hit_test(me);
     }

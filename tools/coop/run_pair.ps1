@@ -138,6 +138,21 @@ foreach ($d in @($a, $b) | Where-Object { $_ -ne $src }) {
         else { New-Item -ItemType HardLink $t -Target $f.FullName | Out-Null }
     }
 }
+# The exe guard: both games run the build's own totk.exe. A link step that broke left a worktree's build\v143b on an
+# older exe and a move tour's game B ran it (pose-pack's moves-foot1, 2026-11-24). Exit 16, logged void (path).
+$srcExe = Get-Item (Join-Path $src 'totk.exe') -ErrorAction SilentlyContinue
+foreach ($d in $a, $b) {
+    $de = Get-Item (Join-Path $d 'totk.exe') -ErrorAction SilentlyContinue
+    if (-not $NoGuards -and $srcExe -and (-not $de -or $de.Length -ne $srcExe.Length -or $de.LastWriteTimeUtc -ne $srcExe.LastWriteTimeUtc)) {
+        $note = "$d\totk.exe is not $src's build (size or time differ): its link was not made again; close any game running from it and run again"
+        "GUARD: path: $note; no pair started (exit 16)"
+        $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+        $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { 'run_pair' }
+        $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
+        if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason path -Note $note }
+        exit 16
+    }
+}
 
 foreach ($d in $a, $b) { Remove-Item -Force (Join-Path $d 'logs\check.jsonl') -ErrorAction SilentlyContinue }   # (an older run's must not stand in)
 . (Join-Path $PSScriptRoot 'quiet.ps1')   # no consoles, no mouse capture, the windows stay behind

@@ -320,15 +320,19 @@ uint32_t mem_set_heap_size(uint64_t size, uint64_t *addr) {
 // and its globals in the modules' images, which are readable for as long as they are mapped: those answer from the
 // layout. Any other range asks the OS. The heap only shrinks when the game asks for it (mem_set_heap_size), not while
 // it runs.
+// (It answered from the heap's size and the module bounds alone, which said yes for a heap page that a MapMemory had
+// made no-access and for a module page set to no access: its callers then read it directly. It now takes the same
+// locked check as mem_guest_read. Its callers' direct reads read through mem_guest_read where a helper does them:
+// menu_cursor.c rd64 and its siblings, mouse_direct.c guest_pointer, guest_s32 and guest_float, ov_ability.c u64_at
+// and u32_at, audio_cat.c audio_cat_lookup_coef.)
+static int guest_ok_locked(uint64_t a, uint64_t n);
+static int guest_ok_perm_locked(uint64_t a, uint64_t n, unsigned want);
 int mem_guest_readable(uint64_t a, uint64_t n) {
     static uint64_t fast, slow;
     if (a + n < a) return 0;
-    uint64_t hs = __atomic_load_n(&heap_size, __ATOMIC_ACQUIRE);
-    int ok = a >= L.heap.base && a + n <= L.heap.base + hs;
-    for (int i = 0; !ok && i < ldr_count(); i++) {
-        const RtLoaded *m = ldr_module(i);
-        ok = a >= m->base && a + n <= m->base + m->size;
-    }
+    plat_mutex_lock_shared(&lock);
+    int ok = guest_ok_locked(a, n ? n : 1);
+    plat_mutex_unlock_shared(&lock);
     if (ok) {
         if (__atomic_add_fetch(&fast, 1, __ATOMIC_RELAXED) == 100000)
             rt_log("memory: 100000 guest reads checked by the layout, %llu by the OS",
@@ -376,6 +380,67 @@ static int module_data(uint64_t a, uint64_t n) {
     const RtLoaded *m = ldr_module(i);
     uint64_t off = a - m->base;
     return off >= m->data_off && n <= m->size - off ? i : -1;
+}
+
+// A copy of [a, a+n) for the co-op code's readers (coop_game.c coop_rd), without a system call when it can be answered
+// here, and never a fault. Guest pages do go away while the game runs, each under `lock`: the heap shrinks
+// (mem_set_heap_size, decommit), a MapMemory source in the heap is made no-access while it is mapped (stack_move), and
+// a module's data pages can be set to no access (mem_set_permission). So the check and the copy are both done holding
+// `lock` shared: none of those can run between them. Answered here: the committed heap outside every mapped stack
+// source, and a module's pages whose permission is readable. Anything else returns 0, and the caller asks the OS.
+// mem_guest_readable's layout answer, which the menu readers use, does not see those three.
+static int guest_ok_locked(uint64_t a, uint64_t n) { return guest_ok_perm_locked(a, n, PERM_R); }
+static int guest_ok_perm_locked(uint64_t a, uint64_t n, unsigned want) {   // under lock (shared is enough); want PERM_R or PERM_RW
+    int ok = a >= L.heap.base && a + n <= L.heap.base + heap_size;
+    for (unsigned i = 0; ok && i < nstack_maps; i++)
+        if (overlaps(a, n, stack_maps[i].src, stack_maps[i].size)) ok = 0;
+    if (!ok) {
+        int i = module_index(a);
+        if (i >= 0) {
+            const RtLoaded *m = ldr_module(i);
+            uint64_t off = a - m->base;
+            ok = n <= m->size - off;
+            for (uint64_t q = off & ~(uint64_t)(PAGE - 1); ok && q < off + n; q += PAGE) ok = (module_page_perm(i, q) & want) == want;   // (bit 0 read, bit 1 write; the lock attribute is bit 4)
+        }
+    }
+    return ok;
+}
+// A store into [a, a+n) for the runtime's writers into game objects (menu_cursor.c move_focus, mouse_direct.c
+// guest_float_store), checked and stored under `lock` shared as mem_guest_read copies: the committed heap outside every
+// mapped stack source, or a module page with its write bit. A frozen heap page (write-watch, mem_freeze) is read-only
+// until its first write: the store's fault thaws it in thaw_fault, which takes frz_lock after `lock`, the order the
+// mapping changes take them in. 0, nothing stored, when the range cannot be answered there.
+int mem_guest_write(uint64_t a, const void *in, uint64_t n) {
+    if (!n || a + n < a) return 0;
+    plat_mutex_lock_shared(&lock);
+    int ok = guest_ok_perm_locked(a, n, PERM_RW);
+    if (ok) memcpy((void *)(uintptr_t)a, in, n);
+    plat_mutex_unlock_shared(&lock);
+    return ok;
+}
+// Bits ORed into the byte at a, atomically, under the same check as mem_guest_write.
+int mem_guest_or8(uint64_t a, uint8_t bits) {
+    plat_mutex_lock_shared(&lock);
+    int ok = guest_ok_perm_locked(a, 1, PERM_RW);
+    if (ok) __atomic_fetch_or((uint8_t *)(uintptr_t)a, bits, __ATOMIC_SEQ_CST);
+    plat_mutex_unlock_shared(&lock);
+    return ok;
+}
+int mem_guest_read(uint64_t a, void *out, uint64_t n) {
+    if (!n || a + n < a) return 0;
+    plat_mutex_lock_shared(&lock);
+    int ok = guest_ok_locked(a, n);
+    if (ok) memcpy(out, (const void *)(uintptr_t)a, n);
+    plat_mutex_unlock_shared(&lock);
+    return ok;
+}
+// mem_guest_read, or the OS's checked copy (plat_mem_read) where the layout cannot answer: the alias region, a thread
+// stack, a host address. For the menu readers, which read those directly before (the lead's review of 24b955cb).
+int mem_guest_read_any(uint64_t a, void *out, uint64_t n) { return mem_guest_read(a, out, n) || plat_mem_read(a, out, n); }
+int mem_guest_write_any(uint64_t a, const void *in, uint64_t n) { return mem_guest_write(a, in, n) || plat_mem_write(a, in, n); }
+int mem_guest_or8_any(uint64_t a, uint8_t bits) {   // (outside the layout: read, OR and store through the OS, not atomically)
+    uint8_t v;
+    return mem_guest_or8(a, bits) || (plat_mem_read(a, &v, 1) && (v |= bits, plat_mem_write(a, &v, 1)));
 }
 
 uint32_t mem_set_permission(uint64_t a, uint64_t n, uint32_t perm) {

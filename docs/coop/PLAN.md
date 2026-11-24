@@ -3324,6 +3324,12 @@ Design (not built): the flock state also carries S+0x9c; the spawn sync takes a 
 **What an enemy carries or drives (the tester's plays of 2026-11-22, 20:33, 20:53 and about 21:20; research notes coverage\play-1809-ambush-read.md 8, 10).** Three faults, one cause: a Zonai part or object an enemy holds, lifts or drives is a loose object to the object sync, moved by world reports from whichever game moved it last, apart from the enemy. A Yiga rider's built vehicle (Assassin_Rider, the Depths Yiga base) had its fans and wing sent by game 1 while game 2 ran the rider after a hand-over; an Aerocuda's barrel was held in the air in the copy's game by the owner's reports alone and fell when they stopped at 20 m; a captain's fused flamethrower was sent for a moment. The rule: what an enemy drives (the build its Rider's ridable belongs to: the ridable, then every part glued to it, ctn_part_edges) is its enemy's. The object sync neither sends it nor takes reports for it in either game; the enemy's owner states each part's place and turn in the enemy's frame, latest-only (ENM_CARRY), and the other game puts its own part of the same key there each frame, through every hand-over (the new owner states, the old one follows). `TOTK_COOP_EN_CARRY=1` turns it on (off by default). The Aerocuda's barrel takes the same rule once the Lifter's carried body is read (not yet).
 The tester saw the vehicle fall apart in both windows: in the play's logs game 1 moved its own glued wing to game 2's world reports ("a co-op player moves SpObj_LiftGeneratorWing_A_01 (key 70d26726)"), game 2 drew copies of game 1's moved parts beside its own ("not updated here: a copy"), and game 1's destroy of the wing took the life of game 2's glued wing ("player 1 destroyed ... set off here too") [seen: build\play-2120-vehicle]. A move of one glued body does not break its glue by force: an Autobuild or Ultrahand bond is made with IsBreakable 0 and goes only when a part is destroyed or removed [read: research zonai/physics/README.md, the bond maker main+0x1c05b84]; so the vehicle fell apart by the destroy, with the per-part moves fighting the rigid bonds and the copies drawn beside. Whether a placed vehicle's bonds come from the same maker is not read. Each game finds the vehicle from its own rider (owner or copy, [comps+0x410]) and holds its parts as soon as the rider has it, before any ENM_CARRY names them, so no window remains where either game sends a part; the message only places them. The rule also keeps the destroy from another game off what an enemy holds or drives (coop_players.c destroy_apply).
 **Pass:** the Assassin_Rider place with `TOTK_COOP_EN_CARRY=1`, both Links near the rider until it drives off and a hand-over happens. The vehicle stays whole in both games with the rider driving it, through the hand-over: no "I move", "a co-op player moves" or "destroyed ... set off here too" line for its parts in either game while the rider drives it, and the mark pictures show it in one piece. The owner's game is judged on its own first: with no sync write reaching its parts, its glue holds while the rider drives (a mark picture of the owner's window alone, the vehicle whole under its rider, before and after the hand-over, and no part of it in the object sync's lines of that game). The checker's carry test (check.py, "Carried"): each of the first four parts' place relative to the enemy in the copy's game is within 0.5 m of its owner's at the copy's lag (median), before and after the hand-over. A mark picture of each window at the same moment shows the vehicle whole under its rider in both. Without the setting the same run shows the parts' places differ (the test sees the fault).
+**Where the carry stands (2026-11-23, about 05:15, the coverage builder's wind-down).** Done: the still vehicle passes (carry6, carry7); the off run sees the fault (carry0c); the barrel is carried (barrel2). Placement-hash keys work (carry7: all five rail parts found, the build's shape its owner's). Open: the rail vehicle's copy loses its placed Fixed glue at the first 10 m put at once (carry7: own build 5 -> 1 part). Read (research enemy/gaps/R79): the teleport touches no constraint; the likely break is the strain check main+0x190f034 (manufactured tolerance 0.5, about 38/s at 10 m) on a step where the five puts did not all land, and the game may already exempt these strands (strand+0x1e2, to log first). Written, NOT BUILT (the lead's rule: no strand writes; all puts in one flush): each part's one body put with SetTransform main+0x25a450 and the actor with ForceSetMatrix flags 1 (no slot-50 re-warp), all five back to back, the build put whole or not at all, and a check line ("pending right after, teleported in the step after, its own build N parts 40 frames on"). Next: build, rider-carry; if the build still comes apart, log strand+0x1e2 and a flush counter (R79 section 8).
+**The carry on by default (2026-11-23 evening, parts-hang takes #6 over from coverage2).** `TOTK_COOP_EN_CARRY` is on unless `=0`, so the tester's play judges it (the batch rule). On the branch: coverage2's root-only drive, the Lifter's barrel, the owner's world frame, the teleport-only put, placement-hash keys and the one-flush put (the carry parts of 90e8d826, fefd6cba, 3e55efeb, 4c845e00, e35418d1, 1ea1a8d7). The destroy of a part an enemy holds or drives from another game is not applied (coop_players.c destroy_apply, under the carry). Not judged at 58 fps: the one-flush put's only run (build/survey-carry8: "the put at once of 5 bodies: 5 pending right after, 5 teleported in the step after; its own build 5 parts 40 frames on") was void, two pairs at about 36 fps. The rail vehicle's glue through the put is for the tester's play; the counts to read are the put-at-once lines.
+
+**The first carry run, and the root-only drive (2026-11-23).** build/survey-carry1 (rider-carry, 59.7 fps) had no sync line for the parts and the copy's parts within 0.00 to 0.07 m of their owner's at the median, but shaking: the junior rider's copy parts travelled 163 m against their owner's 10.7 m, the rail rider's 2288 m against 39 m (15 to 350 m a second in the copy's game while the owner's moved about 1.3 m a second), and a still vehicle's copy 0.1 to 0.2 m a second about its place [seen: both check.jsonl, per second]. Two causes, read from coop_enemy_carry.c: the copy's game wrote every part each tick (by speed, put when 0.5 m off), each write fighting the glue that holds it to the next; and a game whose rider was handed over kept its owner-time list of parts in its own island's order, which the copy's tick took for the owner's message order, so after a hand-over parts could be driven to another part's place (the burst at the 63 s hand-over). Now the copy's game moves only the build's root (the ridable, the message's first part) by speed toward its owner's place, the rigid glue carrying the rest (research zonai/physics/README.md, "What to drive in the co-op sync"), writes nothing to a root at rest in place, and puts every part of the build at once when the root is more than 0.5 m or 0.35 rad off (at most twice a second); a part glued to nothing of this game's build is moved alone, as before. The owner's list and the copy's are kept apart, and a copy's part whose key is not the message's is found again. The record ("fv") now names the first four parts by world key, and is written with the setting off too while the checker records, so an off run shows the fault. The place's Link spots: the vehicle floats over a pit (its two FloatingStone parts) and the old spots were off its edge, so both Links fell 30 m to the floor at -336.9 and the junior rider (IsRideNoMoveRidable, IsEscapeType) never drove in any run; spots by the base's lamps 10 m off (y -305) dropped them 56 m (build/survey-carry0b), so the spots are now that floor itself, and the case is judged on the rail rider (pb6a3de13eb413f2c), which drives its rail on its own, and on the still vehicle's copy staying still. build/survey-carry0b, the setting off: the rail rider's copy parts 1.91 m off their owner's at the median (the test sees the fault), but game B at 56.8 fps: not judged. Built; not run with the setting.
+
+**The Aerocuda's barrel, by the same rule (2026-11-23).** What an enemy's Lifter holds is found as a Rider's ridable is, without a game call: the Lifter [comps+0x308] (a Moblin's; the same slot for every enemy [guess]) in phase 2 or 3, its held actor link at +0xc8 (the actor's id +0xc8 against the actor's +0x3f0, the holder +0xd8 whose +0x48 is the link's id +0xe0, the actor at the holder's +0x40, its state +0x24 not 7 to 11) [ghidra: main+0x43da30, main+0x1ba7388]; an enemy held is left to the enemy sync. When an enemy rides nothing, its owner states what it lifts (and anything glued to it) as a build, which both games hold and the copy's game moves as above (its own copy lifts nothing, so every part is found by key and put at once when far). At the let-go the owner states an empty build for a few frames and the copy's game lets its own go at once, so the plain object sync takes the thrown or dropped barrel in both. Case toby-barrel (survey_places.ps1). **Pass:** the Toby place with `TOTK_COOP_EN_CARRY=1`, the Aerocuda lifting the barrel: no "I move Barrel" in the copy's game while it is carried, the carry test (check.py "Carried") on the barrel, mark pictures of both windows showing it in the claws, and one break at the same place in both. Built; not run.
 
 **The first carry run, and the root-only drive (2026-11-23).** build/survey-carry1 (rider-carry, 59.7 fps) had no sync line for the parts and the copy's parts within 0.00 to 0.07 m of their owner's at the median, but shaking: the junior rider's copy parts travelled 163 m against their owner's 10.7 m, the rail rider's 2288 m against 39 m (15 to 350 m a second in the copy's game while the owner's moved about 1.3 m a second), and a still vehicle's copy 0.1 to 0.2 m a second about its place [seen: both check.jsonl, per second]. Two causes, read from coop_enemy_carry.c: the copy's game wrote every part each tick (by speed, put when 0.5 m off), each write fighting the glue that holds it to the next; and a game whose rider was handed over kept its owner-time list of parts in its own island's order, which the copy's tick took for the owner's message order, so after a hand-over parts could be driven to another part's place (the burst at the 63 s hand-over). Now the copy's game moves only the build's root (the ridable, the message's first part) by speed toward its owner's place, the rigid glue carrying the rest (research zonai/physics/README.md, "What to drive in the co-op sync"), writes nothing to a root at rest in place, and puts every part of the build at once when the root is more than 0.5 m or 0.35 rad off (at most twice a second); a part glued to nothing of this game's build is moved alone, as before. The owner's list and the copy's are kept apart, and a copy's part whose key is not the message's is found again. The record ("fv") now names the first four parts by world key, and is written with the setting off too while the checker records, so an off run shows the fault. The place's Link spots: the vehicle floats over a pit (its two FloatingStone parts) and the old spots were off its edge, so both Links fell 30 m to the floor at -336.9 and the junior rider (IsRideNoMoveRidable, IsEscapeType) never drove in any run; spots by the base's lamps 10 m off (y -305) dropped them 56 m (build/survey-carry0b), so the spots are now that floor itself, and the case is judged on the rail rider (pb6a3de13eb413f2c), which drives its rail on its own, and on the still vehicle's copy staying still. build/survey-carry0b, the setting off: the rail rider's copy parts 1.91 m off their owner's at the median (the test sees the fault), but game B at 56.8 fps: not judged. Built; not run with the setting.
 
@@ -3333,7 +3339,9 @@ The tester saw the vehicle fall apart in both windows: in the play's logs game 1
 
 **Unconfirmed: the coverage builder's results that rest on the stand-in (2026-11-23, after about 01:00).** The coverage2 worktree's game folders had no romfs-patches until 14:40, so every run of it from about 01:00 loaded no PlayerPuppet pack (the stand-in's actor; main's runs and the earlier coverage worktree's had it). Stand-ins were made all the same, but not from main's pack, so every verdict judged on a stand-in is unconfirmed until rerun on the fixed build: all the hit-spark records and verdicts (build/survey-hitfx0 to -hitfx8 and survey-hx-*: a Link's blows replayed onto the other game's copy with its stand-in as the source, an enemy's blows on a stand-in, the doubled and missing counts), the spark lines of the census runs (survey-ds-*, survey-v34-yiga, survey-frox3, survey-bur3) and the mark picture of a replayed spark (hitfx4 w0063013). Not affected (enemies alone): the flock runs (kpsw2/3, flockb), the carry (carry3 to carry8, barrel2: the rider is an enemy), the positions and clips of enemies (Robot_Dark, the Flux Construct's clips, the Frox's arming), the Evermean read, and the Gerudo FATAL. The sparks are rerun first, on the fixed build (6bb60f31).
 
-**What an enemy wears, gone by a blow (2026-11-23, coverage2).** In build/survey-octa3 (the Octorok at J-1) B's Link broke the grass on B's copy of an Octorok and A's broke its own: each was told by its own game's world key (0264155b and 65360ff5), neither matched in the other game, and A's Octorok wore its grass 2 s after B's had none (the run's one equip finding). The placed objects' destroy notice (coop_players.c destroy_watch) now notes at each scan what every synced enemy wears (coop_enemy_copy.c coop_enemy_worn_list) and tells one that goes by its enemy's identity and slot (OBJS header word 4); the other game's enemy of that identity lets go of what that slot holds, its life taken or deleted (worn_apply), each way: the owner's break reaches the copy and a copy's own reaches the owner as a real one there. Only a destroy is told: the object goes (state 7 to 11) while its enemy is alive (state 2 to 6, life over 0) and that slot still links it (the lead's review: not one merely in the slot at the last scan). A drop, a disarm or a pick-up leaves the object alive and out of its slot, and a death takes the enemy with it: those are the equipment state's and the death sync's, counted (left alive, gone with their enemy) but not told. Whether the game unlinks the slot before the object's state reaches 7 was not settled by the read (the slot is an actor link, set by main+0x1b0614 and resolved by main+0x1afbe4 to none once its actor is in state 7 to 11; no clear of it at a destroy was found), so one whose link was cleared first is told as a loose object, as before, and counted ("gone unlinked"): a play log with many of those means the game unlinks first and the fix needs the last scan's slot after all. Worn objects in the recorded runs: Octorok grass and rocks (slot 7), Bokoblin and Lizalfos horns (slot 5), Hinox greaves (slots 5 and 6), the weapons, bows and shields (0, 3, 4). Kinds tested: none yet (the J-1 dry run, 95 s, asks two things: a destroy sent in one game and matched in the other; no weapon or horn deleted when it dropped).
+**The census (2026-11-24, coverage2): what one game made that the other did not.** Its record, check, report and pass condition: docs/coop/census.md.
+
+**What an enemy wears, gone by a blow (2026-11-23, coverage2).** In build/survey-octa3 (the Octorok at J-1) B's Link broke the grass on B's copy of an Octorok and A's broke its own: each was told by its own game's world key (0264155b and 65360ff5), neither matched in the other game, and A's Octorok wore its grass 2 s after B's had none (the run's one equip finding). The placed objects' destroy notice (coop_players.c destroy_watch) now notes at each scan what every synced enemy wears (coop_enemy_copy.c coop_enemy_worn_list) and tells one that goes by its enemy's identity and slot (OBJS header word 5; 4 is the chest's, coop_chest.c); the other game's enemy of that identity lets go of what that slot holds, its life taken or deleted (worn_apply), each way: the owner's break reaches the copy and a copy's own reaches the owner as a real one there. Only a destroy is told: the object goes (state 7 to 11) while its enemy is alive (state 2 to 6, life over 0) and that slot still links it (the lead's review: not one merely in the slot at the last scan). A drop, a disarm or a pick-up leaves the object alive and out of its slot, and a death takes the enemy with it: those are the equipment state's and the death sync's, counted (left alive, gone with their enemy) but not told. Whether the game unlinks the slot before the object's state reaches 7 was not settled by the read (the slot is an actor link, set by main+0x1b0614 and resolved by main+0x1afbe4 to none once its actor is in state 7 to 11; no clear of it at a destroy was found), so one whose link was cleared first is told as a loose object, as before, and counted ("gone unlinked"): a play log with many of those means the game unlinks first and the fix needs the last scan's slot after all. Worn objects in the recorded runs: Octorok grass and rocks (slot 7), Bokoblin and Lizalfos horns (slot 5), Hinox greaves (slots 5 and 6), the weapons, bows and shields (0, 3, 4). Kinds tested: none yet (the J-1 dry run, 95 s, asks two things: a destroy sent in one game and matched in the other; no weapon or horn deleted when it dropped).
 
 **Where the carry stands (2026-11-23, about 05:15, the coverage builder's wind-down).** Done: the still vehicle passes (carry6, carry7); the off run sees the fault (carry0c); the barrel is carried (barrel2). Placement-hash keys work (carry7: all five rail parts found, the build's shape its owner's). Open: the rail vehicle's copy loses its placed Fixed glue at the first 10 m put at once (carry7: own build 5 -> 1 part). Read (research enemy/gaps/R79): the teleport touches no constraint; the likely break is the strain check main+0x190f034 (manufactured tolerance 0.5, about 38/s at 10 m) on a step where the five puts did not all land, and the game may already exempt these strands (strand+0x1e2, to log first). Written, NOT BUILT (the lead's rule: no strand writes; all puts in one flush): each part's one body put with SetTransform main+0x25a450 and the actor with ForceSetMatrix flags 1 (no slot-50 re-warp), all five back to back, the build put whole or not at all, and a check line ("pending right after, teleported in the step after, its own build N parts 40 frames on"). Next: build, rider-carry; if the build still comes apart, log strand+0x1e2 and a flush counter (R79 section 8).
 
@@ -4535,7 +4543,20 @@ Pebblit cannot pick it up") [read: research enemy/gaps/R49-player-lift-of-copy.m
     first press after B's put-down lifts it.
   - Handed back afterwards (A's Link far, B's near), the Pebblit acts again in both games: it leaves "Lifted", and B's
     own AI moves it within 5 s of its take-over.
-  - lifts_judged: no FAIL; the pictures show the Pebblit in A's Link's hands in both windows. (2026-11-20, the tester's rule: treat the cause, not the symptom)
+  - lifts_judged: no FAIL; the pictures show the Pebblit in A's Link's hands in both windows.
+- **Run** (survey builder, 2026-11-23, 59.8 fps and better; build/lift-pass2 and lift-pass3, -4 in its worktree):
+  - First press on this PC: lifted, the take 150 ms after the setup, no hold needed. Over the test link: held 116 ms at
+    the request, then "the body is this game's: the request goes on" 268 ms after the setup, lifted. None refused.
+  - B's put-down Pebblit fell to the slope and died in B's own game about 3 s later: the game's own rule
+    (GolemLittle.interruptseq.root asks the death of a Pebblit lifted once that lands); A's presses at it in that
+    window started no lift. Not run: the hand-back.
+  - The carried copy over the test link, with the stand-ins shown at their owner's T (ff36de3c): error p95 0.49 m
+    (1.34 before), stutter 1.23x (4.47x before). The carry itself follows.
+  - [open] A copy following a fast free fall at 200 ms lag: 35 frames over 0.25 m in the 1 s after release
+    (lift-pass4/net, 80c0's copy in B, t 58386.9 to 58387.3, A's release at 58385.2 to 58386.2). Routed with the other
+    copy-motion work.
+
+### The hand play's shared causes (2026-11-20, the tester's rule: treat the cause, not the symptom)
 
 The tester's hand play of eleven families on 0c71f55f and 19480123 found more than twenty faults that both reports had
 passed. Read against the readers' notes (research enemy/gaps R43 to R48, enemy/moves Talus-arms.md and
@@ -5937,7 +5958,7 @@ sees are left to R50.
 | +0xb0 | LOD | R, both roles | The owner's thinning near a stand-in: held by the game's own hold (lod_hold, 547753cd). The copy's own LOD flags stay stale from its empty BSA slots [guess: their effect]. |
 | +0x140 | BattlePresentation | R | `binfo` stated, not written: the life gauge, marks and battle music follow the copy's own state. Open. |
 | +0x158 | BSA (AI) | O+S | Runners turned away; the brain verb and target slot 0 forced (brain_hold); every take-over restarts the scheduler (7c3c8628). |
-| +0x180, +0x1a8 | Chemical, Condition | R (S with TOTK_COOP_ELEM=1) | Burn, ice, shock and wet from the copy's own world: the element sync is off by default. |
+| +0x180, +0x1a8 | Chemical, Condition | R (S with TOTK_COOP_ELEM=1) | Burn, ice, shock and wet from the copy's own world: the element sync is on by default since 2026-11-24 (TOTK_COOP_ELEM=0 turns it off). |
 | +0x230 | EquipmentUser | R+S | `eq`, `att`, `eqs`, `dp`: creates, draws, throws replayed. The arrow attachment's wake (R46) not stated: a copy's shock arrows are plain. Open (mechanism d). |
 | +0x280 | model controller (looks) | R+S | `look`, `lk`, `hide`. |
 | +0x2f8 | Life | R+S | `hp`, `hsm`. The weak point is tested on the copy's own bones, the owner rebuilding it on its own (R44; the eye case passes, fefb6daf). |
@@ -8913,6 +8934,19 @@ recorded Link stand, every run in the ledger):
     how long B ran the herd, not its rate.
   - **The copies' delay did not grow** [seen, "en: motion" in A]: 61.7, 63.2, 62.5 ms in r7, r8, r9b. So the 90 ms the
     checker fits since r8 is not the delay a copy shows its owner at; where the other 10 ms come from is not read.
+  - **The lag fit** [read: check.py motion(); seen]: it takes the 10 ms step with the least mean place error over the
+    owner's moving frames. Each deer copy's error at 70, 80 and 90 ms (cm, game A): r7 about 11.6, 4.5, 5.5; r8 about
+    12.3, 4.6, 4.3; r9b about 14.0, 6.4, 5.2. Through those three points the least error lies near 84 ms in r7, 85 to 86
+    in r8, 88 in r9b: the lag moved about 4 ms over the three runs, and the 10 ms steps turn over at 85. The 80 ms bar
+    was set from r7's one reading (check.py's own target is 200 ms). Where the 4 ms come from is not read.
+  - **Re-judged at each copy's fitted lag** (check.py: motion() now refines the least error between its 10 ms steps,
+    "least error at", and gait_alike compares each copy at its own fitted lag; the lead's word, 2026-11-23): gait alike
+    99.1 % (r7), 100 % (r8), 99.0 % (r9b), so the drop to 86 % was the fixed 70 ms comparison, not the copies. Least
+    error at 83 to 84 ms (r7), 85 to 87 (r8), 85 to 90 (r9b). **The lag bar is now 89 ms on the fitted minimum**; the 80
+    ms bar had been set from one reading. One r9b doe fits at 90. The 4 ms drift is left for later.
+  - A re-judge must stage each game's whole record (audit.jsonl and memory.txt with check.jsonl and totk.log): staged
+    without them, every deer copy read "clip held or jumped" in 6 to 16 % of its steps, with every check.py on main
+    since 1adf4bd56; staged whole, 0.1 to 3.3 % in all three runs, as their own judgments said. No checker change.
   - **The gait drop is StickX, not RequestGear** [seen, the "g" lines at check.py's fixed 70 ms]: StickX more than 0.05
     off in 24 % of copy frames in r9b, 17 % in r8; RequestGear alike in 99 % of both. Inferred: the same fault as the
     lag (a fleeing deer's StickX turns fast, and a copy later than the compared moment reads off).
@@ -8923,6 +8957,35 @@ recorded Link stand, every run in the ledger):
     return 1 skips it, so the test cannot have skipped a deer's driver unseen. Off by default since 21f8c804f
     (TOTK_COOP_AN_DRIVER=1), and it now counts every call and each way out, for its next batch.
   - Tonight's batch: 21f8c804f, TOTK_COOP_MOUNTS on by default (=0 off), the driver test off.
+  - **30 Hz for a moving animal with no target, on by default** (TOTK_COOP_AN_FLEE30=0 off; coop_animal.c coop_an_plan)
+    [seen, r10-Animals_Deer against r9b, both judged at the 58 floor]: each fleeing deer of game B sent about 30 states
+    a second in place of 60; B's busiest second 47.8 KB for 7 animals in place of 75.7 KB for 6 (6.8 KB an animal in
+    place of 12.4). Lag fitted at 82 to 83 ms (84 to 88 at every frame), stutter 0.42 to 1.03x, gait alike 96.3 %
+    (86 % in r9b at the fixed 70 ms). Counted: "an: sent: ... N states at 30 Hz". r10's FAIL is the new "effects made,
+    by any path" gate from main: each copy missing or adding some FootStep and VoiceEspace sounds (85 to 89 % found,
+    22 to 23 % extra) [not compared: r9b predates the gate, and no run at every frame has it]. The copy's own clip
+    times its footsteps; the tester judges the sound.
+- **Area-made animals under the one roll** (moblin-builder's hook at main+0xa80f28, 6b97c8a4 on its branch, for the next batch; with
+  TOTK_COOP_MOUNTS on, coop_enemy_spawn_synced takes animals, so the roll covers them) [read: coop_spawn_sync.c,
+  coop_world.c; the lead's questions, 2026-11-23]:
+  - **One key per animal of a pack.** The spawn sync keys each actor the game hands over (main+0x89841c) by its name and
+    its place in half metres (coop_world.c enemy_key), and sends it (SPAWN) on its own. A pack's animals are made at
+    their own places (the group radius 10 m, research horses/H1), so each gets its own key and its own copy [inferred
+    from the radius]. Two of one name within half a metre would share a key: the second is refused as "a second actor
+    of one placement" and stays that game's own (coop_enemy.c cell_resolve).
+  - **The sequence's despawn ends the copies.** When the maker's actor goes without dying (unloaded or despawned),
+    SPAWN_GONE deletes the other games' (coop_spawn_sync.c, spawned_mine), unless another game runs it alive
+    (coop_enemy_rt_kept_elsewhere): then the others keep theirs, and the maker's game makes it again when its Link
+    comes near (coop_enemy.c remake_pass). A death goes by the enemy sync; an AI-node delete by ENM_AN_LEFT.
+  - **An animal another game runs after its maker let go is ended** (coop_animal.c orphans, the lead's word): it is no
+    longer its sequence's, and the far unload's test main+0x265928 answers "not far" at once for an actor with +0x440
+    bit 21 clear, unread for one the spawn sync made. Once a second the game that runs an area-made animal (its spawn-sync
+    key, not made there: coop_spawn_sync.c coop_spawn_made_here) ends it in every game when no game's Link is within its
+    own range: the far test's base, [R+0xac] + [R+0xa8] (DisplayRadius + DeleteRadiusOffset, R =
+    [[[actor+0x370]+0x18]+200]; 90 m for wolves) [read]; the test's size and per-name additions only widen it and are
+    not applied. Marked leaving, put away there, ENM_AN_LEFT reason 3 to the others; counted ("an: orphan").
+    TOTK_COOP_AN_ORPHAN=0 off. Built, not run. KEYED_N is 128 actors a game.
+  - Seen: r7-Animals_Deer, A's area-made Animal_Fox_A sent (SPAWN) and made in B as its copy.
 - The ridden pair's owner flips (5 in 2 minutes): agreed with the moblin builder, written after the Gloom merge lands:
   a rider on a mount changes owner by distance only past HAND_GAIN_M + 10 m and 20 s after its last change, its mount
   offered with it in the same frame.
@@ -8994,6 +9057,214 @@ play.
   - The "taken over into its owner's Free" lines show the owner's rotate type given, and the move up direction against
     the drawn up axis.
   - Not judged below 58 fps.
+
+### A take-over carries the owner's mode (2026-11-23, the survey builder; the tester's King Gleeok play)
+
+- **Seen** (the tester's play, 2026-11-22, survey place Drake_Mix, the King Gleeok f337052fe9b2958d; both games' logs
+  and frame records kept in the survey worktree's build/gleeok-take-logs):
+  - B claimed it, and it flew 50 m from its placement to 287 -460 -3166, Fly_Fly. There B stopped running it (its
+    clip clock held at 141.00 for 4 s, B's Link about 85 m away) and offered it.
+  - A took it over: "its owner's step 0 of verb 18 ... nothing to resume"; its controller, its owner's in Free
+    (stated 82), not given (TOTK_COOP_EN_TAKE_STATE was off that night).
+  - From then on A ran it in "Wait" at that place in the air, its clip clock running on to 3944, for minutes. It never
+    flew again. B's copy matched: "standing on air" in both windows.
+- **Read** (the actor pack's data and AI list, tools/coop_mode_keys.py's reader):
+  - The Gleeok's brain's wait container (Game/BSA/ActionSeqContainer/Drake_Wait) holds two sequences under the
+    condition FlyingUser_IsFlying, a ConditionBlackboardBool on the actor-blackboard key IsFlying:
+    Drake_Wait_Flying while it is true, and the plain "Wait" of Drake_Wait_Ground while it is false.
+  - IsFlying is an actor-blackboard bool of the FlyingUser table, default False. The Gleeok's action sequences, Main,
+    SP and Sub read it too.
+  - [inference: not read in a record] The copy's IsFlying was its default, since a copy never runs its AI, so the
+    restarted brain took the ground's wait in the air. The take-over's new "mode" line logs the copy's value against
+    its owner's: the pass run reads it.
+- **The cause, shared with the wall Like Like and the ceiling Horriblin** (parts-hang builder's 573274be, above): a
+  take-over restarts the AI from what the copy holds. A copy keeps its own defaults in three things:
+  1. its controller's state and rotate type;
+  2. the actor-blackboard keys its brain and its scheduler's conditions decide on;
+  3. its place in its action sequence.
+  The cling fix carries (1) and the resume carries (3). Only 5 keys of (2) were carried (coop_enemy_copy.c bk_keys
+  and mem_keys).
+- **The fix** (coop_enemy_mode.c; tools/coop_mode_keys.py; coop_mode_keys.c). It needs a net version bump (a new
+  message, ENM_MODE 103); the lead takes the number at the merge.
+  - **The keys**, for every enemy. tools/coop_mode_keys.py reads them from the RomFS at each install
+    (tools/build_game.py, beside the RomFS index), into build/<version>/coop_mode_keys.inc, which coop_mode_keys.c
+    (INSTALL_SIDE) compiles. Each is a bool or s32 key of an Enemy_* actor's blackboard that a brain graph reads (an
+    input bound to it, or a getter naming it) or a BSA condition names. Who writes it is not asked.
+    - 1.4.3: 279 keys (230 bool, 49 s32) over 306 actors, IsFlying and CurrentHorablinMovingType among them.
+    - It covers 82 of research R59's 87 T keys. The 5 left out (CloseBattleRepearMax, ForceOnlyLOSWithDirOnMoveCtrl,
+      IsExecuteInhale, IsRailMoveReverse, IsWaitBeforeFrontPressForReceiveAimTerror) are read in ways the reader does
+      not follow.
+    - A family added later gets its keys with no change here.
+  - **Stating.** The owner reads each enemy it runs about once a second and sends its mode to every peer (reliable)
+    when it changed, every 10 s, and just before each offer of it, in the same queue as the offer. The mode is a bit
+    per table key the actor has, the bools' values, and the s32s' values. A game with another key table takes none
+    ("comes with another key table").
+  - **The take-over** writes it into the new owner's actor before the AI restarts (en_copy_precalc, after bk_write).
+    It writes the way the game's setter does: a locked key is left, the change counter goes up by one. It logs each key
+    it changed, "mode: ... taken over: its owner's mode of epoch N written, K keys changed: IsFlying 0 -> 1; ...".
+  - **The controller's state and rotate type** (cct_place) are given at every take-over while the mode is on,
+    whatever TOTK_COOP_EN_TAKE_STATE says.
+  - TOTK_COOP_EN_TAKE_MODE=0: none of it. Not folded yet: bk_keys and mem_keys still travel in EnState; dropping them
+    for the table is a wire change for later.
+- **Pass condition** (one pair, after the play; TAKE_RESUME, TAKE_PLACE on; the frame record):
+  - **The King Gleeok** (survey place Drake_Mix): taken over while flying, by an offer and by its owner leaving its
+    range. The new owner's line shows "IsFlying 0 -> 1". Within 5 s it plays a flying clip (Fly_*) in both games and
+    moves, and never holds the ground's "Wait" 20 m or more above the ground.
+  - **A wall Like Like and a ceiling Horriblin**: each taken over at least twice on its surface. Each stays within
+    0.3 m of its place and 10 degrees of its tilt for 5 s, in both games (the cling section's conditions above).
+  - **Every take-over in the run**: a "mode: ... written" line, or "no mode stated by its owner" only for an enemy
+    taken over within 2 s of its claim. One more family's mode keys equal on both sides 1 s after its take-over: the
+    Horriblin's CurrentHorablinMovingType.
+  - Not judged below 58 fps.
+
+### The move tour: every attack of every family in a scripted pair (2026-11-24, the survey builder; the tester's ask)
+
+Moved to [move-tour.md](move-tour.md): PLAN.md is at its 1024 KiB limit.
+
+### The camp's frame cost: the co-op reads were system calls (2026-11-23, the survey builder)
+
+- **Measured** (the west camp, one pair, the survey's own scripts and strikes; each record's settings.txt has its
+  commit and settings): 17.4 to 19.7 ms a frame while the camp's enemies are active with the enemy sync on, with or
+  without the pose stream's settings (build/perf-camp3, -camp4), against 16.7 to 17.4 ms with TOTK_COOP_ENEMY=0
+  (-camp8). The strike puts cost nothing visible (no spikes, longest frames 25 to 33 ms), and the game thread waits on
+  the others 69 % of its time (-camp7). In the all-thread profile with call chains (-camp9), plat_mem_read under
+  coop_rd and coop_rd_ptr is the top co-op cost: 1,766 samples in 20 s, about 1.5 ms of thread time a frame. Each read
+  was a ReadProcessMemory system call.
+- **Fix** (coop_game.c rd_fast, memory.c mem_guest_read): a read inside the committed heap, outside every mapped stack
+  source, or in a module page whose permission is readable, is checked and copied under the memory lock (held shared),
+  and anything else goes through the OS as before. Guest pages do go away while the game runs, each under that lock
+  [read: memory.c]: the heap shrinks (mem_set_heap_size, decommit), a MapMemory source in the heap is made no-access
+  while it is mapped (stack_move), and a module's data pages can be set to no access (mem_set_permission). The check and
+  the copy under the same lock is what keeps a copy from faulting; memory.c's mem_guest_readable layout answer, which
+  the menu readers use, does not see those three. Counted: "coop: reads: 1000000 copied directly, N through the OS".
+- **The shipped readers that had the same gap** (fixed in the same series): every caller of mem_guest_readable read
+  guest memory directly on its answer, and that answer said yes for a MapMemory source and a no-access module page. It
+  now takes the locked check, and each reader's loads go through mem_guest_read (0 when the page is gone):
+  - menu_cursor.c: rd64, rd32, rd8, rdf, layout_name's name copy, and the camera matrices' copy (DI_PROJ, DI_VIEW);
+  - mouse_direct.c: guest_pointer, guest_s32, guest_float, and the input object's state byte read in its poll;
+  - ov_ability.c: u64_at and u32_at (faults() asks whether the game's own code can follow an actor);
+  - audio_cat.c: audio_cat_lookup_coef's 32 bytes, copied before they are hashed.
+  Their stores into game objects go through mem_guest_write (the write bit, under the same lock): menu_cursor.c
+  move_focus (its two node stores, and the request bit through mem_guest_or8) and mouse_direct.c guest_float_store.
+  Left direct: mouse_direct.c's stores into the running thread's own stack and the one it makes in place of the game's
+  own store instruction (ROLE_BASE_STORE), at the address the game itself stores to.
+- **Pass** (numbers, 58 fps rule): the camp at 16.7 to 17.4 ms a frame through the fight span with the sync on, as
+  perf-camp8 with it off.
+
+### A blast is counted where its enemy runs (2026-11-23, the survey builder; net-builder's read of the King Gleeok fight)
+
+- **Seen** (the tester's play, 2026-11-22; logs kept in the survey worktree's build/bomb-twice-logs):
+  - At B's line 277160, B's copy of player 1's BombFruit arrow (object 152) went off 12 ticks after B set it off. It
+    took 40 life from B's copy of the King Gleeok, with no blow of B's player in the 2 s before. B sent it as its own
+    player's ("no blow of this player's ... k would not send it").
+  - A, the owner, took that 40 on top of its own bomb's damage: "taken over: its life 11619 -> 11579".
+  - check.py's new blasts_judged on these records finds two more: B's copy of a Frox lost 40 twice within 3 s after
+    a copy went off in B.
+- **Read** (coop_players.c, coop_contact.c, coop_enemy_hit.c):
+  - Every game sets off its copy of another player's explosive where its owner's went off. arrow_copies does this
+    for a shot arrow's fused material ("set off here", its life taken or a death of kind 16); destroy_apply does it for
+    a placed object another game destroyed ("set off here too").
+  - The copy's blast then strikes what is there, an owner's enemy and a copy alike. The 40 above is one such strike.
+- **Read: the blast's own path** (research note blast-damage-path.md in the shared notes; Ghidra):
+  - A blast's damage does not come through the contact list that contacts_filter cleans. FN_REACT's Blast case
+    (main+0x18d2cfc; main+0x18dc31c, material 14; main+0x18dac84) adds an entry per source actor to a second list,
+    O = [dc+0x1900] (writer main+0x1b35b70) [read].
+  - The hit update main+0x300a30 applies it when [dc+0x1148] bit 3 is set and [O+0x120] is not 0. It passes O to
+    main+0x1cd16c4, which walks the nodes (first [O+0x118], head O+0x110, link offset [O+0x124]), skips a node whose
+    first byte has bit 2 set (main+0x190415c), and adds each to the hit through main+0x1cd4e64 and main+0x31dbc0 as hit
+    kind 3 [read: main+0x300a30 at +0xc4c to +0xc98, main+0x1cd16c4].
+  - The node's source is [[node+0x48]+0x270] when the handle is its object [guess]; the record main+0x1cbed2c builds
+    from it names the exploding actor and its root owner [read, research note].
+- **The rule, by the owner's truth.** A player's own blast goes off in the enemy owner's game too, as the copy there,
+  so the owner's enemy takes it there; either way the owner's game holds the loss.
+  - So a copy loses nothing to a blast: coop_contact.c blasts_filter, at the hit update's entry before the contact
+    filter, marks each blast node of a copy (or of a part a copy holds) skipped, the way the game marks one, and logs
+    the first ones with their source ("a blast on the copy ...: taken out (its owner's game has the same blast)").
+    Nothing of a blast is ever sent; no place or time window is guessed.
+  - The lead's first rule, "send this player's own blasts", would count them twice through the owner's copy of the
+    bomb.
+  - A blow of this Link's goes whole (ENM_BLOW), and the owner takes that life itself.
+  - A hot copy's loss with no blow of this player's is not counted (as before). This player's own fire-fruit fire is
+    each game's own: each makes its own field (coop_players.c "each game makes its own or none"), so the owner's enemy
+    burns in its own game.
+- **Each loss names its cause.** A sent loss's line says whether a contact of this Link was kept, this Link struck
+  something, or nothing; a blast on a copy is taken out before it is a loss.
+- **Not covered yet** (the next part: every blast in every game):
+  - A blast the owner's game never sets off: its copy of the arrow or object out of its range, or a hand-thrown
+    runtime bomb, whose copy is deleted rather than set off (not synced at all, as far as read). That damage is lost
+    until the owner's game makes every blast.
+  - Zonai devices (the time bomb, cannon balls) and barrels: whether their blasts take this same path and go off in
+    every game is not read.
+- **Settings.** TOTK_COOP_EN_BLAST_SEND=1: a copy keeps its blasts and sends the loss as before.
+- **check.py blasts_judged.**
+  - Counts the losses sent by cause, and the blasts taken out on copies by source.
+  - FAILs a loss sent with no blow of this player's within 3 s after a blast went off in that game. It goes by the
+    clock lines only, so a loss beside a blast can be named.
+  - On the fight's records it FAILs 3: the Gleeok's 40 and the Frox's two.
+- **Pass** (one pair, after the play; a Frox or a Moblin with both players' bombs):
+  - Each player shoots bomb arrows and throws bombs at an enemy the other game runs, and at one its own game runs.
+  - blasts_judged: no FAIL, and at least one "a blast on the copy" line in each game.
+  - The owner's life ledger takes each blast once: no "another player's hits take" line within 2 s after a blast
+    that no blow of that player's came with, and the owner's enemy loses life at each blast that reached it.
+  - Not judged below 58 fps.
+- **Where it stands** (the survey builder's wind-down, 2026-11-23; branch claude/enemy-survey-ab1684):
+  - **Done, run (not judged: under 58 fps).** The test bomb (TOTK_COOP_TEST_BOMB, build/bomb-test2) went off once in
+    A, its owner, and B set its copy off once at the same place, on this PC and over the 100 ms test link. The
+    enemies there lost the same life in both games at the same PC second (the Dark Bokoblin 720 -> 672, two Juniors
+    25 -> 0), B, their owner, taking it once. A broken shield of the other game's is no longer made here
+    ("no explosive: nothing made").
+  - **Done.** check.py now calls blasts_judged (it never had); on build/bomb-test2 it finds no copy loss sent.
+  - **Built, not run.** A material held by hand ("Hold") is this Link's made object while it is in the list of the
+    CarryBox or ThrowBox its lifter holds (coop_players.c link_lift_holds; research notes hold-throw-path.md). Made
+    where another game's made explosive went off and this game has no copy of it (blast_make).
+  - **Open.**
+    - No game logged "a blast on the copy ... taken out": whether A's copies were in the blast's list and taken out,
+      or never reached, is not shown. The outcome (life the same in both games) is right either way.
+    - The real throw: survey_a_throw.txt's held UP opens the material shortcut list (Select, Drop, Back) on its
+      first material (the Silver Lynel Saber Horn in the camp save), and letting go holds nothing (build/throw-test,
+      net at 58.8/59 fps). Where the Bomb Flower sits in that list, and which button holds it, is not known: a short
+      picture run stepping through the list, or a test hook that puts it first, waits on the lead.
+    - Elemental Chuchu jelly is not made by the no-copy fallback (only names with "Bomb"); a copy that exists but is
+      dying sets off nothing.
+    - Zonai blasts: read to go off in every game already (a copied device runs its own emitters; a time bomb's death
+      is sent to its copies); not run.
+  - **Next.** The real throw (Hold + R beside an enemy the other game runs), then the pass above.
+- **The yes-or-no runs** (rule 8 of the test-run rules, the tester's decision of 2026-11-23: a run that asks only yes or
+  no is judged at 45 fps, and its timing numbers are not judged):
+  - **The real throw: judged by hand** (the tester, 2026-11-23: "I'll throw by hand"). The scripted throw is dropped;
+    its hook TOTK_COOP_TEST_HOLD stays in coop_players.c, unused. Its runs: the held UP opened the shortcut list
+    (build/throw-test); the box filled and was never lifted (throw-test2, -3); void on fps (throw-test5); judged FAIL
+    at the fill (throw-test6: the hook's Hold was taken, the resident CarryBox got no entry; the game's Hold call
+    main+0x20b0040 skips the CarryBox fill under two flags of [main+0x3a82e70] and fills another holder, not read
+    further: the survey builder's notes carrybox-lift-check.md).
+  - **In the next hand play** a hand-thrown bomb (inventory Hold, R to throw) beside an enemy the other game runs is
+    judged: one blast goes off in the other game at the same place, and the enemy is hurt once, by its owner. The logs
+    answer it: the thrower's "this Link's hands hold BombFruit ... taken as this Link's made object" and "my made
+    BombFruit (number n) went off ... the others are told" once; the other game's "the made BombFruit (n) went off in
+    its owner's game: set off here" once; the owner's enemy losing life once (check.jsonl), no copy loss sent.
+  - **Watch-for for the tester:** throw a Bomb Flower by hand at an enemy near the other player; in the other game it
+    should blow up once at the same spot, and the enemy should lose one bomb's worth of health, not two.
+  - **The blast made where no copy is** (build/spawn-test2; TOTK_COOP_TEST_BOMB in A, TOTK_COOP_TEST_NO_COPY=BombFruit
+    in B): yes when B logs "no copy of it here, one made here to go off" once for A's bomb, and the enemies there
+    lose the same life in both games at the same PC second (check.jsonl), B's own taking it once. Run at 45 fps.
+  - **The Zonai blast** (below): run at 45 fps.
+- **Zonai blasts** (the survey builder, 2026-11-23; read, code written, not built while the spawn and throw runs wait):
+  - **Read.** A Zonai device put out from a capsule is an entity of the device sync, minted by its player's game
+    (coop_ent_id.c coop_ent_create_hook: the capsule's create, return main+0x1b7f8c8, with this Link as its Player).
+    Its owner sends each death its device is asked (kind 8 exploded, 9 burned, 16 life gone), and every other game
+    asks the same death of its copy at actor phase 0 (coop_ctn.c deaths_put), so a time bomb's blast plays on the copy
+    at the copy's place. Each game's blast strikes what is there; a copy enemy's share is taken out (blasts_filter), the
+    owner's enemy takes it in its owner's game: the same structure as a BombFruit. A cannon's ball and an emitter's
+    fire run in each game from the copied device (research p6 emitter-harm) [read].
+  - **Not covered.** A device whose copy is out of the other game's range has no copy to set off (the same gap as a
+    made object; the no-copy blast of blast_make covers names with "Bomb" only, not SpObj_). A copy's fuse runs at the
+    owner's time only while the copy is loaded.
+  - **The test.** TOTK_COOP_TEST_BOMB=60,SpObj_TimerBomb_A_01,Enemy_Bokoblin: the bomb is made over an enemy B runs,
+    minted as this player's device (coop_ent_test_mint, as a capsule's would be), and set off by the death of kind 8
+    1.5 s later. A create of this code's own gets no identity otherwise, so before this the test bomb was never sent.
+  - **Pass** (one pair, this PC, 45 fps: yes or no, rule 8): A logs the device minted and its death 8; B makes its copy and logs that
+    death put on it at the same place; the enemies near it lose the same life in both games at the same PC second,
+    taken once by their owner (check.jsonl), and blasts_judged has no FAIL.
 
 ### The swallow: the eaten player's stand-in in the copy's mouth (2026-11-22, the parts-hang builder; the tester's Like Like play)
 
@@ -9649,7 +9920,8 @@ The read: the shared notes' frox-read-2026-11-23.md.
     - "PredationMogurudo": the Frox, Junior, Middle and Senior (bone Link_Root, offset 4 m on x, turned 180 on x).
     - The other Ridables are rides, not swallows: the Lynels, Enemy_Dragon_Light_002, Enemy_Kohga_Golem.
     - The Molduga (Enemy_Sandworm) has none. The Gloom hand holds by its own, coop_enemy_swarm.c's.
-    - The Mucktorok: moblin-builder is reading it; the census found no Predation seat on any other pack.
+    - The Mucktorok (Enemy_DungeonBoss_Zora and _Underground, with its bullets): no Ridable or Rider file in any of
+      its packs, so no seat to eat through. Its research (R80, R81) reads no eaten Link either (moblin-builder).
   - The design, on coop_mount's rider statement and moblin-builder's coop_mount_seat:
     - the eaten player's game states "seated in enemy X (its id), seat 0, type Predation";
     - the other game seats that player's stand-in in its copy of X's seat 0, placed by the seat's saddle bone and
@@ -9668,6 +9940,24 @@ The read: the shared notes' frox-read-2026-11-23.md.
     - So the first read: whether an eaten Link takes its eater's seat through the seat claim main+0x502e60 (hooked),
       making the eater a mount entry with seats[], and its ModelBind carries the seat bone. If both, the swallow comes
       from RIDE_SEAT once coop_mount takes the Predation kinds; if not, what binds the eaten Link instead.
+  - **Read (2026-11-23):**
+    - The game's RidableType names, in order (main+0x3665680):
+      0 Horse, 1 LargeHorse, 2 Donkey, 3 Lynel, 4 Bear, 5 ControlStick, 6 RaumiGolem, 7 Predation, 8 Sunazarashi,
+      9 Dragon, 10 Sled, 11 WagonSeat, 12 Deer, 13 TelescopeBase, 14 PredationMogurudo, 15 PredationMiasmaTentacle.
+    - The Player's ride mask 0x101b (R42) is Horse, LargeHorse, Lynel, Bear and Deer, no Predation: an eaten Link is
+      not seated by its own ride.
+    - It is seated by its Player AI's Eaten decision, main+0x2785b7c, through the same seat claim main+0x502e60(its
+      Rider, a link to the eater, kind 1, seat 0) [read there: R75, coop_enemy_swarm.c gate D].
+    - The Gloom hand's seat is PredationMiasmaTentacle, already seated and synced by coop_enemy_swarm.c.
+  - **Built (TOTK_COOP_RIDE_EATEN, on; coop_mount.c):** seatable_enemy takes the Like Likes and the Froxes (Junior,
+    Middle, Senior) beside the Lynels.
+    - So the owner states its own eaten Link's seat (MOUNT, seat_rel), and the other game puts the stand-in on its
+      copy's seat bone each frame (RIDE_SEAT).
+    - The eater is kept in its Link's game while it holds it (coop_mount_keep).
+    - The mount line logs the rider coming and going and the bone.
+    - [guess: that the eaten Link's ModelBind binds it to the saddle bone]
+    - Not covered: a stand-in eaten by the other game's eater, which needs the stand-in seated as the Gloom hand's hold
+      seats it (gate B).
   - Logged per seat taken and let go, with the stand-in's distance from the copy's saddle, for the hand play.
   - Watch for: the swallowed Link shows inside the Frox's or Like Like's mouth in the other window, not beside it.
 
@@ -9945,3 +10235,76 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   ([x0+0x20], as f_70002f9910 loads it) and for x0, whichever is a copy. The count of the job phase's hook entries
   shows the hook runs. Rule 10's dry run (60 s, its only question: it acted, and the copies' foot clock moved and
   they made FootStep), then the full run against the pass condition above.
+
+### The copies' action-trigger effects (2026-11-23, pose-pack, after the foot fix)
+
+- **Read** [records and Ghidra]. An owner's Horn_Attack_Ice comes from main+0x3ab0bc called from main+0x390670 (from
+  0x3ab168, from2 0x3916e0: 57 of 57), the per-user trigger pass that also emits the clip's sounds. On copies that
+  pass made 371 and 558 sounds against their owners' 636 and 837 (foot1, foot5), and no effect (0 against 13 and 14).
+  So the pass runs for a copy's sound user and not for its effect user. main+0x390670 skips a user whose +0x18 has
+  bit 1, or whose +0x1c is not 0 while +0x18 bit 2 is clear. It also needs the +0x8c byte of the manager that +0x18
+  bit 0x800 picks. main+0x3ab0bc itself has no gate.
+- **The measure, question written before its build:** the foot line gives each user's +0x18 and +0x1c and both
+  managers' +0x8c, owner and copy, at the Lizalfos place. Which of these differs on a copy's effect user names what
+  to give it. One run, a field read (45 fps floor).
+- **The field read's run** (build/survey-fx3, ef3829b9 on 5200955f; 59.9 and 59.8 fps):
+  - **The foot fix acts.** Copies made 502 FootStep against their owners' 566, 89 % within 0.8 s. They made 203
+    Footprint against 230, 36 % paired in time. Some copies also made footsteps their owners had not: the Middle run
+    by B has 183 of its copy's 411 effects as extras, footsteps among them. Not judged here: the tester judges the
+    feet by hand.
+  - **The trigger pass's user gate is not the difference.** The effect users' +0x18/+0x1c read a00/0 on owner and
+    copy alike, the sound users' 200/0, and both managers' +0x8c read 1. Next, read the per-slot test of the same
+    pass: the slot record's action (+0x30), its frame against its previous frame (+0x24, +0x28) and the trigger's
+    frame range. A copy's effect user's AS[0] slot had no action matched in every foot line read so far.
+- **The per-slot measure, question written before its build:** each enemy's foot line counts the frames since its
+  last line in which its effect user and its sound user hold one of their own actions in any slot (xl_holds, per
+  frame), owner and copy. If an Ice Lizalfos copy's effect user holds none while its owner's does through the horn
+  attacks, the AS poll's name never matches the effect user's action list on a copy (main+0x288df0), which is read next.
+- **The per-slot measure's run** (build/survey-fx5, 3142e74d; 59.5 and 59.6 fps). The Ice Lizalfos owner's effect
+  user held one of its own actions in 698 of 7,564 frames, its copy's in 0 of 7,442. The sound users held one in
+  6,834 and 5,714 frames. So on a copy, the effect user's AS[0] record never matches HornAttackSharp*: main+0x288df0
+  matches the name it is given against the user's own action list for that slot. **Next measure:** each slot
+  record's +0x20, the CRC32 of the name it was last given (HornAttackSharp_A 089f2dd2, _B 91967c68, _C e6914cfe,
+  Start 30a706aa), owner and copy: whether a copy's effect user is given another name, or none.
+- **The name measure's run** (build/survey-fx6, 1003c9ea with main at 0c7186cb; 59.8 and 59.9 fps). The owner's
+  effect user took HornAttackSharp_A and _B into its record 2, the AS[0] record, and matched them (a=1). The copy's
+  record 2 took names too, Run (683be220) and AttackIce (e283d224) among them, but no horn name in any sampled line.
+  Yet in fx5 the copy's slot 0 played HornAttackSharpStart, _A, _B and _C for as many frames as its owner's
+  (A: 121, 289, 83, 42). The AS poll's name is the slot object's +0x10 (main+0x2ad40c: [[AS+0x20] + 0x48 k] + 0x10).
+  So on a copy that name does not read the horn while its clip plays it [inferred; the 2 s samples could miss it].
+  **Next:** per frame, count the frames a copy's AS slot 0 name reads HornAttackSharp*, and of those, the frames
+  its effect record 2 holds that name's CRC.
+- **The cause, read** (2026-11-23 evening). The copy's slot 0 name, +0x10 of [[AS+0x20]], is the field our own
+  anim_cmd reads, and the frame rows read HornAttackSharp_* there on copies for hundreds of frames. So the name is
+  right, and what is missing is the poll that hands it to the users. Its object, the class whose setup is
+  main+0x2b7f83c and whose calc is main+0x2b7fec8, is the AI action holder's listener: the setup writes poll + 0x10 at
+  holder +0x58, the holder being main+0x2af5190(actor). Its calc runs with the AI [inferred: a copy's users kept the
+  names its AI last gave them, Run and AttackIce]. **Fixed** (coop_enemy_fx.c copy_as_poll, called in the copy's
+  pre-calc): once a frame, a copy's poll object's AS part (main+0x2b7ffcc) is called, if its +0x80 is this actor.
+  It is counted ("a copy's XLink users given its AS slots by the game's poll"), and `TOTK_COOP_EN_TEST_SKIP=X` turns
+  it off. This covers every action trigger on AS slots, not only the horn. What the tester should look at: the Ice
+  Lizalfos's horn ice trail, the Molduga's swim, dive and land dust, the Frox's inhale whirlwind and its end, and a
+  fort Talus's rise dust ending, all in both windows. Not covered: Act-slot triggers (the AI's own actions), which a
+  copy has none of.
+- **Confirmed** (build/survey-fx7, 891551e7; 59.8 and 59.9 fps): in the frames the Ice Lizalfos's AS slot 0 was named
+  HornAttackSharp*, the owner's effect and sound users held that name in 1,002 of 1,012 and the copy's in 133 of
+  1,106. So the game's poll does not reach a copy, as read above; copy_as_poll (29208194) is the fix.
+- **copy_as_poll's first run, judged: it never acted** (build/survey-fx8, 29208194; 59.8 fps). There was no count
+  line, and the copy's users were given the horn's name in 0 of 103 frames: the poll object was not found through
+  the AI holder [inferred: a copy's AI never set it up]. fx9, which carried only a log of why, was stopped before any
+  copy appeared and is logged void.
+- **The second way** (read, written now): when the poll is not found, the copy makes the poll's AS part itself, as
+  main+0x2b7ffcc makes it. For each AS slot k it gives the slot's +0x10 name and +0xf8 frame (main+0x2934a74) to
+  main+0x2b7b308 when the name changed, else to main+0x2b7b374. The index is the record whose slot definition
+  (record +0x18: {name, first action, last action}) is named "AS[k]". Every way out is counted: no AI holder, its
+  listener not this actor's poll, the poll called, made here, nothing to make, names changed. **Its run** (the lead's
+  one more, fx10; the question written before it): the count line shows "made here" or "the poll called" acting,
+  and the Ice copy's users are given the horn's name in most of its horn frames. If not, it stops and goes to the
+  tester as a blocking question.
+- **Its run, judged: it acts** (build/survey-fx10, a4df8114; 59.6 and 59.9 fps, no FATAL). "Made here" acted
+  16,385 times, all through the second way: no copy had an AI holder. The Ice Lizalfos copy's users were given the
+  horn's name in 880 of its 880 horn frames (its owner's in 680 of 680). Copies made 12 effects through the trigger
+  pass against their owners' 12. The Ice's copies found 176 of 196 and 190 of 204 of their owners' effects and sounds
+  by name (90 and 93 %, against 60 of 352 and 120 of 343 before the foot and trigger fixes), and Horn_Attack_Ice is
+  no longer among the missing. Left for the tester's eye: the horn's ice trail, the Molduga's dust, the Frox's inhale
+  and its end, and the fort Talus's rise dust, in both windows.

@@ -85,7 +85,8 @@
 # sessions that built this (survey-scripts: scan.py, final.py, final.txt), not in the repository.
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
-      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '')
+      [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '', [string]$RunId = '', [switch]$Moves,
+      [int]$MovePeriodMs = 5000)
 $ErrorActionPreference = 'Stop'
 if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -296,10 +297,33 @@ foreach ($x in $todo) {
     "[$i/$($todo.Count)] $($x.f) at $($x.place) ($(Get-Date -Format 'HH:mm'))$(if ($Pair) { ", pair $Pair" })"
     $out = @(); $rc = -1; $t0 = Get-Date
     try {
+        # (-Moves: the move tour instead of the strikes, PLAN.md "The move tour". Each game asks each move of the family's
+        # action roots (tools\coop_move_list.py, from the RomFS; its list kept in the record folder) of the enemies it
+        # runs, one every -MovePeriodMs from 40 s, held 2 s, both Links at the place and kept alive; the run as long as
+        # the tour and 20 s)
+        $runSecs = $Seconds
+        if ($Moves) {
+            $actor = (@($x.names -split ',') | Where-Object { $_ } | Select-Object -First 1)
+            $mvTxt = Join-Path $root "$rel\moves.txt"
+            New-Item -ItemType Directory -Force (Split-Path $mvTxt) | Out-Null
+            # (the extracted RomFS and the verb table: this checkout's build\, else the main checkout's, which a worktree's
+            # builds read too)
+            $main = Split-Path -Parent (git -C $root rev-parse --path-format=absolute --git-common-dir)
+            $romfsDir = @((Join-Path $root 'build\extracted\v143\romfs'), (Join-Path $main 'build\extracted\v143\romfs')) | Where-Object { Test-Path $_ } | Select-Object -First 1
+            $verbsTsv = @((Join-Path $root 'build\re\enemy\verbs\action_verbs_ids.tsv'), (Join-Path $main 'build\re\enemy\verbs\action_verbs_ids.tsv')) | Where-Object { Test-Path $_ } | Select-Object -First 1
+            if (-not $romfsDir -or -not $verbsTsv) { throw "-Moves needs the extracted RomFS and build\re\enemy\verbs\action_verbs_ids.tsv" }
+            $mvList = (& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop_move_list.py') $romfsDir $verbsTsv $actor $mvTxt | Select-Object -Last 1)
+            $mvN = @($mvList -split '\|' | Where-Object { $_ }).Count
+            $mvPfx = ($actor -replace '\*$', '') -replace '^(Enemy_[A-Za-z]+).*$', '$1'
+            "  moves: $mvN from $actor's action roots ($mvTxt), asked of $mvPfx*"
+            $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=40,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
+            $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
+            $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 20)
+        }
         $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $x.a, '-PutB', $x.b, '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', $ScriptA, '-ScriptB', $ScriptB,
                    '-ShotsA', 'w5-125:1,w13-24:0.25,w31-36:0.25,w89-94:0.25', '-ShotsB', 'w5-125:1,w7-15:0.25,w49-58:0.25,w113-118:0.25',
-                   '-Seconds', "$Seconds", '-BDir', $pd.b, '-ADir', $pd.a, '-Port', "$($pd.port)", '-Row', "$($pd.row)",
+                   '-Seconds', "$runSecs", '-BDir', $pd.b, '-ADir', $pd.a, '-Port', "$($pd.port)", '-Row', "$($pd.row)",
                    '-OutputRes', $gfx[0], '-RenderScale', $gfx[1], '-ShadowRes', $gfx[2])
         if ($pd.tag) { $args6 += @('-Tag', $pd.tag) }
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
@@ -322,12 +346,14 @@ foreach ($x in $todo) {
         # (-StrikeA/-StrikeB '<from>,<to>,<period ms>': that window and period for one game's puts instead, the reach and
         # names the family's; 'off' none. -ExtraA/-ExtraB: settings for one game only. The lift pass's scripts use them:
         # survey_a_putdown.txt, survey_b_putdown.txt)
+        if ($Moves) { $strA = $strB = $mvSet }   # (-Moves: the tour, no strikes)
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
         $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA) | Where-Object { $_ }) -join ';'
         $exB = @(@($strB, $x.extra, $x.extraB, $ExtraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
         # (only when not empty: an empty argument is dropped on its way through powershell -File, and -ExtraB was then taken
         # as -ExtraA's value, so a family run with both strikes off failed to start, build/survey-cling4)
+        if ($RunId) { $args6 += @('-RunId', "$RunId $($x.f)") }   # (-RunId: the ledger names the case by it and the family)
         if ($exA) { $args6 += @('-ExtraA', $exA) }
         if ($exB) { $args6 += @('-ExtraB', $exB) }
         if ($Rejudge) { $args6 += '-Rejudge' }

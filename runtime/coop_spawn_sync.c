@@ -80,7 +80,13 @@ void coop_actor_created(uint64_t a) {   // coop_spawn.c, from the getActor hook 
 }
 static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from;
                 _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];   // the copies being made here (state 1, 2 made)
-static struct { uint32_t key; uint64_t actor; uint8_t dead, test_gone; uint64_t made_ns; } spawned_mine[64];   // enemies this game made at run time and sent; dead: seen at life 0; made_ns, test_gone: TOTK_COOP_TEST_SPAWN_DELETE
+static struct { uint32_t key; uint64_t actor; uint8_t dead, test_gone; uint64_t made_ns; } spawned_mine[64];
+// Whether this game made the enemy of that key at run time and still keeps its making (coop_animal.c: an area-made
+// animal another game made is not its sequence's here). A read of keys only: a torn read at worst answers a frame late.
+int coop_spawn_made_here(uint32_t key) {
+    for (int k = 0; k < 64; k++) if (key && spawned_mine[k].key == key) return 1;
+    return 0;
+}   // enemies this game made at run time and sent; dead: seen at life 0; made_ns, test_gone: TOTK_COOP_TEST_SPAWN_DELETE
 static void sp_send(const SpawnPacket *sp);   // (SPAWN and SPAWN_GONE kept until answered: below, "acknowledged")
 static void sp_resend(void);
 static void sp_acked(const SpawnPacket *a, int from);

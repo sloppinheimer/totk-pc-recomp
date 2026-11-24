@@ -16,7 +16,8 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 . (Join-Path $PSScriptRoot 'survey_places.ps1')
 if ($List -or -not $Family) {
-    $families | ForEach-Object { "{0,-22} {1}" -f $_.f, $_.place }
+    # (a spot no Link has been recorded standing on, survey_places.ps1's nostand: named, so a put there is watched)
+    $families | ForEach-Object { "{0,-22} {1}{2}" -f $_.f, $_.place, $(if ($_.nostand) { "  [no recorded stand: game $(if ($_.nostand -eq 'a') { 1 } else { 2 })'s spot]" }) }
     if (-not $List) { throw 'no -Family given (the families are above)' }
     exit 0
 }
@@ -37,3 +38,4 @@ for ($k = 0; $k -lt 2; $k++) {
     Move-Item -Force $tmp $files[$k]
 }
 "asked for $($x.f) (request $n): game 1 to $($x.a), game 2 to $($x.b); $($x.place)"
+if ($x.nostand) { "  game $(if ($x.nostand -eq 'a') { 1 } else { 2 })'s spot has no recorded Link stand: watch that it lands on the ground" }

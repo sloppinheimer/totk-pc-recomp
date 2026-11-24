@@ -2178,6 +2178,10 @@ static int bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) {
     }
     return -1;
 }
+// (for coop_enemy_mode.c: the same blackboard reads)
+uint32_t en_bb_hash(const char *name) { return murmur3(name); }
+int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) { return bb_idx(bb, sec, hash); }
+uint64_t en_bb_of(uint64_t actor) { return mem_bb(actor); }
 // Bound keys (the Boss Bokoblin camp, research enemy/gaps/R60-anim-branch-sources.md 1; the families not yet played,
 // R62-untested-families.md 0). An AS key flagged 0x80 | k is bound to the k-th file of its ASB; where that file is an
 // actor BlackboardParamTable the AS reads the actor blackboard's value of the same name through its link table, on
@@ -2775,7 +2779,9 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
     uint8_t ci = 0;
     float v[3], pos[3], r[9];
     int say = 0;
-    if (coop_enemy_takestate_on() && en_act_cct_read(actor, &ci, v)) {   // (its owner's move state and velocity first)
+    // (its owner's move state and velocity first; with the mode (coop_enemy_mode.c), whatever TOTK_COOP_EN_TAKE_STATE
+    // says: the controller's state and rotate type are the owner's mode as much as its keys are)
+    if ((coop_enemy_takestate_on() || en_mode_on()) && en_act_cct_read(actor, &ci, v)) {
         static _Atomic int said_air;
         say = (ci & 3) == 1 && atomic_fetch_add(&said_air, 1) < 24;
         if (say) cct_say("taken over from the air's state, before its owner's state", actor);
@@ -2896,6 +2902,7 @@ static void resume_arm(Cpu *c, uint64_t actor, EnCell *m, uint64_t bsa) {
 // The picker's entry (main+0x46f770; x0 the scheduler, x2 the start index): an armed scheduler's first pick from 0
 // starts at its owner's index instead, when that index is within the container of the verb it is armed for.
 int en_take_resume_hook(Cpu *c) {
+    { int moves_seq_pick(Cpu *c); if (moves_seq_pick(c)) return 1; }   // (the move tour's sequence, coop_enemy_act.c)
     uint64_t sched = c->x[0];
     if ((uint32_t)c->x[2] != 0) return 0;   // (w2: an int)
     for (int i = 0; i < RESUME_N; i++) {
@@ -3116,13 +3123,24 @@ int coop_enemy_holds(uint64_t actor) {
 }
 // Whether an enemy of a listed kind that this game has had for under 3 s stands within m of p: what is made beside it
 // then is most likely its equipment on the way into its hand (the object mirror waits for it; coop_players.c prop_fn).
+// The young enemies' places are gathered once a frame (per thread), not walked for each object asked: coop_players.c
+// prop_fn asks for every object it scans, and the walk of every cell was the co-op code's top function in the camp's
+// profile (build/perf-camp6, about 0.1 ms a frame).
 int coop_enemy_young_near(const float p[3], float m) {
     if (!coop_enemy_new()) return 0;
     uint32_t frame = coop_sess_frame_no();
-    for (int i = 0; i < EN_MAP_N; i++) {
-        uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
-        float q[3];
-        if (a <= 1 || frame - en_map[i].born_frame > 180 || !coop_rd(a + COOP_ACTOR_POS, q, 12)) continue;
+    static __thread uint32_t at_frame = UINT32_MAX;
+    static __thread float young[32][3];
+    static __thread int n_young;
+    if (at_frame != frame) {
+        at_frame = frame, n_young = 0;
+        for (int i = 0; i < EN_MAP_N && n_young < 32; i++) {
+            uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
+            if (a > 1 && frame - en_map[i].born_frame <= 180 && coop_rd(a + COOP_ACTOR_POS, young[n_young], 12)) n_young++;
+        }
+    }
+    for (int k = 0; k < n_young; k++) {
+        const float *q = young[k];
         if ((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]) < m * m) return 1;
     }
     return 0;
@@ -3222,6 +3240,22 @@ static void held_rebuild(void) {
     _Atomic uint64_t *t = held_set[to], *by = held_by[to];
     static int said;
     for (int i = 0; i < HELD_N; i++) atomic_store_explicit(&t[i], 0, memory_order_relaxed);
+    // What a Link holds is that Link's, whatever an enemy's slot still names: an enemy's slot can name the weapon it
+    // dropped after a player took it up (the tester's play of 2026-11-22: player 1's Weapon_Sword_070 was held here as an
+    // enemy's, and coop_contact.c took every sword blow of player 1's on a copy out as that enemy's). This game's Link and
+    // the stand-ins, slots 0 to 2 (coop_players.c coop_link_held).
+    uint64_t lh[3 * (1 + COOP_MAX_PLAYERS)];
+    int nlh = 0;
+    {
+        uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
+        int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
+        uint64_t co[COOP_MAX_PLAYERS], me = coop_player_actor();
+        int ids[COOP_MAX_PLAYERS], nco = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
+        for (int j = -1; j < nco; j++) {
+            uint64_t L = j < 0 ? me : co[j];
+            for (int k = 0; L && k < 3; k++) { uint64_t h = coop_link_held(L, k); if (h) lh[nlh++] = h; }
+        }
+    }
     for (int i = 0; i < EN_MAP_N; i++) {
         uint64_t a = atomic_load(&en_map[i].actor), eu;
         if (a > 1) {   // (test) an enemy whose name starts with TOTK_COOP_EN_TEST_GMC: its equipment user's first slot links, once
@@ -3238,12 +3272,27 @@ static void held_rebuild(void) {
         }
         if (a > 1) held_shooter(t, by, a, a);
         if (a <= 1 || !(eu = coop_rd_ptr(en_comps(a) + 0x230))) continue;
-        for (int s = 0; s < EN_EQ_N; s++) {
-            uint64_t ref = coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8), w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+        // (test, TOTK_COOP_EN_TEST_HELD=1: every copy's slots name this game's Link's slot-0 weapon too, as an enemy's
+        // slot named the weapon a player took up after it dropped it, the tester's play of 2026-11-22; =2 the same, put
+        // in the table past the Link test above, so coop_contact.c's own test is the only one left: tools/coop/held_test.ps1)
+        static int th = -1;
+        if (th < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HELD"); th = v && (*v == '1' || *v == '2') ? *v - '0' : 0; }
+        int tslot = th && atomic_load_explicit(&en_map[i].state, memory_order_relaxed) == EM_COPY;
+        for (int s = 0; s < EN_EQ_N + tslot; s++) {
+            uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
+            uint64_t ref = s < EN_EQ_N ? coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8) : 0, w = s < EN_EQ_N ? (ref ? coop_rd_ptr(ref + 0x40) : 0) : coop_link_held(coop_player_actor(), 0);
             int32_t ws = 0;
             // (a live actor; the link's id word is not compared: a Wizzrobe's rod did not pass that test and its ruby was
             // then nobody's)
             if (!w || !coop_rd(w + COOP_ACTOR_STATE, &ws, 4) || ws < 2 || ws > 6) continue;
+            int lk = 0;
+            for (int j = 0; j < nlh && !lk && !(s == EN_EQ_N && th == 2); j++) lk = lh[j] == w;
+            if (lk) {
+                static _Atomic int said_lk;
+                char en[48], wn[40];
+                if (atomic_fetch_add(&said_lk, 1) < 20) rt_log("coop: en: equip: %s slot %d still names %s (%llx), which a Link holds: not the enemy's", coop_actor_name(a, en, sizeof en), s, coop_actor_name(w, wn, sizeof wn), (unsigned long long)w);
+                continue;
+            }
             held_put(t, by, w, a);
             held_shooter(t, by, w, a);
             if (coop_debug()) {   // (record, TOTK_COOP_DEBUG=1) each held actor once: what it is and what its attachment link reads
@@ -3382,7 +3431,7 @@ static int lift_hold(Cpu *c) {
     uint64_t node = c->x[0], me = coop_player_actor();
     uint64_t actor = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : 0;
     int32_t nph = -1;
-    if (!me || actor != me || !coop_rd(node + 0x20, &nph, 4) || nph != 0) return 0;
+    if (!lift_hold_ms() || !me || actor != me || !coop_rd(node + 0x20, &nph, 4) || nph != 0) return 0;   // (TOTK_COOP_EN_LIFT_HOLD_MS=0: no hold)
     uint64_t comps = coop_rd_ptr(actor + 0x228), P = comps ? coop_rd_ptr(comps + 0x3a8) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
     uint8_t due = 0;
     if (!P || !lifter || !coop_rd(P + 0xad9, &due, 1) || !(due & 1)) return 0;   // (the request is not due this frame)
@@ -3395,6 +3444,9 @@ static int lift_hold(Cpu *c) {
     plat_mutex_unlock(&lift_lk);
     EnCell *mb = body ? en_cell_of(body) : NULL;   // (outside lift_lk: no other lock is taken under it)
     int copy = mb && atomic_load_explicit(&mb->state, memory_order_relaxed) == EM_COPY;
+    // (its owner's own lifter holds it: the owner keeps it ("kept (it is lifted, carried or thrown here)", coop_enemy.c
+    // ENM_LIFT), which this game sees in the owner's stated Liftable, EnState.lift: no take comes, the hold ends)
+    int owner_lifts = copy && (mb->show_lift & 0x80) && (mb->show_lift & 0x7f) != 0;
     int acting = player_action_is(P, 0x2a);
     plat_mutex_lock(&lift_lk);
     int held_this = hold_lifter == lifter && hold_body == body && hold_rec_ns == rns;
@@ -3402,6 +3454,7 @@ static int lift_hold(Cpu *c) {
     int hold = 0;
     if (!body || rns == hold_given_up) end = held_this ? "its record is gone" : NULL;
     else if (!copy) end = held_this ? "the body is this game's: the request goes on" : NULL;
+    else if (owner_lifts) end = held_this ? "its owner's lifter holds it: refused at its request" : NULL;
     else if (lph != 1) end = held_this ? "the lifter left its setup" : NULL;
     else if (!acting) end = held_this ? "the Link's lift action ended: refused at its request" : NULL;
     else {
@@ -3420,6 +3473,9 @@ static int lift_hold(Cpu *c) {
     if (end && atomic_fetch_add(&said, 1) < 40)
         rt_log("coop: en: lift: this Link's lift of %s %llx held %.0f ms (%.0f ms after its setup): %s", coop_actor_name(body, bn, sizeof bn), (unsigned long long)body,
                (double)(now - since) / 1e6, (double)(now - setup) / 1e6, end);
+    // (the update is void [read: main+0x23f45b0]; w0 at its own return varies with its path, and where its phase 0 waits
+    // with the action still on it returns main+0xb1fee0's true. A held frame returns the same)
+    if (hold) c->x[0] = 1;
     return hold;
 }
 int en_copy_hook(Cpu *c, uint64_t off) {
@@ -3442,19 +3498,21 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         uint64_t la = coop_rd_ptr(lifter + 0x18);
         char bn[48], ln[48];
         static _Atomic int said;
-        if (copy && phase == 1) {
+        // (any phase: a lifter that left its setup with the body still a copy is refused too, as a copy is never lifted
+        // here; the request's false fails the Link's node, whose leave cancels what is left of the setup [read, R49 2])
+        if (copy) {
             atomic_store(&mb->lift_ask_ns, now);   // (asked again: the next press finds it this game's)
             if (atomic_fetch_add(&said, 1) < 40)
-                rt_log("coop: en: lift: the lifting of the copy %s %llx by %s %llx refused at its request (still a copy here %.0f ms after its setup; flags %llx), from main+%#llx",
+                rt_log("coop: en: lift: the lifting of the copy %s %llx by %s %llx refused at its request (still a copy here %.0f ms after its setup; lifter phase %d; flags %llx), from main+%#llx",
                        coop_actor_name(body, bn, sizeof bn), (unsigned long long)body, la ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la,
-                       (double)(now - ns) / 1e6, (unsigned long long)c->x[1], (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+                       (double)(now - ns) / 1e6, (int)phase, (unsigned long long)c->x[1], (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
             c->x[0] = 0;
             return 1;
         }
         static _Atomic int said_go;
         if (atomic_fetch_add(&said_go, 1) < 40)
             rt_log("coop: en: lift: the lifting of %s %llx by %s %llx goes on: the body %s here %.0f ms after its setup", coop_actor_name(body, bn, sizeof bn), (unsigned long long)body,
-                   la ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la, copy ? "is still a copy (the lifter not in phase 1)" : "is this game's", (double)(now - ns) / 1e6);
+                   la ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la, "is this game's", (double)(now - ns) / 1e6);
         return 0;
     }
     if (off == FN_LIFT_CHECK) {
@@ -5418,6 +5476,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             mem_write(actor, m->show_mem, "the enemy taken over");
             mv_write(c, actor, m, "the enemy taken over");
             bk_write(c, actor, m, "the enemy taken over");
+            en_mode_write(actor, atomic_load(&m->en), "the enemy taken over");   // (its owner's mode: coop_enemy_mode.c)
             // The verb is asked with force even when the brain already holds it (the tester's Lynel play on 0c71f55f;
             // research enemy/gaps/R43-lynel-takeover-stall.md). A verb asked of a copy reaches its brain (BSA+0x58)
             // while this game's scheduler is turned away, and the scheduler's action-sequence tick (main+0x46edd4)
