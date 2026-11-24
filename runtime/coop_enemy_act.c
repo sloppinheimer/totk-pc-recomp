@@ -694,7 +694,8 @@ void en_act_job_phase(uint64_t actor) {
     if (jp[cell].actor != actor) memset(&jp[cell], 0, sizeof jp[cell]), jp[cell].actor = actor, jp[cell].want = 0xff;
     uint64_t ph = coop_rd_ptr(en_comps(actor) + 0x50), cc = ph ? coop_rd_ptr(ph + 0x20) : 0, cct = cc ? coop_rd_ptr(cc + 0x10) : 0;
     uint64_t k = cct ? coop_rd_ptr(cct + 8) : 0, sm = k ? coop_rd_ptr(k + 0x40) : 0;
-    if (sm && (m->show_cct & 0x80)) {
+    uint32_t six = 0;   // (the copy's own live machine: its index read and in range before its +0x58 is written)
+    if (sm && (m->show_cct & 0x80) && coop_rd(sm + 0x50, &six, 4) && six <= 2) {
         uint8_t want = m->show_cct & 3, on = jp[cell].want == 1 && want == 0;
         if (on || jp[cell].land) {
             memcpy((void *)(uintptr_t)(sm + 0x58), &on, 1);
