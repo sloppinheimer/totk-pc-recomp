@@ -46,7 +46,8 @@ static void lock_take(void) { plat_mutex_lock(&lock); }
 // routed here should one come as a message; 104 the animals' reliable ENM_AN_LEFT (coop_animal.c), 106 a blow's hit
 // reaction (ENM_HITFX, reliable). A new type takes a free number and is routed here by its number alone, never by
 // widening a range.
-static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 99 || type == 100 || type == 101 || type == 102 || type == 104 || type == 106 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
+// (103, a held shot's aim (ENM_AIM), is a message, sent by en_send_all: it was 81, ENM_BLOW's number, until 2026-11-24)
+static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 99 || type == 100 || type == 101 || type == 102 || type == 103 || type == 104 || type == 106 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
 
 void coop_msg_open(int reader) {
     if (reader < 0 || reader >= COOP_MSG_READERS) return;
