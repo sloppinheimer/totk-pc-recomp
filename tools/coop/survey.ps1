@@ -86,7 +86,7 @@
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
       [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '', [string]$RunId = '', [switch]$Moves,
-      [int]$MovePeriodMs = 3000)
+      [int]$MovePeriodMs = 5000)
 $ErrorActionPreference = 'Stop'
 if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -317,7 +317,8 @@ foreach ($x in $todo) {
             $mvPfx = ($actor -replace '\*$', '') -replace '^(Enemy_[A-Za-z]+).*$', '$1'
             "  moves: $mvN from $actor's action roots ($mvTxt), asked of $mvPfx*"
             $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=40,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
-            $runSecs = [Math]::Max(60, 40 + [int]($mvN * $MovePeriodMs / 1000) + 20)
+            $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
+            $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 20)
         }
         $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $x.a, '-PutB', $x.b, '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', $ScriptA, '-ScriptB', $ScriptB,

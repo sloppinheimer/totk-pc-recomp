@@ -954,17 +954,20 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // a Lynel's HornAttack branch asks verb 185 each frame and the effective-verb rule reads +0x28 first (facts/enemies.md
 // 3.3), so a rewrite of +0x4c alone, once, was replaced the next frame and the forced RushAttack played HornAttack
 // [read: research enemy/moves Lynel.md, "Correction, 2026-11-21"; seen: build/survey-force3 lynel-charge].
-static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int first; } tv[16];
+static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int first; int step; } tv[16];
 static _Atomic uint32_t tv_verb, tv_slot, tv_both;
 // TOTK_COOP_TEST_MOVES=<from s>,<period ms>,<hold ms>,<prefix>,<id>[@<slot>][|<id>[@<slot>]...] (the move tour, PLAN.md
 // "The move tour"; the list from tools/coop_move_list.py, tools/coop/survey.ps1 -Moves): TOTK_COOP_TEST_VERB's ask, with
 // its verb and slot stepped through the list, one each period from <from>, once round, each held at +0x28 and +0x4c
 // (",both"). This Link's life is kept at its value at the first ask (TOTK_COOP_TEST_KEEP_LIFE=0 leaves it), so an attack
 // does not end the tour. Each step's verb is logged when its first rewrite takes, and the count of the steps that took.
-#define MOVES_N 64
-static uint32_t mv_verb[MOVES_N], mv_slot[MOVES_N];
+#define MOVES_N 96
+// An entry: an action verb on a slot, or (mv_seq) an action sequence: record mv_slot of brain verb mv_verb's scheduler
+// container, which has mv_count records in the data (tools/coop_move_list.py "s<verb>:<index>:<count>").
+static uint32_t mv_verb[MOVES_N], mv_slot[MOVES_N], mv_count[MOVES_N];
+static uint8_t mv_seq[MOVES_N];
 static int mv_n;
-static _Atomic int mv_step = -1, mv_took;
+static _Atomic int mv_step = -1, mv_took, mv_started;
 static int moves_parse(double *from_s, double *period_ms, double *hold_ms, char *prefix) {
     const char *v = cfg_get("TOTK_COOP_TEST_MOVES");
     char list[1024] = "";
@@ -973,28 +976,135 @@ static int moves_parse(double *from_s, double *period_ms, double *hold_ms, char 
         return 0;
     }
     for (char *t = strtok(list, "|"); t && mv_n < MOVES_N; t = strtok(NULL, "|")) {
+        if (t[0] == 's') {   // (an action sequence: s<brain verb>:<index>:<count>)
+            unsigned v = 0, ix = 0, cn = 0;
+            if (sscanf(t + 1, "%u:%u:%u", &v, &ix, &cn) == 3 && v < 0x3a && ix < cn) mv_seq[mv_n] = 1, mv_verb[mv_n] = v, mv_slot[mv_n] = ix, mv_count[mv_n] = cn, mv_n++;
+            continue;
+        }
         char *at = strchr(t, '@');
-        mv_verb[mv_n] = (uint32_t)strtoul(t, NULL, 0), mv_slot[mv_n] = at ? (uint32_t)strtoul(at + 1, NULL, 0) : 0;
+        mv_verb[mv_n] = (uint32_t)strtoul(t, NULL, 0), mv_slot[mv_n] = at ? (uint32_t)strtoul(at + 1, NULL, 0) : 0, mv_seq[mv_n] = 0;
         if (mv_slot[mv_n] <= 4 && mv_verb[mv_n] && mv_verb[mv_n] < 0x11c) mv_n++;
     }
     rt_log("coop: test: moves: %d moves from %.1f s, one every %.0f ms held %.0f ms, %s* this game runs within 40 m of its Link", mv_n, *from_s, *period_ms, *hold_ms, prefix);
     return mv_n > 0;
 }
 // The step of the tour at world time now (-1 before it, mv_n after it): its verb and slot become the ask's.
+static _Atomic int64_t mv_step_us = -1;    // when the step began (world us)
+static _Atomic int mv_seq_asked, mv_seq_open;   // the enemies a sequence step was asked of, and those not yet ended
+#define SEQ_CAP_US 30000000                  // a sequence step's longest (an air battle's rise, flight and rain)
+static void moves_seq_disarm(void);   // (a step's arm of the scheduler's pick, let go at the next step)
 static int moves_step(int64_t now, double from_s, double period_ms) {
     if (now < (int64_t)(from_s * 1e6)) return -1;
-    int k = (int)((now - (int64_t)(from_s * 1e6)) / (int64_t)(period_ms * 1e3));
+    int k = atomic_load(&mv_step);
+    int64_t t0 = atomic_load(&mv_step_us);
+    if (k < 0) k = 0, t0 = now - (int64_t)(period_ms * 1e3) * 0;   // (the first step: begun now)
+    else if (k < mv_n) {
+        int64_t age = now - t0;
+        int done = mv_seq[k] ? (age >= SEQ_CAP_US || (age >= 2000000 && atomic_load(&mv_seq_asked) > 0 && atomic_load(&mv_seq_open) <= 0)
+                                || (age >= 5000000 && atomic_load(&mv_seq_asked) == 0))
+                             : age >= (int64_t)(period_ms * 1e3);
+        if (done && mv_seq[k] && age >= SEQ_CAP_US) rt_log("coop: test: moves: step %d: the sequence still ran after %d s: the next step", k + 1, SEQ_CAP_US / 1000000);
+        if (done) k++;
+    }
     if (k >= mv_n) {
         int was = atomic_exchange(&mv_step, mv_n);
         if (was != mv_n && was >= 0)
-            rt_log("coop: test: moves: the tour is done: %d of %d moves taken (a rewrite of the enemy's own request)", atomic_load(&mv_took), mv_n);
+            rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each)", atomic_load(&mv_took), mv_n, atomic_load(&mv_started));
         return mv_n;
     }
     if (atomic_exchange(&mv_step, k) != k) {
-        atomic_store(&tv_verb, mv_verb[k]), atomic_store(&tv_slot, mv_slot[k]), atomic_store(&tv_both, 1);
-        rt_log("coop: test: moves: step %d of %d: verb %u (%#x) on slot %u", k + 1, mv_n, mv_verb[k], mv_verb[k], mv_slot[k]);
+        atomic_store(&mv_step_us, now), atomic_store(&mv_seq_asked, 0), atomic_store(&mv_seq_open, 0);
+        moves_seq_disarm();
+        if (mv_seq[k]) atomic_store(&tv_verb, 0u);   // (a sequence: no request is rewritten in its step)
+        else atomic_store(&tv_verb, mv_verb[k]), atomic_store(&tv_slot, mv_slot[k]), atomic_store(&tv_both, 1);
+        if (mv_seq[k]) rt_log("coop: test: moves: step %d of %d: action sequence %u of %u in brain verb %u's container", k + 1, mv_n, mv_slot[k], mv_count[k], mv_verb[k]);
+        else rt_log("coop: test: moves: step %d of %d: verb %u (%#x) on slot %u", k + 1, mv_n, mv_verb[k], mv_verb[k], mv_slot[k]);
     }
     return k;
+}
+// An action sequence asked as the scheduler starts one, its pick's conditions left out [read: main+0x46edd4, 0x46f770,
+// 0x4e10dc]. The scheduler at BSA+0x1a88 keeps per brain verb v a container ([sched+0x58+v*0x30+0x20]: +0x10 the count,
+// +0x18 the records, 0x120 bytes each). Its picker main+0x46f770 tests the records' conditions from a start index and
+// returns the first that passes; main+0x4e10dc(sched, record) starts it (sched+0xb80 the running one, entered through
+// its vtable +0x20), and it runs until its graph says success or failure (main+0x1a2f168). It ends early if the brain's
+// verb is no longer the record's (byte +0x11a), so the brain is asked the container's verb first (main+0xad9844, force):
+// its scheduler's pick at that verb's enter is answered with our record (moves_seq_pick, at the picker's entry). With
+// the brain already in that verb, the running record is left as main+0x46edd4 leaves one (its vtable +0x30, sched+0xb80
+// cleared, +0xc26 0, +0xb88 the one left) and ours started with main+0x4e10dc. From the enemy's own calc (en_test_verb).
+#define FN_SEQ_START 0x4e10dc
+#define FN_BRAIN_VERB_ASK 0xad9844
+static struct { _Atomic uint64_t sched; uint64_t rec; uint32_t until; } seq_arm;
+static uint64_t seq_record(uint64_t sched, uint32_t v, uint32_t ix, uint32_t *count) {
+    uint64_t cont = coop_rd_ptr(sched + 0x58 + (uint64_t)v * 0x30 + 0x20), arr = cont ? coop_rd_ptr(cont + 0x18) : 0;
+    uint32_t n = 0;
+    if (!cont || !coop_rd(cont + 0x10, &n, 4)) n = 0;
+    *count = n;
+    return arr && ix < n ? arr + (uint64_t)ix * 0x120 : 0;
+}
+// (the picker's entry, main+0x46f770: x0 the scheduler) an armed scheduler's pick returns the tour's record, untested,
+// for as long as the step holds it armed: a container that picks again each tick (its byte +0x28 bit 0, main+0x46edd4)
+// started its own first passing record over ours the next frame (build/moves-gleeok2: each air battle "started at
+// once", then FirstAirBattle ran), and a pick that returns the running record leaves it running.
+int moves_seq_pick(Cpu *c) {
+    uint64_t sched = atomic_load_explicit(&seq_arm.sched, memory_order_relaxed);
+    if (!sched || c->x[0] != sched) return 0;
+    if (coop_sess_frame_no() > seq_arm.until) { atomic_store(&seq_arm.sched, 0); return 0; }
+    c->x[0] = seq_arm.rec;
+    static _Atomic uint64_t said_rec;
+    if (atomic_exchange(&said_rec, seq_arm.rec) != seq_arm.rec)
+        rt_log("coop: test: moves: the scheduler's pick answered with the tour's record %llx", (unsigned long long)seq_arm.rec);
+    return 1;
+}
+static void moves_seq_disarm(void) { atomic_store(&seq_arm.sched, 0); }
+static void moves_seq_ask(Cpu *c, uint64_t actor, int k) {
+    uint64_t bsa = en_bsa(actor), sched = bsa ? bsa + 0x1a88 : 0;
+    uint32_t n = 0, bv = 0;
+    uint64_t rec = sched ? seq_record(sched, mv_verb[k], mv_slot[k], &n) : 0;
+    char nm[48];
+    coop_actor_name(actor, nm, sizeof nm);
+    if (!rec || n != mv_count[k]) {   // (the container is not the data's: not asked)
+        rt_log("coop: test: moves: %s %llx: brain verb %u's container has %u records, the data %u: sequence %u not asked", nm, (unsigned long long)actor, mv_verb[k], n, mv_count[k], mv_slot[k]);
+        return;
+    }
+    coop_rd(bsa + 0x58, &bv, 4);
+    // (the picks answered with ours for the step: at most the sequence step's cap, cleared when it ends)
+    seq_arm.rec = rec, seq_arm.until = coop_sess_frame_no() + 30 * 31;
+    atomic_store(&seq_arm.sched, sched);
+    if (bv != mv_verb[k]) {   // (the brain asked the container's verb, its scheduler's pick answered with ours)
+        coop_guest_call(c, MOD_MAIN_BASE + FN_BRAIN_VERB_ASK, bsa, mv_verb[k], 1, 0);
+    } else {   // (the brain already in it: the running record left, ours started, as main+0x46edd4 does)
+        uint64_t cur = coop_rd_ptr(sched + 0xb80);
+        if (cur) {
+            uint64_t vt = coop_rd_ptr(cur), leave = vt ? coop_rd_ptr(vt + 0x30) : 0;
+            if (leave) coop_guest_call(c, leave, cur, coop_rd_ptr(sched + 0xb70), 0, 0);
+            *(volatile uint64_t *)(uintptr_t)(sched + 0xb80) = 0, *(volatile uint8_t *)(uintptr_t)(sched + 0xc26) = 0;
+            *(volatile uint64_t *)(uintptr_t)(sched + 0xb88) = cur;
+        }
+        coop_guest_call(c, MOD_MAIN_BASE + FN_SEQ_START, sched, rec, 0, 0);
+    }
+    rt_log("coop: test: moves: %s %llx: action sequence %u of brain verb %u asked (%s; record %llx)", nm, (unsigned long long)actor, mv_slot[k], mv_verb[k],
+           bv != mv_verb[k] ? "its brain asked that verb, the pick answered" : "started at once", (unsigned long long)rec);
+}
+// The step's answer, the frame after it is asked: a verb's slot holding the asked verb with its action started (slot
+// +0x4c, the "action started" bit 0 of +0x7c), or the scheduler running the asked record (sched+0xb80). Counted.
+
+static void moves_answer(uint64_t actor, int k) {
+    uint64_t bsa = en_bsa(actor);
+    int ok = 0;
+    char nm[48];
+    if (!bsa) return;
+    if (mv_seq[k]) {
+        uint32_t n = 0;
+        uint64_t rec = seq_record(bsa + 0x1a88, mv_verb[k], mv_slot[k], &n), cur = coop_rd_ptr(bsa + 0x1a88 + 0xb80);
+        ok = rec && cur == rec;
+        rt_log("coop: test: moves: %s %llx: step %d %s (running record %llx)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1, ok ? "started" : "not started", (unsigned long long)cur);
+    } else {
+        uint64_t sl = coop_rd_ptr(bsa + 0x1f0 + 8ull * mv_slot[k]);
+        uint32_t v = 0, f = 0;
+        ok = sl && coop_rd(sl + 0x4c, &v, 4) && coop_rd(sl + 0x7c, &f, 4) && v == mv_verb[k] && (f & 1);
+        rt_log("coop: test: moves: %s %llx: step %d %s (slot %u holds verb %u, flags %x)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1, ok ? "started" : "not started", mv_slot[k], v, f);
+    }
+    if (ok) atomic_fetch_add(&mv_started, 1);
 }
 // This Link's life kept at its value at the tour's first step (the life component's own setter, coop_world.c).
 static void moves_keep_life(void) {
@@ -1025,7 +1135,7 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
         if (!atomic_compare_exchange_strong(&parsed, &want, 1)) return;   // (another thread parses it)
         if (cfg_get("TOTK_COOP_TEST_MOVES")) {   // (the move tour: the ask below, stepped through its list)
             if (!moves_parse(&from_s, &period_ms, &hold_ms, prefix)) { atomic_store(&parsed, 3); return; }
-            to_s = from_s + mv_n * period_ms / 1e3, moves_on = 1;
+            to_s = 1e9, moves_on = 1;   // (the tour ends by its steps: a sequence step lasts till it ends, 30 s at most)
             atomic_store(&parsed, 2);
             return;
         }
@@ -1050,6 +1160,48 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
         int k = moves_step(now, from_s, period_ms);
         if (k >= 0) moves_keep_life();
         if (k < 0 || k >= mv_n) return;
+        int st0 = atomic_load_explicit(&m->state, memory_order_relaxed);
+        char nm0[48];
+        if (st0 == EM_COPY || st0 == EM_NEW || st0 == EM_FREE || strncmp(coop_actor_name(actor, nm0, sizeof nm0), prefix, strlen(prefix))) return;
+        // (per enemy: the step it was last asked and answered at, in a small table by actor)
+        static struct { _Atomic uint64_t actor; int asked, answered, ended; uint32_t at; uint64_t rec; int status; } ma[16];
+        int e = -1;
+        for (int i = 0; i < 16 && e < 0; i++) if (atomic_load(&ma[i].actor) == actor) e = i;
+        for (int i = 0; i < 16 && e < 0; i++) { uint64_t z = 0; if (atomic_compare_exchange_strong(&ma[i].actor, &z, actor)) e = i, ma[i].asked = ma[i].answered = -1; }
+        if (e >= 0) {
+            uint32_t fr = coop_sess_frame_no();
+            if (ma[e].asked == k && ma[e].answered != k && fr >= ma[e].at + 2) ma[e].answered = k, moves_answer(actor, k);
+            if (mv_seq[k] && ma[e].asked != k) {
+                uint32_t n = 0;
+                uint64_t bsa0 = en_bsa(actor);
+                ma[e].asked = k, ma[e].at = fr, ma[e].ended = -1, ma[e].status = -1;
+                ma[e].rec = bsa0 ? seq_record(bsa0 + 0x1a88, mv_verb[k], mv_slot[k], &n) : 0;
+                if (ma[e].rec && n == mv_count[k]) atomic_fetch_add(&mv_seq_asked, 1), atomic_fetch_add(&mv_seq_open, 1);
+                else ma[e].ended = k;   // (not asked: nothing to wait for)
+                moves_seq_ask(c, actor, k);
+            } else if (mv_seq[k] && ma[e].asked == k && ma[e].ended != k && fr >= ma[e].at + 2) {   // (followed to its end)
+                uint64_t bsa1 = en_bsa(actor), cur = bsa1 ? coop_rd_ptr(bsa1 + 0x1a88 + 0xb80) : 0;
+                char nm1[48];
+                if (cur == ma[e].rec) {   // (running: its graph's status, main+0x1a2f168: 0 running, else ended [read: 1 to 3])
+                    ma[e].status = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1a2f168, ma[e].rec, 0, 0, 0) & 0xff);
+                }
+                if (cur == ma[e].rec && (ma[e].status == 2 || ma[e].status == 3)) {   // (its graph done: the step's arm let go)
+                    ma[e].ended = k, atomic_fetch_sub(&mv_seq_open, 1), moves_seq_disarm();
+                    coop_actor_name(actor, nm1, sizeof nm1);
+                    rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: %s", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k], ma[e].status == 2 ? "success" : "failure");
+                } else if (cur != ma[e].rec) {
+                    moves_seq_disarm();
+                    ma[e].ended = k, atomic_fetch_sub(&mv_seq_open, 1);
+                    coop_actor_name(actor, nm1, sizeof nm1);
+                    if (ma[e].status == 2) rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: success", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k]);
+                    else if (ma[e].status == 3) rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: failure", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k]);
+                    else if (cur) rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: preempted by record %llx (its status last %d)", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k], (unsigned long long)cur, ma[e].status);
+                    else rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: left with no record after it (its status last %d)", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k], ma[e].status);
+                }
+            }
+            if (!mv_seq[k] && ma[e].asked != k) ma[e].asked = k, ma[e].at = fr + 6;   // (a verb: read once its rewrite has had frames to take)
+        }
+        if (mv_seq[k]) return;   // (a sequence: no rewrite below)
     }
     int st = atomic_load_explicit(&m->state, memory_order_relaxed);
     if (st == EM_COPY || st == EM_NEW || st == EM_FREE) return;   // (only an enemy this game runs)
@@ -1070,16 +1222,17 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
     if (k < 0) {
         uint64_t zero = 0;
         if (free < 0 || !atomic_compare_exchange_strong(&tv[free].actor, &zero, actor)) return;
-        k = free, tv[k].next_us = now, tv[k].hold_us = 0;
+        k = free, tv[k].next_us = now, tv[k].hold_us = 0, tv[k].step = -2;
     }
-    int first = now >= tv[k].next_us;
+    int first = moves_on ? tv[k].step != atomic_load(&mv_step) : now >= tv[k].next_us;   // (the tour: once at each step it begins, its steps not all one period)
     if (!first && now > tv[k].hold_us) return;
-    uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * slot) : 0, ctrl = sl ? coop_rd_ptr(sl + 0x70) : 0;
+    uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * (moves_on ? atomic_load(&tv_slot) : slot)) : 0, ctrl = sl ? coop_rd_ptr(sl + 0x70) : 0;
     uint64_t ip = ctrl ? coop_rd_ptr(ctrl + 0x20) : 0;
     if (!ip || !coop_rd_ptr(ip) || !atomic_load_explicit(&m->warm, memory_order_relaxed)) return;   // (as en_act_precalc: a slot ready to take it)
     (void)c, (void)ctrl;
     if (first) {
-        while (tv[k].next_us <= now) tv[k].next_us += (int64_t)(period_ms * 1e3);
+        if (moves_on) tv[k].step = atomic_load(&mv_step);
+        else while (tv[k].next_us <= now) tv[k].next_us += (int64_t)(period_ms * 1e3);
         tv[k].hold_us = now + (int64_t)(hold_ms * 1e3);
         atomic_store(&tv[k].first, 1);   // (the next request of the game's own on that slot is rewritten with the force)
     }

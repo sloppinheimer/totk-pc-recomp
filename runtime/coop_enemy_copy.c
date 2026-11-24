@@ -2916,6 +2916,7 @@ static void resume_arm(Cpu *c, uint64_t actor, EnCell *m, uint64_t bsa) {
 // The picker's entry (main+0x46f770; x0 the scheduler, x2 the start index): an armed scheduler's first pick from 0
 // starts at its owner's index instead, when that index is within the container of the verb it is armed for.
 int en_take_resume_hook(Cpu *c) {
+    { int moves_seq_pick(Cpu *c); if (moves_seq_pick(c)) return 1; }   // (the move tour's sequence, coop_enemy_act.c)
     uint64_t sched = c->x[0];
     if ((uint32_t)c->x[2] != 0) return 0;   // (w2: an int)
     for (int i = 0; i < RESUME_N; i++) {
