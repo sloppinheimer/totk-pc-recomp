@@ -136,7 +136,7 @@ static struct {
     int cell; uint32_t gen; int n, no; uint64_t own[CARRY_HOLD], part[CARRY_N]; uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_HOLD]; uint32_t local_at;
     float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go;
     float fp[3], fq[4]; uint32_t f_at; int f_on;   // (copies) the owner's world place and turn of the enemy at the instant shown (en_carry_frame)
-    uint32_t mkey[CARRY_N];
+    uint32_t mkey[CARRY_N], pkey[CARRY_N];   // pkey: the part's own world key when it was matched (a part matched by name has another than its owner's)
     uint64_t put_body[CARRY_N]; int n_put, put_pend, put_checked, put_tel; uint32_t put_at;   // (copies) the last put-at-once's bodies, for its check a frame on   // (copies) the key each part was matched for, by key or by name: a new message's other key finds it again
 } cs[CARRY_SLOTS];
 static int slot_of(int cell, int make) {
@@ -151,7 +151,14 @@ static int slot_of(int cell, int make) {
     cs[free].cell = cell, cs[free].gen = gen ? gen : 1, cs[free].at = fr;
     return free;
 }
-static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, n_byname;
+static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, n_byname, n_drop;
+// (a cached part, before any write through it: its actor alive as the enemy sync reads one, state 2 to 6, and still the
+// part it was, its world key the one it had when found. A part broken or deleted between two scans left a pointer into
+// a freed actor, and the tick wrote into it: the lead's review, 2026-11-23. Dropped, the next scan finds it again.)
+static int part_live(uint64_t a, uint32_t key) {
+    int32_t st = 0;
+    return a > 0x10000 && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && part_key(a) == key;
+}
 int coop_check_recording(void);   // coop_check.c
 // With the setting off, the builds are still found while the checker records, for its record alone (nothing held,
 // sent or put): the carry test then sees the fault the setting fixes.
@@ -185,7 +192,11 @@ void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
     }
     cs[s].at = fr;
     if (!on) return;
-    for (int i = 0; i < cs[s].no; i++) en_held_add(cs[s].own[i], enemy);
+    for (int i = 0; i < cs[s].no; i++) {
+        int32_t st = 0;
+        if (cs[s].own[i] && (!coop_rd(cs[s].own[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6)) cs[s].own[i] = 0, cs[s].scan_at = fr - 30, atomic_fetch_add(&n_drop, 1);   // (gone: read again next tick)
+        if (cs[s].own[i]) en_held_add(cs[s].own[i], enemy);
+    }
     if (fr & 1) return;
     float P[3], R[9];
     if (!pose_of(enemy, P, R)) return;
@@ -233,7 +244,11 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
         uint32_t fr = coop_sess_frame_no();
         if (sl >= 0) {
             if (!cs[sl].nl || cs[sl].local[0] != v || fr - cs[sl].local_at >= 30) cs[sl].nl = island_of(c, v, cs[sl].local), cs[sl].local_at = fr;
-            if (on) for (int i = 0; i < cs[sl].nl; i++) en_held_add(cs[sl].local[i], enemy);
+            if (on) for (int i = 0; i < cs[sl].nl; i++) {
+                int32_t st = 0;
+                if (cs[sl].local[i] && (!coop_rd(cs[sl].local[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6)) { cs[sl].local[i] = 0, cs[sl].local_at = fr - 30, atomic_fetch_add(&n_drop, 1); continue; }   // (gone: read again next tick)
+                if (cs[sl].local[i]) en_held_add(cs[sl].local[i], enemy);
+            }
             cs[sl].at = fr;
         }
     }
@@ -315,6 +330,12 @@ void coop_enemy_carry_tick(Cpu *c) {
         if (cs[s].f_on && fr - cs[s].f_at <= 2) memcpy(P, cs[s].fp, 12), quat_mat(cs[s].fq, R);   // (its owner's place: en_carry_frame)
         else if (!pose_of(enemy, P, R)) continue;
         int miss = 0;
+        for (int i = 0; i < cs[s].m.n; i++)   // (a part no longer alive or no longer that actor: let go of, found again below)
+            if (cs[s].part[i] && !part_live(cs[s].part[i], cs[s].pkey[i])) cs[s].part[i] = 0, atomic_fetch_add(&n_drop, 1);
+        for (int i = 0; i < CARRY_HOLD && i < cs[s].nl; i++) {   // (and its own rider's build, which the match reads)
+            int32_t st = 0;
+            if (cs[s].local[i] && (!coop_rd(cs[s].local[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6)) cs[s].local[i] = 0, atomic_fetch_add(&n_drop, 1);
+        }
         for (int i = 0; i < cs[s].m.n; i++)   // (a part found for another key before: an older message's order)
             if (cs[s].part[i] && cs[s].mkey[i] != cs[s].m.part[i].okey) cs[s].part[i] = 0;
         for (int i = cs[s].m.n; i < CARRY_N; i++) cs[s].part[i] = 0;
@@ -336,7 +357,7 @@ void coop_enemy_carry_tick(Cpu *c) {
             }
             if (cs[s].part[i]) atomic_fetch_add(&n_byname, 1);
         }
-        for (int i = 0; i < cs[s].m.n; i++) if (cs[s].part[i]) cs[s].mkey[i] = cs[s].m.part[i].okey;
+        for (int i = 0; i < cs[s].m.n; i++) if (cs[s].part[i]) cs[s].mkey[i] = cs[s].m.part[i].okey, cs[s].pkey[i] = part_key(cs[s].part[i]);
         for (int i = 0; i < cs[s].m.n; i++) miss |= !cs[s].part[i];
         if (miss && fr - cs[s].scan_at >= 60) {
             static int said;
@@ -435,10 +456,10 @@ void coop_enemy_carry_tick(Cpu *c) {
     if (fr - said >= 600) {
         said = fr | 1;
         if (atomic_load(&n_sent) || atomic_load(&n_taken))
-            rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu; %llu loose part puts; %llu parts found by name",
+            rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor)",
                    (unsigned long long)atomic_load(&n_sent), (unsigned long long)atomic_load(&n_taken), (unsigned long long)atomic_load(&n_bad),
                    (unsigned long long)atomic_load(&n_speed), (unsigned long long)atomic_load(&n_rest), (unsigned long long)atomic_load(&n_snap),
-                   (unsigned long long)atomic_load(&n_put), (unsigned long long)atomic_load(&n_byname));
+                   (unsigned long long)atomic_load(&n_put), (unsigned long long)atomic_load(&n_byname), (unsigned long long)atomic_load(&n_drop));
     }
 }
 // The checker's record (coop_check.c): the build's first four parts in an order both games agree on with the setting
