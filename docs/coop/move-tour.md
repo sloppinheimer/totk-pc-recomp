@@ -88,4 +88,33 @@ the census found no attack of the Gleeok made).
   Vo_RangeAttack_Inhole_L) made in game B only, whichever game ran it, and no ice actor. moves-gleeok3 (the picks held,
   steps till the end): its question is whether each air battle starts and ends, and whether the census lists or pairs
   the rain's ice.
+- **moves-gleeok3** (the picks held, steps till the end; 59.8 fps): every air battle started and held. ThirdAirBattle and
+  FirstAirBattle ran to the 30 s cap; the two gear-lapse records ended success; SecondAirBattle and FirstLandBattle
+  were preempted by FirstAirBattle. The census paired 87 and listed no Gleeok actor in one game only; the ice beam's
+  and the horns' effects (Burst_Beam_Large_Ice_Loop, Beam_Start_Ice, Burst_Beam_Small_Start_PRE_L,
+  Vo_RangeAttack_Inhole_L, Ice/Fire/Electric_Horn, MiasmaAura) were each made in one game only, in all three runs.
+
+## Where the Gleeok's rain is, and why the census cannot see it (2026-11-24, read; no run)
+
+- **The air battles** [read: research enemy/moves/tools/dump.py on Drake_LandBattle_First/Second/ThirdAirBattle
+  .actionseq.root.ainb; research enemy/moves/Gleeok.md]. Each air battle's graph flies the body (action verb 74 on Main,
+  a chase position from QueryDrakeAirBattleTargetChasePos, kept inside its nest's territory by CanMoveRatio) and has
+  each head attack in turn: for slots 1 to 3 (QueryBSAIsActionSlotInterrupt per slot), a SelectorGenericFrameCounter
+  between attacks, then RangedAttack (138), RangedLargeAttack (139) or SpecialAttack01/02 (148/149) on the head, aimed
+  at target slot 0, 13 or 14. FirstAirBattle and SecondAirBattle watch the shootables Left_, Center_ and
+  Right_Burst_Beam_Small (QueryShooterIsShootableJustGuardRefected); a counter ForbidAttackOverlapCounter spaces the
+  heads' attacks. The next phase is chosen by SelectorDrakeLandBattleNextPhase on the blackboard bool
+  ExternalChangeRequest, whose setter is not read [Gleeok.md, open].
+- **The rain is the heads' small burst beams** [read: Gleeok.md: the rapid-fire node
+  ExecuteDrakeSmallBurstBeamRapidFireAttack, the shootables Drake_Burst_Beam_Small and its _Fire, _Ice and _Electric
+  forms, the Ice form's impact]. Time: none beyond the frame counters between head attacks (their frame counts are
+  inputs not decoded here); no phase key gates a head's attack inside an air battle; the place: the body chases the
+  target within its territory, so a Link outside the nest's ratio is chased back to its edge.
+- **Why the census sees none of it** [seen in the records]: the burst beams and their impacts are made once, when the
+  Gleeok loads, as its shooter's pool, in both games: Drake_Burst_Beam_Small_Ice 33 in A and 32 in B, its _Ice_Impact 10
+  in each, at 7821 to 7822 s in moves-gleeok1, 5 each in moves-gleeok2 and 3. A rain fires pooled actors: it makes
+  none, so a census of what each game made cannot list or pair it. The census pairs the pools themselves.
+- **What would see it**: a census of a pooled shootable's use, not its making: each wake (state 6 to 4, the shooter's
+  shoot) or each impact, per name, place and time, in both games; or the beams' "shots" record check.py already keeps
+  for a Shooter's prepare and shoot (PROJ), compared per name between the games. Not built.
 
