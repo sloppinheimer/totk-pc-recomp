@@ -718,7 +718,7 @@ static unsigned liftable_of(uint64_t a) {
 #define CENSUS_WAIT 10
 #define CENSUS_TRACK 2048
 #define CENSUS_GONE_EVERY 30
-static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; } cen[CENSUS_N];
+static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; float p0[3]; } cen[CENSUS_N];   // (p0: its place as the game marked it created)
 static _Atomic uint32_t cen_w, cen_lost;
 static uint32_t cen_again;   // (marks of an actor already noted: census_frame, the check's thread alone)
 static struct { uint64_t actor; uint32_t gen; char name[40]; } cen_track[CENSUS_TRACK];
@@ -732,6 +732,9 @@ void coop_census_created(uint64_t actor) {   // (coop_ent_id.c, after the game m
     uint32_t i = atomic_fetch_add(&cen_w, 1) % CENSUS_N;
     if (atomic_load_explicit(&cen[i].actor, memory_order_acquire)) { atomic_fetch_add(&cen_lost, 1); return; }   // (the drain is behind)
     cen[i].ns = plat_now_ns(), cen[i].frame = coop_sess_frame_no();
+    // (its place now, before it moves: a thrown rock has flown by the line's frame, and the two games' rocks are 50 to
+    // 100 ms apart in flight, the lead's read of survey-builder's build/moves-bokoblin1)
+    if (!coop_rd(actor + COOP_ACTOR_POS, cen[i].p0, 12)) cen[i].p0[0] = cen[i].p0[1] = cen[i].p0[2] = NAN;
     atomic_store_explicit(&cen[i].actor, actor, memory_order_release);
 }
 static void put_name(char *b, int *o, int n, const char *s) {   // (a name as a JSON string: printable, no quote or backslash)
@@ -754,6 +757,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         if (!a) { if (w - r < CENSUS_N / 2) break; r++; continue; }   // (being filled: next frame; a hole far behind is skipped)
         if (fr - cen[i].frame < CENSUS_WAIT) break;
         uint64_t ns = cen[i].ns;
+        float p0[3] = {cen[i].p0[0], cen[i].p0[1], cen[i].p0[2]};
         atomic_store_explicit(&cen[i].actor, 0, memory_order_release), r++;
         char nm[40] = "";
         float p[3];
@@ -784,6 +788,8 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         uint64_t pa = 0;
         uint32_t pb = 0;
         char by[32] = "", byn[40] = "";
+        float near_m = -1.f;
+        int near_armed = 0;
         if (coop_enemy_rel_parent(a, &pa, &pb)) {
             snprintf(by, sizeof by, "rel:%016llx", (unsigned long long)pa);
             for (int k = 0; k < ne; k++) if (eh_l[k] == pa) { coop_actor_name(ea_l[k], byn, sizeof byn); break; }
@@ -800,12 +806,15 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
                 char id[24];
                 if (!ident(m, ea, id, sizeof id)) continue;
                 bd = d, snprintf(by, sizeof by, "near:%s", id), coop_actor_name(ea, byn, sizeof byn);
+                near_m = sqrtf(d), near_armed = arm_mask(ea) != 0;   // (armed in this frame or the one before: an attack on)
             }
         }
         int o = snprintf(ln, sizeof ln, "{\"k\":\"mk\",\"t\":%.6f,\"n\":", ns / 1e9);
         put_name(ln, &o, (int)sizeof ln, nm);
         o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"p\":[%.2f,%.2f,%.2f],\"id\":\"%llx\",\"st\":%d,\"by\":\"%s\",\"byn\":", p[0], p[1], p[2], (unsigned long long)a, (int)st, by);
         put_name(ln, &o, (int)sizeof ln, byn);
+        if (isfinite(p0[0])) o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"p0\":[%.2f,%.2f,%.2f]", p0[0], p0[1], p0[2]);
+        if (near_m >= 0) o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"nm\":%.1f,\"arm\":%d", near_m, near_armed);
         o += snprintf(ln + o, sizeof ln - (size_t)o, "}\n");
         if (o < (int)sizeof ln) fq_put(ln, o);
         for (int k = 0; k < CENSUS_TRACK; k++) {   // (noted, for its "rm": a free entry, or one whose actor went unseen)
@@ -848,6 +857,51 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
     }
     (void)me;
 }
+// ---- The players' census (docs/coop/census.md): what each Link plays, against its stand-in in the other game. A stand-in
+// runs no AS: it plays its owner's clips by index into its animation graph (coop_standin_anim.c coop_anim_apply), so
+// what both games have is the clip each animation slot plays. A "pa" line when a slot of this game's Link or of a
+// stand-in starts another clip (its index and weight, and this Link's AS command then), a "pc" line when this Link's
+// AS command changes (slot 0's name, [[AS+0x20]]+0x10 as main+0x2ad40c reads it). Nothing else per frame.
+#define PL_N (COOP_MAX_PLAYERS + 1)
+#define PL_SLOTS 7
+static void link_cmd(uint64_t a, char out[40]) {   // (slot 0's command name, "" none)
+    uint64_t comps = coop_rd_ptr(a + 0x228), ac = comps ? coop_rd_ptr(comps + 0x40) : 0, a1 = ac ? coop_rd_ptr(ac + 0x18) : 0,
+             AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, s0 = AS ? coop_rd_ptr(coop_rd_ptr(AS + 0x20)) : 0, np = s0 ? coop_rd_ptr(s0 + 0x10) : 0;
+    out[0] = 0;
+    if (np && coop_rd(np, out, 39)) out[39] = 0;
+    for (int i = 0; out[i]; i++) if ((unsigned char)out[i] < 0x20 || out[i] == '"' || out[i] == '\\' || (unsigned char)out[i] > 0x7e) { out[i] = 0; break; }
+}
+static void players_frame(uint64_t me) {
+    int coop_anim_slots(uint64_t actor, uint16_t *idx, float *w, int max);   // coop_standin_anim.c
+    static struct { uint64_t actor; uint16_t idx[PL_SLOTS]; char cmd[40]; } pl[PL_N];
+    uint64_t co[PL_N];
+    int ids[PL_N], k = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
+    co[k] = me, ids[k] = coop_net_id(), k++;
+    char ln[256], cmd[40] = "";
+    link_cmd(me, cmd);
+    double t = plat_now_ns() / 1e9;
+    for (int i = 0; i < k; i++) {
+        int id = ids[i];
+        if (id < 0 || id >= PL_N || !co[i]) continue;
+        if (pl[id].actor != co[i]) memset(&pl[id], 0, sizeof pl[id]), pl[id].actor = co[i];
+        uint16_t idx[PL_SLOTS];
+        float w[PL_SLOTS];
+        int n = coop_anim_slots(co[i], idx, w, PL_SLOTS);
+        for (int j = 0; j < n; j++) {
+            if (idx[j] == pl[id].idx[j]) continue;
+            pl[id].idx[j] = idx[j];
+            if (!(w[j] >= 0.05f)) continue;   // (a slot set with no weight shows nothing)
+            int o = snprintf(ln, sizeof ln, "{\"k\":\"pa\",\"t\":%.6f,\"a\":\"L%d\",\"own\":%d,\"sl\":%d,\"clip\":%u,\"w\":%.2f,\"cmd\":\"%s\"}\n", t, id,
+                             co[i] == me, j, (unsigned)idx[j], w[j], co[i] == me ? cmd : "");
+            if (o < (int)sizeof ln) fq_put(ln, o);
+        }
+        if (co[i] == me && strcmp(cmd, pl[id].cmd)) {
+            memcpy(pl[id].cmd, cmd, sizeof cmd);
+            int o = snprintf(ln, sizeof ln, "{\"k\":\"pc\",\"t\":%.6f,\"a\":\"L%d\",\"cmd\":\"%s\"}\n", t, id, cmd);
+            if (o < (int)sizeof ln) fq_put(ln, o);
+        }
+    }
+}
 void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the flock record, coop_enemy_flock.c)
     uint64_t me = atomic_load_explicit(&rec_me, memory_order_relaxed);
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || !me) return;
@@ -855,6 +909,7 @@ void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the 
     float lp[COOP_MAX_PLAYERS + 1][3];
     int nl = links_of(me, lp);
     if (coop_census_on()) census_frame(me, lp, nl);   // (the actors made near a Link: "The census", above)
+    if (coop_census_on()) players_frame(me);   // (each Link's clips and commands: "The players' census", above)
     int coop_enemy_flip_state(void);   // coop_enemy_pose.c: the flip test's option this frame, -1 no test
     int fs = coop_enemy_flip_state();
     char fsx[16] = "";
@@ -1202,6 +1257,20 @@ void coop_check_tick(Cpu *c, uint64_t me) {
             snap_wild = i;
             snap_actor(f, !sn++, NULL, a, id, pose);
             snap_wild = -1;
+        }
+    }
+    {   // (this game's Link and each stand-in too, "L<player id>" in the events: the players' census, docs/coop/census.md.
+        // A stand-in's users are its own XLink's, [comps+0x68] as an enemy's; one it has none of is said in its line)
+        uint64_t co[COOP_MAX_PLAYERS + 1];
+        int ids[COOP_MAX_PLAYERS + 1], k = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
+        co[k] = me, ids[k] = coop_net_id(), k++;
+        for (int i = 0; i < k && un < USERS_N; i++) {
+            uint64_t comps = co[i] ? coop_rd_ptr(co[i] + 0x228) : 0, xl = comps ? coop_rd_ptr(comps + 0x68) : 0;
+            if (!xl) continue;
+            atomic_store_explicit(&users[ub][un].actor, co[i], memory_order_relaxed);
+            atomic_store_explicit(&users[ub][un].eu, coop_rd_ptr(xl + 0x70), memory_order_relaxed);
+            atomic_store_explicit(&users[ub][un].su, coop_rd_ptr(xl + 0x78), memory_order_relaxed);
+            un++;
         }
     }
     atomic_store_explicit(&users_n[ub], un, memory_order_relaxed);

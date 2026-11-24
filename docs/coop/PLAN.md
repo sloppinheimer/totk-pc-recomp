@@ -9092,6 +9092,10 @@ play.
     Horriblin's CurrentHorablinMovingType.
   - Not judged below 58 fps.
 
+### The move tour: every attack of every family in a scripted pair (2026-11-24, the survey builder; the tester's ask)
+
+Moved to [move-tour.md](move-tour.md): PLAN.md is at its 1024 KiB limit.
+
 ### The camp's frame cost: the co-op reads were system calls (2026-11-23, the survey builder)
 
 - **Measured** (the west camp, one pair, the survey's own scripts and strikes; each record's settings.txt has its

@@ -134,6 +134,14 @@ static int anim_read(uint64_t ap, AnimSlot *out, int max) {
     return n;
 }
 
+// (coop_check.c, the players' census) the clip index and weight of an actor's first animation slots: a Link's or a stand-in's
+int coop_anim_slots(uint64_t actor, uint16_t *idx, float *w, int max) {
+    AnimSlot sl[COOP_ANIM_SLOTS];
+    if (max > COOP_ANIM_SLOTS) max = COOP_ANIM_SLOTS;
+    int n = actor ? anim_read(anim_player_of(actor), sl, max) : 0;
+    for (int i = 0; i < n; i++) idx[i] = sl[i].idx, w[i] = sl[i].w;
+    return n;
+}
 // ---- the stand-in's animation (TotK Online's ActorAnimationSync, read for behaviour only).
 // The owner sends its Link's first seven animation slots with its state (NetState.anim): clip, weight, frame and the
 // frames a second it moved since the last send. Each other game plays them on its PlayerPuppet every tick, the frame
