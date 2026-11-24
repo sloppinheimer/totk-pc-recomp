@@ -6805,6 +6805,26 @@ and 3 38 to 51 fps (1% low 17 to 28; the GPU shared).
         - *Not counted, information:* "28 copies stood over 1 s while their owner's game stood" (the hold kept through
           its game's stand stands the copies too, as designed), and player 1's stand-in in B 1.47 m p95 off its Link on
           the hand (the held-stand-in place, gate C's, not this step's).
+    - **The Mucktorok (the tester's play item 2, read from the 11-22 play log and research enemy/gaps R80, R81; no
+      runs; for the batch of 2026-11-24):**
+      - *The copy's shark on the arena floor, and one game's shooting while the other's idles:* not the Molduga's
+        mechanism. The shark (Enemy_DungeonBoss_Zora_Bullet_Shark, _SharkFin) is an actor of its own whose native root
+        module plays, every frame, the clip its parent boss's actor-blackboard string SharkASName names; only the boss's
+        AI writes it (OneShotDungeonBossZoraSharkAsPlay, main+0x251ef4c), so a copy's shark played nothing and fired none
+        of the beams its clips' events fire [read]. Now a bound key of its own kind: the owner states the string as its
+        index in the 27 names the boss's graphs can give, the copy's game writes it with the game's setter
+        (coop_enemy_copy.c "The Mucktorok's shark clip"), each write counted in the log. Built, not run.
+      - *Not done:* SharkSleep (message 0x6c280005) and SharkModelBindClear (0x6c280001), posted by the owner's nodes to
+        the shark (main+0x251f2d4, main+0x251f698, through main+0x22042a0), have no carry: they need a stated event
+        (the lead's word on the wire first). The beams the shark fires are each game's own.
+      - *Since (the lead's word, for the batch of 2026-11-24):* the shark's sleep and bind stated (EnState.akpad, applied on
+        a 0 to 1 change, a stuck one logged), two more of its boss's values as bound keys (EN_BK_N 6), and any player's
+        camera for QueryUserPerceptionIsInsideSphere (ENM_SEEN 107, every enemy whose graphs ask it). Built, not run.
+      - *It stops attacking when no Link looks at it:* the game's own [read]: it circles (ExecuteDungeonBossZoraAimForPrey,
+        10 m) until QueryUserPerceptionIsInsideSphere finds it inside the camera's view of the game that runs it
+        (main+0xabf024, a frustum test). In co-op only the owner's camera counts; the other player looking does
+        nothing. Left as the game's.
+      - *Its "rests" in the play log* were the players' travel-file puts away from the place, not a loss of the sync.
     - **Step 5, the defaults (2026-11-23, for the evening's play build; the tester's process: a fix in the batch is on,
       with a setting to turn it off):** MiasmaSwarm and MiasmaTentacle taken by kind_of (TOTK_COOP_EN_GLOOM=0 off), their
       pose streamed always as the Molduga's; SWARM_HOLD and SWARM_HELD on; POSE_SCALE on for the Gloom's alone (unset; 1

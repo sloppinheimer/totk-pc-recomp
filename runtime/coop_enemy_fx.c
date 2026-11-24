@@ -41,6 +41,7 @@ void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, 
 uint64_t coop_enemy_holder(uint64_t actor);                                                               // coop_enemy_copy.c
 
 #define FXQ 32
+#define ONE_ROLL_M 100.0f   // (two Links this near: their games' 50 m spawn discs meet, case 0xa80f28 below)
 // A held effect on a copy (a Yiga footsoldier's Sign, Vehicle_Magic): the two handles its emits gave, kept until its
 // owner's node leaves, when they are stopped by the node's own stop (main+0x6e34e8(the pair, -1: the resource's fade)).
 // A slot is taken by compare-and-swap (copies' pre-calcs run on several threads at once, and two took one free slot),
@@ -187,27 +188,49 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         plat_mutex_unlock(&en_lock);
         return 0;
     }
-    case 0xa80f28: {   // the auto placement asks for an enemy near this game's player (x3: a pointer to its name's pointer)
-        // Each game places its own ambient enemies around its own player; two players together got them twice, each
-        // game's as the other's copies too (research R5 Q1). Not asked for here while another game's enemy of the same
-        // name already stands within 60 m of this game's Link.
-        uint64_t np = c->x[3] > 0x10000 ? coop_rd_ptr(c->x[3]) : 0, link = coop_player_actor(), me = coop_ctr_me();
-        char nm[48] = "";
-        float lp[3];
-        if (!np || !coop_rd(np, nm, sizeof nm - 1) || !link || !coop_rd(link + COOP_ACTOR_POS, lp, 12)) return 0;
-        int near = 0;
-        coop_lock_wait(&en_lock);
-        for (int i = 0; i < EN_N && !near; i++) {
-            En *e = &en_tab[i];
-            if (!e->used || e->owner == me || !e->owner || e->life != EN_LIVE || strcmp(e->name, nm)) continue;
-            float dx = e->pose[0] - lp[0], dz = e->pose[2] - lp[2];
-            near = dx * dx + dz * dz < 60.f * 60.f;
+    case 0xa80f28: {   // the auto placement's push of a spawn near this game's player (x0 its manager, x1 &name)
+        // One roll for two players together. Each game's sequence auto-placement (SeqExecuteRequestCreateActorAutoPlacement,
+        // its only caller main+0xa80c60 at 0xa80da8, which ignores the return) pushes spawns around its own player: the
+        // push takes a point within 50 m of the manager's tracked position ([M+0x38]+0x48 and +0x50; the best distance
+        // starts at main+0x2d026d0, 2500 m squared) [read: Ghidra]. With another player's Link within 100 m the two
+        // discs meet, each game made its own, and the spawn sync gave each game the other's as copies too: two packs
+        // where the players saw one (research R5 Q1; the tester's wolves in one game only, the animals' AutoPlacementAnimal
+        // modules reaching this same push: the animal builder's animals-autoplacement-path note). So of the games whose
+        // Links stand within ONE_ROLL_M of each other, the lowest player id rolls for all, and the others do not push;
+        // its spawns reach them by the spawn sync. Only names whose run-time spawn the sync copies (coop_enemy.c
+        // coop_enemy_spawn_synced: the enemies, and the animals with TOTK_COOP_MOUNTS): fish, insects, birds and
+        // materials, which no game copies, are each game's own as before. A game whose world stands is not waited for:
+        // the others roll then. (Until 2026-11-23 the name was read through x3, which the caller sets to 0: the old
+        // 60 m veto never acted.) OFF by default (TOTK_COOP_EN_ONE_ROLL=1 on), the lead's review of 2026-11-23: a whole push is
+        // held back for a lower-id Link within 100 m on x and z, while that game places only within 50 m of its own Link,
+        // so a player 50 to 100 m off got few ambient spawns or none, and a Link in the Depths below held back a surface
+        // roll. To come: hold back only a spawn whose point is within the lower-id game's 50 m, in 3D, of its Link.
+        // The caller ignores the push's return: f_7000a80c60 after its call at 0xa80da8 writes the node's status and returns
+        // with x0 as it is, and the push is void [read: the lifted call site; Ghidra].
+        static int on = -1;
+        if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ONE_ROLL"); on = e && *e == '1'; }
+        if (!on) return 0;
+        uint64_t np = c->x[1] > 0x10000 ? coop_rd_ptr(c->x[1]) : 0, link = coop_player_actor();
+        char nm[64] = "";
+        float lp[3], them[COOP_MAX_PLAYERS][3];
+        int ids[COOP_MAX_PLAYERS], me = coop_net_id();
+        if (!np || !coop_rd(np, nm, 24) || me <= 0 || !link || !coop_rd(link + COOP_ACTOR_POS, lp, 12)) return 0;
+        // (a name's first 24 bytes at once, the rest after, so a short name at a page's end is not missed)
+        nm[24] = 0;
+        if (strlen(nm) == 24 && !coop_rd(np + 24, nm + 24, sizeof nm - 25)) nm[24] = 0;
+        nm[sizeof nm - 1] = 0;
+        int coop_enemy_spawn_synced(const char *nm);
+        if (!nm[0] || !coop_enemy_spawn_synced(nm)) return 0;
+        int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS), to = 0;
+        for (int i = 0; i < n && !to; i++) {
+            float dx = them[i][0] - lp[0], dz = them[i][2] - lp[2];
+            if (ids[i] > 0 && ids[i] < me && dx * dx + dz * dz < ONE_ROLL_M * ONE_ROLL_M && coop_sess_peer(ids[i]) == COOP_SESS_RUNS) to = ids[i];
         }
-        plat_mutex_unlock(&en_lock);
-        if (!near) return 0;
-        static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: spawner: this game's auto placement of %s is not asked for: another game's stands within 60 m", nm);
-        c->x[0] = 0;
+        if (!to) return 0;
+        static _Atomic uint32_t said;   // (how often it acts: the play log's count)
+        uint32_t k = atomic_fetch_add(&said, 1);
+        if (k < 20 || !((k + 1) % 100))
+            rt_log("coop: en: spawner: this game's auto placement of %s is not pushed: player %d's Link is within %.0f m and rolls for both (%u so far)", nm, to, ONE_ROLL_M, k + 1);
         return 1;
     }
     case 0x21cdf44: {   // (x0 the weather manager, w1 the type, w2 reserve only, x3 the asking actor)
