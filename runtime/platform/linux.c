@@ -1011,6 +1011,10 @@ int plat_mem_read(uint64_t addr, void *out, size_t n) {
     struct iovec local = {out, n}, remote = {(void *)(uintptr_t)addr, n};
     return process_vm_readv(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)n;
 }
+int plat_mem_write(uint64_t addr, const void *in, size_t n) {
+    struct iovec local = {(void *)in, n}, remote = {(void *)(uintptr_t)addr, n};
+    return process_vm_writev(getpid(), &local, 1, &remote, 1, 0) == (ssize_t)n;
+}
 
 // Not known before the SDL window exists; the Steam Deck has its own profile (cfg.c)
 int plat_screen_size(int *w, int *h) {

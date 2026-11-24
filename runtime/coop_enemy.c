@@ -582,6 +582,7 @@ static void decl_send(int id, En *e) {
     if (id) en_send(id, ENM_DECL, &m, sizeof m); else en_send_all(ENM_DECL, &m, sizeof m);
 }
 static void row_send(int id, int type, const En *e, int all) {
+    if (type == ENM_OFFER) en_mode_offer(e);   // (its mode first, in the same queue: the taker holds it at its take-over)
     MRows m;
     memset(&m, 0, sizeof m);
     m.n = 1, m.r[0].id = e->id, m.r[0].epoch = e->epoch, m.r[0].hp = e->hp, memcpy(m.r[0].pose, e->pose, 28);
@@ -1590,6 +1591,16 @@ static void take_msg(const CoopCtrMsg *m) {
         }
         break;
     }
+    case ENM_MODE: {   // its owner's mode, kept for a take-over (coop_enemy_mode.c)
+        if (m->len < (int)(sizeof(Enid) + 4)) break;
+        Enid id;
+        uint32_t ep;
+        memcpy(&id, m->d, sizeof id), memcpy(&ep, m->d + sizeof id, 4);
+        En *e = en_find(id);
+        if (!e || e->owner != m->from || e->epoch != ep) { n_dropped++; break; }
+        en_mode_take(e, m->d, m->len);
+        break;
+    }
     case ENM_LIFT: {   // another game's lifter would lift this game's enemy (PLAN.md 6.2's design item): offered to that game
         const MLift *l = (const MLift *)m->d;
         if (m->len != (int)sizeof *l) break;
@@ -1923,6 +1934,7 @@ void coop_enemy_phase0(Cpu *c) {
     }
     { void en_touch_scan(Cpu *c, uint64_t now); en_touch_scan(c, now); }   // (what this Link stands on or climbs, for own_pass: coop_enemy_copy.c)
     own_pass(now, frame);
+    en_mode_phase0();   // (its enemies' modes: coop_enemy_mode.c)
     remake_pass(now);
     en_hit_phase0();
     en_copy_phase0(c);

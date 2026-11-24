@@ -343,6 +343,21 @@ static inline int en_kind_animal(int k) { return k == KIND_HORSE || k == KIND_AN
 // (coop_enemy_act.c, "Main's repeats streamed").
 #define ENM_ARMS 96
 #define ENM_ACTL 97
+// ENM_MODE (103, outside the enemy range as ENM_SWARM is), reliable: an owner's mode, the actor-blackboard keys its
+// brain and its scheduler's conditions decide on (coop_enemy_mode.c, "A take-over carries the owner's mode"), sent when
+// they change, every 10 s and before each offer; a take-over writes them into the new owner's actor.
+#define ENM_MODE 103
+typedef struct { const char *name; int type; } CoopModeKey;   // (coop_mode_keys.c, per install) type 1 a bool, 2 an int
+extern const CoopModeKey coop_mode_keys[];
+extern const int coop_mode_keys_n;
+int en_mode_on(void);
+void en_mode_phase0(void);                                         // (the owner) its enemies' modes stated
+void en_mode_offer(const En *e);                                   // (the owner) before an offer of e: its mode now
+void en_mode_take(const En *e, const void *d, int len);            // ENM_MODE from e's owner
+void en_mode_write(uint64_t actor, int ei, const char *why);       // (a take-over) the mode last stated for en_tab[ei]
+uint32_t en_bb_hash(const char *name);                             // coop_enemy_copy.c: a blackboard key's hash
+int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash);           // coop_enemy_copy.c: its index in a section, or -1
+uint64_t en_bb_of(uint64_t actor);                                 // coop_enemy_copy.c: the actor's blackboard
 // ENM_FLOCK (101), latest-only, outside the enemy range as ENM_ARMS is (95 to 100 are taken): an owner's swarm members
 // (coop_enemy_flock.c), every other frame (TOTK_COOP_EN_FLOCK=0: not).
 #define ENM_FLOCK 101

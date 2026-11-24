@@ -956,6 +956,10 @@ int plat_mem_read(uint64_t addr, void *out, size_t n) {
     SIZE_T got = 0;
     return ReadProcessMemory(GetCurrentProcess(), (const void *)(uintptr_t)addr, out, n, &got) && got == n;
 }
+int plat_mem_write(uint64_t addr, const void *in, size_t n) {
+    SIZE_T put = 0;
+    return WriteProcessMemory(GetCurrentProcess(), (void *)(uintptr_t)addr, in, n, &put) && put == n;
+}
 
 // The display mode's own size: physical pixels whatever the process's DPI awareness and the display scale
 int plat_screen_size(int *w, int *h) {

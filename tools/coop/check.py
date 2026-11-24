@@ -1434,6 +1434,61 @@ LIFT_HELD = 'it is lifted, carried or thrown here'   # (the owner's lifter holds
 LIFT_HOLD_END = re.compile(r"coop: en: lift: this Link's lift of (\S+) [0-9a-f]+ held (\d+) ms \((\d+) ms after its setup\): (.*)$")
 
 
+BLAST_HERE = re.compile(r"went off in its owner's game: set off here|the death of kind 8 put on the copy|no copy of it here, one made here to go off|the copy of \S+ \(\d+\) went off \d+ ticks after|destroyed \S+ \(key [0-9a-f]+\): set off here too|the fused material of my arrow \d+, (\S+) .* ends here: death|\(key [0-9a-f]+\) was destroyed here; the others are told")
+LOSS_SENT = re.compile(r"coop: en: hit: this player took (\d+) life from the copy of (\S+) ([0-9a-f]{16}) \(hit \d+\): sent to its owner \((.*)\)\s*$")
+LOSS_BLAST = re.compile(r"coop: contact: a blast on the copy (\S+)(?:, a part of (\S+))?: taken out \(its owner's game has the same blast\); its source (\S+)")
+
+
+def blasts_judged(args, fail):
+    """A blast's loss on a copy is its owner's game's (coop_contact.c blasts_filter; PLAN.md "A blast is counted where
+    its enemy runs"): an explosive or fused material goes off in every game, the owner's enemy takes it there, and a
+    copy's game that sent its copy's loss to it counted it twice (the tester's King Gleeok fight, 2026-11-22: B sent the
+    40 its copy of player 1's bomb arrow took, and A took it on top of its own). A copy's blast entries are taken out
+    before the game applies them, so it loses nothing to a blast. Each copy loss sent names its cause (a contact of
+    this Link's kept, this Link's blow on anything, or none); the blasts taken out are counted by source. A FAIL: a
+    loss sent with no blow of this player's within 3 s after a blast went off in that game (by the clock lines: no
+    place is compared here, so this can name a loss beside, not by, the blast). Returns the FAIL count."""
+    n = 0
+    causes, left = defaultdict(int), defaultdict(int)
+    bad = []
+    for g, d in enumerate(args):
+        t, blasts = None, []
+        for l in log_lines(d):
+            mc = CLOCK_LINE.search(l)
+            if mc:
+                t = float(mc.group(1))
+                continue
+            if t is None:
+                continue
+            if BLAST_HERE.search(l):
+                blasts.append(t)
+                continue
+            m = LOSS_BLAST.search(l)
+            if m:
+                left[("AB"[g], m.group(3))] += 1
+                continue
+            m = LOSS_SENT.search(l)
+            if m:
+                why = m.group(4)
+                cause = 'a contact of this Link kept' if why.startswith('a contact kept') else 'this Link struck something' if why.startswith('this Link struck') else 'no blow of this player'
+                causes[("AB"[g], cause)] += 1
+                if cause == 'no blow of this player' and any(0 <= t - b <= 3.0 for b in blasts):
+                    bad.append(f'{"AB"[g]}: {m.group(1)} life of the copy of {m.group(2)} {m.group(3)} sent within 3 s after a blast went off there')
+    print('Copy losses by cause (a blast\'s loss is its owner\'s game\'s):')
+    for (g, c), k in sorted(causes.items()):
+        print(f'  {g}: {k} losses sent ({c})')
+    for (g, w), k in sorted(left.items()):
+        print(f'  {g}: {k} blasts on a copy taken out, source {w}')
+    for b in bad[:20]:
+        print(f'  FAIL {b}')
+    n = len(bad)
+    if not causes and not left:
+        print('  none')
+    if n:
+        fail.append(f'{n} copy losses to a blast sent to the owner (counted twice)')
+    return n
+
+
 def lifts_judged(args, fail):
     """A Link's lift of an enemy that is a copy in its game (the tester at the Pebblits on main 19480123: "the player
     that does not own the Pebblit cannot pick it up"; again 2026-11-22, the owner keeping a put-down Pebblit for its
@@ -3634,6 +3689,7 @@ def main():
     gear_judged(args, names, fail)
     arrows_judged(args, names, fail)
     lifts_judged(args, fail)
+    blasts_judged(args, fail)
     riders_judged(args, names, fail)
     boards_judged(args, fail)
     keys_judged(args)
