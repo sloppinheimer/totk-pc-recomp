@@ -107,8 +107,6 @@ static int state_clean(NetState *st) {
     for (int i = 0; i < 3; i++) ok &= isfinite(st->shield_pos[i]) && fabsf(st->shield_pos[i]) < 100.0f;
     for (int i = 0; i < 4; i++) ok &= isfinite(st->shield_q[i]) && fabsf(st->shield_q[i]) <= 1.01f;
     if (!ok) st->flags &= ~(1u << 11), memset(st->shield_pos, 0, sizeof st->shield_pos), memset(st->shield_q, 0, sizeof st->shield_q);
-    if (st->as_n > 4) st->as_n = 0;   // (its AS's running commands: coop_players.c, "The Link's AS actions")
-    for (int i = 0; i < 4; i++) if (!isfinite(st->as_frame[i]) || fabsf(st->as_frame[i]) > 1e6f) st->as_frame[i] = 0;
     ok = 1;
     for (int i = 0; i < 3; i++) ok &= isfinite(st->shield_fuse_scale[i]) && st->shield_fuse_scale[i] >= 0.01f && st->shield_fuse_scale[i] <= 10.0f;
     if (!ok) memset(st->shield_fuse_scale, 0, sizeof st->shield_fuse_scale);

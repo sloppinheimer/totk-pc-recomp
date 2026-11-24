@@ -121,9 +121,6 @@ typedef struct {
     // the XLink action slot it was set in (-1 none; ew_as_tick)
     uint8_t ew_as_want, ew_as_have;
     int ew_fx_slot;
-    // ... its owner's AS's running commands as last heard (NetState.as_*) and as last given to the stand-in's XLink
-    // users (as_had, by entry; as_tick)
-    uint8_t as_n; uint32_t as_name[4], as_had[4]; float as_frame[4]; uint64_t as_actor;
     // ... its owner's PlayerShockWave shots (NetState.wave_*; wave_standin_tick): the count last heard and the count
     // played (wave_seen 0: nothing heard yet, taken as is), the stand-in they were played for, and the latest shot
     uint8_t wave_want, wave_have;
@@ -6152,9 +6149,7 @@ static uint64_t ew_bridge(uint64_t actor) {
     uint64_t b = actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x298) : 0;
     return b && coop_rd_ptr(b + 0x70) == actor ? b : 0;
 }
-static int as_on(void);
 static void ew_as_tick(Cpu *c, int i, Slot *s) {
-    if (as_on()) return;   // (the Link's AS actions are all given by as_tick, the Doton ones among them)
     static const char *const action_of[4] = {"", "DotonCharge", "DotonHoming", ""};
     static _Alignas(16) char name[16];
     static int said;
@@ -6183,96 +6178,6 @@ static void ew_as_tick(Cpu *c, int i, Slot *s) {
                "own %d; effect user %llx %s, sound user %llx %s)", i, *a ? a : "(none: ended)", slot, (unsigned long long)b,
                own != 0, (unsigned long long)eu, on_e ? "set" : "not in the slot's mask", (unsigned long long)su,
                on_s ? "set" : "not in the slot's mask");
-}
-// The Link's AS actions. A Link's XLink action triggers (its footsteps, voice lines, equipment and cloth noise, grass
-// and wet trails, landing, wind; the players' census of coverage2's build/survey-players1: player 1's stand-in made 0
-// of 103 of them, player 2's 3 of 53) are started by its AS's XLink bridge [comps+0x298] (main+0x253cb0 [read]): for
-// the n-th running command of the AS G ([G+0x18] of them, entries [G+0x20] of 0x48 bytes, the name at +0x10 and the
-// frame at +0xf8) it takes the action slot n + (s8)[bridge+0x2a], and while that slot's name stays it writes the frame
-// to the users' record (+0x24 of [[U+0xb8 (+8 when U+0xb0 is 1)]+0x38][slot]); when it changes it calls
-// main+0x2546ac(U + 0xb0, name, frame, slot), on the effect user [[bridge+0x80]+0x70] when [bridge+0x34] has the slot's
-// bit and the sound user +0x78 when [bridge+0x38] has it. A stand-in runs no AS (it plays its owner's clips by index,
-// coop_standin_anim.c), so its users had none of it: only the Earthwake's Doton command was forwarded (ew_as_tick).
-// So the owner states its running commands (up to 4: their names by hash, the enemy sync's name table, and frames)
-// and the other game gives the stand-in's users the same, as the bridge does; the Earthwake's own forward stands
-// aside then. The bridge and its masks are the stand-in's own when it names it, else this game's Link's (the
-// PlayerPuppet is made from the Player's pack). Not mirrored: the bridge's "folder/name" form (its +0x1c bit 5,
-// main+0x1b94504), logged when seen. TOTK_COOP_STANDIN_AS=0 turns it off.
-static int as_on(void) {
-    static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_AS"); v = !(e && *e == '0'); }
-    return v;
-}
-static void as_owner(uint64_t me, NetState *st) {
-    st->as_n = 0, memset(st->as_name, 0, sizeof st->as_name), memset(st->as_frame, 0, sizeof st->as_frame);
-    if (!as_on() || !me) return;
-    uint32_t coop_en_name_learn(const char *s);   // coop_enemy_copy.c
-    uint64_t comps = coop_rd_ptr(me + 0x228), g = comps ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(comps + 0x40) + 0x18) + 0x18) : 0, tb = g ? coop_rd_ptr(g + 0x20) : 0;
-    int32_t n = 0;
-    if (!tb || !coop_rd(g + 0x18, &n, 4) || n <= 0) return;
-    if (n > 4) n = 4;
-    for (int k = 0; k < n; k++) {
-        uint64_t e = coop_rd_ptr(tb + 0x48ull * (uint64_t)k), np = e ? coop_rd_ptr(e + 0x10) : 0;
-        char nm[40] = "";
-        if (np) coop_rd(np, nm, sizeof nm - 1);
-        nm[sizeof nm - 1] = 0;
-        float fr = 0;
-        if (e) coop_rd(e + 0xf8, &fr, 4);
-        st->as_name[k] = coop_en_name_learn(nm), st->as_frame[k] = isfinite(fr) ? fr : 0;
-    }
-    st->as_n = (uint8_t)n;
-}
-static void as_frame_put(uint64_t U, int slot, int frame) {   // (the user's record's frame, as the bridge writes it)
-    uint32_t ix = 0, cnt = 0;
-    int16_t nslot = 0;
-    uint64_t res = U ? coop_rd_ptr(U + 0x58) : 0;
-    if (!res || !coop_rd(res + 0x46, &nslot, 2) || slot < 0 || slot >= nslot || !coop_rd(U + 0xb0, &ix, 4)) return;
-    uint64_t cur = coop_rd_ptr(U + 0xb8 + (ix < 2 ? 8ull * ix : 0)), arr = cur ? coop_rd_ptr(cur + 0x38) : 0;
-    if (!arr || !coop_rd(cur + 0x30, &cnt, 4)) return;
-    uint64_t rec = coop_rd_ptr(arr + 8ull * (uint32_t)((uint32_t)slot < cnt ? slot : 0));
-    if (rec) ST32(rec + 0x24, (uint32_t)frame);
-}
-static void as_tick(Cpu *c, int i, Slot *s) {
-    if (!as_on() || !s->actor) return;
-    const char *coop_en_name_of(uint32_t hash);   // coop_enemy_copy.c
-    if (s->as_actor != s->actor) s->as_actor = s->actor, memset(s->as_had, 0, sizeof s->as_had);
-    uint64_t own = ew_bridge(s->actor), b = own ? own : ew_bridge(coop_player_actor());
-    uint64_t xl = coop_rd_ptr(coop_rd_ptr(s->actor + 0x228) + 0x68);
-    if (own && coop_rd_ptr(own + 0x80)) xl = coop_rd_ptr(own + 0x80);
-    uint64_t eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
-    int8_t base = 0;
-    uint32_t em = 0, sm = 0, f1c = 0;
-    static int said;
-    if (!b || !coop_rd(b + 0x2a, &base, 1) || !coop_rd(b + 0x34, &em, 4) || !coop_rd(b + 0x38, &sm, 4)) {
-        if (said++ < 20) rt_log("coop: standin: as: slot %d: no AS XLink bridge on the stand-in or this Link: its owner's AS actions not given", i);
-        return;
-    }
-    coop_rd(b + 0x1c, &f1c, 4);
-    static __thread _Alignas(16) char name[48];
-    static _Atomic uint32_t n_given, n_frames;
-    for (int k = 0; k < 4; k++) {
-        uint32_t h = k < s->as_n ? s->as_name[k] : 0;
-        int slot = k + base, fr = k < s->as_n ? (int)s->as_frame[k] : 0;
-        int on_e = eu && slot >= 0 && slot < 32 && (em >> slot & 1), on_s = su && slot >= 0 && slot < 32 && (sm >> slot & 1);
-        if (!on_e && !on_s) continue;
-        if (h == s->as_had[k]) {   // (the same command: its frame only, as the bridge does)
-            if (!h) continue;
-            if (on_e) as_frame_put(eu, slot, fr);
-            if (on_s) as_frame_put(su, slot, fr);
-            atomic_fetch_add_explicit(&n_frames, 1, memory_order_relaxed);
-            continue;
-        }
-        const char *nm = h ? coop_en_name_of(h) : "";
-        if (!nm) continue;   // (its name not heard yet: next tick)
-        snprintf(name, sizeof name, "%s", nm);
-        if (on_e) coop_guest_call(c, MOD_MAIN_BASE + 0x2546ac, eu + 0xb0, (uint64_t)(uintptr_t)name, (uint64_t)(uint32_t)fr, (uint64_t)(uint32_t)slot);
-        if (on_s) coop_guest_call(c, MOD_MAIN_BASE + 0x2546ac, su + 0xb0, (uint64_t)(uintptr_t)name, (uint64_t)(uint32_t)fr, (uint64_t)(uint32_t)slot);
-        s->as_had[k] = h;
-        uint32_t q = atomic_fetch_add_explicit(&n_given, 1, memory_order_relaxed);
-        if (q < 20 || (q & 1023) == 0)
-            rt_log("coop: standin: as: slot %d: its stand-in's XLink users given its owner's AS action '%s' at frame %d in action slot %d (effect user %s, sound user %s; %u given, %u frame steps so far%s)",
-                   i, *name ? name : "(none: ended)", fr, slot, on_e ? "set" : "-", on_s ? "set" : "-", q + 1, atomic_load(&n_frames), (f1c >> 5 & 1) ? "; the bridge's folder/name form is on, not mirrored" : "");
-    }
 }
 // Once per tick for a LIVE stand-in: at most one of its owner's events, in the order the owner's game had them. While
 // a charge shot here is under way its burst and end come first; otherwise a new charge does. Events with no charge
@@ -6654,7 +6559,6 @@ void coop_players_tick(Cpu *c) {
         st.buttons = local_buttons;
         st.earthwake = ew_owner_tick(me);   // (its Earthwake: the counters the stand-in plays, "The Earthwake" above)
         st.earthwake_as = (uint8_t)ew_as_code(me);   // (and its Doton AS command, whose effects the stand-in plays)
-        as_owner(me, &st);   // (and its AS's running commands, whose action triggers the stand-in plays: as_tick)
         wave_owner_tick(me, &st);   // (its PlayerShockWave shots, "The shockwave" below)
         memcpy(st.gear, my_gear, sizeof st.gear);
         memcpy(st.dye, my_dye, sizeof st.dye);
@@ -6950,7 +6854,6 @@ void coop_players_tick(Cpu *c) {
         s->ew_want = st.earthwake;   // (its Earthwake, played in ew_standin_tick; the first state heard is taken as is)
         if (!s->ew_seen) s->ew_have = s->ew_want, s->ew_seen = 1;
         s->ew_as_want = st.earthwake_as <= 3 ? st.earthwake_as : 0;
-        s->as_n = st.as_n <= 4 ? st.as_n : 0, memcpy(s->as_name, st.as_name, sizeof s->as_name), memcpy(s->as_frame, st.as_frame, sizeof s->as_frame);
         if (st.wave_n != s->wave_want || !s->wave_seen) {   // (its shockwave, played in wave_standin_tick; the first count heard taken as is)
             s->wave_want = st.wave_n, s->wave_key = st.wave_key, s->wave_type = st.wave_type, s->wave_scale = st.wave_scale;
             memcpy(s->wave_pos, st.wave_pos, sizeof s->wave_pos);
@@ -7091,7 +6994,6 @@ void coop_players_tick(Cpu *c) {
                 if (mo && body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_held_dynamic(s->actor) ? 2 : mt), 0, 0);
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
                 ew_standin_tick(c, i, s);   // its owner's Earthwake ("The Earthwake" above)
-                as_tick(c, i, s);   // its owner's AS actions' triggers ("The Link's AS actions")
                 wave_standin_tick(c, i, s);   // its owner's shockwave ("The shockwave" above)
                 place_watch(i, s);          // its body held, and why
             }
