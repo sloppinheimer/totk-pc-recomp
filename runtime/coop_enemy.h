@@ -327,6 +327,8 @@ enum {
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
 // (coop_animal.c).
 #define ENM_AN_LEFT 104
+// ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
+#define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of
 #define KIND_HORSE 200
 #define KIND_ANIMAL 201

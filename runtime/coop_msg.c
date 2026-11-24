@@ -43,10 +43,10 @@ static void lock_take(void) { plat_mutex_lock(&lock); }
 // reader's), 96 and 97 the enemy sync's node arms and Main repeats (coop_enemy.h ENM_ARMS, ENM_ACTL), 98 the keys a
 // copy holds (ENM_KACK), 99 a Gloom hand's hold (ENM_HOLD), 100 the enemy sync's Sequential steps (ENM_SEQS), 101 a
 // swarm's members (ENM_FLOCK), 102 what an enemy drives (ENM_CARRY): all latest-only, so read from their slots, and
-// routed here should one come as a message; 104 the animals' reliable ENM_AN_LEFT (coop_animal.c), 106 a blow's hit
+// routed here should one come as a message; 104 the animals' reliable ENM_AN_LEFT (coop_animal.c), 109 the sky dragons' latest-only ENM_DRAGON (coop_dragon.c), 106 a blow's hit
 // reaction (ENM_HITFX, reliable). A new type takes a free number and is routed here by its number alone, never by
 // widening a range.
-static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 99 || type == 100 || type == 101 || type == 102 || type == 104 || type == 106 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
+static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 99 || type == 100 || type == 101 || type == 102 || type == 104 || type == 106 || type == 109 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
 
 void coop_msg_open(int reader) {
     if (reader < 0 || reader >= COOP_MSG_READERS) return;
