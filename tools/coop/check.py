@@ -4453,6 +4453,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # action or a replay (src empty), and B's was counted as the copy's extra. Not the first per-frame line: that lists
     # only enemies within 40 m, so it would also take one that walks in and draws, which must be judged)
     at_load = [0]
+    at_copy_start = [0]
     before_copy = [0]
     in_stand = [0]
     by_ai = [0]
@@ -4494,6 +4495,22 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             for t, eq in eq_held[g].get(e['a'], []):
                 if t > e['t'] and k >= 0:
                     return t - e['t'] <= DP_GONE_S and k < len(eq) and not eq[k]
+        return False
+
+    def copy_start(g, e):
+        # (an effect or sound of a copy in its first second after it appeared in that game or became the copy there: the
+        # copy starting an action its owner began before the copy existed, through its first AS poll; right, not a gap.
+        # pose-pack's read of moves-four1: each extra one per key, the Talus's Unite, the Molduga's Dive, Appear, was that)
+        if e['w'] not in 'xsyt':
+            return False
+        f = listed[g].get(e['a'])
+        if f is not None and 0 <= e['t'] - f <= 1.0:
+            return True
+        ow = owner.get(e['a'], {})
+        sec = int(e['t'])
+        for s0 in (sec, sec - 1):
+            if ow.get(s0) is not None and ow.get(s0) != g and ow.get(s0 - 1) in (None, g) and 0 <= e['t'] - s0 <= 1.0:
+                return True
         return False
 
     def near(g, i, t):   # the game shows that enemy within 40 m about then
@@ -4604,6 +4621,9 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 if appearing(g, e):
                     at_load[0] += 1
                     continue
+                if copy_start(g, e):
+                    at_copy_start[0] += 1
+                    continue
                 # (not one its owner made in the window, judged or not: an owner's event left out above, at the edge of the
                 # copy's game's 40 m or its stand, left its copy's match to be counted as made by the copy alone. The
                 # survey gate's Talus record (batch 3): each of its 14 AttackHit_Left starts in either game had the other
@@ -4654,6 +4674,9 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         judge('yt', ('', 'effects made', 'made one', ''))
     if before_copy[0]:
         print(f"  left out: {before_copy[0]} by an owner before its copy's first frame in the other game (no copy there yet)")
+    if at_copy_start[0]:
+        print(f"  at a copy's start: {at_copy_start[0]} made by a copy in its first second after it appeared or became the copy "
+              f"(an action its owner began before, started by the copy's first AS poll: not a gap)")
     # (draws and put-aways of what a slot holds, main+0x4f59ec modes 1 and 2: keyed by the slot; the copy's own action
     # makes them for the action layer's names, the sync's replay for others; PLAN.md step 5 item 8)
     print('Draws and put-aways of what a slot holds (the owner\'s against the copy\'s game; key: the slot):')
