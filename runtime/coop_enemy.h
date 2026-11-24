@@ -372,3 +372,6 @@ uint64_t en_bb_of(uint64_t actor);                                 // coop_enemy
 // ENM_HITFX (106), reliable, routed to the enemy reader: a blow's "Hit" reaction request, for the other game to post
 // (coop_enemy_hitfx.c), with TOTK_COOP_EN_HITFX=1.
 #define ENM_HITFX 106
+// ENM_LINKFX (109), reliable: an effect or sound made on the sender's Link, by key, or its end (coop_players.c, "A Link's
+// effects and sounds, carried to its stand-in"), made on its stand-in here.
+#define ENM_LINKFX 109

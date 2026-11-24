@@ -1530,8 +1530,10 @@ static struct { uint64_t actor, ns, pc_ns; float pos[3], rot[9]; } me_at;   // u
 static _Atomic uint32_t phase0_tid, poll_tid, present_tid;   // (the cause's check: the threads, logged once)
 void coop_present_seen(void) { atomic_store_explicit(&present_tid, plat_thread_id(), memory_order_relaxed); }   // (frame_rate.c, each present)
 // At phase 0 (coop_spawn.c, GameDataMgr::calc, after the enemy sync's pass): this Link's place, and each stand-in's T.
+static void lfx_owner_tick(void);
 void coop_players_phase0(void) {
     atomic_store(&phase0_tid, plat_thread_id());
+    lfx_owner_tick();   // (this Link's effects and sounds told, and its held ones' ends)
     if (!frame_clock_on()) return;
     uint64_t me = coop_player_actor(), ns = coop_sess_frame_ns();
     float p[3], r[9];
@@ -6179,6 +6181,187 @@ static void ew_as_tick(Cpu *c, int i, Slot *s) {
                own != 0, (unsigned long long)eu, on_e ? "set" : "not in the slot's mask", (unsigned long long)su,
                on_s ? "set" : "not in the slot's mask");
 }
+// ---- A Link's effects and sounds, carried to its stand-in ---------------------------------------------------------------
+// A stand-in makes almost none of what its Link's game makes on its Link: footsteps, wet and grass trails (the foot
+// component, main+0x3291a0, which reads the AS's running clips, and a stand-in's AS runs none: it plays its owner's
+// clips into its model by index), voice lines (main+0x4f4ed8), equipment noise (main+0x334358), and the rest (the players'
+// census, build/players-as1: player 1's stand-in paired 5 of its Link's 187, player 2's 11 of 117). So every effect and
+// sound made on this game's Link, at the one place an XLink event is set up (main+0x340b94, x0 the user, x1 the call
+// table entry whose first word is the key), is carried by key to the other games, and there made on the stand-in's
+// user of the same kind; one that is still alive a frame later (a held one: its handle, {pool u8, index s16 at +2,
+// generation s32 at +4}, names a live event: the pool's base [main+0x395f388][pool] plus stride [main+0x395f390][pool]
+// times the index, whose +0x20 is the generation, as main+0x7c44f8 checks it) is ended there when it ends here. One
+// source per effect: the stand-in's own emits are refused, but for the keys TOTK_COOP_STANDIN_FX_LOCAL lists (comma
+// separated), so what the stand-in made itself (FallFlap, WindDirect) is not made twice. Not carried: where the
+// effect is placed after its emit (a footprint's contact point): it is made at the stand-in's user's own place.
+// TOTK_COOP_STANDIN_FX=0 turns it off.
+extern PlatMutex en_lock;              // coop_enemy.c
+void coop_lock_wait(PlatMutex *m);     // coop_spawn.c
+#ifndef ENM_LINKFX
+#define ENM_LINKFX 109                 // (coop_enemy.h)
+#endif
+typedef struct { uint32_t ev; uint8_t kind, mode, pad[2]; char key[48]; } MLinkFx;   // kind 1 effect, 2 sound; mode 1 made, 2 ended
+static int lfx_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_STANDIN_FX"); v = !(e && *e == '0'); }
+    return v;
+}
+static int lfx_local(const char *key) {   // (a key the stand-in makes itself: TOTK_COOP_STANDIN_FX_LOCAL)
+    static char list[256];
+    static int got;
+    if (!got) { const char *e = cfg_get("TOTK_COOP_STANDIN_FX_LOCAL"); snprintf(list, sizeof list, ",%s,", e ? e : ""); got = 1; }
+    if (list[1] == ',') return 0;
+    char k[52];
+    snprintf(k, sizeof k, ",%s,", key);
+    return strstr(list, k) != NULL;
+}
+static PlatMutex lfx_lk;
+static MLinkFx lfx_out[256];
+static int lfx_out_n;
+static struct { uint32_t ev; uint8_t kind, used; uint8_t h[8]; char key[48]; } lfx_live[32];   // this Link's held ones
+static struct { int from; MLinkFx m; } lfx_in[256];
+static _Atomic uint32_t lfx_in_w, lfx_in_r, lfx_ev;
+static _Atomic uint32_t n_lfx_sent, n_lfx_made, n_lfx_ended, n_lfx_refused, n_lfx_local;
+static __thread int lfx_inside;
+static int lfx_alive(const uint8_t h[8]) {
+    int8_t pool = (int8_t)h[0];
+    int16_t ix;
+    int32_t gen;
+    memcpy(&ix, h + 2, 2), memcpy(&gen, h + 4, 4);
+    if (ix < 0 || pool < 0 || pool > 15) return 0;
+    uint64_t bases = coop_rd_ptr(MOD_MAIN_BASE + 0x395f388), strides = coop_rd_ptr(MOD_MAIN_BASE + 0x395f390);
+    uint64_t b = bases ? coop_rd_ptr(bases + 8ull * (uint64_t)pool) : 0, st = strides ? coop_rd_ptr(strides + 8ull * (uint64_t)pool) : 0;
+    int32_t g = 0;
+    return b && st && coop_rd(b + st * (uint64_t)ix + 0x20, &g, 4) && g == gen;
+}
+static void lfx_queue(uint32_t ev, uint8_t kind, uint8_t mode, const char *key) {
+    plat_mutex_lock(&lfx_lk);
+    if (lfx_out_n < (int)(sizeof lfx_out / sizeof *lfx_out)) {
+        MLinkFx *m = &lfx_out[lfx_out_n++];
+        memset(m, 0, sizeof *m);
+        m->ev = ev, m->kind = kind, m->mode = mode;
+        snprintf(m->key, sizeof m->key, "%s", key);
+    }
+    plat_mutex_unlock(&lfx_lk);
+}
+static int users_of(uint64_t actor, uint64_t *eu, uint64_t *su) {
+    uint64_t xl = actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x68) : 0;
+    *eu = xl ? coop_rd_ptr(xl + 0x70) : 0, *su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    return xl != 0;
+}
+// From coop_spawn.c at main+0x340b94's entry. 1: handled here (the emit made, or refused); 0: run on.
+int coop_linkfx_emit(Cpu *c) {
+    if (lfx_inside || !lfx_on()) return 0;
+    uint64_t u = c->x[0], eu, su;
+    if (u < 0x10000) return 0;
+    uint64_t me = coop_player_actor();
+    int kind = me && users_of(me, &eu, &su) ? (u == eu ? 1 : u == su ? 2 : 0) : 0, standin = -1;
+    for (int i = 0; i < COOP_MAX_PLAYERS && !kind && standin < 0; i++)
+        if (slots[i].state == LIVE && slots[i].actor && users_of(slots[i].actor, &eu, &su) && (u == eu || u == su)) standin = i;
+    if (!kind && standin < 0) return 0;   // (neither this Link's nor a stand-in's: the key is not read)
+    char key[48] = "";
+    uint64_t entry = c->x[1] > 0x10000 ? coop_rd_ptr(c->x[1]) : 0, kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
+    if (kp > 0x10000) coop_rd(kp, key, sizeof key - 1);
+    key[sizeof key - 1] = 0;
+    for (char *q = key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
+    if (kind && key[0]) {   // (this game's Link: made, then told)
+        uint64_t hp = c->x[2];
+        lfx_inside = 1, c->pc = MOD_MAIN_BASE + 0x340b94;
+        rt_dispatch(c);
+        lfx_inside = 0;
+        uint8_t h[8] = {0};
+        uint32_t ev = atomic_fetch_add_explicit(&lfx_ev, 1, memory_order_relaxed) + 1;
+        lfx_queue(ev, (uint8_t)kind, 1, key);
+        if (hp > 0x10000 && coop_rd(hp, h, 8) && lfx_alive(h)) {   // (a live event: kept, to tell its end)
+            plat_mutex_lock(&lfx_lk);
+            for (int j = 0; j < 32; j++) if (!lfx_live[j].used) { lfx_live[j].used = 1, lfx_live[j].ev = ev, lfx_live[j].kind = (uint8_t)kind, memcpy(lfx_live[j].h, h, 8), snprintf(lfx_live[j].key, sizeof lfx_live[j].key, "%s", key); break; }
+            plat_mutex_unlock(&lfx_lk);
+        }
+        return 1;
+    }
+    if (standin < 0) return 0;
+    // (a stand-in's own: refused, its owner's carried instead)
+    if (key[0] && lfx_local(key)) { atomic_fetch_add_explicit(&n_lfx_local, 1, memory_order_relaxed); return 0; }
+    uint32_t k = atomic_fetch_add_explicit(&n_lfx_refused, 1, memory_order_relaxed);
+    if (k < 10 || (k & 4095) == 0) rt_log("coop: standin: fx: slot %d: its stand-in's own '%s' not made: its owner's are carried (%u refused so far)", standin, key, k + 1);
+    return 1;
+}
+// Phase 0 of this game: this Link's held events that ended are told, and what was queued is sent.
+static void lfx_owner_tick(void) {
+    if (!lfx_on()) return;
+    plat_mutex_lock(&lfx_lk);
+    for (int j = 0; j < 32; j++) if (lfx_live[j].used && !lfx_alive(lfx_live[j].h)) {
+        lfx_live[j].used = 0;
+        if (lfx_out_n < (int)(sizeof lfx_out / sizeof *lfx_out)) {
+            MLinkFx *m = &lfx_out[lfx_out_n++];
+            memset(m, 0, sizeof *m);
+            m->ev = lfx_live[j].ev, m->kind = lfx_live[j].kind, m->mode = 2;
+            memcpy(m->key, lfx_live[j].key, sizeof m->key);
+        }
+    }
+    static MLinkFx out[256];
+    int n = lfx_out_n;
+    memcpy(out, lfx_out, sizeof *out * (size_t)n), lfx_out_n = 0;
+    plat_mutex_unlock(&lfx_lk);
+    if (!n) return;
+    void en_send_all(int type, const void *d, int len);   // coop_enemy.c
+    coop_lock_wait(&en_lock);
+    for (int k = 0; k < n; k++) en_send_all(ENM_LINKFX, &out[k], sizeof out[k]);
+    plat_mutex_unlock(&en_lock);
+    uint32_t s = atomic_fetch_add_explicit(&n_lfx_sent, (uint32_t)n, memory_order_relaxed);
+    if (s < 5 || (s & ~0x3ffu) != ((s + (uint32_t)n) & ~0x3ffu)) rt_log("coop: standin: fx: this Link's effects and sounds told to the other games: %u so far", s + (uint32_t)n);
+}
+// From coop_enemy_fx.c en_fx_msg: one heard, kept for the stand-in's tick. 1: it was one.
+int coop_linkfx_msg(int from, int type, const void *d, int len) {
+    if (type != ENM_LINKFX) return 0;
+    const MLinkFx *m = d;
+    if (len != (int)sizeof *m || !memchr(m->key, 0, sizeof m->key) || (m->kind != 1 && m->kind != 2) || (m->mode != 1 && m->mode != 2)) return 1;
+    uint32_t w = atomic_load(&lfx_in_w);
+    if (w - atomic_load(&lfx_in_r) >= 256) return 1;   // (full: dropped)
+    lfx_in[w % 256].from = from, lfx_in[w % 256].m = *m;
+    atomic_store(&lfx_in_w, w + 1);
+    return 1;
+}
+// Once a tick (the players' tick): what was heard, made or ended on the stand-in of the player that told it.
+static struct { int from; uint32_t ev; uint64_t actor; _Alignas(16) uint8_t h[16]; } lfx_held[64];
+static void lfx_standin_tick(Cpu *c) {
+    if (!lfx_on()) return;
+    static __thread _Alignas(16) char key[48];
+    static int next;
+    while (atomic_load(&lfx_in_r) != atomic_load(&lfx_in_w)) {
+        uint32_t r = atomic_load(&lfx_in_r);
+        int from = lfx_in[r % 256].from;
+        MLinkFx m = lfx_in[r % 256].m;
+        atomic_store(&lfx_in_r, r + 1);
+        Slot *s = NULL;
+        for (int i = 0; i < COOP_MAX_PLAYERS && !s; i++) if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].net_id == from && slots[i].actor) s = &slots[i];
+        if (!s) continue;
+        uint64_t eu, su;
+        if (!users_of(s->actor, &eu, &su)) continue;
+        uint64_t u = m.kind == 1 ? eu : su;
+        if (m.mode == 2) {
+            for (int j = 0; j < 64; j++) if (lfx_held[j].from == from && lfx_held[j].ev == m.ev && lfx_held[j].actor == s->actor) {
+                coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)lfx_held[j].h, (uint64_t)(uint32_t)-1, 0, 0);
+                lfx_held[j].ev = 0, lfx_held[j].actor = 0;
+                atomic_fetch_add_explicit(&n_lfx_ended, 1, memory_order_relaxed);
+                break;
+            }
+            continue;
+        }
+        if (!u) continue;
+        int j = next;
+        next = (next + 1) % 64;
+        memset(lfx_held[j].h, 0, sizeof lfx_held[j].h), lfx_held[j].h[0] = 0xff, lfx_held[j].h[2] = lfx_held[j].h[3] = 0xff;
+        lfx_held[j].from = from, lfx_held[j].ev = m.ev, lfx_held[j].actor = s->actor;
+        snprintf(key, sizeof key, "%s", m.key);
+        lfx_inside = 1;
+        coop_guest_call(c, MOD_MAIN_BASE + (m.kind == 1 ? 0xa98cf8 : 0xa98d00), u, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)lfx_held[j].h, 0);
+        lfx_inside = 0;
+        uint32_t k = atomic_fetch_add_explicit(&n_lfx_made, 1, memory_order_relaxed);
+        if (k < 10 || (k & 4095) == 0) rt_log("coop: standin: fx: player %d's '%s' (%s) made on its stand-in (%u made, %u ended, %u of its own refused, %u kept local so far)",
+                                            from, key, m.kind == 1 ? "effect" : "sound", k + 1, atomic_load(&n_lfx_ended), atomic_load(&n_lfx_refused), atomic_load(&n_lfx_local));
+    }
+}
 // Once per tick for a LIVE stand-in: at most one of its owner's events, in the order the owner's game had them. While
 // a charge shot here is under way its burst and end come first; otherwise a new charge does. Events with no charge
 // shot here (the stand-in made after the charge began, or no grave) are caught up and not played.
@@ -6993,6 +7176,7 @@ void coop_players_tick(Cpu *c) {
                 int coop_swarm_held_dynamic(uint64_t actor);   // (held by a Gloom hand, its body dynamic: coop_enemy_swarm.c)
                 if (mo && body) coop_guest_call(c, MOD_MAIN_BASE + 0xae4300, body, (uint64_t)(coop_swarm_held_dynamic(s->actor) ? 2 : mt), 0, 0);
                 if (s->live_ticks == 300 && coop_debug()) probe_standin_shooter(i, s->actor, me);   // (Probe A, above)
+                lfx_standin_tick(c);   // its owner's Link's effects and sounds, carried ("A Link's effects and sounds")
                 ew_standin_tick(c, i, s);   // its owner's Earthwake ("The Earthwake" above)
                 wave_standin_tick(c, i, s);   // its owner's shockwave ("The shockwave" above)
                 place_watch(i, s);          // its body held, and why
