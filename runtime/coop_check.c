@@ -433,6 +433,13 @@ void coop_check_shot_use(uint64_t S, uint64_t r) {
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || S < 0x10000 || r < 0x10000) return;
     uint64_t shooter = coop_rd_ptr(S + 0x18), ref = coop_rd_ptr(r + 0x28), proj = ref ? coop_rd_ptr(ref + 0x40) : 0;
     if (proj < 0x10000) return;
+    {   // (once a shoot: the owner's goes through this hook again when coop_enemy_shot.c en_shot_hook runs the call inside it)
+        static __thread uint64_t last_r;
+        static __thread uint32_t last_fr;
+        uint32_t fr = coop_sess_frame_no();
+        if (r == last_r && fr == last_fr) return;
+        last_r = r, last_fr = fr;
+    }
     float p[3];
     char pn[40] = "";
     if (!coop_rd(proj + COOP_ACTOR_POS, p, 12) || !isfinite(p[0]) || !coop_actor_name(proj, pn, sizeof pn) || !pn[0]) return;

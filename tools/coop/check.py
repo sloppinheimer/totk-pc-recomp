@@ -3844,7 +3844,13 @@ def uses_judged(args, fail, game_names=('A', 'B')):
                             r = {'k': 'wk', 't': r['t'], 'n': r.get('key'), 'p': r.get('p'), 'shot': 1,
                                  'by': ('shooter:' + r['a']) if r.get('a') not in (None, '-') else '', 'byn': r.get('byn', '')}
                         w.append(r)
-        W.append(sorted(w, key=lambda r: r['t']))
+        w.sort(key=lambda r: r['t'])
+        dd = []   # (a shoot logged twice within 10 ms, by the hook's own re-dispatch in records before 2026-11-24's fix: once)
+        for r in w:
+            if r.get('shot') and dd and dd[-1].get('shot') and dd[-1]['n'] == r['n'] and dd[-1].get('by') == r.get('by') and r['t'] - dd[-1]['t'] < 0.01:
+                continue
+            dd.append(r)
+        W.append(dd)
     print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
           f"or {USE_MAKER_M:.0f} m with the same maker):")
     if not W[0] and not W[1]:
@@ -3869,10 +3875,10 @@ def uses_judged(args, fail, game_names=('A', 'B')):
             if k in used[g]:
                 continue
             n = r.get('n')
-            cand = [j for j, x in enumerate(W[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= USE_PAIR_S and
+            cand = [j for j, x in enumerate(W[o]) if j not in used[o] and x.get('n') == n and bool(x.get('shot')) == bool(r.get('shot')) and abs(x['t'] - r['t']) <= USE_PAIR_S and
                     (dist(x['p'], r['p']) <= USE_PAIR_M or (x.get('by') and x.get('by') == r.get('by') and dist(x['p'], r['p']) <= USE_MAKER_M))]
             m = min(cand, key=lambda j: abs(W[o][j]['t'] - r['t'])) if cand else None
-            e = by.setdefault(n, [0, 0, 0, None, 0, 0])
+            e = by.setdefault(n + (' (shot)' if r.get('shot') else ' (woken)'), [0, 0, 0, None, 0, 0])
             if m is not None:
                 used[g].add(k), used[o].add(m)
                 e[2] += 1
