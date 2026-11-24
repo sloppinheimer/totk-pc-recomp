@@ -314,7 +314,9 @@ foreach ($x in $todo) {
             if (-not $romfsDir -or -not $verbsTsv) { throw "-Moves needs the extracted RomFS and build\re\enemy\verbs\action_verbs_ids.tsv" }
             $mvList = (& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop_move_list.py') $romfsDir $verbsTsv $actor $mvTxt | Select-Object -Last 1)
             $mvN = @($mvList -split '\|' | Where-Object { $_ }).Count
-            $mvPfx = ($actor -replace '\*$', '') -replace '^(Enemy_[A-Za-z]+).*$', '$1'
+            # (the tour's prefix: the family's own names, not the family's word: Enemy_Golem asked a Talus's own arm parts,
+            # Enemy_Golem_Lower_Arm_L, in build/moves-four1)
+            $mvPfx = $(if ($x.counted) { @($x.counted -split ',')[0] } else { $actor -replace '\*$', '' })
             "  moves: $mvN from $actor's action roots ($mvTxt), asked of $mvPfx*"
             $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=40,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
             $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)

@@ -80,11 +80,12 @@ def action_roots(romfs, actor):
 
 def moves(romfs, verbs, actor):
     """(the root files read, [(id, name, slot)]): each verb once per slot."""
-    if actor.endswith('*') or 'Pack/Actor/%s.pack.zs' % actor not in romfs.files:   # (a prefix: its first actor pack)
+    if actor.endswith('*') or 'Pack/Actor/%s.pack.zs' % actor not in romfs.files:   # (a prefix: the first of its actor
+        # packs that has an action root; Enemy_Giant_* begins with Enemy_Giant_Bone_..., which had none found, build/moves-four1)
         pre = 'Pack/Actor/' + actor.rstrip('*')
-        first = sorted(p for p in romfs.files if p.startswith(pre) and p.endswith('.pack.zs'))
-        if first:
-            actor = first[0][len('Pack/Actor/'):-len('.pack.zs')]
+        packs = sorted(p for p in romfs.files if p.startswith(pre) and p.endswith('.pack.zs'))
+        names = [p[len('Pack/Actor/'):-len('.pack.zs')] for p in packs]
+        actor = next((n for n in names if action_roots(romfs, n)), names[0] if names else actor)
     roots, out = action_roots(romfs, actor), []
     seen = set()   # ((slot, verb): once per slot over all its roots: a family's root and its base's answer the same verbs,
     #                and the first Bokoblin tour asked each of its 16 twice, build/moves-bokoblin1)
