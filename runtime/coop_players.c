@@ -100,6 +100,7 @@ typedef struct {
     int out_want, out_have;            // puppet mode: bits 0..2 weapon, bow, shield in the owner's hands; as last made
     int eaten_hide;                    // its owner's Link hidden by its eaten reaction (NetState flags bit 14; standin_eaten_hide)
     int attack_want;                   // the owner's weapon attack is on (NetState flags bit 13; the stand-in's)
+    int layer;                         // its owner's map layer, NetState flags bits 15..16 (coop_player_layer)
     float phys_pos[3];                 // puppet mode: where its physics step put it (before placement), for snap
     int since_snap;                    // ticks since its body was last teleported
     float body_pos[3], body_rot[9];    // its physics body's position and rotation (mLastTransform)
@@ -976,6 +977,13 @@ int coop_player_actors(uint64_t *actors, int *net_ids, int max) {
         if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].actor)
             actors[n] = slots[i].actor, net_ids[n] = slots[i].net_id, n++;
     return n;
+}
+// A remote player's map layer as its own minimap last showed it (NetState flags bits 15..16): 0 not known, 1 the surface,
+// 2 the Depths, 3 the sky (coop_markers.c)
+int coop_player_layer(int net_id) {
+    for (int i = 0; i < COOP_MAX_PLAYERS; i++)
+        if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].net_id == net_id) return slots[i].layer;
+    return 0;
 }
 int coop_player_positions_ids(float (*out)[3], int *ids, int max) {
     plat_mutex_lock(&pub_lock);
@@ -6257,6 +6265,7 @@ void coop_players_tick(Cpu *c) {
             uint8_t hb = 0;
             if (gmc && coop_rd(gmc + 0x9b, &hb, 1) && (hb & 4)) st.flags |= 1u << 14;
         }
+        { int coop_markers_my_layer(void); st.flags |= (uint32_t)(coop_markers_my_layer() & 3) << 15; }   // (its map layer: coop_markers.c)
         shield_fuse_tick(me, my_eq);
         audit_tick(c, me, cur, n_objs, &st);
         void coop_check_tick(Cpu *c, uint64_t me);   // coop_check.c: the mismatch checker's record
@@ -6539,6 +6548,7 @@ void coop_players_tick(Cpu *c) {
             if (k < 3) s->out_want = (s->out_want & ~(1 << k)) | (int)((st.flags >> (8 + k)) & 1) << k;
             if (k == 0) s->attack_want = (int)(st.flags >> 13 & 1);
             if (k == 0) s->eaten_hide = (int)(st.flags >> 14 & 1);
+            if (k == 0) s->layer = (int)(st.flags >> 15 & 3);
         }
         // The actor fused to its shield at its owner's size: a fused material is drawn at full size otherwise.
         if (s->state == LIVE && st.fuse[2][0] && st.shield_fuse_scale[0] > 0) proxy_fuse_scale(s, st.shield_fuse_scale);

@@ -102,10 +102,27 @@ static uint64_t find_part(uint64_t lyt, const char *name) {
 }
 
 static const char *const T_NAMES[3] = {"N_GroundT_00", "N_UndergroundT_00", "N_SkyT_00"};
+
 static struct {
     uint64_t screen, root, cut, part, icons, t[3];
     int miss;   // a lookup that found nothing: tried again after 120 frames, not every frame
 } P;
+
+// ---- Layers (the tester's design, 2026-11-24) -------------------------------------------------------------------------
+// A player on another layer than the one the map or minimap shows is drawn dimmed, with an arrow toward that player's
+// layer (the sky above the surface above the Depths). Which layer the map shows is the T pane of Pa_Map_00 that shows
+// (N_GroundT_00, N_UndergroundT_00, N_SkyT_00), as the game set it. Which layer a player is in is the game's own answer
+// too, not a height cut: its minimap shows the layer the game puts its Link in (the minimap is the map in its MiniMap
+// pose, centred on the Link: in our logs "the minimap shows (depths layer)" with the Link at the Depths places, -3170
+// -3516, and "(sky layer)" on the Great Sky Island, 800 1443), so each game states its own Link's layer as its minimap
+// last showed it (NetState flags bits 15..16) and the others draw by that. A player whose layer is not known yet (its
+// minimap never showed) is drawn as before. (The game's heights are in WorldMgr/WorldParam/MainField: SkyMargin 150,
+// UndergroundHeight -40, its SkyHeight and UndergroundMargin defaults in code not read; not used here.)
+static int my_layer;   // 1 the surface, 2 the Depths, 3 the sky; 0 not known (this game's minimap never showed)
+int coop_markers_my_layer(void) { return my_layer; }
+static int layer_of_pane(uint64_t t) { return !t ? 0 : t == P.t[0] ? 1 : t == P.t[1] ? 2 : t == P.t[2] ? 3 : 0; }
+static int layer_rank(int l) { return l == 2 ? 0 : l == 1 ? 1 : 2; }   // (the Depths below the surface below the sky)
+static const char *layer_word(int l) { return l == 1 ? "surface" : l == 2 ? "Depths" : l == 3 ? "sky" : "not known"; }
 
 static int panes_ok(void) {
     if (!P.root || !name_is(P.root, "RootPane") || !name_is(P.cut, "N_Cut_00") || !name_is(P.part, "Pa_Map_00") ||
@@ -178,7 +195,7 @@ static void to_layout(const float m[12], const float ic[12], const float p[3], f
     *X = ic[0] * mx + ic[1] * my + ic[3], *Y = ic[4] * mx + ic[5] * my + ic[7];
 }
 
-typedef struct { float x, y; int id, edge; char name[17]; } CoopMarker;   // x, y: pixels; edge: held at the map's edge
+typedef struct { float x, y; int id, edge, away; char name[17]; } CoopMarker;   // x, y: pixels; edge: held at the map's edge; away: on another layer than the view's, 1 above it, -1 below, 0 on it
 typedef struct { int mode; float x0, y0, x1, y1, alpha; } CoopMarkView;   // mode 0 nothing shown, 1 map, 2 minimap
 
 static int g_full_open;   // the full map shows (ui/coop_tags.cpp hides the name tags meanwhile)
@@ -215,6 +232,12 @@ int coop_markers(CoopMarker *out, int max, float w, float h, CoopMarkView *v) {
     if (v->y1 > h) v->y1 = h;
     v->alpha = fminf(alpha, cut_alpha);
     g_full_open = v->mode == 1;
+    int view_layer = layer_of_pane(t);
+    if (v->mode == 2 && view_layer && view_layer != my_layer) {   // (this game's Link's layer, as its minimap shows it)
+        static unsigned n_mine;
+        rt_log("coop: markers: this Link's layer: %s -> %s, as its minimap shows it (%u changes)", layer_word(my_layer), layer_word(view_layer), ++n_mine);
+        my_layer = view_layer;
+    }
 
     float pos[COOP_MAX_PLAYERS + 1][3];
     int ids[COOP_MAX_PLAYERS + 1], n = coop_player_positions_ids(pos, ids, COOP_MAX_PLAYERS);
@@ -233,7 +256,16 @@ int coop_markers(CoopMarker *out, int max, float w, float h, CoopMarkView *v) {
         to_layout(m, ic, pos[i], &X, &Y);
         if (!isfinite(X) || !isfinite(Y)) continue;   // a bad reported position: on neither map nor circle
         CoopMarker *o = &out[r++];
-        o->x = w / 2 + X * k, o->y = h / 2 - Y * k, o->id = ids[i], o->edge = 0;
+        o->x = w / 2 + X * k, o->y = h / 2 - Y * k, o->id = ids[i], o->edge = 0, o->away = 0;
+        {   // (its layer against the view's: "Layers")
+            int coop_player_layer(int net_id);   // coop_players.c
+            int pl = ids[i] ? coop_player_layer(ids[i]) : my_layer;
+            static int seen[COOP_MAX_PLAYERS + 1];
+            static unsigned n_theirs;
+            int slot = ids[i] >= 0 && ids[i] <= COOP_MAX_PLAYERS ? ids[i] : 0;
+            if (pl && pl != seen[slot]) rt_log("coop: markers: player %d's layer: %s -> %s (%u changes)", ids[i], layer_word(seen[slot]), layer_word(pl), ++n_theirs), seen[slot] = pl;
+            if (pl && view_layer && pl != view_layer) o->away = layer_rank(pl) > layer_rank(view_layer) ? 1 : -1;
+        }
         if (v->mode == 2) {
             float dx = o->x - ccx, dy = o->y - ccy, d = hypotf(dx, dy);
             if (d > rad && rad > 0) o->x = ccx + dx * rad / d, o->y = ccy + dy * rad / d, o->edge = 1;
