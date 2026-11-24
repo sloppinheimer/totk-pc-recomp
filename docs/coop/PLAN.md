@@ -9092,6 +9092,55 @@ play.
     Horriblin's CurrentHorablinMovingType.
   - Not judged below 58 fps.
 
+### The move tour: every attack of every family in a scripted pair (2026-11-24, the survey builder; the tester's ask)
+
+The tester: scripted fights never reach special attacks (a phase, a health threshold, a flying rain attack), and testing
+each attack by hand does not scale. The tour makes the owner's enemy run each of its attacks in turn, a few seconds
+apart, with both Links near, so the records hold every attack's clip, effects, sounds and made actors in both games, and
+the census diff finds what does not sync.
+
+- **How an enemy picks an action** [read: facts/enemies.md 3.2 to 3.4; research enemy/gaps/R22; main+0x46edd4 and
+  main+0x46f770 decompiled this pass]. The brain holds a verb ([BSA+0x58]). The scheduler at BSA+0x1a88 keeps, per brain
+  verb, a container of action-sequence records (0x120 bytes each; [sched+0x58+verb*0x30+0x20]: +0x10 the count, +0x18
+  the array). main+0x46edd4 starts the first record whose conditions pass (main+0x46f770 walks from a start index and
+  tests each record's conditions; a container of another kind returns the record at the index without a test). The
+  record's graph then asks actions: main+0x50ad74(BSA, request, mode). That request names the action by its verb (and
+  variation) and starts the slot graph's root `<formKey>_<Verb>` from the slot graph's command table; it is the only
+  path that ticks a slot's action graph. The deciding units only change requests; the slot graph does the action.
+- **Can a test ask for an action: yes** [read; seen in the survey's forced cases]. TOTK_COOP_TEST_VERB (coop_enemy_act.c
+  en_test_verb) already asks one action verb of every enemy this game runs, with the game's own request call. It rewrites
+  the game's own request on the slot at the entry of main+0x50ad74, because a request of ours made at the calc's entry
+  never stood (the calc clears the slot's "asked this frame" bit and the scheduler's request replaced it). With ",both"
+  it sets the forced verb at +0x28 too, as a Lynel's HornAttack branch needed (build/survey-force3). It forced a
+  Lynel's RushAttack, a Like Like's Eat and a Horriblin's JumpToCeiling in the survey's cases.
+- **Each family's attacks are listed in its data** [read: the research tool enemy/moves/tools/cmds.py, run this pass].
+  A family's action root graph (AI/<Family>.action.root.ainb, in its actor pack or AI.Global) has a command table: the
+  names it answers, with form key and variation (the Lynel's 78: DashAttack, RushAttack, LargeAttack,
+  ConsecutiveAttack, SpecialAttack01 to 03, SpinAttack, JumpAttack, HornAttack, DrawnBow, Warp...). Its verbs' ids are
+  the action verb enum (build/re/enemy/verbs/action_verbs_ids.tsv, 284 values).
+- **What the tour asks, and what it cannot.** An action verb runs the action graph itself: its clips, effects, sounds,
+  armed attacks and made actors (a shot, a summon). A move that is an action sequence of several actions (an approach,
+  then the attack, then a recovery) runs here as its attack action alone; a phase or health threshold matters only where
+  the action graph itself reads it (a form key: the root's name carries it, and the tour asks the form the enemy is in).
+  Not asked: the kind of a hit, a mount, a lure (research enemy/moves INDEX "the only moves a verb cannot force").
+- **The plan.**
+  1. tools/coop_move_list.py <actor>: the action verbs of its action root that are moves (not locomotion, waits,
+     searches, sleeps or interrupts), with their ids, from the RomFS, into build/<ver>/moves/<actor>.txt (derived data
+     stays in build/). It reuses tools/coop_mode_keys.py's RomFS and AINB readers, with the command table added.
+  2. TOTK_COOP_TEST_MOVES=<from s>,<period ms>,<hold ms>,<prefix>,<id>[|<id>...][,<slot>]: from <from>, every <period>
+     the next id of the list is asked of each enemy this game runs whose name begins with <prefix>, as TEST_VERB asks
+     one (the rewrite of the game's own request, ",both", the hold), once round the list. Logged: each ask with its
+     verb and the slot's root before and after, and a count of the asks that took (rule 10). TOTK_COOP_TEST_KEEP_LIFE=1
+     keeps this Link's life at its value at the first ask, so an attack does not end the tour.
+  3. survey.ps1 -Moves: for each family, the list made by step 1 for its counted names, the strikes off, both Links put
+     at the family's place, the tour from 40 s; one short run per family, logged in the ledger by its record folder.
+- **Pass** (a numbers run per family: what synced, judged by the census diff, not by looks; 45 fps floor, rule 8): in the
+  owner's game, every listed verb is asked and its root starts (the log's root after the ask is that verb's), at least
+  90 % of the list; in the other game, the copy plays each asked attack's command within 0.5 s (check.py "command same"
+  for the tour's span), and coverage2's census diff lists each attack whose clips, effects, sounds or made actors
+  differ between the games. Not covered: what each attack looks like (the tester's hand play), the moves above that a
+  verb cannot ask, and an action sequence's approach and recovery around its attack.
+
 ### The camp's frame cost: the co-op reads were system calls (2026-11-23, the survey builder)
 
 - **Measured** (the west camp, one pair, the survey's own scripts and strikes; each record's settings.txt has its
