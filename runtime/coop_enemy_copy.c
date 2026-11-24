@@ -3623,6 +3623,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         // The Shooter component (x0 = S, its owning actor at S+0x18; for main+0xa9c250 x0 is a shot record and w1 its new
         // state): prepare, shoot and request entries, logged for the enemies this sync knows, with what the game that
         // runs the enemy and a copy each do.
+        if (off == 0x1bfbc44) { void coop_check_shot_use(uint64_t S, uint64_t r); coop_check_shot_use(c->x[0], c->x[1]); }   // (the uses' census: every shoot, coop_check.c)
         if (off == 0x1bf9af8 || off == 0x1bfbc44) {   // of an enemy this game runs: made here, captured and stated (coop_enemy_shot.c)
             uint64_t a0 = coop_rd_ptr(c->x[0] + 0x18);
             EnCell *m0 = a0 > 0x10000 ? en_cell_of(a0) : NULL;
