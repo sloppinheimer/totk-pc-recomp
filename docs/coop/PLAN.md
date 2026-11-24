@@ -9900,3 +9900,76 @@ unstated, if the key's encoding (coop_enemy_copy.c st_encode) packs zero words; 
   ([x0+0x20], as f_70002f9910 loads it) and for x0, whichever is a copy. The count of the job phase's hook entries
   shows the hook runs. Rule 10's dry run (60 s, its only question: it acted, and the copies' foot clock moved and
   they made FootStep), then the full run against the pass condition above.
+
+### The copies' action-trigger effects (2026-11-23, pose-pack, after the foot fix)
+
+- **Read** [records and Ghidra]. An owner's Horn_Attack_Ice comes from main+0x3ab0bc called from main+0x390670 (from
+  0x3ab168, from2 0x3916e0: 57 of 57), the per-user trigger pass that also emits the clip's sounds. On copies that
+  pass made 371 and 558 sounds against their owners' 636 and 837 (foot1, foot5), and no effect (0 against 13 and 14).
+  So the pass runs for a copy's sound user and not for its effect user. main+0x390670 skips a user whose +0x18 has
+  bit 1, or whose +0x1c is not 0 while +0x18 bit 2 is clear. It also needs the +0x8c byte of the manager that +0x18
+  bit 0x800 picks. main+0x3ab0bc itself has no gate.
+- **The measure, question written before its build:** the foot line gives each user's +0x18 and +0x1c and both
+  managers' +0x8c, owner and copy, at the Lizalfos place. Which of these differs on a copy's effect user names what
+  to give it. One run, a field read (45 fps floor).
+- **The field read's run** (build/survey-fx3, ef3829b9 on 5200955f; 59.9 and 59.8 fps):
+  - **The foot fix acts.** Copies made 502 FootStep against their owners' 566, 89 % within 0.8 s. They made 203
+    Footprint against 230, 36 % paired in time. Some copies also made footsteps their owners had not: the Middle run
+    by B has 183 of its copy's 411 effects as extras, footsteps among them. Not judged here: the tester judges the
+    feet by hand.
+  - **The trigger pass's user gate is not the difference.** The effect users' +0x18/+0x1c read a00/0 on owner and
+    copy alike, the sound users' 200/0, and both managers' +0x8c read 1. Next, read the per-slot test of the same
+    pass: the slot record's action (+0x30), its frame against its previous frame (+0x24, +0x28) and the trigger's
+    frame range. A copy's effect user's AS[0] slot had no action matched in every foot line read so far.
+- **The per-slot measure, question written before its build:** each enemy's foot line counts the frames since its
+  last line in which its effect user and its sound user hold one of their own actions in any slot (xl_holds, per
+  frame), owner and copy. If an Ice Lizalfos copy's effect user holds none while its owner's does through the horn
+  attacks, the AS poll's name never matches the effect user's action list on a copy (main+0x288df0), which is read next.
+- **The per-slot measure's run** (build/survey-fx5, 3142e74d; 59.5 and 59.6 fps). The Ice Lizalfos owner's effect
+  user held one of its own actions in 698 of 7,564 frames, its copy's in 0 of 7,442. The sound users held one in
+  6,834 and 5,714 frames. So on a copy, the effect user's AS[0] record never matches HornAttackSharp*: main+0x288df0
+  matches the name it is given against the user's own action list for that slot. **Next measure:** each slot
+  record's +0x20, the CRC32 of the name it was last given (HornAttackSharp_A 089f2dd2, _B 91967c68, _C e6914cfe,
+  Start 30a706aa), owner and copy: whether a copy's effect user is given another name, or none.
+- **The name measure's run** (build/survey-fx6, 1003c9ea with main at 0c7186cb; 59.8 and 59.9 fps). The owner's
+  effect user took HornAttackSharp_A and _B into its record 2, the AS[0] record, and matched them (a=1). The copy's
+  record 2 took names too, Run (683be220) and AttackIce (e283d224) among them, but no horn name in any sampled line.
+  Yet in fx5 the copy's slot 0 played HornAttackSharpStart, _A, _B and _C for as many frames as its owner's
+  (A: 121, 289, 83, 42). The AS poll's name is the slot object's +0x10 (main+0x2ad40c: [[AS+0x20] + 0x48 k] + 0x10).
+  So on a copy that name does not read the horn while its clip plays it [inferred; the 2 s samples could miss it].
+  **Next:** per frame, count the frames a copy's AS slot 0 name reads HornAttackSharp*, and of those, the frames
+  its effect record 2 holds that name's CRC.
+- **The cause, read** (2026-11-23 evening). The copy's slot 0 name, +0x10 of [[AS+0x20]], is the field our own
+  anim_cmd reads, and the frame rows read HornAttackSharp_* there on copies for hundreds of frames. So the name is
+  right, and what is missing is the poll that hands it to the users. Its object, the class whose setup is
+  main+0x2b7f83c and whose calc is main+0x2b7fec8, is the AI action holder's listener: the setup writes poll + 0x10 at
+  holder +0x58, the holder being main+0x2af5190(actor). Its calc runs with the AI [inferred: a copy's users kept the
+  names its AI last gave them, Run and AttackIce]. **Fixed** (coop_enemy_fx.c copy_as_poll, called in the copy's
+  pre-calc): once a frame, a copy's poll object's AS part (main+0x2b7ffcc) is called, if its +0x80 is this actor.
+  It is counted ("a copy's XLink users given its AS slots by the game's poll"), and `TOTK_COOP_EN_TEST_SKIP=X` turns
+  it off. This covers every action trigger on AS slots, not only the horn. What the tester should look at: the Ice
+  Lizalfos's horn ice trail, the Molduga's swim, dive and land dust, the Frox's inhale whirlwind and its end, and a
+  fort Talus's rise dust ending, all in both windows. Not covered: Act-slot triggers (the AI's own actions), which a
+  copy has none of.
+- **Confirmed** (build/survey-fx7, 891551e7; 59.8 and 59.9 fps): in the frames the Ice Lizalfos's AS slot 0 was named
+  HornAttackSharp*, the owner's effect and sound users held that name in 1,002 of 1,012 and the copy's in 133 of
+  1,106. So the game's poll does not reach a copy, as read above; copy_as_poll (29208194) is the fix.
+- **copy_as_poll's first run, judged: it never acted** (build/survey-fx8, 29208194; 59.8 fps). There was no count
+  line, and the copy's users were given the horn's name in 0 of 103 frames: the poll object was not found through
+  the AI holder [inferred: a copy's AI never set it up]. fx9, which carried only a log of why, was stopped before any
+  copy appeared and is logged void.
+- **The second way** (read, written now): when the poll is not found, the copy makes the poll's AS part itself, as
+  main+0x2b7ffcc makes it. For each AS slot k it gives the slot's +0x10 name and +0xf8 frame (main+0x2934a74) to
+  main+0x2b7b308 when the name changed, else to main+0x2b7b374. The index is the record whose slot definition
+  (record +0x18: {name, first action, last action}) is named "AS[k]". Every way out is counted: no AI holder, its
+  listener not this actor's poll, the poll called, made here, nothing to make, names changed. **Its run** (the lead's
+  one more, fx10; the question written before it): the count line shows "made here" or "the poll called" acting,
+  and the Ice copy's users are given the horn's name in most of its horn frames. If not, it stops and goes to the
+  tester as a blocking question.
+- **Its run, judged: it acts** (build/survey-fx10, a4df8114; 59.6 and 59.9 fps, no FATAL). "Made here" acted
+  16,385 times, all through the second way: no copy had an AI holder. The Ice Lizalfos copy's users were given the
+  horn's name in 880 of its 880 horn frames (its owner's in 680 of 680). Copies made 12 effects through the trigger
+  pass against their owners' 12. The Ice's copies found 176 of 196 and 190 of 204 of their owners' effects and sounds
+  by name (90 and 93 %, against 60 of 352 and 120 of 343 before the foot and trigger fixes), and Horn_Attack_Ice is
+  no longer among the missing. Left for the tester's eye: the horn's ice trail, the Molduga's dust, the Frox's inhale
+  and its end, and the fort Talus's rise dust, in both windows.
