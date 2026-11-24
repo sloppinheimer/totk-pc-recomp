@@ -3595,6 +3595,15 @@ PLAYER_OWN = [
 ]
 
 
+# (a Link's effects made all the time, one summary line a kind for a player, as the enemies' footsteps: the lead, 2026-11-24)
+PL_KINDS = [('footsteps', r'^(FootStep|Footprint)'), ('voice', r'^PV\d'), ('trails', r'Track'), ('equipment noise', r'^EquipmentNoise'),
+            ('falls and landings', r'^(Fall|.*Land$)'), ('wind', r'^WindDirect')]
+
+
+def pl_kind(k):
+    return next((n for n, rx in PL_KINDS if re.search(rx, k or '')), None)
+
+
 def player_lines(d):
     """[pa and pc records] of a game (runtime/coop_check.c players_frame) and its "me" (its player id)"""
     pa, pc, me = [], [], None
@@ -3690,6 +3699,19 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
                 cextra[y['clip']] += 1
         print(f"  player {pid}'s Link (game {game_names[g]}) against its stand-in in game {game_names[o]}: effects and sounds {len(mine)} and {len(theirs)}, "
               f"{len(mine) - sum(len(v) for v in miss.values()) - sum(left.values())} paired; clips started {len(cl_mine)} and {len(cl_theirs)}, {len(usedc)} paired")
+        kmiss, kext = defaultdict(int), defaultdict(int)
+        for k, ts in miss.items():
+            if pl_kind(k):
+                kmiss[pl_kind(k)] += len(ts)
+        for k, n in extra.items():
+            if pl_kind(k):
+                kext[pl_kind(k)] += n
+        for kn in sorted(set(kmiss) | set(kext)):
+            print(f"    {kn}: {kmiss[kn]} on the Link with none on its stand-in, {kext[kn]} on the stand-in with none on its Link")
+            if kmiss[kn] >= PL_MIN:
+                fail.append(f"players: player {pid}'s Link made {kmiss[kn]} {kn} its stand-in in game {game_names[o]} did not")
+        miss = {k: v for k, v in miss.items() if not pl_kind(k)}
+        extra = {k: v for k, v in extra.items() if not pl_kind(k)}
         for k, ts in sorted(miss.items(), key=lambda x: -len(x[1]))[:15]:
             cause = cause_at(g, a, ts[0])
             print(f"    {k}: {len(ts)} times on the Link, its stand-in 0" + (f"; the first {cause}" if cause else '') + f" (AS command then {cmd_at(g, a, ts[0]) or '?'})")
