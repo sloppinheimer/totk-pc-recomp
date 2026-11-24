@@ -3465,6 +3465,58 @@ def census_lines(d):
 CENSUS_FX = []   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
 
 
+SHOT_LINE = re.compile(r'coop: en: shot: arrow: (the copy )?\S+ ([0-9a-f]{16}) (?:\(run here\) )?shoots ([0-9a-f]{8})/')
+SHOT_NAMES = [f'{side}_{kind}' for side in ('Left', 'Center', 'Right') for kind in ('Beam_Small', 'Burst_Beam_Small', 'Burst_Beam_Large')] + \
+             ['Arrow', 'Bullet', 'Bomb', 'Rock', 'Fire', 'Ice', 'Electric', 'Beam']
+
+
+def shots_judged(args, fail, game_names=('A', 'B')):
+    """A pooled shootable's use (move-tour.md "why the census cannot see it"): a Shooter's projectiles are made once,
+    at its enemy's load, in both games, so a shot makes nothing for the census to see. Each game logs each shot of an
+    enemy it runs ("(run here) shoots <key>/<index>") and each it replays on a copy ("the copy ... shoots"). Per enemy
+    and shootable key, the owner's shots are matched with the copy's replays in the other game; a difference is a
+    finding. The keys are named where a known name hashes to them (MurmurHash3, as the game hashes its keys)."""
+    own, rep = defaultdict(int), defaultdict(int)
+    for g, d in enumerate(args):
+        for l in log_lines(d):
+            m = SHOT_LINE.search(l)
+            if m:
+                (rep if m.group(1) else own)[(g, m.group(2), m.group(3))] += 1
+    names = {'%08x' % mm3_name(n): n for n in SHOT_NAMES}
+    print('Shots of pooled shootables (an owner\'s shots against the copy\'s replays in the other game, per enemy and key):')
+    rows = 0
+    for (g, en, key), n in sorted(own.items()):
+        r = rep.get((1 - g, en, key), 0)
+        print(f'  {en} run by {game_names[g]}: {names.get(key, key)} shot {n} times, replayed {r} in game {game_names[1 - g]}')
+        rows += 1
+        if r < n:
+            fail.append(f'shots: {names.get(key, key)} of {en}: {n} shot in game {game_names[g]}, {r} replayed in game {game_names[1 - g]}')
+    for (g, en, key), r in sorted(rep.items()):
+        if (1 - g, en, key) not in own:
+            print(f'  {en}: {names.get(key, key)} replayed {r} times in game {game_names[g]} with no owner\'s shot logged')
+            rows += 1
+    if not rows:
+        print('  no shot of an enemy logged')
+
+
+def mm3_name(text):   # (the game's 32-bit MurmurHash3, seed 0, of a key's name)
+    d, h, n = text.encode(), 0, len(text)
+    c1, c2 = 0xcc9e2d51, 0x1b873593
+    rot = lambda x, r: ((x << r) | (x >> (32 - r))) & 0xffffffff
+    for i in range(0, n // 4 * 4, 4):
+        k = rot(int.from_bytes(d[i:i + 4], 'little') * c1 & 0xffffffff, 15) * c2 & 0xffffffff
+        h = (rot(h ^ k, 13) * 5 + 0xe6546b64) & 0xffffffff
+    t = d[n // 4 * 4:]
+    if t:
+        h ^= rot(int.from_bytes(t, 'little') * c1 & 0xffffffff, 15) * c2 & 0xffffffff
+    h ^= n
+    h ^= h >> 16
+    h = h * 0x85ebca6b & 0xffffffff
+    h ^= h >> 13
+    h = h * 0xc2b2ae35 & 0xffffffff
+    return h ^ (h >> 16)
+
+
 def census_judged(args, fail, game_names=('A', 'B')):
     """Each game's creations near a Link paired with the other game's (name, place within CENSUS_PAIR_M, time within
     CENSUS_PAIR_S); each unpaired one where the other game had a Link within CENSUS_NEAR_M is listed by name, with what
@@ -3856,6 +3908,7 @@ def main():
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
+    shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
     census_judged(args, fail)   # (every actor made near a Link, one game's against the other's, with the effects compare's unmatched ones)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
