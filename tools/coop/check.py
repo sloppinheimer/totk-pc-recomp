@@ -3491,12 +3491,13 @@ def census_lines(d):
 CENSUS_FX = []
 # (effects every enemy makes all the time, footsteps and the like: one summary line each in the census, not one per enemy,
 # so they neither flood the list nor hide a regression; the lead, 2026-11-24)
-CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise)')
+CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise)|Track|Loop$')   # (and a held loop, a trail: its start and stop a few frames apart in the two
+#  games, not a missing source: pose-pack's read of moves-four1's WaterTrack, 46 and 45 paired, 8 and 5 alone)
 CENSUS_KEYCNT = defaultdict(lambda: [0, 0, 0, set()])   # effect name -> owners' made, found in the copy's game, copy's extra, enemies short
 
 
 def census_common(k):
-    return bool(CENSUS_COMMON.match(k or ''))   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
+    return bool(CENSUS_COMMON.search(k or ''))   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
 
 
 SHOT_LINE = re.compile(r'coop: en: shot: arrow: (the copy )?\S+ ([0-9a-f]{16}) (?:\(run here\) )?shoots ([0-9a-f]{8})/')
