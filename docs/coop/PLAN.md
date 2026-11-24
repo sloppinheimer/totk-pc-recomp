@@ -3910,14 +3910,17 @@ recorded stands only, 45 fps floor, the game logs kept):
   "auto placement makes ... noted" above 0, and its noted, bound and made counts agree or each gap has its "given up"
   reason; each item A made is a copy in B (the census pairs it). NOT JUDGED when neither game's auto placement made an
   item there in the run (no "makes" line and no held line).
-- *Run 2, animals, a deer or wolf place* (TOTK_COOP_MOUNTS on, its default): the fauna place C-5 (wolves about -2195 405
-  442) or the deer place D-5 (-1858 269 343), the stands taken from a recorded check.jsonl within 30 m of it (searched
-  offline before the run; with none recorded, this run waits and says so). 3 minutes. Passes when: the census lists no
+- *Run 2, animals, a deer or wolf place* (TOTK_COOP_MOUNTS on, its default): survey_places.ps1 "Animals_Wolves" (C-5,
+  A at -2207.4 408.4 442.6, B 2.5 m beside it) or "Animals_Deer" (D-5, A at -1868.1 271.7 343.0, B at -1867.4 269.8
+  345.6), each put 0.3 m above where the Links stood in animal-builder's runs (build/survey-animals-r2-Animals_Wolves,
+  -r4-Animals_Deer in its worktree). 3 minutes. Passes when: the census lists no
   Animal_ land animal made in one game only (insects, birds and fish are each game's own and excused); B's held lines
   above 0 for an Animal_ name; each animal A's auto placement made is a copy in B by the spawn sync.
 - *The control*: run 1 again with TOTK_COOP_EN_ONE_ROLL=0, which must show an item or animal made in one game only (or
   in both, unpaired); else the pass says only that the setting changes nothing there.
-- Not covered by the pass: herons and other birds, insects and fish (no channel, not held); what each game made before
+- Not covered by the pass: herons and other birds, insects and fish stay each game's own for now (no channel, not
+  held): a later item, not dropped, since the tester asked for every animal synced (TOTK_COOP_AN_SMALL, "Animals: one
+  world"); when they get a channel, coop_enemy_fx.c roll_kind takes them too (animal-builder tells first); what each game made before
   the run's put; the Links 400 m apart (the no-hold case: a later run).
 - *Items held and sent*: by name, Item_, Weapon_ and Obj_ only (the material graph's five names and the ecosystem
   tables' items); the creator volumes' RockBall and any other name stay each game's own. At most 48 item notes wait at
