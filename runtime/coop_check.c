@@ -720,7 +720,7 @@ static unsigned liftable_of(uint64_t a) {
 #define CENSUS_GONE_EVERY 30
 static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; float p0[3]; } cen[CENSUS_N];   // (p0: its place as the game marked it created)
 static _Atomic uint32_t cen_w, cen_lost;
-static struct { uint64_t actor; uint32_t gen; char name[40], by[32], byn[40]; int8_t st; } cen_track[CENSUS_TRACK];   // (st: its state at the last look, the uses' census)
+static struct { uint64_t actor; uint32_t gen, rk; char name[40], by[32], byn[40]; int8_t st; } cen_track[CENSUS_TRACK];   // (rk: its relation key, 0 not known yet)   // (st: its state at the last look, the uses' census)
 #define CENSUS_USE_EVERY 3   // frames between two looks at the noted actors' states (the uses' census)
 int coop_census_on(void) {
     static int on = -1;
@@ -815,6 +815,9 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         put_name(ln, &o, (int)sizeof ln, byn);
         if (isfinite(p0[0])) o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"p0\":[%.2f,%.2f,%.2f]", p0[0], p0[1], p0[2]);
         if (near_m >= 0) o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"nm\":%.1f,\"arm\":%d", near_m, near_armed);
+        uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c: a holder, reserve or Shooter child's relation key
+        uint32_t rk = coop_enemy_rel_key(a);
+        if (rk) o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"rk\":\"%08x\"", rk);
         o += snprintf(ln + o, sizeof ln - (size_t)o, "}\n");
         if (o < (int)sizeof ln) fq_put(ln, o);
         for (int k = 0; k < CENSUS_TRACK; k++) {   // (noted, for its "rm": a free entry, or one whose actor went unseen)
@@ -824,7 +827,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
             coop_rd(a + 0x10, &g, 4);
             cen_track[h].actor = a, cen_track[h].gen = g, snprintf(cen_track[h].name, sizeof cen_track[h].name, "%s", nm);
             snprintf(cen_track[h].by, sizeof cen_track[h].by, "%s", by), snprintf(cen_track[h].byn, sizeof cen_track[h].byn, "%s", byn);
-            cen_track[h].st = (int8_t)st;
+            cen_track[h].st = (int8_t)st, cen_track[h].rk = rk;
             break;
         }
     }
@@ -842,6 +845,20 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
             int32_t st = 0;
             uint32_t g = 0;
             if (a <= 1 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_rd(a + 0x10, &g, 4) || g != cen_track[k].gen || st < 2 || st > 6) continue;
+            if (!cen_track[k].rk) {   // (its relation known after its "mk" line: said once, so check.py pairs it by the key; the Talus's ore
+                // in survey-builder's moves-four1 was A's before its attach, its key a moment later, and did not pair)
+                uint32_t coop_enemy_rel_key(uint64_t child);
+                int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);
+                uint32_t rk = coop_enemy_rel_key(a);
+                uint64_t pa = 0;
+                uint32_t pb = 0;
+                if (rk) {
+                    cen_track[k].rk = rk;
+                    if (coop_enemy_rel_parent(a, &pa, &pb)) snprintf(cen_track[k].by, sizeof cen_track[k].by, "rel:%016llx", (unsigned long long)pa);
+                    int o = snprintf(ln, sizeof ln, "{\"k\":\"mkrel\",\"t\":%.6f,\"id\":\"%llx\",\"rk\":\"%08x\",\"by\":\"%s\"}\n", plat_now_ns() / 1e9, (unsigned long long)a, rk, cen_track[k].by);
+                    if (o < (int)sizeof ln) fq_put(ln, o);
+                }
+            }
             int was = cen_track[k].st;
             cen_track[k].st = (int8_t)st;
             int wake = was == 6 && st != 6, sleep = was != 6 && st == 6 && was >= 2;
