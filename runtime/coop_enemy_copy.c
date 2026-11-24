@@ -5662,19 +5662,34 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 uint64_t od = m->own_drop;
                 int32_t os = 0;
                 char on[48] = "";
-                m->own_drop = 0;
-                if (coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6 && !coop_enemy_in_hand(od, 0)
-                    && !strcmp(coop_actor_name(od, on, sizeof on), wn) && pick_lying(c, actor, od, 1)) {
+                uint64_t sref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0;
+                int live = coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6;
+                int mine = live && sref && coop_rd_ptr(sref + 0x40) == od, held_now = live && !mine && coop_enemy_in_hand(od, 0);
+                int same = live && !strcmp(coop_actor_name(od, on, sizeof on), wn);
+                // (kept while the copy's own slot 0 still names it, its let-go not done; tried once otherwise)
+                if (!mine) m->own_drop = 0;
+                if (live && !mine && !held_now && same && pick_lying(c, actor, od, 1)) {
                     void coop_enemy_drop_count(int k);
                     coop_enemy_drop_count(3);
                     m->eq_made_frame = fr;
                     continue;
                 }
+                static _Atomic int said_od;
+                if (atomic_fetch_add(&said_od, 1) < 30)
+                    rt_log("coop: en: equip: the copy %llx's own dropped %s %llx not picked up for its owner's %s: %s", (unsigned long long)actor, on[0] ? on : "?", (unsigned long long)od, wn,
+                           !live ? "gone" : mine ? "still in the copy's slot 0" : held_now ? "in another hand here" : !same ? "another name" : "the pick-up refused");
+                if (mine) { atomic_store_explicit(&m->eq_make[k], want, memory_order_relaxed); continue; }
             }
-            // (nor while a pick-up its owner's game told is waiting: the block below picks up the weapon lying here this
-            // pre-calc. ENM_PICK asks this slot check at once, coop_enemy_copy.c eq_pick_frame, and with the create first a
-            // copy took a second sword by name and then the lying one: build/survey-droppick, eight times in game A)
-            if (wn && atomic_load_explicit(&m->pick_actor, memory_order_relaxed)) { atomic_store_explicit(&m->eq_make[k], want, memory_order_relaxed); continue; }
+            // (nor while a pick-up its owner's game told is waiting: the block below picks up the weapon lying here. ENM_PICK
+            // asks this slot check at once (eq_pick_frame, coop_enemy_fx.c) but names the weapon only in the next phase 0 of
+            // the pick queue, so for 10 frames after it the create waits; a weapon not found here is made by name then. With
+            // the create first a copy took a second sword by name and then the lying one: build/survey-droppick, eight times
+            // in game A; build/survey-droppick2, with only pick_actor waited for, 24 times in game B)
+            uint32_t pkf = atomic_load_explicit(&m->eq_pick_frame, memory_order_relaxed);
+            if (wn && (atomic_load_explicit(&m->pick_actor, memory_order_relaxed) || (pkf && fr - pkf < 10))) {
+                atomic_store_explicit(&m->eq_make[k], want, memory_order_relaxed);
+                continue;
+            }
             if (!wn || !eu || kind < 0 || fr - m->eq_made_frame < 120 || m->eq_tries[k] >= 2) continue;
             // Not again while this code's last create for the slot is in flight (eq_create_state), for up to 10 s: a
             // create first cancels the kind's pending record, and in the step 4a runs every second create of a
