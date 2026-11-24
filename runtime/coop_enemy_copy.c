@@ -5135,6 +5135,31 @@ static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
 // there, slots_apply), and the owner's by its slots' pointers, mapped each frame as its state is built (pk_map: in the
 // first Giant repro no owner's pick came in its calc's thread mark, only the copy's) [seen]. TOTK_COOP_EN_PICK=0 turns it off. [guess: that a node entered under more than one parent, as in
 // BeLazy, picks alike each time; the latest pick per node is stated, not their order]
+// The copy picks up a weapon lying in this game ("A dropped weapon, once") by the game's call main+0x1d71dfc(&link, picker,
+// w2): its first argument points at a pointer to an actor link, as the game's own pick-up nodes pass, not at the actor's
+// reference object. A link is {+0 its class, +8 the reference object, +0x10 the actor's id, +0x14 flags}; the call reads
+// [link+8]+0x48 against link+0x10 (main+0x1afbe4) and copies the link into the slot's (main+0x1b0614 takes a link whose
+// +0x14 is 0 into any slot) [read: Ghidra]. Given the reference itself, it read a null at +0x48 and game A stopped
+// (build/survey-droppick). The class is the game's stack link's, [main+0x395d8d0]+0x10 = main+0x361dc28. The link is this
+// thread's and never destroyed: the slot's copy takes its own hold.
+static int pick_lying(Cpu *c, uint64_t picker, uint64_t weapon, uint32_t w2) {
+    uint64_t coop_actor_refobj(uint64_t a);   // coop_enemy_hit.c
+    uint64_t ref = coop_actor_refobj(weapon);
+    uint32_t id = 0;
+    if (!ref || !coop_rd(ref + 0x48, &id, 4) || id == 0xffffffffu) return 0;
+    static __thread _Alignas(16) uint64_t link[4];
+    static __thread uint64_t plink;
+    link[0] = MOD_MAIN_BASE + 0x361dc28, link[1] = ref, link[2] = id, link[3] = 0;
+    plink = (uint64_t)(uintptr_t)link;
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1d71dfc, (uint64_t)(uintptr_t)&plink, picker, (uint64_t)w2, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    char pn[40] = "";
+    rt_log("coop: en: equip: the copy %llx picks up this game's own %s %llx, as its owner's enemy did (the call answered %llu)", (unsigned long long)picker,
+           coop_actor_name(weapon, pn, sizeof pn), (unsigned long long)weapon, (unsigned long long)(r & 1));
+    return (int)(r & 1);
+}
 static __thread uint64_t tl_pick_actor;
 static __thread EnCell *tl_pick_m;
 static PlatMutex pk_lk = PLAT_MUTEX_INIT;
@@ -5629,6 +5654,24 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // (research R36 2). Slots with no kind read are not made.
             // (eq_kind: all eight written, since a missing one would read 0, a weapon)
             int kind = eq_kind[k];
+            // ("A dropped weapon, once") the copy's own weapon of that name, which it let go of by its owner's word and which
+            // lies here in no hand, is picked up rather than a second made by name: its owner's enemy took its own back
+            // before this game had its ENM_PICK (build/survey-droppick: a Bokoblin's let-go, its pick-up 2.5 s on, this
+            // slot check first, and a second Weapon_Sword_108 made in game A)
+            if (wn && k == 0 && m->own_drop && fr - m->own_drop_frame < 1200) {
+                uint64_t coop_enemy_holder(uint64_t actor);
+                uint64_t od = m->own_drop;
+                int32_t os = 0;
+                char on[48] = "";
+                m->own_drop = 0;
+                if (coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6 && !coop_enemy_holder(od)
+                    && !strcmp(coop_actor_name(od, on, sizeof on), wn) && pick_lying(c, actor, od, 1)) {
+                    void coop_enemy_drop_count(int k);
+                    coop_enemy_drop_count(3);
+                    m->eq_made_frame = fr;
+                    continue;
+                }
+            }
             if (!wn || !eu || kind < 0 || fr - m->eq_made_frame < 120 || m->eq_tries[k] >= 2) continue;
             // Not again while this code's last create for the slot is in flight (eq_create_state), for up to 10 s: a
             // create first cancels the kind's pending record, and in the step 4a runs every second create of a
@@ -5847,22 +5890,14 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         {   // ("A dropped weapon, once") its owner's enemy picked up a weapon lying here: this game's own is picked up by
             // the copy with the game's call (main+0x1d71dfc(&its reference, the picker, the owner's w2)), not deleted and
             // made again by name in the copy's hand
+            // (a weapon already in a hand, the copy's own taken by the slot check below first, is left)
             uint64_t pa = atomic_exchange(&m->pick_actor, 0);
             int32_t ps = 0;
-            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6) {
-                uint64_t coop_actor_refobj(uint64_t a);   // coop_enemy_hit.c
+            uint64_t coop_enemy_holder(uint64_t actor);
+            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_holder(pa) && pick_lying(c, actor, pa, m->pick_arg)) {
+                if (m->own_drop == pa) m->own_drop = 0;
                 void coop_enemy_drop_count(int k);
-                static __thread uint64_t box;
-                box = coop_actor_refobj(pa);
-                if (box) {
-                    uint64_t x[31], sp = c->sp, pc = c->pc;
-                    memcpy(x, c->x, sizeof x);
-                    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1d71dfc, (uint64_t)(uintptr_t)&box, actor, (uint64_t)m->pick_arg, 0);
-                    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
-                    coop_enemy_drop_count(3);
-                    char pn[40] = "";
-                    rt_log("coop: en: equip: the copy %llx picks up this game's own %s %llx, as its owner's enemy did (the call answered %llu)", (unsigned long long)actor, coop_actor_name(pa, pn, sizeof pn), (unsigned long long)pa, (unsigned long long)(r & 1));
-                }
+                coop_enemy_drop_count(3);
             }
         }
         en_hit_precalc(c, actor, m, 1);
