@@ -773,6 +773,18 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         int32_t st = 0;
         if (!coop_actor_name(a, nm, sizeof nm) || !nm[0] || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) continue;
         if (near_link(p, lp, nl) > CENSUS_M) continue;
+        {   // (one line per actor until its "rm": the game marks one created more than once, at state 3 and again at 4, and
+            // 141 of game A's 196 actors had two or more lines in build/survey-census2)
+            uint32_t g0 = 0;
+            coop_rd(a + 0x10, &g0, 4);
+            int seen = 0;
+            for (int k = 0; k < CENSUS_TRACK; k++) {
+                uint32_t h = (uint32_t)((a >> 4) + (uint64_t)k) % CENSUS_TRACK;
+                if (!cen_track[h].actor) break;   // (the end of its probe: never noted)
+                if (cen_track[h].actor == a && cen_track[h].gen == g0) { seen = 1; break; }
+            }
+            if (seen) continue;
+        }
         coop_rd(a + COOP_ACTOR_STATE, &st, 4);
         if (ne < 0)
             for (int k = ne = 0; k < EN_MAP_N && ne < 256; k++) {
@@ -811,7 +823,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         if (o < (int)sizeof ln) fq_put(ln, o);
         for (int k = 0; k < CENSUS_TRACK; k++) {   // (noted, for its "rm": a free entry, or one whose actor went unseen)
             uint32_t h = (uint32_t)((a >> 4) + (uint64_t)k) % CENSUS_TRACK;
-            if (cen_track[h].actor) continue;
+            if (cen_track[h].actor > 1) continue;   // (0 free, 1 one gone: both taken)
             uint32_t g = 0;
             coop_rd(a + 0x10, &g, 4);
             cen_track[h].actor = a, cen_track[h].gen = g, snprintf(cen_track[h].name, sizeof cen_track[h].name, "%s", nm);
@@ -823,7 +835,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
     gone_at = fr;
     for (int k = 0; k < CENSUS_TRACK; k++) {
         uint64_t a = cen_track[k].actor;
-        if (!a) continue;
+        if (a <= 1) continue;
         int32_t st = 0;
         uint32_t g = 0;
         float p[3] = {0, 0, 0};
@@ -834,7 +846,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         put_name(ln, &o, (int)sizeof ln, cen_track[k].name);
         o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"p\":[%.2f,%.2f,%.2f]}\n", (unsigned long long)a, p[0], p[1], p[2]);
         if (o < (int)sizeof ln) fq_put(ln, o);
-        cen_track[k].actor = 0;
+        cen_track[k].actor = 1;   // (gone: kept as 1, not 0, so the probe past it still finds the actors noted after it)
     }
     static uint32_t lost_said;
     uint32_t lost = atomic_load(&cen_lost);

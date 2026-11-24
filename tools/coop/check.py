@@ -3427,6 +3427,7 @@ CENSUS_OWN = [
 def census_lines(d):
     """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links"""
     mk, rm, links, lost = [], [], [], 0
+    live = set()
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return mk, rm, links, lost
@@ -3440,8 +3441,14 @@ def census_lines(d):
                 continue
             k = r.get('k')
             if k == 'mk':
+                # (one per actor: the game marks one created more than once, at state 3 and again at 4, and records
+                # before 2026-11-24's fix wrote a line each time; a new line for an address counts again only after its rm)
+                if r.get('id') in live:
+                    continue
+                live.add(r.get('id'))
                 mk.append(r)
             elif k == 'rm':
+                live.discard(r.get('id'))
                 rm.append(r)
             elif k == 's':
                 links.append((r['t'], r.get('links') or []))
@@ -3509,7 +3516,11 @@ def census_judged(args, fail, game_names=('A', 'B')):
                 continue
             e[g] += 1
             if e[3] is None:
-                e[3] = (r.get('byn') or '') + (' (' + r.get('by', '') + ')' if r.get('by') else '') or 'no maker known'
+                b, bn = r.get('by', ''), r.get('byn') or '?'
+                # (who made it, as plainly as it is known: "near" is only the nearest enemy then, a guess, not its maker)
+                e[3] = (f"made by {bn} (its parent by the relation, {b[4:]})" if b.startswith('rel:') else
+                        'made by the spawn sync, by name for the other game' if b == 'spawn' else
+                        f"maker not known; the nearest enemy then {bn} {b[5:]}" if b.startswith('near:') else 'maker not known, no enemy within 30 m')
                 e[4] = (g, r['p'], r['t'])
     print(f"Census (what one game made that the other did not; paired by name within {CENSUS_PAIR_M:.0f} m and {CENSUS_PAIR_S:.0f} s (the nearest in time), "
           f"judged where the other game had a Link within {CENSUS_NEAR_M:.0f} m):")
@@ -3517,10 +3528,10 @@ def census_judged(args, fail, game_names=('A', 'B')):
     for n, (ua, ub, pr, mk_by, at) in rows[:60]:
         g, p0, t0 = at
         print(f"  {n}: made {ua} times in game {game_names[0]} and {ub} in game {game_names[1]} with no match in the other ({pr} paired); "
-              f"first from {mk_by or 'no maker known'} at {p0[0]:.1f} {p0[1]:.1f} {p0[2]:.1f} in {game_names[g]} at {t0:.2f}")
+              f"the first {mk_by} at {p0[0]:.1f} {p0[1]:.1f} {p0[2]:.1f} in {game_names[g]} at {t0:.2f}")
         for gg, u in ((0, ua), (1, ub)):
             if u >= CENSUS_MIN:
-                fail.append(f"census: {n} made {u} times in game {game_names[gg]} with none in game {game_names[1 - gg]} (from {mk_by or 'no maker known'})")
+                fail.append(f"census: {n} made {u} times in game {game_names[gg]} with none in game {game_names[1 - gg]} ({mk_by})")
     if len(rows) > 60:
         print(f"  ... {len(rows) - 60} names more")
     if not have_mk:
@@ -4221,7 +4232,11 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                         in_stand[0] += 1
                         e['used'] = 1
                         continue
-                if g == ow and e['w'] in 'dp' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
+                # (and an effect or sound made by any path while the copy's game stood: a copy makes no animation event
+                # there, its AS not updated. The Bokoblin move tour (step2-refusals worktree, build/moves-bokoblin1):
+                # every one of the 24 owner-only jump and v_noise, and the Vo_HornAttack_Pre_02, pawing and
+                # Moriblin_Catch at 7638, fell in A's menu stands 7578.4 to 7582.4 and 7636.9 to 7640.0)
+                if g == ow and e['w'] in 'dpyt' and near(o, i, e['t']) and any(a - 0.3 <= e['t'] <= b + MATCH_S for a, b in stood[o]) \
                         and not any(not x.get('used') and x['w'] == e['w'] and x['a'] == i and x['key'] == e['key'] and e['t'] - 0.3 <= x['t'] <= e['t'] + MATCH_S for x in E[o]):
                     in_stand[0] += 1
                     e['used'] = 1
