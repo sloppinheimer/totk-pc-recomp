@@ -3642,8 +3642,12 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
         for x in reversed(E[g]):
             if x['t'] > t or x['t'] < t - PL_CAUSE_S:
                 continue
-            if x['w'] == 'h' and (x.get('by') == a or x.get('a') == a) or (x['w'] == 'r' and x.get('key', '').startswith('G1')):
-                return f"after a blow ({x.get('a')} on {x.get('by') or a})" if x['w'] == 'h' else "after an enemy's hit on it"
+            if x['w'] == 'h' and x.get('by') == a:
+                return f"after its own blow on {x.get('a')}"
+            if x['w'] == 'h' and x.get('a') == a:
+                return f"after a blow on it by {x.get('by')}"
+            if x['w'] == 'r' and x.get('key', '').startswith('G1'):
+                return "after an enemy's hit on it"
         return ''
 
     for g in (0, 1):
@@ -3669,8 +3673,9 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
             if j not in used and not any(rx.search(y.get('key', '')) for rx, _ in own):
                 extra[y.get('key')] += 1
         # clips started
-        cl_mine = [r for r in P[g][0] if r['a'] == a and r.get('own')]
-        cl_theirs = [r for r in P[o][0] if r['a'] == a and not r.get('own')]
+        # (clip 65535 is a slot let go of, no clip: not judged)
+        cl_mine = [r for r in P[g][0] if r['a'] == a and r.get('own') and r['clip'] != 65535]
+        cl_theirs = [r for r in P[o][0] if r['a'] == a and not r.get('own') and r['clip'] != 65535]
         usedc = set()
         cmiss = defaultdict(list)
         for r in cl_mine:
