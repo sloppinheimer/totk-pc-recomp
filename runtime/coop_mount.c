@@ -75,7 +75,24 @@ static int ride_enemy_on(void) {
     return on;
 }
 static int ride_on(void) { return coop_mounts_on() || ride_enemy_on(); }
-static int seatable_enemy(const char *nm) { return ride_enemy_on() && nm && !strncmp(nm, "Enemy_Lynel", 11); }
+// The enemies that eat a Link into their seat ride the same rules (TOTK_COOP_RIDE_EATEN, on unless 0): a Link eaten is
+// seated by its own Player AI's Eaten decision (main+0x2785b7c) through the same seat claim, main+0x502e60(its Rider, a
+// link to the eater, kind 1, seat 0) [read: research R75, coop_enemy_swarm.c gate D], into the eater's Ridable seat:
+// "Predation" for the Like Likes (bone Attach) and "PredationMogurudo" for the Froxes (bone Link_Root, 4 m off), the only
+// Enemy packs with such a seat besides the rides (every Enemy pack's RidableParam, 2026-11-23). So the owner states
+// its Link in the eater's seat with its place in the seat bone's frame (MOUNT, seat_rel), and the other game puts that
+// player's stand-in there on its copy of the eater each frame (RIDE_SEAT), not outside the copy's mouth where its
+// player's own actor place is (the tester's play of 2026-11-22: a Frox's eaten Link in window 2). The eater is kept in
+// the game whose Link it holds (coop_mount_keep). [guess: that the eaten Link's ModelBind binds it to the seat's saddle
+// bone as a Lynel's rider's does; the mount line gives the bone. Not covered: a stand-in eaten by the other game's
+// eater, which needs the stand-in seated as the Gloom hand's hold seats it]
+static int ride_eaten_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_RIDE_EATEN"); on = !(e && *e == '0'); }
+    return on;
+}
+static int eater_enemy(const char *nm) { return nm && (!strncmp(nm, "Enemy_LikeLike_", 15) || !strncmp(nm, "Enemy_Mogurudo_Junior", 21) || !strncmp(nm, "Enemy_Mogurudo_Middle", 21) || !strncmp(nm, "Enemy_Mogurudo_Senior", 21)); }
+static int seatable_enemy(const char *nm) { return nm && ((ride_enemy_on() && !strncmp(nm, "Enemy_Lynel", 11)) || (ride_eaten_on() && eater_enemy(nm))); }
 static int is_horse(const char *nm) {
     return !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
 }

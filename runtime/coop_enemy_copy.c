@@ -1528,6 +1528,183 @@ void en_nohit_calc(uint64_t node, int perception) {   // (the calc's entry, any 
         rt_log("coop: en: %s: %s %llx (run here) %s", perception ? "perception" : "no-hit", coop_actor_name(a, an, sizeof an), (unsigned long long)a,
                perception ? (v & 1 ? "on" : "off") : (v & 1 ? "no-hit" : "can be hit"));
 }
+// ---- Any player's camera (the Mucktorok's idle when no Link looks at it; research enemy/gaps R81, R82 A) ---------------
+// QueryUserPerceptionIsInsideSphere (its plain class, vtable main+0x38d9330) asks whether its actor's own sphere is inside
+// this game's camera view: its calc main+0xabf024(node) tests the sphere against the camera block at [[main+0x395e090]]
+// +0x42e0..0x44a4 and writes the answer to the byte at [node+0x20] & ~3 [read: Ghidra]. A Mucktorok circles until it is
+// true (shark_preparatory), and so the boss went idle for two minutes when its owner's camera did not see it though the
+// other player's might; Keese and Wizzrobes returning home, an Octorok's approach, the Aerocuda, the cave boss and the
+// Stal giant's eye ask the same [read: R82, the graphs]. In co-op the rule is any player's camera: the copy's game runs the
+// same test on its copy with a node of its own (the class, the chain to the actor, a result byte) four times a second
+// and says it to the owner (ENM_SEEN, latest-only, on a change and once a second); the owner's calc, when its own camera
+// says no, takes yes from a copy's game that said so within 1.5 s. Each answer it changes is counted in the log.
+// TOTK_COOP_EN_ANY_VIEW=0 turns it off.
+#define SEEN_KEY 0x5345454e00000000ull
+uint64_t en_state_key(Enid id);   // (below: the latest-only key of an enemy's messages)
+#define QUERY_INSIDE_VT 0x38d9330
+typedef struct { uint64_t key; Enid id; uint32_t epoch; uint8_t seen, pad[3]; } MSeen;
+static int any_view_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ANY_VIEW"); on = !(e && *e == '0'); }
+    return on;
+}
+static int any_view_kind(const char *nm) {
+    static const char *const pre[] = { "Enemy_DungeonBoss_Zora", "Enemy_Keese", "Enemy_Wizzrobe", "Enemy_Octarock", "Enemy_Toby",
+                                       "Enemy_CaveMaster", "Enemy_Giant_Bone" };
+    for (size_t i = 0; i < sizeof pre / sizeof *pre; i++) if (!strncmp(nm, pre[i], strlen(pre[i]))) return 1;
+    return 0;
+}
+static __thread int tl_view_in;   // (this thread is inside the calc on behalf of the hook or a copy's test)
+static int copy_sees(Cpu *c, uint64_t actor) {   // (the copy's game) its copy inside this game's camera view
+    static __thread uint64_t fk[0x40], p1[4], p2[0x48];
+    static __thread uint32_t res;
+    memset(fk, 0, sizeof fk), memset(p1, 0, sizeof p1), memset(p2, 0, sizeof p2), res = 0;
+    fk[0] = MOD_MAIN_BASE + QUERY_INSIDE_VT;
+    fk[1] = (uint64_t)(uintptr_t)p1, p1[1] = (uint64_t)(uintptr_t)p2, p2[0x1f8 / 8] = actor;
+    fk[0x20 / 8] = (uint64_t)(uintptr_t)&res;
+    uint64_t pc0 = c->pc;
+    tl_view_in = 1;
+    coop_guest_call(c, MOD_MAIN_BASE + 0xabf024, (uint64_t)(uintptr_t)fk, 0, 0, 0);
+    tl_view_in = 0;
+    c->pc = pc0;
+    return (res & 0xff) != 0;
+}
+static void seen_tick(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
+    if (!any_view_on() || (coop_sess_frame_no() + (uint32_t)(m - en_map)) % 15) return;
+    char nm[48];
+    if (!any_view_kind(coop_actor_name(actor, nm, sizeof nm))) return;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    int owner = en_peer_id(en_tab[i].owner), s = copy_sees(c, actor);
+    if (owner <= 0) return;
+    uint32_t fr = coop_sess_frame_no();
+    if (s == m->seen_sent && fr - m->seen_frame < 60) return;
+    MSeen q = {0};
+    q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.key = en_state_key(q.id) ^ SEEN_KEY, q.seen = (uint8_t)s;
+    coop_ctr_send(owner, ENM_SEEN, 0, &q, sizeof q);
+    {   // (how often it acts: the play log's count, sends and the yes among them)
+        static _Atomic uint32_t n_sent, n_yes;
+        uint32_t ns = atomic_fetch_add(&n_sent, 1), ny = s ? atomic_fetch_add(&n_yes, 1) + 1 : atomic_load(&n_yes);
+        if (ns < 20 || !((ns + 1) % 300))
+            rt_log("coop: en: view: the copy %s %llx is %s this game's camera: told to player %d (%u told, %u of them in view)", nm, (unsigned long long)actor, s ? "in" : "out of", owner, ns + 1, ny);
+    }
+    m->seen_sent = (uint8_t)s, m->seen_frame = fr;
+}
+// (the owner: the calc's entry) 1: answered here
+int en_view_calc(Cpu *c) {
+    uint64_t node = c->x[0];
+    if (tl_view_in || !any_view_on() || node <= 0x10000 || coop_rd_ptr(node) != MOD_MAIN_BASE + QUERY_INSIDE_VT) return 0;
+    uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(node + 8) + 8), a = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0, out = coop_rd_ptr(node + 0x20) & ~3ull;
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    if (!m || !out || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return 0;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return 0;
+    Enid id = en_tab[i].id;
+    uint32_t ep = en_tab[i].epoch;
+    // (the calc reads only the node's class, its actor's chain [[[node+8]+8]+0x1f8] by main+0xb58158 and the result
+    // pointer [node+0x20]: f_7000abf024, f_700272ca78 [read]; coop_guest_call keeps the registers and sp, pc kept here)
+    uint64_t pc0 = c->pc;
+    tl_view_in = 1;
+    coop_guest_call(c, MOD_MAIN_BASE + 0xabf024, node, 0, 0, 0);   // (its own camera first, as the game asks it)
+    tl_view_in = 0;
+    c->pc = pc0;
+    uint8_t own = 0;
+    {   // (how often an owned enemy asks it, and how often its own camera says yes: the OR's count alone does not say the
+        // query was asked at all; build/cov-view's ORs were 0)
+        static _Atomic uint32_t n_ask, n_own;
+        uint32_t na = atomic_fetch_add(&n_ask, 1), no = (coop_rd(out, &own, 1) && own) ? atomic_fetch_add(&n_own, 1) + 1 : atomic_load(&n_own);
+        char an[48];
+        if (na < 10 || !((na + 1) % 600))
+            rt_log("coop: en: view: %s %llx (run here) asks whether it is in view (%u asked, %u of them yes by this game's camera)", coop_actor_name(a, an, sizeof an), (unsigned long long)a, na + 1, no);
+    }
+    if (!coop_rd(out, &own, 1) || own) return 1;
+    // (the peers' answers looked up once every 6 frames an enemy, not every frame: the players' list takes a lock and each
+    // latest slot the transport's; the lead's review)
+    uint32_t fr = coop_sess_frame_no();
+    if (m->seen_or_frame && fr - m->seen_or_frame < 6) {
+        if (m->seen_or) { uint8_t one = 1; memcpy((void *)(uintptr_t)out, &one, 1); }
+        return 1;
+    }
+    m->seen_or_frame = fr ? fr : 1, m->seen_or = 0;
+    float pos[COOP_MAX_PLAYERS][3];
+    int ids[COOP_MAX_PLAYERS], n = coop_player_positions_ids(pos, ids, COOP_MAX_PLAYERS);
+    for (int k = 0; k < n; k++) {
+        MSeen q;
+        uint64_t age = ~0ull;
+        if (ids[k] <= 0 || coop_ctr_latest(ids[k], ENM_SEEN, en_state_key(id) ^ SEEN_KEY, &q, sizeof q, &age) != (int)sizeof q) continue;
+        if (!q.seen || q.epoch != ep || !enid_eq(q.id, id) || age > 1500000000ull) continue;
+        uint8_t one = 1;
+        memcpy((void *)(uintptr_t)out, &one, 1);
+        m->seen_or = 1;
+        static _Atomic uint32_t n_or;
+        uint32_t nn = atomic_fetch_add(&n_or, 1);
+        char an[48];
+        if (nn < 40 || !((nn + 1) % 300))
+            rt_log("coop: en: view: %s %llx (run here) is seen by player %d's camera, not this game's: the query answers yes (%u so far)", coop_actor_name(a, an, sizeof an), (unsigned long long)a, ids[k], nn + 1);
+        break;
+    }
+    return 1;
+}
+// ---- The shark's sleep and bind (the Mucktorok; research enemy/gaps R80, R82) ------------------------------------------
+// Two of the boss's nodes act on its shark by message: OneShotDungeonBossZoraSharkModelBindClear (main+0x251f2d4, message
+// 0x6c280005, applied at once: main+0x954074 clears the shark's ModelBind [comps+0x18]) and OneShotDungeonBossZoraSharkSleep
+// (main+0x251f698, 0x6c280001, applied at the shark module's next update: its +0x444 bit 16, the drawn bit, cleared and its
+// Shootable [comps+0x440] slept by main+0x1bf6840) [read: Ghidra, R82 B3; R80 had the two names swapped]. A copy's boss
+// sends neither. So the owner states what its shark is in now, as a state, not an event (a lost state is mended by the
+// next): bit 0 asleep (its Shootable's state 0), bit 1 its bind cleared (the ModelBind's link +0x70 empty). The copy's game
+// applies each on its change from 0 to 1 to its own boss's shark. What undoes them (a rebind, a wake) was not found [R82],
+// so a bit going back to 0 is not applied; it is logged while the copy's shark still is asleep or unbound, so a stuck one
+// shows in the tester's log. TOTK_COOP_EN_SHARK=0 turns it off.
+static int shark_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SHARK"); on = !(e && *e == '0'); }
+    return on;
+}
+static uint64_t link_actor(uint64_t link);   // (below)
+static uint64_t shark_of(uint64_t boss) {   // (the boss's Shooter's live Enemy_DungeonBoss_Zora_Bullet_Shark, not its fin) 0 none
+    int coop_enemy_shots_held_actor(uint64_t enemy, const char *name, uint64_t *out);   // coop_enemy_shot.c
+    uint64_t a = 0;
+    return coop_enemy_shots_held_actor(boss, "Enemy_DungeonBoss_Zora_Bullet_Shark", &a) ? a : 0;
+}
+static uint8_t shark_state(uint64_t shark) {
+    uint64_t k = en_comps(shark), sh = k ? coop_rd_ptr(k + 0x440) : 0, mb = k ? coop_rd_ptr(k + 0x18) : 0;
+    uint32_t f20 = 0;
+    int32_t st = 6;
+    if (!k) return 0;
+    if (sh && coop_rd(sh + 0x20, &f20, 4) && (f20 & 1)) coop_rd(sh + 0x24, &st, 4);   // (state: +0x24 while +0x20 bit 0, else 6)
+    return (uint8_t)(0x80 | (st == 0) | (mb && !link_actor(mb + 0x70)) << 1);
+}
+static void shark_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
+    if (!shark_on() || !(m->show_shark & 0x80)) return;
+    uint64_t sh = shark_of(actor);
+    if (!sh) return;
+    if (sh != m->shark_actor) m->shark_actor = sh, m->shark_app = 0;   // (another shark: none of its states applied here yet)
+    // (shark_app: bits 0 and 1 its owner's last stated bits, bits 2 and 3 the ones applied here and still seen on this
+    // game's shark)
+    uint8_t want = m->show_shark & 3, had = m->shark_app & 3, now = shark_state(sh) & 3, mine = (m->shark_app >> 2) & now & 3;
+    static _Atomic uint32_t n_act, n_stuck;
+    uint64_t k = en_comps(sh);
+    if ((want & 2) && !(had & 2) && !(now & 2)) {   // (its bind cleared, as the message's handler does)
+        uint64_t mb = k ? coop_rd_ptr(k + 0x18) : 0;
+        if (mb) coop_guest_call(c, MOD_MAIN_BASE + 0x954074, mb, 0, 0, 0);
+        mine |= 2;
+        uint32_t nn = atomic_fetch_add(&n_act, 1);
+        if (nn < 40 || !((nn + 1) % 100)) rt_log("coop: en: shark: the copy %llx's shark %llx: its model bind cleared, as its owner's (%u so far)", (unsigned long long)actor, (unsigned long long)sh, nn + 1);
+    }
+    if ((want & 1) && !(had & 1) && !(now & 1)) {   // (asleep: its drawn bit off and its Shootable slept, as the module does)
+        uint64_t shoot = k ? coop_rd_ptr(k + 0x440) : 0;
+        __atomic_fetch_and((uint32_t *)(uintptr_t)(sh + 0x444), ~0x10000u, __ATOMIC_SEQ_CST);
+        if (shoot) coop_guest_call(c, MOD_MAIN_BASE + 0x1bf6840, shoot, 0, 0, 0);
+        mine |= 1;
+        uint32_t nn = atomic_fetch_add(&n_act, 1);
+        if (nn < 40 || !((nn + 1) % 100)) rt_log("coop: en: shark: the copy %llx's shark %llx: asleep, as its owner's (%u so far)", (unsigned long long)actor, (unsigned long long)sh, nn + 1);
+    }
+    if ((mine & ~want) && !(coop_sess_frame_no() % 60)) {   // (its owner's woke or bound again; this one did not: not undone here)
+        uint32_t nn = atomic_fetch_add(&n_stuck, 1);
+        if (nn < 40 || !((nn + 1) % 100)) rt_log("coop: en: shark: the copy %llx's shark %llx is still %s while its owner's is not (no undo known; %u so far)", (unsigned long long)actor, (unsigned long long)sh, (mine & ~want & 1) ? "asleep" : "unbound", nn + 1);
+    }
+    m->shark_app = (uint8_t)(want | mine << 2);
+}
 static void nohit_apply(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
     if (!nohit_sync_on()) return;
     uint64_t k = en_comps(actor);
@@ -1971,6 +2148,7 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
 #define BBT_BOOL 1
 #define BBT_S32 2
 #define BBT_VEC3 3   // (a place, stated from the actor's root)
+#define BBT_STRIX 4  // (a string of a known list, stated as its index there: bk_keys' SharkASName)
 typedef struct { uint32_t hash; uint8_t type; } BbKey;
 typedef struct { const char *prefix; int unit; const char *unit_word; BbKey keys[8]; int nkeys; } BbKind;
 static const BbKind bb_kinds[] = {
@@ -2000,6 +2178,10 @@ static int bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) {
     }
     return -1;
 }
+// (for coop_enemy_mode.c: the same blackboard reads)
+uint32_t en_bb_hash(const char *name) { return murmur3(name); }
+int en_bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) { return bb_idx(bb, sec, hash); }
+uint64_t en_bb_of(uint64_t actor) { return mem_bb(actor); }
 // Bound keys (the Boss Bokoblin camp, research enemy/gaps/R60-anim-branch-sources.md 1; the families not yet played,
 // R62-untested-families.md 0). An AS key flagged 0x80 | k is bound to the k-th file of its ASB; where that file is an
 // actor BlackboardParamTable the AS reads the actor blackboard's value of the same name through its link table, on
@@ -2026,7 +2208,8 @@ static int bb_idx(uint64_t bb, uint32_t sec, uint32_t hash) {
 // its owner's; of those, frames this game had written its owner's value the frame before and its owner's had not
 // changed since, so something on the copy wrote it back. TOTK_COOP_EN_TEST_KEYS_NOWRITE=1 compares without writing:
 // a key that never differs then has no fault to fix. check.py keys_judged sums them.
-#define KC_N 8
+#define KC_N 12   // (at least EN_BK_N + EN_AK_N: the bound keys first, the animation keys after)
+_Static_assert(KC_N >= EN_BK_N + EN_AK_N, "a key count for every stated key");
 static struct { uint64_t actor; uint64_t sec; const char *name[KC_N]; uint16_t n[KC_N], d[KC_N], back[KC_N]; float own[KC_N], st[KC_N], last_st[KC_N]; uint8_t wrote[KC_N]; } kc[4096];
 static int keys_nowrite(void) {
     static int v = -1;
@@ -2064,7 +2247,59 @@ static void kc_note(EnCell *m, int k, const char *name, float own, float st, int
     kc[cell].own[k] = own, kc[cell].st[k] = st, kc[cell].last_st[k] = st, kc[cell].wrote[k] = (uint8_t)wrote;
 }
 typedef struct { const char *prefix, *key; int type; } BkKey;
+// ---- The Mucktorok's shark clip (the tester's play item 2, 2026-11-22; research enemy/gaps R80) ----------------------
+// Its shark is an actor of its own (Enemy_DungeonBoss_Zora_Bullet_Shark and _SharkFin, readied by the boss's Shooter at
+// its bone Root with the parent-child dependency, which the shot replay carries), and the shark's native root module
+// (main+0x21f7a78 to 0x21f7b94; the fin's main+0x22bad24) plays every frame the clip named by the string SharkASName of
+// its parent boss's actor blackboard. Only the boss's AI writes it: OneShotDungeonBossZoraSharkAsPlay's calc
+// main+0x251ef4c finds the slot by main+0x251f05c(T, &name) (a name search over the char* at [T+8], T+0 their count) and
+// sets it with main+0x196d460(T, slot, &text), T = the actor blackboard ([[comps+0]+0x10], mem_bb) [read: Ghidra]. A copy
+// runs no AI, so its boss's string stayed empty and its shark played nothing: in the tester's game 1 the whole shark lay
+// on the arena floor, unanimated, where its owner's swam in the muck, and fired none of the beams its clips' events fire
+// (one game's Mucktorok shooting, the other's idle). The text is one of the boss's graphs' ASName inputs, 26 names and
+// range_attack's blackboard-bound TarSharkBeam [read: every SharkAsPlay node of both Zora packs]: stated as its index in
+// that list, written on the copy with the game's own setter. A name outside the list is logged and not stated.
+static const char *const shark_as[] = {
+    "", "DemoSharkSwim", "SharkStart", "SharkSwim", "SharkTurn", "SharkWaveJumpAir", "SharkWaveJumpEnd", "SharkWaveJumpStart",
+    "TarAttackAirRaidEnd", "TarAttackAirRaidShotLoop", "TarAttackAirRaidStart", "TarCancelledAirEnd", "TarCancelledAirLoop",
+    "TarCancelledAirStart", "TarDamageTurn", "TarDamageTurnAirEnd", "TarDamageTurnAirLoop", "TarDamageTurnAirStart",
+    "TarNotice", "TarSharkRush", "TarSharkRushSwim", "TarSharkRushWait", "TarSharkTurn", "Tar_Cancelled_End",
+    "Tar_Cancelled_Loop", "Tar_Cancelled_Start", "TarSharkBeam" };
+#define SHARK_AS_N ((int)(sizeof shark_as / sizeof *shark_as))
+static int strix_slot(uint64_t T, const char *key) {   // (main+0x251f05c's search, read here)
+    int32_t n = 0;
+    uint64_t names = T ? coop_rd_ptr(T + 8) : 0;
+    if (!names || !coop_rd(T, &n, 4) || n <= 0 || n > 512) return -1;
+    size_t kl = strlen(key);
+    for (int i = 0; i < n; i++) {
+        uint64_t p = coop_rd_ptr(names + 8ull * (uint64_t)i);
+        char b[40];
+        if (p && kl < sizeof b && coop_rd(p, b, kl + 1) && !memcmp(b, key, kl + 1)) return i;
+    }
+    return -1;
+}
+static int strix_of(uint64_t T, int slot) {   // (its text's index in shark_as) -1 not read, -2 not in the list
+    uint64_t vals = coop_rd_ptr(T + 0x18), p = vals ? coop_rd_ptr(vals + 8ull * (uint64_t)slot) : 0;
+    char b[32] = "";
+    if (!vals) return -1;
+    if (p) {   // (8 bytes at a time: a short name at a page's end is read)
+        for (int o = 0; o < (int)sizeof b - 1; o += 8) {
+            if (!coop_rd(p + (uint64_t)o, b + o, 8)) { if (!o) return -1; break; }
+            if (memchr(b + o, 0, 8)) break;
+        }
+        b[sizeof b - 1] = 0;
+    }
+    for (int i = 0; i < SHARK_AS_N; i++) if (!strcmp(b, shark_as[i])) return i;
+    static _Atomic int said;
+    if (atomic_fetch_add(&said, 1) < 10) rt_log("coop: en: bound key: SharkASName '%s' is not in the list: not stated", b);
+    return -2;
+}
 static const BkKey bk_keys[] = {
+    // (the Mucktorok's shark reads these three of its boss's every frame [read: research enemy/gaps R82 B3]: the clip, the
+    // fin's drawn state, which sets the shark's drawn bit, and the splash wait)
+    {"Enemy_DungeonBoss_Zora", "SharkASName", BBT_STRIX},
+    {"Enemy_DungeonBoss_Zora", "DungeonBossZoraSharkFinVisibleState", BBT_S32},
+    {"Enemy_DungeonBoss_Zora", "DungeonBoss_Zora_IsWaitSplashDelivery", BBT_BOOL},
     {"Enemy_Bokoblin_Boss", "ReservedBossOrderType", BBT_S32},
     {"Enemy_Zombie", "EnemyDefenseIsTargetNear", BBT_BOOL},
     {"Enemy_Zonau_Golem", "ZonauGolemForm", BBT_S32},
@@ -2110,6 +2345,12 @@ static void bk_of(uint64_t actor, const char *name, EnState *s) {   // (the owne
     for (int i = 0, k = 0; i < BK_N && k < EN_BK_N; i++) {
         if (strncmp(name, bk_keys[i].prefix, strlen(bk_keys[i].prefix))) continue;
         if (!bb && !(bb = mem_bb(actor))) return;
+        if (bk_keys[i].type == BBT_STRIX) {
+            int sl = strix_slot(bb, bk_keys[i].key), v = sl >= 0 ? strix_of(bb, sl) : -1;
+            if (v >= 0) s->bkv[k] = (int8_t)v, s->bkm |= (uint8_t)(1u << k);
+            k++;
+            continue;
+        }
         uint64_t vals, locks, counts;
         int ix;
         int32_t v = 0;
@@ -2132,6 +2373,19 @@ static void bk_write(Cpu *c, uint64_t actor, EnCell *m, const char *why) {   // 
         if (strncmp(name, bk_keys[i].prefix, strlen(bk_keys[i].prefix))) continue;
         int kk = k++;
         if (!(m->show_bkm >> kk & 1)) continue;
+        if (bk_keys[i].type == BBT_STRIX) {
+            int sl = strix_slot(bb, bk_keys[i].key), is = sl >= 0 ? strix_of(bb, sl) : -1, w = m->show_bkv[kk];
+            if (sl < 0 || w < 0 || w >= SHARK_AS_N) continue;
+            kc_note(m, kk, bk_keys[i].key, (float)is, (float)w, !keys_nowrite());
+            if (keys_nowrite() || is == w) continue;
+            uint64_t text = (uint64_t)(uintptr_t)shark_as[w];   // (static: the setter may keep the pointer)
+            coop_guest_call(c, MOD_MAIN_BASE + 0x196d460, bb, (uint64_t)sl, (uint64_t)(uintptr_t)&text, 0);
+            static _Atomic uint32_t n_set;
+            uint32_t nn = atomic_fetch_add(&n_set, 1);
+            if (nn < 40 || !((nn + 1) % 200))
+                rt_log("coop: en: bound key: %llx (%s) SharkASName '%s' -> '%s', its owner's (%u so far)", (unsigned long long)actor, why, is >= 0 ? shark_as[is] : "?", shark_as[w], nn + 1);
+            continue;
+        }
         uint64_t vals, locks, counts;
         int ix;
         uint8_t lock = 0, cn = 0;
@@ -2525,7 +2779,9 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
     uint8_t ci = 0;
     float v[3], pos[3], r[9];
     int say = 0;
-    if (coop_enemy_takestate_on() && en_act_cct_read(actor, &ci, v)) {   // (its owner's move state and velocity first)
+    // (its owner's move state and velocity first; with the mode (coop_enemy_mode.c), whatever TOTK_COOP_EN_TAKE_STATE
+    // says: the controller's state and rotate type are the owner's mode as much as its keys are)
+    if ((coop_enemy_takestate_on() || en_mode_on()) && en_act_cct_read(actor, &ci, v)) {
         static _Atomic int said_air;
         say = (ci & 3) == 1 && atomic_fetch_add(&said_air, 1) < 24;
         if (say) cct_say("taken over from the air's state, before its owner's state", actor);
@@ -2866,13 +3122,24 @@ int coop_enemy_holds(uint64_t actor) {
 }
 // Whether an enemy of a listed kind that this game has had for under 3 s stands within m of p: what is made beside it
 // then is most likely its equipment on the way into its hand (the object mirror waits for it; coop_players.c prop_fn).
+// The young enemies' places are gathered once a frame (per thread), not walked for each object asked: coop_players.c
+// prop_fn asks for every object it scans, and the walk of every cell was the co-op code's top function in the camp's
+// profile (build/perf-camp6, about 0.1 ms a frame).
 int coop_enemy_young_near(const float p[3], float m) {
     if (!coop_enemy_new()) return 0;
     uint32_t frame = coop_sess_frame_no();
-    for (int i = 0; i < EN_MAP_N; i++) {
-        uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
-        float q[3];
-        if (a <= 1 || frame - en_map[i].born_frame > 180 || !coop_rd(a + COOP_ACTOR_POS, q, 12)) continue;
+    static __thread uint32_t at_frame = UINT32_MAX;
+    static __thread float young[32][3];
+    static __thread int n_young;
+    if (at_frame != frame) {
+        at_frame = frame, n_young = 0;
+        for (int i = 0; i < EN_MAP_N && n_young < 32; i++) {
+            uint64_t a = atomic_load_explicit(&en_map[i].actor, memory_order_relaxed);
+            if (a > 1 && frame - en_map[i].born_frame <= 180 && coop_rd(a + COOP_ACTOR_POS, young[n_young], 12)) n_young++;
+        }
+    }
+    for (int k = 0; k < n_young; k++) {
+        const float *q = young[k];
         if ((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]) < m * m) return 1;
     }
     return 0;
@@ -2972,6 +3239,22 @@ static void held_rebuild(void) {
     _Atomic uint64_t *t = held_set[to], *by = held_by[to];
     static int said;
     for (int i = 0; i < HELD_N; i++) atomic_store_explicit(&t[i], 0, memory_order_relaxed);
+    // What a Link holds is that Link's, whatever an enemy's slot still names: an enemy's slot can name the weapon it
+    // dropped after a player took it up (the tester's play of 2026-11-22: player 1's Weapon_Sword_070 was held here as an
+    // enemy's, and coop_contact.c took every sword blow of player 1's on a copy out as that enemy's). This game's Link and
+    // the stand-ins, slots 0 to 2 (coop_players.c coop_link_held).
+    uint64_t lh[3 * (1 + COOP_MAX_PLAYERS)];
+    int nlh = 0;
+    {
+        uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
+        int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
+        uint64_t co[COOP_MAX_PLAYERS], me = coop_player_actor();
+        int ids[COOP_MAX_PLAYERS], nco = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
+        for (int j = -1; j < nco; j++) {
+            uint64_t L = j < 0 ? me : co[j];
+            for (int k = 0; L && k < 3; k++) { uint64_t h = coop_link_held(L, k); if (h) lh[nlh++] = h; }
+        }
+    }
     for (int i = 0; i < EN_MAP_N; i++) {
         uint64_t a = atomic_load(&en_map[i].actor), eu;
         if (a > 1) {   // (test) an enemy whose name starts with TOTK_COOP_EN_TEST_GMC: its equipment user's first slot links, once
@@ -2988,12 +3271,27 @@ static void held_rebuild(void) {
         }
         if (a > 1) held_shooter(t, by, a, a);
         if (a <= 1 || !(eu = coop_rd_ptr(en_comps(a) + 0x230))) continue;
-        for (int s = 0; s < EN_EQ_N; s++) {
-            uint64_t ref = coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8), w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+        // (test, TOTK_COOP_EN_TEST_HELD=1: every copy's slots name this game's Link's slot-0 weapon too, as an enemy's
+        // slot named the weapon a player took up after it dropped it, the tester's play of 2026-11-22; =2 the same, put
+        // in the table past the Link test above, so coop_contact.c's own test is the only one left: tools/coop/held_test.ps1)
+        static int th = -1;
+        if (th < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HELD"); th = v && (*v == '1' || *v == '2') ? *v - '0' : 0; }
+        int tslot = th && atomic_load_explicit(&en_map[i].state, memory_order_relaxed) == EM_COPY;
+        for (int s = 0; s < EN_EQ_N + tslot; s++) {
+            uint64_t coop_link_held(uint64_t actor, int k);   // coop_players.c
+            uint64_t ref = s < EN_EQ_N ? coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8) : 0, w = s < EN_EQ_N ? (ref ? coop_rd_ptr(ref + 0x40) : 0) : coop_link_held(coop_player_actor(), 0);
             int32_t ws = 0;
             // (a live actor; the link's id word is not compared: a Wizzrobe's rod did not pass that test and its ruby was
             // then nobody's)
             if (!w || !coop_rd(w + COOP_ACTOR_STATE, &ws, 4) || ws < 2 || ws > 6) continue;
+            int lk = 0;
+            for (int j = 0; j < nlh && !lk && !(s == EN_EQ_N && th == 2); j++) lk = lh[j] == w;
+            if (lk) {
+                static _Atomic int said_lk;
+                char en[48], wn[40];
+                if (atomic_fetch_add(&said_lk, 1) < 20) rt_log("coop: en: equip: %s slot %d still names %s (%llx), which a Link holds: not the enemy's", coop_actor_name(a, en, sizeof en), s, coop_actor_name(w, wn, sizeof wn), (unsigned long long)w);
+                continue;
+            }
             held_put(t, by, w, a);
             held_shooter(t, by, w, a);
             if (coop_debug()) {   // (record, TOTK_COOP_DEBUG=1) each held actor once: what it is and what its attachment link reads
@@ -3132,7 +3430,7 @@ static int lift_hold(Cpu *c) {
     uint64_t node = c->x[0], me = coop_player_actor();
     uint64_t actor = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : 0;
     int32_t nph = -1;
-    if (!me || actor != me || !coop_rd(node + 0x20, &nph, 4) || nph != 0) return 0;
+    if (!lift_hold_ms() || !me || actor != me || !coop_rd(node + 0x20, &nph, 4) || nph != 0) return 0;   // (TOTK_COOP_EN_LIFT_HOLD_MS=0: no hold)
     uint64_t comps = coop_rd_ptr(actor + 0x228), P = comps ? coop_rd_ptr(comps + 0x3a8) : 0, lifter = comps ? coop_rd_ptr(comps + 0x308) : 0;
     uint8_t due = 0;
     if (!P || !lifter || !coop_rd(P + 0xad9, &due, 1) || !(due & 1)) return 0;   // (the request is not due this frame)
@@ -3145,6 +3443,9 @@ static int lift_hold(Cpu *c) {
     plat_mutex_unlock(&lift_lk);
     EnCell *mb = body ? en_cell_of(body) : NULL;   // (outside lift_lk: no other lock is taken under it)
     int copy = mb && atomic_load_explicit(&mb->state, memory_order_relaxed) == EM_COPY;
+    // (its owner's own lifter holds it: the owner keeps it ("kept (it is lifted, carried or thrown here)", coop_enemy.c
+    // ENM_LIFT), which this game sees in the owner's stated Liftable, EnState.lift: no take comes, the hold ends)
+    int owner_lifts = copy && (mb->show_lift & 0x80) && (mb->show_lift & 0x7f) != 0;
     int acting = player_action_is(P, 0x2a);
     plat_mutex_lock(&lift_lk);
     int held_this = hold_lifter == lifter && hold_body == body && hold_rec_ns == rns;
@@ -3152,6 +3453,7 @@ static int lift_hold(Cpu *c) {
     int hold = 0;
     if (!body || rns == hold_given_up) end = held_this ? "its record is gone" : NULL;
     else if (!copy) end = held_this ? "the body is this game's: the request goes on" : NULL;
+    else if (owner_lifts) end = held_this ? "its owner's lifter holds it: refused at its request" : NULL;
     else if (lph != 1) end = held_this ? "the lifter left its setup" : NULL;
     else if (!acting) end = held_this ? "the Link's lift action ended: refused at its request" : NULL;
     else {
@@ -3170,6 +3472,9 @@ static int lift_hold(Cpu *c) {
     if (end && atomic_fetch_add(&said, 1) < 40)
         rt_log("coop: en: lift: this Link's lift of %s %llx held %.0f ms (%.0f ms after its setup): %s", coop_actor_name(body, bn, sizeof bn), (unsigned long long)body,
                (double)(now - since) / 1e6, (double)(now - setup) / 1e6, end);
+    // (the update is void [read: main+0x23f45b0]; w0 at its own return varies with its path, and where its phase 0 waits
+    // with the action still on it returns main+0xb1fee0's true. A held frame returns the same)
+    if (hold) c->x[0] = 1;
     return hold;
 }
 int en_copy_hook(Cpu *c, uint64_t off) {
@@ -3192,19 +3497,21 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         uint64_t la = coop_rd_ptr(lifter + 0x18);
         char bn[48], ln[48];
         static _Atomic int said;
-        if (copy && phase == 1) {
+        // (any phase: a lifter that left its setup with the body still a copy is refused too, as a copy is never lifted
+        // here; the request's false fails the Link's node, whose leave cancels what is left of the setup [read, R49 2])
+        if (copy) {
             atomic_store(&mb->lift_ask_ns, now);   // (asked again: the next press finds it this game's)
             if (atomic_fetch_add(&said, 1) < 40)
-                rt_log("coop: en: lift: the lifting of the copy %s %llx by %s %llx refused at its request (still a copy here %.0f ms after its setup; flags %llx), from main+%#llx",
+                rt_log("coop: en: lift: the lifting of the copy %s %llx by %s %llx refused at its request (still a copy here %.0f ms after its setup; lifter phase %d; flags %llx), from main+%#llx",
                        coop_actor_name(body, bn, sizeof bn), (unsigned long long)body, la ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la,
-                       (double)(now - ns) / 1e6, (unsigned long long)c->x[1], (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
+                       (double)(now - ns) / 1e6, (int)phase, (unsigned long long)c->x[1], (unsigned long long)(c->x[30] - MOD_MAIN_BASE));
             c->x[0] = 0;
             return 1;
         }
         static _Atomic int said_go;
         if (atomic_fetch_add(&said_go, 1) < 40)
             rt_log("coop: en: lift: the lifting of %s %llx by %s %llx goes on: the body %s here %.0f ms after its setup", coop_actor_name(body, bn, sizeof bn), (unsigned long long)body,
-                   la ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la, copy ? "is still a copy (the lifter not in phase 1)" : "is this game's", (double)(now - ns) / 1e6);
+                   la ? coop_actor_name(la, ln, sizeof ln) : "?", (unsigned long long)la, "is this game's", (double)(now - ns) / 1e6);
         return 0;
     }
     if (off == FN_LIFT_CHECK) {
@@ -3571,8 +3878,8 @@ static int deck_now(uint64_t body, float pe[3], float re[9], float pn[3], float 
 }
 static uint64_t body_actor(uint64_t body) { return body ? link_actor(coop_rd_ptr(body + 0x110) + 0x18) : 0; }
 // (the owner) the listed enemy whose body enemy E stands on: its actor and that body, 0 none
-// dragons: also a sky dragon (coop_dragon.c), which is no listed enemy, for this Link's own touch only (PLAN.md "The
-// sky dragons": the game whose Link stands on one runs it).
+// dragons: also a sky dragon (coop_dragon.c), which is no listed enemy, for this Link's own touch only (docs/coop/dragons.md:
+// the game whose Link stands on one runs it).
 static uint64_t support_of(Cpu *c, uint64_t E, uint64_t *body_out, int dragons) {
     int coop_dragon_is(uint64_t a);   // coop_dragon.c
     uint64_t ctl = coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(E + 0x228) + 0x50) + 0x20), h = ctl ? coop_rd_ptr(ctl + 0x10) : 0, P = h ? coop_rd_ptr(h + 8) : 0;
@@ -5170,6 +5477,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             mem_write(actor, m->show_mem, "the enemy taken over");
             mv_write(c, actor, m, "the enemy taken over");
             bk_write(c, actor, m, "the enemy taken over");
+            en_mode_write(actor, atomic_load(&m->en), "the enemy taken over");   // (its owner's mode: coop_enemy_mode.c)
             // The verb is asked with force even when the brain already holds it (the tester's Lynel play on 0c71f55f;
             // research enemy/gaps/R43-lynel-takeover-stall.md). A verb asked of a copy reaches its brain (BSA+0x58)
             // while this game's scheduler is turned away, and the scheduler's action-sequence tick (main+0x46edd4)
@@ -5296,6 +5604,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
+        shark_apply(c, actor, m);  // (a Mucktorok's shark asleep or unbound as its owner's)
+        seen_tick(c, actor, m);    // (this game's camera seeing it, to its owner: "Any player's camera")
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
         chg_write(c, actor, m);   // (its owner's element generators: what its body's touch gives a Link here)
         ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
@@ -6082,6 +6392,12 @@ void en_copy_phase0(Cpu *c) {
                     if (nh != s->ndpad[0] || pc != s->ndpad[1]) e->send_burst = 3;
                     s->ndpad[0] = nh, s->ndpad[1] = pc;
                 }
+                {   // (a Mucktorok's shark: "The shark's sleep and bind")
+                    uint64_t shk = shark_on() && !strncmp(e->name, "Enemy_DungeonBoss_Zora", 22) ? shark_of(e->actor) : 0;
+                    uint8_t sv = shk ? shark_state(shk) : 0;
+                    if (sv != s->akpad) e->send_burst = 3;
+                    s->akpad = sv;
+                }
                 // The model controller's other looks (B.33; research R7b, R19): each a field with its own dirty bit in
                 // the word at +0xac, set by nodes of the AI graph that a copy does not run: the ice look's amount
                 // (+0x4c, node OneShotGameModelControllerSetIceEffect), +0x54, the death effect's amount (+0x58), the
@@ -6468,7 +6784,7 @@ void en_copy_phase0(Cpu *c) {
         // (no flinch is asked of the copy's own ragdoll component any more: see en_copy_hook, the ragdoll start)
         memcpy(m->show_bbv, sl->bbv, sizeof m->show_bbv);
         m->show_brn = sl->brn, memcpy(m->show_brv, sl->brv, sizeof m->show_brv);
-        m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
+        m->show_nohit = sl->ndpad[0], m->show_percept = sl->ndpad[1], m->show_shark = sl->akpad, m->show_chg = sl->chg, m->show_cdw = sl->cdw, m->show_kst = sl->kst, m->show_rag = sl->rag, m->show_hide = sl->hide, m->show_mem = sl->mem, m->show_mv = sl->mv, m->show_mat = sl->mat, m->show_slp = sl->slp, m->show_bbn = sl->bbn, m->show_hitb = sl->hitb, m->show_bur = sl->bur, m->show_devon = sl->devon, m->show_hsm = sl->hsm, m->show_hsm_on = sl->hsm_on, m->show_gon = sl->gon, m->show_bkm = sl->bkm, memcpy(m->show_bkv, sl->bkv, sizeof m->show_bkv), m->show_swn = sl->swn, memcpy(m->show_swh, sl->swh, sizeof m->show_swh), m->show_akm = sl->akm, memcpy(m->show_akv, sl->akv, sizeof m->show_akv), m->show_pkn = sl->pkn <= EN_PK_N ? sl->pkn : 0, m->show_rgear = sl->rgear, m->show_qev = sl->qev, m->show_g30 = sl->g30, m->show_stx = sl->stx, m->show_verb = sl->verb, m->show_tgt = sl->tgt, m->show_ntc = sl->ntc, m->show_wx = sl->wx, m->show_binfo = sl->binfo, m->show_blink = sl->blink, m->show_bhave = 1, m->show_gb = sl->gb, m->show_lift = (sl->lift & 0x80) && (sl->lift & 0x7f) < 16 ? sl->lift : 0, m->show_dp = (uint16_t)(sl->dp[0] | sl->dp[1] << 8), m->show_cct = sl->cct, memcpy(m->show_cvel, sl->cvel, 12), memcpy(m->show_cgrav, sl->cgrav, 12), m->show_sidx = sl->sidx, memcpy(m->show_arm, sl->arm, 2), memcpy(m->show_look, sl->look, sizeof m->show_look), memcpy(m->show_lk, sl->lk, sizeof m->show_lk), memcpy(m->show_gq, sl->gq, 4), memcpy(m->show_pk, sl->pk, sizeof m->show_pk);
         m->show_nslot = sl->nslot, m->show_hold = (uint8_t)hold, m->show_teleport = (uint8_t)jump, m->show_hp = sl->hp, m->show_dstate = sl->dstate;
         m->show_ndn = sl->ndn <= EN_ND_N ? sl->ndn : 0, memcpy(m->show_nd, sl->nd, sizeof m->show_nd);   // (its active clip nodes: "The drawn clip nodes")
         {   // (slot 0's fade at T: stepped by its speed x the 30ths since, to 1 at most; -1 not stated)

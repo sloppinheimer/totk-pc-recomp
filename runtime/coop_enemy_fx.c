@@ -41,6 +41,7 @@ void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, 
 uint64_t coop_enemy_holder(uint64_t actor);                                                               // coop_enemy_copy.c
 
 #define FXQ 32
+#define ONE_ROLL_M 100.0f   // (two Links this near: their games' 50 m spawn discs meet, case 0xa80f28 below)
 // A held effect on a copy (a Yiga footsoldier's Sign, Vehicle_Magic): the two handles its emits gave, kept until its
 // owner's node leaves, when they are stopped by the node's own stop (main+0x6e34e8(the pair, -1: the resource's fade)).
 // A slot is taken by compare-and-swap (copies' pre-calcs run on several threads at once, and two took one free slot),
@@ -187,27 +188,49 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         plat_mutex_unlock(&en_lock);
         return 0;
     }
-    case 0xa80f28: {   // the auto placement asks for an enemy near this game's player (x3: a pointer to its name's pointer)
-        // Each game places its own ambient enemies around its own player; two players together got them twice, each
-        // game's as the other's copies too (research R5 Q1). Not asked for here while another game's enemy of the same
-        // name already stands within 60 m of this game's Link.
-        uint64_t np = c->x[3] > 0x10000 ? coop_rd_ptr(c->x[3]) : 0, link = coop_player_actor(), me = coop_ctr_me();
-        char nm[48] = "";
-        float lp[3];
-        if (!np || !coop_rd(np, nm, sizeof nm - 1) || !link || !coop_rd(link + COOP_ACTOR_POS, lp, 12)) return 0;
-        int near = 0;
-        coop_lock_wait(&en_lock);
-        for (int i = 0; i < EN_N && !near; i++) {
-            En *e = &en_tab[i];
-            if (!e->used || e->owner == me || !e->owner || e->life != EN_LIVE || strcmp(e->name, nm)) continue;
-            float dx = e->pose[0] - lp[0], dz = e->pose[2] - lp[2];
-            near = dx * dx + dz * dz < 60.f * 60.f;
+    case 0xa80f28: {   // the auto placement's push of a spawn near this game's player (x0 its manager, x1 &name)
+        // One roll for two players together. Each game's sequence auto-placement (SeqExecuteRequestCreateActorAutoPlacement,
+        // its only caller main+0xa80c60 at 0xa80da8, which ignores the return) pushes spawns around its own player: the
+        // push takes a point within 50 m of the manager's tracked position ([M+0x38]+0x48 and +0x50; the best distance
+        // starts at main+0x2d026d0, 2500 m squared) [read: Ghidra]. With another player's Link within 100 m the two
+        // discs meet, each game made its own, and the spawn sync gave each game the other's as copies too: two packs
+        // where the players saw one (research R5 Q1; the tester's wolves in one game only, the animals' AutoPlacementAnimal
+        // modules reaching this same push: the animal builder's animals-autoplacement-path note). So of the games whose
+        // Links stand within ONE_ROLL_M of each other, the lowest player id rolls for all, and the others do not push;
+        // its spawns reach them by the spawn sync. Only names whose run-time spawn the sync copies (coop_enemy.c
+        // coop_enemy_spawn_synced: the enemies, and the animals with TOTK_COOP_MOUNTS): fish, insects, birds and
+        // materials, which no game copies, are each game's own as before. A game whose world stands is not waited for:
+        // the others roll then. (Until 2026-11-23 the name was read through x3, which the caller sets to 0: the old
+        // 60 m veto never acted.) OFF by default (TOTK_COOP_EN_ONE_ROLL=1 on), the lead's review of 2026-11-23: a whole push is
+        // held back for a lower-id Link within 100 m on x and z, while that game places only within 50 m of its own Link,
+        // so a player 50 to 100 m off got few ambient spawns or none, and a Link in the Depths below held back a surface
+        // roll. To come: hold back only a spawn whose point is within the lower-id game's 50 m, in 3D, of its Link.
+        // The caller ignores the push's return: f_7000a80c60 after its call at 0xa80da8 writes the node's status and returns
+        // with x0 as it is, and the push is void [read: the lifted call site; Ghidra].
+        static int on = -1;
+        if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ONE_ROLL"); on = e && *e == '1'; }
+        if (!on) return 0;
+        uint64_t np = c->x[1] > 0x10000 ? coop_rd_ptr(c->x[1]) : 0, link = coop_player_actor();
+        char nm[64] = "";
+        float lp[3], them[COOP_MAX_PLAYERS][3];
+        int ids[COOP_MAX_PLAYERS], me = coop_net_id();
+        if (!np || !coop_rd(np, nm, 24) || me <= 0 || !link || !coop_rd(link + COOP_ACTOR_POS, lp, 12)) return 0;
+        // (a name's first 24 bytes at once, the rest after, so a short name at a page's end is not missed)
+        nm[24] = 0;
+        if (strlen(nm) == 24 && !coop_rd(np + 24, nm + 24, sizeof nm - 25)) nm[24] = 0;
+        nm[sizeof nm - 1] = 0;
+        int coop_enemy_spawn_synced(const char *nm);
+        if (!nm[0] || !coop_enemy_spawn_synced(nm)) return 0;
+        int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS), to = 0;
+        for (int i = 0; i < n && !to; i++) {
+            float dx = them[i][0] - lp[0], dz = them[i][2] - lp[2];
+            if (ids[i] > 0 && ids[i] < me && dx * dx + dz * dz < ONE_ROLL_M * ONE_ROLL_M && coop_sess_peer(ids[i]) == COOP_SESS_RUNS) to = ids[i];
         }
-        plat_mutex_unlock(&en_lock);
-        if (!near) return 0;
-        static _Atomic int said;
-        if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: spawner: this game's auto placement of %s is not asked for: another game's stands within 60 m", nm);
-        c->x[0] = 0;
+        if (!to) return 0;
+        static _Atomic uint32_t said;   // (how often it acts: the play log's count)
+        uint32_t k = atomic_fetch_add(&said, 1);
+        if (k < 20 || !((k + 1) % 100))
+            rt_log("coop: en: spawner: this game's auto placement of %s is not pushed: player %d's Link is within %.0f m and rolls for both (%u so far)", nm, to, ONE_ROLL_M, k + 1);
         return 1;
     }
     case 0x21cdf44: {   // (x0 the weather manager, w1 the type, w2 reserve only, x3 the asking actor)
@@ -321,9 +344,35 @@ static void xl_slots(uint64_t U, char *out, size_t cap) {
         uint64_t rec = coop_rd_ptr(arr + 8ull * k), act = rec > 0x10000 ? coop_rd_ptr(rec + 0x30) : 0;
         int32_t fr = -1;
         if (rec > 0x10000) coop_rd(rec + 0x24, &fr, 4);
-        o += (size_t)snprintf(out + o, cap - o, " %u:%d/%d", k, act > 0x10000, fr);
+        uint32_t crc = 0;   // (the CRC32 of the name it was last given, main+0x288df0's +0x20)
+        if (rec > 0x10000) coop_rd(rec + 0x20, &crc, 4);
+        o += (size_t)snprintf(out + o, cap - o, " %u:%d/%d/%08x", k, act > 0x10000, fr, crc);
     }
 }
+// (whether an XLink user holds an action of its own in any slot this frame: xl_slots' "a", counted per frame)
+static int xl_holds(uint64_t U) {
+    uint32_t ix = 0, cnt = 0;
+    if (U < 0x10000 || !coop_rd(U + 0xb0, &ix, 4)) return 0;
+    uint64_t cur = coop_rd_ptr(U + 0xb8 + (ix == 1 ? 8 : 0)), arr = cur > 0x10000 ? coop_rd_ptr(cur + 0x38) : 0;
+    if (!arr || !coop_rd(cur + 0x30, &cnt, 4)) return 0;
+    for (uint32_t k = 0; k < cnt && k < 24; k++) { uint64_t rec = coop_rd_ptr(arr + 8ull * k); if (rec > 0x10000 && coop_rd_ptr(rec + 0x30) > 0x10000) return 1; }
+    return 0;
+}
+static uint32_t hold_fr[4096], hold_e[4096], hold_s[4096];
+static uint32_t horn_n[4096], horn_e[4096], horn_s[4096];   // (per cell: frames its AS slot 0 is named HornAttackSharp*, and of those, frames its effect / sound user's records hold that name's CRC)
+static uint32_t name_crc(const char *p) {   // (CRC32 as main+0x288df0 takes it: reflected 0x04c11db7, start ~0, end ~)
+    uint32_t c = 0xffffffffu;
+    for (; *p; p++) { c ^= (uint8_t)*p; for (int k = 0; k < 8; k++) c = c & 1 ? (c >> 1) ^ 0xedb88320u : c >> 1; }
+    return ~c;
+}
+static int xl_has_crc(uint64_t U, uint32_t crc) {
+    uint32_t ix = 0, cnt = 0;
+    if (U < 0x10000 || !coop_rd(U + 0xb0, &ix, 4)) return 0;
+    uint64_t cur = coop_rd_ptr(U + 0xb8 + (ix == 1 ? 8 : 0)), arr = cur > 0x10000 ? coop_rd_ptr(cur + 0x38) : 0;
+    if (!arr || !coop_rd(cur + 0x30, &cnt, 4)) return 0;
+    for (uint32_t k = 0; k < cnt && k < 24; k++) { uint64_t rec = coop_rd_ptr(arr + 8ull * k); uint32_t c = 0; if (rec > 0x10000 && coop_rd(rec + 0x20, &c, 4) && c == crc) return 1; }
+    return 0;
+}   // (per cell since its last foot line: frames, frames its effect user held an action, its sound user)
 // Its foot component, once in 2 s a cell, owner and copy alike: FootStep and Footprint are made only by the update of
 // [comps+0x468] (main+0x3291a0, from the component dispatch main+0x194fd7c), which decides a step by its own foot test,
 // not by a clip event, and a copy made none of either in the recorder's run (PLAN.md, the Ice Lizalfos's ice trail).
@@ -344,7 +393,7 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
         uint64_t p = coop_rd_ptr(F + 0x18), q = p > 0x10000 ? coop_rd_ptr(p + 0x228) : 0, r = q > 0x10000 ? coop_rd_ptr(q + 0x68) : 0;
         if (r > 0x10000) coop_rd(r + 200, &w200, 4);
     }
-    char nm[48], sl[2][160];
+    char nm[48], sl[2][300];
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68);
     for (int u = 0; u < 2; u++) xl_slots(xl ? coop_rd_ptr(xl + 0x70 + 8ull * u) : 0, sl[u], sizeof sl[u]);
     // (the controller the foot test reads, by its own path: cc = [[comps+0x50]+0x20], its +0x189; K = [[cc+0x10]+8];
@@ -400,15 +449,49 @@ static void foot_say(uint64_t actor, int cell, const char *role) {
             }
         }
     }
+    // (the trigger pass's own gates per user [Ghidra main+0x390670]: it skips a user whose +0x18 has bit 1, or whose
+    // +0x1c is not 0 without +0x18 bit 2, and needs +0x8c of the manager its +0x18 bit 0x800 picks ([main+0x395fb70]
+    // with it, [main+0x3965640] without). A copy's sound user passed it in build/survey-foot1 and -foot5 (558 of 837
+    // sounds) and its effect user made none (0 of 13))
+    char ug[96];
+    {
+        uint32_t w[2][2] = {{0, 0}, {0, 0}};
+        for (int u = 0; u < 2; u++) { uint64_t U = xl ? coop_rd_ptr(xl + 0x70 + 8ull * u) : 0; if (U > 0x10000) coop_rd(U + 0x18, w[u], 8); }
+        uint64_t m1 = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395fb70)), m0 = coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x3965640));
+        uint8_t g1 = 0xff, g0 = 0xff;
+        if (m1 > 0x10000) coop_rd(m1 + 0x8c, &g1, 1);
+        if (m0 > 0x10000) coop_rd(m0 + 0x8c, &g0, 1);
+        snprintf(ug, sizeof ug, "effect %x/%x sound %x/%x managers +0x8c %d %d", w[0][0], w[0][1], w[1][0], w[1][1], g0, g1);
+    }
     int en_act_cct_phases(void), en_act_cct_phase_any(void);   // coop_enemy_act.c
-    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, job phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; effect user slots %s; sound user slots %s",
+    if (atomic_fetch_add(&n, 1) < 3000) rt_log("coop: en: fx: foot: %s %llx (%s): component %llx +0xb8 %d +0xb9 %d +0x9c %.3f +0xa8 %.3f early-return word %d; controller %llx +0x189 %02x, machine %llx index %u +0x58 %d types %d %d %d (copies' writes asked so far %d, job phase hooks %d); AS slots (frame/+200/events +0xa0/+0x20) %s; feet (flags/last change/place) %s; users' +0x18/+0x1c %s; frames holding an action since the last line: effect user %u, sound user %u of %u; frames its AS slot 0 is named HornAttackSharp* %u, its effect user given that name %u, its sound user %u; effect user slots %s; sound user slots %s",
                                                  coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)F, b8, b9, t9c, ta8, w200,
-                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, sl[0], sl[1]);
+                                                 (unsigned long long)cc, b189, (unsigned long long)sm, six, b58, ty[0], ty[1], ty[2], en_act_cct_phases(), en_act_cct_phase_any(), ws, fs, ug, hold_e[cell], hold_s[cell], hold_fr[cell], horn_n[cell], horn_e[cell], horn_s[cell], sl[0], sl[1]);
+    hold_e[cell] = hold_s[cell] = hold_fr[cell] = horn_n[cell] = horn_e[cell] = horn_s[cell] = 0;
 }
-static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness)
+static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 30 s a cell: its effect and sound users' readiness; and its foot line; only under TOTK_COOP_DEBUG=1, about 700 characters an enemy every 2 s)
+    if (!coop_debug()) return;
     static uint32_t said_at[4096];
     int cell = (int)(m - en_map) & 4095;
     uint32_t f = coop_sess_frame_no();
+    {   // (the per-frame count the foot line reports: build/survey-fx3 read a copy's effect user holding no action in any sampled line)
+        uint64_t xq = coop_rd_ptr(en_comps(actor) + 0x68);
+        hold_fr[cell]++;
+        if (xq && xl_holds(coop_rd_ptr(xq + 0x70))) hold_e[cell]++;
+        if (xq && xl_holds(coop_rd_ptr(xq + 0x78))) hold_s[cell]++;
+        // (its AS slot 0's name as the AS poll main+0x2b7ffcc reads it, main+0x2ad40c: [[AS+0x20]]+0x10)
+        uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0;
+        uint64_t s0 = AS ? coop_rd_ptr(coop_rd_ptr(AS + 0x20)) : 0, np = s0 ? coop_rd_ptr(s0 + 0x10) : 0;
+        char nm0[40] = "";
+        if (np) coop_rd(np, nm0, sizeof nm0 - 1);
+        nm0[sizeof nm0 - 1] = 0;
+        if (!strncmp(nm0, "HornAttackSharp", 15)) {
+            uint32_t crc = name_crc(nm0);
+            horn_n[cell]++;
+            if (xq && xl_has_crc(coop_rd_ptr(xq + 0x70), crc)) horn_e[cell]++;
+            if (xq && xl_has_crc(coop_rd_ptr(xq + 0x78), crc)) horn_s[cell]++;
+        }
+    }
     foot_say(actor, cell, role);
     if (said_at[cell] && f - said_at[cell] < 1800) return;
     said_at[cell] = f | 1;
@@ -421,12 +504,102 @@ static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 
                                                 coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, role, (unsigned long long)eu, eg, er, (unsigned long long)su, sg, sr);
 }
 void en_fx_owned(uint64_t actor, EnCell *m) { if (fx_on()) xl_say(actor, m, "run here"); }   // (en_copy_precalc: the same line for an enemy run here)
+// A copy's XLink users given its AS slots' commands and frames as an owner's are, by the game's own poll. The poll
+// object (the class whose setup is main+0x2b7f83c and whose calc is main+0x2b7fec8) reads each AS slot's command name
+// ([[AS+0x20] + 0x48 k] + 0x10, main+0x2ad40c) and frame, and gives a changed name to the effect and sound users
+// (main+0x2b7b308) and an unchanged one's frame (main+0x2b7b374); there the users' action triggers start and end their
+// effects (main+0x288df0). Its calc runs with the actor's AI, which a copy does not run, so a copy's users kept the names
+// the AI had last given them (Run, AttackIce) while its clip played its owner's commands: an Ice Lizalfos copy played
+// HornAttackSharp_A for 289 frames and its effect user held no action in 7,442 frames, its owner's in 698, and made no
+// Horn_Attack_Ice (build/survey-fx5, -fx6; PLAN.md, "The copies' action-trigger effects"). The poll object is the AI
+// action holder's listener: the setup writes poll + 0x10 at the holder's +0x58, the holder being main+0x2af5190(actor),
+// [[[comps+0x48]+0x28]+8 + 8 [[comps+0x48]+0x10]]+0x18. Its AS part, main+0x2b7ffcc, is called once a frame for a copy;
+// its Act part (the AI's own slots) is not. TOTK_COOP_EN_TEST_SKIP=X: not called.
+// Each way out is counted (the lead's rule for a fix's second run), and the count line gives them.
+// When the poll object is not found (a copy whose AI never set it up, the likely case: build/survey-fx8 saw no call),
+// the poll's AS part is made here as main+0x2b7ffcc makes it [read]: for each AS slot k its command name (the slot
+// object's +0x10, main+0x2ad40c) and its frame (+0xf8, main+0x2934a74, as an unsigned), given to main+0x2b7b308
+// (xl, name, frame, index) when the name changed since the last frame, else main+0x2b7b374 (xl, frame, index). The
+// index is the users' record whose slot definition (record +0x18, {name, first action, last action}, as main+0x288df0
+// reads its +8 and +10) is named "AS[k]", in the effect user or else the sound user, found once per enemy.
+static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's listener not this actor's poll, 2 called the poll, 3 made here, 4 nothing to make, 5 a name changed
+static struct { uint64_t actor; int8_t rec[4]; uint64_t last[4]; } asp[4096];
+static int xl_slot_rec(uint64_t U, const char *want) {   // (the record index whose slot definition is named want, -1 none)
+    uint32_t ix = 0, cnt = 0;
+    if (U < 0x10000 || !coop_rd(U + 0xb0, &ix, 4)) return -1;
+    uint64_t cur = coop_rd_ptr(U + 0xb8 + (ix == 1 ? 8 : 0)), arr = cur > 0x10000 ? coop_rd_ptr(cur + 0x38) : 0;
+    if (!arr || !coop_rd(cur + 0x30, &cnt, 4)) return -1;
+    for (uint32_t k = 0; k < cnt && k < 64; k++) {
+        uint64_t rec = coop_rd_ptr(arr + 8ull * k), def = rec > 0x10000 ? coop_rd_ptr(rec + 0x18) : 0, np = def > 0x10000 ? coop_rd_ptr(def) : 0;
+        char nm[8] = "";
+        if (np > 0x10000 && coop_rd(np, nm, 7) && !strncmp(nm, want, 6)) return (int)k;
+    }
+    return -1;
+}
+static void copy_as_make(Cpu *c, uint64_t actor, int cell) {
+    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
+    int32_t nsl = 0;
+    if (!xl || !tb || !coop_rd(AS + 0x18, &nsl, 4) || nsl <= 0) { atomic_fetch_add_explicit(&n_asp[4], 1, memory_order_relaxed); return; }
+    if (asp[cell].actor != actor) {
+        asp[cell].actor = actor;
+        for (int k = 0; k < 4; k++) {
+            char want[8];
+            snprintf(want, sizeof want, "AS[%d]", k);
+            int r = xl_slot_rec(eu, want);
+            if (r < 0) r = xl_slot_rec(su, want);
+            asp[cell].rec[k] = (int8_t)r, asp[cell].last[k] = 0;
+        }
+    }
+    int made = 0;
+    for (int k = 0; k < 4 && k < nsl; k++) {
+        int r = asp[cell].rec[k];
+        uint64_t so = r >= 0 ? coop_rd_ptr(tb + 0x48ull * (uint64_t)k) : 0, name = so ? coop_rd_ptr(so + 0x10) : 0;
+        float fr = 0;
+        if (!so || !name || !coop_rd(so + 0xf8, &fr, 4) || !isfinite(fr)) continue;
+        uint64_t u = (uint64_t)(fr > 0 ? (uint32_t)fr : 0u);
+        if (name != asp[cell].last[k]) {
+            coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, name, u, (uint64_t)(uint32_t)r);
+            asp[cell].last[k] = name, atomic_fetch_add_explicit(&n_asp[5], 1, memory_order_relaxed);
+        } else coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
+        made = 1;
+    }
+    atomic_fetch_add_explicit(&n_asp[made ? 3 : 4], 1, memory_order_relaxed);
+}
+static void copy_as_poll(Cpu *c, uint64_t actor, int cell) {
+    if (en_test_skip('X')) return;
+    uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x48), lst = ai ? coop_rd_ptr(ai + 0x28) : 0;
+    uint32_t ix = 0, n = 0;
+    __uint128_t v[2];
+    memcpy(v, c->v, sizeof v);   // (the calls below leave their results in v0 and v1; the calc's own are put back)
+    if (!(lst && coop_rd(ai + 0x10, &ix, 4) && coop_rd(lst, &n, 4) && ix < n)) {
+        atomic_fetch_add_explicit(&n_asp[0], 1, memory_order_relaxed);
+        copy_as_make(c, actor, cell);
+    } else {
+        uint64_t arr = coop_rd_ptr(lst + 8), e = arr ? coop_rd_ptr(arr + 8ull * ix) : 0, holder = e ? coop_rd_ptr(e + 0x18) : 0;
+        uint64_t l = holder ? coop_rd_ptr(holder + 0x58) : 0, poll = l > 0x10010 ? l - 0x10 : 0;
+        uint64_t pa = poll ? coop_rd_ptr(poll + 0x80) : 0;
+        if (!poll || pa != actor) {   // (the listener is a poll of this actor: its +0x80, as the setup reads it)
+            atomic_fetch_add_explicit(&n_asp[1], 1, memory_order_relaxed);
+            copy_as_make(c, actor, cell);
+        } else {
+            coop_guest_call(c, MOD_MAIN_BASE + 0x2b7ffcc, poll, 0, 0, 0);
+            atomic_fetch_add_explicit(&n_asp[2], 1, memory_order_relaxed);
+        }
+    }
+    memcpy(c->v, v, sizeof v);
+    uint32_t k = atomic_fetch_add_explicit(&n_as_poll, 1, memory_order_relaxed);
+    if (k < 3 || (k & 0x3fff) == 0)
+        rt_log("coop: en: fx: a copy's XLink users given its AS slots (%u so far): no AI holder %u, its listener not this actor's poll %u, the poll called %u, made here %u, nothing to make %u, names changed %u",
+               k + 1, n_asp[0], n_asp[1], n_asp[2], n_asp[3], n_asp[4], n_asp[5]);
+}
 void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     static __thread _Alignas(16) char key[48];
     static __thread _Alignas(16) uint8_t handle[16];
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
     if (!fx_on()) return;
+    copy_as_poll(c, actor, (cell - 1) & 4095);
     xl_say(actor, m, "copy");
     int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c
     int replaced = en_act_replaces(actor, 'f');

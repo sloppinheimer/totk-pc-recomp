@@ -1215,6 +1215,11 @@ becomes in another save is **open**.
     x2 the create block, x3 the handle cell). The live-slot table is at mgr+0x66b38 (0x40 slots of 0x68 bytes: name, id,
     radius, position); the executor refuses a second actor of the same name and id within the slot radius, caps per
     name and at 9 per rule. Its despawn rule is **open**.
+  - The push main+0xa80f28 (x0 the manager M, x1 &name; its only caller main+0xa80c60 at 0xa80da8, the node's enter,
+    which ignores what it returns) takes a point within 50 m of the tracked position [M+0x38]+0x48/+0x50: the best
+    squared distance starts at the float main+0x2d026d0, 2500 **read** (Ghidra, 2026-11-23). Every
+    Sequence/AutoPlacementAnimal* module and the bird, fish, insect, material and enemy auto-placements hold the node
+    **read** (the animal builder, 2026-11-23).
   - "Near" enemies are made somewhere, then warp next to their target by their own AI (QueryCalcAppearPos
     main+0x25f0c1c: the target's position plus the global random generator) and may delete themselves when the target
     is gone.

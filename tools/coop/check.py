@@ -1434,6 +1434,61 @@ LIFT_HELD = 'it is lifted, carried or thrown here'   # (the owner's lifter holds
 LIFT_HOLD_END = re.compile(r"coop: en: lift: this Link's lift of (\S+) [0-9a-f]+ held (\d+) ms \((\d+) ms after its setup\): (.*)$")
 
 
+BLAST_HERE = re.compile(r"went off in its owner's game: set off here|the death of kind 8 put on the copy|no copy of it here, one made here to go off|the copy of \S+ \(\d+\) went off \d+ ticks after|destroyed \S+ \(key [0-9a-f]+\): set off here too|the fused material of my arrow \d+, (\S+) .* ends here: death|\(key [0-9a-f]+\) was destroyed here; the others are told")
+LOSS_SENT = re.compile(r"coop: en: hit: this player took (\d+) life from the copy of (\S+) ([0-9a-f]{16}) \(hit \d+\): sent to its owner \((.*)\)\s*$")
+LOSS_BLAST = re.compile(r"coop: contact: a blast on the copy (\S+)(?:, a part of (\S+))?: taken out \(its owner's game has the same blast\); its source (\S+)")
+
+
+def blasts_judged(args, fail):
+    """A blast's loss on a copy is its owner's game's (coop_contact.c blasts_filter; PLAN.md "A blast is counted where
+    its enemy runs"): an explosive or fused material goes off in every game, the owner's enemy takes it there, and a
+    copy's game that sent its copy's loss to it counted it twice (the tester's King Gleeok fight, 2026-11-22: B sent the
+    40 its copy of player 1's bomb arrow took, and A took it on top of its own). A copy's blast entries are taken out
+    before the game applies them, so it loses nothing to a blast. Each copy loss sent names its cause (a contact of
+    this Link's kept, this Link's blow on anything, or none); the blasts taken out are counted by source. A FAIL: a
+    loss sent with no blow of this player's within 3 s after a blast went off in that game (by the clock lines: no
+    place is compared here, so this can name a loss beside, not by, the blast). Returns the FAIL count."""
+    n = 0
+    causes, left = defaultdict(int), defaultdict(int)
+    bad = []
+    for g, d in enumerate(args):
+        t, blasts = None, []
+        for l in log_lines(d):
+            mc = CLOCK_LINE.search(l)
+            if mc:
+                t = float(mc.group(1))
+                continue
+            if t is None:
+                continue
+            if BLAST_HERE.search(l):
+                blasts.append(t)
+                continue
+            m = LOSS_BLAST.search(l)
+            if m:
+                left[("AB"[g], m.group(3))] += 1
+                continue
+            m = LOSS_SENT.search(l)
+            if m:
+                why = m.group(4)
+                cause = 'a contact of this Link kept' if why.startswith('a contact kept') else 'this Link struck something' if why.startswith('this Link struck') else 'no blow of this player'
+                causes[("AB"[g], cause)] += 1
+                if cause == 'no blow of this player' and any(0 <= t - b <= 3.0 for b in blasts):
+                    bad.append(f'{"AB"[g]}: {m.group(1)} life of the copy of {m.group(2)} {m.group(3)} sent within 3 s after a blast went off there')
+    print('Copy losses by cause (a blast\'s loss is its owner\'s game\'s):')
+    for (g, c), k in sorted(causes.items()):
+        print(f'  {g}: {k} losses sent ({c})')
+    for (g, w), k in sorted(left.items()):
+        print(f'  {g}: {k} blasts on a copy taken out, source {w}')
+    for b in bad[:20]:
+        print(f'  FAIL {b}')
+    n = len(bad)
+    if not causes and not left:
+        print('  none')
+    if n:
+        fail.append(f'{n} copy losses to a blast sent to the owner (counted twice)')
+    return n
+
+
 def lifts_judged(args, fail):
     """A Link's lift of an enemy that is a copy in its game (the tester at the Pebblits on main 19480123: "the player
     that does not own the Pebblit cannot pick it up"; again 2026-11-22, the owner keeping a put-down Pebblit for its
@@ -2188,6 +2243,7 @@ def deaths_judged(SA, SB, FA, FB, fail):
 HELD_M = 1.0        # a held projectile in the copy's game this near its owner's (the Mucktorok's shark at its Root)
 HELD_SHARE = 0.95   # of the seconds the owner held one, the share the copy's game must match
 HELD_RUN_S = 2      # seconds running without, a FAIL
+HELD_MIN_S = 10     # the share is judged only over this many seconds or more: a rock held 1 or 2 s, sampled once a second at the copy's lag, cannot give one
 
 
 def held_judged(SA, SB, fail):
@@ -2207,15 +2263,15 @@ def held_judged(SA, SB, fail):
                     name[e['id']] = e.get('n', '?')
     rows = []
     for i in sorted(set(snap[0]) & set(snap[1])):
-        n_me = bad_me = n_pj = bad_pj = 0
-        run = longest = 0
+        n_me = bad_me = n_pj = bad_pj = off_pj = 0
+        run = longest = prun = plong = 0
         ex = []
         for sec in sorted(set(snap[0][i]) & set(snap[1][i])):
             a, b = snap[0][i][sec], snap[1][i][sec]
             if a.get('r') == 'o' and b.get('r') == 'c': o, c = a, b
             elif b.get('r') == 'o' and a.get('r') == 'c': o, c = b, a
             else: continue
-            bad = False
+            bad = off = False
             if 'me' in o and 'me' in c:
                 n_me += 1
                 if o['me'] != c['me']:
@@ -2224,22 +2280,34 @@ def held_judged(SA, SB, fail):
             if held:
                 n_pj += 1
                 for p in held:
-                    if not any(q[0] == p[0] and q[1] == 1 and math.dist(q[2:5], p[2:5]) <= HELD_M and q[5] == p[5] for q in c.get('pj', [])):
+                    same = [q for q in c.get('pj', []) if q[0] == p[0] and q[1] == 1 and q[5] == p[5]]
+                    if not same:
                         bad_pj += 1; bad = True
                         if len(ex) < 3: ex.append(f'{sec % 1000}: {p[0]}')
                         break
+                    # (held by the same name, state and hidden mask but farther than HELD_M: the copy's hand 50 to 100 ms
+                    # behind its owner's in a wind-up or throw, which a once-a-second record cannot pair at the copy's
+                    # lag. Left out of the share; a FAIL only when it runs over HELD_RUN_S. The survey's camp Bokoblins'
+                    # rocks, 1.2 m apart for 1 to 2 sampled seconds, never longer: perf-camp10, parts-builder's reading)
+                    if not any(math.dist(q[2:5], p[2:5]) <= HELD_M for q in same):
+                        off = True
+                if off and not bad: off_pj += 1
             run = run + 1 if bad else 0
             longest = max(longest, run)
+            prun = prun + 1 if (bad or off) else 0
+            plong = max(plong, prun)
         if not n_me and not n_pj:
             continue
         nm = f'{name.get(i, "?")} {i}'
-        rows.append(f'  {nm}: model enabled differed {bad_me} of {n_me} s; a held projectile missing, off or differently hidden {bad_pj} of {n_pj} s'
-                    + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; longest run {longest} s')
+        rows.append(f'  {nm}: model enabled differed {bad_me} of {n_me} s; a held projectile missing or differently hidden {bad_pj} of {n_pj} s'
+                    + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; held over {HELD_M} m off {off_pj} s (its lag, not counted); longest run {longest} s, with the off ones {plong} s')
         for k, (nb, nn) in (('model enabled', (bad_me, n_me)), ('held projectiles', (bad_pj, n_pj))):
-            if nn and 1 - nb / nn < HELD_SHARE:
+            if nn >= HELD_MIN_S and 1 - nb / nn < HELD_SHARE:
                 fail.append(f'{nm}: its {k} matched in {100 * (1 - nb / nn):.0f} % of {nn} s, under {100 * HELD_SHARE:.0f} %')
         if longest > HELD_RUN_S:
             fail.append(f'{nm}: its model enabled flag or held projectiles unmatched {longest} s running, over {HELD_RUN_S}')
+        elif plong > HELD_RUN_S:
+            fail.append(f"{nm}: a held projectile over {HELD_M} m from its owner's {plong} s running, over {HELD_RUN_S}")
     if rows:
         print(f'Held projectiles and the model\'s enabled flag, the copy against its owner each second: {len(rows)} enemies')
         for ln in rows[:60]:
@@ -3621,6 +3689,7 @@ def main():
     gear_judged(args, names, fail)
     arrows_judged(args, names, fail)
     lifts_judged(args, fail)
+    blasts_judged(args, fail)
     riders_judged(args, names, fail)
     boards_judged(args, fail)
     keys_judged(args)

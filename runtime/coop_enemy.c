@@ -299,7 +299,7 @@ static EnCell *map_touch(uint64_t actor) {
         // Bokoblin's address for the Bokoblin's brain verb 8 with force, took it over, and died in its AI's node tick
         // main+0x1920 0.2 s later [read: A's and B's logs; that the forced verb broke its graph is the B.37 reading])
         m->show_ntc = m->ntc_done = 0;
-        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
+        m->show_verb = m->show_tgt = m->show_mem = m->show_rag = m->show_hide = m->show_mv = m->mv_done = m->show_hsm = m->show_hsm_on = m->verb_forced = m->show_gon = m->lod_held = 0, m->show_mat = m->mat_looked = 0, m->mat_unit = 0, m->show_bbn = 0, m->show_brn = -1, m->ai_vis = 0, m->ai_nohit = 0, m->ai_percept = 0, m->show_nohit = m->show_percept = m->nohit_app = m->percept_app = 0, m->show_shark = m->shark_app = m->seen_sent = m->seen_or = 0, m->seen_frame = m->seen_or_frame = 0, m->shark_actor = 0, m->show_hitb = 0, m->hb_looked = 0, m->hb_actor = 0, m->show_devon = 0, m->devon_frame = 0, m->unit_ctrl = 0, m->att_tries = m->att_checked = m->att_gave_up = 0, m->att_frame = 0, m->show_nslot = m->show_hold = m->show_teleport = 0;
         m->show_bhave = m->show_blink = 0, m->show_binfo = 0, m->show_gb = 0, m->show_wx = 0, m->show_cct = 0, m->show_slp = 0, m->show_sidx = -1, m->ho_arm = m->ho_on = 0, m->lp_left = 0, m->tk_probe = 0, m->tw_left = 0, m->tw_first = 0, m->gear_wrote = 0, memset(m->show_arm, 0, sizeof m->show_arm);
         m->show_lift = m->lift_end = 0, m->show_dp = 0, m->dp_seen = 0, m->dp_have = 0, atomic_store(&m->dp_word, 0), atomic_store(&m->dp_here, 0);
         m->grace_verb = m->grace_tgt = 0, m->grace_frame = m->hold_frame = m->brain_log_frame = 0, m->graph_started = 0, atomic_store(&m->tgt_back, 0);
@@ -582,6 +582,7 @@ static void decl_send(int id, En *e) {
     if (id) en_send(id, ENM_DECL, &m, sizeof m); else en_send_all(ENM_DECL, &m, sizeof m);
 }
 static void row_send(int id, int type, const En *e, int all) {
+    if (type == ENM_OFFER) en_mode_offer(e);   // (its mode first, in the same queue: the taker holds it at its take-over)
     MRows m;
     memset(&m, 0, sizeof m);
     m.n = 1, m.r[0].id = e->id, m.r[0].epoch = e->epoch, m.r[0].hp = e->hp, memcpy(m.r[0].pose, e->pose, 28);
@@ -737,7 +738,7 @@ static void unclaimed_why(EnCell *m, uint64_t actor, const char *why) {
     m->why_actor = actor;
     static _Atomic int said;
     char nm[48];
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: own: %s %08x, made and sent by this game, is not claimed here: %s", coop_actor_name(actor, nm, sizeof nm), m->hash, why);
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: own: %s %08x, made and sent by this game, is not claimed here: %s", coop_actor_name(actor, nm, sizeof nm), (unsigned)m->hash, why);
 }
 static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     uint64_t actor = atomic_load(&m->actor), me = coop_ctr_me();
@@ -1590,6 +1591,16 @@ static void take_msg(const CoopCtrMsg *m) {
         }
         break;
     }
+    case ENM_MODE: {   // its owner's mode, kept for a take-over (coop_enemy_mode.c)
+        if (m->len < (int)(sizeof(Enid) + 4)) break;
+        Enid id;
+        uint32_t ep;
+        memcpy(&id, m->d, sizeof id), memcpy(&ep, m->d + sizeof id, 4);
+        En *e = en_find(id);
+        if (!e || e->owner != m->from || e->epoch != ep) { n_dropped++; break; }
+        en_mode_take(e, m->d, m->len);
+        break;
+    }
     case ENM_LIFT: {   // another game's lifter would lift this game's enemy (PLAN.md 6.2's design item): offered to that game
         const MLift *l = (const MLift *)m->d;
         if (m->len != (int)sizeof *l) break;
@@ -1923,6 +1934,7 @@ void coop_enemy_phase0(Cpu *c) {
     }
     { void en_touch_scan(Cpu *c, uint64_t now); en_touch_scan(c, now); }   // (what this Link stands on or climbs, for own_pass: coop_enemy_copy.c)
     own_pass(now, frame);
+    en_mode_phase0();   // (its enemies' modes: coop_enemy_mode.c)
     remake_pass(now);
     en_hit_phase0();
     en_copy_phase0(c);
@@ -1966,4 +1978,21 @@ void en_moon_local(void) {
         en_send_all(ENM_MOON, &se, sizeof se);
     }
     plat_mutex_unlock(&en_lock);
+}
+
+// Every enemy message number once (the build refuses one taken twice: a duplicate case value is a compile error). ENM_AIM
+// was 81 beside ENM_BLOW for a day, and the aim's reader took every blow sent whole and dropped it: no copy's player's
+// blow reached its owner's damage step (2026-11-24). A new ENM_* number is added here as it is added to coop_enemy.h.
+__attribute__((unused)) static int enm_numbers_once(int t) {
+    switch (t) {
+        case ENM_STATE: case ENM_ARM: case ENM_DECL: case ENM_PLAY: case ENM_SHS: case ENM_HIT: case ENM_ACT:
+        case ENM_OUTCOME: case ENM_DEATH: case ENM_DEATH_END: case ENM_MOUNT: case ENM_TOMBS: case ENM_CLAIM:
+        case ENM_LIFT: case ENM_REST: case ENM_OFFER: case ENM_GONE: case ENM_NEED: case ENM_INDEX:
+        case ENM_SYNC_END: case ENM_PROJ: case ENM_BLOW: case ENM_EQUIP: case ENM_MOON: case ENM_UNSYNCED:
+        case ENM_SWEEP: case ENM_POSE: case ENM_ATTN: case ENM_FX: case ENM_PICK: case ENM_SWARM: case ENM_ARMS:
+        case ENM_ACTL: case ENM_KACK: case ENM_HOLD: case ENM_SEQS: case ENM_FLOCK: case ENM_CARRY: case ENM_MODE:
+        case ENM_AN_LEFT: case ENM_HITFX: case ENM_SEEN: case ENM_AIM: case ENM_DRAGON:
+        return 1;
+    default: return 0;
+    }
 }

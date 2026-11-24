@@ -1,0 +1,73 @@
+# The sky dragons: one dragon each
+
+(2026-11-24, the tester's item; animal-builder. Moved out of PLAN.md, which is at its size limit.)
+
+The tester's item: the four dragons a Link rides on the back of (Farosh, Dinraal, Naydra, the Light Dragon) must be
+one dragon each in both games, a Link on its back shown there in both, its parts and drops one world. Reading notes:
+the shared notes' dragons-read.md. [read] / [inferred] / [open] as elsewhere.
+
+**What each game does today** [read: the romfs and main+0x1fa3f9c, 0x63bcf0, 0x1c6948c, 0x1c6ca50, 0x5f3410,
+0x5ed20c, 0x5edb58]:
+- One placed actor each, in the Depths' bank file Set_DragonRail_Static (Banc/MainField/DeepHole): Enemy_Dragon_Fire
+  (Dinraal), _Ice (Naydra), _Electric (Farosh), _Light_001 (the Light Dragon, in an AiGroup with the Master Sword's grab
+  event). Each names its rail: Rail_For_Dragon_Fire (31 points, closed), _Ice (17), _Electric (21); the Light Dragon five
+  (Low, High, First_Island and two connectors), picked by the game-data flags IsEnabled_*Rail_For_DragonLight.
+- A scene component, DragonMgr (Scene/Component/DragonMgrParam/Default), keeps an entry per dragon with a rail mover:
+  a pose block (the place and rotation, the speed at +0x30), a rail parameter t (a float, its whole part the point
+  index) and the rail. The dragon's own **Dragon component** ([actor+0x228]+0x1e0, main+0x1951660) has a mover of its
+  own, loaded from the entry's (main+0x63b158), and moves the dragon in its own calc (main+0x4ed370 -> main+0x502288):
+  in mode 1 (comp+0xf8) main+0x5ed20c(dt, mover) advances t by the speed over the rail's tangent (main+0x5edb58,
+  main+0x5ee7bc) and, near the rail, puts the pose at the rail's place and tangent at t; off it, steers toward it
+  (main+0x1c6d264); then the body follows the pose by physics. Every tenth frame a mover whose rail has a game-data
+  flag re-finds the nearest enabled rail (main+0x5ed5b0: the Light Dragon's; the three others' rails have none).
+  [open: what advances the entry while no actor is loaded, and whether the component writes back to it]
+- **IsWritePosToGameData**: each dragon's place and direction are written to the save (GameDataHashPos/Dir) and read
+  back at load. So each game has its own four dragons, each where its own save left it, moving on each game's own
+  clock: two games on one save start together and drift apart with each game's menus and loads [inferred]; on two
+  saves they start apart. coop_enemy.c kind_of takes no Enemy_Dragon_ name (Enemy_Drake is the Gleeok), so no sync
+  touches them.
+- Its AI (AI/Enemy_Dragon_*.root.ainb) only shoots: DragonShootBullet at Dragon_PlayerPos, this game's Link
+  (DragonFlameBall, DragonIceBall, DragonThunderBall). EnviromentSetting Distance 50: its element around it [open: what
+  reads it].
+- A Link on its back does not sit (no seat): ExecutePlayerRideDragon (main+0x2405fb8) sets player flags; the Link
+  stands on the dragon's 31 kinematic bodies (Enemy_Dragon_Body_0..30) along 35 spine bones. Nothing samples the rail
+  for them (main+0x5efc08's callers are the movers' own): they most likely follow a trail of the head's own places
+  [inferred], so a dragon put at once kinks until it has flown its length.
+- Parts (ActorHolder, Parent, one each): Scale, Claw, Fang, Horn (Fire: Item_Enemy_38, 39, 47, 211). Twelve bind points
+  on its back (ItemDropSetting, bones Item_01..12; Item_Enemy_228 for Fire) respawn by game data
+  (Enemy_Dragon_*_Item_Respawn, GameDataHashNextItemDropTime). [open: what a shot part does; the pickup of a bind item]
+
+**The design** (owner and copy, as the enemies; not built):
+1. **One owner per dragon: the game whose Link is nearest it** (another game takes it when its Link is 50 m nearer),
+   so its AI shoots at a Link that is there; keyed by name (four names, one actor each). **While a Link stands on it,
+   it stays in that Link's game, and with Links of two games on it, in the game that had it** (the lead's rule,
+   2026-11-24, as a climbed Talus stays): a hand-over mid-ride would throw the rider. "Stands on" is the touch scan's
+   own answer (coop_enemy_copy.c support_of, which now takes a dragon's body for this Link, en_touch_raw).
+2. **The owner sends its rail state, not a pose** (ENM_DRAGON 109, latest-only, ten a second, 48 bytes): t, its rate
+   in points a second, the rail's point count, closed and direction, the mode, the mover on, and the sender's Link's
+   distance. Every game flies its own dragon by its own mover; a copy only **trims its t** toward the owner's at the
+   owner's present (at most a fifth of the frame's own advance), so neither the dragon nor a Link on it is ever moved
+   at once while this game's Link is near. More than two seconds of flight off and this Link over 300 m away: t is put
+   at the owner's, and the mover's own steer flies it back onto the rail there. Built as piece 1 (coop_dragon.c), the
+   three elemental dragons only; the Light Dragon (five rails, quest flags, events) is piece 2.
+3. **What the copy's game writes to its own save for the dragon's place** (IsWritePosToGameData): the place it shows,
+   which is the owner's, since its own mover flies the same rail at the owner's t; so a later solo load of either save
+   starts where the shared dragon was. Nothing extra is written for it [inferred: which of the two movers the save's
+   place is read from, the component's or the manager entry's, is open; if the entry's, and nothing copies the
+   component's back while the dragon is loaded, the save keeps the place of the last load instead].
+4. **A Link on its back**: the players' ride path (coop_players.c ride_objects, ride_place) gets a third kind, a body
+   of a dragon: the ride id names the dragon and the body, the offset is in that body's frame. The stand-in is put on
+   that body of this game's dragon, so it does not trail 80 ms behind a dragon at flight speed.
+5. **Parts and drops**: a part shot off in either game is its owner's to drop, sent as a made object, the copy's part
+   hidden at the same moment; the bind items one set, a pickup in one game takes it in both. [open: read first]
+6. **Its shots and element**: the owner's AI shoots at its target; the bullets go as the other bosses' bullets do
+   (coop_spawn_sync.c bullet names).
+7. Counts (TOTK_COOP_DEBUG=1): "dragon: state sent / taken / put at once", "dragon: ride on body N", the owner changes.
+   TOTK_COOP_DRAGONS=0 off.
+
+**Still to read** (no runs): what advances the manager's entry while no dragon is loaded, and which mover the save's
+place comes from (a game that saves while holding a copy); a part's shot-off and its drop; the bind items; the shots'
+target; the Light Dragon's events and its free flight (mode 2: ExecuteDragonHoldDisableRailMove,
+ExecuteDragonSetTargetPos). The dragons stay out of the enemy sync (kind_of): an enemy copy's held calc would hold the
+Dragon component's update, which is what flies it.
+

@@ -1,6 +1,6 @@
-// Co-op: the sky dragons' flight, one dragon each in every game (PLAN.md "The sky dragons: one dragon each", piece 1).
+// Co-op: the sky dragons' flight, one dragon each in every game (docs/coop/dragons.md, piece 1).
 //
-// What the game does [read: the shared notes' dragons-read.md, the decompiles named there]. Each of the four dragons is
+// What the game does [read: docs/coop/dragons.md and the decompiles named there]. Each of the four dragons is
 // one placed actor (Enemy_Dragon_Fire, _Ice, _Electric, _Light_001) on its rail. Its Dragon component, [actor+0x228] +
 // 0x1e0 (main+0x1951660 reads it there; comp+0x18 is its actor), moves it in its own calc (main+0x4ed370 ->
 // main+0x502288): in mode 1 (comp+0xf8, set by main+0xc3c9e0) its rail mover M = [comp+0x40] advances (main+0x5ed20c,
