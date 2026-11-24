@@ -6198,7 +6198,7 @@ static void ew_as_tick(Cpu *c, int i, Slot *s) {
 extern PlatMutex en_lock;              // coop_enemy.c
 void coop_lock_wait(PlatMutex *m);     // coop_spawn.c
 #ifndef ENM_LINKFX
-#define ENM_LINKFX 109                 // (coop_enemy.h)
+#define ENM_LINKFX 110                 // (coop_enemy.h)
 #endif
 typedef struct { uint32_t ev; uint8_t kind, mode, pad[2]; char key[48]; } MLinkFx;   // kind 1 effect, 2 sound; mode 1 made, 2 ended
 static int lfx_on(void) {
