@@ -738,7 +738,7 @@ static void unclaimed_why(EnCell *m, uint64_t actor, const char *why) {
     m->why_actor = actor;
     static _Atomic int said;
     char nm[48];
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: own: %s %08x, made and sent by this game, is not claimed here: %s", coop_actor_name(actor, nm, sizeof nm), m->hash, why);
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: own: %s %08x, made and sent by this game, is not claimed here: %s", coop_actor_name(actor, nm, sizeof nm), (unsigned)m->hash, why);
 }
 static void cell_resolve(EnCell *m, uint64_t now, uint32_t frame) {
     uint64_t actor = atomic_load(&m->actor), me = coop_ctr_me();
@@ -1978,4 +1978,21 @@ void en_moon_local(void) {
         en_send_all(ENM_MOON, &se, sizeof se);
     }
     plat_mutex_unlock(&en_lock);
+}
+
+// Every enemy message number once (the build refuses one taken twice: a duplicate case value is a compile error). ENM_AIM
+// was 81 beside ENM_BLOW for a day, and the aim's reader took every blow sent whole and dropped it: no copy's player's
+// blow reached its owner's damage step (2026-11-24). A new ENM_* number is added here as it is added to coop_enemy.h.
+__attribute__((unused)) static int enm_numbers_once(int t) {
+    switch (t) {
+        case ENM_STATE: case ENM_ARM: case ENM_DECL: case ENM_PLAY: case ENM_SHS: case ENM_HIT: case ENM_ACT:
+        case ENM_OUTCOME: case ENM_DEATH: case ENM_DEATH_END: case ENM_MOUNT: case ENM_TOMBS: case ENM_CLAIM:
+        case ENM_LIFT: case ENM_REST: case ENM_OFFER: case ENM_GONE: case ENM_NEED: case ENM_INDEX:
+        case ENM_SYNC_END: case ENM_PROJ: case ENM_BLOW: case ENM_EQUIP: case ENM_MOON: case ENM_UNSYNCED:
+        case ENM_SWEEP: case ENM_POSE: case ENM_ATTN: case ENM_FX: case ENM_PICK: case ENM_SWARM: case ENM_ARMS:
+        case ENM_ACTL: case ENM_KACK: case ENM_HOLD: case ENM_SEQS: case ENM_FLOCK: case ENM_CARRY: case ENM_MODE:
+        case ENM_AN_LEFT: case ENM_HITFX: case ENM_SEEN: case ENM_AIM:
+        return 1;
+    default: return 0;
+    }
 }
