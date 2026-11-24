@@ -5401,6 +5401,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                    ta ? sqrtf((tp[0] - cp[0]) * (tp[0] - cp[0]) + (tp[1] - cp[1]) * (tp[1] - cp[1]) + (tp[2] - cp[2]) * (tp[2] - cp[2])) : -1.0f);
         }
     }
+    if (!off && !m->sw_on && st == EM_OWNED) { void en_test_drop(Cpu *c, uint64_t actor); en_test_drop(c, actor); }   // (the move tour's disarm, test only: "A dropped weapon, once")
     if (!off && !m->sw_on) {
         {   // (its target put back to the player it had: B.22)
             uint8_t back = atomic_exchange(&m->tgt_back, 0);
@@ -5797,7 +5798,10 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
         if (atomic_load_explicit(&m->throw_due, memory_order_acquire)) {   // its owner's enemy threw what this slot holds: the same throw, by the game's own call (main+0x1b73be4)
-            static __thread _Alignas(16) uint8_t req[0x30];
+            // (the let-go and the throw read their request to +0x67, main+0x1b738e4: the owner's first 0x30 bytes, the
+            // rest zero, not the thread's memory past a 0x30-byte buffer)
+            static __thread _Alignas(16) uint8_t req[0x70];
+            memset(req, 0, sizeof req);
             memcpy(req, m->throw_req, 0x30);
             int slot = m->throw_slot, dropped = m->throw_drop;
             uint64_t x3 = m->throw_x3, x4 = m->throw_x4;
@@ -7052,4 +7056,43 @@ void coop_enemy_drop_count(int k) {
     atomic_fetch_add(&n_dropc[k], 1);
     rt_log("coop: en: drops: %u dropped by the copies, %u paired with their owner's object, %u taken by this Link first, %u picked up by a copy, %u let go to an enemy's hand by the mirror, %u never paired (deleted)",
            atomic_load(&n_dropc[0]), atomic_load(&n_dropc[1]), atomic_load(&n_dropc[2]), atomic_load(&n_dropc[3]), atomic_load(&n_dropc[4]), atomic_load(&n_dropc[5]));
+}
+// Test (TOTK_COOP_EN_TEST_DROP=<from s>,<period s>,<name prefix>): from world second <from>, every <period>, an enemy
+// this game runs whose name begins so lets go of what slot 0 holds, in place, by the game's own let-go
+// (main+0x1b738e4(equipment user, request, slot): request +0 NaN, keep its place; +0x3c NaN, no speed [read: Ghidra]),
+// so the move tour's PickUp (verb 55) finds a weapon on the ground, and the copy's drop and pick-up are exercised.
+void en_test_drop(Cpu *c, uint64_t actor) {
+    static int parsed;
+    static double from_s, period_s;
+    static char pfx[48];
+    if (!parsed) {
+        parsed = 1;
+        const char *v = cfg_get("TOTK_COOP_EN_TEST_DROP");
+        int n = 0;
+        if (!v || sscanf(v, "%lf,%lf,%n", &from_s, &period_s, &n) < 2 || n <= 0 || period_s < 1) { from_s = -1; return; }
+        snprintf(pfx, sizeof pfx, "%s", v + n);
+    }
+    if (from_s < 0) return;
+    int64_t now = frame_step_world_us();
+    if (now < (int64_t)(from_s * 1e6)) return;
+    char nm[48];
+    if (strncmp(coop_actor_name(actor, nm, sizeof nm), pfx, strlen(pfx))) return;
+    static struct { uint64_t actor; int64_t last; } seen[32];
+    int k = -1, f = 0;
+    for (int i = 0; i < 32 && k < 0; i++) { if (seen[i].actor == actor) k = i; else if (seen[i].last < seen[f].last) f = i; }
+    if (k < 0) k = f, seen[k].actor = actor, seen[k].last = now - (int64_t)(period_s * 1e6) + 2000000;   // (each enemy's first 2 s on)
+    if (now - seen[k].last < (int64_t)(period_s * 1e6)) return;
+    seen[k].last = now;
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    if (!eu || !held) return;
+    static __thread _Alignas(16) uint8_t req[0x70];
+    memset(req, 0, sizeof req);
+    const uint32_t nan = 0x7fc00000u;
+    memcpy(req, &nan, 4), memcpy(req + 0x3c, &nan, 4);
+    char hn[48];
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    rt_call(c, MOD_MAIN_BASE + 0x1b738e4, 5, eu, (uint64_t)(uintptr_t)req, 0, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    rt_log("coop: test: drop: %s %llx lets go of its %s (slot 0), at %.1f s", nm, (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), now / 1e6);
 }
