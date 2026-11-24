@@ -3896,6 +3896,29 @@ only. Then with the Links 400 m apart each game's count of held members stays 0.
 of the items agree (a gap is a note given up, with its reason); and while the higher-id game holds records it still
 makes members outside the lower Link's radius (that a held record lets the executor go on to the next is inferred,
 A (b) 10: none made there would be the executor stuck on it).
+
+**The proof pass** (the lead's ask, 2026-11-24; run after the review of main..48cd9d5e4 is clear, one scripted pair,
+recorded stands only, 45 fps floor, the game logs kept):
+- *Before it*: merge main into this branch (it lacks the census, 4788ef04 / 3bdfe252 and later) and rebuild (rule 9).
+- *Written question*: with both Links inside one auto-placement record's radius, are the ambient items and animals made
+  once and shown in both games?
+- *Run 1, items, the Octarock place* (survey_places.ps1 "Octarock", J-1, the recorded stands 4127.2 287.2 -3004.7 and
+  4129.8 287.1 -3003.9, 2.7 m apart, so each Link is inside any record's radius around the other): the census found
+  Weapon_Sword_044 made twice in game A, none in B (build/survey-census2, coverage2's worktree). 3 minutes, no strike
+  puts. Passes when: the census lists no Item_, Weapon_ or Obj_ made in one game only with no maker known or a
+  material's name; game B (the higher id) logs "does not make its" lines above 0 with their radius; game A logs
+  "auto placement makes ... noted" above 0, and its noted, bound and made counts agree or each gap has its "given up"
+  reason; each item A made is a copy in B (the census pairs it). NOT JUDGED when neither game's auto placement made an
+  item there in the run (no "makes" line and no held line).
+- *Run 2, animals, a deer or wolf place* (TOTK_COOP_MOUNTS on, its default): the fauna place C-5 (wolves about -2195 405
+  442) or the deer place D-5 (-1858 269 343), the stands taken from a recorded check.jsonl within 30 m of it (searched
+  offline before the run; with none recorded, this run waits and says so). 3 minutes. Passes when: the census lists no
+  Animal_ land animal made in one game only (insects, birds and fish are each game's own and excused); B's held lines
+  above 0 for an Animal_ name; each animal A's auto placement made is a copy in B by the spawn sync.
+- *The control*: run 1 again with TOTK_COOP_EN_ONE_ROLL=0, which must show an item or animal made in one game only (or
+  in both, unpaired); else the pass says only that the setting changes nothing there.
+- Not covered by the pass: herons and other birds, insects and fish (no channel, not held); what each game made before
+  the run's put; the Links 400 m apart (the no-hold case: a later run).
 - *Items held and sent*: by name, Item_, Weapon_ and Obj_ only (the material graph's five names and the ecosystem
   tables' items); the creator volumes' RockBall and any other name stay each game's own. At most 48 item notes wait at
   once; the mirror sends up to 256 objects and the receiver makes 32 a second.
