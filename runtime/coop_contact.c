@@ -169,7 +169,13 @@ static void contacts_filter(uint64_t dc) {
                 // Earthwake", "The shockwave"), named as attacker or as striking object: its owner's game counts its own)
                 int coop_players_standin_shot(uint64_t a);
                 if (ct_is_link(by) == 2 || coop_players_standin_shot(by) || coop_players_standin_shot(w)) continue;
-                if (victim_copy && ((by && by != a && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && (coop_enemy_holder(w) || coop_enemy_shot_mirror(w))))) {
+                // (not a blow whose attacker is this game's Link, whoever the holder table names for what it struck
+                // with: in the tester's play of 2026-11-22 (build/sessions/20261122-174921) player 1 took up a
+                // Weapon_Sword_070 an enemy's slot still named, and every sword blow of its on a copy from then on was
+                // taken out here as that enemy's, 12 on two copies; the Armor_Dark Bokoblin it fought stood at 494 life
+                // for it while the other player's blows landed)
+                int mine = ct_is_link(by) == 1;
+                if (victim_copy && ((by && by != a && !mine && (coop_enemy_role(by) || coop_enemy_holder(by))) || (w && ((!mine && coop_enemy_holder(w)) || coop_enemy_shot_mirror(w))))) {
                     static _Atomic int said_e;
                     char an[48], bn[48], wn[48];
                     if (atomic_fetch_add(&said_e, 1) < 20) rt_log("coop: contact on the copy of %s by another enemy (%s with %s): taken out (the game that runs the struck one counts it)", coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-");
@@ -239,10 +245,62 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
         if (atomic_load_explicit(&kept_actor[i], memory_order_relaxed) == copy) return atomic_load_explicit(&kept_ns[i], memory_order_relaxed);
     return 0;
 }
+// A blast's damage on a copy is its owner's game's. A blast (a chemistry Blast reaction) does not come through the
+// contact list above: FN_REACT's Blast case (main+0x18d2cfc, main+0x18dc31c's material 14, main+0x18dac84) adds an
+// entry per source actor to a second list, O = [dc+0x1900], kept by main+0x1b35b70; the hit update (main+0x300a30)
+// applies it when [dc+0x1148] bit 3 is set and [O+0x120] is not 0, through main+0x1cd16c4, main+0x1cd4e64 and
+// main+0x31dbc0 as hit kind 3 [read: research note blast-damage-path.md, and main+0x300a30 at +0xc4c to +0xc98, which
+// passes [dc+0x1900] to main+0x1cd16c4]. That function walks the list (first [O+0x118], head O+0x110, link offset
+// [O+0x124]: node = link - offset, next [node + offset + 8]) and skips a node whose first byte has bit 2 set (its test
+// main+0x190415c) [read]. Every explosive goes off in every game, the copy of another player's set off where its
+// owner's went off (coop_players.c arrow_copies, destroy_apply), and strikes an owner's enemy and a copy alike: in the
+// tester's King Gleeok fight (2026-11-22, B's lines 277160 on) B's copy of player 1's BombFruit arrow took 40 life from
+// B's copy of the Gleeok, which B sent as its own player's, and A, the owner, took it on top of its own bomb's. The
+// owner's game has the same blast, so on a copy each node is marked skipped here, before the game applies it, the way
+// the game marks one: the copy loses no life to a blast, and nothing of a blast is ever sent. The first ones are logged
+// with their source: [[node+0x48]+0x270] when the handle at +0x48 is its object [guess: the game resolves it through
+// the handle's virtual +0]. TOTK_COOP_EN_BLAST_SEND=1: left to the copy and sent as before.
+static void blasts_filter(uint64_t dc) {
+    static int send = -1;
+    if (send < 0) { const char *v = cfg_get("TOTK_COOP_EN_BLAST_SEND"); send = v && *v == '1'; }
+    if (send || !coop_net_on() || !coop_enemy_new()) return;
+    uint64_t o = coop_rd_ptr(dc + 0x1900), first, a;
+    int32_t n = 0, off = 0;
+    if (!o || !coop_rd(o + 0x120, &n, 4) || n <= 0 || !coop_rd(o + 0x124, &off, 4) || off < 0 || off > 0x400 || !(first = coop_rd_ptr(o + 0x118))) return;
+    int coop_enemy_role(uint64_t actor);
+    uint64_t coop_enemy_holder(uint64_t actor);
+    a = coop_rd_ptr(dc + 0x198);
+    uint64_t holder = a ? coop_enemy_holder(a) : 0;
+    int copy = a && (coop_enemy_role(a) == 2 || (holder && coop_enemy_role(holder) == 2));   // (a copy, or a part a copy holds)
+    if (!copy) return;
+    uint64_t head = o + 0x110, node = first - (uint64_t)off;
+    int dropped = 0;
+    for (int k = 0; k < 32 && first && first != head; k++) {
+        uint8_t b = 0;
+        if (!coop_rd(node, &b, 1)) break;
+        if (!(b & 4)) {
+            b |= 4;
+            memcpy((void *)(uintptr_t)node, &b, 1);
+            dropped++;
+            static _Atomic int said;
+            if (atomic_fetch_add(&said, 1) < 40) {
+                uint64_t h = coop_rd_ptr(node + 0x48), src = h ? coop_rd_ptr(h + 0x270) : 0;
+                char an[48], sn[48], hn[48];
+                rt_log("coop: contact: a blast on the copy %s%s%s: taken out (its owner's game has the same blast); its source %s [guess: the handle as its object]",
+                       coop_actor_name(a, an, sizeof an), holder ? ", a part of " : "", holder ? coop_actor_name(holder, hn, sizeof hn) : "",
+                       src ? coop_actor_name(src, sn, sizeof sn) : "not read");
+            }
+        }
+        first = coop_rd_ptr(node + (uint64_t)off + 8);
+        node = first - (uint64_t)off;
+    }
+    (void)dropped;
+}
 void coop_hit_update(Cpu *c) {
     void coop_check_hits(uint64_t dc);   // coop_check.c: the mismatch checker's record, before any is taken out
     void coop_blow_add(Cpu *c, uint64_t dc);   // coop_enemy_hit.c: another player's blows on this game's enemy, whole
     coop_check_hits(c->x[0]);
+    blasts_filter(c->x[0]);   // (before the contact filter, which returns at once when its own list is empty)
     { void en_hitfx_strikers(uint64_t dc); en_hitfx_strikers(c->x[0]); }   // (what this Link struck with: coop_enemy_hitfx.c)
     contacts_filter(c->x[0]);
     { void en_blow_verdict(Cpu *c, uint64_t dc); en_blow_verdict(c, c->x[0]); }   // (the weak point of this Link's blows kept on a copy: coop_enemy_hit.c)

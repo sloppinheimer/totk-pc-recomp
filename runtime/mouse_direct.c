@@ -190,9 +190,9 @@ static int orbit_sample_once(uint64_t object, uint64_t generation) {
     return fresh;
 }
 
-static float guest_float(uint64_t at) { float f; memcpy(&f, (void *)(uintptr_t)at, sizeof f); return f; }
-static void guest_float_store(uint64_t at, float f) { memcpy((void *)(uintptr_t)at, &f, sizeof f); }
-static uint64_t guest_pointer(uint64_t at) { uint64_t p; memcpy(&p, (void *)(uintptr_t)at, sizeof p); return p; }
+static float guest_float(uint64_t at) { float f = 0; mem_guest_read_any(at, &f, sizeof f); return f; }   // (memory.c: 0 when the page is gone)
+static void guest_float_store(uint64_t at, float f) { mem_guest_write_any(at, &f, sizeof f); }   // (memory.c: checked under its lock)
+static uint64_t guest_pointer(uint64_t at) { uint64_t p = 0; mem_guest_read_any(at, &p, sizeof p); return p; }
 static MouseSample sample_read(void) {
     plat_mutex_lock(&sample_lock);
     MouseSample m = sample;
@@ -215,7 +215,7 @@ enum { PLAYER_FOUND = 1, PLAYER_ABILITY = 2, PLAYER_BOW = 4 };
 static int readable(uint64_t p, uint64_t n) {
     return p >= 0x10000 && p < (1ull << 47) && !(p & 7) && mem_guest_readable(p, n);
 }
-static int32_t guest_s32(uint64_t at) { int32_t v; memcpy(&v, (void *)(uintptr_t)at, sizeof v); return v; }
+static int32_t guest_s32(uint64_t at) { int32_t v = 0; mem_guest_read_any(at, &v, sizeof v); return v; }
 static int game_object(uint64_t p, uint64_t n) {   // readable, its vtable in main's image
     if (!readable(p, n)) return 0;
     uint64_t vt = guest_pointer(p);
@@ -444,7 +444,7 @@ static void camera_input(Cpu *c) {
     static unsigned untaken_count;
     if (untaken && (++untaken_count <= 30 || untaken_count % 600 == 0)) {
         uint32_t state = 0;
-        if (readable(last.object, 0x160)) memcpy(&state, (void *)(uintptr_t)(last.object + 0x15c), sizeof state);
+        if (readable(last.object, 0x160)) mem_guest_read_any(last.object + 0x15c, &state, sizeof state);
         rt_log("mouse: step %u with mouse motion took the stick path (no direct camera hook): camera %s, player "
                "%s%s%s, input +0x15c %#x", untaken_count, watched >= 0 ? mode_name(watched) : "not a watched one",
                last.player & PLAYER_FOUND ? "found" : "not found", last.player & PLAYER_ABILITY ? ", using an ability" : "",

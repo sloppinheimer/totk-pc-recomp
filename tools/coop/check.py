@@ -176,6 +176,7 @@ MISS_NEAR = 60.0
 GAIT_STX = 0.05   # a quadruped's StickX alike within this (PLAN.md "Animals: one world", gate 1)
 gait_n = {}       # id -> (seconds its gait was alike, seconds both games read it)
 GAIT_FRAMED = set()   # ids the record's every-frame "g" lines give in both games: judged there, at the copy's lag
+FITTED_LAG = {}       # id -> the copy's fitted lag in seconds (motion(): the least place error, refined between 10 ms steps)
 
 
 def gait_lines(args):
@@ -204,7 +205,10 @@ def gait_alike(gl, i, owner_of, judged=None):
     """(seconds alike, seconds compared) of one quadruped: each copy frame's RequestGear and StickX against its owner's
     frame nearest it less the usual lag, a second alike when RequestGear is the same and the median StickX gap is under
     GAIT_STX. owner_of(i, sec) gives 0, 1 or None; judged: the (id, sec) to count, None every one"""
-    lag = NOMINAL_LAG + NET_ADDED_S
+    # (at the copy's own fitted lag where motion() fitted one: compared at the fixed usual lag, a fleeing deer's fast-turning
+    # StickX read off in 17 % of its copy's frames in r8 and 24 % in r9b while the copies ran about 86 and 88 ms behind,
+    # build/survey-animals-r8/r9b-Animals_Deer; the gait read 96.5 % and then 86 % of seconds for that alone)
+    lag = FITTED_LAG.get(i, NOMINAL_LAG + NET_ADDED_S)
     tss = [[t for t, _ in gl[k][i]] for k in (0, 1)]
     per_sec = defaultdict(list)
     for k in (0, 1):
@@ -1430,6 +1434,61 @@ LIFT_HELD = 'it is lifted, carried or thrown here'   # (the owner's lifter holds
 LIFT_HOLD_END = re.compile(r"coop: en: lift: this Link's lift of (\S+) [0-9a-f]+ held (\d+) ms \((\d+) ms after its setup\): (.*)$")
 
 
+BLAST_HERE = re.compile(r"went off in its owner's game: set off here|the death of kind 8 put on the copy|no copy of it here, one made here to go off|the copy of \S+ \(\d+\) went off \d+ ticks after|destroyed \S+ \(key [0-9a-f]+\): set off here too|the fused material of my arrow \d+, (\S+) .* ends here: death|\(key [0-9a-f]+\) was destroyed here; the others are told")
+LOSS_SENT = re.compile(r"coop: en: hit: this player took (\d+) life from the copy of (\S+) ([0-9a-f]{16}) \(hit \d+\): sent to its owner \((.*)\)\s*$")
+LOSS_BLAST = re.compile(r"coop: contact: a blast on the copy (\S+)(?:, a part of (\S+))?: taken out \(its owner's game has the same blast\); its source (\S+)")
+
+
+def blasts_judged(args, fail):
+    """A blast's loss on a copy is its owner's game's (coop_contact.c blasts_filter; PLAN.md "A blast is counted where
+    its enemy runs"): an explosive or fused material goes off in every game, the owner's enemy takes it there, and a
+    copy's game that sent its copy's loss to it counted it twice (the tester's King Gleeok fight, 2026-11-22: B sent the
+    40 its copy of player 1's bomb arrow took, and A took it on top of its own). A copy's blast entries are taken out
+    before the game applies them, so it loses nothing to a blast. Each copy loss sent names its cause (a contact of
+    this Link's kept, this Link's blow on anything, or none); the blasts taken out are counted by source. A FAIL: a
+    loss sent with no blow of this player's within 3 s after a blast went off in that game (by the clock lines: no
+    place is compared here, so this can name a loss beside, not by, the blast). Returns the FAIL count."""
+    n = 0
+    causes, left = defaultdict(int), defaultdict(int)
+    bad = []
+    for g, d in enumerate(args):
+        t, blasts = None, []
+        for l in log_lines(d):
+            mc = CLOCK_LINE.search(l)
+            if mc:
+                t = float(mc.group(1))
+                continue
+            if t is None:
+                continue
+            if BLAST_HERE.search(l):
+                blasts.append(t)
+                continue
+            m = LOSS_BLAST.search(l)
+            if m:
+                left[("AB"[g], m.group(3))] += 1
+                continue
+            m = LOSS_SENT.search(l)
+            if m:
+                why = m.group(4)
+                cause = 'a contact of this Link kept' if why.startswith('a contact kept') else 'this Link struck something' if why.startswith('this Link struck') else 'no blow of this player'
+                causes[("AB"[g], cause)] += 1
+                if cause == 'no blow of this player' and any(0 <= t - b <= 3.0 for b in blasts):
+                    bad.append(f'{"AB"[g]}: {m.group(1)} life of the copy of {m.group(2)} {m.group(3)} sent within 3 s after a blast went off there')
+    print('Copy losses by cause (a blast\'s loss is its owner\'s game\'s):')
+    for (g, c), k in sorted(causes.items()):
+        print(f'  {g}: {k} losses sent ({c})')
+    for (g, w), k in sorted(left.items()):
+        print(f'  {g}: {k} blasts on a copy taken out, source {w}')
+    for b in bad[:20]:
+        print(f'  FAIL {b}')
+    n = len(bad)
+    if not causes and not left:
+        print('  none')
+    if n:
+        fail.append(f'{n} copy losses to a blast sent to the owner (counted twice)')
+    return n
+
+
 def lifts_judged(args, fail):
     """A Link's lift of an enemy that is a copy in its game (the tester at the Pebblits on main 19480123: "the player
     that does not own the Pebblit cannot pick it up"; again 2026-11-22, the owner keeping a put-down Pebblit for its
@@ -2184,6 +2243,7 @@ def deaths_judged(SA, SB, FA, FB, fail):
 HELD_M = 1.0        # a held projectile in the copy's game this near its owner's (the Mucktorok's shark at its Root)
 HELD_SHARE = 0.95   # of the seconds the owner held one, the share the copy's game must match
 HELD_RUN_S = 2      # seconds running without, a FAIL
+HELD_MIN_S = 10     # the share is judged only over this many seconds or more: a rock held 1 or 2 s, sampled once a second at the copy's lag, cannot give one
 
 
 def held_judged(SA, SB, fail):
@@ -2203,15 +2263,15 @@ def held_judged(SA, SB, fail):
                     name[e['id']] = e.get('n', '?')
     rows = []
     for i in sorted(set(snap[0]) & set(snap[1])):
-        n_me = bad_me = n_pj = bad_pj = 0
-        run = longest = 0
+        n_me = bad_me = n_pj = bad_pj = off_pj = 0
+        run = longest = prun = plong = 0
         ex = []
         for sec in sorted(set(snap[0][i]) & set(snap[1][i])):
             a, b = snap[0][i][sec], snap[1][i][sec]
             if a.get('r') == 'o' and b.get('r') == 'c': o, c = a, b
             elif b.get('r') == 'o' and a.get('r') == 'c': o, c = b, a
             else: continue
-            bad = False
+            bad = off = False
             if 'me' in o and 'me' in c:
                 n_me += 1
                 if o['me'] != c['me']:
@@ -2220,22 +2280,34 @@ def held_judged(SA, SB, fail):
             if held:
                 n_pj += 1
                 for p in held:
-                    if not any(q[0] == p[0] and q[1] == 1 and math.dist(q[2:5], p[2:5]) <= HELD_M and q[5] == p[5] for q in c.get('pj', [])):
+                    same = [q for q in c.get('pj', []) if q[0] == p[0] and q[1] == 1 and q[5] == p[5]]
+                    if not same:
                         bad_pj += 1; bad = True
                         if len(ex) < 3: ex.append(f'{sec % 1000}: {p[0]}')
                         break
+                    # (held by the same name, state and hidden mask but farther than HELD_M: the copy's hand 50 to 100 ms
+                    # behind its owner's in a wind-up or throw, which a once-a-second record cannot pair at the copy's
+                    # lag. Left out of the share; a FAIL only when it runs over HELD_RUN_S. The survey's camp Bokoblins'
+                    # rocks, 1.2 m apart for 1 to 2 sampled seconds, never longer: perf-camp10, parts-builder's reading)
+                    if not any(math.dist(q[2:5], p[2:5]) <= HELD_M for q in same):
+                        off = True
+                if off and not bad: off_pj += 1
             run = run + 1 if bad else 0
             longest = max(longest, run)
+            prun = prun + 1 if (bad or off) else 0
+            plong = max(plong, prun)
         if not n_me and not n_pj:
             continue
         nm = f'{name.get(i, "?")} {i}'
-        rows.append(f'  {nm}: model enabled differed {bad_me} of {n_me} s; a held projectile missing, off or differently hidden {bad_pj} of {n_pj} s'
-                    + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; longest run {longest} s')
+        rows.append(f'  {nm}: model enabled differed {bad_me} of {n_me} s; a held projectile missing or differently hidden {bad_pj} of {n_pj} s'
+                    + (f' (e.g. {", ".join(ex)})' if ex else '') + f'; held over {HELD_M} m off {off_pj} s (its lag, not counted); longest run {longest} s, with the off ones {plong} s')
         for k, (nb, nn) in (('model enabled', (bad_me, n_me)), ('held projectiles', (bad_pj, n_pj))):
-            if nn and 1 - nb / nn < HELD_SHARE:
+            if nn >= HELD_MIN_S and 1 - nb / nn < HELD_SHARE:
                 fail.append(f'{nm}: its {k} matched in {100 * (1 - nb / nn):.0f} % of {nn} s, under {100 * HELD_SHARE:.0f} %')
         if longest > HELD_RUN_S:
             fail.append(f'{nm}: its model enabled flag or held projectiles unmatched {longest} s running, over {HELD_RUN_S}')
+        elif plong > HELD_RUN_S:
+            fail.append(f"{nm}: a held projectile over {HELD_M} m from its owner's {plong} s running, over {HELD_RUN_S}")
     if rows:
         print(f'Held projectiles and the model\'s enabled flag, the copy against its owner each second: {len(rows)} enemies')
         for ln in rows[:60]:
@@ -2434,7 +2506,7 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     res = dict(frames=len(cop), moved_s=moved_s, stand_left=len(cop_arm) - len(cop))
     if not cop or len(own) < 2:
         return res
-    best, near = None, 0
+    best, near, by_lag = None, 0, {}
     if moved_s >= 2.0:
         # (the lag is fitted only when the usual lag itself pairs over 20 of the copy's frames with its owner moving:
         # a lag is taken only where over 20 pair, and where few do the count grows with the lag, so the fit took the
@@ -2453,6 +2525,8 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
                         errs.append(dist(r[1], o[0]))
             if lag_ms == round(NOMINAL_LAG * 1000):
                 near = len(errs)
+            if len(errs) > 20:
+                by_lag[lag_ms] = sum(errs) / len(errs)
             if len(errs) > 20 and (best is None or sum(errs) / len(errs) < best[1]):
                 best = (lag_ms, sum(errs) / len(errs))
         if near <= 20:
@@ -2461,6 +2535,15 @@ def motion(own, cop, skip, stalls=(), crate=None, stood=(), cop_all=None, own_st
     # every command change of its owner would count that delay as a mismatch; research R34 1)
     lag = best[0] / 1000 if best else NOMINAL_LAG + NET_ADDED_S
     res['lag_ms'] = best[0] if best else None
+    # (and the least error between the 10 ms steps: the parabola through the best step and its two neighbours. The
+    # deer copies' least error lay at 84, 86 and 88 ms in three runs, which the steps read as 80, 80 or 90, and 90:
+    # build/survey-animals-r7/r8/r9b-Animals_Deer)
+    res['lag_fit_ms'] = None
+    if best and best[0] - 10 in by_lag and best[0] + 10 in by_lag:
+        e0, e1, e2 = by_lag[best[0] - 10], by_lag[best[0]], by_lag[best[0] + 10]
+        den = e0 - 2 * e1 + e2
+        if den > 0:
+            res['lag_fit_ms'] = best[0] + 5.0 * (e0 - e2) / den
     errs, same, both, phase = [], 0, 0, []
     for r in cop:
         o = at(own, ts, r[0] - lag)
@@ -3509,6 +3592,8 @@ def main():
             global COPY_GAME
             COPY_GAME = 1 - who
             r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who], hitch[1 - who], hitch[who])
+            if r.get('lag_fit_ms') is not None or r.get('lag_ms') is not None:   # (the gait is compared at it: gait_alike)
+                FITTED_LAG[i] = (r['lag_fit_ms'] if r.get('lag_fit_ms') is not None else r['lag_ms']) / 1000.0
             # (the owner's own steadiness, judged only where the other game's Link was within 40 m: one near its own Link
             # only, its game may thin as it would alone; research R47)
             seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
@@ -3604,6 +3689,7 @@ def main():
     gear_judged(args, names, fail)
     arrows_judged(args, names, fail)
     lifts_judged(args, fail)
+    blasts_judged(args, fail)
     riders_judged(args, names, fail)
     boards_judged(args, fail)
     keys_judged(args)
@@ -4388,7 +4474,8 @@ def report_motion(i, who, r, names, fail):
             print(f"  {tag}: it moved {r['moved_s']:.1f} s, too little for lag and stutter; no copy frame paired with its owner's "
                   f"({r.get('copy_frames', 0)} copy frames, the owner's frames up to {r.get('own_gap', 0):.2f} s apart): no place error")
     else:
-        print(f"  {tag}: lag {r['lag_ms']} ms, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, "
+        lf = '' if r.get('lag_fit_ms') is None else f" (least error at {r['lag_fit_ms']:.0f})"
+        print(f"  {tag}: lag {r['lag_ms']} ms{lf}, error p50 {r['err_p50']:.2f} p95 {r['err_p95']:.2f} max {r['err_max']:.2f} m, "
               f"stutter {r['stutter']:.2f}x" if r['stutter'] is not None else f"  {tag}: lag {r['lag_ms']} ms, error p95 {r['err_p95']:.2f} m, stutter not measured")
     cs = r.get('cmd_share')
     ph = r.get('phase_p95')

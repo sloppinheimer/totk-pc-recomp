@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define COOP_MAX_PLAYERS 8
-#define COOP_NET_VERSION 43   // packet header version: games and relays of another version ignore each other
+#define COOP_NET_VERSION 44   // packet header version: games and relays of another version ignore each other
                               // (29: CTR packets, routed by header byte 7; 31: HELLO carries the session code;
                               // 32: NetState without the fields nothing read)
 #define COOP_CODE_LEN 8       // the host's session code (coop_relay.c), at most this many characters

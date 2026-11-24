@@ -209,8 +209,19 @@ static void slow_dump(void) {
     InterlockedExchange64(&dump_hi, 0);
 }
 
+// A world window's end (TOTK_PROFILE_FRAMES=w<lo>-<hi>) writes the profile at once, from a thread of its own (the writer
+// waits for the sampler to end): a run whose games are stopped by force (tools/coop/run_pair.ps1) never reaches the
+// exit's write, and its profile was lost.
+void prof_sampler_write(void);
+static DWORD WINAPI window_write_main(void *arg) {
+    (void)arg;
+    rt_log("prof: the world window ended at %.0f s: the profile is written now", world_hi / 1e6);
+    prof_sampler_write();
+    return 0;
+}
 static DWORD WINAPI sampler_main(void *arg) {
     (void)arg;
+    int window_done = 0;
     DWORD self = GetCurrentThreadId();
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     HANDLE timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
@@ -228,6 +239,7 @@ static DWORD WINAPI sampler_main(void *arg) {
         if (frame_hi && (cur_frame < frame_lo || cur_frame >= frame_hi)) continue;
         if (world_hi) {   // -1 before the world clock starts
             int64_t w = frame_step_world_us();
+            if (w >= world_hi && total) { window_done = 1; break; }
             if (w < world_lo || w >= world_hi) continue;
         }
         uint64_t now = slow_ns ? kern_now_ns() : 0;
@@ -281,6 +293,10 @@ static DWORD WINAPI sampler_main(void *arg) {
             t->n++;
             if (ctx.Rip >= exe_lo && ctx.Rip < exe_hi) t->in_exe++;
         }
+    }
+    if (window_done) {
+        HANDLE h = CreateThread(NULL, 0, window_write_main, NULL, 0, NULL);
+        if (h) CloseHandle(h);
     }
     return 0;
 }

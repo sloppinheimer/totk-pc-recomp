@@ -1,0 +1,5 @@
+# The bomb test, game B (survey_a_bomb.txt says the run): no pause, so this game keeps the enemies A's pause gave it.
+480 A 4
+700 A 4
+880 A 4
+1080 A 4

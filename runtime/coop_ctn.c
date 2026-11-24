@@ -1013,6 +1013,14 @@ static void deaths_put(Cpu *c) {   // actor phase 0
         coop_life_death_allow(1);
         coop_guest_call(c, MOD_MAIN_BASE + 0x1953184, actor[i], kind[i], 0, 0);
         coop_life_death_allow(0);
+        // (logged, the first 40: a device's blast on its copy is a blast in this game, check.py blasts_judged)
+        static int said;
+        if (said++ < 40) {
+            char nm[48];
+            float p[3] = {0};
+            coop_actor_name(actor[i], nm, sizeof nm), coop_rd(actor[i] + COOP_ACTOR_POS, p, 12);
+            rt_log("coop: ctn: the death of kind %u put on the copy %s at %.1f %.1f %.1f, as where its device runs", kind[i], nm, p[0], p[1], p[2]);
+        }
     }
 }
 // The gauge manager of this game (x0 of its charge functions, noted by coop_autobuild.c), and whether it can pay:

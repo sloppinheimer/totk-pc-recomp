@@ -37,8 +37,8 @@
 
 static int readable(uint64_t a, uint64_t n) { return a && !(a & 3) && mem_guest_readable(a, n); }
 
-static uint64_t u64_at(uint64_t a) { return *(volatile uint64_t *)(uintptr_t)a; }
-static uint32_t u32_at(uint64_t a) { return *(volatile uint32_t *)(uintptr_t)a; }
+static uint64_t u64_at(uint64_t a) { uint64_t v = 0; mem_guest_read_any(a, &v, 8); return v; }   // (memory.c: 0 when the page is gone)
+static uint32_t u32_at(uint64_t a) { uint32_t v = 0; mem_guest_read_any(a, &v, 4); return v; }
 
 // [a, a+4) inside a module's code or read-only data: a write there faults.
 static int read_only_module(uint64_t a) {
