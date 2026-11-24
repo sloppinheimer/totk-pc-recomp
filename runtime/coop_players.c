@@ -1072,6 +1072,7 @@ int coop_ent_is(uint64_t a);                             // coop_ctn.c: an entit
 int coop_ctn_core(void);
 int coop_ent_ride_name(uint64_t actor, uint32_t *id);    // coop_ent.c: an entity as the riders name it
 #define COOP_RIDE_ENTITY 0xfd                            // ride_owner of an entity (COOP_RIDE_MOUNT is a horse)
+#define COOP_RIDE_DRAGON 0xfc                            // ride_owner of a sky dragon's body (coop_dragon.c; ride_id its dragon and body)
 #define COPY_WARMUP 5   // ticks a copy runs its own update after it is made (arrow_copies)
 // Where a Link's bow is drawn: its model's world matrix (model +0x1f8, 3x4 rows), which the model push puts on the
 // hand bone each frame. A nocked arrow is sent and shown in this frame (COOP_OBJ_LOCAL). 1 when it has a bow.
@@ -4908,6 +4909,13 @@ static float ride_frame_s = 1 / 60.0f;   // the last frame's length on the world
 // (the stand-in's body has the ridden entity's velocity too, snap_velocity)
 static int ride_place(const Slot *s, float out[3]) {
     { int coop_mount_place(int net_id, float out[3]); if (coop_mount_place(s->net_id, out)) return 1; }   // on this game's copy of a horse (coop_mount.c)
+    if (s->ride_owner == COOP_RIDE_DRAGON) {   // on a body of this game's sky dragon (coop_dragon.c)
+        int coop_dragon_body_pose(uint32_t id, float p[3], float r[9]);
+        float bp[3], br[9];
+        if (!coop_dragon_body_pose(s->ride_id, bp, br)) return 0;
+        for (int i = 0; i < 3; i++) out[i] = bp[i] + br[i * 3 + 0] * s->ride_off[0] + br[i * 3 + 1] * s->ride_off[1] + br[i * 3 + 2] * s->ride_off[2];
+        return 1;
+    }
     uint64_t a = s->ride_actor;
     float p[3], r[9];
     if (!s->ride_owner || s->ride_owner == COOP_RIDE_MOUNT || !s->ride_id || !a) return 0;
@@ -4955,8 +4963,8 @@ static void ride_resolve(void) {
     int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);
     for (int i = 0; i < COOP_MAX_PLAYERS; i++) {
         Slot *s = &slots[i];
-        if (s->state != LIVE || s->source != SRC_NET || !s->ride_owner || s->ride_owner == COOP_RIDE_MOUNT || !s->ride_id) {
-            s->ride_actor = 0;
+        if (s->state != LIVE || s->source != SRC_NET || !s->ride_owner || s->ride_owner == COOP_RIDE_MOUNT || s->ride_owner == COOP_RIDE_DRAGON || !s->ride_id) {
+            s->ride_actor = 0;   // (a dragon's body is found by ride_place itself: coop_dragon.c)
             continue;
         }
         // (kept for a second, a miss too, unless the actor found is gone or another at its address: findings 8 and 10)
@@ -5116,6 +5124,17 @@ static void ride_carry(Cpu *c, uint64_t me) {
     RideObj objs[64];
     float p[3], r[9];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(me + COOP_ACTOR_ROT, r, 36)) return;
+    {   // On a sky dragon's body: stated in that body's frame; its own body carries this Link (coop_dragon.c)
+        int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]);
+        uint32_t did = 0;
+        float bp[3], br[9];
+        if (coop_dragon_ride_here(&did, bp, br)) {
+            float o[3] = {p[0] - bp[0], p[1] - bp[1], p[2] - bp[2]};
+            for (int j = 0; j < 3; j++) ride_off_now[j] = br[0 * 3 + j] * o[0] + br[1 * 3 + j] * o[1] + br[2 * 3 + j] * o[2];
+            ride_owner_now = COOP_RIDE_DRAGON, ride_id_now = did, riding = 0;
+            return;
+        }
+    }
     int n = ride_objects(objs, 64, p);
     static float stand_y;   // this Link's height above the object's origin, in its frame, when it stepped on
     const RideObj *on = NULL;

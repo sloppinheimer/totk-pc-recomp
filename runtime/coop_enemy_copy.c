@@ -3989,6 +3989,7 @@ static uint64_t link_climbed(uint64_t A, uint32_t *verb) {   // the listed enemy
     if (!climbing) return 0;
     return a && a != A && en_cell_of(a) ? a : 0;
 }
+static uint64_t tch_body;   // (phase 0) the body of tch_raw this Link stands on, 0 a climb or none
 static uint64_t tch_raw, tch_last_ns, tch_run_ns, tch_run_last;   // (phase 0, under the enemy lock) the actor, when last; the current unbroken contact's start and last frame
 static int tch_climb;
 // Once a phase 0, before the ownership pass (coop_enemy.c coop_enemy_phase0): what this Link touches now, held 1 s.
@@ -4042,7 +4043,7 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         if (gap < 40000000ull) gap = 40000000ull;
         if (a != tch_raw || !tch_run_ns || now - tch_run_last > gap) tch_run_ns = now;
         tch_run_last = now;
-        tch_raw = a, tch_last_ns = now, tch_climb = climb;
+        tch_raw = a, tch_last_ns = now, tch_climb = climb, tch_body = climb ? 0 : body;
         // (the frames after a take-over of what this Link touches: its speed and the climb's state, for the pass
         // condition; the enemy's own speed beside it, its main body's)
         EnCell *m = en_cell_of(a);
@@ -4070,6 +4071,9 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         tch_raw = 0;
     }
 }
+// The body of the actor this Link stands on now (0 none, a climb, or no contact this second): the sky dragons' rider
+// (coop_dragon.c coop_dragon_ride_here).
+uint64_t en_touch_body(uint64_t now) { return tch_raw && now - tch_last_ns < SEC ? tch_body : 0; }
 // The actor this Link touched in the last second (0 none), whether by a climb, and its current unbroken contact's
 // start (0 when this Link does not touch it now: the 1 s hold alone).
 uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb) {

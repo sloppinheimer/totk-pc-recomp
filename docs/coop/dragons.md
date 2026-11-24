@@ -55,9 +55,13 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    starts where the shared dragon was. Nothing extra is written for it [inferred: which of the two movers the save's
    place is read from, the component's or the manager entry's, is open; if the entry's, and nothing copies the
    component's back while the dragon is loaded, the save keeps the place of the last load instead].
-4. **A Link on its back**: the players' ride path (coop_players.c ride_objects, ride_place) gets a third kind, a body
-   of a dragon: the ride id names the dragon and the body, the offset is in that body's frame. The stand-in is put on
-   that body of this game's dragon, so it does not trail 80 ms behind a dragon at flight speed.
+4. **A Link on its back** (piece 3, built): the players' ride path gets a third kind, COOP_RIDE_DRAGON (ride_owner
+   0xfc): the body this Link stands on is the touch scan's support body (coop_enemy_copy.c en_touch_body), the ride id
+   (1 + the dragon's index) << 8 | that body's index in coop_life.c coop_life_bodies' list, the offset in that body's
+   frame (coop_players.c ride_carry; nothing forced: the dragon's own body carries this Link). Another game puts its
+   stand-in on that body of its own dragon, its last place led by its travel of the last frame (ride_place;
+   coop_dragon.c coop_dragon_body_pose), so it does not trail 80 ms behind a dragon at flight speed. [guess: the body
+   list's order is the same in every game, as the enemy riders assume]. Counted ("dragon: ride: ...").
 5. **Parts and drops**: a part shot off in either game is its owner's to drop, sent as a made object, the copy's part
    hidden at the same moment; the bind items one set, a pickup in one game takes it in both. [open: read first]
 6. **Its shots** (piece 2, built): the AI's only work is to shoot. Its graph's module DragonShootBullet.module

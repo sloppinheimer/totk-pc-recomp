@@ -65,6 +65,8 @@ typedef struct {
     float t_prev; int64_t ns_prev; float rate;   // this game's own last t, its frame and its rate (for its own sends)
     uint32_t say;          // its lines so far
     _Atomic int follow_id; // the relay id of the game whose dragon this one follows now, 0 none (the shots ask it)
+    int nb; uint64_t body[64];   // its bodies (coop_life.c coop_life_bodies), read again each second at phase 0
+    uint32_t pose_frame[64]; float pose_prev[64][3], pose_now[64][3];   // (a body's place this frame and the last: its lead)
 } Dr;
 static Dr dr[DR_N];
 static int dragons_on(void);
@@ -161,7 +163,11 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
     if (!dragons_on()) return;
     uint32_t frame = coop_sess_frame_no();
     static uint32_t last_find;
-    if (frame - last_find >= 60 || !last_find) last_find = frame ? frame : 1, find_dragons();
+    if (frame - last_find >= 60 || !last_find) {
+        last_find = frame ? frame : 1, find_dragons();
+        int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max);   // coop_life.c
+        for (int i = 0; i < DR_N; i++) dr[i].nb = dr[i].actor && c ? coop_life_bodies(c, dr[i].actor, dr[i].body, 64) : 0;
+    }
     uint64_t me = coop_ctr_me();
     int64_t now = (int64_t)coop_sess_frame_ns();
     for (int i = 0; i < DR_N; i++) {
@@ -279,6 +285,50 @@ void coop_dragon_precalc(Cpu *c) {
     void en_shot_dragon_replay(Cpu *c, int di, uint64_t actor);   // coop_enemy_shot.c
     en_shot_dragon_replay(c, i, a);
 }
+// ---- A Link on a dragon's back, as the other games see it (docs/coop/dragons.md, design 4) ----------------------------
+// The Link stands on one of the dragon's bodies (the touch scan's support body: coop_enemy_copy.c en_touch_body); its
+// players' state then names the dragon and that body, ride_id = (1 + the dragon's index) << 8 | the body's index k in
+// coop_life_bodies' list [guess: the same order in every game, as the enemy riders' bodies], with its place in that
+// body's frame (coop_players.c ride_carry). Another game puts its stand-in on body k of its own dragon (ride_place), so
+// it rides where it stands on the owner's dragon though both are 80 ms apart in their states. The dragon's own body
+// carries the Link in its own game: nothing is forced there.
+static int body_pose_rd(uint64_t body, float p[3], float r[9]) {   // its last transform (+0x98, 3x4 rows)
+    float m[12];
+    if (!body || !coop_rd(body + 0x98, m, sizeof m)) return 0;
+    for (int i = 0; i < 12; i++) if (!isfinite(m[i])) return 0;
+    for (int i = 0; i < 3; i++) { p[i] = m[i * 4 + 3]; for (int j = 0; j < 3; j++) r[i * 3 + j] = m[i * 4 + j]; }
+    return 1;
+}
+static _Atomic uint32_t n_ride_sent, n_ride_put, n_ride_miss;
+// This Link on a dragon's body: its ride id, and the body's place and turn. 0: not on one.
+int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]) {
+    if (!dragons_on()) return 0;
+    uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb), en_touch_body(uint64_t now);   // coop_enemy_copy.c
+    uint64_t now = en_now(), a = en_touch_raw(now, NULL, NULL), b = a ? en_touch_body(now) : 0;
+    int i = a && b ? coop_dragon_index(a) : -1;
+    if (i < 0) return 0;
+    for (int k = 0; k < dr[i].nb && k < 64; k++)
+        if (dr[i].body[k] == b && body_pose_rd(b, p, r)) { *id = (uint32_t)(i + 1) << 8 | (uint32_t)k; atomic_fetch_add(&n_ride_sent, 1); return 1; }
+    return 0;
+}
+// Body k of this game's dragon named by a ride id, where it is drawn now: its last place plus its travel of the last
+// frame (read in the frame before the physics step moves it, as a ridden part is in coop_players.c ride_place). 0:
+// no such dragon or body here.
+int coop_dragon_body_pose(uint32_t id, float p[3], float r[9]) {
+    int i = (int)(id >> 8) - 1, k = (int)(id & 0xff);
+    if (!dragons_on() || i < 0 || i >= DR_N || k >= dr[i].nb || !dr[i].actor || !body_pose_rd(dr[i].body[k], p, r)) { atomic_fetch_add(&n_ride_miss, 1); return 0; }
+    uint32_t fr = coop_sess_frame_no();
+    if (dr[i].pose_frame[k] != fr) {
+        int fresh = dr[i].pose_frame[k] + 1 == fr;
+        memcpy(dr[i].pose_prev[k], fresh ? dr[i].pose_now[k] : p, 12), memcpy(dr[i].pose_now[k], p, 12), dr[i].pose_frame[k] = fr;
+    }
+    for (int j = 0; j < 3; j++) {
+        float d = dr[i].pose_now[k][j] - dr[i].pose_prev[k][j];
+        if (fabsf(d) < 2.f) p[j] += d;   // (a jump of a put at once is not led)
+    }
+    atomic_fetch_add(&n_ride_put, 1);
+    return 1;
+}
 // Once a second with the records (TOTK_COOP_DEBUG=1): how often it acted (the test-run rules' rule 10).
 void coop_dragon_second(void) {
     if (!dragons_on() || !coop_debug()) return;
@@ -289,6 +339,8 @@ void coop_dragon_second(void) {
     uint32_t sh[4];
     void en_shot_dragon_counts(uint32_t out[4]);   // coop_enemy_shot.c
     en_shot_dragon_counts(sh);
+    uint32_t rs = atomic_exchange(&n_ride_sent, 0), rp = atomic_exchange(&n_ride_put, 0), rm = atomic_exchange(&n_ride_miss, 0);
+    if (rs || rp || rm) rt_log("coop: dragon: ride: %u frames this Link stood on a dragon's body (stated), %u frames a stand-in put on one here, %u not found here", rs, rp, rm);
     if (here || s || tk || sh[0] || sh[1] || sh[2] || sh[3])
         rt_log("coop: dragon: %d here; %u states sent, %u frames following another game's (%u trimmed, %u put at once, %u not: a mode or mover off, %u not: another rail), %u owner changes, %u refused; shots: %u of this game's stated, %u of its own refused (it follows), %u of the owners' made here, %u dropped",
                here, s, tk, tr, pu, sm, sr, ow, bad, sh[0], sh[1], sh[2], sh[3]);
