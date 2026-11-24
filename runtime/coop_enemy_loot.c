@@ -201,7 +201,9 @@ void coop_enemy_loot_bind(uint64_t a, const char *nm) {
         if (dx * dx + dy * dy + dz * dz <= AUTO_BIND_M * AUTO_BIND_M) atomic_store(&e->bound, a), got = (int)e->serial;
     }
     punlock();
-    if (got >= 0 && atomic_fetch_add(&n_auto_bound, 1) < 40) rt_log("coop: en: roll: noted drop %d (%s) is the actor %llx the game handed over", got, nm, (unsigned long long)a);
+    if (got < 0) return;
+    uint32_t k = atomic_fetch_add(&n_auto_bound, 1);
+    if (k < 40 || !((k + 1) % 100)) rt_log("coop: en: roll: noted drop %d (%s) is the actor %llx the game handed over (%u bound so far)", got, nm, (unsigned long long)a, k + 1);
 }
 // The bound auto notes' actors not taken yet, for the object mirror's scan (coop_players.c report_props): fn is called
 // for each that ran no calc in the last second (the scan of the live list has it otherwise), outside the lock.
@@ -211,7 +213,9 @@ void coop_enemy_loot_bound(void (*fn)(uint64_t a, void *arg), void *arg) {
     int n = 0;
     plock();
     for (int i = 0; i < PEND_N && n < AUTO_MAX; i++)
-        if (pend[i].state == 2 && pend[i].autop && atomic_load_explicit(&pend[i].bound, memory_order_relaxed)) v[n++] = atomic_load(&pend[i].bound);
+        // (taken, state 3, too: the take marks the note before the mirror has it among its candidates, which a full
+        // candidate list or object table can refuse, and a resting actor would then never be offered again)
+        if ((pend[i].state == 2 || pend[i].state == 3) && pend[i].autop && atomic_load_explicit(&pend[i].bound, memory_order_relaxed)) v[n++] = atomic_load(&pend[i].bound);
     punlock();
     int coop_world_live_now(uint64_t a);   // coop_world.c
     for (int i = 0; i < n; i++) if (!coop_world_live_now(v[i])) fn(v[i], arg);

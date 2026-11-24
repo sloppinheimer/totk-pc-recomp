@@ -165,7 +165,11 @@ static int roll_kind(const char *nm) {
     int coop_enemy_spawn_synced(const char *nm);   // coop_enemy.c
     int coop_players_obj_sent_name(const char *nm);   // coop_players.c: a name the object mirror sends
     if (coop_enemy_spawn_synced(nm)) return 1;
-    if (!strncmp(nm, "Animal_", 7) || !strncmp(nm, "Enemy_", 6) || !strncmp(nm, "Npc", 3)) return 0;
+    // (items by name only: the material graph makes Item_Fruit_K, Item_Fruit_L, Weapon_Sword_044, Weapon_Sword_167 and
+    // Obj_RockParts_C_L_01, the ecosystem tables more of these kinds [read: a byte search of the 36 AutoPlacement graphs];
+    // anything else, such as the creator volumes' RockBall, a rolling body two games would both drive, stays each
+    // game's own)
+    if (strncmp(nm, "Item_", 5) && strncmp(nm, "Weapon_", 7) && strncmp(nm, "Obj_", 4)) return 0;
     return coop_players_obj_sent_name(nm) ? 2 : 0;
 }
 // The lower-id player whose Link (as this game shows it) is within r (xz) and ROLL_DY (y) of p, its game running; 0 none

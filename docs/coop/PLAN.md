@@ -3867,8 +3867,8 @@ the items and holding alone leaves them missing):
    of A Q3, which never pass the push, are held the same. A held record is offered again each frame (A (b) 10): it
    is counted once per record, and the line names the radius, so the tour settles what rec+0x14 is in metres.
 2. *What is held:* a name the other game gets: one the spawn sync announces (coop_enemy_spawn_synced: the enemies, and
-   the animals with TOTK_COOP_MOUNTS), or a material the object mirror announces (below: any name but Animal_,
-   Enemy_ and a name the mirror never sends, prop_skip). Birds, fish and insects have no channel and stay each game's
+   the animals with TOTK_COOP_MOUNTS), or a material the object mirror announces (below: an Item_, Weapon_ or Obj_
+   name the mirror sends, not prop_skip). Birds, fish and insects have no channel and stay each game's
    own, unheld.
 3. *The rolled items announced.* At the create call (x30 main+0x538ca8) a material's name and its slot's place are
    noted as a drop is (coop_enemy_loot.c, by "AutoPlacement", marked auto in the record, which sync_audit does not
@@ -3892,7 +3892,13 @@ the items and holding alone leaves them missing):
 Links together, are an area-made item and animal shown in both games, made by one?): the census diff (each actor made
 in one game only within 150 m of a Link) has no auto-placed material or synced animal; the "one roll" count lines
 show members held with their radius; the control (TOTK_COOP_EN_ONE_ROLL=0) shows the Weapon_Sword_044 kind in one game
-only. Then with the Links 400 m apart each game's count of held members stays 0.
+only. Then with the Links 400 m apart each game's count of held members stays 0. Also: the noted, bound and made counts
+of the items agree (a gap is a note given up, with its reason); and while the higher-id game holds records it still
+makes members outside the lower Link's radius (that a held record lets the executor go on to the next is inferred,
+A (b) 10: none made there would be the executor stuck on it).
+- *Items held and sent*: by name, Item_, Weapon_ and Obj_ only (the material graph's five names and the ecosystem
+  tables' items); the creator volumes' RockBall and any other name stay each game's own. At most 48 item notes wait at
+  once; the mirror sends up to 256 objects and the receiver makes 32 a second.
 
 ### The map markers by layer (the tester's design, 2026-11-24; the moblin builder)
 
