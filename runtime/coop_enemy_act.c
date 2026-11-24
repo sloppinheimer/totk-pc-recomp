@@ -906,7 +906,7 @@ int en_act_precalc(Cpu *c, uint64_t actor, EnCell *m) {
 // a Lynel's HornAttack branch asks verb 185 each frame and the effective-verb rule reads +0x28 first (facts/enemies.md
 // 3.3), so a rewrite of +0x4c alone, once, was replaced the next frame and the forced RushAttack played HornAttack
 // [read: research enemy/moves Lynel.md, "Correction, 2026-11-21"; seen: build/survey-force3 lynel-charge].
-static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int first; } tv[16];
+static struct { _Atomic uint64_t actor; int64_t next_us, hold_us; _Atomic int first; int step; } tv[16];
 static _Atomic uint32_t tv_verb, tv_slot, tv_both;
 // TOTK_COOP_TEST_MOVES=<from s>,<period ms>,<hold ms>,<prefix>,<id>[@<slot>][|<id>[@<slot>]...] (the move tour, PLAN.md
 // "The move tour"; the list from tools/coop_move_list.py, tools/coop/survey.ps1 -Moves): TOTK_COOP_TEST_VERB's ask, with
@@ -941,9 +941,22 @@ static int moves_parse(double *from_s, double *period_ms, double *hold_ms, char 
     return mv_n > 0;
 }
 // The step of the tour at world time now (-1 before it, mv_n after it): its verb and slot become the ask's.
+static _Atomic int64_t mv_step_us = -1;    // when the step began (world us)
+static _Atomic int mv_seq_asked, mv_seq_open;   // the enemies a sequence step was asked of, and those not yet ended
+#define SEQ_CAP_US 30000000                  // a sequence step's longest (an air battle's rise, flight and rain)
 static int moves_step(int64_t now, double from_s, double period_ms) {
     if (now < (int64_t)(from_s * 1e6)) return -1;
-    int k = (int)((now - (int64_t)(from_s * 1e6)) / (int64_t)(period_ms * 1e3));
+    int k = atomic_load(&mv_step);
+    int64_t t0 = atomic_load(&mv_step_us);
+    if (k < 0) k = 0, t0 = now - (int64_t)(period_ms * 1e3) * 0;   // (the first step: begun now)
+    else if (k < mv_n) {
+        int64_t age = now - t0;
+        int done = mv_seq[k] ? (age >= SEQ_CAP_US || (age >= 2000000 && atomic_load(&mv_seq_asked) > 0 && atomic_load(&mv_seq_open) <= 0)
+                                || (age >= 5000000 && atomic_load(&mv_seq_asked) == 0))
+                             : age >= (int64_t)(period_ms * 1e3);
+        if (done && mv_seq[k] && age >= SEQ_CAP_US) rt_log("coop: test: moves: step %d: the sequence still ran after %d s: the next step", k + 1, SEQ_CAP_US / 1000000);
+        if (done) k++;
+    }
     if (k >= mv_n) {
         int was = atomic_exchange(&mv_step, mv_n);
         if (was != mv_n && was >= 0)
@@ -951,6 +964,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
         return mv_n;
     }
     if (atomic_exchange(&mv_step, k) != k) {
+        atomic_store(&mv_step_us, now), atomic_store(&mv_seq_asked, 0), atomic_store(&mv_seq_open, 0);
         if (mv_seq[k]) atomic_store(&tv_verb, 0u);   // (a sequence: no request is rewritten in its step)
         else atomic_store(&tv_verb, mv_verb[k]), atomic_store(&tv_slot, mv_slot[k]), atomic_store(&tv_both, 1);
         if (mv_seq[k]) rt_log("coop: test: moves: step %d of %d: action sequence %u of %u in brain verb %u's container", k + 1, mv_n, mv_slot[k], mv_count[k], mv_verb[k]);
@@ -1065,7 +1079,7 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
         if (!atomic_compare_exchange_strong(&parsed, &want, 1)) return;   // (another thread parses it)
         if (cfg_get("TOTK_COOP_TEST_MOVES")) {   // (the move tour: the ask below, stepped through its list)
             if (!moves_parse(&from_s, &period_ms, &hold_ms, prefix)) { atomic_store(&parsed, 3); return; }
-            to_s = from_s + mv_n * period_ms / 1e3, moves_on = 1;
+            to_s = 1e9, moves_on = 1;   // (the tour ends by its steps: a sequence step lasts till it ends, 30 s at most)
             atomic_store(&parsed, 2);
             return;
         }
@@ -1094,14 +1108,35 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
         char nm0[48];
         if (st0 == EM_COPY || st0 == EM_NEW || st0 == EM_FREE || strncmp(coop_actor_name(actor, nm0, sizeof nm0), prefix, strlen(prefix))) return;
         // (per enemy: the step it was last asked and answered at, in a small table by actor)
-        static struct { _Atomic uint64_t actor; int asked, answered; uint32_t at; } ma[16];
+        static struct { _Atomic uint64_t actor; int asked, answered, ended; uint32_t at; uint64_t rec; int status; } ma[16];
         int e = -1;
         for (int i = 0; i < 16 && e < 0; i++) if (atomic_load(&ma[i].actor) == actor) e = i;
         for (int i = 0; i < 16 && e < 0; i++) { uint64_t z = 0; if (atomic_compare_exchange_strong(&ma[i].actor, &z, actor)) e = i, ma[i].asked = ma[i].answered = -1; }
         if (e >= 0) {
             uint32_t fr = coop_sess_frame_no();
             if (ma[e].asked == k && ma[e].answered != k && fr >= ma[e].at + 2) ma[e].answered = k, moves_answer(actor, k);
-            if (mv_seq[k] && ma[e].asked != k) ma[e].asked = k, ma[e].at = fr, moves_seq_ask(c, actor, k);
+            if (mv_seq[k] && ma[e].asked != k) {
+                uint32_t n = 0;
+                uint64_t bsa0 = en_bsa(actor);
+                ma[e].asked = k, ma[e].at = fr, ma[e].ended = -1, ma[e].status = -1;
+                ma[e].rec = bsa0 ? seq_record(bsa0 + 0x1a88, mv_verb[k], mv_slot[k], &n) : 0;
+                if (ma[e].rec && n == mv_count[k]) atomic_fetch_add(&mv_seq_asked, 1), atomic_fetch_add(&mv_seq_open, 1);
+                else ma[e].ended = k;   // (not asked: nothing to wait for)
+                moves_seq_ask(c, actor, k);
+            } else if (mv_seq[k] && ma[e].asked == k && ma[e].ended != k && fr >= ma[e].at + 2) {   // (followed to its end)
+                uint64_t bsa1 = en_bsa(actor), cur = bsa1 ? coop_rd_ptr(bsa1 + 0x1a88 + 0xb80) : 0;
+                char nm1[48];
+                if (cur == ma[e].rec) {   // (running: its graph's status, main+0x1a2f168: 0 running, else ended [read: 1 to 3])
+                    ma[e].status = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1a2f168, ma[e].rec, 0, 0, 0) & 0xff);
+                } else {
+                    ma[e].ended = k, atomic_fetch_sub(&mv_seq_open, 1);
+                    coop_actor_name(actor, nm1, sizeof nm1);
+                    if (ma[e].status == 2) rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: success", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k]);
+                    else if (ma[e].status == 3) rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: failure", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k]);
+                    else if (cur) rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: preempted by record %llx (its status last %d)", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k], (unsigned long long)cur, ma[e].status);
+                    else rt_log("coop: test: moves: %s %llx: seq %u of brain verb %u ended: left with no record after it (its status last %d)", nm1, (unsigned long long)actor, mv_slot[k], mv_verb[k], ma[e].status);
+                }
+            }
             if (!mv_seq[k] && ma[e].asked != k) ma[e].asked = k, ma[e].at = fr + 6;   // (a verb: read once its rewrite has had frames to take)
         }
         if (mv_seq[k]) return;   // (a sequence: no rewrite below)
@@ -1125,16 +1160,17 @@ void en_test_verb(Cpu *c, uint64_t actor, EnCell *m) {
     if (k < 0) {
         uint64_t zero = 0;
         if (free < 0 || !atomic_compare_exchange_strong(&tv[free].actor, &zero, actor)) return;
-        k = free, tv[k].next_us = now, tv[k].hold_us = 0;
+        k = free, tv[k].next_us = now, tv[k].hold_us = 0, tv[k].step = -2;
     }
-    int first = now >= tv[k].next_us;
+    int first = moves_on ? tv[k].step != atomic_load(&mv_step) : now >= tv[k].next_us;   // (the tour: once at each step it begins, its steps not all one period)
     if (!first && now > tv[k].hold_us) return;
-    uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * slot) : 0, ctrl = sl ? coop_rd_ptr(sl + 0x70) : 0;
+    uint64_t bsa = en_bsa(actor), sl = bsa ? coop_rd_ptr(bsa + 0x1f0 + 8ull * (moves_on ? atomic_load(&tv_slot) : slot)) : 0, ctrl = sl ? coop_rd_ptr(sl + 0x70) : 0;
     uint64_t ip = ctrl ? coop_rd_ptr(ctrl + 0x20) : 0;
     if (!ip || !coop_rd_ptr(ip) || !atomic_load_explicit(&m->warm, memory_order_relaxed)) return;   // (as en_act_precalc: a slot ready to take it)
     (void)c, (void)ctrl;
     if (first) {
-        while (tv[k].next_us <= now) tv[k].next_us += (int64_t)(period_ms * 1e3);
+        if (moves_on) tv[k].step = atomic_load(&mv_step);
+        else while (tv[k].next_us <= now) tv[k].next_us += (int64_t)(period_ms * 1e3);
         tv[k].hold_us = now + (int64_t)(hold_ms * 1e3);
         atomic_store(&tv[k].first, 1);   // (the next request of the game's own on that slot is rewritten with the force)
     }
