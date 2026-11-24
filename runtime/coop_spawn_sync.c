@@ -71,6 +71,7 @@ void coop_actor_created(uint64_t a) {   // coop_spawn.c, from the getActor hook 
     if (!a || !coop_net_on()) return;
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
+    { void coop_enemy_loot_bind(uint64_t a, const char *nm); coop_enemy_loot_bind(a, nm); }   // coop_enemy_loot.c: an item this game's auto placement made
     if (!spawn_kind(nm)) return;   // (an enemy too, whichever enemy sync is on: its key here is its identity there)
     unsigned i = atomic_fetch_add(&born_n, 1) % BORN_N;
     atomic_store_explicit(&born[i].actor, 0, memory_order_release);

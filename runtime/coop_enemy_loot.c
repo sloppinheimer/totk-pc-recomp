@@ -34,6 +34,7 @@
 
 #include "cfg.h"
 #include "coop_enemy.h"
+#include "coop_game.h"
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
@@ -52,9 +53,10 @@ const char *coop_actor_name(uint64_t a, char *out, size_t n);
 // The noted drops (above). state: 0 free, 2 waiting for its object, 3 taken (the mirror's candidate, not made yet).
 // Written under pend_lock: the ask comes on its dropper's thread, the mirror's scan and phase 0 on others.
 typedef struct {
-    uint8_t state, has_at;
+    uint8_t state, has_at, autop;   // autop: an item this game's auto placement made (coop_enemy_loot_note_auto), not a drop
     char name[48], by[48];      // the item, and its dropper's name
     uint64_t dropper, taken;    // the dropper (main+0x1c78060's x1), and the object the mirror took for it
+    _Atomic uint64_t bound;     // (autop) its actor, bound when the game handed it over (coop_enemy_loot_bind)
     uint32_t frame, alive, serial, refused;   // the ask's frame, the last frame its dropper was there, its number, the mirror's refusals
     float at[3], last[3];       // where its dropper was at the ask, and last
     const char *why;            // the mirror's last reason not to take an object of its name near it
@@ -68,16 +70,20 @@ static void punlock(void) { atomic_flag_clear_explicit(&pend_lock, memory_order_
 // The record of each note (coop_enemy_loot_audit): 1 noted, 2 made (its object's number), 3 given up (why), 4 held
 // again (a made drop an enemy holds once more: its number, by the enemy's name; the mirror does not send it while held).
 // letgo: a weapon an enemy of this game's let go of or threw (below), not a noted drop: the same three events.
-typedef struct { double t; uint8_t kind, letgo; char name[48], by[48]; uint32_t serial, id; float p[3]; const char *why; } LootEv;
+typedef struct { double t; uint8_t kind, letgo, autop; char name[48], by[48]; uint32_t serial, id; float p[3]; const char *why; } LootEv;
 static LootEv lev[64];
 static int lev_n, lev_over;
-static void ev_put(int kind, int letgo, const char *name, const char *by, uint32_t serial, const float p[3], uint32_t id, const char *why) {   // (under pend_lock)
-    if (lev_n >= 64) { lev_over++; return; }
+static LootEv *ev_put(int kind, int letgo, const char *name, const char *by, uint32_t serial, const float p[3], uint32_t id, const char *why) {   // (under pend_lock)
+    if (lev_n >= 64) { lev_over++; return NULL; }
     LootEv *v = &lev[lev_n++];
-    v->t = plat_now_ns() / 1e9, v->kind = (uint8_t)kind, v->letgo = (uint8_t)letgo, v->serial = serial, v->id = id, v->why = why;
+    v->t = plat_now_ns() / 1e9, v->kind = (uint8_t)kind, v->letgo = (uint8_t)letgo, v->autop = 0, v->serial = serial, v->id = id, v->why = why;
     snprintf(v->name, sizeof v->name, "%s", name), snprintf(v->by, sizeof v->by, "%s", by), memcpy(v->p, p, 12);
+    return v;
 }
-static void ev_push(int kind, const Pend *e, uint32_t id, const char *why) { ev_put(kind, 0, e->name, e->by, e->serial, e->last, id, why); }
+static void ev_push(int kind, const Pend *e, uint32_t id, const char *why) {
+    LootEv *v = ev_put(kind, 0, e->name, e->by, e->serial, e->last, id, why);
+    if (v) v->autop = e->autop;
+}
 // Objects made for a note, or for a weapon let go of: ours, never asked again (a note was used up by its own sibling).
 #define MADE_N 64
 static _Atomic uint64_t made_ring[MADE_N];
@@ -139,9 +145,88 @@ void coop_enemy_loot_create(Cpu *c) {
     if (atomic_fetch_add(&n_items, 1) < 40)
         rt_log("coop: en: loot: %s's drop asks for %s (noted drop %u): this game's, wherever it lands, until its death has ended", by, nm, sn);
 }
+// ---- Items this game's auto placement made (PLAN.md "The one roll by the member's own radius, and the rolled items
+// announced"): coop_enemy_fx.c notes each at its create call (x30 main+0x538ca8) with its slot's place, as a drop is
+// noted, by "AutoPlacement". The game hands its actor over later (coop_actor_created): the note is bound to that actor
+// (its name, within AUTO_BIND_M of the place), and the object mirror takes the bound actor as this game's made object
+// even when it is at rest (coop_enemy_loot_bound: a resting item runs no calc, so the mirror's scan of the live list
+// alone never sees it). A note lives while this game's Link is within AUTO_KEEP_M (xz) of its place, at most PEND_MAX
+// from its ask, and takes at most AUTO_MAX of the notes, so the drops always have room.
+#define AUTO_BIND_M 2.0f
+#define AUTO_KEEP_M 300.0f
+#define AUTO_MAX 48
+static _Atomic int n_auto;   // (the auto notes pending: 0, nothing to bind)
+static _Atomic uint32_t n_auto_noted, n_auto_full, n_auto_bound;
+void coop_enemy_loot_note_auto(const char *nm, const float at[3]) {
+    uint32_t frame = coop_sess_frame_no();
+    if (!frame) frame = 1;
+    plock();
+    int i = PEND_N;
+    if (atomic_load(&n_auto) < AUTO_MAX)
+        for (i = 0; i < PEND_N && pend[i].state; i++) ;
+    uint32_t sn = 0;
+    if (i < PEND_N) {
+        Pend *e = &pend[i];
+        memset(e, 0, sizeof *e);
+        snprintf(e->name, sizeof e->name, "%s", nm), snprintf(e->by, sizeof e->by, "AutoPlacement");
+        e->frame = e->alive = frame, e->serial = sn = ++pend_serial, e->has_at = 1, e->autop = 1;
+        memcpy(e->at, at, 12), memcpy(e->last, at, 12);
+        e->state = 2;
+        atomic_fetch_add(&n_pend, 1), atomic_fetch_add(&n_auto, 1);
+        ev_push(1, e, 0, NULL);
+    }
+    punlock();
+    if (i == PEND_N) {
+        uint32_t k = atomic_fetch_add(&n_auto_full, 1);
+        if (k < 20 || !((k + 1) % 100))
+            rt_log("coop: en: roll: this game's auto placement makes %s at %.0f %.0f %.0f, and its notes are full (%d of the %d): not noted, so the others do not get it (%u so far)",
+                   nm, at[0], at[1], at[2], AUTO_MAX, PEND_N, k + 1);
+        return;
+    }
+    uint32_t k = atomic_fetch_add(&n_auto_noted, 1);
+    if (k < 40 || !((k + 1) % 100))
+        rt_log("coop: en: roll: this game's auto placement makes %s at %.0f %.0f %.0f (noted drop %u): this game's object, sent to the others (%u so far)", nm, at[0], at[1], at[2], sn, k + 1);
+}
+// The game hands an actor over (coop_spawn_sync.c coop_actor_created, any thread): an auto note of its name within
+// AUTO_BIND_M of its place takes it.
+void coop_enemy_loot_bind(uint64_t a, const char *nm) {
+    float p[3];
+    if (!atomic_load_explicit(&n_auto, memory_order_relaxed) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
+    int got = -1;
+    plock();
+    for (int i = 0; i < PEND_N && got < 0; i++) {
+        Pend *e = &pend[i];
+        if (e->state != 2 || !e->autop || atomic_load_explicit(&e->bound, memory_order_relaxed) || strncmp(e->name, nm, sizeof e->name)) continue;
+        float dx = p[0] - e->at[0], dy = p[1] - e->at[1], dz = p[2] - e->at[2];
+        if (dx * dx + dy * dy + dz * dz <= AUTO_BIND_M * AUTO_BIND_M) atomic_store(&e->bound, a), got = (int)e->serial;
+    }
+    punlock();
+    if (got >= 0 && atomic_fetch_add(&n_auto_bound, 1) < 40) rt_log("coop: en: roll: noted drop %d (%s) is the actor %llx the game handed over", got, nm, (unsigned long long)a);
+}
+// The bound auto notes' actors not taken yet, for the object mirror's scan (coop_players.c report_props): fn is called
+// for each that ran no calc in the last second (the scan of the live list has it otherwise), outside the lock.
+void coop_enemy_loot_bound(void (*fn)(uint64_t a, void *arg), void *arg) {
+    if (!atomic_load(&n_auto)) return;
+    uint64_t v[AUTO_MAX];
+    int n = 0;
+    plock();
+    for (int i = 0; i < PEND_N && n < AUTO_MAX; i++)
+        if (pend[i].state == 2 && pend[i].autop && atomic_load_explicit(&pend[i].bound, memory_order_relaxed)) v[n++] = atomic_load(&pend[i].bound);
+    punlock();
+    int coop_world_live_now(uint64_t a);   // coop_world.c
+    for (int i = 0; i < n; i++) if (!coop_world_live_now(v[i])) fn(v[i], arg);
+}
+static void pend_free(Pend *e) {   // (under pend_lock)
+    if (e->autop) atomic_fetch_sub(&n_auto, 1);
+    e->state = 0;
+    atomic_fetch_sub(&n_pend, 1);
+}
 // Phase 0: each note's dropper, while it is there, and the notes that are over.
 static void pend_tick(uint32_t frame) {
     if (!atomic_load(&n_pend)) return;
+    float me[3];
+    uint64_t me_a = coop_player_actor();
+    int have_me = me_a && coop_rd(me_a + COOP_ACTOR_POS, me, 12);
     plock();
     for (int i = 0; i < PEND_N; i++) {
         Pend *e = &pend[i];
@@ -149,6 +234,7 @@ static void pend_tick(uint32_t frame) {
         int32_t st = 0;
         char nm[48];
         float p[3];
+        if (e->autop && have_me && (me[0] - e->at[0]) * (me[0] - e->at[0]) + (me[2] - e->at[2]) * (me[2] - e->at[2]) <= AUTO_KEEP_M * AUTO_KEEP_M) e->alive = frame;   // (an auto note: while this Link is near)
         // (an enemy's death holds its note; any other dropper's, a tree's or a pot's, has its 10 s from the ask)
         if (e->dropper && !strncmp(e->by, "Enemy_", 6) && coop_rd(e->dropper + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 &&
             !strcmp(coop_actor_name(e->dropper, nm, sizeof nm), e->by)) {
@@ -158,16 +244,22 @@ static void pend_tick(uint32_t frame) {
         if (frame - e->alive <= PEND_GRACE && frame - e->frame <= PEND_MAX) continue;
         const char *why = e->state == 3 ? "taken by the object mirror and never made"
                           : e->refused ? e->why
+                          : e->autop ? (atomic_load(&e->bound) ? "its actor was never taken by the object mirror" : "the game never handed over an actor of its name within 2 m of its place")
                           : "no object of its name ran within 20 m of its dropper until 10 s after its death";
         ev_push(3, e, 0, why);
         static int said;
         if (said++ < 40) rt_log("coop: en: loot: noted drop %u (%s of %s) given up, %.1f s after its ask: %s; the other games do not get it", e->serial, e->name, e->by, (frame - e->frame) / 60.0, why);
-        e->state = 0;
-        atomic_fetch_sub(&n_pend, 1);
+        pend_free(e);
     }
     punlock();
 }
-static int pend_near(const Pend *e, const float p[3]) {
+// (an auto note: its bound actor alone, or before it is bound one within 5 m of its place)
+static int pend_near(const Pend *e, uint64_t a, const float p[3]) {
+    if (e->autop) {
+        uint64_t b = atomic_load_explicit(&e->bound, memory_order_relaxed);
+        float dx = p[0] - e->at[0], dy = p[1] - e->at[1], dz = p[2] - e->at[2];
+        return b ? b == a : dx * dx + dy * dy + dz * dz <= 25.0f;
+    }
     if (!e->has_at) return 1;
     for (int k = 0; k < 2; k++) {
         const float *q = k ? e->last : e->at;
@@ -188,7 +280,7 @@ void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why) {
     plock();
     for (int i = 0; i < PEND_N; i++) {
         Pend *e = &pend[i];
-        if ((e->state == 3 && e->taken == a) || (e->state == 2 && !strncmp(e->name, nm, sizeof e->name) && pend_near(e, p))) { e->why = why, e->refused++; break; }
+        if ((e->state == 3 && e->taken == a) || (e->state == 2 && !strncmp(e->name, nm, sizeof e->name) && pend_near(e, a, p))) { e->why = why, e->refused++; break; }
     }
     punlock();
 }
@@ -215,8 +307,7 @@ void coop_enemy_loot_made(uint64_t a, uint32_t id) {
         ev_push(2, e, id, NULL);
         static int said;
         if (said++ < 40) rt_log("coop: en: loot: noted drop %u (%s of %s) is this game's object %u, %.1f s after its ask", e->serial, e->name, e->by, id, (coop_sess_frame_no() - e->frame) / 60.0);
-        e->state = 0;
-        atomic_fetch_sub(&n_pend, 1);
+        pend_free(e);
         break;
     }
     punlock();
@@ -253,6 +344,7 @@ void coop_enemy_loot_audit(FILE *f) {
         fputs(",\"by\":", f), audit_name(f, v[i].by);
         if (v[i].why) fputs(",\"why\":", f), audit_name(f, v[i].why);
         if (v[i].letgo) fputs(",\"letgo\":1", f);
+        if (v[i].autop) fputs(",\"auto\":1", f);   // (made by this game's auto placement, not dropped: not judged as an enemy's drop)
         fputc('}', f);
     }
     fprintf(f, "],\"loot_over\":%d", over);
@@ -402,7 +494,7 @@ int coop_enemy_loot_take(uint64_t a, const char *nm, int first) {
     for (int i = 0; i < PEND_N && !got; i++) if (pend[i].state == 3 && pend[i].taken == a) got = 1;   // (taken before, not made yet)
     for (int i = 0; i < PEND_N && !got; i++) {
         Pend *e = &pend[i];
-        if (e->state != 2 || strncmp(e->name, nm, sizeof e->name) || !pend_near(e, p)) continue;
+        if (e->state != 2 || strncmp(e->name, nm, sizeof e->name) || !pend_near(e, a, p)) continue;
         e->state = 3, e->taken = a, got = 2;
     }
     punlock();
@@ -422,7 +514,7 @@ int coop_enemy_loot_noted(uint64_t a, const char *nm) {
     plock();
     for (int i = 0; i < PEND_N && !got; i++)
         got = (pend[i].state == 3 && pend[i].taken == a) ||
-              (pend[i].state == 2 && !strncmp(pend[i].name, nm, sizeof pend[i].name) && pend_near(&pend[i], p));
+              (pend[i].state == 2 && !strncmp(pend[i].name, nm, sizeof pend[i].name) && pend_near(&pend[i], a, p));
     punlock();
     return got;
 }

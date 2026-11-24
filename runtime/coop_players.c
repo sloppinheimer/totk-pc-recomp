@@ -3503,6 +3503,16 @@ static uint64_t fix_board_of(uint32_t id) {
         if (fixes[f].enemy && fixes[f].fold == fold && (int)(id & 1) < fixes[f].nb) return fixes[f].board[id & 1];
     return 0;
 }
+// A name the object mirror sends as a made object (not prop_skip): coop_enemy_fx.c's one roll holds and notes only these.
+int coop_players_obj_sent_name(const char *nm) { return nm && nm[0] && !prop_skip(nm); }
+static void prop_bound_fn(uint64_t a, void *arg) {   // (an item this game's auto placement made, at rest: coop_enemy_loot_bound)
+    char nm[48];
+    float p[3];
+    if (!coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
+    coop_actor_name(a, nm, sizeof nm);
+    uint32_t coop_world_actor_key(uint64_t a, const char *name, const float home[3]);   // coop_world.c
+    prop_fn(a, nm, coop_world_actor_key(a, nm, p), 1, arg);
+}
 static int report_props(uint64_t me, CoopObj *out, int max) {
     void coop_actors_keyed(void (*fn)(uint64_t, const char *, uint32_t, int, void *), void *arg);   // coop_world.c
     prop_tick++;
@@ -3510,6 +3520,7 @@ static int report_props(uint64_t me, CoopObj *out, int max) {
     memset(&ps, 0, sizeof ps);
     if (!coop_rd(me + COOP_ACTOR_POS, ps.me, 12)) return 0;
     coop_actors_keyed(prop_fn, &ps);
+    { void coop_enemy_loot_bound(void (*fn)(uint64_t, void *), void *arg); coop_enemy_loot_bound(prop_bound_fn, &ps); }   // (coop_enemy_loot.c: the auto placement's items, at rest too)
     fix_tick();   // (the objects fixed to an enemy, above)
     const float *me_p = ps.me;
     // More at once: a load or a streamed-in area, the world's own. A glider made 6+ at once (its parts): 20. And none

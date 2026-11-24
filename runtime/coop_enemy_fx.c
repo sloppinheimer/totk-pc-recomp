@@ -41,7 +41,6 @@ void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, 
 uint64_t coop_enemy_holder(uint64_t actor);                                                               // coop_enemy_copy.c
 
 #define FXQ 32
-#define ONE_ROLL_M 100.0f   // (two Links this near: their games' 50 m spawn discs meet, case 0xa80f28 below)
 // A held effect on a copy (a Yiga footsoldier's Sign, Vehicle_Magic): the two handles its emits gave, kept until its
 // owner's node leaves, when they are stopped by the node's own stop (main+0x6e34e8(the pair, -1: the resource's fade)).
 // A slot is taken by compare-and-swap (copies' pre-calcs run on several threads at once, and two took one free slot),
@@ -126,6 +125,108 @@ static int fx_on(void) {
     return v;
 }
 
+// ---- One roll for the players together (PLAN.md "The one roll by the member's own radius, and the rolled items
+// announced"; research animals/A-one-roll.md Q2, Q5) ------------------------------------------------------------------
+// Each game's sequence auto-placement (SeqExecuteRequestCreateActorAutoPlacement) rolls around its own player: the push
+// main+0xa80f28 queues a record (a name, a count, a point anywhere in the 3x3 of 200 m cells around the manager's
+// tracked place), and the executor makes the record's members one per call, only while the tracked place is within
+// the record's rec+0x14 metres (xz) of its point (main+0x5399d0 at 0x539b2c) [read]. So two games whose players stand
+// together both filled the ground between them, and the spawn sync and the object mirror gave each game the other's
+// too: two packs, two swords, where the players saw one place (research R5 Q1; the tester's wolves in one game only;
+// the census's Weapon_Sword_044 at the Octarock place, game A's only, build/survey-census2).
+// Now, before each member, the confirm step main+0x53c7f0 (x0 the controller M; the record M+0x88 + [M+0x62]*0x98, its
+// name pointer at +0, its point at +0x70, +0x80, +0x90, its radius at +0x14 [read: 0x53c5ec, 0x53c79c]) is not run
+// here for a member whose record's point is within that record's radius (xz) of a lower-id player's Link whose game
+// runs, and within ROLL_DY of it in height: that game makes its own members inside that very radius of its Link, so
+// there its roll is the only one, and outside it this game's. The executor then makes no member and no slot: M+8,
+// which it reads after the call (0x538100), stays 0, and it steps on to the next record (0x538dac) [read]. Held are
+// only the names another game gets (roll_kind): an actor the spawn sync announces, or an item the object mirror
+// announces, noted at its create below; birds, fish and insects have no channel and stay each game's own. A held
+// record is offered again every frame (A (b) 10): it is counted once. (The first one-roll, 6b97c8a4 to 8e87aa71, held
+// a whole push for a lower-id Link within 100 m and was off by default: the push's point can be 300 m off, and its 50 m
+// was the test of a locator point only, main+0x2d026d0.) On by default; TOTK_COOP_EN_ONE_ROLL=0 off, which also stops
+// the items' notes, since announcing without holding doubles them.
+#define ROLL_DY 150.0f   // (my margin, not a game value: a Link in the Depths or on a sky island rolls its own)
+static int roll_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ONE_ROLL"); on = !(e && *e == '0'); }
+    return on && coop_enemy_new();
+}
+static int roll_name(uint64_t np, char *nm, size_t n) {   // (a name's first 24 bytes at once, the rest after, so a short name at a page's end is not missed)
+    nm[0] = 0;
+    if (np < 0x10000 || n < 32 || !coop_rd(np, nm, 24)) return 0;
+    nm[24] = 0;
+    if (strlen(nm) == 24 && !coop_rd(np + 24, nm + 24, n - 25)) nm[24] = 0;
+    nm[n - 1] = 0;
+    return nm[0] != 0;
+}
+// 1: an actor the spawn sync announces; 2: an item the object mirror announces; 0: each game's own
+static int roll_kind(const char *nm) {
+    int coop_enemy_spawn_synced(const char *nm);   // coop_enemy.c
+    int coop_players_obj_sent_name(const char *nm);   // coop_players.c: a name the object mirror sends
+    if (coop_enemy_spawn_synced(nm)) return 1;
+    if (!strncmp(nm, "Animal_", 7) || !strncmp(nm, "Enemy_", 6) || !strncmp(nm, "Npc", 3)) return 0;
+    return coop_players_obj_sent_name(nm) ? 2 : 0;
+}
+// The lower-id player whose Link (as this game shows it) is within r (xz) and ROLL_DY (y) of p, its game running; 0 none
+static int roll_lower(const float p[3], float r, float *d_out) {
+    float them[COOP_MAX_PLAYERS][3];
+    int ids[COOP_MAX_PLAYERS], me = coop_net_id();
+    if (me <= 0) return 0;
+    int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS);
+    for (int i = 0; i < n; i++) {
+        float dx = them[i][0] - p[0], dz = them[i][2] - p[2];
+        if (ids[i] > 0 && ids[i] < me && dx * dx + dz * dz < r * r && fabsf(them[i][1] - p[1]) < ROLL_DY && coop_sess_peer(ids[i]) == COOP_SESS_RUNS) {
+            *d_out = sqrtf(dx * dx + dz * dz);
+            return ids[i];
+        }
+    }
+    return 0;
+}
+// The confirm step main+0x53c7f0 (x0 the controller). 1: not run (no member made now).
+int en_roll_confirm(Cpu *c) {
+    if (!roll_on()) return 0;
+    uint64_t M = c->x[0];
+    int16_t i = -1;
+    if (M < 0x10000 || !coop_rd(M + 0x62, &i, 2) || i < 0 || i >= 0x100) return 0;
+    uint64_t rec = M + 0x88 + (uint64_t)i * 0x98;
+    char nm[64];
+    float r = 0, p[3], d = 0;
+    if (!roll_name(coop_rd_ptr(rec), nm, sizeof nm) || !coop_rd(rec + 0x14, &r, 4) || !coop_rd(rec + 0x70, &p[0], 4) ||
+        !coop_rd(rec + 0x80, &p[1], 4) || !coop_rd(rec + 0x90, &p[2], 4) || !(r > 0 && r < 1000))
+        return 0;
+    int kind = roll_kind(nm), to = kind ? roll_lower(p, r, &d) : 0;
+    if (!to) return 0;
+    // (counted once per record: a held one comes back every frame; its key the controller, the index and the point)
+    static _Atomic uint64_t seen[64];
+    static _Atomic unsigned seen_i;
+    static _Atomic uint32_t n_held, n_tries;
+    uint32_t pb;
+    memcpy(&pb, &p[0], 4);
+    uint64_t key = (M * 0x9e3779b97f4a7c15ull) ^ ((uint64_t)(uint16_t)i << 32) ^ pb;
+    atomic_fetch_add(&n_tries, 1);
+    for (int k = 0; k < 64; k++) if (atomic_load_explicit(&seen[k], memory_order_relaxed) == key) return 1;
+    atomic_store(&seen[atomic_fetch_add(&seen_i, 1) % 64], key);
+    uint32_t h = atomic_fetch_add(&n_held, 1);
+    if (h < 40 || !((h + 1) % 100))
+        rt_log("coop: en: roll: this game's auto placement does not make its %s at %.0f %.0f %.0f: player %d's Link is %.0f m off, within the record's %.0f m, and its game rolls there (%s; %u records held, %u asks)",
+               nm, p[0], p[1], p[2], to, d, r, kind == 1 ? "the spawn sync's" : "the object mirror's", h + 1, atomic_load(&n_tries));
+    return 1;
+}
+// The create request main+0x599670, its outer entry (coop_spawn.c): the executor's create of a member (x30 main+0x538ca8,
+// its one create call; x1 &name, x3 the slot's handle cell slot+0x28, the slot's place at slot+0x38, +0x3c, +0x40
+// written before the call [read: 0x538c20..0x538ca4]) of an item the object mirror sends is noted for the mirror, as a
+// drop is (coop_enemy_loot.c "Items this game's auto placement made").
+void coop_enemy_roll_create(Cpu *c) {
+    if (c->x[30] != MOD_MAIN_BASE + 0x538ca8 || !roll_on()) return;
+    char nm[64];
+    float p[3];
+    uint64_t slot = c->x[3] - 0x28;
+    if (c->x[3] < 0x10000 || !roll_name(coop_rd_ptr(c->x[1]), nm, sizeof nm) || roll_kind(nm) != 2 || !coop_rd(slot + 0x38, p, 12)) return;
+    void coop_enemy_loot_note_auto(const char *nm, const float at[3]);   // coop_enemy_loot.c
+    coop_enemy_loot_note_auto(nm, p);
+}
+
 // From en_copy_hook, at the function's entry. Always 0: the function runs.
 int en_fx_hook(Cpu *c, uint64_t off) {
     if (!fx_on()) return 0;
@@ -187,51 +288,6 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         }
         plat_mutex_unlock(&en_lock);
         return 0;
-    }
-    case 0xa80f28: {   // the auto placement's push of a spawn near this game's player (x0 its manager, x1 &name)
-        // One roll for two players together. Each game's sequence auto-placement (SeqExecuteRequestCreateActorAutoPlacement,
-        // its only caller main+0xa80c60 at 0xa80da8, which ignores the return) pushes spawns around its own player: the
-        // push takes a point within 50 m of the manager's tracked position ([M+0x38]+0x48 and +0x50; the best distance
-        // starts at main+0x2d026d0, 2500 m squared) [read: Ghidra]. With another player's Link within 100 m the two
-        // discs meet, each game made its own, and the spawn sync gave each game the other's as copies too: two packs
-        // where the players saw one (research R5 Q1; the tester's wolves in one game only, the animals' AutoPlacementAnimal
-        // modules reaching this same push: the animal builder's animals-autoplacement-path note). So of the games whose
-        // Links stand within ONE_ROLL_M of each other, the lowest player id rolls for all, and the others do not push;
-        // its spawns reach them by the spawn sync. Only names whose run-time spawn the sync copies (coop_enemy.c
-        // coop_enemy_spawn_synced: the enemies, and the animals with TOTK_COOP_MOUNTS): fish, insects, birds and
-        // materials, which no game copies, are each game's own as before. A game whose world stands is not waited for:
-        // the others roll then. (Until 2026-11-23 the name was read through x3, which the caller sets to 0: the old
-        // 60 m veto never acted.) OFF by default (TOTK_COOP_EN_ONE_ROLL=1 on), the lead's review of 2026-11-23: a whole push is
-        // held back for a lower-id Link within 100 m on x and z, while that game places only within 50 m of its own Link,
-        // so a player 50 to 100 m off got few ambient spawns or none, and a Link in the Depths below held back a surface
-        // roll. To come: hold back only a spawn whose point is within the lower-id game's 50 m, in 3D, of its Link.
-        // The caller ignores the push's return: f_7000a80c60 after its call at 0xa80da8 writes the node's status and returns
-        // with x0 as it is, and the push is void [read: the lifted call site; Ghidra].
-        static int on = -1;
-        if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ONE_ROLL"); on = e && *e == '1'; }
-        if (!on) return 0;
-        uint64_t np = c->x[1] > 0x10000 ? coop_rd_ptr(c->x[1]) : 0, link = coop_player_actor();
-        char nm[64] = "";
-        float lp[3], them[COOP_MAX_PLAYERS][3];
-        int ids[COOP_MAX_PLAYERS], me = coop_net_id();
-        if (!np || !coop_rd(np, nm, 24) || me <= 0 || !link || !coop_rd(link + COOP_ACTOR_POS, lp, 12)) return 0;
-        // (a name's first 24 bytes at once, the rest after, so a short name at a page's end is not missed)
-        nm[24] = 0;
-        if (strlen(nm) == 24 && !coop_rd(np + 24, nm + 24, sizeof nm - 25)) nm[24] = 0;
-        nm[sizeof nm - 1] = 0;
-        int coop_enemy_spawn_synced(const char *nm);
-        if (!nm[0] || !coop_enemy_spawn_synced(nm)) return 0;
-        int n = coop_player_positions_ids(them, ids, COOP_MAX_PLAYERS), to = 0;
-        for (int i = 0; i < n && !to; i++) {
-            float dx = them[i][0] - lp[0], dz = them[i][2] - lp[2];
-            if (ids[i] > 0 && ids[i] < me && dx * dx + dz * dz < ONE_ROLL_M * ONE_ROLL_M && coop_sess_peer(ids[i]) == COOP_SESS_RUNS) to = ids[i];
-        }
-        if (!to) return 0;
-        static _Atomic uint32_t said;   // (how often it acts: the play log's count)
-        uint32_t k = atomic_fetch_add(&said, 1);
-        if (k < 20 || !((k + 1) % 100))
-            rt_log("coop: en: spawner: this game's auto placement of %s is not pushed: player %d's Link is within %.0f m and rolls for both (%u so far)", nm, to, ONE_ROLL_M, k + 1);
-        return 1;
     }
     case 0x21cdf44: {   // (x0 the weather manager, w1 the type, w2 reserve only, x3 the asking actor)
         uint64_t actor = c->x[3];
