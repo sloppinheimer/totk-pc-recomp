@@ -3102,12 +3102,16 @@ int coop_enemy_in_hand(uint64_t actor, uint64_t enemy) {
     uint64_t who[2] = {coop_enemy_holder(actor), enemy};
     for (int i = 0; i < 2; i++) {
         uint64_t eu = who[i] > 1 ? coop_rd_ptr(en_comps(who[i]) + 0x230) : 0;
+        // (a slot's link counts only while its id is its actor's, as equip_held reads it: after a let-go the copy's slot
+        // link still named the dropped sword under another id, and that sword lying on the ground was taken for one in a
+        // hand, build/survey-droppick3: "in another hand here", and a second made by name; the fused part's link likewise)
         for (int s = 0; eu && s < EN_EQ_N; s++) {
-            uint64_t ref = coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8), w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            uint64_t w = equip_held(eu, s);
             if (!w) continue;
             if (w == actor) return 1;
             uint64_t wc = coop_rd_ptr(en_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0;
-            if (aref && coop_rd_ptr(aref + 0x40) == actor) return 1;
+            uint32_t lid = 0, aid = 0;
+            if (aref && coop_rd_ptr(aref + 0x40) == actor && coop_rd(wc + 0xb0 + 0x10, &lid, 4) && coop_rd(actor + 0x10, &aid, 4) && lid == aid) return 1;
         }
     }
     return 0;
@@ -5689,6 +5693,15 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // build/survey-droppick2, waiting for pick_actor alone, 24 times in game B)
             uint32_t pkf = atomic_load_explicit(&m->eq_pick_frame, memory_order_relaxed);
             if (wn && (atomic_load_explicit(&m->pick_actor, memory_order_relaxed) || (pkf && fr - pkf < 10))) continue;
+            // (and, after the copy let go of its own by its owner's word, for 60 frames from the first ask since, unless a
+            // pick-up was told meanwhile: its owner's enemy holding a weapon again reached this game before the ENM_PICK that
+            // says which lying one it took (build/survey-droppick3, game A: the copy 15d98f560 given Weapon_Sword_103 by name,
+            // the pick-up told 49 lines on, the picked sword out of the slot again as the create came through, the slot empty
+            // a second on and a third sword made). A weapon fetched again, with no pick-up, is made a second later.)
+            if (wn && k == 0 && m->own_drop_frame && fr - m->own_drop_frame < 1200 && !(pkf && (int32_t)(pkf - m->own_drop_frame) > 0)) {
+                if ((int32_t)(m->own_ask_frame - m->own_drop_frame) <= 0) m->own_ask_frame = fr | 1;
+                if (fr - m->own_ask_frame < 60) continue;
+            }
             // (and never into a slot that holds something now, read as the follow reads it: an ask from before a pick-up
             // just made)
             if (wn && equip_held(eu, k)) continue;
