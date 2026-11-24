@@ -61,7 +61,8 @@ the items and holding alone leaves them missing):
 2. *A freed actor read through a note*: a bound note's actor is checked alive (state 2..6) with its +0x10 as when bound
    before each use, and the note is given up at once when it is not (picked up, unloaded, deleted, or its memory
    another actor's).
-3. *Room and reach*: an item is noted only within 100 m of a Link (this one or a co-op one, the mirror's reach for drops);
+3. *Room and reach*: an item is noted only within 300 m of a Link (this one or a co-op one; first 100 m, the mirror's
+   reach for drops, which the first proof runs showed too short: below);
    a note the mirror refuses is given up at once with the mirror's reason; the full table is logged with a count. The
    bind is by name and the create's pool record, not by place: the create's handle cell (x3, the slot's +0x28) holds the
    pool record the request made, and the actor carries the same record at +0x1b8 (coop_ent_id.c), so an item that
@@ -115,3 +116,19 @@ recorded stands only, 45 fps floor, the game logs kept):
 - *Items held and sent*: by name, Item_, Weapon_ and Obj_ only (the material graph's five names and the ecosystem
   tables' items); the creator volumes' RockBall and any other name stay each game's own. At most 48 item notes wait at
   once; the mirror sends up to 256 objects and the receiver makes 32 a second.
+
+## The proof runs (2026-11-24, on 268484ee: main fb448bc9 merged)
+
+One pair, slot 1, 3 minutes each, both games at 59.9 fps; the game logs are in each record's game-logs folder.
+
+| run | record | what it showed | verdict |
+|---|---|---|---|
+| items, Octarock place | build/roll-items | B (player 2) held 12 records: 2 Weapon_Sword_044, 3 Animal_Fox_A, 2 Animal_Wolf_A, a squirrel, a boar, a bear, a deer, a Treant dummy; A sent its Animal_Fox_A by the spawn sync and B made the copy (key 2edd1cf5). A noted no item: its one Weapon_Sword_044 was made 100 m or more from both Links (4054 255 -2942) and so not noted, while B held its own sword 108 m from A's Link. The census's one-game items: Item_Fruit_M twice in A, from no auto-placement create (no roll line names it: another maker, not read) | FAIL: the 100 m note reach is short of the 180 m hold |
+| control, one roll off | build/roll-items-off | no held lines; Animal_Wolf_A 4 times in A only, FireFruit in both unpaired | the fault shows |
+| animals, Animals_Wolves | build/roll-wolves | B held 4 (3 Animal_Fox_A at the save's start place before the puts, 1 Weapon_Sword_044); the census's Animal_Fox_A twice in A only, at that start place (14 132 652): A's spawn sync never logged them as handed over (not read why: made before the session ran, or by a hand-over site it does not hook) | FAIL, at the start place, not at the pack |
+
+**Read from them:** rec+0x14 is 180 m for the swords, foxes, wolves, boars, bears, deer and squirrels (170 m for the
+squirrel of one record, 360 m for the Treant dummy): the held lines' radius. So an item is now noted within 300 m (the
+manager's window) of a Link, and the items run is to be run again on that build. The start-place foxes are the spawn
+sync's open point (who hands an auto-placed animal over before the puts); the animal builder's.
+

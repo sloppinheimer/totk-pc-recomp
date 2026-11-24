@@ -243,10 +243,13 @@ int en_roll_confirm(Cpu *c) {
 // written before the call [read: 0x538c20..0x538ca4]) of an item the object mirror sends is noted for the mirror, as a
 // drop is (coop_enemy_loot.c "Items this game's auto placement made"), with the handle cell: the request writes the pool
 // record it made there, and the game's actor carries that record at +0x1b8 (coop_ent_id.c), which ties the note to
-// its actor at the hand-over whatever the item did since. Only an item within the mirror's reach of a Link (this one
-// or a co-op one, 100 m as drops are: coop_players.c LOOT_SEND_M) is noted: one farther is not sent while it is, and a
-// note for it would only take room (the lead's review of 48cd9d5e4).
-#define ROLL_REACH_M 100.0f
+// its actor at the hand-over whatever the item did since. Only an item within ROLL_REACH_M of a Link (this one or a
+// co-op one) is noted: one farther is not sent while it is, and a note for it would only take room (the lead's review
+// of 48cd9d5e4). The reach is the manager's window, not the mirror's 100 m for drops: another game holds its own member
+// within the record's radius of this game's Link, 180 m for the swords, animals and squirrels of build/roll-items (360 m
+// for a Treant dummy), and an item of this game's noted only within 100 m was held there and never sent when a Link
+// came near (that run's Weapon_Sword_044, held in B 108 m from A's Link, made in A 4054 255 -2942 and not noted).
+#define ROLL_REACH_M 300.0f
 void coop_enemy_roll_create(Cpu *c) {
     if (c->x[30] != MOD_MAIN_BASE + 0x538ca8 || !roll_on()) return;
     char nm[64];
