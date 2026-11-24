@@ -44,6 +44,18 @@
     made objects ("I made Drake_Lightning"). With window 2's beam now making its own, window 2 would have shown both
     and sent its own back. Held, the object sync takes neither (coop_enemy_holds), and each game shows its own beam's.
   - Each game's Link is then struck by what its own window shows, as with every other copy's shot.
+- **After the lead's review (2026-11-24):**
+  - The links, read (main+0x1b0614, main+0x14f334, main+0x1aff9c): +8 the target's reference (also the lock the assign
+    takes), +0x10 its id (-1 empty), +0x14 to +0x16 flags; +0 is not read. An actor's reference is at actor+0x1a8.
+    main+0x14f334(link, actor, flag) links to an actor (releasing the old target; refusing one going away), and
+    main+0x1aff9c(link) releases one. The copy now links through main+0x14f334 and builds no link of its own.
+  - A shoot whose player's actor is not here yet waits up to 3 frames for it, then goes without ("shoots waited").
+  - No target stated: a target the copy's reused record still holds is let go ("let go").
+  - The held set takes a projectile's own shots only when that projectile's last shot has a player for its target in
+    this game (en_shot_sub_ok): the owner's stated one, a copy's linked one. Otherwise its shots are left to the object
+    sync, as before, so the pillars and lightnings are never in one window only for a target the copy could not link.
+  - Still open: a target the copy cannot link after its wait while the owner stated a player. The owner holds its own
+    beam's shots then, and the copy's beam has no target: one window only. Counted in "not found here" and "refused".
 - **Not covered:**
   - The copy's beam rains its own icicles: its node picks its own times and leads the target, so the pillars stand in
     both windows but not at the same places. Making them the owner's would need the copy's projectile's AI stopped

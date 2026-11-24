@@ -62,15 +62,20 @@ typedef struct {
 #define SHOT_N 16
 static Shot shots[SHOT_N];
 static _Atomic uint32_t n_cap, n_sent, n_big, n_taken, n_done, n_miss, n_eu_refused, n_eu_made, n_eu_bare;
-static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_sub;
+static _Atomic uint32_t n_tgt_given, n_tgt_had, n_tgt_miss, n_tgt_other, n_tgt_refused, n_tgt_cleared, n_tgt_waited, n_sub;
 
 typedef struct { Enid id; int64_t ns; uint32_t key; int32_t idx; uint32_t index_arg; uint8_t kind, fruit, flag, via; uint64_t q_addr; float va[3], vb[3]; uint16_t len; uint8_t tgt, pad2[5]; char bone[BONE_SZ]; uint8_t z[1032]; } MShot;
 _Static_assert(sizeof(MShot) <= COOP_CTR_PAYLOAD, "a shot fits one transport payload");
 
 // ---- A shot's target ------------------------------------------------------------------------------------------------
-// A shot record holds a link to its target at R+0x38 (a game link: +8 its reference, whose +0x40 is the actor and +0x48
-// its id; +0x10 the id, -1 when empty). The game fills it before the shoot, and the projectile takes it with the record
-// [read, Ghidra 2026-11-24]:
+// A shot record holds a link to its target at R+0x38. The game's links, read [Ghidra 2026-11-24, main+0x1b0614,
+// main+0x14f334, main+0x1aff9c]: +8 the target's reference (also the lock its assign takes), whose +0x40 is the actor and
+// +0x48 its id; +0x10 the id, -1 when empty; +0x14 to +0x16 flags. The +0 word is not read. An actor's reference is at
+// actor+0x1a8. main+0x14f334(link, actor, flag) links to an actor: it releases the link's old target, then sets +8 to
+// actor+0x1a8 and +0x10 to the actor's id (actor+0x10), and refuses an actor going away (state 7 to 11).
+// main+0x1aff9c(link) releases a link and sets its id to -1. The assign main+0x1b0614(dst, src, flag) does the same from
+// another link.
+// The game fills a record's target before the shoot, and the projectile takes it with the record:
 //   - the shoot at a linked target, main+0x1bfbb28 (OneShotShooterShootFromTarget's, through main+0x1bfbf4c), assigns
 //     it (main+0x1b0614(R+0x38, the target's link, 0)) and then calls the shoot, FN_SHOOT;
 //   - the prepare, FN_PREPARE, fills it from the shooter's own target list by the block's index (Q+0x1964).
@@ -82,8 +87,14 @@ _Static_assert(sizeof(MShot) <= COOP_CTR_PAYLOAD, "a shot fits one transport pay
 // [guess: that the link the ice node reads, the beam's Shootable +0x90, is the record's target. Its +0x248 is the record
 // copied at the shoot (main+0x1bf7410). The other link it could be, the shooter, the copy had.]
 // So the owner states the target with each shot, as a player, and the copy links its record to its own actor of that
-// player before its shoot and after its prepare (TOTK_COOP_EN_SHOT_TARGET, on unless 0). A target that is no player
-// (0xff) is left as the copy's own.
+// player before its shoot and after its prepare (TOTK_COOP_EN_SHOT_TARGET, on unless 0):
+//   - a player whose actor is not here yet: the shoot waits for it, up to TGT_WAIT frames, then goes without;
+//   - no target stated (0): a target the copy's reused record still holds from before is released;
+//   - a target that is no player (0xff): left as the copy's own.
+// Whether a shot's projectile has its owner's target here decides where that projectile's own shots are shown
+// (en_shot_sub_ok, coop_enemy_copy.c held_shooter_at): only then does each game's projectile make its own, and the object
+// sync leaves them; otherwise the object sync takes them as before.
+#define TGT_WAIT 3
 static int tgt_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SHOT_TARGET"); on = !(e && *e == '0'); }
@@ -95,33 +106,66 @@ static uint64_t rec_target(uint64_t r) {   // the actor a record's target link n
     if (!ref || !coop_rd(r + 0x48, &id, 4) || id == -1 || !coop_rd(ref + 0x48, &rid, 4) || rid != id) return 0;
     return coop_rd_ptr(ref + 0x40);
 }
+static uint64_t rec_proj(uint64_t r) {   // a record's projectile (its link at R+0x20)
+    uint64_t pref = r ? coop_rd_ptr(r + 0x28) : 0;
+    return pref ? coop_rd_ptr(pref + 0x40) : 0;
+}
 uint64_t coop_player_standin(int net_id);   // coop_players.c
-uint64_t en_actor_ref(uint64_t actor);      // coop_enemy_copy.c
 static uint8_t tgt_who(uint64_t ta) {
     if (!ta) return 0;
     if (ta == coop_player_actor()) return (uint8_t)(1 + coop_net_id());
     for (int id = 0; id < 32; id++) if (coop_player_standin(id) == ta) return (uint8_t)(1 + id);
     return 0xff;
 }
-static void tgt_give(Cpu *c, uint64_t r, uint8_t who) {
-    if (!tgt_on() || !who || !r) return;
-    if (who == 0xff) { atomic_fetch_add(&n_tgt_other, 1); return; }
-    uint64_t want = who - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(who - 1), ref = want ? en_actor_ref(want) : 0;
-    if (!ref) { atomic_fetch_add(&n_tgt_miss, 1); return; }
-    if (rec_target(r) == want) { atomic_fetch_add(&n_tgt_had, 1); return; }
-    // (a link as the game's assign reads its source: +0 kept as the record's, +8 the reference, +0x10 the id, +0x14..0x16
-    // zero; built as noticed_hold builds its slot's in coop_enemy_copy.c)
-    static __thread _Alignas(16) uint64_t link[4];
-    uint32_t id = 0;
-    coop_rd(want + 0x10, &id, 4);
-    memset(link, 0, sizeof link);
-    link[0] = coop_rd_ptr(r + 0x38), link[1] = ref, memcpy(&link[2], &id, 4);
-    rt_call(c, MOD_MAIN_BASE + 0x1b0614, 3, r + 0x38, (uint64_t)(uintptr_t)link, 0, 0);
+// The projectiles whose last shot has a player for its target in this game: the owner's when it stated one, a copy's
+// when it linked it. Keyed by the projectile (pooled, so its next shot decides again).
+#define SUBOK_N 64
+static _Atomic uint64_t subok_p[SUBOK_N];
+static _Atomic uint8_t subok_v[SUBOK_N];
+static void sub_ok_set(uint64_t proj, int ok) {
+    if (proj < 0x10000) return;
+    uint32_t h = (uint32_t)((proj >> 4) * 2654435761u) % SUBOK_N;
+    for (int k = 0; k < SUBOK_N; k++, h = (h + 1) % SUBOK_N) {
+        uint64_t v = atomic_load(&subok_p[h]);
+        if (!v) atomic_compare_exchange_strong(&subok_p[h], &v, proj), v = atomic_load(&subok_p[h]);
+        if (v == proj) { atomic_store(&subok_v[h], (uint8_t)ok); return; }
+    }
+    // (full: a projectile not found is "not ok", which leaves its shots to the object sync)
+}
+int en_shot_sub_ok(uint64_t proj) {
+    if (proj < 0x10000) return 0;
+    uint32_t h = (uint32_t)((proj >> 4) * 2654435761u) % SUBOK_N;
+    for (int k = 0; k < SUBOK_N; k++, h = (h + 1) % SUBOK_N) {
+        uint64_t v = atomic_load(&subok_p[h]);
+        if (v == proj) return atomic_load(&subok_v[h]);
+        if (!v) return 0;
+    }
+    return 0;
+}
+// 1: the record names this game's actor of the stated player; 0: not (none or no player stated, refused, or given up);
+// -1: the player's actor is not here yet (asked again next frame unless last_try).
+static int tgt_give(Cpu *c, uint64_t r, uint8_t who, int last_try) {
+    if (!tgt_on() || !r) return 0;
+    if (!who) {   // (none stated: a target left from the record's last use is let go)
+        int32_t id = -1;
+        if (coop_rd(r + 0x48, &id, 4) && id != -1) rt_call(c, MOD_MAIN_BASE + 0x1aff9c, 1, r + 0x38, 0, 0, 0), atomic_fetch_add(&n_tgt_cleared, 1);
+        return 0;
+    }
+    if (who == 0xff) { atomic_fetch_add(&n_tgt_other, 1); return 0; }
+    uint64_t want = who - 1 == coop_net_id() ? coop_player_actor() : coop_player_standin(who - 1);
+    if (!want || !coop_rd_ptr(want + 0x1a8)) {
+        if (!last_try) return -1;
+        atomic_fetch_add(&n_tgt_miss, 1);
+        return 0;
+    }
+    if (rec_target(r) == want) { atomic_fetch_add(&n_tgt_had, 1); return 1; }
+    rt_call(c, MOD_MAIN_BASE + 0x14f334, 3, r + 0x38, want, 0, 0);
     int ok = rec_target(r) == want;
     atomic_fetch_add(ok ? &n_tgt_given : &n_tgt_refused, 1);
     static _Atomic int said;
     char nm[48];
     if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: the copy's record %llx is given its owner's target, player %d (%s): %s", (unsigned long long)r, who - 1, coop_actor_name(want, nm, sizeof nm), ok ? "linked" : "NOT linked");
+    return ok;
 }
 
 // This game's lasting text of a bone name (a record keeps the pointer while its projectile is held; the few names in
@@ -548,6 +592,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
     if (!(off == FN_SHOOT || (c->x[0] & 1)) || !rec_where(s, r, &h->key, &h->idx)) { atomic_store(&h->state, 0); return 1; }   // (a prepare the game refused is not stated)
     h->kind = off == FN_SHOOT ? 2 : 1, h->flag = flag, h->index_arg = index_arg, h->actor = actor, h->via = via, h->q_addr = q, h->ns = (int64_t)coop_sess_frame_ns();
     h->fruit = 0, h->tgt = tgt;
+    if (h->kind == 2) sub_ok_set(rec_proj(r), tgt && tgt != 0xff);   // (its projectile's own shots: en_shot_sub_ok)
     if (h->kind == 1 && tl_in_eu) tl_cap = h;   // (made inside the equipment user's arrow prepare: en_eu_prep_hook marks its fruit)
     if (h->kind == 2 && !via) arrow_say(m, h->key, h->idx, 0, att, b33);
     memcpy(h->va, va, 12), memcpy(h->vb, vb, 12);
@@ -715,9 +760,9 @@ void en_shot_phase0(void) {
     uint64_t now = en_now();
     if (now - said >= 10 * SEC && (atomic_load(&n_cap) || atomic_load(&n_taken))) {
         said = now;
-        rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big; %u taken from owners, %u made on copies, %u dropped (no copy here); fruit: %u copies' own arrow prepares refused, %u replays by the equipment user, %u by the bare prepare; targets: %u given on copies, %u had it, %u refused, %u not found here, %u no player; %u shots of a projectile's own Shooter not stated",
+        rt_log("coop: en: shots: %u of this game's enemies captured, %u stated, %u too big; %u taken from owners, %u made on copies, %u dropped (no copy here); fruit: %u copies' own arrow prepares refused, %u replays by the equipment user, %u by the bare prepare; targets: %u given on copies, %u had it, %u refused, %u not found here, %u no player, %u let go, %u shoots waited; %u shots of a projectile's own Shooter not stated",
                atomic_load(&n_cap), atomic_load(&n_sent), atomic_load(&n_big), atomic_load(&n_taken), atomic_load(&n_done), atomic_load(&n_miss), atomic_load(&n_eu_refused), atomic_load(&n_eu_made), atomic_load(&n_eu_bare),
-               atomic_load(&n_tgt_given), atomic_load(&n_tgt_had), atomic_load(&n_tgt_refused), atomic_load(&n_tgt_miss), atomic_load(&n_tgt_other), atomic_load(&n_sub));
+               atomic_load(&n_tgt_given), atomic_load(&n_tgt_had), atomic_load(&n_tgt_refused), atomic_load(&n_tgt_miss), atomic_load(&n_tgt_other), atomic_load(&n_tgt_cleared), atomic_load(&n_tgt_waited), atomic_load(&n_sub));
     }
 }
 
@@ -815,10 +860,16 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 if (eu_done) {}
                 else if (h->kind == 1) ret = rt_call(c, MOD_MAIN_BASE + FN_PREPARE, 4, s, r, (uint64_t)h->index_arg, here);
                 else {   // (the target first, as the game's shoot at a target assigns it before its shoot: rec_target's notes)
-                    tgt_give(c, r, h->tgt);
+                    int tg = tgt_give(c, r, h->tgt, h->tries >= TGT_WAIT);
+                    if (tg < 0) {   // (the player's actor is not here yet: the shoot waits a frame for it)
+                        if (!h->tries++) atomic_fetch_add(&n_tgt_waited, 1);
+                        memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+                        continue;
+                    }
                     ret = rt_call(c, MOD_MAIN_BASE + FN_SHOOT, 6, s, r, here, (uint64_t)(uintptr_t)va, (uint64_t)h->flag, (uint64_t)(uintptr_t)vb);
+                    sub_ok_set(rec_proj(r), tg > 0);
                 }
-                if (h->kind == 1 && (ret & 1)) tgt_give(c, r, h->tgt);   // (after the prepare, which filled it from the copy's own list)
+                if (h->kind == 1 && (ret & 1)) tgt_give(c, r, h->tgt, 1);   // (after the prepare, which filled it from the copy's own list)
                 if (h->kind == 1 && !(ret & 1) && h->tries < 150) {
                     // Refused: the record's projectile is not there to wake. Arrows and thrown things are made on request
                     // (main+0x1bfd6a8(S, key, count, flag), which an archer's graph asks all the time and a copy's never):
