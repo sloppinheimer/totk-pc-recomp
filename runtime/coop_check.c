@@ -849,6 +849,19 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
             float p[3] = {0, 0, 0};
             coop_rd(a + COOP_ACTOR_POS, p, 12);
             if (!isfinite(p[0])) continue;
+            if (strncmp(cen_track[k].by, "rel:", 4)) {   // (its shooter by the relation, known now if not at its make: a pool
+                // made at the load is walked by its Shooter's enemy later, survey-uses1's bullets "near" at their make)
+                int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
+                uint64_t pa = 0;
+                uint32_t pb = 0;
+                if (coop_enemy_rel_parent(a, &pa, &pb)) {
+                    snprintf(cen_track[k].by, sizeof cen_track[k].by, "rel:%016llx", (unsigned long long)pa);
+                    for (int q = 0; q < EN_MAP_N; q++) {
+                        uint64_t ea = atomic_load_explicit(&en_map[q].actor, memory_order_relaxed);
+                        if (ea > 1 && en_map[q].hash == pa) { coop_actor_name(ea, cen_track[k].byn, sizeof cen_track[k].byn); break; }
+                    }
+                }
+            }
             int o = snprintf(ln, sizeof ln, "{\"k\":\"%s\",\"t\":%.6f,\"n\":", wake ? "wk" : "sl", plat_now_ns() / 1e9);
             put_name(ln, &o, (int)sizeof ln, cen_track[k].name);
             o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"p\":[%.2f,%.2f,%.2f],\"id\":\"%llx\",\"by\":\"%s\",\"byn\":", p[0], p[1], p[2], (unsigned long long)a, cen_track[k].by);

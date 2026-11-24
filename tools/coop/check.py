@@ -3792,7 +3792,7 @@ def uses_judged(args, fail, game_names=('A', 'B')):
                 continue
             e[g] += 1
             b = r.get('by', '')
-            if b.startswith('rel:'):
+            if b.startswith(('rel:', 'near:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
                 e[4 + g] += 1
             if e[3] is None:
                 bn = r.get('byn') or '?'
