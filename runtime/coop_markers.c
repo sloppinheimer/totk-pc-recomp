@@ -119,7 +119,28 @@ static struct {
 // minimap never showed) is drawn as before. (The game's heights are in WorldMgr/WorldParam/MainField: SkyMargin 150,
 // UndergroundHeight -40, its SkyHeight and UndergroundMargin defaults in code not read; not used here.)
 static int my_layer;   // 1 the surface, 2 the Depths, 3 the sky; 0 not known (this game's minimap never showed)
+static float layer_y;  // this Link's height when its minimap last said its layer
 int coop_markers_my_layer(void) { return my_layer; }
+// The layer is kept only while it can still be right: the minimap hidden (a menu, a cutscene, the HUD off), a load, a
+// warp or a long fall between layers would leave the last one stale (the lead's review). So it goes back to "not
+// known", which the others draw as before, when this Link's actor changes (a load), when it moves over 100 m in one
+// look (a warp), or when it is over 100 m above or below where the minimap last said (a dive from the sky, a fall into a
+// chasm; the Depths' top is 40 m below 0 and a sky island hundreds of metres up: WorldMgr/WorldParam/MainField).
+static void layer_keep(void) {
+    static uint64_t last_me;
+    static float last_p[3];
+    static unsigned n_clear;
+    uint64_t me = coop_player_actor();
+    float p[3];
+    int have = me && coop_rd(me + COOP_ACTOR_POS, p, 12);
+    const char *why = NULL;
+    if (me != last_me) why = me ? "this Link is another actor (a load)" : "no Link (a load)";
+    else if (have && (fabsf(p[0] - last_p[0]) > 100 || fabsf(p[1] - last_p[1]) > 100 || fabsf(p[2] - last_p[2]) > 100)) why = "this Link moved over 100 m at once (a warp)";
+    else if (have && fabsf(p[1] - layer_y) > 100) why = "this Link is over 100 m above or below where its minimap last said";
+    last_me = me;
+    if (have) memcpy(last_p, p, 12);
+    if (why && my_layer) rt_log("coop: markers: this Link's layer: %s -> not known: %s (%u times)", my_layer == 1 ? "surface" : my_layer == 2 ? "Depths" : "sky", why, ++n_clear), my_layer = 0;
+}
 static int layer_of_pane(uint64_t t) { return !t ? 0 : t == P.t[0] ? 1 : t == P.t[1] ? 2 : t == P.t[2] ? 3 : 0; }
 static int layer_rank(int l) { return l == 2 ? 0 : l == 1 ? 1 : 2; }   // (the Depths below the surface below the sky)
 static const char *layer_word(int l) { return l == 1 ? "surface" : l == 2 ? "Depths" : l == 3 ? "sky" : "not known"; }
@@ -206,7 +227,9 @@ static int last_mode = -1;   // for the log: what showed last frame
 int coop_markers(CoopMarker *out, int max, float w, float h, CoopMarkView *v) {
     memset(v, 0, sizeof *v);
     g_full_open = 0;
-    if (!coop_markers_on() || !resolve()) return 0;
+    if (!coop_markers_on()) return 0;
+    layer_keep();
+    if (!resolve()) return 0;
     uint64_t t = 0;
     float alpha = 0;
     for (int i = 0; i < 3 && !t; i++)
@@ -237,6 +260,11 @@ int coop_markers(CoopMarker *out, int max, float w, float h, CoopMarkView *v) {
         static unsigned n_mine;
         rt_log("coop: markers: this Link's layer: %s -> %s, as its minimap shows it (%u changes)", layer_word(my_layer), layer_word(view_layer), ++n_mine);
         my_layer = view_layer;
+    }
+    if (v->mode == 2 && view_layer) {   // (where it was said: layer_keep)
+        uint64_t me0 = coop_player_actor();
+        float p0[3];
+        if (me0 && coop_rd(me0 + COOP_ACTOR_POS, p0, 12)) layer_y = p0[1];
     }
 
     float pos[COOP_MAX_PLAYERS + 1][3];
