@@ -8,7 +8,7 @@
 //   - things: placed actors with a chemical component, named by their placement hash, and enemies of the enemy sync.
 //     Per element the status (burning, frozen, burnt out), electrified and wet. A copy is given its state with the
 //     requests the game's own behaviour nodes use, before its component's update, and takes no reaction of its own.
-// TotK 1.4.3 main offsets. On with TOTK_COOP_ELEM=1; with it off every hook passes through.
+// TotK 1.4.3 main offsets. On by default; with TOTK_COOP_ELEM=0 every hook passes through.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -56,9 +56,13 @@
 #define R_BURN 0x88
 #define CELLS_MAX 254
 
+// On by default, TOTK_COOP_ELEM=0 turns it off: the tester's play of 2026-11-24 (main dbb4af9e) was started without
+// TOTK_COOP_ELEM=1, which only play_family.ps1 and the test scripts set, and a frozen Link's stand-in showed its frozen
+// pose without its ice (the ice look is this sync's: ice_write); the plays of 2026-11-22, started by play_family.ps1, had
+// it. Nothing in the code had changed.
 static int elem_on(void) {
     static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM"); v = e && *e == '1'; }
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM"); v = !(e && *e == '0'); }
     return v;
 }
 static int wr(uint64_t a, const void *v, size_t n) {

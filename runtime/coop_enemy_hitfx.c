@@ -33,8 +33,8 @@
 // owner's "its blow on another player landed" posts none [seen: A's log at 65398, B's "G1" records]. That is a path no
 // calc here reaches, so with the setting on those (kind 1) are sent. A Link's blow (kind 0) on an enemy its own game
 // runs is the same path the other way (build/survey-bur3: game A's blows on its own Lizalfos had their spark in B, the
-// copy's game, in 2 of 5), so it is sent too; a blow on a copy, sent whole, is not: its owner's calc adds it to its hits
-// and posts the reaction. A replay is not posted when this game's own calc posted one of that kind for that enemy and a
+// copy's game, in 2 of 5), so it is sent too, and so is a blow on a copy: sent whole, its owner's calc adds it to its
+// hits but posted the reaction for 1 of 18 in build/perf-camp9 (survey-builder's worktree). A replay is not posted when this game's own calc posted one of that kind for that enemy and a
 // stand-in in the last 0.3 s (the blow touched the stand-in here too).
 #include <math.h>
 #include <stdatomic.h>
@@ -155,12 +155,13 @@ static int standin_src(uint64_t src) {   // (the source is another player's stan
     }
     return 0;
 }
-// The request sent: an enemy's blow on this Link, and this Link's blow on an enemy this game runs, whose copy's game
-// throws the stand-in's contact away; not a blow on a copy here, sent whole, whose owner's calc posts its own (the head).
+// The request sent: an enemy's blow on this Link, and this Link's blow on an enemy, whichever game runs it.
 static void send_fx(uint64_t e, int kind, const uint8_t *req, uint64_t me) {
-    EnCell *ec = en_cell_of(e);
-    int runs_here = ec && atomic_load_explicit(&ec->state, memory_order_relaxed) != EM_COPY;
-    if (!hitfx_on() || (kind == 0 && !runs_here)) return;
+    // (this Link's blow on a copy here too: its owner's calc was to post the reaction for the blow sent whole, but in
+    // survey-builder's camp runs on main 0c7186cb (build/perf-camp9, perf-camp10) game A, the owner, posted one for 1
+    // of B's 18 blows on its enemies, and B sent none of them: 4 of 18 and 0 of 14 shown. The owner drops the replay
+    // when its own calc posted one for that enemy in the 0.3 s before, as for any other)
+    if (!hitfx_on()) return;
     MHitFx m;
     memset(&m, 0, sizeof m);
     uint64_t ka = 0;
@@ -284,8 +285,7 @@ int en_hitfx_hook(Cpu *c) {
     char k[40];
     snprintf(k, sizeof k, "G%d:%08x", kind, sig_of(req));
     coop_check_reaction(e, k);
-    // (an enemy's blow on this Link, and this Link's blow on an enemy this game runs, whose copy's game throws the
-    // stand-in's contact away; not a blow on a copy here, sent whole, whose owner's calc posts its own: see the head)
+    // (an enemy's blow on this Link, and this Link's blow on an enemy, whichever game runs it: see the head)
     if (!posting) send_fx(e, kind, req, me);
     return 0;
 }
@@ -362,8 +362,8 @@ void en_hitfx_phase0(Cpu *c) {
             continue;
         }
         uint32_t h = (uint32_t)(e >> 4) % OWN_N;
-        EnCell *ce = en_cell_of(e);   // (kind 0 only from the enemy's owner: a copy here; the place within 20 m)
-        int ok = m->kind == 1 || (m->kind == 0 && ce && atomic_load_explicit(&ce->state, memory_order_relaxed) == EM_COPY);
+        EnCell *ce = en_cell_of(e);   // (kind 0 from either game: a copy here or this game's own enemy; the place within 20 m)
+        int ok = m->kind == 1 || (m->kind == 0 && ce);
         for (int j = 0; j < 3; j++) ok &= isfinite(m->rel[j]) && fabsf(m->rel[j]) < 20.f;
         if (!ok) { atomic_fetch_add(&n_none, 1); continue; }
         if (atomic_load(&own_t[m->kind][h].enemy) == e && en_now() - atomic_load(&own_t[m->kind][h].ns) < 300000000ull) { atomic_fetch_add(&n_own, 1); continue; }

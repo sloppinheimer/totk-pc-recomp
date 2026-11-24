@@ -473,7 +473,6 @@ void coop_check_emit_made(Cpu *c) {
 // A blow's "Hit" reaction request on an enemy of the sync (coop_enemy_hitfx.c): an "r" event, its key "G" posted by
 // this game's own blow or "S" posted for the other game's, then 0 a Link struck the enemy or 1 the enemy struck a
 // Link, then the request's properties' hash (check.py "Hit reactions").
-int coop_check_ev_on(void) { return atomic_load_explicit(&ev_on, memory_order_relaxed); }   // (the event record runs: coop_enemy_hitfx.c asks before its scans)
 void coop_check_reaction(uint64_t actor, const char *key) {
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
     char id[24];
@@ -703,12 +702,141 @@ static unsigned liftable_of(uint64_t a) {
     if (coop_rd(lb + 0x30, &on, 1) && (on & 1)) coop_rd(lb + 0x34, &ls, 4);
     return 0x80u | (ls >= 0 && ls < 16 ? (unsigned)ls : 0x7fu);
 }
+// ---- The census: every actor made within CENSUS_M of a Link, and its going (check.py's census, docs/coop/census.md).
+// The King Gleeok's rain attack made ice pillars in one game and none in the other in the tester's play of 2026-11-23,
+// and no check saw it: each compared what both games had of the enemies, not what each game made. So each game writes
+// one "mk" line per actor the game marks created (main+0x54cb00, coop_ent_id.c coop_ent_created_hook) within
+// CENSUS_M of this game's Link or a stand-in: its name, place, its own number (the actor's address, to pair its "rm"),
+// and what made it (its parent by the relation's walk, coop_enemy_rel.c; the spawn sync, made here by name for another
+// game; else the nearest enemy of the sync within 30 m, "near"), and one "rm" line when a noted actor goes (state 7 or
+// on, or another actor in its place). The hook only posts the actor to a ring (any thread); the line is made at the
+// check's frame CENSUS_WAIT frames later, when the relation has keyed a child and the actor stands where it was put.
+// Nothing per frame but that ring's new entries and, once in CENSUS_GONE_EVERY frames, a look at the noted actors.
+// TOTK_COOP_CENSUS=0: none.
+#define CENSUS_N 4096
+#define CENSUS_M 150.f
+#define CENSUS_WAIT 10
+#define CENSUS_TRACK 2048
+#define CENSUS_GONE_EVERY 30
+static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; } cen[CENSUS_N];
+static _Atomic uint32_t cen_w, cen_lost;
+static struct { uint64_t actor; uint32_t gen; char name[40]; } cen_track[CENSUS_TRACK];
+int coop_census_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_CENSUS"); on = !(v && *v == '0'); }
+    return on && atomic_load_explicit(&ev_on, memory_order_relaxed);
+}
+void coop_census_created(uint64_t actor) {   // (coop_ent_id.c, after the game marked it created; any thread)
+    if (!actor) return;
+    uint32_t i = atomic_fetch_add(&cen_w, 1) % CENSUS_N;
+    if (atomic_load_explicit(&cen[i].actor, memory_order_acquire)) { atomic_fetch_add(&cen_lost, 1); return; }   // (the drain is behind)
+    cen[i].ns = plat_now_ns(), cen[i].frame = coop_sess_frame_no();
+    atomic_store_explicit(&cen[i].actor, actor, memory_order_release);
+}
+static void put_name(char *b, int *o, int n, const char *s) {   // (a name as a JSON string: printable, no quote or backslash)
+    *o += snprintf(b + *o, (size_t)(n - *o), "\"");
+    for (; *s && *o < n - 2; s++) if ((unsigned char)*s >= 0x20 && *s != '"' && *s != '\\') b[(*o)++] = *s;
+    *o += snprintf(b + *o, (size_t)(n - *o), "\"");
+}
+static void census_frame(uint64_t me, float lp[][3], int nl) {
+    static uint32_t r;
+    uint32_t fr = coop_sess_frame_no(), w = atomic_load(&cen_w);
+    char ln[512];
+    // (the enemies of the sync here, listed once for this frame's lines: a load hands over hundreds of actors at once)
+    static uint64_t ea_l[256], eh_l[256];
+    static float ep_l[256][3];
+    static int ek_l[256];
+    int ne = -1;
+    for (int guard = 0; r != w && guard < 512; guard++) {
+        uint32_t i = r % CENSUS_N;
+        uint64_t a = atomic_load_explicit(&cen[i].actor, memory_order_acquire);
+        if (!a) { if (w - r < CENSUS_N / 2) break; r++; continue; }   // (being filled: next frame; a hole far behind is skipped)
+        if (fr - cen[i].frame < CENSUS_WAIT) break;
+        uint64_t ns = cen[i].ns;
+        atomic_store_explicit(&cen[i].actor, 0, memory_order_release), r++;
+        char nm[40] = "";
+        float p[3];
+        int32_t st = 0;
+        if (!coop_actor_name(a, nm, sizeof nm) || !nm[0] || !coop_rd(a + COOP_ACTOR_POS, p, 12) || !isfinite(p[0])) continue;
+        if (near_link(p, lp, nl) > CENSUS_M) continue;
+        coop_rd(a + COOP_ACTOR_STATE, &st, 4);
+        if (ne < 0)
+            for (int k = ne = 0; k < EN_MAP_N && ne < 256; k++) {
+                uint64_t ea = atomic_load_explicit(&en_map[k].actor, memory_order_relaxed);
+                if (ea > 1 && coop_rd(ea + COOP_ACTOR_POS, ep_l[ne], 12)) ea_l[ne] = ea, eh_l[ne] = en_map[k].hash, ek_l[ne] = k, ne++;
+            }
+        // (what made it: its parent by the relation; one the spawn sync made here for another game; else the nearest enemy)
+        int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
+        int coop_spawn_made_for_other(uint64_t actor);                           // coop_spawn_sync.c
+        uint64_t pa = 0;
+        uint32_t pb = 0;
+        char by[32] = "", byn[40] = "";
+        if (coop_enemy_rel_parent(a, &pa, &pb)) {
+            snprintf(by, sizeof by, "rel:%016llx", (unsigned long long)pa);
+            for (int k = 0; k < ne; k++) if (eh_l[k] == pa) { coop_actor_name(ea_l[k], byn, sizeof byn); break; }
+        } else if (coop_spawn_made_for_other(a)) snprintf(by, sizeof by, "spawn");
+        else {
+            float bd = 30.f * 30.f;
+            for (int k = 0; k < ne; k++) {
+                EnCell *m = &en_map[ek_l[k]];
+                uint64_t ea = ea_l[k];
+                const float *q = ep_l[k];
+                if (ea == a) continue;
+                float d = (q[0] - p[0]) * (q[0] - p[0]) + (q[1] - p[1]) * (q[1] - p[1]) + (q[2] - p[2]) * (q[2] - p[2]);
+                if (d >= bd) continue;
+                char id[24];
+                if (!ident(m, ea, id, sizeof id)) continue;
+                bd = d, snprintf(by, sizeof by, "near:%s", id), coop_actor_name(ea, byn, sizeof byn);
+            }
+        }
+        int o = snprintf(ln, sizeof ln, "{\"k\":\"mk\",\"t\":%.6f,\"n\":", ns / 1e9);
+        put_name(ln, &o, (int)sizeof ln, nm);
+        o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"p\":[%.2f,%.2f,%.2f],\"id\":\"%llx\",\"st\":%d,\"by\":\"%s\",\"byn\":", p[0], p[1], p[2], (unsigned long long)a, (int)st, by);
+        put_name(ln, &o, (int)sizeof ln, byn);
+        o += snprintf(ln + o, sizeof ln - (size_t)o, "}\n");
+        if (o < (int)sizeof ln) fq_put(ln, o);
+        for (int k = 0; k < CENSUS_TRACK; k++) {   // (noted, for its "rm": a free entry, or one whose actor went unseen)
+            uint32_t h = (uint32_t)((a >> 4) + (uint64_t)k) % CENSUS_TRACK;
+            if (cen_track[h].actor) continue;
+            uint32_t g = 0;
+            coop_rd(a + 0x10, &g, 4);
+            cen_track[h].actor = a, cen_track[h].gen = g, snprintf(cen_track[h].name, sizeof cen_track[h].name, "%s", nm);
+            break;
+        }
+    }
+    static uint32_t gone_at;
+    if (fr - gone_at < CENSUS_GONE_EVERY) return;
+    gone_at = fr;
+    for (int k = 0; k < CENSUS_TRACK; k++) {
+        uint64_t a = cen_track[k].actor;
+        if (!a) continue;
+        int32_t st = 0;
+        uint32_t g = 0;
+        float p[3] = {0, 0, 0};
+        int read = coop_rd(a + COOP_ACTOR_STATE, &st, 4) && coop_rd(a + 0x10, &g, 4);
+        if (read && g == cen_track[k].gen && st >= 2 && st <= 6) continue;
+        if (read && g == cen_track[k].gen) coop_rd(a + COOP_ACTOR_POS, p, 12);
+        int o = snprintf(ln, sizeof ln, "{\"k\":\"rm\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
+        put_name(ln, &o, (int)sizeof ln, cen_track[k].name);
+        o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"p\":[%.2f,%.2f,%.2f]}\n", (unsigned long long)a, p[0], p[1], p[2]);
+        if (o < (int)sizeof ln) fq_put(ln, o);
+        cen_track[k].actor = 0;
+    }
+    static uint32_t lost_said;
+    uint32_t lost = atomic_load(&cen_lost);
+    if (lost != lost_said) {
+        int o = snprintf(ln, sizeof ln, "{\"k\":\"mklost\",\"n\":%u}\n", lost);
+        fq_put(ln, o), lost_said = lost;
+    }
+    (void)me;
+}
 void coop_check_frame(Cpu *flock_cpu) {   // (flock_cpu: the guest calls of the flock record, coop_enemy_flock.c)
     uint64_t me = atomic_load_explicit(&rec_me, memory_order_relaxed);
     if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || !me) return;
     static char fl[64 * 1024];
     float lp[COOP_MAX_PLAYERS + 1][3];
     int nl = links_of(me, lp);
+    if (coop_census_on()) census_frame(me, lp, nl);   // (the actors made near a Link: "The census", above)
     int coop_enemy_flip_state(void);   // coop_enemy_pose.c: the flip test's option this frame, -1 no test
     int fs = coop_enemy_flip_state();
     char fsx[16] = "";
