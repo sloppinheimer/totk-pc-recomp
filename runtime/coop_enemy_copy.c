@@ -2902,6 +2902,7 @@ static void resume_arm(Cpu *c, uint64_t actor, EnCell *m, uint64_t bsa) {
 // The picker's entry (main+0x46f770; x0 the scheduler, x2 the start index): an armed scheduler's first pick from 0
 // starts at its owner's index instead, when that index is within the container of the verb it is armed for.
 int en_take_resume_hook(Cpu *c) {
+    { int moves_seq_pick(Cpu *c); if (moves_seq_pick(c)) return 1; }   // (the move tour's sequence, coop_enemy_act.c)
     uint64_t sched = c->x[0];
     if ((uint32_t)c->x[2] != 0) return 0;   // (w2: an int)
     for (int i = 0; i < RESUME_N; i++) {
@@ -3637,6 +3638,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         // The Shooter component (x0 = S, its owning actor at S+0x18; for main+0xa9c250 x0 is a shot record and w1 its new
         // state): prepare, shoot and request entries, logged for the enemies this sync knows, with what the game that
         // runs the enemy and a copy each do.
+        if (off == 0x1bfbc44) { void coop_check_shot_use(uint64_t S, uint64_t r); coop_check_shot_use(c->x[0], c->x[1]); }   // (the uses' census: every shoot, coop_check.c)
         if (off == 0x1bf9af8 || off == 0x1bfbc44) {   // of an enemy this game runs: made here, captured and stated (coop_enemy_shot.c)
             uint64_t a0 = coop_rd_ptr(c->x[0] + 0x18);
             EnCell *m0 = a0 > 0x10000 ? en_cell_of(a0) : NULL;
