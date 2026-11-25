@@ -2,34 +2,13 @@
 # Links stand beside enemies the tour drives into attacks, so a blow broke the cast before its burst in every run (the
 # re-tour of 2026-11-25) and it only put a note on each row; the survey keeps it where it is asked (tools\coop\survey.ps1
 # -Moves picks this script). survey_b.txt says what the rest does.
+# Its Y swings are left out too: the Links' blows killed the toured enemy before the tour's last steps (Bokoblin_Archer
+# died at step 24 of 37), and the tour's own kill (survey.ps1 -Kill) ends it once its steps are done.
 480 A 4
 700 A 4
 880 A 4
 1080 A 4
 @50000 PLUS 150
 @52500 PLUS 150
-@62000 Y 150
-@62800 Y 150
-@63600 Y 150
-@64400 Y 150
-@65200 Y 150
-@66000 Y 150
-@66800 Y 150
-@67600 Y 150
-@68400 Y 150
-@69200 Y 150
-@70000 Y 150
-@70800 Y 150
-@71600 Y 150
-@72400 Y 150
-@73200 Y 150
-@74000 Y 150
-@74800 Y 150
-@75600 Y 150
-@76400 Y 150
-@77200 Y 150
-@78000 Y 150
-@78800 Y 150
-@79600 Y 150
 @114000 PLUS 150
 @116500 PLUS 150

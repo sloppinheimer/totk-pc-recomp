@@ -327,7 +327,8 @@ foreach ($x in $todo) {
             # tour's 40 m of the spots, by the names the games ran there, else the map's, and that the move list for them
             # isn't empty, and that each Link's put (-PutA, -PutB, else the place's spot) is on a recorded floor 12 m or more from
             # them; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
-            $pc = if ($Rejudge) { @() } else { @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($WakeA) { "W=$WakeA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
+            $pc = if ($Rejudge -and -not $Spawn) { @() } else {   # (a spawn rejudge reads its spawn line again: the arena is the pre-check's)
+                @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($WakeA) { "W=$WakeA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
             $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
             $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
             if ($Rejudge -and -not $pcPfx) { $pcPfx = "PREFIX $($x.f) $($actor -replace '\*$', '') $actor" }   # (a rejudge starts no game: the puts are not checked)
@@ -361,7 +362,9 @@ foreach ($x in $todo) {
             $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
             # (and 30 s after the last step: game B's clock runs behind A's, and on the build of 2026-11-24's batch its tour's end came
             # after the run's, build/moves-b8-*)
-            $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 30)
+            # (a verb step is held past its period until it is performed, 10 s at most: coop_enemy_act.c VERB_CAP_US; and
+            # the first step waits up to 20 s for its enemy)
+            $runSecs = [Math]::Max(60, 40 + 20 + [int](($mvN - $mvSeqN) * [Math]::Max(10, $MovePeriodMs / 1000)) + 30 * $mvSeqN + 30)
             # (the run ends as the tour does: run_pair.ps1 stops once both games logged their tour's end, 15 s later; the
             # time above stays the limit. The tester watched a tour's Links stand idle for minutes until it, 2026-11-25)
             $stopWhen = 'A:the tour is done||B:the tour is done'; $stopGrace = 15
@@ -493,7 +496,15 @@ foreach ($x in $todo) {
     }
     # (-Moves: a tour that ended early, its enemy gone (coop_enemy_act.c moves_step): the steps left untested listed;
     # one with no living enemy to ask after its wait is a FAIL of the tour itself)
+    # (and what the tour did, from each step's outcome line in both games (coop_enemy_act.c moves_step_said), a step
+    # taken at its best in either: performed, a sequence ended at once, asked and not performed, not asked. M steps;
+    # K asked; S performed of the M' startable, M less the E sequences that ended at once, which are listed and keep the
+    # run from passing. VOID when S is under 80 % of M', or M' under half of M: a tour that did not do its moves judges
+    # nothing of them (the lead's rule of 2026-11-25))
+    $tourLine = ''; $tourVoid = ''; $tourOpen = ''
     if ($Moves) {
+        $best = @{}; $what = @{}; $mN = 0
+        $rank = @{ 'not run here' = 0; 'not asked' = 1; 'asked, not performed' = 2; 'ended at once' = 3; 'performed' = 4 }
         foreach ($g in 'A', 'B') {
             $lg = Join-Path $root "$rel\$g\totk.log"
             foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (.*) at step (\d+) of (\d+): steps \d+ to \d+ untested' -ErrorAction SilentlyContinue)) {
@@ -501,6 +512,24 @@ foreach ($x in $todo) {
                 if ($w[1].Value -like 'FAIL of the tour*') { $fail += "the tour in $g had no living enemy to ask from step $($w[2].Value) of $($w[3].Value)" }
                 else { $notes += "in $g $($w[1].Value) at step $($w[2].Value) of $($w[3].Value)" }
             }
+            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (\d+) moves from ' -ErrorAction SilentlyContinue)) { $mN = [Math]::Max($mN, [int]$m.Matches[0].Groups[1].Value) }
+            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: step (\d+) of \d+ \(([^)]*)\) ends: (performed|ended at once|asked, not performed|not asked|not run here)' -ErrorAction SilentlyContinue)) {
+                $w = $m.Matches[0].Groups; $s = [int]$w[1].Value; $r = $rank[$w[3].Value]
+                $what[$s] = $w[2].Value
+                if (-not $best.ContainsKey($s) -or $r -gt $best[$s]) { $best[$s] = $r }
+            }
+        }
+        if (-not $mN -or -not $best.Count) { $tourVoid = 'no step outcome lines in either log (an exe before them, or the tour never began)' }
+        else {
+            $asked = @($best.Keys | Where-Object { $best[$_] -ge 2 }).Count
+            $tPerf = @($best.Keys | Where-Object { $best[$_] -eq 4 }).Count
+            $once = @($best.Keys | Where-Object { $best[$_] -eq 3 } | Sort-Object)
+            $startable = $mN - $once.Count
+            $notPerf = @(1..$mN | Where-Object { -not $best.ContainsKey($_) -or $best[$_] -lt 3 })
+            $tourLine = "moves $mN; asked $asked; performed $tPerf of startable $startable; ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
+            if ($startable -lt $mN / 2) { $tourVoid = "startable $startable of $mN steps, under half" }
+            elseif ($startable -le 0 -or $tPerf / $startable -lt 0.8) { $tourVoid = "performed $tPerf of startable $startable, under 80 %" }
+            if ($once) { $tourOpen = "$($once.Count) sequences ended at once, untested" }
         }
     }
     # (a Link that fell off the place: step6_run.ps1 lists the findings and does not judge them, and neither does this)
@@ -578,6 +607,8 @@ foreach ($x in $todo) {
                elseif ($last -match '^PASS on the rest; NOT JUDGED: (.*)') { "NOT JUDGED ($($Matches[1]))" }
                elseif ($last -match '^FAIL' -and $dropped) { "PASS (step6_run.ps1's FAIL was $(($dropped | Select-Object -Unique) -join ', '))" }
                else { "NOT JUDGED ($last; nothing of the family's named)" }
+    if ($tourVoid -and $verdict -notmatch '^VOID') { $verdict = "VOID (AI-action coverage: $tourVoid)" }
+    elseif ($tourOpen -and $verdict -match '^PASS') { $verdict = "PASS on the rest; OPEN: $tourOpen" }
     if ($x.env) { $notes += "run with $($x.env)" }
     if ($notes) { $verdict += " [$(($notes | Select-Object -Unique) -join '; ')]" }
     # (the load: each game's fps and frames over 33 ms, GPU time and peak commit; the family's largest lag, stutter, phase)
@@ -629,7 +660,7 @@ foreach ($x in $todo) {
         $notes += $specNote
         if ($verdict -notmatch '\[') { $verdict += " [$specNote]" } else { $verdict = $verdict -replace '\]$', "; $specNote]" }
     }
-    $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
+    $line = "$($x.f) | $($x.place) | $verdict |$(if ($tourLine) { " AI-action coverage: $tourLine |" }) findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
     Add-Content $summary $line
     "  $line"
     if ($rc -ge 10 -and $rc -le 19) { $voidRc = $rc; $voided += $x.f }

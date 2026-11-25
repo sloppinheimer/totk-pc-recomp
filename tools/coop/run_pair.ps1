@@ -256,7 +256,7 @@ $placed = @($false, $false)
 $peak = @(0, 0); $lastCommit = @(0, 0); $freeLeast = [double]::MaxValue; $memTick = 0
 $deadline = (Get-Date).AddSeconds($Seconds)
 $bStart = Get-Date
-$stops = @($StopWhen -split '\|\|' | Where-Object { $_ -match '^[AB]:' })
+$stops = @($StopWhen -split '\|\|' | Where-Object { $_ -match '^[AB*]:' })   # (*: either game's log, below; dropped here before, so survey.ps1 -Kill's wait for the kill was never kept)
 $logs = @{ A = (Join-Path $a 'logs\totk.log'); B = (Join-Path $b 'logs\totk.log') }
 # (the guards' reading: each game's log and record read from where the last read stopped, a part line kept for the next)
 $gd = @{}

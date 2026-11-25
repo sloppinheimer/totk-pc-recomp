@@ -45,7 +45,7 @@ foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
         } finally { Release-Slot -Name $Name }
         $out | Set-Content (Join-Path $root "$Records\$f$(if ($sp -and -not $Spawn) { '.spawn' }).batch.txt")
         $v = @($out | Where-Object { $_ -match "^\s*$([regex]::Escape($f)) \| " }) | Select-Object -Last 1
-        "$f$(if ($sp -and -not $Spawn) { ' (spawn, its place refused)' }) : $(if ($v) { $v.Substring(0, [Math]::Min(400, $v.Length)) } else { '(no verdict line)' })"
+        "$f$(if ($sp -and -not $Spawn) { ' (spawn, its place refused)' }) : $(if ($v) { $v.Substring(0, [Math]::Min(900, $v.Length)) } else { '(no verdict line)' })"
         if ($v -match 'REFUSED by the tour') {
             "REFUSED: $f$(if ($sp) { ' (spawn tour)' }) was not run: $(($v -split 'REFUSED by the tour''s pre-check, not run: ')[-1])"
             if (-not $sp -and -not $NoFallback) { "  $f : toured on its realm's arena instead (-Spawn)"; $sp = $true; Start-Sleep 12; continue }
