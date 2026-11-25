@@ -43,6 +43,7 @@ void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, 
 uint64_t coop_enemy_holder(uint64_t actor);                                                               // coop_enemy_copy.c
 
 #define FXQ 32
+static void en_jav_copy(Cpu *c, uint64_t actor, int want);   // (below: the perfect dodge's permission)
 // A held effect on a copy (a Yiga footsoldier's Sign, Vehicle_Magic): the two handles its emits gave, kept until its
 // owner's node leaves, when they are stopped by the node's own stop (main+0x6e34e8(the pair, -1: the resource's fade)).
 // A slot is taken by compare-and-swap (copies' pre-calcs run on several threads at once, and two took one free slot),
@@ -370,6 +371,130 @@ int en_fx_hook(Cpu *c, uint64_t off) {
     return 0;
 }
 
+// ---- The perfect dodge's permission (the Flurry Rush; boss-fights.md gap 5, the lead's item, 2026-11-25) ----------------
+// A Link's perfect dodge, and the Flurry Rush after it, takes an enemy that holds the just-avoid permission: its AI's
+// node ExecuteRequestJustAvoidPermission (vtable main+0x37a1780, enter main+0x24312b0, leave main+0x2431300) asks
+// the game-balance manager [main+0x3a64670] for it as its attack comes (main+0x1b868a8(client, {client, 1}): the
+// manager main+0x4f1a84, 9 granted) and gives it back as the node leaves (main+0x1b868d0 -> main+0xb6ff4c), the client
+// being the enemy's game-balance client [comps+0x268] (main+0xbad058); the Player's QueryIsGetJustAvoidData (calc
+// main+0x267ef68) reads its just-avoid data through main+0x1b86918 [read]. That is the limiter's kind-1 list, which
+// only Sage and Ganondorf nodes ask for; an ordinary enemy's rush entry is filled by the limiter's own update from the
+// attacker's playing animation and AttackParam, which a copy plays (facts/enemies.md 7.7, facts/player.md "Perfect
+// dodge and flurry rush") [read]. So it is Ganondorf's: his copy's AI does not run, never held the permission, and a
+// Link could not flurry-rush him in a game that does not run him [inference: that the kind-1 entry is what lets the
+// rush start on him, from the read above]. So the game that runs an enemy notes when it holds the permission (these hooks) and
+// states it in its state (EnState.gb bit 2), and the copy's game asks the same permission for its copy while the bit is
+// set and gives it back when it clears or the enemy is no copy here any more (en_jav_copy), so a permission is never left
+// held (the manager gives out a limited number). The slow of the Flurry Rush is coverage2's (ENM_SLOW); its blows are
+// hits as any (coop_enemy_hit.c). What an enemy does when a rush names it (its side of the rush) is not read
+// (facts/enemies.md, open questions). Counted.
+static struct { _Atomic uint64_t client; _Atomic int held; } jav_own[64];   // (the clients this game's enemies hold it for; filled under jav_own_lk)
+static PlatMutex jav_own_lk = PLAT_MUTEX_INIT;
+static __thread int jav_inside;   // (this file's own asks for a copy: not noted as an owner's)
+static _Atomic uint32_t n_jav_ask, n_jav_give, n_jav_copy_ask, n_jav_copy_granted, n_jav_copy_give;
+int en_jav_hook(Cpu *c, uint64_t off) {   // main+0x1b868a8 (the ask) and main+0x1b868d0 (the give back), x0 the client
+    if (jav_inside) return 0;
+    uint64_t cl = c->x[0];
+    if (cl < 0x10000) return 0;
+    int granted = 0;
+    if (off == 0x1b868a8) {
+        jav_inside = 1, c->pc = MOD_MAIN_BASE + off;
+        rt_dispatch(c);
+        jav_inside = 0;
+        granted = (int)(c->x[0] & 1);
+        if (!granted) return 1;
+        atomic_fetch_add(&n_jav_ask, 1);
+    } else atomic_fetch_add(&n_jav_give, 1);
+    plat_mutex_lock(&jav_own_lk);   // (enemies' calcs run on several threads: one place per client; no game call under it)
+    int at = -1, fr = -1;
+    for (int i = 0; i < 64 && at < 0; i++) {
+        uint64_t v = atomic_load(&jav_own[i].client);
+        if (v == cl) at = i;
+        else if (!v && fr < 0) fr = i;
+    }
+    if (off == 0x1b868a8) {
+        if (at < 0 && fr >= 0) atomic_store(&jav_own[fr].client, cl), at = fr;
+        if (at >= 0) atomic_store(&jav_own[at].held, 1);
+        plat_mutex_unlock(&jav_own_lk);
+        return 1;
+    }
+    if (at >= 0) atomic_store(&jav_own[at].held, 0), atomic_store(&jav_own[at].client, 0);
+    plat_mutex_unlock(&jav_own_lk);
+    return 0;
+}
+int en_jav_held(uint64_t client) {   // (the owner's state: this game's enemy holds it now)
+    for (int i = 0; client && i < 64; i++) if (atomic_load(&jav_own[i].client) == client) return atomic_load(&jav_own[i].held);
+    return 0;
+}
+// The copy's side, at its fx apply (its own thread): its owner holds it (want), so this copy asks it; else gives it back.
+// Copies' pre-calcs run on several threads at once, so the table is taken under jav_lk: a place is reserved (1 asking,
+// 3 giving back) before the game's call, which is made outside the lock (it takes the game-balance manager's own lock
+// and calls into it: not to be made under ours), and settled after it (2 held, 0 free). An entry being asked or given
+// back is never taken by another thread, so no permission is given back twice or left held. The sweep of entries whose
+// actor is no copy here any more runs once a frame, by the first copy to come in that frame (the lead's review).
+static struct { uint64_t actor, client; uint32_t gen; int st; } jav_copy[32];
+static PlatMutex jav_lk = PLAT_MUTEX_INIT;
+static uint32_t jav_swept;
+static void jav_call(Cpu *c, uint64_t fn, uint64_t client) {
+    _Alignas(16) uint64_t rec[2] = {client, 1};
+    jav_inside = 1;
+    coop_guest_call(c, MOD_MAIN_BASE + fn, client, (uint64_t)(uintptr_t)rec, 0, 0);
+    jav_inside = 0;
+}
+static void en_jav_copy(Cpu *c, uint64_t actor, int want) {
+    uint64_t give[32];
+    int ngive = 0;
+    uint32_t fr = coop_sess_frame_no();
+    plat_mutex_lock(&jav_lk);
+    if (jav_swept != fr) {   // (once a frame: held for an actor no longer a copy here, or another in its memory: given back)
+        jav_swept = fr;
+        for (int i = 0; i < 32; i++) {
+            if (jav_copy[i].st != 2) continue;
+            EnCell *m = en_cell_of(jav_copy[i].actor);
+            uint32_t g = 0;
+            if (!m || atomic_load(&m->state) != EM_COPY || !coop_rd(jav_copy[i].actor + 0x10, &g, 4) || g != jav_copy[i].gen) jav_copy[i].st = 3, give[ngive++] = (uint64_t)i;
+        }
+    }
+    int at = -1, fr0 = -1;
+    for (int i = 0; i < 32 && at < 0; i++) {
+        if (jav_copy[i].st && jav_copy[i].actor == actor) at = i;
+        else if (!jav_copy[i].st && fr0 < 0) fr0 = i;
+    }
+    int ask = -1;
+    if (!want && at >= 0 && jav_copy[at].st == 2) jav_copy[at].st = 3, give[ngive++] = (uint64_t)at;
+    else if (want && at < 0 && fr0 >= 0) jav_copy[fr0].st = 1, jav_copy[fr0].actor = actor, ask = fr0;
+    plat_mutex_unlock(&jav_lk);
+    for (int q = 0; q < ngive; q++) {   // (outside the lock; then freed)
+        int i = (int)give[q];
+        jav_call(c, 0x1b868d0, jav_copy[i].client);
+        atomic_fetch_add(&n_jav_copy_give, 1);
+        plat_mutex_lock(&jav_lk);
+        jav_copy[i].st = 0, jav_copy[i].actor = 0;
+        plat_mutex_unlock(&jav_lk);
+    }
+    if (ask < 0) return;
+    uint64_t cl = coop_rd_ptr(en_comps(actor) + 0x268);
+    uint8_t b34 = 0;
+    int ok = 0;
+    if (cl && !(coop_rd(cl + 0x34, &b34, 1) && (b34 & 2))) {   // (as the node's enter: not while its +0x34 bit 1 is set)
+        _Alignas(16) uint64_t rec[2] = {cl, 1};
+        atomic_fetch_add(&n_jav_copy_ask, 1);
+        jav_inside = 1;
+        ok = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1b868a8, cl, (uint64_t)(uintptr_t)rec, 0, 0) & 1);
+        jav_inside = 0;
+    }
+    uint32_t gen = 0;
+    coop_rd(actor + 0x10, &gen, 4);
+    plat_mutex_lock(&jav_lk);
+    if (ok) jav_copy[ask].client = cl, jav_copy[ask].gen = gen, jav_copy[ask].st = 2;
+    else jav_copy[ask].st = 0, jav_copy[ask].actor = 0;
+    plat_mutex_unlock(&jav_lk);
+    if (!ok) return;
+    uint32_t k = atomic_fetch_add(&n_jav_copy_granted, 1);
+    if (k < 20 || (k & 255) == 0)
+        rt_log("coop: en: just-avoid: the copy %llx holds its owner's perfect-dodge permission here (asked %u, granted %u, given back %u; owners' asks %u, gives %u)", (unsigned long long)actor,
+               atomic_load(&n_jav_copy_ask), k + 1, atomic_load(&n_jav_copy_give), atomic_load(&n_jav_ask), atomic_load(&n_jav_give));
+}
 // A message of this file's (from en_copy_msg). 1: it was one.
 int en_fx_msg(const CoopCtrMsg *m) {
     uint64_t me = coop_ctr_me();
@@ -1010,6 +1135,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         }
         atomic_store(&fxq[k].cell, 0);
     }
+    en_jav_copy(c, actor, (m->show_gb & 0x84) == 0x84);   // (its owner's perfect-dodge permission, gb bit 2: below)
     if (m->show_gb & 0x80) {   // the swift-attack bit as its owner's graph has it (B.31)
         uint64_t cl = coop_rd_ptr(en_comps(actor) + 0x268);
         uint32_t w34 = 0;
