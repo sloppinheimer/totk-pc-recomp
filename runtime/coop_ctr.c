@@ -14,6 +14,24 @@
 // until it has handed it on in order, and acknowledges nothing it could not keep, so the sender sends it again.
 // Unreliable messages (streamed state, HB, census) go to "latest per (sender, type, key)" slots instead of a queue;
 // their key is the payload's first 8 bytes.
+//
+// A lost message (docs/coop/internet-play.md). A stream hands its messages on in order, so one lost message holds every
+// later one on its stream until it comes again. Sent again only at its timeout (1.5 srtt + 4 rttvar), that was 330 to
+// 760 ms at an 80 to 150 ms round trip with 1 % loss, in 40 to 50 % of the 5 s windows (build/inet-80, inet-150).
+// So a control message (channel 0: the enemy sync's, claims, hits) of up to DUP_MAX bytes is sent twice, the second
+// DUP_NS after the first, while its stream has at most DUP_FLIGHT in flight: one loss then costs nothing. Both are lost
+// about once in 10,000 at 1 % loss only if losses are independent, as the test link's are; a real link loses in bursts,
+// and a burst longer than DUP_NS takes both, which leaves the early send below. A burst (more in flight) and the bulk channel are sent once: their time is
+// their size, and doubling it would add to the wait it is meant to cut. The copy is no new try: the round trip is still
+// timed from the first send (a copy that alone arrived adds DUP_NS to one sample), and the receiver drops the second as a
+// repeat, as it drops any. An ACK is sent again once, DUP_NS after it, unless a newer one went meanwhile: a lost ACK
+// of a stream that then goes quiet was answered only by the message's timeout and a repeat (build/inet-150f: the
+// sender's longest wait for an ACK stayed near 500 ms with the copies on). Otherwise a message is also sent again as soon as an ACK shows a message sent after it arrived and it did not, and one round trip
+// and a quarter have gone by since it was sent (the time its own ACK would have taken; the quarter for a path that
+// reorders): about a round trip after the loss, not a timeout and a round trip. That send does not double the next
+// timeout, as a timeout's does: the path is not slow, one packet was lost. And an ACK reports every message of the window
+// (64) past the first missing one; it reported 32, so in a burst the 33rd to 63rd past a loss, already kept by the
+// receiver, were sent again at the timeout (69 needless sends in one 5 s window of build/inet-80's game B).
 
 #include <stdatomic.h>
 #include <stddef.h>
@@ -45,7 +63,14 @@ typedef struct {   // an ACK's payload: the stream's next expected number, which
     uint16_t next;
     uint32_t bits;       // bit i: message next + 1 + i is kept
     uint32_t delay_us;   // from the newest arrival to this ACK
+    uint32_t bits_hi;    // bit i: message next + 33 + i is kept (added 2026-11-25: an older build's ACK is the first 12
+                         // bytes, read with this 0; an older build reads the first 12 of this one)
 } CtrAck;
+#define CTR_ACK_OLD 12   // (the ACK's length before bits_hi)
+#define DUP_NS 10000000ull   // a control message's second send, 10 ms after its first ("A lost message")
+#define DUP_MAX 256          // ... when it is no longer than this
+#define DUP_FLIGHT 16        // ... and its stream has no more than this in flight
+_Static_assert(sizeof(CtrAck) == 16, "CTR ACK size");
 
 #define WIN 64        // messages in flight per stream (and kept out of order per stream)
 #define PENDING 128   // messages waiting for room in the window, per stream
@@ -53,7 +78,7 @@ typedef struct {   // an ACK's payload: the stream's next expected number, which
 #define SLOTS 1024    // latest-only slots (the entity sync keeps one pose per island of each player: coop_ent_own.c)
 #define PAYLOAD (COOP_CTR_MAX - (int)sizeof(CtrHdr))
 
-typedef struct { uint16_t seq; uint8_t type, flags; int len, tries; uint64_t sent_ns; uint8_t d[PAYLOAD]; } OutMsg;
+typedef struct { uint16_t seq; uint8_t type, flags; int len, tries, early, dup; uint64_t sent_ns, first_ns; uint8_t d[PAYLOAD]; } OutMsg;   // (early: sends on a later one's ACK, "A lost message")
 typedef struct { uint8_t type, flags; int len; uint8_t d[PAYLOAD]; } PendMsg;
 typedef struct {
     uint16_t next;                 // the number the next new message gets
@@ -62,6 +87,9 @@ typedef struct {
     OutMsg win[WIN];
     PendMsg pend[PENDING];
     int pend_head, pend_n;
+    uint64_t taken_ns;             // when an ACK last took a message ("A lost message")
+    uint16_t taken_seq;            // the greatest number an ACK took
+    uint8_t any_taken;
 } OutStream;
 typedef struct {
     uint16_t next;                 // the next number to hand on
@@ -69,6 +97,8 @@ typedef struct {
     struct { uint8_t type, flags; int len; uint8_t d[PAYLOAD]; } buf[WIN];
     int ack_owed;
     uint64_t last_arrival_ns;
+    uint64_t ack_again_ns;         // when the last ACK goes again (0: not owed; "A lost message")
+    uint64_t arr_ns[WIN];          // when each kept message arrived (the wait behind an earlier one, for the 5 s line)
 } InStream;
 typedef struct {
     uint64_t inc;                  // 0: not heard from yet
@@ -111,6 +141,12 @@ static int fair_others(int id, const int *have, int floor) {   // (lock held) th
 static struct { uint64_t inc; int id, joined; } events[64];
 static int ev_head, ev_n;
 static uint32_t stat_bad, stat_resent, stat_refused, stat_sent, stat_got, stat_restart, stat_stale, stat_slot_live_evict, stat_inbox_full, stat_gen_given, stat_bcast;
+// (the streams' 5 s line, coop_ctr_tick: reliable messages given a number, the most in flight and the most waiting for
+// the window in one stream, and the longest from a message's first send to its ACK, a lost one's wait included;
+// reset at each line. docs/coop/internet-play.md: the queue's depth over a slow link)
+static uint32_t win_msgs, win_most_flight, win_most_pend, win_most_resends, win_early, stat_early, win_dup, stat_dup, win_held;
+static uint64_t win_most_held_ns;   // (the receiver's side: messages handed on later than they came, behind an earlier one, and the longest wait)
+static uint64_t win_most_ack_ns;
 static CoopCtrHb hb_mine;          // what this game's HB says beyond the clock (coop_ctr_hb_set)
 
 static uint64_t mix64(uint64_t x) {   // splitmix64's finaliser
@@ -199,12 +235,14 @@ static void fill_window(int id, int ch) {   // (lock held) pending messages into
         uint16_t seq = o->next++;
         OutMsg *m = &o->win[seq % WIN];
         o->used[seq % WIN] = 1, o->n++;
-        m->seq = seq, m->type = pm->type, m->flags = pm->flags, m->len = pm->len, m->tries = 1;
+        m->seq = seq, m->type = pm->type, m->flags = pm->flags, m->len = pm->len, m->tries = 1, m->early = 0, m->dup = 0;
         memcpy(m->d, pm->d, pm->len);
         o->pend_head = (o->pend_head + 1) % PENDING, o->pend_n--;
         CtrHdr h;
         header(&h, m->type, m->flags, seq);
-        m->sent_ns = plat_now_ns();
+        m->sent_ns = m->first_ns = plat_now_ns();
+        win_msgs++;
+        if ((uint32_t)o->n > win_most_flight) win_most_flight = (uint32_t)o->n;
         raw_send(id, &h, m->d, m->len);
     }
 }
@@ -214,6 +252,7 @@ static int queue_reliable(int id, int type, int flags, const void *d, int len) {
     OutStream *o = &peers[id].out[ch];
     if (o->pend_n == PENDING) return 0;
     PendMsg *pm = &o->pend[(o->pend_head + o->pend_n++) % PENDING];
+    if ((uint32_t)o->pend_n > win_most_pend) win_most_pend = (uint32_t)o->pend_n;   // (before the window takes any: the most that came at once)
     pm->type = (uint8_t)type, pm->flags = (uint8_t)(flags | COOP_CTR_RELIABLE), pm->len = len;
     memcpy(pm->d, d, len);
     fill_window(id, ch);
@@ -360,8 +399,12 @@ static void take_ack(int id, const CtrAck *a) {   // (lock held)
         if (!o->used[k]) continue;
         OutMsg *m = &o->win[k];
         int16_t d = (int16_t)(m->seq - a->next);
-        int acked = d < 0 || (d >= 1 && d <= 32 && (a->bits >> (d - 1) & 1));
+        int acked = d < 0 || (d >= 1 && d <= 32 && (a->bits >> (d - 1) & 1)) || (d >= 33 && d <= 64 && (a->bits_hi >> (d - 33) & 1));
         if (!acked) continue;
+        if (!o->any_taken || (int16_t)(m->seq - o->taken_seq) > 0) o->taken_seq = m->seq, o->any_taken = 1;
+        o->taken_ns = now;
+        if (now > m->first_ns && now - m->first_ns > win_most_ack_ns) win_most_ack_ns = now - m->first_ns;
+        if ((uint32_t)(m->tries - 1) > win_most_resends) win_most_resends = (uint32_t)(m->tries - 1);
         if (m->tries == 1 && now > m->sent_ns) {   // (Karn: a sample only from a message sent once)
             double s = (now - m->sent_ns) / 1e9 - a->delay_us / 1e6;
             if (s < 0) s = 0;
@@ -388,11 +431,16 @@ static void take_reliable(int id, const CtrHdr *h, const uint8_t *d, int len) { 
     if (!in->have[k]) {
         in->have[k] = 1, in->buf[k].type = h->type, in->buf[k].flags = h->flags, in->buf[k].len = len;
         memcpy(in->buf[k].d, d, len);
+        in->arr_ns[k] = in->last_arrival_ns;
     }
     in->ack_owed = 1;
     while (in->have[in->next % WIN] && inbox_n < INBOX &&
            (inbox_of[id] < FAIR_INBOX || inbox_n < INBOX - fair_others(id, inbox_of, FAIR_INBOX) || (stat_inbox_fair++, 0))) {   // in order into the inbox, while it has room (and the others' floors: "A fair share")
         k = in->next % WIN;
+        if (in->last_arrival_ns - in->arr_ns[k] > 1000000ull) {   // (it waited here for an earlier one)
+            win_held++;
+            if (in->last_arrival_ns - in->arr_ns[k] > win_most_held_ns) win_most_held_ns = in->last_arrival_ns - in->arr_ns[k];
+        }
         int at = (inbox_head + inbox_n++) % INBOX;
         inbox[at].inc = peers[id].inc, inbox[at].id = id, inbox[at].type = in->buf[k].type, inbox[at].flags = in->buf[k].flags;
         inbox[at].len = in->buf[k].len, memcpy(inbox[at].d, in->buf[k].d, in->buf[k].len);
@@ -482,9 +530,10 @@ static void receive(void) {   // (lock held)
         const uint8_t *d = b + sizeof h;
         int len = n - (int)sizeof h;
         if (h.type == COOP_CTR_ACK) {
-            if (len >= (int)sizeof(CtrAck)) {
+            if (len >= CTR_ACK_OLD) {   // (an older build's ACK has no bits_hi: 0)
                 CtrAck a;
-                memcpy(&a, d, sizeof a);
+                memset(&a, 0, sizeof a);
+                memcpy(&a, d, len < (int)sizeof a ? (size_t)len : sizeof a);
                 take_ack(from, &a);
             }
         } else if (h.flags & COOP_CTR_RELIABLE)
@@ -499,14 +548,19 @@ static void send_acks(void) {   // (lock held) one ACK per stream that is owed o
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
         for (int ch = 0; ch < 2; ch++) {
             InStream *in = &peers[id].in[ch];
-            if (!in->ack_owed || !peers[id].inc) continue;
-            CtrAck a = {(uint8_t)ch, 0, in->next, 0, (uint32_t)((now - in->last_arrival_ns) / 1000)};
-            for (int i = 0; i < 32 && i + 1 < WIN; i++)
-                if (in->have[(uint16_t)(in->next + 1 + i) % WIN]) a.bits |= 1u << i;
+            if (!peers[id].inc) continue;
+            int again = !in->ack_owed && in->ack_again_ns && now >= in->ack_again_ns;   // ("A lost message": the last ACK once more)
+            if (!in->ack_owed && !again) continue;
+            CtrAck a = {(uint8_t)ch, 0, in->next, 0, (uint32_t)((now - in->last_arrival_ns) / 1000), 0};
+            for (int i = 0; i + 1 < WIN; i++)   // (the whole window past next: "A lost message")
+                if (in->have[(uint16_t)(in->next + 1 + i) % WIN]) {
+                    if (i < 32) a.bits |= 1u << i;
+                    else a.bits_hi |= 1u << (i - 32);
+                }
             CtrHdr h;
             header(&h, COOP_CTR_ACK, 0, 0);
             raw_send(id, &h, &a, sizeof a);
-            in->ack_owed = 0;
+            in->ack_owed = 0, in->ack_again_ns = again ? 0 : now + DUP_NS;
         }
 }
 
@@ -519,7 +573,34 @@ static void resend(void) {   // (lock held) messages unacknowledged past their t
             for (int k = 0; k < WIN; k++) {
                 OutMsg *m = &p->out[ch].win[k];
                 if (!p->out[ch].used[k]) continue;
-                double wait = rto * (double)(1 << (m->tries - 1 < 3 ? m->tries - 1 : 3));
+                if (!m->dup && m->tries == 1 && now - m->sent_ns >= DUP_NS) {
+                    m->dup = 1;   // (looked at once, DUP_NS after its first send: a message of a burst stays sent once)
+                    if (ch == 0 && m->len <= DUP_MAX && p->out[ch].n <= DUP_FLIGHT) {
+                        CtrHdr h;   // ("A lost message": a control message's second send; sent_ns and tries left as they are)
+                        header(&h, m->type, m->flags, m->seq);
+                        raw_send(id, &h, m->d, m->len);
+                        stat_dup++, win_dup++;
+                        continue;
+                    }
+                }
+                // ("A lost message", above: one numbered before a message an ACK took after its latest send, and not
+                // taken a round trip and a quarter after that send, is lost: sent again now, its timeout not doubled.
+                // By number, not send time: a burst goes out in one tick)
+                const OutStream *os = &p->out[ch];
+                if (p->srtt > 0 && os->any_taken && (int16_t)(os->taken_seq - m->seq) > 0 && os->taken_ns > m->sent_ns) {
+                    uint64_t q = (uint64_t)(p->srtt * 0.25e9), rtt = (uint64_t)(p->srtt * 1e9);
+                    if (q < 2000000ull) q = 2000000ull;
+                    if (now >= m->sent_ns + rtt + q) {
+                        CtrHdr h;
+                        header(&h, m->type, m->flags, m->seq);
+                        m->sent_ns = now, m->tries++, m->early++;
+                        raw_send(id, &h, m->d, m->len);
+                        p->resent++, stat_resent++, stat_early++, win_early++;
+                        continue;
+                    }
+                }
+                int backs = m->tries - 1 - m->early;   // (a send on a later one's ACK does not double the timeout)
+                double wait = rto * (double)(1 << (backs < 0 ? 0 : backs < 3 ? backs : 3));
                 if (wait > 1.0) wait = 1.0;
                 if ((now - m->sent_ns) / 1e9 < wait) continue;
                 CtrHdr h;
@@ -619,5 +700,16 @@ void coop_ctr_tick(void) {
                    od, idr, stat_resent, stat_refused, stat_bad, stat_sent, stat_got, stat_restart, stat_stale, stat_gen_given, slots_used(), SLOTS, stat_slot_live_evict, stat_inbox_full, stat_slot_fair, stat_inbox_fair, stat_bcast);
             od0 = od, id0 = idr, rs0 = stat_resent, rf0 = stat_refused, bad0 = stat_bad, rt0 = stat_restart, st0 = stat_stale, ev0 = stat_slot_live_evict, ib0 = stat_inbox_full;
         }
+        plat_mutex_lock(&lock);
+        uint32_t wm = win_msgs, wf = win_most_flight, wp = win_most_pend, wr = win_most_resends, we = win_early, wd = win_dup, wh = win_held;
+        uint64_t whn = win_most_held_ns;
+        uint64_t wa = win_most_ack_ns;
+        double srtt = 0;
+        for (int id = 1; id <= COOP_MAX_PLAYERS; id++) if (peers[id].srtt > srtt) srtt = peers[id].srtt;
+        win_msgs = win_most_flight = win_most_pend = win_most_resends = win_early = win_dup = win_held = 0, win_most_held_ns = 0, win_most_ack_ns = 0;
+        plat_mutex_unlock(&lock);
+        if (wm || wh)
+            rt_log("coop: ctr: streams the last 5 s: %u reliable messages, at most %u in flight (of %d) and %u waiting for the window (of %d) in one stream, the longest first send to ACK %.0f ms, the most sends of one %u, %u sent again on a later one's ACK (%u since the start), %u sent twice; srtt %.0f ms; heard: %u held behind an earlier one, the longest %.0f ms",
+                   wm, wf, WIN, wp, PENDING, wa / 1e6, wr + 1, we, stat_early, wd, srtt * 1e3, wh, whn / 1e6);
     }
 }

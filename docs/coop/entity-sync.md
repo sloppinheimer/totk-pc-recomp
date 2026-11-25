@@ -410,6 +410,24 @@ Types 40 to 55 (`coop_ent_msg.h`), over `coop_ctr.c`; the transport keeps the la
 | 54 | REQ_ANS | reliable | done or refused |
 | 55 | INDEX_END | reliable, bulk | end of a NEED-everything answer |
 
+## A lost reliable message
+
+Over a slow link, `coop_ctr.c` ("A lost message", 2026-11-25; measured in
+[internet-play.md](internet-play.md)) keeps one lost packet from holding a stream:
+
+- A control message (channel 0) of up to 256 bytes goes twice, 10 ms apart, while its stream has 16 or fewer in
+  flight. The copy is not a new try: the round trip is still timed from the first send.
+- Each ACK goes again once, 10 ms later.
+- An ACK reports the whole window of 64 past the first missing message. It reported 32. The ACK is 16 bytes, with
+  `bits_hi` added at its end: an older build's 12-byte ACK is still read, and an older build reads the first 12.
+- A message numbered before one an ACK took after its latest send, and still not taken 1.25 round trips after that
+  send, goes again at once. Its next timeout is not doubled for it.
+- The ctr line every 5 s says:
+  - on the sender's side: messages, the most in flight and waiting, the longest first send to ACK, the sends made
+    early and twice;
+  - on the receiver's side: how many messages waited behind an earlier one, and the longest wait.
+- `tests/coop_ctr_loss_test.c` checks each rule with the net layer stubbed.
+
 ## More than two players, and a player that drops out
 
 Sessions take up to 8 players (`COOP_MAX_PLAYERS`); every test has had 2. What was read for 3 or more (2026-11-25,

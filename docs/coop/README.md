@@ -34,6 +34,7 @@ Topic pages: one area's reading, design and proof, kept by the builder who works
 | [story-moments.md](story-moments.md) | The other player in a conversation, a cutscene, a lift or a launch: what its stand-in does, and what to read |
 | [boss-fights.md](boss-fights.md) | The story's big fights (temple bosses, Gloom, Phantom Ganons, Ganondorf, the Demon Dragon): what the sync covers, gaps ranked |
 | [two-player-fight.md](two-player-fight.md) | How an enemy chooses its target, why it fought only its own game's Link, and the change that lets it fight both players |
+| [internet-play.md](internet-play.md) | Two games over a simulated internet link (80 and 150 ms round trip, jitter, loss): the figures, and the reliable channel's fix for a lost message |
 | [sages.md](sages.md) | The other player's Sages: what the other game shows of them and of their abilities, and what to read |
 
 ## Rules
