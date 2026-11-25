@@ -62,6 +62,14 @@ It was replaced by copies that play and never think (2026-11-15) without a side-
 The steps (6.1 onward, each with its gate and pass) are in [plan-steps.md](plan-steps.md): PLAN.md had reached the
 content check's 1024 KiB limit. New notes go into a topic doc under docs/coop/, with one pointer line here.
 
+### The one roll by the member's own radius, and the rolled items announced (2026-11-24; the moblin builder)
+
+Its reading, design, the review of 48cd9d5e4 and the proof pass: [one-roll.md](one-roll.md).
+
+### The map markers by layer (the tester's design, 2026-11-24; the moblin builder)
+
+Its design and readings: [map-markers.md](map-markers.md).
+
 ## Suppressions to convert
 
 The tester's standing rule (2026-11-20): when a copy does something its owner did not, the fix is to send what really
@@ -4601,6 +4609,12 @@ animal of the class within 60 m of both Links, or under 58 fps):
 **Messages**: 104 `ENM_AN_LEFT` and 105 `ENM_AN_CATCH` (reliable, small). STATE and MOUNT are unchanged in shape; the
 gait floats travel in MOUNT as now. Any EnState field added is told to the lead first.
 
+### The sky dragons: one dragon each (2026-11-24, the tester's item; animal-builder)
+
+The four dragons a Link rides on (Farosh, Dinraal, Naydra, the Light Dragon): what each game does, the owner-and-copy
+design, what is built and what is still to read are in [dragons.md](dragons.md). Piece 1 (the three elemental dragons'
+flight, coop_dragon.c) is built, not run.
+
 ### The tester's Molduga play: the boss bar, the sand dust, the light (2026-11-22, pose-pack)
 
 Mark 1 at 18:03:55; game B ran Enemy_Sandworm 0a00113ed5e79610, game A had its copy. The tester: B showed the
@@ -6207,6 +6221,7 @@ The read: the shared notes' frox-read-2026-11-23.md.
   dynamic after all), the guess is wrong: then what the hold turns away of its AI's first ticks (its utility root's
   OneShotCorrectPlacement and OneShotRegisterCreepMover) is read next, and that run counts as judged (FAIL).
 
+- A weapon an enemy drops made once in both games, and effects kept across a change of owner: [drops-and-handover-effects.md](drops-and-handover-effects.md) (2026-11-24).
 ## Open risks
 
 - **A copy's clip across its game's stand.** A game in a menu, or just out of one, moves none of its copies' clips.

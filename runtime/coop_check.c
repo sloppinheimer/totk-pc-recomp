@@ -462,8 +462,9 @@ void coop_check_shot_use(uint64_t S, uint64_t r) {
 }
 // An effect (main+0xa98cf8) or a sound (main+0xa98d00) started by key on a user (x0), the key's string at x1: by an
 // AI node, the enemy sync's replay of one, or anything else that emits by key.
+__thread int coop_check_quiet;   // (set by coop_enemy_physfx.c around its make of an owner's carried emit: no "x" or "s")
 void coop_check_emit(Cpu *c, int sound) {
-    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || coop_check_quiet) return;
     uint64_t a = user_actor(c->x[0], sound ? 2 : 1);
     char id[24];
     if (!a || !any_ident(a, id, sizeof id)) return;
@@ -1340,6 +1341,30 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         char id[24];
         ident(m, a, id, sizeof id);
         if (snap) snap_actor(f, !sn++, m, a, id, pose);
+    }
+    if (snap) {   // An enemy's parts that are not enemies of the sync (a Talus's ore, a Gleeok's head marks, holder and Shooter
+        // children the enemy sync does not list): each relation child within CHECK_FAR of a Link, by its relation key (the
+        // same in every game), its parent's role here, its state and place, once a second. check.py's part-sits test
+        // compares the copy's place with its owner's (the lead, 2026-11-24: the Talus ore, an eye, horns, a bone).
+        int coop_enemy_rel_list(uint64_t *child, uint32_t *key, uint64_t *parent, int max);   // coop_enemy_rel.c
+        static uint64_t rc[128], rp[128];
+        static uint32_t rk[128];
+        int nr = coop_enemy_rel_list(rc, rk, rp, 128);
+        for (int i = 0; i < nr; i++) {
+            if (en_cell_of(rc[i])) continue;   // (an enemy of the sync already: listed above)
+            EnCell *pm = rp[i] ? en_cell_of(rp[i]) : NULL;
+            int ps = pm ? atomic_load_explicit(&pm->state, memory_order_relaxed) : -1;
+            if (ps != EM_OWNED && ps != EM_COPY) continue;
+            float pose[7] = {0};
+            int32_t st = 0;
+            char nm[48];
+            if (!coop_rd(rc[i] + COOP_ACTOR_STATE, &st, 4) || !coop_rd(rc[i] + COOP_ACTOR_POS, pose, 12)) continue;
+            for (int k = 0; k < 3; k++) if (!isfinite(pose[k])) pose[k] = 0;
+            if (near_link(pose, lp, nl) > CHECK_FAR) continue;
+            coop_actor_name(rc[i], nm, sizeof nm);
+            fprintf(f, "%s{\"id\":\"k%08x\",\"n\":\"%s\",\"r\":\"%c\",\"st\":%d,\"p\":[%.3f,%.3f,%.3f],\"part\":1}", sn++ ? "," : "", rk[i], nm,
+                    ps == EM_OWNED ? 'o' : 'c', (int)st, pose[0], pose[1], pose[2]);
+        }
     }
     if (snap && wild_on()) {   // (the animals and horses the sync does not take, role "u": coop_check_wild)
         static uint64_t listed[WILD_N];   // (one actor a table holds twice, after its name cache let it come again, is listed once)

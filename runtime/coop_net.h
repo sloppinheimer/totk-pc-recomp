@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define COOP_MAX_PLAYERS 8
-#define COOP_NET_VERSION 45   // packet header version: games and relays of another version ignore each other
+#define COOP_NET_VERSION 46   // packet header version: games and relays of another version ignore each other
                               // (29: CTR packets, routed by header byte 7; 31: HELLO carries the session code;
                               // 32: NetState without the fields nothing read)
 #define COOP_CODE_LEN 8       // the host's session code (coop_relay.c), at most this many characters
@@ -53,6 +53,8 @@ typedef struct {
                                       // bit 12: lightning is about to strike this Link (its sparks; coop_players.c)
                                       // bit 13: its weapon's attack is on; bit 14: its model hidden by its eaten
                                       // reaction (a Like Like's swallow; the stand-in hidden the same)
+                                      // bits 15..16: its map layer as its own minimap shows it, 0 not known, 1 the
+                                      // surface, 2 the Depths, 3 the sky (coop_markers.c coop_markers_my_layer)
     float pos[3], rot[9];
     uint64_t buttons;                 // Switch buttons (input_map.h B_*)
     char gear[6][32];                 // equipped actor names: weapon, bow, shield, head, body, legs ("" unknown, "-" none)

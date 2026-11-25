@@ -14,7 +14,7 @@ extern "C" {
 #include "cfg.h"
 #include "coop_net.h"
 #include "host.h"
-typedef struct { float x, y; int id, edge; char name[17]; } CoopMarker;
+typedef struct { float x, y; int id, edge, away; char name[17]; } CoopMarker;
 typedef struct { int mode; float x0, y0, x1, y1, alpha; } CoopMarkView;
 int coop_markers(CoopMarker *out, int max, float w, float h, CoopMarkView *v);
 int coop_markers_on(void);
@@ -44,17 +44,26 @@ extern "C" void coop_markers_draw(float w, float h, float scale, bool menu_open)
     float fs = ImGui::GetFontSize() * (mini ? 0.75f : 1.0f);
     for (int i = 0; i < n; i++) {
         ImVec2 c(mk[i].x, mk[i].y);
+        // on another layer than the one shown (coop_markers.c "Layers"): dimmed, with an arrow toward its layer
+        int a = mk[i].away ? alpha * 2 / 5 : alpha;
         // a filled disc with a dark ring; held at the edge (the player is off this view): a ring only
-        dl->AddCircleFilled(c, r + 2 * k, IM_COL32(0, 0, 0, alpha * 200 / 255), 20);
-        if (mk[i].edge) dl->AddCircle(c, r - 1 * k, coop_colour(mk[i].id, alpha), 20, 3 * k);
-        else dl->AddCircleFilled(c, r, coop_colour(mk[i].id, alpha), 20);
+        dl->AddCircleFilled(c, r + 2 * k, IM_COL32(0, 0, 0, a * 200 / 255), 20);
+        if (mk[i].edge) dl->AddCircle(c, r - 1 * k, coop_colour(mk[i].id, a), 20, 3 * k);
+        else dl->AddCircleFilled(c, r, coop_colour(mk[i].id, a), 20);
+        if (mk[i].away) {   // a small arrow, full strength, above the disc pointing up or below it pointing down
+            float s = (mini ? 5.0f : 7.0f) * k, gap = r + 3 * k, d = (float)mk[i].away;
+            ImVec2 tip(c.x, c.y - d * (gap + 2 * s)), l(c.x - s, c.y - d * gap), rt(c.x + s, c.y - d * gap);
+            dl->AddTriangleFilled(tip, l, rt, IM_COL32(0, 0, 0, alpha * 200 / 255));
+            ImVec2 tip2(tip.x, tip.y + d * 1.5f * k), l2(l.x + 1.5f * k, l.y - d * 0.5f * k), r2(rt.x - 1.5f * k, rt.y - d * 0.5f * k);
+            dl->AddTriangleFilled(tip2, l2, r2, coop_colour(mk[i].id, alpha));
+        }
         if (mini) continue;   // the minimap shows the dot alone; its colour says who it is
         ImVec2 sz = f->CalcTextSizeA(fs, FLT_MAX, 0, mk[i].name);
         float pad = 3 * scale;
-        ImVec2 a(c.x + r + 4 * k, c.y - sz.y / 2 - pad);
-        if (a.x + sz.x + 2 * pad > v.x1) a.x = c.x - r - 4 * k - sz.x - 2 * pad;   // no room on the right: the left
-        dl->AddRectFilled(a, ImVec2(a.x + sz.x + 2 * pad, a.y + sz.y + 2 * pad), IM_COL32(0, 0, 0, alpha * 150 / 255), 3 * scale);
-        dl->AddText(f, fs, ImVec2(a.x + pad, a.y + pad), coop_colour(mk[i].id, alpha), mk[i].name);
+        ImVec2 ta(c.x + r + 4 * k, c.y - sz.y / 2 - pad);
+        if (ta.x + sz.x + 2 * pad > v.x1) ta.x = c.x - r - 4 * k - sz.x - 2 * pad;   // no room on the right: the left
+        dl->AddRectFilled(ta, ImVec2(ta.x + sz.x + 2 * pad, ta.y + sz.y + 2 * pad), IM_COL32(0, 0, 0, a * 150 / 255), 3 * scale);
+        dl->AddText(f, fs, ImVec2(ta.x + pad, ta.y + pad), coop_colour(mk[i].id, a), mk[i].name);
     }
     dl->PopClipRect();
 }
