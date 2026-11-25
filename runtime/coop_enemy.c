@@ -761,8 +761,8 @@ static void near_link_note(EnCell *m, uint64_t actor, int st) {
     float p[3], q[3];
     if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
     uint64_t coop_player_standin(int net_id);   // coop_players.c
-    for (int k = -1; k < 8; k++) {
-        uint64_t l = k < 0 ? coop_player_actor() : coop_player_standin(k);
+    for (int k = 0; k <= 8; k++) {   // (0 this game's Link; 1 to 8 the stand-ins by net id)
+        uint64_t l = !k ? coop_player_actor() : coop_player_standin(k);
         if (!l || l == actor || !coop_rd(l + COOP_ACTOR_POS, q, 12)) continue;
         float d = sqrtf((p[0] - q[0]) * (p[0] - q[0]) + (p[1] - q[1]) * (p[1] - q[1]) + (p[2] - q[2]) * (p[2] - q[2]));
         if (d > 4.0f) continue;
@@ -770,7 +770,7 @@ static void near_link_note(EnCell *m, uint64_t actor, int st) {
         char nm[64];
         if (n <= 60 || !(n % 100))
             rt_log("coop: en: near a Link: %s %llx first shows up %.1f m from %s (cell state %d, key %08llx%s; %u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, d,
-                   k < 0 ? "this game's Link" : "a stand-in", st, (unsigned long long)m->hash, !m->hash ? " none yet" : m->rt ? " run-time" : " placed", n);
+                   !k ? "this game's Link" : "a stand-in", st, (unsigned long long)m->hash, !m->hash ? " none yet" : m->rt ? " run-time" : " placed", n);
         return;
     }
 }

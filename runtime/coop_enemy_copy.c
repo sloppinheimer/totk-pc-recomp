@@ -2017,9 +2017,13 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // and is then bound as the copy of its owner's head by its key; with the head stated on again, a copy head awake is put
 // back to sleep. The wake does not drop the slot's link, so the head stays the body's. A Stalnox's eye is its head
 // (mat_stalnox): its Mt_Eye and its slot Eye. TOTK_COOP_EN_STAL_HEAD=0 leaves it out.
-static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
+static int stal_head_on(void) {   // (TOTK_COOP_EN_STAL_HEAD=0: off)
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
+    return on;
+}
+static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
+    int on = stal_head_on();
     const char *const *kind = on && (m->show_mat & 0x80) ? mat_kind(name) : NULL;
     if (kind != mat_stal && kind != mat_stalnox) return;
     // (a Stal's head in its holder slot BoneHead, a Stalnox's eye in its slot Eye: mat_stalnox)
@@ -2183,7 +2187,10 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
         char kn[32] = "";
         uint64_t body = coop_enemy_rel_holder_parent(actor, kn, sizeof kn);
         EnCell *bm = body && (!strcmp(kn, "BoneHead") || !strcmp(kn, "Eye")) ? en_cell_of(body) : NULL;
-        if (bm && atomic_load(&bm->state) == EM_COPY && (bm->show_mat & 0x81) == 0x80) {
+        char bn[48];
+        // (only while stal_head_follow follows that body: its setting on and its kind one it follows, mat_stal or mat_stalnox)
+        const char *const *bk = bm && stal_head_on() ? mat_kind(coop_actor_name(body, bn, sizeof bn)) : NULL;
+        if (bm && (bk == mat_stal || bk == mat_stalnox) && atomic_load(&bm->state) == EM_COPY && (bm->show_mat & 0x81) == 0x80) {
             static _Atomic uint32_t n_left;
             uint32_t nl = atomic_fetch_add(&n_left, 1);
             if (nl < 10 || !((nl + 1) % 100)) rt_log("coop: en: part: the copy %s %llx is awake while its owner's sleeps, but its body %llx shows its %s off: left awake (%u so far)", name, (unsigned long long)actor, (unsigned long long)body, kn, nl + 1);
