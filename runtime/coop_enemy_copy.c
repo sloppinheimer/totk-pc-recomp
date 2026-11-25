@@ -6055,6 +6055,11 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
         uint32_t b8 = 0;
         if (!lod || !coop_rd(lod + 0xb8, &b8, 4) || !(b8 & 0x40)) maskc = 0;
     }
+    // (an owner's clip left still by its own game: the reduced body or its LOD's thinning mask, and no AS_update since the
+    // last entry. Any other entry marks it live, as does our own update below; coop_enemy.c an_still reads how long it
+    // has been still: Insect_H 378e9738 run by B in build/beh-p4-unarmed-bokoblin read so on 60 of 60 entries a second,
+    // 0 updates, and stood)
+    if (own && (!(red || maskc) || !missed)) atomic_store_explicit(&m->own_live_ns, cns, memory_order_relaxed);
     // (a copy's entry with no mask read inside a hold, within CLIP_MASK_GAP_NS of the last masked one, is driven as the
     // masked ones are: in animal-builder's Night wolf run (build/survey-animals-r4-Animals_Wolves_Night, game A, a copy of
     // Animal_Wolf_A) the mask was read on every other calc entry, the game made no AS_update in the entries between
@@ -6103,6 +6108,7 @@ static void clip_drive(Cpu *c, uint64_t actor, EnCell *m, int own) {
         atomic_fetch_add_explicit(&m->clip_ours, 1, memory_order_relaxed);
         coop_rd(g + 0xd8, &m->clip_d8, 8);   // (our own run is not the game's)
         ours = 1;
+        if (own) atomic_store_explicit(&m->own_live_ns, cns, memory_order_relaxed);   // (driven here: it moves)
     }
     // The game's cheap animation step main+0x348680 (called for an on-screen actor from main+0x64f0b4) advances the clip
     // nodes' own times without raising events or counting G+0xd8, so the next entry read "missed" and our AS_update

@@ -664,6 +664,7 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_ACT` | on for three Bokoblins (`0` off, `1` every enemy) | the action layer (below); every game in the session must agree |
 | `TOTK_COOP_MOUNTS` | on (`0` off; on by default since 2026-11-23, the tester's "sync all animals") | horses and land animals |
 | `TOTK_COOP_AN_KBS` | 80 | with `TOTK_COOP_MOUNTS` on: the animals' STATE budget in KB/s (`coop_animal.c`) |
+| `TOTK_COOP_AN_NEARER` | on (`0` off) | an animal this game parks or leaves still goes only to a nearer player's game, or stays (`coop_enemy.c`, "To the nearer player's game" above) |
 | `TOTK_COOP_CHECK_ANIMALS` | off (`1` on) | the checker's record lists every horse and animal the sync does not take, as role "u" (`coop_check.c coop_check_wild`) |
 | `TOTK_COOP_FAR`, `TOTK_COOP_FAR_M` | on, 1000 | deleting far copies of run-time enemies |
 | `TOTK_COOP_DEBUG` | off (`1` on) | the owner's and copy's `coop: en: pos:` lines that `tools/coop/en_report.py` reads |
@@ -862,6 +863,15 @@ MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mou
   - A copy past its newest state goes on along that state's velocity for up to 0.25 s (`en_copy_phase0` pass 2).
 - **Hand-over.** An animal is offered within 50 m (`HAND_AN_M`), and a pack (one name within 30 m) goes to the game
   that runs most of it (`coop_enemy.c pack_to`).
+- **To the nearer player's game** (`coop_enemy.c` own_pass, an_nearer, an_offer; `TOTK_COOP_AN_NEARER=0` off). An
+  animal this game no longer runs while its actor is here is offered only to a running game whose Link is nearer by
+  6 m (`AN_GAIN_M`), and kept with none, never to everyone: an offer to everyone that no nearer game took rested, and
+  the first game to run it claimed it, the farther one too (Fox_A in build/beh-p4-unarmed-bokoblin, parked by B's own AI
+  35 m from B's Link, went to A, 70 m off). One this game runs but leaves still for 1 s (the reduced body or its LOD's
+  thinning mask on every calc entry and no AS_update, ours or the game's: `EnCell.own_live_ns`, set in
+  `coop_enemy_copy.c` clip_drive) is offered so too, 6 s after a take at the earliest. Both use the hand-over's budget
+  and its "offered to player N" line. An animal whose actor is gone here is still offered to everyone, as any enemy.
+  Not a horse this game's actor sits on, its player's own horse, or what this Link stands on.
 - **The table.** The once-a-second table line also gives the peak entries since the session began and the entries
   refused for a full table.
 - **Gone without dying** (message 104, `coop_animal.c`). An owned animal deleted by its own AI node (the delete

@@ -206,6 +206,11 @@ FEATURES = [
          "entries); all animals over 10 s: %u states, %u KB a second of the %u KB budget, %u frames of one dropped a tier "
          "by it; insects: %u taken in near a Link, %u asks far from every Link (asked again in half a second)",
          ['-', 'act:copies:max', '-', '-', '-', '-', 'fail:tierdrop:sum', 'act:insects:sum', '-'])]),
+    ('An animal to the nearer player', 'TOTK_COOP_AN_NEARER', [
+        ("coop: en: own: %s %016llx/%u epoch %u offered to player %d (its Link is %.1f m from it, this game's %.1f m; an "
+         "animal %s; %u so offered)", ['-', '-', '-', '-', '-', '-', '-', '-', 'act:offered']),
+        ("coop: en: own: %s %016llx/%u epoch %u kept: an animal this game no longer runs, %s (this game's Link %.1f m from "
+         "it, the nearest other %.1f m; %u so kept)", ['-', '-', '-', '-', '-', '-', '-', 'ref:kept'])]),
     ('Dragons', '', [
         ("coop: dragon: %d here; %u states sent, %u frames following another game's (%u trimmed, %u put at once, %u not: a "
          "mode or mover off, %u not: another rail), %u owner changes, %u refused; shots: %u of this game's stated, %u of "
