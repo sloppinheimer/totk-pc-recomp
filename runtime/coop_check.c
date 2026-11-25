@@ -988,6 +988,14 @@ static void players_frame(uint64_t me) {
         uint16_t idx[PL_SLOTS];
         float w[PL_SLOTS];
         int n = coop_anim_slots(co[i], idx, w, PL_SLOTS);
+        // A clip already shown in some slot at the last frame is not started again when it moves to another slot: a
+        // Link's AS moves a playing clip between its blend slots from frame to frame (SlippingDownLand's clip 456 went
+        // from slot 3 to slot 2 and back four times in 70 ms, with a let-go between), and its stand-in, which takes its
+        // owner's slots at the pose rate, saw fewer of the moves: build/phx-b1, 221 such "starts" on the Link against
+        // 213 on its stand-in, the same clip shown on both throughout.
+        uint16_t shown[PL_SLOTS];
+        int ns = 0;
+        for (int j = 0; j < PL_SLOTS; j++) if (pl[id].w[j] >= 0.05f && pl[id].idx[j] != 65535) shown[ns++] = pl[id].idx[j];
         for (int j = 0; j < n; j++) {
             // A start: another clip in the slot, or the same clip weighted again. A stand-in keeps the clip of a slot its
             // owner let go of and plays it at weight 0 (coop_anim_apply), so its owner's next start of that clip there
@@ -998,6 +1006,9 @@ static void players_frame(uint64_t me) {
             if (idx[j] == pl[id].idx[j] && !rise) continue;
             pl[id].idx[j] = idx[j];
             if (!(w[j] >= 0.05f)) continue;   // (a slot set with no weight shows nothing)
+            int moved = 0;
+            for (int s = 0; s < ns && !moved; s++) moved = shown[s] == idx[j];
+            if (moved) continue;   // (shown already: moved between slots, above)
             int o = snprintf(ln, sizeof ln, "{\"k\":\"pa\",\"t\":%.6f,\"a\":\"L%d\",\"own\":%d,\"sl\":%d,\"clip\":%u,\"w\":%.2f,\"cmd\":\"%s\"}\n", t, id,
                              co[i] == me, j, (unsigned)idx[j], w[j], co[i] == me ? cmd : "");
             if (o < (int)sizeof ln) fq_put(ln, o);
