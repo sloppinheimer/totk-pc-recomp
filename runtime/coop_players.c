@@ -7253,6 +7253,8 @@ void coop_players_tick(Cpu *c) {
         if (me != me_was) rt_log("coop: this PC's Link is the Player at %llx%s", (unsigned long long)me, me_was ? " (a new one)" : "");
         me_was = me;
     }
+    { void coop_plates_tick(Cpu *c); coop_plates_tick(c); }       // (whether a stand-in presses a floor plate here: coop_plates.c)
+    { void coop_disguise_tick(Cpu *c); coop_disguise_tick(c); }   // (a disguised Yiga revealed in another game: coop_disguise.c)
     {   // TOTK_COOP_TEST_MODELTRACE=<t0>,<on>,<off>,<end> (a test): at t0 world seconds the Player actor and the heap
         // objects up to three pointers from it are listed; every tick until end each is read and compared; at end the
         // bytes that changed exactly twice, the first time within a second after on and the second within a second
