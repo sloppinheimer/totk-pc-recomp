@@ -88,7 +88,7 @@ What then takes slot 0 back to this game's Link, on the game that runs the enemy
 | | Link | stand-in (PlayerPuppet, default pack) | effect on a fight |
 | --- | --- | --- | --- |
 | perception emitter | the Player's, resident, PerceptionPlayer | the same, resident (non-resident only with make_puppet_pack.py --target-fix, a test, off) | never in an ordinary enemy's sight list: never noticed, never a switch candidate **read** |
-| DefaultAffiliation (GameActorInfo) | Player | none (Player only with --target-fix) | the emitter's affiliation type at registration is the affiliation component's [guess: none or 0 without the row]; the slot's kind byte +0x93 is taken from it, so it must not change while held **read** (the rule), **guess** (the stand-in's value) |
+| DefaultAffiliation (GameActorInfo) | Player | Player since the terror read of section 8 (make_puppet_pack.py --game-fields; none before) | the emitter's affiliation type at registration is the affiliation component's [guess: none or 0 without the row]; the slot's kind byte +0x93 is taken from it, so it must not change while held **read** (the rule), **guess** (the stand-in's value) |
 | Player component | yes | left out | gives off no Terror (Player code main+0x4c2bb0 calls the producer main+0x4cac5c): an animal never noticed it, and an enemy's terror notice (ByAffiliationList state 8) never sees it **read**; coop_animal.c TOTK_COOP_AN_STANDIN_TERROR gives off that terror for it (off, not run) |
 | life / death components | yes | left out | reads as alive to the switch's death test (section 3) **read**; its hits are taken out in the owner's game (contacts_filter), so damage reaches the real player only through the copy's own attack in that player's game **read** (R21 3b) |
 | Rider, brain, camera | yes | left out | camera-reading enemy nodes and QueryGetResidentPlayerPos use the local player **read** (R21 2b) |
@@ -198,6 +198,43 @@ So the terror is not a cheaper lever for the fight than section 5's: it moves on
 enemy. It is a useful first half of the notice problem (section 6, "an idle enemy noticed only by the other
 player"): with section 5's hold in place, an owner could take a stand-in in slot 6 after verb 0x35 as the battle
 target, by the same choice and write as section 5. **guess** (design)
+
+**Why the noticing half counted 0 in both camp runs** (read 2026-11-25, for the lead's "an idle enemy only the other
+player is near"):
+1. **No terror was given off in those runs.** The branch they were built from did not yet have main's 0d96ef593, so
+   TOTK_COOP_AN_STANDIN_TERROR was still off by default there. **read** (git: 0d96ef593 not an ancestor of the runs'
+   exes 4de996e4 and earlier)
+2. **The terror would have been filtered out anyway.**
+   - State 8 searches sense list 3 through main+0xb41828 with a filter functor whose test is main+0x1863500 (the vtable
+     at main+0x361e0d0, +0x10). A terror record passes only if all of these hold:
+     - [rec+0x58] bit 1 and [rec+0x98] bit 20 are set;
+     - main+0x1879948 is true: the emitter's affiliation, byte +5 of its EmitterData ([rec+0xb8]), is in the enemy's
+       TargetAffiliations and not in its blocked mask (main+0x442ea4 on the enemy's affiliation component,
+       [[actor+0x228]+0xf0]);
+     - main+0x1879a88 passes;
+     - three tests of the emitting actor's own components through EmitterData+0x1f8 (main+0x1879b5c, b64, b84) do not
+       reject it.
+     **read**
+   - A Bokoblin's TargetAffiliations is mostly [EnemyZonau, Player, Sage, PlayerCreated], with Player = 6. **read**
+     (research gaps/00-running-notes.md)
+   - The stand-in's GameActorInfo row had no DefaultAffiliation, so its emitter was not of the Player.
+   - The stand-in foe test of 2026-11-07 showed what that row does: with the Player's AffiliationParam alone, a
+     Bokoblin never became aware; with the row's DefaultAffiliation added, it did. **seen**
+   - So no enemy took a stand-in's terror. Animals did, because their filters do not test affiliation (animal-builder's
+     note).
+3. **The fix:** make_puppet_pack.py now puts the Player's DefaultAffiliation on the stand-in's row by default
+   (--game-fields; "" leaves it out). Its emitter stays resident. Checked: the made table's PlayerPuppet row reads
+   DefaultAffiliation Player. **read** The character stand-ins copy that row (charmod.py table_rows).
+   - It reaches a game only when make_puppet_pack.py and charmod.py sets are run again on main's build, since the game
+     build only copies romfs-patches.
+   - What else changes: force-battle receivers (IsReceiveResidentEmitter, about 40 families' waitbeforeforcebattle
+     graphs) read the resident list, and their search may now pick a stand-in as it picks this game's Link. On the owner
+     that is the two-target choice's case; a copy does not think. **read** (the lists); the effect is a **guess**.
+   - Still not read: what sets the record flags (+0x58 bit 1, +0x98 bit 20) for a resident emitter's terror, what sets
+     the module switch [module+0x3140] that state 8 runs under, and what writes EmitterData+5 (+4 is the affiliation
+     copied at registration, main+0xa6b878; +5 starts at 0 there).
+   - So whether an idle Bokoblin now takes a stand-in's terror is a **guess** until a play or a run shows "noticed by
+     the other player only" above 0.
 
 ## 9. The built change and its one run (2026-11-25)
 
