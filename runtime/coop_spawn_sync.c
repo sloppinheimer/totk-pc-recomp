@@ -34,7 +34,63 @@ static uint32_t keyed_of(uint64_t a) {
     return 0;
 }
 uint32_t coop_world_spawn_key(uint64_t a) { return keyed_of(a); }   // 0: not an actor the spawn sync announced or made
+// A log only, which changes nothing the sync does: the Talus arms not made by name here, as this game's own Talus of
+// that place (in the world or being made) makes its own (spawn_make), are listed until this game keys an arm of its own
+// under that key (keyed_set, as its own arm is found or sent with the same part key). One no arm of this game takes in
+// 30 s is said in the log as missing here, with the counts (held, released, never), so a Talus whose relation never
+// keys its arms shows (the lead's review of 38ce7a8d0); its Talus dying within the 30 s reads the same. A full list
+// is said once and the arm counted as not followed, apart from the held count. Threads: spawn_make (from spawn_take
+// and remake_tick) and spawn_tick run in coop_tick (coop_spawn.c, the thread that polls the gamepad); keyed_set runs
+// there and also from coop_spawn_key_child in coop_enemy_phase0 (at GameDataMgr::calc). An entry is filled before its
+// key is stored, and taken by a compare-exchange of the key, so each entry is counted as released or never once.
+#define ARM_HELD_N 32
+static struct { _Atomic uint32_t key; uint64_t ns; char name[48], talus[48]; } arm_held[ARM_HELD_N];
+static _Atomic uint32_t arm_held_n, arm_released_n, arm_never_n, arm_unfollowed_n;
+static void arm_held_add(uint32_t key, const char *name, const char *talus) {
+    int f = -1;
+    for (int i = 0; i < ARM_HELD_N; i++) {
+        uint32_t x = atomic_load(&arm_held[i].key);
+        if (x == key) return;   // (held already: a resent SPAWN)
+        if (f < 0 && !x) f = i;
+    }
+    if (f < 0) {   // (full: not followed, counted apart, so held = released + never + still listed + this)
+        uint32_t u = atomic_fetch_add(&arm_unfollowed_n, 1) + 1;
+        if (u == 1 || !(u % 100))
+            rt_log("coop: spawn sync: %s %08x: not made by name for this game's own %s; the list of such arms is full (%d): not followed (%u so far)", name, key, talus, ARM_HELD_N, u);
+        return;
+    }
+    atomic_fetch_add(&arm_held_n, 1);
+    arm_held[f].ns = plat_now_ns();
+    snprintf(arm_held[f].name, sizeof arm_held[f].name, "%s", name);
+    snprintf(arm_held[f].talus, sizeof arm_held[f].talus, "%s", talus);
+    atomic_store(&arm_held[f].key, key);
+}
+static void arm_held_release(uint32_t key) {
+    for (int i = 0; key && i < ARM_HELD_N; i++) {
+        uint32_t want = key;
+        if (atomic_load_explicit(&arm_held[i].key, memory_order_acquire) != key) continue;
+        char nm[48];
+        uint64_t ns = arm_held[i].ns;
+        memcpy(nm, arm_held[i].name, sizeof nm);   // (read before the entry is let go of and filled again)
+        if (atomic_compare_exchange_strong(&arm_held[i].key, &want, 0)) {
+            uint32_t r = atomic_fetch_add(&arm_released_n, 1) + 1;
+            if (r <= 20 || !(r % 100))
+                rt_log("coop: spawn sync: %s %08x: this game's own arm of its Talus took the key after %.1f s (arms held for a Talus here: %u, released: %u, never: %u)",
+                       nm, key, (double)(plat_now_ns() - ns) / 1e9, atomic_load(&arm_held_n), r, atomic_load(&arm_never_n));
+        }
+    }
+}
+static void arm_held_tick(uint64_t now) {
+    for (int i = 0; i < ARM_HELD_N; i++) {
+        uint32_t key = atomic_load(&arm_held[i].key), want = key;
+        if (!key || now - arm_held[i].ns < 30000000000ull || !atomic_compare_exchange_strong(&arm_held[i].key, &want, 0)) continue;
+        uint32_t n = atomic_fetch_add(&arm_never_n, 1) + 1;
+        rt_log("coop: spawn sync: %s %08x: not made by name for this game's own %s, and no arm of its own here took its key in 30 s: missing here (arms held for a Talus here: %u, released: %u, never: %u)",
+               arm_held[i].name, key, arm_held[i].talus, atomic_load(&arm_held_n), atomic_load(&arm_released_n), n);
+    }
+}
 static void keyed_set(uint64_t a, uint32_t key) {
+    arm_held_release(key);
     int f = -1;
     for (int i = 0; i < KEYED_N; i++) {
         uint64_t x = atomic_load(&keyed[i].actor);
@@ -119,7 +175,7 @@ void coop_actor_marked(uint64_t a) {
         return;
     born_add(a, 1);
 }
-static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from; uint8_t gone;
+static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from; uint8_t gone; uint32_t gen;
                 _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];   // the copies being made here (state 1, 2 made;
                                                                              // gone: its GONE came before it was ready, spawn_tick)
 static struct { uint32_t key; uint64_t actor; uint8_t dead, test_gone; uint64_t made_ns; } spawned_mine[64];
@@ -549,7 +605,7 @@ void spawn_tick(Cpu *c) {
     }
     uint64_t now = plat_now_ns();
     static uint64_t pruned;
-    if (now - pruned > 1000000000ull) pruned = now, keyed_prune();
+    if (now - pruned > 1000000000ull) pruned = now, keyed_prune(), arm_held_tick(now);
     for (int i = 0; i < BORN_N; i++) {   // new enemies 0.3 s on (its place settled); not ready by 3 s: let go of
         uint64_t raw = atomic_load_explicit(&born[i].actor, memory_order_acquire), a = raw & ~1ull;
         int mark = (int)(raw & 1);
@@ -577,10 +633,27 @@ void spawn_tick(Cpu *c) {
     now = plat_now_ns();   // (again: a create remake_tick asked just now is stamped after the first read, and the made[] loop's
                            // unsigned "given up after 10 s" test wrapped and cancelled it in the same tick: research R36 3)
     for (int k = 0; k < 32; k++) {   // the copies being made; made ones let go of 10 s on (handed over by then)
-        if (made[k].state == 2 && made[k].gone && made[k].actor) {   // (its GONE came while it was made: spawn_take)
+        // (its GONE came while it was made: spawn_take. The copy is told by its address and its +0x10 as read at its claim
+        // (gen; another value there is another actor, as coop_enemy_loot.c's bound actors are checked), not by its key
+        // alone: keyed_prune lets go of the key of an actor under state 2, so a copy claimed not yet ready can read
+        // keyed_of 0 for good, and was then dropped at the 10 s below and never deleted, a copy left in this game alone.
+        // Nor by its name, which can read "" while it is not ready, and which this game's own enemy of that name at a
+        // freed copy's address would share (the lead's reviews of 38ce7a8d0 and 164547af7). Another key at the address
+        // is another actor's, or this one keyed again: not deleted. One still under state 2 at 10 s is waited for up to
+        // 60 s, said in the log if it never gets there. A gen unread at the claim (0) leaves the key test alone, as before)
+        if (made[k].state == 2 && made[k].gone && made[k].actor) {
             uint64_t a = made[k].actor;
             int32_t st = 0;
-            if (keyed_of(a) == made[k].key && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
+            uint32_t g = 0, ka = keyed_of(a);
+            int rd = coop_rd(a + COOP_ACTOR_STATE, &st, 4);
+            int same = made[k].gen ? coop_rd(a + 0x10, &g, 4) && g == made[k].gen : ka == made[k].key;
+            int ours = rd && same && (!ka || ka == made[k].key);
+            uint64_t age = now - made[k].ns;
+            if (ours && st >= 0 && st < 2 && age > 10000000000ull) {
+                if (age < 60000000000ull) continue;   // (not ready yet: the 10 s let-go below waits for it)
+                rt_log("coop: spawn sync: %s %08x for player %d: gone in its owner's game, never ready here in 60 s: let go of, not deleted", made[k].name, made[k].key, made[k].from);
+            }
+            if (ours && st >= 2 && st <= 6) {
                 coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
                 for (int i = 0; i < KEYED_N; i++)
                     if (atomic_load(&keyed[i].actor) == a) atomic_store(&keyed[i].actor, 0);
@@ -589,7 +662,6 @@ void spawn_tick(Cpu *c) {
                 made[k].state = 0, made[k].actor = 0, made[k].gone = 0;
                 continue;
             }
-            uint32_t ka = keyed_of(a);   // (0 too while its name reads none, not ready: asked again next tick)
             if (ka && ka != made[k].key) made[k].gone = 0;   // (keyed again meanwhile: not this copy's to delete)
         }
         if (made[k].state == 2 && now - made[k].ns > 10000000000ull) made[k].state = 0, made[k].actor = 0;
@@ -597,7 +669,7 @@ void spawn_tick(Cpu *c) {
         int st = coop_handle_status(made[k].handle);
         if (st == 3) {
             uint64_t a = coop_claim(c, made[k].handle, made[k].link, &made[k].ref);
-            if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, keyed_set(a, made[k].key), made_held_add(made[k].key, a, made[k].from, made[k].name);
+            if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, made[k].gen = 0, coop_rd(a + 0x10, &made[k].gen, 4), keyed_set(a, made[k].key), made_held_add(made[k].key, a, made[k].from, made[k].name);
             else made[k].state = 0;
             rt_log("coop: spawn sync: %s %08x for player %d %s", made[k].name, made[k].key, made[k].from, a ? "made here" : "not made");
         } else if (st > 3 || now - made[k].ns > 10000000000ull) {
@@ -841,6 +913,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
                 continue;
             static int said;
             if (said++ < 20) rt_log("coop: spawn sync: %s %08x %s: not made by name: this game's own %s here makes its own arms (keyed when one runs)", name, key, why, tn);
+            arm_held_add(key, name, tn);
             return;
         }
         // (a Talus this game is making for the same game, not in the world's list yet, makes its own arms too: its SPAWN
@@ -853,6 +926,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
                 continue;
             static int said;
             if (said++ < 20) rt_log("coop: spawn sync: %s %08x %s: not made by name: the %s being made here makes its own arms (keyed when one runs)", name, key, why, made[k].name);
+            arm_held_add(key, name, made[k].name);
             return;
         }
     }
