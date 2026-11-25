@@ -6871,6 +6871,7 @@ void en_copy_phase0(Cpu *c) {
                 // coop_enemy.c en_touched_here; read with bit 0 alone by the swift bit's reader)
                 int en_touched_here(const En *e);   // coop_enemy.c
                 if (en_touched_here(e)) gb |= 2;
+                { int en_jav_held(uint64_t client); if (gb && en_jav_held(cl)) gb |= 4; }   // (bit 2: it holds the perfect-dodge permission, coop_enemy_fx.c)
                 if (gb != s->gb) e->send_burst = 3;
                 s->gb = gb;
                 {   // its character controller's move state and velocity, for a copy that runs its action (B.38)
