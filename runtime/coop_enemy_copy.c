@@ -5759,7 +5759,9 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 uint64_t d8 = 0;
                 coop_rd(g + 0xd8, &d8, 8);
                 m->as_play_d8 = d8, m->as_play_at = frame, m->as_stale |= (uint8_t)(1u << i);
-                if (again) m->as_back |= (uint8_t)(1u << i), m->as_back_at = frame;
+                // (a step back on its XLink users is let through when its owner's own was told, ENM_ASBACK
+                // (coop_enemy_fx.c "An owner's AS slot frame stepping back"), not on this clock's fall: a Hinox's
+                // walk and run cross-fades fell under one command with no step back in its owner's game)
             }
             anim_cmd(s, cmd, sizeof cmd);   // (the play changes the slot's command at once: facts/enemies.md 5.1)
             if (fnv_str(cmd) != o->cmd) {

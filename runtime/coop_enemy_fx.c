@@ -48,6 +48,7 @@ uint64_t coop_enemy_holder(uint64_t actor);                                     
 
 #define FXQ 32
 static int rag_msg(const CoopCtrMsg *m);   // (below, "A copy's RagdollReaction slot")
+static int asb_msg(const CoopCtrMsg *m);   // (below, "An owner's AS slot frame stepping back")
 static void en_jav_copy(Cpu *c, uint64_t actor, int want);   // (below: the perfect dodge's permission)
 // A held effect on a copy (a Yiga footsoldier's Sign, Vehicle_Magic): the two handles its emits gave, kept until its
 // owner's node leaves, when they are stopped by the node's own stop (main+0x6e34e8(the pair, -1: the resource's fade)).
@@ -529,6 +530,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
     { int coop_korok_msg(const CoopCtrMsg *m); if (coop_korok_msg(m)) return 1; }
     { int coop_gone_msg(const CoopCtrMsg *m); if (coop_gone_msg(m)) return 1; }   // coop_players.c: the session's destroys, in a burst
     { int coop_sage_msg(const CoopCtrMsg *m); if (coop_sage_msg(m)) return 1; }
+    if (asb_msg(m)) return 1;   // (below: an owner's AS slot frame stepping back, for its copy)
     if (rag_msg(m)) return 1;   // (below: an enemy's RagdollReaction slot, for its copy)   // coop_sage.c: another player's Sages, for their copies here   // coop_korok.c: a hidden Korok found in another game   // coop_enemy_physfx.c: an enemy's physics and contact effects, for its copy
     if (m->type == ENM_FX) {
         const MFx *f = (const MFx *)m->d;
@@ -780,7 +782,9 @@ static void xl_say(uint64_t actor, EnCell *m, const char *role) {   // (once in 
 }
 static void actxl_send(uint64_t actor, EnCell *m);   // (below, "A copy's Skl and Act slots")
 static void rag_send(uint64_t actor, EnCell *m);     // (below, "A copy's RagdollReaction slot")
-void en_fx_owned(uint64_t actor, EnCell *m) { if (fx_on()) xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m); }   // (en_copy_precalc: the same line for an enemy run here)
+static void asb_send(uint64_t actor, EnCell *m);     // (below, "An owner's AS slot frame stepping back")
+static uint8_t asb_take(EnCell *m);                  // (the same: the slots its owner's step-backs were told for)
+void en_fx_owned(uint64_t actor, EnCell *m) { if (fx_on()) xl_say(actor, m, "run here"), actxl_send(actor, m), rag_send(actor, m), asb_send(actor, m); }   // (en_copy_precalc: the same line for an enemy run here)
 // A copy's XLink users given its AS slots' commands and frames as an owner's are, by the game's own poll. The poll
 // object (the class whose setup is main+0x2b7f83c and whose calc is main+0x2b7fec8) reads each AS slot's command name
 // ([[AS+0x20] + 0x48 k] + 0x10, main+0x2ad40c) and frame, and gives a changed name to the effect and sound users
@@ -821,8 +825,8 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 //   frame, the 15 and the 117 [seen]. Each enemy's copy has the same path; the Gleeok's long looping hover shows it.
 // So a slot slots_apply played (as_stale) is given nothing until its animation has updated since (G+0xd8 moved, at
 // most 30 frames after its last play), and an unchanged name's frame below the last given is held there, unless it is a
-// loop's wrap or slots_apply played that slot on its owner's own return (as_back: the owner's clock fell under the same
-// command, which re-fires its triggers in its own game too). A wrap is told by the slot's current controller: the same
+// loop's wrap or its owner's own record stepped back on that slot (as_back: told by ENM_ASBACK, "An owner's AS slot frame
+// stepping back" below; it was the owner's clock falling under the same command, which a cross-fade does too). A wrap is told by the slot's current controller: the same
 // one, its clock (ctx+0x68, which runs on past the loop: facts/enemies.md 5.2) not gone back. So a loop whose region
 // starts late (100 to 60), or one past a clock written forward across its end, goes on; a clock written back, or
 // another controller lower (a play's), is held. (A first rule, the frame in the lower half of the last given, held a
@@ -869,6 +873,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         if (d8 != m->as_play_d8 || fno - m->as_play_at > 30) m->as_stale = 0;   // (from the last play: slots_apply sets as_play_at at each)
         else stale = m->as_stale;
     } else m->as_stale = 0;
+    { uint8_t told = asb_take(m); if (told) m->as_back |= told, m->as_back_at = fno; }   // (its owner's own step-backs: ENM_ASBACK)
     if (m->as_back && fno - m->as_back_at > 30) m->as_back = 0;
     int made = 0;
     for (int k = 0; k < 4 && k < nsl; k++) {
@@ -1258,7 +1263,7 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
 // TOTK_COOP_EN_RAGXL=0: off (the copy's own then runs). Counted in the "ragdoll reaction" lines.
 #define RAG_RETRY 30
 typedef struct { Enid id; uint32_t seq; uint8_t start, pad[3]; int32_t frame; char action[40]; } MRagXl;
-static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int8_t rec; } rag_own[4096];   // (the owner's: its record's last name)
+static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; } rag_own[4096];   // (the owner's: its record's last name and frame)
 static struct { uint64_t actor; uint32_t named, frame, tried; int8_t rec; uint8_t held, yield; char action[40]; } rag_copy[4096];   // (the copy's: the name this carry gave its record)
 static struct { _Atomic int cell; uint32_t frame; MRagXl q; } ragq[32];   // (told, waiting for the copy's pre-calc: cell + 1, 0 free, -1 being filled or taken)
 static _Atomic uint32_t n_rag_sent, n_rag_taken, n_rag_named, n_rag_ended, n_rag_again, n_rag_own, n_rag_stale, n_rag_full, n_rag_norec, n_rag_noname, n_rag_endput;
@@ -1310,12 +1315,22 @@ static void rag_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     uint64_t rs = xl_rec(su, rag_own[cell].rec), re = xl_rec(eu, rag_own[cell].rec);
     uint32_t crc = 0;
     if (!(rs && coop_rd(rs + 0x20, &crc, 4)) && !(re && coop_rd(re + 0x20, &crc, 4))) return;
-    if (crc == rag_own[cell].crc) return;
+    uint64_t act = rs ? coop_rd_ptr(rs + 0x30) : 0, rec = rs;
+    if (act < 0x10000) act = re ? coop_rd_ptr(re + 0x30) : 0, rec = re;
+    int32_t fr = 0;
+    if (!rec || !coop_rd(rec + 0x24, &fr, 4)) fr = 0;
+    // (the same reaction named again: a flinch begun while the record still held the last one's name, before its end
+    // was read. The naming main+0x288df0 sets the record's frame to the one given and fires the one-shots starting
+    // there [read], so the owner's triggers at frame 0 fire again while the name, and so its CRC, stays: the Lookout
+    // Construct's owner in the re-tour (moves-r1, game A) flinched 12 times and told 10 starts, its copy's voices 4
+    // short. A frame that steps back under the same name, with an action, is told as a start again; the copy's game
+    // names "no action" first and then the name, as it does for a start of the name it already holds)
+    int again = crc == rag_own[cell].crc && act > 0x10000 && fr < rag_own[cell].fr;
+    rag_own[cell].fr = fr;
+    if (crc == rag_own[cell].crc && !again) return;
     rag_own[cell].crc = crc;
     MRagXl q;
     memset(&q, 0, sizeof q);
-    uint64_t act = rs ? coop_rd_ptr(rs + 0x30) : 0, rec = rs;
-    if (act < 0x10000) act = re ? coop_rd_ptr(re + 0x30) : 0, rec = re;
     uint64_t np = act > 0x10000 ? coop_rd_ptr(act) : 0;
     if (np > 0x10000 && coop_rd(np, q.action, sizeof q.action - 1)) {
         q.action[sizeof q.action - 1] = 0;
@@ -1428,6 +1443,105 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
     }
     if (rag_copy[cell].held && xl_frame_ok(actor, xl, r, (int32_t)rag_copy[cell].frame, &rag_copy[cell].yield, "RagdollReaction"))
         coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, ++rag_copy[cell].frame, (uint64_t)(uint32_t)r, 0);
+}
+// ---- An owner's AS slot frame stepping back (ENM_ASBACK; the re-tour's Hinox, build/moves-r1 in survey's worktree) ----
+// The users' trigger pass main+0x390670 fires an action's one-shots again when the record's frame (+0x24) is below the
+// one it last saw (+0x28) [read]. A copy's step back under the same name was let through when its owner's slot clock
+// fell under the same command (slots_apply's again, which set as_back), a guess at the owner's own step back. A Hinox's
+// Move_Normal cross-fades its walk and run controllers under one command: its owner's clock fell, its owner's XLink
+// frame did not, and the copy's game made Vo_Run1, Vo_PreSmall and Yodare 9 to 29 times more than the owner's, every one
+// from the trigger pass (the emits' caller 0x3916e0), none from a naming [seen].
+// The owner's real step back is told instead: at its pre-calc each of its AS[k] records (k under 4) is read, and a frame
+// below the one read last under the same name (+0x20, the CRC of the name last given) with an action (+0x30) is told
+// (ENM_ASBACK, reliable). The copy's game marks that slot (asb_take, the next pre-calc of the copy on that cell with
+// that enemy) and copy_as_make lets the copy's own step back on that slot through within 30 frames, once; slots_apply no
+// longer sets it. The slot index and frame are bounded before use. TOTK_COOP_EN_ASBACK=0: off (no step back is let
+// through but a loop's wrap).
+typedef struct { Enid id; uint32_t seq; uint8_t k, pad[3]; int32_t frame, was; } MAsBack;
+static struct { uint64_t actor; uint32_t gen, tried, seq; uint32_t crc[4]; int32_t fr[4]; int8_t rec[4]; } asb_own[4096];
+static _Atomic uint8_t asb_in[4096];             // (per copy's cell: the slots told, bit k)
+static _Atomic uint64_t asb_ida[4096];           // (the enemy they were told for: id.a, and id.b below)
+static _Atomic uint32_t asb_idb[4096];
+static _Atomic uint32_t n_asb_sent, n_asb_taken, n_asb_used, n_asb_bad, n_asb_other;
+static int asb_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ASBACK"); on = !(e && *e == '0'); }
+    return on;
+}
+static void asb_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
+    if (!asb_on()) return;
+    int cell = (int)(m - en_map) & 4095;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    if (!xl) return;
+    uint32_t fno = coop_sess_frame_no();
+    int fresh = asb_own[cell].actor != actor || asb_own[cell].gen != en_tab[i].gen;
+    int missing = 0;
+    for (int k = 0; k < 4 && !fresh; k++) missing |= asb_own[cell].rec[k] < 0;
+    if (fresh || (missing && fno - asb_own[cell].tried >= RAG_RETRY)) {   // (its records found, or looked for again: their frames now are not a step)
+        if (fresh) memset(&asb_own[cell], 0, sizeof asb_own[cell]);
+        asb_own[cell].actor = actor, asb_own[cell].gen = en_tab[i].gen, asb_own[cell].tried = fno;
+        for (int k = 0; k < 4; k++) {
+            char want[8];
+            snprintf(want, sizeof want, "AS[%d]", k);
+            int r = xl_slot_rec(eu, want);
+            if (r < 0) r = xl_slot_rec(su, want);
+            asb_own[cell].rec[k] = (int8_t)r, asb_own[cell].crc[k] = 0, asb_own[cell].fr[k] = -1;
+        }
+    }
+    for (int k = 0; k < 4; k++) {
+        int r = asb_own[cell].rec[k];
+        if (r < 0) continue;
+        uint64_t rec = xl_rec(su, r);
+        if (!rec) rec = xl_rec(eu, r);
+        uint32_t crc = 0;
+        int32_t fr = 0;
+        if (!rec || !coop_rd(rec + 0x20, &crc, 4) || !coop_rd(rec + 0x24, &fr, 4)) continue;
+        uint64_t act = coop_rd_ptr(rec + 0x30);
+        int back = crc == asb_own[cell].crc[k] && act > 0x10000 && asb_own[cell].fr[k] >= 0 && fr < asb_own[cell].fr[k];
+        int32_t was = asb_own[cell].fr[k];
+        asb_own[cell].crc[k] = crc, asb_own[cell].fr[k] = fr;
+        if (!back) continue;
+        MAsBack q;
+        memset(&q, 0, sizeof q);
+        q.id = en_tab[i].id, q.seq = ++asb_own[cell].seq, q.k = (uint8_t)k, q.frame = fr, q.was = was;
+        coop_lock_wait(&en_lock);   // (an actor's update thread: the outbox is the co-op tick's)
+        en_send_all(ENM_ASBACK, &q, sizeof q);
+        plat_mutex_unlock(&en_lock);
+        uint32_t s = atomic_fetch_add(&n_asb_sent, 1);
+        if (s < 30 || !((s + 1) % 200)) {
+            char nm[48];
+            rt_log("coop: en: fx: AS step back: %s %llx (run here) tells its AS[%d] frame %d -> %d under the same name (told %u, taken %u, let through on copies %u, refused %u, for another enemy %u)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k, was, fr,
+                   s + 1, atomic_load(&n_asb_taken), atomic_load(&n_asb_used), atomic_load(&n_asb_bad), atomic_load(&n_asb_other));
+        }
+    }
+}
+static int asb_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread) 1: it was one
+    if (m->type != ENM_ASBACK) return 0;
+    const MAsBack *q = (const MAsBack *)m->d;
+    if (m->len != (int)sizeof *q) return 1;
+    if (q->k >= 4 || q->frame < 0 || q->frame > 1000000 || q->was < q->frame || q->was > 1000000) { atomic_fetch_add(&n_asb_bad, 1); return 1; }   // (bounded before use)
+    uint64_t me = coop_ctr_me();
+    for (int i = 0; i < EN_N; i++) {
+        if (!en_tab[i].used || !enid_eq(en_tab[i].id, q->id) || en_tab[i].owner == me || en_tab[i].owner != m->from || en_tab[i].cell < 0 || en_tab[i].cell >= EN_MAP_N) continue;
+        int c = en_tab[i].cell & 4095;
+        if (atomic_load(&asb_ida[c]) != q->id.a || atomic_load(&asb_idb[c]) != q->id.b) atomic_store(&asb_in[c], 0);   // (another enemy's bits on this cell: not kept)
+        atomic_store(&asb_ida[c], q->id.a), atomic_store(&asb_idb[c], q->id.b);
+        atomic_fetch_or(&asb_in[c], (uint8_t)(1u << q->k));
+        atomic_fetch_add(&n_asb_taken, 1);
+        break;
+    }
+    return 1;
+}
+static uint8_t asb_take(EnCell *m) {   // (the copy's pre-calc: the slots told for the enemy now on this cell)
+    int c = (int)(m - en_map) & 4095;
+    uint8_t b = atomic_exchange(&asb_in[c], 0);
+    if (!b) return 0;
+    int16_t ei = atomic_load(&m->en);
+    if (ei < 0 || ei >= EN_N || !en_tab[ei].used || en_tab[ei].id.a != atomic_load(&asb_ida[c]) || en_tab[ei].id.b != atomic_load(&asb_idb[c])) { atomic_fetch_add(&n_asb_other, 1); return 0; }
+    atomic_fetch_add(&n_asb_used, (uint32_t)__builtin_popcount(b));
+    return b;
 }
 static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     if (en_test_skip('X')) return;
