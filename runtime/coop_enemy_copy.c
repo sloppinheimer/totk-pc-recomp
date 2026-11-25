@@ -3673,40 +3673,46 @@ static int lift_hold(Cpu *c) {
 // What its event would do to the shared world stays its owner's: a death request (main+0x1953184, the death component's
 // main+0x1b4b738), the drop now and reserve, and placementSetDead made under that run are refused with the answers the
 // game gives for "nothing done" (as a copy's action's are, coop_enemy_act.c en_act_refuse), counted and logged by name.
-// The global is read as "an event runs" [guess]: each performing copy logs once which of the tests passed, and the c90
-// bits alone decide. Nothing on the wire: each game plays its own event. TOTK_COOP_EN_EVENT_COPY=0 turns it off.
+// It performs only while this game plays an event: the event manager [main+0x3ada558] (the singleton [[main+0x395dff8]])
+// holds the playing event's context at +0x58, 0 when none plays (QueryIsPlayingMainEvent; coop_story.c event_now) [read
+// there]; and for EV_CAP at most at a time, then it follows its owner again until it stops performing (counted): the
+// c90 bits alone, with no bound, could hold a copy for good were they left set outside an event (the lead's review).
+// Each performing copy logs its tests once. Nothing on the wire: each game plays its own event.
+// TOTK_COOP_EN_EVENT_COPY=0 turns it off.
 __thread uint64_t tl_ev_actor;   // (the copy whose event controller runs now, for en_event_refuse)
 static int ev_copy_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_EVENT_COPY"); on = !(v && *v == '0'); }
     return on;
 }
-static _Atomic uint32_t n_ev_frames, n_ev_runs, n_ev_ticks, n_ev_resumes, n_ev_refused;
+static _Atomic uint32_t n_ev_frames, n_ev_runs, n_ev_ticks, n_ev_resumes, n_ev_refused, n_ev_let, n_ev_cap;
+#define EV_CAP (300u * 60u)   // frames: a cutscene longer than five minutes is not waited for
 static uint64_t ev_c90(uint64_t actor) { return actor > 0x10000 ? coop_rd_ptr(en_comps(actor) + 0x90) : 0; }
 // 1: it performs in this game's event now (the c90 bits); its tests logged once per actor
 static int ev_performing(uint64_t actor) {
     uint64_t c90 = ev_c90(actor);
     uint16_t b = 0;
     if (!c90 || !coop_rd(c90 + 0x84, &b, 2)) return 0;
-    int perf = (b & 3) == 3;
-    if (perf) {
+    uint64_t E = coop_rd_ptr(MOD_MAIN_BASE + 0x3ada558), P = E ? coop_rd_ptr(E + 0x58) : 0;
+    int perf = (b & 3) == 3 && P;
+    if ((b & 3) == 3) {
         static _Atomic uint64_t seen[32];
         static _Atomic int said;
         int was = 0, at;
         for (int k = 0; k < 32; k++) was |= atomic_load_explicit(&seen[k], memory_order_relaxed) == actor;
         if (!was && (at = atomic_fetch_add(&said, 1)) < 32) {
             atomic_store(&seen[at], actor);
-            uint64_t gp = coop_rd_ptr(MOD_MAIN_BASE + 0x395dff8), g = gp ? coop_rd_ptr(gp) : 0, gv = g ? coop_rd_ptr(g + 0x58) : 0;
             char nm[48];
-            rt_log("coop: en: event: the copy %s %llx performs in this game's event: its EventPerformer %llx, +0x84 %04x (bit 0 yes, bit 1 yes), the global [[main+0x395dff8]]+0x58 %s (%llx); its event controller %llx",
-                   coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (unsigned long long)c90, b, gv ? "set" : "ZERO", (unsigned long long)gv, (unsigned long long)coop_rd_ptr(c90 + 0x48));
+            rt_log("coop: en: event: the copy %s %llx's EventPerformer %llx has +0x84 %04x (bits 0 and 1 set), and this game %s (the event manager's +0x58 %llx): %s; its event controller %llx",
+                   coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (unsigned long long)c90, b, P ? "plays an event" : "plays NO event", (unsigned long long)P,
+                   P ? "it performs" : "it follows its owner", (unsigned long long)coop_rd_ptr(c90 + 0x48));
         }
     }
     return perf;
 }
 // (en_copy_hook, a runner entry for a copy, new or held actor) 1: its event controller's run, let through
-static int ev_runner_pass(Cpu *c, uint64_t off, uint64_t actor) {
-    if (!ev_copy_on() || (off != 0x42e0c8 && off != 0x2beb80 && off != 0x50b404)) return 0;
+static int ev_runner_pass(Cpu *c, uint64_t off, uint64_t actor, EnCell *m) {
+    if (!ev_copy_on() || m->ev_perf == 2 || (off != 0x42e0c8 && off != 0x2beb80 && off != 0x50b404)) return 0;
     uint64_t c90 = ev_c90(actor);
     if (!c90 || c->x[0] != coop_rd_ptr(c90 + 0x48) || !ev_performing(actor)) return 0;
     atomic_fetch_add(&n_ev_runs, 1);
@@ -3719,6 +3725,17 @@ int en_event_refuse(Cpu *c, uint64_t off) {
     const char *what = off == 0x1953184 ? "the death request (by actor)" : off == 0x1b4b738 ? "the death request" : off == 0x1b55b48 ? "the drop now" :
                        off == 0x1b55bb4 ? "the drop reserve" : off == 0x195321c ? "placementSetDead" : NULL;
     if (!what) return 0;
+    // (the actor the call is about: the death request and placementSetDead take it in x0, the death component and the
+    // two drops their component, whose +0x18 is it [read: main+0x1b55b48 and 0x1b55bb4 read the actor at +0x18]; one
+    // about another actor, a cutscene's own kill or drop of something else, goes on)
+    uint64_t about = off == 0x1953184 || off == 0x195321c ? c->x[0] : coop_rd_ptr(c->x[0] + 0x18);
+    if (about != me) {
+        uint32_t kl = atomic_fetch_add(&n_ev_let, 1);
+        char an[48], bn[48];
+        if (kl < 20) rt_log("coop: en: event: the copy %s %llx's event asked %s about %s %llx, another actor: let through (%u so far)", coop_actor_name(me, an, sizeof an), (unsigned long long)me, what,
+                            about > 0x10000 ? coop_actor_name(about, bn, sizeof bn) : "?", (unsigned long long)about, kl + 1);
+        return 0;
+    }
     uint32_t k = atomic_fetch_add(&n_ev_refused, 1);
     char nm[48];
     if (k < 40 || !((k + 1) % 100))
@@ -3732,8 +3749,8 @@ static void ev_counts_say(const char *what, uint64_t actor) {
     static _Atomic int said;
     char nm[48];
     if (atomic_fetch_add(&said, 1) < 40)
-        rt_log("coop: en: event: the copy %s %llx %s (%u frames performing, %u event runs and %u ticks let through, %u resumes, %u deaths and drops refused so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, what,
-               atomic_load(&n_ev_frames), atomic_load(&n_ev_runs), atomic_load(&n_ev_ticks), atomic_load(&n_ev_resumes), atomic_load(&n_ev_refused));
+        rt_log("coop: en: event: the copy %s %llx %s (%u frames performing, %u event runs and %u ticks let through, %u resumes, %u given up at five minutes, %u deaths and drops of itself refused, %u of others let through so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, what,
+               atomic_load(&n_ev_frames), atomic_load(&n_ev_runs), atomic_load(&n_ev_ticks), atomic_load(&n_ev_resumes), atomic_load(&n_ev_cap), atomic_load(&n_ev_refused), atomic_load(&n_ev_let));
 }
 static int warm_inert_on(void) {
     static int on = -1;
@@ -3894,7 +3911,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8);
         actor = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
         if (actor != tl_off_actor) return 0;
-        if (tl_ev_actor == actor) { atomic_fetch_add(&n_ev_ticks, 1); return 0; }   // (a node of its event controller: "A copy in a story event")
+        if (tl_ev_actor == actor && ctrl && ev_c90(actor) && ctrl == coop_rd_ptr(ev_c90(actor) + 0x48)) { atomic_fetch_add(&n_ev_ticks, 1); return 0; }   // (a node of its event controller: "A copy in a story event")
         EnCell *m = en_cell_of(actor);
         if (!m || !is_off(atomic_load(&m->state)) || !m->sw_on) return 0;
         if (ctrl && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == ctrl) { atomic_fetch_add_explicit(&m->unit_ticks, 1, memory_order_relaxed); return 0; }   // (a node of its kind's applying unit)
@@ -4025,8 +4042,9 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     }
     if (off == 0x50b404 && c->x[0] && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == c->x[0]) { atomic_fetch_add_explicit(&m->unit_runs, 1, memory_order_relaxed); return 0; }   // (its kind's applying unit: "Values its owner's AI sets")
     atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
-    if (tl_ev_actor && tl_ev_actor == actor) return 0;   // (inside its own event controller's run: "A copy in a story event")
-    if (is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) && !noswitch() && ev_runner_pass(c, off, actor)) {   // (its event controller: run, marked)
+    if (tl_ev_actor && tl_ev_actor == actor && (off == 0x42e0c8 || off == 0x2beb80 || off == 0x50b404) && ev_c90(actor) && c->x[0] == coop_rd_ptr(ev_c90(actor) + 0x48))
+        return 0;   // (inside its own event controller's run, that controller only: "A copy in a story event")
+    if (is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) && !noswitch() && ev_runner_pass(c, off, actor, m)) {   // (its event controller: run, marked)
         uint64_t prev = tl_ev_actor;
         tl_ev_actor = actor, c->pc = MOD_MAIN_BASE + off;
         rt_dispatch(c);
@@ -5957,9 +5975,15 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (!m->sw_on && st == EM_COPY) { int en_shot_end_held(Cpu *c, uint64_t actor, const char *why); en_shot_end_held(c, actor, "become a copy: its own action stops"); }   // (coop_enemy_shot.c, "A held shot at a change of owner")
     m->sw_on = 1;
     four_writes(actor, m);
-    if (ev_copy_on() && ev_performing(actor)) {   // its game's event drives it: not its owner's place, clips or brain ("A copy in a story event")
+    int perf_now = ev_copy_on() && ev_performing(actor);
+    if (perf_now && m->ev_perf == 1 && coop_sess_frame_no() - m->ev_since > EV_CAP) {   // (performed EV_CAP: its owner's again until it stops)
+        m->ev_perf = 2, m->ev_ease = 1, m->ho_arm = 1;
+        atomic_fetch_add(&n_ev_cap, 1);
+        ev_counts_say("performed five minutes: follows its owner again until its event ends", actor);
+    }
+    if (perf_now && m->ev_perf != 2) {   // its game's event drives it: not its owner's place, clips or brain ("A copy in a story event")
         if (!m->ev_perf) {
-            m->ev_perf = 1;
+            m->ev_perf = 1, m->ev_since = coop_sess_frame_no();
             if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, (uint64_t)(m->body_type0 ? m->body_type0 - 1 : 2), 0, 0), m->body_static = 0;
             ev_counts_say("plays its part in this game's event: its owner's state waits", actor);
         }
@@ -5967,7 +5991,8 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
         return;
     }
-    if (m->ev_perf) m->ev_perf = 0, m->ev_ease = 1, m->ho_arm = 1, atomic_fetch_add(&n_ev_resumes, 1), ev_counts_say("left its event: eased onto its owner's stream", actor);
+    if (m->ev_perf == 1) m->ev_perf = 0, m->ev_ease = 1, m->ho_arm = 1, atomic_fetch_add(&n_ev_resumes, 1), ev_counts_say("left its event: eased onto its owner's stream", actor);
+    else if (m->ev_perf == 2 && !perf_now) m->ev_perf = 0;   // (its capped event over)
     // A copy holds its owner's brain verb and battle target all the time, not only when it is taken over (B.21): the verb
     // asked with force runs the game's own procedures for it (in battle: the head's look-at at target slot 0), and slot
     // 0 names this game's actor of the player its owner's enemy fights. Only at a change. TOTK_COOP_EN_TEST_SKIP=v: not.
