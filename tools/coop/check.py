@@ -594,6 +594,8 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
         acts = [{}, {}]
         for k in (0, 1):
             for a in snap[k]['a']:
+                if a.get('part'):   # (a relation-keyed part's short entry, place and state only: the part-sits test's)
+                    continue
                 if a['id'] in acts[k]:
                     seen[('dup', a['id'])].append((s, f"two in {'AB'[k]}"))
                 acts[k][a['id']] = a
