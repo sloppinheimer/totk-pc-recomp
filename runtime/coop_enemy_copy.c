@@ -890,6 +890,10 @@ static void slots_pace(En *e, EnState *s, double dt, uint32_t frame) {
     int next = e->pace_frame + 1 == frame;
     e->pace_frame = frame;
     float tr = slow_state_on() ? en_abs_rate(e->actor) : 1.0f;
+    {   // (and the asked slow its calc now runs at: en_slow_calc scales the step, actor+0x280 does not show it)
+        EnCell *mc = slow_state_on() ? en_cell_of(e->actor) : NULL;
+        if (mc && mc->slow_role == 2 && mc->slow_applied && frame - mc->slow_applied <= 2 && mc->slow_factor > 0 && mc->slow_factor < 1) tr *= mc->slow_factor;
+    }
     uint8_t trb = slow_state_on() ? (uint8_t)(1 + (tr > 1 ? 1 : tr) * 254 + 0.5f) : 0;
     if (trb && trb < 250) atomic_fetch_add(&n_slow_stated, 1);
     if ((trb > e->trate_said ? trb - e->trate_said : e->trate_said - trb) > 25 && !e->send_burst) e->send_burst = 1;   // (a slow begun or ended: sent now)
@@ -1730,7 +1734,13 @@ int en_view_calc(Cpu *c) {
 #define SLOW_HOLD_NS 300000000ull
 #define SLOW_MAX_NS 15000000000ull
 typedef struct { uint64_t key; Enid id; uint32_t epoch; float rate; } MSlow;
-static _Atomic uint32_t n_slow_asks, n_slow_applied, n_slow_far, n_slow_long;
+static _Atomic uint32_t n_slow_asks, n_slow_applied, n_slow_far, n_slow_long, n_slow_bad, n_slow_alt, n_slow_notstack;
+// (the slow fields of a cell serve its copy and its owner: a cell that changes role starts them afresh)
+static void slow_role(EnCell *m, int owner) {
+    uint8_t r = (uint8_t)(1 + (owner != 0));
+    if (m->slow_role == r) return;
+    m->slow_role = r, m->slow_rate = 0, m->slow_frame = 0, m->slow_since = 0, m->slow_factor = 1, m->slow_applied = 0;
+}
 static int slow_ask_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SLOW_ASK"); on = !(e && *e == '0'); }
@@ -1740,11 +1750,13 @@ static void slow_ask_say(void) {
     static _Atomic uint64_t said_ns;
     uint64_t now = plat_now_ns(), was = atomic_load(&said_ns);
     if ((atomic_load(&n_slow_asks) || atomic_load(&n_slow_applied)) && now - was > 30000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now))
-        rt_log("coop: en: slow: asks sent %u; frames an owned enemy ran at another game's asked slow %u; asks refused: lookups from farther than 50 m %u, frames of an ask held past 15 s %u",
-               atomic_load(&n_slow_asks), atomic_load(&n_slow_applied), atomic_load(&n_slow_far), atomic_load(&n_slow_long));
+        rt_log("coop: en: slow: asks sent %u; frames an owned enemy ran at another game's asked slow %u; asks refused: lookups from farther than 50 m %u, frames of an ask held past 15 s %u, rates outside 0.02..1 %u; calcs not scaled: its own step path (actor+0x5ac bit 0) %u, a step record not on the call's stack %u",
+               atomic_load(&n_slow_asks), atomic_load(&n_slow_applied), atomic_load(&n_slow_far), atomic_load(&n_slow_long), atomic_load(&n_slow_bad),
+               atomic_load(&n_slow_alt), atomic_load(&n_slow_notstack));
 }
 static void slow_tick(uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
     if (!slow_ask_on()) return;
+    slow_role(m, 0);
     uint32_t fr = coop_sess_frame_no();
     float r = en_abs_rate(actor);
     int slowed = r < SLOW_ASK_BELOW, was = m->slow_rate > 0 && m->slow_rate < SLOW_ASK_BELOW;
@@ -1769,6 +1781,7 @@ static void slow_tick(uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
 // (the owner: the calc's entry, x1 the driver's step copy) its step scaled to an asked slow
 void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
     if (!slow_ask_on() || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return;
+    slow_role(m, 1);
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     uint32_t fr = coop_sess_frame_no();
@@ -1785,7 +1798,9 @@ void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
             MSlow q;
             uint64_t age = ~0ull;
             if (ids[k] <= 0 || coop_ctr_latest(ids[k], ENM_SLOW, en_state_key(id) ^ SLOW_KEY, &q, sizeof q, &age) != (int)sizeof q) continue;
-            if (q.epoch != ep || !enid_eq(q.id, id) || age > SLOW_HOLD_NS || !isfinite(q.rate) || q.rate >= SLOW_ASK_BELOW) continue;
+            if (q.epoch != ep || !enid_eq(q.id, id) || age > SLOW_HOLD_NS) continue;
+            if (!isfinite(q.rate) || q.rate < 0.02f || q.rate > 1.0f) { atomic_fetch_add(&n_slow_bad, 1); continue; }   // (a rate a game can have: README rule 7)
+            if (q.rate >= SLOW_ASK_BELOW) continue;
             float dx = pos[k][0] - p[0], dy = pos[k][1] - p[1], dz = pos[k][2] - p[2];
             if (dx * dx + dy * dy + dz * dz > SLOW_ASK_M * SLOW_ASK_M) { atomic_fetch_add(&n_slow_far, 1); continue; }
             if (q.rate < best) best = q.rate;
@@ -1799,9 +1814,17 @@ void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
     if (!(own > 0.01f) || m->slow_rate >= own * 0.98f) return;
     float s = m->slow_rate / own, st[2];
     uint64_t at = c->x[1];
-    if (at < 0x10000 || !coop_rd(at, st, 8) || !isfinite(st[0]) || !isfinite(st[1]) || !(st[0] > 0 && st[0] < 0.2f) || st[1] < 0 || st[1] > 10) return;
+    // (the calc reads its step from x1's record, [x1] and [x1+4], unless actor+0x5ac bit 0, where it takes its own path
+    // (L_700041dea8 in the lifted calc) [read: our lifted main+0x41bb20]; and only a record on this call's own stack is
+    // written: the frame driver hands its own stack copy (main+0x2f1554), and a caller handing a shared record would
+    // have it scaled for every actor)
+    uint32_t f5ac = 0;
+    if (coop_rd(actor + 0x5ac, &f5ac, 4) && (f5ac & 1)) { atomic_fetch_add(&n_slow_alt, 1); return; }
+    if (!(at >= c->sp && at < c->sp + 0x10000)) { atomic_fetch_add(&n_slow_notstack, 1); return; }
+    if (!coop_rd(at, st, 8) || !isfinite(st[0]) || !isfinite(st[1]) || !(st[0] > 0 && st[0] < 0.2f) || st[1] < 0 || st[1] > 10) return;
     st[0] *= s, st[1] *= s;
     memcpy((void *)(uintptr_t)at, st, 8);
+    m->slow_factor = s, m->slow_applied = coop_sess_frame_no();
     atomic_fetch_add(&n_slow_applied, 1);
     slow_ask_say();
 }

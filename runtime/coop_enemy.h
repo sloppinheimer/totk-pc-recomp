@@ -197,6 +197,9 @@ typedef struct {
     uint32_t seen_or_frame;   // (owner) a copy's game's "in view" looked up at this frame (en_view_calc), its answer seen_or
     uint32_t slow_frame, slow_since;   // (owner) the asked slow looked up at this frame (en_slow_calc), and since when it holds; (copy) when last asked
     float slow_rate;                   // (owner) the asked rate against real time, 1 none; (copy) the rate last asked (1 none)
+    float slow_factor;                 // (owner) the factor its calc's step was last scaled by (en_slow_calc), at frame slow_applied
+    uint32_t slow_applied;
+    uint8_t slow_role;                 // 1 + (owner) the role the slow fields above were last used in: reset at a change of role
     uint32_t seen_frame;   // (copy) what its game last said of seeing it (ENM_SEEN) and when   // (copy) the Mucktorok's shark state, from EnState.akpad, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind")
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
     uint8_t show_bur, bur_set; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)
