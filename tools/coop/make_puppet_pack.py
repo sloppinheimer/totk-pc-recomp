@@ -10,8 +10,8 @@ Actor/PlayerPuppet.engine__actor__ActorParam.bgyml, the Player's actor parameter
 mod's) and without the components that make a Player act or that only one Link may have (PLAYER_ONLY below), and
 its own chemical parameters, the Player's with the gear it holds kept from lightning (CHEMICAL below).
 Enemies do not fight the stand-in, as in TotK Online: each enemy runs in the game of the player nearest it (the
-hand-over, coop_world.c). Its GameActorInfo row carries the Player's DefaultAffiliation, so an enemy's terror notice
-takes it (the row below). --target-fix (a test, off) makes enemies see it: see EMITTER below.
+hand-over, coop_world.c). --game-fields DefaultAffiliation (a test, off) lets an enemy's terror notice take it (the
+row below). --target-fix (a test, off) makes enemies see it: see EMITTER below.
 
     .venv\\Scripts\\python tools\\coop\\make_puppet_pack.py [--version v143]
 
@@ -56,13 +56,15 @@ ap.add_argument('--drop', default='', help='(a test) more components of the acto
 ap.add_argument('--target-fix', action='store_true',
                 help="(a test) the stand-in's perception emitter not resident and the Player's DefaultAffiliation in its "
                      "GameActorInfo row: enemies notice it, but then fight this game's own Link (EMITTER below)")
-ap.add_argument('--game-fields', default='DefaultAffiliation',
-                help="the fields of the Player's GameActorInfo row put on the stand-in's (comma separated; default "
-                     "DefaultAffiliation, so that enemies take its terror; \"\" puts none)")
+ap.add_argument('--game-fields', default='',
+                help="the fields of the Player's GameActorInfo row put on the stand-in's (comma separated; default none; "
+                     "DefaultAffiliation lets enemies take its terror, a test until its benefit is seen; --target-fix "
+                     "puts DefaultAffiliation)")
 ap.add_argument('--category', default='Enemy', help="(a test) the stand-in's actor category (TotK Online's: Enemy)")
 ap.add_argument('--emitter-sublayer', default='',
                 help="(a test, with --target-fix) the stand-in emitter's SubLayerSensor instead of the Player's PerceptionPlayer")
 args = ap.parse_args()
+if args.target_fix and not args.game_fields: args.game_fields = 'DefaultAffiliation'
 src = args.romfs or root / 'build' / 'extracted' / args.version / 'romfs'
 out_dir = args.out or root / 'build' / args.version / 'romfs-patches'
 files = {f['path']: f for f in json.load(open(src / 'index.json'))['files']}
@@ -172,8 +174,9 @@ for table in (f'RSDB/ActorInfo.Product.{ver}.rstbl.byml.zs', f'RSDB/GameActorInf
         # Bokoblin 3 m from the stand-in noticed something for a few seconds and never became aware (the stand-in foe
         # test, 2026-11-07): its perception filter (PerceptionFilterEnemy) takes its targets by affiliation, likely
         # from here.
-        # So the Player's DefaultAffiliation is put on the stand-in's row by default (--game-fields), its emitter staying
-        # resident. It is what an enemy's terror notice filters by: ByAffiliationList state 8 takes a terror record only
+        # --game-fields DefaultAffiliation puts the Player's on the stand-in's row, its emitter staying resident (a test,
+        # off: its benefit is not seen yet, docs/coop/two-player-fight.md section 9, two-notice1). It is what an enemy's
+        # terror notice filters by: ByAffiliationList state 8 takes a terror record only
         # when its emitter's affiliation (EmitterData+5, main+0x1879948) is among the enemy's TargetAffiliations
         # (main+0x442ea4; Player, 6, for a Bokoblin). Without the row the stand-ins' terror (coop_animal.c
         # coop_an_standin_terror) reached animals, whose filters do not test it, and no enemy (docs/coop/two-player-fight.md
