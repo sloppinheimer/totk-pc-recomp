@@ -29,7 +29,13 @@ A joiner misses what is sent once and not kept. Each sync, read:
   join, but off by default (`TOTK_COOP_SHARE_WORLD=1`).
 - **Time of day and weather:** follow the host continuously. **Loose objects and drops:** sent continuously while
   within 20 m (drops 100 m) of a Link. **Enemy drop chests:** stated once a second.
-- **Not read:** placed objects moved whose mover has left the area; worn objects gone (OBJS kind 5).
+- **Placed objects moved:** the mover's game sends a moved placed object, at rest too, whenever any player's Link
+  (a joiner's too) is within 20 m of it, while that game has it loaded (`coop_players.c prop_fn`, its touched entries
+  kept). Not covered: once the mover's game has unloaded it or left; whether the game puts a moved placed object back
+  at its place on its own reload is not read.
+- **What an enemy wore, gone** (OBJS kind 5 carries the live break): a copy compares what each equipment slot holds
+  with its owner's stated equipment at every look and lets go of what the owner's lacks after three looks
+  (`coop_enemy_copy.c`, the equipment compare), so a joiner's copy drops a helmet broken before it came.
 
 ## In one paragraph
 
