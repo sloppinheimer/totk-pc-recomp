@@ -445,3 +445,34 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     cell's heights agree.
   - The 300 m test of the Links' heights stays only as the fallback for a cell stated without its height (its record
     not set up), counted apart.
+
+## Carry pairs (2026-11-25, read; a watch built, not run)
+
+- **The pair** [read: the packs' AI, Logic/KorokCarry_Pair_*]:
+  - A placed passenger (KorokCarryPassenger_Pair, a physics actor with a constraint, so it rides a back or a
+    contraption).
+  - Its friend (KorokCarry_Destination), with a tent (_Backpack).
+  - A ProgressKeeper that writes the save's `KorokCarryProgress[its instance id]` = InProgress, then Clear. Both
+    Koroks leave on a load once it reads Clear.
+  - The friend clears the pair by a physics contact: HoldSendMessageToKorokCarryBySensorHitInfo messages the
+    passenger, whose ExecuteKorokCarryStartReceiver runs KorokCarryProcessWhenClear (ExecuteKorokCarryOnComplete). The
+    pair's event gives the seed.
+  - The passenger's blackboard bools include IsInProgress, IsInClearDist and IsClear. The friend has IsInClearDist and
+    NearClearDist (20 m).
+- **Shown on the carrier's stand-in, and the reward in both, by what exists** [estimate: read, not run]:
+  - The passenger is a placed object a Link moves, so the object mirror (coop_players.c prop_fn) reports it as moved
+    ("touched", by its key; its name is not denied). The other game moves its own passenger to match, so the passenger
+    follows the carrier's stand-in.
+  - Delivered, the other game's own passenger reaches its own friend. That contact clears the other game's own pair,
+    with its own event and seed: the reward in both, as G gives it.
+  - No new sync is written for the show or the reveal.
+- **The watch** (coop_korok.c carry_phase):
+  - Each game reads its passengers' IsInProgress and IsClear by placement hash and logs "carried here" and "cleared
+    here".
+  - A game's own clear is told to the others in ENM_KOROK with kind 1 (in the message's former padding).
+  - The other game counts whether its own pair also cleared within 15 s, or logs why not: not loaded, reads clear now,
+    or "stands here, not delivered".
+  - A 30 s line gives the counts (`coop: korok: carry:`).
+- **If the play shows "not delivered":** the mirror did not bring the other game's passenger to its friend. The
+  next step is then a forced clear there (the passenger's IsClear, or the contact message), which needs a read of
+  ExecuteKorokCarryGoal / StartReceiver first.
