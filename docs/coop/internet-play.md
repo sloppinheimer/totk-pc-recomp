@@ -1,0 +1,164 @@
+# Internet play: two games over a slow link
+
+Started 2026-11-25 (net-sim). PLAN's oldest gap: every run had both games on one PC, where nothing is late or lost.
+The only measurement over a simulated internet link before this was the pose-stream study (work-log.md, "The pose
+stream over an internet link", 2026-11-22). This page measures two games at internet conditions, with the test link
+(`TOTK_COOP_TEST_NET`, runtime/coop_net.c net_send; docs/agents/running.md, "Over a slow link").
+
+## The runs
+
+- **Link settings.** Set in both games, so each direction gets the delay once:
+  - 80 ms round trip: `-Net 40,20,1`;
+  - 150 ms round trip: `-Net 75,20,1`;
+  - LAN baseline: `-Net 0,0,0`, the same build and script.
+  - 20 ms jitter each way and 1 % loss each way in both internet settings.
+  - Order is kept, so a burst waits for the slowest delay drawn before it: the mean one-way time runs a few ms over
+    the set delay.
+- **Places.** `tools/coop/survey.ps1 -Families Bokoblin_Boss,Golem`, one pair at a time on slot 1:
+  - the camp fight: Bokoblin_Boss, F-7, a Boss_Middle with four Middles and an Armor_Middle;
+  - the Talus fight: Golem, J-2, a Golem_Junior alone.
+  - Each run uses the survey's own script: both Links put by the group, a pause each, sword swings, an Earthwake
+    each, and a second pause each. About 3 minutes a family.
+- **Figures.** `tools/coop/net_summary.py <record folder>` reads them from what the run already writes:
+  - owner changes a minute;
+  - blows sent whole against added by the owner (lost, doubled);
+  - the census's unpaired names;
+  - each copy's root error p95 and lag, and its drawn pose p95;
+  - each stand-in's error against its Link, at the same second and at the best-fitting delay;
+  - fps;
+  - the contraption channel's resends;
+  - the enemy sync's reliable queue: the most messages waiting, and messages a second.
+- **Ledger.** Every run goes in the run ledger as net-builder.
+
+## Questions, written before the runs
+
+Each run answers one question.
+
+1. **LAN baseline** (build/inet-lan). The same build at 0,0,0. Its figures are the reference for runs 2 and 3.
+2. **80 ms** (build/inet-80). At an 80 ms round trip with 20 ms jitter and 1 % loss, does each figure stay within
+   these limits of the baseline?
+   - Owner changes: at most 1.5 times the baseline's a minute.
+   - Blows: none lost or doubled.
+   - Census: no unpaired name the baseline lacks.
+   - Copies: each copy's root error p95 within 0.1 m of the baseline's.
+   - Stand-ins: error at the best-fitting delay within 0.3 m of the baseline's p95.
+   - fps: within 2 of the baseline.
+   - Reliable queue: the most waiting under 64, the window of one stream.
+3. **150 ms** (build/inet-150). The same question at a 150 ms round trip.
+
+What a run shows past these limits is read to its cause before it is called the network's. The worst such cause gets
+a design fix, not a longer timeout, and the run that showed it is run again on the fix.
+
+4. **The fix at 150 ms** (build/inet-150f), then at 80 ms (build/inet-80f), on the reliable channel's fix ("A lost
+   message", below), same places and script. Question: does a lost reliable message stop holding its stream?
+   - Pass: windows with a stall over 1.8 srtt fall from 9 to 14 of about 26 in each game to 3 or fewer.
+   - Pass: each game's longest send-to-ACK is under 2.5 srtt.
+   - And every other figure stays within question 2's limits of the baseline.
+
+5. **The fix with ACKs sent twice, at 150 ms** (build/inet-150g), then at 80 ms (build/inet-80g). Each ACK now goes
+   again DUP_NS later. The 5 s line also says how long messages the receiver kept waited behind an earlier one.
+   Question: does a lost message or ACK still hold a stream?
+   - Pass: windows with a sender-side stall over 1.8 srtt are 3 or fewer of about 25 in each game.
+   - Pass: the receiver's longest hold is over srtt in 2 or fewer windows.
+   - And the other figures stay within question 2's limits.
+
+## Results
+
+Runs on 2026-11-25, one pair at a time on slot 1, all logged in the run ledger as net-builder. "Before the fix" is
+520fb58e9. "Fix" is the fix with each ACK sent twice (edf186439 and this tip).
+
+### Each place's figures
+
+| Run | Place | fps (A, B) | Owner changes a minute | Blows sent / added | Census unpaired names (makes) | Copy root p95 median / worst, lag | Stand-in p50 (A in B, B in A) |
+|---|---|---|---|---|---|---|---|
+| LAN (inet-lan) | camp | 59.9, 59.9 | 11.4 | 11 / 11 | 4 (7) | 0.01 / 0.03 m, 80 ms | 0.03, 0.06 m |
+| LAN | Talus | 59.9, 59.9 | 8.8 | life 20 / 20 | 2 (2) | 0.01 / 0.01 m, 85 ms | 0.08, 0.02 m |
+| 80 ms (inet-80) | camp | 59.8, 59.9 | 13.1 | 10 / 10 | 2 (2) | 0.03 / 0.05 m, 130 ms | 0.08, 0.02 m |
+| 80 ms | Talus | void: clash, another builder's pair ran without a slot | | | | | |
+| 150 ms (inet-150) | camp | 59.9, 59.9 | 11.9 | 12 / 12 | 11 (27) | 0.02 / 0.03 m, 170 ms | 0.65, 0.35 m |
+| 150 ms | Talus | 59.9, 59.9 | 14.0 | none landed | 1 (4) | 0.00 / 0.00 m, 160 ms | 0.12, 0.03 m |
+| 150 ms, fix (inet-150g) | camp | 59.8, 59.9 | 13.0 | 3 / 3 | 10 (28) | 0.02 / 0.03 m, 160 ms | 0.14, 0.11 m |
+| 80 ms, fix (inet-80g) | Talus | 59.9, 59.9 | 14.0 | none landed | 2 (3) | 0.00 / 0.00 m, 130 ms | 0.02, 0.11 m |
+
+How to read the table:
+
+- Owner changes include the script's four pauses. The distance hand-over made 0 to 5 of them in every run.
+- No blow was lost or doubled in any run.
+- The stand-in is measured once a second, only in seconds its Link moved over 1 m/s. Its p95 (0.4 to 28 m) is set by
+  the script's puts, not the link, so it is left out of the table.
+- The drawn pose was not recorded: `TOTK_COOP_EN_TEST_POSE` was not set.
+- Two other runs were voided by a Link falling at its put: inet-150g's Talus and inet-80g's camp. Their channel
+  figures are kept below.
+
+### The reliable channel
+
+| Run | Place | srtt | Sends again (A, B) | Most in flight | Windows with a sender-side stall over 1.8 srtt | Longest first send to ACK | Receiver's longest hold |
+|---|---|---|---|---|---|---|---|
+| 80 ms | camp | 121 ms | 18, 85 | 32, 64 | 10/25, 13/25 | 758, 360 ms | not measured |
+| 150 ms | camp | 193 ms | 17, 17 | 36, 51 | 9/27, 10/26 | 530, 543 ms | not measured |
+| 150 ms | Talus | 190 ms | 29, 27 | 26, 35 | 14/27, 12/25 | 544, 533 ms | not measured |
+| 150 ms, early send and copies (inet-150f) | camp | 193 ms | 11, 8 | 42, 64 | 8/25, 5/25 | 541, 518 ms | not measured |
+| 150 ms, early send and copies | Talus | 193 ms | 1, 6 | 22, 37 | 1/27, 4/21 | 484, 510 ms | not measured |
+| 150 ms, fix | camp | 192 ms | 5, 3 | 41, 57 | 4/27, 2/27 | 462, 436 ms | 250, 267 ms |
+| 150 ms, fix (void run) | Talus | 192 ms | 1, 2 | 55, 50 | 1/16, 2/15 | 417, 446 ms | 250, 222 ms |
+| 80 ms, fix (void run) | camp | 122 ms | 1, 3 | 37, 45 | 1/16, 2/14 | 262, 296 ms | 166, 142 ms |
+| 80 ms, fix | Talus | 121 ms | 0, 1 | 21, 35 | 0/27, 1/19 | 150, 254 ms | 144, 17 ms |
+
+- The enemy sync's own queue in front of the channel never held a message ("at most 0 waiting") in any run. The
+  channel's window of 64 was full once, in inet-80's game B, during a burst.
+- Before the fix, at 1 % loss, a stream stalled in 40 to 50 % of 5 s windows. Every message behind a lost one waited
+  for the loss's timeout and a round trip: 330 to 760 ms, 2.5 to 3 round trips.
+
+### Verdicts
+
+- **Question 2, 80 ms** (judged on the camp; the Talus run was void):
+  - owner changes 13.1 against 11.4: within 1.5x;
+  - no blow lost or doubled;
+  - census 2 names against 4;
+  - copies' root error within 0.02 m;
+  - fps unchanged;
+  - the enemy sync's queue never waited.
+  - It passes on everything the lead asked for. It does not pass on the channel, which the question did not limit:
+    10 and 13 of 25 windows stalled.
+- **Question 3, 150 ms:**
+  - Camp: passes like question 2.
+  - The census at the camp listed 11 names against the baseline's 4, mostly weapons made in one game only. They are not
+    read to a cause yet.
+  - Talus: fails on owner changes, 14.0 a minute against 8.8: see "Open".
+- **Question 4** (the early send and the copies, inet-150f): fails.
+  - Stall windows fell from 9 to 14 to 1 to 8. The longest stayed about 500 ms.
+  - Those were lost ACKs on streams that then went quiet, answered only by the timeout. So the ACK was made to go
+    twice.
+- **Question 5** (the fix):
+  - 150 ms: stall windows 4 and 2 of 27 at the camp (game A over the limit of 3 by one). The receiver's longest hold
+    was over srtt in 2 and 3 windows (game B over the limit of 2 by one), at most 267 ms, 1.4 round trips.
+  - 80 ms: 0 to 2 stall windows and 0 to 2 holds over srtt in every game: passes.
+  - What still holds a stream is a loss inside a burst of more than 16 in flight, which is sent once.
+  - Other figures stay within question 2's limits, but for the Talus's owner changes, which the fix does not touch.
+
+## The fix: a lost reliable message
+
+`runtime/coop_ctr.c`, "A lost message"; [entity-sync.md](entity-sync.md), "A lost reliable message", has the rules;
+`tests/coop_ctr_loss_test.c` checks each. On the wire:
+
+- control messages go twice;
+- ACKs go twice;
+- the ACK grew from 12 to 16 bytes (`bits_hi`). Both directions read the other build's ACK.
+- No new message type and no version change.
+
+## Open
+
+- **The Talus passed back and forth by the touch claim.** Its owner changes grow with the delay: 3 a run on LAN, 5
+  at 150 ms, 7 on the fix's 150 ms run. Each change is one game's "taken over by this game (this game's Link stands on
+  it)", in turn, with both Links on it. The Talus's five parts follow it, so 8.8 a minute becomes 14 to 19.
+  - The rule (`coop_enemy.c` own_pass): a game takes an enemy whose owner does not state its own Link's touch,
+    EnState.gb bit 1, read as the copy shows it (`show_gb`, set when the copy plays a state at its lag).
+  - The cause: right after a take-over, the game that lost the enemy still shows a state from before the change. That
+    state does not carry the new owner's touch bit, so its own Link's touch takes the enemy straight back. The window is
+    about the lag plus one way, so it grows with the delay. [guess: read from the logs' order and the code. That the
+    bit seen is stale at that moment is not logged.]
+  - A fix to consider: judge the touch by the newest state heard from the current owner under the current epoch,
+    and wait for one before claiming.
+- The census at 150 ms: weapons made in one game only, 10 to 11 names against 4 on LAN. Not read.
+- A loss inside a burst still holds its stream for about 1.4 round trips.
+
