@@ -53,7 +53,7 @@ static struct {
 } sw[SW_N];
 static _Atomic int sw_n;          // (the slots ever used: free ones among them have actor 0)
 static PlatMutex tl = PLAT_MUTEX_INIT;
-static _Atomic uint32_t n_sent, n_taken, n_same, n_notmap, n_nobb, n_dropped, n_moved;
+static _Atomic uint32_t n_sent, n_taken, n_same, n_notmap, n_nobb, n_dropped, n_moved, n_nowrite;
 
 static int sw_on(void) {
     static int v = -1;
@@ -131,6 +131,16 @@ int coop_switch_set_hook(Cpu *c) {   // 0: the node runs as ever
     uint64_t inst = coop_rd_ptr(node + 8), ctl = inst ? coop_rd_ptr(inst + 8) : 0, a = ctl ? coop_rd_ptr(ctl + 0x1f8) : 0;
     int i = a ? sw_find(a) : -1;
     if (i < 0) return 0;
+    // (the execute writes only when the node's +0x18 bit 1 is set and its class's vtable +0x110 is the base one whose
+    // write it inlines, the pointer at main+0x396cb70 [read: Ghidra, main+0x625fc8]; a call with the bit clear writes
+    // nothing. Not mirrored, a toggle switch's write (SwitchHit.root node 32: its value is QueryInvertBool of Active,
+    // node 40) run again with the bit clear would read the old value as a change and send a false flip back.)
+    uint32_t nf = 0;
+    uint64_t nvt = coop_rd_ptr(node);
+    if (!coop_rd(node + 0x18, &nf, 4) || !(nf & 2) || !nvt || coop_rd_ptr(nvt + 0x110) != coop_rd_ptr(MOD_MAIN_BASE + 0x396cb70)) {
+        atomic_fetch_add(&n_nowrite, 1);
+        return 0;
+    }
     uint8_t v = 0;
     if (!coop_rd(vp, &v, 1)) return 0;
     v = v != 0;
@@ -233,8 +243,8 @@ void coop_switch_phase0(Cpu *c) {
         said = now;
         int live = 0;
         for (int i = 0; i < n; i++) live += atomic_load(&sw[i].actor) != 0;
-        rt_log("coop: switch: %d hit switches here; sent %u, taken %u, already so %u; not taken: sender not in this map %u, switch or its blackboard not here within 10 s %u, queue full %u; AI-thread writes dropped as their slot changed hands %u",
+        rt_log("coop: switch: %d hit switches here; sent %u, taken %u, already so %u; not taken: sender not in this map %u, switch or its blackboard not here within 10 s %u, queue full %u; AI-thread writes dropped as their slot changed hands %u; a switch's set-bool calls that write nothing (the node's gate) %u",
                live, atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_same), atomic_load(&n_notmap), atomic_load(&n_nobb), atomic_load(&n_dropped),
-               atomic_load(&n_moved));
+               atomic_load(&n_moved), atomic_load(&n_nowrite));
     }
 }

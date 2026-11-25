@@ -36,7 +36,8 @@ FEATURES = [
     ('Hit switches', 'TOTK_COOP_SWITCH', [
         ('coop: switch: %d hit switches here; sent %u, taken %u, already so %u; not taken: sender not in this map %u, '
          'switch or its blackboard not here within 10 s %u, queue full %u; AI-thread writes dropped as their slot changed '
-         'hands %u', ['-', 'act:sent', 'act:taken', '-', 'ref:notmap', 'fail:nobb', 'fail:full', 'fail:moved'])]),
+         "hands %u; a switch's set-bool calls that write nothing (the node's gate) %u",
+         ['-', 'act:sent', 'act:taken', '-', 'ref:notmap', 'fail:nobb', 'fail:full', 'fail:moved', 'info:gated'])]),
     ('Floor plates under a stand-in (watch)', 'TOTK_COOP_PLATE_WATCH', [
         ("coop: plate: %s %llx pressed by player %d's stand-in here: its button %.1f cm down (%u seconds a stand-in stood "
          "on a plate, %u down, %u up)", ['-', '-', '-', '-', '-', 'act:down', 'fail:up']),

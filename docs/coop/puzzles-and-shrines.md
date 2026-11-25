@@ -655,6 +655,13 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - **No echo:** the setter is not the node, and a write of the value already held is no news.
   - **Counted:** sent, taken, already so, sender not in this map, switch or blackboard not known within 10 s.
   - The read of the AI's own blackboard is facts/engine.md 9.1.
+- **The toggle SwitchHit, read (2026-11-25)** [read: SwitchHit.root.ainb with research's ainb.py; Ghidra]: its root's
+  own bool #0 is "Active", as SwitchHitOnce's. Its writes are ExecuteBlackboardSetBool of kind 0 and key Active: True
+  (nodes 3, 4), False (6, 30), and the toggle (node 32), whose value is QueryInvertBool of Active (node 40). SwitchControl
+  (node 7) and SwitchControlState read it.
+  - The execute writes only when the node's +0x18 bit 1 is set and its class's vtable +0x110 is the base one. The
+    sender now checks both: without them, a toggle node run again with the bit clear would have read the old value as
+    a change and sent a false flip. Counted as "set-bool calls that write nothing".
 - **Not done:**
   - Plates: a stand-in's weight is not read, so it is on the tester's play list.
   - Ball switches: the shrine-ball run was held, so they are left to the mirror.
