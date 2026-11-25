@@ -437,7 +437,7 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - `TOTK_COOP_ELEM_MAP=0` and `TOTK_COOP_ELEM_LAYER=0` turn them off.
 - **Each cell's own height (built after the lead's yes, same day) [read].**
   - The cell's set-up, main+0x1f100e8 (FN_CELL_INIT), writes its centre: x at +0x2c, y at +0x30, z at +0x34. The y is
-    taken from the ground's heights there (+0x14, +0x18), and +0xa is 1 once set up.
+    taken from the ground's heights there (+0x14, +0x18), and the state byte +0xa (R_STATE) is not 0 once set up: the set-up writes it 1, and burning (2) and burnt (3) follow. (The first build of this, ee079db04, tested for 1 and so sent no height for a burning cell; fixed the same day.)
   - ElmCell now carries that y and is 16 bytes, not 12. CELLS_PAGE goes from 96 to 72, so a page still fits a message
     and 4 pages still hold 254 cells. This moves the net version, with the batch's own bump.
   - A copied cell whose height and this game's own cell's at that x and z differ by more than 20 m is another layer's

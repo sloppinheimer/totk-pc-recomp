@@ -50,8 +50,9 @@
 #define R_STATE 0xa
 #define R_ID 0xc
 #define R_WET 0x28
-#define R_CENTRE 0x2c             // the centre x, y, z (main+0x1f100e8, the cell's set-up: y from the ground's heights there)
-#define R_SET 0xa                 // 1 once the set-up has run
+#define R_CENTRE 0x2c             // the centre x, y, z (main+0x1f100e8, the cell's set-up: y from the ground's heights there;
+                                  // set up once its state byte R_STATE is not 0: the set-up returns at once when it is, and
+                                  // writes it 1 at its end; 2 burning and 3 burnt follow)
 #define R_FIRE 0x80               // fire contacts of this frame (two bytes)
 #define R_HEAT 0x84
 #define R_BURN 0x88
@@ -135,7 +136,7 @@ _Static_assert(sizeof(ElmCell) == 16, "ElmCell is 16 bytes on the wire");
 _Static_assert(16 + CELLS_PAGE * 16 <= COOP_CTR_PAYLOAD && CELLS_PAGE * PAGES >= CELLS_MAX, "a page of cells fits a message");
 static _Atomic uint32_t n_cells_height_apart;   // (copied cells not taken: their height and this game's apart, cells_pre)
 static int cell_height_ok(uint64_t r, const ElmCell *c) {   // 1: the same ground (or a height not known on either side)
-    if (!isfinite(c->y) || rd8(r + R_SET) != 1) return 1;
+    if (!isfinite(c->y) || !rd8(r + R_STATE)) return 1;
     float here = rdf(r + R_CENTRE + 4);
     if (!isfinite(here) || fabsf(here - c->y) <= CELL_LAYER_M) return 1;
     uint32_t n = atomic_fetch_add(&n_cells_height_apart, 1) + 1;
@@ -295,7 +296,7 @@ static void cells_post(uint64_t s) {
         last_state[k] = (uint8_t)state;
         if (copy || !cell_active(state, heat)) continue;
         ElmCell *o = &out[m++];
-        o->x = x, o->z = z, o->y = rd8(r + R_SET) == 1 ? rdf(r + R_CENTRE + 4) : NAN;
+        o->x = x, o->z = z, o->y = rd8(r + R_STATE) ? rdf(r + R_CENTRE + 4) : NAN;
         o->burn = (uint16_t)(burn < 0 ? 0 : burn > 2040 ? 65280 : burn * 32);
         o->heat = (uint8_t)(heat < 0 ? 0 : heat > 30 ? 240 : heat * 8);
         o->state_wet = (uint8_t)(state | (int)((wet < 0 ? 0 : wet > 1 ? 1 : wet) * 63) << 2);
