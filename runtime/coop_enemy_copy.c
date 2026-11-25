@@ -5148,6 +5148,7 @@ static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
 // +0x14 is 0 into any slot) [read: Ghidra]. Given the reference itself, it read a null at +0x48 and game A stopped
 // (build/survey-droppick). The class is the game's stack link's, [main+0x395d8d0]+0x10 = main+0x361dc28. The link is this
 // thread's and never destroyed: the slot's copy takes its own hold.
+int coop_enemy_drop_own(void);   // ("A dropped weapon, once", the end of this file)
 static int pick_lying(Cpu *c, uint64_t picker, uint64_t weapon, uint32_t w2) {
     uint64_t coop_actor_refobj(uint64_t a);   // coop_enemy_hit.c
     uint64_t ref = coop_actor_refobj(weapon);
@@ -5696,20 +5697,22 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // while the copy still holds nothing, and then a weapon not found here is made by name. With the create first a
             // copy took a second sword by name and then the lying one: build/survey-droppick, eight times in game A;
             // build/survey-droppick2, waiting for pick_actor alone, 24 times in game B)
+            // (these three waits only with drops on, TOTK_COOP_EN_DROP_OWN=1: off is the slot check before them)
+            int dro = coop_enemy_drop_own();
             uint32_t pkf = atomic_load_explicit(&m->eq_pick_frame, memory_order_relaxed);
-            if (wn && (atomic_load_explicit(&m->pick_actor, memory_order_relaxed) || (pkf && fr - pkf < 10))) continue;
+            if (wn && dro && (atomic_load_explicit(&m->pick_actor, memory_order_relaxed) || (pkf && fr - pkf < 10))) continue;
             // (and, after the copy let go of its own by its owner's word, for 60 frames from the first ask since, unless a
             // pick-up was told meanwhile: its owner's enemy holding a weapon again reached this game before the ENM_PICK that
             // says which lying one it took (build/survey-droppick3, game A: the copy 15d98f560 given Weapon_Sword_103 by name,
             // the pick-up told 49 lines on, the picked sword out of the slot again as the create came through, the slot empty
             // a second on and a third sword made). A weapon fetched again, with no pick-up, is made a second later.)
-            if (wn && k == 0 && m->own_drop_frame && fr - m->own_drop_frame < 1200 && !(pkf && (int32_t)(pkf - m->own_drop_frame) > 0)) {
+            if (wn && dro && k == 0 && m->own_drop_frame && fr - m->own_drop_frame < 1200 && !(pkf && (int32_t)(pkf - m->own_drop_frame) > 0)) {
                 if ((int32_t)(m->own_ask_frame - m->own_drop_frame) <= 0) m->own_ask_frame = fr | 1;
                 if (fr - m->own_ask_frame < 60) continue;
             }
             // (and never into a slot that holds something now, read as the follow reads it: an ask from before a pick-up
             // just made)
-            if (wn && equip_held(eu, k)) continue;
+            if (wn && dro && equip_held(eu, k)) continue;
             if (!wn || !eu || kind < 0 || fr - m->eq_made_frame < 120 || m->eq_tries[k] >= 2) continue;
             // Not again while this code's last create for the slot is in flight (eq_create_state), for up to 10 s: a
             // create first cancels the kind's pending record, and in the step 4a runs every second create of a

@@ -752,7 +752,10 @@ void en_fx_phase0(Cpu *c) {
         uint32_t f = atomic_load(&pickq[k].frame);
         if (!f) continue;
         uint64_t a = pickq[k].owner >= 0 ? coop_obj_find(pickq[k].owner, pickq[k].id, pickq[k].name) : 0;
-        if (pickq[k].owner < 0 || !a) {   // by name and place, among every actor of the game (an object never sent before its pick-up too: the copy's own drop)
+        int coop_enemy_drop_own(void);
+        // (by name and place also when the object is not found, only with drops on, TOTK_COOP_EN_DROP_OWN=1: off, any
+        // unheld weapon of that name within 2.5 m, this Link's drop or a map weapon, would be deleted)
+        if (pickq[k].owner < 0 || (!a && coop_enemy_drop_own())) {   // by name and place, among every actor of the game (an object never sent before its pick-up too: the copy's own drop)
             struct { const char *name; const float *pos; uint64_t hit; } q = {pickq[k].name, pickq[k].pos, 0};
             coop_actors_all(pick_find, &q);
             a = q.hit;
