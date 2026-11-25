@@ -871,6 +871,14 @@ static int slow_state_on(void) {
     return v;
 }
 static _Atomic uint32_t n_slow_stated, n_slow_played;   // (states with an owner's slowed enemy; copies' slots played slowed by it)
+// An actor's time rate against real time (slots_pace's read: actor+0x280 x layer 0's rate x the game speed), 1 when not read.
+static float en_abs_rate(uint64_t actor) {
+    uint64_t gp = coop_rd_ptr(MOD_MAIN_BASE + 0x395da70), G = gp ? coop_rd_ptr(gp) : 0;
+    float tr = 1, l0 = 1, sp = 1;
+    if (!coop_rd(actor + 0x280, &tr, 4) || !isfinite(tr) || tr < 0 || tr > 4) tr = 1;
+    if (G && coop_rd(G + 0xb0, &l0, 4) && coop_rd(G + 0x130, &sp, 4) && isfinite(l0) && isfinite(sp) && l0 >= 0 && l0 <= 4 && sp >= 0 && sp <= 4) tr *= l0 * sp;
+    return tr;
+}
 static void slow_say(void) {   // (the 30 s line of both sides)
     static _Atomic uint64_t said_ns;
     uint64_t now = plat_now_ns(), was = atomic_load(&said_ns);
@@ -881,13 +889,7 @@ static void slow_say(void) {   // (the 30 s line of both sides)
 static void slots_pace(En *e, EnState *s, double dt, uint32_t frame) {
     int next = e->pace_frame + 1 == frame;
     e->pace_frame = frame;
-    float tr = 1.0f;
-    if (slow_state_on()) {
-        uint64_t gp = coop_rd_ptr(MOD_MAIN_BASE + 0x395da70), G = gp ? coop_rd_ptr(gp) : 0;
-        float l0 = 1, sp = 1;
-        if (!coop_rd(e->actor + 0x280, &tr, 4) || !isfinite(tr) || tr < 0 || tr > 4) tr = 1.0f;
-        if (G && coop_rd(G + 0xb0, &l0, 4) && coop_rd(G + 0x130, &sp, 4) && isfinite(l0) && isfinite(sp) && l0 >= 0 && l0 <= 4 && sp >= 0 && sp <= 4) tr *= l0 * sp;
-    }
+    float tr = slow_state_on() ? en_abs_rate(e->actor) : 1.0f;
     uint8_t trb = slow_state_on() ? (uint8_t)(1 + (tr > 1 ? 1 : tr) * 254 + 0.5f) : 0;
     if (trb && trb < 250) atomic_fetch_add(&n_slow_stated, 1);
     if ((trb > e->trate_said ? trb - e->trate_said : e->trate_said - trb) > 25 && !e->send_burst) e->send_burst = 1;   // (a slow begun or ended: sent now)
@@ -1709,6 +1711,99 @@ int en_view_calc(Cpu *c) {
         break;
     }
     return 1;
+}
+// ---- A slow asked of the owner (the lead's go of 2026-11-25) -----------------------------------------------------------
+// A slow belongs to a game: one player's flurry rush or bow aim slows that game's world (layer 0) and so its copies, and
+// the owner's game ran its own enemy at its own pace and stated it, so the copy kept moving and attacking at its owner's
+// speed through the rush. So the slow travels with the enemy: the copy's game says its copy's rate against real time while
+// that is under SLOW_ASK_BELOW (ENM_SLOW, latest-only, every 6 frames; a last one at 1 when it ends), and the owner's
+// calc, while a game within SLOW_ASK_M of the enemy asked within SLOW_HOLD_NS, runs its enemy at the lower of its own rate
+// and the asked one: the step the per-actor frame driver hands the calc (main+0x2f1554 calls the actor's vtable +0x188,
+// main+0x41bb20, with x1 its own stack copy {step x rate, second step x rate, the frame record}) scaled by asked / own,
+// so its AI, moves and animation slow together [read: the driver]. The owner then states that enemy slowed (trate), and
+// every game shows it slowed, the asker's too. Accepted (the lead): the owner's player sees that enemy slowed while the
+// other player's stand-in rushes it. An ask held longer than SLOW_MAX_NS without a break is not applied any more (counted).
+// TOTK_COOP_EN_SLOW_ASK=0: not asked, not applied.
+#define SLOW_KEY 0x534c4f5700000000ull
+#define SLOW_ASK_BELOW 0.9f
+#define SLOW_ASK_M 50.0f
+#define SLOW_HOLD_NS 300000000ull
+#define SLOW_MAX_NS 15000000000ull
+typedef struct { uint64_t key; Enid id; uint32_t epoch; float rate; } MSlow;
+static _Atomic uint32_t n_slow_asks, n_slow_applied, n_slow_far, n_slow_long;
+static int slow_ask_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SLOW_ASK"); on = !(e && *e == '0'); }
+    return on;
+}
+static void slow_ask_say(void) {
+    static _Atomic uint64_t said_ns;
+    uint64_t now = plat_now_ns(), was = atomic_load(&said_ns);
+    if ((atomic_load(&n_slow_asks) || atomic_load(&n_slow_applied)) && now - was > 30000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now))
+        rt_log("coop: en: slow: asks sent %u; frames an owned enemy ran at another game's asked slow %u; asks refused: lookups from farther than 50 m %u, frames of an ask held past 15 s %u",
+               atomic_load(&n_slow_asks), atomic_load(&n_slow_applied), atomic_load(&n_slow_far), atomic_load(&n_slow_long));
+}
+static void slow_tick(uint64_t actor, EnCell *m) {   // (the copy, its pre-calc)
+    if (!slow_ask_on()) return;
+    uint32_t fr = coop_sess_frame_no();
+    float r = en_abs_rate(actor);
+    int slowed = r < SLOW_ASK_BELOW, was = m->slow_rate > 0 && m->slow_rate < SLOW_ASK_BELOW;
+    if (!slowed && !was) return;
+    if (slowed && was && fr - m->slow_frame < 6) return;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    int owner = en_peer_id(en_tab[i].owner);
+    if (owner <= 0) return;
+    MSlow q = {0};
+    q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.key = en_state_key(q.id) ^ SLOW_KEY, q.rate = slowed ? r : 1.0f;
+    coop_ctr_send(owner, ENM_SLOW, 0, &q, sizeof q);
+    uint32_t n = atomic_fetch_add(&n_slow_asks, 1) + 1;
+    if (!was || !slowed) {
+        char nm[48];
+        rt_log("coop: en: slow: the copy %s %llx %s here (rate %.2f): told to player %d (%u asks)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor,
+               slowed ? "slowed" : "no longer slowed", r, owner, n);
+    }
+    m->slow_rate = slowed ? r : 1.0f, m->slow_frame = fr;
+    slow_ask_say();
+}
+// (the owner: the calc's entry, x1 the driver's step copy) its step scaled to an asked slow
+void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
+    if (!slow_ask_on() || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return;
+    int16_t i = atomic_load(&m->en);
+    if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    uint32_t fr = coop_sess_frame_no();
+    uint64_t now = plat_now_ns();
+    if (!m->slow_frame || fr - m->slow_frame >= 6) {   // (the peers' asks looked up every 6 frames an enemy: the latest slots take a lock)
+        m->slow_frame = fr ? fr : 1;
+        Enid id = en_tab[i].id;
+        uint32_t ep = en_tab[i].epoch;
+        float best = 1.0f, p[3];
+        if (!coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
+        float pos[COOP_MAX_PLAYERS][3];
+        int ids[COOP_MAX_PLAYERS], n = coop_player_positions_ids(pos, ids, COOP_MAX_PLAYERS);
+        for (int k = 0; k < n; k++) {
+            MSlow q;
+            uint64_t age = ~0ull;
+            if (ids[k] <= 0 || coop_ctr_latest(ids[k], ENM_SLOW, en_state_key(id) ^ SLOW_KEY, &q, sizeof q, &age) != (int)sizeof q) continue;
+            if (q.epoch != ep || !enid_eq(q.id, id) || age > SLOW_HOLD_NS || !isfinite(q.rate) || q.rate >= SLOW_ASK_BELOW) continue;
+            float dx = pos[k][0] - p[0], dy = pos[k][1] - p[1], dz = pos[k][2] - p[2];
+            if (dx * dx + dy * dy + dz * dz > SLOW_ASK_M * SLOW_ASK_M) { atomic_fetch_add(&n_slow_far, 1); continue; }
+            if (q.rate < best) best = q.rate;
+        }
+        if (best < SLOW_ASK_BELOW && !(m->slow_rate < SLOW_ASK_BELOW)) m->slow_since = (uint32_t)(now / 1000000);   // (ms: an ask's start)
+        m->slow_rate = best < 0.02f ? 0.02f : best;
+    }
+    if (!(m->slow_rate < SLOW_ASK_BELOW)) return;
+    if ((uint32_t)(now / 1000000) - m->slow_since > SLOW_MAX_NS / 1000000) { atomic_fetch_add(&n_slow_long, 1); return; }
+    float own = en_abs_rate(actor);
+    if (!(own > 0.01f) || m->slow_rate >= own * 0.98f) return;
+    float s = m->slow_rate / own, st[2];
+    uint64_t at = c->x[1];
+    if (at < 0x10000 || !coop_rd(at, st, 8) || !isfinite(st[0]) || !isfinite(st[1]) || !(st[0] > 0 && st[0] < 0.2f) || st[1] < 0 || st[1] > 10) return;
+    st[0] *= s, st[1] *= s;
+    memcpy((void *)(uintptr_t)at, st, 8);
+    atomic_fetch_add(&n_slow_applied, 1);
+    slow_ask_say();
 }
 // ---- The shark's sleep and bind (the Mucktorok; research enemy/gaps R80, R82) ------------------------------------------
 // Two of the boss's nodes act on its shark by message: OneShotDungeonBossZoraSharkModelBindClear (main+0x251f2d4, message
@@ -5866,6 +5961,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)
         shark_apply(c, actor, m);  // (a Mucktorok's shark asleep or unbound as its owner's)
         seen_tick(c, actor, m);    // (this game's camera seeing it, to its owner: "Any player's camera")
+        slow_tick(actor, m);       // (this game's slow motion on it, to its owner: "A slow asked of the owner")
         bk_write(c, actor, m, "the copy, before its clips");   // (its owner's bound keys: the branches its tree takes)
         chg_write(c, actor, m);   // (its owner's element generators: what its body's touch gives a Link here)
         ak_write(c, actor, m);   // (its owner's node-written animation floats: a swing's direction, a thrust's reach)
