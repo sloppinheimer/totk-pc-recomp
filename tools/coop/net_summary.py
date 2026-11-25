@@ -112,7 +112,7 @@ def summary(d):
               f"; ctr resent {r['resent']}, refused {r['refused']}, held for a full inbox {r['inbox_full']}" +
               (f"; streams: {sum(x[0] for x in r['st']) / (5.0 * len(r['st'])):.0f} msgs/s, at most {max(x[1] for x in r['st'])} in flight and {max(x[2] for x in r['st'])} waiting, "
                f"longest send to ACK {max(x[3] for x in r['st'])} ms, most sends of one {max(x[4] for x in r['st'])}, srtt median {statistics.median(x[5] for x in r['st']):.0f} ms, "
-               f"windows with a stall over 1.8 srtt {sum(1 for x in r['st'] if x[3] > 1.8 * x[5])} of {len(r['st'])}, sent twice {sum(x[6] for x in r['st'])}; heard: {sum(x[7] for x in r['st'])} held behind an earlier one, the longest {max(x[8] for x in r['st'])} ms, windows with a hold over srtt {sum(1 for x in r['st'] if x[8] > x[5])}" if r['st'] else '; no streams lines') +
+               f"windows with a stall over 1.8 srtt {sum(1 for x in r['st'] if x[3] > 1.8 * x[5])} of {len(r['st'])}, copies sent {sum(x[6] for x in r['st'])}; heard: {sum(x[7] for x in r['st'])} held behind an earlier one, the longest {max(x[8] for x in r['st'])} ms, windows with a hold over srtt {sum(1 for x in r['st'] if x[8] > x[5])}" if r['st'] else '; no streams lines') +
               f"; en reliable at most {max(r['en_wait'], default=0)} waiting, {statistics.mean(r['en_rate']) if r['en_rate'] else 0:.0f} msgs/s mean")
     sA, sB = read_s(d / 'A' / 'check.jsonl'), read_s(d / 'B' / 'check.jsonl')
     span = 0.0
