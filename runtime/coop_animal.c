@@ -287,16 +287,7 @@ int coop_an_ai_delete(uint64_t actor, uint64_t reason, uint64_t ret_off) {
     // horse-register-coat.md: main+0x63baa8(actor, 8) after main+0x1fbd6e8, main+0x1fbdb90, main+0x1fbf424 through
     // main+0x2ae6d8c]. Gone in this game for good, it is ended in every game as an AI delete is (ENM_AN_LEFT), with no
     // tomb; before, the other game took the entry over and its copy stood on at the stable.
-    if (reason == 8) {
-        EnCell *hm = en_cell_of(actor);
-        if (hm && hm->kind == KIND_HORSE && atomic_load(&hm->state) == EM_OWNED) {
-            for (int i = 0; i < AN_LEFT_Q; i++) {
-                uint64_t z = 0;
-                if (atomic_compare_exchange_strong(&left_q[i], &z, actor)) { atomic_store(&left_why[i], 2); atomic_fetch_add(&n_horse_left, 1); return 1; }
-            }
-        }
-        return 0;
-    }
+    if (reason == 8) return 0;   // (a horse's: coop_an_horse_delete, with its caller's caller)
     // (and a bird's take-off: the flee module ExecuteBirdFleeModule deletes the bird itself, main+0x2239d54 calling
     // main+0x63b6b0(actor, 0) at main+0x2239e74 [read: Ghidra; research animals/B Q1, Q5])
     if (ret_off != 0x2534c7c && ret_off != 0x2534c98 && ret_off != 0x2534d34 && ret_off != 0x2534d50 && ret_off != 0x2239e78) return 0;
@@ -355,6 +346,30 @@ static void left_phase0(void) {
     }
 }
 // A reliable message of another game (coop_enemy.c's reader). 1: it was this file's.
+// A horse the owned-horse manager deletes with reason 8 (above coop_an_ai_delete), only from the manager's own code:
+// main+0x1fbd000..0x1fc3000 holds every function of it the readers named (the register's commit main+0x1fbd6e8, the
+// take-out main+0x1fbdb90, main+0x1fbeb60, the entrust main+0x1fbf424, the whistle main+0x1fc04c0, the last-ridden
+// record main+0x1fc0998, the record write main+0x1fc2a40) [inferred: the range from those addresses], called directly
+// or through the handle's delete main+0x2ae6d8c (its call returns at main+0x2ae6d9c). Any other delete of reason 8 (an
+// unload, another manager's) is refused here and counted (the lead's review of b0704a548).
+static _Atomic uint32_t n_horse8_refused;
+int coop_an_horse_delete(uint64_t actor, uint64_t ret_off, uint64_t ret2_off) {
+    if (!coop_mounts_on() || actor <= 0x10000) return 0;
+    EnCell *hm = en_cell_of(actor);
+    if (!hm || hm->kind != KIND_HORSE || atomic_load(&hm->state) != EM_OWNED) return 0;
+    uint64_t site = ret_off == 0x2ae6d9c ? ret2_off : ret_off;
+    if (site < 0x1fbd000 || site >= 0x1fc3000) {
+        uint32_t k = atomic_fetch_add(&n_horse8_refused, 1) + 1;
+        if (k <= 20) rt_log("coop: an: left: a horse's delete of reason 8 from main+%#llx (<- main+%#llx), not the owned-horse manager's: not ended in every game (%u so far)",
+                            (unsigned long long)ret_off, (unsigned long long)ret2_off, k);
+        return 0;
+    }
+    for (int i = 0; i < AN_LEFT_Q; i++) {
+        uint64_t z = 0;
+        if (atomic_compare_exchange_strong(&left_q[i], &z, actor)) { atomic_store(&left_why[i], 2); atomic_fetch_add(&n_horse_left, 1); return 1; }
+    }
+    return 0;
+}
 static int catch_msg(const CoopCtrMsg *msg);
 int coop_an_msg(const CoopCtrMsg *msg, int from) {
     (void)from;
