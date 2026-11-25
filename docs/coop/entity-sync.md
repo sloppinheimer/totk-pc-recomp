@@ -322,6 +322,35 @@ shield or arrow (coop_players.c "A fused object").
     - a death that comes a frame before its weapon's create.
   - Built, not run.
 
+## A felled tree and a copy's blow on the world
+
+The lead's decision of 2026-11-25: one game decides what its own strike or swing does to the world, and the others
+take the result. The move tour's one-game trees (move-tour-findings.md) were each a felling no sync carried.
+
+- **A tree felled anywhere** (coop_players.c, TOTK_COOP_FAR_TREES, on; =0 off):
+  - A whole tree beyond destroy_watch's 20 m, anywhere loaded here, is noted in its own watch (twatch, 1024 trees).
+  - Its going is told as a cut, with its pieces (OBJS kind 3), and goes into the gone log as a near cut does.
+  - A far tree also goes when its area streams out, which makes no pieces. So a far tree is told only when its
+    Stump or Trunk is found at its place within a second. More than 4 far trees going in one scan is taken as an
+    area going away, and none is told. The near guards (a warp, a load, more than 4 near objects going) hold.
+  - Each other game takes it live when the sender's Link is within 40 m of the tree (destroy_apply). Otherwise the
+    gone log takes it when the tree stands within 150 m of that game's Link (glog_tick).
+  - Counted on its log line: told, gone with no pieces, in an area going, noted, not noted (the watch full).
+- **A copy's blow on a placed object** (coop_contact.c contacts_filter, TOTK_COOP_COPY_BREAK; =1 keeps it as before):
+  - A contact on a placed actor that the enemy sync does not know is taken out, counted. That covers a contact
+    whose attacker is an enemy's copy, whose striking object a copy holds, or whose striking object is a copy's
+    mirrored shot. The owner's game breaks its own and tells it.
+  - Read: in b12, A's copy of the Stalnox felled A's own trees with its held trunk 0.4 s after its TreeAttack
+    event, and the same second A's Link was struck with that trunk as the striking object. The owner, B, broke
+    other trees, and each game answered the other's notice "not here" [seen].
+  - A blow whose attacker is this game's Link is kept, even with a copy's dropped weapon.
+- Not covered:
+  - a placed object other than a tree that the owner's enemy breaks over 20 m from the owner's Link: it is no
+    longer broken by the copy, and the owner does not tell it (destroy_watch's 20 m);
+  - a blast's damage (not on the contact list);
+  - a strike shown from another game still fells nothing, by design (the felling game tells it).
+- Built, not run.
+
 ## Messages
 
 Types 40 to 55 (`coop_ent_msg.h`), over `coop_ctr.c`; the transport keeps the latest of each unreliable type per

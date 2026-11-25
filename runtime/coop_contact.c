@@ -150,6 +150,44 @@ static void contacts_filter(uint64_t dc) {
         if (atomic_fetch_add(&said_s, 1) < 10) rt_log("coop: contact on a stand-in: %d taken out (its owner's game counts them)", cnt);
         return;
     }
+    {   // A copy's blow on a placed world object: taken out, counted (the lead, 2026-11-25). The owner's game swings its
+        // own actor of the enemy at its own actor of the object, breaks it there, and tells the break (coop_players.c
+        // destroy_watch, a tree from anywhere loaded: "A tree felled anywhere"). Left in, each game broke trees by its
+        // own swing. In the move tour's b12 (Giant_Bone_Night) A ran the Stalnox's copy, and the copy's held trunk felled
+        // A's own trees 0.4 s after its TreeAttack event: A's loot lines and "Obj_TreeBroadleafLow_A_01 (key 3597cf28)
+        // was destroyed here", and the same second A's Link was struck with that trunk as the striking object. B, the
+        // owner, broke other trees, and each game answered the other's notice "not here". A copy's blow here is: its
+        // attacker is a copy ([entry+0x80]+0x40, coop_enemy_role 2), or its striking object ([entry+0x68]+0x40) is held
+        // by a copy or is a copy's shot mirrored here. Never one whose attacker is this game's Link. The victim is a
+        // placed actor (the map's, the same in every game) that the enemy sync does not know. A made one and an enemy
+        // keep their own rules. TOTK_COOP_COPY_BREAK=1: kept, as before.
+        static int on = -1;
+        if (on < 0) { const char *e = cfg_get("TOTK_COOP_COPY_BREAK"); on = !(e && *e == '1'); }
+        int en_cell_state(uint64_t actor), coop_actor_placed(uint64_t a), coop_enemy_role(uint64_t actor), coop_enemy_shot_mirror(uint64_t proj);
+        uint64_t coop_enemy_holder(uint64_t actor);
+        if (on && coop_enemy_new() && !ct_is_link(a) && coop_actor_placed(a) && !en_cell_state(a)) {
+            static _Atomic uint32_t n_out, n_kept_link;
+            int keep = 0;
+            for (int k = 0; k < cnt; k++) {
+                uint64_t e = base + (uint64_t)k * CONTACT_SZ, r1 = coop_rd_ptr(e + 0x68), r2 = coop_rd_ptr(e + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0, w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
+                uint64_t h = w ? coop_enemy_holder(w) : 0;
+                int copys = (by && coop_enemy_role(by) == 2) || (h && coop_enemy_role(h) == 2) || (w && coop_enemy_shot_mirror(w));
+                if (copys && ct_is_link(by) == 1) { atomic_fetch_add(&n_kept_link, 1); copys = 0; }   // (this Link swinging a copy's dropped weapon: its own blow)
+                if (copys) {
+                    uint32_t n = atomic_fetch_add(&n_out, 1) + 1;
+                    char an[48], bn[48], wn[48];
+                    if (n <= 20 || n % 100 == 0)
+                        rt_log("coop: contact on %s by an enemy's copy (%s with %s): taken out, its owner's game breaks its own and tells it (%u so far; %u kept as this Link's)",
+                               coop_actor_name(a, an, sizeof an), by ? coop_actor_name(by, bn, sizeof bn) : "-", w ? coop_actor_name(w, wn, sizeof wn) : "-", n, atomic_load(&n_kept_link));
+                    continue;
+                }
+                if (keep != k) memmove((void *)(uintptr_t)(base + (uint64_t)keep * CONTACT_SZ), (const void *)(uintptr_t)e, CONTACT_SZ);
+                keep++;
+            }
+            if (keep != cnt) { memcpy((void *)(uintptr_t)(l + 0x18), &keep, 4); cnt = keep; }
+            if (!cnt) return;
+        }
+    }
     {   // An enemy the enemy sync of coop_enemy.c knows (its own, a copy, or unsynced): a stand-in's hits on it are taken
         // out. The game of that stand-in's player has the same hit on its own actor of the enemy and states it; left
         // in, a watching game took the life from its copy too and sent it to the owner as its own player's hit, and
