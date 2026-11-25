@@ -208,14 +208,17 @@ static void walk_weakpoints(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t 
 // two of one enemy's go in one look (its unload), nor for one this game broke on another's word in the last 2 s (the
 // echo). Counted.
 #define WPB_N 256
-static struct { Enid id; int idx; uint64_t actor; char name[48]; float pos[3]; } wpb[WPB_N];   // (the last live actor of each)
+static struct { Enid id; int idx; uint64_t actor; uint32_t gen; char name[48]; float pos[3]; } wpb[WPB_N];   // (the last live actor of each, and its +0x10)
 static struct { Enid id; int idx; uint32_t frame; } wpb_applied[16];
 static PlatMutex wpb_lk = PLAT_MUTEX_INIT;
 static CoopObj wpb_out[16];
 static int wpb_out_n;
 static _Atomic uint32_t n_wpb_told, n_wpb_applied, n_wpb_missing, n_wpb_unload, n_wpb_far, n_wpb_badidx;
-static uint64_t wp_entry_actor(uint64_t U, uint32_t n, int idx, int way) {   // (walk_weakpoints' read of entry idx)
-    uint64_t arr = way ? U + 0x28 : coop_rd_ptr(U + 0x28), e = arr ? arr + 0x20ull * (uint32_t)idx : 0;
+// (entry idx's actor. The entries are those +0x28 points to: walk_weakpoints tries that and an inline layout, and every
+// "weak points found" line of the saved runs, 418, was "pointed to by +0x28" [seen: build logs, 2026-11-25]; the inline
+// one stays a guess, so it is not read here: a guessed layout could send false breaks)
+static uint64_t wp_entry_actor(uint64_t U, uint32_t n, int idx) {
+    uint64_t arr = coop_rd_ptr(U + 0x28), e = arr ? arr + 0x20ull * (uint32_t)idx : 0;
     uint8_t b14 = 1, b15 = 0;
     if (!e || idx < 0 || (uint32_t)idx >= n || !coop_rd(e + 0x14, &b14, 1) || !coop_rd(e + 0x15, &b15, 1) || b14 || !b15) return 0;
     return link_actor(e);
@@ -227,8 +230,7 @@ static void wpb_watch(En *e, uint32_t frame) {
     int gone_now = 0, gone_idx[16];
     CoopObj gone_o[16];
     for (int i = 0; i < (int)n; i++) {
-        uint64_t c = wp_entry_actor(U, n, i, 0);
-        if (!c) c = wp_entry_actor(U, n, i, 1);
+        uint64_t c = wp_entry_actor(U, n, i);
         char nm[48] = "";
         if (c) coop_actor_name(c, nm, sizeof nm);
         int k = -1, fr = -1;
@@ -236,9 +238,14 @@ static void wpb_watch(En *e, uint32_t frame) {
             if (wpb[j].actor && enid_eq(wpb[j].id, e->id) && wpb[j].idx == i) k = j;
             else if (fr < 0 && !wpb[j].actor) fr = j;
         }
-        if (k >= 0 && wpb[k].actor != c) {   // (the actor it had: gone?)
+        if (k >= 0) {   // (the actor it had: gone? Read only while its +0x10 is the one it had, so not after its memory went to
+            // another actor; and found going whether or not the entry still links it: a dead board can stay linked)
             int32_t st = 0;
-            if (coop_rd(wpb[k].actor + COOP_ACTOR_STATE, &st, 4) && st >= 7 && st <= 11 && gone_now < 16) {
+            uint32_t g = 0;
+            int same = coop_rd(wpb[k].actor + 0x10, &g, 4) && g == wpb[k].gen;
+            int going = same && coop_rd(wpb[k].actor + COOP_ACTOR_STATE, &st, 4) && st >= 7 && st <= 11;
+            if (!going && same && wpb[k].actor == c) goto keep;   // (alive, still its entry's)
+            if (going && gone_now < 16) {
                 CoopObj *o = &gone_o[gone_now];
                 memset(o, 0, sizeof *o);
                 o->id = 1;
@@ -250,11 +257,16 @@ static void wpb_watch(En *e, uint32_t frame) {
             wpb[k].actor = 0;
         }
         if (!c || !alive_st(c) || coop_enemy_spawn_synced(nm)) continue;
+        if (k >= 0 && wpb[k].actor) continue;
         if (k < 0) k = fr;
         if (k < 0) continue;
-        wpb[k].id = e->id, wpb[k].idx = i, wpb[k].actor = c;
+        wpb[k].id = e->id, wpb[k].idx = i, wpb[k].actor = c, wpb[k].gen = 0;
+        coop_rd(c + 0x10, &wpb[k].gen, 4);
         snprintf(wpb[k].name, sizeof wpb[k].name, "%s", nm);
         coop_rd(c + COOP_ACTOR_POS, wpb[k].pos, 12);
+        continue;
+    keep:
+        coop_rd(c + COOP_ACTOR_POS, wpb[k].pos, 12);   // (its latest place, for the notice)
     }
     if (gone_now > 2) { atomic_fetch_add(&n_wpb_unload, (uint32_t)gone_now); return; }   // (its unload, not a break)
     for (int g = 0; g < gone_now; g++) {
@@ -309,8 +321,8 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs
         }
     }
     if (U && n && n <= 16)
-        for (int way = 0; way < 2 && !a; way++) {
-            uint64_t c = wp_entry_actor(U, n, idx, way);
+        {
+            uint64_t c = wp_entry_actor(U, n, idx);
             char nm[48];
             if (c && alive_st(c) && !strcmp(coop_actor_name(c, nm, sizeof nm), want)) a = c;
         }

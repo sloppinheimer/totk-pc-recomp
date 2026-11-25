@@ -4371,6 +4371,7 @@ static void destroy_watch(uint64_t me) {
                f.n > 0 ? f.got[0].name : "none", f.n > 1 ? ", " : "", f.n > 1 ? f.got[1].name : "");
         cutq[k--] = cutq[--cutq_n];
     }
+    if (going > 4 || dtick < quiet_until) { int coop_enemy_wp_gone(CoopObj *out, int max); CoopObj drop[COOP_OBJS_PER_PACKET]; while (coop_enemy_wp_gone(drop, COOP_OBJS_PER_PACKET)) {} return; }   // (an area going away: its weak points sent nothing)
     {   // (an enemy's weak point broken here: coop_enemy_rel.c "A weak point's break, carried", kind 6)
         int coop_enemy_wp_gone(CoopObj *out, int max);
         CoopObj wg[COOP_OBJS_PER_PACKET];
