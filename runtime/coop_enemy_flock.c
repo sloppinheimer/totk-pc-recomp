@@ -109,16 +109,26 @@ static uint32_t last_frame[EN_MAP_N];
 // after this file's writes (1: the actor's rotation rows into the member matrix; 2, 3: main+0x1d69334, main+0x1d695e8)
 // [read: research animals/scratch-B f_01c14f3c.c, the lifted calc, at main+0x1c15040 and main+0x1c15170]. So on a copy
 // the type is set to 0 (no rewrite) before its calc and kept here, and put back when this game runs the swarm again.
+// (written at the copy's pre-calc and read at the owner's phase 0, so under rot_lock; kept with the swarm component it was
+// taken from, and put back only on that one: the lead's review of f5f6f1a0c)
 static int32_t rot_saved[EN_MAP_N];
 static uint32_t rot_gen[EN_MAP_N];
+static uint64_t rot_comp[EN_MAP_N];
 static uint8_t rot_have[EN_MAP_N];
+static atomic_flag rot_lock = ATOMIC_FLAG_INIT;
+static void rot_take(void) { while (atomic_flag_test_and_set_explicit(&rot_lock, memory_order_acquire)) { } }
+static void rot_give(void) { atomic_flag_clear_explicit(&rot_lock, memory_order_release); }
 static void rot_back(uint64_t actor, int cell) {   // (the owner's pass: its own type again, if a copy here had it set to 0)
-    if (cell < 0 || cell >= EN_MAP_N || !rot_have[cell]) return;
+    if (cell < 0 || cell >= EN_MAP_N) return;
     uint64_t s = coop_rd_ptr(en_comps(actor) + 0x498);
-    rot_have[cell] = 0;
-    if (!s || rot_gen[cell] != atomic_load(&en_map[cell].gen)) return;
-    memcpy((void *)(uintptr_t)(s + 0xa8), &rot_saved[cell], 4);
-    atomic_fetch_add(&n_rot_back, 1);
+    rot_take();
+    if (rot_have[cell]) {
+        int same = s && rot_comp[cell] == s && rot_gen[cell] == atomic_load(&en_map[cell].gen);
+        int32_t v = rot_saved[cell];
+        rot_have[cell] = 0;
+        if (same) memcpy((void *)(uintptr_t)(s + 0xa8), &v, 4), atomic_fetch_add(&n_rot_back, 1);
+    }
+    rot_give();
 }   // (an animal's swarm: the frame its members were last stated, by cell)
 int en_flock_owner(Cpu *c, Enid id, uint64_t actor, int cell, int animal, int due) {
     uint32_t fr = coop_sess_frame_no();
@@ -171,7 +181,7 @@ static int flock_send(Cpu *c, Enid id, uint64_t actor, uint64_t tab, int n, int 
 // (en_flock_copy, under en_lock) and read in the copy's pre-calc (en_flock_write), which runs while phase 0 may hold
 // the lock (new_copy_place in coop_enemy_copy.c says so), so by a seqlock as nc_seq there: a slot's seq is odd while it
 // is written, and the reader takes its copy of the slot only if seq was even and unchanged across it.
-typedef struct { int cell; uint32_t gen; MFlock a[FLOCK_PARTS], b[FLOCK_PARTS]; int have, have_p[FLOCK_PARTS]; int64_t T; uint32_t t_frame; } FSlot;
+typedef struct { int cell; uint32_t gen; MFlock a[FLOCK_PARTS], b[FLOCK_PARTS]; int have, have_p[FLOCK_PARTS]; uint32_t p_frame[FLOCK_PARTS]; int64_t T; uint32_t t_frame; } FSlot;
 static FSlot fs[FLOCK_SLOTS];
 static _Atomic uint32_t fs_seq[FLOCK_SLOTS];
 static int slot_of(int cell, int make) {   // (phase 0 only)
@@ -208,14 +218,24 @@ void en_flock_copy(int cell, Enid id, int owner_peer, int64_t T) {
         static _Thread_local MFlock f;
         uint64_t age = 0;
         int len = coop_ctr_latest(owner_peer, ENM_FLOCK, flock_key(id, part), &f, sizeof f, &age);
-        if (len < (int)offsetof(MFlock, m) || age > 1000000000ull) continue;
+        if (len < (int)offsetof(MFlock, m) || age > 1000000000ull) {
+            // (a part its owner no longer sends, its swarm down to FLOCK_N members or fewer: dropped after a second, so its
+            // members are not held at an old place; the lead's review of 5e937e896)
+            int s0 = part ? slot_of(cell, 0) : -1;
+            if (s0 >= 0 && fs[s0].have_p[part] && coop_sess_frame_no() - fs[s0].p_frame[part] > 60) {
+                atomic_fetch_add_explicit(&fs_seq[s0], 1, memory_order_acq_rel);
+                fs[s0].have_p[part] = 0;
+                atomic_fetch_add_explicit(&fs_seq[s0], 1, memory_order_acq_rel);
+            }
+            continue;
+        }
         if (!enid_eq(f.id, id) || f.n > FLOCK_N || f.part != part || len != (int)(offsetof(MFlock, m) + f.n * sizeof(FMember))) { atomic_fetch_add(&n_bad, 1); continue; }
         int s = slot_of(cell, 1);
         if (s < 0) return;
         atomic_fetch_add_explicit(&fs_seq[s], 1, memory_order_acq_rel);
         if (!fs[s].have_p[part]) fs[s].a[part] = f, fs[s].b[part] = f, fs[s].have_p[part] = 1, atomic_fetch_add(&n_taken, 1);
         else if (f.ns > fs[s].b[part].ns) fs[s].a[part] = fs[s].b[part], fs[s].b[part] = f, atomic_fetch_add(&n_taken, 1);
-        fs[s].have = 1, fs[s].T = T, fs[s].t_frame = coop_sess_frame_no();
+        fs[s].have = 1, fs[s].T = T, fs[s].t_frame = fs[s].p_frame[part] = coop_sess_frame_no();
         atomic_fetch_add_explicit(&fs_seq[s], 1, memory_order_acq_rel);
     }
 }
@@ -261,9 +281,11 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
         int32_t rt = 0;   // (its calc's turn rewrite off: above rot_back)
         if (sc && coop_rd(sc + 0xa8, &rt, 4) && rt) {
             uint32_t g = atomic_load(&en_map[cell].gen);
-            if (!rot_have[cell] || rot_gen[cell] != g) rot_saved[cell] = rt, rot_gen[cell] = g, rot_have[cell] = 1;
+            rot_take();
+            if (!rot_have[cell] || rot_gen[cell] != g || rot_comp[cell] != sc) rot_saved[cell] = rt, rot_gen[cell] = g, rot_comp[cell] = sc, rot_have[cell] = 1;
             int32_t z = 0;
             memcpy((void *)(uintptr_t)(sc + 0xa8), &z, 4);
+            rot_give();
             atomic_fetch_add(&n_rot_off, 1);
         }
     }
