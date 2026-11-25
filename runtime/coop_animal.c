@@ -132,6 +132,12 @@ void coop_an_plan(void) {
         float d = sqrtf(best);
         int t = 3;
         for (int j = 0; j < 3; j++) if (d < tier_m[j]) { t = j; break; }
+        // (one a player's Link rides goes every frame however far the other Links are: its rider's stand-in sits on its
+        // copy's seat bone in every other game, and that stand-in comes every frame. B's horse ridden 96 to 147 m from
+        // A's Link went every twelfth frame, then once a second, and A's copy held a state 1.7 m behind and stood while
+        // its owner ran on, up to 10 m off, its rider with it (build/survey-horse-mount4, 69019 to 69028; the path's
+        // p95 0.20 m of build/survey-horse-mount3 the same: every third and twelfth frame at 45 to 104 m). coop_mount.c coop_mount_has_rider)
+        { int coop_mount_has_rider(int i); if (coop_mount_has_rider(i)) t = 0; }
         int busy = keep_of(e), keep = t == 0 || busy;
         // (a near one standing idle: brain verb None 0, Wait 1, Eat 9 or Wander 18 (research animals/C's enum), no
         // target, under 0.3 m/s: every third frame, still kept. A standing clip runs on smoothly between its states,

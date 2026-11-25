@@ -445,10 +445,18 @@ int coop_mount_keep(const En *e) {
 // while its owner's rose and fell 0.2 to 0.3 m, so the other player's stand-in on its seat bone sat still on a horse
 // that did not gallop: p95 0.37 m off its Link on the mount (build/survey-horse-mount, the hand-over row, 2026-11-25).
 // The pose stream sends the owner's drawn pose, as the Molduga's. TOTK_COOP_RIDE_POSE=0 turns it off.
+int coop_mount_has_rider(int i);
 int coop_mount_player_ridden(int i) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_RIDE_POSE"); on = !(e && *e == '0'); }
-    if (!on || i < 0 || i >= EN_N || !ride_on() || !mt_have[i]) return 0;
+    int coop_enemy_flip_ridepose(void);   // (the flip test's turns, TOTK_COOP_EN_TEST_FLIP=ridepose,<s>: coop_enemy_pose.c)
+    int fl = coop_enemy_flip_ridepose();
+    return (fl >= 0 ? fl : on) && coop_mount_has_rider(i);
+}
+// A horse or an animal with a player's Link on it, as MOUNT's rider states it in either game, whatever the pose
+// settings: coop_enemy_physfx.c carries its own effects then (its rein, spurs, voices and footsteps).
+int coop_mount_has_rider(int i) {
+    if (i < 0 || i >= EN_N || !ride_on() || !mt_have[i]) return 0;
     uint8_t r = mt[i].rider;
     return r >= 1 && r != 0xff && kind_is_mount(en_tab[i].kind);
 }
@@ -965,6 +973,14 @@ uint64_t coop_mount_rides(int net_id) {
 // The whole matrix of a remote rider's stand-in seated on this game's copy of its mount: that copy's seat bone as drawn
 // now times the rider's matrix in it, as its owner's game stated (seat_rel). 0: that player rides nothing here, or no
 // seat bone was stated (coop_mount_place's place then).
+// A seat over SEAT_FAR_M from the copy's place is not used: the last place made here is held (coop_mount_place) and it is
+// counted. One frame at a mount put the stand-in 9 m off its horse (build/survey-horse-mount3, 66568.686), the seat bone's
+// final read then [guess: between the streamed put and the push]. Counted once a second with the seat bone's height in the
+// copy's frame (its least and most: a seat that moves with the gait, or one held still) and the frames whose copy showed
+// its pose streamed (coop_mount_player_ridden: the stream on, its pose put on the copy's model), so a run tells a still
+// seat on a streamed horse from one not streamed.
+#define SEAT_FAR_M 4.0f
+static _Atomic uint32_t n_seat_far;
 int coop_mount_seat(int net_id, float out[12]) {
     int coop_enemy_bone_matrix(uint64_t a, int unit_ix, int bone, float out[12]);
     if (!ride_on() || !ride_seat_on() || net_id < 0) return 0;
@@ -984,6 +1000,29 @@ int coop_mount_seat(int net_id, float out[12]) {
         for (int r = 0; r < 3; r++) {
             for (int k = 0; k < 3; k++) out[r * 4 + k] = F[r * 4 + 0] * R[0 * 3 + k] + F[r * 4 + 1] * R[1 * 3 + k] + F[r * 4 + 2] * R[2 * 3 + k];
             out[r * 4 + 3] = F[r * 4 + 0] * mt[i].roff[0] + F[r * 4 + 1] * mt[i].roff[1] + F[r * 4 + 2] * mt[i].roff[2] + F[r * 4 + 3];
+        }
+        {   // (the seat's place against the copy's own: SEAT_FAR_M, above; and the second's count line)
+            float cp[3], cr[9], d[3], ly = 0;
+            int got = coop_rd(en_tab[i].actor + COOP_ACTOR_POS, cp, 12) && coop_rd(en_tab[i].actor + COOP_ACTOR_ROT, cr, 36);
+            if (got) {
+                d[0] = out[3] - cp[0], d[1] = out[7] - cp[1], d[2] = out[11] - cp[2];
+                ly = cr[1] * d[0] + cr[4] * d[1] + cr[7] * d[2];   // (R^T d's y: the height in the copy's frame)
+                if (sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) > SEAT_FAR_M) {
+                    uint32_t k = atomic_fetch_add(&n_seat_far, 1) + 1;
+                    if (k <= 10 || !(k % 100)) rt_log("coop: mount: a seat %.1f m from %s's copy is not used: the last place held (%u so far)", sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), en_tab[i].name, k);
+                    return 0;
+                }
+            }
+            static float ylo = 1e9f, yhi = -1e9f;
+            static uint32_t nfr, nstr, said_fr;
+            if (got) { if (ly < ylo) ylo = ly; if (ly > yhi) yhi = ly; }
+            nfr++, nstr += coop_mount_player_ridden(i) != 0;
+            uint32_t fr = coop_sess_frame_no();
+            if (fr - said_fr >= 60) {
+                if (said_fr) rt_log("coop: mount: seat: player %d on %s: the seat bone's height in the copy's frame %.3f to %.3f m over %u frames, %u with its pose streamed; %u seats too far so far",
+                                    net_id, en_tab[i].name, ylo, yhi, nfr, nstr, atomic_load(&n_seat_far));
+                said_fr = fr, ylo = 1e9f, yhi = -1e9f, nfr = nstr = 0;
+            }
         }
         if (net_id <= COOP_MAX_PLAYERS) place_last[net_id][0] = out[3], place_last[net_id][1] = out[7], place_last[net_id][2] = out[11], place_have[net_id] = 1;
         {   // (how often it acts: the play log's count, the batch rule of 2026-11-23)

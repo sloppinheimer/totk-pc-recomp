@@ -127,6 +127,22 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // with capstone]: a refused one leaves the copy's node no event, so the copy's action asks again at its next update,
 // refused again (counted with the refusals). moblin-builder's build/tseq-gloom: A made 10 and B 24 over the run, and
 // after the take-overs the new owners 19 against the old owners' 5.
+// And a ridden mount's own: its trigger pass's emits (returning to main+0x3ab168, the XLink user's action and property
+// triggers, main+0x3ab0bc, its callers returning to main+0x3916e0 in main+0x390670 and to main+0x2890c0) and its foot
+// component's FootStep (main+0x32a5e8).
+// A rider's input drives them on its owner's horse (ReinBridle, SpursWeak, Vo_Breath_ShortWeak, Vo_Angry), which the
+// copy's horse, ridden by a stand-in, never gets: build/survey-horse-mount3, B's horse ridden by B's Link made 45
+// ReinBridle, 42 SpursWeak, 34 Vo_Breath_ShortWeak and 162 FootStep after the mount, A's copy 2, 0, 0 and 0. Carried,
+// and the copy's own refused, only while a player's Link rides it (coop_mount.c coop_mount_has_rider): an enemy's AS
+// triggers and footsteps pair 98 % and more and stay each game's own (above). TOTK_COOP_EN_PHYSFX_RIDE=0: off.
+#define PHX_RIDE_FROM(f) ((f) == 0x3ab168 || (f) == 0x32a5e8)
+static int phx_ride_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX_RIDE"); v = !(e && *e == '0'); }
+    return v;
+}
+static _Atomic uint8_t phx_c_rid[EN_N + 32];   // (32: PHX_GONE, below; the cache's ridden mounts: phx_cache_tick)
+static _Atomic uint32_t n_ride_sent, n_ride_refused;
 static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
     if (from != 0x340ab8) return phx_from(from);
     if (from2 == 0x6d24e4 || from2 == 0x6d2538) return from3 == 0x233fdc0;   // (the ChemicalAttack node)
@@ -230,6 +246,7 @@ static void phx_cache_tick(void) {
         uint64_t a = en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner ? en_tab[i].actor : 0, eu = 0, su = 0;
         if (a < 0x10000 || !users_of(a, &eu, &su) || (!eu && !su)) continue;
         phx_c[n].id = en_tab[i].id, phx_c[n].mine = en_tab[i].owner == me, phx_c[n].gone = 0, phx_c[n].actor = a, phx_c[n].gen = en_tab[i].gen;
+        { int coop_mount_has_rider(int i); atomic_store_explicit(&phx_c_rid[n], (uint8_t)(phx_ride_on() && coop_mount_has_rider(i)), memory_order_relaxed); }
         snprintf(phx_c[n].name, sizeof phx_c[n].name, "%s", en_tab[i].name);
         atomic_store_explicit(&phx_c_eu[n], eu, memory_order_relaxed), atomic_store_explicit(&phx_c_su[n], su, memory_order_relaxed);
         n++;
@@ -253,6 +270,7 @@ static void phx_cache_tick(void) {
         if (!back && other) atomic_fetch_add_explicit(&n_gone_dropped, 1, memory_order_relaxed);
         if (back || other || now - gone[q].ns > PHX_GONE_NS) { gone[q] = gone[--gone_n]; q--; continue; }
         phx_c[n].id = gone[q].id, phx_c[n].mine = 0, phx_c[n].gone = 1, phx_c[n].actor = gone[q].actor, phx_c[n].gen = gone[q].gen;
+        atomic_store_explicit(&phx_c_rid[n], 0, memory_order_relaxed);
         memcpy(phx_c[n].name, gone[q].name, sizeof phx_c[n].name);
         atomic_store_explicit(&phx_c_eu[n], gone[q].eu, memory_order_relaxed), atomic_store_explicit(&phx_c_su[n], gone[q].su, memory_order_relaxed);
         n++;
@@ -284,15 +302,17 @@ int coop_physfx_emit(Cpu *c) {
     uint64_t u = c->x[0];
     if (u < 0x10000 || c->x[1] < 0x10000) return 0;
     uint32_t from = main_off(c->x[30]);
-    if (!phx_from(from)) return 0;   // (the registers first: every actor's foot, contact and chemical emits come here)
+    int ride_from = PHX_RIDE_FROM(from);
+    if (!phx_from(from) && !ride_from) return 0;   // (the registers first: every actor's foot, contact and chemical emits come here)
     int n = atomic_load_explicit(&phx_c_n, memory_order_acquire), k = 0, kind = 0;
     for (; k < n && !kind; k++) kind = u == atomic_load_explicit(&phx_c_eu[k], memory_order_relaxed) ? 1 : u == atomic_load_explicit(&phx_c_su[k], memory_order_relaxed) ? 2 : 0;
     if (!kind) return 0;   // (no enemy of the sync's: nothing read)
     k--;
+    if (ride_from && !atomic_load_explicit(&phx_c_rid[k], memory_order_relaxed)) return 0;   // (not a ridden mount: each game's own)
     uint64_t fp = from == 0x340ab8 && c->x[29] > 0x10000 ? c->x[29] : 0;   // (the stack's frame records: the wrapper's, then its caller's)
     uint32_t from2 = fp ? main_off(coop_rd_ptr(fp + 8)) : 0, from3 = 0;
     if (from2 == 0x6d24e4 || from2 == 0x6d2538 || from2 == 0x4f4ea4 || from2 == 0x4f4ed8) { uint64_t up = coop_rd_ptr(fp); from3 = up > 0x10000 ? main_off(coop_rd_ptr(up + 8)) : 0; }
-    if (!phx_caller(from, from2, from3)) return 0;
+    if (!ride_from && !phx_caller(from, from2, from3)) return 0;
     char key[48] = "";
     uint64_t entry = coop_rd_ptr(c->x[1]), kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
     if (kp > 0x10000) coop_rd(kp, key, sizeof key - 1);
@@ -328,6 +348,15 @@ int coop_physfx_emit(Cpu *c) {
             else atomic_fetch_add_explicit(&n_untracked, 1, memory_order_relaxed);
         }
         plat_mutex_unlock(&phx_lk);
+        if (ride_from) {
+            uint32_t q = atomic_fetch_add_explicit(&n_ride_sent, 1, memory_order_relaxed);
+            if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: %s %016llx, ridden, run here: its '%s' told to its copies (%u so far; %u copies' own refused)", name, (unsigned long long)id.a, key, q + 1, atomic_load(&n_ride_refused));
+        }
+        return 1;
+    }
+    if (ride_from && !gone_copy) {   // (a ridden mount's copy: its own trigger and foot emits refused, its owner's carried)
+        uint32_t q = atomic_fetch_add_explicit(&n_ride_refused, 1, memory_order_relaxed);
+        if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: the copy of %s %016llx, ridden: its own '%s' not made: its owner's are carried (%u so far)", name, (unsigned long long)id.a, key, q + 1);
         return 1;
     }
     if (PHX_CHEM(from)) { atomic_fetch_add_explicit(&n_chem_kept, 1, memory_order_relaxed); return 0; }   // (the element reads its handle: not refused, above)

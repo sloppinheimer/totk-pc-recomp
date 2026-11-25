@@ -125,7 +125,7 @@ static uint64_t enemy_skeleton(uint64_t a) {
 // option is on in the odd windows of <s> seconds of the session clock (coop_sess_frame_ns, the clock both games stamp
 // their states with) and off in the even ones, in both games at once; each frame line says which (coop_check.c "fo"), so
 // check.py judges the same enemies in the same fight on and off. The option's own setting is then not read.
-enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_RESUME, FLIP_SPAN, FLIP_HOEASE, FLIP_POSEALL, FLIP_BUDGET, FLIP_HOLD, FLIP_STPACK, FLIP_ARMS, FLIP_RANGE, FLIP_KEYACK, FLIP_PLACE, FLIP_TAKESTATE };
+enum { FLIP_NONE, FLIP_PREPUSH, FLIP_SCALE, FLIP_MODELROOT, FLIP_PICKPLACE, FLIP_EASE, FLIP_PACK, FLIP_RAGT, FLIP_PICKHYST, FLIP_RESUME, FLIP_SPAN, FLIP_HOEASE, FLIP_POSEALL, FLIP_BUDGET, FLIP_HOLD, FLIP_STPACK, FLIP_ARMS, FLIP_RANGE, FLIP_KEYACK, FLIP_PLACE, FLIP_TAKESTATE, FLIP_RIDEPOSE };
 static int flip_which(double *period) {
     static int which = -1;
     static double per = 10;
@@ -135,10 +135,10 @@ static int flip_which(double *period) {
         double p = 0;
         which = FLIP_NONE;
         if (e && sscanf(e, "%15[^,],%lf", nm, &p) == 2 && p >= 1) {
-            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "resume") ? FLIP_RESUME : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "poseall") ? FLIP_POSEALL : !strcmp(nm, "budget") ? FLIP_BUDGET : !strcmp(nm, "hold") ? FLIP_HOLD : !strcmp(nm, "state") ? FLIP_STPACK : !strcmp(nm, "arms") ? FLIP_ARMS : !strcmp(nm, "range") ? FLIP_RANGE : !strcmp(nm, "keyack") ? FLIP_KEYACK : !strcmp(nm, "place") ? FLIP_PLACE : !strcmp(nm, "takestate") ? FLIP_TAKESTATE : FLIP_NONE;
+            which = !strcmp(nm, "prepush") ? FLIP_PREPUSH : !strcmp(nm, "scale") ? FLIP_SCALE : !strcmp(nm, "modelroot") ? FLIP_MODELROOT : !strcmp(nm, "pickplace") ? FLIP_PICKPLACE : !strcmp(nm, "ease") ? FLIP_EASE : !strcmp(nm, "pack") ? FLIP_PACK : !strcmp(nm, "ragt") ? FLIP_RAGT : !strcmp(nm, "pickhyst") ? FLIP_PICKHYST : !strcmp(nm, "resume") ? FLIP_RESUME : !strcmp(nm, "span") ? FLIP_SPAN : !strcmp(nm, "hoease") ? FLIP_HOEASE : !strcmp(nm, "poseall") ? FLIP_POSEALL : !strcmp(nm, "budget") ? FLIP_BUDGET : !strcmp(nm, "hold") ? FLIP_HOLD : !strcmp(nm, "state") ? FLIP_STPACK : !strcmp(nm, "arms") ? FLIP_ARMS : !strcmp(nm, "range") ? FLIP_RANGE : !strcmp(nm, "keyack") ? FLIP_KEYACK : !strcmp(nm, "place") ? FLIP_PLACE : !strcmp(nm, "takestate") ? FLIP_TAKESTATE : !strcmp(nm, "ridepose") ? FLIP_RIDEPOSE : FLIP_NONE;
             per = p;
         }
-        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|ragt|pickhyst|resume|span|hoease|poseall|budget|hold|state|arms|range|keyack|place|takestate>,<seconds>: off" : "on");
+        if (e) rt_log("coop: test: flip: TOTK_COOP_EN_TEST_FLIP=%s: %s", e, which == FLIP_NONE ? "not <prepush|scale|modelroot|pickplace|ease|pack|ragt|pickhyst|resume|span|hoease|poseall|budget|hold|state|arms|range|keyack|place|takestate|ridepose>,<seconds>: off" : "on");
     }
     if (period) *period = per;
     return which;
@@ -155,7 +155,10 @@ int coop_enemy_flip_hold(void) { return flip_which(NULL) == FLIP_HOLD ? coop_ene
 int coop_enemy_flip_stpack(void) { return flip_which(NULL) == FLIP_STPACK ? coop_enemy_flip_state() : -1; }
 // (the node arms' stream, TOTK_COOP_EN_TEST_FLIP=arms,<s>: -1 not this flip, else whether it is on now; coop_enemy_arm.c
 // arms_stream_on)
-int en_flip_arms(void) { return flip_which(NULL) == FLIP_ARMS ? coop_enemy_flip_state() : -1; }   // (the enemy state's wire: coop_enemy_copy.c st_pack_on)
+int en_flip_arms(void) { return flip_which(NULL) == FLIP_ARMS ? coop_enemy_flip_state() : -1; }
+// (a ridden mount's pose stream, TOTK_COOP_EN_TEST_FLIP=ridepose,<s>: -1 not this flip, else whether it is on now;
+// coop_mount.c coop_mount_player_ridden)
+int coop_enemy_flip_ridepose(void) { return flip_which(NULL) == FLIP_RIDEPOSE ? coop_enemy_flip_state() : -1; }   // (the enemy state's wire: coop_enemy_copy.c st_pack_on)
 // (-1: no flip test; else whether its option is on now)
 int coop_enemy_flip_state(void) {
     double per;
@@ -347,6 +350,17 @@ static int coop_enemy_bones_put(Cpu *c, uint64_t a, const uint8_t *pa, const uin
     atomic_fetch_add(&tm_ns[TM_PUT], plat_now_ns() - t0);
     return r;
 }
+// A mount a player rides is put on its owner's model matrix against its actor, as TOTK_COOP_EN_POSE_MODELROOT puts every
+// streamed copy: a horse's body leaves its actor in a jump, so its streamed bones drawn on the copy's actor stood off it,
+// and the rider's stand-in on its seat bone 2.5 m up in its mount's root frame where its owner's Link was 1.0 m
+// (build/survey-horse-mount3, 66579.8). coop_mount.c coop_mount_player_ridden.
+static int mroot_for(uint64_t a) {
+    if (modelroot_on()) return 1;
+    int coop_mount_player_ridden(int i);
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    int16_t ei = m ? atomic_load_explicit(&m->en, memory_order_relaxed) : (int16_t)-1;
+    return ei >= 0 && coop_mount_player_ridden(ei);
+}
 static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *pb, float f, int push) {
     uint64_t sk = enemy_skeleton(a), recs = sk ? coop_rd_ptr(sk + 0x18) : 0, model = enemy_model(a);
     uint16_t have = 0, na = 0, nb = 0;
@@ -397,7 +411,7 @@ static int bones_put_impl(Cpu *c, uint64_t a, const uint8_t *pa, const uint8_t *
             coop_rd(a + COOP_ACTOR_POS, ap, 12), coop_rd(a + COOP_ACTOR_ROT, ar, 36);
             float R2[9], t2[3];
             memcpy(R2, ar, sizeof R2), memcpy(t2, ap, sizeof t2);
-            if (modelroot_on()) {   // (times the owner's model against its actor, blended: TOTK_COOP_EN_POSE_MODELROOT)
+            if (mroot_for(a)) {   // (times the owner's model against its actor, blended: TOTK_COOP_EN_POSE_MODELROOT, or a ridden mount)
                 float tA[3], tB[3], qa2[4], qb2[4], qr[4], Rr[9], tr[3];
                 memcpy(tA, pa + 30, 12), memcpy(qa2, pa + 42, 16), memcpy(tB, pb + 30, 12), memcpy(qb2, pb + 42, 16);
                 for (int k = 0; k < 3; k++) tr[k] = tA[k] + (tB[k] - tA[k]) * f;
