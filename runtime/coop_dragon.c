@@ -25,7 +25,7 @@
 // Left out on purpose, each counted: the Light Dragon (five rails switched by quest flags, its events; piece 1 takes
 // the three with one rail and no rail flag); a dragon in mode 2 (a free flight) or with its mover off in either game; a
 // rail whose point count, closed flag or direction differ from the owner's. Not synced yet (the later pieces): the
-// shots, a Link on its back as the other games see it, the parts and drops, the bind items. TOTK_COOP_DRAGONS=0 off.
+// parts and drops, the bind items. Off by default; TOTK_COOP_DRAGONS=1 on.
 #include <math.h>
 #include <stdatomic.h>
 #include <stdint.h>
@@ -87,7 +87,7 @@ int coop_dragon_is(uint64_t a) {
 }
 static int dragons_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_DRAGONS"); on = !(e && *e == '0'); }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_DRAGONS"); on = e && *e == '1'; }   // (off by default until a run near a dragon has judged it)
     return on;
 }
 

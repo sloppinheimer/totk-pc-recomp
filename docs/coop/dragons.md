@@ -79,7 +79,7 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    fireball is not marked a mirror for the element sync: it burns where it lands in each game, as the owner's does.
    Counted in the dragon line ("shots: stated, own refused, owners' made here, dropped").
 7. Counts (TOTK_COOP_DEBUG=1): "dragon: state sent / taken / put at once", "dragon: ride on body N", the owner changes.
-   TOTK_COOP_DRAGONS=0 off.
+   Off by default until a run near a dragon has judged it; TOTK_COOP_DRAGONS=1 on.
 
 **Still to read** (no runs): what advances the manager's entry while no dragon is loaded, and which mover the save's
 place comes from (a game that saves while holding a copy); a part's shot-off and its drop; the bind items; the shots'
