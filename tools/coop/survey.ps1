@@ -312,7 +312,7 @@ foreach ($x in $todo) {
         # action roots (tools\coop_move_list.py, from the RomFS; its list kept in the record folder) of the enemies it
         # runs, one every -MovePeriodMs from 40 s, held 2 s, both Links at the place and kept alive; the run as long as
         # the tour and 20 s)
-        $runSecs = $Seconds; $killSet = ''; $stopWhen = ''; $stopGrace = 3
+        $runSecs = $Seconds; $killSet = ''; $stopWhen = ''; $stopGrace = 3; $mvWait = ''
         if ($Moves) {
             $actor = (@($x.names -split ',') | Where-Object { $_ } | Select-Object -First 1)
             $mvTxt = Join-Path $root "$rel\moves.txt"
@@ -342,6 +342,9 @@ foreach ($x in $todo) {
                 $sq = $sl -split ' '
                 $spawnAt = $sq[3]; $spawnA = $sq[4]; $spawnB = $sq[5]
                 $spawnSet = "TOTK_COOP_TEST_SPAWN=$($sq[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt"
+                # (its enemy dead before the last step: both games' tours wait up to 20 s for A's fresh one, coop_enemy_act.c
+                # moves_step; a place tour ends then)
+                $mvWait = 'TOTK_COOP_TEST_MOVES_WAIT=20'
                 "  spawn tour: $($sq[2]) made by game A at 30 s at $spawnAt; the Links put at $spawnA and $spawnB"
             }
             $actor = ($pcPfx -split ' ')[3]
@@ -369,7 +372,8 @@ foreach ($x in $todo) {
             if ($Kill -and $mvN) {
                 $killSet = "TOTK_COOP_EN_TEST_KILL=tour+2,$mvPfx"
                 $runSecs += 25
-                $stopWhen += '||*:is made to lose all its life'; $stopGrace = 25
+                # (or the tour ended early, its enemy gone: then no kill comes)
+                $stopWhen += '||*:is made to lose all its life|steps \d+ to \d+ untested'; $stopGrace = 25
                 "  kill: the nearest $mvPfx* 2 s after each game's tour is done; the run ends 25 s after the kill, $runSecs s at most"
             }
         }
@@ -402,7 +406,7 @@ foreach ($x in $todo) {
         # (-StrikeA/-StrikeB '<from>,<to>,<period ms>': that window and period for one game's puts instead, the reach and
         # names the family's; 'off' none. -ExtraA/-ExtraB: settings for one game only. The lift pass's scripts use them:
         # survey_a_putdown.txt, survey_b_putdown.txt)
-        if ($Moves) { $strA = $strB = @(@($mvSet, $killSet) | Where-Object { $_ }) -join ';' }   # (-Moves: the tour, no strikes; -Kill its kill)
+        if ($Moves) { $strA = $strB = @(@($mvSet, $killSet, $mvWait) | Where-Object { $_ }) -join ';' }   # (-Moves: the tour, no strikes; -Kill its kill)
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
         $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA, $(if ($Moves -and $Spawn) { $spawnSet }), $(if ($WakeA) { "TOTK_COOP_TEST_PUT=34,$standA" })) | Where-Object { $_ }) -join ';'
@@ -486,6 +490,18 @@ foreach ($x in $todo) {
         }
         elseif ($l -match '^  checker: rc 2 \((.*)\)$') { $nj += "checker $($Matches[1].Trim())" }
         elseif ($l -match '^  \(the checker failed and named nothing') { if (-not @($out | Where-Object { $_ -match '^  checker: rc 2 ' }).Count) { $fail += 'the checker failed and named nothing' } }
+    }
+    # (-Moves: a tour that ended early, its enemy gone (coop_enemy_act.c moves_step): the steps left untested listed;
+    # one with no living enemy to ask after its wait is a FAIL of the tour itself)
+    if ($Moves) {
+        foreach ($g in 'A', 'B') {
+            $lg = Join-Path $root "$rel\$g\totk.log"
+            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (.*) at step (\d+) of (\d+): steps \d+ to \d+ untested' -ErrorAction SilentlyContinue)) {
+                $w = $m.Matches[0].Groups
+                if ($w[1].Value -like 'FAIL of the tour*') { $fail += "the tour in $g had no living enemy to ask from step $($w[2].Value) of $($w[3].Value)" }
+                else { $notes += "in $g $($w[1].Value) at step $($w[2].Value) of $($w[3].Value)" }
+            }
+        }
     }
     # (a Link that fell off the place: step6_run.ps1 lists the findings and does not judge them, and neither does this)
     if (@($out | Where-Object { $_ -match '^  FELL ' }).Count -and $found) {

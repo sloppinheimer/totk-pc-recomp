@@ -987,6 +987,7 @@ static int moves_parse(double *from_s, double *period_ms, double *hold_ms, char 
         mv_verb[mv_n] = (uint32_t)strtoul(t, NULL, 0), mv_slot[mv_n] = at ? (uint32_t)strtoul(at + 1, NULL, 0) : 0, mv_seq[mv_n] = 0;
         if (mv_slot[mv_n] <= 4 && mv_verb[mv_n] && mv_verb[mv_n] < 0x11c) mv_n++;
     }
+    snprintf(mv_prefix, sizeof mv_prefix, "%s", prefix);
     rt_log("coop: test: moves: %d moves from %.1f s, one every %.0f ms held %.0f ms, %s* this game runs within 40 m of its Link", mv_n, *from_s, *period_ms, *hold_ms, prefix);
     return mv_n > 0;
 }
@@ -995,9 +996,37 @@ static _Atomic int64_t mv_step_us = -1;    // when the step began (world us)
 static _Atomic int mv_seq_asked, mv_seq_open;   // the enemies a sequence step was asked of, and those not yet ended
 #define SEQ_CAP_US 30000000                  // a sequence step's longest (an air battle's rise, flight and rain)
 static void moves_seq_disarm(void);   // (a step's arm of the scheduler's pick, let go at the next step)
+// The tour's enemy gone: no live entry of the sync's (run here or a copy) whose name begins with the tour's prefix
+// within 40 m of this Link, as the steps ask. The tester watched a spawn tour step on for minutes, forcing moves on an
+// enemy that had died at step 24 of 37 (the re-tour of 2026-11-25). A place tour then ends, saying at which step; a
+// spawn tour (TOTK_COOP_TEST_MOVES_WAIT=<s>, both games) holds its next step that long, while the game that made the
+// enemy (TOTK_COOP_TEST_SPAWN, coop_spawn.c coop_test_spawn_again) makes a fresh one, and goes on from that step; with
+// none by then it ends, a FAIL of the tour.
+static char mv_prefix[64];
+static int moves_target_alive(void) {
+    uint64_t me = coop_player_actor();
+    float lp[3];
+    if (!me || !coop_rd(me + COOP_ACTOR_POS, lp, 12)) return 1;   // (no Link to measure from: not judged gone)
+    size_t n = strlen(mv_prefix);
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || e->life != EN_LIVE || strncmp(e->name, mv_prefix, n)) continue;
+        float dx = e->pose[0] - lp[0], dy = e->pose[1] - lp[1], dz = e->pose[2] - lp[2];
+        if (dx * dx + dy * dy + dz * dz <= 40.f * 40.f) return 1;
+    }
+    return 0;
+}
+static int moves_end(int k, const char *why) {   // (the tour ended early, at step k: the steps from k on untested)
+    if (atomic_exchange(&mv_step, mv_n) == mv_n) return mv_n;
+    atomic_store(&tv_verb, 0u), moves_seq_disarm();
+    rt_log("coop: test: moves: %s at step %d of %d: steps %d to %d untested", why, k + 1, mv_n, k + 1, mv_n);
+    rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (ended early)", atomic_load(&mv_took), mv_n, atomic_load(&mv_started));
+    return mv_n;
+}
 static int moves_step(int64_t now, double from_s, double period_ms) {
     if (now < (int64_t)(from_s * 1e6)) return -1;
     int k = atomic_load(&mv_step);
+    if (k >= mv_n) return mv_n;   // (ended, early or not)
     int64_t t0 = atomic_load(&mv_step_us);
     if (k < 0) k = 0, t0 = now - (int64_t)(period_ms * 1e3) * 0;   // (the first step: begun now)
     else if (k < mv_n) {
@@ -1013,6 +1042,26 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
         if (was != mv_n && was >= 0)
             rt_log("coop: test: moves: the tour is done: %d of %d steps rewrote a request; %d answers \"started\" in all (an enemy and a step each); in the holds, requests kept at the verb without the force %u, asked again with it (the verb dropped) %u", atomic_load(&mv_took), mv_n, atomic_load(&mv_started), atomic_load(&tv_kept), atomic_load(&tv_reasked));
         return mv_n;
+    }
+    if (k != atomic_load(&mv_step)) {   // (a step about to begin: its enemy must be there)
+        static _Atomic int64_t gone_us;   // (calcs on several threads: the first to see it gone asks the fresh one)
+        static int wait_s = -1;
+        if (wait_s < 0) { const char *w = cfg_get("TOTK_COOP_TEST_MOVES_WAIT"); wait_s = w ? atoi(w) : 0; }
+        if (!moves_target_alive()) {
+            int cur = atomic_load(&mv_step);
+            if (!wait_s) return moves_end(k, "the toured enemy died");
+            int64_t g0 = 0;
+            if (atomic_compare_exchange_strong(&gone_us, &g0, now)) {
+                atomic_store(&tv_verb, 0u), moves_seq_disarm();   // (nothing forced while it waits)
+                rt_log("coop: test: moves: no living %s* within 40 m before step %d of %d: the step waits up to %d s for a fresh one", mv_prefix, k + 1, mv_n, wait_s);
+                if (cfg_get("TOTK_COOP_TEST_SPAWN")) { void coop_test_spawn_again(void); coop_test_spawn_again(); }
+            } else if (g0 && now - g0 > (int64_t)wait_s * 1000000) {
+                atomic_store(&gone_us, 0);
+                return moves_end(k, "FAIL of the tour: no living enemy to ask");
+            }
+            return cur;   // (held at the step before)
+        }
+        int64_t g1 = atomic_exchange(&gone_us, 0);
     }
     if (atomic_exchange(&mv_step, k) != k) {
         atomic_store(&mv_step_us, now), atomic_store(&mv_seq_asked, 0), atomic_store(&mv_seq_open, 0);
