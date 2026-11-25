@@ -3463,6 +3463,7 @@ CENSUS_PAIR_S = 20.0   # and within this time, the nearest in time taken (PC clo
                        # created): the two games load an area seconds apart (build/survey-census2: the camp's FireFruit, 50 in
                        # A and 105 in B and none paired at 3 s, B's load some 5 s after A's)
 CENSUS_NEAR_M = 120.0  # judged only where the other game had a Link (its own or a stand-in) this near at that second
+CENSUS_OWN_M = 90.0    # and a thing no enemy made, a map-placed one, only where the other game's own Link was this near
 # A Link's or a stand-in's dressing at a load (census_judged): its own kinds of gear, and what of a Link's gear goes with it
 DRESS_RX = re.compile(r'^(Armor_\d|Armor_Default|Accessory_|PurificationWave|Weapon_(Sheath|Quiver)_)|^Expand\w*Field_Player')
 GEAR_RX = re.compile(r'^(Armor_|Weapon_|Accessory_|PurificationWave)|^Expand\w*Field_Player')
@@ -3632,13 +3633,13 @@ def census_judged(args, fail, game_names=('A', 'B')):
     own = [(re.compile(rx), why) for rx, why in CENSUS_OWN]
     import bisect
 
-    def other_near(g, t, p, own=False):   # (the other game had a Link near p at about t; own: its own Link, the first of the line's)
+    def other_near(g, t, p, own=False, m=CENSUS_NEAR_M):   # (the other game had a Link within m of p at about t; own: its own Link, the first of the line's)
         L = C[1 - g][2]
         if not L:
             return False
         ts = [x[0] for x in L]
         j = min(range(max(0, bisect.bisect_left(ts, t) - 1), min(len(L), bisect.bisect_left(ts, t) + 1)), key=lambda k: abs(ts[k] - t))
-        return any(dist(p, q) <= CENSUS_NEAR_M for q in (L[j][1][:1] if own else L[j][1]))
+        return any(dist(p, q) <= m for q in (L[j][1][:1] if own else L[j][1]))
 
     def on_a_link(g, t, p):   # (made within 3 m of a Link or stand-in in its own game: its gear, armour or held thing)
         L = C[g][2]
@@ -3651,6 +3652,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
     by = {}
     left_out = defaultdict(int)
     not_near = [0, 0]
+    own_far = [defaultdict(int), defaultdict(int)]   # (no-maker makes left out for the other game's own Link 90 to 120 m off, by name)
     pool = [sorted(C[g][0], key=lambda r: r['t']) for g in (0, 1)]
     used = [set(), set()]
     for g in (0, 1):
@@ -3702,6 +3704,13 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if not other_near(g, r['t'], r['p'], own=not r.get('by')):
                 not_near[g] += 1
                 continue
+            # (and within CENSUS_OWN_M of it: a map-placed actor loads within its own distance of each game's own Link,
+            # shorter than 120 m for some. In the Lynel tours (moves-lynel2, moves-net8) A made a hidden Korok, its plant
+            # and its Area with its Link 104 m off, and B, its own Link 111 m off, none. One left out by this is counted
+            # by name, so a real miss at 90 to 120 m still shows)
+            if not r.get('by') and not other_near(g, r['t'], r['p'], own=True, m=CENSUS_OWN_M):
+                own_far[g][n] += 1
+                continue
             e[g] += 1
             if mk_id.startswith('rel:') or (mk_id.startswith('near:') and r.get('arm') and (r.get('nm') or 99) <= CENSUS_ARM_M):
                 e[5 + g] += 1   # (its maker known: a single one is a finding)
@@ -3745,6 +3754,10 @@ def census_judged(args, fail, game_names=('A', 'B')):
     paired = sum(e[2] for e in by.values())
     print(f"  paired {paired}; not judged (no Link of the other game within {CENSUS_NEAR_M:.0f} m): {not_near[0]} of {game_names[0]}'s, {not_near[1]} of {game_names[1]}'s; "
           f"creations the records lost: {C[0][3]} and {C[1][3]}")
+    for g in (0, 1):
+        if own_far[g]:
+            print(f"  not judged, made by no enemy in game {game_names[g]} with the other game's own Link {CENSUS_OWN_M:.0f} to {CENSUS_NEAR_M:.0f} m off "
+                  f"(a map-placed actor may load nearer): " + ', '.join(f"{n} {c}" for n, c in sorted(own_far[g].items(), key=lambda x: -x[1])[:20]))
     if left_out:
         print("  left out as each game's own: " + '; '.join(f"{n} {c} ({w})" for (n, w), c in sorted(left_out.items(), key=lambda x: -x[1])[:12]))
     return by
