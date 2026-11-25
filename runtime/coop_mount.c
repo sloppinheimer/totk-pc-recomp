@@ -652,8 +652,10 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
 // shows the owner's T, coop_enemy_copy.c pass 2; the jump's share of it not measured apart]. A MOUNT and the STATE taken
 // beside it may be a frame apart when one came late. TOTK_COOP_RIDE_SEAT_T=0: the newest.
 #define MRING 8
-static struct { int64_t ns; MMount m; } mring[EN_N][MRING];
-static _Atomic uint32_t mring_n[EN_N];   // (written: the next place is n % MRING; read under no lock, as mt is)
+// (each slot under its own sequence: odd while mring_put writes it. The seat reads it from the stand-in's update, under no
+// lock, and copies it out: a slot read while it was written, or written over while read, is not used, the newest is)
+static struct { _Atomic uint32_t seq; int64_t ns; MMount m; } mring[EN_N][MRING];
+static _Atomic uint32_t mring_n[EN_N];   // (written: the next place is n % MRING; 0 again at a dismount, coop_mount_take)
 static _Atomic uint32_t n_seat_t, n_seat_newest;
 static _Atomic uint64_t seat_t_lag_ns;   // (the second's sum of how far the newest ran ahead of the one used)
 static int seat_t_on(void) {
@@ -665,24 +667,40 @@ static void mring_put(int i, const En *e, const MMount *m) {
     int64_t ns = e->snap_w ? e->st[(e->snap_w - 1) % EN_SNAP_N].s.ns : 0;
     uint32_t n = atomic_load_explicit(&mring_n[i], memory_order_relaxed);
     if (!ns || (n && mring[i][(n - 1) % MRING].ns >= ns)) return;   // (one a STATE: the same STATE again, nothing new)
-    mring[i][n % MRING].ns = ns, mring[i][n % MRING].m = *m;
+    typeof(mring[0][0]) *s = &mring[i][n % MRING];
+    uint32_t q = atomic_load_explicit(&s->seq, memory_order_relaxed);
+    atomic_store_explicit(&s->seq, q + 1, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    s->ns = ns, s->m = *m;
+    atomic_store_explicit(&s->seq, q + 2, memory_order_release);
     atomic_store_explicit(&mring_n[i], n + 1, memory_order_release);
 }
-// The MOUNT to seat a rider by: the newest whose stamp is not past the copy's pose instant, else the oldest kept, else
-// the newest taken.
-static const MMount *seat_mount(int i) {
+// The MOUNT to seat a rider by, copied to out: the newest kept whose stamp is not past the copy's pose instant, else the
+// newest taken (mt). The newest too when every kept one is past the instant (a stale instant: a cell used again, the
+// owner's clock lost, so not the oldest kept), when the one found was being written, or when it names another rider,
+// entry or seat bone than the newest (a re-seat since: the ring is put only when a new STATE came with it). The commit
+// review of c20f3d518.
+static void seat_mount(int i, MMount *out) {
     int64_t en_pose_T_of(int cell);
+    *out = mt[i];
     uint32_t n = atomic_load_explicit(&mring_n[i], memory_order_acquire);
     int64_t T = en_tab[i].cell >= 0 ? en_pose_T_of(en_tab[i].cell) : 0;
-    if (!seat_t_on() || !n || !T) { atomic_fetch_add_explicit(&n_seat_newest, 1, memory_order_relaxed); return &mt[i]; }
     uint32_t lo = n > MRING ? n - MRING : 0, k = n;
-    while (k > lo && mring[i][(k - 1) % MRING].ns > T) k--;
-    if (k == lo) k = lo + 1;   // (all after T: the oldest kept)
-    const typeof(mring[0][0]) *r = &mring[i][(k - 1) % MRING];
-    if (r->m.rider != mt[i].rider || !enid_eq(r->m.id, mt[i].id)) { atomic_fetch_add_explicit(&n_seat_newest, 1, memory_order_relaxed); return &mt[i]; }   // (another rider since: the newest)
+    if (seat_t_on() && n && T) while (k > lo && mring[i][(k - 1) % MRING].ns > T) k--;
+    if (!seat_t_on() || !n || !T || k == lo) { atomic_fetch_add_explicit(&n_seat_newest, 1, memory_order_relaxed); return; }
+    typeof(mring[0][0]) *s = &mring[i][(k - 1) % MRING];
+    uint32_t q0 = atomic_load_explicit(&s->seq, memory_order_acquire);
+    MMount m = s->m;
+    int64_t ns = s->ns, top = mring[i][(n - 1) % MRING].ns;
+    atomic_thread_fence(memory_order_acquire);
+    uint32_t q1 = atomic_load_explicit(&s->seq, memory_order_relaxed);
+    if ((q0 & 1) || q0 != q1 || ns > T || m.rider != out->rider || !enid_eq(m.id, out->id) || m.sunit != out->sunit || m.sbone != out->sbone) {
+        atomic_fetch_add_explicit(&n_seat_newest, 1, memory_order_relaxed);
+        return;
+    }
     atomic_fetch_add_explicit(&n_seat_t, 1, memory_order_relaxed);
-    atomic_fetch_add_explicit(&seat_t_lag_ns, (uint64_t)(mring[i][(n - 1) % MRING].ns - r->ns), memory_order_relaxed);
-    return &r->m;
+    if (top >= ns) atomic_fetch_add_explicit(&seat_t_lag_ns, (uint64_t)(top - ns), memory_order_relaxed);
+    *out = m;
 }
 // An entry another game runs: its latest MOUNT, and what pre-calc shows from it.
 void coop_mount_take(En *e, int from) {
@@ -711,6 +729,7 @@ void coop_mount_take(En *e, int from) {
                m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type);
     mt[i] = m, mt_have[i] = 1, mt_ns[i] = en_now();
     if (m.rider) mring_put(i, e, &m);
+    else atomic_store_explicit(&mring_n[i], 0, memory_order_release);   // (dismounted: a ride's places are not a later ride's)
     MCell *x = &mc[e->cell];
     uint64_t ra = 0;
     if (m.ride.a)
@@ -1027,7 +1046,9 @@ int coop_mount_seat(int net_id, float out[12]) {
     if (!ride_on() || !ride_seat_on() || net_id < 0) return 0;
     for (int i = 0; i < EN_N; i++) {
         if (!mt_have[i] || mt[i].rider != 1 + net_id || !en_tab[i].used || en_tab[i].cell < 0 || en_tab[i].owner == coop_ctr_me()) continue;
-        const MMount *mm = seat_mount(i);   // (the rider's place in its seat bone at the copy's pose instant)
+        MMount mmv;
+        seat_mount(i, &mmv);   // (the rider's place in its seat bone at the copy's pose instant)
+        const MMount *mm = &mmv;
         if (mm->sbone == 0xffff || mm->sunit == 0xffff || mm->sunit >= 16) return 0;
         for (int k = 0; k < 3; k++) if (!isfinite(mm->roff[k]) || fabsf(mm->roff[k]) > 10.f) return 0;   // (a seat offset is under a metre or two)
         float F[12], q[4], R[9];
@@ -1062,8 +1083,9 @@ int coop_mount_seat(int net_id, float out[12]) {
             uint32_t fr = coop_sess_frame_no();
             if (fr - said_fr >= 60) {
                 uint32_t st = atomic_exchange(&n_seat_t, 0), sn = atomic_exchange(&n_seat_newest, 0);
+                uint64_t lag = atomic_exchange(&seat_t_lag_ns, 0);   // (reset each second, whatever was used)
                 if (said_fr) rt_log("coop: mount: seat: player %d on %s: the seat bone's height in the copy's frame %.3f to %.3f m over %u frames, %u with its pose streamed; %u seats too far so far; the rider's place at the pose's instant %u times (the newest %.0f ms ahead on average), the newest taken %u",
-                                    net_id, en_tab[i].name, ylo, yhi, nfr, nstr, atomic_load(&n_seat_far), st, st ? (double)atomic_exchange(&seat_t_lag_ns, 0) / st / 1e6 : 0.0, sn);
+                                    net_id, en_tab[i].name, ylo, yhi, nfr, nstr, atomic_load(&n_seat_far), st, st ? (double)lag / st / 1e6 : 0.0, sn);
                 said_fr = fr, ylo = 1e9f, yhi = -1e9f, nfr = nstr = 0;
             }
         }
