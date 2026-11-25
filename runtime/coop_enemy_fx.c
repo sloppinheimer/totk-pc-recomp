@@ -804,8 +804,30 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 // the users a name only when its text changed; compared here by its pointer, a copy whose command's string moved with
 // the same text was given it again, and each time its users started that action's triggers over: the copies' extra
 // SknSmall, Vo_Jump, Throw, PlayPipe, dig and GrabAndShoot of build/moves-b1 and moves-b2, made in the copy's game only)
-static struct { uint64_t actor; int8_t rec[4]; char last[4][40]; uint64_t lastp[4]; } asp[4096];
-static _Atomic uint32_t n_as_same;   // (a name of the same text at a new pointer, not given again: what the pointer test gave again)
+// The frame given is never one the users' trigger pass reads as a return, unless the clip returned [read: the trigger
+// pass main+0x390670 and the naming main+0x288df0, 2026-11-25; the Gleeok's Tongue in build/moves-sp1 Bokoblin_D].
+// - The pass keeps the frame it last saw at the record's +0x28; when the frame at +0x24 is below it, it takes the last
+//   seen as -1 and fires every one-shot trigger of the action whose start is at or below the frame (start <= frame <
+//   end), not only those at 0. So a frame one unit back mid-clip fires the whole clip's triggers up to there again.
+//   The naming sets +0x24 and +0x28 both to the frame given and fires only the triggers that start exactly there.
+// - A copy's slot played by slots_apply (coop_enemy_copy.c) has its new command's name at once but its frame (+0xf8,
+//   which the AS update sets from the current controller's clock) still the old clip's until the next update, and this
+//   runs after slots_apply in the same pre-calc. So the new name was given the old clip's frame, and the next frame's
+//   move to the new clip's own frame crossed or went back over its triggers. In that run the Gleeok's copy made 127
+//   Tongues against its owner's 107 (AS[2] Fly_Hover, frames 15 and 117): the copy's extras fell at its slot-0 clock
+//   128 to 410, none at 20 to 110, in the seconds the copy's slots were played 1 to 7 times [seen: the frame records
+//   and the motion lines; which slot was played is not recorded, the record carries slot 0 only: guess that it was
+//   AS[2]]. And twice a catch-up wrote slot 0's clock 3 to 3.5 units back (path 2), each time with two Tongues in that
+//   frame, the 15 and the 117 [seen]. Each enemy's copy has the same path; the Gleeok's long looping hover shows it.
+// So a slot slots_apply played (as_stale) is given nothing until its animation has updated since (G+0xd8 moved, at
+// most 30 frames), and an unchanged name's frame below the last given is held there, unless it is at the clip's start
+// (under AS_START: a new play) or in the lower half of the last given (a loop's wrap, also one past a clock written
+// forward across the loop's end, which a hold would have frozen for a whole loop), or slots_apply played that slot on
+// its owner's own return (as_back: the owner's clock fell under the same command, which re-fires its triggers in its
+// own game too). Counted ("waited for their update", "frames held back"). TOTK_COOP_EN_TEST_SKIP=B: neither.
+#define AS_START 3
+static struct { uint64_t actor; int8_t rec[4]; char last[4][40]; uint64_t lastp[4]; int32_t lastu[4]; uint32_t stale_at; } asp[4096];
+static _Atomic uint32_t n_as_same, n_as_wait, n_as_held;   // (a name of the same text at a new pointer, not given again: what the pointer test gave again)
 static int xl_slot_rec(uint64_t U, const char *want) {   // (the record index whose slot definition is named want, -1 none)
     uint32_t ix = 0, cnt = 0;
     if (U < 0x10000 || !coop_rd(U + 0xb0, &ix, 4)) return -1;
@@ -818,21 +840,33 @@ static int xl_slot_rec(uint64_t U, const char *want) {   // (the record index wh
     }
     return -1;
 }
-static void copy_as_make(Cpu *c, uint64_t actor, int cell) {
+static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
     int32_t nsl = 0;
     if (!xl || !tb || !coop_rd(AS + 0x18, &nsl, 4) || nsl <= 0) { atomic_fetch_add_explicit(&n_asp[4], 1, memory_order_relaxed); return; }
     if (asp[cell].actor != actor) {
-        asp[cell].actor = actor;
+        asp[cell].actor = actor, asp[cell].stale_at = 0;
         for (int k = 0; k < 4; k++) {
             char want[8];
             snprintf(want, sizeof want, "AS[%d]", k);
             int r = xl_slot_rec(eu, want);
             if (r < 0) r = xl_slot_rec(su, want);
-            asp[cell].rec[k] = (int8_t)r, asp[cell].last[k][0] = 0;
+            asp[cell].rec[k] = (int8_t)r, asp[cell].last[k][0] = 0, asp[cell].lastu[k] = 0;
         }
     }
+    // (slots slots_apply played: their frames are the old clips' until the animation updates, as_stale above)
+    uint32_t fno = coop_sess_frame_no();
+    int guard = !en_test_skip('B');
+    uint8_t stale = 0;
+    if (m->as_stale && guard) {
+        uint64_t d8 = 0;
+        coop_rd(AS + 0xd8, &d8, 8);
+        if (!asp[cell].stale_at) asp[cell].stale_at = fno | 1;
+        if (d8 != m->as_play_d8 || fno - asp[cell].stale_at > 30) m->as_stale = 0, asp[cell].stale_at = 0;
+        else stale = m->as_stale;
+    } else m->as_stale = 0, asp[cell].stale_at = 0;
+    if (m->as_back && fno - m->as_back_at > 30) m->as_back = 0;
     int made = 0;
     for (int k = 0; k < 4 && k < nsl; k++) {
         int r = asp[cell].rec[k];
@@ -842,13 +876,22 @@ static void copy_as_make(Cpu *c, uint64_t actor, int cell) {
         uint64_t u = (uint64_t)(fr > 0 ? (uint32_t)fr : 0u);
         char nt[40] = "";
         if (!coop_rd(name, nt, sizeof nt - 1)) continue;
+        if (stale >> k & 1) { atomic_fetch_add_explicit(&n_as_wait, 1, memory_order_relaxed); continue; }
         if (strcmp(nt, asp[cell].last[k])) {
             coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, name, u, (uint64_t)(uint32_t)r);
             memcpy(asp[cell].last[k], nt, sizeof nt), atomic_fetch_add_explicit(&n_asp[5], 1, memory_order_relaxed);
         } else {
+            int back = (int32_t)u < asp[cell].lastu[k], owners = m->as_back >> k & 1;
+            if (back && guard && (int32_t)u >= AS_START && 2 * (int32_t)u > asp[cell].lastu[k] && !owners) {   // (held at the last frame given until the clip passes it)
+                atomic_fetch_add_explicit(&n_as_held, 1, memory_order_relaxed);
+                asp[cell].lastp[k] = name;
+                continue;
+            }
+            if (back && owners) m->as_back &= (uint8_t)~(1u << k);
             if (name != asp[cell].lastp[k] && asp[cell].lastp[k]) atomic_fetch_add_explicit(&n_as_same, 1, memory_order_relaxed);
             coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
         }
+        asp[cell].lastu[k] = (int32_t)u;
         asp[cell].lastp[k] = name;
         made = 1;
     }
@@ -1187,12 +1230,20 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
 // - One message a change, at most one an enemy a frame: the owner reads its record once a pre-calc, so a start and an
 //   end within one frame are one sample, and a reaction makes two messages, its start and its end (the lead asked,
 //   2026-11-25).
+// - The record is looked up again every RAG_RETRY frames while not found: users still without their slots at an
+//   enemy's first pre-calc would have had no record for its whole life (the reviewer's point, 2026-11-25).
+// - An end is read from the record's action: the naming main+0x288df0 clears +0x30 when the name is none of the
+//   user's actions ("no action") [read], so an ended reaction reads as an end, not as its old name again.
+// - A start without a name is refused (counted), and an end always finds room: with the queue full it takes the place
+//   of that enemy's own start still waiting, else of the oldest start waiting (whose voice is lost, counted as full),
+//   so a dropped end never leaves a copy holding its reaction, its frame moved, until the next start.
 // TOTK_COOP_EN_RAGXL=0: off (the copy's own then runs). Counted in the "ragdoll reaction" lines.
+#define RAG_RETRY 30
 typedef struct { Enid id; uint32_t seq; uint8_t start, pad[3]; int32_t frame; char action[40]; } MRagXl;
-static struct { uint64_t actor; uint32_t gen, crc, seq; int8_t rec; } rag_own[4096];   // (the owner's: its record's last name)
-static struct { uint64_t actor; uint32_t named, frame; int8_t rec; uint8_t held, yield; char action[40]; } rag_copy[4096];   // (the copy's: the name this carry gave its record)
-static struct { _Atomic int cell; uint32_t frame; MRagXl q; } ragq[32];   // (told, waiting for the copy's pre-calc: cell + 1, 0 free, -1 being filled)
-static _Atomic uint32_t n_rag_sent, n_rag_taken, n_rag_named, n_rag_ended, n_rag_again, n_rag_own, n_rag_stale, n_rag_full, n_rag_norec;
+static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int8_t rec; } rag_own[4096];   // (the owner's: its record's last name)
+static struct { uint64_t actor; uint32_t named, frame, tried; int8_t rec; uint8_t held, yield; char action[40]; } rag_copy[4096];   // (the copy's: the name this carry gave its record)
+static struct { _Atomic int cell; uint32_t frame; MRagXl q; } ragq[32];   // (told, waiting for the copy's pre-calc: cell + 1, 0 free, -1 being filled or taken)
+static _Atomic uint32_t n_rag_sent, n_rag_taken, n_rag_named, n_rag_ended, n_rag_again, n_rag_own, n_rag_stale, n_rag_full, n_rag_norec, n_rag_noname, n_rag_endput;
 static const char rag_none[] = "no action";
 static int rag_on(void) {
     static int on = -1;
@@ -1216,9 +1267,9 @@ static void rag_line(const char *what, const char *name, uint64_t actor, const c
     static _Atomic uint32_t said;
     uint32_t s = atomic_fetch_add(&said, 1);
     if (s < 40 || !((s + 1) % 200))
-        rt_log("coop: en: fx: ragdoll reaction: %s %llx %s '%s' (told %u, taken %u, named %u, ended %u, named again %u, copies' own namings refused %u, stale %u, queue full %u, no record %u; %u)", name, (unsigned long long)actor, what, action,
+        rt_log("coop: en: fx: ragdoll reaction: %s %llx %s '%s' (told %u, taken %u, named %u, ended %u, named again %u, copies' own namings refused %u, stale %u, queue full %u, ends put in a start's place %u, no record %u, starts without a name %u; %u)", name, (unsigned long long)actor, what, action,
                atomic_load(&n_rag_sent), atomic_load(&n_rag_taken), atomic_load(&n_rag_named), atomic_load(&n_rag_ended), atomic_load(&n_rag_again), atomic_load(&n_rag_own), atomic_load(&n_rag_stale),
-               atomic_load(&n_rag_full), atomic_load(&n_rag_norec), k);
+               atomic_load(&n_rag_full), atomic_load(&n_rag_endput), atomic_load(&n_rag_norec), atomic_load(&n_rag_noname), k);
 }
 static void rag_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     if (!rag_on()) return;
@@ -1227,9 +1278,11 @@ static void rag_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     if (!xl) return;
-    if (rag_own[cell].actor != actor || rag_own[cell].gen != en_tab[i].gen) {   // (a new enemy on this cell: its record found once; its name now is not a change)
-        memset(&rag_own[cell], 0, sizeof rag_own[cell]);
-        rag_own[cell].actor = actor, rag_own[cell].gen = en_tab[i].gen, rag_own[cell].rec = (int8_t)rag_rec(eu, su);
+    uint32_t fno = coop_sess_frame_no();
+    int fresh = rag_own[cell].actor != actor || rag_own[cell].gen != en_tab[i].gen;
+    if (fresh || (rag_own[cell].rec < 0 && fno - rag_own[cell].tried >= RAG_RETRY)) {   // (a new enemy on this cell, or its record not found yet: its name now is not a change)
+        if (fresh) memset(&rag_own[cell], 0, sizeof rag_own[cell]);
+        rag_own[cell].actor = actor, rag_own[cell].gen = en_tab[i].gen, rag_own[cell].rec = (int8_t)rag_rec(eu, su), rag_own[cell].tried = fno;
         uint64_t r0 = xl_rec(su, rag_own[cell].rec);
         if (!r0) r0 = xl_rec(eu, rag_own[cell].rec);
         if (r0) coop_rd(r0 + 0x20, &rag_own[cell].crc, 4);
@@ -1272,13 +1325,30 @@ static int rag_msg(const CoopCtrMsg *m) {   // (the enemy reader, the net thread
     uint64_t me = coop_ctr_me();
     for (int i = 0; i < EN_N; i++) {
         if (!en_tab[i].used || !enid_eq(en_tab[i].id, q->id) || en_tab[i].owner == me || en_tab[i].owner != m->from || en_tab[i].cell < 0 || en_tab[i].cell >= EN_MAP_N) continue;
-        int put = 0;
+        int put = 0, mine = en_tab[i].cell + 1;
         for (int k = 0; k < 32 && !put; k++) {
             int z = 0;
             if (!atomic_compare_exchange_strong(&ragq[k].cell, &z, -1)) continue;
             ragq[k].q = *q, ragq[k].frame = now;
-            atomic_store(&ragq[k].cell, en_tab[i].cell + 1);
+            atomic_store(&ragq[k].cell, mine);
             put = 1;
+        }
+        // (full: an end takes the place of this enemy's own start still waiting, else of the oldest start waiting; a
+        // place is taken from -1 only by the one who claimed it, so a copy's pre-calc taking it meanwhile is not torn)
+        for (int pass = 0; pass < 2 && !put && !q->start; pass++) {
+            int best = -1;
+            for (int k = 0; k < 32; k++) {
+                int ck = atomic_load(&ragq[k].cell);
+                if (ck <= 0 || !ragq[k].q.start || (pass == 0 && ck != mine)) continue;
+                if (best < 0 || (int32_t)(ragq[k].frame - ragq[best].frame) < 0) best = k;
+            }
+            if (best < 0) continue;
+            int ck = atomic_load(&ragq[best].cell);
+            if (ck <= 0 || !atomic_compare_exchange_strong(&ragq[best].cell, &ck, -1)) continue;
+            if (ck != mine) atomic_fetch_add(&n_rag_full, 1);   // (another enemy's start, lost)
+            ragq[best].q = *q, ragq[best].frame = now;
+            atomic_store(&ragq[best].cell, mine);
+            put = 1, atomic_fetch_add(&n_rag_endput, 1);
         }
         atomic_fetch_add(put ? &n_rag_taken : &n_rag_full, 1);
         break;
@@ -1299,20 +1369,25 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
     if (!rag_on()) return;
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     if (!xl) return;
+    uint32_t fno = coop_sess_frame_no();
     if (rag_copy[cell].actor != actor) {
         memset(&rag_copy[cell], 0, sizeof rag_copy[cell]);
-        rag_copy[cell].actor = actor, rag_copy[cell].rec = (int8_t)rag_rec(eu, su);
-    }
+        rag_copy[cell].actor = actor, rag_copy[cell].rec = (int8_t)rag_rec(eu, su), rag_copy[cell].tried = fno;
+    } else if (rag_copy[cell].rec < 0 && fno - rag_copy[cell].tried >= RAG_RETRY)   // (its users' slots not there yet when first looked)
+        rag_copy[cell].rec = (int8_t)rag_rec(eu, su), rag_copy[cell].tried = fno;
     int r = rag_copy[cell].rec;
     for (;;) {   // (what its owner told, in the order told)
         int best = -1;
         for (int k = 0; k < 32; k++)
             if (atomic_load_explicit(&ragq[k].cell, memory_order_acquire) == cell + 1 && (best < 0 || (int32_t)(ragq[k].q.seq - ragq[best].q.seq) < 0)) best = k;
         if (best < 0) break;
+        int mine = cell + 1;
+        if (!atomic_compare_exchange_strong(&ragq[best].cell, &mine, -1)) continue;   // (claimed before it is read: rag_msg may put an end in a start's place)
         MRagXl q = ragq[best].q;
         atomic_store(&ragq[best].cell, 0);
         char nm[48];
         if (r < 0) { atomic_fetch_add(&n_rag_norec, 1); continue; }
+        if (q.start && !q.action[0]) { atomic_fetch_add(&n_rag_noname, 1); continue; }
         uint64_t rec = xl_rec(su, r);
         if (!rec) rec = xl_rec(eu, r);
         uint32_t cur = 0;
@@ -1334,7 +1409,7 @@ static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-ca
     if (rag_copy[cell].held && xl_frame_ok(actor, xl, r, (int32_t)rag_copy[cell].frame, &rag_copy[cell].yield, "RagdollReaction"))
         coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, ++rag_copy[cell].frame, (uint64_t)(uint32_t)r, 0);
 }
-static void copy_as_poll(Cpu *c, uint64_t actor, int cell) {
+static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     if (en_test_skip('X')) return;
     uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x48), lst = ai ? coop_rd_ptr(ai + 0x28) : 0;
     uint32_t ix = 0, n = 0;
@@ -1342,14 +1417,14 @@ static void copy_as_poll(Cpu *c, uint64_t actor, int cell) {
     memcpy(v, c->v, sizeof v);   // (the calls below leave their results in v0 and v1; the calc's own are put back)
     if (!(lst && coop_rd(ai + 0x10, &ix, 4) && coop_rd(lst, &n, 4) && ix < n)) {
         atomic_fetch_add_explicit(&n_asp[0], 1, memory_order_relaxed);
-        copy_as_make(c, actor, cell);
+        copy_as_make(c, actor, m, cell);
     } else {
         uint64_t arr = coop_rd_ptr(lst + 8), e = arr ? coop_rd_ptr(arr + 8ull * ix) : 0, holder = e ? coop_rd_ptr(e + 0x18) : 0;
         uint64_t l = holder ? coop_rd_ptr(holder + 0x58) : 0, poll = l > 0x10010 ? l - 0x10 : 0;
         uint64_t pa = poll ? coop_rd_ptr(poll + 0x80) : 0;
         if (!poll || pa != actor) {   // (the listener is a poll of this actor: its +0x80, as the setup reads it)
             atomic_fetch_add_explicit(&n_asp[1], 1, memory_order_relaxed);
-            copy_as_make(c, actor, cell);
+            copy_as_make(c, actor, m, cell);
         } else {
             coop_guest_call(c, MOD_MAIN_BASE + 0x2b7ffcc, poll, 0, 0, 0);
             atomic_fetch_add_explicit(&n_asp[2], 1, memory_order_relaxed);
@@ -1358,8 +1433,8 @@ static void copy_as_poll(Cpu *c, uint64_t actor, int cell) {
     memcpy(c->v, v, sizeof v);
     uint32_t k = atomic_fetch_add_explicit(&n_as_poll, 1, memory_order_relaxed);
     if (k < 3 || (k & 0x3fff) == 0)
-        rt_log("coop: en: fx: a copy's XLink users given its AS slots (%u so far): no AI holder %u, its listener not this actor's poll %u, the poll called %u, made here %u, nothing to make %u, names changed %u, the same text at a new pointer (not given again) %u",
-               k + 1, n_asp[0], n_asp[1], n_asp[2], n_asp[3], n_asp[4], n_asp[5], atomic_load(&n_as_same));
+        rt_log("coop: en: fx: a copy's XLink users given its AS slots (%u so far): no AI holder %u, its listener not this actor's poll %u, the poll called %u, made here %u, nothing to make %u, names changed %u, the same text at a new pointer (not given again) %u; slots played here that waited for their update %u, frames held back %u",
+               k + 1, n_asp[0], n_asp[1], n_asp[2], n_asp[3], n_asp[4], n_asp[5], atomic_load(&n_as_same), atomic_load(&n_as_wait), atomic_load(&n_as_held));
 }
 void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     static __thread _Alignas(16) char key[48];
@@ -1367,7 +1442,7 @@ void en_fx_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map) + 1;
     uint32_t frame = coop_sess_frame_no();
     if (!fx_on()) return;
-    copy_as_poll(c, actor, (cell - 1) & 4095);
+    copy_as_poll(c, actor, m, (cell - 1) & 4095);
     { __uint128_t v[2]; memcpy(v, c->v, sizeof v); copy_skl_act(c, actor, m, (cell - 1) & 4095); copy_rag(c, actor, (cell - 1) & 4095); memcpy(c->v, v, sizeof v); }   // (its Skl, Act and RagdollReaction slots, above; the calc's v0 and v1 put back)
     xl_say(actor, m, "copy");
     int en_act_replaces(uint64_t actor, char what);   // coop_enemy_act.c

@@ -132,8 +132,12 @@ Read in the records, the XLink data (tour reader: each key's trigger slot) and G
   re-entered the action every frame (above).
 - **The Depths Gleeok's Tongue** (every Depths run): Tongue sits on looping idle clips (AS[2] Wait and Fly_Hover at
   frames 15 and 116, AS[1] Attack_Tail). The counts are 107 against 127, most pairs within 0.1 s, and the extras are
-  on both sides: a rate, as the flaps above. Its likely cause, the copy's clip restarted by something unread, is an
-  open item of the shared clip path (work-log.md, "not a loop wrap"). Not fixed here.
+  on both sides. Not a restart: 30 of the copy's 33 unpaired Tongues fell in Fly_Hover at its slot-0 clock 128 to 389,
+  none under 128, in seconds when its slots were played, and twice with a catch-up that wrote the clock 3 units back
+  (two Tongues each, the 15 and the 117). **Fixed** for every enemy's copy, in the frames its XLink users are given
+  (coop_enemy_fx.c copy_as_make): a slot just played is given its frame once its animation has updated, and a frame
+  that steps back mid-clip is held. The cause is in work-log.md, "AS frames that step back". The owner's 10 unpaired
+  (7 in Fly_Hover at 117 to 415, 3 in another clip) are not explained.
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,

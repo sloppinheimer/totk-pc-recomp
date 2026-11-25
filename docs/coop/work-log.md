@@ -6255,6 +6255,46 @@ Branch `claude/pose-pack-5d2baf`, main merged in at 44066ee7. None of its code c
     frames the game left without an update, and the slot's catch-up then wrote it forward (paths 4, 4, 2).
   - **Open:** why clip_drive fills one frame in two under gate C (the "of 60 calc entries, 30 reading it" lines), and
     what starts the copy's clip again. Both are in the shared copy path and come after the effects measure.
+  - **Read further, 2026-11-25 (moblin-builder, no run):**
+    - One frame in two: already handled. clip_drive drives an entry with no mask read inside a hold (`in_hold`, its
+      comment cites this run) [read: coop_enemy_copy.c clip_drive].
+    - What starts the copy's clip again: not found [guess: the copy's own calc, after slots_apply; slots_apply's own
+      plays write the clock in the same call, and so do not leave a 0.0 for a frame]. The wolf record is gone, so the
+      four times cannot be checked for "played again" or "slot empty" lines.
+
+### AS frames that step back: a copy's action triggers fired again (2026-11-25, moblin-builder, the Gleeok's Tongue)
+
+Record `build/moves-sp1/Bokoblin_D` (worktree), the Gleeok Enemy_Drake_Mix pf337052fe9b2958d. The two games swap
+owner, and the copy made 127 Tongues against 107. Tongue sits on AS[2] Fly_Hover and Wait at frames 15 and 117 (SLink).
+- **The trigger pass** [read: main+0x390670]. It keeps the frame it last saw at the record's +0x28. When the frame at
+  +0x24 is below it, it takes the last seen as -1, so every one-shot trigger with start <= frame < end fires again,
+  not only those at 0. The naming main+0x288df0 sets +0x24 and +0x28 both to the frame given, and fires only the
+  triggers that start there. When the name is none of the user's actions, it clears +0x30 and leaves the frames.
+- **Who writes a copy's AS records:** only copy_as_make. The game's AS part (main+0x253cb0, from the XLink update
+  main+0x2526e4) gives (int) of the slot's +0xf8 the same way, but a copy's users did not follow its AS before
+  copy_as_make (survey-fx5) [read: that function; the earlier finding].
+- **Seen:**
+  - 30 of the copy's 33 unpaired Tongues are in Fly_Hover at slot-0 clock 128 to 389, none under 128, so they are not
+    restarts.
+  - They fall in seconds where the motion line counts 1 to 7 plays and 0 clocks written.
+  - Twice slot 0 had a catch-up write 3.0 and 3.5 units back (path 2), with two Tongues in that frame: the 15 and the
+    117.
+  - The record has slot 0 only, so which slot was played is not seen.
+- **Cause** [read: the order, coop_enemy_copy.c en_copy_precalc, where slots_apply runs before en_fx_precalc; S+0xf8
+  is set from the clock in the AS update, R53]. A slot slots_apply plays has the new command's name at once, but its
+  +0xf8 is the old clip's until the next update. copy_as_make named the new action at the old clip's frame. The next
+  frame's move to the new clip's own frame then crossed its triggers (forward) or went back over them. A catch-up
+  write back does the latter directly.
+- **Fixed** (coop_enemy_fx.c copy_as_make, with slots_apply marking its plays):
+  - A slot just played is given nothing until G+0xd8 moves (30 frames at most).
+  - An unchanged name's frame below the last given is held there. It is let through when it is under 3 (a new play),
+    in the lower half of the last given (a loop's wrap), or the owner's own return (slots_apply's `again`).
+  - TOTK_COOP_EN_TEST_SKIP=B: neither. Counted on the "given its AS slots" line.
+- **Not fixed:**
+  - The owner's 10 unpaired Tongues.
+  - The slot-0 clock written back itself (the drawn clip still steps back; only its triggers are held).
+- **The question for its run, written now:** at the Gleeok place (moves-sp1 Bokoblin_D), the copy's Tongue count is
+  within 5 % of its owner's, with "frames held back" and "waited for their update" counted on the copy's side.
 
 ### The copies' foot steps: the controller's air state (2026-11-23, pose-pack)
 
