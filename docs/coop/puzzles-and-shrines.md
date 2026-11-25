@@ -500,6 +500,11 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - The host sends the phases ten times a second ("WV" packets on the HIT channel). Each other game's update takes them,
     moved on to now by its own cycles, only when they stand more than 0.05 rad apart.
   - Counted: nodes adopted, phases put right, statements sent. Each node is logged once with its key (`coop: wave:`).
+  - After the lead's review (2026-11-25):
+    - The host also sends its factor. It is 0 while paused: the AI node's byte at [node+0x78] is 0, or the logic node's
+      input at node+0x24 is 0. A paused host's phases are not moved on.
+    - A node is keyed by its placement alone; one without a placement is skipped and counted.
+    - A node seen up to 2 s ago is read only while its actor's state (2..6) and generation still hold, counted.
 - **RailLoop, parked (the lead, 2026-11-25: four loops in two shrines; writing the copy's matrices would overwrite its motion, not follow its cause):** 4, in Dungeon007 and 043. [read, partly]
   - main+0x1cf0c04 is a logic node's update (vtable main+0x36917d8). It moves a current matrix (node+0x20) toward a
     target matrix (node+0x50) at node+0x80 (linear) and +0x84 (angular), and puts it on the ground control.

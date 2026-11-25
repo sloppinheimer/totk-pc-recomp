@@ -21,7 +21,7 @@ void ground_take(const GroundPacket *p, int n, int from);
 // The swaying ground (GroundControlActor_WaveLoop, coop_ground.c "Swaying ground"): the host's six phases of each
 #define WAVE_KIND 0x5657     // "WV"
 #define WV_MAX 16
-typedef struct { uint32_t key; float ph[6]; } WaveState;   // ph: the helper's +0x38..+0x4c (radians, 0..2 pi)
+typedef struct { uint32_t key; float ph[6], factor; } WaveState;   // ph: the helper's +0x38..+0x4c (radians, 0..2 pi); factor: 0 paused
 typedef struct { uint32_t kind, n; WaveState w[WV_MAX]; } WavePacket;
 _Static_assert(sizeof(WavePacket) <= COOP_HIT_MAX, "WavePacket fits a HIT packet");
 void wave_take(const WavePacket *p, int n, int from);

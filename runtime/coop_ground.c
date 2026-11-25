@@ -76,22 +76,19 @@ static int ground_spin(void) {
 // ground (player 1 runs none of its nodes) and 2 and 3 refused each other's (the lead's review). Kept 100 ms.
 static _Atomic int map_host_id;
 static _Atomic uint64_t map_host_ns;
-static _Atomic uint32_t n_map_host_apart;   // (times the map's host was not the world's host: counted at each refresh that differs)
 static int ground_map_host(void) {
     uint64_t now = plat_now_ns();
     if (now - atomic_load(&map_host_ns) < 100000000ull && atomic_load(&map_host_id)) return atomic_load(&map_host_id);
     uint16_t coop_map_here(void);
-    int me = coop_net_id(), low = me, world_low = me;
+    int me = coop_net_id(), low = me;
     uint16_t here = coop_map_here();
     for (int i = 1; i <= COOP_MAX_PLAYERS; i++) {
         if (i == me || !coop_net_live(i)) continue;
-        if (!world_low || i < world_low) world_low = i;
         NetState st;
         uint64_t age = 0;
         if (!coop_net_remote(i, &st, &age) || st.map != here) continue;
         if (!low || i < low) low = i;
     }
-    if (low != world_low) atomic_fetch_add(&n_map_host_apart, 1);
     atomic_store(&map_host_id, low), atomic_store(&map_host_ns, now);
     return low;
 }
@@ -163,27 +160,30 @@ static void ground_take_host(int f, uint64_t helper) {   // a guest: the host's 
 static struct {
     _Atomic uint64_t node, actor, helper;
     _Atomic int64_t seen_us;
-    _Atomic uint32_t key;
-    _Atomic uint8_t logic, taken;
+    _Atomic uint32_t key, gen, factor;   // factor: the update's, as float bits (0 paused)
+    _Atomic uint8_t logic, taken, unplaced;
 } wnodes[WAVE_N];
 static struct { _Atomic uint32_t key; WaveState s; _Atomic uint64_t ns; } wave_in[WV_MAX];
-static _Atomic uint32_t n_wave_adopt, n_wave_fix, n_wave_sent;
+static _Atomic uint32_t n_wave_adopt, n_wave_fix, n_wave_sent, n_wave_unplaced, n_wave_stale;
 static int wave_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_WAVE"); on = !(e && *e == '0'); }
     return on;
 }
-static int wave_slot(uint64_t node, uint64_t actor, uint64_t helper, int logic) {
+static int wave_slot(uint64_t node, uint64_t actor, uint64_t helper, int logic, float factor) {
     int f = -1;
     for (int i = 0; i < WAVE_N && f < 0; i++) if (atomic_load_explicit(&wnodes[i].node, memory_order_acquire) == node) f = i;
     for (int i = 0; i < WAVE_N && f < 0; i++) {
         uint64_t z = 0;
-        if (atomic_compare_exchange_strong(&wnodes[i].node, &z, node)) f = i, atomic_store(&wnodes[i].key, 0), atomic_store(&wnodes[i].taken, 0);
+        if (atomic_compare_exchange_strong(&wnodes[i].node, &z, node)) f = i, atomic_store(&wnodes[i].key, 0), atomic_store(&wnodes[i].taken, 0), atomic_store(&wnodes[i].unplaced, 0);
     }
     if (f < 0) return -1;
     atomic_store_explicit(&wnodes[f].actor, actor, memory_order_relaxed);
     atomic_store_explicit(&wnodes[f].helper, helper, memory_order_relaxed);
     atomic_store_explicit(&wnodes[f].logic, (uint8_t)logic, memory_order_relaxed);
+    uint32_t g = 0, fb;
+    coop_rd(actor + 0x10, &g, 4), memcpy(&fb, &factor, 4);
+    atomic_store_explicit(&wnodes[f].gen, g, memory_order_relaxed), atomic_store_explicit(&wnodes[f].factor, fb, memory_order_relaxed);
     atomic_store_explicit(&wnodes[f].seen_us, frame_step_world_us(), memory_order_release);
     return f;
 }
@@ -206,7 +206,8 @@ static void wave_take_host(int f, uint64_t helper) {   // a guest: the host's ph
         for (int k = 0; k < 6; k++) {
             float cy = 0;
             coop_rd(helper + (uint64_t)cyc[k], &cy, 4), coop_rd(helper + 0x38 + 4 * (uint64_t)k, &have[k], 4);
-            want[k] = fabsf(cy) > 1.1920929e-07f ? wrap_2pi(s.ph[k] + 6.28318531f * age / cy) : s.ph[k];
+            // (moved on only while the host's runs: its factor 0, paused, keeps its phases where it stated them)
+            want[k] = fabsf(cy) > 1.1920929e-07f && s.factor != 0 ? wrap_2pi(s.ph[k] + 6.28318531f * age * s.factor / cy) : s.ph[k];
             if (!isfinite(want[k]) || !isfinite(have[k])) return;
             apart |= fabsf(wave_diff(want[k], have[k])) > WAVE_EPS;
         }
@@ -226,7 +227,12 @@ int coop_ground_hook(Cpu *c, uint64_t off) {   // coop_spawn.c coop_hook, with t
         if (!wave_on() || !coop_world_role()) return 0;
         uint64_t node = c->x[0], ai = off == 0x2329edc;
         uint64_t a = !node ? 0 : ai ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(node + 8) + 8) + 0x1f8) : coop_rd_ptr(node + 8);
-        int f = a ? wave_slot(node, a, node + (ai ? 0x20 : 0x28), !ai) : -1;
+        // (its factor this update: the AI node's is 0 while the byte at [node+0x78] is 0, else 1; the logic node's input
+        // at node+0x24, beside the frame time it writes at node+0x20)
+        float factor = 1.0f;
+        if (ai) { uint64_t bp = coop_rd_ptr(node + 0x78); uint8_t b = 1; if (bp && coop_rd(bp, &b, 1)) factor = b ? 1.0f : 0.0f; }
+        else if (!coop_rd(node + 0x24, &factor, 4) || !isfinite(factor)) factor = 1.0f;
+        int f = a ? wave_slot(node, a, node + (ai ? 0x20 : 0x28), !ai, factor) : -1;
         if (f >= 0) wave_take_host(f, node + (ai ? 0x20 : 0x28));
         return 0;
     }
@@ -403,12 +409,31 @@ static void wave_tick(int64_t now_us, uint64_t now) {
             atomic_store(&wnodes[i].key, 0), atomic_store_explicit(&wnodes[i].node, 0, memory_order_release);
             continue;
         }
+        {   // (the same actor still, and alive: a node seen up to 2 s ago may stand on a gone actor's memory. Its state and
+            // generation, not coop_world_live_now: a ground control's actor may run no calc of its own, its logic node
+            // turning the ground, and would read as not live while it sways)
+            uint32_t g = 0;
+            int32_t st = 0;
+            if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != atomic_load(&wnodes[i].gen)) {
+                atomic_fetch_add(&n_wave_stale, 1);
+                continue;
+            }
+        }
+        if (atomic_load(&wnodes[i].unplaced)) continue;
         uint32_t key = atomic_load(&wnodes[i].key);
         if (!key) {
             char nm[64];
             float home[3];
             coop_actor_name(a, nm, sizeof nm);
             if (!coop_rd(a + COOP_ACTOR_POS, home, 12)) continue;
+            // (by its placement alone: a key from where it is would differ between games for a swaying one)
+            int coop_actor_placed(uint64_t a);   // coop_world.c
+            if (!coop_actor_placed(a)) {
+                atomic_store(&wnodes[i].unplaced, 1);
+                uint32_t n = atomic_fetch_add(&n_wave_unplaced, 1) + 1;
+                rt_log("coop: wave: %s at %.1f %.1f %.1f has no placement: not stated or taken (%u such)", nm, home[0], home[1], home[2], n);
+                continue;
+            }
             key = coop_world_actor_key(a, nm, home);
             atomic_store_explicit(&wnodes[i].key, key, memory_order_release);
             rt_log("coop: wave: %s %08x at %.1f %.1f %.1f is swayed by its %s node here", nm, key, home[0], home[1], home[2], atomic_load(&wnodes[i].logic) ? "logic" : "AI");
@@ -418,6 +443,9 @@ static void wave_tick(int64_t now_us, uint64_t now) {
             s->key = key;
             int ok = 1;
             for (int k = 0; k < 6; k++) ok &= coop_rd(helper + 0x38 + 4 * (uint64_t)k, &s->ph[k], 4) && isfinite(s->ph[k]);
+            uint32_t fb = atomic_load(&wnodes[i].factor);
+            memcpy(&s->factor, &fb, 4);
+            ok &= isfinite(s->factor);
             if (ok) p.n++;
         }
     }
@@ -428,8 +456,8 @@ static void wave_tick(int64_t now_us, uint64_t now) {
     }
     if ((atomic_load(&n_wave_sent) || atomic_load(&n_wave_adopt)) && now - last_said > 30000000000ull) {
         last_said = now;
-        rt_log("coop: wave: %u statements sent as the host; %u nodes took the host's phases, %u put right since; the map's host not the world's %u times",
-               atomic_load(&n_wave_sent), atomic_load(&n_wave_adopt), atomic_load(&n_wave_fix), atomic_load(&n_map_host_apart));
+        rt_log("coop: wave: %u statements sent as the host; %u nodes took the host's phases, %u put right since; %u without a placement, %u reads of a node no longer live skipped",
+               atomic_load(&n_wave_sent), atomic_load(&n_wave_adopt), atomic_load(&n_wave_fix), atomic_load(&n_wave_unplaced), atomic_load(&n_wave_stale));
     }
 }
 void wave_take(const WavePacket *p, int n, int from) {
@@ -442,6 +470,7 @@ void wave_take(const WavePacket *p, int n, int from) {
     for (uint32_t k = 0; k < p->n; k++) {
         int bad = 0;
         for (int j = 0; j < 6; j++) bad |= !isfinite(p->w[k].ph[j]) || p->w[k].ph[j] < -0.01f || p->w[k].ph[j] > 6.3f;   // (written into the game's wave helper)
+        bad |= !isfinite(p->w[k].factor) || fabsf(p->w[k].factor) > 100.0f;
         if (bad) continue;
         int f = -1;
         for (int i = 0; i < WV_MAX && f < 0; i++) if (atomic_load(&wave_in[i].key) == p->w[k].key) f = i;
