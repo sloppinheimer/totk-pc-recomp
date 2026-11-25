@@ -180,8 +180,8 @@ Owned by a builder unless marked.
 - Waiting on the tester's eyes: the shrine exit with one player inside, a Like Like's confusion, archers' fruit
   arrows, thunderstorm strikes, an Octorok's hiding grass, the families the tour can't reach.
 - The death ragdoll on copies (the tester's play, 2026-11-25): a Construct and a Hinox don't ragdoll when they die in
-  the game that shows the copy, and likely other families too (moblin-builder: list the families from the kept
-  records, then fix the cause for all of them).
+  the game that shows the copy, and likely other families too. The Constructs' pieces now carried (ENM_DYNBODY, not run);
+  the Hinox's cause not found without a record of its death (work-log.md, "The death ragdoll on copies").
 - Later (the lead, 2026-11-25: hours of reading for a rare race): a boss chest opened by two players in one second,
   gated at the press (work-log.md, "The press, read 2026-11-25").
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
