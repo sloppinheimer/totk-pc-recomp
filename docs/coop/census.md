@@ -22,3 +22,22 @@ The King Gleeok's rain attack made ice pillars in window 1 and none in window 2 
 **A field made while going (2026-11-25).** An Expand* field whose make is logged at state 7 to 11 and whose rm follows within a second is left out as each game's own (check.py census_judged): a placed shock-fruit tree's pooled fields are made and dropped over and over by each game, never shown (moves-b3-Zombie, 54 and 164). Each make's going is its first rm of that address and name after it, matched after the whole file is read, because a make's line can be written after its rm's.
 
 **New features in a play (2026-11-25).** After the census, `session_report.py` prints one line per feature new since net 48, and `session_findings.py` writes the same lines into the session's findings file (`tools/coop/session_features.py`). For each feature: it acted (its count line above 0), it refused or failed (those counts, by name), or it was never reached (no count line in either game: off, not in that exe, or nothing came to it). The line formats are copied from the runtime's rt_log calls; `session_features.py --check-formats` lists any that no longer appear in `runtime/*.c`. A count printed every 30 s misses what came after its last print. A new feature gets its entry in `FEATURES` there, and tests/coop_static_check.py (check 6) fails when a listed count line changes in the runtime.
+
+**Verified against real runs (2026-11-25).** Every feature's reading was checked against the raw count lines of four
+scripted runs: two-camp3/Bokoblin, survey-horse-mount4/Animals_Horse_Mount, moves-sp2/Moriblin_Bone_D and
+inet-150g/Bokoblin_Boss. For the ten features those runs reached, an independent parse of each raw last line (and of
+every line for the summed and highest fields) gave the table's values. Before the fixes below, the only mismatch was
+element sync. For every feature, each judged field was traced to the rt_log argument behind it: running total, level
+or a count per interval, and whether its role (acted, refused, failed) fits what it counts.
+
+Fixed:
+- Element sync's "cells copied" and "things copied" are levels: what is copied now, not a total. They were read at
+  their last value, so a game that had copied cells showed "acted 0" once they were gone. They are now read as their
+  highest.
+- Dragons' fields are counts of the last second (taken with atomic_exchange). They were read at their last value and
+  are now added up.
+- The struck turn's held hand-over offers read as refused, as the fight's own held offers do.
+
+Reading the table: the dragon line and the two-player fight's 5 s block (the fight, the struck turn, the player's
+place, the camera, a place in view) print only with TOTK_COOP_DEBUG=1, which play_two.ps1 and run_pair.ps1 set. In a
+game without it, those features read "never reached".
