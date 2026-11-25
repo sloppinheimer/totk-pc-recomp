@@ -51,7 +51,11 @@ static uint32_t part_key(uint64_t a) {
 #define CARRY_SLOTS 16
 
 typedef struct { uint32_t okey, nh; float p[3], r[9]; } CPart;   // its world key, its name's hash; place and turn in the enemy's frame
-typedef struct { uint64_t key; Enid id; int64_t ns; uint8_t n, pad[3]; CPart part[CARRY_N]; } MCarry;
+// gone: the keys of parts destroyed in the owner's game in the last CARRY_GONE_NS (0 none), whose own part the other
+// game destroys too ("A part destroyed" below)
+#define CARRY_GONE 4
+#define CARRY_GONE_NS 3000000000ull
+typedef struct { uint64_t key; Enid id; int64_t ns; uint8_t n, pad[3]; uint32_t gone[CARRY_GONE]; CPart part[CARRY_N]; } MCarry;
 _Static_assert(sizeof(MCarry) <= COOP_CTR_PAYLOAD, "one ENM_CARRY in one message");
 
 int carry_on(void) {
@@ -133,7 +137,11 @@ uint64_t en_state_key(Enid id);                     // coop_enemy_copy.c
 // here. A game whose enemy is handed over keeps both, so the copy's order is always its owner's message's. The root's drive (copies): the root's last target place and
 // turn and its world time (lt_*), and the frame of the last time the whole build was put at once (snap_at).
 static struct {
-    int cell; uint32_t gen; int n, no; uint64_t own[CARRY_HOLD], part[CARRY_N]; uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_HOLD]; uint32_t local_at;
+    int cell; uint32_t gen; int n, no; uint64_t own[CARRY_HOLD], part[CARRY_N];
+    uint32_t own_key[CARRY_HOLD]; int own_life[CARRY_HOLD];   // (owner) each part's key and its life last read (-1 none)
+    uint32_t gone_key[CARRY_GONE]; uint64_t gone_ns[CARRY_GONE];   // (owner) its parts destroyed lately, told for CARRY_GONE_NS
+    uint32_t done_key[8]; int done_n;   // (copies) gone keys already applied here
+    uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_HOLD]; uint32_t local_at;
     float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go;
     float fp[3], fq[4]; uint32_t f_at; int f_on;   // (copies) the owner's world place and turn of the enemy at the instant shown (en_carry_frame)
     uint32_t mkey[CARRY_N], pkey[CARRY_N];   // pkey: the part's own world key when it was matched (a part matched by name has another than its owner's)
@@ -151,7 +159,7 @@ static int slot_of(int cell, int make) {
     cs[free].cell = cell, cs[free].gen = gen ? gen : 1, cs[free].at = fr;
     return free;
 }
-static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, n_byname, n_drop;
+static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, n_byname, n_drop, n_gone_told, n_gone_applied, n_gone_missing, n_held_destroy;
 // (a cached part, before any write through it: its actor alive as the enemy sync reads one, state 2 to 6, and still the
 // part it was, its world key the one it had when found. A part broken or deleted between two scans left a pointer into
 // a freed actor, and the tick wrote into it: the lead's review, 2026-11-23. Dropped, the next scan finds it again.)
@@ -160,6 +168,7 @@ static int part_live(uint64_t a, uint32_t key) {
     return a > 0x10000 && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && part_key(a) == key;
 }
 int coop_check_recording(void);   // coop_check.c
+int coop_life_of(uint64_t a);     // coop_world.c: -1 when it has no life component
 // With the setting off, the builds are still found while the checker records, for its record alone (nothing held,
 // sent or put): the carry test then sees the fault the setting fixes.
 static int carry_seen(void) { return carry_on() || coop_check_recording(); }
@@ -187,15 +196,31 @@ void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
     cs[s].let_go = 0;
     if (!cs[s].no || cs[s].own[0] != v || fr - cs[s].scan_at >= 30) {   // (the build read again twice a second)
         cs[s].no = island_of(c, v, cs[s].own), cs[s].scan_at = fr;
+        for (int i = 0; i < cs[s].no; i++) cs[s].own_key[i] = cs[s].own[i] ? part_key(cs[s].own[i]) : 0, cs[s].own_life[i] = cs[s].own[i] ? coop_life_of(cs[s].own[i]) : -1;
         static int said;
         if (on && said++ < 20) rt_log("coop: en: carry: an enemy run here (%llx) drives a build of %d parts here", (unsigned long long)enemy, cs[s].no);
     }
     cs[s].at = fr;
     if (!on) return;
+    uint64_t now_ns = coop_sess_frame_ns(), me = coop_player_actor();
+    float ep[3], mp[3];   // (the enemy within 60 m of this game's Link: nothing of its build is unloaded by distance)
+    int near = me && pose_of(enemy, ep, (float[9]){0}) && coop_rd(me + COOP_ACTOR_POS, mp, 12) &&
+               (ep[0] - mp[0]) * (ep[0] - mp[0]) + (ep[1] - mp[1]) * (ep[1] - mp[1]) + (ep[2] - mp[2]) * (ep[2] - mp[2]) < 60.f * 60.f;
     for (int i = 0; i < cs[s].no; i++) {
         int32_t st = 0;
-        if (cs[s].own[i] && (!coop_rd(cs[s].own[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6)) cs[s].own[i] = 0, cs[s].scan_at = fr - 30, atomic_fetch_add(&n_drop, 1);   // (gone: read again next tick)
-        if (cs[s].own[i]) en_held_add(cs[s].own[i], enemy);
+        if (cs[s].own[i] && (!coop_rd(cs[s].own[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6)) {   // (gone: read again next tick)
+            if ((cs[s].own_life[i] == 0 || near) && cs[s].own_key[i]) {   // (destroyed: its life at 0 when last read, or gone near this Link; one unloaded far off kept its life: not told)
+                int g = 0;
+                for (int q = 1; q < CARRY_GONE; q++) if (cs[s].gone_ns[q] < cs[s].gone_ns[g]) g = q;
+                cs[s].gone_key[g] = cs[s].own_key[i], cs[s].gone_ns[g] = now_ns, atomic_fetch_add(&n_gone_told, 1);
+            }
+            cs[s].own[i] = 0, cs[s].scan_at = fr - 30, atomic_fetch_add(&n_drop, 1);
+        }
+        if (cs[s].own[i]) {
+            int l = coop_life_of(cs[s].own[i]);
+            cs[s].own_life[i] = l > 0 ? l : l == 0 ? 0 : -1;
+            en_held_add(cs[s].own[i], enemy);
+        }
     }
     if (fr & 1) return;
     float P[3], R[9];
@@ -211,6 +236,7 @@ void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell) {
         to_local(P, R, p, S, o->p, o->r);
     }
     m.key = en_state_key(id) ^ CARRY_KEY, m.id = id, m.ns = (int64_t)coop_sess_frame_ns(), m.n = (uint8_t)k;
+    for (int q = 0; q < CARRY_GONE; q++) if (cs[s].gone_key[q] && now_ns - cs[s].gone_ns[q] < CARRY_GONE_NS) m.gone[q] = cs[s].gone_key[q];
     if (k && coop_ctr_send(0, ENM_CARRY, 0, &m, (int)(offsetof(MCarry, part) + k * sizeof(CPart)))) atomic_fetch_add(&n_sent, 1);
 }
 // A part's stated place and turn are finite, its place within reach of its enemy, its turn a turn's numbers.
@@ -263,6 +289,25 @@ void en_carry_copy(Cpu *c, int cell, Enid id, int owner_peer, uint64_t enemy) {
     int s = slot_of(cell, 1);
     if (s < 0) return;
     if (!cs[s].have_m || m.ns > cs[s].m.ns) cs[s].m = m, cs[s].have_m = 1, atomic_fetch_add(&n_taken, 1);
+    for (int q = 0; q < CARRY_GONE; q++) {   // ("A part destroyed": its owner's part of this key destroyed there, this game's too, once)
+        uint32_t gk = m.gone[q];
+        int done = !gk;
+        for (int j = 0; j < 8 && !done; j++) done = cs[s].done_key[j] == gk;
+        if (done) continue;
+        cs[s].done_key[cs[s].done_n++ % 8] = gk;
+        uint64_t a = 0;
+        for (int j = 0; j < cs[s].nl && !a; j++) if (cs[s].local[j] && part_key(cs[s].local[j]) == gk) a = cs[s].local[j];
+        for (int j = 0; j < CARRY_N && !a; j++) if (cs[s].part[j] && part_key(cs[s].part[j]) == gk) a = cs[s].part[j];
+        char nm[48];
+        if (!a) { atomic_fetch_add(&n_gone_missing, 1); rt_log("coop: en: carry: a part (key %08x) of the build of a copy here (%llx) destroyed in its owner's game: none of that key here", gk, (unsigned long long)enemy); continue; }
+        void coop_set_life(uint64_t a, int v);
+        int life = coop_life_of(a);
+        if (life > 0) coop_set_life(a, 0);
+        else coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+        atomic_fetch_add(&n_gone_applied, 1);
+        rt_log("coop: en: carry: %s (key %08x) of the build of a copy here (%llx) destroyed in its owner's game: destroyed here too (%s; %llu so far)",
+               coop_actor_name(a, nm, sizeof nm), gk, (unsigned long long)enemy, life > 0 ? "life taken" : "deleted", (unsigned long long)atomic_load(&n_gone_applied));
+    }
     if (!cs[s].m.n) { cs[s].n = 0; memset(cs[s].part, 0, sizeof cs[s].part); }   // (its owner let go: nothing put here)
     cs[s].at = coop_sess_frame_no();
 }
@@ -456,11 +501,31 @@ void coop_enemy_carry_tick(Cpu *c) {
     if (fr - said >= 600) {
         said = fr | 1;
         if (atomic_load(&n_sent) || atomic_load(&n_taken))
-            rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor)",
+            rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor); parts destroyed: told %llu, applied here %llu, none of the key here %llu; a copy's game's destroy applied to a part held here %llu",
                    (unsigned long long)atomic_load(&n_sent), (unsigned long long)atomic_load(&n_taken), (unsigned long long)atomic_load(&n_bad),
                    (unsigned long long)atomic_load(&n_speed), (unsigned long long)atomic_load(&n_rest), (unsigned long long)atomic_load(&n_snap),
-                   (unsigned long long)atomic_load(&n_put), (unsigned long long)atomic_load(&n_byname), (unsigned long long)atomic_load(&n_drop));
+                   (unsigned long long)atomic_load(&n_put), (unsigned long long)atomic_load(&n_byname), (unsigned long long)atomic_load(&n_drop),
+                   (unsigned long long)atomic_load(&n_gone_told), (unsigned long long)atomic_load(&n_gone_applied), (unsigned long long)atomic_load(&n_gone_missing), (unsigned long long)atomic_load(&n_held_destroy));
     }
+}
+// ---- A part destroyed (bug-list item 6's last gap, parts-builder's hand-over) ----------------------------------------------
+// What an enemy holds or drives is its enemy's, so a destroy notice of the object sync for a held part is not applied
+// as a loose object's (coop_players.c destroy_apply): game 1's destroy of a Yiga vehicle's wing once took the life of
+// game 2's own wing glued in its vehicle (the tester's play of 2026-11-22). A part destroyed in the game that runs the
+// enemy is told by that enemy's carry instead: its key in the message's gone list for CARRY_GONE_NS, when it went with
+// its life at 0, or while the enemy was within 60 m of that game's Link (a part unloaded far off is not told), and the
+// copy's game destroys its own part of that key, once (en_carry_copy). A part destroyed in a copy's game, where the
+// player there broke it, comes as that game's destroy notice to the game that runs the enemy, which applies it to its
+// own part (coop_carry_held_run_here); its gone list then takes it to every other game. Counted in the carry's line.
+
+int coop_carry_held_run_here(uint64_t a) {   // 1: a held part whose holder this game runs (its destroy is applied here)
+    uint64_t coop_enemy_holder(uint64_t actor);
+    uint64_t h = coop_enemy_holder(a);
+    EnCell *m = h ? en_cell_of(h) : NULL;
+    int st = m ? atomic_load(&m->state) : EM_FREE;
+    int here = st == EM_OWNED || st == EM_OWN;
+    if (here) atomic_fetch_add(&n_held_destroy, 1);
+    return here;
 }
 // The checker's record (coop_check.c): the build's first four parts in an order both games agree on with the setting
 // on or off (by name, then by place in the enemy's frame across and along: a run-time build's world keys differ between
