@@ -4016,7 +4016,7 @@ static int target_watch_on(void) {
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_TARGET_WATCH"); v = !(e && *e == '0'); }
     return v;
 }
-static _Atomic uint32_t n_target_told, n_target_near;   // (Korok balloons and targets told as broken: destroy_watch; set off here
+static _Atomic uint32_t n_target_told, n_target_near, n_target_keydead;   // (Korok balloons and targets told as broken: destroy_watch; set off here
                                                        // by the nearest of the name, its key not found here: destroy_receive)
 // A Korok balloon or target on a pinwheel or a rail moves, and its key is its name and the place each game first saw it
 // (coop_world.c coop_actors_all), so the two games' keys differ for one that moved before each saw it. A told break whose
@@ -4531,6 +4531,18 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     uint64_t a = kf.actor[0];
     char nm[48];
     int ktarget = target_watch_on() && !strncmp(o->name, "FldObj_KorokTarget", 18);   // (a Korok balloon or target: "E")
+    // (one found by its key but already set off here, by an earlier break's nearest pick, or with no life left: the
+    // nearest live one instead, so the second break does not ask a dead one's delete and leave its own alive; the
+    // lead's review of e51a4e3df)
+    if (a && ktarget) {
+        int coop_life_of(uint64_t a);
+        if (dkilled_has(a) || coop_life_of(a) <= 0) {
+            uint32_t n = ++n_target_keydead;
+            rt_log("coop: korok target: player %d's %s (key %08x) found here by its key already set off: the nearest live one sought (%u so far)",
+                   from, o->name, o->id & ~COOP_OBJ_KEYED, n);
+            a = 0;
+        }
+    }
     if (!a && ktarget && isfinite(o->pos[0]) && isfinite(o->pos[1]) && isfinite(o->pos[2])) {
         TargetNear tn = {.name = o->name, .p = {o->pos[0], o->pos[1], o->pos[2]}, .best = TARGET_NEAR_M * TARGET_NEAR_M};
         coop_actors_all(target_near_fn, &tn);
