@@ -208,7 +208,7 @@ static void walk_weakpoints(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t 
 // two of one enemy's go in one look (its unload), nor for one this game broke on another's word in the last 2 s (the
 // echo). Counted.
 #define WPB_N 256
-static struct { Enid id; int idx; uint64_t actor; uint32_t gen; char name[48]; float pos[3]; } wpb[WPB_N];   // (the last live actor of each, and its +0x10)
+static struct { Enid id; int idx; uint64_t actor; uint32_t gen; uint32_t unlinked; char name[48]; float pos[3]; } wpb[WPB_N];   // (the last live actor of each, its +0x10, and the frame its entry stopped linking it, 0 linked)
 static struct { Enid id; int idx; uint32_t frame; } wpb_applied[16];
 static PlatMutex wpb_lk = PLAT_MUTEX_INIT;
 static CoopObj wpb_out[16];
@@ -244,7 +244,12 @@ static void wpb_watch(En *e, uint32_t frame) {
             uint32_t g = 0;
             int same = coop_rd(wpb[k].actor + 0x10, &g, 4) && g == wpb[k].gen;
             int going = same && coop_rd(wpb[k].actor + COOP_ACTOR_STATE, &st, 4) && st >= 7 && st <= 11;
-            if (!going && same && wpb[k].actor == c) goto keep;   // (alive, still its entry's)
+            if (!going && same && wpb[k].actor == c) { wpb[k].unlinked = 0; goto keep; }   // (alive, still its entry's)
+            // (alive but no longer linked by its entry: watched 3 s more by its +0x10, for a break that comes after the unlink)
+            if (!going && same && !c) {
+                if (!wpb[k].unlinked) wpb[k].unlinked = frame ? frame : 1;
+                if (frame - wpb[k].unlinked < 180) continue;
+            }
             if (going && gone_now < 16) {
                 CoopObj *o = &gone_o[gone_now];
                 memset(o, 0, sizeof *o);
@@ -260,7 +265,7 @@ static void wpb_watch(En *e, uint32_t frame) {
         if (k >= 0 && wpb[k].actor) continue;
         if (k < 0) k = fr;
         if (k < 0) continue;
-        wpb[k].id = e->id, wpb[k].idx = i, wpb[k].actor = c, wpb[k].gen = 0;
+        wpb[k].id = e->id, wpb[k].idx = i, wpb[k].actor = c, wpb[k].gen = 0, wpb[k].unlinked = 0;
         coop_rd(c + 0x10, &wpb[k].gen, 4);
         snprintf(wpb[k].name, sizeof wpb[k].name, "%s", nm);
         coop_rd(c + COOP_ACTOR_POS, wpb[k].pos, 12);

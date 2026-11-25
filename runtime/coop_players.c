@@ -4457,6 +4457,14 @@ static int near_sender(int from, const float p[3], float m) {
 int coop_players_near_sender(int from, const float p[3], float m) { return near_sender(from, p, m); }
 // (coop_enemy_shot.c "A recalled projectile": another game's recalled projectile, followed here) a's pose driven to a
 // place and rotation (rows) as a placed object another player moves is: marked driven, and force_to
+void coop_players_follow_release(Cpu *c, uint64_t a) {   // (its driven mark cleared and its body's velocity zeroed)
+    for (int i = 0; i < 64; i++) if (driven[i].actor == a) driven[i].until = prop_tick - 1, driven[i].actor = 0;
+    uint64_t phys = coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x50), ctl = phys ? coop_rd_ptr(phys + 0x20) : 0, body = ctl ? coop_rd_ptr(ctl + 0x150) : 0;
+    if (!body) return;
+    _Alignas(16) float z[4] = {0, 0, 0, 0};
+    coop_guest_call(c, MOD_MAIN_BASE + 0x567750, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetLinearVelocity
+    coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)z, 0, 0);   // SetAngularVelocity
+}
 void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
     float q[4];
     mat_quat(rot, q);
