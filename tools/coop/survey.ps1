@@ -88,6 +88,9 @@ param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', 
       [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '', [string]$RunId = '', [switch]$Moves,
       [int]$MovePeriodMs = 5000, [string]$PutA = '', [string]$PutB = '', [string]$WakeA = '', [switch]$Spawn, [switch]$Kill)
 $ErrorActionPreference = 'Stop'
+# (-Moves: the scripts without the Earthwake, survey_a_moves.txt says why, unless a script is given)
+if ($Moves -and $ScriptA -eq 'tools\coop\survey_a.txt') { $ScriptA = 'tools\coop\survey_a_moves.txt' }
+if ($Moves -and $ScriptB -eq 'tools\coop\survey_b.txt') { $ScriptB = 'tools\coop\survey_b_moves.txt' }
 if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
