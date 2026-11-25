@@ -110,7 +110,10 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
   census     every actor each game made within 150 m of a Link (the record's "mk" lines, from 2026-11-24 on), paired
               with the other game's by name, place within CENSUS_PAIR_M and time within CENSUS_PAIR_S: each name made
               in one game with no match in the other, where the other game had a Link near, with what made it; a name
-              unpaired CENSUS_MIN times in one game is a finding (CENSUS_OWN lists what each game makes for itself).
+              unpaired once in one game is a finding in a record that names the co-op code's makers ("mkby": the
+              object mirror's copies, the equipment sync's makes, the stand-ins' gear, left out by that maker), and
+              CENSUS_MIN times in one from before it (CENSUS_OWN lists what each game makes for itself; animals count
+              only where the record syncs them).
               The effects made by one game only (above) are listed in the same report
   shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
               projectile's place and aim point 1, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
@@ -564,6 +567,7 @@ def travel_loads(S):
 
 SNAP_KEYS = ('p', 'q', 'r', 'st', 'hp', 'ds', 'rag')   # (what compare_snaps reads of each enemy row)
 SHORT_ROWS = [0]   # (row pairs left out of compare_snaps for want of one of those: a part's)
+PART_ASLEEP = [0]   # (part row pairs left out of compare_snaps: asleep in both games)
 
 
 def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stood=((), ()), ser=({}, {})):
@@ -650,6 +654,18 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             if any(k not in x for x in (a, b) for k in SNAP_KEYS):
                 SHORT_ROWS[0] += 1
                 continue
+            # (a part asleep in both games, state 3 or 6: a Talus's thrown arm that died on landing (Death_Disappear in
+            # both) and went back to sleep for its next prepare, which wakes and places it again in each game. It lies
+            # where each game's own landing or the copy's sleep left it, and its death word is its own game's: the
+            # sleep follow puts a copy's part to sleep without its death (coop_enemy_copy.c part_sleep_follow). In
+            # build/moves-r2 Golem_Fort the four arms asleep in both read 2 to 15 m apart for 60 to 70 s as "pos",
+            # "rot", "drawn" and "dead", and 0.3 m apart again once the next prepare woke them (Golem_Fort_D at 89351).
+            # Its place, turn, life and death are left out; whether it is drawn is still compared (drawn_cmp below), as
+            # an arm shown in one game and hidden in the other is seen, asleep or not. One asleep and one awake is
+            # judged whole: that is the replayed prepare's wake lost)
+            # (a part by its row's "part", or by its name, PARTS: an awake or dying part's row is a whole one, with no "part")
+            asleep_both = (bool(a.get('part') or b.get('part') or any(pt.match(a.get('n', '')) for _, pt in PARTS))
+                           and a.get('st') in (3, 6) and b.get('st') in (3, 6))
             compared += 1
             roles = a['r'] + b['r']
             # (an enemy made at run time, "r" key, new ("n") in a game within RT_WAIT_S of its first line there: the spawn
@@ -675,6 +691,24 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             kc = 0 if cop is a else 1
             if roles.count('o') == 1 and roles.count('c') == 1 and any(x <= snap[kc]['t'] <= y for x, y in stood[kc]):
                 in_stand.append((i, s))
+                continue
+            def drawn_cmp(a, b, roles):
+                lka, lkb = own_link
+                near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
+                # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
+                # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
+                # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
+                # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
+                # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
+                pair = roles.count('o') == 1 and roles.count('c') == 1
+                hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
+                vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
+                if a['hide'] != b['hide'] or (vis_differs and near_both):
+                    seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
+            if asleep_both:
+                PART_ASLEEP[0] += 1
+                if all(k in x for x in (a, b) for k in ('hide', 'vis')):
+                    drawn_cmp(a, b, roles)
                 continue
             sp = dist(own['p'], pv['p']) if pv else 0.0   # (metres in the last second: the owner's speed, roughly)
             # (a quadruped's gait, PLAN.md "Animals: one world": its animation blackboard's RequestGear and StickX, which
@@ -736,18 +770,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             # m of a Link read 1 in both games [guess: it is that game's own draw or LOD state, by its camera; its writer
             # is not read]. Compared at any distance, it gave the fifth and sixth Chuchu runs' "drawn" findings. The
             # hidden mask, which AI nodes set and the copy is given, is still compared everywhere)
-            lka, lkb = own_link
-            near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
-            # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
-            # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
-            # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
-            # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
-            # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
-            pair = roles.count('o') == 1 and roles.count('c') == 1
-            hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
-            vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
-            if a['hide'] != b['hide'] or (vis_differs and near_both):
-                seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
+            drawn_cmp(a, b, roles)
             # (an enemy no game runs, "rr", whose clip stands in both games, its clock moving under a tenth of the clip
             # rate since the second before in each: each game's battle LOD manager parked it with a clip of its own, and
             # the sync, which runs only what a game runs, carries nothing of it (R30 2, PLAN.md step 3). In the eighth
@@ -3530,7 +3553,14 @@ CENSUS_OWN_M = 90.0    # and a thing no enemy made, a map-placed one, only where
 DRESS_RX = re.compile(r'^(Armor_\d|Armor_Default|Accessory_|PurificationWave|Weapon_(Sheath|Quiver)_)|^Expand\w*Field_Player')
 GEAR_RX = re.compile(r'^(Armor_|Weapon_|Accessory_|PurificationWave)|^Expand\w*Field_Player')
 DRESS_MIN, DRESS_S, DRESS_M = 4, 1.0, 3.0
-CENSUS_MIN = 2         # a name unpaired this many times in one game is a finding (with no maker known)
+CENSUS_MIN = 2         # a name unpaired this many times in one game is a finding (with no maker known), in a record
+                       # without the co-op code's makers ("mkby" lines, from 2026-11-25 on)
+CENSUS_MIN_MARKED = 1  # and in one with them: a single one. With the mirror's copies, the equipment sync's makes and the
+                       # stand-ins' gear unnamed, CENSUS_MIN 2 hid them, and with them a real miss (the census's single
+                       # rows read 2026-11-25: survey-droppick5's B Bokoblin_Junior ate an Item_Meat_01 that stood 25 s,
+                       # its copy in A played EatMeat with none; one a run, as the effects check's FX_TOL_N hid a move)
+CENSUS_MARKED = {}     # a record's folder -> its "mkby" header (census_lines): it names those makers, and whether its birds,
+                       # fish and insects are synced ("an")
 CENSUS_MIN_MADE = 1    # and this many with its maker known: its parent by the relation, or an enemy within CENSUS_ARM_M in an
 CENSUS_ARM_M = 10.0    # attack (a boss's one pillar, totem or minion: the miss the tester found by eye; the lead, 2026-11-24)
 CENSUS_MAKER_S = 60.0  # the second pass: the same name and the same maker (a sync identity, the same in both games) within this
@@ -3544,8 +3574,18 @@ CENSUS_OWN = [
     (r'^Obj_Grass|Grass_?Cut|^Obj_.*Cut$', "grass and the like cut by a game's own Link: not synced"),
     (r'^(Area|.*Tag$|.*Sensor|Camera|SpotBgm)', "an area, a tag, a sensor or a camera: a game's own system actor"),
     (r'^Dm_', "a demo's actor, made by that game's own event"),
-    (r'^Animal_Insect', "an insect, made by each game's own area spawner and no sync's (build/survey-census2: 23 and 19, none at the same place)"),
 ]
+# (an animal where the record does not sync it: before 2026-11-25 the birds, fish and insects were each game's own (the
+# tours' hawks and herons, one a run in A or B alone, made by each game's area spawner), and the land animals before
+# 2026-11-23 (runtime/coop_mount.c coop_mount_kind: TOTK_COOP_MOUNTS, TOTK_COOP_AN_SMALL). A record with the "mkby" header
+# says so ("an"); in one without it only the insects are left out, as before (build/survey-census2: 23 and 19 insects,
+# none at the same place)
+CENSUS_ANIMAL_OWN = "an animal, made by each game's own area spawner: this record syncs no birds, fish or insects (its census header; in a record from before it, the insects alone, as before)"
+CENSUS_MAKER_OWN = {
+    'mirror': "the object mirror's copy of the other game's object (runtime/coop_players.c, named in the record): the mirror's own record judges it",
+    'equip': "the equipment sync's make in a copy enemy's slot, as its owner's enemy holds (runtime/coop_enemy_copy.c, named in the record): the equipment checks judge it",
+    'standin': "a stand-in's gear, given by the players' sync (runtime/coop_players.c, named in the record): the players' census judges it",
+}
 
 
 MIRROR_EARLY_S, MIRROR_LATE_S = 1.0, 2.5   # a make is the object mirror's copy when the copy is first listed this near in time
@@ -3584,7 +3624,7 @@ def census_lines(d):
     """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links, and
     its "s" lines' actors listed under a key both games share (a placement's p, a spawn's r): key -> [name, [(t, place)]]"""
     mk, rm, links, lost, listed = [], [], [], 0, {}
-    live, by_id = {}, {}   # (live: address -> name)
+    live, by_id, mb_wait = {}, {}, {}   # (live: address -> name; mb_wait: a maker's line before its make's, by address and name)
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return mk, rm, links, lost, listed
@@ -3608,12 +3648,24 @@ def census_lines(d):
                 live[r.get('id')] = r.get('n')
                 mk.append(r)
                 by_id[r.get('id')] = r
+                pm = mb_wait.pop((r.get('id'), r.get('n')), None)
+                if pm and r['t'] - pm[1] <= 5.0:   # (its maker's line came first: the mirror names a copy at its claim)
+                    r['mb'] = pm[0]
             elif k == 'mkrel':   # (its relation key, known after its line: the record's own, merged in)
                 m = by_id.get(r.get('id'))
                 if m is not None:
                     m['rk'] = r.get('rk')
                     if r.get('by', '').startswith('rel:'):
                         m['by'] = r['by']
+            elif k == 'mkby':   # (a maker the co-op code names: runtime/coop_check.c coop_census_maker; id "0": the record has them)
+                if r.get('id') == '0':
+                    CENSUS_MARKED[d] = {'an': r.get('an', 0)}
+                    continue
+                m = by_id.get(r.get('id'))
+                if m is not None and m.get('n') == r.get('n') and abs(r['t'] - m['t']) <= 5.0:   # (its make's line first, or its rm too: a copy gone in under a second)
+                    m['mb'] = r.get('by')
+                else:
+                    mb_wait[(r.get('id'), r.get('n'))] = (r.get('by'), r['t'])
             elif k == 'rm':
                 if live.get(r.get('id')) == r.get('n'):
                     del live[r.get('id')]
@@ -3651,6 +3703,10 @@ FX_TOL_FRAC, FX_TOL_N = 0.10, 2   # an enemy's key whose two games' counts diffe
 def fx_count_ok(a, b):
     """the owner's count of an effect key against its copy's: the same, give or take what the run's ends and the time
     window leave over (the lead, 2026-11-24: more than about 10 % and 2 apart is a finding)"""
+    if a > 0 and b == 0:
+        # (a key the owner made and the copy's game never: an attack done once or twice in a run, a grab, a throw, a
+        # special, is exactly what the tolerance hid; always a finding. The lead, 2026-11-25)
+        return False
     d = abs(a - b)
     return d <= FX_TOL_N or d <= FX_TOL_FRAC * max(a, b)
 
@@ -3797,6 +3853,9 @@ def census_judged(args, fail, game_names=('A', 'B')):
     key_used = [set(), set()]
     n_listed = [0, 0]
     n_mirror = [0, 0]
+    n_maker = [0, 0]   # (left out by the maker the record names: CENSUS_MAKER_OWN)
+    marked = [CENSUS_MARKED.get(d) or {} for d in args[:2]]
+    cmin = [CENSUS_MIN_MARKED if marked[g] else CENSUS_MIN for g in (0, 1)]
     n_unloaded = [0, 0]
     first_listed = [{i: min(t for t, _ in ts) for i, (n, ts) in C[g][4].items() if ts} for g in (0, 1)]
 
@@ -3812,6 +3871,8 @@ def census_judged(args, fail, game_names=('A', 'B')):
         for k, r in enumerate(pool[g]):
             n = r.get('n', '?')
             why = next((w for rx, w in own if rx.search(n)), None)
+            if not why and n.startswith('Animal_') and (not marked[g].get('an') if marked[g] else n.startswith('Animal_Insect')):
+                why = CENSUS_ANIMAL_OWN
             if not why and re.match(r'^(Armor_|Weapon_)', n) and not r.get('byn') and on_a_link(g, r['t'], r['p']):
                 why = "a Link's or a stand-in's gear, made within 3 m of it by its own game (build/survey-census2: a stand-in's armour and sword)"
             if not why and GEAR_RX.search(n) and in_dressing(g, r):
@@ -3857,6 +3918,10 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if by_listing(g, r, pl):
                 e[2] += 1
                 n_listed[g] += 1
+                continue
+            if r.get('mb') in CENSUS_MAKER_OWN:   # (after both pairings: a named copy still pairs with its original's make)
+                left_out[(n, CENSUS_MAKER_OWN[r['mb']])] += 1
+                n_maker[g] += 1
                 continue
             if mirror_copy(g, r):
                 left_out[(n, "the object mirror's copy of the other game's object, or the weapon made as a copy enemy took that copy "
@@ -3905,7 +3970,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
         print(f"  {n}: made {ua} times in game {game_names[0]} and {ub} in game {game_names[1]} with no match in the other ({pr} paired); "
               f"the first {mk_by} at {p0[0]:.1f} {p0[1]:.1f} {p0[2]:.1f} in {game_names[g]} at {t0:.2f}")
         for gg, u, kn in ((0, ua, ka), (1, ub, kb)):
-            if u >= CENSUS_MIN or kn >= CENSUS_MIN_MADE:
+            if u >= cmin[gg] or kn >= CENSUS_MIN_MADE:
                 fail.append(f"census: {n} made {u} times in game {game_names[gg]} with none in game {game_names[1 - gg]} ({mk_by})")
     if len(rows) > 60:
         print(f"  ... {len(rows) - 60} names more")
@@ -3934,6 +3999,12 @@ def census_judged(args, fail, game_names=('A', 'B')):
     if any(n_unloaded):
         print(f"  not judged, made and gone before the other game listed its nearest enemy: "
               f"{n_unloaded[0]} of {game_names[0]}'s, {n_unloaded[1]} of {game_names[1]}'s")
+    if any(n_maker):
+        print(f"  left out by the maker the record names (the object mirror, the equipment sync, a stand-in's gear): "
+              f"{n_maker[0]} of {game_names[0]}'s, {n_maker[1]} of {game_names[1]}'s")
+    if not all(marked):
+        print(f"  a record without the co-op code's makers ({', '.join(game_names[g] for g in (0, 1) if not marked[g])}): a name counts "
+              f"there from {CENSUS_MIN} unpaired, and its insects are taken as each game's own")
     if any(n_mirror):
         print(f"  left out as the object mirror's copies of the other game's objects, or a copy enemy's take of one: "
               f"{n_mirror[0]} of {game_names[0]}'s, {n_mirror[1]} of {game_names[1]}'s")
@@ -4247,6 +4318,8 @@ def main():
     if SHORT_ROWS[0]:
         print(f"  ({SHORT_ROWS[0]} enemy rows of a second left out of the place, turn and life compare: a part's row, without "
               f"{'/'.join(SNAP_KEYS)})")
+    if PART_ASLEEP[0]:
+        print(f"  ({PART_ASLEEP[0]} part rows of a second left out of the place, turn, life and death compare, drawn still compared: the part asleep in both games)")
     nudges = []
     for d, who, S in ((args[0], 'A', SA), (args[1], 'B', SB)):
         for l in log_lines(d):
@@ -4483,6 +4556,7 @@ def main():
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
+    steps_judged(args, EA, EB, ser, names, fail)   # (a move tour's each performed step: its effects and voices on its copy)
     players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
     shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
     uses_judged(args, fail)   # (each wake of a pooled actor, a shot or an impact: docs/coop/census.md)
@@ -4594,6 +4668,120 @@ SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, r
 SHOT_AIM_MIN_M = 1.0  # m: an angle is judged only when both projectiles are this far from their aim points (moves-r2
                       # Golem_D: 186 of 283 pairs had a shorter one, 55 of its 81 off samples; a 0.3 m vector turns 140
                       # degrees for 0.5 m of start lag)
+
+
+# ---- The move tour, step by step (the lead, 2026-11-25): each performed step's effects and voices on its copy.
+# The count compare above judges a whole run; in a move tour a move is done once, so a key a step made once or twice
+# on its owner and never on its copy hid inside the count tolerance. A tour run's logs say each step: "test: moves:
+# step N of M: verb V ...", "<enemy> <actor>: step N started", "step N of M (verb V on slot S) ends: performed ..."
+# (coop_enemy_act.c's tour). Those lines carry no time: each is stamped with the last "en: pos:" line of an enemy that
+# game runs before it (POS_OWN, the PC clock), so a step's window starts at most a frame early. The game that
+# performed it ran the enemy; its actor is named by the "en: clip: <id> <actor>" lines. For each performed step, every
+# effect and voice key (made by any path, "y" and "t") its owner's game made on that enemy from the step's start to
+# its own logged end (its "ends" line: in the move tour said as the next step begins, so the move plays on past its
+# 0.5 s hold; in survey's behaviour tour, "step N of 0", a record's or AS command's real end, however long it ran) is
+# looked for on the copy in the other game from TOUR_PRE_S before the start to TOUR_LAG_S after the end (the pose
+# stream's delay, about 0.1 s, and a trigger late in a clip). Only a step with no end line is capped, at
+# TOUR_STEP_MAX_S (an older move tour: to the next step's start); footsteps and the like (census_common) are
+# left out. A step whose copy the other game did not show (no frame row of it in the window) is not judged. Hand play
+# has no such lines and keeps the count compare alone.
+TOUR_STEP_ON = re.compile(r'coop: test: moves: step (\d+) of (\d+): (.*)$')
+TOUR_STARTED = re.compile(r'coop: test: moves: (\S+) ([0-9a-f]+): step (\d+) started')
+TOUR_ENDS = re.compile(r'coop: test: moves: step (\d+) of \d+ \((.*?)\) ends: (.*)$')
+CLIP_ACTOR = re.compile(r'coop: en: clip: ([0-9a-f]{16}) ([0-9a-f]+)')
+TOUR_PRE_S, TOUR_LAG_S, TOUR_STEP_MAX_S = 0.1, 0.6, 5.0   # (the cap, for a step with no end line: the older tour put a step every 5 s)
+
+
+def tour_steps(lines):
+    """the performed steps of one game's tour: [{n, what, actor, name, t0, t1}], stamped as above"""
+    last, steps, cur, actor_id, ons, what, of0 = None, [], {}, {}, [], '?', False
+    for l in lines:
+        m = POS_OWN.search(l)
+        if m:
+            last = int(m.group(1)) / 1e9
+            continue
+        m = TOUR_STEP_ON.search(l)
+        if m and last is not None:
+            ons.append(last)
+        m = CLIP_ACTOR.search(l)
+        if m:
+            actor_id.setdefault(m.group(2), m.group(1))
+            continue
+        if 'test: moves:' not in l:
+            continue
+        m = TOUR_STEP_ON.search(l)
+        if m:
+            what, of0 = re.sub(r' \(0x[0-9a-f]+\)', '', m.group(3)), m.group(2) == '0'
+        m = TOUR_STARTED.search(l)
+        if m and last is not None:
+            s = {'n': int(m.group(3)), 'name': m.group(1), 'actor': m.group(2), 't0': last, 't1': None, 'what': what, 'of0': of0}
+            cur.setdefault(s['n'], []).append(s)
+            steps.append(s)
+            continue
+        m = TOUR_ENDS.search(l)
+        if m:   # (a tour from 2026-11-25 on says how each step ended; an older one only that it started)
+            for s in cur.pop(int(m.group(1)), []):
+                s['what'] = m.group(2)
+                s['t1'] = last
+                if not m.group(3).startswith('performed'):
+                    steps.remove(s)
+    for s in steps:
+        s['id'] = actor_id.get(s['actor'])
+        if s['t1'] is not None and s['t1'] >= s['t0']:
+            continue
+        # (no end line: an older move tour, or a record still running when the log ends. A move tour's step runs to
+        # the next step's start, a behaviour tour's windows overlap, so only the cap; at most TOUR_STEP_MAX_S either way)
+        nxt = None if s['of0'] else next((t for t in ons if t > s['t0']), None)
+        s['t1'] = min(nxt if nxt is not None else s['t0'] + TOUR_STEP_MAX_S, s['t0'] + TOUR_STEP_MAX_S)
+    return steps
+
+
+def steps_judged(args, EA, EB, ser, names, fail):
+    lines = [log_lines(d) for d in args[:2]]
+    if not any('test: moves: step' in l for L in lines for l in L):
+        return
+    E = [EA, EB]
+    verb_name = {}
+    mv = os.path.join(os.path.dirname(os.path.abspath(args[0])), 'moves.txt')
+    if os.path.exists(mv):
+        with open(mv, encoding='utf-8', errors='replace') as f:
+            for l in f:
+                p = l.split()
+                if len(p) >= 2 and p[0].isdigit():
+                    verb_name.setdefault(p[0], p[1])
+    print("The move tour, step by step (each performed step's effects and voices, its owner's against its copy's game):")
+    shown_n = miss_n = unj = 0
+    for g in (0, 1):
+        o = 1 - g
+        for s in tour_steps(lines[g]):
+            vm = re.search(r'verb (\d+)', s['what'])
+            label = f"step {s['n']} ({s['what']}" + (f", {verb_name[vm.group(1)]}" if vm and vm.group(1) in verb_name else '') + ')'
+            if not s['id']:
+                print(f"  {label} in {'AB'[g]} on {s['name']} {s['actor']}: not judged (no clip line names its enemy)")
+                unj += 1
+                continue
+            i = next((k for k in ser[o] if k[1:] == s['id']), None)
+            rows = ser[o].get(i, []) if i else []
+            if not any(s['t0'] <= r[0] <= s['t1'] + TOUR_LAG_S for r in rows):
+                print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (game {'AB'[o]} showed no copy of it then)")
+                unj += 1
+                continue
+            own = sorted({e['key'] for e in E[g] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key') and not census_common(e['key'])
+                          and s['t0'] <= e['t'] <= s['t1']})
+            cp = {e['key'] for e in E[o] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key')
+                  and s['t0'] - TOUR_PRE_S <= e['t'] <= s['t1'] + TOUR_LAG_S}
+            missing = [k for k in own if k not in cp]
+            if not own:
+                print(f"  {label} in {'AB'[g]}: its owner made no effect or voice in the step ({s['t1'] - s['t0']:.2f} s)")
+                continue
+            if missing:
+                miss_n += 1
+                print(f"  {label} in {'AB'[g]}: shown on the copy: no, missing {missing} (of {len(own)}: {own[:10]})")
+                fail.append(f"move tour {label} run by {'AB'[g]} on {s['name']} {s['id']}: the copy in {'AB'[o]} made none of {missing[:8]}")
+            else:
+                shown_n += 1
+                print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({len(own)} keys)")
+    print(f"  steps with every key on the copy {shown_n}, with keys missing {miss_n}, not judged {unj}")
 
 
 def shots_aim(EA, EB, owner, names, fail):
@@ -5033,10 +5221,13 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             for v in fx.values():
                 v[1], v[3], v[4], v[5] = 0, 0, [], []
             places = {}
+            never = defaultdict(list)   # (enemy, owner) -> [keys its owner made that its copy's game never did]
             for (i, ow, k), (n_own, n_cp, t_own, t_cp) in cnt.items():
                 v = fx[(i, ow)]
                 d = n_own - n_cp
                 ok = fx_count_ok(n_own, n_cp)
+                if n_own > 0 and n_cp == 0 and not census_common(k):
+                    never[(i, ow)].append(f'{k} {n_own}')
                 v[1] += n_own if ok else min(n_own, n_cp)
                 v[3] += 0 if ok else max(0, -d)
                 common = kinds == 'yt' and census_common(k)
@@ -5054,6 +5245,8 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 if ts:
                     places[(i, ow, k)] = min(ts)
             FX_PLACES.update(places)
+            for (i, ow), ks in sorted(never.items()):
+                fail.append(f"{names.get(i, '?')} {i} (run by {'AB'[ow]}): {what[1]} its owner made and the copy's game never did: {', '.join(sorted(ks)[:8])}")
         for (i, ow), (made, found, copys, extra, miss, ext) in fx.items():
             if (miss or ext) and kinds in ('xs', 'yt'):
                 CENSUS_FX.append((i, names.get(i, '?'), ow, 'effects by key' if kinds == 'xs' else 'effects made', list(miss), list(ext)))

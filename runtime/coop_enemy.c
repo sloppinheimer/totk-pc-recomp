@@ -1574,7 +1574,9 @@ static void handover(En *e, uint64_t now) {
 // (Enemy_Golem_Junior) at a 150 ms round trip (build/inet-150g, Golem) changed owner 12 times in one run, 6 of them so:
 // "another game's now" followed in the same pass, no state taken between, by "taken over by this game (this game's
 // Link stands on it)", its Link still on it, in both games (one in build/inet-150, none in the LAN and 80 ms runs).
-// The other touch takes are not read to a cause: each is now logged with the owner's newest state (own_pass).
+// The other 6 are takes by the rule: each came after the owner's Link had been off the Talus 1 s ("this Link is off",
+// its bit cleared so) while this game's Link stood on it unbroken (read 2026-11-25 from both games' touch and own
+// lines). Each touch take is now logged with the owner's newest state (own_pass).
 // Until a state of the new epoch comes the owner's touch is not known and nothing is claimed by touch, for at most
 // OWNER_TOUCH_WAIT_NS: within 40 m an owner states an enemy every frame (coop_enemy_copy.c, the pace notes), so its
 // first state comes one way of the link after its claim; an owner that states nothing for that long states no touch.

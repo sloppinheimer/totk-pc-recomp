@@ -783,6 +783,25 @@ void coop_census_created(uint64_t actor) {   // (coop_ent_id.c, after the game m
     if (!coop_rd(actor + COOP_ACTOR_POS, cen[i].p0, 12)) cen[i].p0[0] = cen[i].p0[1] = cen[i].p0[2] = NAN;
     atomic_store_explicit(&cen[i].actor, actor, memory_order_release);
 }
+// A make's maker known only to the co-op code (docs/coop/census.md, "Makers the co-op code names"): the object mirror's
+// copy of another game's object, the equipment sync's create in a copy enemy's slot, a stand-in's gear. A copy is shown
+// as its original is, so the census pairs nothing for it, and it stood unpaired in its game while it lived: B's iron
+// boxes and Weapon_Bow_003, gone in under a second, too short for the audit's once-a-second list of the mirror's
+// copies; B's Weapon_Lsword_113 copy, 6 m from where it was made by its first listing (inet-150, inet-150g, inet-lan,
+// the census's single rows, read 2026-11-25). The co-op code posts the actor here when it has it (any thread), and
+// census_frame writes an "mkby" line for it, before or after its "mk" line: check.py merges them by address and name.
+#define CEN_MB_N 512
+static struct { _Atomic uint64_t actor; uint8_t tag; } cen_mb[CEN_MB_N];
+static _Atomic uint32_t cen_mb_w, cen_mb_lost;
+static uint32_t cen_mb_r;
+static const char *const cen_mb_tag[] = {"", "mirror", "equip", "standin"};
+void coop_census_maker(uint64_t actor, int tag) {   // tag: 1 the object mirror, 2 the equipment sync, 3 a stand-in's gear
+    if (!actor || tag < 1 || tag > 3 || !coop_census_on()) return;
+    uint32_t i = atomic_fetch_add(&cen_mb_w, 1) % CEN_MB_N;
+    if (atomic_load_explicit(&cen_mb[i].actor, memory_order_acquire)) { atomic_fetch_add(&cen_mb_lost, 1); return; }
+    cen_mb[i].tag = (uint8_t)tag;
+    atomic_store_explicit(&cen_mb[i].actor, actor, memory_order_release);
+}
 static void put_name(char *b, int *o, int n, const char *s) {   // (a name as a JSON string: printable, no quote or backslash)
     *o += snprintf(b + *o, (size_t)(n - *o), "\"");
     for (; *s && *o < n - 2; s++) if ((unsigned char)*s >= 0x20 && *s != '"' && *s != '\\') b[(*o)++] = *s;
@@ -797,6 +816,30 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
     static float ep_l[256][3];
     static int ek_l[256];
     int ne = -1;
+    {   // (the makers the co-op code names, coop_census_maker; first a line saying this record has them, and whether the
+        // birds, fish and insects are synced here, which decides whether one of them made in one game alone is a miss)
+        static int said_on;
+        if (!said_on) {
+            int coop_mounts_on(void), coop_an_small_on(void);   // coop_mount.c
+            said_on = 1;
+            int o = snprintf(ln, sizeof ln, "{\"k\":\"mkby\",\"t\":%.6f,\"id\":\"0\",\"by\":\"on\",\"an\":%d}\n", plat_now_ns() / 1e9, coop_mounts_on() && coop_an_small_on());
+            if (o < (int)sizeof ln) fq_put(ln, o);
+        }
+        uint32_t mw = atomic_load(&cen_mb_w);
+        for (int guard = 0; cen_mb_r != mw && guard < 256; guard++) {
+            uint32_t i = cen_mb_r % CEN_MB_N;
+            uint64_t a = atomic_load_explicit(&cen_mb[i].actor, memory_order_acquire);
+            if (!a) { if (mw - cen_mb_r < CEN_MB_N / 2) break; cen_mb_r++; continue; }   // (being filled: next frame)
+            int tag = cen_mb[i].tag;
+            atomic_store_explicit(&cen_mb[i].actor, 0, memory_order_release), cen_mb_r++;
+            char nm[40] = "";
+            if (!coop_actor_name(a, nm, sizeof nm) || !nm[0]) continue;
+            int o = snprintf(ln, sizeof ln, "{\"k\":\"mkby\",\"t\":%.6f,\"id\":\"%llx\",\"n\":", plat_now_ns() / 1e9, (unsigned long long)a);
+            put_name(ln, &o, (int)sizeof ln, nm);
+            o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"by\":\"%s\"}\n", cen_mb_tag[tag]);
+            if (o < (int)sizeof ln) fq_put(ln, o);
+        }
+    }
     for (int guard = 0; r != w && guard < 512; guard++) {
         uint32_t i = r % CENSUS_N;
         uint64_t a = atomic_load_explicit(&cen[i].actor, memory_order_acquire);

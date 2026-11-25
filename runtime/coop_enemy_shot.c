@@ -1050,8 +1050,21 @@ static void watch_phase0(void) {
             float aim[3] = {0};
             if (sc) coop_rd(sc + 0x70, lk, sizeof lk), coop_rd(sc + 0x24, &scst, 4), coop_rd(sc + 0x340, &sc340, 4), coop_rd(sc + 0x100, aim, 12);
             coop_rd(watch[i].rec + 0xdf, &rdf, 1), coop_rd(watch[i].rec + 0xde, &rde, 1);
-            rt_log("coop: en: shot: flight of %s %08x (%s) +%u frames: at %.2f %.2f %.2f, actor state %d, hidden mask %02x; its component state %u, flags %x, shooter link %llx %llx %llx; record state %u kind %u; aim %.2f %.2f %.2f", coop_actor_name(p, nm, sizeof nm), watch[i].key, watch[i].copy ? "copy" : "run here", d, q[0], q[1], q[2], (int)st, hm,
-                   scst, sc340, (unsigned long long)lk[0], (unsigned long long)lk[1], (unsigned long long)lk[2], rdf, rde, aim[0], aim[1], aim[2]);
+            // (its main body's linear velocity, as SetLinearVelocity main+0x567750 reads it: the body
+            // [[[actor+0x228]+0x50]+0x20]+0x150 (main+0x98b050), its velocity at +0xf8, or at +0x44 of its pending
+            // motion [+0x60] while that has bit 7 of +0xd4 [read: Ghidra]. A thrown rock's copy falls 1.5 m a frame
+            // more than its owner's from the same SHOOT (moves-r1 Giant): a velocity off its owner's from frame 1 is
+            // a launch that differs; its owner's velocity with the extra fall in the place is its place moved after)
+            float bv[3] = {0};
+            uint64_t ph = coop_rd_ptr(p + 0x228), b0 = ph ? coop_rd_ptr(ph + 0x50) : 0, b1 = b0 ? coop_rd_ptr(b0 + 0x20) : 0, body = b1 ? coop_rd_ptr(b1 + 0x150) : 0;
+            if (body) {
+                uint64_t mo = coop_rd_ptr(body + 0x60);
+                uint32_t mf = 0;
+                if (mo && coop_rd(mo + 0xd4, &mf, 4) && (mf & 0x80)) coop_rd(mo + 0x44, bv, 12);
+                else coop_rd(body + 0xf8, bv, 12);
+            }
+            rt_log("coop: en: shot: flight of %s %08x (%s) +%u frames: at %.2f %.2f %.2f, actor state %d, hidden mask %02x; its component state %u, flags %x, shooter link %llx %llx %llx; record state %u kind %u; aim %.2f %.2f %.2f; body velocity %.2f %.2f %.2f", coop_actor_name(p, nm, sizeof nm), watch[i].key, watch[i].copy ? "copy" : "run here", d, q[0], q[1], q[2], (int)st, hm,
+                   scst, sc340, (unsigned long long)lk[0], (unsigned long long)lk[1], (unsigned long long)lk[2], rdf, rde, aim[0], aim[1], aim[2], bv[0], bv[1], bv[2]);
         }
         if (d > 60) atomic_store(&watch[i].proj, 0);
     }
