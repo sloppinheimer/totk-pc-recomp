@@ -40,6 +40,23 @@ import coop_move_list as ml   # noqa: E402
 
 REACH = 40.0
 FLOOR_XZ, FLOOR_DY, CLEAR = 0.6, 1.0, 12.0
+# The spawn tour (survey.ps1 -Moves -Spawn): the family's enemy made by game A's test spawn (TOTK_COOP_TEST_SPAWN at
+# 30 s, announced and copied in game B as any run-time enemy, coop_spawn_sync.c) on an open floor, both Links on recorded
+# stands 13 to 16 m from it, for a family whose own place gives no stand (no recorded floor 12 m clear of its enemies,
+# an enemy that walks up to every rest, or one hidden until a Link is close). An arena per realm, from the recorded
+# floors (build/tour_precheck_floors2.json): every floor a Link stood still on within 30 m of the stands lies within 3 m
+# of their height, so a pushed Link has no drop to fall (a fall of 15 m voids a run, step6_run.ps1), and no enemy is
+# placed within 50 m of the spawn [read: the records and the map's Banc files, 2026-11-25]. The sky families' enemies
+# are the surface's actors (Chuchu_Junior, Keese_AllDay, Toby_Junior), made on the surface arena; the Depths families'
+# on the Depths one (the Stals there are out by day).
+#   surface: the camp save's field, 2061 records, floors within 30 m over 2.7 m of height, the nearest placed enemy 56 m
+#   from the spawn; Depths: 24 records, 0.3 m, 52 m.
+ARENAS = {
+    'surface': {'a': (-25.3, 132.3, 546.2), 'b': (-28.2, 132.2, 548.2), 's': (-42.1, 131.4, 546.3)},
+    'depths': {'a': (350.5, -515.5, -3115.1), 'b': (352.3, -515.5, -3116.0), 's': (336.2, -515.3, -3120.9)},
+}
+def realm(spots):
+    return 'depths' if min(s[1] for s in spots) < -150 else 'surface'
 BANC_DIRS = ('Banc/MainField/', 'Banc/MinusField/', 'Banc/SmallDungeon/', 'Banc/LargeDungeon/', 'Banc/NormalStage/')
 CACHE_V = '# tour_precheck banc v1'
 
@@ -215,7 +232,10 @@ def main():
     banc = banc_enemies(rom, main_dir / 'build' / 'tour_precheck_banc.tsv')
     fams = [f for f in sys.argv[4].split(',') if f]
     puts = {}   # family -> {A or B: x,y,z}
+    spawn = 'SPAWN' in sys.argv[5:]   # (the spawn tour: ARENAS)
     for arg in sys.argv[5:]:
+        if arg == 'SPAWN':
+            continue
         if arg.startswith('@'):
             for l in Path(arg[1:]).read_text(encoding='utf-8-sig').splitlines():
                 q = l.split('\t')[0].split('|')
@@ -257,6 +277,42 @@ def main():
                 set(seen[f]))
         elif mapped[f]:
             found[f] = (mapped[f][1], mapped[f][0] + '; no record has it', mapped[f][2])
+    made = {}   # family -> (actor, arena name, arena): the spawn tour's
+    for f in fams:
+        if f in res or not spawn:
+            continue
+        # (the actor: the name the games ran at the family's own place, else the map's there, else its first exact name)
+        x = pl[f]
+        exact = [n for n in (x['names'] or '').split(',') if n and not n.endswith('*')]
+        n = found[f][0] if f in found else (exact[0] if exact else None)
+        if not n or 'Pack/Actor/%s.pack.zs' % n not in rom.files:
+            res[f] = 'REFUSE: the spawn tour has no actor to make (%s; names %s)' % (n or 'none found', x['names'])
+            continue
+        spots = need_rec[f][1]
+        rn = realm(spots)
+        ar = ARENAS[rn]
+        nm, ns = move_count(rom, verbs, brain, n)
+        if nm + ns == 0:
+            res[f] = 'REFUSE: the move list for %s is empty (no move and no battle sequence)' % n
+            continue
+        bad = []
+        for k in 'ab':
+            pt = ar[k]
+            fo = floor_at(fl, pt)
+            if not fo or abs(pt[1] - fo[1]) > FLOOR_DY:
+                bad.append("the %s arena's %s stand %s: %s" % (rn, k.upper(), pt, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1])))
+            if math.dist(pt, ar['s']) < CLEAR:
+                bad.append("the %s arena's %s stand is %.1f m from the spawn" % (rn, k.upper(), math.dist(pt, ar['s'])))
+        # (an enemy of the tour's prefix placed within its reach of the arena would be asked the moves too)
+        other = [q for q in banc if q[0].startswith(n) and math.dist(q[1], ar['s']) <= REACH]
+        if other:
+            bad.append('%d %s placed within %d m of the %s arena' % (len(other), n, REACH, rn))
+        if bad:
+            res[f] = 'REFUSE: spawn tour of %s: %s' % (n, '; '.join(bad))
+            continue
+        made[f] = (n, rn, ar)
+        res[f] = 'OK: spawn tour: %s made by game A at 30 s on the %s arena (%s), both Links %.0f and %.0f m from it on recorded stands; %d moves and %d sequences for it' % (
+            n, rn, ','.join('%.1f' % v for v in ar['s']), math.dist(ar['a'], ar['s']), math.dist(ar['b'], ar['s']), nm, ns)
     for f in fams:
         if f in res:
             continue
@@ -301,7 +357,11 @@ def main():
         print('%s: %s' % (f, res[f]))
         bad += res[f].startswith('REFUSE')
     for f in fams:
-        if res[f].startswith('OK'):
+        if res[f].startswith('OK') and f in made:   # (the spawn tour: the made actor alone is asked; where to make it and stand)
+            n, rn, ar = made[f]
+            print('PREFIX %s %s %s' % (f, n, n))
+            print('SPAWN %s %s %s %s %s' % (f, n, *(','.join('%.1f' % v for v in ar[k]) for k in 'sab')))
+        elif res[f].startswith('OK'):
             print('PREFIX %s %s %s' % (f, tour_prefix(found[f][2]), found[f][0]))
     sys.exit(1 if bad else 0)
 

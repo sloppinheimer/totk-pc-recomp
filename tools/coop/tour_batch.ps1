@@ -1,0 +1,40 @@
+# One move tour per family, one pair at a time: each claims the GPU slot (build\gpu-slot.ps1), runs survey.ps1 -Moves
+# for that family alone (with -Spawn: the spawn tour, tools\coop\tour_precheck.py ARENAS), releases the slot, and logs
+# the run to the run ledger: judged when the survey's verdict is PASS or FAIL, void with its reason when NOT JUDGED.
+# A run its runner's guards stopped is logged by run_pair.ps1 itself; a family the pre-check refused starts no pair and
+# is not logged.
+#   powershell -File tools\coop\tour_batch.ps1 -Name moblin-builder -Families Chuchu_S,Toby_S -Records build\moves-sp1 [-Spawn]
+param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Families,
+      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [string]$Note = '')
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+Set-Location $root
+. (Join-Path $PSScriptRoot 'slot_claim.ps1')
+$ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
+    $run = "$Records\$f"
+    $s = Claim-Slot -Name $Name
+    try {
+        if ($s.SLOT -ne '1') { throw "slot $($s.SLOT) given: survey.ps1 runs slot 1's folders unless -Pair 2" }
+        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'survey.ps1'), '-Moves', '-Families', $f,
+               '-Records', $Records, '-RunId', $run)
+        if ($Spawn) { $a += '-Spawn' }
+        $env:COOP_RUN_BY = $Name
+        $ErrorActionPreference = 'Continue'
+        $out = @(& powershell @a 2>&1 | ForEach-Object { "$_" })
+        $ErrorActionPreference = 'Stop'
+    } finally { Release-Slot -Name $Name }
+    $out | Set-Content (Join-Path $root "$Records\$f.batch.txt")
+    $v = @($out | Where-Object { $_ -match "^\s*$([regex]::Escape($f)) \| " }) | Select-Object -Last 1
+    "$f : $(if ($v) { $v.Substring(0, [Math]::Min(400, $v.Length)) } else { '(no verdict line)' })"
+    if (@($out | Where-Object { $_ -match 'GUARD: ' }).Count) { continue }   # (run_pair.ps1 logged it)
+    if (-not $v -or $v -match 'REFUSED by the tour') { continue }
+    $parts = $v -split ' \| '
+    $verdict = if ($parts.Count -ge 3) { $parts[2] } else { $v }
+    if ($verdict -match '^(PASS|FAIL)') {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $Name -Run $run -Result judged -Note "move tour$(if ($Spawn) { ' (spawn)' }): $($verdict.Substring(0, [Math]::Min(160, $verdict.Length)))$Note"
+    } else {
+        $why = if ($verdict -match 'FELL') { 'fall' } elseif ($verdict -match 'fight') { 'nofight' } else { 'other' }
+        & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $Name -Run $run -Result void -Reason $why -Note "move tour$(if ($Spawn) { ' (spawn)' }): $($verdict.Substring(0, [Math]::Min(160, $verdict.Length)))$Note"
+    }
+}

@@ -86,7 +86,7 @@
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
       [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '', [string]$RunId = '', [switch]$Moves,
-      [int]$MovePeriodMs = 5000, [string]$PutA = '', [string]$PutB = '', [string]$WakeA = '')
+      [int]$MovePeriodMs = 5000, [string]$PutA = '', [string]$PutB = '', [string]$WakeA = '', [switch]$Spawn)
 $ErrorActionPreference = 'Stop'
 if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -324,12 +324,23 @@ foreach ($x in $todo) {
             # tour's 40 m of the spots, by the names the games ran there, else the map's, and that the move list for them
             # isn't empty, and that each Link's put (-PutA, -PutB, else the place's spot) is on a recorded floor 12 m or more from
             # them; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
-            $pc = if ($Rejudge) { @() } else { @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($WakeA) { "W=$WakeA" }) $(if ($PutB) { "B=$PutB" }) 2>&1 | ForEach-Object { "$_" }) }
+            $pc = if ($Rejudge) { @() } else { @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($WakeA) { "W=$WakeA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
             $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
             $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
             if ($Rejudge -and -not $pcPfx) { $pcPfx = "PREFIX $($x.f) $($actor -replace '\*$', '') $actor" }   # (a rejudge starts no game: the puts are not checked)
             if (-not $pcPfx) { throw "PRECHECK: $(if ($pcLine) { $pcLine } else { $pc -join ' / ' })" }
             "  pre-check: $pcLine"
+            # (-Spawn: the spawn tour, tools\coop\tour_precheck.py ARENAS: game A makes the family's enemy at 30 s on an open
+            # floor of the family's realm, and both Links stand on the arena's recorded stands 13 to 16 m from it)
+            $spawnAt = ''; $spawnA = ''; $spawnB = ''; $spawnSet = ''
+            if ($Spawn) {
+                $sl = @($pc | Where-Object { $_ -like "SPAWN $($x.f) *" }) | Select-Object -First 1
+                if (-not $sl) { throw "PRECHECK: no spawn line for $($x.f): $pcLine" }
+                $sq = $sl -split ' '
+                $spawnAt = $sq[3]; $spawnA = $sq[4]; $spawnB = $sq[5]
+                $spawnSet = "TOTK_COOP_TEST_SPAWN=$($sq[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt"
+                "  spawn tour: $($sq[2]) made by game A at 30 s at $spawnAt; the Links put at $spawnA and $spawnB"
+            }
             $actor = ($pcPfx -split ' ')[3]
             $mvList = (& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop_move_list.py') $romfsDir $verbsTsv $actor $mvTxt | Select-Object -Last 1)
             $mvN = @($mvList -split '\|' | Where-Object { $_ }).Count
@@ -346,8 +357,8 @@ foreach ($x in $todo) {
             # after the run's, build/moves-b8-*)
             $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 30)
         }
-        $standA = $(if ($PutA) { $PutA } else { $x.a })
-        $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $(if ($WakeA) { $WakeA } else { $standA }), '-PutB', $(if ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
+        $standA = $(if ($Spawn -and $spawnA) { $spawnA } elseif ($PutA) { $PutA } else { $x.a })
+        $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $(if ($WakeA) { $WakeA } else { $standA }), '-PutB', $(if ($Spawn -and $spawnB) { $spawnB } elseif ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', $ScriptA, '-ScriptB', $ScriptB,
                    '-ShotsA', 'w5-125:1,w13-24:0.25,w31-36:0.25,w89-94:0.25', '-ShotsB', 'w5-125:1,w7-15:0.25,w49-58:0.25,w113-118:0.25',
                    '-Seconds', "$runSecs", '-BDir', $pd.b, '-ADir', $pd.a, '-Port', "$($pd.port)", '-Row', "$($pd.row)",
@@ -376,7 +387,7 @@ foreach ($x in $todo) {
         if ($Moves) { $strA = $strB = $mvSet }   # (-Moves: the tour, no strikes)
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
-        $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA, $(if ($WakeA) { "TOTK_COOP_TEST_PUT=34,$standA" })) | Where-Object { $_ }) -join ';'
+        $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA, $(if ($Moves -and $Spawn) { $spawnSet }), $(if ($WakeA) { "TOTK_COOP_TEST_PUT=34,$standA" })) | Where-Object { $_ }) -join ';'
         $exB = @(@($strB, $x.extra, $x.extraB, $ExtraB, $(if ($ClockB) { "TOTK_COOP_TEST_CLOCK=$ClockB" })) | Where-Object { $_ }) -join ';'   # (-ClockB: game B's stamp skewed)
         # (only when not empty: an empty argument is dropped on its way through powershell -File, and -ExtraB was then taken
         # as -ExtraA's value, so a family run with both strikes off failed to start, build/survey-cling4)

@@ -119,6 +119,28 @@ the census found no attack of the Gleeok made).
   for a Shooter's prepare and shoot (PROJ), compared per name between the games. Not built.
 
 
+## The spawn tour: the families no place of theirs gives a stand (2026-11-25, moblin-builder)
+
+The 2026-11-25 pre-check refused 17 of the 19 families the tester was left to fight by hand, and every refusal was the
+family's own spot: a put 2 to 8 m from its enemies, or on no recorded floor [read: tour_precheck.py on them]. What
+voids a tour is a Link falling 15 m (step6_run.ps1's FELL), not an enemy walking up to it [read], so the place to
+stand matters more than the distance. `survey.ps1 -Moves -Spawn` (and `tools\coop\tour_batch.ps1 -Spawn`, one family a
+pair, logged to the ledger) gives every such family one place per realm instead of a place of its own:
+
+- the family's enemy (the name the games ran at its own place, else the map's there) made by game A's test spawn at
+  30 s (`TOTK_COOP_TEST_SPAWN`, `_AT`). That enemy is announced and copied in game B as any run-time enemy, marked so
+  neither game's far delete takes it [read: coop_spawn_sync.c, the announce's `coop_spawn_test_foe` test];
+- both Links on the arena's recorded stands, 14 and 17 m from it; the tour from 40 s, its prefix the made actor's name;
+- the arenas (tour_precheck.py `ARENAS`), found in the recorded floors: every floor a Link stood still on within 30 m of
+  the stands within 3 m of their height (no drop to fall), no enemy placed within 50 m of the spawn [read]. Surface:
+  the camp save's field (-42 131 546), also the sky families' (their enemies are the surface's actors); Depths:
+  336 -515 -3121 (the Stals there are out by day [guess]).
+- The pre-check still checks the arena's stands for recorded floors and the 12 m, and that no enemy of the made name
+  is placed within the tour's 40 m.
+
+Not reached by it: what a family does only at its own place (a sky Construct's lookout post, an Aerocuda over a drop,
+Colgera's arena, Master Kohga's car and event fight); the spawn tour asks its moves on flat ground.
+
 ## The tour's gaps: hidden enemies, and roots named past the family word (2026-11-25, the survey builder; read, no run)
 
 **A hidden enemy is not run until a Link is near.** An enemy enters the sync, and the tour can ask it a verb, only from
