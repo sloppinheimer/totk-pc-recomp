@@ -99,6 +99,7 @@ typedef struct {
     int8_t dye_made[COOP_GEAR_SLOTS];
     int out_want, out_have;            // puppet mode: bits 0..2 weapon, bow, shield in the owner's hands; as last made
     int eaten_hide;                    // its owner's Link hidden by its eaten reaction (NetState flags bit 14; standin_eaten_hide)
+    int ev_kind;                       // its owner's event: 0 none, 1 a talk, 2 a cutscene (hidden), 3 another (NetState flags bits 17..18; coop_story.c)
     int attack_want;                   // the owner's weapon attack is on (NetState flags bit 13; the stand-in's)
     int layer;                         // its owner's map layer, NetState flags bits 15..16 (coop_player_layer)
     uint16_t map;                      // the map its owner's Link is in (NetState.map, coop_notices.c coop_map_here)
@@ -966,7 +967,7 @@ static Slot *slot_new(int source, int net_id) {
             s->owner_world_last = 0, atomic_store(&s->owner_reload_ns, 0);   // (another owner's clock is not a reload)
             s->character[0] = 0, s->standin[0] = 0;
             s->leaving = 0, s->ride_owner = 0;   // (left from the slot's last player, code review)
-            s->map = 0, s->away = 0;
+            s->map = 0, s->away = 0, s->ev_kind = 0;
             s->state = WANTED;
             rt_log("coop: player slot %d for %s %d", i, source == SRC_NET ? "remote player" : "local pad", net_id);
             return s;
@@ -1089,6 +1090,7 @@ int coop_ctn_core(void);
 int coop_ent_ride_name(uint64_t actor, uint32_t *id);    // coop_ent.c: an entity as the riders name it
 #define COOP_RIDE_ENTITY 0xfd                            // ride_owner of an entity (COOP_RIDE_MOUNT is a horse)
 #define COOP_RIDE_DRAGON 0xfc                            // ride_owner of a sky dragon's body (coop_dragon.c; ride_id its dragon and body)
+#define COOP_RIDE_LIFT 0xfb                              // ride_owner of a placed lift the game moves (coop_story.c; ride_id its placement hash, folded)
 #define COPY_WARMUP 5   // ticks a copy runs its own update after it is made (arrow_copies)
 // Where a Link's bow is drawn: its model's world matrix (model +0x1f8, 3x4 rows), which the model push puts on the
 // hand bone each frame. A nocked arrow is sent and shown in this frame (COOP_OBJ_LOCAL). 1 when it has a bow.
@@ -5044,6 +5046,20 @@ static int ride_objects(RideObj *out, int max, const float near[3]) {
             n++;
         }
     }
+    {   // placed lifts the game moves (coop_story.c, "Lifts"): their own bodies carry the Link
+        int coop_lifts_near(const float p[3], uint64_t *out, int max);
+        uint32_t coop_lift_id(uint64_t a);
+        float coop_lift_reach(void), coop_lift_top(void);
+        uint64_t lifts[8];
+        int nl = coop_lifts_near(near, lifts, 8);
+        for (int j = 0; j < nl && n < max; j++) {
+            uint32_t id = coop_lift_id(lifts[j]);
+            if (!id || !coop_rd(lifts[j] + COOP_ACTOR_POS, out[n].pos, 12) || !coop_rd(lifts[j] + COOP_ACTOR_ROT, out[n].rot, 36)) continue;
+            out[n].actor = lifts[j], out[n].owner = COOP_RIDE_LIFT, out[n].id = id, out[n].native = 1;
+            out[n].reach = coop_lift_reach(), out[n].top = coop_lift_top();
+            n++;
+        }
+    }
     for (int k = 0; k < 128 && n < max; k++)
         if (key_found[k].actor && key_found[k].last && prop_tick - key_found[k].last < 150 && !pickable(key_found[k].name)) {
             out[n].actor = key_found[k].actor, out[n].owner = key_found[k].from, out[n].id = COOP_OBJ_KEYED | key_found[k].key, out[n].native = 0;
@@ -5076,6 +5092,10 @@ static int ride_place(const Slot *s, float out[3]) {
     if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != s->ride_gen ||
         !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;   // (the same actor still: finding 8)
     for (int i = 0; i < 3; i++) out[i] = p[i] + r[i * 3 + 0] * s->ride_off[0] + r[i * 3 + 1] * s->ride_off[1] + r[i * 3 + 2] * s->ride_off[2];
+    if (s->ride_owner == COOP_RIDE_LIFT) {   // (this game's lift where it is at the owner's place; else its owner's world place: coop_story.c)
+        int coop_lift_ride_ok(int slot, uint32_t id, const float on_lift[3], const float owner_at[3]);
+        return coop_lift_ride_ok((int)(s - slots), s->ride_id, out, s->want_pos);
+    }
     // An entity's place read here is the last physics step's: the stand-in is placed before this frame's step moves
     // the part, and showed one frame of the part's travel behind it. On a platform lifted by rockets (a play session,
     // 2026-11-14) the rider's own game had its Link 0.52 m above the stone's origin at every speed; the other game
@@ -5126,6 +5146,7 @@ static void ride_resolve(void) {
             if (!s->ride_actor || (coop_rd(s->ride_actor + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_rd(s->ride_actor + 0x10, &g, 4) && g == s->ride_gen)) continue;
         }
         uint64_t a = 0;
+        if (s->ride_owner == COOP_RIDE_LIFT) { uint64_t coop_lift_find(uint32_t id, const float near[3]); a = coop_lift_find(s->ride_id, s->want_pos); }   // (this game's lift: coop_story.c)
         if (s->ride_owner == coop_net_id())
             for (int e = 0; e < PROPS_N && !a; e++)
                 if (props[e].actor && ((props[e].made && props[e].id == s->ride_id) ||
@@ -5291,6 +5312,8 @@ static void ride_carry(Cpu *c, uint64_t me) {
     static float stand_y;   // this Link's height above the object's origin, in its frame, when it stepped on
     const RideObj *on = NULL;
     float best = 1e9f;
+    uint64_t sup = 0;   // (what this Link stands on, read once when a lift is near: coop_story.c "Lifts")
+    int sup_read = 0;
     // What it rides stays while it is still on it; else the nearest it is on (the first in the list was taken: with
     // a build's reach several parts answer, and the list's order is the registry's).
     for (int i = 0; i < n; i++) {
@@ -5299,6 +5322,13 @@ static void ride_carry(Cpu *c, uint64_t me) {
         float lo = objs[i].actor == riding ? stand_y - 0.5f : 0;
         if (dx * dx + dz * dz >= objs[i].reach * objs[i].reach || dy <= lo || dy >= objs[i].top) continue;
         if (objs[i].actor == riding) { on = &objs[i]; break; }
+        if (objs[i].owner == COOP_RIDE_LIFT) {   // (a lift only when it is what this Link stands on, by its floor contact)
+            uint64_t en_support_any(void);   // coop_enemy_copy.c: read at phase 0
+            void coop_lift_contact(int on_it);
+            if (!sup_read) sup = en_support_any(), sup_read = 1;
+            coop_lift_contact(sup == objs[i].actor);
+            if (sup != objs[i].actor) continue;
+        }
         float d2 = dx * dx + dy * dy + dz * dz;
         if (d2 < best) best = d2, on = &objs[i];
     }
@@ -6786,13 +6816,13 @@ static void standin_eaten_hide(int i, Slot *s) {
     uint64_t comps = s->actor ? coop_rd_ptr(s->actor + 0x228) : 0, gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
     uint8_t b = 0;
     if (!gmc || !coop_rd(gmc + 0x9b, &b, 1)) return;
-    // (and while its owner is in another map: "Another map")
-    uint8_t nb = s->eaten_hide || s->away ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
+    // (and while its owner is in another map: "Another map"; or in a cutscene: coop_story.c)
+    uint8_t nb = s->eaten_hide || s->away || s->ev_kind == 2 ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
     if (nb == b) return;
     memcpy((void *)(uintptr_t)(gmc + 0x9b), &nb, 1);
     if ((b == 0) != (nb == 0)) __atomic_fetch_or((uint32_t *)(uintptr_t)(gmc + 0xac), 1u, __ATOMIC_SEQ_CST);
     static int said;
-    if (said++ < 20) rt_log("coop: stand-in: slot %d: %s", i, s->away ? "hidden: its owner is in another map" : s->eaten_hide ? "hidden, as its owner's Link while eaten" : "shown again");
+    if (said++ < 20) rt_log("coop: stand-in: slot %d: %s", i, s->away ? "hidden: its owner is in another map" : s->ev_kind == 2 ? "hidden: its owner is in a cutscene" : s->eaten_hide ? "hidden, as its owner's Link while eaten" : "shown again");
 }
 static void place_watch(int i, Slot *s) {
     int coop_runs_for_ms(void);
@@ -7089,6 +7119,7 @@ void coop_players_tick(Cpu *c) {
         coop_anim_pack(me, st.anim);
         void coop_anim_masks_pack(uint64_t me, const CoopAnim *anim, CoopMask *out);   // coop_world.c
         coop_anim_masks_pack(me, st.anim, st.mask);
+        { int coop_story_owner(const CoopAnim *anim); st.flags |= (uint32_t)(coop_story_owner(st.anim) & 3) << 17; }   // (its event's kind: coop_story.c)
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
@@ -7271,7 +7302,7 @@ void coop_players_tick(Cpu *c) {
             float mx = 0;
             int ok = 1;
             for (int j = 0; j < 3; j++) ok &= isfinite(s->ride_off[j]), mx = fmaxf(mx, fabsf(s->ride_off[j]));
-            if (!ok || (s->ride_owner == COOP_RIDE_MOUNT && mx > 4.0f)) {
+            if (!ok || (s->ride_owner == COOP_RIDE_MOUNT && mx > 4.0f) || (s->ride_owner == COOP_RIDE_LIFT && mx > 8.0f)) {
                 static int said;
                 if (!said++) rt_log("coop: slot %d: ride (owner %d, id %08x) with offset %g %g %g ignored", (int)(s - slots),
                                     s->ride_owner, s->ride_id, s->ride_off[0], s->ride_off[1], s->ride_off[2]);
@@ -7319,6 +7350,12 @@ void coop_players_tick(Cpu *c) {
             if (k == 0) s->attack_want = (int)(st.flags >> 13 & 1);
             if (k == 0) s->eaten_hide = (int)(st.flags >> 14 & 1);
             if (k == 0) s->layer = (int)(st.flags >> 15 & 3);
+            if (k == 0) {   // (its owner's event's kind: hidden through a cutscene, story-moments.md)
+                void coop_story_hidden(int slot, int was, int now);
+                int ev = (int)(st.flags >> 17 & 3);
+                coop_story_hidden((int)(s - slots), s->ev_kind == 2, ev == 2);
+                s->ev_kind = ev;
+            }
         }
         // The actor fused to its shield at its owner's size: a fused material is drawn at full size otherwise.
         if (s->state == LIVE && st.fuse[2][0] && st.shield_fuse_scale[0] > 0) proxy_fuse_scale(s, st.shield_fuse_scale);

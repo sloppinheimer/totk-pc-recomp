@@ -256,6 +256,7 @@ uint64_t en_now(void);
 int en_peer_id(uint64_t inc);
 void en_send(int id, int type, const void *d, int len);        // reliable, in order, kept when the transport is full
 void en_send_all(int type, const void *d, int len);
+int en_out_room_of(int id);                              // the free places in that player's queue, -1 not ready
 void en_log_own(const En *e, const char *what, const char *why);
 
 // coop_enemy_copy.c

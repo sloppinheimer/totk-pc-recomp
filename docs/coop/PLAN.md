@@ -87,6 +87,8 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
   Being built, in order: the Korok reveal in both games (both players get the seed by default), Korok balloons and
   targets shared at range, then a ball-switch shrine run that decides whether shrine switches need their own sync.
+- **Story moments** (2026-11-25): each player follows their own story, and the other's stand-in must look right in a
+  conversation, a cutscene, a lift or a launch. Reading first: [story-moments.md](story-moments.md).
 - **Tools.** The census and its report (`session_report.py`), the move tour and its pre-check (a put must be on a
   recorded floor, 12 m from the place's enemies), the run guards, the ledger.
 

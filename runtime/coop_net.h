@@ -55,6 +55,8 @@ typedef struct {
                                       // reaction (a Like Like's swallow; the stand-in hidden the same)
                                       // bits 15..16: its map layer as its own minimap shows it, 0 not known, 1 the
                                       // surface, 2 the Depths, 3 the sky (coop_markers.c coop_markers_my_layer)
+                                      // bits 17..18: the event it is in, 0 none, 1 a talk, 2 a cutscene (its
+                                      // stand-in hidden), 3 another (coop_story.c coop_story_owner)
     float pos[3], rot[9];
     uint64_t buttons;                 // Switch buttons (input_map.h B_*)
     char gear[6][32];                 // equipped actor names: weapon, bow, shield, head, body, legs ("" unknown, "-" none)
@@ -63,6 +65,7 @@ typedef struct {
     int8_t dye[6];                    // per gear slot: the armor's dye colour (the create's 4th argument; -1 none)
     uint8_t ride_owner;               // riding: the player whose object this Link stands on (0 none), or
                                       // COOP_RIDE_MOUNT (a horse: no longer sent; a rider so stated rides nothing)
+                                      // or 0xfb, a placed lift the game moves (coop_story.c, "Lifts")
     uint8_t earthwake;                // this Link's Earthwake, counters mod 4 (coop_players.c, "The Earthwake"):
                                       // bits 0-1 its grave woke (a charge), 2-3 the burst message, 4-5 the end message
                                       // sent to it; bits 6-7 the charge ratio (EquipmentUser +0x4614) at the burst
