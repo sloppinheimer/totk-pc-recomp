@@ -142,7 +142,7 @@ static int phx_out_n, phx_end_n;
 static struct { Enid id; uint32_t ev; uint8_t kind, used; uint8_t h[8]; char key[48]; } phx_live[PHX_LIVE];   // this game's held ones
 static struct { uint64_t from; MPhysFx m; } phx_in[PHX_IN];
 static _Atomic uint32_t phx_in_w, phx_in_r, phx_ev;
-static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_local, n_chem_kept, n_hand_asked;
+static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_local, n_chem_kept, n_hand_asked, n_ho_own, n_ho_carried;
 static __thread int phx_inside;
 
 // The enemies of the sync with their users, read at phase 0 (phx_cache_tick, under en_lock and phx_lk) for the hook,
@@ -150,9 +150,15 @@ static __thread int phx_inside;
 static _Atomic uint64_t phx_c_eu[EN_N], phx_c_su[EN_N];
 static _Atomic int phx_c_n;
 static struct { Enid id; uint8_t mine; char name[48]; } phx_c[EN_N];   // (under phx_lk)
+// The enemies whose owner changed between two frames, here or away (phx_cache_tick, read by en_physfx_phase0).
+#define PHX_CHG 32
+static struct { Enid id; uint8_t mine; } phx_chg[PHX_CHG];
+static int phx_chg_n;
 static void phx_cache_tick(void) {
     uint64_t me = coop_ctr_me();
     int n = 0;
+    static struct { Enid id; uint8_t mine; } prev[EN_N];
+    static int prev_n;
     plat_mutex_lock(&phx_lk);
     for (int i = 0; i < EN_N && me; i++) {
         uint64_t a = en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner ? en_tab[i].actor : 0, eu = 0, su = 0;
@@ -165,6 +171,13 @@ static void phx_cache_tick(void) {
     for (int k = n; k < atomic_load_explicit(&phx_c_n, memory_order_relaxed); k++)
         atomic_store_explicit(&phx_c_eu[k], 0, memory_order_relaxed), atomic_store_explicit(&phx_c_su[k], 0, memory_order_relaxed);
     atomic_store(&phx_c_n, n);
+    phx_chg_n = 0;
+    for (int k = 0; k < n; k++) for (int q = 0; q < prev_n; q++) if (enid_eq(prev[q].id, phx_c[k].id)) {
+        if (prev[q].mine != phx_c[k].mine && phx_chg_n < PHX_CHG) phx_chg[phx_chg_n].id = phx_c[k].id, phx_chg[phx_chg_n++].mine = phx_c[k].mine;
+        break;
+    }
+    for (int k = 0; k < n; k++) prev[k].id = phx_c[k].id, prev[k].mine = phx_c[k].mine;
+    prev_n = n;
     plat_mutex_unlock(&phx_lk);
 }
 
@@ -280,11 +293,45 @@ static int copy_entry(Enid id, uint64_t owner) {
     return -1;
 }
 
+// At a hand-over each side's held events of that enemy end at once, so the new owner's own make is the only one: the
+// game that let it go stops its own still running (a Gloom hand's MiasmaGround, held by its action until the action
+// leaves, a GrassTrackLoop) by the game's stop main+0x6e34e8, and its end is told as any other's (the live scan below);
+// the game that took it stops the carried ones it held from the old owner, which the once-a-second pass would stop
+// only up to a second later. The emitter that held a stopped one finds it ended (a Gloom hand's action tests its pair
+// alive, main+0xb9b684) and, a copy now, is refused if it asks again.
+static void phx_handover(Cpu *c) {
+    static _Alignas(16) uint8_t pair[16];
+    for (int k = 0; k < phx_chg_n; k++) {
+        Enid id = phx_chg[k].id;
+        if (phx_chg[k].mine) {   // (taken here: the old owner's carried ones stopped)
+            for (int j = 0; j < PHX_HELD; j++) if (held[j].actor && enid_eq(held[j].id, id)) stop(c, j), atomic_fetch_add_explicit(&n_ho_carried, 1, memory_order_relaxed);
+            continue;
+        }
+        for (int j = 0; j < PHX_LIVE; j++) {   // (let go: this game's own still running stopped)
+            plat_mutex_lock(&phx_lk);
+            int hit = phx_live[j].used && enid_eq(phx_live[j].id, id) && phx_alive(phx_live[j].h);
+            uint8_t kind = phx_live[j].kind;
+            if (hit) {
+                memset(pair, 0, sizeof pair);
+                pair[0] = pair[8] = 0xff, pair[2] = pair[3] = pair[10] = pair[11] = 0xff;   // (both halves blank, index -1)
+                memcpy(pair + (kind == 1 ? 0 : 8), phx_live[j].h, 8);
+            }
+            plat_mutex_unlock(&phx_lk);
+            if (!hit) continue;
+            coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)pair, (uint64_t)(uint32_t)-1, 0, 0);
+            uint32_t q = atomic_fetch_add_explicit(&n_ho_own, 1, memory_order_relaxed);
+            if (q < 10 || (q & 1023) == 0) rt_log("coop: en: physfx: %016llx handed over: this game's own '%s' still running stopped (%u so far; %u carried ones stopped where taken)",
+                                                  (unsigned long long)id.a, phx_live[j].key, q + 1, atomic_load(&n_ho_carried));
+        }
+    }
+}
+
 // Phase 0 (coop_enemy_copy.c en_copy_phase0, under en_lock): the users the hook compares; what was queued, then this
 // game's held ones that ended, told; the other games' told ones made or ended on the copies here.
 void en_physfx_phase0(Cpu *c) {
     if (!phx_on()) return;
     phx_cache_tick();
+    phx_handover(c);
     static MPhysFx out[PHX_OUT + PHX_END];
     plat_mutex_lock(&phx_lk);
     for (int j = 0; j < PHX_LIVE; j++) if (phx_live[j].used && !phx_alive(phx_live[j].h)) {
