@@ -48,7 +48,7 @@ static void lock_take(void) { plat_mutex_lock(&lock); }
 // seeing its copy (ENM_SEEN, latest-only), 108 a held shot's aim (ENM_AIM, a message: it was 81, ENM_BLOW's number,
 // until 2026-11-24; 105 is left unused, a number older builds gave another meaning). A new type
 // takes a free number and is routed here by its number alone, never by widening a range.
-static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 99 || type == 100 || type == 101 || type == 102 || type == 103 || type == 104 || type == 106 || type == 107 || type == 108 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
+static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 99 || type == 100 || type == 101 || type == 102 || type == 103 || type == 104 || type == 106 || type == 107 || type == 108 || type == 112 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
 
 void coop_msg_open(int reader) {
     if (reader < 0 || reader >= COOP_MSG_READERS) return;

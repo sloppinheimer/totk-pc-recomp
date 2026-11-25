@@ -1991,7 +1991,7 @@ __attribute__((unused)) static int enm_numbers_once(int t) {
         case ENM_SYNC_END: case ENM_PROJ: case ENM_BLOW: case ENM_EQUIP: case ENM_MOON: case ENM_UNSYNCED:
         case ENM_SWEEP: case ENM_POSE: case ENM_ATTN: case ENM_FX: case ENM_PICK: case ENM_SWARM: case ENM_ARMS:
         case ENM_ACTL: case ENM_KACK: case ENM_HOLD: case ENM_SEQS: case ENM_FLOCK: case ENM_CARRY: case ENM_MODE:
-        case ENM_AN_LEFT: case ENM_HITFX: case ENM_SEEN: case ENM_AIM:
+        case ENM_AN_LEFT: case ENM_HITFX: case ENM_SEEN: case ENM_AIM: case ENM_ACTXL:
         return 1;
     default: return 0;
     }
