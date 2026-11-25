@@ -67,8 +67,21 @@ synced, which the code contradicts.
     lines). Needs a net version bump. Built, not run.
   - Counted: a boss's part (or a boss) the spawn sync sends by its place because no relation keys it ("sent by its
     place: no relation keys it to its boss"), so a temple play names any part linked some other way.
-  - Not done: the Seized Construct's devices, which are Zonai devices of the device sync, not enemy parts, and showed
-    no relation in its spawn run (survey-boss1 zonaiboss-spawn); Yunobo's leg breaks on Gohma, which are not actors.
+  - Not done: Yunobo's leg breaks on Gohma, which are not actors.
+  - Parked (the lead, 2026-11-25: one boss in one temple, after gap 1): the Seized Construct's devices. Read from its
+    pack: they are its ActorHolder's children, slots Cannon (8), ElectricRod (8), Rocket (3) and WindGenerator (8), all
+    `SpObj_*` (AlwaysStrongReference; Cannon and ElectricRod IsCreateFirstWithHolder). walk_holder finds them, but
+    rel_put keys only enemy or spawn-synced names, so each game's boss holds its own, unkeyed. Its own AI makes and uses
+    them: `ExecuteDungeonBossZonauScrabildCreate` takes a slot (ActorHolderKey_1 to _4) and attaches its device to the
+    equipment user's bones (Weapon_Top_L, Weapon_Top_R, Weapon_Front);
+    `OneShotEquipmentUserRequestActivateWait` fires it; `OneShotEquipmentSearchAndEmitFromDynamicEquipmentAttachment`
+    emits from it; `OneShotEquipmentUserRequestInactiveAttachment` and `...RequestDetachWait` drop it; GearAllBreak and
+    GearAllPurge end them. A copy runs none of it, so its arms stay bare while its owner's carry devices. The construct
+    code that exists does not reach it: the captain's fuse to a placed device (main+0x4fd1bc) and devon_write's on/off
+    both need a weapon in slot 0. The fix would be stal_head_follow's shape: the owner states, per holder slot, which
+    children are built, on which bone, and whether active; the copy makes the same build call on its own holder child and
+    the same activate and inactive requests. Needs first a read of the node class of ExecuteDungeonBossZonauScrabildCreate
+    and of the equipment user's activate request.
   Built, not run.
 - **#5, the Demon Dragon** (parts-hang, 2026-11-25): `Enemy_Dragon_Darkness` is a default kind (`kind_of`), so one game runs
   it and the other shows its copy. Its parts come by the generic path, read from its pack: its WeakPointUser's four
