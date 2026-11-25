@@ -82,14 +82,25 @@ reading: nothing here was run. Marks: [code] read in our runtime for this page, 
 - Whether the launch's poses are in the animation player is the same open question as the cutscene animation above
   [unread].
 
-## What to read next (Ghidra, no runs)
+## Read since, and built (2026-11-25)
 
-1. **In an event, and what kind.** How the game says the Link is in an event: the event manager's "playing" state,
-   a talk or demo state of the Player, or an AI query. Which actor the event is on, and whether it is a
-   conversation, a cutscene or a launch.
-2. **Event animations.** Whether event animations of the Link go through the model's animation player that
-   coop_anim_pack reads, or through another path; if another, where that path keeps its clip and frame.
-3. **A Link hidden by an event.** Where the event hides the Link's model, so the owner can send it as it sends the
-   eaten bit.
-4. **The lifts.** Which placed lifts move the Link, and whether a lift's own place (by its placement hash, the same
-   in both games) can serve as a ride frame, as `ride_id` does for co-op objects.
+1. **In an event, and what kind** [read]:
+   - The event manager is E = `[main+0x3ada558]`, the same singleton as `[[main+0x395dff8]]`. `[E+0x58]` is the
+     playing event's context P, and 0 when none plays. QueryIsPlayingMainEvent (calc main+0x2686e10) answers
+     exactly that.
+   - The playing entry is `[[P+0xeb8] + 8 * [P+0xf18]]`, and main+0x2b3b15c returns its name at entry+8.
+   - Its EventType sits at entry+0x254; what its values mean is not read.
+   - The kind comes from the name, as the event flows are named: "Dm", "DmT" and "DmF" (513 flows) are the
+     cutscenes, travel's DmF_SY_WarpOut and DmF_SY_WarpIn among them. "Npc" and "NPC" (763) are the talks.
+     Everything else is another event.
+   - **Built** (`runtime/coop_story.c`): the owner sends the kind in NetState flags bits 17..18 (0 none, 1 a talk,
+     2 a cutscene, 3 another). The stand-in is hidden while its owner is in a cutscene (`coop_players.c`
+     standin_eaten_hide). Each change of the owner's event is logged with its name, and each hide and show is
+     counted.
+2. **Event animations**: not read in the game. While its Link is in an event, the owner counts the states whose
+   sent clips stood still for a second ("clips held a second" in the story line). Through talks, that count says
+   whether their clips reach the model's animation player. Cutscenes no longer need it: the stand-in is hidden.
+3. **A Link an event hides**: covered by the cutscene hide. A talk is not known to hide the Link [inference].
+4. **The lifts** [read, the 1.4.3 actor list]: Obj_Zonau_DeepElevator_A_01/_A_02 and
+   MinusObj_Zonau_DeepElevatorBase_A_01 (the Depths), Obj_GerdoElevatorStep_B_01/_B_02, FldObj_HugeMazeElevator_A_01/_A_02,
+   and the dungeon lifts (DgnObj_ElectricElevator_A_01, DgnObj_*RailLift*, DgnObj_Small_Lift_A_01). Not built yet.

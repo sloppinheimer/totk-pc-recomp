@@ -55,6 +55,8 @@ typedef struct {
                                       // reaction (a Like Like's swallow; the stand-in hidden the same)
                                       // bits 15..16: its map layer as its own minimap shows it, 0 not known, 1 the
                                       // surface, 2 the Depths, 3 the sky (coop_markers.c coop_markers_my_layer)
+                                      // bits 17..18: the event it is in, 0 none, 1 a talk, 2 a cutscene (its
+                                      // stand-in hidden), 3 another (coop_story.c coop_story_owner)
     float pos[3], rot[9];
     uint64_t buttons;                 // Switch buttons (input_map.h B_*)
     char gear[6][32];                 // equipped actor names: weapon, bow, shield, head, body, legs ("" unknown, "-" none)

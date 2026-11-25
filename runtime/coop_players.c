@@ -99,6 +99,7 @@ typedef struct {
     int8_t dye_made[COOP_GEAR_SLOTS];
     int out_want, out_have;            // puppet mode: bits 0..2 weapon, bow, shield in the owner's hands; as last made
     int eaten_hide;                    // its owner's Link hidden by its eaten reaction (NetState flags bit 14; standin_eaten_hide)
+    int ev_kind;                       // its owner's event: 0 none, 1 a talk, 2 a cutscene (hidden), 3 another (NetState flags bits 17..18; coop_story.c)
     int attack_want;                   // the owner's weapon attack is on (NetState flags bit 13; the stand-in's)
     int layer;                         // its owner's map layer, NetState flags bits 15..16 (coop_player_layer)
     uint16_t map;                      // the map its owner's Link is in (NetState.map, coop_notices.c coop_map_here)
@@ -966,7 +967,7 @@ static Slot *slot_new(int source, int net_id) {
             s->owner_world_last = 0, atomic_store(&s->owner_reload_ns, 0);   // (another owner's clock is not a reload)
             s->character[0] = 0, s->standin[0] = 0;
             s->leaving = 0, s->ride_owner = 0;   // (left from the slot's last player, code review)
-            s->map = 0, s->away = 0;
+            s->map = 0, s->away = 0, s->ev_kind = 0;
             s->state = WANTED;
             rt_log("coop: player slot %d for %s %d", i, source == SRC_NET ? "remote player" : "local pad", net_id);
             return s;
@@ -6785,13 +6786,13 @@ static void standin_eaten_hide(int i, Slot *s) {
     uint64_t comps = s->actor ? coop_rd_ptr(s->actor + 0x228) : 0, gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
     uint8_t b = 0;
     if (!gmc || !coop_rd(gmc + 0x9b, &b, 1)) return;
-    // (and while its owner is in another map: "Another map")
-    uint8_t nb = s->eaten_hide || s->away ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
+    // (and while its owner is in another map: "Another map"; or in a cutscene: coop_story.c)
+    uint8_t nb = s->eaten_hide || s->away || s->ev_kind == 2 ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
     if (nb == b) return;
     memcpy((void *)(uintptr_t)(gmc + 0x9b), &nb, 1);
     if ((b == 0) != (nb == 0)) __atomic_fetch_or((uint32_t *)(uintptr_t)(gmc + 0xac), 1u, __ATOMIC_SEQ_CST);
     static int said;
-    if (said++ < 20) rt_log("coop: stand-in: slot %d: %s", i, s->away ? "hidden: its owner is in another map" : s->eaten_hide ? "hidden, as its owner's Link while eaten" : "shown again");
+    if (said++ < 20) rt_log("coop: stand-in: slot %d: %s", i, s->away ? "hidden: its owner is in another map" : s->ev_kind == 2 ? "hidden: its owner is in a cutscene" : s->eaten_hide ? "hidden, as its owner's Link while eaten" : "shown again");
 }
 static void place_watch(int i, Slot *s) {
     int coop_runs_for_ms(void);
@@ -7088,6 +7089,7 @@ void coop_players_tick(Cpu *c) {
         coop_anim_pack(me, st.anim);
         void coop_anim_masks_pack(uint64_t me, const CoopAnim *anim, CoopMask *out);   // coop_world.c
         coop_anim_masks_pack(me, st.anim, st.mask);
+        { int coop_story_owner(const CoopAnim *anim); st.flags |= (uint32_t)(coop_story_owner(st.anim) & 3) << 17; }   // (its event's kind: coop_story.c)
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
@@ -7318,6 +7320,12 @@ void coop_players_tick(Cpu *c) {
             if (k == 0) s->attack_want = (int)(st.flags >> 13 & 1);
             if (k == 0) s->eaten_hide = (int)(st.flags >> 14 & 1);
             if (k == 0) s->layer = (int)(st.flags >> 15 & 3);
+            if (k == 0) {   // (its owner's event's kind: hidden through a cutscene, story-moments.md)
+                void coop_story_hidden(int slot, int was, int now);
+                int ev = (int)(st.flags >> 17 & 3);
+                coop_story_hidden((int)(s - slots), s->ev_kind == 2, ev == 2);
+                s->ev_kind = ev;
+            }
         }
         // The actor fused to its shield at its owner's size: a fused material is drawn at full size otherwise.
         if (s->state == LIVE && st.fuse[2][0] && st.shield_fuse_scale[0] > 0) proxy_fuse_scale(s, st.shield_fuse_scale);
