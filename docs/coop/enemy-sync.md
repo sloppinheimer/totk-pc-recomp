@@ -885,7 +885,8 @@ MOUNT; a ridden horse belongs to its rider's game (`coop_mount_claim`, `coop_mou
   the first game to run it claimed it, the farther one too (Fox_A in build/beh-p4-unarmed-bokoblin, parked by B's own AI
   35 m from B's Link, went to A, 70 m off). One this game runs but leaves still for 1 s (the reduced body or its LOD's
   thinning mask on every calc entry and no AS_update, ours or the game's: `EnCell.own_live_ns`, set in
-  `coop_enemy_copy.c` clip_drive) is offered so too, 6 s after a take at the earliest. Both use the hand-over's budget
+  `coop_enemy_copy.c` clip_drive, set again at each change of owner) is offered so too. Both wait 6 s after a take
+  (`HAND_HOLD`) and use the hand-over's budget
   and its "offered to player N" line. An animal whose actor is gone here is still offered to everyone, as any enemy.
   Not a horse this game's actor sits on, its player's own horse, or what this Link stands on.
 - **The table.** The once-a-second table line also gives the peak entries since the session began and the entries
