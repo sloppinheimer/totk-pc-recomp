@@ -4020,6 +4020,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
 # ---- The players' census (docs/coop/census.md): each Link against its stand-in in the other game.
 PL_FX_BEFORE, PL_FX_AFTER = 0.3, 0.8   # an effect or sound of the stand-in's within this before and after its Link's (the pose stream's lag)
 PL_CLIP_S = 0.6                        # a clip the stand-in starts within this of its Link's start of it
+PL_FLASH_S = 0.03                      # a clip its Link's slot held less than this (one frame, at 60 fps) is not judged
 PL_CAUSE_S = 1.5                       # a blow or hit on that Link this long before is given as the cause
 PL_MIN = 2                             # a key one side made this many times with none on the other is a finding
 # What a Link makes that its stand-in is not meant to (each with why); filled from the first pair's record.
@@ -4117,12 +4118,23 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
         # clips started
         # (clip 65535 is a slot let go of, no clip: not judged)
         cl_mine = [r for r in P[g][0] if r['a'] == a and r.get('own') and r['clip'] != 65535]
+        # (a clip its Link's slot held under PL_FLASH_S, the next start in that slot a frame on, is not judged: the
+        # stand-in takes its owner's slots at the pose rate and steps over it. moves-r7's Bokoblin_D: at each DamageM the
+        # Link's slot 1 went 457, 459, 458 one frame apart, and the stand-in 457 then 458, three times "clip 459 started
+        # by the Link only")
+        nxt = {}
+        for r in sorted((r for r in P[g][0] if r['a'] == a and r.get('own')), key=lambda r: -r['t']):
+            r['_held'] = nxt.get(r['sl'], 1e18) - r['t']
+            nxt[r['sl']] = r['t']
+        flash = 0
         cl_theirs = [r for r in P[o][0] if r['a'] == a and not r.get('own') and r['clip'] != 65535]
         usedc = set()
         cmiss = defaultdict(list)
         for r in cl_mine:
             m = next((j for j, y in enumerate(cl_theirs) if j not in usedc and y['clip'] == r['clip'] and abs(y['t'] - r['t']) <= PL_CLIP_S), None)
-            if m is None:
+            if m is None and r['_held'] < PL_FLASH_S:
+                flash += 1   # (shown one frame and stepped over: paired if the stand-in showed it, else not judged)
+            elif m is None:
                 cmiss[(r['clip'], r.get('cmd', ''))].append(r['t'])
             else:
                 usedc.add(m)
@@ -4131,7 +4143,8 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
             if j not in usedc:
                 cextra[y['clip']] += 1
         print(f"  player {pid}'s Link (game {game_names[g]}) against its stand-in in game {game_names[o]}: effects and sounds {len(mine)} and {len(theirs)}, "
-              f"{len(mine) - sum(len(v) for v in miss.values()) - sum(left.values())} paired; clips started {len(cl_mine)} and {len(cl_theirs)}, {len(usedc)} paired")
+              f"{len(mine) - sum(len(v) for v in miss.values()) - sum(left.values())} paired; clips started {len(cl_mine)} and {len(cl_theirs)}, {len(usedc)} paired"
+              + (f"; {flash} held one frame on the Link and not on its stand-in, not judged" if flash else ''))
         kmiss, kext = defaultdict(int), defaultdict(int)
         for k, ts in miss.items():
             if pl_kind(k):
