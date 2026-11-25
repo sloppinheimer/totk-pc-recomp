@@ -960,7 +960,20 @@ uint64_t coop_enemy_worn_held(uint64_t ha, int rt, int slot, uint64_t *enemy, in
 //   its record (main+0x4d2cbc), sets the state to 0x2_0000_0000 and equips the actor (main+0x4f3834), or deletes it
 //   when the equip refuses.
 // So a create is in flight while the bit is set and the state is 1 or 2, and a second create cancels the first.
-static const int8_t eq_kind[EN_EQ_N] = {0, -1, -1, 7, 8, -1, -1, -1};   // a slot's create kind (see the create)
+// A slot's create kind. The equip step main+0x4997c0 reads each kind's state at +0x43ac + kind * 8 and equips into the
+// slot of its call (main+0x4f3834's third argument): slots 0 to 7 from kinds 0, 1, 2, 7, 8, 12, 13, 14 [read: its eight
+// calls]. The static equipment node (OneShotEquipmentUserRequestCreateStaticEquipmentFromBB, main+0x2526aa4) makes its
+// kind from its slot parameter 1 to 7 by the table at main+0x2d09558 (main+0x1c93c60), the same kinds. So an Octorok's
+// hiding grass (OctObj_Grass_05, _07, _08), its AI's slot 7, is kind 14: the copy had -1 there and never made it, though
+// it saw its owner's (13 "this game's copy nothing" lines on slot 7, and none on slots 1, 2, 5, 6, in the 222 logs of
+// 2026-11-24's runs from 17:00; survey-mark1's Snow Octorok hid again in a new grass in A alone). TOTK_COOP_EN_EQ_SLOTS=0
+// keeps the old table (weapon, bow and shield only).
+static const int8_t eq_kind_all[EN_EQ_N] = {0, 1, 2, 7, 8, 12, 13, 14}, eq_kind_old[EN_EQ_N] = {0, -1, -1, 7, 8, -1, -1, -1};
+static int eq_kind_of(int k) {
+    static int all = -1;
+    if (all < 0) { const char *e = cfg_get("TOTK_COOP_EN_EQ_SLOTS"); all = !(e && *e == '0'); }
+    return k < 0 || k >= EN_EQ_N ? -1 : all ? eq_kind_all[k] : eq_kind_old[k];
+}
 typedef struct { uint8_t bit, red; uint32_t st, w3; uint64_t rec; uint16_t rst; int32_t hst; } EqCreate;
 static int eq_create_state(uint64_t actor, int kind, EqCreate *s) {
     memset(s, 0, sizeof *s), s->hst = -1;
@@ -5709,7 +5722,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // 3), a create was accepted and never filled the slot: the Guard's bow and the Dark's shield of steps 2 and 3
             // (research R36 2). Slots with no kind read are not made.
             // (eq_kind: all eight written, since a missing one would read 0, a weapon)
-            int kind = eq_kind[k];
+            int kind = eq_kind_of(k);
             // ("A dropped weapon, once") the copy's own weapon of that name, which it let go of by its owner's word and which
             // lies here in no hand, is picked up rather than a second made by name: its owner's enemy took its own back
             // before this game had its ENM_PICK (build/survey-droppick: a Bokoblin's let-go, its pick-up 2.5 s on, this
@@ -5828,7 +5841,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             for (int k = 0; eu && k < EN_EQ_N; k++) {
                 EqCreate s;
                 if (!(pend >> k & 1)) continue;
-                if (!eq_create_state(actor, eq_kind[k], &s) || !eq_create_pending(&s)) { atomic_fetch_and(&m->eq_pend, (uint8_t)~(1u << k)); continue; }
+                if (!eq_create_state(actor, eq_kind_of(k), &s) || !eq_create_pending(&s)) { atomic_fetch_and(&m->eq_pend, (uint8_t)~(1u << k)); continue; }
                 any = 1, red = s.red;
             }
             if (any && red && !en_test_skip('q')) {
@@ -7017,7 +7030,7 @@ void en_copy_phase0(Cpu *c) {
                 const char *hn = eq[k] ? name_of(eq[k]) : NULL;
                 char st[160] = "-";
                 EqCreate s;
-                if (eq_create_state(e->actor, eq_kind[k], &s)) eq_create_text(&s, st, sizeof st);
+                if (eq_create_state(e->actor, eq_kind_of(k), &s)) eq_create_text(&s, st, sizeof st);
                 unsigned drives = atomic_load(&m->eq_drives);
                 if (eq[k]) rt_log("coop: en: equip: %s %016llx slot %d holds %s %.2f s after the create (try %d), %.2f s after the first; %u updates made in the reduced body so far", e->name, (unsigned long long)e->id.a, k, hn ? hn : "?", (double)(frame - m->eq_try_frame[k]) / 60.0, m->eq_tries[k], (double)(frame - m->eq_first_frame[k]) / 60.0, drives);
                 else if (!said) {
