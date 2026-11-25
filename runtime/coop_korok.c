@@ -10,8 +10,9 @@
 //   save's IsAppearKorok or its own Appear global; ExecuteLogicSetContraryBool Appear / Hide).
 //
 // So:
-// - This game's Korok found: its logic plug Appear turns true (read below, as the game's own lookup main+0x5806a8 reads
-//   a logic component's bools). Its placement hash goes to the others (ENM_KOROK, reliable), once.
+// - This game's Korok found: its blackboard IsChecked or its logic plug Appear turns true (Appear read as the game's own
+//   lookup main+0x5806a8 reads a logic component's bools; which of the two the game moves on a find is not read, so either
+//   counts and the log says which). Its placement hash goes to the others (ENM_KOROK, reliable), once.
 // - Another game's Korok found (the reward "both", the tester's choice of 2026-11-25): this game writes IsChecked on
 //   its own Korok of that placement through the game's bool setter (main+0xb37cc0, as coop_chest.c sets IsOpened), so
 //   its own brain asks for its own discovery event: this player sees the Korok come out and gets the seed, saved in
@@ -57,7 +58,7 @@ static int reward_both(void) {
     return v;
 }
 
-static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped;
+static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear;
 
 // ---- a logic component's bool, by plug id: main+0x5806a8 read as plain reads, without its "not found" log ----
 // (L = [[actor+0x228]+0xd0]; three trees of nodes {+0 left, +8 right, +0x18 u32 id}: L+0x120 the set values (+0x1c set,
@@ -109,9 +110,17 @@ static uint64_t actor_bb(uint64_t a) {
     uint64_t t = a ? coop_rd_ptr(a + 0x228) : 0, c0 = t ? coop_rd_ptr(t) : 0;
     return c0 ? coop_rd_ptr(c0 + 0x10) : 0;
 }
+static int is_checked(uint64_t a) {   // 1 set, 0 not, -1 not readable (values at +0x198 +8: coop_chest.c is_opened)
+    uint64_t bb = actor_bb(a);
+    int ix = checked_index(bb, en_bb_hash("IsChecked"));
+    uint64_t vals = ix >= 0 ? coop_rd_ptr(bb + BB_BOOLS + 8) : 0;
+    uint8_t b = 0;
+    if (!vals || !coop_rd(vals + (uint64_t)ix, &b, 1)) return -1;
+    return b != 0;
+}
 
 // ---- the Koroks here: every hidden Korok actor, by its placement hash ----
-static struct { uint64_t actor, hash; uint32_t gen; int8_t appear; } kr[KN];
+static struct { uint64_t actor, hash; uint32_t gen; int8_t appear, checked; } kr[KN];
 static int nkr;
 static uint64_t told[TOLD_N];   // placements found in another game (set here, or waiting to be)
 static uint8_t told_done[TOLD_N];
@@ -139,7 +148,7 @@ static void scan(void) {   // (every hidden Korok actor live here, its own state
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 1 || st > 6 || !coop_rd(a + 0x10, &g, 4)) continue;
         uint64_t h = en_hash_of(a);
         if (!h) continue;
-        kr[nkr].actor = a, kr[nkr].hash = h, kr[nkr].gen = g, kr[nkr].appear = -2, nkr++;
+        kr[nkr].actor = a, kr[nkr].hash = h, kr[nkr].gen = g, kr[nkr].appear = -2, kr[nkr].checked = -2, nkr++;
     }
 }
 
@@ -167,7 +176,7 @@ void en_korok_phase0(Cpu *c) {
     }
     if (++tick % 15) return;
     static uint64_t prev_h[KN];
-    static int8_t prev_a[KN];
+    static int8_t prev_a[KN], prev_c[KN];
     static int nprev;
     scan();
     static uint32_t id_found, id_appear;
@@ -176,29 +185,36 @@ void en_korok_phase0(Cpu *c) {
     char nm[48];
     for (int i = 0; i < nkr; i++) {
         uint64_t a = kr[i].actor, h = kr[i].hash;
-        int ap = plug_bool(a, id_appear);
-        kr[i].appear = (int8_t)ap;
+        int ap = plug_bool(a, id_appear), ck = is_checked(a);
+        kr[i].appear = (int8_t)ap, kr[i].checked = (int8_t)ck;
         if (!said_plugs) {
             said_plugs = 1;
             rt_log("coop: korok: plugs (murmur3 ids): Found %08x reads %d, Appear %08x reads %d, Run reads %d, EmmitEffect reads %d, on %s %016llx (-1: no such plug)",
                    id_found, plug_bool(a, id_found), id_appear, ap, plug_bool(a, en_bb_hash("Run")), plug_bool(a, en_bb_hash("EmmitEffect")),
                    coop_actor_name(a, nm, sizeof nm), (unsigned long long)h);
         }
-        int was = -2;
-        for (int k = 0; k < nprev; k++) if (prev_h[k] == h) was = prev_a[k];
+        int was = -2, wasc = -2;
+        for (int k = 0; k < nprev; k++) if (prev_h[k] == h) was = prev_a[k], wasc = prev_c[k];
         int ti = -1;
         for (int k = 0; k < ntold; k++) if (told[k] == h) ti = k;
-        if (ap == 1 && was == 0 && ti < 0 && !has(sent_h, nsent, h) && nsent < TOLD_N) {   // (found here, not set by another's word: told)
+        // (found here: its blackboard IsChecked or its logic plug Appear turned true since the last look, both read twice a
+        // second; which of the two is the game's own sign of a find is not read, so either counts, and each is counted. A
+        // Korok this file set from another game's word is in told[], so its own turn is never sent back)
+        int by_ck = ck == 1 && wasc == 0, by_ap = ap == 1 && was == 0;
+        if ((by_ck || by_ap) && ti < 0 && !has(sent_h, nsent, h) && nsent < TOLD_N) {
             MKorok m = {.hash = h, .player = (uint8_t)coop_net_id()};
             void en_send_all(int type, const void *d, int len);   // coop_enemy.c
             en_send_all(ENM_KOROK, &m, (int)sizeof m);
             sent_h[nsent++] = h;
             uint32_t n = atomic_fetch_add(&n_sent, 1) + 1;
-            rt_log("coop: korok: %s %016llx found here: told to the others (%u so far)", coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, n);
+            if (by_ck) atomic_fetch_add(&n_by_checked, 1);
+            if (by_ap) atomic_fetch_add(&n_by_appear, 1);
+            rt_log("coop: korok: %s %016llx found here (%s%s): told to the others (%u so far)", coop_actor_name(a, nm, sizeof nm),
+                   (unsigned long long)h, by_ck ? "IsChecked" : "", by_ck && by_ap ? " and Appear" : by_ap ? "Appear" : "", n);
         }
         if (ti >= 0 && !told_done[ti]) {   // (found in another game: its own event here, by IsChecked)
             told_done[ti] = 1;
-            if (ap == 1) { atomic_fetch_add(&n_already, 1); continue; }   // (appeared here already: found here before)
+            if (ap == 1 || ck == 1) { atomic_fetch_add(&n_already, 1); continue; }   // (found here already: appeared, or checked)
             uint64_t bb = actor_bb(a);
             int ix = checked_index(bb, en_bb_hash("IsChecked"));
             static uint8_t one = 1;
@@ -210,7 +226,7 @@ void en_korok_phase0(Cpu *c) {
         }
     }
     nprev = 0;
-    for (int i = 0; i < nkr && i < KN; i++) prev_h[nprev] = kr[i].hash, prev_a[nprev++] = kr[i].appear;
+    for (int i = 0; i < nkr && i < KN; i++) prev_h[nprev] = kr[i].hash, prev_c[nprev] = kr[i].checked, prev_a[nprev++] = kr[i].appear;
     uint32_t wait = 0;
     for (int k = 0; k < ntold; k++) wait += !told_done[k];
     atomic_store(&n_waiting, wait);
@@ -218,7 +234,7 @@ void en_korok_phase0(Cpu *c) {
     uint64_t now = plat_now_ns();
     if ((atomic_load(&n_sent) || atomic_load(&n_told)) && now - said_ns > 30000000000ull) {
         said_ns = now;
-        rt_log("coop: korok: %u found here and told; %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full)",
-               atomic_load(&n_sent), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped));
+        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full)",
+               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped));
     }
 }

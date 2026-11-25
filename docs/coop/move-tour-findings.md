@@ -29,7 +29,7 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | Moriblin (moriblin3) | NormalArrow woken 2/9 unmatched (67 paired) | net |
 | Lynel_D | NormalArrow woken 1 in A only | net |
 | Keese_D (void run) | a Chuchu's shot (3893906e) shot 1, replayed 0; NormalArrow 2/3 unmatched | net |
-| Gloom, Gloom-hands | GanondorfArrow woken 1 B only / 7 A only | net |
+| Gloom, Gloom-hands | GanondorfArrow woken 1 B only / 7 A only | net. cov2 (2026-11-25, read): in b4, game B (the owner) stated 120 shots, and game A dropped all 120 because it had no enemy entry for their shooter (coop_enemy_shot.c en_shot_phase0's miss, not "its copy not placed"). A had the MiasmaSwarm's copy, so the shooter is another enemy B ran. The run never named it. Now the owner names each shooter at its first stated shot and the copy's game names each id it drops ("states its first shot", "dropped: no copy of it here"), so the tester's play names it; the fix follows from that name. The tour ran on the exe of 2026-11-24 17:11 (no SPAWN_AT_MARK) |
 | Gerudo_Underground | DungeonBoss_Gerudo_Beam woken 5 in A only (38 paired) | net |
 | DungeonBoss_Underground | Mucktorok SharkFin bullets woken 1/2, Shark 0/1 unmatched | moblin (sub-shot carry) |
 | Golem_D | Talus arm shots 3 against 2 replayed (two keys); arm wakes 10 in A only, 2 in B only | parts |
@@ -40,7 +40,7 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 ## Made in one game (census)
 | family | finding | owner |
 | --- | --- | --- |
-| Zombie, Wizzrobe_S | shock-fruit fields (ExpandFruitElectricWaterField, ExpandFruitElectricField) 55/54 and 35/33 made in B only, no enemy within 30 m | net (arrow fruit, as the Boss camp's) |
+| Zombie, Wizzrobe_S | shock-fruit fields (ExpandFruitElectricWaterField, ExpandFruitElectricField) 55/54 and 35/33 made in B only, no enemy within 30 m | cov2: **not a miss** (2026-11-25, read). The Zombie spot is a shock-fruit tree (Obj_TreeChemical_B_01 with its placed ElectricalFruit). Each game logs its pooled fields there at state 11 (already going), each gone in 0.2 to 0.6 s: 54 and 164 makes on 15 and 27 reused addresses. Wizzrobe_S's are the same, at a water plane under the lightning island's strikes. check.py leaves out an Expand* field made at state 7 to 11 and gone within a second; rejudged, both rows clear. The Zombie_Boss Electric Keese fields stay (made at state 3 by an enemy) |
 | Zombie_Boss | ExpandFruitElectricWaterField 4 and ExpandItemEnemyElectricField 4 in B only, by an Electric Keese | net |
 | Lizalfos (b2) | ElectricalFruit 32 A / 4 B unpaired | net |
 | Treant | ThunderRodLv1Thunder made 24 in B only (a Wizzrobe Senior near) | net |

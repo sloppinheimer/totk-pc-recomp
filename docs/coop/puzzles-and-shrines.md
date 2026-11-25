@@ -362,8 +362,10 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 
 - **G** (`runtime/coop_korok.c`, ENM_KOROK 113): every 15 frames each loaded `Npc_HiddenKorok*` is read for its
   logic plug Appear, by a plain-read copy of the game's own lookup main+0x5806a8 (three trees of the logic component
-  `[actor+0x228]+0xd0`). Appear turning 0 to 1 on a Korok not told by another game sends its placement hash, once; a
-  Korok already out when it loads is not sent. A heard hash writes IsChecked (main+0xb37cc0) on this game's Korok of
+  `[actor+0x228]+0xd0`), and for its blackboard IsChecked, twice a second. Either turning 0 to 1 on a Korok not told by
+  another game sends its placement hash, once, and the log says which sign fired: no read shows which of the two the
+  game moves on a find (the AINB reader does not decode a blackboard setter's target), so both are watched. A Korok
+  already out when it loads is not sent. A heard hash skips a Korok whose IsChecked or Appear is already true. A heard hash writes IsChecked (main+0xb37cc0) on this game's Korok of
   that placement, so its own event runs; one already out is counted and left; one not loaded waits for its load. A
   Korok set so is not sent back.
   - **[estimate]** The plug id is murmur3_32("Appear"), like the blackboard keys. The first Korok seen logs the ids and
@@ -375,8 +377,12 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     IsAppearKorok key is still unread (above).
 - **E** (`coop_players.c dwatch_fn`): `FldObj_KorokTarget*` noted within 120 m (TOTK_COOP_TARGET_WATCH=0: 20 m).
   Each told break logs `coop: korok target: ... told`.
-  - **[estimate]** A target on a pinwheel or rail moves. Its world key is its name and the place it was first seen in
-    each game, so the two games' keys may differ for a moving one, and its break is then not matched. Fixed targets
-    and balloons on the ground are unaffected.
+  - **The key, read:** coop_world.c coop_actors_all keys an object by its name and the place this game first saw it
+    run (else where it is now), to half a metre. A target on a pinwheel or rail has moved before each game first sees
+    it, so the two keys differ. The receiver (destroy_receive) then takes the nearest live one of that name within 8 m
+    of the told place, one not already set off (counted: "not here by its key: the nearest of the name"). A pinwheel's
+    balloons may be taken in another order, but each told break takes one, so the Korok's count holds.
+  - **The reach, read:** the receiver set a keyed object off only with the sender within 40 m of it. A Korok target
+    is now taken with the sender within 130 m, as it is told from up to 120 m.
 - **H**: no code. coop_contact.c filters only contacts on stand-ins and known enemies, so a stand-in's blow reaches a
   map switch. Whether the switch flips is for the tester's play.
