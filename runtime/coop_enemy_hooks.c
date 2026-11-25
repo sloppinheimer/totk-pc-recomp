@@ -23,6 +23,7 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     // function run. coop_enemy_pose.c en_pose_push, R69)
     if (off == 0x24cc30) { int en_pose_push(Cpu *c); return en_pose_push(c); }
     if (off == 0x4be790) { int coop_an_driver_hook(Cpu *c); return coop_an_driver_hook(c); }   // (the Quadruped component's own command driver, not run on a quadruped's copy where its name is not its owner's command: coop_animal.c)
+    if (off == 0x4ed370) { void coop_dragon_precalc(Cpu *c); coop_dragon_precalc(c); return 0; }   // (a sky dragon's component update: its owner's shots first, coop_dragon.c)
     if (off == 0x29ac838 || off == 0x29ad5a4) { int en_track_hook(Cpu *c, uint64_t off); return en_track_hook(c, off); }   // (a shown copy's bodies tracked whether touched or not, coop_enemy_pose.c)
     if (off == 0x46f770) { int en_take_resume_hook(Cpu *c); return en_take_resume_hook(c); }   // (the action-sequence picker: a take-over resumes its owner's step, coop_enemy_copy.c)
     if (off == 0x2afa920) { int en_pose_phys_hook(Cpu *c); return en_pose_phys_hook(c); }   // (test: the physics-to-actor method's pose rebuild on a streamed copy, coop_enemy_pose.c)

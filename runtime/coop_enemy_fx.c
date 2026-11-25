@@ -38,7 +38,7 @@ int coop_obj_ident(uint64_t a, int *owner, uint32_t *id);                // coop
 uint64_t coop_obj_find(int owner, uint32_t id, const char *name);       // coop_players.c
 
 typedef struct { Enid id; uint8_t elink, slink, mode, pad[5]; char key[48]; } MFx;   // mode: 0 a one-shot, 1 a held one starts, 2 it stops
-typedef struct { Enid id; int32_t obj_owner; uint32_t obj_id; float pos[3]; char name[48]; } MPick;   // obj_owner -1: no object of the mirror's: the weapon lay at pos
+typedef struct { Enid id; int32_t obj_owner; uint32_t obj_id; float pos[3]; char name[48]; uint32_t arg, pad; } MPick;   // arg: the pick-up call's w2, for the copy's own (coop_enemy_copy.c "A dropped weapon, once")   // obj_owner -1: no object of the mirror's: the weapon lay at pos
 void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, void *arg), void *arg);   // coop_world.c
 uint64_t coop_enemy_holder(uint64_t actor);                                                               // coop_enemy_copy.c
 
@@ -50,7 +50,7 @@ uint64_t coop_enemy_holder(uint64_t actor);                                     
 // and after eight no held effect showed; code review, 2026-11-17).
 static struct { _Atomic int cell; char key[48]; _Alignas(16) uint8_t pair[16]; } held[8];
 static struct { _Atomic int cell; uint8_t elink, slink, mode; char key[48]; uint32_t frame; } fxq[FXQ];       // emits waiting for their copy's pre-calc (cell + 1; 0 free)
-static struct { _Atomic uint32_t frame; int32_t owner; uint32_t id; float pos[3]; char name[48]; } pickq[8];         // ground weapons to delete here
+static struct { _Atomic uint32_t frame; int32_t owner; uint32_t id; float pos[3]; char name[48]; int cell; uint32_t arg; } pickq[8];         // ground weapons to delete here
 static _Atomic uint32_t n_fx_sent, n_fx_made, n_wx, n_pick_sent, n_pick_done, n_fx_own;
 
 // ---- A held effect of this game's own node, stopped when the enemy becomes a copy ----------------------------------
@@ -355,6 +355,7 @@ int en_fx_hook(Cpu *c, uint64_t off) {
         if (!coop_obj_ident(w, &p.obj_owner, &p.obj_id)) p.obj_owner = -1, p.obj_id = 0;
         coop_rd(w + COOP_ACTOR_POS, p.pos, 12);
         coop_actor_name(w, p.name, sizeof p.name);
+        p.arg = (uint32_t)c->x[2];
         coop_lock_wait(&en_lock);
         int16_t ei = atomic_load(&m->en);
         if (ei >= 0 && en_tab[ei].used) {
@@ -372,11 +373,21 @@ int en_fx_hook(Cpu *c, uint64_t off) {
 // A message of this file's (from en_copy_msg). 1: it was one.
 int en_fx_msg(const CoopCtrMsg *m) {
     uint64_t me = coop_ctr_me();
+    { int coop_linkfx_msg(int from, int type, const void *d, int len); if (coop_linkfx_msg(m->from_id, m->type, m->d, m->len)) return 1; }   // coop_players.c: a Link's effects, for its stand-in
+    { int coop_physfx_msg(const CoopCtrMsg *m); if (coop_physfx_msg(m)) return 1; }   // coop_enemy_physfx.c: an enemy's physics and contact effects, for its copy
     if (m->type == ENM_FX) {
         const MFx *f = (const MFx *)m->d;
         if (m->len != (int)sizeof *f || !memchr(f->key, 0, sizeof f->key)) return 1;
         for (int i = 0; i < EN_N; i++) {
-            if (!en_tab[i].used || !enid_eq(en_tab[i].id, f->id) || en_tab[i].owner == me || en_tab[i].cell < 0) continue;
+            if (!en_tab[i].used || !enid_eq(en_tab[i].id, f->id) || en_tab[i].cell < 0) continue;
+            // (also from the game this one has just offered the enemy to: at a change of owner the new owner's first
+            // emits came before its claim, while this game still counted itself the owner, and were dropped; queued, they
+            // are made once this game's actor is the copy, within their second. The King Gleeok's ice beam start, its
+            // pre-burst and its voice were missing in game A just after A gave the Gleeok away, build/moves-gleeok2 at
+            // 8299: the census's "made in game B only")
+            int to_new_owner = en_tab[i].owner == me && en_tab[i].offered && (en_tab[i].offer_to == m->from || !en_tab[i].offer_to);   // (offer_to 0: offered to any game, a pause's hand-over)
+            if (en_tab[i].owner == me && !to_new_owner) continue;
+            if (to_new_owner) { static _Atomic int said_no; if (atomic_fetch_add(&said_no, 1) < 40) rt_log("coop: en: fx: '%.47s' from player %d, offered %s: kept for the copy this game's actor is about to be", f->key, en_peer_id(m->from), en_tab[i].name); }
             for (int k = 0; k < FXQ; k++) {
                 int z = 0;
                 if (!atomic_compare_exchange_strong(&fxq[k].cell, &z, -1)) continue;
@@ -405,6 +416,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
         for (int k = 0; k < 8; k++) {
             if (atomic_load(&pickq[k].frame)) continue;
             pickq[k].owner = p->obj_owner, pickq[k].id = p->obj_id, memcpy(pickq[k].pos, p->pos, 12), memcpy(pickq[k].name, p->name, sizeof p->name);
+            pickq[k].cell = cell, pickq[k].arg = p->arg;
             atomic_store(&pickq[k].frame, coop_sess_frame_no() | 1);
             break;
         }
@@ -1005,6 +1017,17 @@ static int held_by_anyone(uint64_t a) {
     }
     return 0;
 }
+// (coop_enemy_copy.c "A dropped weapon, once") the copy of the enemy that picked it up takes this game's own, by the
+// game's call in its pre-calc; 0 when there is no copy of it here
+static int pick_own(int cell, uint64_t a, uint32_t arg) {
+    int coop_enemy_drop_own(void);
+    if (!coop_enemy_drop_own() || cell < 0 || cell >= EN_MAP_N) return 0;
+    EnCell *m = &en_map[cell];
+    if (atomic_load(&m->state) != EM_COPY || atomic_load(&m->actor) <= 1) return 0;
+    m->pick_arg = arg;
+    atomic_store(&m->pick_actor, a);
+    return 1;
+}
 // Phase 0: a weapon another game's enemy picked up is taken off this game's ground.
 void en_fx_phase0(Cpu *c) {
     for (int j = 0; j < 16; j++) {   // held effects of this game's own nodes, of enemies no longer this game's: the node's own leave
@@ -1034,7 +1057,10 @@ void en_fx_phase0(Cpu *c) {
         uint32_t f = atomic_load(&pickq[k].frame);
         if (!f) continue;
         uint64_t a = pickq[k].owner >= 0 ? coop_obj_find(pickq[k].owner, pickq[k].id, pickq[k].name) : 0;
-        if (pickq[k].owner < 0) {   // by name and place, among every actor of the game
+        int coop_enemy_drop_own(void);
+        // (by name and place also when the object is not found, only with drops on, TOTK_COOP_EN_DROP_OWN=1: off, any
+        // unheld weapon of that name within 2.5 m, this Link's drop or a map weapon, would be deleted)
+        if (pickq[k].owner < 0 || (!a && coop_enemy_drop_own())) {   // by name and place, among every actor of the game (an object never sent before its pick-up too: the copy's own drop)
             struct { const char *name; const float *pos; uint64_t hit; } q = {pickq[k].name, pickq[k].pos, 0};
             coop_actors_all(pick_find, &q);
             a = q.hit;
@@ -1043,6 +1069,10 @@ void en_fx_phase0(Cpu *c) {
         if (a && held_by_anyone(a)) {   // (not a lying one: left, and the message is used up)
             static _Atomic int said_held;
             if (atomic_fetch_add(&said_held, 1) < 20) rt_log("coop: en: pick: this game's %s (object %d/%u) is held here: not deleted (another game's enemy picked up its own)", pickq[k].name, pickq[k].owner, pickq[k].id);
+            atomic_store(&pickq[k].frame, 0);
+        } else if (a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && pick_own(pickq[k].cell, a, pickq[k].arg)) {
+            atomic_fetch_add(&n_pick_done, 1);
+            rt_log("coop: en: pick: this game's %s (object %d/%u) is the copy's to pick up: its owner's enemy picked it up", pickq[k].name, pickq[k].owner, pickq[k].id);
             atomic_store(&pickq[k].frame, 0);
         } else if (a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) {
             void coop_deleted_here(uint64_t a);   // coop_players.c: this code's delete, not told to the others as destroyed

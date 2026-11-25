@@ -362,6 +362,13 @@ $specials += @(
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Keese_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=-1866.5,274.0,344.2';
       nofight = 'a Keese swarm flies: a blow lands only when it swoops to a Link';
       note = 'keese-swarm-flock with the swarm alone, at the deer control place D-5 -1868 271 343 (not the camp): the swarm member deaths, each once in each game'}
+    # (a dropped weapon made once and picked up in both games, docs/coop/drops-and-handover-effects.md: the camp's
+    # Bokoblins let go of their weapon in place every 10 s by the test's own let-go, TOTK_COOP_EN_TEST_DROP, and are asked
+    # the PickUp verb (55, their action root's) every 2.5 s, so a copy's drop, its pairing and a copy's pick-up happen
+    # in the run; no strike, so they live; judged by the "en: drops:" counts and the census)
+    @{s = 'bokoblin-drop-pick'; of = 'Bokoblin'; nostrike = '1'; env = 'TOTK_COOP_EN_TEST_DROP=38,10,Enemy_Bokoblin_;TOTK_COOP_TEST_MOVES=40,2500,2000,Enemy_Bokoblin,55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55|55';
+      nofight = 'the run asks a drop and a pick-up, no fight';
+      note = 'the Bokoblin camp with each Bokoblin dropping its weapon every 10 s and asked to pick one up every 2.5 s'}
     @{s = 'bee-flock'; of = 'Toby'; nostrike = '1'; names = 'Enemy_Bee_Swarm'; counted = 'Enemy_Bee_Swarm'; env = 'TOTK_COOP_EN_FLOCK=1';
       extraA = 'TOTK_COOP_TEST_SPAWN=Enemy_Bee_Swarm@30;TOTK_COOP_TEST_SPAWN_AT=2738.7,225.0,1199.9';
       nofight = 'a bee swarm flies about a Link: a sword blow on it is not certain';
