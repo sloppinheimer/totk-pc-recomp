@@ -34,7 +34,7 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | DungeonBoss_Underground | Mucktorok SharkFin bullets woken 1/2, Shark 0/1 unmatched | moblin (sub-shot carry) |
 | Golem_D | Talus arm shots 3 against 2 replayed (two keys); arm wakes 10 in A only, 2 in B only | parts |
 | Golem_Fort_D | Talus arm wakes 2 in A only | parts |
-| Giant_Bone | Enemy_Giant_Bone_Rib woken 2 in A only (its shooter the Stalnox) | parts (routed) |
+| Giant_Bone | Enemy_Giant_Bone_Rib woken 2 in A only (its shooter the Stalnox) | parts: **fixed, built, not rerun** (b58a53d39, 2026-11-25). The copy's Stalnox had a Rib fewer in use than its owner's, and its replayed prepare asked its Shooter to fill the slot to capacity, so it made a Rib its owner never had (build/moves-ribs1). Now the copy's slot is grown to the owner's stated count and never past it, and a reserve of a pool here is not made by name (coop_enemy_shot.c "A copy's pool in step"; counted in the "pools:" line). ac106b6e9 had fixed the earlier cause: Ribs put to sleep for reason 0 |
 | Bokoblin_Bone_D | Stal Bokoblin heads woken 23 in B only; Rock_Weapon shot 6/6 and woken 4/4, none paired | parts (heads); the rocks ruled out for net: the throws come at the same times in both games (41814.26/41814.19, 41820.08/41820.01, 41823.06/41822.99 s), but the thrower p1bb1ff65a1e3a63d stands 119 m apart in the two games (A -3988 -362 3619, B -3995 -362 3500), so nothing pairs. Fixed in the mount sync: game A, taking the Stal back as a copy, seated it on its Stal horse by game B's statement of 40 s before (a change of owner kept the cell's shown ride: coop_enemy.c en_apply_owner passed no cell to coop_mount_forget), the horse 47 m off in A, and B, riding nothing, never said so; the copy stayed on the horse to the end. Now the cell's ride goes with the owner, and a new owner states its ride once (counted: rides cleared, first statements). Not rerun |
 
 ## Made in one game (census)
@@ -48,7 +48,7 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | LikeLike_S | LightningStrike 2 in B only (sky) | cov2 (routed) |
 | Gloom | MiasmaTentacle 10 in A only; EnemyShockWave and PhantomGanon_Miasma_Sphere 2 in A only | moblin (routed) |
 | Gloom-hands | MiasmaTentacle 5/5, ShockWave 1/1, Miasma_Sphere 1/1 unpaired; Item_Material_11 3 in A only | moblin |
-| Giant_Bone | a Rib made 1 in B only | parts (routed) |
+| Giant_Bone | a Rib made 1 in B only | parts: **fixed, built, not rerun**: the same cause and fix as the woken Rib above (b58a53d39) |
 | Giant_D | Stal Bokoblin 2/1 and a head 1/0 unpaired; GiantGreave_Iron_L 1/1 | parts |
 | Bokoblin_Bone_D | Stal horses (GameRomHorseBone_AllDay) 3/2 unpaired; a Stal head 1 in A only | animal (horse), parts (head) |
 | Zombie_D | Gibdos (Enemy_Zombie_Junior) 1/3 and a Moth Gibdo 1/1 unpaired; Confusion_Effect 2/2 | cov2: **not a miss** (2026-11-25, read). All 13 Gibdos are placed, and both games list each under its placement key for the whole run. A logged no make for most of them at its load. check.py now pairs a make with an actor both games list at that place: rejudged, the Gibdos are gone. Confusion_Effect not read |
