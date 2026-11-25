@@ -24,6 +24,25 @@
 // 30-31: 0 none, 1 busy, 2 success, 3 failure); +0x1c the node's index in its file; +0x1e the running child's slot,
 // 0xff none. Its file's name: raw = [[[node+8]+0x10]+0x10], the name at raw + s32[raw+0x24] + s32[raw+8].
 // TOTK_COOP_EN_SEQ=1 turns this on (off by default until judged; PLAN step 6.3 item 8).
+//
+// A take-over resumes its old owner's steps (the lead's word of 2026-11-24, after the Gloom hands' census in
+// survey-builder's moves-b4): the take-over stops and starts the new owner's scheduler (coop_enemy_copy.c, R52 layer 3),
+// so every Sequential of the graphs it runs again starts at its first child, whatever child its old owner was on. A
+// Gloom hand's MiasmaTentacle_Battle.actionseq root is a SelectorBoolTrigger (update main+0x2752fb0: its only state the
+// running child, +0x1e; with none it picks Triggered, +0x38, while its input *[+0x30] is true, as its old owner's had),
+// whose Triggered child, node 5, is a Sequential: [0] node 48, the appear (BSA verb 129 till AS event 6), [1] node 7.
+// So the new owner's five hands played their Appear again at the take-over (24291.6 s there, none in the old owner's)
+// [read: the graph; seen: the census]. So, on by default (TOTK_COOP_EN_TAKE_SEQ=0 off):
+//   - the owner states the Sequentials of every enemy it runs, whatever TOTK_COOP_EN_SEQ says, on a change of step and
+//     once a second besides (the second tells a step that still holds from statements that stopped); not while its
+//     world stands, when its graphs stop updating and would read as left: the menu's take-over comes after 750 ms of
+//     that (coop_enemy.c STAND_OFFER_MS);
+//   - for TAKE_FRAMES after this game's take-over restart (en_seq_take_arm), each Sequential of the enemy at its first
+//     update moves once to the child its old owner stated at the last T this game showed as its copy, by the node's own
+//     call (main+0x244be0(node, slot, 0)). Only from a statement whose stamp is within TAKE_STALE_NS of that T; and a
+//     node of a stated file whose index was not stated, or a stated slot the node has no child for, is skipped.
+//     Counted per family and graph file: resumed, the same already, skipped as stale, skipped for a file or index
+//     mismatch.
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -62,6 +81,13 @@ static int seq_on(void) {
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_SEQ"); on = e && *e == '1'; }
     return on;
 }
+static int take_on(void) {   // (a take-over resumes its old owner's steps: above)
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_TAKE_SEQ"); on = !(e && *e == '0'); }
+    return on && coop_enemy_new();
+}
+#define TAKE_FRAMES 60
+#define TAKE_STALE_NS 1500000000ll   // (a statement older than this at the last T shown: stale; the owner states at least once a second)
 // TOTK_COOP_EN_SEQ_STATE=all: the owner states the Sequentials of every enemy it runs, not only of those the layer
 // runs (a take-over may land any enemy's action at its old owner's step: en_seq_owner_step); the copies still hold
 // and move on only for the layer's.
@@ -137,9 +163,12 @@ static void own_note(int cell, uint32_t file, uint16_t node, uint8_t slot) {
 
 // The owner, at phase 0 for each enemy it runs (coop_enemy_copy.c, beside en_arm_stream_owner): stepped and stated.
 void en_seq_stream_owner(int cell, Enid id) {
-    if (cell < 0 || cell >= 4096 || !seq_on()) return;
+    if (cell < 0 || cell >= 4096 || (!seq_on() && !take_on())) return;
+    int coop_stood_for_ms(void);   // coop_players.c
+    if (coop_stood_for_ms() >= 0) return;   // (its world stands: its graphs stop updating; its last statement holds, above)
     uint32_t f = coop_sess_frame_no();
     int64_t S = (int64_t)coop_sess_frame_ns();
+    static uint32_t sent_at[4096];
     MSeqS ms;
     int changed = 0, n = 0;
     plat_mutex_lock(&own_lk);
@@ -155,11 +184,26 @@ void en_seq_stream_owner(int cell, Enid id) {
         ms.r[n++] = *r;
     }
     plat_mutex_unlock(&own_lk);
-    if (!n || !(changed || !(f & 1))) return;
+    if (!n || !(changed || (seq_on() ? !(f & 1) : f - sent_at[cell] >= 60))) return;
+    sent_at[cell] = f;
     memset(&ms, 0, offsetof(MSeqS, r));
     ms.key = en_state_key(id) ^ SEQ_KEY, ms.id = id, ms.ns = S, ms.n = (uint8_t)n;
-    coop_ctr_send(0, ENM_SEQS, 0, &ms, (int)(offsetof(MSeqS, r) + n * sizeof(SeqRun)));
+    int len = (int)(offsetof(MSeqS, r) + n * sizeof(SeqRun));
+    coop_ctr_send(0, ENM_SEQS, 0, &ms, len);
     atomic_fetch_add(&n_sent, 1);
+    {   // (what the statements add: bytes a second, logged every 10 s while any are sent)
+        static _Atomic uint64_t bytes, t0;
+        static _Atomic uint32_t msgs;
+        uint64_t now = plat_now_ns(), z = 0;
+        atomic_compare_exchange_strong(&t0, &z, now);
+        atomic_fetch_add(&bytes, (uint64_t)len), atomic_fetch_add(&msgs, 1);
+        uint64_t s0 = atomic_load(&t0);
+        if (now - s0 >= 10000000000ull && atomic_compare_exchange_strong(&t0, &s0, now)) {
+            uint64_t b = atomic_exchange(&bytes, 0);
+            uint32_t k = atomic_exchange(&msgs, 0);
+            rt_log("coop: en: seq: the Sequentials' statements: %.0f bytes a second over the last %.1f s (%u messages, payload only)", b / ((now - s0) / 1e9), (now - s0) / 1e9, k);
+        }
+    }
 }
 
 // ---- The copy: its owner's newest statement and the T it shows, read at phase 0, used at its nodes' updates ----
@@ -178,13 +222,13 @@ void en_seq_cell_reset(int cell) {
 
 // The copy, at phase 0 (coop_enemy_copy.c pass 2, beside en_arm_stream_copy, with its owner's T this frame).
 void en_seq_stream_copy(int cell, Enid id, int owner_peer, int64_t T) {
-    if (cell < 0 || cell >= 4096 || !seq_on()) return;
+    if (cell < 0 || cell >= 4096 || (!seq_on() && !take_on())) return;
     MSeqS ms;
     uint64_t age = 0;
     int len = coop_ctr_latest(owner_peer, ENM_SEQS, en_state_key(id) ^ SEQ_KEY, &ms, sizeof ms, &age);
     atomic_fetch_add_explicit(&seq_copy[cell].ver, 1, memory_order_acq_rel);   // (odd: being written)
     seq_copy[cell].n = -1;   // (none to go by: the node runs as the game's own)
-    if (len >= (int)offsetof(MSeqS, r) && age <= 1000000000ull && enid_eq(ms.id, id) && ms.n <= SEQ_N && len == (int)(offsetof(MSeqS, r) + ms.n * sizeof(SeqRun))) {
+    if (len >= (int)offsetof(MSeqS, r) && age <= 3000000000ull && enid_eq(ms.id, id) && ms.n <= SEQ_N && len == (int)(offsetof(MSeqS, r) + ms.n * sizeof(SeqRun))) {
         seq_copy[cell].n = ms.n, seq_copy[cell].ns = ms.ns;
         memcpy(seq_copy[cell].r, ms.r, ms.n * sizeof(SeqRun));
     } else if (len > 0) atomic_fetch_add(&n_bad, 1);
@@ -233,6 +277,65 @@ int en_seq_last_step(int cell, uint32_t file, uint16_t node, int64_t *T_out) {
 }
 // The hash file_of gives a node's file, for callers holding a node (en_seq_owner_step's file).
 uint32_t en_seq_file_of(uint64_t node) { return node > 0x10000 ? file_of(node, NULL, 0) : 0; }
+
+// ---- The take-over (above, "A take-over resumes its old owner's steps") ----
+static struct { uint32_t until; uint8_t n; struct { uint32_t file; uint16_t node; } done[24]; } take[4096];
+static _Atomic uint32_t n_take_arm;
+// (coop_enemy_copy.c, at this game's take-over restart of the enemy's scheduler)
+void en_seq_take_arm(int cell) {
+    if (cell < 0 || cell >= 4096 || !take_on()) return;
+    take[cell].until = coop_sess_frame_no() + TAKE_FRAMES, take[cell].n = 0;
+    atomic_fetch_add(&n_take_arm, 1);
+}
+// Counts per family (the actor's name) and graph file.
+typedef struct { char fam[40], file[64]; uint32_t fh, resumed, same, stale, mismatch, none; } TakeRow;
+static TakeRow take_rows[64];
+static PlatMutex take_lk = PLAT_MUTEX_INIT;
+static void take_count(uint64_t actor, uint64_t node, uint32_t fh, int what, int idx, int from, int to) {
+    char fam[48] = "", fn[96] = "";
+    coop_actor_name(actor, fam, sizeof fam);
+    plat_mutex_lock(&take_lk);
+    TakeRow *r = NULL;
+    for (int i = 0; i < 64 && !r; i++) {
+        if (!take_rows[i].fh) { r = &take_rows[i]; r->fh = fh; strncpy(r->fam, fam, sizeof r->fam - 1); file_of(node, fn, sizeof fn); strncpy(r->file, fn, sizeof r->file - 1); }
+        else if (take_rows[i].fh == fh && !strncmp(take_rows[i].fam, fam, sizeof take_rows[i].fam - 1)) r = &take_rows[i];
+    }
+    uint32_t k = 0;
+    if (r) k = ++*(what == 0 ? &r->resumed : what == 1 ? &r->same : what == 2 ? &r->stale : what == 3 ? &r->mismatch : &r->none);
+    TakeRow row = r ? *r : (TakeRow){0};
+    plat_mutex_unlock(&take_lk);
+    static const char *nm[] = {"resumed", "already there", "stale, skipped", "file or index mismatch, skipped", "not stated"};
+    if (r && (k <= 3 || !(k % 50)))
+        rt_log("coop: en: seq: take-over: %s %llx node %u of %s: %s (child %d -> %d); this family and graph: %u resumed, %u already there, %u stale, %u mismatched, %u not stated",
+               fam, (unsigned long long)actor, idx, row.file, nm[what], from, to, row.resumed, row.same, row.stale, row.mismatch, row.none);
+}
+static int child_result(uint64_t node, int slot);   // (below)
+// (an owned node's update in its take-over's window: 1 when it was moved)
+static int take_step(Cpu *c, int cell, uint64_t actor, uint64_t node, uint32_t file, uint16_t idx, uint8_t slot) {
+    if (!take_on() || (int32_t)(take[cell].until - coop_sess_frame_no()) < 0) return 0;
+    for (int i = 0; i < take[cell].n; i++) if (take[cell].done[i].file == file && take[cell].done[i].node == idx) return 0;
+    if (take[cell].n >= 24) return 0;
+    take[cell].done[take[cell].n].file = file, take[cell].done[take[cell].n].node = idx, take[cell].n++;
+    if (!atomic_load_explicit(&seq_copy[cell].frame, memory_order_acquire) || seq_copy[cell].n <= 0) { take_count(actor, node, file, 4, idx, slot, -1); return 0; }
+    int64_t T = seq_copy[cell].T, ns = seq_copy[cell].ns;
+    int n = seq_copy[cell].n, any_file = 0;
+    SeqRun r = {0};
+    int found = 0;
+    for (int i = 0; i < n && i < SEQ_N; i++) {
+        if (seq_copy[cell].r[i].file != file) continue;
+        any_file = 1;
+        if (seq_copy[cell].r[i].node == idx) r = seq_copy[cell].r[i], found = 1;
+    }
+    if (!found) { take_count(actor, node, file, any_file ? 3 : 4, idx, slot, -1); return 0; }
+    if (T - ns > TAKE_STALE_NS || !r.on) { take_count(actor, node, file, 2, idx, slot, -1); return 0; }
+    int j = T >= r.since_ns - SEQ_HALF_NS ? (r.slot == 0xff ? -1 : r.slot) : (r.prev == 0xff ? -1 : r.prev);
+    if (j < 0) { take_count(actor, node, file, 4, idx, slot, -1); return 0; }
+    if (child_result(node, j) < 0) { take_count(actor, node, file, 3, idx, slot, j); return 0; }   // (no child in that slot, read as child_result reads one)
+    if (slot == j) { take_count(actor, node, file, 1, idx, slot, j); return 0; }
+    coop_guest_call(c, MOD_MAIN_BASE + FN_SET_CHILD, node, (uint64_t)j, 0, 0);
+    take_count(actor, node, file, 0, idx, slot, j);
+    return 1;
+}
 
 // The nodes a copy holds: the flags put on each at its update, put back at its next (any role), and since when it is
 // held. A place is taken only while its node is held and given up as soon as it is not, so the table holds the nodes
@@ -302,7 +405,7 @@ static int child_result(uint64_t node, int slot) {
 
 // The Sequential's update entry (main+0xa82ffc, x0 the node), every Element_Sequential of every graph: hot. 0: it runs.
 int en_seq_hook(Cpu *c) {
-    if (!seq_on()) return 0;
+    if (!seq_on() && !take_on()) return 0;
     uint64_t node = c->x[0];
     if (node < 0x10000 || coop_rd_ptr(node) != MOD_MAIN_BASE + SEQ_VT) return 0;
     uint32_t fl = 0, f = coop_sess_frame_no();
@@ -315,7 +418,7 @@ int en_seq_hook(Cpu *c) {
     uint64_t inst = coop_rd_ptr(node + 8), ip = inst ? coop_rd_ptr(inst + 8) : 0, actor = ip ? coop_rd_ptr(ip + 0x1f8) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     int st = m ? atomic_load_explicit(&m->state, memory_order_relaxed) : 0, cell = m ? (int)(m - en_map) & 4095 : 0;
-    if (!m || (st != EM_OWNED && st != EM_COPY) || !(listed(cell, actor) || (st == EM_OWNED && state_all()))) { held_give_up(h); return 0; }
+    if (!m || (st != EM_OWNED && st != EM_COPY) || (st == EM_COPY && !seq_on()) || !(listed(cell, actor) || (st == EM_OWNED && (state_all() || take_on())))) { held_give_up(h); return 0; }
     uint8_t slot = 0xff;
     uint16_t idx = 0;
     coop_rd(node + 0x1e, &slot, 1), coop_rd(node + 0x1c, &idx, 2);
@@ -329,7 +432,12 @@ int en_seq_hook(Cpu *c) {
     }
     uint32_t file = file_of(node, NULL, 0);
     if (!file) { held_give_up(h); return 0; }
-    if (st == EM_OWNED) { held_give_up(h); own_note(cell, file, idx, slot); return 0; }
+    if (st == EM_OWNED) {
+        held_give_up(h);
+        if (take_step(c, cell, actor, node, file, idx, slot)) coop_rd(node + 0x1e, &slot, 1);
+        own_note(cell, file, idx, slot);
+        return 0;
+    }
     int j = slot == 0xff ? -2 : owner_at(cell, file, idx);   // (not entered: its Enter starts it at its first child, as the owner's)
     if (j == -2) { held_give_up(h); return 0; }
     if (j > slot) {   // its owner is further on: one child on, as the node's own update moves
