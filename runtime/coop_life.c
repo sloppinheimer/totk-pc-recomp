@@ -257,6 +257,12 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     if (off == DELETE_REQUEST && c->x[30] - MOD_MAIN_BASE == 0x24f49c0) { void en_creator_deleted(uint64_t a); en_creator_deleted(c->x[0]); }
     if (off == DELETE_REQUEST || off == DELETE_DEFER) { int coop_an_ai_delete(uint64_t a, uint64_t reason, uint64_t ret_off); coop_an_ai_delete(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }
     if (off == DELETE_REQUEST || off == DELETE_DEFER) { void en_delete_seen(uint64_t a, uint64_t reason, uint64_t ret_off); en_delete_seen(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (why an enemy this game runs goes: coop_enemy.c "Gone: ended or offered")   // (an animal's own AI delete: coop_animal.c, ENM_AN_LEFT)   // (an enemy's node OneshotActorRequestDeleteCreator: an Evermean's tree, coop_enemy.c "A placed part")
+    if (off == DELETE_REQUEST && (uint32_t)c->x[1] == 8) {   // (the owned-horse manager's delete of a horse: coop_animal.c)
+        int coop_an_horse_delete(uint64_t a, uint64_t ret_off, uint64_t ret2_off);
+        uint64_t lr[4];
+        lr_chain(c, lr);
+        coop_an_horse_delete(c->x[0], lr[0], lr[1]);
+    }   // (an animal's own AI delete: coop_animal.c, ENM_AN_LEFT)   // (an enemy's node OneshotActorRequestDeleteCreator: an Evermean's tree, coop_enemy.c "A placed part")
     // A death asked by a copy's action: refused, answered "started" (coop_enemy_act.c; the copy's own comes from its owner's)
     if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && tl_act_actor && en_act_refuse(c, off)) return 1;
     {   // A death asked by a copy's story event: refused, its owner's decides (coop_enemy_copy.c "A copy in a story event")

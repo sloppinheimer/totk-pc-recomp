@@ -7061,6 +7061,7 @@ void en_copy_phase0(Cpu *c) {
     static uint32_t passed_sum, st_bytes, st_n;
 
     { void coop_an_plan(void); coop_an_plan(); }   // (each owned animal's send tier this frame: coop_animal.c)
+    { void coop_an_standin_terror(Cpu *c); coop_an_standin_terror(c); }   // (the stand-ins give off terror, as Link does: coop_animal.c)
     // Pass 1: this game's enemies are read and stated; the others' states are taken.
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];

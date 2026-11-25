@@ -150,6 +150,14 @@ Placed: 22 horses with a brain and about 840 land animals (deer 206, wolf and fo
   it: a copy, its AI off, does not come. QueryHorseIsCalled is a stub in 1.4.3.
   **Built** (not run): the copy is made with its owner's coat and feet (coop_spawn_sync.c horse_create), and a player's
   own horse stays with its game unless the other player rides it (coop_mount.c coop_mount_own_keep, own_back).
+- **Taming and registering** (2026-11-25, a reader's pass; notes horse-register-coat.md in the lead's side notes)
+  **read**: wild horses are not placed (WildHorseCreateTag herds, made in one game: coop_mount.c herd hook), so a
+  copy carries its owner's coat. A player who mounts another game's horse claims it (coop_mount_claim) and the calm-down
+  runs there. Registering keeps the ridden actor as the manager's own horse (mgr+0x68), its record taken from the live
+  coat, feet and familiarity (main+0x1fc2a40); it gets no UidHash. With IsLeaveRegisterHorse the actor is deleted
+  (main+0x63baa8, reason 8), as is the owned horse put away at a take-out or an entrust. **Built** (not run): a horse
+  this game runs that is deleted with reason 8 is ended in every game (coop_animal.c, ENM_AN_LEFT); and the horse this
+  game's Link rode last counts as its player's own, with one that has a UidHash (coop_mount.c horse_own).
 - No "wild or tamed" flag exists in a horse's parameters; taming is calming the rodeo state, and registration at a
   stable gives the horse a `UidHash` and a list entry (inferred). **read**
 
