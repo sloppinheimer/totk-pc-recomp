@@ -2409,26 +2409,34 @@ static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
 // (reason 5)"); part_wake_follow's wake a second later found another reason holding them, and the replayed throw at
 // 88945.1 was made on sleeping arms, so game A showed no arm thrown while game B's flew (the arms 3 to 20 m apart while
 // one slept, then asleep 17 m apart). Counted ("just woken here").
+// What tells the wake is the part's own state as this game sees it, not when its calc runs: a sleeping actor has no calc,
+// so the part cannot see itself asleep, and its parent's pre-calc does (part_wake_follow walks its Shooter's records each
+// frame it runs and reads each record's projectile's state), stamping part_asleep_at[cell] with the frame while it reads
+// it asleep (state 3 or 6). A part read asleep within PART_WOKE_GRACE frames was just woken: the last stamp is from the
+// frame of its wake or the one before, wherever in the frame the replayed prepare wakes it, and its first calc follows
+// its parent's (its update dependency, research enemy/moves Talus-arms.md section 4). A first try took a wake as
+// the first calc after a gap of more than 4 frames, which a part calced less often (a throttled far actor, a slow frame,
+// a game in its menu while the frame number runs on) would have read at every call and never slept (the lead's review).
+// Threads: both run at an actor's calc entry on that actor's own thread (coop_enemy.c coop_enemy_calc, main+0x41bb20):
+// the stamp on the parent's, the test on the part's, which can be two threads at once, so the stamp and its actor are
+// atomics; tried[] below is the part's own cell's, written by its calc alone.
 #define PART_WOKE_GRACE 60
 static _Atomic uint32_t n_part_grace;
+static _Atomic uint32_t part_asleep_at[4096];
+static _Atomic uint64_t part_asleep_actor[4096];
 static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
-    // (a sleeping actor has no calc, so this is not called while it sleeps: a wake is seen as the first call after a gap,
-    // or the first for this actor on the cell)
-    static uint32_t seen_at[4096], woke_at[4096];
-    static uint64_t seen_actor[4096];
     int cell = (int)(m - en_map) & 4095;
     uint32_t fr = coop_sess_frame_no();
-    if (seen_actor[cell] != actor || fr - seen_at[cell] > 4) woke_at[cell] = fr ? fr : 1;
-    seen_actor[cell] = actor, seen_at[cell] = fr;
     if ((m->show_slp & 0x81) != 0x81) return;
     int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
     uint64_t pa = 0;
     uint32_t pb = 0;
     int32_t st = 0;
     if (!coop_rd(actor + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 5 || !coop_enemy_rel_parent(actor, &pa, &pb)) return;
-    if (fr - woke_at[cell] < PART_WOKE_GRACE) {   // (just woken here: above)
+    uint32_t sa = atomic_load_explicit(&part_asleep_at[cell], memory_order_acquire);
+    if (sa && atomic_load_explicit(&part_asleep_actor[cell], memory_order_relaxed) == actor && fr - sa < PART_WOKE_GRACE) {   // (just woken here: above)
         uint32_t k = atomic_fetch_add(&n_part_grace, 1);
-        if (k < 20 || !((k + 1) % 200)) rt_log("coop: en: part: the copy %s %llx was woken here %u frames ago while its owner's state says asleep: left awake for now, as that state may be from before its owner's own wake (%u so far)", name, (unsigned long long)actor, fr - woke_at[cell], k + 1);
+        if (k < 20 || !((k + 1) % 200)) rt_log("coop: en: part: the copy %s %llx was read asleep here %u frames ago and is awake while its owner's state says asleep: left awake for now, as that state may be from before its owner's own wake (%u so far)", name, (unsigned long long)actor, fr - sa, k + 1);
         return;
     }
     static uint32_t tried[4096];
@@ -2481,7 +2489,7 @@ static int part_wake_on(void) {
     return on;
 }
 static void part_wake_follow(Cpu *c, uint64_t boss) {
-    if (!part_wake_on()) return;
+    int on = part_wake_on();   // (off: its records are still read for part_sleep_follow's stamp)
     uint64_t s = coop_rd_ptr(en_comps(boss) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
     int32_t n = 0;
     if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return;
@@ -2498,7 +2506,13 @@ static void part_wake_follow(Cpu *c, uint64_t boss) {
             if (!pm || atomic_load_explicit(&pm->state, memory_order_relaxed) != EM_COPY) continue;
             int k = (int)(pm - en_map) & 4095;
             int32_t st = 0;
-            if ((pm->show_slp & 0x81) != 0x80 || !coop_rd(p + COOP_ACTOR_STATE, &st, 4) || (st != 3 && st != 6)) { awake_since[k] = 0; continue; }
+            int asleep = coop_rd(p + COOP_ACTOR_STATE, &st, 4) && (st == 3 || st == 6);
+            if (asleep) {   // (read asleep this frame: part_sleep_follow's stamp)
+                atomic_store_explicit(&part_asleep_actor[k], p, memory_order_relaxed);
+                atomic_store_explicit(&part_asleep_at[k], fr ? fr : 1, memory_order_release);
+            }
+            if (!on) continue;
+            if ((pm->show_slp & 0x81) != 0x80 || !asleep) { awake_since[k] = 0; continue; }
             if (!awake_since[k]) { awake_since[k] = fr; continue; }   // (its owner's awake while it sleeps here: for a second first)
             if (fr - awake_since[k] < 60 || (tried[k] && fr - tried[k] < 60)) continue;
             tried[k] = fr;
