@@ -62,8 +62,8 @@ typedef struct {
     uint8_t owns, rider;   // 1 the sender runs this dragon; 1 the sender's Link stands on it
     uint16_t drops;        // the parts its own dragon has dropped in this session (dr_items)
     uint16_t hold_min;     // the minutes its dragon's next part is held off for, on the sender's clock
-    uint16_t bind;         // the back items present on its dragon now (bit k: point Item_0k+1)
-    uint8_t bind_ok, pad;  // 1 bind is read (the sender's Link within the items' 80 m)
+    uint16_t bind;         // the back items the sender's Link took from its dragon this session (bit k: point Item_0k+1)
+    uint8_t bind_ok, pad;  // 1 (a state with the items)
 } MDragon;
 
 typedef struct {
@@ -80,13 +80,12 @@ typedef struct {
     uint32_t tm_min; int tm_have; uint32_t tm_wrote;   // (dragon's thread) its next-drop time as last seen; the minute this file wrote
     uint32_t note_frame;                                // (dragon's thread) the frame a part's drop was last noted
     uint16_t bind_last; int bind_last_ok;               // (dragon's thread) the present mask last seen, and whether this file changed it since
-    _Atomic uint32_t drops, hold_min, bind, bind_ok;    // what it shows: its own drops, the minutes held, the back items present
+    _Atomic uint32_t drops, hold_min;                   // what it shows: its own drops, the minutes its next is held off
     _Atomic uint32_t want_hold, want_hold_sn;           // phase 0's word: hold the next drop off for want_hold minutes (a new serial each time)
     uint32_t done_hold_sn;                              // (dragon's thread)
-    _Atomic uint32_t want_remove, want_add;             // phase 0's word: the back items to take off here, to put back here
-    _Atomic uint32_t gone_here[12];                     // the frame a back item went by this game's own hand (a pickup): held 5 s against the owner's
-    uint16_t seen_drops[COOP_MAX_PLAYERS + 1], peer_bind[COOP_MAX_PLAYERS + 1];   // (phase 0) each peer's last drop count and present mask
-    uint8_t seen_have[COOP_MAX_PLAYERS + 1], peer_bind_have[COOP_MAX_PLAYERS + 1];
+    _Atomic uint32_t taken_here, taken_there;           // the back items this game's Link took this session, and the other games' (kept)
+    uint16_t seen_drops[COOP_MAX_PLAYERS + 1];          // (phase 0) each peer's last drop count
+    uint8_t seen_have[COOP_MAX_PLAYERS + 1];
 } Dr;
 static Dr dr[DR_N];
 static int dragons_on(void);
@@ -218,36 +217,37 @@ static void body_list_say(int i) {
 //    a made item that went (picked up) clears its point and writes its Bool false (main+0x1c6bc38). Out of range every
 //    item is let go. Nothing puts a Bool back while in range [read: no other writer in the module; the reset type
 //    0x150 suggests the Blood Moon, inferred].
-// What this file does:
-//  - Parts: each game drops its own when its own Link's hit makes one (the other games' Links have no hits there), and
-//    notes it as a drop (coop_enemy_loot.c coop_enemy_loot_note_drop: the name by the kind, the hit place), so the
-//    object mirror makes it this game's made object and the others get a copy of it. Each game states how many it has
+// What this file does (the lead's rule, 2026-11-24: no game writes another player's save):
+//  - Parts: a part drops in the game whose own Link's hit makes one, by that game's own next-drop time [read: the
+//    other games' stand-ins have no hits there, and no other game's timer is asked]. It is noted as a drop
+//    (coop_enemy_loot.c coop_enemy_loot_note_drop: the name by the kind, the hit place), so the object mirror makes
+//    it this game's made object and announces it: the others make a copy of it. Each game states how many it has
 //    dropped and the minutes its next is held off; a game that sees another's count rise holds its own next drop off
-//    as long (DM+0x28 set to its own clock's now plus those minutes), so one hit drops one part in one world.
-//  - Back items: the game that runs the dragon decides which are there. A game that follows it takes off what the
-//    owner has not (the game's own let-go of that point and main+0x1c6bc38) and puts back what the owner has (the Bool
-//    set true, main+0x923d20, and DM+0x99 cleared so the module reads the Bools again and makes it); an item this
-//    game's own Link took is held gone 5 s, so the owner's word, still with it, does not put it back before the owner
-//    has heard. The owner takes off an item another game's state shows gone since its last one (a pickup there).
+//    as long (DM+0x28 set to its own clock's now plus those minutes: the timer in memory, not its save), so a hit in
+//    the other game within that time drops nothing (refused, counted). Two hits in two games within one state's time
+//    (0.1 s) each drop one: counted as a double.
+//  - Back items: hidden for the session, never written. Each game states the points its own Link took in this
+//    session (the module's own pickup, which writes its own save's Bool as the game does); every game keeps the union
+//    of all the games' takes and shows those points empty: a made item there is let go (the module's own let-go) and
+//    its point's bit cleared in DM+0x9a only. The module reads DM+0x9a again from the save's Bools only on coming in
+//    range (DM+0x99 0) [read: main+0x1c6ab44, not each frame], so that read is done here first, once in ten frames
+//    while out of range or entering: DM+0x9a set to the Bools (main+0x1c6bb74) less the taken points and DM+0x99 to
+//    1, and the module makes only the rest. Out of range the module clears DM+0x99 again and lets its items go.
 //    The bound items are no objects of the mirror's (coop_dragon_bind_name, coop_players.c prop_skip): each game has
 //    its own twelve.
 #define DM_MOD 0x48
 #define DM_TIMER 0x28
 #define DM_HOLDOFF 0x19c2    // (comp+) the module skipped
 #define FN_PART_HIT 0x1c6b0dc
-#define FN_BIND_GONE 0x1c6bc38
-#define FN_BOOL_SET 0x923d20
-#define GMD_MGR 0x3ad66b0
+#define FN_BIND_HAS 0x1c6bb74
 #define CLOCK_G 0x3a83968
 #define BIND_N 12
-static const uint32_t bind_hash[BIND_N] = {3067025580u, 4202940929u, 2999780347u, 3102462163u, 2063694419u, 2177234907u,
-                                           1731621202u, 3966738966u, 1701774869u, 472041875u, 3020310450u, 2057838420u};   // Item_01..12 (ItemDropSetting)
 static const char *const part_name[DR_N][5] = {   // by kind: 1 Fang, 2 Claw, 3 Horn, 4 Scale (each pack's ActorHolderParam)
     {"", "Item_Enemy_47", "Item_Enemy_39", "Item_Enemy_211", "Item_Enemy_38"},
     {"", "Item_Enemy_51", "Item_Enemy_50", "Item_Enemy_212", "Item_Enemy_49"},
     {"", "Item_Enemy_55", "Item_Enemy_54", "Item_Enemy_213", "Item_Enemy_53"}};
 static const char *const bind_name[DR_N] = {"Item_Enemy_228", "Item_Enemy_229", "Item_Enemy_230"};
-static _Atomic uint32_t n_part_own, n_part_noted, n_part_held, n_part_twice, n_bind_off, n_bind_on, n_bind_taken_there, n_bind_mine;
+static _Atomic uint32_t n_part_own, n_part_noted, n_part_refused, n_part_held, n_part_twice, n_bind_mine, n_bind_off, n_bind_masked;
 static _Atomic uint32_t peer_drop_frame;   // (the frame another game's drop was last seen: one here within a second is a double)
 
 // A name that is one of the dragons' back items (the object mirror sends none: each game has its own twelve).
@@ -257,15 +257,13 @@ int coop_dragon_bind_name(const char *nm) {
     return 0;
 }
 
-// Phase 0: what the peers' states ask of this game's dragon i. follow: 0 this game runs it, the id of the peer it
-// follows, -1 neither known.
-static void dr_items_decide(int i, const MDragon *got, const uint8_t *ok, int follow) {
+// Phase 0: what the peers' states ask of this game's dragon i: another's drop to hold this game's next off for, and
+// the back items another game's Link took (kept for the session, also after that game has gone).
+static void dr_items_decide(int i, const MDragon *got, const uint8_t *ok) {
     Dr *d = &dr[i];
     uint32_t frame = coop_sess_frame_no();
-    uint16_t mine = (uint16_t)atomic_load(&d->bind);
-    int mine_ok = (int)atomic_load(&d->bind_ok);
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
-        if (!ok[id]) { d->peer_bind_have[id] = 0; continue; }
+        if (!ok[id]) continue;
         const MDragon *m = &got[id];
         if (d->seen_have[id] && m->drops != d->seen_drops[id] && m->hold_min) {   // another game dropped one: hold this game's next off as long
             // (at most a day: a hold is no longer than the param's interval, and a number from a packet holds nothing longer)
@@ -274,22 +272,8 @@ static void dr_items_decide(int i, const MDragon *got, const uint8_t *ok, int fo
             atomic_fetch_add(&n_part_held, 1);
         }
         d->seen_drops[id] = m->drops, d->seen_have[id] = 1;
-        if (follow == 0 && mine_ok && m->bind_ok && d->peer_bind_have[id]) {   // (the owner) items gone there since its last state: picked up there
-            uint16_t gone = (uint16_t)(d->peer_bind[id] & ~m->bind & mine);
-            if (gone) atomic_fetch_or(&d->want_remove, gone), atomic_fetch_add(&n_bind_taken_there, (uint32_t)__builtin_popcount(gone));
-        }
-        d->peer_bind[id] = m->bind, d->peer_bind_have[id] = m->bind_ok;
+        if (m->bind_ok) atomic_fetch_or(&d->taken_there, (uint32_t)(m->bind & 0xfff));
     }
-    if (follow > 0 && ok[follow] && got[follow].bind_ok && mine_ok) {   // (a follower) the owner's set, but for what this Link has just taken
-        uint16_t held = 0;
-        for (int k = 0; k < BIND_N; k++) {
-            uint32_t g = atomic_load(&d->gone_here[k]);
-            if (g && frame - g < 300) held |= (uint16_t)(1u << k);
-        }
-        uint16_t own = got[follow].bind & 0xfff;
-        atomic_store(&d->want_remove, (uint32_t)(mine & ~own & 0xfff));
-        atomic_store(&d->want_add, (uint32_t)(own & ~mine & ~held));
-    } else atomic_store(&d->want_add, 0);
 }
 
 // At the entry of the dragon's component update, on its thread, before its drop module runs (coop_dragon_precalc).
@@ -299,7 +283,7 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
     uint64_t DM = coop_rd_ptr(comp + DM_MOD), g = coop_rd_ptr(MOD_MAIN_BASE + CLOCK_G), ck = g ? coop_rd_ptr(g + 0xd0) : 0;
     uint64_t ckf = ck ? coop_rd_ptr(coop_rd_ptr(ck) + 0x30) : 0;
     uint8_t off = 1;
-    if (!DM || !ckf || !coop_rd(comp + DM_HOLDOFF, &off, 1) || off) { atomic_store(&d->bind_ok, 0); return; }
+    if (!DM || !ckf || !coop_rd(comp + DM_HOLDOFF, &off, 1) || off) return;
     uint64_t x[31], sp = c->sp, pc = c->pc, nzcv = c->nzcv;
     static __thread __uint128_t v[32];
     memcpy(x, c->x, sizeof x), memcpy(v, c->v, sizeof v);
@@ -323,60 +307,66 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
         }
         d->tm_min = tm, d->tm_have = 1;
         atomic_store(&d->hold_min, tm > now ? tm - now : 0);
-        // Its drop comes in this update: the hit is read before (main+0x1c6b0dc only reads the hit list), its part noted.
-        if (tm <= now && frame - d->note_frame > 120) {
+        // A hit by this Link now: its part is made in this update when its time has come (noted before, as the hit is read
+        // here: main+0x1c6b0dc only reads the hit list), else refused by the hold. Once in two seconds at most.
+        if (frame - d->note_frame > 120 && (tm <= now || tm == d->tm_wrote)) {
             float buf[32] = {0};
             int32_t kind = 0;
             uint64_t hit = coop_guest_call(c, MOD_MAIN_BASE + FN_PART_HIT, DM, (uint64_t)(uintptr_t)buf, (uint64_t)(uintptr_t)&kind, 0) & 1;
             if (hit && kind >= 1 && kind <= 4 && isfinite(buf[0]) && isfinite(buf[1]) && isfinite(buf[2]) && link_dist(a) <= 300.f) {
-                void coop_enemy_loot_note_drop(const char *nm, uint64_t dropper, const float at[3]);   // coop_enemy_loot.c
-                coop_enemy_loot_note_drop(part_name[i][kind], a, buf);
                 d->note_frame = frame ? frame : 1;
-                atomic_fetch_add(&n_part_noted, 1);
+                if (tm > now) atomic_fetch_add(&n_part_refused, 1);   // (held off by another game's drop)
+                else {
+                    void coop_enemy_loot_note_drop(const char *nm, uint64_t dropper, const float at[3]);   // coop_enemy_loot.c
+                    coop_enemy_loot_note_drop(part_name[i][kind], a, buf);
+                    atomic_fetch_add(&n_part_noted, 1);
+                }
             }
         }
     }
-    // The back items: what is there (in range only), what this game's own Link took, and phase 0's word.
+    // The back items: what this game's own Link took, and the session's taken points hidden here.
     uint8_t inr = 0;
     uint16_t av = 0, made = 0, asked = 0;
     uint32_t nslot = 0;
     uint64_t slots = coop_rd_ptr(DM + 0xb8);
-    if (coop_rd(DM + 0x99, &inr, 1) && inr && coop_rd(DM + 0x9a, &av, 2) && coop_rd(DM + 0x9c, &made, 2) && coop_rd(DM + 0x9e, &asked, 2) &&
-        coop_rd(DM + 0xb0, &nslot, 4) && slots && nslot >= BIND_N) {
-        av &= 0xfff;
+    uint16_t hide = (uint16_t)((atomic_load(&d->taken_here) | atomic_load(&d->taken_there)) & 0xfff);
+    if (!coop_rd(DM + 0x99, &inr, 1) || !coop_rd(DM + 0xb0, &nslot, 4) || !slots || nslot < BIND_N) inr = 0;
+    else if (!inr) {   // (out of range or coming in: the module's read of the Bools done here, less the taken points)
+        static __thread uint32_t mask_frame[DR_N];
+        if (hide && frame - mask_frame[i] >= 10) {
+            mask_frame[i] = frame;
+            uint16_t m = 0, keep = 0;
+            for (int k = 0; k < BIND_N; k++)
+                if (!(hide >> k & 1) && (coop_guest_call(c, MOD_MAIN_BASE + FN_BIND_HAS, DM, (uint64_t)k, 0, 0) & 1)) m |= (uint16_t)(1u << k);
+            uint8_t one = 1;
+            coop_rd(DM + 0x9a, &keep, 2);
+            keep = (uint16_t)((keep & 0xf000) | m);
+            memcpy((void *)(uintptr_t)(DM + 0x9a), &keep, 2), memcpy((void *)(uintptr_t)(DM + 0x99), &one, 1);
+            atomic_fetch_add(&n_bind_masked, 1);
+        }
+    } else if (coop_rd(DM + 0x9a, &av, 2) && coop_rd(DM + 0x9c, &made, 2) && coop_rd(DM + 0x9e, &asked, 2)) {
+        uint16_t av12 = av & 0xfff;
         if (d->bind_last_ok)
             for (int k = 0; k < BIND_N; k++)
-                if ((d->bind_last >> k & 1) && !(av >> k & 1)) atomic_store(&d->gone_here[k], frame ? frame : 1), atomic_fetch_add(&n_bind_mine, 1);
-        uint16_t rm = (uint16_t)(atomic_exchange(&d->want_remove, 0) & av);
+                if ((d->bind_last >> k & 1) && !(av12 >> k & 1)) atomic_fetch_or(&d->taken_here, 1u << k), atomic_fetch_add(&n_bind_mine, 1);   // (this Link's pickup)
+        uint16_t rm = (uint16_t)(av12 & hide);
         for (int k = 0; k < BIND_N && rm; k++) {
             if (!(rm >> k & 1)) continue;
             uint64_t s = slots + (uint64_t)k * 0x18, o = coop_rd_ptr(s + 8);
-            if (o && (made >> k & 1)) {   // (its item let go as the module lets them all go out of range)
+            if (o && ((made | asked) >> k & 1)) {   // (its item let go as the module lets them all go out of range)
                 uint64_t vt = coop_rd_ptr(o), f_gone = vt ? coop_rd_ptr(vt + 0x38) : 0, f_go = vt ? coop_rd_ptr(vt + 0x68) : 0;
                 if (!f_gone || !f_go) continue;   // (not the holder's object: left alone)
                 if (!(coop_guest_call(c, f_gone, o, 0, 0, 0) & 1)) coop_guest_call(c, f_go, o, 0, 0, 0);
                 uint64_t z = 0;
                 memcpy((void *)(uintptr_t)(s + 8), &z, 8);
             }
-            made &= (uint16_t)~(1u << k), asked &= (uint16_t)~(1u << k);
-            memcpy((void *)(uintptr_t)(DM + 0x9c), &made, 2), memcpy((void *)(uintptr_t)(DM + 0x9e), &asked, 2);
-            coop_guest_call(c, MOD_MAIN_BASE + FN_BIND_GONE, DM, (uint64_t)k, 0, 0);   // (its point cleared and its Bool written false)
-            av &= (uint16_t)~(1u << k);
+            made &= (uint16_t)~(1u << k), asked &= (uint16_t)~(1u << k), av &= (uint16_t)~(1u << k);   // (its point emptied here only: its Bool untouched)
+            memcpy((void *)(uintptr_t)(DM + 0x9c), &made, 2), memcpy((void *)(uintptr_t)(DM + 0x9e), &asked, 2), memcpy((void *)(uintptr_t)(DM + 0x9a), &av, 2);
             atomic_fetch_add(&n_bind_off, 1);
         }
-        uint16_t add = (uint16_t)(atomic_load(&d->want_add) & ~av & 0xfff);
-        static __thread uint32_t add_frame[DR_N];
-        if (add && frame - add_frame[i] >= 60) {   // (once a second: the Bools are written at the game data's own calc, read again next update)
-            add_frame[i] = frame;
-            uint64_t mgr = coop_rd_ptr(MOD_MAIN_BASE + GMD_MGR);
-            for (int k = 0; k < BIND_N && mgr; k++)
-                if (add >> k & 1) coop_guest_call(c, MOD_MAIN_BASE + FN_BOOL_SET, mgr, 1, DM + 0x32f0, bind_hash[k]), atomic_fetch_add(&n_bind_on, 1);
-            uint8_t z = 0;
-            memcpy((void *)(uintptr_t)(DM + 0x99), &z, 1);   // (the module reads the Bools again and makes the items)
-        }
-        d->bind_last = av, d->bind_last_ok = 1;
-        atomic_store(&d->bind, av), atomic_store(&d->bind_ok, 1);
-    } else d->bind_last_ok = 0, atomic_store(&d->bind_ok, 0);
+        d->bind_last = av & 0xfff, d->bind_last_ok = 1;
+    }
+    if (!inr) d->bind_last_ok = 0;
     memcpy(c->x, x, sizeof x), memcpy(c->v, v, sizeof v), c->sp = sp, c->pc = pc, c->nzcv = nzcv;
 }
 
@@ -467,11 +457,11 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
             else m.count = 1;   // (no state to give: mode 0, which a copy does not follow; a count of 1 keeps it a valid message)
             uint32_t hm = atomic_load(&d->hold_min);
             m.drops = (uint16_t)atomic_load(&d->drops), m.hold_min = (uint16_t)(hm > 0xffff ? 0xffff : hm);
-            m.bind_ok = (uint8_t)atomic_load(&d->bind_ok), m.bind = m.bind_ok ? (uint16_t)atomic_load(&d->bind) : 0;
+            m.bind = (uint16_t)(atomic_load(&d->taken_here) & 0xfff), m.bind_ok = 1;
             if (coop_ctr_send(0, ENM_DRAGON, 0, &m, sizeof m)) atomic_fetch_add(&n_sent, 1);
         }
         atomic_store(&d->follow_id, d->owner != me && have_best && best.inc == d->owner ? best_id : 0);
-        dr_items_decide(i, got, got_ok, d->owner == me ? 0 : have_best && best.inc == d->owner ? best_id : -1);
+        dr_items_decide(i, got, got_ok);
         if (d->owner == me || !have_best || best.inc != d->owner || !ok) continue;
 
         // A copy: trim its t toward the owner's at the owner's present.
@@ -582,11 +572,11 @@ void coop_dragon_second(void) {
     en_shot_dragon_counts(sh);
     uint32_t rs = atomic_exchange(&n_ride_sent, 0), rp = atomic_exchange(&n_ride_put, 0), rm = atomic_exchange(&n_ride_miss, 0), rn = atomic_exchange(&n_ride_nobody, 0);
     if (rs || rp || rm || rn) rt_log("coop: dragon: ride: %u frames this Link stood on a dragon's body (stated), %u on one not in the list (not stated), %u frames a stand-in put on one here, %u not found here", rs, rn, rp, rm);
-    uint32_t po = atomic_exchange(&n_part_own, 0), pn = atomic_exchange(&n_part_noted, 0), ph = atomic_exchange(&n_part_held, 0), p2 = atomic_exchange(&n_part_twice, 0),
-             bo = atomic_exchange(&n_bind_off, 0), bn = atomic_exchange(&n_bind_on, 0), bt = atomic_exchange(&n_bind_taken_there, 0), bm = atomic_exchange(&n_bind_mine, 0);
-    if (po || pn || ph || p2 || bo || bn || bt || bm)
-        rt_log("coop: dragon: items: parts: %u dropped here (%u noted as drops), %u held off by another game's drop, %u within a second of another's (two for one hit); back items: %u gone by this Link, %u taken off here (%u of them gone in another game), %u put back here",
-               po, pn, ph, p2, bm, bo, bt, bn);
+    uint32_t po = atomic_exchange(&n_part_own, 0), pn = atomic_exchange(&n_part_noted, 0), pr = atomic_exchange(&n_part_refused, 0), ph = atomic_exchange(&n_part_held, 0),
+             p2 = atomic_exchange(&n_part_twice, 0), bm = atomic_exchange(&n_bind_mine, 0), bo = atomic_exchange(&n_bind_off, 0), bk = atomic_exchange(&n_bind_masked, 0);
+    if (po || pn || pr || ph || p2 || bm || bo || bk)
+        rt_log("coop: dragon: items: parts: %u made here, %u announced (noted as drops), %u refused (held off by another game's drop), %u holds taken from another's, %u within a second of another's (two for one hit); back items: %u taken by this Link, %u hidden here (taken this session), %u reads of the save's Bools masked",
+               po, pn, pr, ph, p2, bm, bo, bk);
     if (here || s || tk || sh[0] || sh[1] || sh[2] || sh[3])
         rt_log("coop: dragon: %d here; %u states sent, %u frames following another game's (%u trimmed, %u put at once, %u not: a mode or mover off, %u not: another rail), %u owner changes, %u refused; shots: %u of this game's stated, %u of its own refused (it follows), %u of the owners' made here, %u dropped",
                here, s, tk, tr, pu, sm, sr, ow, bad, sh[0], sh[1], sh[2], sh[3]);
