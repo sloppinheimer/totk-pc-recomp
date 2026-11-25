@@ -7,7 +7,9 @@ now, one folder holds what is known about the game.
 
 | Document | What it is | Who keeps it current |
 |---|---|---|
-| [PLAN.md](PLAN.md) | The plan: why, the rules for the work, the steps and where each stands. If something is not on it, it is not the plan. | Every change that starts, finishes or changes a step |
+| [PLAN.md](PLAN.md) | The plan: why, how the work runs, where each area stands, the tester's decisions, the open items and risks. Short on purpose. If something is not on it, it is not the plan. | The lead, at every batch |
+| [plan-steps.md](plan-steps.md) | The plan's steps 0 to 6, each with its gate and pass | Every change that starts, finishes or changes a step |
+| [work-log.md](work-log.md) | The builders' dated write-ups of 2026-11-20 to 2026-11-24 (the suppressions to convert, the hand-play fixes), moved out of PLAN.md. History | Nobody: new write-ups go to a topic page |
 | [enemy-sync.md](enemy-sync.md) | How the enemy sync works now, from the code | Every change to `runtime/coop_enemy*.c` and what it calls |
 | [entity-sync.md](entity-sync.md) | How the contraption (entity) sync works now, from the code | Every change to `runtime/coop_ent*.c`, `coop_ctn.c` |
 | [facts/](facts/README.md) | What is known about the game itself: addresses, structures, measured behaviour | Every new reading or measurement of the game |
@@ -15,11 +17,26 @@ now, one folder holds what is known about the game.
 | [character-mods.md](character-mods.md) | Character mods in co-op | Changes to `coop_chars.c` and `tools/coop/charmod.py` |
 | [fork-differences.md](fork-differences.md) | Every line the co-op adds to upstream files, and why | Every such line added or removed |
 
+Topic pages: one area's reading, design and proof, kept by the builder who works on it, with one line in PLAN.md.
+
+| Document | What it is |
+|---|---|
+| [census.md](census.md) | The census: every actor, effect and sound one game made near the Links, paired against the other game's |
+| [move-tour.md](move-tour.md) | The move tour: each family's enemy performs every attack in a scripted pair, so the census covers every move |
+| [survey-gate.md](survey-gate.md) | The survey gate before a play: every family at its place on the build the tester will play |
+| [one-roll.md](one-roll.md) | Ambient spawns and items rolled once, by one game, and announced |
+| [shot-targets.md](shot-targets.md) | A copy's replayed shot gets its owner's target (the King Gleeok's ice pillars) |
+| [drops-and-handover-effects.md](drops-and-handover-effects.md) | A dropped weapon made once and shown in both games, and effects at a change of owner |
+| [dragons.md](dragons.md) | The sky dragons shared between games |
+| [map-markers.md](map-markers.md) | The other player's map and minimap markers, by layer |
+| [puzzles-and-shrines.md](puzzles-and-shrines.md) | Korok puzzles and shrines: what they are built from, what we sync, and the build plan |
+
 ## Rules
 
-1. **No new plan, spec, design, audit or punch-list files.** Plans go in PLAN.md as steps; how something works goes in
-   the how-it-works page of its area, written from the code; facts about the game go in facts/. A new area of the
-   sync gets its how-it-works page when its code is built, not before.
+1. **No new plan, spec, audit or punch-list files.** The plan is PLAN.md; how something works goes in the how-it-works
+   page of its area, written from the code; facts about the game go in facts/. An area's reading, design and proof go
+   in its topic page (above), listed in this README the day it is made, with one line in PLAN.md. Nothing is
+   appended to PLAN.md as a running log.
 2. **The code is the truth.** A how-it-works page describes the code as it is; a change to the code changes the page
    in the same commit. When a page and the code disagree, the code wins and the page is fixed.
 3. **Facts are about the game, marked and sourced** (facts/README.md). A reading that corrects an older one replaces
