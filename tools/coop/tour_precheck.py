@@ -3,7 +3,7 @@ an enemy the tour can act on is placed where the tour reaches it, and that the t
 the run needs is placed and the script reaches it") checked before a run, not found by one.
 
     .venv\\Scripts\\python tools\\coop\\tour_precheck.py <romfs dir> <verbs tsv> <survey_places.ps1> <family,...>
-        [A=x,y,z] [B=x,y,z] | [@<puts file>]
+        [A=x,y,z] [B=x,y,z] [W=x,y,z] | [@<puts file>]
 
 For each family:
   - the enemy the tour is for: one of the place's own enemies (a name its names match, a trailing wildcard as a
@@ -221,6 +221,9 @@ def main():
                 q = l.split('\t')[0].split('|')
                 if len(q) >= 3:
                     puts.setdefault(q[0], {}).update({k: v for k, v in zip('AB', q[1:3]) if v != '-'})
+        elif arg[:2] == 'W=':   # (a wake put, survey.ps1 -WakeA: a floor near the hidden enemy on purpose, not 12 m off)
+            for f in fams:
+                puts.setdefault(f, {})['W'] = arg[2:]
         elif arg[:2] in ('A=', 'B='):
             for f in fams:
                 puts.setdefault(f, {})[arg[0]] = arg[2:]
@@ -272,6 +275,9 @@ def main():
         bad = []
         for k in 'AB':
             ps = puts.get(f, {}).get(k) or x[k.lower()]
+            if not ps:   # (a place with no spot for this Link and no put given: the run would have nowhere to put it)
+                bad.append('%s: no put given and the place has no %s spot' % (k, k.lower()))
+                continue
             pt = tuple(float(v) for v in ps.split(','))
             fo = floor_at(fl, pt)
             if not fo:
@@ -281,6 +287,12 @@ def main():
             near_en = min((math.dist(pt, q) for q in ens), default=None)
             if near_en is not None and near_en < CLEAR:
                 bad.append('%s put %s: %.1f m from one of its enemies' % (k, ps, near_en))
+        if puts.get(f, {}).get('W'):
+            ps = puts[f]['W']
+            pt = tuple(float(v) for v in ps.split(','))
+            fo = floor_at(fl, pt)
+            if not fo or abs(pt[1] - fo[1]) > FLOOR_DY:
+                bad.append('wake put %s: %s' % (ps, 'no recorded floor' if not fo else 'its floor %.1f m off' % (pt[1] - fo[1])))
         res[f] = ('REFUSE: %s; %s' % (where, '; '.join(bad)) if bad
                   else 'OK: %s; %d moves and %d sequences for it; both puts on recorded floors, %d m or more from its enemies' % (
                       where, nm, ns, CLEAR))

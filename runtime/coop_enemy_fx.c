@@ -50,7 +50,7 @@ uint64_t coop_enemy_holder(uint64_t actor);                                     
 // and after eight no held effect showed; code review, 2026-11-17).
 static struct { _Atomic int cell; char key[48]; _Alignas(16) uint8_t pair[16]; } held[8];
 static struct { _Atomic int cell; uint8_t elink, slink, mode; char key[48]; uint32_t frame; } fxq[FXQ];       // emits waiting for their copy's pre-calc (cell + 1; 0 free)
-static struct { _Atomic uint32_t frame; int32_t owner; uint32_t id; float pos[3]; char name[48]; int cell; uint32_t arg; } pickq[8];         // ground weapons to delete here
+static struct { _Atomic uint32_t frame; int32_t owner; uint32_t id; float pos[3]; char name[48]; Enid eid; uint64_t from; uint32_t arg; } pickq[8];         // ground weapons to delete here (eid, from: the picking enemy and its owner, its cell found when it is done)
 static _Atomic uint32_t n_fx_sent, n_fx_made, n_wx, n_pick_sent, n_pick_done, n_fx_own;
 
 // ---- A held effect of this game's own node, stopped when the enemy becomes a copy ----------------------------------
@@ -418,7 +418,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
         for (int k = 0; k < 8; k++) {
             if (atomic_load(&pickq[k].frame)) continue;
             pickq[k].owner = p->obj_owner, pickq[k].id = p->obj_id, memcpy(pickq[k].pos, p->pos, 12), memcpy(pickq[k].name, p->name, sizeof p->name);
-            pickq[k].cell = cell, pickq[k].arg = p->arg;
+            pickq[k].eid = p->id, pickq[k].from = m->from, pickq[k].arg = p->arg;   // (by its id: its cell is found when the pick is done, as a cell may be bound again meanwhile)
             atomic_store(&pickq[k].frame, coop_sess_frame_no() | 1);
             break;
         }
@@ -1033,7 +1033,8 @@ static void pick_find(uint64_t actor, const char *name, uint32_t key, void *arg)
     struct { const char *name; const float *pos; uint64_t hit; } *q = arg;
     float p[3];
     (void)key;
-    if (q->hit || strcmp(name, q->name) || coop_enemy_holder(actor) || !coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
+    uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c (a weapon just let go of is still on its enemy's Shooter's list)
+    if (q->hit || strcmp(name, q->name) || coop_enemy_hand_holder(actor) || !coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
     float dx = p[0] - q->pos[0], dy = p[1] - q->pos[1], dz = p[2] - q->pos[2];
     if (dx * dx + dy * dy + dz * dz < 2.5f * 2.5f) q->hit = actor;
 }
@@ -1043,7 +1044,8 @@ static void pick_find(uint64_t actor, const char *name, uint32_t key, void *arg)
 // that key found B's own Link's Weapon_Sword_168: B's gear went to none right after the delete, and A's stand-in of
 // it was emptied. [guess: both Links carry that sword from the camp save's one starting spot, so its key is the same]
 static int held_by_anyone(uint64_t a) {
-    if (coop_enemy_holder(a)) return 1;
+    uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c (in a hand, not only on a Shooter's list)
+    if (coop_enemy_hand_holder(a)) return 1;
     int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
     uint64_t who[9];
     int ids[8], n = coop_player_actors(who, ids, 8);
@@ -1065,7 +1067,7 @@ static int pick_own(int cell, uint64_t a, uint32_t arg) {
     if (!coop_enemy_drop_own() || cell < 0 || cell >= EN_MAP_N) return 0;
     EnCell *m = &en_map[cell];
     if (atomic_load(&m->state) != EM_COPY || atomic_load(&m->actor) <= 1) return 0;
-    m->pick_arg = arg;
+    atomic_store(&m->pick_arg, arg);   // (before the actor: the pre-calc takes the actor, then its arg)
     atomic_store(&m->pick_actor, a);
     return 1;
 }
@@ -1098,6 +1100,9 @@ void en_fx_phase0(Cpu *c) {
         uint32_t f = atomic_load(&pickq[k].frame);
         if (!f) continue;
         uint64_t a = pickq[k].owner >= 0 ? coop_obj_find(pickq[k].owner, pickq[k].id, pickq[k].name) : 0;
+        int pcell = -1;   // (the picking enemy's cell now, while that enemy is still its sender's: the review of the drops)
+        for (int i = 0; i < EN_N && pcell < 0; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, pickq[k].eid) && en_tab[i].owner == pickq[k].from) pcell = en_tab[i].cell >= 0 ? en_tab[i].cell : -2;
+        if (pcell == -2) pcell = -1;
         int coop_enemy_drop_own(void);
         // (by name and place also when the object is not found, only with drops on, TOTK_COOP_EN_DROP_OWN=1: off, any
         // unheld weapon of that name within 2.5 m, this Link's drop or a map weapon, would be deleted)
@@ -1111,7 +1116,7 @@ void en_fx_phase0(Cpu *c) {
             static _Atomic int said_held;
             if (atomic_fetch_add(&said_held, 1) < 20) rt_log("coop: en: pick: this game's %s (object %d/%u) is held here: not deleted (another game's enemy picked up its own)", pickq[k].name, pickq[k].owner, pickq[k].id);
             atomic_store(&pickq[k].frame, 0);
-        } else if (a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && pick_own(pickq[k].cell, a, pickq[k].arg)) {
+        } else if (a && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && pick_own(pcell, a, pickq[k].arg)) {
             atomic_fetch_add(&n_pick_done, 1);
             rt_log("coop: en: pick: this game's %s (object %d/%u) is the copy's to pick up: its owner's enemy picked it up", pickq[k].name, pickq[k].owner, pickq[k].id);
             atomic_store(&pickq[k].frame, 0);

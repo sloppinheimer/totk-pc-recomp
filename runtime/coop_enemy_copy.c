@@ -2017,9 +2017,13 @@ static void mat_write(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
 // and is then bound as the copy of its owner's head by its key; with the head stated on again, a copy head awake is put
 // back to sleep. The wake does not drop the slot's link, so the head stays the body's. A Stalnox's eye is its head
 // (mat_stalnox): its Mt_Eye and its slot Eye. TOTK_COOP_EN_STAL_HEAD=0 leaves it out.
-static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
+static int stal_head_on(void) {   // (TOTK_COOP_EN_STAL_HEAD=0: off)
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_STAL_HEAD"); on = !(e && *e == '0'); }
+    return on;
+}
+static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
+    int on = stal_head_on();
     const char *const *kind = on && (m->show_mat & 0x80) ? mat_kind(name) : NULL;
     if (kind != mat_stal && kind != mat_stalnox) return;
     // (a Stal's head in its holder slot BoneHead, a Stalnox's eye in its slot Eye: mat_stalnox)
@@ -2061,8 +2065,22 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         blk[0x48] = 7;
         *t = fr;
         uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1b11a5c, holder, (uint64_t)(uintptr_t)&kp, (uint64_t)(uintptr_t)blk, 0);
-        rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x): %s", name,
-               (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, r ? "woken" : "refused");
+        // (refused: which step. The wake finds the slot's first entry whose own test, its vtable +0x10, takes it as asleep
+        // (main+0x1b1171c), then asks that entry to wake, its vtable +0x18 [read]. Game A refused one head 677 times in
+        // build/moves-b10-Bokoblin_Bone_D, a line each, with neither step named)
+        static _Atomic uint32_t n_ref, n_ref_none;
+        const char *why = "woken";
+        uint32_t sm = 0;
+        if (!r) {
+            uint64_t ent = coop_guest_call(c, MOD_MAIN_BASE + 0x1b1171c, holder, (uint64_t)(uintptr_t)&kp, 0, 0);
+            coop_rd(head + 0x28, &sm, 4);
+            why = ent ? "refused by the slot's entry's wake (its +0x18)" : "refused: no entry of the slot takes itself as asleep (their +0x10)";
+            if (!ent) atomic_fetch_add(&n_ref_none, 1);
+        }
+        uint32_t nr = r ? 0 : atomic_fetch_add(&n_ref, 1);
+        if (r || nr < 10 || !((nr + 1) % 100))
+            rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x, state %d, sleep reasons %03x): %s (refusals %u, %u of them no sleeping entry)", name,
+                   (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, (int)st, sm & 0x7ff, why, r ? atomic_load(&n_ref) : nr + 1, atomic_load(&n_ref_none));
     } else if (!(m->show_mat & 1) && !asleep && !(*sd & 4)) {
         *sd |= 4;
         rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head %llx is awake already (state %d)", name, (unsigned long long)body, (unsigned long long)head, st);
@@ -2160,6 +2178,26 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
     static uint32_t tried[4096];
     uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
     if (*t && fr - *t < 60) return;
+    {   // A Stal's head or a Stalnox's eye follows its body's statement alone (stal_head_follow): while the body here is a
+        // copy whose owner shows the head off, the head is left awake, whatever its own entry's owner states. The two
+        // rules fought when the head's entry was run by the game that did not run its body: stal_head_follow woke the
+        // copy head, this put it back to sleep a frame later because the other game's head slept, 64 wakes of one head in
+        // game B (build/moves-b10-Bokoblin_Bone_D, the Stal and its horse changing owner 159 and 148 times).
+        uint64_t coop_enemy_rel_holder_parent(uint64_t child, char *kn, size_t n);   // coop_enemy_rel.c
+        char kn[32] = "";
+        uint64_t body = coop_enemy_rel_holder_parent(actor, kn, sizeof kn);
+        EnCell *bm = body && (!strcmp(kn, "BoneHead") || !strcmp(kn, "Eye")) ? en_cell_of(body) : NULL;
+        char bn[48];
+        // (only while stal_head_follow follows that body: its setting on and its kind one it follows, mat_stal or mat_stalnox)
+        const char *const *bk = bm && stal_head_on() ? mat_kind(coop_actor_name(body, bn, sizeof bn)) : NULL;
+        if (bm && (bk == mat_stal || bk == mat_stalnox) && atomic_load(&bm->state) == EM_COPY && (bm->show_mat & 0x81) == 0x80) {
+            static _Atomic uint32_t n_left;
+            uint32_t nl = atomic_fetch_add(&n_left, 1);
+            if (nl < 10 || !((nl + 1) % 100)) rt_log("coop: en: part: the copy %s %llx is awake while its owner's sleeps, but its body %llx shows its %s off: left awake (%u so far)", name, (unsigned long long)actor, (unsigned long long)body, kn, nl + 1);
+            *t = fr;
+            return;
+        }
+    }
     *t = fr;
     int coop_enemy_rel_reserve(uint64_t child);   // coop_enemy_rel.c
     int why = coop_enemy_rel_reserve(actor) ? 5 : 0;
@@ -3565,6 +3603,29 @@ static int lift_hold(Cpu *c) {
     if (hold) c->x[0] = 1;
     return hold;
 }
+static int warm_inert_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_WARM_INERT"); on = !(v && *v == '0'); }
+    return on;
+}
+// (en_copy_hook, in a warm-up) 1: the runners pass again, its interrupt graph not started by frame WARM_FB
+#define WARM_FB 10
+static int warm_fallback(EnCell *m) {
+    if (atomic_load_explicit(&m->warm_fb, memory_order_relaxed)) return 1;
+    if (coop_sess_frame_no() - m->born_frame < WARM_FB) return 0;
+    uint8_t z = 0;
+    if (atomic_compare_exchange_strong(&m->warm_fb, &z, 1)) {
+        static _Atomic uint32_t n_fb;
+        static _Atomic int said;
+        uint32_t k = atomic_fetch_add(&n_fb, 1);
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        char nm[48];
+        if (atomic_fetch_add(&said, 1) < 40 || !((k + 1) % 100))
+            rt_log("coop: en: warm: inert fallback, kind %s: %llx's interrupt graph had not started by frame %d of its warm-up (%u runner entries turned away): its runners pass again until it has (%u so far)",
+                   coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, WARM_FB, atomic_load_explicit(&m->warm_turned, memory_order_relaxed), k + 1);
+    }
+    return 1;
+}
 int en_copy_hook(Cpu *c, uint64_t off) {
     if (!atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;
     if (off == FN_PLIFT_UPD) return lift_hold(c);   // (the Link's lift held for its take-over: above)
@@ -3830,10 +3891,26 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     }
     if (off == 0x50b404 && c->x[0] && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == c->x[0]) { atomic_fetch_add_explicit(&m->unit_runs, 1, memory_order_relaxed); return 0; }   // (its kind's applying unit: "Values its owner's AI sets")
     atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
-    if (!is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) || noswitch() || !atomic_load_explicit(&m->warm, memory_order_relaxed)) {
+    // A new actor not this game's own (new, held, or a copy) is turned away from its first calc. Its warm-up (the
+    // calc's "A new actor thinks until its interrupt graph has started") waits only for that interrupt graph, which its
+    // calc starts inline: the brain calc's inline body (research enemy/gaps/R1-copy-switch.md, the calc entered at
+    // main+0x41c6b8) calls the root start main+0x57f92c at main+0x41de18 on the root index [ctrl+0x19c], and
+    // main+0x565f74 then main+0x57f92c at main+0x41f6b8 and main+0x41f6d0 on the pending root (i16)[inst+0xde] [read:
+    // the bl words at those addresses, 2026-11-25; Ghidra has no function over them, so its xrefs to the two list only
+    // the runners below, main+0x2beb80, 0x50b404 and 0x42e0c8, which start their own graphs' roots the same way]. So not
+    // through these runners; letting them through as well let a copy act on its own in its first frames: a Sage copy's
+    // brain registered it as this player's follower (sages.md, the add-follower node main+0xd3438c), and the census left
+    // a copy's first second out for its effects. Should a kind's interrupt graph start through a runner after all, it
+    // would never start here, and a dying copy of it would not die (3dc00666d's Lizalfos): so an actor whose interrupt
+    // graph has not started by frame WARM_FB of its warm-up has its runners let through again until it starts, as before
+    // this change, counted and logged by its name ("inert fallback"). TOTK_COOP_EN_WARM_INERT=0: the runners pass in the
+    // warm-up, as before.
+    if (!is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) || noswitch() ||
+        (!atomic_load_explicit(&m->warm, memory_order_relaxed) && (!warm_inert_on() || warm_fallback(m)))) {
         atomic_fetch_add_explicit(&m->passed, 1, memory_order_relaxed);
         return 0;
     }
+    if (!atomic_load_explicit(&m->warm, memory_order_relaxed)) atomic_fetch_add_explicit(&m->warm_turned, 1, memory_order_relaxed);
     atomic_fetch_add_explicit(&m->turned, 1, memory_order_relaxed);
     if (off == 0x50ad74) c->x[0] = 2;   // what a caller of a request without a slot gets
     return 1;
@@ -5513,6 +5590,19 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if ((inst && (q || bits)) || coop_sess_frame_no() - m->born_frame >= 30) {
             // (Whether its graph had started is kept: a brain whose graph has not is asked nothing, B.37.)
             m->graph_started = inst && (q || bits);
+            {   // (the warm-up's counts: its interrupt graph started at frame N or not by 30, runner entries turned away in it)
+                static _Atomic uint32_t n_started, n_not, n_frames, n_turned;
+                static _Atomic int said_w;
+                uint32_t wf = coop_sess_frame_no() - m->born_frame, wt = atomic_load_explicit(&m->warm_turned, memory_order_relaxed);
+                uint32_t k = atomic_fetch_add(m->graph_started ? &n_started : &n_not, 1);
+                atomic_fetch_add(&n_frames, wf), atomic_fetch_add(&n_turned, wt);
+                char wn[48];
+                if (atomic_fetch_add(&said_w, 1) < 40 || !((k + 1) % 200))
+                    rt_log("coop: en: warm: %s %llx (%s) left its warm-up at frame %u: its interrupt graph %s; %u runner entries turned away in it%s (all so far: %u started, %u not by 30 frames, %u frames, %u entries turned)",
+                           coop_actor_name(actor, wn, sizeof wn), (unsigned long long)actor, st == EM_COPY ? "a copy" : st == EM_OWNED ? "this game's" : "new or held", wf,
+                           m->graph_started ? "started" : "had not started", wt, warm_inert_on() ? "" : " (TOTK_COOP_EN_WARM_INERT=0: none turned in a warm-up)",
+                           atomic_load(&n_started), atomic_load(&n_not), atomic_load(&n_frames), atomic_load(&n_turned));
+            }
             if (!m->graph_started) {
                 static _Atomic int said;
                 char nm[48];
@@ -6061,8 +6151,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // made again by name in the copy's hand
             // (a weapon already in a hand, such as the copy's own taken up by the slot check above, is left)
             uint64_t pa = atomic_exchange(&m->pick_actor, 0);
+            uint32_t parg = atomic_load(&m->pick_arg);
             int32_t ps = 0;
-            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, m->pick_arg)) {
+            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, parg)) {
                 if (m->own_drop == pa) m->own_drop = 0;
                 void coop_enemy_drop_count(int k);
                 coop_enemy_drop_count(3);
@@ -6879,7 +6970,11 @@ void en_copy_phase0(Cpu *c) {
             }
             { void en_arm_stream_owner(int cell, Enid id); en_arm_stream_owner(e->cell, e->id); }   // (its node arms stated: coop_enemy_arm.c)
             { void en_seq_stream_owner(int cell, Enid id); en_seq_stream_owner(e->cell, e->id); }   // (its Sequential nodes' steps stated: coop_enemy_seq.c)
-            { void en_flock_owner(Cpu *c, Enid id, uint64_t actor); en_flock_owner(c, e->id, e->actor); }   // (a swarm's members stated: coop_enemy_flock.c)
+            {   // (a swarm's members stated: coop_enemy_flock.c; an animal's, a bird swarm, at its STATE's tier and in its budget)
+                int en_flock_owner(Cpu *c, Enid id, uint64_t actor, int cell, int animal, int due);
+                int an = en_kind_animal(e->kind), fb = en_flock_owner(c, e->id, e->actor, e->cell, an, due);
+                if (an && fb > 0) { void coop_an_flock_sent(const En *e, uint32_t bytes); coop_an_flock_sent(e, (uint32_t)fb); }
+            }
             { void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell); en_carry_owner(c, e->id, e->actor, e->cell); }   // (what it drives stated: coop_enemy_carry.c)
             coop_mount_owner(c, e, due);   // a horse's or an animal's gait, tack and rider, an enemy's horse (coop_mount.c)
             uint32_t let = atomic_exchange(&m->passed, 0);
@@ -7280,22 +7375,39 @@ int en_owner_place(const En *e, float pos[3], float quat[4]) {
 // ground meanwhile. Now the copy drops its own with the owner's request (main+0x1b738e4), the object mirror pairs it with
 // the owner's object of it when that comes (coop_players.c coop_obj_adoptable) instead of making a second, and when the
 // owner's enemy picks it up (ENM_PICK) the copy picks up that same actor (main+0x1d71dfc). A drop this game's Link picks
-// up first is told to the owner as a pick-up of its object, so its enemy cannot take a second. Off by default (the
-// tester's rule, 2026-11-24): with it on, build/survey-droppick5 still made extra swords by name (12 in game A, 3 in B),
-// so copies keep the delete and the make by name until it is mended; TOTK_COOP_EN_DROP_OWN=1 turns drops and the copies'
-// pick-ups on. Counts: drops made, pairings, taken by this Link before the pairing,
+// up first is told to the owner as a pick-up of its object, so its enemy cannot take a second. It was off from
+// 2026-11-24 (the tester's rule): with it on, build/survey-droppick5 still made extra swords by name (12 in game A, 3 in
+// B); mended below, and on again. Counts: drops made, pairings, taken by this Link before the pairing,
 // copies' pick-ups, mirror copies let go of to an enemy's hand, drops never paired (deleted).
-static _Atomic uint32_t n_dropc[6];
+// Mended (2026-11-25, net-builder): the mirror took a weapon for one "in an enemy's hand" by the held set
+// (coop_enemy_holder), which also lists the projectiles an enemy's Shooter keeps ready, and a weapon its enemy has just
+// let go of stays on that list for a while [seen: the owner's "listed by the enemy ... in no slot (among its Shooter's
+// ready projectiles)"]. So a copy's drop, lying on the ground and paired, was let go of by the mirror a second later
+// ("the copy of object 2 (Weapon_Sword_103) is in an enemy's hand here", game A of build/survey-droppick5 at 25119 s,
+// 4 s before any enemy picked one up), kept from being made while the list held it (ehold), and made again by name once
+// the list let it go: the extra swords. Now a weapon is in a hand only when it is in its holder's equipment slots
+// (coop_enemy_hand_holder, by coop_enemy_in_hand); one only on a Shooter's list stays paired, counted. On by default:
+// TOTK_COOP_EN_DROP_OWN=0 is the delete and the make by name as before.
+static _Atomic uint32_t n_dropc[6], n_drop_listed;
 int coop_enemy_drop_own(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DROP_OWN"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DROP_OWN"); on = !(e && *e == '0'); }
     return on;
+}
+// The enemy that holds an actor in one of its equipment slots (or fused to what is in one), 0 none: not one whose
+// Shooter only lists it among its ready projectiles (a weapon it has just let go of is still there).
+uint64_t coop_enemy_hand_holder(uint64_t actor) {
+    uint64_t h = coop_enemy_holder(actor);
+    if (!h) return 0;
+    if (coop_enemy_in_hand(actor, 0)) return h;
+    atomic_fetch_add(&n_drop_listed, 1);
+    return 0;
 }
 void coop_enemy_drop_count(int k) {
     if (k < 0 || k >= 6) return;
     atomic_fetch_add(&n_dropc[k], 1);
-    rt_log("coop: en: drops: %u dropped by the copies, %u paired with their owner's object, %u taken by this Link first, %u picked up by a copy, %u let go to an enemy's hand by the mirror, %u never paired (deleted)",
-           atomic_load(&n_dropc[0]), atomic_load(&n_dropc[1]), atomic_load(&n_dropc[2]), atomic_load(&n_dropc[3]), atomic_load(&n_dropc[4]), atomic_load(&n_dropc[5]));
+    rt_log("coop: en: drops: %u dropped by the copies, %u paired with their owner's object, %u taken by this Link first, %u picked up by a copy, %u let go to an enemy's hand by the mirror, %u never paired (deleted); %u looks at a weapon on a Shooter's list but in no hand (kept paired)",
+           atomic_load(&n_dropc[0]), atomic_load(&n_dropc[1]), atomic_load(&n_dropc[2]), atomic_load(&n_dropc[3]), atomic_load(&n_dropc[4]), atomic_load(&n_dropc[5]), atomic_load(&n_drop_listed));
 }
 // Test (TOTK_COOP_EN_TEST_DROP=<from s>,<period s>,<name prefix>): from world second <from>, every <period>, an enemy
 // this game runs whose name begins so lets go of what slot 0 holds, in place, by the game's own let-go

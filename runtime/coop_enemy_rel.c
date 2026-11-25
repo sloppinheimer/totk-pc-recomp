@@ -298,6 +298,17 @@ uint32_t coop_enemy_rel_key(uint64_t child) {   // 0: no relation known
         if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh) return atomic_load_explicit(&rel[i].key, memory_order_relaxed);
     return 0;
 }
+// A holder child's parent actor here and its slot's name (into kn, n bytes), 0 when the child is no holder child keyed
+// here (a Shooter's reserve has no slot name).
+uint64_t coop_enemy_rel_holder_parent(uint64_t child, char *kn, size_t n) {
+    if (!child || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N; i++)
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh && rel[i].kname[0]) {
+            if (kn && n) snprintf(kn, n, "%s", rel[i].kname);
+            return rel[i].parent;
+        }
+    return 0;
+}
 uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_t *key) {   // that parent's child in that holder slot here, 0 none
     if (!parent || !kname || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++) {

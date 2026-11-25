@@ -44,9 +44,21 @@ def main():
     if not os.path.isdir(a) or not os.path.isdir(b):
         print(f'{ses}: no 1 and 2 folders (a session kept by play_two.ps1)')
         return 2
-    py = os.path.join(ROOT, '.venv', 'Scripts', 'python.exe')
-    out = subprocess.run([py if os.path.exists(py) else sys.executable, os.path.join(ROOT, 'tools', 'coop', 'check.py'), a, b],
-                         capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
+    # (play_two.ps1 has run the checker on the same records as the session closed and kept its report beside them,
+    # check_report.txt: taken when it is newer than both games' records and has its census, so the checker does not run
+    # twice, some 5 minutes on a long play; run here only for a session without it)
+    kept = os.path.join(ses, 'check_report.txt')
+    recs = [os.path.join(d, 'check.jsonl') for d in (a, b)]
+    out = None
+    if os.path.exists(kept) and all(os.path.exists(r) and os.path.getmtime(kept) >= os.path.getmtime(r) for r in recs):
+        with open(kept, encoding='utf-8-sig', errors='replace') as f:
+            text = f.read()
+        if any(l.startswith('Census') for l in text.splitlines()):
+            out = text
+    if out is None:
+        py = os.path.join(ROOT, '.venv', 'Scripts', 'python.exe')
+        out = subprocess.run([py if os.path.exists(py) else sys.executable, os.path.join(ROOT, 'tools', 'coop', 'check.py'), a, b],
+                             capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
     with open(os.path.join(ses, 'census_report.txt'), 'w', encoding='utf-8') as f:
         f.write(out)
     lines = out.splitlines()
@@ -93,6 +105,12 @@ def main():
     for l in players or ['(no section)']:
         print(f'  {l}')
     print(f"(the checker's whole report: {os.path.join(ses, 'census_report.txt')})")
+    # (the same misses as rows for the builders, each with an owner guess, in build\session-findings-<start time>.md:
+    # tools\coop\session_findings.py; play_two.ps1 runs this report as a session closes, so nobody has to start it)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import session_findings
+    _, line = session_findings.run(ses)
+    print(line)
     return 0
 
 

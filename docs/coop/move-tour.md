@@ -118,3 +118,39 @@ the census found no attack of the Gleeok made).
   shoot) or each impact, per name, place and time, in both games; or the beams' "shots" record check.py already keeps
   for a Shooter's prepare and shoot (PROJ), compared per name between the games. Not built.
 
+
+## The tour's gaps: hidden enemies, and roots named past the family word (2026-11-25, the survey builder; read, no run)
+
+**A hidden enemy is not run until a Link is near.** An enemy enters the sync, and the tour can ask it a verb, only from
+its own calc (coop_enemy.c coop_enemy_calc: map_touch, then en_test_verb), and the ask rewrites the enemy's own request
+(en_test_verb_req at main+0x50ad74's entry). A Chuchu under the ground has no calc at all while the Links stand 12 m or
+more off: in build/moves-b15-Chuchu_Ice (Links 13 and 15 m off) neither game's log or record names a Chuchu, and the tour
+rewrote none of its 4 steps; asking Appear first changes nothing, as there is no request to rewrite. In net-sim's
+build/chu-place a Link put 4.5 m off had both Chuchus in the record 1.7 s after its put, already playing Appear. So the
+tour wakes such an enemy first: survey.ps1 -WakeA x,y,z puts game A's Link on a recorded floor a few metres from it,
+then at 34 s back on its stand (TOTK_COOP_TEST_PUT), and the tour begins at 40 s. Whether the woken enemy keeps running
+once A is back 12 m off is not known [guess: it does, its fight begun]; the first run with -WakeA answers it. The
+pre-check checks the wake put for a recorded floor and not for the 12 m (it is near the enemy on purpose).
+
+Recorded wake floors (tour_precheck's floor index; each 0.5 m above its floor):
+| place | enemy at | wake | from |
+| --- | --- | --- | --- |
+| Chuchu | 691.5 1592.8 1444.9 | 689.30,1592.71,1439.62 (5.8 m) | travel-notice build/rj8/chuchu B line 80 |
+| Chuchu_Ice | -1328.3 250.4 2010.0 | -1325.57,251.16,2014.70 (5.5 m) | coverage2 build/survey-mark1 A line 3865 |
+| Chuchu_Fire | 797.4 280.3 -2373.7 | 796.40,280.62,-2368.70 (5.1 m) | net-sim build/chu-place B line 53 |
+| Chuchu_S | 88.0 1495.5 1318.3 | 88.00,1495.60,1314.30 (4.0 m) | coverage2 build/survey-ds-chus A line 44 |
+| Keese_S | 203.1 1487.9 1612.0 | 199.09,1486.59,1612.15 (4.4 m) | coverage2 build/survey-ds-keeses A line 81 |
+
+CaveMaster_S has no recorded floor 3 to 6 m from its enemy. Kohga is not a hidden enemy but the Depths Yiga boss: its
+placement starts its battle at an event (StartEventNameOnConditionOne MinusYiga_KohgaBeginBattleEnd) and its brain is
+held through two story events (BSA_ForbidCalcEventName Dm_OT_0022, BluePrint_2ndTutorialOK). The camp save has no such
+state, and story is not synced (PLAN.md, the tester's decision of 2026-11-25): the tour cannot reach it.
+
+**A root named past the family word.** coop_move_list.py looked for the global AI pack's roots under the family word
+(Enemy_Zonau_BlockMaster_Middle -> Zonau), the actor's own name, and the first word of its pack's sequence roots. A Flux
+Construct's root is AI/Zonau_BlockMaster.action.root.ainb, so its list had no move, only its 4 battle sequences, and from
+12 m none started (build/moves-b14-Zonau_BlockMaster_D, _S). Every leading run of the words is tried now, of the actor's
+name and of its pack's action and interrupt sequence roots: the Flux Construct gets 8 moves (BasicAttack, SpecialAttack01
+to 03, JumpAttack, LargeAttack, DodgeAttack, SpinAttack), the Lizalfos 5 more (LargeAttack, OrderAttack, SpinAttack,
+MoveAttack, DashAttack), the Yiga rider 5 more (Appear, PreparePopup, DisturbanceAttack, Warp, WarpAvoid). No other
+survey family's list changes.

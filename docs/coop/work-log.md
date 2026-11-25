@@ -4338,6 +4338,19 @@ The tester killed a Molduga (A ran it) and A showed its two chests while B showe
   - The owner's player opens the other chest: within 2 s the copy shows opened and offers no prompt.
   - No "opened twice". No freeze of either Link's input after an open (the chest test's 2026-11-05 question).
   - Both press one chest within 100 ms: reported, not passed: the press race above.
+- **The press, read 2026-11-25 (net-builder), not built; later in PLAN.md:**
+  - Gating the press needs the chest's request of DmF_SY_Treasurebox, to hold it until the owner grants, as
+    `lift_hold` holds the Link's lift. An alternative is a grant taken as the Link reaches the prompt.
+  - `IsDisableOpenTreasureBox` is no per-chest key: it is an event and area setting (its readers and writers at
+    main+0xb15d94 and main+0x1f70c44).
+  - The request nodes (OneShotEventMemberRequestEventByEventName and its kin) are reached only from data tables Ghidra
+    has not analysed, so the press call is not found yet. Also not read: whether a refused request leaves the chest
+    openable.
+  - Announcing at this Link's OpenTreasureBox command only narrows the race to one network delay: not built.
+  - **With the press, also mend:**
+    - the owner marks its own open only at IsOpened;
+    - a granted copy would have IsOpened written by the tick;
+    - records ride unreliable OBJS, so a held press needs a timeout that refuses.
 
 ### The take-over pops (2026-11-22, net-sim, from the survey builder's take-over findings)
 

@@ -38,10 +38,10 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   player's game's own; their effects and sounds are shown on the copies (Riju's lightning in both). Off for now:
   `TOTK_COOP_SAGES=1` turns the copies on.
 - **Enemies.** Every enemy is run by one game, its owner; in the other games it is a copy that does not think: it is
-  placed and animated as the owner's enemy, holds and draws what it holds, shoots, throws and shows its effects as the
-  owner's does. The copies of Bokoblins (Juniors, Guard Juniors and Dark ones) also perform the move their owner
-  chose, with its effects and attacks, as the game's own actions (the action layer; `coop_en_act = 0` turns it off,
-  and every game in the session must have the same). An enemy near more than one player stays with the game that has it (a player who was fighting alone
+  placed and animated as the owner's enemy, holds and draws what it holds, and plays its owner's AI actions, effects,
+  sounds and voices. Its shots, throws and elemental touches are its owner's, made in your game where the owner made
+  them. Enemies the game places on its own around a player, and items it scatters, are rolled once and shown in every
+  game. An enemy near more than one player stays with the game that has it (a player who was fighting alone
   keeps the fight). It moves to another player's game when that player's Link is at least 6 m nearer to it than the
   owner's Link and within 35 m, after the owner has had it for 6 s; or sooner when that player strikes it (within
   80 m, after 3 s). It also moves when its owner leaves, loads, or stays in a menu. An enemy fights the player of the
@@ -65,13 +65,20 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   show your stand-in with your character's own body and textures; armor refitted for a character is not shown yet
   (such a stand-in wears its character's bare body). Zip and 7z archives work; rar is untested.
   docs/coop/character-mods.md has the details.
+- **Animals.** Horses, wild animals, birds and fish are run by one game each and shown in the others, and the sky
+  dragons fly the same in every game (`TOTK_COOP_MOUNTS`, `TOTK_COOP_AN_SMALL`, `TOTK_COOP_DRAGONS`, each `0` to turn
+  it off).
+- **Fire, ice and lightning** on the world (burning grass, frozen water, lightning strikes) are shared between the
+  games (`TOTK_COOP_ELEM=0` turns it off).
+- **Korok puzzles.** A Korok one player finds is found in the other game too, and both players get its seed; a Korok
+  balloon popped in one game pops in the other.
+- **Shrines.** A player inside a shrine is hidden in the other game until they come out.
 
 Not yet: menus for remote players, arrow trails on the others' arrows. Map chests stay each player's own. A chest an
 enemy drops (a boss's death chests) is in every game and opens for whoever opens it first; two players opening it in
 the same second may each get its content (not tested yet).
 
-Off by default, not for play yet: horses and animals (`coop_mounts = 1`), fire, ice and lightning shared between the
-games (`coop_elem = 1`), shared world progress (`coop_share_world = 1`).
+Off by default, not for play yet: shared world progress (`coop_share_world = 1`).
 
 ## One PC, two games (online co-op without a second PC)
 Double-click `Play co-op (two pads).vbs` in the repo folder (or run `tools\coop\play_two.ps1`): it starts the relay

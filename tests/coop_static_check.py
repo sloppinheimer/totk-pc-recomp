@@ -8,7 +8,15 @@
 2. Every hooked address in runtime/coop_hooks.h is main+offset written as 0x70 and eight hex digits, and none is listed
    twice (an extra digit never matches; three hooks were dead that way).
 3. Each TOTK_COOP_TEST_* setting the runtime reads is set by a script in tools/coop (rule 6): listed, not failed.
-Exit 1 when check 1 or 2 fails.
+4. No co-op function calls rt_call without keeping the caller's registers: rt_call sets x0..x(n-1), leaves its answer in
+   x0 and restores only x30 and pc, so a hook that called it and then let the original run gave the original its
+   arguments overwritten (the lead's review, 2026-11-25). Each rt_call( in runtime/coop_*.c is in a function that copies
+   c->x away before it and back after it (memcpy(..., c->x / memcpy(c->x, ...); coop_guest_call and coop_guest_call6
+   (runtime/coop_game.c) do so for their callers.
+5. Every message type a co-op file sends has a reader: a reliable one is handled by the reader coop_msg.c routes it
+   to, an unreliable (latest-only) one is read by coop_ctr_latest or coop_ctr_slot_next; each miss with its file, line
+   and type. A type sent with its flags in a variable is noted, not checked.
+Exit 1 when check 1, 2 or 4 fails.
 """
 import re
 import sys
@@ -39,10 +47,216 @@ for a in dups:
 fail |= bool(bad or dups)
 print(f'hook addresses: {len(addrs)} checked')
 
+nrt = 0
+for p, s in src.items():
+    lines = s.split('\n')
+    for i, l in enumerate(lines):
+        if 'rt_call(' not in l or l.lstrip().startswith('//') or re.match(r'\s*uint64_t rt_call\(', l):
+            continue
+        j = i
+        while j > 0 and not re.match(r'^[A-Za-z].*\)\s*\{\s*$', lines[j]):
+            j -= 1
+        k = i
+        while k < len(lines) - 1 and lines[k] != '}':
+            k += 1
+        before, after = '\n'.join(lines[j:i + 1]), '\n'.join(lines[i:k + 1])
+        nrt += 1
+        if not (re.search(r'memcpy\(\s*\w+\s*,\s*c->x\s*,', before) and re.search(r'memcpy\(\s*c->x\s*,', after)):
+            print(f"FAIL {p.name}:{i + 1}: rt_call without the caller's registers kept around it (use coop_guest_call, or save c->x)")
+            fail = 1
+print(f'rt_call sites in co-op code: {nrt} checked')
+
 read = set()
 for s in src.values():
     read |= set(re.findall(r'cfg_get\("(TOTK_COOP_TEST_[A-Z0-9_]+)"\)', s))
 scripts = ''.join(p.read_text(encoding='utf-8', errors='replace') for p in (root / 'tools' / 'coop').iterdir() if p.is_file())
 unset = sorted(n for n in read if n not in scripts)
 print(f'test settings read: {len(read)}; set by no script in tools/coop: {", ".join(unset) if unset else "none"}')
+
+# ---- 4. Every message type a co-op file sends has a reader ------------------------------------------------------------
+# A reliable type goes to the reader coop_msg.c reader_of routes it to (the enemy sync's for the types in ENM_ALL,
+# coop_enemy.h; the entity sync's for every other), and must be handled there: a case or a comparison of that type in a
+# function its reader reaches with the message (from take_msg in coop_enemy.c, from own_receive in coop_ent_own.c,
+# through every function that takes a CoopCtrMsg). An unreliable type is kept only as the latest per (sender, type, key)
+# and must be read somewhere by coop_ctr_latest or coop_ctr_slot_next with that type. Twice on 2026-11-25 a type was sent
+# that nothing read: ENM_KOROK (113), reliable and routed to the entity reader, which had no case for it, and ENM_SAGE's
+# states, unreliable into latest-only slots nothing polled.
+def c_strip(s):
+    """the source with comments and string literals blanked (their length kept, so offsets and lines stay)"""
+    def blank(m):
+        return re.sub(r'[^\n]', ' ', m.group(0))
+    return re.sub(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])\'', blank, s, flags=re.S)
+
+
+def split_args(s, i):
+    """the arguments of the call whose '(' is at s[i], and the index past its ')'"""
+    depth, start, out, k = 0, i + 1, [], i
+    while k < len(s):
+        ch = s[k]
+        if ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            depth -= 1
+            if depth == 0:
+                out.append(s[start:k].strip())
+                return out, k + 1
+        elif ch == ',' and depth == 1:
+            out.append(s[start:k].strip())
+            start = k + 1
+        k += 1
+    return out, k
+
+
+code = {p: c_strip(s) for p, s in src.items()}
+funcs = []   # (name, file, params, body start, body end): every definition, as a static name can be in several files
+sigs, defs = {}, set()   # name -> its parameter list's text; (file, offset) of each definition's name
+for p, s in code.items():
+    for m in re.finditer(r'^[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\(([^;{}()]*(?:\([^()]*\)[^;{}()]*)*)\)\s*\{', s, re.M):
+        name = m.group(1)
+        if name in ('if', 'for', 'while', 'switch', 'return', 'sizeof'):
+            continue
+        depth, k = 0, m.end() - 1
+        while k < len(s):
+            depth += {'{': 1, '}': -1}.get(s[k], 0)
+            if depth == 0:
+                break
+            k += 1
+        sigs[name] = sigs.get(name, '') + m.group(2)
+        defs.add((p, m.start(1)))
+        params = [re.findall(r'([A-Za-z_]\w*)\s*(?:\[[^\]]*\])?\s*$', a.strip()) for a in m.group(2).split(',')]
+        funcs.append((name, p, [x[0] if x else '' for x in params], m.end(), k))
+
+
+def line_of(p, at):
+    return code[p].count('\n', 0, at) + 1
+
+
+# The primitive senders and readers: (type's argument, flags' argument or a fixed reliability)
+send_prim = {'coop_ctr_send': (1, 2), 'en_send': (1, 'reliable'), 'en_send_all': (0, 'reliable')}
+read_prim = {'coop_ctr_latest': 1, 'coop_ctr_slot_next': 0}
+TYPE_RE = re.compile(r'^[A-Z][A-Z0-9_]*$')
+
+
+def calls(name, text):
+    for m in re.finditer(r'\b' + name + r'\s*\(', text):
+        yield m.start(), split_args(text, m.end() - 1)[0]
+
+
+# Wrappers: a function that hands one of its own parameters on as a sender's or reader's type is a sender or reader
+# itself (own_send_to, send_all, send_pages, the readers of a paged list)
+changed = True
+while changed:
+    changed = False
+    for name, p, params, b0, b1 in funcs:
+        body = code[p][b0:b1]
+        for prim, (ti, fi) in list(send_prim.items()):
+            if name == prim or name in send_prim:
+                continue
+            for _, a in calls(prim, body):
+                if len(a) > ti and a[ti] in params:
+                    f = fi if not isinstance(fi, int) else (params.index(a[fi]) if len(a) > fi and a[fi] in params
+                                                           else ('reliable' if len(a) > fi and 'COOP_CTR_RELIABLE' in a[fi] else 'unreliable'))
+                    send_prim[name] = (params.index(a[ti]), f)
+                    changed = True
+                    break
+        for prim, ti in list(read_prim.items()):
+            if name == prim or name in read_prim:
+                continue
+            for _, a in calls(prim, body):
+                if len(a) > ti and a[ti] in params:
+                    read_prim[name] = params.index(a[ti])
+                    changed = True
+                    break
+
+sends, unknown = [], []   # (file, line, type, reliable)
+for p, s in code.items():
+    for name, (ti, fi) in send_prim.items():
+        for at, a in calls(name, s):
+            if (p, at) in defs:
+                continue   # (its definition, not a call)
+            if len(a) <= ti or not TYPE_RE.match(a[ti]):
+                continue   # (a type in a variable: its wrapper's callers are the sends)
+            if fi == 'reliable':
+                rel = True
+            elif fi == 'unreliable':
+                rel = False
+            elif isinstance(fi, int) and len(a) > fi:
+                rel = True if 'COOP_CTR_RELIABLE' in a[fi] else (False if re.match(r'^(0|COOP_CTR_[A-Z_| ]+)$', a[fi]) else None)
+            else:
+                rel = None
+            (sends if rel is not None else unknown).append((p, line_of(p, at), a[ti], rel))
+
+latest = set()
+for p, s in code.items():
+    for name, ti in read_prim.items():
+        for at, a in calls(name, s):
+            if len(a) > ti and TYPE_RE.match(a[ti]):
+                latest.add(a[ti])
+
+enm_all = set(re.findall(r'X\((ENM_\w+)\)', re.search(r'#define ENM_ALL\(X\)(?:[^\n]*\\\n)*[^\n]*', (rt / 'coop_enemy.h').read_text(encoding='utf-8')).group(0)))
+
+
+def reached(start):
+    """the functions a reader reaches with a message: from its dispatcher, every called function taking a CoopCtrMsg"""
+    takes = {n for n, sg in sigs.items() if 'CoopCtrMsg' in sg}
+    seen, todo = set(), [start]
+    while todo:
+        f = todo.pop()
+        if f in seen:
+            continue
+        seen.add(f)
+        for name, p, _, b0, b1 in funcs:
+            if name == f:
+                body = code[p][b0:b1]
+                for g in re.findall(r'\b([A-Za-z_]\w*)\s*\(', body):
+                    if g in takes and g not in seen:
+                        todo.append(g)
+                # (and a function handed the message's type, as coop_enemy_fx.c hands coop_linkfx_msg m->type)
+                for c in re.finditer(r'\b([A-Za-z_]\w*)\s*\(', body):
+                    g = c.group(1)
+                    if g in seen or g in ('if', 'switch', 'while', 'for', 'return', 'sizeof'):
+                        continue
+                    if any(re.search(r'\b\w+->type\b', x) for x in split_args(body, c.end() - 1)[0]):
+                        todo.append(g)
+    return seen
+
+
+handled = {}
+for rdr, start in (('enemy', 'take_msg'), ('entity', 'own_receive')):
+    hs, reached_set = set(), reached(start)
+    for name, p, _, b0, b1 in funcs:
+        if name not in reached_set:
+            continue
+        body = code[p][b0:b1]
+        hs |= set(re.findall(r'\bcase\s+([A-Z][A-Z0-9_]*)\s*:', body))
+        hs |= set(re.findall(r'[!=]=\s*([A-Z][A-Z0-9_]*)\b', body)) | set(re.findall(r'\b([A-Z][A-Z0-9_]*)\s*[!=]=', body))   # (a handler's own test, if (m->type != ENM_PLAY) return 0, counts)
+    handled[rdr] = hs
+    if not any(n == start for n, *_ in funcs):
+        print(f'FAIL message readers: the dispatcher {start} was not found (this check reads the readers from it)')
+        fail = 1
+
+bad_msgs = []
+for p, ln, t, rel in sorted(sends, key=lambda x: (x[0].name, x[1])):
+    where = f'{p.relative_to(root).as_posix()}:{ln}'
+    if t.startswith('COOP_CTR_'):
+        continue   # (the transport's own: coop_ctr.c)
+    if rel:
+        to = 'enemy' if t in enm_all else 'entity'
+        other = 'entity' if to == 'enemy' else 'enemy'
+        if t not in handled[to]:
+            why = (f'routed to the {to} reader, which has no case for it; the {other} reader handles it'
+                   if t in handled[other] else f'routed to the {to} reader, and no reader handles it')
+            if t.startswith('ENM_') and t not in enm_all:
+                why += ' (it is not in ENM_ALL)'
+            bad_msgs.append(f'FAIL {where}: {t} sent reliable: {why}')
+    elif t not in latest:
+        bad_msgs.append(f'FAIL {where}: {t} sent unreliable (latest-only), and nothing reads it with coop_ctr_latest or coop_ctr_slot_next')
+for l in dict.fromkeys(bad_msgs):
+    print(l)
+fail |= bool(bad_msgs)
+for p, ln, t, _ in unknown:
+    print(f'note {p.relative_to(root).as_posix()}:{ln}: {t} sent with flags in a variable: not checked')
+print(f'message types: {len({t for _, _, t, _ in sends})} sent at {len(sends)} places checked '
+      f'({len(send_prim)} senders, {len(read_prim)} latest-only readers; the enemy reader handles {len(handled["enemy"])} types, '
+      f'the entity reader {len(handled["entity"])})')
 sys.exit(fail)

@@ -229,24 +229,122 @@ static int name_ok(const char *s) {
         if (!((s[n] >= 'A' && s[n] <= 'Z') || (s[n] >= 'a' && s[n] <= 'z') || (s[n] >= '0' && s[n] <= '9') || s[n] == '_')) return 0;
     return n >= 3;
 }
-void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, void *arg), void *arg) {
+// ---- Every actor of the pool, and one shared look at it ----------------------------------------------------------------
+// A walk of the reference pool reads each of its slots (to 4096 empty ones past the last live) and, for each live actor,
+// its name (two reads), state and place: thousands of guest reads, through coop_rd. Up to 2026-11-25 about fifteen of
+// them ran a second, each its own: the destroyed-object watch 6 (coop_players.c, every 10 ticks), the Korok scan 4
+// (coop_korok.c, every 15 frames, a walk of its own), the props' key find up to 4 (every 15 ticks), the lift scan 2
+// (coop_story.c, every 30 calls), the part and carry finds 1 each, and finds on events. The periodic ones now share one
+// look, taken at most every ACTS_EVERY frames (coop_actors_recent): what each looked for is there as before, at most
+// ACTS_EVERY frames old, which each one's own beat already was. The finds on events (a dropped thing picked up, a
+// Talus arm, a hit's user) still walk the pool when they ask, for an actor made this frame. Each walk and look is
+// timed; a line every 10 s (coop_actors_report).
+#define ACTS_EVERY 10
+#define ACTS_N 16384
+typedef struct { uint64_t a; uint32_t key, gen; int8_t st; char nm[64]; } ActSeen;   // (gen: the actor's +0x10 at the look, checked again at each use)
+static ActSeen acts_live[ACTS_N], acts_new[ACTS_N];
+static int acts_live_n, acts_new_n;
+static uint32_t acts_frame;
+static int acts_have;
+static PlatMutex acts_rw = PLAT_MUTEX_INIT, acts_build = PLAT_MUTEX_INIT;
+static _Atomic uint64_t acts_walk_ns, acts_walk_max_ns, acts_look_ns;
+static _Atomic uint32_t acts_walks, acts_looks, acts_served, acts_full, acts_slots, acts_gone;
+uint32_t coop_sess_frame_no(void);   // coop_sess.c
+// The walk: each live actor at state lo to 6 (with its name and key), to fn. Returns the slots read.
+static int acts_walk(int lo, void (*fn)(uint64_t actor, const char *name, uint32_t key, int st, void *arg), void *arg) {
     uint64_t ref = 0;
-    if (!coop_resident_named("Player", &ref) || !ref) return;
+    if (!coop_resident_named("Player", &ref) || !ref) return 0;
     uint32_t id = 0;
-    if (!coop_rd(ref + 0x48, &id, 4)) return;
+    if (!coop_rd(ref + 0x48, &id, 4)) return 0;
     uint64_t base = ref - (uint64_t)(id & 0xffff) * 0x60;
-    for (int i = 0, gap = 0; i < 65536 && gap < 4096; i++) {
+    int i = 0;
+    for (int gap = 0; i < 65536 && gap < 4096; i++) {
         uint64_t r = base + (uint64_t)i * 0x60, a = 0, np = 0;
-        char nm[48] = {0};
+        char nm[64] = {0};
         if (!coop_rd(r + 0x40, &a, 8)) break;
-        if (!a || (a & 7) || !coop_rd(a + COOP_ACTOR_NAME, &np, 8) || !np || !coop_rd(np, nm, 40) || !name_ok(nm)) { gap++; continue; }
+        // (the name: 40 bytes, and its rest after them when no end is within them, up to 63, read apart so a short
+        // name at a page's end is not missed: Enemy_Bokoblin_Guard_Junior_TreeHouseTop is 40)
+        if (!a || (a & 7) || !coop_rd(a + COOP_ACTOR_NAME, &np, 8) || !np || !coop_rd(np, nm, 40)) { gap++; continue; }
+        if (strnlen(nm, 40) == 40 && !coop_rd(np + 40, nm + 40, 23)) nm[40] = 0;
+        nm[63] = 0;
+        if (!name_ok(nm)) { gap++; continue; }
         gap = 0;
         int32_t st = 0;
         float home[3];
-        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6) continue;
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < lo || st > 6) continue;
         if (!seen_home(a, home) && !coop_rd(a + COOP_ACTOR_POS, home, 12)) continue;
-        fn(a, nm, enemy_key(nm, home), arg);
+        fn(a, nm, enemy_key(nm, home), st, arg);
     }
+    return i;
+}
+static void acts_time(uint64_t t0, int slots) {
+    uint64_t d = plat_now_ns() - t0, m = atomic_load(&acts_walk_max_ns);
+    atomic_fetch_add(&acts_walk_ns, d), atomic_fetch_add(&acts_slots, (uint32_t)slots);
+    while (d > m && !atomic_compare_exchange_weak(&acts_walk_max_ns, &m, d)) {}
+}
+typedef struct { void (*fn)(uint64_t, const char *, uint32_t, void *); void *arg; } ActsAll;
+static void acts_all_one(uint64_t a, const char *nm, uint32_t key, int st, void *arg) { (void)st; ActsAll *x = arg; x->fn(a, nm, key, x->arg); }
+// Every live actor at state 2 to 6, walked now (for a find on an event: an actor made this frame is there).
+void coop_actors_all(void (*fn)(uint64_t actor, const char *name, uint32_t key, void *arg), void *arg) {
+    uint64_t t0 = plat_now_ns();
+    ActsAll x = {fn, arg};
+    int n = acts_walk(2, acts_all_one, &x);
+    atomic_fetch_add(&acts_walks, 1), acts_time(t0, n);
+}
+static void acts_keep(uint64_t a, const char *nm, uint32_t key, int st, void *arg) {
+    (void)arg;
+    if (acts_new_n >= ACTS_N) { atomic_fetch_add(&acts_full, 1); return; }
+    ActSeen *e = &acts_new[acts_new_n++];
+    e->a = a, e->key = key, e->st = (int8_t)st, e->gen = 0;
+    coop_rd(a + 0x10, &e->gen, 4);
+    snprintf(e->nm, sizeof e->nm, "%s", nm);
+}
+// Every live actor at state lo to 6 (1 or 2), as the shared look last saw it, at most ACTS_EVERY frames ago; taken
+// again here when older (one thread takes it, the others read the last). For the periodic scans.
+void coop_actors_recent_st(int lo, void (*fn)(uint64_t actor, const char *name, uint32_t key, int st, void *arg), void *arg) {
+    uint32_t fr = coop_sess_frame_no();
+    if ((!acts_have || fr - acts_frame >= ACTS_EVERY) && plat_mutex_trylock(&acts_build)) {
+        if (!acts_have || fr - acts_frame >= ACTS_EVERY) {
+            uint64_t t0 = plat_now_ns();
+            acts_new_n = 0;
+            int n = acts_walk(1, acts_keep, NULL);
+            plat_mutex_lock(&acts_rw);
+            memcpy(acts_live, acts_new, (size_t)acts_new_n * sizeof acts_new[0]), acts_live_n = acts_new_n;
+            acts_frame = fr, acts_have = 1;
+            plat_mutex_unlock(&acts_rw);
+            atomic_fetch_add(&acts_looks, 1), atomic_fetch_add(&acts_look_ns, plat_now_ns() - t0), atomic_fetch_add(&acts_slots, (uint32_t)n);
+        }
+        plat_mutex_unlock(&acts_build);
+    }
+    atomic_fetch_add(&acts_served, 1);
+    plat_mutex_lock_shared(&acts_rw);
+    for (int i = 0; i < acts_live_n; i++) {
+        if (acts_live[i].st < lo) continue;
+        // (the look is up to ACTS_EVERY frames old: each actor is still that one, live, before it is handed on; one
+        // gone or another actor at its address meanwhile is passed over, counted. The lead's review of 54c30cf9)
+        int32_t st = 0;
+        uint32_t g = 0;
+        uint64_t a = acts_live[i].a;
+        if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < lo || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != acts_live[i].gen) { atomic_fetch_add(&acts_gone, 1); continue; }
+        fn(a, acts_live[i].nm, acts_live[i].key, (int)st, arg);
+    }
+    plat_mutex_unlock_shared(&acts_rw);
+}
+void coop_actors_recent(void (*fn)(uint64_t actor, const char *name, uint32_t key, void *arg), void *arg) {
+    ActsAll x = {fn, arg};
+    coop_actors_recent_st(2, acts_all_one, &x);
+}
+// The line every 10 s: the walks on events and the shared looks, their time, and what the looks served.
+void coop_actors_report(void) {
+    static uint64_t last;
+    uint64_t now = plat_now_ns();
+    if (now - last < 10000000000ull) return;
+    last = now;
+    uint32_t w = atomic_exchange(&acts_walks, 0), l = atomic_exchange(&acts_looks, 0), s = atomic_exchange(&acts_served, 0), sl = atomic_exchange(&acts_slots, 0), gone = atomic_exchange(&acts_gone, 0);
+    uint64_t wn = atomic_exchange(&acts_walk_ns, 0), ln = atomic_exchange(&acts_look_ns, 0), wm = atomic_exchange(&acts_walk_max_ns, 0);
+    if (!w && !l) return;
+    rt_log("coop: actors: in 10 s, %u walks of the pool on events (%.2f ms in all, %.3f ms the longest) and %u shared looks (%.2f ms in all) serving %u periodic scans (%u actors gone or another since the look, passed over); %u slots read, %d live actors at the last look, %u over its %d",
+           w, wn / 1e6, wm / 1e6, l, ln / 1e6, s, gone, sl, acts_live_n, atomic_load(&acts_full), ACTS_N);
 }
 // One actor's key as coop_actors_all gives it (0: no name); for the glue sync's objects (coop_glue.c).
 uint32_t coop_actor_world_key(uint64_t a) {
@@ -478,7 +576,21 @@ static void peer_tick(Cpu *c, uint64_t me) {
     link_dump_test(me);
     coop_hitchan_tick(c, me);
     static int t;
-    if (++t % 3 == 0) dup_count();
+    static uint64_t dup_ns, dup_max_ns, dup_said;
+    static uint32_t dup_n;
+    if (++t % 3 == 0) {   // (timed: a pass over the 16384 cells and a name per actor updated in the last second)
+        uint64_t t0 = plat_now_ns();
+        dup_count();
+        uint64_t d = plat_now_ns() - t0;
+        dup_ns += d, dup_n++;
+        if (d > dup_max_ns) dup_max_ns = d;
+    }
+    if (plat_now_ns() - dup_said >= 10000000000ull && dup_n) {
+        dup_said = plat_now_ns();
+        rt_log("coop: actors: the live enemies' list made again %u times in 10 s, %.2f ms in all, %.3f ms the longest (%d enemies now)", dup_n, dup_ns / 1e6, dup_max_ns / 1e6, coop_world_n_enemies);
+        dup_ns = dup_max_ns = 0, dup_n = 0;
+    }
+    { void coop_actors_report(void); coop_actors_report(); }
 }
 
 void coop_world_tick(Cpu *c, uint64_t me) {

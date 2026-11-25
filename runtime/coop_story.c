@@ -148,7 +148,7 @@ static void lift_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
 int coop_lifts_near(const float p[3], uint64_t *out, int max) {
     static LiftScan ls;
     static int calls;
-    if (calls++ % 30 == 0) { memset(&ls, 0, sizeof ls), memcpy(ls.at, p, 12); coop_actors_all(lift_fn, &ls); }
+    if (calls++ % 30 == 0) { void coop_actors_recent(void (*fn)(uint64_t, const char *, uint32_t, void *), void *arg); memset(&ls, 0, sizeof ls), memcpy(ls.at, p, 12); coop_actors_recent(lift_fn, &ls); }   // (the shared look: coop_world.c)
     int n = 0;
     for (int i = 0; i < ls.n && n < max; i++) {   // (live, and still that actor: its generation and name)
         int32_t st = 0;

@@ -26,16 +26,32 @@ coop_enemy_fx.c `pick_own`):
 - A drop that this game's Link picks up before the pairing is told to the owner as a pick-up of its object (take_note).
   So the owner's enemy cannot take a second.
 - A drop never paired in 10 s, and in no hand, is deleted.
-- **Off by default** since 2026-11-24 (the tester's rule after the last allowed run): `TOTK_COOP_EN_DROP_OWN=1` turns
-  the drops and the copies' pick-ups on. Off, a copy's weapon vanishes at its owner's let-go and is made by name in the
-  next hand, as before. Counts: the `en: drops:` line.
-  - build/survey-droppick4 (on): the copies' pick-ups worked (gives by name 1 and 0, from 16 and 15), but game A made 24
-    swords the other did not. After a copy enemy picked its own back up, the mirror let go of that copy, and the
-    owner's next listing (which lists a weapon in its enemy's hand too) made it again. ce15be95e keeps such an object
-    from being made while it is in an enemy's hand here (`ehold`, coop_players.c).
-  - build/survey-droppick5 (on, with ce15be95e): still 12 extra swords in A and 3 in B. The hold worked for the first
-    let-go; the later ones came after the copies picked their swords up again ("its slot's actor in state 4", then
-    `en: pick: no ... to delete`) and were not read further.
+- **On by default** since 2026-11-25 (net-builder; `TOTK_COOP_EN_DROP_OWN=0` is the delete and the make by name as
+  before). Counts: the `en: drops:` line.
+  - build/survey-droppick4 and droppick5 made extra swords by name (24 in game A; then 12 in A and 3 in B with
+    ce15be95e's `ehold`).
+  - **Cause (read from droppick5's records):**
+    - The mirror took a weapon for one "in an enemy's hand" by the held set (`coop_enemy_holder`). That set also lists
+      the projectiles an enemy's Shooter keeps ready, and a weapon its enemy has just let go of stays there a while (the
+      owner's log: "listed by the enemy ... in no slot (among its Shooter's ready projectiles)").
+    - So in game A, one second after its copies dropped and paired their swords, the mirror let go of objects 1, 2
+      and 3 as "in an enemy's hand here" (25119 s), 4 s before any enemy picked one up.
+    - `ehold` then kept them from being made while the list held them, and they were made again by name once the
+      list let go (the copies of objects 2, 5 and 9 at 25125 to 25126 s).
+    - A copy's pick-up by name and place passed over the same listed swords, and in one case took the camp's placed
+      sword instead.
+  - **The fix:** a weapon is in a hand only when it is in its holder's equipment slots (`coop_enemy_hand_holder`, by
+    `coop_enemy_in_hand`). This holds for the mirror's let-go, `ehold`, the 10 s sweep of unpaired drops, and the
+    copies' pick-up by name. A weapon only on a Shooter's list stays paired, counted ("looks at a weapon on a
+    Shooter's list but in no hand").
+  - **The later extras** (game A, 25141 to 25158 s, each gone 0.5 s later): no second cause, the same one in game B, then
+    the copy.
+    - B's copy dropped its sword, paired it with A's object 5, and let it go as "in an enemy's hand" at once.
+    - Its pick-ups then fell back to name and place, and took the camp's placed `Weapon_Sword_103` each time (B's
+      1583b51d0, at 25134, 25141 and 25151 s).
+    - That placed sword, neither paired nor a copy's registered drop, went out as B's own object 18. A made a copy of
+      object 18 at each of B's drops and dropped it as soon as B's copy held it again.
+    - With the hand test the pairing holds, the pick-up goes by object number, and the placed sword is never taken.
 - **To check:** the census of a Bokoblin camp move tour (`survey.ps1 -Families Bokoblin -Moves`). The sword should
   pair in both games, and the counts should show drops, pairings and pick-ups.
 

@@ -90,6 +90,8 @@ typedef struct {
     uint8_t clip_gate_prev, lod_held;   // (lod_held: this game holds the enemy's LOD with LOD_HOLD_N, lod_hold)   // the last calc entry found the reduced body or a held gate C (clip_drive's frame rule)
     uint64_t clip_c_since, clip_c_last;   // when (en_now) gate C began to hold at the calc's entry (0: not holding), and when it was last read holding
     _Atomic uint32_t turned, leaks, passed;   // entries the switch turned away; node ticks that got through; entries let through (it thinks)
+    _Atomic uint32_t warm_turned;     // runner entries turned away in its warm-up, before its interrupt graph started (coop_enemy_copy.c en_copy_hook)
+    _Atomic uint8_t warm_fb;          // 1: its interrupt graph had not started by frame 10 of its warm-up, its runners let through again
     _Atomic uint32_t n_play, n_hard, n_soft, n_off;   // plays asked, clocks written, rates bent, frames not at the pose asked
     // What pre-calc shows (phase 0 writes it under the sequence, pre-calc reads it whole).
     _Atomic uint32_t seq;
@@ -108,7 +110,7 @@ typedef struct {
     uint8_t throw_slot; _Atomic uint8_t throw_due; uint64_t throw_x3, throw_x4; uint8_t throw_req[0x30];
     uint8_t throw_drop;               // (with throw_due) its owner's enemy let go of the slot, not threw it: the copy drops its own (main+0x1b738e4)
     uint64_t own_drop; uint32_t own_drop_id, own_drop_frame, own_ask_frame;   // (own_drop_id: its actor's id, +0x10, so another actor made at that address is not taken for it)   // (own_ask_frame: the slot check's first ask since that drop)   // what the copy dropped by its owner's word, and when: not deleted as "held otherwise" meanwhile
-    _Atomic uint64_t pick_actor; uint32_t pick_arg;   // a lying weapon of this game's its owner's enemy picked up: the copy picks it up itself (main+0x1d71dfc)
+    _Atomic uint64_t pick_actor; _Atomic uint32_t pick_arg;   // a lying weapon of this game's its owner's enemy picked up: the copy picks it up itself (main+0x1d71dfc)
     _Atomic uint8_t tgt_back;   // the player (1 + net id) its target slot is to name again: a change too soon after the last (B.22)
     uint8_t show_gb;   // its owner's game-balance bits, as EnState.gb (B.31)
     uint8_t show_mv, mv_done;   // its owner's EnState.mv, and the value last given to this actor (mv_write)
@@ -223,6 +225,7 @@ typedef struct {
     uint64_t part_ns, part_take_ns;   // (a part of an enemy, coop_enemy.c en_part_of) when its enemy was last looked for, and last claimed for it
     int16_t part_of;                  // that enemy's entry index + 1, 0 none (not a part, or its enemy not here)
     uint8_t part_sure;                // that enemy is 2 m nearer than any other it could be: only then is the part claimed for it
+    uint64_t part_back_ns;            // claimed as a part and lost to another game within 2 s: not claimed as a part again until then (coop_enemy.c)
     uint32_t decl_no, changes, hit_serial; int32_t pend_dmg; uint8_t send_burst;
     uint8_t take_wait; int take_from; int32_t take_c0, take_last; uint64_t take_ns;   // (taken over here) 1 waiting for its old owner's life, 2 come; its own at the claim; the old owner's (coop_enemy_hit.c, "A hand-over's life")
     uint32_t death_word;              // (another game's) the death word its owner's DEATH stated, checked; 0 none
@@ -349,15 +352,6 @@ enum {
 // ENM_KOROK (113), reliable: a hidden Korok found in the sender's game, by its placement hash (coop_korok.c); this game
 // sets its own of that placement found, so its own discovery event gives this player the seed.
 #define ENM_KOROK 113
-// ENM_AN_CATCH (114): animal-builder's catch of a copy (coop_animal.c), named here so it routes when that branch merges.
-#ifndef ENM_AN_CATCH
-#define ENM_AN_CATCH 114
-#endif
-// Every enemy-reader message number, once. coop_msg.c reader_of routes these to the enemy reader and coop_enemy.c
-// enm_numbers_once refuses a number taken twice (a duplicate case is a compile error), both from this one list: a new
-// ENM_* is added here and nowhere else. (ENM_KOROK, 113, was added to enm_numbers_once and not to reader_of's own list
-// of numbers, so it went to the entity reader and no game heard a find: the lead's review of f019f0d2a.)
-#define ENM_ALL(X)     X(ENM_STATE) X(ENM_ARM) X(ENM_DECL) X(ENM_PLAY) X(ENM_SHS) X(ENM_HIT) X(ENM_ACT) X(ENM_OUTCOME) X(ENM_DEATH)     X(ENM_DEATH_END) X(ENM_MOUNT) X(ENM_TOMBS) X(ENM_CLAIM) X(ENM_LIFT) X(ENM_REST) X(ENM_OFFER) X(ENM_GONE) X(ENM_NEED)     X(ENM_INDEX) X(ENM_SYNC_END) X(ENM_PROJ) X(ENM_BLOW) X(ENM_EQUIP) X(ENM_MOON) X(ENM_UNSYNCED) X(ENM_SWEEP) X(ENM_POSE)     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK)     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX)     X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE)
 // ENM_SAGE (115), latest-only: a player's Sages near its Link, for their copies in the other games (coop_sage.c).
 #define ENM_SAGE 115
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
@@ -366,6 +360,17 @@ enum {
 // ENM_AN_CATCH (114), reliable (105 is left unused: older builds may still give it an old meaning; the lead, 2026-11-25): a bird or fish copy this game's Link caught, to the game that runs it, which ends its own
 // as ENM_AN_LEFT does (coop_animal.c "A catch on a copy").
 #define ENM_AN_CATCH 114
+// Every enemy-reader message number, once. coop_msg.c reader_of routes these to the enemy reader and coop_enemy.c
+// enm_numbers_once refuses a number taken twice (a duplicate case is a compile error), both from this one list: a new
+// ENM_* is added here and nowhere else. (ENM_KOROK, 113, was added to enm_numbers_once and not to reader_of's own list
+// of numbers, so it went to the entity reader and no game heard a find: the lead's review of f019f0d2a.)
+#define ENM_ALL(X) \
+    X(ENM_STATE) X(ENM_ARM) X(ENM_DECL) X(ENM_PLAY) X(ENM_SHS) X(ENM_HIT) X(ENM_ACT) X(ENM_OUTCOME) X(ENM_DEATH) \
+    X(ENM_DEATH_END) X(ENM_MOUNT) X(ENM_TOMBS) X(ENM_CLAIM) X(ENM_LIFT) X(ENM_REST) X(ENM_OFFER) X(ENM_GONE) X(ENM_NEED) \
+    X(ENM_INDEX) X(ENM_SYNC_END) X(ENM_PROJ) X(ENM_BLOW) X(ENM_EQUIP) X(ENM_MOON) X(ENM_UNSYNCED) X(ENM_SWEEP) X(ENM_POSE) \
+    X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK) \
+    X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX) \
+    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE)
 // ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
 #define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of
