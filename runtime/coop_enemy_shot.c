@@ -2445,13 +2445,21 @@ static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the compon
 // state 6 reads them, main+0x1c3d798): 0 here [guess: their meaning not read]. Counted.
 #define FX_REFILL 0x1c3cb04
 #define FX_REFILL_MAX 600
-static struct { uint64_t actor; int32_t n, flag; uint32_t frames, start; uint8_t on; } fx_refill[EN_MAP_N];   // (start: the session frame of its regenerate)
+// The refill puts blocks into the construct's slots and launches none: the slots' blocks are the construct's to the
+// contact rules at each rebuild of the held set (coop_enemy_copy.c held_rebuild, held_blocks), and the 3 s keep that
+// precedes each replayed call (en_held_keep_blocks) is for a block that leaves its slot within the rebuild's quarter
+// second [read]. So no keep is needed before each refill step; one is made as a refill ends, so the blocks it put in
+// are the construct's at once rather than at the next rebuild.
+static struct { uint64_t actor; Enid id; int32_t n, flag; uint32_t frames, start; uint8_t on; } fx_refill[EN_MAP_N];   // (start: the session frame of its regenerate)
 static _Atomic uint32_t n_fx_refill_start, n_fx_refill_done, n_fx_refill_timeout;
-static void fx_refill_tick(Cpu *c, uint64_t actor, int cell, const char *nm) {
+static void fx_refill_tick(Cpu *c, uint64_t actor, EnCell *m, int cell, const char *nm) {
     if (!fx_refill[cell].on) return;
     uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x528);
-    // (another actor on the cell, or a refill left from before this copy ran as its owner a while: dropped)
-    if (!comp || fx_refill[cell].actor != actor || coop_sess_frame_no() - fx_refill[cell].start > 2 * FX_REFILL_MAX) { fx_refill[cell].on = 0; return; }
+    int16_t ei = atomic_load(&m->en);
+    // (another enemy on the cell, by its actor or its id as the calls below are checked, or a refill left from before
+    // this copy ran as its owner a while: dropped)
+    if (!comp || fx_refill[cell].actor != actor || ei < 0 || !en_tab[ei].used || !enid_eq(en_tab[ei].id, fx_refill[cell].id) ||
+        coop_sess_frame_no() - fx_refill[cell].start > 2 * FX_REFILL_MAX) { fx_refill[cell].on = 0; return; }
     __uint128_t v[3] = {c->v[0], c->v[1], c->v[2]};
     memset(&c->v[0], 0, sizeof c->v[0] * 3);
     int was = tl_flux;
@@ -2462,6 +2470,7 @@ static void fx_refill_tick(Cpu *c, uint64_t actor, int cell, const char *nm) {
     fx_refill[cell].frames++;
     if (!done && fx_refill[cell].frames < FX_REFILL_MAX) return;
     fx_refill[cell].on = 0;
+    en_held_keep_blocks(actor);   // (above: its blocks the construct's at once)
     uint32_t k = atomic_fetch_add(done ? &n_fx_refill_done : &n_fx_refill_timeout, 1) + 1;
     static _Atomic uint32_t said;
     if (atomic_fetch_add(&said, 1) < 40 || !(k % 100))
@@ -2474,7 +2483,7 @@ void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     int cell = (int)(m - en_map) + 1;
     {   // (the refill of a regenerate made earlier, before this frame's calls: a new regenerate below starts its own)
         int16_t ei = atomic_load(&m->en);
-        fx_refill_tick(c, actor, cell - 1, ei >= 0 && en_tab[ei].used ? en_tab[ei].name : "?");
+        fx_refill_tick(c, actor, m, cell - 1, ei >= 0 && en_tab[ei].used ? en_tab[ei].name : "?");
     }
     for (int round = 0; round < FXQ; round++) {
         int best = -1;
@@ -2509,7 +2518,7 @@ void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         atomic_fetch_add(&n_fx_made, 1);
         fx_line("its owner's, made on the copy:", nm, &q);
         if (q.fn == FX_REGEN) {   // (its node's update next: the refill, above)
-            fx_refill[cell - 1].actor = actor, fx_refill[cell - 1].n = q.a, fx_refill[cell - 1].flag = q.b, fx_refill[cell - 1].frames = 0, fx_refill[cell - 1].start = coop_sess_frame_no(), fx_refill[cell - 1].on = 1;
+            fx_refill[cell - 1].actor = actor, fx_refill[cell - 1].id = q.id, fx_refill[cell - 1].n = q.a, fx_refill[cell - 1].flag = q.b, fx_refill[cell - 1].frames = 0, fx_refill[cell - 1].start = coop_sess_frame_no(), fx_refill[cell - 1].on = 1;
             atomic_fetch_add(&n_fx_refill_start, 1);
         }
     }
