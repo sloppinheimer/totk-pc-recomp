@@ -63,7 +63,9 @@ def action_roots(romfs, actor):
     # (AI/ForestGiant_Sleep.actionseq.root.ainb -> ForestGiant, the Hinox's) and its family's name (Enemy_Lynel_Junior
     # -> Lynel). A pack's own root can be a base the family's global root adds to (Enemy_Lynel_Junior's pack holds
     # AnimaloidEnemyBase.action.root, with no attacks), so the global ones are read as well.
-    names = {actor.split('_')[1] if actor.startswith('Enemy_') else actor}
+    # The actor's own name too: the Yiga rider's root is AI/Enemy_Assassin_Junior_Rider.action.root.ainb, named with
+    # underscores, which the family-word pattern alone left out (its list came out empty).
+    names = {actor.split('_')[1] if actor.startswith('Enemy_') else actor, actor}
     if key in romfs.files:
         for name in romfs.pack(key):
             m = re.search(r'/([A-Za-z0-9]+)_[^/]*\.actionseq\.root\.ainb$', name)
@@ -72,7 +74,7 @@ def action_roots(romfs, actor):
     glob = next((p for p in romfs.files if p.startswith('Pack/AI.Global.Product.') and p.endswith('.pack.zs')), None)
     have = {n for _, n, _ in out}
     for name, b in (romfs.pack(glob).items() if glob else ()):
-        m = re.search(r'/([A-Za-z0-9]+)(?:\.(sub|sp|sp2|sp3))?\.action\.root\.ainb$', name)
+        m = re.search(r'/([A-Za-z0-9_]+?)(?:\.(sub|sp|sp2|sp3))?\.action\.root\.ainb$', name)
         if m and m.group(1) in names and name not in have:
             out.append((SLOTS[m.group(2) or ''], name, b))
     return sorted(out, key=lambda r: (r[0], r[1]))

@@ -314,14 +314,23 @@ foreach ($x in $todo) {
             $romfsDir = @((Join-Path $root 'build\extracted\v143\romfs'), (Join-Path $main 'build\extracted\v143\romfs')) | Where-Object { Test-Path $_ } | Select-Object -First 1
             $verbsTsv = @((Join-Path $root 'build\re\enemy\verbs\action_verbs_ids.tsv'), (Join-Path $main 'build\re\enemy\verbs\action_verbs_ids.tsv')) | Where-Object { Test-Path $_ } | Select-Object -First 1
             if (-not $romfsDir -or -not $verbsTsv) { throw "-Moves needs the extracted RomFS and build\re\enemy\verbs\action_verbs_ids.tsv" }
+            # (rule 4 checked before the pair starts: tools\coop\tour_precheck.py finds the place's own enemies within the
+            # tour's 40 m of the spots, by the names the games ran there, else the map's, and that the move list for them
+            # isn't empty; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
+            $pc = @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f 2>&1 | ForEach-Object { "$_" })
+            $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
+            $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
+            if (-not $pcPfx) { throw "PRECHECK: $(if ($pcLine) { $pcLine } else { $pc -join ' / ' })" }
+            "  pre-check: $pcLine"
+            $actor = ($pcPfx -split ' ')[3]
             $mvList = (& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop_move_list.py') $romfsDir $verbsTsv $actor $mvTxt | Select-Object -Last 1)
             $mvN = @($mvList -split '\|' | Where-Object { $_ }).Count
             # (the tour's prefix: the family's own names, not the family's word: Enemy_Golem asked a Talus's own arm parts,
             # Enemy_Golem_Lower_Arm_L, in build/moves-four1). A place's names without a wildcard are its enemy's own name:
             # the Moblin place's names are Enemy_Moriblin_Middle, its counted list begins with Enemy_Moriblin_Junior, and
             # the tour found no enemy of that prefix in build/moves-moriblin2.
-            $mvPfx = $(if ($x.names -and $x.names -notmatch '\*') { @($x.names -split ',')[0] }
-                       elseif ($x.counted) { @($x.counted -split ',')[0] } else { $actor -replace '\*$', '' })
+            # The pre-check now gives it: what the names of the place's own enemies found there begin with.
+            $mvPfx = ($pcPfx -split ' ')[2]
             "  moves: $mvN from $actor's action roots ($mvTxt), asked of $mvPfx*"
             $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=40,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
             $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
@@ -373,6 +382,13 @@ foreach ($x in $todo) {
     } catch { $out += "survey: the run stopped: $($_.Exception.Message)" }
     New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
     $out | Set-Content (Join-Path $root "$rel\run.txt")
+    $refused = @($out | Where-Object { $_ -like 'survey: the run stopped: PRECHECK: *' }) | Select-Object -First 1
+    if ($refused) {   # (no pair was started: nothing for the ledger)
+        $line = "$($x.f) | $($x.place) | REFUSED by the tour's pre-check, not run: $($refused -replace '^survey: the run stopped: PRECHECK: ', '')"
+        Add-Content $summary $line
+        "  $line"
+        continue
+    }
     if (-not $Rejudge) { "$([int]((Get-Date) - $t0).TotalSeconds)" | Set-Content (Join-Path $root "$rel\took.txt") }   # (its run time, for the next split)
 
     # (the verdict, from step6_run.ps1's lines: a fault of the sync is a FAIL; a run that did not exercise the family
