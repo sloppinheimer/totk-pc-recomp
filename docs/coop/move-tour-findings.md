@@ -10,6 +10,8 @@ in any tour, and the reruns on main aaebc1e6 were dropped by the tester's rule. 
 gear and Purification waves, the start area's fire fruit and its fields, footsteps, drag and ragdoll physics effects
 (already routed to pose-pack).
 
+SPAWN_AT_MARK (first in 3386198c7, 2026-11-25 04:25 UTC) was in none of the tours: all ran on dd61694d or older.
+
 Owner guesses: net = net-builder (shots, pooled projectiles); parts = parts-builder (parts, armour, made-twice
 objects); moblin = moblin-builder (enemy effects and voices, the Act slot); pose = pose-pack (physics effects);
 animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = not placed.
@@ -49,15 +51,15 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | Giant_Bone | a Rib made 1 in B only | parts (routed) |
 | Giant_D | Stal Bokoblin 2/1 and a head 1/0 unpaired; GiantGreave_Iron_L 1/1 | parts |
 | Bokoblin_Bone_D | Stal horses (GameRomHorseBone_AllDay) 3/2 unpaired; a Stal head 1 in A only | animal (horse), parts (head) |
-| Zombie_D | Gibdos (Enemy_Zombie_Junior) 1/3 and a Moth Gibdo 1/1 unpaired; Confusion_Effect 2/2 | ? (spawn sync) |
-| Toby | a Chuchu and its water field 2/1 unpaired | ? (spawn sync) |
+| Zombie_D | Gibdos (Enemy_Zombie_Junior) 1/3 and a Moth Gibdo 1/1 unpaired; Confusion_Effect 2/2 | cov2: **not a miss** (2026-11-25, read). All 13 Gibdos are placed, and both games list each under its placement key for the whole run. A logged no make for most of them at its load. check.py now pairs a make with an actor both games list at that place: rejudged, the Gibdos are gone. Confusion_Effect not read |
+| Toby | a Chuchu and its water field 2/1 unpaired | cov2 (2026-11-25, read). A's spawner made three Chuchus. Two were announced and copied, and one of them was paired after the check.py fix above (made at a parked place, then moved). The third lived 1 s in A only, never announced. TOTK_COOP_SPAWN_AT_MARK (merged after this tour) announces at the create mark, and its going is told as gone. **Covered, not run** |
 | LikeLike_D | LikeLikeRock 1/2 unpaired | moblin |
 | Horablin | LikeLikeRock 10 in A only (another place's) | moblin |
 | Hinox (four1) | stone-throw effects owner only | moblin |
 | Moriblin (moriblin3) | BarrelBomb2 4 and a crate 2 in A only; v_lifted on four Bokoblins in the copy game only | parts (barrels), moblin (lift, routed) |
 | Lizalfos_PopUp | the Yiga's AttackGrave and WindCutter (four kinds) 2 each in A only, no enemy within 30 m | moblin |
 | Zonau_BlockMaster_S | Block 1/2 and CoreBlock 1/1 unpaired; EnemyShockWave_DetectHit 1 in B only | parts |
-| Octarock, Toby, Moriblin | an Octorok and its bullet/grass made in one game, 100 m off (another place's spawn) | ? (spawn sync) |
+| Octarock, Toby, Moriblin | an Octorok and its bullet/grass made in one game, 100 m off (another place's spawn) | cov2: **not a miss** (2026-11-25, rejudged). The other game's own Link was 90 to 120 m off, so check.py's 90 m rule for no-maker makes leaves it unjudged (Toby: Enemy_Octarock, Octarock_Bullet and OctObj_Grass_01 among them; Octarock and Moriblin_D: no row). Not SPAWN_AT_MARK's |
 | several | trees cut (Obj_Tree*_Stump/Trunk) and Zonai shutters (DgnObj_Zonau_Shutter_A_04) in one game | parts |
 
 ## Effects and voices one game only, or counts apart (all cov2 first: the count recheck)
