@@ -101,6 +101,9 @@ typedef struct {
     int eaten_hide;                    // its owner's Link hidden by its eaten reaction (NetState flags bit 14; standin_eaten_hide)
     int attack_want;                   // the owner's weapon attack is on (NetState flags bit 13; the stand-in's)
     int layer;                         // its owner's map layer, NetState flags bits 15..16 (coop_player_layer)
+    uint16_t map;                      // the map its owner's Link is in (NetState.map, coop_notices.c coop_map_here)
+    int away;                          // 1 while that is another map than this game's: not placed, hidden, left out of
+                                       // every place rule (players_publish, coop_player_actors): "Another map"
     float phys_pos[3];                 // puppet mode: where its physics step put it (before placement), for snap
     int since_snap;                    // ticks since its body was last teleported
     float body_pos[3], body_rot[9];    // its physics body's position and rotation (mLastTransform)
@@ -163,11 +166,15 @@ typedef struct { float x, y, dist, world[3]; int id; char name[17]; } CoopTag;
 // read the slots without a lock).
 static PlatMutex pub_lock = PLAT_MUTEX_INIT;
 static struct { int n, ids[COOP_MAX_PLAYERS]; uint64_t actor[COOP_MAX_PLAYERS]; float pos[COOP_MAX_PLAYERS][3], rot[COOP_MAX_PLAYERS][9]; } pub;
+// ("Another map") counts: changes of a player between this game's map and another, its reports while in another, and
+// the ticks it was left out of the published places (every rule that measures a player's distance reads those)
+static _Atomic uint32_t n_away_changes, n_away_reports, n_away_left_out, n_map_both_unknown;   // (both_unknown: reports of a player in a shrine not known while this game's is not known either, taken as one map)
 static void players_publish(void) {
     int n = 0;
     plat_mutex_lock(&pub_lock);
     for (int i = 0; i < COOP_MAX_PLAYERS; i++)
-        if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].have_want) {
+        if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].have_want && slots[i].away) atomic_fetch_add(&n_away_left_out, 1);
+        else if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].have_want) {
             pub.ids[n] = slots[i].net_id, pub.actor[n] = slots[i].actor;
             memcpy(pub.pos[n], slots[i].want_pos, 12), memcpy(pub.rot[n], slots[i].want_rot, 36), n++;
         }
@@ -959,6 +966,7 @@ static Slot *slot_new(int source, int net_id) {
             s->owner_world_last = 0, atomic_store(&s->owner_reload_ns, 0);   // (another owner's clock is not a reload)
             s->character[0] = 0, s->standin[0] = 0;
             s->leaving = 0, s->ride_owner = 0;   // (left from the slot's last player, code review)
+            s->map = 0, s->away = 0;
             s->state = WANTED;
             rt_log("coop: player slot %d for %s %d", i, source == SRC_NET ? "remote player" : "local pad", net_id);
             return s;
@@ -974,7 +982,7 @@ int coop_world_role(void) { return world_role; }
 int coop_player_actors(uint64_t *actors, int *net_ids, int max) {
     int n = 0;
     for (int i = 0; i < COOP_MAX_PLAYERS && n < max; i++)
-        if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].actor)
+        if (slots[i].state == LIVE && slots[i].source == SRC_NET && slots[i].actor && !slots[i].away)   // (not one in another map)
             actors[n] = slots[i].actor, net_ids[n] = slots[i].net_id, n++;
     return n;
 }
@@ -3273,7 +3281,9 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
     void coop_enemy_loot_refused(uint64_t a, const char *nm, const char *why);   // coop_enemy_loot.c: a noted drop's reason, for its record
     {
         int coop_enemy_loot_noted(uint64_t a, const char *nm);   // coop_enemy_loot.c
+        int coop_elem_shown_strike(uint64_t actor);              // coop_elem.c: another game's lightning strike, shown here
         const char *why = prop_skip(nm) && !(coop_chest_name(nm) && coop_enemy_loot_noted(a, nm)) ? "its name is never sent (prop_skip)" : copy_of(a, &cs, &ck) ? "a copy of another game's object" : is_driven(a) ? "held at another game's report"
+                          : !strncmp(nm, "LightningStrike", 15) && coop_elem_shown_strike(a) ? "another game's lightning strike, shown here by the element sync"
                           : is_preview(a) ? "a preview" : old_item(a) ? "an old item" : coop_contraption_made(a) ? "a part of another player's contraption"
                           : coop_ent_is(a) ? "the device sync's" : NULL;
         if (why) { coop_enemy_loot_refused(a, nm, why); return; }
@@ -6775,12 +6785,13 @@ static void standin_eaten_hide(int i, Slot *s) {
     uint64_t comps = s->actor ? coop_rd_ptr(s->actor + 0x228) : 0, gmc = comps ? coop_rd_ptr(comps + 0x280) : 0;
     uint8_t b = 0;
     if (!gmc || !coop_rd(gmc + 0x9b, &b, 1)) return;
-    uint8_t nb = s->eaten_hide ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
+    // (and while its owner is in another map: "Another map")
+    uint8_t nb = s->eaten_hide || s->away ? (uint8_t)(b | 4) : (uint8_t)(b & ~4);
     if (nb == b) return;
     memcpy((void *)(uintptr_t)(gmc + 0x9b), &nb, 1);
     if ((b == 0) != (nb == 0)) __atomic_fetch_or((uint32_t *)(uintptr_t)(gmc + 0xac), 1u, __ATOMIC_SEQ_CST);
     static int said;
-    if (said++ < 20) rt_log("coop: stand-in: slot %d: %s, as its owner's Link while eaten", i, s->eaten_hide ? "hidden" : "shown again");
+    if (said++ < 20) rt_log("coop: stand-in: slot %d: %s", i, s->away ? "hidden: its owner is in another map" : s->eaten_hide ? "hidden, as its owner's Link while eaten" : "shown again");
 }
 static void place_watch(int i, Slot *s) {
     int coop_runs_for_ms(void);
@@ -6800,6 +6811,16 @@ static void place_watch(int i, Slot *s) {
 }
 void coop_players_tick(Cpu *c) {
     coop_rd_fail_report();
+    {   // ("Another map") its counts, every 10 s while any player has been in another map
+        static uint64_t said_ns;
+        uint64_t now = plat_now_ns();
+        if (now - said_ns > 10000000000ull && (atomic_load(&n_away_changes) || atomic_load(&n_map_both_unknown))) {
+            said_ns = now;
+            rt_log("coop: map: %u changes of a player between this game's map and another; %u of their reports from another map not placed; "
+                   "%u ticks a player was left out of the places every rule reads; %u reports from a shrine not known taken as this game's, also not known",
+                   atomic_load(&n_away_changes), atomic_load(&n_away_reports), atomic_load(&n_away_left_out), atomic_load(&n_map_both_unknown));
+        }
+    }
     if (frame_step_world_us() <= 0) { players_publish(); return; }   // not in the world yet
     coop_session_tests(frame_step_world_us());
     uint64_t me = coop_player_actor();
@@ -6991,6 +7012,7 @@ void coop_players_tick(Cpu *c) {
             if (gmc && coop_rd(gmc + 0x9b, &hb, 1) && (hb & 4)) st.flags |= 1u << 14;
         }
         { int coop_markers_my_layer(void); st.flags |= (uint32_t)(coop_markers_my_layer() & 3) << 15; }   // (its map layer: coop_markers.c)
+        { uint16_t coop_map_here(void); st.map = coop_map_here(); }   // (the map its place is in: coop_notices.c)
         shield_fuse_tick(me, my_eq);
         audit_tick(c, me, cur, n_objs, &st);
         void coop_check_tick(Cpu *c, uint64_t me);   // coop_check.c: the mismatch checker's record
@@ -7159,7 +7181,29 @@ void coop_players_tick(Cpu *c) {
             void coop_blur_apply(uint64_t standin, const NetState *st, uint64_t age_ns);   // coop_world.c: the sword trail
             coop_blur_apply(s->actor, &st, age);
         }
-        if (st.seq != s->last_seq) {   // a new report: the owner's velocity since the previous one
+        {   // ("Another map") its owner's map against this game's: in another, its place is in another frame and means
+            // nothing here, so the stand-in keeps where it last stood in this map (at a shrine's entrance, the
+            // elevator's), hidden, and no rule counts it (players_publish)
+            uint16_t coop_map_here(void);
+            int coop_map_on(void);   // coop_notices.c: TOTK_COOP_MAP=0, every place a world place as before
+            uint16_t here = coop_map_here();
+            // (a shrine whose number is not known on both sides, 0xffff, is taken as one: two players who loaded saves inside
+            // one shrine hid each other for the whole stay, as each map is set again only when a shrine is entered or left
+            // (the lead's review of 4314878ce). Two inside different shrines, both not known, are then compared in two
+            // frames: counted, as rare. One known and one not are counted apart)
+            int away = coop_map_on() && st.map != here;
+            if (coop_map_on() && st.map == 0xffff && here == 0xffff) atomic_fetch_add(&n_map_both_unknown, 1);
+            s->map = st.map;
+            if (away != s->away) {
+                atomic_fetch_add(&n_away_changes, 1);
+                rt_log("coop: map: slot %d's player is now in map %u, this game in %u: %s (%u changes)", (int)(s - slots), (unsigned)st.map, (unsigned)here,
+                       away ? "another map: its stand-in hidden where it stood, counted by no rule" : "this map: placed and counted again", atomic_load(&n_away_changes));
+                if (!away) s->nhist = 0;   // (no blending from where it last stood here to where it comes back)
+            }
+            s->away = away;
+        }
+        if (s->away) atomic_fetch_add(&n_away_reports, 1);
+        else if (st.seq != s->last_seq) {   // a new report: the owner's velocity since the previous one
             uint64_t at = plat_now_ns() - age;
             // Over the time between the two reports' frame stamps when both have one ("The stand-ins' clock"): by their
             // arrival, two reports taken in one poll came 0 s apart and the velocity read 0, in about every other
@@ -7219,7 +7263,7 @@ void coop_players_tick(Cpu *c) {
                 s->err_max = s->err_sum = 0, s->err_n = 0;
             }
         }
-        memcpy(s->want_pos, st.pos, 12), memcpy(s->want_rot, st.rot, 36), s->have_want = 1;
+        if (!s->away) memcpy(s->want_pos, st.pos, 12), memcpy(s->want_rot, st.rot, 36), s->have_want = 1;
         s->ride_owner = st.ride_owner, s->ride_id = st.ride_id, memcpy(s->ride_off, st.ride_off, 12);
         if (s->ride_owner) {   // a ride offset that is not a number, or a horse rider over 4 m from the horse's origin
             // (a saddle sits about 1 m from it), rides nothing: it would go into the stand-in's matrix as is
@@ -7382,7 +7426,7 @@ void coop_players_tick(Cpu *c) {
                 wave_standin_tick(c, i, s);   // its owner's shockwave ("The shockwave" above)
                 place_watch(i, s);          // its body held, and why
             }
-            if (s->state == LIVE && s->source == SRC_NET) standin_eaten_hide(i, s);   // its owner's Link hidden while eaten (flags bit 14)
+            if (s->state == LIVE && s->source == SRC_NET) standin_eaten_hide(i, s);   // its owner's Link hidden while eaten (flags bit 14), or in another map
             // ... and its weapon's attack on while its owner's is (flags bit 13), every tick
             if (eq) {
                 uint8_t att = (uint8_t)s->attack_want;
