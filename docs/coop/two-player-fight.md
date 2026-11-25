@@ -88,7 +88,7 @@ What then takes slot 0 back to this game's Link, on the game that runs the enemy
 | | Link | stand-in (PlayerPuppet, default pack) | effect on a fight |
 | --- | --- | --- | --- |
 | perception emitter | the Player's, resident, PerceptionPlayer | the same, resident (non-resident only with make_puppet_pack.py --target-fix, a test, off) | never in an ordinary enemy's sight list: never noticed, never a switch candidate **read** |
-| DefaultAffiliation (GameActorInfo) | Player | none (Player only with --target-fix) | the emitter's affiliation type at registration is the affiliation component's [guess: none or 0 without the row]; the slot's kind byte +0x93 is taken from it, so it must not change while held **read** (the rule), **guess** (the stand-in's value) |
+| DefaultAffiliation (GameActorInfo) | Player | none (Player only with make_puppet_pack.py --game-fields DefaultAffiliation or --target-fix, tests, off; section 8) | the emitter's affiliation type at registration is the affiliation component's [guess: none or 0 without the row]; the slot's kind byte +0x93 is taken from it, so it must not change while held **read** (the rule), **guess** (the stand-in's value) |
 | Player component | yes | left out | gives off no Terror (Player code main+0x4c2bb0 calls the producer main+0x4cac5c): an animal never noticed it, and an enemy's terror notice (ByAffiliationList state 8) never sees it **read**; coop_animal.c TOTK_COOP_AN_STANDIN_TERROR gives off that terror for it (off, not run) |
 | life / death components | yes | left out | reads as alive to the switch's death test (section 3) **read**; its hits are taken out in the owner's game (contacts_filter), so damage reaches the real player only through the copy's own attack in that player's game **read** (R21 3b) |
 | Rider, brain, camera | yes | left out | camera-reading enemy nodes and QueryGetResidentPlayerPos use the local player **read** (R21 2b) |
@@ -125,6 +125,12 @@ Recommendation, as R21 section 5 put it ("one owner, two targets by the mod"), n
     nonzero. **read**
   - The refusal also skips the adopter's first call, [*this + 0x30](), which the game's own 3 still makes. What that
     call does is **not read**.
+- **The hold rests on the owner's writes, not on the refusal** (build/two-camp3, section 9). The adopter was called 13
+  and 12 times on enemies the mod knows, and never on an enemy run here with a player parked: in these camp fights the
+  game's battle switch never offered a player to its adopter. **seen** (one camp run; the earlier two counted no
+  refusal either). So what keeps an enemy on the other player's stand-in is the owner's choice written into slot 0
+  once a second at most (two_choose, 11 and 17 writes), and the refusal is a guard for a switch not seen yet. Why the
+  switch parks no player there (its sight candidate is this game's Link, section 2) is **not read**.
 - **The hook's gate** (review of 8039d39ab). It refuses only while all of these hold:
   - the enemy is EM_OWNED;
   - its choice is a player who has an actor in this game now;
@@ -199,6 +205,44 @@ enemy. It is a useful first half of the notice problem (section 6, "an idle enem
 player"): with section 5's hold in place, an owner could take a stand-in in slot 6 after verb 0x35 as the battle
 target, by the same choice and write as section 5. **guess** (design)
 
+**Why the noticing half counted 0 in both camp runs** (read 2026-11-25, for the lead's "an idle enemy only the other
+player is near"):
+1. **No terror was given off in those runs.** The branch they were built from did not yet have main's 0d96ef593, so
+   TOTK_COOP_AN_STANDIN_TERROR was still off by default there. **read** (git: 0d96ef593 not an ancestor of the runs'
+   exes 4de996e4 and earlier)
+2. **The terror would have been filtered out anyway.**
+   - State 8 searches sense list 3 through main+0xb41828 with a filter functor whose test is main+0x1863500 (the vtable
+     at main+0x361e0d0, +0x10). A terror record passes only if all of these hold:
+     - [rec+0x58] bit 1 and [rec+0x98] bit 20 are set;
+     - main+0x1879948 is true: the emitter's affiliation, byte +5 of its EmitterData ([rec+0xb8]), is in the enemy's
+       TargetAffiliations and not in its blocked mask (main+0x442ea4 on the enemy's affiliation component,
+       [[actor+0x228]+0xf0]);
+     - main+0x1879a88 passes;
+     - three tests of the emitting actor's own components through EmitterData+0x1f8 (main+0x1879b5c, b64, b84) do not
+       reject it.
+     **read**
+   - A Bokoblin's TargetAffiliations is mostly [EnemyZonau, Player, Sage, PlayerCreated], with Player = 6. **read**
+     (research gaps/00-running-notes.md)
+   - The stand-in's GameActorInfo row had no DefaultAffiliation, so its emitter was not of the Player.
+   - The stand-in foe test of 2026-11-07 showed what that row does: with the Player's AffiliationParam alone, a
+     Bokoblin never became aware; with the row's DefaultAffiliation added, it did. **seen**
+   - So no enemy took a stand-in's terror. Animals did, because their filters do not test affiliation (animal-builder's
+     note).
+3. **The fix, kept off:** make_puppet_pack.py --game-fields DefaultAffiliation puts the Player's DefaultAffiliation
+   on the stand-in's row. It was the default for two runs (two-camp3, two-notice1), and is off again (default none)
+   until its benefit is seen (section 9, two-notice1). Its emitter stays resident. Checked: the made table's PlayerPuppet row reads
+   DefaultAffiliation Player. **read** The character stand-ins copy that row (charmod.py table_rows).
+   - It reaches a game only when make_puppet_pack.py and charmod.py sets are run again on main's build, since the game
+     build only copies romfs-patches.
+   - What else changes: force-battle receivers (IsReceiveResidentEmitter, about 40 families' waitbeforeforcebattle
+     graphs) read the resident list, and their search may now pick a stand-in as it picks this game's Link. On the owner
+     that is the two-target choice's case; a copy does not think. **read** (the lists); the effect is a **guess**.
+   - Still not read: what sets the record flags (+0x58 bit 1, +0x98 bit 20) for a resident emitter's terror, what sets
+     the module switch [module+0x3140] that state 8 runs under, and what writes EmitterData+5 (+4 is the affiliation
+     copied at registration, main+0xa6b878; +5 starts at 0 there).
+   - So whether an idle Bokoblin now takes a stand-in's terror is a **guess** until a play or a run shows "noticed by
+     the other player only" above 0.
+
 ## 9. The built change and its one run (2026-11-25)
 
 Built on claude/enemy-survey-ab1684 as section 5 says, TOTK_COOP_EN_TWO_FIGHT (on; =0 off): coop_enemy_copy.c "One owner,
@@ -251,6 +295,52 @@ adopter for a player, or the hook is not reached. The generated f_7001866bf4 doe
 5 s line now counts every adopter call on an enemy the mod knows, and those on an enemy run here with a player parked
 ("calls of the adopter"). The tester's next play shows which explanation holds; no third run was made under the tester's
 rule.
+
+**The third run, build/two-camp3** (2026-11-25 08:15, exe of 402e1df9, judged; ledgered).
+
+What it ran: the stand-in's row had the Player's DefaultAffiliation, with the pack and character sets made again in this
+worktree's build, and stand-in terror was on: 30 events a second in each game, none without an emitter. The questions
+were written first (build/two-camp3/question.txt).
+1. Noticed by the other player only: **0** in both games. The camp script never makes this case: both Links walk into
+   the camp together, so no idle enemy has only the other player near it. The run does not answer the question either
+   way.
+2. Nothing turned on the stand-in that should not. **seen**
+   - There was no stand-in damage or death line, and FATAL was 0.
+   - The checker's 11 counted findings are the camp's usual effect counts: Vo_SmallDamage on four enemies run by A, and
+     Chemical_Fire on the Dark (13 in two-camp1).
+   - The stand-in contacts read as before: 10 found and 4 none, against 11 and 6.
+   - Owner changes were 10.3 a minute, against 9.5.
+   - The pictures show both fights and both stand-ins as before.
+   - The sync audit found 1 mismatch, which two-camp1 did not have: player 1's Link was 6.56 m off in game B at 79.4 s,
+     moving at 4.7 m/s (a pair of snapshots).
+   - The camp has no NPC or guard, so that case is not covered.
+3. Load: 59.9 fps in both games (2 frames over 33 ms each), no crash.
+4. The adopter's count: **13 and 12 calls on enemies the mod knows, 0 of them on an enemy run here with a player
+   parked.** **seen** So in these fights the game's battle switch never offered a player to its adopter. The refusal
+   cannot fire there, and the hold on the other player's stand-in rests on the owner's own writes of slot 0 (11 and 17
+   writes).
+
+**The noticing run, build/two-notice1** (2026-11-25, exe of 4eb0bb34 merged with main; **void**, ledgered "other").
+
+Setup: the stand-in row was Player, and the question was written first. A was put 69 m from the west camp at its 10 s,
+B into the camp at its 45 s, both idle, with TOTK_COOP_EN_HANDOVER=0.
+
+What happened:
+- A claimed all the camp's enemies just after its put, the only Link near.
+- Within seconds A offered every one of them: "this game no longer runs it". At 69 m its game stops running the camp.
+  That offer is not the distance hand-over, so TOTK_COOP_EN_HANDOVER=0 does not hold it. With nobody to take them, A
+  let them go to rest.
+- B claimed them fresh at its put ("nobody had it"), and they fought B's own Link: "8 this game's Link".
+
+So no idle enemy run by A ever had only player 2 near it, and the path was not tested. 60 fps in both games, no FATAL.
+**seen**
+
+What this says about the case itself: an enemy runs only in a game whose Link is near enough for its world to run it.
+When only the other player is near, the game that runs the enemy is in practice that player's, and there it notices
+that player's real Link. The case the terror row is for is narrower: both games run the enemy, the owner's Link is the
+farther, and the nearness offer has not yet moved it (6 m nearer for 6 s, within 35 m). **read** (coop_enemy.c
+handover); how near a Link must be for its game to run a camp is **not read**. The row stays out of main until that
+narrower case is shown.
 
 **The mounted stand-in** (the lead gave this case, through animal-builder's note): while the other player rides, the
 stand-in's actor is placed on the seat bone of this game's copy of the mount each frame (coop_players.c, the placement
