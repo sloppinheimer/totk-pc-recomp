@@ -155,8 +155,9 @@ Owned by a builder unless marked.
 - Late join: destroyed placed objects and cut trees, then placed objects moved by a player who left, then worn
   objects gone (net-builder).
 - The Sages made testable without the tester's save (a test summon), then switched on if one run passes (pose-pack).
-- How an enemy chooses its target, for a real two-player fight: a read first (survey-builder,
-  docs/coop/two-player-fight.md).
+- A real two-player fight: read ([two-player-fight.md](two-player-fight.md): the battle switch's park rule, not the
+  slot-0 writer, puts this game's Link back), now being built by survey-builder (the owner chooses between its Link and
+  the stand-ins, held at the switch's one adopter; TOTK_COOP_EN_TWO_FIGHT), with one judged camp run.
 - The move tour's findings ([move-tour-findings.md](move-tour-findings.md)), routed 2026-11-25: shots and pooled
   wakes (net-builder), parts, barrels, cut trees and shutters (parts-builder), enemy effects and voices (moblin-builder,
   after the tester's play shows which remain with the Act carry on), enemies spawned in one game (coverage2), Stal
@@ -167,11 +168,6 @@ Owned by a builder unless marked.
 - Waiting on the tester's eyes: the shrine exit with one player inside, a Like Like's confusion, archers' fruit
   arrows, thunderstorm strikes, an Octorok's hiding grass, the families the tour can't reach. Also the tester's
   description of what looks odd in a Construct's death in window 1.
-- A real two-player fight with enemies: today an enemy fights only the player of the game that runs it, and the
-  hand-overs make up for it. Enemies notice by sight and affiliation; a stand-in was noticed once (2026-11-07) but
-  the enemy's target writer put this game's Link back. About a day of reading (where the slot-0 writer replaces a
-  perceived player, main+0xa70734) before any code; the animals' terror from stand-ins (TOTK_COOP_AN_STANDIN_TERROR)
-  is the first step. The read: survey-builder.
 - Later (the lead, 2026-11-25: hours of reading for a rare race): a boss chest opened by two players in one second,
   gated at the press (work-log.md, "The press, read 2026-11-25").
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
