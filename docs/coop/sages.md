@@ -276,6 +276,35 @@ What a fourth run needs before it can pass:
    +0x27c bit 0, and the global 0x4ad84dbc. A void run then says which one held.
 3. A place with no fight near the Links. The camp's Bokoblins keep both Links fighting.
 
+## The fourth try: a save with the Sage out (2026-11-25): parked
+
+The lead's sidestep was to summon, save, and load that save in both games. Two dry setup launches (ledgered
+sage-setup-1 and -2) went first, on profile-v143 with game A's Link put on the fan tests' flat ground. The pair run
+(sage-d1) was not made, because it could not pass. **The Sages are parked for the tester's play** (TOTK_COOP_SAGES stays
+off).
+
+What the setup launches showed (`TOTK_COOP_TEST_SAGE_LOG` lines at the first tick, the summon, +8, +16, +24 s):
+- The level gate is open: follower manager+0xf40 bit 5 = 1 (MainField's IsEnableChallengeFollower).
+- The global bool 0x4ad84dbc = 1, +0x27c bit 0 = 0 for every slot.
+- The save that loaded (slot_01) already holds Wind IsSummon = 1, yet no Sage at load. The summon makes `Sage_Soul_Rito`
+  in follower slot 0 and keeps IsSummon 1.
+- The member 0xcb7e9f49 stays 0 in every log, even after the game's own setter main+0x1f986dc (e = 4, slot 0;
+  it reported "not asked before"). So the setter's write does not hold, or something clears it at once
+  [guess: the follower manager clears it while the slot's handle holds a live actor, the vow; not read].
+- The first summon of a Sage shows the message "Tulin's vow has granted you the power to summon his avatar", which
+  waits for A, with the vow's green spirit beside the Link (setup 1's pictures). With A pressed through it (setup 2),
+  the message cleared, and the later presses talked to a nearby Steward Construct (the put place is not quiet for A
+  presses). Still no avatar in 24 s.
+- The autosave request (main+0x1f8ed24 on the autosave manager) writes a save when asked after that message:
+  slot_02/progress.sav, Wind IsSummon 1 and the avatar flag 0. That is the same state as profile-v143's slot_01,
+  which made no Sage at load, so a pair loading it could not pass.
+
+So [inference]: a field summon's avatar is not made through the flag 0xcb7e9f49. It needs something of the real
+input that the hook and the scripted A presses do not give: the vow's spirit's own AI (`Sage_Soul_*`'s pack, unread),
+or the pouch's menu state and its closing. The quickest proof is the tester's own play: summon a Sage from the pouch
+with TOTK_COOP_SAGES=1 and TOTK_COOP_TEST_SAGE_LOG=1 within the first 30 s after loading (the slot lines come at the
+first tick and 8, 16, 24 and 32 s after it), and they show what the real summon sets that the hook does not.
+
 ## What to read next (Ghidra, no runs)
 
 1. How a Sage avatar is made and follows: the companion manager, what it reads to place each avatar, and whether an

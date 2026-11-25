@@ -598,8 +598,8 @@ static void q_mat(const float q[4], float r[9]) {   // (as coop_players.c quat_m
 // PlayerStatus.Companion.<Wind|Fire|Water|Electric|Soul>.IsSummon set) [read]. The rest of that case (the pouch's own
 // menu state and UI) is the pouch's, not done here. k is the follower slot's index (sage_name): 0 Tulin (Wind), 1 Yunobo
 // (Fire), 2 Sidon (Water), 3 Riju (Electric), 4 Mineru (Soul). The value is a name ("Tulin", "Wind", "Npc_Tulin_Sage"),
-// an index, or "all". Once, TEST_SAGE_AFTER_S after this game's Link is first seen; then each slot is logged once more
-// TEST_SAGE_AFTER_S later (owner_say logs the slots too). What has to hold for the game is not checked here: the save's
+// an index, or "all". Once, TEST_SAGE_AFTER_S after this game's Link is first seen (below: the avatar's request, the
+// autosave and the slots' log). What has to hold for the game is not checked here: the save's
 // vows (the camp profile holds all five) [inference: c6c700 checks no vow; the pouch shows the action only when held].
 #define TEST_SAGE_AFTER_S 8
 static int test_sage_mask(void) {
@@ -615,40 +615,95 @@ static int test_sage_mask(void) {
     if (!m) rt_log("coop: sage: test: TOTK_COOP_TEST_SAGE=%s names no Sage (Tulin, Yunobo, Sidon, Riju, Mineru, an index 0-4, or all)", e);
     return m;
 }
+// What makes an avatar (sages.md, "The summon test hook"): the follower manager's slot k is made into its avatar
+// (DynamicGenerateSage) when the Companion member 0xcb7e9f49 of that Sage reads true and the slot holds no live actor,
+// by main+0xd30e78 at scene setup (while manager+0xf40 bit 5, the level's IsEnableChallengeFollower, is set) and by
+// the follower manager's own virtual main+0x1a02a0 (which also reads +0x27c+0x120k bit 0 and the global bool
+// 0x4ad84dbc) [read]. The pouch's Summon does not set that member; the one setter found is main+0x1f986dc(follower
+// manager, e), which the event node ExecuteWaitForDynamicSagePresence calls, e mapped to the slot by the table at
+// main+0x2d137fc ({2, 2, 1, 3, 0, 4}) [read]. So the test also calls it after the summon: test scaffolding, not what
+// the pouch does. TOTK_COOP_TEST_SAGE_SAVE=1 then asks the game's autosave as the node OneShotAutoSaveMgrRequestAutoSave
+// does (scene component 10, cast with the type main+0xc1e348 returns; main+0x1f8ed24(manager, 4), whose gate
+// main+0x513ab8 is not read), 16 s after the summon: the first summon of a Sage shows a message ("...'s vow has granted you the
+// power to summon his avatar") that waits for A, with the vow's spirit beside the Link (run sage-setup's pictures), so a later pair can load a save whose Sage is out. TOTK_COOP_TEST_SAGE_LOG=1 (or a
+// summon) logs each slot's state at the Link's first tick, at the summon and TEST_SAGE_AFTER_S later (sage_diag).
+static uint64_t sage_gmd(void) { return coop_rd_ptr(coop_rd_ptr(MOD_MAIN_BASE + 0x395dff0)); }
+static uint64_t scene_comp(Cpu *c, int idx, uint64_t type_fn) {   // (a scene component cast by its vtable's first function)
+    uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + COOP_SCENE_SLOT);
+    uint64_t comp = module ? coop_guest_call(c, MOD_MAIN_BASE + 0x89f9b0, module, (uint64_t)idx, 0, 0) : 0;
+    uint64_t type = coop_guest_call(c, MOD_MAIN_BASE + type_fn, 0, 0, 0, 0);
+    uint64_t fn = comp > 0x10000 ? coop_rd_ptr(coop_rd_ptr(comp)) : 0;
+    uint64_t m = fn >= MOD_MAIN_BASE && fn - MOD_MAIN_BASE < 0x10000000ull && type ? coop_guest_call(c, fn, comp, type, 0, 0) : 0;
+    return m > 0x10000 ? m : 0;
+}
+static void sage_diag(Cpu *c, const char *when) {
+    uint64_t fm = follow_mgr(c), cm = scene_comp(c, 0x12, 0xc1eb14), gmd = sage_gmd();
+    static _Alignas(16) uint8_t out[16];
+    int glob = -1;
+    if (gmd) { out[0] = 0; glob = coop_guest_call(c, MOD_MAIN_BASE + 0x478c0, gmd, (uint64_t)(uintptr_t)out, 0x4ad84dbc, 0) & 1 ? out[0] : -1; }
+    uint16_t f40 = 0;
+    if (fm) coop_rd(fm + 0xf40, &f40, 2);
+    char line[512];
+    int o = snprintf(line, sizeof line, "coop: sage: test: slots %s: follower manager %llx (+0xf40 bit 5 %d), global 0x4ad84dbc %d;", when,
+                     (unsigned long long)fm, fm ? (f40 >> 5 & 1) : -1, glob);
+    for (int k = 0; k < SAGE_N; k++) {
+        int want = -1, summ = -1, b27c = -1;
+        if (fm && gmd) { out[0] = 0; want = coop_guest_call(c, MOD_MAIN_BASE + 0x1b02f8, gmd, (uint64_t)(uintptr_t)out, fm + 0x1e0 + 0x120ull * (uint64_t)k, 0xcb7e9f49) & 1 ? out[0] : -1; }
+        if (cm) summ = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1fa1d38, cm, (uint64_t)k, 0, 0) & 1);
+        uint8_t b = 0;
+        if (fm && coop_rd(fm + 0x27c + 0x120ull * (uint64_t)k, &b, 1)) b27c = b & 1;
+        uint64_t a = fm ? slot_actor(fm, k) : 0;
+        char nm[48] = "nothing";
+        if (a) coop_actor_name(a, nm, sizeof nm);
+        o += snprintf(line + o, sizeof line - (size_t)o, " %d: 0xcb7e9f49 %d, IsSummon %d, +0x27c bit 0 %d, holds %s;", k, want, summ, b27c, nm);
+        if (o >= (int)sizeof line) break;
+    }
+    rt_log("%s", line);
+}
 static void test_sage_tick(Cpu *c, uint64_t me) {
     int mask = test_sage_mask();
+    static int logs = -1, save = -1;
+    if (logs < 0) { const char *e = cfg_get("TOTK_COOP_TEST_SAGE_LOG"); logs = (e && *e == '1') || mask; e = cfg_get("TOTK_COOP_TEST_SAGE_SAVE"); save = e && *e == '1'; }
     static uint64_t seen_ns;
-    static int done;
-    if (!mask || done >= 2 || !me) return;
+    static int step;
+    if (!logs || step >= 5 || !me) return;
     uint64_t now = plat_now_ns();
-    if (!seen_ns) seen_ns = now;
-    if (now - seen_ns < (uint64_t)TEST_SAGE_AFTER_S * (done + 1) * 1000000000ull) return;
-    if (done == 1) {   // (its result: each asked slot's actor)
-        done = 2;
-        uint64_t fm = follow_mgr(c);
-        for (int k = 0; k < SAGE_N; k++)
+    if (!seen_ns) { seen_ns = now; sage_diag(c, "at this Link's first tick"); step = 1; return; }
+    if (now - seen_ns < (uint64_t)TEST_SAGE_AFTER_S * (uint64_t)step * 1000000000ull) return;
+    if (step == 1) {   // (the summon, as the pouch's, then the avatar's request)
+        step = 2;
+        uint64_t cm = mask ? scene_comp(c, 0x12, 0xc1eb14) : 0, fm = mask ? follow_mgr(c) : 0;
+        if (mask && !cm) rt_log("coop: sage: test: no companion manager: nothing summoned");
+        static const uint64_t e_of[SAGE_N] = {4, 2, 0, 3, 5};   // (the event's index for each slot: main+0x2d137fc maps it back)
+        for (int k = 0; cm && k < SAGE_N; k++)
             if (mask >> k & 1) {
-                uint64_t a = fm ? slot_actor(fm, k) : 0;
-                char nm[48] = "";
-                if (a) coop_actor_name(a, nm, sizeof nm);
-                rt_log("coop: sage: test: %s %ds after the summon: follower slot %d holds %s", sage_name[k], TEST_SAGE_AFTER_S, k, a ? nm : (fm ? "nothing" : "(no follower manager)"));
+                coop_guest_call(c, MOD_MAIN_BASE + 0x1fa1e20, cm, (uint64_t)k, 0, 0);
+                coop_guest_call(c, MOD_MAIN_BASE + 0xc6c700, cm, (uint64_t)k, 1, 0);
+                coop_guest_call(c, MOD_MAIN_BASE + 0x1fa1c60, cm, (uint64_t)k, 1, 0);
+                int was = fm ? (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1f986dc, fm, e_of[k], 0, 0) & 1) : -1;
+                rt_log("coop: sage: test: %s summoned as the pouch's Summon does (companion manager %llx, slot %d), then its avatar asked as the event node does (follower manager %llx; it was asked before: %d)",
+                       sage_name[k], (unsigned long long)cm, k, (unsigned long long)fm, was);
             }
+        sage_diag(c, mask ? "at the summon" : "8 s in");
         return;
     }
-    uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + COOP_SCENE_SLOT);
-    uint64_t comp = module ? coop_guest_call(c, MOD_MAIN_BASE + 0x89f9b0, module, 0x12, 0, 0) : 0;
-    uint64_t type = coop_guest_call(c, MOD_MAIN_BASE + 0xc1eb14, 0, 0, 0, 0);
-    uint64_t fn = comp > 0x10000 ? coop_rd_ptr(coop_rd_ptr(comp)) : 0;
-    uint64_t mgr = fn >= MOD_MAIN_BASE && fn - MOD_MAIN_BASE < 0x10000000ull && type ? coop_guest_call(c, fn, comp, type, 0, 0) : 0;
-    done = 1;
-    if (mgr < 0x10000) { rt_log("coop: sage: test: no companion manager (scene module %llx, component 0x12 %llx): nothing summoned", (unsigned long long)module, (unsigned long long)comp); done = 2; return; }
-    for (int k = 0; k < SAGE_N; k++)
-        if (mask >> k & 1) {
-            coop_guest_call(c, MOD_MAIN_BASE + 0x1fa1e20, mgr, (uint64_t)k, 0, 0);
-            coop_guest_call(c, MOD_MAIN_BASE + 0xc6c700, mgr, (uint64_t)k, 1, 0);
-            coop_guest_call(c, MOD_MAIN_BASE + 0x1fa1c60, mgr, (uint64_t)k, 1, 0);
-            rt_log("coop: sage: test: %s summoned as the pouch's Summon does (companion manager %llx, slot %d)", sage_name[k], (unsigned long long)mgr, k);
+    if (step == 2) {
+        step = 3;
+        sage_diag(c, mask ? "8 s after the summon" : "16 s in");
+        return;
+    }
+    if (step == 3) {   // (the autosave after the first summon's message, which waits for A: the script presses it)
+        step = 4;
+        sage_diag(c, mask ? "16 s after the summon" : "24 s in");
+        if (save && mask) {
+            uint64_t am = scene_comp(c, 10, 0xc1e348);
+            if (am) coop_guest_call(c, MOD_MAIN_BASE + 0x1f8ed24, am, 4, 0, 0);
+            rt_log("coop: sage: test: the autosave asked (autosave manager %llx)", (unsigned long long)am);
         }
+        return;
+    }
+    step = 5;
+    sage_diag(c, mask ? "24 s after the summon" : "32 s in");
 }
 
 // ---- The tick (coop_players.c, the players' tick) ---------------------------------------------------------------------
