@@ -3565,6 +3565,11 @@ static int lift_hold(Cpu *c) {
     if (hold) c->x[0] = 1;
     return hold;
 }
+static int warm_inert_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_WARM_INERT"); on = !(v && *v == '0'); }
+    return on;
+}
 int en_copy_hook(Cpu *c, uint64_t off) {
     if (!atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;
     if (off == FN_PLIFT_UPD) return lift_hold(c);   // (the Link's lift held for its take-over: above)
@@ -3822,10 +3827,19 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     if (!m) return 0;
     if (off == 0x50b404 && c->x[0] && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == c->x[0]) { atomic_fetch_add_explicit(&m->unit_runs, 1, memory_order_relaxed); return 0; }   // (its kind's applying unit: "Values its owner's AI sets")
     atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
-    if (!is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) || noswitch() || !atomic_load_explicit(&m->warm, memory_order_relaxed)) {
+    // A new actor not this game's own (new, held, or a copy) is turned away from its first calc. Its warm-up (the
+    // calc's "A new actor thinks until its interrupt graph has started") waits only for that interrupt graph, which its
+    // calc starts inline [read: research enemy/gaps/R1-copy-switch.md, the inline body: main+0x565f74 and
+    // main+0x57f92c on the pending root], not through these runners; letting the runners through as well let a copy act
+    // on its own in its first frames: a Sage copy's brain registered it as this player's follower (sages.md, the add-
+    // follower node main+0xd3438c), and the census left a copy's first second out for its effects.
+    // TOTK_COOP_EN_WARM_INERT=0: the runners pass in the warm-up, as before.
+    if (!is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) || noswitch() ||
+        (!atomic_load_explicit(&m->warm, memory_order_relaxed) && !warm_inert_on())) {
         atomic_fetch_add_explicit(&m->passed, 1, memory_order_relaxed);
         return 0;
     }
+    if (!atomic_load_explicit(&m->warm, memory_order_relaxed)) atomic_fetch_add_explicit(&m->warm_turned, 1, memory_order_relaxed);
     atomic_fetch_add_explicit(&m->turned, 1, memory_order_relaxed);
     if (off == 0x50ad74) c->x[0] = 2;   // what a caller of a request without a slot gets
     return 1;
@@ -5505,6 +5519,19 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         if ((inst && (q || bits)) || coop_sess_frame_no() - m->born_frame >= 30) {
             // (Whether its graph had started is kept: a brain whose graph has not is asked nothing, B.37.)
             m->graph_started = inst && (q || bits);
+            {   // (the warm-up's counts: its interrupt graph started at frame N or not by 30, runner entries turned away in it)
+                static _Atomic uint32_t n_started, n_not, n_frames, n_turned;
+                static _Atomic int said_w;
+                uint32_t wf = coop_sess_frame_no() - m->born_frame, wt = atomic_load_explicit(&m->warm_turned, memory_order_relaxed);
+                uint32_t k = atomic_fetch_add(m->graph_started ? &n_started : &n_not, 1);
+                atomic_fetch_add(&n_frames, wf), atomic_fetch_add(&n_turned, wt);
+                char wn[48];
+                if (atomic_fetch_add(&said_w, 1) < 40 || !((k + 1) % 200))
+                    rt_log("coop: en: warm: %s %llx (%s) left its warm-up at frame %u: its interrupt graph %s; %u runner entries turned away in it%s (all so far: %u started, %u not by 30 frames, %u frames, %u entries turned)",
+                           coop_actor_name(actor, wn, sizeof wn), (unsigned long long)actor, st == EM_COPY ? "a copy" : st == EM_OWNED ? "this game's" : "new or held", wf,
+                           m->graph_started ? "started" : "had not started", wt, warm_inert_on() ? "" : " (TOTK_COOP_EN_WARM_INERT=0: none turned in a warm-up)",
+                           atomic_load(&n_started), atomic_load(&n_not), atomic_load(&n_frames), atomic_load(&n_turned));
+            }
             if (!m->graph_started) {
                 static _Atomic int said;
                 char nm[48];
