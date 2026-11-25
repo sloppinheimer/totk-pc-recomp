@@ -2867,7 +2867,7 @@ static uint64_t cct_k(uint64_t actor) {
 // other, and in 355 game logs of the tours and surveys (every family they ran) no other character controller's vtable was
 // ever seen here, where each new one is said once, listed or not [read: Ghidra's references; seen: the logs]. So every
 // enemy with a character controller has this class; an enemy without one (its shape is not a character controller's:
-// en_act_cct_read) is given no move state, place or gravity at a take-over, counted by name below (cct_none_note).
+// en_act_cct_read) is given no move state or place at a take-over, counted by name below (cct_none_note).
 // Each vtable is counted as seen and as let through, in a line every 30 s (cct_vt_report).
 static const uint32_t cct_vt_known[] = { 0x392b7d8 };
 static _Atomic uint64_t cct_vt_seen[16];
@@ -2915,7 +2915,7 @@ void cct_vt_report(void) {   // (phase 0, from the shots line's beat: every 30 s
     char nb[600];
     int j = 0;
     for (int i = 0; i < 16 && cct_none[i].nm[0] && j < (int)sizeof nb - 60; i++) j += snprintf(nb + j, sizeof nb - j, "%s%s %u", j ? ", " : "", cct_none[i].nm, atomic_load(&cct_none[i].n));
-    if (k || j) rt_log("coop: en: cct: controllers' vtables: %s; taken over with no character controller (no move state, place or gravity given): %s", k ? b : "none seen", j ? nb : "none");
+    if (k || j) rt_log("coop: en: cct: controllers' vtables: %s; taken over with no character controller (no move state or place given): %s", k ? b : "none seen", j ? nb : "none");
 }
 // ---- The controller's place at a take-over ---------------------------------------------------------------------------
 // A copy's actor and body are put where its owner's stream says, but its character controller keeps a place of its own
@@ -2937,30 +2937,11 @@ void cct_vt_report(void) {   // (phase 0, from the shots line's beat: every 30 s
 int coop_enemy_place_on(void);   // coop_enemy_pose.c
 int coop_enemy_takestate_on(void);   // coop_enemy_pose.c
 static uint64_t cct_k(uint64_t actor);
-// ---- The gravity at a take-over ---------------------------------------------------------------------------------------
-// A character controller's gravity can be set by a one-shot AI node (OneShotPhysicsCctSetGravity, to vtable +0x200,
-// main+0x2554e30 [read]) in the game that runs the enemy then; a copy taken over would keep its own controller's. So the
-// owner states its controller's gravity (EnState.cgrav: read once a second, where it was read only with
-// TOTK_COOP_EN_TAKE_RESUME), and the new owner gives its controller that gravity before its first calc. Counted: given,
-// already the same, not known (no character controller of the listed kind, or none stated).
-// No enemy graph is known to need it: no family's graphs hold OneShotPhysicsCctSetGravity, and the only gravity node is
-// the Stal families' ExecuteBoneEnemyCommonUpdateCCGravityScale in their smash module [read: research
-// enemy/gaps/R19-data/nodes_all_families.tsv], an Execute node, which the new owner's own AI may run again (a guess:
-// the scheduler is not restarted mid-interrupt, see the take-over's restart below); every controller gravity logged
-// is 0 -29 0 or 0 -19.72 0 (the tours' resume lines, other enemies). It was built for the Queen Gibdo's fall
-// (build/moves-b14-Gerudo_Underground in the step2-refusals worktree), whose cause is not her gravity: her controller
-// fell at about 29 m/s^2 (her own records, 0.008 m more each frame) with no floor under it, and her family (F23) has no
-// gravity node. Her fall began at frame 0 of SandstormAttack_Quick, the verb 148 (SpecialAttack01) the move tour forced
-// in the take-over's frame, a move her old owner never ran, so the take-over and the move are not told apart; after
-// it every move of hers fell. Her controller set's byte +0x189 read 0x30 on each of game A's lines after it and 0x64,
-// 0x70 or 0x74 on every other line of hers in both games (bit 14 of Ctl+0x188 clear only there) [seen]; its writer
-// is not read. Kept for the counts: a "given" in a play names a case. TOTK_COOP_EN_TAKE_GRAV=0: not stated nor written.
-static _Atomic uint32_t n_grav_set, n_grav_same, n_grav_unknown;
-static int grav_carry_on(void) {
-    static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TAKE_GRAV"); on = !(v && *v == '0'); }
-    return on;
-}
+// (No take-over writes the owner's controller gravity: no enemy family's graphs hold OneShotPhysicsCctSetGravity, the
+// only one-shot that sets it, and the only gravity node, the Stal families' ExecuteBoneEnemyCommonUpdateCCGravityScale,
+// is an Execute node of their smash module [read: research enemy/gaps/R19-data/nodes_all_families.tsv]. The write
+// built for it, TOTK_COOP_EN_TAKE_GRAV, was removed as code that never acts; the gravity is read and stated only for
+// the resume's air write, TOTK_COOP_EN_TAKE_RESUME.)
 static int cct_gravity(Cpu *c, uint64_t actor, float g[3]);
 static void cct_say(const char *when, uint64_t actor) {
     uint64_t k = cct_k(actor), d = k ? coop_rd_ptr(k + 0x18) : 0;
@@ -3012,26 +2993,6 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_fetch_add(&said_free, 1) < 40)
                 rt_log("coop: en: place: %llx taken over into its owner's Free (stated %02x): move state %u now, rotate type %d -> %d; its move up direction %.2f %.2f %.2f, its drawn up axis %.2f %.2f %.2f; rotate block +0x30.. %s",
                        (unsigned long long)actor, m->show_cct, c2 & 3, rt0, en_act_cct_rot(actor), up[0], up[1], up[2], rm[1], rm[4], rm[7], rb);
-        }
-    }
-    if (grav_carry_on() && en_act_cct_read(actor, &ci, v)) {   // ("The gravity at a take-over")
-        float g0[3] = {0, 0, 0};
-        int have = cct_gravity(c, actor, g0);
-        int stated = (m->show_cct & 0xa0) == 0xa0;   // (cct bit 0x20: its owner read its gravity, 0 0 0 included)
-        if (!have || !stated) atomic_fetch_add(&n_grav_unknown, 1);
-        else if (fabsf(g0[0] - m->show_cgrav[0]) + fabsf(g0[1] - m->show_cgrav[1]) + fabsf(g0[2] - m->show_cgrav[2]) < 0.01f) atomic_fetch_add(&n_grav_same, 1);
-        else {
-            uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, gset = vt && cct_vt_ok(vt, "gravity setter") ? coop_rd_ptr(vt + 0x200) : 0;
-            if (gset) {
-                _Alignas(16) float gv[4] = {m->show_cgrav[0], m->show_cgrav[1], m->show_cgrav[2], 0};
-                coop_guest_call(c, gset, k, (uint64_t)(uintptr_t)gv, 0, 0);
-                atomic_fetch_add(&n_grav_set, 1);
-                static _Atomic int said_g;
-                if (atomic_fetch_add(&said_g, 1) < 40)
-                    rt_log("coop: en: place: %llx taken over: its controller's gravity %.2f %.2f %.2f given its owner's %.2f %.2f %.2f (gravity at take-overs: %u given, %u the same, %u not known)",
-                           (unsigned long long)actor, g0[0], g0[1], g0[2], m->show_cgrav[0], m->show_cgrav[1], m->show_cgrav[2],
-                           atomic_load(&n_grav_set), atomic_load(&n_grav_same), atomic_load(&n_grav_unknown));
-            } else atomic_fetch_add(&n_grav_unknown, 1);
         }
     }
     if (!coop_enemy_place_on()) return;
@@ -6986,8 +6947,8 @@ void en_copy_phase0(Cpu *c) {
                                        coop_actor_name(e->actor, nm, sizeof nm), (unsigned long long)e->actor, rt, up[0], up[1], up[2], rm[1], rm[4], rm[7], rb);
                         }
                     }
-                    {   // (its controller's gravity, read once a second and kept, stated always: "The gravity at a take-over";
-                        // kept per entry slot and keyed by the entry's id and epoch, so a new entry in a freed slot, or the
+                    {   // (its controller's gravity for the resume's air write (resume_arm), read once a second and kept,
+                        // only with TOTK_COOP_EN_TAKE_RESUME; kept per entry slot and keyed by the entry's id and epoch, so a new entry in a freed slot, or the
                         // same enemy back after a change of owner, reads its own at once and never states the old one's;
                         // cct bit 0x20: the gravity was read, so a real 0 0 0 is stated and a failed read is not taken
                         // for one: the lead's review of e6424dc7f)
@@ -7001,7 +6962,7 @@ void en_copy_phase0(Cpu *c) {
                         if (g_ida[gi] != e->id.a || g_idb[gi] != idb) g_ida[gi] = e->id.a, g_idb[gi] = idb, g_frame[gi] = 0;
                         if (!g_frame[gi] || fr - g_frame[gi] >= 60) {
                             g_frame[gi] = fr | 1;
-                            g_ok[gi] = ci && (grav_carry_on() || coop_enemy_resume_on()) && cct_gravity(c, e->actor, g_keep[gi]);
+                            g_ok[gi] = ci && coop_enemy_resume_on() && cct_gravity(c, e->actor, g_keep[gi]);
                             if (!g_ok[gi]) memset(g_keep[gi], 0, 12);
                         }
                         memcpy(s->cgrav, g_keep[gi], 12);
