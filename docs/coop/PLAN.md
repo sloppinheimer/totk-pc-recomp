@@ -82,7 +82,10 @@ real bugs before merge, several of them crashes or security holes).
     part in its own game's story event (TOTK_COOP_EN_EVENT_COPY); a boss's linked minions and the Phantom Ganon army
     are owned with their boss (TOTK_COOP_EN_LINK_GROUPS); a boss's broken weak points are broken in both games; the
     Demon Dragon is synced; a boss fight's phase flags are shared while both players are in its arena
-    (TOTK_COOP_BOSS_FLAGS); the other player's arrows have their trails.
+    (TOTK_COOP_BOSS_FLAGS, taken only while this game sees the sender in the arena); the other player's arrows have
+    their trails; a Link can flurry-rush a Ganondorf the other game runs (his perfect-dodge permission carried).
+  - Late join and rejoin: what each sync gives a joiner is in [entity-sync.md](entity-sync.md); since net 50 the
+    Koroks found in the session are sent too. Destroyed placed objects and cut trees for a joiner: net-builder.
 - **Players.** Each Link is shown in the other game by a stand-in that plays its owner's pose, clips, gear, effects
   and sounds. Each game says which map it is in (the world, or a shrine): a player in another map is left out of
   every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
@@ -97,7 +100,7 @@ real bugs before merge, several of them crashes or security holes).
   create mark ([one-roll.md](one-roll.md)), a catch on a copy told to its owner; Stal horses keyed to their riders;
   insects (within 60 m of a Link) and bird swarms too; the Light Dragon followed on the same rail. Since net 50: a
   wild horse tamed from the other game's herd, a player's own horse kept in its game, a horse left at a stable gone
-  from both; animals noticing the other player's stand-in is built but off (TOTK_COOP_AN_STANDIN_TERROR=1).
+  from both; animals notice the other player's stand-in (TOTK_COOP_AN_STANDIN_TERROR, on after a clean run).
 - **World objects.** Contraptions, Ultrahand, glue and Zonai devices ([entity-sync.md](entity-sync.md); its last update
   2026-11-17, and no builder has worked on it since: beam emitters, batteries and hydrants untested, Recall and Fuse on
   placed objects not read, the census and the move tour don't cover contraptions yet), moved and
@@ -150,9 +153,11 @@ The tester's, unless marked as the lead's. Newest first.
 Owned by a builder unless marked.
 
 - Shrine hit and ball switches: only if the tester's play shows they need code.
-- The review fixes in flight: the boss flags gated on this game's view of the other player, and the slow's step record
-  read (coverage2); the Flurry Rush on a Ganondorf copy, its permission table under a lock (pose-pack).
-- Late join and rejoin (net-builder).
+- Late join: destroyed placed objects and cut trees, then placed objects moved by a player who left, then worn
+  objects gone (net-builder).
+- The Sages made testable without the tester's save (a test summon), then switched on if one run passes (pose-pack).
+- How an enemy chooses its target, for a real two-player fight: a read first (survey-builder,
+  docs/coop/two-player-fight.md).
 - The move tour's findings ([move-tour-findings.md](move-tour-findings.md)), routed 2026-11-25: shots and pooled
   wakes (net-builder), parts, barrels, cut trees and shutters (parts-builder), enemy effects and voices (moblin-builder,
   after the tester's play shows which remain with the Act carry on), enemies spawned in one game (coverage2), Stal
@@ -167,7 +172,7 @@ Owned by a builder unless marked.
   hand-overs make up for it. Enemies notice by sight and affiliation; a stand-in was noticed once (2026-11-07) but
   the enemy's target writer put this game's Link back. About a day of reading (where the slot-0 writer replaces a
   perceived player, main+0xa70734) before any code; the animals' terror from stand-ins (TOTK_COOP_AN_STANDIN_TERROR)
-  is the first step. Not owned yet.
+  is the first step. The read: survey-builder.
 - Later (the lead, 2026-11-25: hours of reading for a rare race): a boss chest opened by two players in one second,
   gated at the press (work-log.md, "The press, read 2026-11-25").
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
