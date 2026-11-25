@@ -1385,6 +1385,24 @@ int en_rag_hook(Cpu *c) {
     if (k < 5 || !((k + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: ragdoll reaction: the copy %s %llx: its own naming of the slot refused, its owner's carried (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1); }
     return 1;
 }
+// From en_copy_hook at main+0x253998's entry, the XLink component's Act part (x0 the component, its actor at +0x70;
+// x1 the AI component: main+0x2526e4 calls it with [[x0+0x70]+0x228]+0x158) [read]. On a copy it named the users' Act
+// record from the copy's own idle AI and wrote that AI's frame into it: in build/moves-r1 (Zonau_Robot_S, the re-tour)
+// each copy's record read 41, 55 or 63 the pre-calc after this game had named it at its owner's 0 ("its Act slot's
+// frame is 41, not the 0 last written"), xl_frame_ok left the slot to that writer, and the owner's frame-timed Act
+// triggers never came: the Construct Senior's SpinAttack ZonauPower_S_02 (frames 54 and 68) 64 by its owner and 0 on
+// its copy. The Act slot is its owner's on a copy (ACTXL, above), so the part is refused there, as the RagdollReaction
+// part is (en_rag_hook). It returns nothing. Off with ACTXL (TOTK_COOP_EN_ACTXL=0, TOTK_COOP_EN_TEST_SKIP=Q). 1: refused.
+static _Atomic uint32_t n_actpart_own;
+int en_actpart_hook(Cpu *c) {
+    if (!actxl_on() || en_test_skip('Q')) return 0;
+    uint64_t actor = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x70) : 0;
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    uint32_t k = atomic_fetch_add_explicit(&n_actpart_own, 1, memory_order_relaxed);
+    if (k < 5 || !((k + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: act: the copy %s %llx: its own naming of the Act slot refused, its owner's carried (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1); }
+    return 1;
+}
 static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-calc; cell 0-based)
     if (!rag_on()) return;
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
