@@ -175,7 +175,7 @@ void coop_actor_marked(uint64_t a) {
         return;
     born_add(a, 1);
 }
-static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from; uint8_t gone, ready; uint32_t gen0, gen;
+static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from; uint8_t gone; uint32_t gen;
                 _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];   // the copies being made here (state 1, 2 made;
                                                                              // gone: its GONE came before it was ready, spawn_tick)
 static struct { uint32_t key; uint64_t actor; uint8_t dead, test_gone; uint64_t made_ns; } spawned_mine[64];
@@ -633,61 +633,43 @@ void spawn_tick(Cpu *c) {
     now = plat_now_ns();   // (again: a create remake_tick asked just now is stamped after the first read, and the made[] loop's
                            // unsigned "given up after 10 s" test wrapped and cancelled it in the same tick: research R36 3)
     for (int k = 0; k < 32; k++) {   // the copies being made; made ones let go of 10 s on (handed over by then)
-        // (its GONE came while it was made: spawn_take. The copy is told by its address and its +0x10 (gen; another value
-        // there is another actor, as coop_enemy_loot.c's bound actors are checked), not by its key alone: keyed_prune lets
-        // go of the key of an actor under state 2, so a copy claimed not yet ready can read keyed_of 0 for good, and was
-        // then dropped at the 10 s below and never deleted, a copy left in this game alone. Nor by its name alone, which
-        // can read "" while it is not ready, and which this game's own enemy of that name at a freed copy's address would
-        // share (the lead's reviews of 38ce7a8d0 and 164547af7). The gen is taken when the copy is first seen ready (state
-        // 2 to 6, its name its own and no other key at the address), not at its claim: every other gen check reads a
-        // ready actor, and what +0x10 holds before that is not measured on 1.4.3 (the lead's review of 842b8405c). Both
-        // are said in the log for a GONE-while-made copy, and any copy whose two differ (gen0, gen). Another key at the
-        // address is another actor's, or this one keyed again: not deleted. One not ready yet at 10 s is waited for up to
-        // 60 s; one let go of without its delete is said in the log with what it read. A gen of 0 at ready leaves the key
-        // test, as before)
-        if (made[k].state == 2 && made[k].actor) {
+        // (its GONE came while it was made: spawn_take. The copy is told by its address and its +0x10 as read at its claim
+        // (gen; another value there is another actor, as coop_enemy_loot.c's bound actors are checked), not by its key
+        // alone: keyed_prune lets go of the key of an actor under state 2, so a copy claimed not yet ready can read
+        // keyed_of 0 for good, and was then dropped at the 10 s below and never deleted, a copy left in this game alone.
+        // Nor by its name, which can read "" while it is not ready, and which this game's own enemy of that name at a
+        // freed copy's address would share (the lead's reviews of 38ce7a8d0 and 164547af7). Another key at the address
+        // is another actor's, or this one keyed again: not deleted. One still under state 2 at 10 s is waited for up to
+        // 60 s, said in the log if it never gets there. A gen unread at the claim (0) leaves the key test alone, as before)
+        if (made[k].state == 2 && made[k].gone && made[k].actor) {
             uint64_t a = made[k].actor;
             int32_t st = 0;
             uint32_t g = 0, ka = keyed_of(a);
-            int rd = coop_rd(a + COOP_ACTOR_STATE, &st, 4) && coop_rd(a + 0x10, &g, 4);
-            if (!made[k].ready && rd && st >= 2 && st <= 6 && (!ka || ka == made[k].key)) {
-                char nm[48];
-                if (!strcmp(coop_actor_name(a, nm, sizeof nm), made[k].name)) {
-                    made[k].ready = 1, made[k].gen = g;
-                    static int said;
-                    if (made[k].gone || (g != made[k].gen0 && said++ < 20))
-                        rt_log("coop: spawn sync: %s %08x for player %d: %s copy: gen at claim %08x, at ready %08x%s", made[k].name, made[k].key, made[k].from,
-                               made[k].gone ? "a GONE-while-made" : "a", made[k].gen0, g, g != made[k].gen0 ? " (they differ)" : "");
-                }
+            int rd = coop_rd(a + COOP_ACTOR_STATE, &st, 4);
+            int same = made[k].gen ? coop_rd(a + 0x10, &g, 4) && g == made[k].gen : ka == made[k].key;
+            int ours = rd && same && (!ka || ka == made[k].key);
+            uint64_t age = now - made[k].ns;
+            if (ours && st >= 0 && st < 2 && age > 10000000000ull) {
+                if (age < 60000000000ull) continue;   // (not ready yet: the 10 s let-go below waits for it)
+                rt_log("coop: spawn sync: %s %08x for player %d: gone in its owner's game, never ready here in 60 s: let go of, not deleted", made[k].name, made[k].key, made[k].from);
             }
-            if (made[k].gone) {
-                uint64_t age = now - made[k].ns;
-                int same = made[k].ready && made[k].gen ? g == made[k].gen : ka == made[k].key;
-                int ours = rd && same && (!ka || ka == made[k].key);
-                if (rd && !made[k].ready && st >= 0 && st < 2 && (!ka || ka == made[k].key) && age > 10000000000ull && age < 60000000000ull)
-                    continue;   // (not ready yet: the 10 s let-go below waits for it, up to 60 s)
-                if (ours && st >= 2 && st <= 6) {
-                    coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
-                    for (int i = 0; i < KEYED_N; i++)
-                        if (atomic_load(&keyed[i].actor) == a) atomic_store(&keyed[i].actor, 0);
-                    for (int i = 0; i < 64; i++) if (made_held[i].actor == a) made_held[i].actor = 0;
-                    rt_log("coop: spawn sync: %s %08x for player %d: deleted as made (its owner's game had let it go)", made[k].name, made[k].key, made[k].from);
-                    made[k].state = 0, made[k].actor = 0, made[k].gone = 0;
-                    continue;
-                }
-                if (ka && ka != made[k].key) made[k].gone = 0;   // (keyed again meanwhile: not this copy's to delete)
-                if (made[k].gone && age > 10000000000ull)
-                    rt_log("coop: spawn sync: %s %08x for player %d: gone in its owner's game, let go of here after %.0f s without its delete: state %d%s, key here %08x, gen at claim %08x, at ready %08x%s, now %08x",
-                           made[k].name, made[k].key, made[k].from, (double)age / 1e9, st, rd ? "" : " (unread)", ka, made[k].gen0, made[k].gen,
-                           made[k].ready ? "" : " (never seen ready)", g);
+            if (ours && st >= 2 && st <= 6) {
+                coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
+                for (int i = 0; i < KEYED_N; i++)
+                    if (atomic_load(&keyed[i].actor) == a) atomic_store(&keyed[i].actor, 0);
+                for (int i = 0; i < 64; i++) if (made_held[i].actor == a) made_held[i].actor = 0;
+                rt_log("coop: spawn sync: %s %08x for player %d: deleted as made (its owner's game had let it go)", made[k].name, made[k].key, made[k].from);
+                made[k].state = 0, made[k].actor = 0, made[k].gone = 0;
+                continue;
             }
+            if (ka && ka != made[k].key) made[k].gone = 0;   // (keyed again meanwhile: not this copy's to delete)
         }
         if (made[k].state == 2 && now - made[k].ns > 10000000000ull) made[k].state = 0, made[k].actor = 0;
         if (made[k].state != 1) continue;
         int st = coop_handle_status(made[k].handle);
         if (st == 3) {
             uint64_t a = coop_claim(c, made[k].handle, made[k].link, &made[k].ref);
-            if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, made[k].ready = 0, made[k].gen = made[k].gen0 = 0, coop_rd(a + 0x10, &made[k].gen0, 4), keyed_set(a, made[k].key), made_held_add(made[k].key, a, made[k].from, made[k].name);
+            if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, made[k].gen = 0, coop_rd(a + 0x10, &made[k].gen, 4), keyed_set(a, made[k].key), made_held_add(made[k].key, a, made[k].from, made[k].name);
             else made[k].state = 0;
             rt_log("coop: spawn sync: %s %08x for player %d %s", made[k].name, made[k].key, made[k].from, a ? "made here" : "not made");
         } else if (st > 3 || now - made[k].ns > 10000000000ull) {
