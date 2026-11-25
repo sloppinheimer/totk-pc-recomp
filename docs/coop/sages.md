@@ -196,6 +196,26 @@ Counted in the "coop: sage:" line every 10 s:
 - A copy never reaches it, because its registration is refused. Were one to slip through, the reason would make the
   copy the one kept, so the copy's empty reason is the safer choice.
 
+**Runs (2026-11-25), both void.** Camp save, `TOTK_COOP_SAGES=1` in both games, nobody touching a copy.
+- build/sage-b1: no crash, 60 fps, no Sage state sent.
+- build/sage-b2, with the follower-slot line: both games found the follower manager, and all five slots were empty.
+  No Sage was out at load (the save holds the vows), so no copy was made.
+- Not told apart without a Sage out: dismissed Sages, or a misread slot. The read matches main+0xd344a0's own.
+**Parked (2026-11-25): the interaction read, and the crash run.** Both wait for the tester's play with
+`TOTK_COOP_SAGES=1` and a Sage out.
+- Where the read stands:
+  - The A guide for a Sage ("T_CompanionGuideA_00", drawn by main+0x2148790) takes its type and command text from
+    the UI value store `[[main+0x395dff0]]`, under hashed keys (0xca62c947 the group, 0x3ffc8e66 the type, 0xd7e9ac3a
+    the command). It reads no actor [read].
+  - Whatever writes those keys picks the target, and it is not found.
+  - "CompanionMgr" exists, and is likely the follower manager the copies are kept out of [inference].
+  - The "Accessible…" parameters are the AI's pathing to its target, not the player's prompt [read: their names].
+- What closes it: that writer read. If it picks through the manager's slots, the copies are inert. If it searches
+  nearby actors, its candidate filter would refuse a copy, or the copy's interaction would be switched off at its
+  creation.
+- Saves: the camp profile (every slot) and the tester's play copies hold all five vows (`Obj_SageSoulPlus_*`), so the
+  pair's save has the Sages. Whether one is out at load is for the run to show.
+
 **Unread:**
 - Whether this game's Link can use a copy: a Sage's A prompt, Yunobo's ride, or mounting Mineru's construct. The
   player's interaction-target search is not found yet.

@@ -4774,9 +4774,11 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     // the life of game 2's wing glued in its own vehicle, "player 1 destroyed SpObj_LiftGeneratorWing_A_01 (key
     // 70d26726): set off here too"; its enemy's owner states what is left of it, coop_enemy_carry.c)
     float ap[3] = {0};
-    int coop_enemy_arrow_fruit(uint64_t a), carry_on(void), coop_enemy_holds(uint64_t actor);
+    // (one an enemy run here holds is applied after all: the player there broke the copy's part, and this game's gone
+    // list then tells every other game: coop_enemy_carry.c "A part destroyed")
+    int coop_enemy_arrow_fruit(uint64_t a), carry_on(void), coop_enemy_holds(uint64_t actor), coop_carry_held_run_here(uint64_t a);
     if (!a || strcmp(coop_actor_name(a, nm, sizeof nm), o->name) || coop_is_resident(a) || !strncmp(nm, "Parasail", 8) || fuse_on_held(a) || coop_enemy_arrow_fruit(a) ||
-        (carry_on() && coop_enemy_holds(a)) ||
+        (carry_on() && coop_enemy_holds(a) && !coop_carry_held_run_here(a)) ||
         !coop_rd(a + COOP_ACTOR_POS, ap, 12) || !near_sender(from, ap, ktarget ? TARGET_WATCH_M + 10.0f : 40.0f)) {   // (a Korok target is told from up to TARGET_WATCH_M)
         rt_log("coop: player %d destroyed %s (key %08x): not here (or one not to destroy)", from, o->name, o->id & ~COOP_OBJ_KEYED);
         return;

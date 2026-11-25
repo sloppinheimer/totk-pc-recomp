@@ -2206,6 +2206,60 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
     if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: part: the copy %s %llx is awake while its owner's sleeps: put to sleep (reason %d, %s)", name, (unsigned long long)actor, why, why ? "a Shooter's reserve" : "a holder's child");
 }
 
+// ---- A reserve part awake as its owner's is (the Mucktorok's shark, docs/coop/boss-fights.md gap 6) ------------------
+// part_sleep_follow puts a copy's part to sleep as its owner's goes; its wake was left to the replayed prepare. A part
+// its owner's game woke before this game had the copy, or by a call the shot replay does not carry, stays asleep here
+// for good: survey-builder's move tour (build/moves-b13-DungeonBoss_Underground in the step2-refusals worktree) had the
+// Mucktorok's Enemy_DungeonBoss_Zora_Bullet_Shark and _SharkFin awake (state 4) in the owner's game, held on its boss
+// (0 m), and asleep (state 3) in the copy's game wherever they were left, 6 to 25 m from the boss, in every second game
+// A was the copy, and 0 m apart again in the seconds both were awake; A's log has no prepare of them stated. A sleeping
+// actor has no calc, so its own pre-calc cannot wake it: the boss copy's pre-calc, on its actor's thread, walks its
+// Shooter's records ([comps+0x448]: slots of 0x38 at +0x20, count +0x2c, records of 0xf8 at +0x10, count +8; a record's
+// projectile the link at +0x28), and a record's projectile that is a copy here whose owner states it awake (EnState slp
+// 0x80) for a second while it sleeps here is woken by the game's wake for a Shooter reserve's reason, main+0x9d5414(actor,
+// 1 << 5) (part_sleep_follow's notes), once a second at most. Then it is shown at its owner's place as any copy.
+// Counted: woken, and still asleep after (another reason holds it). TOTK_COOP_EN_PART_WAKE=0 turns it off.
+static int part_wake_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_PART_WAKE"); on = !(v && *v == '0'); }
+    return on;
+}
+static void part_wake_follow(Cpu *c, uint64_t boss) {
+    if (!part_wake_on()) return;
+    uint64_t s = coop_rd_ptr(en_comps(boss) + 0x448), tab = s ? coop_rd_ptr(s + 0x20) : 0;
+    int32_t n = 0;
+    if (!tab || !coop_rd(s + 0x2c, &n, 4) || n <= 0 || n > 64) return;
+    static uint32_t awake_since[4096], tried[4096];
+    static _Atomic uint32_t n_woken, n_still;
+    uint32_t fr = coop_sess_frame_no();
+    for (int i = 0; i < n; i++) {
+        uint64_t arr = coop_rd_ptr(tab + (uint64_t)i * 0x38 + 0x10);
+        int32_t cnt = 0;
+        if (!arr || !coop_rd(tab + (uint64_t)i * 0x38 + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
+        for (int32_t j = 0; j < cnt; j++) {
+            uint64_t ref = coop_rd_ptr(arr + (uint64_t)j * 0xf8 + 0x28), p = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            EnCell *pm = p > 0x10000 ? en_cell_of(p) : NULL;
+            if (!pm || atomic_load_explicit(&pm->state, memory_order_relaxed) != EM_COPY) continue;
+            int k = (int)(pm - en_map) & 4095;
+            int32_t st = 0;
+            if ((pm->show_slp & 0x81) != 0x80 || !coop_rd(p + COOP_ACTOR_STATE, &st, 4) || (st != 3 && st != 6)) { awake_since[k] = 0; continue; }
+            if (!awake_since[k]) { awake_since[k] = fr; continue; }   // (its owner's awake while it sleeps here: for a second first)
+            if (fr - awake_since[k] < 60 || (tried[k] && fr - tried[k] < 60)) continue;
+            tried[k] = fr;
+            coop_guest_call(c, MOD_MAIN_BASE + 0x9d5414, p, 1u << 5, 0, 0);
+            int32_t st2 = 0;
+            coop_rd(p + COOP_ACTOR_STATE, &st2, 4);
+            int still = st2 == 3 || st2 == 6;
+            uint32_t nn = atomic_fetch_add(still ? &n_still : &n_woken, 1);
+            char pn[48], bn[48];
+            if (nn < 20 || !((nn + 1) % 100))
+                rt_log("coop: en: part: the copy %s %llx (record %d/%d of %s %llx's Shooter) asleep while its owner's is awake: woken (reason 5): %s (%u woken, %u still asleep so far)",
+                       coop_actor_name(p, pn, sizeof pn), (unsigned long long)p, i, (int)j, coop_actor_name(boss, bn, sizeof bn), (unsigned long long)boss,
+                       still ? "still asleep, another reason holds it" : "awake", atomic_load(&n_woken), atomic_load(&n_still));
+        }
+    }
+}
+
 // ---- Values its owner's AI sets, which a unit that only applies them reads (PLAN.md "The hand play's shared causes",
 // cause A: the Molduga, research enemy/moves Molduga.md rounds 1 and 2). A Molduga's depth under the sand is a bone
 // offset: its unit Sandworm.utility.nocalcskip (unit 7 of the brain's units, [[[BSA+0x1e0]+8]+0x38]) eases the actor
@@ -5931,7 +5985,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             memcpy(m->pin, pos, 12), memcpy(m->pin + 3, quat, 16), m->pinned = 2;
         } else m->pinned = 0;
         mv_write(c, actor, m, "the copy, before its clips");   // (its owner's way of moving first: it picks the clip a command plays)
-        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); cadaver_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
+        { char an[48]; coop_actor_name(actor, an, sizeof an); mat_write(c, actor, m, an); stal_head_follow(c, actor, m, an); cadaver_follow(c, actor, m, an); part_sleep_follow(c, actor, m, an); part_wake_follow(c, actor); bb_write(c, actor, m, an); hitb_write(c, actor, m, an); bur_write(c, actor, m, an); devon_write(c, actor, m, an); { void en_flock_write(Cpu *c, uint64_t actor, int cell); en_flock_write(c, actor, (int)(m - en_map)); } }   // (its owner's part materials, an arm or a head; and the values its kind's applying unit reads)
         { void en_hsm_copy(uint64_t actor, EnCell *m); en_hsm_copy(actor, m); }   // (its owner's head-shot mask: coop_enemy_hit.c)
         gear_write(c, actor, m);   // (a quadruped's gear and turn, before its clips)
         nohit_apply(c, actor, m);  // (its owner's AI's no-hit and perception)

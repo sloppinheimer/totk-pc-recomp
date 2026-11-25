@@ -110,6 +110,10 @@ dozen real bugs before merge, three of them crashes or security holes).
 
 The tester's, unless marked as the lead's. Newest first.
 
+- 2026-11-25 (the lead, within the tester's story rule): a boss fight two players are in together is one fight. The
+  flags its phase events set are shared while both are in that arena's map; the story outside the fight stays per
+  player.
+
 - 2026-11-25: **more building, less running**: fixes ship on a read, a clean build and a count; the proof is the
   tester's play.
 - 2026-11-25: no smoke run before a play build; the tester's launch is the check.
@@ -167,7 +171,8 @@ Owned by a builder unless marked.
 
 Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 (ENM_DRAGON), 110 (ENM_LINKFX),
 111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). 113 (ENM_KOROK),
-114 (ENM_AN_CATCH). 115 (ENM_SAGE, the Sages shown in the other game). Every number is in `ENM_ALL`
+114 (ENM_AN_CATCH). 115 (ENM_SAGE, the Sages shown in the other game); on branches: 116 (ENM_SLOW, an asked slow-motion),
+117 (ENM_RECALL, an enemy's projectile recalled). Every number is in `ENM_ALL`
 (`coop_enemy.h`), which routes it and refuses a duplicate.
 A builder asks the lead for a number before using one; `coop_enemy.c` `enm_numbers_once` makes a duplicate a compile
 error.

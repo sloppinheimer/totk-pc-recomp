@@ -1175,6 +1175,7 @@ static void handover(En *e, uint64_t now) {
         }
     }
     const float *at = hand_place(e, now);   // (where it is for the distances: not a warp's passing spots)
+    { int coop_mount_own_keep(const En *e); if (coop_mount_own_keep(e)) return; }   // (this game's player's own horse: kept here, coop_mount.c)
     if (!on || !hand_have_me || !hand_n || now - e->owner_ns < (struck ? 3 : HAND_HOLD) * SEC || (!struck && now < e->no_offer_until_ns)) return;
     // A fight's owner held steady (PLAN.md, the tester's King Gleeok fight: about 23 changes in ten minutes, nearly all
     // by the blow rule, as a boss that flies 30 to 90 m around two Links keeps this game's Link past HAND_FAR_M; each
@@ -1579,6 +1580,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
         }
         if (e->life != EN_LIVE || !r) continue;
         if (coop_mount_claim(e)) { take(e, "this game's actor sits on it", now); continue; }   // (a ridden horse is its rider's game's: coop_mount.c)
+        { int coop_mount_own_back(const En *e, uint64_t now); if (coop_mount_own_back(e, now)) { take(e, "this game's player's own horse, no one on it", now); continue; } }
         // (its owner states its own Link's touch: kept whatever the owner's state, as the paused take-over keeps it, until
         // the owner has been paused 60 s: an alt-tabbed owner holds nothing for good; the review of 8a05defe)
         int opeer = en_peer_id(e->owner), ops = opeer ? coop_sess_peer(opeer) : COOP_SESS_GONE;

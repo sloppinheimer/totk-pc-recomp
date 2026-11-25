@@ -416,6 +416,11 @@ static int spawn_send(uint64_t a, const char *nm) {
     {   // (the test enemy: marked, so every game keeps it from its far delete)
         uint64_t coop_spawn_test_foe(void);   // coop_spawn.c
         if (a == coop_spawn_test_foe()) sp.pad = 1, atomic_store(&test_foe_key, sp.key);
+        {   // (a horse's coat and feet, as its game drew or took them from the save: pad bits 8..15 coat + 1, 16..19 feet + 1;
+            // the copy is made with them, spawn_make. coop_mount.c coop_horse_look)
+            int coop_horse_look(uint64_t a, int *coat, int *feet), coat = 0, feet = 0;
+            if (!strncmp(nm, "GameRomHorse", 12) && coop_horse_look(a, &coat, &feet)) sp.pad |= (uint32_t)(coat + 1) << 8 | (uint32_t)(feet + 1) << 16;
+        }
     }
     int f = -1;
     for (int k = 0; k < 64 && f < 0; k++) if (!spawned_mine[k].key) f = k;
@@ -690,6 +695,44 @@ static void sp_resend(void) {   // (from spawn_tick: each kept packet some other
     }
 }
 
+// A horse's look for spawn_make, from its SPAWN's pad (bits 8..15 coat + 1, 16..19 feet + 1; 0 none): the copy is made with
+// OverwriteColorType and OverwriteFootType in its instance list, as the owned-horse manager makes it (main+0x981330), so
+// its init takes them, not a draw of its own (coop_mount.c coop_horse_look). The list as coop_chest.c builds it; an int
+// entry: type 2, its name in the buffer [+8] (capacity +0x10), its value a u32 at +0x98 [read: main+0xaf2b90].
+static uint32_t make_look;
+typedef struct { uint32_t type, pad0; uint64_t name_p; int32_t cap; char name[0x80]; uint8_t pad1[0x98 - 0x14 - 0x80]; uint64_t value; uint8_t rest[200 - 0xa0]; } LookParam;
+_Static_assert(sizeof(LookParam) == 200, "an instance parameter is 200 bytes");
+typedef struct { uint32_t cap, pad0; uint64_t entries; uint32_t count, pad1; LookParam e[4]; } LookParams;
+static void look_add(LookParams *l, const char *key, int32_t v) {
+    LookParam *p = &l->e[l->count++];
+    memset(p, 0, sizeof *p);
+    p->type = 2, p->cap = (int32_t)sizeof p->name, p->name_p = (uint64_t)(uintptr_t)p->name, p->value = (uint32_t)v;
+    snprintf(p->name, sizeof p->name, "%s", key);
+}
+// The init takes an override as it is, as the frame of its collar and foot animations (main+0xc2a2cc): only what the
+// init draws itself is taken, coat 0..40 and feet 0..2 (coop_mount.c HORSE_COAT_MAX); anything else from a packet is
+// refused (made by name, its own draw) and counted (the lead's review of 3fe411811, rule 7).
+static _Atomic uint32_t n_look_made, n_look_bad;
+static int horse_create(Cpu *c, const char *name, const float pos[3], const float rot[9], uint8_t *handle) {
+    uint32_t lk = make_look;
+    int coat = (int)((lk >> 8) & 0xff) - 1, feet = (int)((lk >> 16) & 0xf) - 1;
+    if (!strncmp(name, "GameRomHorse", 12) && lk && (coat < 0 || coat > 40 || feet < 0 || feet > 2)) {
+        uint32_t k = atomic_fetch_add(&n_look_bad, 1) + 1;
+        if (k <= 20) rt_log("coop: spawn sync: %s's stated coat %d and feet %d are out of the game's ranges (0..40, 0..2): made with its own (%u so far)", name, coat, feet, k);
+        coat = feet = -1;
+    }
+    if (strncmp(name, "GameRomHorse", 12) || coat < 0 || feet < 0) return coop_request_create(c, name, pos, rot, handle);
+    static _Alignas(16) LookParams l;
+    memset(&l, 0, offsetof(LookParams, e));
+    l.cap = 4, l.entries = (uint64_t)(uintptr_t)l.e;
+    look_add(&l, "OverwriteColorType", coat), look_add(&l, "OverwriteFootType", feet);
+    int r = coop_request_create_params(c, name, pos, rot, handle, (uint64_t)(uintptr_t)&l);
+    if (r) {
+        uint32_t k = atomic_fetch_add(&n_look_made, 1) + 1;
+        if (k <= 20) rt_log("coop: spawn sync: %s made with its owner's coat %d and feet %d (%u so far)", name, coat, feet, k);
+    }
+    return r;
+}
 static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3], const float rot[9], int from, const char *why, int remake) {
     // (An actor of that key, or one made for it, counts until it is going away (state 7 on); one not ready yet counts: the session run's first re-make found
     // the actor just deleted still keyed, and the one made 10 s before still in made[] at state 2, and asked nothing
@@ -814,7 +857,7 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
         if (made[k].state) continue;
         memset(made[k].handle, 0, sizeof made[k].handle);
         snprintf(made[k].name, sizeof made[k].name, "%s", name);   // (kept: the create may read it later)
-        if (!coop_request_create(c, made[k].name, pos, rot, made[k].handle)) return;
+        if (!horse_create(c, made[k].name, pos, rot, made[k].handle)) return;
         made[k].key = key, made[k].state = 1, made[k].actor = 0, made[k].ns = plat_now_ns(), made[k].from = from;
         memcpy(made[k].pos, pos, 12);
         rt_log("coop: spawn sync: %s %08x %s: requested here", made[k].name, key, why);
@@ -826,7 +869,21 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
 // spawn_tick on the HIT channel's tick through spawn_make, without the checks of spawn_take that are about another
 // game's word (the name is the enemy sync's declared one, still one the spawn sync makes). 1: queued.
 #define REMAKE_N 8
-static struct { _Atomic int state; uint32_t key; int from; char name[48]; float pos[3], rot[9]; } remake[REMAKE_N];   // 0 free, 1 being filled, 2 due
+static struct { _Atomic int state; uint32_t key; int from; char name[48]; float pos[3], rot[9]; uint32_t look; } remake[REMAKE_N];   // 0 free, 1 being filled, 2 due
+// A horse's look by its key, as its SPAWN told it (spawn_take), for a copy made again (remake_tick): the lead's review of
+// 3fe411811. Kept for the last LOOK_N horses.
+#define LOOK_N 64
+static struct { uint32_t key, look; } looks[LOOK_N];
+static unsigned looks_n;
+static void look_keep(uint32_t key, uint32_t look) {
+    if (!key || !look) return;
+    for (int i = 0; i < LOOK_N; i++) if (looks[i].key == key) { looks[i].look = look; return; }
+    looks[looks_n++ % LOOK_N].key = key, looks[(looks_n - 1) % LOOK_N].look = look;
+}
+static uint32_t look_of(uint32_t key) {
+    for (int i = 0; key && i < LOOK_N; i++) if (looks[i].key == key) return looks[i].look;
+    return 0;
+}
 int coop_spawn_remake(uint32_t key, const char *name, const float pos[3], const float rot[9], int from) {
     if (!spawn_on() || !name || !spawn_kind(name)) return 0;
     for (int i = 0; i < REMAKE_N; i++) if (atomic_load_explicit(&remake[i].state, memory_order_acquire) == 2 && remake[i].key == key) return 1;
@@ -835,7 +892,7 @@ int coop_spawn_remake(uint32_t key, const char *name, const float pos[3], const 
         if (!atomic_compare_exchange_strong(&remake[i].state, &z, 1)) continue;
         remake[i].key = key, remake[i].from = from;
         snprintf(remake[i].name, sizeof remake[i].name, "%s", name);
-        memcpy(remake[i].pos, pos, 12), memcpy(remake[i].rot, rot, 36);
+        memcpy(remake[i].pos, pos, 12), memcpy(remake[i].rot, rot, 36), remake[i].look = look_of(key);
         atomic_store_explicit(&remake[i].state, 2, memory_order_release);
         return 1;
     }
@@ -844,7 +901,9 @@ int coop_spawn_remake(uint32_t key, const char *name, const float pos[3], const 
 static void remake_tick(Cpu *c) {
     for (int i = 0; i < REMAKE_N; i++) {
         if (atomic_load_explicit(&remake[i].state, memory_order_acquire) != 2) continue;
+        make_look = remake[i].look;
         spawn_make(c, remake[i].key, remake[i].name, remake[i].pos, remake[i].rot, remake[i].from, "made again for the enemy sync", 1);
+        make_look = 0;
         atomic_store_explicit(&remake[i].state, 0, memory_order_release);
     }
 }
@@ -868,7 +927,7 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
             }
             return;   // (have it)
         }
-    if (sp->kind != SPAWN_KIND || sp->pad > 1 || memchr(sp->name, 0, sizeof sp->name) == NULL || !spawn_kind(sp->name)) return;
+    if (sp->kind != SPAWN_KIND || (sp->pad & 0xfff000feu) || memchr(sp->name, 0, sizeof sp->name) == NULL || !spawn_kind(sp->name)) return;
     for (int i = 0; i < 3; i++) if (!isfinite(sp->pos[i]) || fabsf(sp->pos[i]) > 1e5f) return;   // (a NaN place matched
     for (int i = 0; i < 9; i++) if (!isfinite(sp->rot[i]) || fabsf(sp->rot[i]) > 1e3f) return;   // any enemy's below;
                                                                                               // a matrix may carry scale)
@@ -885,8 +944,11 @@ void spawn_take(Cpu *c, const SpawnPacket *sp, int from) {
         if (now - since[from] > 1000000000ull) since[from] = now, n[from] = 0;
         if (n[from]++ >= 32) return;   // (a camp loaded at once announces a few dozen)
     }
-    if (sp->pad == 1) atomic_store(&test_foe_key, sp->key);   // (the test enemy, kept from its far delete here too)
+    if (sp->pad & 1) atomic_store(&test_foe_key, sp->key);   // (the test enemy, kept from its far delete here too)
+    make_look = sp->pad & 0x000fff00u;   // (a horse's coat and feet: spawn_make)
+    look_keep(sp->key, make_look);
     char why[32];
     snprintf(why, sizeof why, "made in player %d game", from);
     spawn_make(c, sp->key, sp->name, sp->pos, sp->rot, from, why, 0);
+    make_look = 0;
 }
