@@ -19,6 +19,9 @@ int coop_enemy_shared(Cpu *c, uint64_t off) {
 
 // Every other hook of COOP_HOOKED_EN. Nonzero: the function is not run.
 int coop_enemy_hook(Cpu *c, uint64_t off) {
+    // (a shrine's hit switch: its root blackboard noted from its nodes' ticks, its own write of "Active" sent: coop_switch.c)
+    if (off == 0x1920) { void coop_switch_node(uint64_t node); coop_switch_node(c->x[0]); }
+    if (off == 0x625fc8) { int coop_switch_set_hook(Cpu *c); return coop_switch_set_hook(c); }
     // (the model's push: a streamed copy's pose goes into its records before its model phase's own push; hot, it lets the
     // function run. coop_enemy_pose.c en_pose_push, R69)
     if (off == 0x24cc30) { int en_pose_push(Cpu *c); return en_pose_push(c); }

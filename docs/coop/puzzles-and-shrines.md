@@ -594,3 +594,38 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     event, so it plays there too, at most the network's delay later. The count shows any longer wait.
   - The arena limits are "the same map, within 200 m of each other", not the arena's own outline. The arena outlines
     are map data, and would have to come from the RomFS at run time, not from the repository.
+
+## H, hit switches: read and built (2026-11-25, not run)
+
+- **Switch kinds in the SmallDungeon maps:**
+  - The physical objects: DgnObj_*SwitchTarget, *AncientBallSwitch*, *SwitchStep*, *SwitchGear*, candlesticks and
+    SpObj_SwitchWheel.
+  - The helper switch actors: SwitchHit 11, AncientBallSwitch 8, SwitchStep 6, SwitchStepOnce 5, SwitchGear 6,
+    SwitchCandlestick 4, SwitchWind 7, SwitchHitOnce 2.
+- **How each states itself** [read: their packs' AI]:
+  - All of them give the shrine's logic plugs (OnState/OffState, or SwitchAS), which their own AI rewrites every
+    update. A plug written from outside does not hold.
+  - **Plate** (SwitchStep): SelectorSwitchStepOnOff, from its slider constraint, i.e. physics. Its cause is a weight.
+  - **Ball switch** (AncientBallSwitch): ActorLogicSwitchAS, i.e. the ball's body on it.
+  - **Hit switch** (SwitchHit, SwitchHitOnce, DgnObj_SwitchHitGravity): its root AI's own bool "Active". A hit sets it
+    with ExecuteBlackboardSetBool, and SwitchControl turns it into the plugs.
+  - **Candlestick:** no AI. Its fire is the element sync's.
+  - **Wind switch:** a windmill's rotation, its physics.
+- **What was carried:**
+  - A ball moved by a player is a keyed object the mirror carries, so the other game's own ball reaches its own switch.
+  - Nothing carried a hit or a switch's state.
+- **Built** (coop_switch.c, TOTK_COOP_SWITCH=0 off):
+  - The game whose hit switch's own AI writes "Active" (ExecuteBlackboardSetBool's execute main+0x625fc8, hooked; kind
+    0, the name "Active", the switch's actor known by its placement hash) sends {placement hash, value}. It sends it
+    three times, in "SWCH" packets on the HIT channel.
+  - A game whose Link is in the sender's map sets the same bool on its own switch, through the blackboard's own setter
+    (vtable +0x78). The map is a shrine or a temple stage, never the world, and is judged by this game's own view of
+    the sender, its NetState.
+  - The switch's root blackboard is found from its nodes' ticks (main+0x1920), keeping the one whose lookup of
+    "Active" answers.
+  - **No echo:** the setter is not the node, and a write of the value already held is no news.
+  - **Counted:** sent, taken, already so, sender not in this map, switch or blackboard not known within 10 s.
+  - The read of the AI's own blackboard is facts/engine.md 9.1.
+- **Not done:**
+  - Plates: a stand-in's weight is not read, so it is on the tester's play list.
+  - Ball switches: the shrine-ball run was held, so they are left to the mirror.

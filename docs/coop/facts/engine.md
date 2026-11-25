@@ -615,6 +615,30 @@ Flag word body+0x68 [read unless marked] research: zonai/physics, collision-filt
 - A graph's memory lives here (for example a Wizzrobe's IsMagicWeather); key lists per family are in
   [enemies.md](enemies.md), device keys in [zonai.md](zonai.md).
 
+### 9.1 An AI's own blackboard (2026-11-25)
+
+- **An AINB's globals** sit at its header +0x20 [read: the files, with research enemy/tools ainb.py]:
+  - A type table of {u16 count, u16 index} pairs comes first.
+  - Then the entries {u32 name offset | flags, u32 ...} at +0x30.
+  - The name offset's flags say where each global lives. Bit 31 means a key of the actor's blackboard (above), for
+    example HiddenKorok's IsChecked or SwitchHit's ImpulseThreshold. Bit 23 means the AI graph's own blackboard, for
+    example HiddenKorok's Appear or SwitchHitOnce's Active.
+  - A node input marked [blackboard-bound] (flag bit 31, its global's index in the low bits) reads that global.
+- **ExecuteBlackboardSetBool's execute, main+0x625fc8 (x0 the node)** [read: Ghidra]:
+  - Its kind *[node+0x50] picks the store:
+    - 0 (Local) is the graph instance's own blackboard, [[node+8]+0x20];
+    - 1 is the actor's, [[actor+0x228]]+0x10, by the name's index in its table;
+    - 3 is [[[[[actor+0x228]+0x40]+0x18]+0x18]+0x40];
+    - 2 goes through main+0x2b088e0.
+  - Its key name is **[node+0x40] and its value *[node+0x60].
+  - For kind 0 the blackboard's vtable +0x298 gives a name's index (x1 a pointer to the char * name), and +0x78 sets a
+    bool (x1 the index, w2 the value).
+- **A node's graph instance** is [node+8]. Its +8 holds the object whose +0x1f8 is the actor, as coop_enemy_seq.c
+  reads it. A module the graph loads has an instance and a blackboard of its own, so a global the root owns is found
+  only on a root node's instance.
+- The node tick (main+0x1920, hooked) passes every node, so a given actor's root blackboard can be found from its
+  ticks: coop_switch.c does it for hit switches, keeping the one whose lookup finds the name.
+
 ## 10. Game data and progress
 
 - The game data manager is `[[main+0x395dff0]]` (the same object as [main+0x3ad66b0]) [read] re-notes "A co-op Link
