@@ -3494,6 +3494,15 @@ CENSUS_FX = []
 CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise)|Track|Loop$')   # (and a held loop, a trail: its start and stop a few frames apart in the two
 #  games, not a missing source: pose-pack's read of moves-four1's WaterTrack, 46 and 45 paired, 8 and 5 alone)
 CENSUS_KEYCNT = defaultdict(lambda: [0, 0, 0, set()])   # effect name -> owners' made, found in the copy's game, copy's extra, enemies short
+FX_PLACES = {}   # (enemy id, owner game, key) -> the first time one game made it with none paired in the other (by time)
+FX_TOL_FRAC, FX_TOL_N = 0.10, 2   # an enemy's key whose two games' counts differ by more than both of these is a finding
+
+
+def fx_count_ok(a, b):
+    """the owner's count of an effect key against its copy's: the same, give or take what the run's ends and the time
+    window leave over (the lead, 2026-11-24: more than about 10 % and 2 apart is a finding)"""
+    d = abs(a - b)
+    return d <= FX_TOL_N or d <= FX_TOL_FRAC * max(a, b)
 
 
 def census_common(k):
@@ -3563,13 +3572,13 @@ def census_judged(args, fail, game_names=('A', 'B')):
     own = [(re.compile(rx), why) for rx, why in CENSUS_OWN]
     import bisect
 
-    def other_near(g, t, p):   # (the other game had a Link near p at about t)
+    def other_near(g, t, p, own=False):   # (the other game had a Link near p at about t; own: its own Link, the first of the line's)
         L = C[1 - g][2]
         if not L:
             return False
         ts = [x[0] for x in L]
         j = min(range(max(0, bisect.bisect_left(ts, t) - 1), min(len(L), bisect.bisect_left(ts, t) + 1)), key=lambda k: abs(ts[k] - t))
-        return any(dist(p, q) <= CENSUS_NEAR_M for q in L[j][1])
+        return any(dist(p, q) <= CENSUS_NEAR_M for q in (L[j][1][:1] if own else L[j][1]))
 
     def on_a_link(g, t, p):   # (made within 3 m of a Link or stand-in in its own game: its gear, armour or held thing)
         L = C[g][2]
@@ -3619,7 +3628,11 @@ def census_judged(args, fail, game_names=('A', 'B')):
                     used[g].add(k), used[o].add(m)
                     e[2] += 1
                     continue
-            if not other_near(g, r['t'], r['p']):
+            # (a thing no enemy made, the world's own placed or made, is loaded around each game's own Link, never a
+            # stand-in: judged only where the other game's own Link was near. survey-builder's moves-b3-Horablin: A's
+            # Link 100 m from ten LikeLikeRock made at once (a load), B's own 175 m off with A's
+            # stand-in 100 m from them; B made none)
+            if not other_near(g, r['t'], r['p'], own=not r.get('by')):
                 not_near[g] += 1
                 continue
             e[g] += 1
@@ -3659,8 +3672,9 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if not lst:
                 continue
             cnt = Counter(lst)
-            print(f"  {kind} on {nm} {i} (run by {game_names[ow]}): " + ', '.join(f"{k} {v} times" for k, v in cnt.most_common(8)) +
-                  f" made in game {game_names[made_in]} only")
+            print(f"  {kind} on {nm} {i} (run by {game_names[ow]}): " + ', '.join(
+                  f"{k} {v} more" + (f" (the first unpaired at {FX_PLACES[(i, ow, k)]:.2f})" if (i, ow, k) in FX_PLACES else '')
+                  for k, v in cnt.most_common(8)) + f" in game {game_names[made_in]} than in the other, over the run")
     paired = sum(e[2] for e in by.values())
     print(f"  paired {paired}; not judged (no Link of the other game within {CENSUS_NEAR_M:.0f} m): {not_near[0]} of {game_names[0]}'s, {not_near[1]} of {game_names[1]}'s; "
           f"creations the records lost: {C[0][3]} and {C[1][3]}")
@@ -4583,6 +4597,11 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             return e['w'] + e['key'] if kinds == 'dp' else e['key']
         by_kind = defaultdict(lambda: [0, 0])
         fx = defaultdict(lambda: [0, 0, 0, 0, [], []])   # (id, owner game) -> made, found, copy's, extra, missing keys, extra keys
+        # (effects and sounds are judged by count: per enemy and key, the owner's against its copy's over the run, and the
+        # time pairing only places the ones a count leaves over. A copy starts its owner's at the pose stream's delay, give
+        # or take its own AS's frame, so a time window drops some it did make: moblin-builder's check of the moves-b tours against
+        # the raw emit counts, Horablin Dig 48 and 48, Lizalfos Vo_Jump 78 and 85, each listed as made in one game only)
+        cnt = defaultdict(lambda: [0, 0, [], []])   # (id, owner game, key) -> owner's, copy's, owner's unpaired times, copy's unpaired times
         for g in (0, 1):
             for e in E[g]:
                 if e['w'] not in kinds:
@@ -4652,19 +4671,18 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 if g == ow and near(o, i, e['t']):
                     fx[(i, ow)][0] += 1
                     by_kind[e['w']][0] += 1
-                    if kinds == 'yt' and census_common(e['key']):
-                        CENSUS_KEYCNT[e['key']][0] += 1
+                    c = cnt[(i, ow, tagk(e))]
+                    c[0] += 1
                     pool = [x for x in E[o] if x['w'] == e['w'] and x['a'] == i]
                     if take(pool, e['t'], lambda x: x['key'] == e['key']):
                         e['found'] = 1
                         fx[(i, ow)][1] += 1
                         by_kind[e['w']][1] += 1
-                        if kinds == 'yt' and census_common(e['key']):
-                            CENSUS_KEYCNT[e['key']][1] += 1
-                    elif kinds == 'yt' and census_common(e['key']):
-                        CENSUS_KEYCNT[e['key']][3].add(i)
+                        c[1] += 1
                     else:
-                        fx[(i, ow)][4].append(tagk(e))
+                        c[2].append(e['t'])
+                        if not (kinds == 'yt' and census_common(e['key'])):
+                            fx[(i, ow)][4].append(tagk(e))
         for g in (0, 1):   # the copy's game: what it made that the owner had not
             for e in E[g]:
                 if e['w'] not in kinds or e.get('used'):
@@ -4686,20 +4704,47 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                 # game's within 14 to 35 ms, and the two "extra" were those at B's stand, 2167.66 and 2167.69)
                 ox = next((x for x in E[ow] if not x.get('found') and not x.get('paired') and x['w'] == e['w'] and x['a'] == e['a'] and x['key'] == e['key']
                            and e['t'] - MATCH_S <= x['t'] <= e['t'] + 0.3), None)   # (one owner's event for one copy's: a second start is still extra)
+                c = cnt[(e['a'], ow, tagk(e))]
+                c[1] += 1
                 if ox:
                     ox['paired'] = 1
                     continue
+                c[3].append(e['t'])
                 fx[(e['a'], ow)][2] += 1
                 fx[(e['a'], ow)][3] += 1
                 fx[(e['a'], ow)][5].append(tagk(e))
-                if kinds == 'yt' and census_common(e['key']):
-                    CENSUS_KEYCNT[e['key']][2] += 1
         for g in (0, 1):
             for e in E[g]:
                 if e['w'] in kinds and e.get('used') and not e.get('load') and not appearing(g, e):
                     ow = owner_at(g, e)
                     if ow is not None:
                         fx[(e['a'], ow)][2] += 1
+        if kinds in ('xs', 'yt'):   # (by count: a key whose two counts are within FX_COUNT_TOL is made in both; the rest
+            # are listed by how many one game made over the other, the first unpaired time placing them)
+            for v in fx.values():
+                v[1], v[3], v[4], v[5] = 0, 0, [], []
+            places = {}
+            for (i, ow, k), (n_own, n_cp, t_own, t_cp) in cnt.items():
+                v = fx[(i, ow)]
+                d = n_own - n_cp
+                ok = fx_count_ok(n_own, n_cp)
+                v[1] += n_own if ok else min(n_own, n_cp)
+                v[3] += 0 if ok else max(0, -d)
+                common = kinds == 'yt' and census_common(k)
+                if common:
+                    kc = CENSUS_KEYCNT[k]
+                    kc[0] += n_own
+                    kc[1] += n_own if ok else min(n_own, n_cp)
+                    kc[2] += 0 if ok else max(0, -d)
+                    if not ok and d > 0:
+                        kc[3].add(i)
+                if ok or common:
+                    continue
+                (v[4] if d > 0 else v[5]).extend([k] * abs(d))
+                ts = t_own if d > 0 else t_cp
+                if ts:
+                    places[(i, ow, k)] = min(ts)
+            FX_PLACES.update(places)
         for (i, ow), (made, found, copys, extra, miss, ext) in fx.items():
             if (miss or ext) and kinds in ('xs', 'yt'):
                 CENSUS_FX.append((i, names.get(i, '?'), ow, 'effects by key' if kinds == 'xs' else 'effects made', list(miss), list(ext)))
@@ -4709,7 +4754,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             tag = f"{names.get(i, '?')} {i} (run by {'AB'[ow]})"
             fr = found / made if made else None
             xr = extra / copys if copys else None
-            print(f"  {tag}: {made} by the owner, {found} in the copy's game too" +
+            print(f"  {tag}: {made} by the owner, {found} in the copy's game too" + (" (by count, per key)" if kinds in ('xs', 'yt') else '') +
                   (f"; {extra} of the copy's {copys} the owner had not" if copys else '') +
                   (f"; missing {sorted(set(miss))[:6]}" if miss else '') + (f"; extra {sorted(set(ext))[:6]}" if ext else '') +
                   (f" ({what[3]})" if what[3] else ''))
