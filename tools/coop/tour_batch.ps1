@@ -11,8 +11,18 @@ $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
 . (Join-Path $PSScriptRoot 'slot_claim.ps1')
 $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+$first = $true
 foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
     $run = "$Records\$f"
+    # (between tours: the slot stays free for a while, so a build waiting in build-queue.ps1 (which looks every 5 s, and
+    # writes build-wait.txt while it waits) starts in the gap. Claimed again the same second, the slot was held across
+    # a whole batch of 16 and every builder's build waited it out, the lead, 2026-11-25)
+    if (-not $first) {
+        Start-Sleep 12
+        $bw = 'C:\Dev\totkCoop\build\build-wait.txt'
+        while ((Test-Path $bw) -or @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -match 'build_game' }).Count) { Start-Sleep 10 }
+    }
+    $first = $false
     $s = Claim-Slot -Name $Name
     try {
         if ($s.SLOT -ne '1') { throw "slot $($s.SLOT) given: survey.ps1 runs slot 1's folders unless -Pair 2" }
