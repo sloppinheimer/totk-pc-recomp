@@ -309,10 +309,17 @@ shield or arrow (coop_players.c "A fused object").
   - Kind 7 gets at most 30 a second from each sender, with its own budget beside the destroy notices', counted.
   - The pending fuse is handed from the gear hook (any guest thread) to the players tick under a lock with a sequence
     number.
+  - A made object's death that may be the Fuse's: whether the Fuse ends its source with a death is not read.
+    - The one static path from the node's methods to a death request goes through main+0x1b74658, which is death kind
+      12 or a delete. It is reached only through a Player helper (main+0x6c54d0), not shown to be the Fuse's [read, a
+      direct-call search over the lifted C].
+    - No play log has this game's own made object fused.
+    - So destroy_watch holds back the destroy notice of a made object that matches the Fuse: the name this Link
+      fused within the last second, within 6 m of it. Its listing's end then takes the copies away. This is counted
+      ("died as this Link fused it").
   - Not covered:
     - a fused arrow's material (the arrow code's);
-    - a made object the Fuse kills with a death: its death hook would tell it as a destroy, which sets the copy off.
-      Whether the Fuse does that is not read.
+    - a death that comes a frame before its weapon's create.
   - Built, not run.
 
 ## Messages

@@ -61,6 +61,8 @@
 #    A run that ends well is not logged here: its builder logs it judged or void after judging.
 #   - 15, clash: at the start, any other totk.exe running (another pair, the tester's game), unless the lead's
 #     build\gpu-two-pairs.flag exists: no pair is started, logged void (clash).
+#   - 18, slot: at the start, no GPU slot held (build\gpu-slot.ps1), or none held by the runner's own name
+#     (-LedgerName or $env:COOP_RUN_BY) when it gives one: no pair is started, logged void (slot).
 #   -NoGuards: none of them (a hand play, a test of the guards' own reading)
 param([int]$Seconds = 90, [string]$ScriptA = "tools\coop\walk.txt", [string]$ScriptB = "tools\coop\idle.txt", [string]$FakeGearA = "", [string]$FakeDyeA = "", [string]$FakeHandA = "",
       [string]$ShotsA = "", [string]$ShotsB = "", [string]$ShotsDir = "", [int]$QuitBAfter = 0, [string]$FakeAtA = "", [string]$SpawnA = "", [string]$SpawnB = "", [string]$Profile = "build\profile-v143", [switch]$ShotsSmall, [string]$BDir = "build\v143b",
@@ -97,6 +99,25 @@ if (-not $NoGuards -and -not (Test-Path 'C:\Dev\totkCoop\build\gpu-two-pairs.fla
         $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
         if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $who -Run $run -Result void -Reason clash -Note $note }
         exit 15
+    }
+}
+# The slot guard: no pair starts unless a GPU slot is held (build\gpu-slot.ps1, the lead's tool; tools\coop\slot_claim.ps1),
+# and, when the runner names itself (-LedgerName or $env:COOP_RUN_BY), held by that name. The clash guard alone let a
+# builder launch a pair in the gap between another builder's runs while that builder held the slot, which voided the
+# holder's next run (the lead, 2026-11-25). Exit 18, logged void (slot). -NoGuards skips it; a checkout without the
+# slot tool has nothing to check.
+$gs = 'C:\Dev\totkCoop\build\gpu-slot.ps1'
+if (-not $NoGuards -and (Test-Path $gs)) {
+    $holders = @(Get-ChildItem 'C:\Dev\totkCoop\build' -Filter 'gpu-slot-*.lock' -ErrorAction SilentlyContinue | ForEach-Object { ((Get-Content $_.FullName -Raw) -split '\s+')[0] })
+    $who = if ($LedgerName) { $LedgerName } elseif ($env:COOP_RUN_BY) { $env:COOP_RUN_BY } else { '' }
+    $why = if (-not $holders.Count) { 'no GPU slot is held' } elseif ($who -and ($holders -notcontains $who)) { "the slots are held by $($holders -join ', '), not $who" } else { '' }
+    if ($why) {
+        $note = "$why; claim one first: build\gpu-slot.ps1 -Name <you> (tools\coop\slot_claim.ps1)"
+        "GUARD: slot: $note; no pair started (exit 18)"
+        $ledger = 'C:\Dev\totkCoop\build\run-ledger.ps1'
+        $run = if ($RunId) { $RunId } elseif ($ShotsDir) { $ShotsDir } else { "pair$Tag $(Get-Date -Format s)" }
+        if (Test-Path $ledger) { & powershell -NoProfile -ExecutionPolicy Bypass -File $ledger -Name $(if ($who) { $who } else { 'run_pair' }) -Run $run -Result void -Reason slot -Note $note }
+        exit 18
     }
 }
 # The setup guard: no pair starts from a game folder without its RomFS patches (the stand-in's PlayerPuppet pack among
