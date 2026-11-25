@@ -968,6 +968,7 @@ static _Atomic uint32_t tv_verb, tv_slot, tv_both;
 static uint32_t mv_verb[MOVES_N], mv_slot[MOVES_N], mv_count[MOVES_N];
 static uint8_t mv_seq[MOVES_N];
 static int mv_n;
+static char mv_prefix[64];   // (the tour's prefix, for moves_target_alive)
 static _Atomic int mv_step = -1, mv_took, mv_started;
 static _Atomic uint32_t tv_kept, tv_reasked;   // (a hold's later requests: the verb kept without the force; asked again, the verb dropped)
 static int moves_parse(double *from_s, double *period_ms, double *hold_ms, char *prefix) {
@@ -1002,7 +1003,6 @@ static void moves_seq_disarm(void);   // (a step's arm of the scheduler's pick, 
 // spawn tour (TOTK_COOP_TEST_MOVES_WAIT=<s>, both games) holds its next step that long, while the game that made the
 // enemy (TOTK_COOP_TEST_SPAWN, coop_spawn.c coop_test_spawn_again) makes a fresh one, and goes on from that step; with
 // none by then it ends, a FAIL of the tour.
-static char mv_prefix[64];
 static int moves_target_alive(void) {
     uint64_t me = coop_player_actor();
     float lp[3];
