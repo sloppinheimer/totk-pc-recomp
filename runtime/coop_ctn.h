@@ -27,6 +27,9 @@ int coop_ctn_emitter_of_followed(uint64_t a);     // a device followed here, or 
 int coop_ctn_sender_entry(uint64_t group);        // the entry of the group's on/off sender main+0x32eb90
 int coop_g1(Cpu *c, uint64_t off);           // G1: writes kept off the bodies of copies
 int coop_held_here(uint64_t a);              // this game's Link holds it with Ultrahand
+int coop_rewound_here(uint64_t a);           // this game's Link rewinds it with Recall (TOTK_COOP_RECALL)
+int coop_hand_has(uint64_t a, int site);     // held or rewound here; site (RECALL_SITE_*, -1 none) counts a take by Recall
+enum { RECALL_SITE_MIRROR, RECALL_SITE_KEYED, RECALL_SITE_HOLD, RECALL_SITE_ENT, RECALL_SITE_N };
 
 // Notes from the hooks.
 void coop_ctn_structure_event(void);         // a bond made or an edge removed here

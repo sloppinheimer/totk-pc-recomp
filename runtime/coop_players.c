@@ -14,6 +14,7 @@
 #include "cfg.h"
 #include "coop_sess.h"
 #include "coop_chars.h"
+#include "coop_ctn.h"
 #include "coop_far.h"
 #include "coop_game.h"
 #include "coop_net.h"
@@ -2418,7 +2419,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 if (s->mir[k].actor && coop_chest_name(s->mir[k].name)) coop_chest_copy_made(s->net_id, s->mir[k].id, s->mir[k].actor);
             }
         } else if (s->mir[k].state == 3 && ++s->mir[k].ticks >= COPY_WARMUP) {
-            if (coop_held_here(s->mir[k].actor) && obj_take_over(s, k)) continue;   // (held here: this game's now, plan 44.2 item 3)
+            if (coop_hand_has(s->mir[k].actor, RECALL_SITE_MIRROR) && obj_take_over(s, k)) continue;   // (held or rewound here: this game's now, plan 44.2 item 3)
             {   // ("A dropped weapon, once") picked up by a copy enemy here as its owner's was: the enemy's now
                 uint64_t coop_enemy_hand_holder(uint64_t actor);   // (in a hand, not only on a Shooter's list: coop_enemy_copy.c)
                 void coop_enemy_drop_count(int k);
@@ -3442,7 +3443,7 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             // game, which sends it). An object made at run time has a key of this game's alone: held here, it is taken
             // as this game's made object (sent by number), never sent by key.
             int coop_actor_placed(uint64_t a);   // coop_world.c
-            int held = coop_held_here(a) || link_lift_holds(a);   // (Ultrahand's grab, or this Link's own hands: link_lift_holds)
+            int held = coop_hand_has(a, RECALL_SITE_KEYED) || link_lift_holds(a);   // (Ultrahand's grab or Recall's rewind, or this Link's own hands: link_lift_holds)
             if (coop_actor_placed(a)) {
                 if (held || dco > 9) props[e].touched = 1;
             } else if (held && !props[e].made && !coop_ctn_part(a))
@@ -4877,6 +4878,9 @@ static void props_hold(Cpu *c) {
         int age = prop_tick - key_found[k].last;
         if (!key_found[k].actor || !key_found[k].last || age < 1 || age > 150) continue;
         if (!key_cached(key_found[k].key, key_found[k].name) || part_or_followed(key_found[k].actor)) continue;
+        // (nor one this Link holds or rewinds: held at the other game's last place for 5 s, a grab or a Recall of it in
+        // that time was pulled back every tick)
+        if (coop_hand_has(key_found[k].actor, RECALL_SITE_HOLD)) continue;
         { int carry_on(void), coop_enemy_holds(uint64_t actor); if (carry_on() && coop_enemy_holds(key_found[k].actor)) continue; }
         set_driven(key_found[k].actor);
         force_to(c, key_found[k].actor, key_found[k].pos, key_found[k].q);

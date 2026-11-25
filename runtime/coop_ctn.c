@@ -217,6 +217,38 @@ int coop_held_here(uint64_t a) {
     uint32_t id = 0, sid = 0;
     return slot && coop_rd(h + 0x10 + 0x10, &id, 4) && id != ~0u && coop_rd(slot + 0x48, &sid, 4) && sid == id && coop_rd_ptr(slot + 0x40) == me;
 }
+// Rewound with Recall by this game's Link (the lead's go of 2026-11-25): the same component as the hold, [comps+0x480],
+// its word +0x150 bit 3 [read: QueryActorSpecialPowerIsRewindingByReverseRecorder's execute main+0x25c33b4, through
+// main+0x1b0ef0c, which reads it after a sead RTTI cast that answers the same object]. Only this game's Link rewinds here
+// (a co-op Link's abilities do not run in this game: coop_game.c), so an object rewound here is this player's to move:
+// every place that hands an object over to the game whose Link holds it takes a rewound one the same way
+// (coop_hand_has), and the old owner's game shows its flight back. TOTK_COOP_RECALL=0: not.
+static int recall_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_RECALL"); v = !(e && *e == '0'); }
+    return v;
+}
+int coop_rewound_here(uint64_t a) {
+    uint64_t spr = a && recall_on() ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x480) : 0;
+    uint32_t f = 0;
+    return spr && coop_rd(spr + 0x150, &f, 4) && (f & 8);
+}
+static _Atomic uint32_t n_recall_take[RECALL_SITE_N];
+int coop_hand_has(uint64_t a, int site) {
+    if (coop_held_here(a)) return 1;
+    if (!coop_rewound_here(a)) return 0;
+    static _Atomic uint64_t last[RECALL_SITE_N];   // (one count per object and place, not per frame)
+    if (site >= 0 && site < RECALL_SITE_N && atomic_exchange(&last[site], a) != a) {
+        static const char *const what[] = {"another game's made object here", "a placed object", "a placed object held at another game's report",
+                                           "a part of a build"};
+        uint32_t n = atomic_fetch_add(&n_recall_take[site], 1) + 1;
+        char nm[48];
+        rt_log("coop: recall: %s %s rewound by this Link: this game's to move now, as a grab makes it (%u such here; all: %u, %u, %u, %u)", what[site],
+               coop_actor_name(a, nm, sizeof nm), n, atomic_load(&n_recall_take[0]), atomic_load(&n_recall_take[1]), atomic_load(&n_recall_take[2]),
+               atomic_load(&n_recall_take[3]));
+    }
+    return 1;
+}
 // The Link steering a stick: its rider sources (component 129, [actor+0x228]+0x408: count +0x20, array +0x28 of
 // pointers), one with state +0x18 == 2, +0x74 <= 0 and a live handle (slot [src+8]: +0x48 its id, +0x40 the actor),
 // as main+0x42cbdc reads them (research devices2/control/)

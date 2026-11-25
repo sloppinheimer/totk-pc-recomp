@@ -45,7 +45,10 @@ typedef struct {
 typedef struct {
     uint32_t cmd, play_no;            // the command's name hash, the number of the play that set it
     float rate;
-    uint8_t cur, n, pace, pad;        // pace: how fast its owner's game moved the clock, 1 + 254 x a part of the rate (0 not stated)
+    uint8_t cur, n, pace, trate;      // pace: how fast its owner's game moved the clock, 1 + 254 x a part of the rate (0 not stated);
+                                      // trate: its actor's time rate against real time (actor+0x280 x layer 0's rate x the game
+                                      // speed: hit-stop, bow and flurry-rush slow), 1 + 254 x the rate up to 1, 0 not stated
+                                      // (coop_enemy_copy.c slots_pace; in the former pad byte)
     struct { float clock, weight; } c[EN_CTRL_N];
 } EnSlot;
 #define EN_EQ_N 8         // equipment slots
@@ -193,6 +196,8 @@ typedef struct {
     uint8_t show_shark, shark_app, seen_sent, seen_or;
     uint64_t shark_actor;   // (copy) the shark shark_app was for: a new one starts with nothing applied
     uint32_t seen_or_frame;   // (owner) a copy's game's "in view" looked up at this frame (en_view_calc), its answer seen_or
+    uint32_t slow_frame, slow_since;   // (owner) the asked slow looked up at this frame (en_slow_calc), and since when it holds; (copy) when last asked
+    float slow_rate;                   // (owner) the asked rate against real time, 1 none; (copy) the rate last asked (1 none)
     uint32_t seen_frame;   // (copy) what its game last said of seeing it (ENM_SEEN) and when   // (copy) the Mucktorok's shark state, from EnState.akpad, and what was last applied (coop_enemy_copy.c "The shark's sleep and bind")
     uint8_t show_hitb, hb_looked;     // (copy) its owner's EnState.hitb; which of its hit bodies were looked up (hb_body)
     uint8_t show_bur, bur_set; uint32_t bur_frame; uint64_t bur_unit, bur_actor;   // (copy) its owner's EnState.bur; what bur_write switched off; its Tgt sensor unit, looked up for bur_actor (the owner looks it up too)
@@ -241,7 +246,7 @@ typedef struct {
     uint32_t st_stood;   // since the motion line: frames shown past the newest state with a clip its owner's game held still (PLAN.md step 6.1's plateau run)
     uint32_t st_paced; uint8_t st_pace;   // since the motion line: frames run on past the newest state at a stated pace, and slot 0's last (slots_pace)
     // (run here) each slot's clock steps as its game made them, against its stated rate (slots_pace)
-    float pace_got[EN_SLOT_N], pace_want[EN_SLOT_N], pace_clk[EN_SLOT_N]; uint32_t pace_cmd[EN_SLOT_N], pace_frame; uint8_t pace_cur[EN_SLOT_N], pace_n[EN_SLOT_N], pace_said[EN_SLOT_N];
+    float pace_got[EN_SLOT_N], pace_want[EN_SLOT_N], pace_clk[EN_SLOT_N]; uint32_t pace_cmd[EN_SLOT_N], pace_frame; uint8_t pace_cur[EN_SLOT_N], pace_n[EN_SLOT_N], pace_said[EN_SLOT_N], trate_said;
 } En;
 
 extern PlatMutex en_lock;
@@ -354,6 +359,9 @@ enum {
 #define ENM_KOROK 113
 // ENM_SAGE (115), latest-only: a player's Sages near its Link, for their copies in the other games (coop_sage.c).
 #define ENM_SAGE 115
+// ENM_SLOW (116), latest-only: this game's own slow motion on a copy (its rate against real time under 0.9), to the
+// enemy's owner, which slows its own enemy to it while asked (coop_enemy_copy.c "A slow asked of the owner")
+#define ENM_SLOW 116
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
 // (coop_animal.c).
 #define ENM_AN_LEFT 104
@@ -370,7 +378,7 @@ enum {
     X(ENM_INDEX) X(ENM_SYNC_END) X(ENM_PROJ) X(ENM_BLOW) X(ENM_EQUIP) X(ENM_MOON) X(ENM_UNSYNCED) X(ENM_SWEEP) X(ENM_POSE) \
     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK) \
     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX) \
-    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE)
+    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW)
 // ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
 #define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of

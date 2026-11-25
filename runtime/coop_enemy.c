@@ -2133,6 +2133,7 @@ int coop_enemy_calc(Cpu *c) {
     if (!m) return 0;
     atomic_store_explicit(&m->frame, coop_sess_frame_no(), memory_order_relaxed);
     en_copy_precalc(c, actor, m);
+    { void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m); en_slow_calc(c, actor, m); }   // (another game's slow motion on this game's own enemy: coop_enemy_copy.c)
     { void en_test_verb(Cpu *c, uint64_t actor, EnCell *m); en_test_verb(c, actor, m); }   // (TOTK_COOP_TEST_VERB, coop_enemy_act.c)
     return 0;
 }
