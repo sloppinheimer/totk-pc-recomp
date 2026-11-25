@@ -821,6 +821,18 @@ static void places_thread(void *arg) { (void)arg, places_up(); }
 // "not known" here and the last answer stands; and 0 when called off the thread at [main+0x3add238]+0x428 while that
 // object's +0x468 bit 5 is set.
 #define IN_SMALL_DUNGEON 0x4cb1a0
+// The map this Link is in, sent with its place (NetState.map) and its heartbeat (flags bits 16 to 31): 0 the world,
+// 1 + n inside shrine Dungeon<n>, 0xffff inside a shrine whose number is not known (a save loaded inside one). A
+// shrine's inside is a map of its own, in a frame of its own: its StartPos stands at about (0, 0..6, 30..84) in every
+// Dungeon<nnn> map (Banc/SmallDungeon), near the world's origin. A place in another map than this game's means nothing
+// here: before this, a Link in a shrine was shown, and counted by every rule that measures how far a player is (the
+// enemies' hand-over, coop_far.c, the one roll, the object mirror, the census), near the world's origin in the other
+// game. The surface, the sky and the Depths are one map: their placements share the world's coordinates. Not known
+// here: whether a temple's inside (Banc/LargeDungeon, whose placements are in a local frame too) is a map of its own;
+// main+0x4cb1a0 answers for shrines only.
+static _Atomic uint16_t my_map;
+static _Atomic uint32_t n_map_changes;
+uint16_t coop_map_here(void) { return atomic_load_explicit(&my_map, memory_order_relaxed); }
 static int in_small_dungeon(Cpu *c) {
     uint64_t module = coop_rd_ptr(MOD_MAIN_BASE + COOP_SCENE_SLOT), scene = module ? coop_rd_ptr(module + 0x1e8) : 0;
     int32_t ncomp = 0;
@@ -943,6 +955,16 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
         } else {
             left_us = now;
             rt_log("coop: notices: this Link left the shrine %s (the game has none loaded)", inside[0] ? inside : "?");
+        }
+        {   // (the map this Link is in, for the others: coop_map_here)
+            unsigned num = 0;
+            uint16_t m = !in ? 0 : sscanf(inside, "Dungeon%3u", &num) == 1 && num < 0xfffe ? (uint16_t)(num + 1) : 0xffff;
+            uint16_t was_m = atomic_exchange(&my_map, m);
+            if (was_m != m) {
+                atomic_fetch_add(&n_map_changes, 1);
+                rt_log("coop: map: this Link is now in %s (map %u; %u changes): the others count it absent while in another map than theirs",
+                       !m ? "the world" : m == 0xffff ? "a shrine not known (the others count it in no map of theirs)" : inside, (unsigned)m, atomic_load(&n_map_changes));
+            }
         }
     }
     if (settle_us >= 0) {

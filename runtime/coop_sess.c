@@ -232,7 +232,16 @@ uint32_t coop_sess_caps(void) {
     int coop_enemy_new(void);   // coop_enemy.c
     int coop_enemy_world_stands(void);   // (a menu in which phase 0 still runs: seen by the enemies not thinking)
     int coop_enemy_roll_on(void);   // coop_enemy_fx.c: the one roll (another game holds its members for this one only when this is set)
-    return (coop_enemy_new() ? COOP_CTR_HB_ENEMY : 0) | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | (coop_enemy_roll_on() ? COOP_CTR_HB_ROLL : 0);
+    uint16_t coop_map_here(void);   // coop_notices.c: the map this Link is in, in bits 16 to 31 (COOP_CTR_HB_MAP_SHIFT)
+    return (coop_enemy_new() ? COOP_CTR_HB_ENEMY : 0) | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | (coop_enemy_roll_on() ? COOP_CTR_HB_ROLL : 0) |
+           (uint32_t)coop_map_here() << COOP_CTR_HB_MAP_SHIFT;
+}
+// A peer's map as its heartbeat says (coop_notices.c coop_map_here; -1 no heartbeat): the same as its place reports',
+// for what reads the heartbeat and no place
+int coop_sess_peer_map(int id) {
+    CoopCtrHb hb;
+    uint64_t age = 0;
+    return coop_ctr_hb(id, &hb, &age) ? (int)(hb.flags >> COOP_CTR_HB_MAP_SHIFT) : -1;
 }
 
 // TOTK_COOP_DEBUG=1: the session's records (the sync audit, the entity sync's record) and the periodic measurement
