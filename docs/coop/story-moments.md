@@ -103,4 +103,12 @@ reading: nothing here was run. Marks: [code] read in our runtime for this page, 
 3. **A Link an event hides**: covered by the cutscene hide. A talk is not known to hide the Link [inference].
 4. **The lifts** [read, the 1.4.3 actor list]: Obj_Zonau_DeepElevator_A_01/_A_02 and
    MinusObj_Zonau_DeepElevatorBase_A_01 (the Depths), Obj_GerdoElevatorStep_B_01/_B_02, FldObj_HugeMazeElevator_A_01/_A_02,
-   and the dungeon lifts (DgnObj_ElectricElevator_A_01, DgnObj_*RailLift*, DgnObj_Small_Lift_A_01). Not built yet.
+   and the dungeon lifts (DgnObj_ElectricElevator_A_01, DgnObj_*RailLift*, DgnObj_Small_Lift_A_01).
+   - **Built** (`coop_story.c`, "Lifts"; `coop_players.c` ride_objects, ride_resolve, ride_place): a Link on one
+     sends ride_owner `COOP_RIDE_LIFT` (0xfb) and, as ride_id, the lift's placement hash folded to 31 bits, with its
+     place in the lift's frame.
+   - The viewer finds its own lift by that hash. It places the stand-in on it only while that lift is within 1.5 m
+     of the owner's place. Otherwise it keeps the owner's world place, the only-the-owner-called-it case, as
+     before. Both choices are counted.
+   - A lift's footprint is not read: within 4 m across and 0 to 3 m above its origin counts as on it [guess,
+     logged at each step on].

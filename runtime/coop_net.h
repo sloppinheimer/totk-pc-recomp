@@ -65,6 +65,7 @@ typedef struct {
     int8_t dye[6];                    // per gear slot: the armor's dye colour (the create's 4th argument; -1 none)
     uint8_t ride_owner;               // riding: the player whose object this Link stands on (0 none), or
                                       // COOP_RIDE_MOUNT (a horse: no longer sent; a rider so stated rides nothing)
+                                      // or 0xfb, a placed lift the game moves (coop_story.c, "Lifts")
     uint8_t earthwake;                // this Link's Earthwake, counters mod 4 (coop_players.c, "The Earthwake"):
                                       // bits 0-1 its grave woke (a charge), 2-3 the burst message, 4-5 the end message
                                       // sent to it; bits 6-7 the charge ratio (EquipmentUser +0x4614) at the burst

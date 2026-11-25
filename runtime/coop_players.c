@@ -1090,6 +1090,7 @@ int coop_ctn_core(void);
 int coop_ent_ride_name(uint64_t actor, uint32_t *id);    // coop_ent.c: an entity as the riders name it
 #define COOP_RIDE_ENTITY 0xfd                            // ride_owner of an entity (COOP_RIDE_MOUNT is a horse)
 #define COOP_RIDE_DRAGON 0xfc                            // ride_owner of a sky dragon's body (coop_dragon.c; ride_id its dragon and body)
+#define COOP_RIDE_LIFT 0xfb                              // ride_owner of a placed lift the game moves (coop_story.c; ride_id its placement hash, folded)
 #define COPY_WARMUP 5   // ticks a copy runs its own update after it is made (arrow_copies)
 // Where a Link's bow is drawn: its model's world matrix (model +0x1f8, 3x4 rows), which the model push puts on the
 // hand bone each frame. A nocked arrow is sent and shown in this frame (COOP_OBJ_LOCAL). 1 when it has a bow.
@@ -5044,6 +5045,20 @@ static int ride_objects(RideObj *out, int max, const float near[3]) {
             n++;
         }
     }
+    {   // placed lifts the game moves (coop_story.c, "Lifts"): their own bodies carry the Link
+        int coop_lifts_near(const float p[3], uint64_t *out, int max);
+        uint32_t coop_lift_id(uint64_t a);
+        float coop_lift_reach(void), coop_lift_top(void);
+        uint64_t lifts[8];
+        int nl = coop_lifts_near(near, lifts, 8);
+        for (int j = 0; j < nl && n < max; j++) {
+            uint32_t id = coop_lift_id(lifts[j]);
+            if (!id || !coop_rd(lifts[j] + COOP_ACTOR_POS, out[n].pos, 12) || !coop_rd(lifts[j] + COOP_ACTOR_ROT, out[n].rot, 36)) continue;
+            out[n].actor = lifts[j], out[n].owner = COOP_RIDE_LIFT, out[n].id = id, out[n].native = 1;
+            out[n].reach = coop_lift_reach(), out[n].top = coop_lift_top();
+            n++;
+        }
+    }
     for (int k = 0; k < 128 && n < max; k++)
         if (key_found[k].actor && key_found[k].last && prop_tick - key_found[k].last < 150 && !pickable(key_found[k].name)) {
             out[n].actor = key_found[k].actor, out[n].owner = key_found[k].from, out[n].id = COOP_OBJ_KEYED | key_found[k].key, out[n].native = 0;
@@ -5076,6 +5091,10 @@ static int ride_place(const Slot *s, float out[3]) {
     if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(a + 0x10, &g, 4) || g != s->ride_gen ||
         !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;   // (the same actor still: finding 8)
     for (int i = 0; i < 3; i++) out[i] = p[i] + r[i * 3 + 0] * s->ride_off[0] + r[i * 3 + 1] * s->ride_off[1] + r[i * 3 + 2] * s->ride_off[2];
+    if (s->ride_owner == COOP_RIDE_LIFT) {   // (this game's lift where it is at the owner's place; else its owner's world place: coop_story.c)
+        int coop_lift_ride_ok(int slot, const float on_lift[3], const float owner_at[3]);
+        return coop_lift_ride_ok((int)(s - slots), out, s->want_pos);
+    }
     // An entity's place read here is the last physics step's: the stand-in is placed before this frame's step moves
     // the part, and showed one frame of the part's travel behind it. On a platform lifted by rockets (a play session,
     // 2026-11-14) the rider's own game had its Link 0.52 m above the stone's origin at every speed; the other game
@@ -5126,6 +5145,7 @@ static void ride_resolve(void) {
             if (!s->ride_actor || (coop_rd(s->ride_actor + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6 && coop_rd(s->ride_actor + 0x10, &g, 4) && g == s->ride_gen)) continue;
         }
         uint64_t a = 0;
+        if (s->ride_owner == COOP_RIDE_LIFT) { uint64_t coop_lift_find(uint32_t id, const float near[3]); a = coop_lift_find(s->ride_id, s->want_pos); }   // (this game's lift: coop_story.c)
         if (s->ride_owner == coop_net_id())
             for (int e = 0; e < PROPS_N && !a; e++)
                 if (props[e].actor && ((props[e].made && props[e].id == s->ride_id) ||
@@ -7272,7 +7292,7 @@ void coop_players_tick(Cpu *c) {
             float mx = 0;
             int ok = 1;
             for (int j = 0; j < 3; j++) ok &= isfinite(s->ride_off[j]), mx = fmaxf(mx, fabsf(s->ride_off[j]));
-            if (!ok || (s->ride_owner == COOP_RIDE_MOUNT && mx > 4.0f)) {
+            if (!ok || (s->ride_owner == COOP_RIDE_MOUNT && mx > 4.0f) || (s->ride_owner == COOP_RIDE_LIFT && mx > 8.0f)) {
                 static int said;
                 if (!said++) rt_log("coop: slot %d: ride (owner %d, id %08x) with offset %g %g %g ignored", (int)(s - slots),
                                     s->ride_owner, s->ride_id, s->ride_off[0], s->ride_off[1], s->ride_off[2]);
