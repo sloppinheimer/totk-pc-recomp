@@ -3479,6 +3479,22 @@ static void prop_fn(uint64_t a, const char *nm, uint32_t key, int first, void *a
             // three fans P1 made, and the third was nobody's and never sent).
             int coop_actor_placed(uint64_t a);   // coop_world.c
             int mine = d2 < dco + 1 || (!strncmp(nm, "SpObj_", 6) && !coop_actor_placed(a));
+            // A thing made while this game plays an event (a quest's cart, a cutscene's prop) is its story's, made by the
+            // game near this Link, not by this Link: left to this game unless a player holds it, when it becomes this
+            // Link's made object as any held thing does (below). Before, one made within 6 m was taken as this Link's and
+            // made in the other game, whose story never made it (docs/coop/story-moments.md "What a quest makes").
+            // TOTK_COOP_STORY_OBJ=0: taken as before. Counted.
+            {
+                int coop_story_event_playing(void);   // coop_story.c
+                static int so = -1;
+                static _Atomic uint32_t n_story_obj;
+                if (so < 0) { const char *v = cfg_get("TOTK_COOP_STORY_OBJ"); so = !(v && *v == '0'); }
+                if (mine && so && coop_story_event_playing() && !coop_hand_has(a, RECALL_SITE_KEYED) && !link_lift_holds(a)) {
+                    uint32_t k = atomic_fetch_add(&n_story_obj, 1);
+                    if (k < 40 || !((k + 1) % 100)) rt_log("coop: %s made %.1f m from this Link while this game plays an event: its story's, left to this game until a player holds it (%u so far)", nm, sqrtf(d2), k + 1);
+                    mine = 0;
+                }
+            }
             if (mine && !copy_pending_near(p) && ps->n_cand < 32) ps->cand[ps->n_cand++] = e;
         }
         if (!strncmp(nm, "SpObj_", 6)) {   // (why a new Zonai device here is or is not a candidate: plan 47.3, note 22)
