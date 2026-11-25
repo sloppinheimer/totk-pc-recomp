@@ -30,6 +30,10 @@ MOVE_WORDS = ('Attack', 'Special', 'Rush', 'Spin', 'Throw', 'Eat', 'Dive', 'Summ
               'Shot', 'Bomb', 'Lift', 'Warp', 'Charge', 'Bite', 'Tackle', 'Fire', 'Beam', 'Laser', 'Roar', 'Bow', 'Magic',
               'Spell', 'Wind', 'Swallow', 'Press', 'Slam', 'Stamp', 'Tornado', 'Rain', 'Consecutive', 'Angry', 'Burrow',
               'Ceiling', 'Struggle')
+# The verbs that bring a hidden enemy out (a Chuchu or Yiga under the ground, the Gloom's hands, a ceiling Keese), asked
+# first: such an enemy shows only when a Link comes close, and the tour's Links stand 12 m or more off (the dry runs saw
+# no Chuchu at 24 m, build/dry-stands1; the Chuchu tour at 20 m started none, build/moves-b4-Chuchu).
+APPEAR_VERBS = ('Appear', 'PreparePopup', 'JumpOffCeiling')
 NOT_MOVES = ('Interrupt', 'Damage', 'Sheathe', 'Wait', 'Walk', 'Search', 'Sleep')
 
 
@@ -97,7 +101,9 @@ def moves(romfs, verbs, actor):
             if (slot, verb) in seen or verb not in verbs:
                 continue
             seen.add((slot, verb))
-            if any(w in verb for w in MOVE_WORDS) and not any(w in verb for w in NOT_MOVES):
+            if verb in APPEAR_VERBS:
+                out.insert(sum(1 for m in out if m[1] in APPEAR_VERBS), (verbs[verb], verb, slot))
+            elif any(w in verb for w in MOVE_WORDS) and not any(w in verb for w in NOT_MOVES):
                 out.append((verbs[verb], verb, slot))
     return ', '.join(n for _, n, _ in roots) or 'no action root found', out
 
