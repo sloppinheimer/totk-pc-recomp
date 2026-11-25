@@ -822,7 +822,8 @@ static void places_thread(void *arg) { (void)arg, places_up(); }
 // object's +0x468 bit 5 is set.
 #define IN_SMALL_DUNGEON 0x4cb1a0
 // The map this Link is in, sent with its place (NetState.map) and its heartbeat (flags bits 16 to 31): 0 the world,
-// 1 + n inside shrine Dungeon<n>, 0xffff inside a shrine whose number is not known (a save loaded inside one). A
+// 1 + n inside shrine Dungeon<n>, 0xffff inside a shrine whose number is not known (a save loaded inside one; two
+// players both in one not known are taken as in one map, coop_players.c "Another map"). A
 // shrine's inside is a map of its own, in a frame of its own: its StartPos stands at about (0, 0..6, 30..84) in every
 // Dungeon<nnn> map (Banc/SmallDungeon), near the world's origin. A place in another map than this game's means nothing
 // here: before this, a Link in a shrine was shown, and counted by every rule that measures how far a player is (the
@@ -929,7 +930,11 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
     static int have, waited, in = -1, cand = -1;      // in: a shrine's inside loaded (counted), -1 not known yet
     static int64_t settle_us = -1, dead_us = -1, last_now, cand_us, jump_us, left_us = -1;   // left_us: when it left a shrine
     static char inside[sizeof out.p.label];   // the shrine this Link is in or just left, "*" one not known, "" none
-    if (now < last_now) have = 0, settle_us = -1, dead_us = -1, in = -1, cand = -1, inside[0] = 0, left_us = -1;   // a save loaded
+    if (now < last_now) {   // a save loaded: the map too, until the game answers again (a save loaded in the world from a shrine's
+        // sent the old shrine for the seconds until then; the lead's review of 4314878ce)
+        have = 0, settle_us = -1, dead_us = -1, in = -1, cand = -1, inside[0] = 0, left_us = -1;
+        if (atomic_exchange(&my_map, 0)) atomic_fetch_add(&n_map_changes, 1), rt_log("coop: map: a save loaded: the world until the game says where this Link is");
+    }
     last_now = now;
     float p[3];
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;
@@ -970,7 +975,7 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
             if (was_m != m) {
                 atomic_fetch_add(&n_map_changes, 1);
                 rt_log("coop: map: this Link is now in %s (map %u; %u changes): the others count it absent while in another map than theirs",
-                       !m ? "the world" : m == 0xffff ? "a shrine not known (the others count it in no map of theirs)" : inside, (unsigned)m, atomic_load(&n_map_changes));
+                       !m ? "the world" : m == 0xffff ? "a shrine not known (taken as one with another player's not known)" : inside, (unsigned)m, atomic_load(&n_map_changes));
             }
         }
     }

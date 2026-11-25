@@ -12,7 +12,6 @@ int coop_sess_loading(void);              // the game's teardown flag, or no Lin
 void coop_sess_net(void);                 // the net tick
 
 enum { COOP_SESS_RUNS, COOP_SESS_PAUSED, COOP_SESS_LOADING, COOP_SESS_SILENT, COOP_SESS_GONE };
-int coop_sess_peer_map(int id);   // a peer's map as its heartbeat says (coop_notices.c coop_map_here), -1 none
 int coop_sess_peer(int id);               // a peer by relay id, from its heartbeat: silent 1 s is paused, 3 s gone
 double coop_sess_hold_s(void);            // how long a claim waits for a rival's
 

@@ -65,7 +65,9 @@ static void keyed_prune(void) {
 int coop_enemy_spawn_synced(const char *nm);   // coop_enemy.c
 static int spawn_kind(const char *nm) { return coop_enemy_spawn_synced(nm); }   // what the spawn sync announces and makes: the enemies the enemy sync takes, and their parts
 #define BORN_N 256   // (a load hands over hundreds; only enemies are kept)
-static struct { _Atomic uint64_t actor; _Atomic uint64_t at_ns; _Atomic uint8_t mark; } born[BORN_N];   // handed over here (spawn_tick); mark: from the create mark
+// (actor: the actor | 1 when it came from the create mark, so the mark and the actor are taken by one compare-and-swap;
+// an actor is 8-aligned. A mark byte read apart from the actor could be another entry's: the lead's review of 4314878ce)
+static struct { _Atomic uint64_t actor; _Atomic uint64_t at_ns; } born[BORN_N];   // handed over here (spawn_tick)
 static _Atomic unsigned born_n;
 static _Atomic uint32_t n_mark_sent;   // (enemies sent from the create mark: ones the hand-over did not see)
 static void born_add(uint64_t a, int mark) {
@@ -74,12 +76,14 @@ static void born_add(uint64_t a, int mark) {
     coop_actor_name(a, nm, sizeof nm);
     if (!spawn_kind(nm)) return;   // (an enemy too, whichever enemy sync is on: its key here is its identity there)
     if (!mark)   // (handed over at the create queue too: not counted as the mark's)
-        for (int k = 0; k < BORN_N; k++) if (atomic_load_explicit(&born[k].actor, memory_order_relaxed) == a) atomic_store_explicit(&born[k].mark, 0, memory_order_relaxed);
+        for (int k = 0; k < BORN_N; k++) {
+            uint64_t want = a | 1;
+            atomic_compare_exchange_strong(&born[k].actor, &want, a);
+        }
     unsigned i = atomic_fetch_add(&born_n, 1) % BORN_N;
     atomic_store_explicit(&born[i].actor, 0, memory_order_release);
     atomic_store_explicit(&born[i].at_ns, plat_now_ns(), memory_order_relaxed);
-    atomic_store_explicit(&born[i].mark, (uint8_t)mark, memory_order_relaxed);
-    atomic_store_explicit(&born[i].actor, a, memory_order_release);
+    atomic_store_explicit(&born[i].actor, a | (mark ? 1u : 0u), memory_order_release);
 }
 void coop_actor_created(uint64_t a) { born_add(a, 0); }   // coop_spawn.c, from the getActor hook (any thread)
 // An enemy the game marks created (coop_ent_id.c coop_ent_created_hook, main+0x54cb00, any thread) goes the same way.
@@ -316,8 +320,19 @@ static int reserve_child_name(const char *nm) {
     for (size_t i = 0; i < sizeof w / sizeof *w; i++) if (strstr(nm, w[i])) return 1;
     return 0;
 }
+static _Atomic uint32_t n_copy_not_sent;   // (actors the enemy sync binds as another game's copy: not announced)
 static int spawn_send(uint64_t a, const char *nm) {
     if (coop_actor_placed(a)) return 0;   // placed in the map: every game has it
+    {   // (the enemy sync's copy of another game's enemy is never announced as this game's: a copy the sync binds before its
+        // key reached keyed[] (its make's claim comes later than the 0.3 s of a create mark's hand-over) would go back to
+        // its owner's game as a new enemy; the lead's review of 4314878ce)
+        int coop_enemy_is_copy(uint64_t actor);   // coop_enemy.c
+        if (coop_enemy_is_copy(a)) {
+            uint32_t k = atomic_fetch_add(&n_copy_not_sent, 1);
+            if (k < 20 || !((k + 1) % 100)) rt_log("coop: spawn sync: %s %llx is the enemy sync's copy of another game's: not sent (%u so far)", nm, (unsigned long long)a, k + 1);
+            return 0;
+        }
+    }
     if (keyed_of(a)) return 0;         // known by a key already (sent, a copy, or taken over)
     for (int k = 0; k < 64; k++) if (spawned_mine[k].key && spawned_mine[k].actor == a) return 0;
     int ours = 0;   // a copy this game made for another
@@ -473,7 +488,8 @@ void spawn_tick(Cpu *c) {
     static uint64_t pruned;
     if (now - pruned > 1000000000ull) pruned = now, keyed_prune();
     for (int i = 0; i < BORN_N; i++) {   // new enemies 0.3 s on (its place settled); not ready by 3 s: let go of
-        uint64_t a = atomic_load_explicit(&born[i].actor, memory_order_acquire);
+        uint64_t raw = atomic_load_explicit(&born[i].actor, memory_order_acquire), a = raw & ~1ull;
+        int mark = (int)(raw & 1);
         uint64_t at = atomic_load_explicit(&born[i].at_ns, memory_order_relaxed);
         if (!a || now - at < 300000000ull) continue;
         char nm[48];
@@ -481,8 +497,7 @@ void spawn_tick(Cpu *c) {
         coop_actor_name(a, nm, sizeof nm);
         int ready = spawn_kind(nm) && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
         if (!ready && now - at < 3000000000ull) continue;
-        int mark = atomic_load_explicit(&born[i].mark, memory_order_relaxed);
-        uint64_t want = a;   // taken (unless another was handed over into the slot meanwhile)
+        uint64_t want = raw;   // taken (unless another was handed over into the slot meanwhile)
         if (!atomic_compare_exchange_strong(&born[i].actor, &want, 0) || !ready) continue;
         static int said;
         if (!mark && said++ < 40) rt_log("coop: spawn sync: %s %llx handed over", nm, (unsigned long long)a);

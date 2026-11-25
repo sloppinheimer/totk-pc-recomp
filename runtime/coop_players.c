@@ -168,7 +168,7 @@ static PlatMutex pub_lock = PLAT_MUTEX_INIT;
 static struct { int n, ids[COOP_MAX_PLAYERS]; uint64_t actor[COOP_MAX_PLAYERS]; float pos[COOP_MAX_PLAYERS][3], rot[COOP_MAX_PLAYERS][9]; } pub;
 // ("Another map") counts: changes of a player between this game's map and another, its reports while in another, and
 // the ticks it was left out of the published places (every rule that measures a player's distance reads those)
-static _Atomic uint32_t n_away_changes, n_away_reports, n_away_left_out;
+static _Atomic uint32_t n_away_changes, n_away_reports, n_away_left_out, n_map_both_unknown;   // (both_unknown: reports of a player in a shrine not known while this game's is not known either, taken as one map)
 static void players_publish(void) {
     int n = 0;
     plat_mutex_lock(&pub_lock);
@@ -6814,10 +6814,11 @@ void coop_players_tick(Cpu *c) {
     {   // ("Another map") its counts, every 10 s while any player has been in another map
         static uint64_t said_ns;
         uint64_t now = plat_now_ns();
-        if (now - said_ns > 10000000000ull && atomic_load(&n_away_changes)) {
+        if (now - said_ns > 10000000000ull && (atomic_load(&n_away_changes) || atomic_load(&n_map_both_unknown))) {
             said_ns = now;
             rt_log("coop: map: %u changes of a player between this game's map and another; %u of their reports from another map not placed; "
-                   "%u ticks a player was left out of the places every rule reads", atomic_load(&n_away_changes), atomic_load(&n_away_reports), atomic_load(&n_away_left_out));
+                   "%u ticks a player was left out of the places every rule reads; %u reports from a shrine not known taken as this game's, also not known",
+                   atomic_load(&n_away_changes), atomic_load(&n_away_reports), atomic_load(&n_away_left_out), atomic_load(&n_map_both_unknown));
         }
     }
     if (frame_step_world_us() <= 0) { players_publish(); return; }   // not in the world yet
@@ -7186,7 +7187,12 @@ void coop_players_tick(Cpu *c) {
             uint16_t coop_map_here(void);
             int coop_map_on(void);   // coop_notices.c: TOTK_COOP_MAP=0, every place a world place as before
             uint16_t here = coop_map_here();
-            int away = coop_map_on() && (st.map != here || st.map == 0xffff);
+            // (a shrine whose number is not known on both sides, 0xffff, is taken as one: two players who loaded saves inside
+            // one shrine hid each other for the whole stay, as each map is set again only when a shrine is entered or left
+            // (the lead's review of 4314878ce). Two inside different shrines, both not known, are then compared in two
+            // frames: counted, as rare. One known and one not are counted apart)
+            int away = coop_map_on() && st.map != here;
+            if (coop_map_on() && st.map == 0xffff && here == 0xffff) atomic_fetch_add(&n_map_both_unknown, 1);
             s->map = st.map;
             if (away != s->away) {
                 atomic_fetch_add(&n_away_changes, 1);

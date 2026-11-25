@@ -236,13 +236,6 @@ uint32_t coop_sess_caps(void) {
     return (coop_enemy_new() ? COOP_CTR_HB_ENEMY : 0) | (coop_enemy_world_stands() ? COOP_CTR_HB_PAUSED : 0) | (coop_enemy_roll_on() ? COOP_CTR_HB_ROLL : 0) |
            (uint32_t)coop_map_here() << COOP_CTR_HB_MAP_SHIFT;
 }
-// A peer's map as its heartbeat says (coop_notices.c coop_map_here; -1 no heartbeat): the same as its place reports',
-// for what reads the heartbeat and no place
-int coop_sess_peer_map(int id) {
-    CoopCtrHb hb;
-    uint64_t age = 0;
-    return coop_ctr_hb(id, &hb, &age) ? (int)(hb.flags >> COOP_CTR_HB_MAP_SHIFT) : -1;
-}
 
 // TOTK_COOP_DEBUG=1: the session's records (the sync audit, the entity sync's record) and the periodic measurement
 // lines tests and reports read. Off for play, so a session does not measure itself every frame.
