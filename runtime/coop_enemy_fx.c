@@ -723,8 +723,13 @@ static void copy_as_make(Cpu *c, uint64_t actor, int cell) {
 //   serial moved where that part names it) and states it to the other games (ENM_ACTXL, latest-only, on a change and
 //   once a second); a copy's game names the users' "Act" record on a new serial (main+0x2b7b308, its owner's frame and
 //   the time since) and moves its frame by one each pre-calc (main+0x2b7b374).
-// TOTK_COOP_EN_TEST_SKIP=K: no Skl; =Q: no Act. Each is counted. The Act part is off by default until a tour shows it
-// (TOTK_COOP_EN_ACTXL=1 on).
+// TOTK_COOP_EN_TEST_SKIP=K: no Skl; =Q: no Act. Each is counted. The Act part is on by default (TOTK_COOP_EN_ACTXL=0
+// off): counted in the owner's and the copy's game over the seconds one runs the enemy and the other shows it, the Stal
+// Bokoblins' Roar_Blow_Allways (Act Wait) came 43 and 20, 30 and 15 times in build/act-stal, where coverage2's run had
+// about 340 by the owner and 8 to 16 on the copy; the Treants' GetUp and Water_InOut 2 and 2, 1 and 1 in
+// build/act-treant. A copy's own XLink component runs its Act part (main+0x253998) only a few times (3 of a copy's
+// against 5021 of the owned enemies' in build/act2-stal, where it was left out for copies to see whether it wrote its
+// idle AI's frame over the carried one): not the shortfall's cause, and it is let run.
 uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
 typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; char slot[8], action[40]; } MActXl;
 #define ACTXL_KEY 0x4143544c00000000ull
@@ -733,7 +738,7 @@ static struct { uint64_t actor; uint32_t serial, frame, look; int8_t rec, skl_re
 static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied;
 static int actxl_on(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACTXL"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACTXL"); on = !(e && *e == '0'); }
     return on;
 }
 static int skl_count(uint64_t eu, uint64_t su, int *first) {   // (the users' Skl[0..3] records: the first's index and how many follow it)
