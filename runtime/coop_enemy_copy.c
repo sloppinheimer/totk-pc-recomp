@@ -3657,6 +3657,84 @@ static int lift_hold(Cpu *c) {
     if (hold) c->x[0] = 1;
     return hold;
 }
+
+// ---- A copy in a story event (docs/coop/boss-fights.md; the finale read of 2026-11-25) --------------------------------
+// An actor's event graph is its EventPerformer component's, [comps+0x90] (its param's EventUniqueAin, as
+// Ganondorf_Miasma's Ganondorf_Miasma.event.root.ain), and QueryEventPerformerIsEventPerformer reads it as "[comps+0x90]
+// and u16 [c90+0x84] bit 0" [read: the node's compute, main+0x2636690]. The runner main+0x42e0c8, at its head, finds an
+// actor whose c90 has +0x84 bit 0, and with the global [[main+0x395dff8]]+0x58 set and +0x84 bit 1 it runs the event
+// controller [c90+0x48] by main+0x4720a8(c90, 0) and main+0x2beb80(ctrl) [read: research enemy/gaps/G1-runners.md 1.5,
+// which took it for a dormant leftover; it is the cutscene path]. en_copy_hook turns 0x42e0c8 and 0x2beb80 away for every
+// copy and its 0x1920 case refuses the node ticks, so a copy played none of its event's actions (its timeline clips,
+// warps, model binds, going offstage) in a game playing a boss's entrance or transform: it stood where its owner's state
+// put it. So while a copy performs (c90 set, +0x84 bits 0 and 1), the runners of its event controller and that
+// controller's node ticks pass; its pre-calc does not put it at its owner's place, play its owner's clips or hold its
+// brain, and its body takes its own motion type back; after the event it is eased onto its owner's stream (ho_ease).
+// What its event would do to the shared world stays its owner's: a death request (main+0x1953184, the death component's
+// main+0x1b4b738), the drop now and reserve, and placementSetDead made under that run are refused with the answers the
+// game gives for "nothing done" (as a copy's action's are, coop_enemy_act.c en_act_refuse), counted and logged by name.
+// The global is read as "an event runs" [guess]: each performing copy logs once which of the tests passed, and the c90
+// bits alone decide. Nothing on the wire: each game plays its own event. TOTK_COOP_EN_EVENT_COPY=0 turns it off.
+__thread uint64_t tl_ev_actor;   // (the copy whose event controller runs now, for en_event_refuse)
+static int ev_copy_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_EVENT_COPY"); on = !(v && *v == '0'); }
+    return on;
+}
+static _Atomic uint32_t n_ev_frames, n_ev_runs, n_ev_ticks, n_ev_resumes, n_ev_refused;
+static uint64_t ev_c90(uint64_t actor) { return actor > 0x10000 ? coop_rd_ptr(en_comps(actor) + 0x90) : 0; }
+// 1: it performs in this game's event now (the c90 bits); its tests logged once per actor
+static int ev_performing(uint64_t actor) {
+    uint64_t c90 = ev_c90(actor);
+    uint16_t b = 0;
+    if (!c90 || !coop_rd(c90 + 0x84, &b, 2)) return 0;
+    int perf = (b & 3) == 3;
+    if (perf) {
+        static _Atomic uint64_t seen[32];
+        static _Atomic int said;
+        int was = 0, at;
+        for (int k = 0; k < 32; k++) was |= atomic_load_explicit(&seen[k], memory_order_relaxed) == actor;
+        if (!was && (at = atomic_fetch_add(&said, 1)) < 32) {
+            atomic_store(&seen[at], actor);
+            uint64_t gp = coop_rd_ptr(MOD_MAIN_BASE + 0x395dff8), g = gp ? coop_rd_ptr(gp) : 0, gv = g ? coop_rd_ptr(g + 0x58) : 0;
+            char nm[48];
+            rt_log("coop: en: event: the copy %s %llx performs in this game's event: its EventPerformer %llx, +0x84 %04x (bit 0 yes, bit 1 yes), the global [[main+0x395dff8]]+0x58 %s (%llx); its event controller %llx",
+                   coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (unsigned long long)c90, b, gv ? "set" : "ZERO", (unsigned long long)gv, (unsigned long long)coop_rd_ptr(c90 + 0x48));
+        }
+    }
+    return perf;
+}
+// (en_copy_hook, a runner entry for a copy, new or held actor) 1: its event controller's run, let through
+static int ev_runner_pass(Cpu *c, uint64_t off, uint64_t actor) {
+    if (!ev_copy_on() || (off != 0x42e0c8 && off != 0x2beb80 && off != 0x50b404)) return 0;
+    uint64_t c90 = ev_c90(actor);
+    if (!c90 || c->x[0] != coop_rd_ptr(c90 + 0x48) || !ev_performing(actor)) return 0;
+    atomic_fetch_add(&n_ev_runs, 1);
+    return 1;
+}
+// (the coop_life.c and en_copy_hook entries of the functions below) 1: refused, the answer set
+int en_event_refuse(Cpu *c, uint64_t off) {
+    uint64_t me = tl_ev_actor;
+    if (!me) return 0;
+    const char *what = off == 0x1953184 ? "the death request (by actor)" : off == 0x1b4b738 ? "the death request" : off == 0x1b55b48 ? "the drop now" :
+                       off == 0x1b55bb4 ? "the drop reserve" : off == 0x195321c ? "placementSetDead" : NULL;
+    if (!what) return 0;
+    uint32_t k = atomic_fetch_add(&n_ev_refused, 1);
+    char nm[48];
+    if (k < 40 || !((k + 1) % 100))
+        rt_log("coop: en: event: the copy %s %llx's event asked %s (main+%#llx, from main+%#llx): refused, its owner's decides (%u so far)", coop_actor_name(me, nm, sizeof nm), (unsigned long long)me, what,
+               (unsigned long long)off, (unsigned long long)(c->x[30] - MOD_MAIN_BASE), k + 1);
+    if (off == 0x1953184 || off == 0x1b4b738) c->x[0] = 1;   // ("started", as en_act_refuse answers)
+    else if (off == 0x1b55bb4) c->x[0] = 0;
+    return 1;
+}
+static void ev_counts_say(const char *what, uint64_t actor) {
+    static _Atomic int said;
+    char nm[48];
+    if (atomic_fetch_add(&said, 1) < 40)
+        rt_log("coop: en: event: the copy %s %llx %s (%u frames performing, %u event runs and %u ticks let through, %u resumes, %u deaths and drops refused so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, what,
+               atomic_load(&n_ev_frames), atomic_load(&n_ev_runs), atomic_load(&n_ev_ticks), atomic_load(&n_ev_resumes), atomic_load(&n_ev_refused));
+}
 static int warm_inert_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_WARM_INERT"); on = !(v && *v == '0'); }
@@ -3682,6 +3760,7 @@ static int warm_fallback(EnCell *m) {
 }
 int en_copy_hook(Cpu *c, uint64_t off) {
     if (!atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;
+    if (tl_ev_actor && en_event_refuse(c, off)) return 1;   // (a drop or placementSetDead asked by a copy's story event: "A copy in a story event")
     if (off == FN_PLIFT_UPD) return lift_hold(c);   // (the Link's lift held for its take-over: above)
     if (off == FN_LIFT_REQ) {
         uint64_t lifter = c->x[0], body = 0, ns = 0, now = en_now();
@@ -3815,6 +3894,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         uint64_t ctrl = coop_rd_ptr(coop_rd_ptr(c->x[0] + 8) + 8);
         actor = ctrl ? coop_rd_ptr(ctrl + 0x1f8) : 0;
         if (actor != tl_off_actor) return 0;
+        if (tl_ev_actor == actor) { atomic_fetch_add(&n_ev_ticks, 1); return 0; }   // (a node of its event controller: "A copy in a story event")
         EnCell *m = en_cell_of(actor);
         if (!m || !is_off(atomic_load(&m->state)) || !m->sw_on) return 0;
         if (ctrl && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == ctrl) { atomic_fetch_add_explicit(&m->unit_ticks, 1, memory_order_relaxed); return 0; }   // (a node of its kind's applying unit)
@@ -3945,6 +4025,14 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     }
     if (off == 0x50b404 && c->x[0] && atomic_load_explicit(&m->unit_ctrl, memory_order_relaxed) == c->x[0]) { atomic_fetch_add_explicit(&m->unit_runs, 1, memory_order_relaxed); return 0; }   // (its kind's applying unit: "Values its owner's AI sets")
     atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
+    if (tl_ev_actor && tl_ev_actor == actor) return 0;   // (inside its own event controller's run: "A copy in a story event")
+    if (is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) && !noswitch() && ev_runner_pass(c, off, actor)) {   // (its event controller: run, marked)
+        uint64_t prev = tl_ev_actor;
+        tl_ev_actor = actor, c->pc = MOD_MAIN_BASE + off;
+        rt_dispatch(c);
+        tl_ev_actor = prev;
+        return 1;
+    }
     // A new actor not this game's own (new, held, or a copy) is turned away from its first calc. Its warm-up (the
     // calc's "A new actor thinks until its interrupt graph has started") waits only for that interrupt graph, which its
     // calc starts inline: the brain calc's inline body (research enemy/gaps/R1-copy-switch.md, the calc entered at
@@ -4621,7 +4709,9 @@ static void ho_ease(uint64_t actor, EnCell *m, float pos[3], float quat[4]) {
     if (m->ho_arm) {
         m->ho_arm = 0, m->ho_on = 0;
         float p0[3], r0[9], q0[4], qi[4] = {-quat[0], -quat[1], -quat[2], quat[3]};
-        if (coop_enemy_hoease_on() && coop_rd(actor + COOP_ACTOR_POS, p0, 12) && coop_rd(actor + COOP_ACTOR_ROT, r0, 36)) {
+        int forced = m->ev_ease;
+        m->ev_ease = 0;
+        if ((coop_enemy_hoease_on() || forced) && coop_rd(actor + COOP_ACTOR_POS, p0, 12) && coop_rd(actor + COOP_ACTOR_ROT, r0, 36)) {
             en_quat_of_rot(r0, q0);
             for (int k = 0; k < 3; k++) m->ho_dp[k] = p0[k] - pos[k];
             qmul(q0, qi, m->ho_dq);   // (its last own turn = ho_dq times the stream's first)
@@ -5867,6 +5957,17 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (!m->sw_on && st == EM_COPY) { int en_shot_end_held(Cpu *c, uint64_t actor, const char *why); en_shot_end_held(c, actor, "become a copy: its own action stops"); }   // (coop_enemy_shot.c, "A held shot at a change of owner")
     m->sw_on = 1;
     four_writes(actor, m);
+    if (ev_copy_on() && ev_performing(actor)) {   // its game's event drives it: not its owner's place, clips or brain ("A copy in a story event")
+        if (!m->ev_perf) {
+            m->ev_perf = 1;
+            if (body && m->body_static) coop_guest_call(c, MOD_MAIN_BASE + FN_MOTION_TYPE, body, (uint64_t)(m->body_type0 ? m->body_type0 - 1 : 2), 0, 0), m->body_static = 0;
+            ev_counts_say("plays its part in this game's event: its owner's state waits", actor);
+        }
+        atomic_fetch_add(&n_ev_frames, 1);
+        memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+        return;
+    }
+    if (m->ev_perf) m->ev_perf = 0, m->ev_ease = 1, m->ho_arm = 1, atomic_fetch_add(&n_ev_resumes, 1), ev_counts_say("left its event: eased onto its owner's stream", actor);
     // A copy holds its owner's brain verb and battle target all the time, not only when it is taken over (B.21): the verb
     // asked with force runs the game's own procedures for it (in battle: the head's look-at at target slot 0), and slot
     // 0 names this game's actor of the player its owner's enemy fights. Only at a change. TOTK_COOP_EN_TEST_SKIP=v: not.

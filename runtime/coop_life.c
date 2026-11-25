@@ -258,6 +258,11 @@ int coop_life_hook(Cpu *c, uint64_t addr) {
     if (off == DELETE_REQUEST || off == DELETE_DEFER) { int coop_an_ai_delete(uint64_t a, uint64_t reason, uint64_t ret_off); coop_an_ai_delete(c->x[0], c->x[1], c->x[30] - MOD_MAIN_BASE); }   // (an animal's own AI delete: coop_animal.c, ENM_AN_LEFT)   // (an enemy's node OneshotActorRequestDeleteCreator: an Evermean's tree, coop_enemy.c "A placed part")
     // A death asked by a copy's action: refused, answered "started" (coop_enemy_act.c; the copy's own comes from its owner's)
     if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && tl_act_actor && en_act_refuse(c, off)) return 1;
+    {   // A death asked by a copy's story event: refused, its owner's decides (coop_enemy_copy.c "A copy in a story event")
+        extern __thread uint64_t tl_ev_actor;
+        int en_event_refuse(Cpu *c, uint64_t off);
+        if ((off == DEATH_REQUEST || off == DEATH_COMPONENT) && tl_ev_actor && en_event_refuse(c, off)) return 1;
+    }
     // The enemy TOTK_COOP_TEST_SPAWN made is kept from its own AI's far delete: on the Great Sky Island platform its
     // brain finds no path home, takes verb 47 (ForceReturnHome) and its node OneShotGenericFarDeleteThisActor (the
     // call at main+0x2534d30) asks a delete with reason 3 about 8 s after it is made (a run, 2026-11-17; research R23).
