@@ -16,7 +16,10 @@
 5. Every message type a co-op file sends has a reader: a reliable one is handled by the reader coop_msg.c routes it
    to, an unreliable (latest-only) one is read by coop_ctr_latest or coop_ctr_slot_next; each miss with its file, line
    and type. A type sent with its flags in a variable is noted, not checked.
-Exit 1 when check 1, 2 or 4 fails.
+6. Every count line tools/coop/session_features.py reads (a play session's "new features" table) is still an rt_log
+   format in runtime/*.c, word for word, with as many field specs as conversions: a changed count line is fixed in its
+   FEATURES entry there, or the morning's table reads that feature as never reached.
+Exit 1 when check 1, 2, 4, 5 or 6 fails.
 """
 import re
 import sys
@@ -259,4 +262,17 @@ for p, ln, t, _ in unknown:
 print(f'message types: {len({t for _, _, t, _ in sends})} sent at {len(sends)} places checked '
       f'({len(send_prim)} senders, {len(read_prim)} latest-only readers; the enemy reader handles {len(handled["enemy"])} types, '
       f'the entity reader {len(handled["entity"])})')
+
+# 6: the session table's count lines
+sys.path.insert(0, str(root / 'tools' / 'coop'))
+import session_features
+try:
+    bad_fmt = session_features.check_formats()
+except ValueError as ex:   # (an entry whose field specs do not match its conversions)
+    bad_fmt = [('(field count)', str(ex))]
+for name, fmt in bad_fmt:
+    print(f'FAIL session_features.py, {name}: not an rt_log format in runtime/*.c: {fmt[:100]}')
+fail |= bool(bad_fmt)
+print(f'session table count lines: {sum(len(f) for _, _, f in session_features.FEATURES)} formats of '
+      f'{len(session_features.FEATURES)} features checked')
 sys.exit(fail)
