@@ -138,6 +138,7 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
     { int en_shs_msg(const CoopCtrMsg *m); if (en_shs_msg(m)) return 1; }   // coop_enemy_shot.c
     { int en_aim_msg(const CoopCtrMsg *m); if (en_aim_msg(m)) return 1; }   // coop_enemy_shot.c: a held shot's aim
     { int en_flux_msg(const CoopCtrMsg *m); if (en_flux_msg(m)) return 1; }   // coop_enemy_shot.c: a Flux Construct's block shot
+    { int en_dynb_msg(const CoopCtrMsg *m); if (en_dynb_msg(m)) return 1; }   // coop_enemy_pose.c: a death's pieces made dynamic
     if (m->type == ENM_ATTN) {
         const MAttn *q = (const MAttn *)m->d;
         if (m->len != (int)sizeof *q) return 1;

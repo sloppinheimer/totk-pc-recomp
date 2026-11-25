@@ -180,15 +180,17 @@ Owned by a builder unless marked.
 - Waiting on the tester's eyes: the shrine exit with one player inside, a Like Like's confusion, archers' fruit
   arrows, thunderstorm strikes, an Octorok's hiding grass, the families the tour can't reach.
 - The death ragdoll on copies (the tester's play, 2026-11-25): a Construct and a Hinox don't ragdoll when they die in
-  the game that shows the copy, and likely other families too (moblin-builder: list the families from the kept
-  records, then fix the cause for all of them).
+  the game that shows the copy, and likely other families too. The Constructs' pieces now carried (ENM_DYNBODY, not run);
+  the Hinox's cause not found without a record of its death (work-log.md, "The death ragdoll on copies").
 - Later (the lead, 2026-11-25: hours of reading for a rare race): a boss chest opened by two players in one second,
   gated at the press (work-log.md, "The press, read 2026-11-25").
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
   ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines; Dungeon069's floating water
   tap (one shrine, timing only).
 - Fuse on world objects: since 13ef1378a a fused object goes in every game (TOTK_COOP_FUSE_TAKE; entity-sync.md "A
-  fused world object"). Left: a rate cap on its notice, and this game's own made object fused (parts-builder).
+  fused world object"). Its notice's rate cap (30 a second a sender, coop_players.c fuse_apply) and this game's own
+  made object fused (no longer listed, so the copies go; fuse_tick, 7ad40b64e) are built, not yet seen in play.
+  Not covered: a fused arrow's material; a source's death a frame before its weapon's create.
 - Quest-made enemies and objects: since 84239d7a2 a quest's enemy is copied like any (it fights both players) and a
   thing made during an event stays in its own game until a player holds it (TOTK_COOP_STORY_OBJ;
   [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
@@ -200,7 +202,8 @@ Owned by a builder unless marked.
 Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 (ENM_DRAGON), 110 (ENM_LINKFX),
 111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). 113 (ENM_KOROK),
 114 (ENM_AN_CATCH), 115 (ENM_SAGE, the Sages shown in the other game), 116 (ENM_SLOW, an asked slow-motion),
-117 (ENM_RECALL, an enemy's projectile recalled), 118 (ENM_GONELOG, the session's destroys for a late joiner), 119 (ENM_FLUXSHOT, the Flux Construct's block shots), 120 (ENM_RAGXL, an enemy's RagdollReaction XLink starts and ends, such as Vo_SmallDamage; moblin-builder, on its branch). The next free number is 121. Every number is in `ENM_ALL`
+117 (ENM_RECALL, an enemy's projectile recalled), 118 (ENM_GONELOG, the session's destroys for a late joiner), 119 (ENM_FLUXSHOT, the Flux Construct's block shots), 120 (ENM_RAGXL, an enemy's RagdollReaction XLink starts and ends, such as Vo_SmallDamage; merged), 121 (the owner's Construct death-piece event, OneShotRRCRqeustAddEntityDynamicBody; moblin-builder, on its
+branch). The next free number is 122. Every number is in `ENM_ALL`
 (`coop_enemy.h`), which routes it and refuses a duplicate.
 A builder asks the lead for a number before using one; `coop_enemy.c` `enm_numbers_once` makes a duplicate a compile
 error.

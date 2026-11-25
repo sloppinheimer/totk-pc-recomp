@@ -4878,6 +4878,59 @@ game 2 looked right. Read from the play's live records (build\v143play\logs of b
   final and its parent's final. If the build bits differ between the games, the stream carries them. If (b) differs,
   the sample moves after that writer. If (c) differs, the copy's put goes after what overwrites it. Not written until
   the measure has answered.
+
+### The death ragdoll on copies (the tester's report of 2026-11-25, moblin-builder)
+
+A Construct and a Hinox did not ragdoll at their deaths in the game that showed the copy: the tester's answer, on
+2026-11-25, about the earlier plays (the Construct "in window 1" of 2026-11-22, above, and the Hinox of 2026-11-20).
+Read from the kept records (no runs) and the code.
+- **What the kept records show** [seen: every kept game log's ragdoll and pose lines (this worktree's build\, main's
+  build\survey, build\sessions, build\overnight), and check.py over the 18 spawn tours and the record pairs after them]. Every skeleton ragdoll an owner ran was sent and put: in each spawn tour the copy's
+  game put about twice the poses its owner sent (Toby_D 104 and 204, Moriblin_Bone_D 95 and 184, the Lookout
+  Construct's knock-down 93 and 179), and repro-ho2-pass's Hinox flinches 25 and 47 with no skeleton refused, so the
+  four-part pose fits a Hinox. poses_judged fails none. Gaps: the per-copy put lines and the Deaths judge need the pose
+  probe (TOTK_COOP_EN_TEST_POSE=1), which no tour sets, so no record says which copy a pose went to at a death; and no
+  kept record after the four-part fix has a Hinox death (the re-tour's pre-check refused Giant). The tester's play
+  records were not found.
+- **Kind 1, pieces made dynamic by an AI node: the Constructs** [read]. OneShotRRCRqeustAddEntityDynamicBody
+  (main+0x2571558, ZonauCommon.die.module; families F04, F31, F52, F57, F95) puts an entry {entity number, vector} on the
+  ragdoll component's list ([comps+0x3e8]+0x1a0). The model phase main+0x245030 drains it on its main path
+  (main+0x1bdda08 per entry, then the count 0), and main+0x1bdda08 makes that physics entity's bodies dynamic with a
+  velocity of the vector's length, randomly turned. The ragdoll state stays 0. A copy runs no AI nodes, so its list
+  stays empty and its pieces stay on the clip: the 2026-11-22 reading above, now with its cause.
+  **Fixed** (the owner's event, the copy plays its own): at the owner's model phase entry each entry on the list is
+  told (ENM_DYNBODY 121, reliable), once even if a phase skips the drain; the copy's game puts the same entries on the
+  copy's own list at its model phase entry, as the node does (only an entity number one of the copy's own entity sets
+  has, as main+0x1b94030 matches them, and a finite vector under 100 m/s; others refused and counted), and the copy's
+  own phase makes its own pieces fly
+  (coop_enemy_pose.c, "A death's pieces made dynamic"). Not streamed: the pieces are physics bodies, their spread random
+  in every death, and the stream put on every frame did not move them on 2026-11-22. TOTK_COOP_EN_DYNBODY=0 off.
+  check.py (dynbody_judged): such a death has no ragdoll state, so poses_judged never saw it; a game that told pieces
+  of a family the other game showed as a copy, where the other game put none, is a FAIL, and so is any entry the
+  copy's game refused. Tested on made-up lines (both verdicts), and check.py runs on a kept record. Built,
+  self-test passed, not run. [guess: nothing on a copy puts its dynamic pieces back, the root write and the bone-body
+  pass (Talus kinds only) included; and the copy's phase takes the drain's path.] A run shows "en: dynbody:" lines in
+  both games at a Construct's death and its pieces lying apart on the copy.
+- **Kind 2, a skeleton ragdoll: the Hinox** [read: no cause found]. A dying copy keeps taking its owner's ragdoll
+  state and poses: neither the copy pass (coop_enemy_copy.c) nor the put (coop_enemy_pose.c) tests the enemy's life, a
+  dying owner is still stated, and its ragdoll poses go out whatever the pick. The 2026-11-20 cause (89 bones a
+  message) is the cause of the play the tester spoke of; it is fixed and its fix is seen on Hinox flinches, never yet
+  at a Hinox death. The re-tour's forced Hinox kill answers it. It did (the lead, 2026-11-25): B's Hinox in ragdoll
+  state 3 for 2 s, 30 poses sent, 64 put on A's copy, check.py's ragdoll column "shown". No Hinox fix.
+- **The other families' death modules** [read: R19's node table over every family's die and interrupt-die modules,
+  and the Constructs' module dumped from Pack/AI.Global.Product.140.pack.zs]. What a copy does not run there:
+  - Skeleton ragdolls shaped by nodes (the Talus's ExecuteRagdollReactionProcess, GolemPhysicsReduceRagdollVelocity,
+    the ragdoll animation ratio and body reaction factor; the Stals' bone constraints): the copy shows its owner's
+    streamed pose, so they reach it through the stream (the fort Talus's death passed at 0.27 m on 2026-11-22).
+  - Equipment drops, basket drops, drop places, death signals: carried by the equipment, loot and death syncs.
+  - Still not carried, the Constructs' module only: the main rigid body put on collision layer 12
+    (QueryPhysicsGetMainRigidBody -> OneShotPhysicsChangeRigidBodyLayerEntity, main+0x2557bd8 -> main+0x29adc08); the
+    body of alias entity 1 set to a "head safe" pose made from BodyParts_00's Dynamic_Head
+    (QueryCalcZonauCommonCalcHeadSafePos -> OneShotPhysicsRigidBodyChangePositionAndRotationByInput, main+0x255b5e4 ->
+    main+0x25a450); and the character controller's shape 'Dead' and move state 2. [guess: the layer decides what
+    the dead body collides with, the safe pose keeps the head out of a wall; neither is what the tester saw.] Each acts
+    on a body a query node finds, so a carry would name the body by its controller and name (or alias), not by
+    pointer. Not built.
 - **For the run.** It needs pose-pack's build: (a) and (c) fire only while a dying enemy stays streamed (7d9eddfa).
   The dying lines stop at 1500, about three deaths of both kinds, so kill the constructs first. Read (b) at `Die` 0 to
   10, before the actor turns: it is in the root frame.
