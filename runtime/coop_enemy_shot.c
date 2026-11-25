@@ -37,6 +37,7 @@
 
 #define SEC 1000000000ull
 #define Q_SZ 0x1980
+static void rec_say(int copy, const char *what, uint64_t r);   // ("The rest of a shot's record", below)
 #define FN_PREPARE 0x1bf9af8
 #define FN_SHOOT 0x1bfbc44
 #define BONE_SZ 48
@@ -889,6 +890,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
                    off == FN_SHOOT ? "shoot" : "prepare", via, (unsigned long long)c->x[0], va[0], va[1], va[2], flag, vb[0], vb[1], vb[2], rv[0], rv[1], rv[2], rv[3], rv[4], rv[5], rv[6], rv[7], rv[8], rv[9], rv[10], rv[11],
                    rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]);
     }
+    rec_say(0, off == FN_SHOOT ? "shoot" : "prepare", r);
     if (off == FN_SHOOT) { uint32_t k0 = 0; int32_t i0 = 0; if (rec_where(s, r, &k0, &i0)) watch_add(r, k0, 0), jw_add(atomic_load(&m->actor), r, k0, i0, 0); }
     if (off != FN_SHOOT && (c->x[0] & 1)) { uint64_t pref = coop_rd_ptr(r + 0x28); en_reserve_prepared(pref ? coop_rd_ptr(pref + 0x40) : 0); }   // (a child another game still runs, woken here for its next use)
     if (!h) return 1;
@@ -1055,6 +1057,20 @@ static void watch_phase0(void) {
     }
 }
 
+// The rest of a shot's record that SHOOT (main+0x1bfbc44) writes and the lines above leave out, in the game that runs the
+// enemy and on its copy: +0x58 to +0x7b (9 floats from the request's +0x1940, by main+0x1bfd0d4 when its +0x193b bit 2
+// is set), +0xb8 to +0xc7 and +0xc8 (from +0x193c, bit 0) [read: Ghidra]. A thrown rock's copy (the move tour, moves-r1
+// Giant and Zonau_Robot_S) flies its owner's x and z steps with a steady extra fall, 1.5 m a frame for the Hinox's and
+// 0.28 for the Construct's, from the same velocity and +0x7c to +0xab in both games; whether the difference is in these
+// fields or after the shoot is not read, and this line answers it.
+static _Atomic int rec_said[2];
+static void rec_say(int copy, const char *what, uint64_t r) {
+    float a[9] = {0}, b[5] = {0};
+    if (!r || atomic_fetch_add(&rec_said[copy], 1) >= 16 || !coop_rd(r + 0x58, a, sizeof a) || !coop_rd(r + 0xb8, b, sizeof b)) return;
+    rt_log("coop: en: shot: %s %s, the rest of its record: +0x58 %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f; +0xb8 %.3f %.3f %.3f %.3f; +0xc8 %.3f",
+           copy ? "the copy's" : "this game's", what, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], b[0], b[1], b[2], b[3], b[4]);
+}
+
 // ---- Phase 0: captures go out; what was taken becomes due at T -----------------------------------------------------------
 static int64_t peer_T[COOP_MAX_PLAYERS + 1];
 void en_shot_T(int id, int64_t t) { if (id >= 1 && id <= COOP_MAX_PLAYERS) peer_T[id] = t; }   // from en_copy_phase0, once a frame
@@ -1190,7 +1206,8 @@ static void shot_state(Shot *h, Enid id, const char *name) {
         if (!sub_first_ns) sub_first_ns = t;
         sub_last_ns = t;
     }
-    else if (atomic_fetch_add(&n_big, 1) < 5) rt_log("coop: en: shot: a request block of %s does not fit a message: not stated", name);
+    else if (!ok && atomic_fetch_add(&n_big, 1) < 5) rt_log("coop: en: shot: a request block of %s does not fit a message: not stated", name);
+    // (the else once followed the sub test alone, so every stated shot that was not a sub's was logged as not stated)
     if (ok) {   // (each enemy's first stated shot named once, so a copy's game that drops them names the shooter: Gloom b4,
                 // 120 shots dropped in the copy's game for want of a copy, the shooter never named)
         static Enid named[32];
@@ -1714,6 +1731,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 rt_log("coop: en: shot: the copy's %s: given %.2f %.2f %.2f flag %u target %.2f %.2f %.2f; record +0x7c: %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f; +0xd8: %02x %02x %02x %02x %02x %02x %02x %02x",
                        h->kind == 2 ? "shoot" : "prepare", h->va[0], h->va[1], h->va[2], h->flag, h->vb[0], h->vb[1], h->vb[2], rv[0], rv[1], rv[2], rv[3], rv[4], rv[5], rv[6], rv[7], rv[8], rv[9], rv[10], rv[11],
                        rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]);
+                rec_say(1, h->kind == 2 ? "shoot" : "prepare", r);
             }
             if (atomic_load(&n_done) + atomic_load(&n_miss) <= 12)
                 rt_log("coop: en: shot: the copy %llx %s its projectile %08x/%d as its owner's did: %s (the call answered %llx)", (unsigned long long)actor, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx,

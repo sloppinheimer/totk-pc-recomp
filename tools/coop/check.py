@@ -115,8 +115,11 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
   shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
               projectile's place and aim point 1, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
               projectile more than SHOT_START_M from its owner's at the first sample, or its direction to its aim
-              point more than SHOT_AIM_DEG off its owner's at any (the tester's King Gleeok fight, 2026-11-22: the
-              copy's held beams went up while its owner's went down at the Links)
+              point more than SHOT_AIM_DEG off its owner's at any where both are SHOT_AIM_MIN_M or more from it (the
+              tester's King Gleeok fight, 2026-11-22: the copy's held beams went up while its owner's went down at the
+              Links). For a thrown or fired shot the "aim point" is its launch place, not a target (a Drake's at its
+              first sample is that sample's place, a rock's 0.3 m behind it), so early samples are short vectors whose
+              angle is the start's lag: those are left to the start test
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
               a Link must come while its owner had an attack armed, unless a shot struck it (an arrow, a thrown
               thing: the record's "shot", or for an older record the same game's log line of the contact): shots
@@ -4588,6 +4591,9 @@ HIT_HOT = re.compile(r'coop: en: hit: the copy of (\S+) ([0-9a-f]{16}) lost (\d+
 SHOT_START_M = 1.5    # m: a copy's projectile from its owner's at its first sample (the heads that fire it move: a lag's worth)
 SHOT_AIM_DEG = 15.0   # degrees: a copy's direction from its projectile to its aim point, against its owner's
 SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, record and frame are this near in PC time
+SHOT_AIM_MIN_M = 1.0  # m: an angle is judged only when both projectiles are this far from their aim points (moves-r2
+                      # Golem_D: 186 of 283 pairs had a shorter one, 55 of its 81 off samples; a 0.3 m vector turns 140
+                      # degrees for 0.5 m of start lag)
 
 
 def shots_aim(EA, EB, owner, names, fail):
@@ -4596,7 +4602,7 @@ def shots_aim(EA, EB, owner, names, fail):
     if not samples[0] and not samples[1]:
         print('Shots aimed: no shot samples in either record (a record from before 2026-11-22, or no shot): not judged.')
         return
-    pairs = bad = 0
+    pairs = bad = short = 0
     worst = {}
     for g in (0, 1):
         for o in samples[g]:
@@ -4617,7 +4623,9 @@ def shots_aim(EA, EB, owner, names, fail):
             why = []
             if o['fr'] == 1 and off > SHOT_START_M:
                 why.append(f'its start {off:.2f} m from its owner\'s')
-            if ang > SHOT_AIM_DEG:
+            if min(na, nb) < SHOT_AIM_MIN_M:
+                short += 1
+            elif ang > SHOT_AIM_DEG:
                 why.append(f'its aim {ang:.0f} degrees off its owner\'s')
             if why:
                 bad += 1
@@ -4625,7 +4633,8 @@ def shots_aim(EA, EB, owner, names, fail):
                 if k not in worst or ang > worst[k][0]:
                     worst[k] = (ang, f"{names.get(o['a'], o['a'])} {o['rec']}: game {'AB'[1 - g]}'s copy at frame {o['fr']} after the shoot "
                                      f"(t {o['t']:.1f}): {', '.join(why)} (owner's in game {'AB'[g]})")
-    print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees).')
+    print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees); '
+          f'{short} with a projectile under {SHOT_AIM_MIN_M} m from its aim point, its angle not judged.')
     for k, (ang, line) in sorted(worst.items(), key=lambda kv: -kv[1][0]):
         print(f'  shot-aim {line}')
     if bad:
