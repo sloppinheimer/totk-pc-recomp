@@ -3,9 +3,9 @@
 # the run to the run ledger: judged when the survey's verdict is PASS or FAIL, void with its reason when NOT JUDGED.
 # A run its runner's guards stopped is logged by run_pair.ps1 itself; a family the pre-check refused starts no pair and
 # is not logged.
-#   powershell -File tools\coop\tour_batch.ps1 -Name moblin-builder -Families Chuchu_S,Toby_S -Records build\moves-sp1 [-Spawn]
+#   powershell -File tools\coop\tour_batch.ps1 -Name moblin-builder -Families Chuchu_S,Toby_S -Records build\moves-sp1 [-Spawn] [-Kill]
 param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Families,
-      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [string]$Note = '')
+      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [string]$Note = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -29,6 +29,7 @@ foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
         $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'survey.ps1'), '-Moves', '-Families', $f,
                '-Records', $Records, '-RunId', $run)
         if ($Spawn) { $a += '-Spawn' }
+        if ($Kill) { $a += '-Kill' }   # (the family's enemy killed after the tour's last step: survey.ps1 -Kill)
         $env:COOP_RUN_BY = $Name
         $ErrorActionPreference = 'Continue'
         $out = @(& powershell @a 2>&1 | ForEach-Object { "$_" })
