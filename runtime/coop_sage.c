@@ -104,9 +104,23 @@ static uint64_t slot_actor(uint64_t mgr, int k) {
 
 // ---- The owner's side ------------------------------------------------------------------------------------------------
 static _Atomic uint64_t n_bytes, n_states;
+static char own_why[SAGE_N][64];   // (what each slot held and why it was or was not sent: owner_say)
+static void owner_say(uint64_t mgr) {   // (the line when it changed, at most every 10 s: why no state goes out)
+    static char last[SAGE_N * 64 + 32];
+    static uint64_t said_ns;
+    char now_s[SAGE_N * 64 + 32];
+    int o = snprintf(now_s, sizeof now_s, "%s", mgr ? "" : "no follower manager found");
+    for (int k = 0; mgr && k < SAGE_N; k++) o += snprintf(now_s + o, sizeof now_s - (size_t)o, "%s%d %s", k ? "; " : "", k, own_why[k]);
+    uint64_t now = plat_now_ns();
+    if (strcmp(now_s, last) && now - said_ns >= 10000000000ull) {
+        said_ns = now, snprintf(last, sizeof last, "%s", now_s);
+        rt_log("coop: sage: this game's follower slots: %s", now_s);
+    }
+}
 static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
     static uint32_t seq;
     float lp[3];
+    owner_say(mgr);
     if (!mgr || !me || !coop_rd(me + COOP_ACTOR_POS, lp, 12)) return;
     uint64_t mine[SAGE_N] = {0}, fns = coop_sess_frame_ns();
     for (int k = 0; k < SAGE_N; k++) {
@@ -114,10 +128,14 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
         float p[3], r[9];
         uint8_t hidden = 0;
         char nm[48];
-        if (!a || coop_sage_is_copy(a) || strcmp(coop_actor_name(a, nm, sizeof nm), sage_name[k])) continue;   // (the avatar only: not its vow, not a copy)
-        if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36) || (gmc && coop_rd(gmc + 0x9b, &hidden, 1) && hidden)) continue;
+        snprintf(own_why[k], sizeof own_why[k], "empty");
+        if (!a) continue;
+        if (coop_sage_is_copy(a)) { snprintf(own_why[k], sizeof own_why[k], "a copy"); continue; }
+        if (strcmp(coop_actor_name(a, nm, sizeof nm), sage_name[k])) { snprintf(own_why[k], sizeof own_why[k], "%s: not the avatar", nm); continue; }   // (the avatar only: not its vow, not a copy)
+        if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36) || (gmc && coop_rd(gmc + 0x9b, &hidden, 1) && hidden)) { snprintf(own_why[k], sizeof own_why[k], "%s: hidden", nm); continue; }
         float dx = p[0] - lp[0], dy = p[1] - lp[1], dz = p[2] - lp[2];
-        if (dx * dx + dy * dy + dz * dz > SAGE_NEAR_M * SAGE_NEAR_M || !isfinite(p[0])) continue;
+        if (dx * dx + dy * dy + dz * dz > SAGE_NEAR_M * SAGE_NEAR_M || !isfinite(p[0])) { snprintf(own_why[k], sizeof own_why[k], "%s: far", nm); continue; }
+        snprintf(own_why[k], sizeof own_why[k], "%s: sent", nm);
         mine[k] = a;
         MSage m;
         memset(&m, 0, sizeof m);
@@ -578,7 +596,7 @@ void coop_sage_tick(Cpu *c, uint64_t me) {
     uint64_t mgr = 0;
     if (fr - last_fr >= SAGE_EVERY) {
         last_fr = fr, mgr = follow_mgr(c);
-        if (mgr) owner_tick(c, me, mgr); else sfx_owner_users(NULL);
+        if (mgr) owner_tick(c, me, mgr); else owner_say(0), sfx_owner_users(NULL);
     }
     viewer_tick(c, me, mgr);
     sfx_tick(c);

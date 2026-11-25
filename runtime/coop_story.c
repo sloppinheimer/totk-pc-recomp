@@ -27,6 +27,21 @@
 enum { EV_NONE, EV_TALK, EV_DEMO, EV_OTHER };
 static const char *const ev_kinds[] = {"none", "a talk", "a cutscene", "another event"};
 
+// The temple bosses' arena events, which are cutscenes too though not "Dm" flows (parts-builder's boss read, gap 7, in
+// docs/coop/boss-fights.md): "BossBattle_Common", whose entries Boss_<X>_TransformBoss, Boss_<X>_Uncleared_TransformBoss,
+// Boss_<X>_Underground_TransformBoss and PhantomGanon_TransformBoss play a boss's phase change through the Dm_* demos,
+// and each Sage's "SageOf<X>_BossAppear", the boss's entrance: an event camera, the Link warped to an anchor and played
+// by the event [read: the flows' strings in Event/EventFlow, 1.4.3]. Taken by those entries' names only: the flow
+// BossBattle_Common also holds BossBattle_CommonA and _CommonB and is marked WithPlayableEvent, so its name alone could
+// hide the stand-in through a fight (the lead's review). Which of the flow's and the entry's names the playing entry's
+// is was inferred, not read (above): if it is the flow's, the phase changes are not hidden; the story line names each
+// event, so a play shows it. Counted once per event ("arena cutscenes").
+static _Atomic uint32_t n_arena;
+static int arena_demo(const char *name) {
+    size_t l = strlen(name);
+    return (l > 14 && !strcmp(name + l - 14, "_TransformBoss")) ||
+           (!strncmp(name, "SageOf", 6) && strstr(name, "_BossAppear") != NULL);
+}
 static int event_now(char *name, int n) {   // this game's playing event: its kind, and its name in name
     if (n > 0) name[0] = 0;
     uint64_t E = coop_rd_ptr(MOD_MAIN_BASE + 0x3ada558), P = E ? coop_rd_ptr(E + 0x58) : 0;
@@ -42,6 +57,7 @@ static int event_now(char *name, int n) {   // this game's playing event: its ki
         for (char *q = name; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
     }
     if (!strncmp(name, "Dm", 2)) return EV_DEMO;
+    if (arena_demo(name)) return EV_DEMO;
     if (!strncmp(name, "Npc", 3) || !strncmp(name, "NPC", 3)) return EV_TALK;
     return EV_OTHER;
 }
@@ -56,9 +72,10 @@ int coop_story_owner(const CoopAnim *anim) {
     static int last_kind = -1;
     int kind = event_now(name, sizeof name);
     if (kind != last_kind || strcmp(name, last)) {
+        if (arena_demo(name)) atomic_fetch_add_explicit(&n_arena, 1, memory_order_relaxed);   // (once per event)
         uint32_t k = atomic_fetch_add(&n_changes, 1);
-        if (k < 200) rt_log("coop: story: this Link's event: %s%s%s%s (%u changes; states in an event %u, with clips held a second %u)", ev_kinds[kind], name[0] ? " '" : "", name, name[0] ? "'" : "",
-                            k + 1, atomic_load(&n_states), atomic_load(&n_held));
+        if (k < 200) rt_log("coop: story: this Link's event: %s%s%s%s (%u changes; states in an event %u, with clips held a second %u; arena cutscenes %u)", ev_kinds[kind], name[0] ? " '" : "", name, name[0] ? "'" : "",
+                            k + 1, atomic_load(&n_states), atomic_load(&n_held), atomic_load(&n_arena));
         last_kind = kind, snprintf(last, sizeof last, "%s", name);
     }
     atomic_fetch_add(&n_kind[kind], 1);
