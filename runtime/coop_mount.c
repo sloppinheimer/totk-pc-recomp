@@ -465,11 +465,13 @@ int coop_mount_claim(const En *e) {
 // component H = [comps+0x2d0] (its actor at H+0x18), coat s32 H+0x20, feet s32 H+0x24 [read: written by the init; H's
 // place inferred from three readers]. The spawn sync sends them with the horse (coop_spawn_sync.c spawn_send) and makes
 // the copy with them (spawn_make).
+#define HORSE_COAT_MAX 40   // the coat the init draws: (r * 31) >> 32 or (r * 41) >> 32, 0..40 [read: main+0xc2a2cc]
+#define HORSE_FEET_MAX 2    // the feet: (r * 3) >> 32, 0..2 [read: main+0xc2a2cc]
 int coop_horse_look(uint64_t a, int *coat, int *feet) {
     uint64_t h = a ? coop_rd_ptr(en_comps(a) + 0x2d0) : 0;
     int32_t c = -1, f = -1;
     if (!h || coop_rd_ptr(h + 0x18) != a || !coop_rd(h + 0x20, &c, 4) || !coop_rd(h + 0x24, &f, 4)) return 0;
-    if (c < 0 || c > 250 || f < 0 || f > 14) return 0;
+    if (c < 0 || c > HORSE_COAT_MAX || f < 0 || f > HORSE_FEET_MAX) return 0;   // (the init's own ranges: coop_spawn_sync.c horse_create)
     *coat = c, *feet = f;
     return 1;
 }
@@ -506,7 +508,9 @@ static _Atomic uint32_t n_own_back, n_own_kept;
 int coop_mount_own_back(const En *e, uint64_t now) {
     if (!ride_on() || e->cell < 0 || e->kind != KIND_HORSE || !e->actor || now - e->owner_ns < 5000000000ull) return 0;
     int i = (int)(e - en_tab);
-    if (!mt_have[i] || mt[i].rider || (mt[i].pad[0] & 1) || !horse_uid(e->actor)) return 0;
+    // (from its owner's MOUNT of the last second only: an old one saying no rider would take it from under one; the lead's
+    // review of 3fe411811)
+    if (!mt_have[i] || now - mt_ns[i] > 1000000000ull || mt[i].rider || (mt[i].pad[0] & 1) || !horse_uid(e->actor)) return 0;
     uint32_t k = atomic_fetch_add(&n_own_back, 1) + 1;
     if (k <= 20 || !(k % 50)) rt_log("coop: mount: %s %016llx is this game's player's own horse, run by another game with no one on it: taken back (%u so far)", e->name, (unsigned long long)e->id.a, k);
     return 1;
@@ -567,7 +571,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
         m.ngait = (uint8_t)n;
         if (e->kind == KIND_HORSE) tack_read(e->actor, m.tack), m.pad[0] = horse_uid(e->actor) ? 1 : 0;   // (pad[0] bit 0: its player's own horse here)
     }
-    int changed = !mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride) || memcmp(m.tack, mt[i].tack, sizeof m.tack);
+    int changed = !mt_have[i] || m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride) || memcmp(m.tack, mt[i].tack, sizeof m.tack) || m.pad[0] != mt[i].pad[0];
     if (changed && (m.rider != mt[i].rider || !enid_eq(m.ride, mt[i].ride)))
         rt_log("coop: mount: %s %016llx (run here): rider %u -> %u at %.2f %.2f %.2f in its frame; rides %016llx seat %u type %u", e->name, (unsigned long long)e->id.a,
                mt_have[i] ? mt[i].rider : 0, m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type);
