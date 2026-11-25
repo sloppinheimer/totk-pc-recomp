@@ -108,8 +108,8 @@ real bugs before merge, several of them crashes or security holes).
   and electricity on the world) is on by default since 2026-11-24 (TOTK_COOP_ELEM=0 off).
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
   Since net 48: a Korok found in one game is found in the other, whose own event gives that player the seed
-  (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Shrine switches:
-  the tester's play shows whether the other player's hit flips them; code only if not.
+  (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Shrine
+  switches are being read (whether the other player's hit flips them), with a share built if not.
 - **Tools.** The census and its report (`session_report.py`), the move tour and its pre-check (a put must be on a
   recorded floor, 12 m from the place's enemies), the run guards, the ledger. A closed play session writes its sync
   misses by owner to build/session-findings-<time>.md by itself. `tests/coop_static_check.py` now also fails on a
@@ -152,7 +152,6 @@ The tester's, unless marked as the lead's. Newest first.
 
 Owned by a builder unless marked.
 
-- Shrine hit and ball switches: only if the tester's play shows they need code.
 - Late join: destroyed placed objects and cut trees, then placed objects moved by a player who left, then worn
   objects gone (net-builder).
 - The Sages made testable without the tester's save (a test summon), then switched on if one run passes (pose-pack).
@@ -176,9 +175,12 @@ Owned by a builder unless marked.
 - Later (the lead, 2026-11-25: hours of reading for a rare race): a boss chest opened by two players in one second,
   gated at the press (work-log.md, "The press, read 2026-11-25").
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
-  ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines.
-- Shrine machinery driven by time (water levels, moving floors; rail platforms parked): parts-builder, from
-  2026-11-25.
+  ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines; Dungeon069's floating water
+  tap (one shrine, timing only).
+- Shrine machinery on a clock: read over every shrine map (puzzles-and-shrines.md). The rotating and wave platforms
+  were the only clocks and are synced; water levels, timed gates and gears follow switch state. So the one shrine gap
+  is switch state (H): coverage2, by reading, from 2026-11-25.
+- Fuse on world objects (what the other game shows of an object a player fused): parts-builder, from 2026-11-25.
 - Quest-made enemies and objects seen from the other game, and a player whose story is further along than the
   other's: moblin-builder, from 2026-11-25.
 - Not started: more than two players; internet play beyond the one lag study.
