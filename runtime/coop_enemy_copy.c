@@ -2847,6 +2847,24 @@ static int cct_vt_ok(uint64_t vt, const char *what) {
 int coop_enemy_place_on(void);   // coop_enemy_pose.c
 int coop_enemy_takestate_on(void);   // coop_enemy_pose.c
 static uint64_t cct_k(uint64_t actor);
+// ---- The gravity at a take-over ---------------------------------------------------------------------------------------
+// A character controller's gravity is set by the enemy's own AI with a one-shot node (OneShotPhysicsCctSetGravity, to
+// vtable +0x200, main+0x2554e30 [read]), in the game that runs it then. A copy taken over keeps its own controller's
+// gravity, and the node that set its owner's ran in the old owner's game: a flyer then fell. The Queen Gibdo taken
+// over by game A in the middle of a charge attack sank through the floor in A's own game, about 770 m in 8 s (a free
+// fall at about 24 m/s^2), was put back on the floor and sank again, while game B, its owner before, ran the same
+// charges on the floor (build/moves-b14-Gerudo_Underground in the step2-refusals worktree; boss-fights.md gap 6)
+// [seen; that her controller's gravity is the cause: a guess, the counts below test it]. So the owner states its
+// controller's gravity (EnState.cgrav: read once a second, where it was read only with TOTK_COOP_EN_TAKE_RESUME), and the
+// new owner gives its controller that gravity before its first calc. Counted: given, already the same, not known (no
+// character controller of the listed kind, or none stated). TOTK_COOP_EN_TAKE_GRAV=0: not stated nor written.
+static _Atomic uint32_t n_grav_set, n_grav_same, n_grav_unknown;
+static int grav_carry_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TAKE_GRAV"); on = !(v && *v == '0'); }
+    return on;
+}
+static int cct_gravity(Cpu *c, uint64_t actor, float g[3]);
 static void cct_say(const char *when, uint64_t actor) {
     uint64_t k = cct_k(actor), d = k ? coop_rd_ptr(k + 0x18) : 0;
     float mx[12] = {0}, v1[3] = {0}, v2[3] = {0};
@@ -2896,6 +2914,26 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
             if (atomic_fetch_add(&said_free, 1) < 40)
                 rt_log("coop: en: place: %llx taken over into its owner's Free (stated %02x): move state %u now, rotate type %d -> %d; its move up direction %.2f %.2f %.2f, its drawn up axis %.2f %.2f %.2f; rotate block +0x30.. %s",
                        (unsigned long long)actor, m->show_cct, c2 & 3, rt0, en_act_cct_rot(actor), up[0], up[1], up[2], rm[1], rm[4], rm[7], rb);
+        }
+    }
+    if (grav_carry_on() && en_act_cct_read(actor, &ci, v)) {   // ("The gravity at a take-over")
+        float g0[3] = {0, 0, 0};
+        int have = cct_gravity(c, actor, g0);
+        int stated = m->show_cgrav[0] || m->show_cgrav[1] || m->show_cgrav[2];
+        if (!have || !stated) atomic_fetch_add(&n_grav_unknown, 1);
+        else if (fabsf(g0[0] - m->show_cgrav[0]) + fabsf(g0[1] - m->show_cgrav[1]) + fabsf(g0[2] - m->show_cgrav[2]) < 0.01f) atomic_fetch_add(&n_grav_same, 1);
+        else {
+            uint64_t k = cct_k(actor), vt = k ? coop_rd_ptr(k) : 0, gset = vt && cct_vt_ok(vt, "gravity setter") ? coop_rd_ptr(vt + 0x200) : 0;
+            if (gset) {
+                _Alignas(16) float gv[4] = {m->show_cgrav[0], m->show_cgrav[1], m->show_cgrav[2], 0};
+                coop_guest_call(c, gset, k, (uint64_t)(uintptr_t)gv, 0, 0);
+                atomic_fetch_add(&n_grav_set, 1);
+                static _Atomic int said_g;
+                if (atomic_fetch_add(&said_g, 1) < 40)
+                    rt_log("coop: en: place: %llx taken over: its controller's gravity %.2f %.2f %.2f given its owner's %.2f %.2f %.2f (gravity at take-overs: %u given, %u the same, %u not known)",
+                           (unsigned long long)actor, g0[0], g0[1], g0[2], m->show_cgrav[0], m->show_cgrav[1], m->show_cgrav[2],
+                           atomic_load(&n_grav_set), atomic_load(&n_grav_same), atomic_load(&n_grav_unknown));
+            } else atomic_fetch_add(&n_grav_unknown, 1);
         }
     }
     if (!coop_enemy_place_on()) return;
@@ -6852,7 +6890,17 @@ void en_copy_phase0(Cpu *c) {
                     }
                     if (ci != s->cct) e->send_burst = 3;
                     s->cct = ci, memcpy(s->cvel, cv, 12);
-                    if (!coop_enemy_resume_on() || !cct_gravity(c, e->actor, s->cgrav)) memset(s->cgrav, 0, 12);   // (only with the resume: the slot is the character controller's getter, not read for other controllers)
+                    {   // (its controller's gravity, read once a second and kept, stated always: "The gravity at a take-over")
+                        static float g_keep[EN_N][3];
+                        static uint32_t g_frame[EN_N];
+                        int gi = (int)(e - en_tab);
+                        uint32_t fr = coop_sess_frame_no();
+                        if (!g_frame[gi] || fr - g_frame[gi] >= 60) {
+                            g_frame[gi] = fr | 1;
+                            if (!(grav_carry_on() || coop_enemy_resume_on()) || !cct_gravity(c, e->actor, g_keep[gi])) memset(g_keep[gi], 0, 12);
+                        }
+                        memcpy(s->cgrav, g_keep[gi], 12);
+                    }
                 }
                 {   // its action-sequence scheduler's running record's index under its brain verb ("The take-over
                     // resumes the owner's step")
