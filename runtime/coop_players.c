@@ -4441,6 +4441,7 @@ static void worn_apply(Cpu *c, const CoopObj *o, int from) {
 // Another game's notice: its placed objects destroyed there go here too.
 // Within m metres of the stand-in of player `from` (LIVE here), as a place another game reports about its own Link's
 // surroundings must be: its notices about this game's placed objects were taken anywhere (code review, 2026-11-17).
+int coop_players_near_sender(int from, const float p[3], float m);   // (below: for coop_enemy_rel.c's weak-point breaks)
 static int near_sender(int from, const float p[3], float m) {
     NetState st;   // (the place it last reported, not its stand-in's: that lags behind a warp, or is being made again)
     uint64_t age;
@@ -4450,6 +4451,7 @@ static int near_sender(int from, const float p[3], float m) {
     for (int k = 0; k < 3; k++) d2 += (p[k] - sp[k]) * (p[k] - sp[k]);
     return d2 <= m * m;
 }
+int coop_players_near_sender(int from, const float p[3], float m) { return near_sender(from, p, m); }
 // ---- A blast made here (the lead, 2026-11-23: every blast in every game) -------------------------------------------------
 // An explosive made by name at a place, claimed, and set off after a delay as a copy is (copy_set_off: its life taken,
 // or the death of kind 16): for a made object another game killed of which this game holds no copy (made_died_apply's

@@ -213,7 +213,7 @@ static struct { Enid id; int idx; uint32_t frame; } wpb_applied[16];
 static PlatMutex wpb_lk = PLAT_MUTEX_INIT;
 static CoopObj wpb_out[16];
 static int wpb_out_n;
-static _Atomic uint32_t n_wpb_told, n_wpb_applied, n_wpb_missing, n_wpb_unload;
+static _Atomic uint32_t n_wpb_told, n_wpb_applied, n_wpb_missing, n_wpb_unload, n_wpb_far, n_wpb_badidx;
 static uint64_t wp_entry_actor(uint64_t U, uint32_t n, int idx, int way) {   // (walk_weakpoints' read of entry idx)
     uint64_t arr = way ? U + 0x28 : coop_rd_ptr(U + 0x28), e = arr ? arr + 0x20ull * (uint32_t)idx : 0;
     uint8_t b14 = 1, b15 = 0;
@@ -294,7 +294,21 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs
     plat_mutex_unlock(&en_lock);
     uint64_t U = boss ? coop_rd_ptr(en_comps(boss) + 0x500) : 0;
     uint32_t n = 0;
-    if (U && coop_rd(U + 0x20, &n, 4) && n && n <= 16)
+    if (boss && (!U || !coop_rd(U + 0x20, &n, 4) || !n || n > 16 || idx < 0 || (uint32_t)idx >= n)) {   // (an index its enemy has, only)
+        uint32_t nb = atomic_fetch_add(&n_wpb_badidx, 1) + 1;
+        if (nb <= 20) rt_log("coop: en: weak point: player %d's break names entry %d of enemy %016llx, which has %u here: refused (%u so far)", from, idx, (unsigned long long)id.a, n, nb);
+        return;
+    }
+    {   // (only from a game whose Link is near that enemy, as a placed object's destroy notice: coop_players.c near_sender)
+        int coop_players_near_sender(int from, const float p[3], float m);   // coop_players.c
+        float bp[3];
+        if (boss && (!coop_rd(boss + COOP_ACTOR_POS, bp, 12) || !coop_players_near_sender(from, bp, 60.0f))) {
+            uint32_t nf = atomic_fetch_add(&n_wpb_far, 1) + 1;
+            if (nf <= 20) rt_log("coop: en: weak point: player %d's break of %s (entry %d): its Link is not within 60 m of the enemy here: refused (%u so far)", from, want, idx, nf);
+            return;
+        }
+    }
+    if (U && n && n <= 16)
         for (int way = 0; way < 2 && !a; way++) {
             uint64_t c = wp_entry_actor(U, n, idx, way);
             char nm[48];
@@ -309,8 +323,8 @@ void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs
     wpb_applied[ai % 16].id = id, wpb_applied[ai % 16].idx = idx, wpb_applied[ai++ % 16].frame = coop_sess_frame_no();
     if (coop_life_of(a) > 0) coop_set_life(a, 0);
     uint32_t na = atomic_fetch_add(&n_wpb_applied, 1) + 1;
-    if (na <= 40 || !(na % 50)) rt_log("coop: en: weak point: player %d's %s (entry %d) broke there: this game's broken too, its life taken (%u so far; %u told, %u not found, %u gone in an unload)", from, want, idx, na,
-                                       atomic_load(&n_wpb_told), atomic_load(&n_wpb_missing), atomic_load(&n_wpb_unload));
+    if (na <= 40 || !(na % 50)) rt_log("coop: en: weak point: player %d's %s (entry %d) broke there: this game's broken too, its life taken (%u so far; %u told, %u not found, %u gone in an unload, %u refused far, %u refused for their index)", from, want, idx, na,
+                                       atomic_load(&n_wpb_told), atomic_load(&n_wpb_missing), atomic_load(&n_wpb_unload), atomic_load(&n_wpb_far), atomic_load(&n_wpb_badidx));
 }
 // An Evermean's Real is the child of its Dummy, the tree that makes and wakes it (holder slot Real) [read: research
 // enemy/gaps R62 Evermean 3], and the Dummy is no enemy of the sync, so the relation, which walks enemies, did not key
