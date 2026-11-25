@@ -36,7 +36,7 @@ FEATURES = [
     ('The struck turn (two-player fight)', 'TOTK_COOP_EN_TWO_STRUCK', [
         ('coop: en: two: struck: %u turned to the other player who struck them, %u turned back to this game\'s Link that '
          'struck them, %u struck hand-over offers held back (the enemy fights its striker here), in all',
-         ['act:turned', 'act:turnedback', 'act:offersheld'])]),
+         ['act:turned', 'act:turnedback', 'ref:offersheld'])]),   # (an offer held by the rule, as the fight's own line reads it)
     ("The resident player's place asked by an enemy fighting the other player", 'TOTK_COOP_EN_TWO_PLAYERPOS', [
         ("coop: en: two: player place: %u asks of the resident player's place by enemies run here, %u answered with the "
          "other player's (the enemy's choice), in all",
