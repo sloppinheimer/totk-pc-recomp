@@ -280,10 +280,17 @@ by reading only):
   had its streams dropped while it kept its own, and both directions of reliable traffic stopped for good when it was
   heard again. Each link now has a generation in every packet's header. Counted on the ctr line: streams started
   again, packets dropped as older. `tests/coop_ctr_gen_test.c` plays both cases with the net layer stubbed.
-- **Counted, not changed** (`coop_ctr.c`):
-  - the latest-only slots (`SLOTS` 1024) and the reliable inbox (`INBOX` 256) are shared by every player. The ctr
-    line now gives the slots in use, any slot under 2 s old given to another, and messages held for a full inbox.
-  - Every message goes once per player (the relay has no broadcast), so a game's upload grows with the player count.
+- **Fair shares and one send for everyone** (`coop_ctr.c`, "A fair share for each player", 2026-11-25):
+  - The latest-only slots (`SLOTS` 1024) and the reliable inbox (`INBOX` 256) are every player's together. Each player
+    now has a floor of each (`FAIR_SLOTS` 96, `FAIR_INBOX` 24): one over its floor takes a free one only while the
+    others' unfilled floors stay free, and a full store gives up the oldest slot of the player most over its floor.
+    One player alone may still use all of both.
+  - An unreliable message to everyone goes as one packet to relay id 0, which both relays hand to every other player.
+    It went once per player. Reliable messages stay once per player (each has its own stream).
+  - Counted on the ctr line: slots in use, slots under 2 s old given up, messages held for a full inbox, slots taken
+    from a player over its floor, messages held for another's floor, sends to everyone at once.
+  - `tests/coop_ctr_fair_test.c` checks the floors with a player streaming 1500 keys and filling the inbox, and the
+    one send.
 - **Read, holds for N players:**
   - incarnations and routes by relay id (`coop_ctr_route`, `peers[COOP_MAX_PLAYERS + 1]`), with per-stream windows
     and resends per player;
