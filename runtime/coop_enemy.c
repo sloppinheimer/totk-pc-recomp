@@ -881,6 +881,12 @@ static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
     return best;
 }
 static void take(En *e, const char *why, uint64_t now) {
+    {   // (a placed enemy this game would not place by its own flags is shown here as another game's, never owned here:
+        // coop_enemy_placed.c)
+        int en_placed_forced(uint64_t hash);
+        void en_placed_guarded(void);
+        if (e->id.b != EN_RT && en_placed_forced(e->id.a)) { en_placed_guarded(); return; }
+    }
     if (!en_apply_owner(e->id, coop_ctr_me(), e->epoch + 1, why)) return;
     e->have_decl = 1, e->hold_until_ns = 0;
     e->hp = en_hp_of(e->actor), en_pose_of(e->actor, e->pose);
@@ -1974,6 +1980,7 @@ void coop_enemy_phase0(Cpu *c) {
     { void en_pose_phase0(void); en_pose_phase0(); }   // coop_enemy_pose.c
     { void en_loot_phase0(Cpu *c); en_loot_phase0(c); }   // coop_enemy_loot.c
     { void en_rel_phase0(void); en_rel_phase0(); }        // coop_enemy_rel.c: each enemy's holder and reserve children
+    { void en_placed_phase0(void); en_placed_phase0(); }  // coop_enemy_placed.c: placed enemies other games run here
     part_tombs_phase0(c, coop_sess_frame_no());          // a placed part its enemy's AI deleted (an Evermean's tree)
     { void en_fx_phase0(Cpu *c); en_fx_phase0(c); }       // coop_enemy_fx.c
     out_flush();
