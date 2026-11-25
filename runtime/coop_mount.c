@@ -96,12 +96,36 @@ static int seatable_enemy(const char *nm) { return nm && ((ride_enemy_on() && !s
 static int is_horse(const char *nm) {
     return !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
 }
+// Birds and fish, as one animal each in every game (PLAN.md "Animals: one world", design item 1; the lead's queue of
+// 2026-11-25: herons, little birds, fish), on their own setting TOTK_COOP_AN_SMALL (on by default, the lead's word of
+// 2026-11-25, inside the animals' budget TOTK_COOP_AN_KBS; =0 off). Every actor of the
+// classes that are made one by one, placed or area-made (research horses/H1-data H1_origin_per_actor.tsv, by family):
+// the area-made ones then go under the one roll (coop_enemy_fx.c roll_kind takes what the spawn sync announces), so one
+// game rolls them. Left out: the swarms (Animal_*_Swarm: one actor of up to 100 members, the flock carry's, design 5),
+// their cadavers' prepared birds go as the swarm's; the insects (1,973 placed, research animals/B Q6), which a table of
+// EN_N entries cannot hold where they gather, and Animal_Insect_EP, an effect. The bodies are character controllers moved
+// only by AI nodes, so the copy switch and put hold them [read: research animals/B Q1].
+static const char *const small_animals[] = {
+    "Animal_LittleBird_A", "Animal_LittleBird_B", "Animal_LittleBird_C", "Animal_LittleBird_D", "Animal_LittleBird_E", "Animal_LittleBird_F",
+    "Animal_LittleBird_G", "Animal_Heron_A", "Animal_Heron_B", "Animal_Crow_A", "Animal_Gull_A", "Animal_Hawk_A", "Animal_Pigeon_A",
+    "Animal_Pigeon_B", "Animal_Fish_A", "Animal_Fish_AA", "Animal_Fish_AC", "Animal_Fish_B", "Animal_Fish_C", "Animal_Fish_D",
+    "Animal_Fish_E", "Animal_Fish_F", "Animal_Fish_G", "Animal_Fish_H", "Animal_Fish_I", "Animal_Fish_J", "Animal_Fish_L",
+    "Animal_Fish_M", "Animal_Fish_X", "Animal_Fish_Z",
+};
+int coop_an_small_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_AN_SMALL"); on = !(e && *e == '0'); }
+    return on;
+}
 int coop_mount_kind(const char *nm) {
     if (!nm || !coop_mounts_on()) return 0;
     if (is_horse(nm)) return KIND_HORSE;
     if (strncmp(nm, "Animal_", 7)) return 0;
     for (size_t i = 0; i < sizeof animals / sizeof *animals; i++)
         if (!strcmp(nm, animals[i])) return KIND_ANIMAL;
+    if (coop_an_small_on())
+        for (size_t i = 0; i < sizeof small_animals / sizeof *small_animals; i++)
+            if (!strcmp(nm, small_animals[i])) return KIND_SMALL;
     return 0;
 }
 static int kind_is_mount(int k) { return k == KIND_HORSE || k == KIND_ANIMAL; }
@@ -272,6 +296,18 @@ static uint64_t mount_of_rider(uint64_t rider, uint32_t *seat, uint32_t *type) {
     if (seat) coop_rd(rider + 0x3c, seat, 4);
     if (type) coop_rd(rider + 0x44, type, 4);
     return a;
+}
+// The enemy copy here whose Rider sits on actor a (coop_spawn_sync.c spawn_make: a Stal Bokoblin's copy makes and rides its
+// own Stal horse here, which then takes its owner's horse's key), 0 none.
+int coop_enemy_is_copy(uint64_t actor);   // coop_enemy.c
+uint64_t coop_mount_copy_rider_of(uint64_t a) {
+    extern uint64_t coop_world_enemies[512];
+    extern int coop_world_n_enemies;
+    for (int i = 0; a && i < coop_world_n_enemies && i < 512; i++) {
+        uint64_t r = coop_world_enemies[i];
+        if (r && r != a && mount_of_rider(rider_of(r), NULL, NULL) == a && coop_enemy_is_copy(r)) return r;
+    }
+    return 0;
 }
 static void to_frame(const float pose[7], const float p[3], float out[3]) {   // p in the frame of an actor at pose: R^T (p - pos)
     float r[9], d[3] = {p[0] - pose[0], p[1] - pose[1], p[2] - pose[2]};

@@ -37,6 +37,9 @@
   - The shots line counts: targets given on copies, had it, refused, not found here, no player, and shots of a
     projectile's own Shooter not stated. One line per projectile name, the first eight: "<enemy>'s projectile <name>
     shoots with its own Shooter: not stated".
+- **Since 2026-11-25** a projectile's own shots are the owner's alone (TOTK_COOP_EN_SUB_SHOT, on unless 0;
+  coop_enemy_shot.c "A projectile's own shots", settings row in enemy-sync.md). What follows is how it works with that
+  setting off.
 - **Built, with it** (coop_enemy_copy.c held_shooter_at; TOTK_COOP_EN_HELD_SUB, on unless 0):
   - A projectile's own Shooter's projectiles are held under the same enemy, one level down: at each rebuild of the
     held set, and at once when the projectile shoots (the shot dispatch).
