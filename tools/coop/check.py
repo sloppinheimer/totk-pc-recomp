@@ -1268,29 +1268,36 @@ def clip_idle(args, S, stood, names, fail):
             if m and t is not None:
                 runs, calls = int(m.group(3)), int(m.group(4) or m.group(5) or 0)
                 if runs == 0:
-                    rows.append((t, m.group(1), bool(m.group(2)), calls))
+                    # (an owner its own game leaves still by its own LOD, the reduced body or the thinning mask on 90 % of
+                    # its entries and no update of ours, so no stand-in near held it: what that game alone shows, listed
+                    # and not counted, as a stand after a hand-over is (takeovers_judged, the lead's decision of
+                    # 2026-11-25). A brain stalled with its body awake is still counted)
+                    mo = OWN_CLIP_LINE.search(l)
+                    lod = bool(mo) and int(mo.group(2)) >= CLIP_IDLE_CALLS and not int(mo.group(3)) and int(mo.group(4)) + int(mo.group(5)) >= 0.9 * int(mo.group(2))
+                    rows.append((t, m.group(1), bool(m.group(2)), calls, lod))
                 elif calls >= CLIP_IDLE_CALLS and runs > max(calls, 60) + 6:   # (an update made twice in a frame: ours on top of the game's, R47; a second whose calc was hardly entered counts from a stale mark)
                     doubled.append((t, g, m.group(1), bool(m.group(2)), runs, calls))
         if p0 is not None:
             paused.append((p0 - 1, float('inf')))
-        for t, k, own, calls in rows:
+        for t, k, own, calls, lod in rows:
             if calls < CLIP_IDLE_CALLS:
                 continue   # (the calc entered seldom or never: the game parked it, or the actor came or went in that second)
             s = snaps.get(int(t)) or snaps.get(int(t) - 1)
             ent = next((a for a in s['a'] if a['id'][1:] == k), None) if s else None
             near = ent is not None and any(hdist(ent['p'], lk) <= CLIP_IDLE_NEAR for lk in s.get('links', []))
             menu = any(a <= t <= b for a, b in stood[g]) or any(a <= t <= b for a, b in paused)
-            found.append((t, g, k, own, calls, near, menu, names.get('p' + k, ent['n'] if ent else '?')))
+            found.append((t, g, k, own, calls, near, menu, names.get('p' + k, ent['n'] if ent else '?'), lod))
     n = 0
     print(f'Seconds with no animation update of an enemy its game runs or copies (its calc entered), within '
           f'{CLIP_IDLE_NEAR:.0f} m of a Link:')
     shown = 0
-    for t, g, k, own, calls, near, menu, nm in sorted(found):
-        counted = near and not menu
+    for t, g, k, own, calls, near, menu, nm, lod in sorted(found):
+        counted = near and not menu and not lod
         n += counted
         if counted or shown < 20:
             shown += 1
-            why = '' if counted else ' (that game\'s world stood, not counted)' if menu else ' (beyond the reach, not counted)'
+            why = ('' if counted else ' (that game\'s world stood, not counted)' if menu else ' (beyond the reach, not counted)' if not near
+                   else ' (its own game\'s LOD: the reduced body or its thinning mask on its entries, no stand-in held it; not counted)')
             print(f'  {"no update" if counted else "(no update"} {nm} {k} in {"AB"[g]} ({"run here" if own else "a copy"}) at '
                   f'{t:.1f}, {calls} calc entries{why}{"" if counted else ")"}')
     if not found:
@@ -2103,6 +2110,29 @@ TAKE_POSE_P95 = 0.3  # the copy's drawn pose in them, p95, metres (PLAN.md, the 
 TAKE_BACK_M = 1.0    # the old owner's game: its largest step back against its own motion, metres
 
 
+OWN_CLIP_LINE = re.compile(r'coop: en: clip: ([0-9a-f]{16}) [0-9a-f]+ \(run here\): AS_update runs \d+ \(of (\d+) calc entries, (\d+) of the runs ours, '
+                           r'(\d+) entries in the reduced body, (\d+) driven through the 0xc4 pause mask\)')
+
+
+def own_masked_of(d):
+    """the seconds a game left an enemy it ran still by its own LOD: its owner's clip line (coop_enemy_copy.c, once a
+    second) with the calc entered 30 times or more, none of our updates, and the reduced body or the LOD's thinning mask
+    on 90 % of the entries or more (an owner driven for a stand-in near counts its own updates, so a held owner is never
+    so). key (16 hex) -> [(PC second, 1 so still or 0 not)] for every owner clip line, stamped by the "coop: clock:"
+    lines"""
+    out, t = defaultdict(list), None
+    for l in log_lines(d):
+        m = CLOCK_LINE.search(l)
+        if m:
+            t = float(m.group(1))
+            continue
+        m = OWN_CLIP_LINE.search(l)
+        if m and t is not None:
+            calls, ours, red, maskc = (int(m.group(k)) for k in (2, 3, 4, 5))
+            out[m.group(1)].append((t, int(calls >= 30 and not ours and red + maskc >= 0.9 * calls)))
+    return out
+
+
 def takeovers_judged(args, SA, SB, FA, FB, fail):
     """every change of owner of every enemy (the seconds' roles), its TAKE_WIN_S after (PLAN.md "The take-over resumes
     the owner's step", cause D; judged in every run, cause E):
@@ -2113,7 +2143,12 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
       the role changed to 1 s after (the old owner's ease, TOTK_COOP_EN_HO_EASE), over TAKE_BACK_M a FAIL; and the
       frames it held (under a fifth of its median step while it had been moving), shown;
     - a stand in the new owner's game: its root moved under 0.2 m and its slot 0 command and clock took 3 values or
-      fewer in the TAKE_WIN_S, where in the second before it had moved over 0.2 m or played more (R43): a FAIL;
+      fewer in the TAKE_WIN_S, where in the second before it had moved over 0.2 m or played more (R43): a FAIL, unless
+      the new owner's own clip lines in the window (2 or more) all say its game left it still by its own LOD
+      (own_masked_of): the game's own LOD after a hand-over, shown, not failed. Its copy moved before only by the copy's
+      LOD hold near its own game's Link (coop_enemy_copy.c lod_hold), more than its game alone would; a brain that
+      stalls (R43) still runs its clip and is judged (the lead's decision of 2026-11-25: Insect_H 378e9738 in
+      build/beh-p4-unarmed-bokoblin, masked by B 27 to 31 m from B's Link, A's 58 m off);
     - the resume's log lines (coop_enemy_copy.c en_take_resume_hook, resume_arm, leap_write), counted; a first pick not
       given its owner's step a FAIL"""
     role = [defaultdict(dict), defaultdict(dict)]
@@ -2131,7 +2166,8 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             for a in r['a']:
                 p = a[12] if len(a) > 12 and isinstance(a[12], list) and len(a[12]) > 9 else None
                 fr[g][a[0]].append((r['t'], a[1:4], a[8], a[9], p, xs[a[0]][3] if a[0] in xs else -1))
-    rows_out, n_ch, bad = [], 0, defaultdict(int)
+    rows_out, n_ch, bad, n_own_lod = [], 0, defaultdict(int), 0
+    masked = [own_masked_of(d) for d in args]
     for i in sorted(role[0]):
         secs = sorted(role[0][i])
         chg = [s for p, s in zip(secs, secs[1:]) if role[0][i].get(p) and role[0][i].get(s) and role[0][i][p] != role[0][i][s] and 'o' in (role[0][i][p], role[0][i][s])]
@@ -2201,12 +2237,20 @@ def takeovers_judged(args, SA, SB, FA, FB, fail):
             if back > TAKE_BACK_M:
                 bad['back'] += 1
                 fail.append(f'{nm}: the old owner\'s view stepped back {back:.2f} m at a change of owner, over {TAKE_BACK_M}')
-            if stand:
+            own_lod = None
+            if stand:   # (its new owner's own LOD: its owner clip lines in the window, two or more, every one still)
+                ln = [v for t, v in masked[ng].get(i[1:], []) if s0 <= t < end + 1]
+                own_lod = len(ln) >= 2 and all(ln)
+            if stand and own_lod:
+                n_own_lod += 1
+                rows_out[-1] += "; its new owner's game leaves it still by its own LOD (the copy's hold moved it before): not counted"
+            elif stand:
                 bad['stand'] += 1
                 fail.append(f'{nm}: it stands after a change of owner (moved {moved_a:.2f} m, its clip at {clk_a} moments in {TAKE_WIN_S:g} s)')
     if not n_ch:
         return
-    print(f'Changes of owner, each one\'s {TAKE_WIN_S:g} s after (the copy\'s drawn pose, the old owner\'s view, a stand): {n_ch}')
+    print(f'Changes of owner, each one\'s {TAKE_WIN_S:g} s after (the copy\'s drawn pose, the old owner\'s view, a stand): {n_ch}'
+          + (f'; {n_own_lod} stands by the new owner\'s own LOD, not counted' if n_own_lod else ''))
     for ln in rows_out[:60]:
         print(ln)
     for g, d in enumerate(args):
