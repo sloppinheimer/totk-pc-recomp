@@ -3494,6 +3494,38 @@ CENSUS_OWN = [
 ]
 
 
+MIRROR_EARLY_S, MIRROR_LATE_S = 1.0, 2.5   # a make is the object mirror's copy when the copy is first listed this near in time
+
+
+def mirror_copies(d):
+    """the object mirror's copies in that game of another game's objects (coop_players.c, the sync audit's "copies": each
+    with an actor, once a second), as [[name, first second listed, place then, last second listed, place then]]: one per
+    run of seconds a copy of one object is listed, a gap of over 1.5 s starting another (a copy let go and made again:
+    inet-150 B's Weapon_Sword_108, object 2)"""
+    path = logf(d, 'audit.jsonl')
+    out, last = [], {}
+    if not os.path.exists(path):
+        return out
+    with open(path, encoding='utf-8', errors='replace') as f:
+        for line in f:
+            if '"copies":[{' not in line:
+                continue
+            try:
+                r = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            t, me = r.get('t'), r.get('id')
+            for c in r.get('copies') or []:
+                if c.get('owner') == me or not c.get('p'):
+                    continue
+                k = (c.get('owner'), c.get('id'), c.get('name'))
+                if k not in last or t - last[k][3] > 1.5:
+                    last[k] = [c.get('name'), t, c['p'], t, c['p']]
+                    out.append(last[k])
+                last[k][3], last[k][4] = t, c['p']
+    return out
+
+
 def census_lines(d):
     """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links, and
     its "s" lines' actors listed under a key both games share (a placement's p, a spawn's r): key -> [name, [(t, place)]]"""
@@ -3633,6 +3665,28 @@ def census_judged(args, fail, game_names=('A', 'B')):
     Returns {name: [unpaired in A, unpaired in B, paired, first creator, first place]}"""
     C = [census_lines(d) for d in args[:2]]
     have_mk = any(c[0] for c in C)
+    # (a thing the object mirror made in one game as its copy of the other game's object: that game made no thing, its
+    # object being older, a weapon an enemy held from its load and dropped. inet-150's camp: B's mirror copies of the
+    # weapons A's enemies dropped were 10 of its 11 census rows. Taken once per copy, matched by name, the copy's first
+    # listing from MIRROR_EARLY_S before the make to MIRROR_LATE_S after, and its place then within CENSUS_PAIR_M of the
+    # make's place as made or as recorded (the audit's second is coarse; a dropped weapon falls).
+    # And a make where and when such a copy's listing ended: a copy enemy took the copy up and the game made the weapon
+    # it holds, its owner's enemy holding the original (inet-150 B: the copies of objects 1, 2, 4, 6 and 7 each left the
+    # list as a weapon of its name was made within 2 m, at 65058.98 to 65064.36)
+    mirror = [mirror_copies(d) for d in args[:2]]
+    mirror_used = [set(), set()]
+
+    def mirror_copy(g, r):
+        near = lambda p: min(dist(p, r['p']), dist(p, r.get('p0') or r['p'])) <= CENSUS_PAIR_M
+        for end in (0, 1):
+            for j, (n, t0, p0, t1, p1) in enumerate(mirror[g]):
+                if (j, end) in mirror_used[g] or n != r.get('n'):
+                    continue
+                if (not end and r['t'] - MIRROR_EARLY_S <= t0 <= r['t'] + MIRROR_LATE_S and near(p0)) or \
+                   (end and t1 - MIRROR_EARLY_S <= r['t'] <= t1 + MIRROR_LATE_S and near(p1)):
+                    mirror_used[g].add((j, end))
+                    return True
+        return False
     # (a Link's or a stand-in's dressing: DRESS_MIN or more of its own kinds of gear, armour by number, accessories, the
     # sheath and quiver, the sword beams, the element fields of its arrows, made within DRESS_S of each other; it is made
     # at a load, before the Link or stand-in stands where it is shown, so the 3 m rule misses it. Its place: the median of
@@ -3688,6 +3742,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
             shared.setdefault(n, []).append((i, ts + C[1][4][i][1]))
     key_used = [set(), set()]
     n_listed = [0, 0]
+    n_mirror = [0, 0]
 
     def by_listing(g, r, pl):
         for i, ts in shared.get(r.get('n'), ()):
@@ -3747,6 +3802,11 @@ def census_judged(args, fail, game_names=('A', 'B')):
                 e[2] += 1
                 n_listed[g] += 1
                 continue
+            if mirror_copy(g, r):
+                left_out[(n, "the object mirror's copy of the other game's object, or the weapon made as a copy enemy took that copy "
+                             "up (the audit's copies): the mirror's own record judges it")] += 1
+                n_mirror[g] += 1
+                continue
             # (a thing no enemy made, the world's own placed or made, is loaded around each game's own Link, never a
             # stand-in: judged only where the other game's own Link was near. survey-builder's moves-b3-Horablin: A's
             # Link 100 m from ten LikeLikeRock made at once (a load), B's own 175 m off with A's
@@ -3805,6 +3865,9 @@ def census_judged(args, fail, game_names=('A', 'B')):
     print(f"  paired {paired}; not judged (no Link of the other game within {CENSUS_NEAR_M:.0f} m): {not_near[0]} of {game_names[0]}'s, {not_near[1]} of {game_names[1]}'s; "
           f"creations the records lost: {C[0][3]} and {C[1][3]}; paired as one actor both games list under one key, "
           f"its other make not logged or logged elsewhere: {n_listed[0]} of {game_names[0]}'s, {n_listed[1]} of {game_names[1]}'s")
+    if any(n_mirror):
+        print(f"  left out as the object mirror's copies of the other game's objects, or a copy enemy's take of one: "
+              f"{n_mirror[0]} of {game_names[0]}'s, {n_mirror[1]} of {game_names[1]}'s")
     for g in (0, 1):
         if own_far[g]:
             print(f"  not judged, made by no enemy in game {game_names[g]} with the other game's own Link {CENSUS_OWN_M:.0f} to {CENSUS_NEAR_M:.0f} m off "

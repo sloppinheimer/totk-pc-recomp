@@ -187,15 +187,27 @@ How to read the table:
     contact's length, and the age and touch bit of the owner's newest state ("touch take of").
   - What stays: a Link that lands after the other game's Link claims the enemy when the owner's bit has not reached its
     game 100 ms after the landing. The newest state is one way of the link old: 75 ms at 150 ms, plus jitter.
-- The census at 150 ms: weapons made in one game only, 10 to 11 names against 4 on LAN. Read, not fixed.
-  - They are made in game B near enemies game A runs: inet-150 B's five at 65047.05 came in one frame, by five
-    enemies. Game A made no weapon in that window. Its enemies' weapons existed already, so their drops are no make.
-  - Game B's log names them as the object mirror's copies of A's dropped weapons ("a copy of object 2
-    (Weapon_Sword_108) is here"), between copies dropping and picking up weapons as their owners did.
-  - Mirror copies of objects in B: 3 on LAN, 1 at 80 ms, 10 and 8 in the 150 ms runs. Copies dropping a weapon: 2, 2,
-    7 and 5. The census rows follow that count.
-  - So the rows are most likely the census reading the mirror's copies as makes; it already leaves NormalArrow out
-    for that reason. Why game A's enemies drop and pick up more at 150 ms is not read. [inference: not every row was
-    matched to a mirror line.]
+- The census at 150 ms: 10 to 11 names made in one game only, mostly weapons, against 4 on LAN. 7 of inet-150's 11 are gone.
+  - Most were the object mirror's copies, in game B, of weapons game A's enemies dropped, and the weapons made in B
+    when a copy enemy took such a copy up. A made none: its weapons existed already.
+  - The census now leaves both out, matched by name, time and place to the sync audit's list of the mirror's copies
+    (`check.py` mirror_copies; docs/coop/census.md). It leaves out 13 of B's makes in inet-150, 9 in inet-150g, 3 on
+    LAN and 1 at 80 ms.
+  - Rows left at 150 ms, not read:
+    - inet-150: Weapon_Shield_004, 6 in B, each gone within a second where B's Link's own shield went, while a camp
+      enemy's slot named "a Link's" shield; Obj_BreakBoxIron, 2 in B.
+    - inet-150g: ElectricalFruit, 16 in A.
+    - Single rows below the finding limit.
+  - Item_Meat_01 is unpaired in every run, LAN too.
+- Why game A's enemies dropped more weapons at 150 ms: a shock while wet, the game's own drop.
+  - In both 150 ms runs, A's own Guard_Middle shot an ElectricalFruit at A's Link in the rain. Its water field shocked
+    five wet enemies A ran, twice, and each dropped what it held: 10 shocks and 8 to 10 drops, against 2 shocks and 2
+    drops on LAN and at 80 ms.
+  - The fields woke 3 to 6 m from a Link in every run. The difference is how many enemies stood there.
+    - At the first shock, 6 of A's camp enemies were within 7.4 m of A's Link in inet-150, and 4 within 9 m in
+      inet-150g.
+    - On LAN and at 80 ms it was 2 within 4.5 m, the rest 18 m or more off.
+  - Why they gathered on A's Link at 150 ms is not in the logs. Two 150 ms runs against one each at LAN and 80 ms do
+    not show that the delay causes it.
 - A loss inside a burst still holds its stream for about 1.4 round trips.
 
