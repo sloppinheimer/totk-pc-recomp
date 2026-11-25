@@ -108,8 +108,9 @@ real bugs before merge, several of them crashes or security holes).
   and electricity on the world) is on by default since 2026-11-24 (TOTK_COOP_ELEM=0 off).
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
   Since net 48: a Korok found in one game is found in the other, whose own event gives that player the seed
-  (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Shrine
-  switches are being read (whether the other player's hit flips them), with a share built if not.
+  (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Since
+  31bc5b1cf a shrine's hit switch flipped in one game flips in the others in that shrine (TOTK_COOP_SWITCH); plates and
+  ball switches go by physics (the mirror moves the ball; a watch logs whether a stand-in presses a plate).
 - **Tools.** The census and its report (`session_report.py`), the move tour and its pre-check (a put must be on a
   recorded floor, 12 m from the place's enemies), the run guards, the ledger. A closed play session writes its sync
   misses by owner to build/session-findings-<time>.md by itself. `tests/coop_static_check.py` now also fails on a
@@ -173,9 +174,6 @@ Owned by a builder unless marked.
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
   ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines; Dungeon069's floating water
   tap (one shrine, timing only).
-- Shrine machinery on a clock: read over every shrine map (puzzles-and-shrines.md). The rotating and wave platforms
-  were the only clocks and are synced; water levels, timed gates and gears follow switch state. So the one shrine gap
-  is switch state (H): coverage2, by reading, from 2026-11-25.
 - Fuse on world objects: since 13ef1378a a fused object goes in every game (TOTK_COOP_FUSE_TAKE; entity-sync.md "A
   fused world object"). Left: a rate cap on its notice, and this game's own made object fused (parts-builder).
 - Quest-made enemies and objects: since 84239d7a2 a quest's enemy is copied like any (it fights both players) and a
