@@ -332,6 +332,18 @@ int coop_enemy_rel_key_known(uint32_t key) {   // 1: a relation key this game ga
     for (int i = 0; i < REL_N; i++) if (atomic_load_explicit(&rel[i].key, memory_order_relaxed) == key && rel[i].parent) return 1;
     return 0;
 }
+// Every live child of the relation table, its key and its parent (the checker's once-a-second record of where each part
+// sits, coop_check.c); how many, at most max.
+int coop_enemy_rel_list(uint64_t *child, uint32_t *key, uint64_t *parent, int max) {
+    int n = 0;
+    if (!atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N && n < max; i++) {
+        uint64_t c = atomic_load_explicit(&rel[i].child, memory_order_acquire);
+        if (!c || !rel_live(&rel[i], c)) continue;
+        child[n] = c, key[n] = atomic_load_explicit(&rel[i].key, memory_order_relaxed), parent[n] = rel[i].parent, n++;
+    }
+    return n;
+}
 uint64_t coop_enemy_rel_child(uint32_t key) {   // this game's child of that relation key, 0 none
     if (!key || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++) {

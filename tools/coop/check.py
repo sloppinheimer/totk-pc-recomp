@@ -59,6 +59,9 @@ both games:
               quarter second of the owner's speed) from the owner's; or a copy out while the game that runs it has it
               asleep or not shown (the tester's Stalnox play, 2026-11-22: the eye on the ground in one game, in the head
               in the other)
+  part-sits   a relation-keyed part (a Talus's ore, a Gleeok's head marks, any holder or Shooter child the enemy sync
+              does not list) awake in both games, the copy's over PART_PLACE_M plus a quarter second of its owner's speed
+              from its owner's, two seconds running
 Held two seconds in a row, as the differences above.
 
 What is drawn (records from 2026-11-20 on: "b0", "bn"; PLAN.md "The hand play's shared causes", cause E), per enemy
@@ -3108,7 +3111,26 @@ def parts_check(SA, SB, names, report, stood=((), ()), framed=frozenset()):
                         names[i] = a['n']
                         report('part-place', i, sec, f"out in game {'AB'[g]} as a copy; {'asleep or hidden' if b is not None else 'not shown'} "
                                f"in game {'AB'[1 - g]}")
+        # where every relation-keyed part sits (the record's "part" entries: a Talus's ore, a Gleeok's head marks, any
+        # holder or Shooter child the enemy sync does not list): awake in both games, the copy's within PART_PLACE_M of its
+        # owner's, plus a quarter second of the owner's speed for the copy's lag (the lead, 2026-11-24)
+        for g in (0, 1):
+            for i, a in acts[g].items():
+                if not a.get('part') or a.get('r') != 'o' or a.get('st') == 6:
+                    continue
+                b = acts[1 - g].get(i)
+                if b is None or b.get('r') != 'c' or b.get('st') == 6:
+                    continue
+                part_sits_n[0] += 1
+                op = prev[g].get(i)
+                d, spd = dist(a['p'], b['p']), (dist(a['p'], op) if op is not None else 0.0)
+                if d > PART_PLACE_M + 0.25 * spd:
+                    names[i] = a['n']
+                    report('part-sits', i, sec, f"game {'AB'[1 - g]}'s copy {d:.2f} m from its owner's in game {'AB'[g]}")
         prev = [{i: a['p'] for i, a in acts[g].items()} for g in (0, 1)]
+
+
+part_sits_n = [0]   # (seconds a relation-keyed part was compared, both games awake: printed with the parts)
 
 
 def animal_class(n):
@@ -3992,6 +4014,8 @@ def main():
     # build/takes-lynel)
     framed = set.intersection(*[{(i, int(round(r[0]))) for i, rows in g.items() for r in rows if len(r) > 8 and r[8]} for g in ser])
     parts_check(SA, SB, names, lambda kind, i, sec, text: part_seen[(kind, i)].append((sec, text)), [stood_of(d) for d in args], framed)
+    if part_sits_n[0]:
+        print(f'Relation-keyed parts (a Talus ore, head marks, holder and Shooter children), the copy against its owner each second: {part_sits_n[0]} seconds compared')
     for k, occ in part_seen.items():
         runs = [o for j, o in enumerate(occ) if (j > 0 and occ[j - 1][0] == o[0] - 1) or (j + 1 < len(occ) and occ[j + 1][0] == o[0] + 1)]
         if runs:
@@ -4016,7 +4040,7 @@ def main():
     for (kind, i), occ in held.items():
         kinds[kind].append((i, occ))
     order = ['missing', 'unpaired', 'owner', 'dup', 'pos', 'rot', 'life', 'dead', 'ragdoll', 'drawn', 'anim', 'gait', 'equip', 'shown',
-             'parts-count', 'parts-double', 'part-stuck', 'part-owner', 'parts-shown', 'part-place', 'drawn-pose']
+             'parts-count', 'parts-double', 'part-stuck', 'part-owner', 'parts-shown', 'part-place', 'part-sits', 'drawn-pose']
     for kind in order:
         for i, occ in sorted(kinds.get(kind, []), key=lambda x: x[1][0][0]):
             print(f'  {kind:8} {names.get(i, "?")} {i}: {len(occ)} s from {occ[0][0]}: {occ[0][1]}')

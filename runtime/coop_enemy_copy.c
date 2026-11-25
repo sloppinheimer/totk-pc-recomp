@@ -153,10 +153,12 @@ int en_copy_msg(const CoopCtrMsg *m, int from) {
                 EnCell *cm = &en_map[en_tab[i].cell];
                 // (a throw is made by the copy itself, with the request its owner's enemy threw with: what flies here
                 // is this game's own, and it is this game's Link it can hurt. A drop: the copy lets go at once.)
-                if (q->thrown) {   // (one at a time: a second one while the first waits is not made)
+                int coop_enemy_drop_own(void);   // ("A dropped weapon, once", the end of this file)
+                if (q->thrown || coop_enemy_drop_own()) {   // (one at a time: a second one while the first waits is not made)
                     if (!atomic_load_explicit(&cm->throw_due, memory_order_acquire))
                         memcpy(cm->throw_req, q->req, 0x30), cm->throw_x3 = q->x3, cm->throw_x4 = q->x4, cm->throw_slot = (uint8_t)q->slot,
-                        atomic_store_explicit(&cm->throw_due, 1, memory_order_release);
+                        cm->throw_drop = !q->thrown, atomic_store_explicit(&cm->throw_due, 1, memory_order_release);
+                    else if (!q->thrown) atomic_fetch_or(&cm->eq_drop, (uint8_t)(1u << q->slot));
                 }
                 else atomic_fetch_or(&cm->eq_drop, (uint8_t)(1u << q->slot));
                 // (which path asked a copy to let go: this message, or the compare below; PLAN.md step 6.1's cliff run
@@ -3101,12 +3103,16 @@ int coop_enemy_in_hand(uint64_t actor, uint64_t enemy) {
     uint64_t who[2] = {coop_enemy_holder(actor), enemy};
     for (int i = 0; i < 2; i++) {
         uint64_t eu = who[i] > 1 ? coop_rd_ptr(en_comps(who[i]) + 0x230) : 0;
+        // (a slot's link counts only while its id is its actor's, as equip_held reads it: after a let-go the copy's slot
+        // link still named the dropped sword under another id, and that sword lying on the ground was taken for one in a
+        // hand, build/survey-droppick3: "in another hand here", and a second made by name; the fused part's link likewise)
         for (int s = 0; eu && s < EN_EQ_N; s++) {
-            uint64_t ref = coop_rd_ptr(eu + 0x20 + (uint64_t)s * 0x18 + 8), w = ref ? coop_rd_ptr(ref + 0x40) : 0;
+            uint64_t w = equip_held(eu, s);
             if (!w) continue;
             if (w == actor) return 1;
             uint64_t wc = coop_rd_ptr(en_comps(w) + 0x208), aref = wc ? coop_rd_ptr(wc + 0xb0 + 8) : 0;
-            if (aref && coop_rd_ptr(aref + 0x40) == actor) return 1;
+            uint32_t lid = 0, aid = 0;
+            if (aref && coop_rd_ptr(aref + 0x40) == actor && coop_rd(wc + 0xb0 + 0x10, &lid, 4) && coop_rd(actor + 0x10, &aid, 4) && lid == aid) return 1;
         }
     }
     return 0;
@@ -5165,6 +5171,32 @@ static void lod_hold(Cpu *c, uint64_t actor, EnCell *m, int want) {
 // there, slots_apply), and the owner's by its slots' pointers, mapped each frame as its state is built (pk_map: in the
 // first Giant repro no owner's pick came in its calc's thread mark, only the copy's) [seen]. TOTK_COOP_EN_PICK=0 turns it off. [guess: that a node entered under more than one parent, as in
 // BeLazy, picks alike each time; the latest pick per node is stated, not their order]
+// The copy picks up a weapon lying in this game ("A dropped weapon, once") by the game's call main+0x1d71dfc(&link, picker,
+// w2): its first argument points at a pointer to an actor link, as the game's own pick-up nodes pass, not at the actor's
+// reference object. A link is {+0 its class, +8 the reference object, +0x10 the actor's id, +0x14 flags}; the call reads
+// [link+8]+0x48 against link+0x10 (main+0x1afbe4) and copies the link into the slot's (main+0x1b0614 takes a link whose
+// +0x14 is 0 into any slot) [read: Ghidra]. Given the reference itself, it read a null at +0x48 and game A stopped
+// (build/survey-droppick). The class is the game's stack link's, [main+0x395d8d0]+0x10 = main+0x361dc28. The link is this
+// thread's and never destroyed: the slot's copy takes its own hold.
+int coop_enemy_drop_own(void);   // ("A dropped weapon, once", the end of this file)
+static int pick_lying(Cpu *c, uint64_t picker, uint64_t weapon, uint32_t w2) {
+    uint64_t coop_actor_refobj(uint64_t a);   // coop_enemy_hit.c
+    uint64_t ref = coop_actor_refobj(weapon);
+    uint32_t id = 0;
+    if (!ref || !coop_rd(ref + 0x48, &id, 4) || id == 0xffffffffu) return 0;
+    static __thread _Alignas(16) uint64_t link[4];
+    static __thread uint64_t plink;
+    link[0] = MOD_MAIN_BASE + 0x361dc28, link[1] = ref, link[2] = id, link[3] = 0;
+    plink = (uint64_t)(uintptr_t)link;
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1d71dfc, (uint64_t)(uintptr_t)&plink, picker, (uint64_t)w2, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    char pn[40] = "";
+    rt_log("coop: en: equip: the copy %llx picks up this game's own %s %llx, as its owner's enemy did (the call answered %llu)", (unsigned long long)picker,
+           coop_actor_name(weapon, pn, sizeof pn), (unsigned long long)weapon, (unsigned long long)(r & 1));
+    return (int)(r & 1);
+}
 static __thread uint64_t tl_pick_actor;
 static __thread EnCell *tl_pick_m;
 static PlatMutex pk_lk = PLAT_MUTEX_INIT;
@@ -5431,6 +5463,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                    ta ? sqrtf((tp[0] - cp[0]) * (tp[0] - cp[0]) + (tp[1] - cp[1]) * (tp[1] - cp[1]) + (tp[2] - cp[2]) * (tp[2] - cp[2])) : -1.0f);
         }
     }
+    if (!off && !m->sw_on && st == EM_OWNED) { void en_test_drop(Cpu *c, uint64_t actor); en_test_drop(c, actor); }   // (the move tour's disarm, test only: "A dropped weapon, once")
     if (!off && !m->sw_on) {
         {   // (its target put back to the player it had: B.22)
             uint8_t back = atomic_exchange(&m->tgt_back, 0);
@@ -5658,6 +5691,58 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // (research R36 2). Slots with no kind read are not made.
             // (eq_kind: all eight written, since a missing one would read 0, a weapon)
             int kind = eq_kind[k];
+            // ("A dropped weapon, once") the copy's own weapon of that name, which it let go of by its owner's word and which
+            // lies here in no hand, is picked up rather than a second made by name: its owner's enemy took its own back
+            // before this game had its ENM_PICK (build/survey-droppick: a Bokoblin's let-go, its pick-up 2.5 s on, this
+            // slot check first, and a second Weapon_Sword_108 made in game A)
+            if (wn && k == 0 && m->own_drop && fr - m->own_drop_frame < 1200) {
+                uint64_t od = m->own_drop;
+                int32_t os = 0;
+                char on[48] = "";
+                // (alive and still the same actor: in build/survey-droppick4 game A the drop's address held a MergedActorD100
+                // by then, "another name", and a sword was made by name while the copy held nothing)
+                uint32_t oid = 0;
+                int live = coop_rd(od + COOP_ACTOR_STATE, &os, 4) && os >= 2 && os <= 6 && coop_rd(od + 0x10, &oid, 4) && oid == m->own_drop_id;
+                int mine = live && equip_held(eu, 0) == od, held_now = live && !mine && coop_enemy_in_hand(od, 0);
+                int same = live && !strcmp(coop_actor_name(od, on, sizeof on), wn);
+                // (kept while the copy's own slot 0 still holds it, its let-go not done; tried once otherwise)
+                if (!mine) m->own_drop = 0;
+                if (live && !mine && !held_now && same && pick_lying(c, actor, od, 1)) {
+                    void coop_enemy_drop_count(int k);
+                    coop_enemy_drop_count(3);
+                    m->eq_made_frame = fr;
+                    continue;
+                }
+                static _Atomic int said_od;
+                if (atomic_fetch_add(&said_od, 1) < 30)
+                    rt_log("coop: en: equip: the copy %llx's own dropped %s %llx not picked up for its owner's %s: %s", (unsigned long long)actor, on[0] ? on : "?", (unsigned long long)od, wn,
+                           !live ? "gone" : mine ? "still held in the copy's slot 0" : held_now ? "in another hand here" : !same ? "another name" : "the pick-up refused");
+                if (mine) continue;
+            }
+            // (nor while a pick-up its owner's game told is waiting: the block below picks up the weapon lying here. In one net
+            // tick the ENM_PICK receive sets eq_pick_frame, the equipment follow (every 16 frames an enemy, en_copy_phase0)
+            // then asks this slot check because of it, and en_fx_phase0 names the weapon (pick_actor) last; this pre-calc
+            // runs on the actor's thread, during the tick as well, so it may see the ask before the weapon is named. For
+            // 10 frames after a told pick-up the ask is dropped; the follow's next look, 16 frames on at most, asks again only
+            // while the copy still holds nothing, and then a weapon not found here is made by name. With the create first a
+            // copy took a second sword by name and then the lying one: build/survey-droppick, eight times in game A;
+            // build/survey-droppick2, waiting for pick_actor alone, 24 times in game B)
+            // (these three waits only with drops on, TOTK_COOP_EN_DROP_OWN=1: off is the slot check before them)
+            int dro = coop_enemy_drop_own();
+            uint32_t pkf = atomic_load_explicit(&m->eq_pick_frame, memory_order_relaxed);
+            if (wn && dro && (atomic_load_explicit(&m->pick_actor, memory_order_relaxed) || (pkf && fr - pkf < 10))) continue;
+            // (and, after the copy let go of its own by its owner's word, for 60 frames from the first ask since, unless a
+            // pick-up was told meanwhile: its owner's enemy holding a weapon again reached this game before the ENM_PICK that
+            // says which lying one it took (build/survey-droppick3, game A: the copy 15d98f560 given Weapon_Sword_103 by name,
+            // the pick-up told 49 lines on, the picked sword out of the slot again as the create came through, the slot empty
+            // a second on and a third sword made). A weapon fetched again, with no pick-up, is made a second later.)
+            if (wn && dro && k == 0 && m->own_drop_frame && fr - m->own_drop_frame < 1200 && !(pkf && (int32_t)(pkf - m->own_drop_frame) > 0)) {
+                if ((int32_t)(m->own_ask_frame - m->own_drop_frame) <= 0) m->own_ask_frame = fr | 1;
+                if (fr - m->own_ask_frame < 60) continue;
+            }
+            // (and never into a slot that holds something now, read as the follow reads it: an ask from before a pick-up
+            // just made)
+            if (wn && dro && equip_held(eu, k)) continue;
             if (!wn || !eu || kind < 0 || fr - m->eq_made_frame < 120 || m->eq_tries[k] >= 2) continue;
             // Not again while this code's last create for the slot is in flight (eq_create_state), for up to 10 s: a
             // create first cancels the kind's pending record, and in the step 4a runs every second create of a
@@ -5827,13 +5912,27 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             }
         }
         if (atomic_load_explicit(&m->throw_due, memory_order_acquire)) {   // its owner's enemy threw what this slot holds: the same throw, by the game's own call (main+0x1b73be4)
-            static __thread _Alignas(16) uint8_t req[0x30];
+            // (the let-go and the throw read their request to +0x67, main+0x1b738e4: the owner's first 0x30 bytes, the
+            // rest zero, not the thread's memory past a 0x30-byte buffer)
+            static __thread _Alignas(16) uint8_t req[0x70];
+            memset(req, 0, sizeof req);
             memcpy(req, m->throw_req, 0x30);
-            int slot = m->throw_slot;
+            int slot = m->throw_slot, dropped = m->throw_drop;
             uint64_t x3 = m->throw_x3, x4 = m->throw_x4;
+            m->throw_drop = 0;
             atomic_store_explicit(&m->throw_due, 0, memory_order_release);
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)slot * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
-            if (eu && held) {
+            if (eu && held && dropped) {   // ("A dropped weapon, once": the copy's own falls where its owner's enemy let go)
+                char hn[40] = "";
+                uint64_t r = rt_call(c, MOD_MAIN_BASE + 0x1b738e4, 5, eu, (uint64_t)(uintptr_t)req, (uint64_t)slot, x3, x4);
+                void coop_obj_adoptable(uint64_t a);   // coop_players.c: paired with the owner's object of it when that comes
+                void coop_enemy_drop_count(int k);
+                coop_obj_adoptable(held);
+                m->own_drop = held, m->own_drop_frame = coop_sess_frame_no();
+                if (!coop_rd(held + 0x10, &m->own_drop_id, 4)) m->own_drop_id = 0;
+                coop_enemy_drop_count(0);
+                rt_log("coop: en: equip: the copy %llx drops its own %s (slot %d), as its owner's enemy did (the call answered %llx): kept for the owner's object of it", (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), slot, (unsigned long long)r);
+            } else if (eu && held) {
                 void en_loot_thrown(uint64_t actor);   // coop_enemy_loot.c: this game's own flying copy, gone when it rests
                 char hn[40] = "";
                 en_loot_thrown(held);
@@ -5851,6 +5950,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + (uint64_t)k * 0x18 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
             int32_t hs = 0;
             if (!held || !coop_rd(held + COOP_ACTOR_STATE, &hs, 4) || hs < 2 || hs > 6 || !coop_rd_ptr(held + 0x1a8)) continue;
+            if (held == m->own_drop && coop_sess_frame_no() - m->own_drop_frame < 60) continue;   // (dropped by its owner's word this second: on its way out of the hand)
             char hn[40] = "";
             // (this code's delete, not told to the others as destroyed: the owner's dropped thing is a loose object
             // there, and told, the owner's game destroyed it; the first camp play, PLAN.md step 4a)
@@ -5858,6 +5958,18 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             coop_deleted_here(held);
             uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, held, 0, 0, 0);
             rt_log("coop: en: equip: the copy %llx lets go of its %s (slot %d): its owner's enemy holds nothing there (the delete answered %llu)", (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), k, (unsigned long long)(r & 1));
+        }
+        {   // ("A dropped weapon, once") its owner's enemy picked up a weapon lying here: this game's own is picked up by
+            // the copy with the game's call (main+0x1d71dfc(&its reference, the picker, the owner's w2)), not deleted and
+            // made again by name in the copy's hand
+            // (a weapon already in a hand, such as the copy's own taken up by the slot check above, is left)
+            uint64_t pa = atomic_exchange(&m->pick_actor, 0);
+            int32_t ps = 0;
+            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, m->pick_arg)) {
+                if (m->own_drop == pa) m->own_drop = 0;
+                void coop_enemy_drop_count(int k);
+                coop_enemy_drop_count(3);
+            }
         }
         en_hit_precalc(c, actor, m, 1);
         en_shot_precalc(c, actor, m);
@@ -7031,4 +7143,67 @@ int en_owner_place(const En *e, float pos[3], float quat[4]) {
     for (int k = 0; k < 4; k++) if (!isfinite(ms.st.s.quat[k]) || fabsf(ms.st.s.quat[k]) > 2.f) return 0;
     memcpy(pos, ms.st.s.pos, 12), memcpy(quat, ms.st.s.quat, 16);
     return 1;
+}
+
+// ---- A dropped weapon, once (the census of build/moves-bokoblin1: Weapon_Sword_103 made twice in game B only) ---------
+// A weapon an enemy lets go of is one actor in the owner's game, from hand to ground to the next hand. The copy's game
+// deleted the copy's at the owner's let-go and made one by name in the next copy's hand, and showed nothing on the
+// ground meanwhile. Now the copy drops its own with the owner's request (main+0x1b738e4), the object mirror pairs it with
+// the owner's object of it when that comes (coop_players.c coop_obj_adoptable) instead of making a second, and when the
+// owner's enemy picks it up (ENM_PICK) the copy picks up that same actor (main+0x1d71dfc). A drop this game's Link picks
+// up first is told to the owner as a pick-up of its object, so its enemy cannot take a second. Off by default (the
+// tester's rule, 2026-11-24): with it on, build/survey-droppick5 still made extra swords by name (12 in game A, 3 in B),
+// so copies keep the delete and the make by name until it is mended; TOTK_COOP_EN_DROP_OWN=1 turns drops and the copies'
+// pick-ups on. Counts: drops made, pairings, taken by this Link before the pairing,
+// copies' pick-ups, mirror copies let go of to an enemy's hand, drops never paired (deleted).
+static _Atomic uint32_t n_dropc[6];
+int coop_enemy_drop_own(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DROP_OWN"); on = e && *e == '1'; }
+    return on;
+}
+void coop_enemy_drop_count(int k) {
+    if (k < 0 || k >= 6) return;
+    atomic_fetch_add(&n_dropc[k], 1);
+    rt_log("coop: en: drops: %u dropped by the copies, %u paired with their owner's object, %u taken by this Link first, %u picked up by a copy, %u let go to an enemy's hand by the mirror, %u never paired (deleted)",
+           atomic_load(&n_dropc[0]), atomic_load(&n_dropc[1]), atomic_load(&n_dropc[2]), atomic_load(&n_dropc[3]), atomic_load(&n_dropc[4]), atomic_load(&n_dropc[5]));
+}
+// Test (TOTK_COOP_EN_TEST_DROP=<from s>,<period s>,<name prefix>): from world second <from>, every <period>, an enemy
+// this game runs whose name begins so lets go of what slot 0 holds, in place, by the game's own let-go
+// (main+0x1b738e4(equipment user, request, slot): request +0 NaN, keep its place; +0x3c NaN, no speed [read: Ghidra]),
+// so the move tour's PickUp (verb 55) finds a weapon on the ground, and the copy's drop and pick-up are exercised.
+void en_test_drop(Cpu *c, uint64_t actor) {
+    static int parsed;
+    static double from_s, period_s;
+    static char pfx[48];
+    if (!parsed) {
+        parsed = 1;
+        const char *v = cfg_get("TOTK_COOP_EN_TEST_DROP");
+        int n = 0;
+        if (!v || sscanf(v, "%lf,%lf,%n", &from_s, &period_s, &n) < 2 || n <= 0 || period_s < 1) { from_s = -1; return; }
+        snprintf(pfx, sizeof pfx, "%s", v + n);
+    }
+    if (from_s < 0) return;
+    int64_t now = frame_step_world_us();
+    if (now < (int64_t)(from_s * 1e6)) return;
+    char nm[48];
+    if (strncmp(coop_actor_name(actor, nm, sizeof nm), pfx, strlen(pfx))) return;
+    static struct { uint64_t actor; int64_t last; } seen[32];
+    int k = -1, f = 0;
+    for (int i = 0; i < 32 && k < 0; i++) { if (seen[i].actor == actor) k = i; else if (seen[i].last < seen[f].last) f = i; }
+    if (k < 0) k = f, seen[k].actor = actor, seen[k].last = now - (int64_t)(period_s * 1e6) + 2000000;   // (each enemy's first 2 s on)
+    if (now - seen[k].last < (int64_t)(period_s * 1e6)) return;
+    seen[k].last = now;
+    uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230), ref = eu ? coop_rd_ptr(eu + 0x20 + 8) : 0, held = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    if (!eu || !held) return;
+    static __thread _Alignas(16) uint8_t req[0x70];
+    memset(req, 0, sizeof req);
+    const uint32_t nan = 0x7fc00000u;
+    memcpy(req, &nan, 4), memcpy(req + 0x3c, &nan, 4);
+    char hn[48];
+    uint64_t x[31], sp = c->sp, pc = c->pc;
+    memcpy(x, c->x, sizeof x);
+    rt_call(c, MOD_MAIN_BASE + 0x1b738e4, 5, eu, (uint64_t)(uintptr_t)req, 0, 0, 0);
+    memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
+    rt_log("coop: test: drop: %s %llx lets go of its %s (slot 0), at %.1f s", nm, (unsigned long long)actor, coop_actor_name(held, hn, sizeof hn), now / 1e6);
 }

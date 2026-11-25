@@ -570,6 +570,7 @@ static uint64_t ref_of(uint64_t a) {   // an actor's reference object: [ref+0x40
     }
     return 0;
 }
+uint64_t coop_actor_refobj(uint64_t a) { return ref_of(a); }   // (coop_enemy_copy.c: a copy's pick-up of this game's own weapon)
 // ---- Weak points (research enemy/gaps/R44-weak-point-keying.md) [read there unless marked] -----------------------------
 // A blow's weak point is the struck enemy's own verdict, by geometry: main+0x1cd0514(EDC = Life+0x190, [Life+0x1940], q,
 // &i) takes the query q made from the entry's place (+0x40) and direction (+0x4c) and, for each entry i of the enemy's

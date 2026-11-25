@@ -300,7 +300,7 @@ int en_loot_hook(Cpu *c, uint64_t off) {
         {   // the copies let go at once, not after the three looks of the held-things rule (0.8 s)
             void en_equip_event(uint64_t holder, int slot, int thrown, const uint8_t req[0x30], uint64_t x3, uint64_t x4);   // coop_enemy_copy.c
             uint8_t req[0x30] = {0};
-            if (off == 0x1b73be4) coop_rd(c->x[1], req, sizeof req);
+            coop_rd(c->x[1], req, sizeof req);   // (a drop's request too: the copy drops its own with it, coop_enemy_copy.c "A dropped weapon, once")
             en_equip_event(holder, (int)(c->x[2] & 0xff), off == 0x1b73be4, req, c->x[3], c->x[4]);
         }
         return 0;
