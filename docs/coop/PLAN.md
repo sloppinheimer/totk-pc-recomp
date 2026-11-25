@@ -58,8 +58,8 @@ batches, and the tester's time goes to how the game feels.
 ## Where it stands (2026-11-25)
 
 Each area's how-it-works page is the detail; this is the summary. "On" means on by default. `main` is at net version
-49, with the three batches of 2026-11-25 merged (each branch reviewed; the reviews found and had fixed about a
-dozen real bugs before merge, three of them crashes or security holes).
+50, with the four batches of 2026-11-25 merged (each branch reviewed; the reviews found and had fixed about twenty
+real bugs before merge, several of them crashes or security holes).
 
 - **Enemies** ([enemy-sync.md](enemy-sync.md)). One game owns each enemy; the other shows a copy. Copies take their
   owner's pose, slots, AI actions (the Act carry), effects and sounds (the effect carry, ENM_PHYSFX), element touches
@@ -68,8 +68,8 @@ dozen real bugs before merge, three of them crashes or security holes).
   by one game ([one-roll.md](one-roll.md)); an enemy the game places on its own is announced as soon as it is made.
   Parts (Talus arms, Stal heads, Stalnox bones, Gleeok heads) are relation-keyed. The move tour has covered most
   overworld, sky and Depths families; the ones it can't reach go to hand play.
-  - Off: drops and pick-ups (their last run failed), the slot-7 item table (an Octorok's hiding grass: two runs
-    never met the case; hand play).
+  - Off: the slot-7 item table (an Octorok's hiding grass: two runs never met the case; hand play with
+    TOTK_COOP_EN_EQ_SLOTS=1).
   - Since net 48: a projectile's own shots (the Mucktorok shark's beams, the King Gleeok's falling ice) are the
     owner's only (TOTK_COOP_EN_SUB_SHOT); a copy's Shooter keeps its owner's reserve count (the Stalnox's thrown ribs);
     a copy's own Shooter sleep-all is refused (TOTK_COOP_EN_COPY_SHS); a copy's ride is cleared at every change of owner.
@@ -77,6 +77,12 @@ dozen real bugs before merge, three of them crashes or security holes).
     (TOTK_COOP_EN_PLACED_COPY); a copy's AI runners are turned away from its first frame (TOTK_COOP_EN_WARM_INERT,
     with a fallback for a kind whose interrupt graph doesn't start); drops and pick-ups on again; a rider is not a
     part of its mount (no more owner flapping).
+  - Since net 50: slow motion travels with the enemy (its owner states its time rate; a copy slowed here asks its
+    owner, ENM_SLOW); Recall on an enemy's thrown rock or shot is followed in every game (ENM_RECALL); a copy plays its
+    part in its own game's story event (TOTK_COOP_EN_EVENT_COPY); a boss's linked minions and the Phantom Ganon army
+    are owned with their boss (TOTK_COOP_EN_LINK_GROUPS); a boss's broken weak points are broken in both games; the
+    Demon Dragon is synced; a boss fight's phase flags are shared while both players are in its arena
+    (TOTK_COOP_BOSS_FLAGS); the other player's arrows have their trails.
 - **Players.** Each Link is shown in the other game by a stand-in that plays its owner's pose, clips, gear, effects
   and sounds. Each game says which map it is in (the world, or a shrine): a player in another map is left out of
   every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
@@ -89,7 +95,9 @@ dozen real bugs before merge, three of them crashes or security holes).
   their parts and back items, on by default since 2026-11-25 (TOTK_COOP_DRAGONS=0 off; the tester's play judges them)
   ([dragons.md](dragons.md)). Birds and fish are one world too (TOTK_COOP_AN_SMALL, on), area-made animals sent at their
   create mark ([one-roll.md](one-roll.md)), a catch on a copy told to its owner; Stal horses keyed to their riders;
-  insects (within 60 m of a Link) and bird swarms too; the Light Dragon followed on the same rail.
+  insects (within 60 m of a Link) and bird swarms too; the Light Dragon followed on the same rail. Since net 50: a
+  wild horse tamed from the other game's herd, a player's own horse kept in its game, a horse left at a stable gone
+  from both; animals noticing the other player's stand-in is built but off (TOTK_COOP_AN_STANDIN_TERROR=1).
 - **World objects.** Contraptions, Ultrahand, glue and Zonai devices ([entity-sync.md](entity-sync.md); its last update
   2026-11-17, and no builder has worked on it since: beam emitters, batteries and hydrants untested, Recall and Fuse on
   placed objects not read, the census and the move tour don't cover contraptions yet), moved and
@@ -141,11 +149,10 @@ The tester's, unless marked as the lead's. Newest first.
 
 Owned by a builder unless marked.
 
-- Projectiles' own shots carried from the owner; the Stalnox's reserves kept in step (after the 2026-11-25 batch, in
-  that order).
-- The Korok reveal and reward, Korok balloons and targets at range; the shrine ball-switch run; shrine hit switches
-  only if that run shows they need it.
-- Area-made small animals; the dragons switched on after a run near one.
+- Shrine hit and ball switches: only if the tester's play shows they need code.
+- The review fixes in flight: the boss flags gated on this game's view of the other player, and the slow's step record
+  read (coverage2); the Flurry Rush on a Ganondorf copy, its permission table under a lock (pose-pack).
+- Late join and rejoin (net-builder).
 - The move tour's findings ([move-tour-findings.md](move-tour-findings.md)), routed 2026-11-25: shots and pooled
   wakes (net-builder), parts, barrels, cut trees and shutters (parts-builder), enemy effects and voices (moblin-builder,
   after the tester's play shows which remain with the Act carry on), enemies spawned in one game (coverage2), Stal
@@ -161,12 +168,10 @@ Owned by a builder unless marked.
   the enemy's target writer put this game's Link back. About a day of reading (where the slot-0 writer replaces a
   perceived player, main+0xa70734) before any code; the animals' terror from stand-ins (TOTK_COOP_AN_STANDIN_TERROR)
   is the first step. Not owned yet.
-- A placed enemy present in one game only, because the two games' world flags differ (a Yiga disguise level at the
-  Gerudo Canyon road trap, the moblin builder's read of 2026-11-25): the spawn sync never announces placed actors, so
-  the other game has no copy. Not owned yet; it is the same gap as two players at different story progress.
-- Later (the lead, 2026-11-25: hours of reading for a rare race and a cosmetic trail): a boss chest opened by two
-  players in one second, gated at the press (work-log.md, "The press, read 2026-11-25"); the other players' arrow
-  trails (facts/player.md, "Copied arrows' trails").
+- Later (the lead, 2026-11-25: hours of reading for a rare race): a boss chest opened by two players in one second,
+  gated at the press (work-log.md, "The press, read 2026-11-25").
+- Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
+  ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines.
 - Not started: temples' insides on the map field; shrine machinery driven by time (water, rails, moving floors);
   story moments seen from the other game (a player in a talk or a cutscene, quest-made enemies and objects, a
   player whose story is further along than the other's); more than two players; internet play beyond the
@@ -176,8 +181,8 @@ Owned by a builder unless marked.
 
 Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 (ENM_DRAGON), 110 (ENM_LINKFX),
 111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). 113 (ENM_KOROK),
-114 (ENM_AN_CATCH). 115 (ENM_SAGE, the Sages shown in the other game); on branches: 116 (ENM_SLOW, an asked slow-motion),
-117 (ENM_RECALL, an enemy's projectile recalled). Every number is in `ENM_ALL`
+114 (ENM_AN_CATCH), 115 (ENM_SAGE, the Sages shown in the other game), 116 (ENM_SLOW, an asked slow-motion),
+117 (ENM_RECALL, an enemy's projectile recalled). The next free number is 118. Every number is in `ENM_ALL`
 (`coop_enemy.h`), which routes it and refuses a duplicate.
 A builder asks the lead for a number before using one; `coop_enemy.c` `enm_numbers_once` makes a duplicate a compile
 error.
