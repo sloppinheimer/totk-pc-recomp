@@ -3636,18 +3636,30 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when) {
 #define HELD_N 1024
 static _Atomic uint64_t held_set[2][HELD_N], held_by[2][HELD_N];   // the held actor, and the enemy that holds it
 static _Atomic int held_cur;
-static void held_put(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t a, uint64_t holder) {
+// Writers come from the co-op tick (held_rebuild) and from AI threads (en_held_add for a shot or a construct's blocks,
+// held_keep_one): two putting into one free slot at once could pair one's actor with the other's holder. So every put,
+// the table's clearing and the block keep below are taken under held_mx; readers take none (a put stores its holder
+// before its actor).
+static PlatMutex held_mx = PLAT_MUTEX_INIT;
+static void held_put_nl(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t a, uint64_t holder) {
     for (uint32_t h = (uint32_t)((a >> 4) * 2654435761u) % HELD_N, k = 0; k < 32; k++, h = (h + 1) % HELD_N) {
         uint64_t v = atomic_load_explicit(&t[h], memory_order_relaxed);
         if (v == a) return;
-        if (!v) { atomic_store_explicit(&by[h], holder, memory_order_relaxed); atomic_store_explicit(&t[h], a, memory_order_relaxed); return; }
+        if (!v) { atomic_store_explicit(&by[h], holder, memory_order_relaxed); atomic_store_explicit(&t[h], a, memory_order_release); return; }
     }
+}
+static void held_put(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t a, uint64_t holder) {
+    plat_mutex_lock(&held_mx);
+    held_put_nl(t, by, a, holder);
+    plat_mutex_unlock(&held_mx);
 }
 // An actor known this moment to be an enemy's (a projectile a copy is about to shoot): into the set now, not at the
 // next rebuild a quarter of a second on. (Both tables: a rebuild in between keeps it.)
 void en_held_add(uint64_t actor, uint64_t holder) {
     if (actor < 0x10000) return;
-    held_put(held_set[0], held_by[0], actor, holder), held_put(held_set[1], held_by[1], actor, holder);
+    plat_mutex_lock(&held_mx);
+    held_put_nl(held_set[0], held_by[0], actor, holder), held_put_nl(held_set[1], held_by[1], actor, holder);
+    plat_mutex_unlock(&held_mx);
 }
 // A Flux Construct's blocks are its own: its holder slots CoreBlock and Block (main+0x1c34fc4 asks the block-master
 // component [comps+0x528] (main+0x1952f98) for them by main+0x4fc4d8, a tree from component+0x28 laid out as an
@@ -3657,7 +3669,9 @@ void en_held_add(uint64_t actor, uint64_t holder) {
 // held set the contact rules take a block for its construct's: a copy's block on this game's Link is the copy's blow
 // (its outcome told to its owner, coop_enemy_hit.c coop_enemy_outcome), and on a placed breakable it is taken out
 // (coop_contact.c, "A copy's blow on a placed world object"), as a copy's shot is. Whether a launched block stays in its
-// slot until it goes is not read, so each block a shot is about to launch is also kept 3 s (en_held_keep).
+// slot until it goes is not read, so each block a shot is about to launch is also kept 3 s (en_held_keep_blocks), by
+// its address and its id (actor+0x10, as coop_enemy_in_hand reads it): an address freed and reused for another actor
+// within the 3 s is not taken for the construct's.
 static void held_blocks(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t a, void (*each)(uint64_t block, uint64_t holder)) {
     uint64_t bm = coop_rd_ptr(en_comps(a) + 0x528), root = bm ? coop_rd_ptr(bm + 0x28) : 0, stack[32];
     int sp = 0, visited = 0;
@@ -3681,18 +3695,45 @@ static void held_blocks(_Atomic uint64_t *t, _Atomic uint64_t *by, uint64_t a, v
     }
 }
 #define HKEEP_N 64
-static struct { _Atomic uint64_t actor; uint64_t holder; uint32_t frame; } hkeep[HKEEP_N];
-static _Atomic uint32_t hkeep_w;
+static struct { uint64_t actor, holder; uint32_t gen, frame; } hkeep[HKEEP_N];   // (under held_mx)
+static uint32_t hkeep_w;
 static void held_keep_one(uint64_t blk, uint64_t holder) {
-    for (int i = 0; i < HKEEP_N; i++) if (atomic_load_explicit(&hkeep[i].actor, memory_order_relaxed) == blk) { hkeep[i].holder = holder, hkeep[i].frame = coop_sess_frame_no(); return; }
-    uint32_t i = atomic_fetch_add(&hkeep_w, 1) % HKEEP_N;
-    hkeep[i].holder = holder, hkeep[i].frame = coop_sess_frame_no();
-    atomic_store_explicit(&hkeep[i].actor, blk, memory_order_relaxed);
-    en_held_add(blk, holder);
+    uint32_t gen = 0;
+    if (!coop_rd(blk + 0x10, &gen, 4)) return;
+    plat_mutex_lock(&held_mx);
+    int i = 0;
+    while (i < HKEEP_N && !(hkeep[i].actor == blk && hkeep[i].gen == gen)) i++;
+    if (i == HKEEP_N) i = (int)(hkeep_w++ % HKEEP_N);
+    hkeep[i].actor = blk, hkeep[i].gen = gen, hkeep[i].holder = holder, hkeep[i].frame = coop_sess_frame_no();
+    held_put_nl(held_set[0], held_by[0], blk, holder), held_put_nl(held_set[1], held_by[1], blk, holder);
+    plat_mutex_unlock(&held_mx);
 }
 // (coop_enemy_shot.c "A Flux Construct's block shots": before a shot runs, on the owner and on the copy) every block of
 // the construct is held now and kept 3 s, flying or not
 void en_held_keep_blocks(uint64_t construct) { held_blocks(NULL, NULL, construct, held_keep_one); }
+// The construct whose block an actor is (0: none): a block kept since a shot (the same address and id) or one in a slot
+// of the construct the held set names for it. Only a block, not anything an enemy holds: coop_contact.c asks this for a
+// contact's attacker, and an enemy's slot can keep naming a weapon this game's Link has since taken up.
+uint64_t coop_enemy_holder(uint64_t actor);   // (below)
+static __thread uint64_t tl_blk_want;
+static __thread int tl_blk_found;
+static void held_block_is(uint64_t blk, uint64_t holder) { (void)holder; if (blk == tl_blk_want) tl_blk_found = 1; }
+uint64_t coop_enemy_block_holder(uint64_t actor) {
+    if (!coop_enemy_new() || actor < 0x10000) return 0;
+    uint64_t h = coop_enemy_holder(actor);
+    if (h < 0x10000) return 0;
+    uint32_t gen = 0;
+    int kept = 0;
+    if (coop_rd(actor + 0x10, &gen, 4)) {
+        plat_mutex_lock(&held_mx);
+        for (int i = 0; i < HKEEP_N && !kept; i++) kept = hkeep[i].actor == actor && hkeep[i].gen == gen && hkeep[i].holder == h && coop_sess_frame_no() - hkeep[i].frame < 180;
+        plat_mutex_unlock(&held_mx);
+    }
+    if (kept) return h;
+    tl_blk_want = actor, tl_blk_found = 0;
+    held_blocks(NULL, NULL, h, held_block_is);
+    return tl_blk_found ? h : 0;
+}
 // The enemy that holds an actor, or holds what it is fused to (0: none).
 uint64_t coop_enemy_holder(uint64_t actor) {
     if (!coop_enemy_new() || actor < 0x10000) return 0;
@@ -3875,7 +3916,9 @@ static void held_rebuild(void) {
     int to = !atomic_load(&held_cur);
     _Atomic uint64_t *t = held_set[to], *by = held_by[to];
     static int said;
+    plat_mutex_lock(&held_mx);
     for (int i = 0; i < HELD_N; i++) atomic_store_explicit(&t[i], 0, memory_order_relaxed);
+    plat_mutex_unlock(&held_mx);
     // What a Link holds is that Link's, whatever an enemy's slot still names: an enemy's slot can name the weapon it
     // dropped after a player took it up (the tester's play of 2026-11-22: player 1's Weapon_Sword_070 was held here as an
     // enemy's, and coop_contact.c took every sword blow of player 1's on a copy out as that enemy's). This game's Link and
@@ -3988,10 +4031,13 @@ static void held_rebuild(void) {
             }
         }
     }
-    for (int i = 0; i < HKEEP_N; i++) {   // (the blocks a shot launched lately: en_held_keep_blocks)
-        uint64_t b = atomic_load_explicit(&hkeep[i].actor, memory_order_relaxed);
-        if (b && coop_sess_frame_no() - hkeep[i].frame < 180) held_put(t, by, b, hkeep[i].holder);
+    plat_mutex_lock(&held_mx);
+    for (int i = 0; i < HKEEP_N; i++) {   // (the blocks a shot launched lately, while still the same actor: en_held_keep_blocks)
+        uint32_t gen = 0;
+        if (hkeep[i].actor && coop_sess_frame_no() - hkeep[i].frame < 180 && coop_rd(hkeep[i].actor + 0x10, &gen, 4) && gen == hkeep[i].gen)
+            held_put_nl(t, by, hkeep[i].actor, hkeep[i].holder);
     }
+    plat_mutex_unlock(&held_mx);
     atomic_store_explicit(&held_cur, to, memory_order_release);
 }
 

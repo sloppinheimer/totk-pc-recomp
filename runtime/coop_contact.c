@@ -173,10 +173,11 @@ static void contacts_filter(uint64_t dc) {
             for (int k = 0; k < cnt; k++) {
                 uint64_t e = base + (uint64_t)k * CONTACT_SZ, r1 = coop_rd_ptr(e + 0x68), r2 = coop_rd_ptr(e + 0x80), by = r2 ? coop_rd_ptr(r2 + 0x40) : 0, w = r1 ? coop_rd_ptr(r1 + 0x40) : 0;
                 uint64_t h = w ? coop_enemy_holder(w) : 0;
-                // (an attacker that is an enemy's own thing, not an enemy, goes by its holder: a Flux Construct's block,
-                // held as its construct's, coop_enemy_copy.c held_blocks; whether the game names the launched block as
-                // attacker or as striking object is not read, so either)
-                if (!h && by && !coop_enemy_role(by)) h = coop_enemy_holder(by);
+                // (an attacker that is a Flux Construct's block, not an enemy, goes by its construct: coop_enemy_copy.c
+                // coop_enemy_block_holder; whether the game names the launched block as attacker or as striking object is
+                // not read, so either. Only a block: an enemy's slot can keep naming a weapon this Link has taken up, and
+                // by its holder this Link's own blow on a crate would be taken for the copy's)
+                if (!h && by && !coop_enemy_role(by)) { uint64_t coop_enemy_block_holder(uint64_t actor); h = coop_enemy_block_holder(by); }
                 int copys = (by && coop_enemy_role(by) == 2) || (h && coop_enemy_role(h) == 2) || (w && coop_enemy_shot_mirror(w));
                 if (copys && ct_is_link(by) == 1) { atomic_fetch_add(&n_kept_link, 1); copys = 0; }   // (this Link swinging a copy's dropped weapon: its own blow)
                 // (a blow of an enemy this game decides for, or of what one holds: its break is told from anywhere
