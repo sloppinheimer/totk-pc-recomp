@@ -89,6 +89,8 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
   targets shared at range, then a ball-switch shrine run that decides whether shrine switches need their own sync.
 - **Story moments** (2026-11-25): each player follows their own story, and the other's stand-in must look right in a
   conversation, a cutscene, a lift or a launch. Reading first: [story-moments.md](story-moments.md).
+- **The Sages** (2026-11-25): each player's Sages follow them in their own game; the other game shows none of them,
+  only Riju's lightning (inert there). Reading first: [sages.md](sages.md).
 - **Tools.** The census and its report (`session_report.py`), the move tour and its pre-check (a put must be on a
   recorded floor, 12 m from the place's enemies), the run guards, the ledger.
 
