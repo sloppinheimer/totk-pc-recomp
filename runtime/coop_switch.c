@@ -40,15 +40,20 @@
 #define FIND_VT 0x298         // its index of a name (a pointer to the char * name)
 static const char *const ACTIVE = "Active";
 
+// The table: a slot stays where it is for as long as its switch lives (a gone switch's slot is freed, actor 0, and a later
+// switch takes it), so an index an AI thread holds never moves to another entry. The AI threads' writes (bb, last) are
+// made under tl after checking the slot still holds their actor, and phase 0 frees and claims slots under tl, so a write
+// never lands on a slot that changed hands between its find and its write. hash, gen and ix are phase 0's alone.
 static struct {
-    _Atomic uint64_t actor, bb;
+    _Atomic uint64_t actor, bb;   // (actor 0: a free slot)
     uint64_t hash;
     uint32_t gen;
-    int32_t ix;          // the index of "Active" in bb, -1 not looked up yet
-    int8_t last;         // the value last written here or seen written, -1 none yet
+    int32_t ix;                   // the index of "Active" in bb, -1 not looked up yet
+    _Atomic int8_t last;          // the value last written here or seen written, -1 none yet (the set hook's thread and phase 0)
 } sw[SW_N];
-static _Atomic int sw_n;
-static _Atomic uint32_t n_sent, n_taken, n_same, n_notmap, n_nobb, n_dropped;
+static _Atomic int sw_n;          // (the slots ever used: free ones among them have actor 0)
+static PlatMutex tl = PLAT_MUTEX_INIT;
+static _Atomic uint32_t n_sent, n_taken, n_same, n_notmap, n_nobb, n_dropped, n_moved;
 
 static int sw_on(void) {
     static int v = -1;
@@ -57,6 +62,7 @@ static int sw_on(void) {
 }
 static int sw_kind(const char *nm) { return strstr(nm, "SwitchHit") != NULL; }
 static int sw_find(uint64_t actor) {
+    if (!actor) return -1;   // (0 marks a free slot)
     int n = atomic_load(&sw_n);
     for (int i = 0; i < n && i < SW_N; i++) if (atomic_load_explicit(&sw[i].actor, memory_order_relaxed) == actor) return i;
     return -1;
@@ -68,30 +74,32 @@ static void scan_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     (void)key, (void)arg;
     if (!sw_kind(nm) || sw_find(a) >= 0) return;
     uint64_t h = en_hash_of(a);
-    int n = atomic_load(&sw_n);
-    if (!h || n >= SW_N) return;
+    if (!h) return;
     uint32_t g = 0;
     coop_rd(a + 0x10, &g, 4);
-    sw[n].hash = h, sw[n].gen = g, sw[n].ix = -1, sw[n].last = -1;
-    atomic_store(&sw[n].bb, 0);
-    atomic_store(&sw[n].actor, a);
-    atomic_store(&sw_n, n + 1);
+    plat_mutex_lock(&tl);
+    int n = atomic_load(&sw_n), i = 0;
+    while (i < n && atomic_load(&sw[i].actor)) i++;   // (a free slot first, else a new one)
+    if (i < SW_N) {
+        sw[i].hash = h, sw[i].gen = g, sw[i].ix = -1;
+        atomic_store(&sw[i].last, -1), atomic_store(&sw[i].bb, 0);
+        atomic_store(&sw[i].actor, a);
+        if (i == n) atomic_store(&sw_n, n + 1);
+    }
+    plat_mutex_unlock(&tl);
 }
-static void sw_prune(void) {   // (gone or reused actors leave the table)
-    int n = atomic_load(&sw_n), w = 0;
+static void sw_prune(void) {   // (gone or reused actors free their slot: nothing moves)
+    int n = atomic_load(&sw_n);
     for (int i = 0; i < n; i++) {
         uint64_t a = atomic_load(&sw[i].actor);
         uint32_t g = 0;
         int32_t st = 0;
-        if (!a || !coop_rd(a + 0x10, &g, 4) || g != sw[i].gen || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 1 || st > 6) continue;
-        if (w != i) {
-            sw[w].hash = sw[i].hash, sw[w].gen = sw[i].gen, sw[w].ix = sw[i].ix, sw[w].last = sw[i].last;
-            atomic_store(&sw[w].bb, atomic_load(&sw[i].bb)), atomic_store(&sw[w].actor, a);
-        }
-        w++;
+        if (!a || (coop_rd(a + 0x10, &g, 4) && g == sw[i].gen && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 1 && st <= 6)) continue;
+        plat_mutex_lock(&tl);
+        atomic_store(&sw[i].actor, 0), atomic_store(&sw[i].bb, 0), atomic_store(&sw[i].last, -1);
+        sw[i].hash = 0, sw[i].ix = -1;
+        plat_mutex_unlock(&tl);
     }
-    for (int i = w; i < n; i++) atomic_store(&sw[i].actor, 0);
-    atomic_store(&sw_n, w);
 }
 
 // ---- the node tick's entry (coop_enemy_hooks.c, every AI node): a switch's own blackboard, from its root's nodes ----
@@ -101,7 +109,11 @@ void coop_switch_node(uint64_t node) {
     int i = a ? sw_find(a) : -1;
     if (i < 0 || atomic_load_explicit(&sw[i].bb, memory_order_relaxed)) return;
     uint64_t bb = coop_rd_ptr(inst + 0x20);
-    if (bb) atomic_store(&sw[i].bb, bb | 1);   // (bit 0: seen, not yet checked to hold "Active": phase 0 checks it, a guest call)
+    if (!bb) return;
+    plat_mutex_lock(&tl);   // (bit 0: seen, not yet checked to hold "Active": phase 0 checks it, a guest call)
+    if (atomic_load(&sw[i].actor) != a) atomic_fetch_add(&n_moved, 1);
+    else if (!atomic_load(&sw[i].bb)) atomic_store(&sw[i].bb, bb | 1);
+    plat_mutex_unlock(&tl);
 }
 
 // ---- the sender: ExecuteBlackboardSetBool's entry (coop_enemy_hooks.c, main+0x625fc8) ----
@@ -122,17 +134,21 @@ int coop_switch_set_hook(Cpu *c) {   // 0: the node runs as ever
     uint8_t v = 0;
     if (!coop_rd(vp, &v, 1)) return 0;
     v = v != 0;
-    if (!atomic_load(&sw[i].bb)) atomic_store(&sw[i].bb, coop_rd_ptr(inst + 0x20) | 1);
-    int was = sw[i].last;
-    sw[i].last = (int8_t)v;
+    uint64_t bb = coop_rd_ptr(inst + 0x20);
+    plat_mutex_lock(&tl);   // (the slot still this switch's, else nothing is written to it)
+    if (atomic_load(&sw[i].actor) != a) { plat_mutex_unlock(&tl); atomic_fetch_add(&n_moved, 1); return 0; }
+    if (!atomic_load(&sw[i].bb) && bb) atomic_store(&sw[i].bb, bb | 1);
+    int was = atomic_exchange(&sw[i].last, (int8_t)v);
+    uint64_t h = sw[i].hash;
+    plat_mutex_unlock(&tl);
     if (was < 0 || was == v) return 0;   // (its first write is where it starts: no news; nor the same value again)
     plat_mutex_lock(&lk);
     int f = -1;
-    for (int k = 0; k < 16 && f < 0; k++) if (out[k].hash == sw[i].hash || !out[k].left) f = k;
-    if (f >= 0) out[f].hash = sw[i].hash, out[f].v = v, out[f].left = 3, out[f].next_ns = 0;
+    for (int k = 0; k < 16 && f < 0; k++) if (out[k].hash == h || !out[k].left) f = k;
+    if (f >= 0) out[f].hash = h, out[f].v = v, out[f].left = 3, out[f].next_ns = 0;
     plat_mutex_unlock(&lk);
     char an[48];
-    rt_log("coop: switch: %s %016llx turned %s here: told to the players in this map", coop_actor_name(a, an, sizeof an), (unsigned long long)sw[i].hash, v ? "on" : "off");
+    rt_log("coop: switch: %s %016llx turned %s here: told to the players in this map", coop_actor_name(a, an, sizeof an), (unsigned long long)h, v ? "on" : "off");
     return 0;
 }
 
@@ -171,7 +187,7 @@ void coop_switch_phase0(Cpu *c) {
     int n = atomic_load(&sw_n);
     for (int i = 0; i < n; i++) {   // (a blackboard seen: does it hold "Active"? its index, by the blackboard's own lookup)
         uint64_t bb = atomic_load(&sw[i].bb);
-        if (!(bb & 1)) continue;
+        if (!(bb & 1) || !atomic_load(&sw[i].actor)) continue;
         bb &= ~1ull;
         uint64_t vt = coop_rd_ptr(bb), fn = vt ? coop_rd_ptr(vt + FIND_VT) : 0;
         static const char *name;
@@ -184,18 +200,18 @@ void coop_switch_phase0(Cpu *c) {
     int done = 0;
     for (; done < in_n; done++) {
         int i = -1;
-        for (int k = 0; k < n && i < 0; k++) if (sw[k].hash == in[done].hash) i = k;
+        for (int k = 0; k < n && i < 0; k++) if (in[done].hash && sw[k].hash == in[done].hash && atomic_load(&sw[k].actor)) i = k;
         uint64_t bb = i >= 0 ? atomic_load(&sw[i].bb) : 0;
         if (i < 0 || !bb || (bb & 1) || sw[i].ix < 0) {   // (not here, or its blackboard not known yet: kept 10 s)
             if (now - in[done].ns < 10000000000ull) break;
             atomic_fetch_add(&n_nobb, 1);
             continue;
         }
-        if (sw[i].last == in[done].v) { atomic_fetch_add(&n_same, 1); continue; }
+        if (atomic_load(&sw[i].last) == in[done].v) { atomic_fetch_add(&n_same, 1); continue; }
         uint64_t vt = coop_rd_ptr(bb), fn = vt ? coop_rd_ptr(vt + SET_BOOL_VT) : 0;
         if (!fn) continue;
         coop_guest_call(c, fn, bb, (uint64_t)sw[i].ix, in[done].v, 0);
-        sw[i].last = (int8_t)in[done].v;   // (its own later write of this value is no news: no echo)
+        atomic_store(&sw[i].last, (int8_t)in[done].v);   // (its own later write of this value is no news: no echo)
         uint32_t t = atomic_fetch_add(&n_taken, 1) + 1;
         char an[48];
         rt_log("coop: switch: player %d's %016llx turned %s: this game's %s set so (%u taken)", in[done].from, (unsigned long long)in[done].hash,
@@ -215,7 +231,10 @@ void coop_switch_phase0(Cpu *c) {
     static uint64_t said;
     if ((atomic_load(&n_sent) || atomic_load(&n_taken) || atomic_load(&n_notmap)) && now - said > 30000000000ull) {
         said = now;
-        rt_log("coop: switch: %d hit switches here; sent %u, taken %u, already so %u; not taken: sender not in this map %u, switch or its blackboard not here within 10 s %u, queue full %u",
-               n, atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_same), atomic_load(&n_notmap), atomic_load(&n_nobb), atomic_load(&n_dropped));
+        int live = 0;
+        for (int i = 0; i < n; i++) live += atomic_load(&sw[i].actor) != 0;
+        rt_log("coop: switch: %d hit switches here; sent %u, taken %u, already so %u; not taken: sender not in this map %u, switch or its blackboard not here within 10 s %u, queue full %u; AI-thread writes dropped as their slot changed hands %u",
+               live, atomic_load(&n_sent), atomic_load(&n_taken), atomic_load(&n_same), atomic_load(&n_notmap), atomic_load(&n_nobb), atomic_load(&n_dropped),
+               atomic_load(&n_moved));
     }
 }
