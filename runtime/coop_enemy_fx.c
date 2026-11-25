@@ -1481,11 +1481,13 @@ static void xlc_say(uint64_t comp, uint64_t actor, EnCell *m) {
 int en_actpart_hook(Cpu *c) {
     uint64_t actor = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x70) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    {   // (the probe hashes a name under a lock: once per cell and role, not at every enemy's part every frame)
-        static uint8_t said_xlc[EN_MAP_N];
+    {   // (the probe hashes a name under a lock: once per actor in each cell and role, not at every enemy's part every
+        // frame. The cell keeps the actor it last probed, as coop_enemy.c near_link_note does, since a cell is a hash
+        // slot that later actors of other names take; a lost write between threads costs one more probe)
+        static uint64_t said_xlc[EN_MAP_N][2];
         int ci = m ? (int)(m - en_map) : -1;
-        uint8_t bit = m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY ? 2 : 1;
-        if (ci >= 0 && ci < EN_MAP_N && !(said_xlc[ci] & bit)) said_xlc[ci] |= bit, xlc_say(c->x[0], actor, m);
+        int r = m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
+        if (ci >= 0 && ci < EN_MAP_N && said_xlc[ci][r] != actor) said_xlc[ci][r] = actor, xlc_say(c->x[0], actor, m);
     }
     if (!actxl_on() || en_test_skip('Q')) return 0;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
