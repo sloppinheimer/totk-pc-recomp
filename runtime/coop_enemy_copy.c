@@ -640,13 +640,17 @@ static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, be
 // main+0x2ff5d0, is called from the job phase main+0x2f9910 and the phases main+0x194fd7c and main+0x1951200, not from
 // the model phase [read: their callers; an indirect call from the model phase is not ruled out]. The chemical update
 // main+0x255160 runs in the same phase, after the Condition update, and reads the frozen bit, which is not written
-// here (elements/E2 1); what else it reads of the word is not read. Off by default: TOTK_COOP_EN_COND=1 turns it on.
+// here (elements/E2 1); what else it reads of the word is not read. On by default since 2026-11-24 (TOTK_COOP_EN_COND=0
+// turns it off): with it off, pose-pack's build/phx-b4 had an Ice Chuchu's copy touch B's Link 40 times in 0.1 s while
+// its owner's ice bit was off, and with it on, in build/run-cond-chuchu and parts-hang's build/survey-cond2 (both under
+// the 58 fps rule, so not judged), at the Chuchu places 193 copy touches came while the owner's bit was on and 1 while it
+// was off (a Zonau_Golem_Dark's, not a Chuchu's), the armed slots alike in 738 of 743 seconds, and no game died.
 // Test (TOTK_COOP_EN_TEST_COND_OFF=<s>,<d>[,<name prefix>]): that long after this game first stated such an enemy (name
 // prefix, default Enemy_Chuchu), it states that enemy's touch bits all off for d seconds, so the copy's touches stop
 // for that window while its owner's go on; logged at both edges.
 static int cnd_on(void) {
     static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_COND"); v = e && *e == '1'; }
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_COND"); v = !(e && *e == '0'); }
     return v;
 }
 static uint64_t cnd_slots(uint64_t actor, uint32_t *n) {   // (the slots, *n their count up to 8; 0 none)

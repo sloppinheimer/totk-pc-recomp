@@ -65,17 +65,45 @@ static void keyed_prune(void) {
 int coop_enemy_spawn_synced(const char *nm);   // coop_enemy.c
 static int spawn_kind(const char *nm) { return coop_enemy_spawn_synced(nm); }   // what the spawn sync announces and makes: the enemies the enemy sync takes, and their parts
 #define BORN_N 256   // (a load hands over hundreds; only enemies are kept)
-static struct { _Atomic uint64_t actor; _Atomic uint64_t at_ns; } born[BORN_N];   // handed over here (spawn_tick)
+static struct { _Atomic uint64_t actor; _Atomic uint64_t at_ns; _Atomic uint8_t mark; } born[BORN_N];   // handed over here (spawn_tick); mark: from the create mark
 static _Atomic unsigned born_n;
-void coop_actor_created(uint64_t a) {   // coop_spawn.c, from the getActor hook (any thread)
+static _Atomic uint32_t n_mark_sent;   // (enemies sent from the create mark: ones the hand-over did not see)
+static void born_add(uint64_t a, int mark) {
     if (!a || !coop_net_on()) return;
     char nm[48];
     coop_actor_name(a, nm, sizeof nm);
     if (!spawn_kind(nm)) return;   // (an enemy too, whichever enemy sync is on: its key here is its identity there)
+    if (!mark)   // (handed over at the create queue too: not counted as the mark's)
+        for (int k = 0; k < BORN_N; k++) if (atomic_load_explicit(&born[k].actor, memory_order_relaxed) == a) atomic_store_explicit(&born[k].mark, 0, memory_order_relaxed);
     unsigned i = atomic_fetch_add(&born_n, 1) % BORN_N;
     atomic_store_explicit(&born[i].actor, 0, memory_order_release);
     atomic_store_explicit(&born[i].at_ns, plat_now_ns(), memory_order_relaxed);
+    atomic_store_explicit(&born[i].mark, (uint8_t)mark, memory_order_relaxed);
     atomic_store_explicit(&born[i].actor, a, memory_order_release);
+}
+void coop_actor_created(uint64_t a) { born_add(a, 0); }   // coop_spawn.c, from the getActor hook (any thread)
+// An enemy the game marks created (coop_ent_id.c coop_ent_created_hook, main+0x54cb00, any thread) goes the same way.
+// The auto placement's members are not handed over at the getActor hook (coop_enemy_loot.c, build/roll-items2), so an
+// auto-placed enemy was sent only by spawn_scan, after four scans half a second apart, and one that died sooner was
+// never sent: pose-pack's build/phx-b2, A's rolled Enemy_Octarock_Snow made under A's Link at 29830.82, killed by its
+// landing shockwave and gone at 29832.59, with B holding its own member there for player 1's roll ("en: roll" in B's
+// log) and the census naming it at no key in A only. One handed over both ways is sent once (spawn_send: keyed_of).
+// TOTK_COOP_SPAWN_AT_MARK=0: off.
+int coop_spawn_at_mark_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_SPAWN_AT_MARK"); v = !(e && *e == '0'); }
+    return v && coop_net_on();
+}
+// (a whole enemy only: a part, a bullet or a weak point, goes as before, by spawn_scan once its relation to its enemy is
+// known, coop_enemy_rel.c; sent from the mark 0.3 s on it could go under a place key before that)
+void coop_actor_marked(uint64_t a) {
+    if (!coop_spawn_at_mark_on() || !a) return;
+    char nm[48];
+    coop_actor_name(a, nm, sizeof nm);
+    if (strncmp(nm, "Enemy_", 6) || strstr(nm, "WeakPoint") || strstr(nm, "Dummy") || strstr(nm, "Bullet") || strstr(nm, "Tornado") || strstr(nm, "Thorns") ||
+        strstr(nm, "SecretStone") || strstr(nm, "_Arm_") || strstr(nm, "_Head"))
+        return;
+    born_add(a, 1);
 }
 static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from;
                 _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];   // the copies being made here (state 1, 2 made)
@@ -453,11 +481,16 @@ void spawn_tick(Cpu *c) {
         coop_actor_name(a, nm, sizeof nm);
         int ready = spawn_kind(nm) && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6;
         if (!ready && now - at < 3000000000ull) continue;
+        int mark = atomic_load_explicit(&born[i].mark, memory_order_relaxed);
         uint64_t want = a;   // taken (unless another was handed over into the slot meanwhile)
         if (!atomic_compare_exchange_strong(&born[i].actor, &want, 0) || !ready) continue;
         static int said;
-        if (said++ < 40) rt_log("coop: spawn sync: %s %llx handed over", nm, (unsigned long long)a);
-        spawn_send(a, nm);
+        if (!mark && said++ < 40) rt_log("coop: spawn sync: %s %llx handed over", nm, (unsigned long long)a);
+        if (spawn_send(a, nm) && mark) {
+            uint32_t k = atomic_fetch_add(&n_mark_sent, 1);
+            if (k < 40 || !((k + 1) % 100))
+                rt_log("coop: spawn sync: %s %llx sent from its create mark, not handed over at the create queue (an auto-placed one; %u so far)", nm, (unsigned long long)a, k + 1);
+        }
     }
     spawn_scan();
     remake_tick(c);

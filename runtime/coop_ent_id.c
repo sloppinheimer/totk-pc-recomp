@@ -106,11 +106,14 @@ int coop_ent_created_hook(Cpu *c, uint64_t addr) {
     void coop_census_created(uint64_t a);
     int coop_enemy_loot_binding(void);     // coop_enemy_loot.c: an item the auto placement made waits for its actor
     void coop_enemy_loot_bind(uint64_t a, const char *nm);
-    int ent = ent_on(), cen = coop_census_on(), bind = coop_enemy_loot_binding();
-    if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8) || (!ent && !cen && !bind)) return 0;
+    int coop_spawn_at_mark_on(void);       // coop_spawn_sync.c: an enemy marked created goes to the spawn sync
+    void coop_actor_marked(uint64_t a);
+    int ent = ent_on(), cen = coop_census_on(), bind = coop_enemy_loot_binding(), spm = coop_spawn_at_mark_on();
+    if (!actor || !*(uint64_t *)(uintptr_t)(actor + 0x1b8) || (!ent && !cen && !bind && !spm)) return 0;
     inner = 1;
     c->pc = addr;
     rt_dispatch(c);
+    if (spm) coop_actor_marked(actor);
     if (cen) coop_census_created(actor);
     if (bind) { char bn[48]; coop_enemy_loot_bind(actor, coop_actor_name(actor, bn, sizeof bn)); }
     if (!ent) return 1;

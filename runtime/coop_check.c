@@ -765,6 +765,7 @@ static unsigned liftable_of(uint64_t a) {
 static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; float p0[3]; } cen[CENSUS_N];   // (p0: its place as the game marked it created)
 static _Atomic uint32_t cen_w, cen_lost;
 static uint32_t cen_again;   // (marks of an actor already noted: census_frame, the check's thread alone)
+static uint32_t cen_reused;  // ("rm" lines of an actor whose address was made again before the gone look saw it go)
 static struct { uint64_t actor; uint32_t gen, rk; char name[40], by[32], byn[40]; int8_t st; } cen_track[CENSUS_TRACK];   // (rk: its relation key, 0 not known yet)   // (st: its state at the last look, the uses' census)
 #define CENSUS_USE_EVERY 3   // frames between two looks at the noted actors' states (the uses' census)
 int coop_census_on(void) {
@@ -817,7 +818,17 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
             for (int k = 0; k < CENSUS_TRACK; k++) {
                 uint32_t h = (uint32_t)((a >> 4) + (uint64_t)k) % CENSUS_TRACK;
                 if (!cen_track[h].actor) break;   // (the end of its probe: never noted)
-                if (cen_track[h].actor == a && cen_track[h].gen == g0) { seen = 1; break; }
+                if (cen_track[h].actor != a) continue;
+                if (cen_track[h].gen == g0) { seen = 1; break; }
+                // (another actor noted at this address, gone before the gone look below saw it: its "rm" first, so the
+                // record has the old one's end before the new one's start. Its line came after the new one's "mk", and
+                // check.py, one actor per address until its rm, left the new one out: 5 of game B's 14 guards' FireFruit
+                // in pose-pack's build/phx-b2)
+                int o = snprintf(ln, sizeof ln, "{\"k\":\"rm\",\"t\":%.6f,\"n\":", plat_now_ns() / 1e9);
+                put_name(ln, &o, (int)sizeof ln, cen_track[h].name);
+                o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"id\":\"%llx\",\"p\":[0.00,0.00,0.00],\"reused\":1}\n", (unsigned long long)a);
+                if (o < (int)sizeof ln) fq_put(ln, o);
+                cen_track[h].actor = 1, cen_reused++;
             }
             if (seen) { cen_again++; continue; }   // (counted in the "mkagain" line)
         }
@@ -960,6 +971,11 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
     if (cen_again != again_said) {   // (how many marks were of an actor already noted: no "mk" line for them)
         int o = snprintf(ln, sizeof ln, "{\"k\":\"mkagain\",\"n\":%u}\n", cen_again);
         fq_put(ln, o), again_said = cen_again;
+    }
+    static uint32_t reused_said;
+    if (cen_reused != reused_said) {   // (the count of those "rm" lines, "reused" in each)
+        int o = snprintf(ln, sizeof ln, "{\"k\":\"mkreused\",\"n\":%u}\n", cen_reused);
+        fq_put(ln, o), reused_said = cen_reused;
     }
     (void)me;
 }
