@@ -337,6 +337,11 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
             if ($u.to -and -not $u.placed -and $age -ge 3) {
                 $u.placed = $true
                 $d = [math]::Sqrt([math]::Pow($s.here[0] - $u.to[0], 2) + [math]::Pow($s.here[1] - $u.to[1], 2) + [math]::Pow($s.here[2] - $u.to[2], 2))
+                # (a miss stops the run only when the next second's reading still has it: a later put's log line can be
+                # read a second after the record line that shows its place, and until then the older put still stands.
+                # survey.ps1 -WakeA's put back to the stand at 34 s read as the wake travel's miss, 9 to 21 m off, in
+                # build/moves-b17-Chuchu, Chuchu_Ice and Chuchu_Fire; that later put ends this check, $u.done)
+                if ($d -gt 3 -and -not $u.miss) { $u.miss = $true; $u.placed = $false; continue }
                 if ($d -gt 3) {
                     return @{ code = 12; reason = 'place'; note = "game $k's Link $('{0:N1}' -f $d) m from its put's place 3 s after it, at $(($s.here | ForEach-Object { '{0:N1}' -f $_ }) -join ' ') ($($u.what))" }
                 }

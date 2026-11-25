@@ -61,6 +61,8 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | Zonau_BlockMaster_S | Block 1/2 and CoreBlock 1/1 unpaired; EnemyShockWave_DetectHit 1 in B only | parts: **ruled out** (2026-11-25, b14 census). Both games made the same 54 Zonau_BlockMaster_Block_Senior and 2 CoreBlock_Senior and removed 27 each, all at one spot within 0.2 s as the construct assembled; the census pairs by the nearest in time within 4 m, so a few of 50 alike pair crosswise. The B-only EnemyShockWave_DetectHit is the construct's attack effect, not a part (moblin's, with the other construct effects) |
 | Octarock, Toby, Moriblin | an Octorok and its bullet/grass made in one game, 100 m off (another place's spawn) | cov2: **not a miss** (2026-11-25, rejudged). The other game's own Link was 90 to 120 m off, so check.py's 90 m rule for no-maker makes leaves it unjudged (Toby: Enemy_Octarock, Octarock_Bullet and OctObj_Grass_01 among them; Octarock and Moriblin_D: no row). Not SPAWN_AT_MARK's |
 | several | trees cut (Obj_Tree*_Stump/Trunk) and Zonai shutters (DgnObj_Zonau_Shutter_A_04) in one game | parts: **read in part** (2026-11-25). The shutters are ruled out: in b8 Moriblin_D, A made the shutter at state 3 and it was removed 0.95 s later (37303.51 to 37304.46 s, its "rm" line); no play touched it, so it was area streaming in one game. b9 Lizalfos_D is the same kind of single make, not read further. The trees in b12 Giant_Bone_Night are not a cut carried wrongly. The Stalnox wields a trunk: B's Stalnox held Obj_TreeBroadleaf_A_L_Trunk_Aligned, and A's equipment sync gave its copy one by its own create (A 6778-6820), which is the census's A-only make at 46154.0 s. The loose Trunk was made in both games 0.07 s apart (46158.53 and 46158.60 s, 0.05 m apart), and its row comes from pairing. Not read: A's two Stumps, and the other families' trees (b7 LikeLike_S, b8 Wizzrobe_S, b9 Lizalfos_D). destroy_watch (coop_players.c) tells only a placed object's going within 20 m of this game's Link, and deletes it in the other game; it carries no cut (no stump or trunk), so a tree an enemy breaks away from the Links stays whole there. Building a cut carry is an open decision for the lead |
+| Zonau_BlockMaster_D (b17) | the Flux Construct's blocks (Zonau_BlockMaster_Block_Middle) 5 made in B only (52 paired) | parts |
+| Zonau_BlockMaster_S (b17) | its blocks (Block_Senior) 26 made in A only (56 paired) | parts |
 
 ## Effects and voices one game only, or counts apart (all cov2 first: the count recheck)
 | family | finding | owner after |
@@ -82,12 +84,19 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | Lynel_D | Vo_Roar_Move 9 more in A | moblin |
 | Giant_Bone_Night | the Stalnox bones' Land:Obj 6-7 more in A | pose |
 | Lizalfos (b2) | Vo_Jump, SknSmall/SknBig, Throw, the Guard's PlayPipe, an Aerocuda's flap | moblin |
+| Zonau_BlockMaster_D, _S (b17) | Cube_Attack_Pre 55 and 57 more in A; UFOShot_Block_Stanby 6 and UFO_Shot 4 more in B | moblin |
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
   Keese_S, Bokoblin_Archer, Zonau_Robot_Lookout_S, Rito_Underground, Toby_D, Zonau_Robot_S (no ready stand),
   Mogurudo_Baby, Chuchu_S, Toby_S, Bokoblin_D, Moriblin_Bone_D, Zombie_Boss_D (an enemy at every rest).
-- Void once, not rerun under the tester's rule: Keese_D (a real slide down a 114 m slope; a flat stand found),
-  Zonau_BlockMaster_D and _S (no fight from 12 m: a list of 4 sequences and no move).
+- Void once, not rerun under the tester's rule: Keese_D (a real slide down a 114 m slope; a flat stand found).
+- The newly reachable families (2026-11-25, main 321b40ce's exe, one run each, build/moves-b17-*): the two Flux
+  Constructs ran with their 8 moves (the root Zonau_BlockMaster, 21a13bf1) and were judged, rows above; 2 and 3 of 12
+  steps rewrote in each. Chuchu, Chuchu_Ice and Chuchu_Fire, with the wake put (survey.ps1 -WakeA), were void (place):
+  the runner's place guard read the put back to the stand at 34 s as the wake travel's miss, its log line read after the
+  record line, and stopped each run before the tour (fixed in run_pair.ps1, 4b4a66cc: a miss stops a run only when the
+  next second still has it). So whether the wake reaches a hidden enemy is still not known. Chuchu_S and Keese_S had no
+  recorded floor under a stand: not run. All five go to the hand play, under the one-run rule.
 - Skipped: Drake_Mix, Drake_Mix_S (the Gleeok, by hand), Treant_D (moblin-builder's act-treant), the animal places.
 - Dropped reruns on main aaebc1e6 (the tester's rule): LikeLike, Wizzrobe_S, Zonau_Robot.
