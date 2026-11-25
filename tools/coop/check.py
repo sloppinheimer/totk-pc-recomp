@@ -676,6 +676,10 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             d = dist(a['p'], b['p'])
             if d > 0.75 + 0.25 * sp:
                 seen[('pos', i)].append((s, f'{d:.2f} m apart (owner moving {sp:.1f} m/s)'))
+            # (a part, "part": 1, is recorded with its place alone, no turn, life or clip: a Talus's arms and weak point,
+            # which follow their body. Judged for place only; build/moves-b8-Octarock crashed on them past here)
+            if a.get('part') or b.get('part'):
+                continue
             ang = qangle(a['q'], b['q'])
             if ang > 25 and roles.count('o') == 1 and roles.count('c') == 1:
                 # (the copy shows its owner about 70 ms late, and a Turn clip spins several hundred degrees a second: a
@@ -886,7 +890,9 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
             k = 0
             while k < len(sn):
                 j = k
-                while (j + 1 < len(sn) and sn[j + 1][0] - sn[j][0] <= 1.5 and sn[j][1]['anim'] and sn[j + 1][1]['anim'] and
+                # (a part has no turn or clip in the record: never judged frozen here)
+                while (j + 1 < len(sn) and sn[j + 1][0] - sn[j][0] <= 1.5 and sn[j][1].get('anim') and sn[j + 1][1].get('anim') and
+                       'q' in sn[j][1] and 'q' in sn[j + 1][1] and
                        still((sn[j][1]['p'], sn[j][1]['q'], sn[j][1]['anim'][0][0], sn[j][1]['anim'][0][1]),
                              (sn[j + 1][1]['p'], sn[j + 1][1]['q'], sn[j + 1][1]['anim'][0][0], sn[j + 1][1]['anim'][0][1]),
                              sn[j + 1][0] - sn[j][0])):

@@ -1,7 +1,8 @@
 """tools/coop/stand_audit.py <survey_places.ps1> <family,...>: for each family's place, game B's spot against its enemies' first
 places in the records at that place, and the recorded Link stands nearby that are at least 12 m from every one of them.
 
-A stand: a game's own Link (links[me-1] of the "s" lines) still (under 0.3 m) for 2 s or more, then walking 1 m or more
+A stand: a game's own Link (links[0] of the "s" lines; "me" is its player number, and game B's links[1] is game A's
+Link's stand-in there) still (under 0.3 m) for 2 s or more, then walking 1 m or more
 with no jump of over 6 m between two lines (a put). Records: every check.jsonl under the main checkout's build folder and every
 worktree's build folder. Written for the move tour, whose B spots put near an enemy that moved on it voided three runs."""
 import json, math, re, sys
@@ -41,12 +42,13 @@ for root in roots:
                 if not line.startswith('{"k":"s"'): continue
                 try: r = json.loads(line)
                 except ValueError: continue
-                L = r.get('links') or []; me = r.get('me', 1)
-                if len(L) < me: continue
-                p, t = L[me - 1], r['t']
+                L = r.get('links') or []
+                if not L: continue
+                p, t = L[0], r['t']
                 near = [f for f, c in cent.items() if d(p, c) < 150]
                 for f in near:
-                    pre = want[f]['counted'].rstrip('*').split(',')[0]
+                    # (every one of its counted names: the first alone missed the Moblin place's Enemy_Moriblin_Middle)
+                    pre = tuple(n.rstrip('*') for n in want[f]['counted'].split(',') if n)
                     for a in r.get('a') or []:
                         if a.get('n', '').startswith(pre) and a['id'] not in seen_here and d(a['p'], cent[f]) < 80:
                             seen_here.add(a['id'])
@@ -59,6 +61,14 @@ for root in roots:
                     still_since, still_pos, still_line = t, p, ln
                 prev = p
 
+def cands(spot, uniq, near_en, avoid):
+    """Recorded stands within 45 m of the spot, 12 to 30 m from the enemies seen there and 3 m or more from each of
+    the other Link's spots (avoid)."""
+    c = [s for s in stands if d(s[0], spot) < 45 and abs(s[0][1] - spot[1]) < 8
+         and all(d(s[0], q[1]) >= MIN for q in uniq) and d(s[0], near_en[1]) <= 30 and all(d(s[0], o) >= 3 for o in avoid)]
+    return sorted(c, key=lambda s: d(s[0], spot))
+
+
 for f, e in want.items():
     b = cent.get(f)
     print(f'=== {f}: {e["place"][:120] if e["place"] else ""}')
@@ -69,15 +79,21 @@ for f, e in want.items():
     for n, p, fp, ln in es:
         if all(d(p, q[1]) > 1.0 for q in uniq): uniq.append((n, p, fp, ln))
     if not uniq: print('  no enemy of its names seen near B in the records'); continue
-    nb = min(uniq, key=lambda q: d(q[1], b))
-    print(f'  B {b}: nearest enemy {nb[0]} at {[round(x,1) for x in nb[1]]}, {d(nb[1], b):.1f} m'
-          f' ({len(uniq)} enemy places seen); {"NEAR" if d(nb[1], b) < MIN else "ok"}')
-    if d(nb[1], b) >= MIN: continue
-    a = v3(e['a']) if e['a'] else b
-    cand = [s for s in stands if d(s[0], b) < 45 and abs(s[0][1] - b[1]) < 8
-            and all(d(s[0], q[1]) >= MIN for q in uniq) and d(s[0], nb[1]) <= 30]
-    cand.sort(key=lambda s: d(s[0], b))
-    for s in cand[:3]:
-        print(f'  stand {[round(x,2) for x in s[0]]}: {d(s[0], b):.1f} m from B, {d(s[0], a):.1f} m from A, '
-              f'{min(d(s[0], q[1]) for q in uniq):.1f} m from the nearest enemy; {s[1]} line {s[2]}')
-    if not cand: print('  no recorded stand 12-30 m from its enemies within 45 m of B')
+    a = v3(e['a']) if e['a'] else None
+    # Game B's spot first, then game A's (the Fort Talus pushed A off its put after B had been moved, build/moves-b3-Golem_Fort),
+    # each new stand 3 m or more from the other Link's spot and from the stand the other was moved to.
+    picked = {}
+    for k, spot in (('B', b), ('A', a)):
+        if spot is None: continue
+        ne = min(uniq, key=lambda q: d(q[1], spot))
+        print(f'  {k} {spot}: nearest enemy {ne[0]} at {[round(x,1) for x in ne[1]]}, {d(ne[1], spot):.1f} m'
+              f' ({len(uniq)} enemy places seen); {"NEAR" if d(ne[1], spot) < MIN else "ok"}')
+        if d(ne[1], spot) >= MIN: continue
+        other = [o for o in ((a,) if k == 'B' else (b, picked.get('B'))) if o is not None]
+        cand = cands(spot, uniq, ne, other)
+        for s in cand[:3]:
+            print(f'  {k} stand {[round(x,2) for x in s[0]]}: {d(s[0], spot):.1f} m from its spot, '
+                  f'{min(d(s[0], o) for o in other):.1f} m from the other Link\'s, '
+                  f'{min(d(s[0], q[1]) for q in uniq):.1f} m from the nearest enemy; {s[1]} line {s[2]}')
+        if cand: picked[k] = cand[0][0]
+        else: print(f'  {k}: no recorded stand 12-30 m from its enemies within 45 m, 3 m from the other Link\'s spot')

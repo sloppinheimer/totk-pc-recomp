@@ -30,6 +30,10 @@ MOVE_WORDS = ('Attack', 'Special', 'Rush', 'Spin', 'Throw', 'Eat', 'Dive', 'Summ
               'Shot', 'Bomb', 'Lift', 'Warp', 'Charge', 'Bite', 'Tackle', 'Fire', 'Beam', 'Laser', 'Roar', 'Bow', 'Magic',
               'Spell', 'Wind', 'Swallow', 'Press', 'Slam', 'Stamp', 'Tornado', 'Rain', 'Consecutive', 'Angry', 'Burrow',
               'Ceiling', 'Struggle')
+# The verbs that bring a hidden enemy out (a Chuchu or Yiga under the ground, the Gloom's hands, a ceiling Keese), asked
+# first: such an enemy shows only when a Link comes close, and the tour's Links stand 12 m or more off (the dry runs saw
+# no Chuchu at 24 m, build/dry-stands1; the Chuchu tour at 20 m started none, build/moves-b4-Chuchu).
+APPEAR_VERBS = ('Appear', 'PreparePopup', 'JumpOffCeiling')
 NOT_MOVES = ('Interrupt', 'Damage', 'Sheathe', 'Wait', 'Walk', 'Search', 'Sleep')
 
 
@@ -63,7 +67,9 @@ def action_roots(romfs, actor):
     # (AI/ForestGiant_Sleep.actionseq.root.ainb -> ForestGiant, the Hinox's) and its family's name (Enemy_Lynel_Junior
     # -> Lynel). A pack's own root can be a base the family's global root adds to (Enemy_Lynel_Junior's pack holds
     # AnimaloidEnemyBase.action.root, with no attacks), so the global ones are read as well.
-    names = {actor.split('_')[1] if actor.startswith('Enemy_') else actor}
+    # The actor's own name too: the Yiga rider's root is AI/Enemy_Assassin_Junior_Rider.action.root.ainb, named with
+    # underscores, which the family-word pattern alone left out (its list came out empty).
+    names = {actor.split('_')[1] if actor.startswith('Enemy_') else actor, actor}
     if key in romfs.files:
         for name in romfs.pack(key):
             m = re.search(r'/([A-Za-z0-9]+)_[^/]*\.actionseq\.root\.ainb$', name)
@@ -72,7 +78,7 @@ def action_roots(romfs, actor):
     glob = next((p for p in romfs.files if p.startswith('Pack/AI.Global.Product.') and p.endswith('.pack.zs')), None)
     have = {n for _, n, _ in out}
     for name, b in (romfs.pack(glob).items() if glob else ()):
-        m = re.search(r'/([A-Za-z0-9]+)(?:\.(sub|sp|sp2|sp3))?\.action\.root\.ainb$', name)
+        m = re.search(r'/([A-Za-z0-9_]+?)(?:\.(sub|sp|sp2|sp3))?\.action\.root\.ainb$', name)
         if m and m.group(1) in names and name not in have:
             out.append((SLOTS[m.group(2) or ''], name, b))
     return sorted(out, key=lambda r: (r[0], r[1]))
@@ -80,11 +86,12 @@ def action_roots(romfs, actor):
 
 def moves(romfs, verbs, actor):
     """(the root files read, [(id, name, slot)]): each verb once per slot."""
-    if actor.endswith('*') or 'Pack/Actor/%s.pack.zs' % actor not in romfs.files:   # (a prefix: its first actor pack)
+    if actor.endswith('*') or 'Pack/Actor/%s.pack.zs' % actor not in romfs.files:   # (a prefix: the first of its actor
+        # packs that has an action root; Enemy_Giant_* begins with Enemy_Giant_Bone_..., which had none found, build/moves-four1)
         pre = 'Pack/Actor/' + actor.rstrip('*')
-        first = sorted(p for p in romfs.files if p.startswith(pre) and p.endswith('.pack.zs'))
-        if first:
-            actor = first[0][len('Pack/Actor/'):-len('.pack.zs')]
+        packs = sorted(p for p in romfs.files if p.startswith(pre) and p.endswith('.pack.zs'))
+        names = [p[len('Pack/Actor/'):-len('.pack.zs')] for p in packs]
+        actor = next((n for n in names if action_roots(romfs, n)), names[0] if names else actor)
     roots, out = action_roots(romfs, actor), []
     seen = set()   # ((slot, verb): once per slot over all its roots: a family's root and its base's answer the same verbs,
     #                and the first Bokoblin tour asked each of its 16 twice, build/moves-bokoblin1)
@@ -94,7 +101,9 @@ def moves(romfs, verbs, actor):
             if (slot, verb) in seen or verb not in verbs:
                 continue
             seen.add((slot, verb))
-            if any(w in verb for w in MOVE_WORDS) and not any(w in verb for w in NOT_MOVES):
+            if verb in APPEAR_VERBS:
+                out.insert(sum(1 for m in out if m[1] in APPEAR_VERBS), (verbs[verb], verb, slot))
+            elif any(w in verb for w in MOVE_WORDS) and not any(w in verb for w in NOT_MOVES):
                 out.append((verbs[verb], verb, slot))
     return ', '.join(n for _, n, _ in roots) or 'no action root found', out
 

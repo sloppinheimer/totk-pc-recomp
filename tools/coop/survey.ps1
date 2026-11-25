@@ -1,4 +1,4 @@
-﻿# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
+# The enemy survey (docs/coop/PLAN.md, "Survey"): one short scripted two-game fight per overworld enemy family, as the
 # sync is today, judged by the reports step6_run.ps1 already runs (check.py for the enemies, sync_audit.py for the
 # Links, objects and weather). Each family's run is step6_run.ps1 at the family's place (-PutA, -PutB) with
 # survey_a.txt and survey_b.txt: both Links put by the group, a pause each, both swinging with the sword
@@ -314,13 +314,31 @@ foreach ($x in $todo) {
             $romfsDir = @((Join-Path $root 'build\extracted\v143\romfs'), (Join-Path $main 'build\extracted\v143\romfs')) | Where-Object { Test-Path $_ } | Select-Object -First 1
             $verbsTsv = @((Join-Path $root 'build\re\enemy\verbs\action_verbs_ids.tsv'), (Join-Path $main 'build\re\enemy\verbs\action_verbs_ids.tsv')) | Where-Object { Test-Path $_ } | Select-Object -First 1
             if (-not $romfsDir -or -not $verbsTsv) { throw "-Moves needs the extracted RomFS and build\re\enemy\verbs\action_verbs_ids.tsv" }
+            # (rule 4 checked before the pair starts: tools\coop\tour_precheck.py finds the place's own enemies within the
+            # tour's 40 m of the spots, by the names the games ran there, else the map's, and that the move list for them
+            # isn't empty, and that each Link's put (-PutA, -PutB, else the place's spot) is on a recorded floor 12 m or more from
+            # them; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
+            $pc = if ($Rejudge) { @() } else { @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($PutB) { "B=$PutB" }) 2>&1 | ForEach-Object { "$_" }) }
+            $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
+            $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
+            if ($Rejudge -and -not $pcPfx) { $pcPfx = "PREFIX $($x.f) $($actor -replace '\*$', '') $actor" }   # (a rejudge starts no game: the puts are not checked)
+            if (-not $pcPfx) { throw "PRECHECK: $(if ($pcLine) { $pcLine } else { $pc -join ' / ' })" }
+            "  pre-check: $pcLine"
+            $actor = ($pcPfx -split ' ')[3]
             $mvList = (& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop_move_list.py') $romfsDir $verbsTsv $actor $mvTxt | Select-Object -Last 1)
             $mvN = @($mvList -split '\|' | Where-Object { $_ }).Count
-            $mvPfx = ($actor -replace '\*$', '') -replace '^(Enemy_[A-Za-z]+).*$', '$1'
+            # (the tour's prefix: the family's own names, not the family's word: Enemy_Golem asked a Talus's own arm parts,
+            # Enemy_Golem_Lower_Arm_L, in build/moves-four1). A place's names without a wildcard are its enemy's own name:
+            # the Moblin place's names are Enemy_Moriblin_Middle, its counted list begins with Enemy_Moriblin_Junior, and
+            # the tour found no enemy of that prefix in build/moves-moriblin2.
+            # The pre-check now gives it: what the names of the place's own enemies found there begin with.
+            $mvPfx = ($pcPfx -split ' ')[2]
             "  moves: $mvN from $actor's action roots ($mvTxt), asked of $mvPfx*"
             $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=40,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
             $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
-            $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 20)
+            # (and 30 s after the last step: game B's clock runs behind A's, and on the build of 2026-11-24's batch its tour's end came
+            # after the run's, build/moves-b8-*)
+            $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 30)
         }
         $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $(if ($PutA) { $PutA } else { $x.a }), '-PutB', $(if ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', $ScriptA, '-ScriptB', $ScriptB,
@@ -368,6 +386,13 @@ foreach ($x in $todo) {
     } catch { $out += "survey: the run stopped: $($_.Exception.Message)" }
     New-Item -ItemType Directory -Force (Join-Path $root $rel) | Out-Null
     $out | Set-Content (Join-Path $root "$rel\run.txt")
+    $refused = @($out | Where-Object { $_ -like 'survey: the run stopped: PRECHECK: *' }) | Select-Object -First 1
+    if ($refused) {   # (no pair was started: nothing for the ledger)
+        $line = "$($x.f) | $($x.place) | REFUSED by the tour's pre-check, not run: $($refused -replace '^survey: the run stopped: PRECHECK: ', '')"
+        Add-Content $summary $line
+        "  $line"
+        continue
+    }
     if (-not $Rejudge) { "$([int]((Get-Date) - $t0).TotalSeconds)" | Set-Content (Join-Path $root "$rel\took.txt") }   # (its run time, for the next split)
 
     # (the verdict, from step6_run.ps1's lines: a fault of the sync is a FAIL; a run that did not exercise the family
