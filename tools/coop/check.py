@@ -4862,8 +4862,70 @@ def tour_steps(lines):
     return steps
 
 
+PAUSE_LEAD_S = 0.15   # (the game's own pause test waits 150 ms of a still clock and Link: coop_players.c, the tick)
+
+
+def game_pauses(d):
+    """the spans that game's world stood by its own state, not by what its copies did (a stalled copy sync holds the
+    copies' AS_update counts just as a pause does, so a pause inferred from them would excuse the miss; the lead's
+    review, 2026-11-25). From its frame rows' "ps" (coop_check.c coop_check_frame: 1 while coop_players.c
+    coop_runs_for_ms is below 0: the co-op tick's test of its clock and its Link both still 150 ms, a menu or a load;
+    no game menu flag is read), each span begun PAUSE_LEAD_S earlier. A record from before that field: its log's "this
+    Link is paused" to "this Link runs" lines (the same test), timed by the input script's PLUS before each (its
+    "input: script frame N at MS ms: PLUS", MS on the clock lines' "world" seconds), else from the clock line before
+    the first to the one after the second; one still open at the log's end runs to its last clock line"""
+    path = logf(d, 'check.jsonl')
+    spans, start, prev_t, has_ps = [], None, None, False
+    if os.path.exists(path):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                if '"k":"f"' not in line or '"ps"' not in line:
+                    continue
+                try:
+                    r = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                has_ps, t, ps = True, r.get('t', 0), r.get('ps') == 1
+                if ps and start is None:
+                    start = t - PAUSE_LEAD_S
+                elif not ps and start is not None:
+                    spans.append((start, t))
+                    start = None
+                prev_t = t
+        if start is not None:
+            spans.append((start, prev_t))
+    if has_ps:
+        return spans
+    t = world = plus = start = None
+    for line in log_lines(d):
+        if 'coop: clock:' in line:
+            m = re.search(r' t (\d+\.\d+) world (-?\d+\.\d+)', line) or re.search(r' t (\d+\.\d+) ', line)
+            if m:
+                t = float(m.group(1))
+                world = float(m.group(2)) if m.re.groups > 1 else None
+                if start is not None and start[1] is not None and start[1] is True:
+                    spans.append((start[0], t))   # (no PLUS timed its end: the next clock line)
+                    start = None
+        elif ': PLUS' in line and 'input: script frame' in line and t is not None and world is not None:
+            m = re.search(r' at (\d+\.\d+) ms: PLUS', line)
+            if m:
+                plus = t + float(m.group(1)) / 1000.0 - world
+        elif 'coop: this Link is paused' in line and t is not None and start is None:
+            start = [plus if plus is not None and t - 1.5 <= plus else t, None]
+        elif 'coop: this Link runs' in line and start is not None:
+            if plus is not None and plus > start[0] + 0.1:
+                spans.append((start[0], plus))
+                start = None
+            else:
+                start[1] = True
+    if start is not None and t is not None:
+        spans.append((start[0], t))
+    return spans
+
+
 def steps_judged(args, EA, EB, ser, names, fail):
     lines = [log_lines(d) for d in args[:2]]
+    pauses = [game_pauses(d) for d in args[:2]]
     if not any('test: moves: step' in l for L in lines for l in L):
         return
     E = [EA, EB]
@@ -4892,8 +4954,16 @@ def steps_judged(args, EA, EB, ser, names, fail):
                 print(f"  {label} in {'AB'[g]} on {s['name']} {s['id']}: not judged (game {'AB'[o]} showed no copy of it then)")
                 unj += 1
                 continue
-            own = sorted({e['key'] for e in E[g] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key') and not census_common(e['key'])
-                          and s['t0'] <= e['t'] <= s['t1']})
+            own_ev = [e for e in E[g] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key') and not census_common(e['key'])
+                      and s['t0'] <= e['t'] <= s['t1']]
+            # (a key its owner made only while the copy's game was paused is not looked for: that game showed nothing)
+            paused = lambda t: any(a - TOUR_PRE_S <= t <= b + TOUR_LAG_S for a, b in pauses[o])
+            own = sorted({e['key'] for e in own_ev if not paused(e['t'])})
+            in_pause = sorted({e['key'] for e in own_ev} - set(own))
+            if in_pause and not own:
+                print(f"  {label} in {'AB'[g]}: not judged (game {'AB'[o]} paused while its owner made {in_pause[:8]})")
+                unj += 1
+                continue
             cp = {e['key'] for e in E[o] if e['w'] in 'yt' and e['a'][1:] == s['id'] and e.get('key')
                   and s['t0'] - TOUR_PRE_S <= e['t'] <= s['t1'] + TOUR_LAG_S}
             missing = [k for k in own if k not in cp]
@@ -4906,7 +4976,7 @@ def steps_judged(args, EA, EB, ser, names, fail):
                 fail.append(f"move tour {label} run by {'AB'[g]} on {s['name']} {s['id']}: the copy in {'AB'[o]} made none of {missing[:8]}")
             else:
                 shown_n += 1
-                print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({len(own)} keys)")
+                print(f"  {label} in {'AB'[g]}: shown on the copy: yes ({len(own)} keys)" + (f"; made while game {'AB'[o]} was paused, not looked for: {in_pause[:8]}" if in_pause else ''))
     print(f"  steps with every key on the copy {shown_n}, with keys missing {miss_n}, not judged {unj}")
 
 
