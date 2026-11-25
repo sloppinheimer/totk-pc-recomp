@@ -690,26 +690,33 @@ static void copy_as_make(Cpu *c, uint64_t actor, int cell) {
 // Head_Bite0..2 on Act Wait, a Treant's GetUp and Water_InOut on Act Dive and GetUp, the Stal Bokoblin's roars on AS[0],
 // Skl[0] and Act Wait]. The game's poll calc, main+0x2b7fec8, gives the users all three: its part main+0x2b80194 reads
 // each Skl slot's clip and frame (the actor's animation slots main+0x2af5268, the clip's resource name through
-// main+0x2be374 +0x40) and names a changed one (main+0x2b7b308) or moves an unchanged one's frame (main+0x2b7b374); the
-// Act names come in by the AI's own call to the poll's listener, main+0x2b808f4(poll, {slot, action}), which names the
-// slot and starts its frame at 0, and the calc's first part, main+0x2b7ff38, moves that frame by one a frame [read].
-// A copy has no poll (moves-b1: every copy's AS slots made here, none by a poll), so its users never heard a Skl clip or
-// an Act name, and the owner's game alone made those triggers' effects.
+// main+0x2be374 +0x40) and names a changed one (main+0x2b7b308) or moves an unchanged one's frame (main+0x2b7b374).
+// An owner's users are named otherwise: the XLink component's own update, main+0x2526e4, names each slot group from the
+// actor's components (the AS's, the Skl clips', the ragdoll's, the lift's, the ground's, the equip's), and its part
+// main+0x253998 names the Act group (its first slot at the component's +0x20, +0x21 slots) from the AI component
+// [comps+0x158]: the action object [AI+0x1f0] (one per slot, up to 5), its action +0x28 (+0x4c when +0x28 is 0x11c),
+// its name the table of 284 at main+0x36370b8 (None, Walk, ... Wait, InterruptThrown ...), its frame +0x60, named
+// when its action changes or its frame goes back, else only its frame moved (main+0x2546ac on each user) [read]. The
+// poll's listener main+0x2b808f4 is not on that path: in c15a04b1's tours it was never called, and in build/xl-setcount
+// (TOTK_COOP_EN_XLSET_COUNT=1, the Bone Moblin place) no call of main+0x2b7b308 or main+0x28e8618 named an Act record in
+// either game while the owner's head made Head_Bite (Act Wait) 8 times [seen].
+// A copy runs no AI and no poll, so its users never heard a Skl clip or an Act name, and the owner's game alone made
+// those triggers' effects (the Bone Moblin head's bites, a Treant's GetUp, a lifted Bokoblin's v_lifted on Act
+// InterruptThrown and InterruptStruggle in survey-builder's moves-moriblin3).
 // - Skl: once a frame a copy's Skl slots are read and named by main+0x2b80194 itself, given a poll of our own that holds
 //   only what that part reads (+0x80 the actor, +0x60 the Skl slot count, +0x68 its last clip per slot, and the index
 //   of the users' "Skl[0]" record at +0x28, +0x38 and +0x50 summed) [read: f_7002b80194]. Its clips are its owner's,
 //   played by the pose stream, so its users hear what its owner's hear.
-// - Act: the owner's game notes each call of main+0x2b808f4 for an enemy it runs (the slot, the action, a serial) and
-//   states it to the other games (ENM_ACTXL, latest-only, on a change and once a second, with the frames since), and a
-//   copy's game names the users' record of that slot on a new serial (main+0x2b7b308, the frame its owner had) and moves
-//   its frame by one each pre-calc (main+0x2b7b374), as the poll does.
-// TOTK_COOP_EN_TEST_SKIP=K: no Skl; =Q: no Act. Each is counted. The Act part is off by default
-// (TOTK_COOP_EN_ACTXL=1 on): in the tours of c15a04b1 main+0x2b808f4 was never called, so the owner's Act names come
-// some other way, not yet read, and the part has carried nothing.
+// - Act: the owner's game reads its AI's first action object as main+0x253998 does (the action's name, its frame, a
+//   serial moved where that part names it) and states it to the other games (ENM_ACTXL, latest-only, on a change and
+//   once a second); a copy's game names the users' "Act" record on a new serial (main+0x2b7b308, its owner's frame and
+//   the time since) and moves its frame by one each pre-calc (main+0x2b7b374).
+// TOTK_COOP_EN_TEST_SKIP=K: no Skl; =Q: no Act. Each is counted. The Act part is off by default until a tour shows it
+// (TOTK_COOP_EN_ACTXL=1 on).
 uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
 typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; char slot[8], action[40]; } MActXl;
 #define ACTXL_KEY 0x4143544c00000000ull
-static struct { uint32_t serial, frame0, sent_at; char slot[8], action[40]; } act_own[4096];   // (the owner's)
+static struct { uint64_t actor; uint32_t gen, serial, frame0, sent_at; char slot[8], action[40]; } act_own[4096];   // (the owner's, for its actor and generation)
 static struct { uint64_t actor; uint32_t serial, frame, look; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's)
 static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied;
 static int actxl_on(void) {
@@ -732,30 +739,23 @@ static int skl_count(uint64_t eu, uint64_t su, int *first) {   // (the users' Sk
     }
     return n;
 }
-// (the owner: main+0x2b808f4's entry, x0 the poll, x1 {slot, action}; the call runs)
-void en_actxl_seen(Cpu *c) {
-    if (en_test_skip('Q')) return;
-    uint64_t poll = c->x[0], arg = c->x[1], actor = poll > 0x10000 ? coop_rd_ptr(poll + 0x80) : 0;
-    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
-    uint64_t sp = arg > 0x10000 ? coop_rd_ptr(arg) : 0, ap = arg > 0x10000 ? coop_rd_ptr(arg + 8) : 0;
-    char sl[8] = "", an[40] = "";
-    if (sp > 0x10000) coop_rd(sp, sl, sizeof sl - 1);
-    if (ap > 0x10000) coop_rd(ap, an, sizeof an - 1);
-    {   // (each call, whose it is: the tours of 2338a088 sent no Act word, and did not say whether the call came at all)
-        static _Atomic uint32_t n_calls, n_enemy, n_owned;
-        uint32_t k = atomic_fetch_add_explicit(&n_calls, 1, memory_order_relaxed);
-        if (m) atomic_fetch_add_explicit(&n_enemy, 1, memory_order_relaxed);
-        if (m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_OWNED) atomic_fetch_add_explicit(&n_owned, 1, memory_order_relaxed);
-        char nm[48] = "-";
-        if (actor > 0x10000) coop_actor_name(actor, nm, sizeof nm);
-        if (k < 20 || !((k + 1) % 1000))
-            rt_log("coop: en: fx: the poll's listener asked: %s %llx, slot %s action %s (%u asks, %u of an enemy of the sync, %u of one run here)", nm, (unsigned long long)actor, sl, an,
-                   k + 1, atomic_load(&n_enemy), atomic_load(&n_owned));
-    }
-    if (!actxl_on() || !m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || !sl[0] || !an[0]) return;
-    int cell = (int)(m - en_map) & 4095;
-    memcpy(act_own[cell].slot, sl, sizeof sl), memcpy(act_own[cell].action, an, sizeof an);
-    act_own[cell].serial++, act_own[cell].frame0 = coop_sess_frame_no(), act_own[cell].sent_at = 0;
+#define FN_ACT_NAMES 0x36370b8   // (the AI's action names, 284 pointers: main+0x253998)
+static struct { uint32_t act; float frame; } act_last[4096];   // (the owner's: its AI's action and frame at its last read)
+static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its AI's first action, as main+0x253998 reads it)
+    uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x158), o = ai ? coop_rd_ptr(ai + 0x1f0) : 0;
+    uint32_t act = 0;
+    float f = 0;
+    if (!o || !coop_rd(o + 0x28, &act, 4) || !coop_rd(o + 0x60, &f, 4)) return;
+    if (act == 0x11c && !coop_rd(o + 0x4c, &act, 4)) return;
+    int fresh = act != act_last[cell].act || f < act_last[cell].frame || !act_own[cell].serial;
+    act_last[cell].act = act, act_last[cell].frame = f;
+    if (!fresh) return;
+    char an[40] = "";
+    uint64_t np = act < 0x11c ? coop_rd_ptr(MOD_MAIN_BASE + FN_ACT_NAMES + 8ull * act) : 0;
+    if (!np || !coop_rd(np, an, sizeof an - 1) || !an[0]) return;
+    memcpy(act_own[cell].slot, "Act", 4), memcpy(act_own[cell].action, an, sizeof an);
+    int fi = (int)f;
+    act_own[cell].serial++, act_own[cell].frame0 = coop_sess_frame_no() - (uint32_t)(fi < 2 ? 0 : fi - 1), act_own[cell].sent_at = 0;
     atomic_fetch_add_explicit(&n_act_noted, 1, memory_order_relaxed);
 }
 // (test: who names the users' slots. main+0x2b7b308 (xl, name, frame, index) and main+0x28e8618 (user, name, frame,
@@ -794,9 +794,15 @@ void en_xlset_seen(Cpu *c, uint64_t off) {
 static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: a new action at once, else once a second)
     int cell = (int)(m - en_map) & 4095;
     uint32_t fr = coop_sess_frame_no();
-    if (!actxl_on() || !act_own[cell].serial || (act_own[cell].sent_at && fr - act_own[cell].sent_at < 60)) return;
+    if (!actxl_on() || en_test_skip('Q')) return;
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
+    if (act_own[cell].actor != actor || act_own[cell].gen != en_tab[i].gen) {   // (a new enemy on this cell: not its last one's action)
+        memset(&act_own[cell], 0, sizeof act_own[cell]), memset(&act_last[cell], 0, sizeof act_last[cell]);
+        act_own[cell].actor = actor, act_own[cell].gen = en_tab[i].gen;
+    }
+    act_read(actor, cell);
+    if (!act_own[cell].serial || (act_own[cell].sent_at && fr - act_own[cell].sent_at < 60)) return;
     MActXl q = {0};
     q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.key = en_state_key(q.id) ^ ACTXL_KEY, q.serial = act_own[cell].serial;
     q.frame = fr - act_own[cell].frame0;
