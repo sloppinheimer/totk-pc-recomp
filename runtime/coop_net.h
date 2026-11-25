@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define COOP_MAX_PLAYERS 8
-#define COOP_NET_VERSION 46   // packet header version: games and relays of another version ignore each other
+#define COOP_NET_VERSION 47   // packet header version: games and relays of another version ignore each other
                               // (29: CTR packets, routed by header byte 7; 31: HELLO carries the session code;
                               // 32: NetState without the fields nothing read)
 #define COOP_CODE_LEN 8       // the host's session code (coop_relay.c), at most this many characters
@@ -94,7 +94,10 @@ typedef struct {
     int8_t wx_a_from, wx_a_to;        // its area and below-height climate objects' ([W+0x240], [W+0x250], the Depths')
     int8_t wx_l_from, wx_l_to;        // from and to types and fades, as the forecast's above (-1: not read). A guest is
     float wx_a_fade, wx_l_fade;       // pinned to the one its own place shows (coop_players.c, "The weather's fields")
-    uint8_t pad5[4];
+    uint16_t map;                     // the map this Link is in (coop_notices.c coop_map_here): 0 the world (surface,
+                                      // sky and Depths share its coordinates), 1 + n shrine Dungeon<n>, 0xffff a shrine
+                                      // not known; pos and rot are in that map's frame. An older game sends 0.
+    uint8_t pad5[2];
     uint64_t frame_ns;                // this game's frame stamp (coop_sess_frame_ns) of the frame pos and rot were read
                                       // in, at phase 0 (coop_players.c, coop_players_phase0); 0 none. The stand-in is
                                       // shown at its owner's T on it (owner_smoothed), as the enemy copies are

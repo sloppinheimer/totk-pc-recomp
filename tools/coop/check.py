@@ -559,6 +559,10 @@ def travel_loads(S):
     return out
 
 
+SNAP_KEYS = ('p', 'q', 'r', 'st', 'hp', 'ds', 'rag')   # (what compare_snaps reads of each enemy row)
+SHORT_ROWS = [0]   # (row pairs left out of compare_snaps for want of one of those: a part's)
+
+
 def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stood=((), ()), ser=({}, {})):
     """{(kind, id): [(t, detail)]} of differences that held two paired seconds in a row (or count from one second:
     `single`); plus 'far' notes and counts. clip_rate: clip clock units a second, for the 'anim' rule. loads: per
@@ -634,6 +638,13 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                 else:
                     far[i].append(s)
                 continue
+            # (a row without an enemy's whole set, a part's: the Gloom Hands' MiasmaTentacle rows carry id, name, place,
+            # role, state and "part" alone, no rotation or life. Not judged here, counted and said; the check of the parts'
+            # "part" rows judges them. One such row raised KeyError 'q' and sank the whole run's judgement:
+            # pose-pack's build/phx-b5 and the tseq-gloom run)
+            if any(k not in x for x in (a, b) for k in SNAP_KEYS):
+                SHORT_ROWS[0] += 1
+                continue
             compared += 1
             roles = a['r'] + b['r']
             # (an enemy made at run time, "r" key, new ("n") in a game within RT_WAIT_S of its first line there: the spawn
@@ -676,6 +687,10 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             d = dist(a['p'], b['p'])
             if d > 0.75 + 0.25 * sp:
                 seen[('pos', i)].append((s, f'{d:.2f} m apart (owner moving {sp:.1f} m/s)'))
+            # (a part, "part": 1, is recorded with its place alone, no turn, life or clip: a Talus's arms and weak point,
+            # which follow their body. Judged for place only; build/moves-b8-Octarock crashed on them past here)
+            if a.get('part') or b.get('part'):
+                continue
             ang = qangle(a['q'], b['q'])
             if ang > 25 and roles.count('o') == 1 and roles.count('c') == 1:
                 # (the copy shows its owner about 70 ms late, and a Turn clip spins several hundred degrees a second: a
@@ -882,11 +897,13 @@ def freezes(ser, S, owner, stood, menus, takeovers, offers, names, fail, crate=C
                     runs.append((fr[a][0], fr[b][0], 'frames'))
                 k = j + 1
             # (beyond 40 m of every Link the record has only the seconds' lines: equal ones a second apart)
-            sn = [(t, a) for t, a in snap_at[g].get(i, []) if secs.get(int(t)) == other and a.get('r') == 'c']
+            sn = [(t, a) for t, a in snap_at[g].get(i, []) if secs.get(int(t)) == other and a.get('r') == 'c' and 'q' in a and 'anim' in a]   # (not a part's row: compare_snaps)
             k = 0
             while k < len(sn):
                 j = k
-                while (j + 1 < len(sn) and sn[j + 1][0] - sn[j][0] <= 1.5 and sn[j][1]['anim'] and sn[j + 1][1]['anim'] and
+                # (a part has no turn or clip in the record: never judged frozen here)
+                while (j + 1 < len(sn) and sn[j + 1][0] - sn[j][0] <= 1.5 and sn[j][1].get('anim') and sn[j + 1][1].get('anim') and
+                       'q' in sn[j][1] and 'q' in sn[j + 1][1] and
                        still((sn[j][1]['p'], sn[j][1]['q'], sn[j][1]['anim'][0][0], sn[j][1]['anim'][0][1]),
                              (sn[j + 1][1]['p'], sn[j + 1][1]['q'], sn[j + 1][1]['anim'][0][0], sn[j + 1][1]['anim'][0][1]),
                              sn[j + 1][0] - sn[j][0])):
@@ -3452,6 +3469,11 @@ CENSUS_PAIR_S = 20.0   # and within this time, the nearest in time taken (PC clo
                        # created): the two games load an area seconds apart (build/survey-census2: the camp's FireFruit, 50 in
                        # A and 105 in B and none paired at 3 s, B's load some 5 s after A's)
 CENSUS_NEAR_M = 120.0  # judged only where the other game had a Link (its own or a stand-in) this near at that second
+CENSUS_OWN_M = 90.0    # and a thing no enemy made, a map-placed one, only where the other game's own Link was this near
+# A Link's or a stand-in's dressing at a load (census_judged): its own kinds of gear, and what of a Link's gear goes with it
+DRESS_RX = re.compile(r'^(Armor_\d|Armor_Default|Accessory_|PurificationWave|Weapon_(Sheath|Quiver)_)|^Expand\w*Field_Player')
+GEAR_RX = re.compile(r'^(Armor_|Weapon_|Accessory_|PurificationWave)|^Expand\w*Field_Player')
+DRESS_MIN, DRESS_S, DRESS_M = 4, 1.0, 3.0
 CENSUS_MIN = 2         # a name unpaired this many times in one game is a finding (with no maker known)
 CENSUS_MIN_MADE = 1    # and this many with its maker known: its parent by the relation, or an enemy within CENSUS_ARM_M in an
 CENSUS_ARM_M = 10.0    # attack (a boss's one pillar, totem or minion: the miss the tester found by eye; the lead, 2026-11-24)
@@ -3473,7 +3495,7 @@ CENSUS_OWN = [
 def census_lines(d):
     """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links"""
     mk, rm, links, lost = [], [], [], 0
-    live, by_id = set(), {}
+    live, by_id = {}, {}   # (live: address -> name)
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return mk, rm, links, lost
@@ -3489,9 +3511,12 @@ def census_lines(d):
             if k == 'mk':
                 # (one per actor: the game marks one created more than once, at state 3 and again at 4, and records
                 # before 2026-11-24's fix wrote a line each time; a new line for an address counts again only after its rm)
-                if r.get('id') in live:
+                # (keyed by address and name: an address made again under another name is another actor, the old one's rm
+                # not seen. pose-pack's build/phx-b2 Toby: 5 of B's 14 guards' FireFruit at addresses of things made before,
+                # left out, so 5 of A's 14 stood unpaired)
+                if live.get(r.get('id')) == r.get('n'):
                     continue
-                live.add(r.get('id'))
+                live[r.get('id')] = r.get('n')
                 mk.append(r)
                 by_id[r.get('id')] = r
             elif k == 'mkrel':   # (its relation key, known after its line: the record's own, merged in)
@@ -3501,7 +3526,8 @@ def census_lines(d):
                     if r.get('by', '').startswith('rel:'):
                         m['by'] = r['by']
             elif k == 'rm':
-                live.discard(r.get('id'))
+                if live.get(r.get('id')) == r.get('n'):
+                    del live[r.get('id')]
                 rm.append(r)
             elif k == 's':
                 links.append((r['t'], r.get('links') or []))
@@ -3591,16 +3617,35 @@ def census_judged(args, fail, game_names=('A', 'B')):
     Returns {name: [unpaired in A, unpaired in B, paired, first creator, first place]}"""
     C = [census_lines(d) for d in args[:2]]
     have_mk = any(c[0] for c in C)
+    # (a Link's or a stand-in's dressing: DRESS_MIN or more of its own kinds of gear, armour by number, accessories, the
+    # sheath and quiver, the sword beams, the element fields of its arrows, made within DRESS_S of each other; it is made
+    # at a load, before the Link or stand-in stands where it is shown, so the 3 m rule misses it. Its place: the median of
+    # those, and what else of a Link's gear is made then within DRESS_M of it is its too)
+    dress = [[], []]
+    for g in (0, 1):
+        ds = sorted((r for r in C[g][0] if DRESS_RX.search(r.get('n', ''))), key=lambda r: r['t'])
+        i = 0
+        while i < len(ds):
+            j = i
+            while j + 1 < len(ds) and ds[j + 1]['t'] - ds[i]['t'] <= DRESS_S:
+                j += 1
+            if j - i + 1 >= DRESS_MIN:
+                ps = sorted((x['p'] for x in ds[i:j + 1]), key=lambda q: q[0])
+                dress[g].append((ds[i]['t'], ds[j]['t'], ps[len(ps) // 2]))
+            i = j + 1
+
+    def in_dressing(g, r):
+        return any(t0 - DRESS_S <= r['t'] <= t1 + DRESS_S and dist(r['p'], q) <= DRESS_M for t0, t1, q in dress[g])
     own = [(re.compile(rx), why) for rx, why in CENSUS_OWN]
     import bisect
 
-    def other_near(g, t, p, own=False):   # (the other game had a Link near p at about t; own: its own Link, the first of the line's)
+    def other_near(g, t, p, own=False, m=CENSUS_NEAR_M):   # (the other game had a Link within m of p at about t; own: its own Link, the first of the line's)
         L = C[1 - g][2]
         if not L:
             return False
         ts = [x[0] for x in L]
         j = min(range(max(0, bisect.bisect_left(ts, t) - 1), min(len(L), bisect.bisect_left(ts, t) + 1)), key=lambda k: abs(ts[k] - t))
-        return any(dist(p, q) <= CENSUS_NEAR_M for q in (L[j][1][:1] if own else L[j][1]))
+        return any(dist(p, q) <= m for q in (L[j][1][:1] if own else L[j][1]))
 
     def on_a_link(g, t, p):   # (made within 3 m of a Link or stand-in in its own game: its gear, armour or held thing)
         L = C[g][2]
@@ -3613,6 +3658,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
     by = {}
     left_out = defaultdict(int)
     not_near = [0, 0]
+    own_far = [defaultdict(int), defaultdict(int)]   # (no-maker makes left out for the other game's own Link 90 to 120 m off, by name)
     pool = [sorted(C[g][0], key=lambda r: r['t']) for g in (0, 1)]
     used = [set(), set()]
     for g in (0, 1):
@@ -3621,6 +3667,9 @@ def census_judged(args, fail, game_names=('A', 'B')):
             why = next((w for rx, w in own if rx.search(n)), None)
             if not why and re.match(r'^(Armor_|Weapon_)', n) and not r.get('byn') and on_a_link(g, r['t'], r['p']):
                 why = "a Link's or a stand-in's gear, made within 3 m of it by its own game (build/survey-census2: a stand-in's armour and sword)"
+            if not why and GEAR_RX.search(n) and in_dressing(g, r):
+                why = ("a Link's or a stand-in's gear, made in its dressing at a load (its armour, accessories, sheath and quiver made "
+                       "together, before it stands where it is shown: parts-builder's read of moves-b7-LikeLike_D)")
             if why:
                 left_out[(n, why)] += 1
                 continue
@@ -3634,7 +3683,11 @@ def census_judged(args, fail, game_names=('A', 'B')):
                     used[g].add(k), used[o].add(m)
                     by.setdefault(n, [0, 0, 0, None, None, 0, 0])[2] += 1
                     continue
-            cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and dist(pl(x), pl(r)) <= CENSUS_PAIR_M]
+            # (by its place as made or its place 10 frames on, whichever is nearer: a pooled or carried thing is made at a
+            # parked place and moved there a frame later, in one game and not the other. pose-pack's build/phx-b1: 4 of
+            # B's 14 guards' FireFruit made at -38.6 131.7 546.6 and at its guard by the line, 4 of A's left unpaired)
+            pd = lambda x, y: min(dist(pl(x), pl(y)), dist(x['p'], y['p']))
+            cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and pd(x, r) <= CENSUS_PAIR_M]
             m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
             e = by.setdefault(n, [0, 0, 0, None, None, 0, 0])
             if m is not None:
@@ -3644,7 +3697,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
             mk_id = r.get('by', '')
             if mk_id.startswith(('rel:', 'near:')):   # (the second pass: the same maker, by its identity in both games)
                 cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and x.get('by') == mk_id and
-                        abs(x['t'] - r['t']) <= CENSUS_MAKER_S and dist(pl(x), pl(r)) <= CENSUS_MAKER_M]
+                        abs(x["t"] - r["t"]) <= CENSUS_MAKER_S and pd(x, r) <= CENSUS_MAKER_M]
                 m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
                 if m is not None:
                     used[g].add(k), used[o].add(m)
@@ -3656,6 +3709,13 @@ def census_judged(args, fail, game_names=('A', 'B')):
             # stand-in 100 m from them; B made none)
             if not other_near(g, r['t'], r['p'], own=not r.get('by')):
                 not_near[g] += 1
+                continue
+            # (and within CENSUS_OWN_M of it: a map-placed actor loads within its own distance of each game's own Link,
+            # shorter than 120 m for some. In the Lynel tours (moves-lynel2, moves-net8) A made a hidden Korok, its plant
+            # and its Area with its Link 104 m off, and B, its own Link 111 m off, none. One left out by this is counted
+            # by name, so a real miss at 90 to 120 m still shows)
+            if not r.get('by') and not other_near(g, r['t'], r['p'], own=True, m=CENSUS_OWN_M):
+                own_far[g][n] += 1
                 continue
             e[g] += 1
             if mk_id.startswith('rel:') or (mk_id.startswith('near:') and r.get('arm') and (r.get('nm') or 99) <= CENSUS_ARM_M):
@@ -3700,6 +3760,10 @@ def census_judged(args, fail, game_names=('A', 'B')):
     paired = sum(e[2] for e in by.values())
     print(f"  paired {paired}; not judged (no Link of the other game within {CENSUS_NEAR_M:.0f} m): {not_near[0]} of {game_names[0]}'s, {not_near[1]} of {game_names[1]}'s; "
           f"creations the records lost: {C[0][3]} and {C[1][3]}")
+    for g in (0, 1):
+        if own_far[g]:
+            print(f"  not judged, made by no enemy in game {game_names[g]} with the other game's own Link {CENSUS_OWN_M:.0f} to {CENSUS_NEAR_M:.0f} m off "
+                  f"(a map-placed actor may load nearer): " + ', '.join(f"{n} {c}" for n, c in sorted(own_far[g].items(), key=lambda x: -x[1])[:20]))
     if left_out:
         print("  left out as each game's own: " + '; '.join(f"{n} {c} ({w})" for (n, w), c in sorted(left_out.items(), key=lambda x: -x[1])[:12]))
     return by
@@ -3886,6 +3950,15 @@ def uses_judged(args, fail, game_names=('A', 'B')):
             if r.get('shot') and dd and dd[-1].get('shot') and dd[-1]['n'] == r['n'] and dd[-1].get('by') == r.get('by') and r['t'] - dd[-1]['t'] < 0.01:
                 continue
             dd.append(r)
+        # (a wake of a name this game shot within the second before is that shot's projectile waking from its pool: the
+        # shot is the use, judged once. Seen by the 3-frame look in one game and missed in the other, it was a use "in
+        # one game only": pose-pack's build/phx-b2, B's PlayerShockWave woken 0.03 s after B's shoot of it, A's shoot
+        # with no wake seen)
+        shots = defaultdict(list)
+        for r in dd:
+            if r.get('shot'):
+                shots[r['n']].append(r['t'])
+        dd = [r for r in dd if r.get('shot') or not any(0 <= r['t'] - t <= 1.0 for t in shots.get(r['n'], ()))]
         W.append(dd)
     print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
           f"or {USE_MAKER_M:.0f} m with the same maker):")
@@ -3994,6 +4067,9 @@ def main():
     held, far, compared, first, start, rest_old, in_load, in_stand, dying_kept = compare_snaps(
         SA, SB, names, clip_rate(ser), [load_stands(d) | travel_loads(S) for d, S in zip(args, (SA, SB))],
         [stood_of(d) for d in args], ser)
+    if SHORT_ROWS[0]:
+        print(f"  ({SHORT_ROWS[0]} enemy rows of a second left out of the place, turn and life compare: a part's row, without "
+              f"{'/'.join(SNAP_KEYS)})")
     nudges = []
     for d, who, S in ((args[0], 'A', SA), (args[1], 'B', SB)):
         for l in log_lines(d):
@@ -4357,8 +4433,9 @@ def shots_aim(EA, EB, owner, names, fail):
                 continue
             x = min(near, key=lambda y: abs(y['t'] - o['t']))
             pairs += 1
-            da = [o['aim'][k] - o['p'][k] for k in range(3)]
-            db = [x['aim'][k] - x['p'][k] for k in range(3)]
+            # (a sample with no aim point, its shootable's not set, is judged by its place alone: runtime/coop_check.c ev_flush)
+            da = [o['aim'][k] - o['p'][k] for k in range(3)] if o.get('aim') else [0.0] * 3
+            db = [x['aim'][k] - x['p'][k] for k in range(3)] if x.get('aim') else [0.0] * 3
             na, nb = math.sqrt(sum(v * v for v in da)), math.sqrt(sum(v * v for v in db))
             ang = math.degrees(math.acos(max(-1.0, min(1.0, sum(a * b for a, b in zip(da, db)) / (na * nb))))) if na > 1e-3 and nb > 1e-3 else 0.0
             off = dist(o['p'], x['p'])

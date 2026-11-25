@@ -27,12 +27,14 @@ typedef struct {
 
 // The heartbeat each game sends 30 times a second from the co-op poll, menus and loads included.
 enum { COOP_CTR_HB_PAUSED = 1, COOP_CTR_HB_LOADING = 2, COOP_CTR_HB_ENEMY = 4, COOP_CTR_HB_ROLL = 8 };   // ENEMY: it runs the enemy sync of coop_enemy.c; ROLL: it holds and announces its auto placement's members (coop_enemy_fx.c, the one roll)
+#define COOP_CTR_HB_MAP_SHIFT 16   // the flags' bits 16 to 31: the map the game's Link is in (coop_notices.c coop_map_here)
 typedef struct {
     uint64_t key;        // 0 (its latest-only slot)
     int64_t world_us;    // this game's world clock
     uint64_t wall_ns;    // wall clock when sent (the receiver's clock offset)
     uint32_t t3_count;   // frames of the contraption pass (later phases)
-    uint32_t flags;      // COOP_CTR_HB_*: PAUSED is set here when the world clock stood 0.3 s
+    uint32_t flags;      // COOP_CTR_HB_*: PAUSED is set here when the world clock stood 0.3 s; bits 16 to 31 (at
+                         // COOP_CTR_HB_MAP_SHIFT) the map the game's Link is in (coop_notices.c coop_map_here)
 } CoopCtrHb;
 
 void coop_ctr_tick(void);   // once per co-op poll

@@ -1,0 +1,331 @@
+# Korok puzzles and shrines in co-op: what they're made of and what we sync
+
+The coverage builder's study of 2026-11-25, read-only, with its five follow-up reads and the build plan the tester
+approved ("Yes, go ahead", and both players get the Korok seed). [PLAN.md](PLAN.md) has where it stands.
+
+Read-only study, no runs. Marks used below:
+- **[read]**: counted from the game's map data, or read in our code.
+- **[inferred]**: a name or role I gave from the objects placed together; not read in the game's logic.
+- **[estimate]**: a guess about behaviour; a run or a deeper read would settle it.
+
+Data source: every placement in the 1.4.3 maps, decoded from build/extracted/v143/romfs with research's totk_io.py and
+tools/coop/byml.py: 1,294 map files, 571,125 placements. The merged-geometry files were left out. The script and its
+output (actors.jsonl) are in the builder's scratchpad, not kept.
+
+## 1. Korok puzzles
+
+### The Korok itself [read]
+- **Hidden Koroks:** 808 placements. `Npc_HiddenKorokFly` 465 and `Npc_HiddenKorokGround` 343, in MainField, Sky,
+  Depths, caves and castle maps.
+- **Carry-Korok pairs:** 100 (`KorokCarryPassenger_Pair` with `KorokCarry_Destination`, `_Backpack` and
+  `KorokCarryProgressKeeper`). 808 + 2 × 100 = 1,008, about the game's 1,000 seeds.
+- **The puzzle kind is a parameter of the Korok's placement**, `Dynamic.HideType` (absent on 161 of them). The objects
+  placed within 12 m of each Korok name the kind.
+- **The answer:** a `KorokAnswerResponce` actor (603 placed) sits with the pattern and stone puzzles. `Area` actors are
+  the trigger volumes.
+- **The reward:** a found Korok is a per-placement save flag (Bool64bitKey) plus "Koroks carried". coop_gamedata.c
+  already shares both, opt-in.
+
+### Kinds by HideType [counts read, names inferred from the objects]
+
+| HideType | Count | Objects with it (count near) | What the player does [inferred] | Building blocks |
+|---|---|---|---|---|
+| none | 161 | Obj_LiftRockWhite_Korok 146, LiftRockGerudo/Eldin 14, IvyBurn_Korok 19 | lift or burn the thing hiding it | placed object moved or burnt |
+| 1 | 77 | Area | reach a spot (the sparkle) | trigger area |
+| 5 | 38 | ForbidAutoPlacementAreaOnlySphere | reach a spot (sphere) | trigger area |
+| 2 | 26 | Area, by water | reach a spot | trigger area |
+| 25 | 4 | Area, chest nearby | reach a spot | trigger area |
+| 15 | 60 | FldObj_KorokStone 59, AnswerResponce, SilhouettePazzle_* | complete a stone circle or a shape | placed object moved, answer check |
+| 6 | 48 | Obj_DecorationLiftRock*_Korok, AnswerResponce | complete the rock pattern | placed object moved, answer check |
+| 24 | 27 | FldObj_PushRock_A_M, FldObj_KorokStonePlace | push the rock into its place | placed object moved, answer check |
+| 10 | 54 | Obj_KorokPot, ChainEyeBolt, Chain | the chained pot | placed physics object, chain |
+| 8 | 42 | FldObj_KorokPinwheel, KorokTarget | shoot the balloons on the pinwheel | target hit/broken, answer check |
+| 9 | 25 | FldObj_KorokTarget | shoot a target | target hit/broken |
+| 19 | 28 | FldObj_KorokCatchSeed, KorokCatchBase | catch the falling seed | timed actor sequence |
+| 3 | 45 | Obj_Plant_Korok | follow the moving flower | timed actor sequence |
+| 4 | 34 | FldObj_KorokGoal | race to the goal stump | timed race |
+| 11, 17, 18 | 45 | FldObj_KorokGoalBlock, KorokStartingBlock, sky islands | sky race or dive | timed race |
+| 20 | 26 | FldObj_KorokBottle, KorokPlug(Float), Chain_KorokPlug | pull the plug or bottle | placed physics object, chain |
+| 23 | 34 | FldObj_KorokTooreRoofTree_Bottom | the roof tree | placed object |
+| 7 | 19 | Obj_KorokPlate, fruit | an offering on the plate | item dropped on the plate |
+| 12, 13 | 15 | HyliaWoodRuinShelter, HiddenKorokCheckRoofActor | rebuild a shelter's roof | Ultrahand build, answer check |
+| carry | 100 pairs | KorokCarryPassenger_Pair, Destination, Backpack | carry a Korok to its friend | an NPC on the player |
+
+Total: 808 hidden + 100 pairs.
+
+## 2. Shrines
+
+### What a shrine is to the game [read in our code and the data]
+- Each of the 152 shrines is its own map, `Banc/SmallDungeon/Dungeon<nnn>_Static/_Dynamic`.
+- A game loads it when its own Link takes the entrance's elevator, and leaves the outside world behind. The game reports
+  it through QueryIsInSmallDungeon, main+0x4cb1a0, which our `coop_notices.c in_small_dungeon` reads for the "has entered
+  <shrine>" notice.
+- So a shrine is shared only when both Links are inside the same one. When only one Link is inside, the other game has
+  no shrine loaded.
+- What our sync does with a stand-in whose player is in a different map is **[estimate, not read]**. Our places are
+  world coordinates, and a shrine's are its own local frame (small numbers around 0), so a stand-in may show at a wrong
+  place outside, or not at all. That is the first thing to read.
+
+### What the 152 shrine maps hold [read: actor names per map, grouped by my regexes]
+- **Every shrine:** the same base. Entrance warp, goal, chest (`TBox_Dungeon_Stone`, 135), event actors, the
+  anti-Zonai field.
+- **51 shrines have nothing more** than that base (plus a `EftLoc_ZonauBand_01`). **[estimate]** These are the blessing
+  shrines, whose test is outside or none.
+- **37 have enemies** (`Enemy_Zonau_Robot_*`, the practice dummies): the combat and proving shrines.
+
+The puzzle shrines are built from these mechanisms. A shrine usually has several, so the counts overlap:
+
+| Mechanism (my grouping) | Shrines | Examples of actors |
+|---|---|---|
+| gates and shutters | 77 | SS_object_ShutterFenceOnly00, DgnObj_ShutterFence_*, BoxShutter |
+| physics boxes and boards | 65 | DgnObj_BoardIron_*, BoxIron, KibakoDungeon, Barrel, BlockCrack |
+| switches | 56 | AncientBallSwitch, SwitchHit, SwitchTarget, SwitchCandleStick |
+| Zonai devices | 44 | SpObj_SwitchWheel, WindGenerator, FastWheel, Rocket, ControlStick, FlameThrower, TimerBomb |
+| balls | 40 | DgnObj_AncientBall_*, RockRollA, SpikeBall |
+| enemies | 37 | Enemy_Zonau_Robot_Junior/Middle(_Lookout), Enemy_CDungeon_Practice |
+| moving floors | 30 | GroundControlActor_SimpleMoveTo / WaveLoop, floatFortParts |
+| fire and ice | 25 | FireBox, FirePillar, FireFruit, IceFruit, IvyBurn, Candle |
+| water | 23 | WaterPump, DungeonWaterFlow, WaterPlane |
+| rails and trolleys | 21 | IronRail, TrolleyRailManagementActor |
+| ropes and chains | 12 | Rope, RopeWire, EyeBolt |
+| electricity | 11 | ElectricWire_*, ElectricGenerator, ElectricCable |
+| beams and mirrors | 10 | BeamDevice, IRBeamDevice, LightMirror |
+
+## 3. The building blocks against our code
+
+| Block | What exists in our code [read] | What's missing |
+|---|---|---|
+| A. A map-placed object a player moves (rock, ball, box, board, pot) | The object mirror: `coop_players.c` report_props / prop_fn, which sends a placed object this game moves by its world key ("I move <name>"), and the other game holds its copy at the report (is_driven). | **[estimate]** Whether a copy held at the report still presses the other game's switch or sits in its answer place. |
+| B. Ultrahand and glue on placed things | The entity sync: `coop_ent.c` (owner per island, states it whole), `coop_bonds.c` (glue), and the copies' gates in `coop_ent_hooks.c` coop_phase0_hook. On (TOTK_COOP_CONTRAPTION=0 off). | Recall (rewind) and Fuse on placed puzzle objects: not read. |
+| C. Zonai devices (SpObj_) | The entity sync plus `coop_ctn.c`: a copy's devices are set as its owner's (switches, wheels, sticks, time bombs, springs, burning). | Shrine devices that are map-placed rather than made by a player: **[estimate]** the same path, not checked. |
+| D. Enemies | The enemy sync (`coop_enemy*.c`), on. | Nothing new. Combat shrines play as any fight. |
+| E. Something broken or destroyed (balloon, target, crate, ivy) | The destroy notice: `coop_players.c` destroy_watch ("was destroyed here; the others are told"). | **[estimate]** Whether targets and balloons count as destroyed objects there. |
+| F. The answer check (KorokAnswerResponce, Area, the goal of a shrine) | None. Each game judges its own world. | Nothing, if A, B and E make both worlds the same: each game then finds the answer itself. **[estimate]** |
+| G. The Korok's reveal (it pops out, says its line, gives the seed) | None. | **Missing.** One generic event: "Korok <placement hash> found by player N". The other game plays the reveal, and its flag follows the reward option the tester picks (solver only, or coop_share_world). |
+| H. Switch, gate and floor states (a switch hit by a blow, a crystal, a timed gate) | None for map-placed switches. coop_ctn.c covers Zonai device switches only. | **Missing.** A generic state sync for map-placed switch actors (on/off and timer), owned by the game whose Link touched it last, as the device switches are. |
+| I. Elements (fire, ice, electricity, burning ivy and candles) | `coop_elem.c`, off by default (coop_elem = 1, "not for play yet"). | **Missing for play:** turn it on, and check burning on map-placed objects. |
+| J. Being in the same map | coop_notices.c knows when a Link enters a shrine. | **Missing:** a stand-in whose player is in another map (one Link in a shrine) shown nowhere. Possibly a notice "wait at the shrine" or a follow-in. |
+| K. Water, rails, trolleys, moving floors, beams | None. Map machinery each game runs itself. | **[estimate]** These follow from H if they are driven by switch states; time-driven ones (WaveLoop) differ in phase between the games. |
+| L. Timed sequences (flower chase, seed catch, races) | None. | Per kind (section 5). |
+| M. The reward (Korok seed, shrine clear, Light of Blessing, chest) | `coop_gamedata.c` (TOTK_COOP_SHARE_WORLD=1, off): found Koroks, Koroks carried, shrine states, the blessing (blessing_tick). Map chests stay each player's own (playing.md). | The tester's choice of option. |
+
+## 4. Coverage once each missing generic block is added [estimate, ranked by puzzles unlocked]
+
+Assuming A, B, C, D and E work as their names say. Each is a separate check, since only the enemy sync is proven in
+shrines and fields.
+
+1. **G, the Korok reveal event (small: one message, the other game plays the reveal).** With A, B and E it makes about
+   **590 of 808 hidden Koroks** solvable together:
+   - stand on a spot: 145;
+   - lift or burn: 161;
+   - stone circle, pattern, push into place: 135;
+   - pots and plugs: 80;
+   - balloons and targets: 67, if E covers them.
+   - Without G both players solve but only the solver's game shows the Korok.
+2. **J, the same map (a read first, then likely a small fix).** Without it, nothing in a shrine works unless both enter
+   together. All 152 shrines.
+3. **H, map-placed switch and gate states.** The largest shrine block: switches in 56 shrines, gates in 77 (gates open
+   from switches). With A, B, C, D, H and J, my rough count is **about 100 of the 101 non-blessing shrines** playable
+   together, less those that need I or K.
+4. **I, elements on.** The 25 fire/ice shrines, the 19 burn-the-ivy Koroks, and fire in other shrines.
+5. **K, machinery.** About 30 to 40 shrines have moving floors, water, rails or beams. Driven by switches they follow
+   from H; time-driven ones may be out of phase. **[estimate]**
+
+Together: about 590 Koroks plus the 51 blessing shrines (whose inside is empty) with G and J. The bulk of the puzzle
+shrines with H, then I and K.
+
+## 5. The few that need per-kind work
+
+- **Flower chase (45), seed catch (28), races (79: stump races 34, sky goal blocks 45):** 152 Koroks in 4 kinds. These
+  are timed actor sequences that start at one player's approach. Making both games run one sequence is per-kind work.
+  The cheap answer: the solver's game runs it, and the other game sees the solver's stand-in and gets the reveal by G.
+- **Carry-Korok pairs (100):** a Korok NPC riding on a player or their contraption. That is one kind: the carried Korok
+  shown on the carrier's stand-in, as held gear is.
+- **The roof tree (34) and shelter roofs (15):** Ultrahand assembly. B should cover it **[estimate]**; checked as one
+  kind.
+- **Shrines:** I found no per-shrine special case in the data. The 2 odd ones in the "nothing more" group (dials,
+  puzzle rings: Dungeon numbers in the scratchpad's shrine_tags.json) look like H. A shrine whose puzzle needs both
+  players to stand in one map (J) is the rule, not a special case.
+
+So the per-kind work is 4 Korok kinds plus the carry pair: **5 kinds, about 250 of 908 Koroks**. No shrine needs per-shrine
+code that I found [estimate].
+
+## What I'd read next, before any code
+1. J: what a stand-in shows today when its player is in a shrine and this Link is outside.
+2. E: whether a Korok balloon or target goes through destroy_watch.
+3. A: whether a mirrored placed rock or ball sitting at its report triggers the other game's answer area or switch.
+4. G: the hidden Korok's reveal: what makes it appear and say its line (its AI and the KorokAnswerResponce link), so
+   the other game can play it.
+5. H: how a map-placed switch (AncientBallSwitch, SwitchHit) holds its state and signals its gate.
+
+---
+
+## The five reads (2026-11-25, read-only)
+
+### Read 1: a stand-in when its player is in a shrine and this Link is not ("same map") [read]
+- **What a game says about itself:** nothing about which map it is in. The heartbeat (`coop_ctr.h CoopCtrHb`) carries
+  only paused, loading, enemy and roll flags. `coop_sess.h`'s peer states are RUNS, PAUSED, LOADING, SILENT and GONE.
+  Only `coop_notices.c` reads QueryIsInSmallDungeon (in_small_dungeon), and it uses it for the "has entered <shrine>"
+  notice alone (near = 2 in the notice packet).
+- **What the place means:** a stand-in is placed at its player's reported Link position, a plain x, y, z. A shrine's map
+  is in a frame of its own. Its `StartPos` sits at about (0, -2 to 6, ±30 to 84) in each Dungeon<nnn> map, near the world
+  origin, not at the shrine's entrance.
+- **So, today, when one Link is in a shrine:**
+  - The outside game shows the shrine player's stand-in somewhere around the world origin, (0, y, 30) or so
+    **[estimate: not seen in a run]**.
+  - The shrine game shows the outside player's stand-in at their world place, normally far from the shrine's small
+    coordinates.
+- **The worse part, for every sync that goes by distance to a Link [estimate, from how they read places]:**
+  - The enemy sync's hand-over to a nearer player, the far rule (coop_far.c), the object mirror's 20 m, the census and
+    the one roll all take the shrine player's Link as standing near the world origin.
+  - The outside game may hand enemies near the origin to a game that has not loaded them, or hold its own auto-placement
+    for a player who is not there.
+  - The shrine game's own enemies may be judged against an outside Link that happens to stand near its small
+    coordinates.
+- **The block needed, J (generic, small):** each game states its map in its heartbeat and position report: the surface
+  and Sky, the Depths, or SmallDungeon <nnn> (and LargeDungeon or cave if those are separate maps). Every place rule
+  then counts a player in another map as absent:
+  - the stand-in is hidden (or marked at the shrine's entrance in the outside game);
+  - its place is left out of the enemy hand-over, coop_far.c, the roll, the mirror and the census.
+  - Two players in the same shrine read as today: same map, same keys and placement hashes.
+  - I found no run that entered a shrine with a second game watching. A dry run of it is the first proof.
+
+### Read 2: Korok balloons and targets through the destroy notice [read]
+- `coop_players.c destroy_watch` notes every keyed actor (not an entity, not a copy, not a name prop_skip leaves out)
+  **within 20 m of this game's own Link** (dwatch_fn's test on the squared distance, > 400). Every 10 ticks it tells, by
+  world key, any noted actor that went to state 7 to 11.
+- **So a balloon or target this Link breaks from more than 20 m away is never told.** The Korok archery kinds
+  (KorokTarget, QuietlyTarget, the pinwheel balloons: 67 Koroks) are mostly shot from farther. E covers them only at
+  close range today.
+- **Fix (generic, small):** note keyed actors near where this Link's arrows land, or within a wider radius for
+  target-like names. Not read: which actor a pinwheel balloon is. It may be a part of FldObj_KorokPinwheel, not a placed
+  actor of its own.
+
+### Read 3: does a mirrored rock or ball trigger the other game's answer or switch? [read the sync; trigger an estimate]
+- **How a moved object is mirrored** (coop_players.c, the comment above PROPS_N, and is_driven / set_driven): once a
+  placed object moves in this game within 20 m of this Link, with no other player's report moving it, it is sent with
+  its key while within 20 m of a Link, at rest too. The other games force **their own actor** of that key to that
+  place (COOP_FORCE_MATRIX) and mark it driven. A game whose actor of that key is not in its live list (at rest, no
+  per-actor calc) shows a copy instead, and its own stays where it was (key_missing: "the object can show twice").
+- **What the checks read:** a ball switch (Logic/AncientBallSwitch*_Logic) is a sensor area,
+  `HoldActorObserverBySensorHitInfo` with ActorName DgnObj_AncientBall_03 and ActorNum 1, held 45 frames into
+  `ActorLogicSwitchAS`. So the other game's switch fires from its own ball standing in its area.
+- **[estimate]** It fires when the forced actor's body is in the area, if the sensor hit system sees a body moved by
+  matrix. It does not fire when the key was missing and a copy stood there instead. The Korok answer checks
+  (KorokAnswerResponce, Area) are the same kind of area observer **[inferred from the names]**.
+- **The open risk is the missing-key case**: an object at rest that this game never updated. A run settles both
+  questions: roll a ball onto a switch in one game and read the other game's switch.
+
+### Read 4: the hidden Korok's reveal [read: the logic graphs]
+- **Every puzzle kind is a field-logic graph** in `Logic/HiddenKorok_<Kind>_*.logic.module.ainb`: 84 graphs. Their
+  kinds, in the game's own words, replace my inferred names in section 1:
+  - LiftUpRock (and InIce, UnderIvy, UnderPushRock, UnderThorns), MissingRock, SilhouettePazzle, ReturnPushRock;
+  - KorokTarget and QuietlyTarget, TrackingFlower, TimeLimitRing (Start, Goal), KorokCatch and PetitKorokCatch;
+  - PullOutPlug, HangingPot, PotSet and QuietlyPot, Offerring;
+  - RepairAbandonedBuilding, JizoUnderTheRoof, CeilingClipper, Diving, AirlyJump, StickWall;
+  - InvisibleRailMoveKorok, LeafEffect, and Hidden_Korok_BellRings.
+  - The carry pairs have their own graphs (KorokCarry_Pair_*).
+- **Every kind ends in one graph, `HiddenKorok_Base`.** Its native node `ActorLogicHiddenKorok` has inputs `Found`,
+  `Launch`, `Run`, `EmmitEffect`, Logic_Create, Logic_Delete and RespawnTrigger, and puts out `Appear`. A kind's graph
+  feeds Base its `Clear`. For example, LiftUpRock's `ActorLogicKorokLiftRock` gives Clear when the rock is off
+  (NotBuried); MissingRock's Base gives Clear from its answer.
+- **So the reveal has one generic point for every kind:** the native ActorLogicHiddenKorok of that Korok's placement
+  going to Found or Appear.
+- **The block G, as a plan:**
+  - The game where a Korok appears states "Korok <placement hash> appeared".
+  - The other game sets the same input on its own node for that placement (Found, or Clear into Base) so its own Korok
+    plays its reveal. A game where that Korok isn't loaded is told nothing.
+  - Separate from it, behind its own setting, the **reward**: the found flag and the seed in each save. Solver only (the
+    default, no write), or both (coop_gamedata.c's Bool64bitKey path, Korok keys only, or all of share_world). Either
+    way the reveal is the same, so the tester's choice changes one setting, not the reveal.
+- **Not read:** ActorLogicHiddenKorok's native code (its class, and where Found and Appear are read in main). That is
+  the next read before any code. The node name is the string to find it by.
+
+### Read 5: how a map switch holds its state [read]
+- **The RomFS has 14 switch logic graphs:** the AncientBallSwitch ones, AncientSwitch_WithArea, LargeFloorSwitch,
+  SlowSwitch, SwitchShutter, SwitchWheel_Respawn and TalkAboutSageSwitch.
+- **A ball switch holds no state of its own to send:** its state is "the named ball is in my area" (read 3), held 45
+  frames. Its gate reads the switch's ActorLogicSwitchAS.
+- **So for switches of that kind, H is not a state sync at all.** It is read 3's question: does the other game's ball
+  stand in the area. That makes H much smaller than the first estimate above, if read 3 holds.
+- **Not read:** the hit switches and targets (SwitchHit 11, DgnObj_SwitchTarget_A 16 in shrines) have no logic graph in
+  the RomFS. Their state lives in the actor (a hit turns it on). A hit by the other player's stand-in does not count
+  here: coop_contact.c takes stand-in contacts out. So those need H as a state sync (owner = the game whose Link hit
+  it), or the stand-in's hit let through for map switches only. They are 27 placements in shrines.
+
+### What the reads change in the plan
+1. **J (same map) is the first block.** It is generic and small: a map field in the heartbeat and the position report,
+   and every place rule skips a player in another map. Without it a shrine visit can also unsettle the outside world's
+   enemies.
+2. **G (the Korok reveal) has one point for all kinds** (ActorLogicHiddenKorok in HiddenKorok_Base). The reward stays
+   behind its own setting. Next read: the node's native code.
+3. **H shrinks:** ball switches follow the mirrored ball. Only the 27 hit switches need a state sync, or the stand-in's
+   hit let through.
+4. **E needs its 20 m widened** for targets and balloons.
+5. **The deciding run, once J exists:** both Links in one shrine; one rolls a ball onto a switch; read the other game's
+   switch and gate. That settles read 3 and most of H.
+
+---
+
+## The build plan (2026-11-25, after the tester's "Yes, go ahead"; reads done, code after the 19:30 merge)
+
+### G, the Korok reveal [read; marked where an estimate]
+- **The Korok's brain** (Pack/Actor/Npc_HiddenKorok{Ground,Fly}, AI/HiddenKorok.brain.root.ainb) requests the discovery
+  event `DmF_SY_HideCharaDiscovery` when `QueryLogicGetBool('Found')` OR a blackboard-bound bool is true. Found is the
+  ActorLogicHiddenKorok input that every kind's graph feeds through HiddenKorok_Base.
+- **Separately, the brain sets its logic plug `Appear`** (ExecuteLogicSetContraryBool, contrary `Hide`) from a
+  blackboard bool. It writes that bool (ExecuteBlackboardSetBool) from `IsAppearKorok.<instance id>` (the save's found
+  flag) OR the blackboard. HiddenKorok's only blackboard bool is `IsChecked` (HiddenKorok BlackboardParamTable).
+- **The discovery event is the reward.** Its flow (Event/EventFlow/DmF_SY_HideCharaDiscovery) has
+  EventTriggerAppearHiddenKorok, EventTriggerSetAppearOwnGameData (the IsAppearKorok flag in the save) and
+  GetPouchContent Obj_KorokNuts (the seed). So triggering Found in the other game gives that player the seed, a save
+  write, and a cutscene.
+- **QueryLogicGetBool's execute** is shared, main+0x5805f4 (its vtable at main+0x3898210, name getter main+0x269e3d8):
+  - the actor is node → +8 → +8 → +0x1f8;
+  - the plug id is u32 `[node+0x20]`, looked up by main+0x5806a8 in the logic component `[actor+0x228]+0xd0`;
+  - the result goes to `[node+0x38] & ~3`.
+  - The id is a hash of the plug name. **[estimate]** It is murmur3_32, as our blackboard keys are (coop_ctn.c,
+    coop_enemy_copy.c en_bb_hash). The code logs the ids it sees on Korok actors once, so a run confirms it.
+- **The plan:**
+  - **Send:** when a hidden Korok here goes from not found to found, send "Korok <placement hash> found by player N".
+    Found means its `IsChecked` blackboard bool turns true (the brain sets it once IsAppearKorok is set by the event).
+    Checked twice a second for Npc_HiddenKorok* actors near this Link. New message ENM 113 (enemy range, the lead's
+    number): placement hash and player.
+  - **Reveal (on by default, TOTK_COOP_KOROK_REVEAL=0 off):** the other game writes `IsChecked = true` on its own
+    Korok of that placement, if loaded. Its brain then sets Appear, and the Korok stands there found: no event, no seed,
+    no save write. A Korok not loaded then is told nothing; it shows as not found until that player finds it or a "both"
+    reward sets its flag. Counted: sent, applied, not loaded.
+  - **Reward (TOTK_COOP_KOROK_REWARD=both by default, the tester's choice of 2026-11-25; =solver the opt-out). The
+    Korok run must show the logged Found plug id matching, and the other game's event firing once (one seed, one
+    cutscene), with nothing doubled for the solver.** with both, the other game also answers
+    QueryLogicGetBool('Found') true for that placement (a hook on main+0x5805f4), so its own discovery event runs: that
+    player gets the seed and the flag, with the cutscene. A Korok not loaded then: the flag through coop_gamedata.c's
+    Bool64bitKey path (IsAppearKorok) when share_world is on. Not the seed: the seed is given by the event alone.
+  - **Timed kinds** (TrackingFlower, KorokCatch, TimeLimitRing, carry pairs): nothing kind-specific. The solver plays
+    them, and the found state reaches the other game as above.
+
+### E, balloons and targets [read]
+- A Korok balloon or target is a placed actor of its own: `FldObj_KorokTarget_A_01` (151 placed; 38 of them on
+  pinwheels, FldObj_KorokPinwheel_A_01 being only the holder). It has a life, cloth chemistry and a death component
+  (DeathParam HiddenKorokObject), so it dies to state 7 to 11 like any destroyed object.
+- **The plan (on by default, TOTK_COOP_TARGET_WATCH=0 off):** destroy_watch (coop_players.c dwatch_fn) notes keyed
+  actors named FldObj_KorokTarget* within 120 m of this Link, not 20, so a balloon shot from afar is told. Counted.
+
+### H, hit switches [read; whether it is needed is an estimate]
+- **DgnObj_SwitchTarget_A's state lives in its AI** (AI/SwitchTarget.root.ainb). A hit with the right damage type or
+  attribute, or a physics impulse over its ImpulseThreshold (QueryPhysicsIsAnyHitEntity), drives SwitchControlState.
+  SwitchHit has no AI graph of its own in its pack beyond its info.
+- **coop_contact.c** takes out contacts only when the struck actor is a stand-in, or an enemy the sync knows
+  (contacts_filter). A map switch's contact from a stand-in's blow is **not** taken out. So a stand-in's sword, which
+  swings at its owner's attack, may flip the switch in the other game by itself **[estimate: not run]**. A stand-in's
+  arrow is a copy (arrow_copies), and whether it hits is not read.
+- **The plan:** no code first. The deciding run reads it: B's Link strikes a SwitchTarget, and A's switch is read.
+  Only if it doesn't flip: share the switch's on state, owned by the game whose Link hit it (H as a state sync).
+
+### The runs (after the build)
+1. **The deciding run:** both Links put on a ball-switch shrine's trigger area (Dungeon004, about 708 m from the camp,
+   or another from the ball+switch list), so both enter. A test setting has game A force its DgnObj_AncientBall onto
+   the switch's area. Read B's switch and gate (ActorLogicSwitchAS on), and B's ball (mirrored or missing-key).
+2. **A Korok run:** a LiftUpRock Korok (the commonest kind) near the camp; game A's Link lifts its rock by a test
+   setting that deletes or moves it. Read A's "found" send, and B's Korok appearing with no event and no seed.
+

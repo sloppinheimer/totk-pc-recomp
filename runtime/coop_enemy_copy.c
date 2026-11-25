@@ -640,13 +640,17 @@ static void swarm_follow(Cpu *c, uint64_t actor, EnCell *m) {   // (the copy, be
 // main+0x2ff5d0, is called from the job phase main+0x2f9910 and the phases main+0x194fd7c and main+0x1951200, not from
 // the model phase [read: their callers; an indirect call from the model phase is not ruled out]. The chemical update
 // main+0x255160 runs in the same phase, after the Condition update, and reads the frozen bit, which is not written
-// here (elements/E2 1); what else it reads of the word is not read. Off by default: TOTK_COOP_EN_COND=1 turns it on.
+// here (elements/E2 1); what else it reads of the word is not read. On by default since 2026-11-24 (TOTK_COOP_EN_COND=0
+// turns it off): with it off, pose-pack's build/phx-b4 had an Ice Chuchu's copy touch B's Link 40 times in 0.1 s while
+// its owner's ice bit was off, and with it on, in build/run-cond-chuchu and parts-hang's build/survey-cond2 (both under
+// the 58 fps rule, so not judged), at the Chuchu places 193 copy touches came while the owner's bit was on and 1 while it
+// was off (a Zonau_Golem_Dark's, not a Chuchu's), the armed slots alike in 738 of 743 seconds, and no game died.
 // Test (TOTK_COOP_EN_TEST_COND_OFF=<s>,<d>[,<name prefix>]): that long after this game first stated such an enemy (name
 // prefix, default Enemy_Chuchu), it states that enemy's touch bits all off for d seconds, so the copy's touches stop
 // for that window while its owner's go on; logged at both edges.
 static int cnd_on(void) {
     static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_COND"); v = e && *e == '1'; }
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_COND"); v = !(e && *e == '0'); }
     return v;
 }
 static uint64_t cnd_slots(uint64_t actor, uint32_t *n) {   // (the slots, *n their count up to 8; 0 none)
@@ -711,6 +715,7 @@ int en_cond_phase(Cpu *c, uint64_t addr) {
     uint64_t actor = c->x[0];
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    uint64_t t0 = plat_now_ns();   // (this path's own time, the phase it runs aside: the "en: cond:" line's ms)
     uint32_t want = m->show_cdw, n = 0;
     uint64_t sl = (want & 0x80000000u) ? cnd_slots(actor, &n) : 0;
     if (!sl) return 0;
@@ -723,10 +728,11 @@ int en_cond_phase(Cpu *c, uint64_t addr) {
         saved[i] = w, put[i] = (w & ~0xc1u) | (b & 1) | (b & 2) << 6 | (b & 4) << 4;
         if (put[i] != w) memcpy((void *)(uintptr_t)a, &put[i], 4), changed++;
     }
+    uint64_t t1 = plat_now_ns();
     deep = 1, c->pc = addr;
     rt_dispatch(c);
     deep = 0;
-    uint64_t r0 = c->x[0];
+    uint64_t t2 = plat_now_ns(), r0 = c->x[0];
     for (uint32_t i = 0; i < k; i++) {
         uint64_t a = sl + i * 0x100 + 0x2c;
         uint32_t w = 0;
@@ -737,12 +743,19 @@ int en_cond_phase(Cpu *c, uint64_t addr) {
     }
     atomic_fetch_add_explicit(&n_cnd_phase, 1, memory_order_relaxed);
     if (changed) atomic_fetch_add_explicit(&n_cnd_set, (uint32_t)changed, memory_order_relaxed);
-    static uint64_t said_ns;   // (once in 10 s)
+    static _Atomic uint64_t own_ns, phase_ns;   // (this path's own time and the phases it ran, since the last line)
+    static _Atomic uint64_t said_ns;   // (once in 10 s)
+    static _Atomic uint32_t said_fr;
     uint64_t now = plat_now_ns();
-    if (now - said_ns > 10000000000ull) {
-        said_ns = now;
-        rt_log("coop: en: cond: %u copies' model phases with their owner's touch bits, %u slot words changed for them, in 10 s",
-               atomic_exchange(&n_cnd_phase, 0), atomic_exchange(&n_cnd_set, 0));
+    atomic_fetch_add_explicit(&own_ns, (t1 - t0) + (now - t2), memory_order_relaxed);
+    atomic_fetch_add_explicit(&phase_ns, t2 - t1, memory_order_relaxed);
+    uint64_t was = atomic_load_explicit(&said_ns, memory_order_relaxed);
+    if (now - was > 10000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now)) {
+        uint32_t fr = coop_sess_frame_no(), f0 = atomic_exchange(&said_fr, fr), nf = was && fr > f0 ? fr - f0 : 0;
+        double ms = atomic_exchange(&own_ns, 0) / 1e6, pms = atomic_exchange(&phase_ns, 0) / 1e6;
+        rt_log("coop: en: cond: %u copies' model phases with their owner's touch bits, %u slot words changed for them, in 10 s; "
+               "this path's own time %.3f ms (%.4f ms a frame over %u frames), the phases it ran %.3f ms",
+               atomic_exchange(&n_cnd_phase, 0), atomic_exchange(&n_cnd_set, 0), ms, nf ? ms / nf : 0.0, nf, pms);
     }
     c->x[0] = r0;
     return 1;
@@ -947,7 +960,21 @@ uint64_t coop_enemy_worn_held(uint64_t ha, int rt, int slot, uint64_t *enemy, in
 //   its record (main+0x4d2cbc), sets the state to 0x2_0000_0000 and equips the actor (main+0x4f3834), or deletes it
 //   when the equip refuses.
 // So a create is in flight while the bit is set and the state is 1 or 2, and a second create cancels the first.
-static const int8_t eq_kind[EN_EQ_N] = {0, -1, -1, 7, 8, -1, -1, -1};   // a slot's create kind (see the create)
+// A slot's create kind. The equip step main+0x4997c0 reads each kind's state at +0x43ac + kind * 8 and equips into the
+// slot of its call (main+0x4f3834's third argument): slots 0 to 7 from kinds 0, 1, 2, 7, 8, 12, 13, 14 [read: its eight
+// calls]. The static equipment node (OneShotEquipmentUserRequestCreateStaticEquipmentFromBB, main+0x2526aa4) makes its
+// kind from its slot parameter 1 to 7 by the table at main+0x2d09558 (main+0x1c93c60), the same kinds. So an Octorok's
+// hiding grass (OctObj_Grass_05, _07, _08), its AI's slot 7, is kind 14: the copy had -1 there and never made it, though
+// it saw its owner's (13 "this game's copy nothing" lines on slot 7, and none on slots 1, 2, 5, 6, in the 222 logs of
+// 2026-11-24's runs from 17:00; survey-mark1's Snow Octorok hid again in a new grass in A alone). Off by default until a
+// run shows a copy given its owner's slot-7 grass (build/survey-grass1 and -grass2 were void: no Octorok drew a second
+// grass): TOTK_COOP_EN_EQ_SLOTS=1 turns it on; without it the old table holds (weapon, bow and shield only).
+static const int8_t eq_kind_all[EN_EQ_N] = {0, 1, 2, 7, 8, 12, 13, 14}, eq_kind_old[EN_EQ_N] = {0, -1, -1, 7, 8, -1, -1, -1};
+static int eq_kind_of(int k) {
+    static int all = -1;
+    if (all < 0) { const char *e = cfg_get("TOTK_COOP_EN_EQ_SLOTS"); all = e && *e == '1'; }
+    return k < 0 || k >= EN_EQ_N ? -1 : all ? eq_kind_all[k] : eq_kind_old[k];
+}
 typedef struct { uint8_t bit, red; uint32_t st, w3; uint64_t rec; uint16_t rst; int32_t hst; } EqCreate;
 static int eq_create_state(uint64_t actor, int kind, EqCreate *s) {
     memset(s, 0, sizeof *s), s->hst = -1;
@@ -2114,6 +2141,15 @@ static void cadaver_follow(Cpu *c, uint64_t body, EnCell *m, const char *name) {
 // copy that is a child of an enemy by the relation (coop_enemy_rel.c) is put to sleep by the same call a Stal head's
 // carry back makes (main+0x55251c(actor, 0)) when its owner's is asleep and it is awake. Its wake stays the replayed
 // prepare's, or for a head or the Stalnox's eye stal_head_follow's. Once a second at most per cell.
+// The reason it sleeps for is its waker's: an actor's sleep is a mask of reasons (bits 0 to 10 of actor+0x28), the sleep
+// call main+0x55251c(actor, k) sets bit k, the wake main+0x9d5414(actor, mask) clears the bits given and wakes it only
+// once none is left [read]. A Shooter's prepare wakes its record's projectile for reason 5 alone (main+0x1bf9af8 ->
+// main+0x2ba758(actor, pose, 5)) and is refused while any other bit stays [read], so a reserve is put to sleep for reason
+// 5, as its owner's Shooter leaves its own (its prepare would be refused there too otherwise), and a holder's child for
+// reason 0, as the carry back does. The first form gave every part reason 0: a Rib's copy put to sleep so was never woken
+// again by its next replayed prepare (answered 0), the copy's game asked its Shooter for another (main+0x1bfd6a8) and
+// made a fourth Rib its owner never had, and the owner's next throws flew in its game only (survey-builder's
+// build/moves-b7-Giant_Bone: Ribs a8a1a775 and f8cde686 at 32480 and 32490 asleep in game B, Rib 48fa2597 made in B).
 static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *name) {
     if ((m->show_slp & 0x81) != 0x81) return;
     int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);   // coop_enemy_rel.c
@@ -2125,9 +2161,11 @@ static void part_sleep_follow(Cpu *c, uint64_t actor, EnCell *m, const char *nam
     uint32_t fr = coop_sess_frame_no(), *t = &tried[(m - en_map) & 4095];
     if (*t && fr - *t < 60) return;
     *t = fr;
-    coop_guest_call(c, MOD_MAIN_BASE + 0x55251c, actor, 0, 0, 0);
+    int coop_enemy_rel_reserve(uint64_t child);   // coop_enemy_rel.c
+    int why = coop_enemy_rel_reserve(actor) ? 5 : 0;
+    coop_guest_call(c, MOD_MAIN_BASE + 0x55251c, actor, (uint64_t)why, 0, 0);
     static _Atomic int said;
-    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: part: the copy %s %llx is awake while its owner's sleeps: put to sleep", name, (unsigned long long)actor);
+    if (atomic_fetch_add(&said, 1) < 40) rt_log("coop: en: part: the copy %s %llx is awake while its owner's sleeps: put to sleep (reason %d, %s)", name, (unsigned long long)actor, why, why ? "a Shooter's reserve" : "a holder's child");
 }
 
 // ---- Values its owner's AI sets, which a unit that only applies them reads (PLAN.md "The hand play's shared causes",
@@ -2309,6 +2347,12 @@ static const BkKey bk_keys[] = {
     // copy's AI never sets it, so a take-over in flight restarted its AI with the copy's False and it stood on air in
     // its ground wait, the tester's play of 2026-11-22: survey builder's take-over-mode note, research R59 a T key)
     {"Enemy_Drake", "IsFlying", BBT_BOOL},
+    // (a Like Like's confusion: its users' property trigger IsConfusePresentation (the key Confusion, both users) reads
+    // this actor-blackboard bool [read: the ELink and SLink users' property tables], which only its AI sets (the
+    // ControlConfusePresentaition module's ExecuteBlackboardSetBool while it is confused [read: its graph]); a copy runs
+    // no AI, so Confusion came 4 by the owner and 0 on the copy at each of the three Like Like places of survey-builder's
+    // move tour, build/moves-b7-LikeLike*, over the seconds one game ran it and the other showed it)
+    {"Enemy_LikeLike", "IsConfusePresentation", BBT_BOOL},
     // (research R59's actor-blackboard keys that steer a new owner's first decisions after a take-over, in every family:
     // node memory a copy's AI never reads, so stated for the take-over. Kept by the key test: not written, the copy's value
     // was not its owner's on 61 % of its frames (IsReturnedHome: Bokoblins, Lizalfos, Lynel, Moblin up to 100 %), 16 %
@@ -3306,6 +3350,24 @@ static void held_rebuild(void) {
             // (a live actor; the link's id word is not compared: a Wizzrobe's rod did not pass that test and its ruby was
             // then nobody's)
             if (!w || !coop_rd(w + COOP_ACTOR_STATE, &ws, 4) || ws < 2 || ws > 6) continue;
+            // (but still the slot's own thing: the link's id word is the actor's generation, or the actor has an
+            // equipment component ([comps+0x208], which every held thing seen has: the grass, the rod). A link left on a
+            // reused record named another actor made there: in build/survey-grass1 an Octorok's slot 7, after its grass
+            // went, named an Animal_Heron_A made 60 m off at that moment, with no component; read as held, it went into
+            // the held table and the contact rules as the Octorok's)
+            if (s < EN_EQ_N) {
+                uint32_t lid = 0, wg = 0;
+                int same = coop_rd(eu + 0x20 + (uint64_t)s * 0x18 + 0x10, &lid, 4) && coop_rd(w + 0x10, &wg, 4) && lid == wg;
+                if (!same && !coop_rd_ptr(en_comps(w) + 0x208)) {
+                    static _Atomic uint32_t n_stale;
+                    uint32_t k0 = atomic_fetch_add(&n_stale, 1);
+                    char en[48], wn[40];
+                    if (k0 < 20 || !((k0 + 1) % 100))
+                        rt_log("coop: en: equip: %s slot %d names %s (%llx), not its own (another generation, no equipment component): left out (%u so far)",
+                               coop_actor_name(a, en, sizeof en), s, coop_actor_name(w, wn, sizeof wn), (unsigned long long)w, k0 + 1);
+                    continue;
+                }
+            }
             int lk = 0;
             for (int j = 0; j < nlh && !lk && !(s == EN_EQ_N && th == 2); j++) lk = lh[j] == w;
             if (lk) {
@@ -3657,6 +3719,8 @@ int en_copy_hook(Cpu *c, uint64_t off) {
                 }
             }
             if (m0 && en_shot_hook(c, off, m0)) return 1;
+            int en_shot_copy_hook(Cpu *c, uint64_t off, EnCell *m);   // (of a copy here: its own call refused, coop_enemy_shot.c)
+            if (m0 && en_shot_copy_hook(c, off, m0)) return 1;
             if (!m0 && a0 > 0x10000) { int en_shot_dragon_hook(Cpu *c, uint64_t off, uint64_t actor); if (en_shot_dragon_hook(c, off, a0)) return 1; }   // (a sky dragon's: coop_enemy_shot.c)
         }
         static int on = -1;
@@ -5590,6 +5654,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             brain_hold(c, actor, m, "taken over");
             tl_brain_same = 0, m->verb_forced = 0;
             if (restarted && coop_enemy_resume_on()) resume_arm(c, actor, m, bsa);
+            if (restarted) { void en_seq_take_arm(int cell); en_seq_take_arm((int)(m - en_map) & 4095); }   // (its Sequentials resume their old owner's steps: coop_enemy_seq.c)
             { static int tp = -1; if (tp < 0) tp = cfg_get("TOTK_COOP_EN_TEST_POSE") != NULL; if (tp) m->tk_probe = 6; }   // (test: the first frames' log above)
             if (bsa) coop_rd(bsa + 0x24, &f24b, 4);
             static _Atomic int said_t;
@@ -5696,7 +5761,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // 3), a create was accepted and never filled the slot: the Guard's bow and the Dark's shield of steps 2 and 3
             // (research R36 2). Slots with no kind read are not made.
             // (eq_kind: all eight written, since a missing one would read 0, a weapon)
-            int kind = eq_kind[k];
+            int kind = eq_kind_of(k);
             // ("A dropped weapon, once") the copy's own weapon of that name, which it let go of by its owner's word and which
             // lies here in no hand, is picked up rather than a second made by name: its owner's enemy took its own back
             // before this game had its ENM_PICK (build/survey-droppick: a Bokoblin's let-go, its pick-up 2.5 s on, this
@@ -5815,7 +5880,7 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             for (int k = 0; eu && k < EN_EQ_N; k++) {
                 EqCreate s;
                 if (!(pend >> k & 1)) continue;
-                if (!eq_create_state(actor, eq_kind[k], &s) || !eq_create_pending(&s)) { atomic_fetch_and(&m->eq_pend, (uint8_t)~(1u << k)); continue; }
+                if (!eq_create_state(actor, eq_kind_of(k), &s) || !eq_create_pending(&s)) { atomic_fetch_and(&m->eq_pend, (uint8_t)~(1u << k)); continue; }
                 any = 1, red = s.red;
             }
             if (any && red && !en_test_skip('q')) {
@@ -6444,7 +6509,38 @@ static void quat_slerp(const float a[4], const float b[4], float t, float out[4]
     for (int i = 0; i < 4; i++) out[i] *= n;
 }
 
+// Test (TOTK_COOP_EN_TEST_GRASS_DROP=<s>): s seconds after this game first runs an Octorok holding something in slot 7
+// (its hiding grass), that thing is deleted once by request, as a blow that breaks it would take it, so the Octorok's
+// AI hides again in a new one while the other game shows its copy: the case of a copy given its owner's slot-7 thing by
+// its create kind (eq_kind_of). Its going is told to the copies as a worn thing's (coop_players.c destroy_watch).
+static void grass_drop_test(Cpu *c) {
+    static int at = -2, done;
+    static uint64_t first_ns, who;
+    if (at == -2) { const char *v = cfg_get("TOTK_COOP_EN_TEST_GRASS_DROP"); at = v && *v ? atoi(v) : -1; }
+    if (at < 0 || done) return;
+    uint64_t now = en_now();
+    for (int i = 0; i < EN_MAP_N; i++) {
+        EnCell *m = &en_map[i];
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        char nm[48];
+        if (a <= 1 || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED || (who && a != who) ||
+            strncmp(coop_actor_name(a, nm, sizeof nm), "Enemy_Octarock", 14))
+            continue;
+        uint64_t g = equip_held(coop_rd_ptr(en_comps(a) + 0x230), 7);
+        if (!g) continue;
+        if (!who) { who = a, first_ns = now; return; }
+        if (now - first_ns < (uint64_t)at * SEC) return;
+        done = 1;
+        char gn[40] = "";
+        coop_actor_name(g, gn, sizeof gn);
+        uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, g, 0, 0, 0);
+        rt_log("coop: en: test: %s %llx's slot-7 %s %llx deleted, %d s after this game first ran it with one (the delete answered %llu)", nm,
+               (unsigned long long)a, gn, (unsigned long long)g, at, (unsigned long long)(r & 1));
+        return;
+    }
+}
 void en_copy_phase0(Cpu *c) {
+    grass_drop_test(c);
     { void en_hitfx_phase0(Cpu *c); en_hitfx_phase0(c); }   // (the other game's blows' hit reactions posted here: coop_enemy_hitfx.c)
     { void en_physfx_phase0(Cpu *c); en_physfx_phase0(c); }   // (the enemies' physics and contact effects told, and the other games' made on the copies: coop_enemy_physfx.c)
     coop_mount_phase0(c);
@@ -7004,7 +7100,7 @@ void en_copy_phase0(Cpu *c) {
                 const char *hn = eq[k] ? name_of(eq[k]) : NULL;
                 char st[160] = "-";
                 EqCreate s;
-                if (eq_create_state(e->actor, eq_kind[k], &s)) eq_create_text(&s, st, sizeof st);
+                if (eq_create_state(e->actor, eq_kind_of(k), &s)) eq_create_text(&s, st, sizeof st);
                 unsigned drives = atomic_load(&m->eq_drives);
                 if (eq[k]) rt_log("coop: en: equip: %s %016llx slot %d holds %s %.2f s after the create (try %d), %.2f s after the first; %u updates made in the reduced body so far", e->name, (unsigned long long)e->id.a, k, hn ? hn : "?", (double)(frame - m->eq_try_frame[k]) / 60.0, m->eq_tries[k], (double)(frame - m->eq_first_frame[k]) / 60.0, drives);
                 else if (!said) {

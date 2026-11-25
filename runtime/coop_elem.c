@@ -323,6 +323,11 @@ static int strike_blast(uint64_t actor) {   // the blast actor of a strike this 
         if (frame - strike_shown[i].frame <= 150 && fabsf(p[0] - strike_shown[i].pos[0]) < 3 && fabsf(p[2] - strike_shown[i].pos[2]) < 3) return 1;
     return 0;
 }
+// (coop_players.c prop_fn) the blast of another game's strike shown here: its own game's strike, not an object of this
+// game's to send. The object mirror sent it as made here, and its game made a copy beside its own strike: two blasts
+// at one place in game B, at its strikes 2 at 31322.1 and 31332.6, in survey-builder's build/moves-b7-LikeLike_S
+// ("a copy of object 2 (LightningStrike) is here" in B, "I made LightningStrike" in A)
+int coop_elem_shown_strike(uint64_t actor) { return strike_blast(actor); }
 // An actor that is shown only: named to coop_elem_inert, a projectile of an enemy another game runs, a shown strike's blast.
 static _Atomic uint64_t standins[COOP_MAX_PLAYERS];   // the other players' stand-in Links here, as phase 0 last saw them
 static int is_standin(uint64_t actor) {
