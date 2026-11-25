@@ -115,8 +115,11 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
   shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
               projectile's place and aim point 1, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
               projectile more than SHOT_START_M from its owner's at the first sample, or its direction to its aim
-              point more than SHOT_AIM_DEG off its owner's at any (the tester's King Gleeok fight, 2026-11-22: the
-              copy's held beams went up while its owner's went down at the Links)
+              point more than SHOT_AIM_DEG off its owner's at any where both are SHOT_AIM_MIN_M or more from it (the
+              tester's King Gleeok fight, 2026-11-22: the copy's held beams went up while its owner's went down at the
+              Links). For a thrown or fired shot the "aim point" is its launch place, not a target (a Drake's at its
+              first sample is that sample's place, a rock's 0.3 m behind it), so early samples are short vectors whose
+              angle is the start's lag: those are left to the start test
   blows       blows between an enemy and a Link, from the contacts the game builds hits from. An enemy copy's blow on
               a Link must come while its owner had an attack armed, unless a shot struck it (an arrow, a thrown
               thing: the record's "shot", or for an older record the same game's log line of the contact): shots
@@ -561,6 +564,7 @@ def travel_loads(S):
 
 SNAP_KEYS = ('p', 'q', 'r', 'st', 'hp', 'ds', 'rag')   # (what compare_snaps reads of each enemy row)
 SHORT_ROWS = [0]   # (row pairs left out of compare_snaps for want of one of those: a part's)
+PART_ASLEEP = [0]   # (part row pairs left out of compare_snaps: asleep in both games)
 
 
 def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stood=((), ()), ser=({}, {})):
@@ -647,6 +651,18 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             if any(k not in x for x in (a, b) for k in SNAP_KEYS):
                 SHORT_ROWS[0] += 1
                 continue
+            # (a part asleep in both games, state 3 or 6: a Talus's thrown arm that died on landing (Death_Disappear in
+            # both) and went back to sleep for its next prepare, which wakes and places it again in each game. It lies
+            # where each game's own landing or the copy's sleep left it, and its death word is its own game's: the
+            # sleep follow puts a copy's part to sleep without its death (coop_enemy_copy.c part_sleep_follow). In
+            # build/moves-r2 Golem_Fort the four arms asleep in both read 2 to 15 m apart for 60 to 70 s as "pos",
+            # "rot", "drawn" and "dead", and 0.3 m apart again once the next prepare woke them (Golem_Fort_D at 89351).
+            # Its place, turn, life and death are left out; whether it is drawn is still compared (drawn_cmp below), as
+            # an arm shown in one game and hidden in the other is seen, asleep or not. One asleep and one awake is
+            # judged whole: that is the replayed prepare's wake lost)
+            # (a part by its row's "part", or by its name, PARTS: an awake or dying part's row is a whole one, with no "part")
+            asleep_both = (bool(a.get('part') or b.get('part') or any(pt.match(a.get('n', '')) for _, pt in PARTS))
+                           and a.get('st') in (3, 6) and b.get('st') in (3, 6))
             compared += 1
             roles = a['r'] + b['r']
             # (an enemy made at run time, "r" key, new ("n") in a game within RT_WAIT_S of its first line there: the spawn
@@ -672,6 +688,24 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             kc = 0 if cop is a else 1
             if roles.count('o') == 1 and roles.count('c') == 1 and any(x <= snap[kc]['t'] <= y for x, y in stood[kc]):
                 in_stand.append((i, s))
+                continue
+            def drawn_cmp(a, b, roles):
+                lka, lkb = own_link
+                near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
+                # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
+                # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
+                # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
+                # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
+                # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
+                pair = roles.count('o') == 1 and roles.count('c') == 1
+                hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
+                vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
+                if a['hide'] != b['hide'] or (vis_differs and near_both):
+                    seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
+            if asleep_both:
+                PART_ASLEEP[0] += 1
+                if all(k in x for x in (a, b) for k in ('hide', 'vis')):
+                    drawn_cmp(a, b, roles)
                 continue
             sp = dist(own['p'], pv['p']) if pv else 0.0   # (metres in the last second: the owner's speed, roughly)
             # (a quadruped's gait, PLAN.md "Animals: one world": its animation blackboard's RequestGear and StickX, which
@@ -733,18 +767,7 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             # m of a Link read 1 in both games [guess: it is that game's own draw or LOD state, by its camera; its writer
             # is not read]. Compared at any distance, it gave the fifth and sixth Chuchu runs' "drawn" findings. The
             # hidden mask, which AI nodes set and the copy is given, is still compared everywhere)
-            lka, lkb = own_link
-            near_both = lka is not None and lkb is not None and hdist(a['p'], lka) <= DRAWN_NEAR and hdist(b['p'], lkb) <= DRAWN_NEAR
-            # (an owner and its copy hide by two routes: the owner's AI clears the drawn bit (OneShotModelSetVisible's calc
-            # main+0x2545e18), the copy is given that as its model controller's +0x9d with its dirty bit and its own
-            # drawn bit is left to its game (coop_enemy_copy.c "The AI's hide"). Their bits differ while both hide: the
-            # Gloom swarm in build/s34-hold read A mask 0x1 bit 1, B mask 0x1 bit 0 for 240 s, and both games' pictures
-            # at 56 and 93 s showed no swarm figure in either. For a pair, what is compared is hidden by either route)
-            pair = roles.count('o') == 1 and roles.count('c') == 1
-            hid_a, hid_b = a['hide'] != 0 or a['vis'] == 0, b['hide'] != 0 or b['vis'] == 0
-            vis_differs = (hid_a != hid_b) if pair and (a['hide'] or b['hide']) else a['vis'] != b['vis']
-            if a['hide'] != b['hide'] or (vis_differs and near_both):
-                seen[('drawn', i)].append((s, f"A mask {a['hide']:#x} bit {a['vis']}, B mask {b['hide']:#x} bit {b['vis']}"))
+            drawn_cmp(a, b, roles)
             # (an enemy no game runs, "rr", whose clip stands in both games, its clock moving under a tenth of the clip
             # rate since the second before in each: each game's battle LOD manager parked it with a clip of its own, and
             # the sync, which runs only what a game runs, carries nothing of it (R30 2, PLAN.md step 3). In the eighth
@@ -776,7 +799,20 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
                         return False
                     return bool(k < len(pa_['anim']) and pa_['anim'][k][0] == cmd and pa_['anim'][k][1] < 0.01)
                 young = [c is not None and c < fresh and not stuck(g, c, cmd) for g, (c, cmd) in enumerate(((cx, x), (cy, y)))]
-                if x != y and not any(young):
+                # (a command begun within twice that delay, while the other game still shows the very command this one
+                # showed the second before: the other has not reached the change yet. The Construct Senior's blink in
+                # build/moves-sp2 (slot 2, Mat_EyeOn and Mat_EyeOff in turn every 1 to 2 s) read A Mat_EyeOff 2.5 and
+                # 2.0 against B's Mat_EyeOn 38.5 and 38.0 at 72944 and 72947, A's Mat_EyeOn the second before each, the
+                # copy 2.5 units behind its owner throughout (its lag 70 to 73 ms, and each game samples on its own
+                # first frame of the second), and was called out of step)
+                # The other's clock must be that command's own, played on: this game's clock of it the second before plus
+                # a second's units less the delay, within the delay (B's 38.5 against A's 11.0 + 30 - 2.1)
+                def behind(g):
+                    c, other, pr, oc = ((cx, y, pa, cy), (cy, x, pb, cx))[g]
+                    if not (c is not None and c < 2 * fresh and pr and other and oc is not None and k < len(pr['anim']) and pr['anim'][k][0] == other):
+                        return False
+                    return abs(oc - (pr['anim'][k][1] + clip_rate - fresh)) <= fresh
+                if x != y and not any(young) and not behind(0) and not behind(1):
                     seen[('anim', i)].append((s, f'slot {k}: A {x or "-"} B {y or "-"}'))
             for k in range(min(len(a['eq']), len(b['eq']))):
                 if a['eq'][k] != b['eq'][k]:
@@ -4235,6 +4271,8 @@ def main():
     if SHORT_ROWS[0]:
         print(f"  ({SHORT_ROWS[0]} enemy rows of a second left out of the place, turn and life compare: a part's row, without "
               f"{'/'.join(SNAP_KEYS)})")
+    if PART_ASLEEP[0]:
+        print(f"  ({PART_ASLEEP[0]} part rows of a second left out of the place, turn, life and death compare, drawn still compared: the part asleep in both games)")
     nudges = []
     for d, who, S in ((args[0], 'A', SA), (args[1], 'B', SB)):
         for l in log_lines(d):
@@ -4580,6 +4618,9 @@ HIT_HOT = re.compile(r'coop: en: hit: the copy of (\S+) ([0-9a-f]{16}) lost (\d+
 SHOT_START_M = 1.5    # m: a copy's projectile from its owner's at its first sample (the heads that fire it move: a lag's worth)
 SHOT_AIM_DEG = 15.0   # degrees: a copy's direction from its projectile to its aim point, against its owner's
 SHOT_PAIR_S = 1.5     # s: an owner's sample and its copy's of the same enemy, record and frame are this near in PC time
+SHOT_AIM_MIN_M = 1.0  # m: an angle is judged only when both projectiles are this far from their aim points (moves-r2
+                      # Golem_D: 186 of 283 pairs had a shorter one, 55 of its 81 off samples; a 0.3 m vector turns 140
+                      # degrees for 0.5 m of start lag)
 
 
 # ---- The move tour, step by step (the lead, 2026-11-25): each performed step's effects and voices on its copy.
@@ -4702,7 +4743,7 @@ def shots_aim(EA, EB, owner, names, fail):
     if not samples[0] and not samples[1]:
         print('Shots aimed: no shot samples in either record (a record from before 2026-11-22, or no shot): not judged.')
         return
-    pairs = bad = 0
+    pairs = bad = short = 0
     worst = {}
     for g in (0, 1):
         for o in samples[g]:
@@ -4723,7 +4764,9 @@ def shots_aim(EA, EB, owner, names, fail):
             why = []
             if o['fr'] == 1 and off > SHOT_START_M:
                 why.append(f'its start {off:.2f} m from its owner\'s')
-            if ang > SHOT_AIM_DEG:
+            if min(na, nb) < SHOT_AIM_MIN_M:
+                short += 1
+            elif ang > SHOT_AIM_DEG:
                 why.append(f'its aim {ang:.0f} degrees off its owner\'s')
             if why:
                 bad += 1
@@ -4731,7 +4774,8 @@ def shots_aim(EA, EB, owner, names, fail):
                 if k not in worst or ang > worst[k][0]:
                     worst[k] = (ang, f"{names.get(o['a'], o['a'])} {o['rec']}: game {'AB'[1 - g]}'s copy at frame {o['fr']} after the shoot "
                                      f"(t {o['t']:.1f}): {', '.join(why)} (owner's in game {'AB'[g]})")
-    print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees).')
+    print(f'Shots aimed: {pairs} copy samples against their owner\'s, {bad} off (start over {SHOT_START_M} m, or aim over {SHOT_AIM_DEG:.0f} degrees); '
+          f'{short} with a projectile under {SHOT_AIM_MIN_M} m from its aim point, its angle not judged.')
     for k, (ang, line) in sorted(worst.items(), key=lambda kv: -kv[1][0]):
         print(f'  shot-aim {line}')
     if bad:

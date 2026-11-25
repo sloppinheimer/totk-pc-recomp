@@ -37,6 +37,7 @@
 
 #define SEC 1000000000ull
 #define Q_SZ 0x1980
+static void rec_say(int copy, const char *what, uint64_t r);   // ("The rest of a shot's record", below)
 #define FN_PREPARE 0x1bf9af8
 #define FN_SHOOT 0x1bfbc44
 #define BONE_SZ 48
@@ -889,6 +890,7 @@ int en_shot_hook(Cpu *c, uint64_t off, EnCell *m) {
                    off == FN_SHOOT ? "shoot" : "prepare", via, (unsigned long long)c->x[0], va[0], va[1], va[2], flag, vb[0], vb[1], vb[2], rv[0], rv[1], rv[2], rv[3], rv[4], rv[5], rv[6], rv[7], rv[8], rv[9], rv[10], rv[11],
                    rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]);
     }
+    rec_say(0, off == FN_SHOOT ? "shoot" : "prepare", r);
     if (off == FN_SHOOT) { uint32_t k0 = 0; int32_t i0 = 0; if (rec_where(s, r, &k0, &i0)) watch_add(r, k0, 0), jw_add(atomic_load(&m->actor), r, k0, i0, 0); }
     if (off != FN_SHOOT && (c->x[0] & 1)) { uint64_t pref = coop_rd_ptr(r + 0x28); en_reserve_prepared(pref ? coop_rd_ptr(pref + 0x40) : 0); }   // (a child another game still runs, woken here for its next use)
     if (!h) return 1;
@@ -1048,11 +1050,38 @@ static void watch_phase0(void) {
             float aim[3] = {0};
             if (sc) coop_rd(sc + 0x70, lk, sizeof lk), coop_rd(sc + 0x24, &scst, 4), coop_rd(sc + 0x340, &sc340, 4), coop_rd(sc + 0x100, aim, 12);
             coop_rd(watch[i].rec + 0xdf, &rdf, 1), coop_rd(watch[i].rec + 0xde, &rde, 1);
-            rt_log("coop: en: shot: flight of %s %08x (%s) +%u frames: at %.2f %.2f %.2f, actor state %d, hidden mask %02x; its component state %u, flags %x, shooter link %llx %llx %llx; record state %u kind %u; aim %.2f %.2f %.2f", coop_actor_name(p, nm, sizeof nm), watch[i].key, watch[i].copy ? "copy" : "run here", d, q[0], q[1], q[2], (int)st, hm,
-                   scst, sc340, (unsigned long long)lk[0], (unsigned long long)lk[1], (unsigned long long)lk[2], rdf, rde, aim[0], aim[1], aim[2]);
+            // (its main body's linear velocity, as SetLinearVelocity main+0x567750 reads it: the body
+            // [[[actor+0x228]+0x50]+0x20]+0x150 (main+0x98b050), its velocity at +0xf8, or at +0x44 of its pending
+            // motion [+0x60] while that has bit 7 of +0xd4 [read: Ghidra]. A thrown rock's copy falls 1.5 m a frame
+            // more than its owner's from the same SHOOT (moves-r1 Giant): a velocity off its owner's from frame 1 is
+            // a launch that differs; its owner's velocity with the extra fall in the place is its place moved after)
+            float bv[3] = {0};
+            uint64_t ph = coop_rd_ptr(p + 0x228), b0 = ph ? coop_rd_ptr(ph + 0x50) : 0, b1 = b0 ? coop_rd_ptr(b0 + 0x20) : 0, body = b1 ? coop_rd_ptr(b1 + 0x150) : 0;
+            if (body) {
+                uint64_t mo = coop_rd_ptr(body + 0x60);
+                uint32_t mf = 0;
+                if (mo && coop_rd(mo + 0xd4, &mf, 4) && (mf & 0x80)) coop_rd(mo + 0x44, bv, 12);
+                else coop_rd(body + 0xf8, bv, 12);
+            }
+            rt_log("coop: en: shot: flight of %s %08x (%s) +%u frames: at %.2f %.2f %.2f, actor state %d, hidden mask %02x; its component state %u, flags %x, shooter link %llx %llx %llx; record state %u kind %u; aim %.2f %.2f %.2f; body velocity %.2f %.2f %.2f", coop_actor_name(p, nm, sizeof nm), watch[i].key, watch[i].copy ? "copy" : "run here", d, q[0], q[1], q[2], (int)st, hm,
+                   scst, sc340, (unsigned long long)lk[0], (unsigned long long)lk[1], (unsigned long long)lk[2], rdf, rde, aim[0], aim[1], aim[2], bv[0], bv[1], bv[2]);
         }
         if (d > 60) atomic_store(&watch[i].proj, 0);
     }
+}
+
+// The rest of a shot's record that SHOOT (main+0x1bfbc44) writes and the lines above leave out, in the game that runs the
+// enemy and on its copy: +0x58 to +0x7b (9 floats from the request's +0x1940, by main+0x1bfd0d4 when its +0x193b bit 2
+// is set), +0xb8 to +0xc7 and +0xc8 (from +0x193c, bit 0) [read: Ghidra]. A thrown rock's copy (the move tour, moves-r1
+// Giant and Zonau_Robot_S) flies its owner's x and z steps with a steady extra fall, 1.5 m a frame for the Hinox's and
+// 0.28 for the Construct's, from the same velocity and +0x7c to +0xab in both games; whether the difference is in these
+// fields or after the shoot is not read, and this line answers it.
+static _Atomic int rec_said[2];
+static void rec_say(int copy, const char *what, uint64_t r) {
+    float a[9] = {0}, b[5] = {0};
+    if (!r || atomic_fetch_add(&rec_said[copy], 1) >= 16 || !coop_rd(r + 0x58, a, sizeof a) || !coop_rd(r + 0xb8, b, sizeof b)) return;
+    rt_log("coop: en: shot: %s %s, the rest of its record: +0x58 %.3f %.3f %.3f | %.3f %.3f %.3f | %.3f %.3f %.3f; +0xb8 %.3f %.3f %.3f %.3f; +0xc8 %.3f",
+           copy ? "the copy's" : "this game's", what, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], b[0], b[1], b[2], b[3], b[4]);
 }
 
 // ---- Phase 0: captures go out; what was taken becomes due at T -----------------------------------------------------------
@@ -1190,7 +1219,8 @@ static void shot_state(Shot *h, Enid id, const char *name) {
         if (!sub_first_ns) sub_first_ns = t;
         sub_last_ns = t;
     }
-    else if (atomic_fetch_add(&n_big, 1) < 5) rt_log("coop: en: shot: a request block of %s does not fit a message: not stated", name);
+    else if (!ok && atomic_fetch_add(&n_big, 1) < 5) rt_log("coop: en: shot: a request block of %s does not fit a message: not stated", name);
+    // (the else once followed the sub test alone, so every stated shot that was not a sub's was logged as not stated)
     if (ok) {   // (each enemy's first stated shot named once, so a copy's game that drops them names the shooter: Gloom b4,
                 // 120 shots dropped in the copy's game for want of a copy, the shooter never named)
         static Enid named[32];
@@ -1714,6 +1744,7 @@ void en_shot_precalc(Cpu *c, uint64_t actor, EnCell *m) {
                 rt_log("coop: en: shot: the copy's %s: given %.2f %.2f %.2f flag %u target %.2f %.2f %.2f; record +0x7c: %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f | %.2f %.2f %.2f; +0xd8: %02x %02x %02x %02x %02x %02x %02x %02x",
                        h->kind == 2 ? "shoot" : "prepare", h->va[0], h->va[1], h->va[2], h->flag, h->vb[0], h->vb[1], h->vb[2], rv[0], rv[1], rv[2], rv[3], rv[4], rv[5], rv[6], rv[7], rv[8], rv[9], rv[10], rv[11],
                        rb[0], rb[1], rb[2], rb[3], rb[4], rb[5], rb[6], rb[7]);
+                rec_say(1, h->kind == 2 ? "shoot" : "prepare", r);
             }
             if (atomic_load(&n_done) + atomic_load(&n_miss) <= 12)
                 rt_log("coop: en: shot: the copy %llx %s its projectile %08x/%d as its owner's did: %s (the call answered %llx)", (unsigned long long)actor, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx,
@@ -2429,10 +2460,62 @@ static int fx_slot_here(uint64_t comp, uint32_t fn, int32_t a) {   // the compon
     }
     return 0;
 }
+// A regenerate is half of its node's work. The UFO form's regenerate node (enter main+0x249b3b8, update main+0x249b400)
+// keeps the count it was given at node+0x20 and its flag byte at [node+0x28], calls main+0x1c3c808 once as it enters,
+// which discards each of those slots' fallen blocks (it attaches the block back, sets the block's own blackboard bool
+// IsDisconnectFromParent and lets the slot's link go, main+0x1c3c9e0 and main+0x1c39bb8), and then calls
+// main+0x1c3cb04(component, the count, the flag) at each of its updates until it answers true, which gives each of
+// those slots its block again (main+0x1c3cfb8 per slot, which tests the block's IsRelated) [read: the lifted node and
+// Ghidra]. The copy was given the first call alone, so its slots were emptied and never filled: in build/moves-r1
+// (Zonau_BlockMaster_S, the re-tour on main bebe77623) the owner's every regenerate made 5 blocks at the UFO and took the
+// 5 fallen ones away 1.4 s later, while the copy, from its take-over at 87293, made none and took away none after
+// 87296, its fallen blocks left strewn on the ground (the tester's "VERY desynced"; B's picture at 125004 against A's).
+// So the copy runs the node's update after a replayed regenerate: main+0x1c3cb04 with the same count and flag at each
+// pre-calc until it answers true, for at most FX_REFILL_MAX pre-calcs, ended by the next regenerate (which starts its
+// own). Its three float arguments the node does not set (it passes whatever its float registers hold; only a block in
+// state 6 reads them, main+0x1c3d798): 0 here [guess: their meaning not read]. Counted.
+#define FX_REFILL 0x1c3cb04
+#define FX_REFILL_MAX 600
+// The refill puts blocks into the construct's slots and launches none: the slots' blocks are the construct's to the
+// contact rules at each rebuild of the held set (coop_enemy_copy.c held_rebuild, held_blocks), and the 3 s keep that
+// precedes each replayed call (en_held_keep_blocks) is for a block that leaves its slot within the rebuild's quarter
+// second [read]. So no keep is needed before each refill step; one is made as a refill ends, so the blocks it put in
+// are the construct's at once rather than at the next rebuild.
+static struct { uint64_t actor; Enid id; int32_t n, flag; uint32_t frames, start; uint8_t on; } fx_refill[EN_MAP_N];   // (start: the session frame of its regenerate)
+static _Atomic uint32_t n_fx_refill_start, n_fx_refill_done, n_fx_refill_timeout;
+static void fx_refill_tick(Cpu *c, uint64_t actor, EnCell *m, int cell, const char *nm) {
+    if (!fx_refill[cell].on) return;
+    uint64_t comp = coop_rd_ptr(en_comps(actor) + 0x528);
+    int16_t ei = atomic_load(&m->en);
+    // (another enemy on the cell, by its actor or its id as the calls below are checked, or a refill left from before
+    // this copy ran as its owner a while: dropped)
+    if (!comp || fx_refill[cell].actor != actor || ei < 0 || !en_tab[ei].used || !enid_eq(en_tab[ei].id, fx_refill[cell].id) ||
+        coop_sess_frame_no() - fx_refill[cell].start > 2 * FX_REFILL_MAX) { fx_refill[cell].on = 0; return; }
+    __uint128_t v[3] = {c->v[0], c->v[1], c->v[2]};
+    memset(&c->v[0], 0, sizeof c->v[0] * 3);
+    int was = tl_flux;
+    tl_flux = 1;
+    uint64_t done = coop_guest_call(c, MOD_MAIN_BASE + FX_REFILL, comp, (uint64_t)(uint32_t)fx_refill[cell].n, (uint64_t)(uint32_t)fx_refill[cell].flag, 0) & 1;
+    tl_flux = was;
+    c->v[0] = v[0], c->v[1] = v[1], c->v[2] = v[2];
+    fx_refill[cell].frames++;
+    if (!done && fx_refill[cell].frames < FX_REFILL_MAX) return;
+    fx_refill[cell].on = 0;
+    en_held_keep_blocks(actor);   // (above: its blocks the construct's at once)
+    uint32_t k = atomic_fetch_add(done ? &n_fx_refill_done : &n_fx_refill_timeout, 1) + 1;
+    static _Atomic uint32_t said;
+    if (atomic_fetch_add(&said, 1) < 40 || !(k % 100))
+        rt_log("coop: en: flux: the copy %s %llx: its regenerate's refill (count %d, flag %d) %s after %u pre-calcs (%u started, %u done, %u stopped at %d)", nm, (unsigned long long)actor, fx_refill[cell].n,
+               fx_refill[cell].flag, done ? "done" : "stopped unfinished", fx_refill[cell].frames, atomic_load(&n_fx_refill_start), atomic_load(&n_fx_refill_done), atomic_load(&n_fx_refill_timeout), FX_REFILL_MAX);
+}
 // (the copy's pre-calc) its owner's calls, oldest first
 void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {
     if (!flux_on()) return;
     int cell = (int)(m - en_map) + 1;
+    {   // (the refill of a regenerate made earlier, before this frame's calls: a new regenerate below starts its own)
+        int16_t ei = atomic_load(&m->en);
+        fx_refill_tick(c, actor, m, cell - 1, ei >= 0 && en_tab[ei].used ? en_tab[ei].name : "?");
+    }
     for (int round = 0; round < FXQ; round++) {
         int best = -1;
         for (int k = 0; k < FXQ; k++)
@@ -2465,5 +2548,9 @@ void en_flux_precalc(Cpu *c, uint64_t actor, EnCell *m) {
         tl_flux = was;
         atomic_fetch_add(&n_fx_made, 1);
         fx_line("its owner's, made on the copy:", nm, &q);
+        if (q.fn == FX_REGEN) {   // (its node's update next: the refill, above)
+            fx_refill[cell - 1].actor = actor, fx_refill[cell - 1].id = q.id, fx_refill[cell - 1].n = q.a, fx_refill[cell - 1].flag = q.b, fx_refill[cell - 1].frames = 0, fx_refill[cell - 1].start = coop_sess_frame_no(), fx_refill[cell - 1].on = 1;
+            atomic_fetch_add(&n_fx_refill_start, 1);
+        }
     }
 }

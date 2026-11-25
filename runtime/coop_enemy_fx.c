@@ -1013,9 +1013,10 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
 // off): counted in the owner's and the copy's game over the seconds one runs the enemy and the other shows it, the Stal
 // Bokoblins' Roar_Blow_Allways (Act Wait) came 43 and 20, 30 and 15 times in build/act-stal, where coverage2's run had
 // about 340 by the owner and 8 to 16 on the copy; the Treants' GetUp and Water_InOut 2 and 2, 1 and 1 in
-// build/act-treant. A copy's own XLink component runs its Act part (main+0x253998) only a few times (3 of a copy's
-// against 5021 of the owned enemies' in build/act2-stal, where it was left out for copies to see whether it wrote its
-// idle AI's frame over the carried one): not the shortfall's cause, and it is let run.
+// build/act-treant. A copy's own XLink component's Act part (main+0x253998) ran only a few times in build/act2-stal (3
+// of a copy's against 5021 of the owned enemies'), but in build/moves-r1 it wrote copies' idle AI frames over the
+// carried ones (20 and 21 "frame is ..., not the ... last written" lines, the Construct Senior's SpinAttack triggers 64
+// by its owner, 0 on its copy), so it is refused on a copy where its group has one slot (en_actpart_hook, below).
 uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
 // The Act record's frame is the AI action's own frame (+0x60, main+0x253998 writes (int) of it less 1, at least 0), which
 // moves by the game's step, not by one a pre-calc: in build/moves-sp2 (Zonau_Robot_S, the spawn tour) the owner's sound
@@ -1459,6 +1460,74 @@ int en_rag_hook(Cpu *c) {
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
     uint32_t k = atomic_fetch_add_explicit(&n_rag_own, 1, memory_order_relaxed);
     if (k < 5 || !((k + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: ragdoll reaction: the copy %s %llx: its own naming of the slot refused, its owner's carried (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1); }
+    return 1;
+}
+// From en_copy_hook at main+0x253998's entry: the Act part. x0 is the object main+0x2526e4 updates and hands it: its
+// Act group's first slot at +0x20 and slot count at +0x21, its slot masks at +0x34 and +0x38, its record cache at
+// +0x48, and at +0x80 the object holding the users (their effect user at +0x70, sound user +0x78); the actor is at
+// x0+0x70, read so at the caller main+0x2526e4 (x1 the AI component: [[x0+0x70]+0x228]+0x158) [read]. For each of its
+// +0x21 slots the part takes the AI's action object [AI+0x1f0 + 8k] (up to 5), names and ends the users' record of that
+// slot (main+0x2546ac, main+0x2b93fc) and writes the cache's +0x10, +0xc and the record's +0x24. On a copy it named the
+// users' Act record from the copy's own idle AI and wrote that AI's frame into it: in build/moves-r1 (Zonau_Robot_S,
+// the re-tour) each copy's record read 41, 55 or 63 the pre-calc after this game had named it at its owner's 0 ("its
+// Act slot's frame is 41, not the 0 last written"), xl_frame_ok left the slot to that writer, and the owner's
+// frame-timed Act triggers never came: the Construct Senior's SpinAttack ZonauPower_S_02 (frames 54 and 68) 64 by its
+// owner and 0 on its copy. ACTXL (above) carries the AI's first action object alone, so the part is refused on a copy
+// only where the group has that one slot (+0x21 == 1), as the RagdollReaction part is (en_rag_hook). Where it has more
+// it runs as before, its other slots its own and its first left to xl_frame_ok: the SLink2 users with more than one
+// Act slot are the Gleeoks' (Enemy_Drake, _Ice, _Electric, _Mix: Act, ActSp, ActSp2, ActSp3, ActSub) and the Queen
+// Gibdo's (Enemy_DungeonBoss_Gerudo: Act, ActSub); no ELink2 user has more than one [read: every user's slot table,
+// 1662 and 1730 users]. It returns nothing. Off with ACTXL (TOTK_COOP_EN_ACTXL=0, TOTK_COOP_EN_TEST_SKIP=Q). 1: refused.
+static _Atomic uint32_t n_actpart_own, n_actpart_many;
+// (test: which way each side's users hear their AS slots. The XLink component's update main+0x2526e4 names the AS
+// records itself, from each slot's playing node, only when its +0x18 has bits 13 and 14 (main+0x252790: renamed when
+// the node's id changes, by the node's name from the anim's name table, else the node's own frame written) [read:
+// main+0x252a40 to main+0x252bf0, main+0x2531e0]; a copy's are named by copy_as_poll from the slot's command name and
+// clock. In build/moves-r1 (Zonau_Robot_S) the copy's SpearSpinAttackWalk triggers (Mvmt_ML, ZonauPower_MS, a loop
+// each 0.466 s) began 0.38 s before its owner's and ran a loop longer, Mvmt_ML 74 and ZonauPower_MS 64 more on the copy,
+// all from the trigger pass (main+0x3916e0), while those made at naming (main+0x2890c0) matched in count. If the
+// owner's are named by node and the copy's by command [inferred, not seen], that is the shift. Said here for the first
+// three of each name and role: the component's +0x18 and whether both bits are set.)
+static void xlc_say(uint64_t comp, uint64_t actor, EnCell *m) {
+    static struct { uint32_t h; uint8_t n[2]; } tab[128];
+    static PlatMutex lk = PLAT_MUTEX_INIT;
+    char nm[48];
+    uint32_t h = 2166136261u, fl = 0;
+    int copy = atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY, say = 0;
+    for (const char *q = coop_actor_name(actor, nm, sizeof nm); q && *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    plat_mutex_lock(&lk);
+    for (int i = 0; i < 128; i++) {
+        if (tab[i].h && tab[i].h != h) continue;
+        tab[i].h = h;
+        if (tab[i].n[copy] < 3) tab[i].n[copy]++, say = 1;
+        break;
+    }
+    plat_mutex_unlock(&lk);
+    if (say && coop_rd(comp + 0x18, &fl, 4))
+        rt_log("coop: en: fx: AS naming: %s %llx (%s): its XLink component's +0x18 %08x: %s", nm, (unsigned long long)actor, copy ? "copy" : "run here", fl,
+               (fl & 0x6000) == 0x6000 ? "it names its AS slots by node itself" : "it does not name its AS slots");
+}
+int en_actpart_hook(Cpu *c) {
+    uint64_t actor = c->x[0] > 0x10000 ? coop_rd_ptr(c->x[0] + 0x70) : 0;
+    EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
+    {   // (the probe hashes a name under a lock: once per actor in each cell and role, not at every enemy's part every
+        // frame. The cell keeps the actor it last probed, as coop_enemy.c near_link_note does, since a cell is a hash
+        // slot that later actors of other names take; a lost write between threads costs one more probe)
+        static uint64_t said_xlc[EN_MAP_N][2];
+        int ci = m ? (int)(m - en_map) : -1;
+        int r = m && atomic_load_explicit(&m->state, memory_order_relaxed) == EM_COPY;
+        if (ci >= 0 && ci < EN_MAP_N && said_xlc[ci][r] != actor) said_xlc[ci][r] = actor, xlc_say(c->x[0], actor, m);
+    }
+    if (!actxl_on() || en_test_skip('Q')) return 0;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    uint8_t nslots = 0;
+    if (!coop_rd(c->x[0] + 0x21, &nslots, 1) || nslots != 1) {   // (more Act slots than ACTXL carries: run, above)
+        uint32_t k = atomic_fetch_add_explicit(&n_actpart_many, 1, memory_order_relaxed);
+        if (k < 5 || !((k + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: act: the copy %s %llx: its Act part has %u slots: run, its own (%u so far)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, nslots, k + 1); }
+        return 0;
+    }
+    uint32_t k = atomic_fetch_add_explicit(&n_actpart_own, 1, memory_order_relaxed);
+    if (k < 5 || !((k + 1) % 20000)) { char nm[48]; rt_log("coop: en: fx: act: the copy %s %llx: its own naming of the Act slot refused, its owner's carried (%u so far; %u of parts with more slots run)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, k + 1, atomic_load(&n_actpart_many)); }
     return 1;
 }
 static void copy_rag(Cpu *c, uint64_t actor, int cell) {   // (the copy's pre-calc; cell 0-based)

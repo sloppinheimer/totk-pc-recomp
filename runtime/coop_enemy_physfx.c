@@ -107,8 +107,22 @@ static int phx_local(const char *key) {   // (a key each game makes for itself: 
 // Chemical_Fire, Chemical_Electricity and the rest itself [ghidra]; build/moves-b2 counted the owners' 9
 // Chemical_Electricity against the copies' 0.
 #define PHX_CHEM(f) ((f) >= 0x18d895c && (f) < 0x18d8d9c)
+// And the reaction system's: main+0x2b53610 walks up to three entries of a reaction (two of its own and the request's)
+// and has each emit its asset through main+0x2b53918, whose emit main+0x2b4f2b0 calls its user's virtual with its
+// handle out on its own stack as the returned value (x8, sp+8 there), the call returning to main+0x2b4f2e0, which copies
+// that handle into its record and returns 2 [ghidra]. With x30 still main+0x2b4f2e0 here, the virtual came to
+// main+0x340b94 by a branch, not a call: the thunk main+0x342228 does so, moving x8 to x2 and writing the invalid handle
+// there first [ghidra], so x2 here is that handle out [guess: that thunk is this virtual; the other branches to
+// main+0x340b94 are not read]. A Talus's ReactionEffect (a container of contact smoke gated on its contact-speed property, its ELink
+// user's: on no AS slot or property trigger) comes so, at a body press and the ragdoll's landings, and a copy, whose
+// body is posed and not simulated, never made it: build/moves-r2's three Talus runs had the owner A's 4, 5 and 9 and none
+// in the copies' game, and over every moves-* run of the survey this caller made only ReactionEffect and an Octorok's
+// ReactionWaterOut (build/moves-b11-Octarock_D) [read: their records]. A copy's own is refused with the invalid handle
+// written to x2 first (pool 0xff, index -1, generation 0, as main+0x342228 writes it before its emit), so its record
+// gets no stale stack word.
+#define PHX_REACT 0x2b4f2e0
 static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
-    return from == 0x340ab8 || (from >= 0x7cb438 && from < 0x7cbd9c) || (from >= 0x1c00de0 && from < 0x1c00e94) || PHX_CHEM(from);
+    return from == 0x340ab8 || (from >= 0x7cb438 && from < 0x7cbd9c) || (from >= 0x1c00de0 && from < 0x1c00e94) || PHX_CHEM(from) || from == PHX_REACT;
 }
 // And an enemy's ChemicalAttack (a Chuchu's burst): the action node main+0x233fc3c emits it through the by-key helper
 // main+0x6d24a4 (its call returning to main+0x233fdc0), which calls the search-and-emit wrapper for the effect (returning
@@ -379,6 +393,10 @@ int coop_physfx_emit(Cpu *c) {
             if (q < 5 || !((q + 1) % 200)) rt_log("coop: en: physfx: ride: %s %016llx, ridden, run here: its '%s' told to its copies (%u so far; %u copies' own refused)", name, (unsigned long long)id.a, key, q + 1, atomic_load(&n_ride_refused));
         }
         return 1;
+    }
+    if (from == PHX_REACT && c->x[2] > 0x10000) {   // (a reaction's emit refused below or run on: its handle invalid first, above)
+        static const uint8_t inv[8] = {0xff, 0, 0xff, 0xff, 0, 0, 0, 0};
+        mem_guest_write(c->x[2], inv, sizeof inv);
     }
     if (ride_from && !gone_copy) {   // (a ridden mount's copy: its own trigger and foot emits refused, its owner's carried)
         uint32_t q = atomic_fetch_add_explicit(&n_ride_refused, 1, memory_order_relaxed);

@@ -1,0 +1,14 @@
+# The move tour's run, game B: survey_b.txt without its Earthwake (the sword thrown, then Y held 2 s). In a move tour the
+# Links stand beside enemies the tour drives into attacks, so a blow broke the cast before its burst in every run (the
+# re-tour of 2026-11-25) and it only put a note on each row; the survey keeps it where it is asked (tools\coop\survey.ps1
+# -Moves picks this script). survey_b.txt says what the rest does.
+# Its Y swings are left out too: the Links' blows killed the toured enemy before the tour's last steps (Bokoblin_Archer
+# died at step 24 of 37), and the tour's own kill (survey.ps1 -Kill) ends it once its steps are done.
+480 A 4
+700 A 4
+880 A 4
+1080 A 4
+@50000 PLUS 150
+@52500 PLUS 150
+@114000 PLUS 150
+@116500 PLUS 150

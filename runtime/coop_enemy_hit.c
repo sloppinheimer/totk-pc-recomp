@@ -937,24 +937,34 @@ void en_hit_phase0(void) {
     }
     {   // Test (TOTK_COOP_EN_TEST_KILL=<s>[,<name prefix>]): that long after this game first ran an enemy, its one nearest
         // this Link (of those whose name begins with the prefix, when given) loses all its life as if to another player's hit.
-        static int at = -1, done;
+        // <s> "tour+<n>": n seconds after this game's move tour is done (coop_enemy_act.c coop_moves_done), so the kill
+        // follows the tour's last step however long its steps took (tools/coop/survey.ps1 -Kill).
+        static int at = -1, done, after_tour;
         static uint64_t first_ns;
         static char want[48];
         if (at < 0) {
             const char *v = cfg_get("TOTK_COOP_EN_TEST_KILL"), *k = v ? strchr(v, ',') : NULL;
-            at = v ? atoi(v) : 0;
+            after_tour = v && !strncmp(v, "tour", 4);
+            at = !v ? 0 : after_tour ? (v[4] == '+' ? atoi(v + 5) : 0) + 1 : atoi(v);   // (+1: "tour+0" stays on)
             if (k) snprintf(want, sizeof want, "%s", k + 1);
+        }
+        if (after_tour && at && !done && !first_ns) {   // (the clock starts when this game's tour is done)
+            int coop_moves_done(void);
+            if (coop_moves_done()) first_ns = now - SEC;   // (the +1 above taken back)
         }
         uint64_t link = coop_player_actor();
         float lp[3];
         for (int i = 0; at && !done && link && coop_rd(link + COOP_ACTOR_POS, lp, 12) && i < EN_N; i++) {
             En *e = &en_tab[i];
             if (!e->used || e->owner != me || e->life != EN_LIVE || e->cell < 0) continue;
+            if (after_tour && !first_ns) break;   // (the tour not done yet)
             if (!first_ns) first_ns = now;
             if (now - first_ns < (uint64_t)at * SEC) break;
             if (want[0] && strncmp(e->name, want, strlen(want))) continue;
             float dx = e->pose[0] - lp[0], dz = e->pose[2] - lp[2];
-            if (dx * dx + dz * dz > 60.f * 60.f) continue;
+            // (after a tour, any distance: its enemy is the family's own, named by the prefix, and this game's Link may
+            // have been knocked far from it; the Moriblin proof run of 2026-11-25 ended with A's Link 84 m off and no kill)
+            if (!after_tour && dx * dx + dz * dz > 60.f * 60.f) continue;
             {   // (the nearest of them)
                 int near = 0;
                 for (int k = 0; k < EN_N && !near; k++) {

@@ -86,8 +86,11 @@
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
       [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '', [string]$RunId = '', [switch]$Moves,
-      [int]$MovePeriodMs = 5000, [string]$PutA = '', [string]$PutB = '', [string]$WakeA = '', [switch]$Spawn)
+      [int]$MovePeriodMs = 5000, [string]$PutA = '', [string]$PutB = '', [string]$WakeA = '', [switch]$Spawn, [switch]$Kill)
 $ErrorActionPreference = 'Stop'
+# (-Moves: the scripts without the Earthwake, survey_a_moves.txt says why, unless a script is given)
+if ($Moves -and $ScriptA -eq 'tools\coop\survey_a.txt') { $ScriptA = 'tools\coop\survey_a_moves.txt' }
+if ($Moves -and $ScriptB -eq 'tools\coop\survey_b.txt') { $ScriptB = 'tools\coop\survey_b_moves.txt' }
 if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -309,7 +312,7 @@ foreach ($x in $todo) {
         # action roots (tools\coop_move_list.py, from the RomFS; its list kept in the record folder) of the enemies it
         # runs, one every -MovePeriodMs from 40 s, held 2 s, both Links at the place and kept alive; the run as long as
         # the tour and 20 s)
-        $runSecs = $Seconds
+        $runSecs = $Seconds; $killSet = ''; $stopWhen = ''; $stopGrace = 3; $mvWait = ''
         if ($Moves) {
             $actor = (@($x.names -split ',') | Where-Object { $_ } | Select-Object -First 1)
             $mvTxt = Join-Path $root "$rel\moves.txt"
@@ -324,7 +327,8 @@ foreach ($x in $todo) {
             # tour's 40 m of the spots, by the names the games ran there, else the map's, and that the move list for them
             # isn't empty, and that each Link's put (-PutA, -PutB, else the place's spot) is on a recorded floor 12 m or more from
             # them; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
-            $pc = if ($Rejudge) { @() } else { @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($WakeA) { "W=$WakeA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
+            $pc = if ($Rejudge -and -not $Spawn) { @() } else {   # (a spawn rejudge reads its spawn line again: the arena is the pre-check's)
+                @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($WakeA) { "W=$WakeA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
             $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
             $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
             if ($Rejudge -and -not $pcPfx) { $pcPfx = "PREFIX $($x.f) $($actor -replace '\*$', '') $actor" }   # (a rejudge starts no game: the puts are not checked)
@@ -339,6 +343,9 @@ foreach ($x in $todo) {
                 $sq = $sl -split ' '
                 $spawnAt = $sq[3]; $spawnA = $sq[4]; $spawnB = $sq[5]
                 $spawnSet = "TOTK_COOP_TEST_SPAWN=$($sq[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt"
+                # (its enemy dead before the last step: both games' tours wait up to 20 s for A's fresh one, coop_enemy_act.c
+                # moves_step; a place tour ends then)
+                $mvWait = 'TOTK_COOP_TEST_MOVES_WAIT=20'
                 "  spawn tour: $($sq[2]) made by game A at 30 s at $spawnAt; the Links put at $spawnA and $spawnB"
             }
             $actor = ($pcPfx -split ' ')[3]
@@ -355,7 +362,23 @@ foreach ($x in $todo) {
             $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
             # (and 30 s after the last step: game B's clock runs behind A's, and on the build of 2026-11-24's batch its tour's end came
             # after the run's, build/moves-b8-*)
-            $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 30)
+            # (a verb step is held past its period until it is performed, 10 s at most: coop_enemy_act.c VERB_CAP_US; and
+            # the first step waits up to 20 s for its enemy)
+            $runSecs = [Math]::Max(60, 40 + 20 + [int](($mvN - $mvSeqN) * [Math]::Max(10, $MovePeriodMs / 1000)) + 30 * $mvSeqN + 30)
+            # (the run ends as the tour does: run_pair.ps1 stops once both games logged their tour's end, 15 s later; the
+            # time above stays the limit. The tester watched a tour's Links stand idle for minutes until it, 2026-11-25)
+            $stopWhen = 'A:the tour is done||B:the tour is done'; $stopGrace = 15
+            # (-Kill: 2 s after each game's tour is done (TOTK_COOP_EN_TEST_KILL=tour+2, coop_enemy_hit.c), that game kills
+            # the family's enemy it runs nearest its Link, and the run ends 25 s after the first kill, so the death and its
+            # ragdoll are seen by check.py's poses_judged: the tester's play of 2026-11-25 saw a Construct and a Hinox not
+            # ragdoll on death in the copy's game)
+            if ($Kill -and $mvN) {
+                $killSet = "TOTK_COOP_EN_TEST_KILL=tour+2,$mvPfx"
+                $runSecs += 25
+                # (or the tour ended early, its enemy gone: then no kill comes)
+                $stopWhen += '||*:is made to lose all its life|steps \d+ to \d+ untested'; $stopGrace = 25
+                "  kill: the nearest $mvPfx* 2 s after each game's tour is done; the run ends 25 s after the kill, $runSecs s at most"
+            }
         }
         $standA = $(if ($Spawn -and $spawnA) { $spawnA } elseif ($PutA) { $PutA } else { $x.a })
         $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $(if ($WakeA) { $WakeA } else { $standA }), '-PutB', $(if ($Spawn -and $spawnB) { $spawnB } elseif ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
@@ -364,6 +387,8 @@ foreach ($x in $todo) {
                    '-Seconds', "$runSecs", '-BDir', $pd.b, '-ADir', $pd.a, '-Port', "$($pd.port)", '-Row', "$($pd.row)",
                    '-OutputRes', $gfx[0], '-RenderScale', $gfx[1], '-ShadowRes', $gfx[2])
         if ($pd.tag) { $args6 += @('-Tag', $pd.tag) }
+        if ($stopWhen) { $args6 += @('-StopWhen', $stopWhen, '-StopGrace', "$stopGrace") }
+        if ($ScriptA -like '*_moves.txt' -and $ScriptB -like '*_moves.txt') { $args6 += '-NoEarthwake' }   # (no cast, so no case of it)
         if ($x.counted) { $args6 += @('-Counted', $x.counted) }
         # (-ExtraEnv 'A=1;B=2': settings for both games on top of the family's, a repro's switches: the drawn-pose record
         # TOTK_COOP_EN_TEST_POSE=1, or a fix left out by TOTK_COOP_EN_TEST_SKIP)
@@ -384,7 +409,7 @@ foreach ($x in $todo) {
         # (-StrikeA/-StrikeB '<from>,<to>,<period ms>': that window and period for one game's puts instead, the reach and
         # names the family's; 'off' none. -ExtraA/-ExtraB: settings for one game only. The lift pass's scripts use them:
         # survey_a_putdown.txt, survey_b_putdown.txt)
-        if ($Moves) { $strA = $strB = $mvSet }   # (-Moves: the tour, no strikes)
+        if ($Moves) { $strA = $strB = @(@($mvSet, $killSet, $mvWait) | Where-Object { $_ }) -join ';' }   # (-Moves: the tour, no strikes; -Kill its kill)
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
         $exA = @(@($strA, $x.extra, $x.extraA, $ExtraA, $(if ($Moves -and $Spawn) { $spawnSet }), $(if ($WakeA) { "TOTK_COOP_TEST_PUT=34,$standA" })) | Where-Object { $_ }) -join ';'
@@ -469,6 +494,44 @@ foreach ($x in $todo) {
         elseif ($l -match '^  checker: rc 2 \((.*)\)$') { $nj += "checker $($Matches[1].Trim())" }
         elseif ($l -match '^  \(the checker failed and named nothing') { if (-not @($out | Where-Object { $_ -match '^  checker: rc 2 ' }).Count) { $fail += 'the checker failed and named nothing' } }
     }
+    # (-Moves: a tour that ended early, its enemy gone (coop_enemy_act.c moves_step): the steps left untested listed;
+    # one with no living enemy to ask after its wait is a FAIL of the tour itself)
+    # (and what the tour did, from each step's outcome line in both games (coop_enemy_act.c moves_step_said), a step
+    # taken at its best in either: performed, a sequence ended at once, asked and not performed, not asked. M steps;
+    # K asked; S performed of the M' startable, M less the E sequences that ended at once, which are listed and keep the
+    # run from passing. VOID when S is under 80 % of M', or M' under half of M: a tour that did not do its moves judges
+    # nothing of them (the lead's rule of 2026-11-25))
+    $tourLine = ''; $tourVoid = ''; $tourOpen = ''
+    if ($Moves) {
+        $best = @{}; $what = @{}; $mN = 0
+        $rank = @{ 'not run here' = 0; 'not asked' = 1; 'asked, not performed' = 2; 'ended at once' = 3; 'performed' = 4 }
+        foreach ($g in 'A', 'B') {
+            $lg = Join-Path $root "$rel\$g\totk.log"
+            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (.*) at step (\d+) of (\d+): steps \d+ to \d+ untested' -ErrorAction SilentlyContinue)) {
+                $w = $m.Matches[0].Groups
+                if ($w[1].Value -like 'FAIL of the tour*') { $fail += "the tour in $g had no living enemy to ask from step $($w[2].Value) of $($w[3].Value)" }
+                else { $notes += "in $g $($w[1].Value) at step $($w[2].Value) of $($w[3].Value)" }
+            }
+            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (\d+) moves from ' -ErrorAction SilentlyContinue)) { $mN = [Math]::Max($mN, [int]$m.Matches[0].Groups[1].Value) }
+            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: step (\d+) of \d+ \(([^)]*)\) ends: (performed|ended at once|asked, not performed|not asked|not run here)' -ErrorAction SilentlyContinue)) {
+                $w = $m.Matches[0].Groups; $s = [int]$w[1].Value; $r = $rank[$w[3].Value]
+                $what[$s] = $w[2].Value
+                if (-not $best.ContainsKey($s) -or $r -gt $best[$s]) { $best[$s] = $r }
+            }
+        }
+        if (-not $mN -or -not $best.Count) { $tourVoid = 'no step outcome lines in either log (an exe before them, or the tour never began)' }
+        else {
+            $asked = @($best.Keys | Where-Object { $best[$_] -ge 2 }).Count
+            $tPerf = @($best.Keys | Where-Object { $best[$_] -eq 4 }).Count
+            $once = @($best.Keys | Where-Object { $best[$_] -eq 3 } | Sort-Object)
+            $startable = $mN - $once.Count
+            $notPerf = @(1..$mN | Where-Object { -not $best.ContainsKey($_) -or $best[$_] -lt 3 })
+            $tourLine = "moves $mN; asked $asked; performed $tPerf of startable $startable; ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
+            if ($startable -lt $mN / 2) { $tourVoid = "startable $startable of $mN steps, under half" }
+            elseif ($startable -le 0 -or $tPerf / $startable -lt 0.8) { $tourVoid = "performed $tPerf of startable $startable, under 80 %" }
+            if ($once) { $tourOpen = "$($once.Count) sequences ended at once, untested" }
+        }
+    }
     # (a Link that fell off the place: step6_run.ps1 lists the findings and does not judge them, and neither does this)
     if (@($out | Where-Object { $_ -match '^  FELL ' }).Count -and $found) {
         $fail = @($fail | Where-Object { $_ -ne "$($found.Count) counted findings" })
@@ -544,6 +607,8 @@ foreach ($x in $todo) {
                elseif ($last -match '^PASS on the rest; NOT JUDGED: (.*)') { "NOT JUDGED ($($Matches[1]))" }
                elseif ($last -match '^FAIL' -and $dropped) { "PASS (step6_run.ps1's FAIL was $(($dropped | Select-Object -Unique) -join ', '))" }
                else { "NOT JUDGED ($last; nothing of the family's named)" }
+    if ($tourVoid -and $verdict -notmatch '^VOID') { $verdict = "VOID (AI-action coverage: $tourVoid)" }
+    elseif ($tourOpen -and $verdict -match '^PASS') { $verdict = "PASS on the rest; OPEN: $tourOpen" }
     if ($x.env) { $notes += "run with $($x.env)" }
     if ($notes) { $verdict += " [$(($notes | Select-Object -Unique) -join '; ')]" }
     # (the load: each game's fps and frames over 33 ms, GPU time and peak commit; the family's largest lag, stutter, phase)
@@ -595,7 +660,7 @@ foreach ($x in $todo) {
         $notes += $specNote
         if ($verdict -notmatch '\[') { $verdict += " [$specNote]" } else { $verdict = $verdict -replace '\]$', "; $specNote]" }
     }
-    $line = "$($x.f) | $($x.place) | $verdict | findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
+    $line = "$($x.f) | $($x.place) | $verdict |$(if ($tourLine) { " AI-action coverage: $tourLine |" }) findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
     Add-Content $summary $line
     "  $line"
     if ($rc -ge 10 -and $rc -le 19) { $voidRc = $rc; $voided += $x.f }

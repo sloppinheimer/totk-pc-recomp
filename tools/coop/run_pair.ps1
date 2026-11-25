@@ -16,7 +16,7 @@
 #    before the overlay); -MarkSelf: both games also mark their own Link and log the map transform every 2 s
 #   -Port 41950: the relay on that UDP port (41900 may be taken by a game hosting on this PC)
 #   -EnvA / -EnvB "TOTK_COOP_TEST_TRAVEL=40;TOTK_COOP_TEST_NOTICESHOT=1": these settings for that game only
-#   -StopWhen "A:handed over||B:made, 4 of 4": stop as soon as every pattern (a regex; A: or B: says whose log) has
+#   -StopWhen "A:handed over||B:made, 4 of 4": stop as soon as every pattern (a regex; A: or B: says whose log, *: either) has
 #    appeared, -StopGrace seconds later (default 3); -Seconds stays the limit
 #   -ADir build\v143d -Tag 2: a second pair beside another one: A runs from that folder (made of links to build\v143 like
 #    -BDir), the profiles and the relay log are named after the tag, and only this pair's games are stopped (give each
@@ -256,7 +256,7 @@ $placed = @($false, $false)
 $peak = @(0, 0); $lastCommit = @(0, 0); $freeLeast = [double]::MaxValue; $memTick = 0
 $deadline = (Get-Date).AddSeconds($Seconds)
 $bStart = Get-Date
-$stops = @($StopWhen -split '\|\|' | Where-Object { $_ -match '^[AB]:' })
+$stops = @($StopWhen -split '\|\|' | Where-Object { $_ -match '^[AB*]:' })   # (*: either game's log, below; dropped here before, so survey.ps1 -Kill's wait for the kill was never kept)
 $logs = @{ A = (Join-Path $a 'logs\totk.log'); B = (Join-Path $b 'logs\totk.log') }
 # (the guards' reading: each game's log and record read from where the last read stopped, a part line kept for the next)
 $gd = @{}
@@ -405,7 +405,8 @@ while ((Get-Date) -lt $deadline -and ($games | Where-Object { -not $_.HasExited 
         $all = $true
         foreach ($st in $stops) {
             $who = $st.Substring(0, 1); $rx = $st.Substring(2)
-            if (-not (Test-Path $logs[$who]) -or -not (Select-String -Path $logs[$who] -Pattern $rx -Quiet)) { $all = $false; break }
+            $in = @($(if ($who -eq '*') { 'A', 'B' } else { $who }) | Where-Object { (Test-Path $logs[$_]) -and (Select-String -Path $logs[$_] -Pattern $rx -Quiet) })   # (*: either game's log)
+            if (-not $in.Count) { $all = $false; break }
         }
         if ($all) { "stop: every pattern seen after $([int]((Get-Date) - $bStart).TotalSeconds) s"; Start-Sleep $StopGrace; break }
     }
