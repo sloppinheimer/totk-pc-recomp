@@ -44,6 +44,14 @@ coop_enemy_fx.c `pick_own`):
     `coop_enemy_in_hand`). This holds for the mirror's let-go, `ehold`, the 10 s sweep of unpaired drops, and the
     copies' pick-up by name. A weapon only on a Shooter's list stays paired, counted ("looks at a weapon on a
     Shooter's list but in no hand").
+  - **The later extras** (game A, 25141 to 25158 s, each gone 0.5 s later): no second cause, the same one in game B, then
+    the copy.
+    - B's copy dropped its sword, paired it with A's object 5, and let it go as "in an enemy's hand" at once.
+    - Its pick-ups then fell back to name and place, and took the camp's placed `Weapon_Sword_103` each time (B's
+      1583b51d0, at 25134, 25141 and 25151 s).
+    - That placed sword, neither paired nor a copy's registered drop, went out as B's own object 18. A made a copy of
+      object 18 at each of B's drops and dropped it as soon as B's copy held it again.
+    - With the hand test the pairing holds, the pick-up goes by object number, and the placed sword is never taken.
 - **To check:** the census of a Bokoblin camp move tour (`survey.ps1 -Families Bokoblin -Moves`). The sword should
   pair in both games, and the counts should show drops, pairings and pick-ups.
 
