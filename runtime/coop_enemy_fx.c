@@ -861,16 +861,27 @@ static uint64_t xl_rec(uint64_t U, int r);   // (below: a user's record r)
 // bridge" below)
 static _Atomic uint32_t n_as_other;
 static _Atomic uint32_t n_asbr_copies, n_asbr_runs, n_asbr_put, n_asbr_named, n_asbr_busy, n_asbr_moved;   // (the copy's own AS bridge: called on a copy, run with its frames watched, frames it wrote put back, records it named, run unwatched as copy_as_make held the cell, records moved during it)
-// (per cell: 1 copy_as_make gives the records, 2 the bridge hook watches them. copy_as_make runs at the actor's calc
-// entry on its update thread (coop_enemy.c coop_enemy_calc); the XLink update that runs the bridge is reached through
-// the component's own update, whose thread is not read, so the two are kept apart here rather than assumed apart)
+// (per cell: 1 copy_as_make gives the records, 2 the bridge hook watches them. copy_as_make is reached only from
+// copy_as_poll in en_fx_precalc, at the actor's calc entry on the thread running its calc (coop_enemy.c
+// coop_enemy_calc). The bridge hook is reached from the XLink component's update main+0x2526e4, through the component's
+// own vtable, and from the node OneShotXLinkRequestChangeAction; neither's thread is read, and the listener's poll
+// copy_as_poll calls (main+0x2b7ffcc) is not read for a path into the bridge. So neither side waits for the other:
+// copy_as_make tries the cell once and skips this frame's give if the watch holds it (counted), and the hook runs the
+// bridge unwatched if copy_as_make holds it (counted). The hook's hold is also marked per thread (asbr_hold), so a
+// copy_as_make reached inside the bridge call on the hook's own thread skips at once without touching the cell; the
+// lead's review, 2026-11-25)
 static _Atomic uint8_t asp_busy[4096];
+static __thread int asbr_hold;   // (cell + 1 while this thread's bridge hook holds that cell)
+static _Atomic uint32_t n_as_brheld, n_as_brself;   // (gives skipped: the cell held by the bridge's watch, of them on the watch's own thread)
 static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
     int32_t nsl = 0;
     if (!xl || !tb || !coop_rd(AS + 0x18, &nsl, 4) || nsl <= 0) { atomic_fetch_add_explicit(&n_asp[4], 1, memory_order_relaxed); return; }
-    for (uint8_t z = 0; !atomic_compare_exchange_weak(&asp_busy[cell], &z, 1); z = 0) {}   // (the bridge hook's watch, if any, ends first: it is one call of the bridge)
+    // (one try, never a wait: a cell the bridge's watch holds is given next frame, its frames put back by the watch)
+    if (asbr_hold == cell + 1) { atomic_fetch_add_explicit(&n_as_brheld, 1, memory_order_relaxed), atomic_fetch_add_explicit(&n_as_brself, 1, memory_order_relaxed); return; }
+    uint8_t z = 0;
+    if (!atomic_compare_exchange_strong(&asp_busy[cell], &z, 1)) { atomic_fetch_add_explicit(&n_as_brheld, 1, memory_order_relaxed); return; }
     if (asp[cell].actor != actor) {
         asp[cell].actor = actor;
         for (int k = 0; k < 4; k++) {
@@ -1625,10 +1636,10 @@ static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint32_t k = atomic_fetch_add_explicit(&n_as_poll, 1, memory_order_relaxed);
     if (k < 3 || (k & 0x3fff) == 0)
         rt_log("coop: en: fx: a copy's XLink users given its AS slots (%u so far): no AI holder %u, its listener not this actor's poll %u, the poll called %u, made here %u, nothing to make %u, names changed %u, the same text at a new pointer (not given again) %u; slots played here that waited for their update %u, frames held back %u; its owner's step backs (ENM_ASBACK) taken %u: the word before the copy's own %u, after it and given then %u, no step back of its own in %d frames %u, a held step back no word came for %u; "
-               "a record's frame found other than the one given last %u; the copy's own AS bridge called on a copy %u times, run with its frames watched %u, frames it wrote put back %u, records it named %u, run unwatched as the records were being given %u, records moved during it (not written) %u",
+               "a record's frame found other than the one given last %u; the copy's own AS bridge called on a copy %u times, run with its frames watched %u, frames it wrote put back %u, records it named %u, run unwatched as the records were being given %u, records moved during it (not written) %u; records held by the bridge's watch: skipped %u (on the watch's own thread %u)",
                k + 1, n_asp[0], n_asp[1], n_asp[2], n_asp[3], n_asp[4], n_asp[5], atomic_load(&n_as_same), atomic_load(&n_as_wait), atomic_load(&n_as_held),
                atomic_load(&n_asb_used), atomic_load(&n_asb_first), atomic_load(&n_asb_late), ASB_WIN, atomic_load(&n_asb_unused), atomic_load(&n_asb_nowords),
-               atomic_load(&n_as_other), atomic_load(&n_asbr_copies), atomic_load(&n_asbr_runs), atomic_load(&n_asbr_put), atomic_load(&n_asbr_named), atomic_load(&n_asbr_busy), atomic_load(&n_asbr_moved));
+               atomic_load(&n_as_other), atomic_load(&n_asbr_copies), atomic_load(&n_asbr_runs), atomic_load(&n_asbr_put), atomic_load(&n_asbr_named), atomic_load(&n_asbr_busy), atomic_load(&n_asbr_moved), atomic_load(&n_as_brheld), atomic_load(&n_as_brself));
 }
 // ---- A copy's own AS bridge (main+0x253cb0; survey's build/moves-r3, Bokoblin_D and Bokoblin_Archer) ----
 // The XLink component's update main+0x2526e4 runs on copies too: its RagdollReaction part, refused on copies
@@ -1675,6 +1686,7 @@ int en_asbridge_hook(Cpu *c) {
     uint8_t z = 0;
     if (!atomic_compare_exchange_strong(&asp_busy[cell], &z, 2)) { atomic_fetch_add_explicit(&n_asbr_busy, 1, memory_order_relaxed); return 0; }   // (copy_as_make gives them now: left to run as before, counted)
     if (asp[cell].actor != actor || !xl || xl != coop_rd_ptr(en_comps(actor) + 0x68)) { atomic_store(&asp_busy[cell], 0); return 0; }   // (records not taken by copy_as_make yet, or another holder: left)
+    asbr_hold = cell + 1;
     uint64_t U[2] = {coop_rd_ptr(xl + 0x70), coop_rd_ptr(xl + 0x78)}, rec[4][2] = {{0}}, act[4][2] = {{0}};
     int32_t fr[4][2] = {{0}}, seen[4][2] = {{0}};   // (+0x24 the frame, +0x28 the frame the pass saw last, which a naming sets too)
     for (int k = 0; k < 4; k++)
@@ -1701,6 +1713,7 @@ int en_asbridge_hook(Cpu *c) {
             if (a != act[k][w] || s != seen[k][w]) { atomic_fetch_add_explicit(&n_asbr_named, 1, memory_order_relaxed); continue; }
             if (f != fr[k][w]) *(int32_t *)(uintptr_t)(rec[k][w] + 0x24) = fr[k][w], atomic_fetch_add_explicit(&n_asbr_put, 1, memory_order_relaxed);   // (read just above: the record is there)
         }
+    asbr_hold = 0;
     atomic_store(&asp_busy[cell], 0);   // (held through the call: copy_as_make wrote nothing meanwhile, so fr is still its frame)
     return 1;
 }
