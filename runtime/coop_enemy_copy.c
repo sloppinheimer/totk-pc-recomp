@@ -3358,7 +3358,21 @@ static void brain_hold(Cpu *c, uint64_t actor, EnCell *m, const char *when);
 // returns 3, "not usable", without the write). An enemy that fights no player (0 or another actor in slot 0) is the
 // game's own business. The copies need nothing: STATE names the player, and a copy's slot 0 there is that player's Link.
 #define TWO_MARGIN_M 4.0f
-_Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player;   // (counted: changes of choice, refusals at the adopter, offers held back, writes of slot 0, enemies noticed by the other player only)
+_Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player, en_two_struck, en_two_struck_held;
+// The struck turn (two-player-fight.md section 6, "the struck flinch"): a blow of another player's on an enemy run here
+// reaches it whole (coop_enemy_hit.c "Blows whole": its own calculator and reaction selector take it, both attacker
+// handles the striker's stand-in), so its flinch, knock-back and damage are its own [read: work-log.md, "the whole blows'
+// flinches are the game's own"; seen: the Hinox play's blows added and taken]. But with one owner and two targets the
+// enemy kept fighting the player the choice named, the nearer one, and the adopter refused the game's own turn to the
+// striker, where a game alone turns a struck enemy on its attacker. Only the struck hand-over (coop_enemy.c, an offer to
+// the striker's game while this game's Link is out of the fight) made it turn, at the price of an owner change. So a
+// blow of another player's, newer than the last one weighed, makes that player the choice (held 3 s like any choice,
+// then nearness again). TOTK_COOP_EN_TWO_STRUCK=0: as before. Counted.
+int en_two_struck_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_TWO_STRUCK"); v = !(e && *e == '0'); }
+    return v;
+}   // (counted: changes of choice, refusals at the adopter, offers held back, writes of slot 0, enemies noticed by the other player only)
 int en_two_on(void) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_TWO_FIGHT"); on = !(v && *v == '0'); }
@@ -3412,6 +3426,25 @@ static void two_choose(Cpu *c, uint64_t actor, EnCell *m) {
     if (!coop_rd(actor + COOP_ACTOR_POS, ep, 12)) { atomic_store(&m->two_choice, 0); return; }
     uint8_t ch = atomic_load(&m->two_choice), best = 0;
     if (!ch) ch = cur, m->two_since_ns = now, atomic_store(&m->two_choice, ch);   // (its fight's first player: the game's)
+    if (en_two_struck_on()) {   // (a fresh blow of another player's: that player is the choice: above)
+        int16_t ei = atomic_load(&m->en);
+        const En *se = ei >= 0 && ei < EN_N && en_tab[ei].used ? &en_tab[ei] : NULL;
+        uint64_t hn = se ? se->hit_by_ns : 0;
+        int hb = se ? se->hit_by : -1;
+        if (hn && hn > m->two_struck_ns && now >= hn && now - hn < 5 * SEC && hb >= 0 && hb != coop_net_id() && hb < 32) {
+            uint8_t w = (uint8_t)(1 + hb);
+            m->two_struck_ns = hn;   // (each blow weighed once)
+            if (w != ch && two_actor(w)) {
+                static _Atomic int said;
+                char an[48] = "";
+                if (atomic_fetch_add(&said, 1) < 60)
+                    rt_log("coop: en: two: %s %llx struck by player %d: turns from player %u to its striker", coop_actor_name(actor, an, sizeof an),
+                           (unsigned long long)actor, hb, ch - 1);
+                ch = w, m->two_since_ns = now, atomic_store(&m->two_choice, ch);
+                atomic_fetch_add(&en_two_struck, 1);
+            }
+        }
+    }
     float bd = 1e30f, cd = 1e30f;
     for (int id = 0; id < COOP_MAX_PLAYERS && id < 32; id++) {
         uint64_t a = two_actor((uint8_t)(1 + id));

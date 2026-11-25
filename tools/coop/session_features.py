@@ -33,6 +33,9 @@ FEATURES = [
          "with a player parked), in all",
          ['act:choicechanges', 'ref:adopterrefused', 'ref:offersheld', 'act:slot0writes', 'act:noticedbyother',
           'info:adoptercalls', 'info:adoptercallsparked'])]),
+    ('The struck turn (two-player fight)', 'TOTK_COOP_EN_TWO_STRUCK', [
+        ('coop: en: two: struck: %u turned to the other player who struck them, %u struck hand-over offers held back (the '
+         'enemy fights its striker here), in all', ['act:turned', 'act:offersheld'])]),
     ("An enemy's vehicle held up in the copy's game", 'TOTK_COOP_EN_CARRY_HOLD', [
         ("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest "
          "%llu, the build put at once %llu (its parts given their owner's speed %llu), the root driven while farther than "

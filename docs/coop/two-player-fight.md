@@ -257,3 +257,24 @@ stand-in's actor is placed on the seat bone of this game's copy of the mount eac
 step and body_matrix: coop_mount_seat). two_choose reads the stand-in actor's own place, so it takes the seat, not the
 horse. A stand-in has no life component, so it reads alive mounted or not. **read**. That an enemy fights a mounted
 stand-in is not **seen**: the camp script has no ride.
+
+## 10. The struck flinch (coverage2, 2026-11-25, built, not run)
+
+- **The reaction is the owner's own already.** A blow of the other player's on a copy goes to the owner whole
+  (`coop_enemy_hit.c` "Blows whole", TOTK_COOP_EN_BLOW), and the owner adds it to its own enemy's hit list. Its own
+  calculator and reaction selector then take it: damage, weak point, flinch and knock-back, both attacker handles naming
+  the striker's stand-in. The flinch is the game's own automatic hit reaction (work-log.md "The whole blows' flinches are
+  the game's own") **read**; the Hinox play's blows were added and took their life in the owner's game **seen**. So
+  section 6's "the struck flinch and knock-back" needs no hand-over for the reaction itself.
+- **What was missing: the turn.** A game alone turns a struck enemy on its attacker. With one owner and two targets the
+  choice went by nearness, and the adopter refused the game's own switch to the striker, so only the struck hand-over
+  (an offer to the striker's game while the owner's Link is past 15 m) made it turn, by an owner change. **read**
+- **Built** (TOTK_COOP_EN_TWO_STRUCK, on): a blow of another player's newer than the last one weighed makes that player
+  the choice (two_choose), held 3 s like any choice, then nearness again. While the enemy's slot 0 names its striker
+  here, the struck hand-over offer is held back; an animal's struck offer stays (an animal notices only its own game's
+  Link). Counted on the 5 s line ("two: struck"), read by the session table.
+- **Not done:** this game's own Link's blow on an enemy whose choice is the other player's stand-in: whether the game's
+  switch to the striker then reaches the adopter and is refused is not read (the refusals counted 0 in both runs); the
+  knock-back's direction from the stand-in's place (R40's second suspect) is unchanged. Whether the turn reads well is
+  for the tester's play.
+

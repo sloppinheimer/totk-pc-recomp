@@ -608,7 +608,11 @@ static void out_flush(void) {
         { void en_seq_counts(char *out, int n); char sq[160]; en_seq_counts(sq, sizeof sq); if (strstr(sq, "seq: 0 stated, 0 bad, 0 moved on, 0 held") != sq) rt_log("coop: en: %s", sq); }   // (coop_enemy_seq.c)
         said_ns = now, deepest = 0;
         {   // (one owner, two targets: coop_enemy_copy.c)
-            extern _Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player;
+            extern _Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player, en_two_struck, en_two_struck_held;
+            static uint32_t last_st[2];
+            uint32_t sv[2] = {atomic_load(&en_two_struck), atomic_load(&en_two_struck_held)};
+            if (memcmp(sv, last_st, sizeof sv)) rt_log("coop: en: two: struck: %u turned to the other player who struck them, %u struck hand-over offers held back (the enemy fights its striker here), in all", sv[0], sv[1]);
+            memcpy(last_st, sv, sizeof sv);
             static uint32_t last[7];
             uint32_t v[7] = {atomic_load(&en_two_changes), atomic_load(&en_two_refused), atomic_load(&en_two_held), atomic_load(&en_two_written), atomic_load(&en_two_noticed), atomic_load(&en_two_calls), atomic_load(&en_two_calls_player)};
             if (memcmp(v, last, sizeof v)) rt_log("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here with a player parked), in all", v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
@@ -812,7 +816,7 @@ static void bind(En *e, EnCell *m, uint64_t actor, int state) {
     e->actor = actor, e->gen = atomic_load(&m->gen), e->cell = (int16_t)(m - en_map);
     atomic_store(&m->en, (int16_t)(e - en_tab));
     m->show_on = 0, m->hp_written = 0, m->show_rag = 0;   // (nothing of an earlier owner is shown)
-    atomic_store(&m->two_choice, 0);   // (no choice of an earlier time as owner is kept: coop_enemy_copy.c "One owner, two targets")
+    atomic_store(&m->two_choice, 0), m->two_struck_ns = 0;   // (no choice of an earlier time as owner is kept: coop_enemy_copy.c "One owner, two targets")
     atomic_store(&m->state, (uint8_t)state);
     m->retry = 0;
 }
@@ -1419,6 +1423,19 @@ static void handover(En *e, uint64_t now) {
         // that player here, so no nearness offer moves it away mid-fight; a blow's offer stays)
         int en_two_on(void);
         extern _Atomic uint32_t en_two_held;
+        // (and with the struck turn on, an enemy struck by another player that fights that player here (slot 0 names its
+        // stand-in: coop_enemy_copy.c two_choose) is not offered to it either: its flinch is its own here (blows whole),
+        // and the offer would only change its owner. An animal's struck offer stays: an animal notices only its own
+        // game's Link, so its reaction can run only where the striker is.)
+        int en_two_struck_on(void);
+        extern _Atomic uint32_t en_two_struck_held;
+        if (struck && !en_kind_animal(e->kind) && en_two_on() && en_two_struck_on() && e->tgt_cur == (uint8_t)(1 + struck)) {
+            static uint64_t sheld_ns[EN_N];
+            int ix = (int)(e - en_tab);
+            if (ix >= 0 && ix < EN_N && now - sheld_ns[ix] > 10 * SEC) sheld_ns[ix] = now, atomic_fetch_add(&en_two_struck_held, 1);
+            e->near_since_ns = 0;
+            return;
+        }
         if (!struck && en_two_on() && e->tgt_cur && e->tgt_cur != 0xff && e->tgt_cur - 1 != coop_net_id()) {
             static uint64_t held_ns[EN_N];   // (counted once an enemy in 10 s)
             int ix = (int)(e - en_tab);
