@@ -1815,9 +1815,12 @@ void en_slow_calc(Cpu *c, uint64_t actor, EnCell *m) {
     float s = m->slow_rate / own, st[2];
     uint64_t at = c->x[1];
     // (the calc reads its step from x1's record, [x1] and [x1+4], unless actor+0x5ac bit 0, where it takes its own path
-    // (L_700041dea8 in the lifted calc) [read: our lifted main+0x41bb20]; and only a record on this call's own stack is
-    // written: the frame driver hands its own stack copy (main+0x2f1554), and a caller handing a shared record would
-    // have it scaled for every actor)
+    // (L_700041dea8 in the lifted calc) [read: our lifted main+0x41bb20]. The record is the driver's own for this one
+    // actor [read: main+0x2f1554]: it reads the frame's shared step record (param+0x18) and builds a local
+    // {step x rate, second step x rate, the frame record's pointer} on its own stack for each actor, then calls the actor's
+    // vtable +0x188 with that local's address; so a scale here changes this one call's steps and never the shared
+    // record, and nothing compounds. Any other caller of the slot is unread: a record not on this call's stack (above
+    // sp, within 64 KB, the caller's frame) is left alone, counted)
     uint32_t f5ac = 0;
     if (coop_rd(actor + 0x5ac, &f5ac, 4) && (f5ac & 1)) { atomic_fetch_add(&n_slow_alt, 1); return; }
     if (!(at >= c->sp && at < c->sp + 0x10000)) { atomic_fetch_add(&n_slow_notstack, 1); return; }
