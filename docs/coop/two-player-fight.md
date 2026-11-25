@@ -198,3 +198,17 @@ strikes, both Links at the camp), with the change on:
    pose-pack's build/phx-b1 (2026-11-24 22:01): 30 changes in 2.3 min, 13.1 a minute, 2 of them by a nearness hand-over.
 3. The frame rate (the runner's windows, floor 45) and no crash.
 Judged on the checker's report and the pictures as every survey run is.
+
+**The run, build/two-camp1** (2026-11-25 07:06, exe of ba637605, judged; ledgered):
+1. Who fights whom, on the 5 s lines: game A ran 6 enemies in a fight, 2 on its own Link and **4 on player 2's stand-in**
+   (three Bokoblin Juniors and the Middle); game B ran 6, 4 on its Link and **2 on player 1's stand-in** (the Dark and a
+   Moblin Junior). So enemies run by one game fought the other player through the stand-in, which before this the
+   game's switch took back to its own Link. **seen**
+   Counts in all: A 0 changes of choice, 0 refusals at the adopter, 22 nearness offers held back, 5 writes of slot 0;
+   B 4 changes, 0 refusals, 13 held back, 7 writes; 0 noticed by the other player only in either game.
+   0 refusals: the game's switch never reached its adopter with another player in this fight (or the hook did not run:
+   not shown by this run). The noticing half stays a **guess** (0 counted).
+2. Owner changes: 22 in 2.3 min, **9.5 a minute** (1 by a nearness hand-over), against 13.1 (30, 2 by a nearness
+   hand-over) in build/phx-b1. **seen**
+3. 59.9 fps in both games (0 frames over 33 ms), no crash, FATAL 0. The checker's 13 findings are effect counts on two
+   Juniors (87 to 95 % found) and 4 Rock_Weapon wakes in A only: the camp's usual kinds, not the target. **seen**
