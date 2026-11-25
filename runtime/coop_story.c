@@ -42,6 +42,11 @@ static int arena_demo(const char *name) {
     return (l > 14 && !strcmp(name + l - 14, "_TransformBoss")) ||
            (!strncmp(name, "SageOf", 6) && strstr(name, "_BossAppear") != NULL);
 }
+// (any thread) 1 while this game plays an event (a cutscene, a talk, a quest's), the event manager's +0x58 (above)
+int coop_story_event_playing(void) {
+    uint64_t E = coop_rd_ptr(MOD_MAIN_BASE + 0x3ada558);
+    return E && coop_rd_ptr(E + 0x58) != 0;
+}
 static int event_now(char *name, int n) {   // this game's playing event: its kind, and its name in name
     if (n > 0) name[0] = 0;
     uint64_t E = coop_rd_ptr(MOD_MAIN_BASE + 0x3ada558), P = E ? coop_rd_ptr(E + 0x58) : 0;

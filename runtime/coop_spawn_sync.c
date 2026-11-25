@@ -374,6 +374,15 @@ static int spawn_send(uint64_t a, const char *nm) {
     // swarm's cadavers; summons such as a Wizzrobe's Keese bear ordinary names and are sent once their parent is known)
     if (!pkey && reserve_child_name(nm)) return 0;
     SpawnPacket sp = {.key = pkey ? pkey : coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
+    {   // (one made while this game plays an event, a quest's or a cutscene's: announced as any, so the other game has
+        // its copy, which fights both players; counted and named: docs/coop/story-moments.md "What a quest makes")
+        int coop_story_event_playing(void);   // coop_story.c
+        static _Atomic uint32_t n_story;
+        if (coop_story_event_playing()) {
+            uint32_t k = atomic_fetch_add(&n_story, 1);
+            if (k < 40 || !((k + 1) % 100)) rt_log("coop: spawn sync: %s %llx made while this game plays an event (a quest's or a cutscene's): announced, the others show its copy (%u so far)", nm, (unsigned long long)a, k + 1);
+        }
+    }
 
     // This game's own actor where a copy made here for another game stands, of its key or its name within 3 m: that
     // game sent its own first, and this one is the same enemy made here by this game's own spawner. It takes the copy's

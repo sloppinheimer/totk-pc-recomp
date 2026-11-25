@@ -122,3 +122,48 @@ reading: nothing here was run. Marks: [code] read in our runtime for this page, 
      counted.
    - The viewer goes onto its lift within 1.5 m and off beyond 3 m, or after 0.5 s beyond 1.5 m. Each switch is
      counted and logged (the lead's review).
+
+## What a quest makes (2026-11-25, moblin-builder)
+
+The story is each player's own; what one player sees of the other's story should look right. Two cases: an enemy or
+thing that one game's quest makes and the other game's story never makes, and a player further along in the story.
+
+**How quests make things.**
+- An event or quest makes an actor through the game's create, like any spawner: the create queue hands every new actor
+  over at main+0x89841c, and the game marks it created at main+0x54cb00. Nothing there says who asked for it
+  (`coop_spawn_sync.c`'s notes) **[read]**.
+- Many quest enemies are not made at run time at all. They are map placements waiting on a story flag (their Presence).
+  The whole Ganondorf finale is built that way: its waves, the rematches, the Phantom Ganons and Ganondorf himself are
+  placements in MinusField E-4 behind DefeatGanondorf_* flags (`coop_enemy_placed.c`'s notes) **[read]**.
+- A disguised Yiga (Npc_Assassin_*) holds its enemy in an ActorHolder slot "Identity" (Enemy_Assassin_Junior, MaxActors
+  1). The NPC's own AI is a three-node utility graph, so the reveal is done by its event (AssassinText_MagicTrap,
+  AssassinText_BurnTrap, through EventRequestActors) **[read]**. When that event makes the Identity child is not read
+  **[guess: at the reveal]**.
+
+**What the other game sees.**
+- **An enemy a quest makes at run time** (no map placement): the spawn sync announces every `Enemy_` it is handed with
+  no placement hash, whoever made it, and the other game makes a copy there with the same key **[read]**. The copy is
+  the enemy sync's, so it fights both players. If the other game's own story makes the same enemy at the same place,
+  its own actor of that name within 3 m takes the copy's key and the copy goes: one enemy, not two **[read:
+  coop_spawn_sync.c, the made_held rule]**. Announced while this game plays an event, it is counted and named ("made
+  while this game plays an event") **[built]**.
+- **A quest enemy that is a flag-gated placement**, present in one game only because the players' flags differ: placed
+  in the other game as a copy (TOTK_COOP_EN_PLACED_COPY) **[built]**. One saved as gone there (a player who already won
+  it) is left out and counted.
+- **A Yiga revealed in one game**: its Identity child is an `Enemy_` made at run time, so it is announced and copied as
+  above **[read]**. Its NPC is no enemy of the sync, so the relation keying (`coop_enemy_rel.c`, which walks enemy
+  parents only) does not key it by its parent **[read]**. Whether the other game's own NPC makes its own child at load,
+  so that two stand at one place, is not seen **[guess: the 3 m rule above takes it]**.
+- **A thing (no enemy) a quest makes** (an NPC's cart, a cutscene's prop): the object mirror sends a thing as this
+  Link's made object only when it first appears within 6 m of this Link and nearer it than any stand-in, or when this
+  Link holds it **[read: coop_players.c prop_fn]**. A quest thing made beside the player was so taken for the player's,
+  and made in the other game, whose story never made it. Now one first seen while this game plays an event is its
+  story's: left to its own game until a player holds it (Ultrahand, Recall, the hands), when it becomes that player's
+  made object as any held thing does (TOTK_COOP_STORY_OBJ, on unless 0; counted and named) **[built]**. The rule's "an
+  event plays" is the event manager's playing event (above); a quest thing made with no event playing is taken as before
+  **[guess: most are made by the quest's event]**.
+- **A player further along**: the further player's world is that game's own. Its enemies reach the other game by the two
+  rules above, and its things stay in its game unless held. Its arena walls, areas and the next phase's trigger are not
+  shared; coverage2 shares a fight's phase flags within its arena **[read: the lead's assignment]**.
+
+Not seen: none of this has been run. The counts above are in the logs for the next play.
