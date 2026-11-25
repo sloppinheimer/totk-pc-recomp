@@ -644,6 +644,46 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     mt_sent_ride[i] = m.ride.a != 0;
     if (mt_fresh[i]) mt_fresh[i] = 0, atomic_fetch_add(&n_fresh_sent, 1);
 }
+// The MOUNTs a copy's owner stated, each with the owner's stamp of the STATE taken in the same pass (a ridden one goes
+// with every STATE, coop_mount_owner), so the seat takes the rider's place in its seat bone at the instant the copy's pose
+// shows (coop_mount_seat, seat_mount). The newest alone was taken: the rider's place ran the copy's delay (50 to 80 ms)
+// ahead of the bone it was put on, and in a jump, B's Link shifting a metre forward on its horse, A's stand-in lagged
+// it 0.2 m (build/survey-horse-mount5, 12 to 15 s after the mount) [read: coop_mount_take took coop_ctr_latest, the pose
+// shows the owner's T, coop_enemy_copy.c pass 2; the jump's share of it not measured apart]. A MOUNT and the STATE taken
+// beside it may be a frame apart when one came late. TOTK_COOP_RIDE_SEAT_T=0: the newest.
+#define MRING 8
+static struct { int64_t ns; MMount m; } mring[EN_N][MRING];
+static _Atomic uint32_t mring_n[EN_N];   // (written: the next place is n % MRING; read under no lock, as mt is)
+static _Atomic uint32_t n_seat_t, n_seat_newest;
+static _Atomic uint64_t seat_t_lag_ns;   // (the second's sum of how far the newest ran ahead of the one used)
+static int seat_t_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_RIDE_SEAT_T"); v = !(e && *e == '0'); }
+    return v;
+}
+static void mring_put(int i, const En *e, const MMount *m) {
+    int64_t ns = e->snap_w ? e->st[(e->snap_w - 1) % EN_SNAP_N].s.ns : 0;
+    uint32_t n = atomic_load_explicit(&mring_n[i], memory_order_relaxed);
+    if (!ns || (n && mring[i][(n - 1) % MRING].ns >= ns)) return;   // (one a STATE: the same STATE again, nothing new)
+    mring[i][n % MRING].ns = ns, mring[i][n % MRING].m = *m;
+    atomic_store_explicit(&mring_n[i], n + 1, memory_order_release);
+}
+// The MOUNT to seat a rider by: the newest whose stamp is not past the copy's pose instant, else the oldest kept, else
+// the newest taken.
+static const MMount *seat_mount(int i) {
+    int64_t en_pose_T_of(int cell);
+    uint32_t n = atomic_load_explicit(&mring_n[i], memory_order_acquire);
+    int64_t T = en_tab[i].cell >= 0 ? en_pose_T_of(en_tab[i].cell) : 0;
+    if (!seat_t_on() || !n || !T) { atomic_fetch_add_explicit(&n_seat_newest, 1, memory_order_relaxed); return &mt[i]; }
+    uint32_t lo = n > MRING ? n - MRING : 0, k = n;
+    while (k > lo && mring[i][(k - 1) % MRING].ns > T) k--;
+    if (k == lo) k = lo + 1;   // (all after T: the oldest kept)
+    const typeof(mring[0][0]) *r = &mring[i][(k - 1) % MRING];
+    if (r->m.rider != mt[i].rider || !enid_eq(r->m.id, mt[i].id)) { atomic_fetch_add_explicit(&n_seat_newest, 1, memory_order_relaxed); return &mt[i]; }   // (another rider since: the newest)
+    atomic_fetch_add_explicit(&n_seat_t, 1, memory_order_relaxed);
+    atomic_fetch_add_explicit(&seat_t_lag_ns, (uint64_t)(mring[i][(n - 1) % MRING].ns - r->ns), memory_order_relaxed);
+    return &r->m;
+}
 // An entry another game runs: its latest MOUNT, and what pre-calc shows from it.
 void coop_mount_take(En *e, int from) {
     if (!ride_on() || e->cell < 0 || (!coop_mounts_on() && !seatable_enemy(e->name))) return;
@@ -670,6 +710,7 @@ void coop_mount_take(En *e, int from) {
         rt_log("coop: mount: %s %016llx (copy): its owner states rider %u at %.2f %.2f %.2f; rides %016llx seat %u type %u", e->name, (unsigned long long)e->id.a,
                m.rider, m.roff[0], m.roff[1], m.roff[2], (unsigned long long)m.ride.a, m.ride_seat, m.ride_type);
     mt[i] = m, mt_have[i] = 1, mt_ns[i] = en_now();
+    if (m.rider) mring_put(i, e, &m);
     MCell *x = &mc[e->cell];
     uint64_t ra = 0;
     if (m.ride.a)
@@ -691,7 +732,7 @@ void coop_mount_take(En *e, int from) {
 // (Phase 0 or the net tick, under en_lock; the cell is written under its sequence, as coop_mount_take writes it.)
 void coop_mount_forget(int i, int cell) {
     void coop_an_forget(int i);   // coop_animal.c
-    if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, mt_fresh[i] = 1, coop_an_forget(i);
+    if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, mt_fresh[i] = 1, atomic_store(&mring_n[i], 0), coop_an_forget(i);
     if (cell >= 0 && cell < EN_MAP_N && mc[cell].on) {
         MCell *x = &mc[cell];
         if (x->m.ride.a) atomic_fetch_add(&n_forget_ride, 1);
@@ -986,20 +1027,21 @@ int coop_mount_seat(int net_id, float out[12]) {
     if (!ride_on() || !ride_seat_on() || net_id < 0) return 0;
     for (int i = 0; i < EN_N; i++) {
         if (!mt_have[i] || mt[i].rider != 1 + net_id || !en_tab[i].used || en_tab[i].cell < 0 || en_tab[i].owner == coop_ctr_me()) continue;
-        if (mt[i].sbone == 0xffff || mt[i].sunit == 0xffff || mt[i].sunit >= 16) return 0;
-        for (int k = 0; k < 3; k++) if (!isfinite(mt[i].roff[k]) || fabsf(mt[i].roff[k]) > 10.f) return 0;   // (a seat offset is under a metre or two)
+        const MMount *mm = seat_mount(i);   // (the rider's place in its seat bone at the copy's pose instant)
+        if (mm->sbone == 0xffff || mm->sunit == 0xffff || mm->sunit >= 16) return 0;
+        for (int k = 0; k < 3; k++) if (!isfinite(mm->roff[k]) || fabsf(mm->roff[k]) > 10.f) return 0;   // (a seat offset is under a metre or two)
         float F[12], q[4], R[9];
-        if (!coop_enemy_bone_matrix(en_tab[i].actor, mt[i].sunit, mt[i].sbone, F)) return 0;
+        if (!coop_enemy_bone_matrix(en_tab[i].actor, mm->sunit, mm->sbone, F)) return 0;
         orthonorm(F);
         float n = 0;
-        for (int k = 0; k < 4; k++) q[k] = mt[i].rq[k] / 32767.f, n += q[k] * q[k];
+        for (int k = 0; k < 4; k++) q[k] = mm->rq[k] / 32767.f, n += q[k] * q[k];
         if (n < 0.5f) return 0;
         n = 1.f / sqrtf(n);
         for (int k = 0; k < 4; k++) q[k] *= n;
         quat_mat3(q, R);
         for (int r = 0; r < 3; r++) {
             for (int k = 0; k < 3; k++) out[r * 4 + k] = F[r * 4 + 0] * R[0 * 3 + k] + F[r * 4 + 1] * R[1 * 3 + k] + F[r * 4 + 2] * R[2 * 3 + k];
-            out[r * 4 + 3] = F[r * 4 + 0] * mt[i].roff[0] + F[r * 4 + 1] * mt[i].roff[1] + F[r * 4 + 2] * mt[i].roff[2] + F[r * 4 + 3];
+            out[r * 4 + 3] = F[r * 4 + 0] * mm->roff[0] + F[r * 4 + 1] * mm->roff[1] + F[r * 4 + 2] * mm->roff[2] + F[r * 4 + 3];
         }
         {   // (the seat's place against the copy's own: SEAT_FAR_M, above; and the second's count line)
             float cp[3], cr[9], d[3], ly = 0;
@@ -1019,8 +1061,9 @@ int coop_mount_seat(int net_id, float out[12]) {
             nfr++, nstr += coop_mount_player_ridden(i) != 0;
             uint32_t fr = coop_sess_frame_no();
             if (fr - said_fr >= 60) {
-                if (said_fr) rt_log("coop: mount: seat: player %d on %s: the seat bone's height in the copy's frame %.3f to %.3f m over %u frames, %u with its pose streamed; %u seats too far so far",
-                                    net_id, en_tab[i].name, ylo, yhi, nfr, nstr, atomic_load(&n_seat_far));
+                uint32_t st = atomic_exchange(&n_seat_t, 0), sn = atomic_exchange(&n_seat_newest, 0);
+                if (said_fr) rt_log("coop: mount: seat: player %d on %s: the seat bone's height in the copy's frame %.3f to %.3f m over %u frames, %u with its pose streamed; %u seats too far so far; the rider's place at the pose's instant %u times (the newest %.0f ms ahead on average), the newest taken %u",
+                                    net_id, en_tab[i].name, ylo, yhi, nfr, nstr, atomic_load(&n_seat_far), st, st ? (double)atomic_exchange(&seat_t_lag_ns, 0) / st / 1e6 : 0.0, sn);
                 said_fr = fr, ylo = 1e9f, yhi = -1e9f, nfr = nstr = 0;
             }
         }
@@ -1029,11 +1072,43 @@ int coop_mount_seat(int net_id, float out[12]) {
             static _Atomic uint32_t seated;
             uint32_t k = atomic_fetch_add(&seated, 1);
             if (!k || !((k + 1) % 600))
-                rt_log("coop: mount: the stand-in of player %d put on %s's seat bone (unit %u, bone %u): %u frames so far", net_id, en_tab[i].name, mt[i].sunit, mt[i].sbone, k + 1);
+                rt_log("coop: mount: the stand-in of player %d put on %s's seat bone (unit %u, bone %u): %u frames so far", net_id, en_tab[i].name, mm->sunit, mm->sbone, k + 1);
         }
         return 1;
     }
     return 0;
+}
+
+// The placement's own line, once a second (coop_players.c coop_puppet_place): what the stand-in of a player riding a
+// copy here was put at, against where its actor stood when the placement came (the last placement after the physics
+// step), both as heights in the copy's root frame, as the checker's "rd" reads the actor (coop_check.c rider_json). In
+// the first 4 s after a mount A's stand-in stood at the seat's resting height, 1.86 m to the centimetre, while B's Link
+// rose and fell 1.76 to 2.21 m and the seat this file made ranged as widely (build/survey-horse-mount5); whether the
+// placement put the moving seat and something moved the actor back, or put a still one, is not read. put NULL: the
+// placement found no seat (its object's place then).
+void coop_mount_seat_placed(int net_id, const float put[12], uint64_t standin) {
+    static PlatMutex lk = PLAT_MUTEX_INIT;
+    static uint32_t said_fr, n_put, n_none, n_act;
+    static float plo = 1e9f, phi = -1e9f, psum, alo = 1e9f, ahi = -1e9f, asum, dsum;
+    uint64_t cp_a = coop_mount_rides(net_id);
+    float cp[3], cr[9], sp[3];
+    if (!cp_a || !coop_rd(cp_a + COOP_ACTOR_POS, cp, 12) || !coop_rd(cp_a + COOP_ACTOR_ROT, cr, 36)) return;   // (riding nothing here)
+    int have_a = standin && coop_rd(standin + COOP_ACTOR_POS, sp, 12);
+    float py = 0, ay = 0, dd = 0;
+    if (put) { float d[3] = {put[3] - cp[0], put[7] - cp[1], put[11] - cp[2]}; py = cr[1] * d[0] + cr[4] * d[1] + cr[7] * d[2]; }
+    if (have_a) { float d[3] = {sp[0] - cp[0], sp[1] - cp[1], sp[2] - cp[2]}; ay = cr[1] * d[0] + cr[4] * d[1] + cr[7] * d[2]; }
+    if (put && have_a) dd = sqrtf((sp[0] - put[3]) * (sp[0] - put[3]) + (sp[1] - put[7]) * (sp[1] - put[7]) + (sp[2] - put[11]) * (sp[2] - put[11]));
+    plat_mutex_lock(&lk);
+    if (put) { n_put++, psum += py; if (py < plo) plo = py; if (py > phi) phi = py; } else n_none++;
+    if (have_a) { n_act++, asum += ay, dsum += dd; if (ay < alo) alo = ay; if (ay > ahi) ahi = ay; }
+    uint32_t fr = coop_sess_frame_no();
+    if (fr - said_fr >= 60) {
+        if (said_fr && (n_put || n_none))
+            rt_log("coop: mount: placed: player %d: put on the seat %u times, its height in the copy's frame %.3f to %.3f m (mean %.3f), no seat %u; the actor as the placement found it %.3f to %.3f m (mean %.3f), %.3f m from that frame's seat on average",
+                   net_id, n_put, n_put ? plo : 0.f, n_put ? phi : 0.f, n_put ? psum / n_put : 0.f, n_none, n_act ? alo : 0.f, n_act ? ahi : 0.f, n_act ? asum / n_act : 0.f, n_put && n_act ? dsum / n_act : 0.f);
+        said_fr = fr, n_put = n_none = n_act = 0, plo = alo = 1e9f, phi = ahi = -1e9f, psum = asum = dsum = 0;
+    }
+    plat_mutex_unlock(&lk);
 }
 
 // ---- Hooks ------------------------------------------------------------------------------------------------------------

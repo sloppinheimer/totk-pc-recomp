@@ -971,6 +971,7 @@ typedef struct {
 } PoseSlot;
 static _Atomic int64_t pose_T[4096];   // per cell: the owner's instant its copy shows this frame (coop_enemy_copy.c pass 2)
 void en_pose_T(int cell, int64_t T) { atomic_store_explicit(&pose_T[cell & 4095], T, memory_order_relaxed); }
+int64_t en_pose_T_of(int cell) { return cell >= 0 ? atomic_load_explicit(&pose_T[cell & 4095], memory_order_relaxed) : 0; }   // (coop_mount.c seat_mount)
 static PoseSlot slots[POSE_SLOTS];
 static PlatMutex pose_lk = PLAT_MUTEX_INIT;
 static int pose_init;

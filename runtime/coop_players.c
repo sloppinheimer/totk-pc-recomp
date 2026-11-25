@@ -1350,8 +1350,10 @@ int coop_puppet_place(Cpu *c, uint64_t addr) {
     } else if (coop_mount_seat(s->net_id, m)) {
         static int said_s;
         if (!said_s++) rt_log("coop: stand-in: slot %d rides its owner's mount here, on its copy's seat bone", (int)(s - slots));
+        { void coop_mount_seat_placed(int net_id, const float put[12], uint64_t standin); coop_mount_seat_placed(s->net_id, m, actor); }   // (the once-a-second placement line: coop_mount.c)
     } else
     {   // its owner rides an object: on this game's one of it
+        { void coop_mount_seat_placed(int net_id, const float put[12], uint64_t standin); coop_mount_seat_placed(s->net_id, NULL, actor); }
         float rp[3];
         if (ride_place(s, rp)) {
             m[3] = rp[0], m[7] = rp[1], m[11] = rp[2];

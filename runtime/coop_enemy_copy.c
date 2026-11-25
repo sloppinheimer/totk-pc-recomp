@@ -7930,7 +7930,6 @@ void en_copy_phase0(Cpu *c) {
         }
         int id = en_peer_id(e->owner);
         if (!id) continue;
-        coop_mount_take(e, id);
         MState ms;
         uint64_t age = 0;
         int len = st_latest(id, e, &ms, &age);
@@ -7952,6 +7951,7 @@ void en_copy_phase0(Cpu *c) {
                 if (ms.st.s.ns > newest[id]) newest[id] = ms.st.s.ns;
             }
         }
+        coop_mount_take(e, id);   // (after its STATE: a MOUNT is kept with the owner's stamp of the STATE that came with it, coop_mount.c)
         if (nb_t0) nb_n++, nb_ns += plat_now_ns() - nb_t0;
     }
     // This game's world stands (a menu): the calcs go on, but no graph runner is entered any more for any enemy this
