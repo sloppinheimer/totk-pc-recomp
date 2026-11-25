@@ -329,3 +329,60 @@ code that I found [estimate].
 2. **A Korok run:** a LiftUpRock Korok (the commonest kind) near the camp; game A's Link lifts its rock by a test
    setting that deletes or moves it. Read A's "found" send, and B's Korok appearing with no event and no seed.
 
+
+## G, read again before the code (2026-11-25, after the merge) [read]
+
+The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
+- **The bindings:** a `[blackboard-bound]` input names a global parameter by index in its flag's low bits. The brain's
+  global list (AINB header +0x20, Npc_HiddenKorok AI/HiddenKorok.brain.root.ainb) holds int #0 `HideType`, and bools
+  #0 `Appear`, #1 `ImmediatelyTurn` and #2 `IsChecked`. HideType and IsChecked carry bit 31: they are blackboard keys.
+  Appear and ImmediatelyTurn carry bit 23: the AI's own.
+- **What reads them:**
+  - node 24 (`IsRequest` of the discovery event's request) is `Found` OR bool #2 **`IsChecked`**;
+  - node 9 branches on bool #0 `Appear`;
+  - node 17 and node 20 make Appear from `IsAppearKorok` (the save flag) OR Appear, and set the logic plug Appear from it.
+- **So writing `IsChecked` starts the discovery event**, with its seed and its save flag. It is not a quiet reveal.
+  It is the "both" reward, which is the tester's default. It needs no Found plug id and no new hook (a new address in
+  COOP_HOOKED would rebuild every generated file).
+- **A reveal without the event** follows the AI's own `Appear` (from IsAppearKorok or set inside the AI). Neither is
+  reachable without a save write or a write into the AI's own globals. So "solver" means nothing shows in the other
+  game: its Korok stays hidden there until that player finds it.
+- **The send side is still open.** The solver's game must notice its own find:
+  - Its Korok's IsChecked is not known to turn true on a find; the event, run by Found, sets IsAppearKorok.
+  - IsAppearKorok is a Bool64bitKey. Its key is not the Korok's placement hash: none of the 808 hashes is among the
+    130,375 GameDataList keys, nor their 32-bit halves, nor a fixed XOR of them. The key comes from
+    QueryGetNonStructGameDataStruct ("IsAppearKorok" plus the instance id): **next read**, in Ghidra.
+  - With that key, the send side is a Bool64bitKey change seen in coop_gamedata.c's calc hook (main+0xa72b00,
+    hooked already), and the receive side can skip a Korok already found there. That stops an echo: the other game's own
+    event would otherwise send "found" back.
+- **The blackboard write itself** is a known pattern: coop_chest.c sets IsOpened through the game's bool setter
+  main+0xb37cc0 (bb, index, &value).
+
+## Built (2026-11-25, no runs: the tester's play checks it) [built; read]
+
+- **G** (`runtime/coop_korok.c`, ENM_KOROK 113): every 15 frames each loaded `Npc_HiddenKorok*` is read for its
+  logic plug Appear, by a plain-read copy of the game's own lookup main+0x5806a8 (three trees of the logic component
+  `[actor+0x228]+0xd0`), and for its blackboard IsChecked, twice a second. Either turning 0 to 1 on a Korok not told by
+  another game sends its placement hash, once, and the log says which sign fired: no read shows which of the two the
+  game moves on a find (the AINB reader does not decode a blackboard setter's target), so both are watched. A Korok
+  already out when it loads is not sent. A heard hash skips a Korok whose IsChecked or Appear is already true. A heard hash writes IsChecked (main+0xb37cc0) on this game's Korok of
+  that placement, so its own event runs; one already out is counted and left; one not loaded waits for its load. A
+  Korok set so is not sent back.
+  - **[estimate]** The plug id is murmur3_32("Appear"), like the blackboard keys. The first Korok seen logs the ids and
+    what each reads (`coop: korok: plugs`); a plug not found reads -1 and nothing is sent. The tester's session log
+    confirms it or shows it wrong.
+  - Counts every 30 s: `coop: korok: ... found here and told; ... heard, ... set here, ... appeared here already, ...
+    not loaded here yet; ... dropped`.
+  - Not done: a Korok found while the other game is away. The told list lives for the session only, and the save's
+    IsAppearKorok key is still unread (above).
+- **E** (`coop_players.c dwatch_fn`): `FldObj_KorokTarget*` noted within 120 m (TOTK_COOP_TARGET_WATCH=0: 20 m).
+  Each told break logs `coop: korok target: ... told`.
+  - **The key, read:** coop_world.c coop_actors_all keys an object by its name and the place this game first saw it
+    run (else where it is now), to half a metre. A target on a pinwheel or rail has moved before each game first sees
+    it, so the two keys differ. The receiver (destroy_receive) then takes the nearest live one of that name within 8 m
+    of the told place, one not already set off (counted: "not here by its key: the nearest of the name"). A pinwheel's
+    balloons may be taken in another order, but each told break takes one, so the Korok's count holds.
+  - **The reach, read:** the receiver set a keyed object off only with the sender within 40 m of it. A Korok target
+    is now taken with the sender within 130 m, as it is told from up to 120 m.
+- **H**: no code. coop_contact.c filters only contacts on stand-ins and known enemies, so a stand-in's blow reaches a
+  map switch. Whether the switch flips is for the tester's play.

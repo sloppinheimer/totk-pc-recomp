@@ -58,7 +58,7 @@ batches, and the tester's time goes to how the game feels.
 ## Where it stands (2026-11-25)
 
 Each area's how-it-works page is the detail; this is the summary. "On" means on by default. `main` is at net version
-47, with the batch of 2026-11-25 (six branches) merged.
+48, with both batches of 2026-11-25 merged (twelve branch merges, each reviewed).
 
 - **Enemies** ([enemy-sync.md](enemy-sync.md)). One game owns each enemy; the other shows a copy. Copies take their
   owner's pose, slots, AI actions (the Act carry), effects and sounds (the effect carry, ENM_PHYSFX), element touches
@@ -69,23 +69,32 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
   overworld, sky and Depths families; the ones it can't reach go to hand play.
   - Off: drops and pick-ups (their last run failed), the slot-7 item table (an Octorok's hiding grass: two runs
     never met the case; hand play).
-  - In progress: projectiles' own shots (the Mucktorok shark's beams, the King Gleeok's falling ice) carried from the
-    owner only, and a copy's Shooter kept at its owner's reserve count (the Stalnox's thrown ribs).
+  - Since net 48: a projectile's own shots (the Mucktorok shark's beams, the King Gleeok's falling ice) are the
+    owner's only (TOTK_COOP_EN_SUB_SHOT); a copy's Shooter keeps its owner's reserve count (the Stalnox's thrown ribs);
+    a copy's own Shooter sleep-all is refused (TOTK_COOP_EN_COPY_SHS); a copy's ride is cleared at every change of owner.
+  - In progress: a placed enemy present in one game only (world flags differ) shown as a copy there.
 - **Players.** Each Link is shown in the other game by a stand-in that plays its owner's pose, clips, gear, effects
   and sounds. Each game says which map it is in (the world, or a shrine): a player in another map is left out of
   every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
-  ([map-markers.md](map-markers.md)). Temples' insides are not covered by the map field.
+  ([map-markers.md](map-markers.md)). Temples' insides are not covered by the map field yet (being built). Each link
+  carries a generation, so a player who drops out and comes back restarts both games' streams cleanly. Story moments
+  ([story-moments.md](story-moments.md)): each game states its Link's event kind, the other hides the stand-in through
+  a cutscene, and a stand-in rides a placed lift. Each player's Sages are shown in the other game as copies with their ability effects ([sages.md](sages.md)),
+  off by default (TOTK_COOP_SAGES=1) until whether the other player can interact with a copy is read.
 - **Animals.** Placed animals are one world (one game owns each). The sky dragons are shared on their rails, with
-  their parts and back items, but off by default (TOTK_COOP_DRAGONS) until a run near a dragon judges them
-  ([dragons.md](dragons.md)). Area-made small animals (birds, fish, foxes, insects) are each game's own: next.
+  their parts and back items, on by default since 2026-11-25 (TOTK_COOP_DRAGONS=0 off; the tester's play judges them)
+  ([dragons.md](dragons.md)). Birds and fish are one world too (TOTK_COOP_AN_SMALL, on), area-made animals sent at their
+  create mark ([one-roll.md](one-roll.md)), a catch on a copy told to its owner; Stal horses keyed to their riders;
+  insects (within 60 m of a Link) and bird swarms too; the Light Dragon followed on the same rail.
 - **World objects.** Contraptions, Ultrahand, glue and Zonai devices ([entity-sync.md](entity-sync.md); its last update
   2026-11-17, and no builder has worked on it since: beam emitters, batteries and hydrants untested, Recall and Fuse on
   placed objects not read, the census and the move tour don't cover contraptions yet), moved and
   destroyed placed objects (the object mirror), weather and time of day. The element sync (`coop_elem.c`, fire, ice
-  and electricity on the world) is off by default; turning it on is part of the shrine work.
+  and electricity on the world) is on by default since 2026-11-24 (TOTK_COOP_ELEM=0 off).
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
-  Being built, in order: the Korok reveal in both games (both players get the seed by default), Korok balloons and
-  targets shared at range, then a ball-switch shrine run that decides whether shrine switches need their own sync.
+  Since net 48: a Korok found in one game is found in the other, whose own event gives that player the seed
+  (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Shrine switches:
+  the tester's play shows whether the other player's hit flips them; code only if not.
 - **Tools.** The census and its report (`session_report.py`), the move tour and its pre-check (a put must be on a
   recorded floor, 12 m from the place's enemies), the run guards, the ledger.
 
@@ -135,16 +144,23 @@ Owned by a builder unless marked.
 - Waiting on the tester's eyes: the shrine exit with one player inside, a Like Like's confusion, archers' fruit
   arrows, thunderstorm strikes, an Octorok's hiding grass, the families the tour can't reach. Also the tester's
   description of what looks odd in a Construct's death in window 1.
+- A placed enemy present in one game only, because the two games' world flags differ (a Yiga disguise level at the
+  Gerudo Canyon road trap, the moblin builder's read of 2026-11-25): the spawn sync never announces placed actors, so
+  the other game has no copy. Not owned yet; it is the same gap as two players at different story progress.
+- Later (the lead, 2026-11-25: hours of reading for a rare race and a cosmetic trail): a boss chest opened by two
+  players in one second, gated at the press (work-log.md, "The press, read 2026-11-25"); the other players' arrow
+  trails (facts/player.md, "Copied arrows' trails").
 - Not started: temples' insides on the map field; shrine machinery driven by time (water, rails, moving floors);
   story moments seen from the other game (a player in a talk or a cutscene, quest-made enemies and objects, a
-  player whose story is further along than the other's); the Sages; more than two players; internet play beyond the
+  player whose story is further along than the other's); more than two players; internet play beyond the
   one lag study.
 
 ## Enemy message numbers
 
 Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 (ENM_DRAGON), 110 (ENM_LINKFX),
-111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). Reserved: 113 for the puzzle work
-(Korok found), 114 for a catch of a small animal on a copy.
+111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). 113 (ENM_KOROK),
+114 (ENM_AN_CATCH). 115 (ENM_SAGE, the Sages shown in the other game). Every number is in `ENM_ALL`
+(`coop_enemy.h`), which routes it and refuses a duplicate.
 A builder asks the lead for a number before using one; `coop_enemy.c` `enm_numbers_once` makes a duplicate a compile
 error.
 ## Rules for this work

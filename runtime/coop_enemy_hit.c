@@ -37,7 +37,7 @@
 typedef struct { Enid id; uint32_t epoch, serial; int32_t dmg; uint32_t pad; int32_t by, last; } MHit;
 typedef struct { Enid id; uint32_t dstate; uint8_t kill, end, woke, pad; } MDeath;   // woke (with end): a holder or reserve child woke for its next use (en_reserve_woke)
 
-static uint32_t n_hits_sent, n_hits_taken, n_hits_lost, n_deaths;
+static uint32_t n_hits_sent, n_hits_taken, n_hits_lost, n_deaths, n_struck_sent, n_struck_taken;   // (n_struck_*: blows of no damage on an animal's copy)
 
 static uint64_t dc_of(uint64_t actor) { return coop_rd_ptr(en_comps(actor) + 0x1c8); }
 static uint64_t hp_word(uint64_t actor) {
@@ -1010,6 +1010,23 @@ void en_hit_phase0(void) {
             // (the word before the death: an actor bound after DEATH came gets it here; en_hit_msg ENM_DEATH)
             // (not a holder or reserve child woken here for its next use since its death: en_reserve_prepared)
             if (e->life == EN_DYING && !atomic_load(&m->woke)) atomic_store(&m->death_word, e->death_word), atomic_store(&m->dying, 1);
+            // An animal's copy struck by this game's Link with no life lost (a Kokko is invincible with a damage reaction,
+            // InitInvincibilityType, research animals/C 6c): told to its owner as a blow of no damage, so the owner's
+            // game knows who struck it (e->hit_by) and offers it to the striker's game (coop_enemy.c, the struck rule),
+            // where this player's next blows count toward its anger. Before, nothing was sent: a hit on another game's
+            // Kokko never reached it, and only the player of the game that ran it could anger it. At most once in half
+            // a second per animal, on a contact of this Link's blow kept on the copy (coop_contact.c).
+            if (d <= 0 && en_kind_animal(e->kind) && e->actor && e->life == EN_LIVE) {
+                uint64_t coop_contact_kept_ns(uint64_t copy);
+                uint64_t kn = coop_contact_kept_ns(e->actor);
+                if (kn && now >= kn && now - kn < SEC / 2 && now - e->my_hit_ns > SEC / 2) {
+                    MHit h = { e->id, e->epoch, ++e->hit_serial, 0, 0, 0, -1 };
+                    en_send(en_peer_id(e->owner), ENM_HIT, &h, sizeof h);
+                    e->my_hit_ns = now, n_struck_sent++;
+                    static _Atomic int said_st;
+                    if (atomic_fetch_add(&said_st, 1) < 40) rt_log("coop: en: hit: this Link struck the copy of %s %016llx with no life lost: told its owner, player %d, as a blow of no damage", e->name, (unsigned long long)e->id.a, en_peer_id(e->owner));
+                }
+            }
             if (d <= 0) continue;
             // Whether this game's player struck it: a contact kept on the copy (coop_contact.c, whose filter leaves in a
             // copy's contacts this Link's blows and its world's own things, whatever the contact names as attacker), or
@@ -1098,7 +1115,7 @@ void en_hit_phase0(void) {
     static uint64_t said;
     if (now - said >= 10 * SEC && (n_hits_sent || n_hits_taken || n_deaths)) {
         said = now;
-        rt_log("coop: en: hits: %u sent to owners, %u taken from other players, %u not applied (not this game's enemy); %u deaths of this game's enemies", n_hits_sent, n_hits_taken, n_hits_lost, n_deaths);
+        rt_log("coop: en: hits: %u sent to owners, %u taken from other players, %u not applied (not this game's enemy); %u deaths of this game's enemies; animals struck with no life lost: %u told to owners, %u taken here", n_hits_sent, n_hits_taken, n_hits_lost, n_deaths, n_struck_sent, n_struck_taken);
     }
 }
 
@@ -1171,6 +1188,10 @@ void en_hit_msg(const CoopCtrMsg *m, int from) {
             f.pad++, f.by = by;
             en_send(en_peer_id(e->owner), ENM_HIT, &f, sizeof f);
             rt_log("coop: en: hit: a hit of %d on %s %016llx came here after its change of owner: passed on to the game that runs it", h->dmg, e->name, (unsigned long long)e->id.a);
+            break;
+        }
+        if (e && e->owner == me && e->life == EN_LIVE && h->dmg == 0 && h->last < 0 && en_kind_animal(e->kind) && by != coop_net_id()) {   // (a blow of no damage on an animal: who struck it, no life; above)
+            e->hit_by = by, e->hit_by_ns = en_now(), n_struck_taken++;
             break;
         }
         if (!e || e->owner != me || e->life != EN_LIVE || h->dmg <= 0 || h->dmg > 100000) { n_hits_lost++; break; }

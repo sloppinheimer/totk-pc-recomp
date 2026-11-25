@@ -22,12 +22,15 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     // (the model's push: a streamed copy's pose goes into its records before its model phase's own push; hot, it lets the
     // function run. coop_enemy_pose.c en_pose_push, R69)
     if (off == 0x24cc30) { int en_pose_push(Cpu *c); return en_pose_push(c); }
+    if (off == 0xd3438c) { int coop_sage_follow_hook(Cpu *c); return coop_sage_follow_hook(c); }   // (OneShotAddFollowPlayer's calc: a Sage copy not registered, coop_sage.c)
     if (off == 0x4be790) { int coop_an_driver_hook(Cpu *c); return coop_an_driver_hook(c); }   // (the Quadruped component's own command driver, not run on a quadruped's copy where its name is not its owner's command: coop_animal.c)
     if (off == 0x4ed370) { void coop_dragon_precalc(Cpu *c); coop_dragon_precalc(c); return 0; }   // (a sky dragon's component update: its owner's shots first, coop_dragon.c)
     if (off == 0x29ac838 || off == 0x29ad5a4) { int en_track_hook(Cpu *c, uint64_t off); return en_track_hook(c, off); }   // (a shown copy's bodies tracked whether touched or not, coop_enemy_pose.c)
     if (off == 0x46f770) { int en_take_resume_hook(Cpu *c); return en_take_resume_hook(c); }   // (the action-sequence picker: a take-over resumes its owner's step, coop_enemy_copy.c)
     if (off == 0x2afa920) { int en_pose_phys_hook(Cpu *c); return en_pose_phys_hook(c); }   // (test: the physics-to-actor method's pose rebuild on a streamed copy, coop_enemy_pose.c)
     if (off == 0x24fee0) { int en_pose_target(Cpu *c); return en_pose_target(c); }   // (a sensor aimed at its bone in the model phase: measured on a streamed copy, R70)
+    if (off == 0x66aa70) { int en_placed_ask_hook(Cpu *c); return en_placed_ask_hook(c); }   // (the map-unit service's "make this placement?": coop_enemy_placed.c)
+    if (off == 0x639f90) { int en_placed_rejudge_hook(Cpu *c); return en_placed_rejudge_hook(c); }   // (an actor's placement's Presence judged again by its delete check: coop_enemy_placed.c)
     if (off == 0xa82ffc) { int en_seq_hook(Cpu *c); return en_seq_hook(c); }   // (an Element_Sequential's update: a copy's module kept at its owner's step, coop_enemy_seq.c; hot)
     if (off == 0xc448c8 || off == 0xc44508 || off == 0xe2f758) { void en_swarm_getoff_seen(Cpu *c, uint64_t off); en_swarm_getoff_seen(c, off); }   // (test: what takes a held stand-in off its hand, coop_enemy_swarm.c; the call runs)
     if (off == 0x2b6bb6c) { int en_swarm_rumble_hook(Cpu *c); return en_swarm_rumble_hook(c); }   // (a stand-in's hold's GrabEnd rumble, not played in the hand's owner's game: coop_enemy_swarm.c)

@@ -298,6 +298,17 @@ uint32_t coop_enemy_rel_key(uint64_t child) {   // 0: no relation known
         if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh) return atomic_load_explicit(&rel[i].key, memory_order_relaxed);
     return 0;
 }
+// A holder child's parent actor here and its slot's name (into kn, n bytes), 0 when the child is no holder child keyed
+// here (a Shooter's reserve has no slot name).
+uint64_t coop_enemy_rel_holder_parent(uint64_t child, char *kn, size_t n) {
+    if (!child || !atomic_load(&rel_n_used)) return 0;
+    for (int i = 0; i < REL_N; i++)
+        if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && coop_world_name_hash(child) == rel[i].nh && rel[i].kname[0]) {
+            if (kn && n) snprintf(kn, n, "%s", rel[i].kname);
+            return rel[i].parent;
+        }
+    return 0;
+}
 uint64_t coop_enemy_rel_holder_child(uint64_t parent, const char *kname, uint32_t *key) {   // that parent's child in that holder slot here, 0 none
     if (!parent || !kname || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++) {
@@ -325,6 +336,27 @@ int coop_enemy_rel_derived(uint64_t child) {   // 1: a second child of its place
     if (!child || !atomic_load(&rel_n_used)) return 0;
     for (int i = 0; i < REL_N; i++)
         if (atomic_load_explicit(&rel[i].child, memory_order_acquire) == child && rel_live(&rel[i], child)) return rel[i].derived;
+    return 0;
+}
+// 1: the key a Shooter reserve of one of the enemies with an actor here would have, for any record of its slots up to
+// the slot's record count, made yet or not (walk_shooter's keys). Such a part comes from that enemy's own pool, grown to
+// its owner's count (coop_enemy_shot.c "A copy's pool in step"), and is not made by name: game A, its Stalnox's pool a
+// Rib short of B's, made B's third Rib by name when B threw it, and then its own fourth (build/moves-ribs1). Under the
+// enemy lock (coop_enemy.c remake_pass).
+int coop_enemy_rel_pool_key(uint32_t key) {
+    if (!key) return 0;
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || e->life != EN_LIVE || e->cell < 0 || !e->actor || !en_alive(e->actor, e->gen)) continue;
+        uint64_t S = coop_rd_ptr(en_comps(e->actor) + 0x448), base = S ? coop_rd_ptr(S + 0x20) : 0;
+        uint32_t cap = 0;
+        if (!base || !coop_rd(S + 0x2c, &cap, 4) || !cap || cap > 256) continue;
+        for (uint32_t s = 0; s < cap; s++) {
+            uint32_t h = 0, n = 0;
+            if (!coop_rd(base + 0x38ull * s, &h, 4) || !h || !coop_rd(base + 0x38ull * s + 8, &n, 4) || !n || n > 64) continue;
+            for (uint32_t k = 0; k < n; k++) if (rel_key_of(e->id.a, e->id.b, NULL, h, k) == key) return 1;
+        }
+    }
     return 0;
 }
 int coop_enemy_rel_key_known(uint32_t key) {   // 1: a relation key this game gave a child of one of its enemies (the child here now or not)

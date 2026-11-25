@@ -271,6 +271,70 @@ Types 40 to 55 (`coop_ent_msg.h`), over `coop_ctr.c`; the transport keeps the la
 | 54 | REQ_ANS | reliable | done or refused |
 | 55 | INDEX_END | reliable, bulk | end of a NEED-everything answer |
 
+## More than two players, and a player that drops out
+
+Sessions take up to 8 players (`COOP_MAX_PLAYERS`); every test has had 2. What was read for 3 or more (2026-11-25,
+by reading only):
+
+- **Fixed: streams after a one-sided silence** (`coop_ctr.c`, "Streams started again"). A player silent for 6 s here
+  had its streams dropped while it kept its own, and both directions of reliable traffic stopped for good when it was
+  heard again. Each link now has a generation in every packet's header. Counted on the ctr line: streams started
+  again, packets dropped as older. `tests/coop_ctr_gen_test.c` plays both cases with the net layer stubbed.
+- **Fair shares and one send for everyone** (`coop_ctr.c`, "A fair share for each player", 2026-11-25):
+  - The latest-only slots (`SLOTS` 1024) and the reliable inbox (`INBOX` 256) are every player's together. Each player
+    now has a floor of each (`FAIR_SLOTS` 96, `FAIR_INBOX` 24): one over its floor takes a free one only while the
+    others' unfilled floors stay free, and a full store gives up the oldest slot of the player most over its floor.
+    One player alone may still use all of both.
+  - An unreliable message to everyone goes as one packet to relay id 0, which both relays hand to every other player.
+    It went once per player. Reliable messages stay once per player (each has its own stream).
+  - Counted on the ctr line: slots in use, slots under 2 s old given up, messages held for a full inbox, slots taken
+    from a player over its floor, messages held for another's floor, sends to everyone at once.
+  - `tests/coop_ctr_fair_test.c` checks the floors with a player streaming 1500 keys and filling the inbox, and the
+    one send.
+- **Read, holds for N players:**
+  - incarnations and routes by relay id (`coop_ctr_route`, `peers[COOP_MAX_PLAYERS + 1]`), with per-stream windows
+    and resends per player;
+  - the enemy hand-over: nearest of all players, ties by player number; claims ordered by epoch, then incarnation;
+  - the one roll: a game holds for any lower-numbered player's Link inside the record's radius (`roll_lower`);
+  - player arrays: per-slot arrays hold 8 and per-id arrays 9 (`coop_players.c`, `coop_elem.c`, `coop_enemy.c`).
+    The only "first other player" uses are test hooks (`TOTK_COOP_EN_TEST_OFFER_*`, `TOTK_COOP_TEST_FAR_COPY`, the
+    spawn tests).
+- **Not covered:**
+  - the census and the checker pair game A against game B only (`tools/coop/check.py`);
+  - the relay itself;
+  - the per-player test placements that assume ids 1 and 2 (`coop_players.c`, `coop_autobuild.c` test code).
+
+## Per-frame cost: walks of the actor pool
+
+Read 2026-11-25, without new runs.
+
+- **What a walk costs.** A walk of the reference pool (`coop_world.c`, `coop_actors_all`) reads every slot up to 4096
+  empty ones past the last live actor. For each live actor it reads the name (two reads), the state and the place,
+  each through `coop_rd`. That makes some tens of thousands of guest reads a walk (an estimate: not measured before
+  this change).
+- **How many walks ran.** Each user walked on its own, about fifteen a second in all:
+
+  | User | Rate |
+  |---|---|
+  | the destroyed-object watch (`coop_players.c`) | 6 a second |
+  | the Korok scan (`coop_korok.c`, a walk of its own) | 4 a second |
+  | the props' key find | up to 4 a second |
+  | the lift scan (`coop_story.c`) | 2 a second |
+  | the part and carry finds | 1 a second each |
+  | finds on events | as they come |
+
+- **What changed.** The periodic users now share one look, taken at most every 10 frames (`coop_actors_recent`,
+  `coop_actors_recent_st` for the Korok scan's state 1):
+  - About 6 looks a second replace about 16 walks.
+  - Each user sees what it saw before, at most 10 frames old, which its own beat already allowed.
+  - The finds on events still walk when they ask, so an actor made this frame is there.
+- **Lines in the log.** Every 10 s, two `coop: actors:` lines:
+  - the walks on events and the shared looks, their time in milliseconds and the longest, the scans served, the
+    slots read, and the live actors;
+  - the live enemies' list (made again every 3 ticks over 16384 cells), its time and the longest.
+- **Not changed.** The per-copy shot passes (`en_shot_precalc`, about 128 slots read a copy per frame) and the
+  enemy table's per-entry phase 0 work: small against a walk.
+
 ## Settings
 
 | Setting | Default | What |

@@ -1,0 +1,202 @@
+# The Sages, seen from the other game
+
+Each player's Sages follow them in their own game. This page says what the other game shows of them today, and what
+each Sage's ability does there, from the code. It is a reading: nothing here was run. Marks: [code] read in our
+runtime for this page, [inference] reasoned from that code, [unread] not read in the game yet.
+
+## The Sages' actors (the 1.4.3 actor list)
+
+| Sage | Its avatar | Its ability's own actors |
+|---|---|---|
+| Tulin (wind) | Npc_Tulin_Sage | not found by name [unread] |
+| Riju (lightning) | Npc_Gerudo_Queen_Young [inference: the only Riju actor in the list] | LightningStrike_Sage |
+| Yunobo (fire) | Npc_Goron_Yunbo_Sage (and _Puppet) | ExpandField_GoronSage, ExpandField_GoronYunboSagePuppet |
+| Sidon (water) | Npc_Zora_Prince_Sage | not found by name [unread] |
+| Mineru (spirit) | Npc_RaumiGolem_Sage (the construct) | not found by name [unread] |
+
+Also in the list: Sage_Soul_Rito/_Gerudo/_Goron/_Zora/_Zonau, Sage_NormalArrow, SoulSage_NormalArrow,
+Sage_EventStarter, SageUnsummonArea and SageTransOrderArea.
+
+## What the other game shows today
+
+- **No Sage avatar** [code]:
+  - The object sync sends no actor whose name starts with "Npc" or "Sage_" (`coop_players.c` deny_pre).
+  - No other game makes one on another game's word (`coop_game.c` coop_create_refused).
+  - The enemy sync takes no Npc (`coop_enemy.c` kind_of).
+  - So the other game shows the stand-in alone, with none of its owner's Sages around it.
+- **The Sages are each player's own** [code]:
+  - `PlayerStatus.*` stays out of the game-data share, the companions among it (`coop_gamedata.c`, personal names).
+  - So does Mineru's construct.
+  - A player who has woken a Sage has it in their own game only, and the other player's game keeps its own Sages.
+  - There is no duplicate set: each game shows its own player's Sages and nothing of the other's [inference].
+
+## What each ability does in the other game
+
+A Sage's blow on an enemy is decided where it lands, in the game whose Sage it is (the Sage is there only).
+
+- **On an enemy that game runs**, the hit is that game's own, and the enemy sync carries its life and death to the
+  other game [code: `coop_enemy_hit.c`, a hit is a copy's life lost].
+- **On a copy of an enemy the other game runs**, the life the copy lost is sent to its owner as a HIT, whatever
+  struck it. A Sage's blow counts like the Link's [code].
+- So in the other game, enemies react to the blows and die as they should, but with no visible striker [inference].
+
+Per Sage:
+
+- **Riju's lightning**:
+  - The strike goes through the game's strike function main+0x21c43b4 with its "sage" argument. `coop_elem.c` sends
+    every strike of this game's own, with that bit, and the other games make the same strike at the same place.
+  - There the blast actor is inert, shown only (`coop_elem.c` strike_blast) [code].
+  - So the other game sees Riju's lightning, without Riju, and its damage is the owner game's alone.
+- **Yunobo's charge**:
+  - Yunobo is not shown.
+  - His blast field (ExpandField_*) is not sent: "Expand" is one of the denied shot-effect names (`coop_players.c`
+    shot_effect_name) [code].
+  - The other game sees the enemies hit and nothing else [inference].
+- **Tulin's gust**:
+  - Tulin is not shown.
+  - The gust's effect on the Link (its glide pushed on) shows as the stand-in's motion, which follows its owner's
+    place [code].
+  - Whether the gust's own effect is an XLink event on the Link (which the Link effect carry would take to the
+    stand-in) is not read [unread].
+- **Sidon's water**:
+  - Sidon is not shown.
+  - Whether the water shield on the Link is an effect of the Link's own (carried by the Link effect carry) or an
+    actor of its own is not read [unread].
+- **Mineru's construct**:
+  - The construct is an Npc, so it is not shown [code].
+  - A Link riding it rides nothing the other game knows of (no ride kind for it, `coop_players.c` ride_objects).
+  - So its stand-in is drawn in its riding pose at its owner's place, in the air beside nothing [inference].
+  - The construct's own attacks are not shown [inference].
+
+## Read since: can an avatar be held as a puppet? (2026-11-25)
+
+**Not safely by the enemy copy path as it is.**
+
+- **A Sage registers itself with the player, by name.** Each Sage's own brain runs the node OneShotAddFollowPlayer
+  (calc main+0xd3438c, vtable main+0x37ce308; its name getter main+0x24f5fd4) [read].
+  - The node hands its actor to the follower manager's register function, main+0xd344a0.
+  - That function puts the actor in its Sage's slot by actor name: Npc_Tulin_Sage or Sage_Soul_Rito in slot 0,
+    Npc_Goron_Yunbo_Sage slot 1, Npc_Zora_Prince_Sage slot 2, Npc_Gerudo_Queen_Young slot 3, Npc_RaumiGolem_Sage
+    slot 4. The slots sit at +0x1c8 + 0x120 * slot, guarded by the mutex at +0x10e8 [read].
+  - The manager comes from the scene's component 0x16, `[[S+0x1e8]+0x58]+0xb0`, through its vtable lookup
+    [read: main+0xd3438c].
+- **One slot per Sage, and a second avatar is deleted.**
+  - When the slot already holds a live actor (not in state 7..11), the register function keeps one of the two. It
+    decides by whether each was made with the "DynamicGenerateSage" reason (main+0x2af54d4).
+  - It deletes the other by main+0x2ae6d8c -> main+0x63baa8, the actor delete request: deleting bit +0x28 bit 17,
+    vtable +0xe0 [read].
+- **What a copy of the other player's Tulin would do** [inference from the above]:
+  - In a game that has its own Tulin out, the copy registering would get one of the two deleted, possibly that
+    player's own Tulin.
+  - In a game without one, the copy would become that player's own follower in the manager.
+- **Why the enemy copy path does not prevent it.** A copy's AI is switched off only once its interrupt graph has
+  started, or after 30 frames (`coop_enemy.h` EnCell.warm). The Sage's brain can run its add-follower node before
+  then [inference].
+- **What would make it safe** (not built):
+  - Refuse OneShotAddFollowPlayer (main+0xd3438c) for an actor that is a copy, with the node's result left as it
+    leaves a failed call. That is a hook, so a hook-list change.
+  - Switch the copy's AI off from its first calc.
+  - The other lookups of these names are not all read. One was: main+0x1db319c, a target pass over the follower
+    list. It works on the manager's list, which a refused copy is not in [read].
+
+## Read since: the abilities, Mineru's construct, and the other lookups by name (2026-11-25)
+
+**The abilities are nodes of each Sage's own brain** [read: their names in the AI node list]:
+- Tulin: ExecuteTulinSageSkillWind makes an element wind, "Chemical_Wind_SageSkill" (and "_NoScale"). Its
+  parameters are SageSkillWind* and SageTulinParam. It is not an actor of its own.
+- Yunobo: ExecuteGoronSageSkillRiding and ExecuteGoronSageSkillShootLine. The Link is carried with Yunobo, and his
+  CCT is set for it (ExecutePhysicsCctGoronSageSkillCctSetting). His blast field is ExpandField_GoronSage.
+- Riju: SageSkill_Gerudo_Thunder_Charge, then the strike, main+0x21c43b4 with its sage bit (carried today).
+- Sidon: game__npc__ZoraSageParam. His shield's own node was not found by name [unread].
+- What follows for copies: a copy's AI is off, so no ability runs on a copy. Only its owner's Sage uses one, as
+  today, and nothing is doubled [inference]. What the other game sees of an ability is only what is carried: the
+  strike today.
+
+**Mineru's construct** (Npc_RaumiGolem_Sage) [read: its node and parameter names]:
+- It is a Sage avatar like the others: follower slot 4, the same OneShotAddFollowPlayer, the same refusal needed.
+- Its rider steers it (QueryRaumiGolemGetRidableInput). Its parts attach and detach (RaumiParts,
+  OneShotRaumiGolemSetPartsAttachState, the ScraBuild mode), and it has its own weapons (RaumiGolemRightWeapon,
+  RaumiGolemLeftWeapon).
+- The parts' state is not carried by the copy plan; the construct shows its own default parts [inference].
+
+**Other lookups by name.** Every place that refers to an avatar's name was read: its string's references, and every
+load of the name tables at main+0x36d62d0 (the avatars) and main+0x36d62f8 (the vows, Sage_Soul_*) found by a scan
+of the code for adrp+add/ldr.
+- main+0xd344a0, the follower manager's register function (above): matches the actor handed to it by name.
+- main+0x1b60d4 and main+0x1b61b4, in the manager's per-slot pass: compare the name of the actor already in a slot
+  (its handle at slot+0x60) with that slot's table entry. These see only the manager's own actors.
+- main+0x1a2db8 and main+0xd31040: pass a table name to the actor create request main+0x599670. They make this
+  game's own Sage and look nothing up.
+- main+0x1db319c, a target pass: works on the follower list it is given, and compares names only to leave Tulin and
+  Mineru out of one step.
+- main+0x18ae32c: compares the name of the actor it is called for with Npc_RaumiGolem_Sage, for a distance of 2.5.
+  It finds no other actor.
+- main+0x1af33c, main+0x1b6104, main+0x1f98ed0 and main+0x1fa006c: the vow table. The vows are not copied.
+
+None of these walks the world's actors by name to find a Sage, so a copy kept out of the manager is found by none
+[read; the four vow-table users read only as far as that table's load].
+
+## Built (2026-11-25): Sage copies (`runtime/coop_sage.c`, ENM_SAGE 115)
+
+How it works:
+- **The owner's side.** Every 6 frames, it reads its follower manager's five slots and sends each avatar (never a vow
+  or a copy) that is live, drawn and within 80 m. Each one carries its place, turn, frame stamp and 7 animation
+  slots.
+- **The viewer's side.** The viewer makes each avatar by name.
+  - It shows it at its owner's time T (the stand-in's clock) and plays its slots.
+  - It deletes it when its owner stops sending it for 2 s, when the owner's stand-in is hidden (another map, a
+    cutscene), or when it is farther than 100 m from this game's Link.
+  - It asks for one again at most every 2 s.
+- **Never thinks.** The copy's brain is emptied at each calc from the first one, and only after its runner record is
+  checked as the copy's own.
+  - Its runners, its action request and its node ticks are turned away.
+  - Its follower registration is refused by a new hook on main+0xd3438c (in `COOP_HOOKED_EN`).
+  - A copy found in this game's follower slot anyway is deleted.
+- **Fixed owner.** It is no entry of the enemy sync, and the census leaves it out.
+- **Animation masks.** A Sage's mask offsets are kept out of the list that guards the offsets other players send for
+  their Link stand-ins (`coop_standin_anim.c` anim_bind_off).
+
+Counted in the "coop: sage:" line every 10 s:
+- the bytes a second it sends;
+- the states it hears, and those it refuses as bad;
+- the copies it makes, deletes, and makes again after they went;
+- runner calls turned away, node ticks refused, brains emptied, and brain records not found;
+- follower registrations refused, and copies found in a follower slot;
+- slots the copy's own graph rewrote between two plays.
+
+**Off by default** (`TOTK_COOP_SAGES=1` turns it on) until one run rules out a crash (the lead, 2026-11-25).
+
+**The abilities, carried show-only** (`coop_sage.c`, "A Sage's effects and sounds"):
+- Every effect and sound made on one of this game's avatars' XLink users is told by key (ENM_SAGE kind 2, reliable),
+  and so is its end. The copy's game makes it on the copy's user and stops it at its end, after 30 s, or when the
+  copy goes. The copy's own emits are refused.
+- So Tulin's gust, Yunobo's charge, Riju's charge and Sidon's water show with their effects and sounds, wherever
+  those are effects of the avatar.
+- Not carried: the actors an ability makes (Yunobo's ExpandField_GoronSage), and where an effect is placed after its
+  emit. Counted in the sage line.
+
+**The create reason, read:**
+- The text "DynamicGenerateSage" exists once (main+0x2c4f5f9), and the follower register function main+0xd344a0 is
+  its only reader. It compares the reason at `[actor+0x370]+0xf8` (main+0x2af54d4) to decide which of two avatars in a
+  slot to keep.
+- A copy never reaches it, because its registration is refused. Were one to slip through, the reason would make the
+  copy the one kept, so the copy's empty reason is the safer choice.
+
+**Unread:**
+- Whether this game's Link can use a copy: a Sage's A prompt, Yunobo's ride, or mounting Mineru's construct. The
+  player's interaction-target search is not found yet.
+- Whether a copy offers the prompt is an inference, not a read: the copies are Npc actors with their own components.
+
+## What to read next (Ghidra, no runs)
+
+1. How a Sage avatar is made and follows: the companion manager, what it reads to place each avatar, and whether an
+   avatar made in a game without that Sage can be posed from outside (as the enemy copies are: AI off, the owner's
+   animation and place) without its own AI pulling it to that game's Link.
+2. Each ability's actors and effects:
+   - Tulin's gust;
+   - Sidon's shield;
+   - Yunobo's ExpandField and its Puppet;
+   - Mineru's construct's parts and attacks;
+   - which of them are XLink events on the Link's own user, and so already go to the stand-in.
+3. What Sage_Soul_* are (the vows that summon each Sage), and what the other game would need of them: nothing, if
+   the avatars are shown as copies.

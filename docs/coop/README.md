@@ -31,6 +31,8 @@ Topic pages: one area's reading, design and proof, kept by the builder who works
 | [dragons.md](dragons.md) | The sky dragons shared between games |
 | [map-markers.md](map-markers.md) | The other player's map and minimap markers, by layer |
 | [puzzles-and-shrines.md](puzzles-and-shrines.md) | Korok puzzles and shrines: what they are built from, what we sync, and the build plan |
+| [story-moments.md](story-moments.md) | The other player in a conversation, a cutscene, a lift or a launch: what its stand-in does, and what to read |
+| [sages.md](sages.md) | The other player's Sages: what the other game shows of them and of their abilities, and what to read |
 
 ## Rules
 

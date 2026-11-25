@@ -96,12 +96,45 @@ static int seatable_enemy(const char *nm) { return nm && ((ride_enemy_on() && !s
 static int is_horse(const char *nm) {
     return !strncmp(nm, "GameRomHorse", 12) && strncmp(nm + 12, "Saddle", 6) && strncmp(nm + 12, "Reins", 5);
 }
+// Birds and fish, as one animal each in every game (PLAN.md "Animals: one world", design item 1; the lead's queue of
+// 2026-11-25: herons, little birds, fish), on their own setting TOTK_COOP_AN_SMALL (on by default, the lead's word of
+// 2026-11-25, inside the animals' budget TOTK_COOP_AN_KBS; =0 off). Every actor of the
+// classes that are made one by one, placed or area-made (research horses/H1-data H1_origin_per_actor.tsv, by family):
+// the area-made ones then go under the one roll (coop_enemy_fx.c roll_kind takes what the spawn sync announces), so one
+// game rolls them. Since 2026-11-25 (the lead's word: all animals synced) also the insects, taken into the enemy table
+// only within AN_INSECT_M of a Link (coop_enemy.c, the cell's admission; 1,973 are placed, research animals/B Q6, more
+// than its EN_N entries hold where they gather), and the bird swarms (Animal_*_Swarm: one actor of up to 100 members,
+// which coop_enemy_flock.c carries, design 5; their cadavers are the swarm's holder children, keyed by the relation as a
+// Keese swarm's are, coop_enemy_rel.c). Left out: Animal_Insect_EP, an effect with no body or AI. The birds', fish's and
+// insects' bodies are character controllers moved only by AI nodes, so the copy switch and put hold them [read:
+// research animals/B Q1].
+static const char *const small_animals[] = {
+    "Animal_LittleBird_A", "Animal_LittleBird_B", "Animal_LittleBird_C", "Animal_LittleBird_D", "Animal_LittleBird_E", "Animal_LittleBird_F",
+    "Animal_LittleBird_G", "Animal_Heron_A", "Animal_Heron_B", "Animal_Crow_A", "Animal_Gull_A", "Animal_Hawk_A", "Animal_Pigeon_A",
+    "Animal_Pigeon_B", "Animal_Fish_A", "Animal_Fish_AA", "Animal_Fish_AC", "Animal_Fish_B", "Animal_Fish_C", "Animal_Fish_D",
+    "Animal_Fish_E", "Animal_Fish_F", "Animal_Fish_G", "Animal_Fish_H", "Animal_Fish_I", "Animal_Fish_J", "Animal_Fish_L",
+    "Animal_Fish_M", "Animal_Fish_X", "Animal_Fish_Z",
+    "Animal_Crow_Swarm", "Animal_Gull_Swarm", "Animal_Pigeon_Swarm", "Animal_Pigeon_B_Swarm",
+    // (the insects: every one made one by one, research horses/H1-data H1_origin_per_actor.tsv, family insect)
+    "Animal_Insect_A", "Animal_Insect_AA", "Animal_Insect_AB", "Animal_Insect_AG", "Animal_Insect_AH", "Animal_Insect_AI", "Animal_Insect_B",
+    "Animal_Insect_C", "Animal_Insect_E", "Animal_Insect_F", "Animal_Insect_G", "Animal_Insect_H", "Animal_Insect_I", "Animal_Insect_K",
+    "Animal_Insect_M", "Animal_Insect_N", "Animal_Insect_NA", "Animal_Insect_O", "Animal_Insect_P", "Animal_Insect_Q", "Animal_Insect_R",
+    "Animal_Insect_S", "Animal_Insect_T", "Animal_Insect_X", "Animal_Insect_Z",
+};
+int coop_an_small_on(void) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_AN_SMALL"); on = !(e && *e == '0'); }
+    return on;
+}
 int coop_mount_kind(const char *nm) {
     if (!nm || !coop_mounts_on()) return 0;
     if (is_horse(nm)) return KIND_HORSE;
     if (strncmp(nm, "Animal_", 7)) return 0;
     for (size_t i = 0; i < sizeof animals / sizeof *animals; i++)
         if (!strcmp(nm, animals[i])) return KIND_ANIMAL;
+    if (coop_an_small_on())
+        for (size_t i = 0; i < sizeof small_animals / sizeof *small_animals; i++)
+            if (!strcmp(nm, small_animals[i])) return KIND_SMALL;
     return 0;
 }
 static int kind_is_mount(int k) { return k == KIND_HORSE || k == KIND_ANIMAL; }
@@ -206,7 +239,8 @@ int coop_mount_msg_bytes(void) { return (int)sizeof(MMount); }
 
 // What the game that runs an entry last stated (a copy's), and what this game read of its own (an owned one's).
 static MMount mt[EN_N];
-static uint8_t mt_have[EN_N], mt_sent_ride[EN_N];
+static uint8_t mt_have[EN_N], mt_sent_ride[EN_N], mt_fresh[EN_N];   // (mt_fresh: an owner new to this game states its ride once, coop_mount_forget)
+static _Atomic uint32_t n_forget_ride, n_fresh_sent;
 static uint64_t mt_ns[EN_N];
 // What a copy's pre-calc applies (phase 0 writes it under the sequence; pre-calc on the actor's thread).
 typedef struct {
@@ -272,6 +306,18 @@ static uint64_t mount_of_rider(uint64_t rider, uint32_t *seat, uint32_t *type) {
     if (seat) coop_rd(rider + 0x3c, seat, 4);
     if (type) coop_rd(rider + 0x44, type, 4);
     return a;
+}
+// The enemy copy here whose Rider sits on actor a (coop_spawn_sync.c spawn_make: a Stal Bokoblin's copy makes and rides its
+// own Stal horse here, which then takes its owner's horse's key), 0 none.
+int coop_enemy_is_copy(uint64_t actor);   // coop_enemy.c
+uint64_t coop_mount_copy_rider_of(uint64_t a) {
+    extern uint64_t coop_world_enemies[512];
+    extern int coop_world_n_enemies;
+    for (int i = 0; a && i < coop_world_n_enemies && i < 512; i++) {
+        uint64_t r = coop_world_enemies[i];
+        if (r && r != a && mount_of_rider(rider_of(r), NULL, NULL) == a && coop_enemy_is_copy(r)) return r;
+    }
+    return 0;
 }
 static void to_frame(const float pose[7], const float p[3], float out[3]) {   // p in the frame of an actor at pose: R^T (p - pos)
     float r[9], d[3] = {p[0] - pose[0], p[1] - pose[1], p[2] - pose[2]};
@@ -439,7 +485,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     memset(&m, 0, sizeof m);
     uint32_t seat = 0, type = 0;
     uint64_t rides = mount_of_rider(rider_of(e->actor), &seat, &type);
-    if (!seated && !rides && !mt_sent_ride[i]) return;   // (an enemy that rides nothing and has said so: nothing to send)
+    if (!seated && !rides && !mt_sent_ride[i] && !mt_fresh[i]) return;   // (an enemy that rides nothing and has said so: nothing to send)
     m.key = key_of_id(e->id), m.id = e->id, m.epoch = e->epoch;
     int16_t ri = en_of_actor(rides);
     if (rides && ri >= 0 && en_tab[ri].used) m.ride = en_tab[ri].id, m.ride_seat = (uint8_t)seat, m.ride_type = (uint8_t)type;
@@ -491,6 +537,7 @@ void coop_mount_owner(Cpu *c, En *e, int due) {
     coop_ctr_send(0, ENM_MOUNT, 0, &m, sizeof m);
     if (mount) { void coop_an_mount_sent(uint32_t bytes); coop_an_mount_sent((uint32_t)sizeof m); }   // (the animals' budget: coop_animal.c)
     mt_sent_ride[i] = m.ride.a != 0;
+    if (mt_fresh[i]) mt_fresh[i] = 0, atomic_fetch_add(&n_fresh_sent, 1);
 }
 // An entry another game runs: its latest MOUNT, and what pre-calc shows from it.
 void coop_mount_take(En *e, int from) {
@@ -528,11 +575,29 @@ void coop_mount_take(En *e, int from) {
     x->m = m, x->ride_actor = ra, x->on = 1;
     atomic_store_explicit(&x->seq, s0 + 2, memory_order_release);
 }
-// An entry freed or changing owner: nothing of an earlier owner is kept.
+// An entry freed or changing owner: nothing of an earlier owner is kept, the cell's shown ride included, and the new
+// owner, if it is this game, states its ride once, riding or not: a copy shows an owner's ride only once that owner
+// says, and an owner that rides nothing says nothing otherwise. Before, a change of owner kept the cell's ride (the
+// cell was passed as -1), and a Stal Bokoblin taken back as a copy was seated on its horse by its first owner's
+// statement of 40 s before, its horse 47 m from where its new owner stood; the new owner rode nothing and never said
+// so, and the copy stayed on that horse to the end, its rock throws 119 m from its owner's (build/moves-b10-
+// Bokoblin_Bone_D in the step2-refusals worktree, p1bb1ff65a1e3a63d, game A's "seated ... as its owner's rides" with
+// no statement of that epoch). Counted: rides cleared at a change of owner, and the new owners' first statements.
+// (Phase 0 or the net tick, under en_lock; the cell is written under its sequence, as coop_mount_take writes it.)
 void coop_mount_forget(int i, int cell) {
     void coop_an_forget(int i);   // coop_animal.c
-    if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, coop_an_forget(i);
-    if (cell >= 0 && cell < EN_MAP_N) mc[cell].on = 0;
+    if (i >= 0 && i < EN_N) mt_have[i] = 0, mt_sent_ride[i] = 0, mt_fresh[i] = 1, coop_an_forget(i);
+    if (cell >= 0 && cell < EN_MAP_N && mc[cell].on) {
+        MCell *x = &mc[cell];
+        if (x->m.ride.a) atomic_fetch_add(&n_forget_ride, 1);
+        uint32_t s0 = atomic_load_explicit(&x->seq, memory_order_relaxed);
+        atomic_store_explicit(&x->seq, s0 + 1, memory_order_release);
+        x->on = 0, x->ride_actor = 0;
+        atomic_store_explicit(&x->seq, s0 + 2, memory_order_release);
+        static _Atomic int said;
+        if (atomic_fetch_add(&said, 1) < 20)
+            rt_log("coop: mount: cell %d's shown ride let go at a change of owner (%u rides cleared so far, %u new owners' first statements sent)", cell, atomic_load(&n_forget_ride), atomic_load(&n_fresh_sent));
+    }
 }
 
 // This Link put off its horse when two mounts crossed (spec 4.6); from phase 0, which has a Cpu.

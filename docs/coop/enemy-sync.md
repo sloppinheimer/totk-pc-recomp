@@ -125,6 +125,10 @@ the last change is put back.
 
 ### 4. Copied
 
+(A Sage copy, `coop_sage.c`, is no actor of this sync, but the same hook turns its runners, its action request and its
+node ticks away, `coop_enemy_calc` empties its brain from its first calc, and the hook on main+0xd3438c refuses its
+follower registration: docs/coop/sages.md.)
+
 A copy does not think. `coop_enemy_copy.c en_copy_hook` turns away its behaviour-graph runners (main+0x50b404,
 0x2beb80, 0x42e0c8, 0x44ff30) and its action request (main+0x50ad74), and refuses any node tick (main+0x1920) on its
 thread. `four_writes` empties its interrupt graph's runner before each calc. Its main body is made static.
@@ -249,6 +253,17 @@ Before each calc, `en_copy_precalc`:
 - **A Shooter put to sleep** (B.36): `en_shs_precalc` makes the owner's calls of main+0x1bfa698, 0x1bfa87c and
   0x1bfa4e0 on the copy's Shooter. Those hooks were registered with a wrong address until commit 6287624e; this replay
   only started running then. Not confirmed in play.
+- **A copy's pool in step** (`coop_enemy_shot.c slot_grow`): a Shooter slot's byte +0x34 is how many of its records
+  are in use (the Shooter's loop main+0x1bf7fe0 walks records 0 to min(+0x34, +8)); the owner's graph raises it with
+  the request main+0x1bfd6a8(S, key, n), a copy's graph never runs. The owner states each slot's count with each shot
+  (MShot.want) and in SHS (fn main+0x1bfd6a8, a1 the key, a2 the count) on a change and every 5 s; the copy's slot is
+  grown to it, never shrunk, at the statement and at each replayed shot. The grow is the request where the request can
+  land on the count. It cannot in one case: the slot's first use (its cursor +0x24 still -1) and a count one above the
+  copy's. There the request first sets +0x24 to min(+0x34 + 1, +8) - 1 and +0x34 to min(+0x34 + 1, +8), then adds n,
+  and n 0 makes it return with nothing done, so any call lands at least two above [read: main+0x1bfd6a8's disassembly,
+  0x1bfd6f4 to 0x1bfd764]. So those two writes are made directly, as the request makes them: the slot's int32 +0x24
+  (the cursor) set to the copy's old count, and its byte +0x34 set to the owner's. The request writes nothing else.
+  Counted as direct grows, each logged with the count and cursor before and after.
 - **AI memory.** `mem_write` gives the copy's blackboard the owner's `IsMagicWeather` and `IsShootMagicObj`, so a
   game that takes the enemy over finds them.
 - **Prompts.** `attn_copy` gives the copy the owner's attention reasons (Sneakstrike, lock-on, auto-aim), through the
@@ -513,7 +528,7 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 | 61 | ARM | reliable | a node-armed attack request (`coop_enemy_arm.c`); with `TOTK_COOP_EN_ARM_STREAM` (on) the owner sends ARMS instead, and a copy still takes ARM |
 | 62 | DECL | reliable | name, kind, life, pose of a claimed enemy |
 | 63 | PLAY | reliable | a command or held thing's name for its hash, once per name and peer |
-| 64 | SHS | reliable | a Shooter put to sleep (`coop_enemy_shot.c en_shs_hook`) |
+| 64 | SHS | reliable | a Shooter put to sleep (`coop_enemy_shot.c en_shs_hook`); with fn main+0x1bfd6a8, a slot's records in use (`cnt_owner_scan`) |
 | 65 | HIT | reliable | life a player's blows took from a copy |
 | 66 | ACT | reliable | the action layer's request: an enter, a stop, a slot 1 to 4 request; Main's repeats go as ACTL with `TOTK_COOP_EN_ACT_STREAM` (on) |
 | 67 | OUTCOME | reliable | how a copy's blow on a Link ended |
@@ -578,7 +593,12 @@ For players and testers (all read with `cfg_get`, so `totk.ini` can set them as 
 | `TOTK_COOP_EN_SWEEP` | on (`0` off) | an owner's sweep-out requests (an Evermean's swing: its bodies no-hit, then the push-out) made on its copy's own component (`coop_enemy_arm.c`, "A sweep-out request") |
 | `TOTK_COOP_EN_PICK` | on (`0` off) | an animation's random picks (a random selector's child: the Hinox's WaitChance clip) stated by the owner and taken by its copy (`coop_enemy_copy.c`, "A random pick") |
 | `TOTK_COOP_EN_ARROW_FRUIT` | on (`0` off) | an enemy's arrow fruit (an archer's ElectricalFruit) woken on its copy as on its owner: the owner's EU arrow prepare marks the stated prepare, the copy's replay runs its own EU prepare with the owner's record, and a copy's own prepares are refused (`coop_enemy_shot.c`, "The fruit on an arrow") |
-| `TOTK_COOP_EN_COPY_SHOT` | on (`0` off) | a copy's own prepare or shoot on its Shooter, or on the Shooter of what it holds or has fused, refused (its owner's comes by the shot replay); counted either way and the first callers logged; a projectile's own Shooter is let be (`coop_enemy_shot.c`, "A copy's own shot") |
+| `TOTK_COOP_EN_COPY_SHOT` | on (`0` off) | a copy's own prepare or shoot on its Shooter, or on the Shooter of what it holds or has fused, refused (its owner's comes by the shot replay); counted either way and the first callers logged; a projectile's own Shooter is `TOTK_COOP_EN_SUB_SHOT`'s (`coop_enemy_shot.c`, "A copy's own shot") |
+| `TOTK_COOP_EN_SUB_SHOT` | on (`0` off) | a projectile's own shots (the King Gleeok's beams' icicles and lightnings, a Mucktorok's beams') are its parent's owner's: the owner states each with the parent record (MShot sub, pkey, pidx), the copy makes it on its own projectile of that record, and a copy's projectile's own calls are refused; such projectiles are held in every game whatever their target. Counted, with the bytes a second (`coop_enemy_shot.c`, "A projectile's own shots") |
+| `TOTK_COOP_EN_WARM_INERT` | on (`0` off) | a new actor that is not this game's own (new, held, or a copy) has its graph runners and action requests turned away from its first calc, not only after its warm-up: the warm-up still waits for its interrupt graph, which its calc starts inline, before the four writes hold that graph (`coop_enemy_copy.c` en_copy_hook). Counted per actor at the warm-up's end: the frame, whether its interrupt graph started, the runner entries turned away in it |
+| `TOTK_COOP_EN_PLACED_COPY` | on (`0` off) | a placed enemy another game runs and states, whose placement this game skips by its own Presence flag (two games at different progress; the Yiga disguise levels), is placed here anyway as that enemy's copy: the map-unit service's ask (main+0x66aa70) is answered with the Presence left out, and the delete check's re-judge (main+0x639f90) answers present while the entry lives; never owned here (coop_enemy.c take), and deleted by the game's own re-judge once the entry ends. A placement saved as gone here, or skipped by its time and weather conditions alone, is left as it is. Counted and logged per placement (`coop_enemy_placed.c`). Needs the two hook-list entries, 0x700066aa70 and 0x7000639f90 |
+| `TOTK_COOP_EN_COPY_SHS` | on (`0` off) | a copy's own sleep of all its Shooter's shots (main+0x1bfa87c, which two AI nodes' leave functions call), or of what it holds or has fused, refused (its owner's comes by the sleep replay); made after all when nothing of its owner's (a sleep or a shot of that enemy) follows within 2 s; the record sleeps (main+0x1bfa698, main+0x1bfa4e0) let through; counted either way and the first callers logged; a projectile's own Shooter is let be (`coop_enemy_shot.c`, en_shs_hook) |
+| `TOTK_COOP_EN_DROP_OWN` | on (`0` off) | a weapon an enemy drops is one actor in both games: the copy drops its own with the owner's request, the object mirror pairs it with the owner's object, and the copy picks up that one at its owner's pick-up; off, the copy's is deleted and one made by name in the next hand (`coop_enemy_copy.c` "A dropped weapon, once"; [drops-and-handover-effects.md](drops-and-handover-effects.md)) |
 | `TOTK_COOP_EN_BOUND_KEYS` | on (`0` off) | animation keys bound to the actor blackboard, stated and stored into the copy's before its clips: the Boss Bokoblin's ReservedBossOrderType, the Gibdo's EnemyDefenseIsTargetNear, the captain construct's ZonauGolemForm, and in every family IsReturnedHome, TemporaryReturnState and PathFindingResultToTargetMain, which steer a new owner after a take-over; at most `EN_BK_N` (4) an enemy (`coop_enemy_copy.c` bk_keys) |
 | `TOTK_COOP_EN_AS_KEYS` | on (`0` off) | animation keys only an AI node writes, stated and set on the copy before its clips: the Evermean's AttackDirectionAngle, the Lizalfos's and Moblin's SubsTgHitHeight, the Lynel's NextDrawnWeaponType and GroundNormal (`coop_enemy_copy.c` ak_keys) |
 | `TOTK_COOP_EN_COND` | on (`0` off; on by default since 2026-11-24) | an element enemy's touch on a Link (fire, ice, electricity): the game that runs it states its Condition slots' touch bits (slot+0x2c bits 0, 7, 6), and the copy's slots hold them through its model phase, where its Condition update arms or disarms the touch, then get their own back (`coop_enemy_copy.c` cnd_of, en_cond_phase; research R68) |
@@ -656,6 +676,9 @@ For finding a fault (tests):
 | `TOTK_COOP_TEST_STRIKE=<from>,<to>,<period ms>,<reach m>,<prefixes>[,<up m>]` | from world second `<from>` to `<to>`, every `<period>`, this Link put `<reach>` m from the nearest live enemy whose name begins with one of the `\|`-separated prefixes (within 25 m; one over 2.5 m above it is passed over for the nearest lower one), facing it, once each time (`coop_notices.c strike_test`): `tools/coop/survey.ps1` sets it 0.2 s before each scripted swing, so the swings land; with `<up>`, put that much above the enemy's origin, any height (a Talus's back) |
 | `TOTK_COOP_TEST_VERB=<from>,<to>,<period ms>,<hold ms>,<prefix>,<verb>[,<slot>]` | from world second `<from>` to `<to>`, every `<period>`, each enemy this game runs whose name begins with `<prefix>`, within 40 m of this Link, is asked for action verb `<verb>` (a number: `build/re/enemy/verbs/action_verbs_ids.tsv`) on slot `<slot>` (0 Main) with the game's own action request, mode 1 and the force bit, then again each frame for `<hold>` ms (`coop_enemy_act.c en_test_verb`): `tools/coop/survey.ps1 -Cases` forces a family's special move with it |
 | `TOTK_COOP_EN_ATTACH` | on (`0` off): a copy whose owner's construct has a placed Zonai device fused to its weapon gets this game's own actor of that device fused by the device's own call, main+0x4fd1bc, in its pre-calc, three tries, instead of a weapon made again by name (`coop_enemy_copy.c`, "A placed device"; research enemy/moves captain-attach.md) |
+| `TOTK_COOP_KOROK` | on (`0` off): a hidden Korok found in one game is told to the others by its placement hash (ENM_KOROK, 113, reliable) when its blackboard IsChecked or its logic plug Appear turns true (`coop_korok.c`; docs/coop/puzzles-and-shrines.md "G") |
+| `TOTK_COOP_KOROK_REWARD` | `both` (default): the other game writes IsChecked on its own Korok of that placement, so its own discovery event gives that player the seed and the save flag; a Korok not loaded waits until it loads; `solver`: nothing is sent or set |
+| `TOTK_COOP_TARGET_WATCH` | on (`0` off): destroy_watch notes Korok balloons and targets (`FldObj_KorokTarget*`) within 120 m of this Link, not 20, so one shot from afar is told as broken (`coop_players.c dwatch_fn`; "E"); the other game takes it with the sender within 130 m, and by the nearest of its name within 8 m when its key is not found there (a pinwheel's or rail's) |
 
 ## Checks
 

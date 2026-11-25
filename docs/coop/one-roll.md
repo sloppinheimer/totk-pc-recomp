@@ -110,10 +110,43 @@ recorded stands only, 45 fps floor, the game logs kept):
   above 0 for an Animal_ name; each animal A's auto placement made is a copy in B by the spawn sync.
 - *The control*: run 1 again with TOTK_COOP_EN_ONE_ROLL=0, which must show an item or animal made in one game only (or
   in both, unpaired); else the pass says only that the setting changes nothing there.
-- Not covered by the pass: herons and other birds, insects and fish stay each game's own for now (no channel, not
-  held): a later item, not dropped, since the tester asked for every animal synced (TOTK_COOP_AN_SMALL, "Animals: one
-  world"); when they get a channel, coop_enemy_fx.c roll_kind takes them too (animal-builder tells first); what each game made before
-  the run's put; the Links 400 m apart (the no-hold case: a later run).
+- Not covered by the pass: what each game made before the run's put; the Links 400 m apart (the no-hold case: a later
+  run).
+- *The Kokko* (2026-11-25, PLAN "Animals: one world" design 10) [read]: its angry swarm is Kokko_Simple shots of the
+  angry Kokko's Shooter (research animals/C 6c), and a Kokko is an animal entry, so the enemies' shot sync already
+  states them and the copy's pool follows its owner's requests (coop_enemy_shot.c, no kind gate). Its egg is a drop
+  with no death: the drop-now main+0x1b55b48 calls main+0x1c77af8, which makes the items through main+0x1c78060, where
+  coop_enemy_loot.c notes every drop of a dropper that is no copy, so the owner's egg is announced as any drop. What
+  was missing: a hit on another game's Kokko. A Kokko is invincible with a damage reaction, so its copy loses no life
+  and the life-based hit forward sent nothing. Now a blow of this Link kept on an animal's copy with no life lost goes
+  to its owner as a blow of no damage (coop_enemy_hit.c, at most once in half a second), the owner notes who struck it,
+  and the struck rule offers an animal to the striker's game even with the owner's Link near (coop_enemy.c), so the
+  striker's next blows count to the anger there and the swarm is at that player in both games. The blow that hands it
+  over is not counted toward the anger [inferred: the count lives in the owner's selector, main+0x2756bac, not read].
+  Kokko_IsAngry and the raging music stay per game. Counted in "en: hits" (animals struck with no life lost).
+- *Insects and bird swarms* (2026-11-25, built, not run; under TOTK_COOP_AN_SMALL, on): the insects are animals of the
+  sync, taken into the table only within 60 m of a Link, this game's or another's (coop_enemy.c, the cell's admission;
+  one farther is asked again in half a second and stays its game's own till then: 1,973 are placed, more than EN_N holds
+  where they gather). The bird swarms (Crow, Gull, Pigeon, Pigeon_B) are animals of the sync too, and the flock carry
+  (coop_enemy_flock.c) states their members: up to 120 in two messages (part 1 under its own key), and an animal's
+  swarm only when its STATE goes (its tier) and at most every other frame, its bytes charged to the animals' budget
+  beside its STATE's (coop_animal.c coop_an_flock_sent). A swarm's cadaver birds are its holder children, keyed by the
+  relation as a Keese swarm's (coop_enemy_rel.c). Counted in "an: small": insects taken in near a Link and asks far
+  from every Link; the flock's own 10 s line.
+- *Birds and fish* (2026-11-25, built, not run; `TOTK_COOP_AN_SMALL`, on by default, =0 off): the birds and fish made one
+  by one (coop_mount.c small_animals: little birds, herons, crows, gulls, hawks, pigeons, fish; not the swarms) are
+  animals of the sync (KIND_SMALL): one owner and a copy, the animals' rates and budget (coop_animal.c), and, as the spawn
+  sync announces them, held by the one roll (roll_kind). A bird's take-off deletes it by its flee module
+  (main+0x2239e74 calling main+0x63b6b0): ended in every game as an AI delete is (ENM_AN_LEFT). A catch on a copy
+  (the death request of cause 7, PickedUp) keeps the item in the catcher's pouch, puts the copy away, and tells the owner
+  (ENM_AN_CATCH, 114), which ends its own as an AI delete; a catch of the owner's own is its death, sent as any. Counted:
+  "an: catch" and, every 10 s, "an: small" (birds and fish run here and copies; all animals' states, KB a second
+  against the 80 KB budget, and the frames the budget dropped one a tier).
+- *Area-made animals sent at their create mark* (2026-11-25): the auto placement's members are not handed over at the
+  getActor hook, and the create mark took only Enemy_ names, so an area-made animal was sent only by the half-second scan.
+  The roll-wolves run's two Animal_Fox_A in A only were never sent at all; the mark now takes every animal kind
+  (coop_spawn_sync.c coop_actor_marked), and spawn_send logs once per name why it did not send an animal ("made here not
+  sent: ..."), so the next run says which test held them.
 - *Items held and sent*: by name, Item_, Weapon_ and Obj_ only (the material graph's five names and the ecosystem
   tables' items); the creator volumes' RockBall and any other name stay each game's own. At most 48 item notes wait at
   once; the mirror sends up to 256 objects and the receiver makes 32 a second.
