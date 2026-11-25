@@ -1,4 +1,5 @@
-// An enemy's physics and contact effects and sounds, carried from its owner to its copies.
+// An enemy's physics and contact effects and sounds, and those its components make by their own timers, carried from
+// its owner to its copies.
 //
 // A copy makes almost none of what its owner's physics and contact paths make on it: the ragdoll's and the body's
 // contact sounds (RagdollLand, Drag:Mt, Drag:Obj, from the contact sound player's family, every emit returning into
@@ -57,9 +58,16 @@ static int phx_on(void) {
 // main+0x32c33b) makes through the search-and-emit wrapper main+0x340980 (its call returns to main+0x340ab8; the
 // component calls it through a pointer, so no direct reference lists its sites): FootStep_Land, GrassTrackLoop,
 // BushTrack, WetTrack, WaterTrack, WaterTrackLoop, all the records show. Not its FootStep (its own direct call) nor its
-// Footprint and FootEffect (other wrappers), which a copy makes itself.
+// Footprint and FootEffect (other wrappers), which a copy makes itself. And the wing flap's: main+0x1c00ce8 (called
+// through a pointer) emits Flap by main+0x1c00de0 (to main+0x1c00e93, its emit returning to main+0x1c00e90) when its
+// own countdown (+0x24 or +0x28 of its record) runs out while the flapping amount is above 0 [ghidra], a timer each
+// game ran for itself: an Aerocuda's Flap told apart in both directions (moblin-builder's read of survey-builder's
+// build/moves-b2). And the chemical element's: main+0x18d895c (to main+0x18d8d9b) emits an enemy's Chemical_Fire and
+// Chemical_Electricity itself [ghidra]; build/moves-b2 counted the owners' 9 Chemical_Electricity against the copies' 0.
 static int phx_caller(uint32_t from, uint32_t from2) {
     if (from >= 0x7cb438 && from < 0x7cbd9c) return 1;                                 // (contact sounds)
+    if (from >= 0x1c00de0 && from < 0x1c00e94) return 1;                               // (the wing flap)
+    if (from >= 0x18d895c && from < 0x18d8d9c) return 1;                               // (the chemical element)
     return from == 0x340ab8 && from2 >= 0x3291a0 && from2 < 0x32c33c;                  // (the foot component's landing and trails)
 }
 static uint32_t main_off(uint64_t a) { return a >= MOD_MAIN_BASE && a - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(a - MOD_MAIN_BASE) : 0; }
@@ -115,7 +123,8 @@ int coop_physfx_emit(Cpu *c) {
     uint64_t u = c->x[0];
     if (u < 0x10000 || c->x[1] < 0x10000) return 0;
     uint32_t from = main_off(c->x[30]);
-    if (from != 0x340ab8 && (from < 0x7cb438 || from >= 0x7cbd9c)) return 0;   // (the cheap test first)
+    if (from != 0x340ab8 && (from < 0x7cb438 || from >= 0x7cbd9c) && (from < 0x1c00de0 || from >= 0x1c00e94)
+        && (from < 0x18d895c || from >= 0x18d8d9c)) return 0;   // (the cheap test first)
     uint32_t from2 = main_off(c->x[29] > 0x10000 ? coop_rd_ptr(c->x[29] + 8) : 0);
     if (!phx_caller(from, from2)) return 0;
     int kind = 0, i = entry_of_user(u, &kind);
