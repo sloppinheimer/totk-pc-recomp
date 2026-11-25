@@ -60,8 +60,11 @@ synced, which the code contradicts.
   - Built: one weak-point test for every place that names them, `coop_weak_point_name` (WeakPoint or Weakpoint). It
     changes nothing for Colgera: the read showed its `_Weakpoint` names are sub-models, not actors, and its weak points
     are `Obj_ThinFilmBoard_*` boards its WeakPointUser makes in each game.
-  - Open for Colgera: its boards and ice covers are each game's own, so a board or cover broken in one game stays whole
-    in the other. Carrying that state is the next piece of #4.
+  - Built (parts-hang, 2026-11-25): a weak point no sync takes is carried when it breaks (coop_enemy_rel.c "A weak point's
+    break, carried"): each game watches every enemy's WeakPointUser entries whose actor no sync takes, keyed by the enemy
+    and the entry's index (its bone); a live one that goes is told (OBJS kind 6), and each other game takes the life of
+    its own entry of that index and name, so Colgera's boards and ice covers break in both games. Counted ("weak point:"
+    lines). Needs a net version bump. Built, not run.
   - Counted: a boss's part (or a boss) the spawn sync sends by its place because no relation keys it ("sent by its
     place: no relation keys it to its boss"), so a temple play names any part linked some other way.
   - Not done: the Seized Construct's devices, which are Zonai devices of the device sync, not enemy parts, and showed

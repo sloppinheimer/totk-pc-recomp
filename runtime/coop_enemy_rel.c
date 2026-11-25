@@ -195,6 +195,123 @@ static void walk_weakpoints(uint64_t parent, uint64_t pa, uint32_t pb, uint32_t 
         if (found) return;
     }
 }
+// ---- A weak point's break, carried (docs/coop/boss-fights.md #4) ------------------------------------------------------
+// A boss's weak points that no sync takes are each game's own: Colgera's Obj_ThinFilmBoard_WeakPoint_DungeonBoss_Rito
+// boards and their _UpCover and _DownCover ice, which its WeakPointUser makes at its bones (Weakpoint_A to _C,
+// Ice_A_Up to Ice_C_Down) in each game, with a life and a death of their own [read: its pack's WeakPointUserParam and
+// the boards' LifeParam and DeathParam]. A board or cover broken in one game stayed whole in the other. So each game
+// watches every enemy's WeakPointUser entries whose actor no sync takes (not coop_enemy_spawn_synced: a Talus's ore and
+// Gohma's weak point are parts of the enemy sync already), keyed by the enemy and the entry's index (its bone, the same
+// in every game: the entries come from the enemy's own parameter list). When an entry's actor that was alive goes
+// (state 7 to 11), the others are told its enemy, index and name (an OBJS packet of kind 6, coop_players.c), and each
+// takes the life of its own entry of that index and name, so its board breaks by its own death. Not when more than
+// two of one enemy's go in one look (its unload), nor for one this game broke on another's word in the last 2 s (the
+// echo). Counted.
+#define WPB_N 256
+static struct { Enid id; int idx; uint64_t actor; char name[48]; float pos[3]; } wpb[WPB_N];   // (the last live actor of each)
+static struct { Enid id; int idx; uint32_t frame; } wpb_applied[16];
+static PlatMutex wpb_lk = PLAT_MUTEX_INIT;
+static CoopObj wpb_out[16];
+static int wpb_out_n;
+static _Atomic uint32_t n_wpb_told, n_wpb_applied, n_wpb_missing, n_wpb_unload;
+static uint64_t wp_entry_actor(uint64_t U, uint32_t n, int idx, int way) {   // (walk_weakpoints' read of entry idx)
+    uint64_t arr = way ? U + 0x28 : coop_rd_ptr(U + 0x28), e = arr ? arr + 0x20ull * (uint32_t)idx : 0;
+    uint8_t b14 = 1, b15 = 0;
+    if (!e || idx < 0 || (uint32_t)idx >= n || !coop_rd(e + 0x14, &b14, 1) || !coop_rd(e + 0x15, &b15, 1) || b14 || !b15) return 0;
+    return link_actor(e);
+}
+static void wpb_watch(En *e, uint32_t frame) {
+    uint64_t U = coop_rd_ptr(en_comps(e->actor) + 0x500);
+    uint32_t n = 0;
+    if (!U || !coop_rd(U + 0x20, &n, 4) || !n || n > 16) return;
+    int gone_now = 0, gone_idx[16];
+    CoopObj gone_o[16];
+    for (int i = 0; i < (int)n; i++) {
+        uint64_t c = wp_entry_actor(U, n, i, 0);
+        if (!c) c = wp_entry_actor(U, n, i, 1);
+        char nm[48] = "";
+        if (c) coop_actor_name(c, nm, sizeof nm);
+        int k = -1, fr = -1;
+        for (int j = 0; j < WPB_N && k < 0; j++) {
+            if (wpb[j].actor && enid_eq(wpb[j].id, e->id) && wpb[j].idx == i) k = j;
+            else if (fr < 0 && !wpb[j].actor) fr = j;
+        }
+        if (k >= 0 && wpb[k].actor != c) {   // (the actor it had: gone?)
+            int32_t st = 0;
+            if (coop_rd(wpb[k].actor + COOP_ACTOR_STATE, &st, 4) && st >= 7 && st <= 11 && gone_now < 16) {
+                CoopObj *o = &gone_o[gone_now];
+                memset(o, 0, sizeof *o);
+                o->id = 1;
+                snprintf(o->name, sizeof o->name, "%s", wpb[k].name);
+                memcpy(o->pos, wpb[k].pos, 12);
+                memcpy(&o->q[0], &e->id.a, 8), memcpy(&o->q[2], &e->id.b, 4), memcpy(&o->q[3], &i, 4);
+                gone_idx[gone_now++] = i;
+            }
+            wpb[k].actor = 0;
+        }
+        if (!c || !alive_st(c) || coop_enemy_spawn_synced(nm)) continue;
+        if (k < 0) k = fr;
+        if (k < 0) continue;
+        wpb[k].id = e->id, wpb[k].idx = i, wpb[k].actor = c;
+        snprintf(wpb[k].name, sizeof wpb[k].name, "%s", nm);
+        coop_rd(c + COOP_ACTOR_POS, wpb[k].pos, 12);
+    }
+    if (gone_now > 2) { atomic_fetch_add(&n_wpb_unload, (uint32_t)gone_now); return; }   // (its unload, not a break)
+    for (int g = 0; g < gone_now; g++) {
+        int echo = 0;
+        for (int j = 0; j < 16; j++) echo |= enid_eq(wpb_applied[j].id, e->id) && wpb_applied[j].idx == gone_idx[g] && frame - wpb_applied[j].frame < 120;
+        if (echo) continue;
+        plat_mutex_lock(&wpb_lk);
+        if (wpb_out_n < 16) wpb_out[wpb_out_n++] = gone_o[g];
+        plat_mutex_unlock(&wpb_lk);
+        uint32_t nt = atomic_fetch_add(&n_wpb_told, 1) + 1;
+        if (nt <= 40 || !(nt % 50)) rt_log("coop: en: weak point: %s's %s (entry %d) broke here: the others are told (%u so far)", e->name, gone_o[g].name, gone_idx[g], nt);
+    }
+}
+int coop_enemy_wp_gone(CoopObj *out, int max) {   // (coop_players.c destroy_watch: the breaks to tell, taken)
+    plat_mutex_lock(&wpb_lk);
+    int n = wpb_out_n < max ? wpb_out_n : max;
+    memcpy(out, wpb_out, sizeof(CoopObj) * (size_t)n);
+    memmove(wpb_out, wpb_out + n, sizeof(CoopObj) * (size_t)(wpb_out_n - n)), wpb_out_n -= n;
+    plat_mutex_unlock(&wpb_lk);
+    return n;
+}
+void coop_set_life(uint64_t a, int v);   // coop_world.c
+int coop_life_of(uint64_t a);            // coop_world.c
+void coop_enemy_wp_apply(const CoopObj *o, int from) {   // (coop_players.c objs_receive, kind 6: another game's break)
+    Enid id = {0};
+    int idx = -1;
+    memcpy(&id.a, &o->q[0], 8), memcpy(&id.b, &o->q[2], 4), memcpy(&idx, &o->q[3], 4);
+    char want[48];
+    snprintf(want, sizeof want, "%.47s", o->name);
+    uint64_t a = 0, boss = 0;
+    void coop_lock_wait(PlatMutex *m);   // coop_spawn.c
+    coop_lock_wait(&en_lock);   // (the table read under its lock)
+    for (int i = 0; i < EN_N && !boss; i++) {
+        En *e = &en_tab[i];
+        if (e->used && enid_eq(e->id, id) && e->cell >= 0 && en_alive(e->actor, e->gen)) boss = e->actor;
+    }
+    plat_mutex_unlock(&en_lock);
+    uint64_t U = boss ? coop_rd_ptr(en_comps(boss) + 0x500) : 0;
+    uint32_t n = 0;
+    if (U && coop_rd(U + 0x20, &n, 4) && n && n <= 16)
+        for (int way = 0; way < 2 && !a; way++) {
+            uint64_t c = wp_entry_actor(U, n, idx, way);
+            char nm[48];
+            if (c && alive_st(c) && !strcmp(coop_actor_name(c, nm, sizeof nm), want)) a = c;
+        }
+    if (!a) {
+        uint32_t nm_ = atomic_fetch_add(&n_wpb_missing, 1) + 1;
+        if (nm_ <= 20 || !(nm_ % 50)) rt_log("coop: en: weak point: player %d's %s (entry %d of enemy %016llx) broke there: none of it alive here (%u so far)", from, want, idx, (unsigned long long)id.a, nm_);
+        return;
+    }
+    static int ai;
+    wpb_applied[ai % 16].id = id, wpb_applied[ai % 16].idx = idx, wpb_applied[ai++ % 16].frame = coop_sess_frame_no();
+    if (coop_life_of(a) > 0) coop_set_life(a, 0);
+    uint32_t na = atomic_fetch_add(&n_wpb_applied, 1) + 1;
+    if (na <= 40 || !(na % 50)) rt_log("coop: en: weak point: player %d's %s (entry %d) broke there: this game's broken too, its life taken (%u so far; %u told, %u not found, %u gone in an unload)", from, want, idx, na,
+                                       atomic_load(&n_wpb_told), atomic_load(&n_wpb_missing), atomic_load(&n_wpb_unload));
+}
 // An Evermean's Real is the child of its Dummy, the tree that makes and wakes it (holder slot Real) [read: research
 // enemy/gaps R62 Evermean 3], and the Dummy is no enemy of the sync, so the relation, which walks enemies, did not key
 // the Real: each game's Dummy made its own, paired by name and adoption. So once a second the Evermeans' Dummies here
@@ -278,6 +395,7 @@ void en_rel_phase0(void) {
         walk_holder(e->actor, e->id.a, e->id.b, frame);
         walk_shooter(e->actor, e->id.a, e->id.b, frame);
         walk_weakpoints(e->actor, e->id.a, e->id.b, frame);
+        wpb_watch(e, frame);   // ("A weak point's break, carried")
     }
     static uint32_t last_d;
     if (frame - last_d >= 60) last_d = frame, walk_dummies(frame);

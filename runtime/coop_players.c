@@ -4370,6 +4370,17 @@ static void destroy_watch(uint64_t me) {
                f.n > 0 ? f.got[0].name : "none", f.n > 1 ? ", " : "", f.n > 1 ? f.got[1].name : "");
         cutq[k--] = cutq[--cutq_n];
     }
+    {   // (an enemy's weak point broken here: coop_enemy_rel.c "A weak point's break, carried", kind 6)
+        int coop_enemy_wp_gone(CoopObj *out, int max);
+        CoopObj wg[COOP_OBJS_PER_PACKET];
+        int nwg = coop_enemy_wp_gone(wg, COOP_OBJS_PER_PACKET);
+        if (nwg) {
+            uint8_t pk6[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
+            uint16_t h[2] = {(uint16_t)nwg, 6};
+            memcpy(pk6, h, 4), memcpy(pk6 + 4, wg, nwg * sizeof(CoopObj));
+            coop_net_objs_send(pk6, 4 + nwg * (int)sizeof(CoopObj));
+        }
+    }
     if ((!ng && !nw) || going > 4 || dtick < quiet_until) return;   // more at once: an area going away, not a blast
     uint8_t pk[4 + COOP_OBJS_PER_PACKET * sizeof(CoopObj)];
     if (ng) {
@@ -5156,6 +5167,16 @@ static void objs_receive(Cpu *c) {
                 CoopObj o;
                 memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
                 coop_chest_receive(c, &o, from);
+            }
+            continue;
+        }
+        if (h[1] == 6) {   // an enemy's weak point broken in another player's game (coop_enemy_rel.c coop_enemy_wp_apply)
+            void coop_enemy_wp_apply(const CoopObj *o, int from);
+            for (int e = 0; e < h[0]; e++) {
+                CoopObj o;
+                memcpy(&o, pk + 4 + e * sizeof(CoopObj), sizeof o);
+                o.name[sizeof o.name - 1] = 0;
+                coop_enemy_wp_apply(&o, from);
             }
             continue;
         }
