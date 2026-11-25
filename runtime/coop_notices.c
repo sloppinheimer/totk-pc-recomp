@@ -647,6 +647,8 @@ static void travel_test(Cpu *c, uint64_t me, int64_t now) {
 static void strike_test(Cpu *c, uint64_t me, int64_t now) {
     static int parsed, said;
     static double from_s, to_s, period_ms, reach, up, radius = 25;
+    static double reaches[8];   // (<reach> as "2/6/15/30": the puts go through the list in turn, the behaviour tour's
+    static int nreach, ri;      // distances for the enemy's own pick, survey.ps1 -Behaviours; one number: always it)
     static int side;   // (",<up>,<radius>,1": put beside the enemy, along its right axis, not on the line to it)
     static char prefixes[256];
     static int64_t next_us;
@@ -654,7 +656,11 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         parsed = 1;
         const char *v = cfg_get("TOTK_COOP_TEST_STRIKE");
         int n = 0;
-        if (!v || sscanf(v, "%lf,%lf,%lf,%lf,%n", &from_s, &to_s, &period_ms, &reach, &n) < 4 || n <= 0 || period_ms < 100 || reach <= 0) {
+        char rl[64] = "";
+        if (v && sscanf(v, "%lf,%lf,%lf,%63[^,],%n", &from_s, &to_s, &period_ms, rl, &n) >= 4 && n > 0)
+            for (char *t = rl; *t && nreach < 8; t = strchr(t, '/') ? strchr(t, '/') + 1 : t + strlen(t)) if (atof(t) > 0) reaches[nreach++] = atof(t);
+        reach = nreach ? reaches[0] : 0;
+        if (!v || !nreach || n <= 0 || period_ms < 100 || reach <= 0) {
             if (v) rt_log("coop: test: strike: TOTK_COOP_TEST_STRIKE=%s is not <from>,<to>,<period ms>,<reach>,<prefixes>: off", v);
             from_s = -1;
             return;
@@ -671,7 +677,18 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         next_us = (int64_t)(from_s * 1e6);
     }
     if (from_s < 0 || now < next_us || now > (int64_t)(to_s * 1e6)) return;
+    {   // (a list of reaches, the behaviour tour: each held while an own-pick record of the toured enemy begun after the
+        // put still runs, 8 s at most, so a put does not cut off the attack its reach brought on; the lead, 2026-11-25)
+        static int64_t put_us;
+        static uint64_t put_ns;
+        uint64_t coop_beh_record_since(void);
+        uint64_t en_now(void);
+        uint64_t rs = nreach > 1 ? coop_beh_record_since() : 0;
+        if (rs && put_ns && rs > put_ns && now - put_us < 8000000) return;
+        put_us = now, put_ns = en_now();
+    }
     while (next_us <= now) next_us += (int64_t)(period_ms * 1e3);
+    reach = reaches[ri++ % nreach];
     uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above);   // coop_enemy_copy.c
     float p[3], q[3], above = 0;
     if (!coop_rd(me + COOP_ACTOR_POS, p, 12)) return;

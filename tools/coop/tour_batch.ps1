@@ -4,8 +4,9 @@
 # A run its runner's guards stopped is logged by run_pair.ps1 itself; a family the pre-check refused starts no pair and
 # is not logged.
 #   powershell -File tools\coop\tour_batch.ps1 -Name moblin-builder -Families Chuchu_S,Toby_S -Records build\moves-sp1 [-Spawn] [-Kill]
+#   (-Spawn -Setup spear: the behaviour tour's setup of that name for each family, one Records folder per setup)
 param([Parameter(Mandatory = $true)][string]$Name, [Parameter(Mandatory = $true)][string]$Families,
-      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [switch]$NoFallback, [string]$Note = '')
+      [Parameter(Mandatory = $true)][string]$Records, [switch]$Spawn, [switch]$Kill, [switch]$NoFallback, [string]$Note = '', [string]$Setup = '')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -38,6 +39,7 @@ foreach ($f in @($Families -split ',' | Where-Object { $_ })) {
                    '-Records', $Records, '-RunId', $run)
             if ($sp) { $a += '-Spawn' }
             if ($Kill) { $a += '-Kill' }   # (the family's enemy killed after the tour's last step: survey.ps1 -Kill)
+            if ($Setup) { $a += @('-Setup', $Setup) }   # (the behaviour tour: tools\coop\behaviour_setups.txt, survey.ps1 -Setup; needs -Spawn)
             $env:COOP_RUN_BY = $Name
             $ErrorActionPreference = 'Continue'
             $out = @(& powershell @a 2>&1 | ForEach-Object { "$_" })

@@ -205,11 +205,22 @@ static void spawn(Cpu *c, int k) {
             for (int r = 0; r < 3; r++) rot[r * 3 + 0] = -rot[r * 3 + 0], rot[r * 3 + 2] = -rot[r * 3 + 2];
     }
 
+    // (a name "<actor>~dx,dz": that far along world x and z from the place above, and the actor's name alone asked for:
+    // the behaviour tour's partner, object or food beside its enemy, survey.ps1 -Behaviours; TOTK_COOP_TEST_SPAWN's
+    // name1+name2@t makes them one after the other at one place otherwise)
+    char bare[64];
+    const char *nm_ask = names[k], *tl = strchr(names[k], '~');
+    if (tl) {
+        float ox = 0, oz = 0;
+        sscanf(tl + 1, "%f,%f", &ox, &oz);
+        snprintf(bare, sizeof bare, "%.*s", (int)(tl - names[k]), names[k]);
+        nm_ask = bare, at[0] += ox, at[2] += oz;
+    }
     // The game's create request as coop_game.c makes it for every co-op create (it marks the request as the co-op's own,
     // coop_ent_creating, so the entity sync does not take a test spawn for another game's object).
     if (rd_ptr((uint64_t)(uintptr_t)handles[k])) coop_handle_release(c, handles[k]);   // (an earlier request's: its record freed, coop_game.h)
     memset(handles[k], 0, sizeof handles[k]);
-    uint64_t ok = coop_request_create(c, names[k], at, rot, handles[k]);
+    uint64_t ok = coop_request_create(c, nm_ask, at, rot, handles[k]);
     if (k == 1 && (ok & 1)) { extern float coop_test_spawn_pt[8][3]; extern _Atomic int coop_test_spawn_n; int i = atomic_load(&coop_test_spawn_n); if (i < 8) memcpy(coop_test_spawn_pt[i], at, 12), atomic_store(&coop_test_spawn_n, i + 1); }
     rt_log("coop: spawn %s at %.1f %.1f %.1f (Link %.1f %.1f %.1f, facing %.2f %.2f): request %s", names[k], at[0],
            at[1], at[2], pos[0], pos[1], pos[2], rot[2], rot[8], ok & 1 ? "queued" : "refused");
