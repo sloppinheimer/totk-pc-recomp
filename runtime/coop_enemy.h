@@ -26,6 +26,9 @@ typedef struct { uint16_t def; uint8_t slot, fl; float t, len; } EnNode;   // an
 
 typedef struct { uint64_t a; uint32_t b, zero; } Enid;   // placed: (placement hash, life number); made at run time: (the spawn sync's key, EN_RT)
 #define EN_RT 0x80000001u
+// A sky dragon's id in the shots' messages (coop_dragon.c; no entry of the table): ("DRAG0" | its index, EN_DRAGON_B).
+#define EN_DRAGON_B 0x80000002u
+#define EN_DRAGON_A(i) (0x4452414730000000ull | (uint64_t)(i))
 static inline int enid_eq(Enid x, Enid y) { return x.a == y.a && x.b == y.b; }
 
 enum { EN_LIVE = 1, EN_DYING, EN_DEAD, EN_UNSYNCED };
@@ -103,6 +106,9 @@ typedef struct {
     // a throw of its owner's enemy to make here (B.14): written by the net tick while throw_due is 0, then throw_due set
     // (release); the copy's pre-calc copies them out and clears it (acquire, then release)
     uint8_t throw_slot; _Atomic uint8_t throw_due; uint64_t throw_x3, throw_x4; uint8_t throw_req[0x30];
+    uint8_t throw_drop;               // (with throw_due) its owner's enemy let go of the slot, not threw it: the copy drops its own (main+0x1b738e4)
+    uint64_t own_drop; uint32_t own_drop_id, own_drop_frame, own_ask_frame;   // (own_drop_id: its actor's id, +0x10, so another actor made at that address is not taken for it)   // (own_ask_frame: the slot check's first ask since that drop)   // what the copy dropped by its owner's word, and when: not deleted as "held otherwise" meanwhile
+    _Atomic uint64_t pick_actor; uint32_t pick_arg;   // a lying weapon of this game's its owner's enemy picked up: the copy picks it up itself (main+0x1d71dfc)
     _Atomic uint8_t tgt_back;   // the player (1 + net id) its target slot is to name again: a change too soon after the last (B.22)
     uint8_t show_gb;   // its owner's game-balance bits, as EnState.gb (B.31)
     uint8_t show_mv, mv_done;   // its owner's EnState.mv, and the value last given to this actor (mv_write)
@@ -336,9 +342,14 @@ enum {
 // ENM_SEEN (107), latest-only: a copy's game has its copy inside its camera's view, to its owner (coop_enemy_copy.c "Any
 // player's camera").
 #define ENM_SEEN 107
+// ENM_ACTXL (112), latest-only: the AI's Act slot action of an enemy, from its owner to the copies' games, which give it
+// to the copy's XLink users (coop_enemy_fx.c "A copy's Skl and Act slots")
+#define ENM_ACTXL 112
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
 // (coop_animal.c).
 #define ENM_AN_LEFT 104
+// ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
+#define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of
 #define KIND_HORSE 200
 #define KIND_ANIMAL 201
@@ -372,3 +383,9 @@ uint64_t en_bb_of(uint64_t actor);                                 // coop_enemy
 // ENM_HITFX (106), reliable, routed to the enemy reader: a blow's "Hit" reaction request, for the other game to post
 // (coop_enemy_hitfx.c), with TOTK_COOP_EN_HITFX=1.
 #define ENM_HITFX 106
+// ENM_LINKFX (110), reliable: an effect or sound made on the sender's Link, by key, or its end (coop_players.c, "A Link's
+// effects and sounds, carried to its stand-in"), made on its stand-in here.
+#define ENM_LINKFX 110
+// ENM_PHYSFX (111), reliable: an effect or sound an owned enemy's physics or contact path made on it, by key, or its
+// end (coop_enemy_physfx.c), made on its copy here.
+#define ENM_PHYSFX 111

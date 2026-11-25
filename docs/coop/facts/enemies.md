@@ -1216,8 +1216,13 @@ becomes in another save is **open**.
     radius, position); the executor refuses a second actor of the same name and id within the slot radius, caps per
     name and at 9 per rule. Its despawn rule is **open**.
   - The push main+0xa80f28 (x0 the manager M, x1 &name; its only caller main+0xa80c60 at 0xa80da8, the node's enter,
-    which ignores what it returns) takes a point within 50 m of the tracked position [M+0x38]+0x48/+0x50: the best
-    squared distance starts at the float main+0x2d026d0, 2500 **read** (Ghidra, 2026-11-23). Every
+    which ignores what it returns) queues a record at the candidate point [M+0x38]+0x48/+0x4c/+0x50, random in one
+    200 m cell of the 3x3 around the tracked position, 10 m to about 300 m away; the 2500 at main+0x2d026d0 (50 m
+    squared) is the test of a locator point only (birds, fish) **read** (research animals/A-one-roll.md Q2; corrected
+    2026-11-24, it had been taken for the spawn distance). A record's members are made only while the tracked position
+    is within the record's rec+0x14 (xz) of its point (main+0x5399d0 at 0x539b2c), each after the confirm step
+    main+0x53c7f0 (x0 M; the record M+0x88 + [M+0x62]*0x98: name pointer +0, point +0x70/+0x80/+0x90; the member is
+    made only when M+8 is set after it, 0x538100) **read** (2026-11-24). Every
     Sequence/AutoPlacementAnimal* module and the bird, fish, insect, material and enemy auto-placements hold the node
     **read** (the animal builder, 2026-11-23).
   - "Near" enemies are made somewhere, then warp next to their target by their own AI (QueryCalcAppearPos

@@ -5,7 +5,7 @@
 A session is kept by tools\\coop\\play_two.ps1 in build\\sessions\\<start time>\\1 and \\2 (each game's check.jsonl,
 totk.log, audit.jsonl). This runs the mismatch checker (tools\\coop\\check.py) on the two and prints its census section
 (docs/coop/census.md: every actor made near a Link, paired with the other game's, and the effects made by one game
-only) grouped by the enemy family that made each thing, so after every play the list of what one window had and the
+only), the shots and pooled actors used in one game only, and each Link against its stand-in, grouped by the enemy family that made each thing, so after every play the list of what one window had and the
 other did not comes without the tester spotting it. The checker's whole report is written beside the session as
 census_report.txt.
 """
@@ -50,15 +50,22 @@ def main():
     with open(os.path.join(ses, 'census_report.txt'), 'w', encoding='utf-8') as f:
         f.write(out)
     lines = out.splitlines()
-    i = next((k for k, l in enumerate(lines) if l.startswith('Census')), None)
-    if i is None:
+
+    def section(head):   # (a checker section's lines: its head's line to the next unindented one)
+        i = next((k for k, l in enumerate(lines) if l.startswith(head)), None)
+        if i is None:
+            return None
+        sec = []
+        for l in lines[i + 1:]:
+            if not l.startswith('  '):
+                break
+            sec.append(l.strip())
+        return sec
+    sect = section('Census')
+    if sect is None:
         print(f'{ses}: the checker printed no census (see census_report.txt there)')
         return 1
-    sect = []
-    for l in lines[i + 1:]:
-        if not l.startswith('  '):
-            break
-        sect.append(l.strip())
+    uses, players = section('Uses of pooled actors') or [], section('Players') or []
     groups, rest = defaultdict(list), []
     for l in sect:
         m = re.search(r'first from (\S+)', l) or re.search(r' on (Enemy_\S+) ', l)
@@ -77,6 +84,14 @@ def main():
         print('  nothing unpaired')
     for l in rest:
         print(l)
+    # (the shots and impacts woken in one game only: the King Gleeok's rain is a pool's, made at the load; and each Link
+    # against its stand-in: docs/coop/census.md)
+    print('Shots and impacts used in one game only (each shoot and each wake of a pooled actor):')
+    for l in uses or ['(no section)']:
+        print(f'  {l}')
+    print('Each Link against its stand-in in the other game:')
+    for l in players or ['(no section)']:
+        print(f'  {l}')
     print(f"(the checker's whole report: {os.path.join(ses, 'census_report.txt')})")
     return 0
 

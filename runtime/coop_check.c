@@ -423,10 +423,48 @@ void coop_check_shot(uint64_t enemy, uint32_t key, int32_t idx, int copy, int d,
     memcpy(e->v, p, 12), memcpy(e->v + 3, aim, 12);
     atomic_store_explicit(&e->ready, 1, memory_order_release);
 }
+// A shot's use (the uses' census, docs/coop/census.md): every Shooter's shoot (main+0x1bfbc44, x0 the Shooter S, x1 the
+// shot record), whoever's: an enemy's own in the game that runs it, a copy's replay of its owner's (the same call), and
+// a thing's own Shooter (a beam's shooting its impact). Its projectile is the record's link, [[record+0x28]+0x40] as
+// coop_enemy_shot.c jw_add reads it, there since the prepare. A "u" event: its name and place, and its shooter (the
+// enemy, by its identity, or the shooter actor's name). The 3-frame state look missed most of them: a pool actor woken
+// and put back within it (survey-builder's build/moves-gleeok4: 3 of a rain's 16 burst beams, no impact).
+void coop_check_shot_use(uint64_t S, uint64_t r) {
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || S < 0x10000 || r < 0x10000) return;
+    uint64_t shooter = coop_rd_ptr(S + 0x18), ref = coop_rd_ptr(r + 0x28), proj = ref ? coop_rd_ptr(ref + 0x40) : 0;
+    if (proj < 0x10000) return;
+    {   // (once a shoot: the owner's goes through this hook again when coop_enemy_shot.c en_shot_hook runs the call inside it)
+        static __thread uint64_t last_r;
+        static __thread uint32_t last_fr;
+        uint32_t fr = coop_sess_frame_no();
+        if (r == last_r && fr == last_fr) return;
+        last_r = r, last_fr = fr;
+    }
+    float p[3];
+    char pn[40] = "";
+    if (!coop_rd(proj + COOP_ACTOR_POS, p, 12) || !isfinite(p[0]) || !coop_actor_name(proj, pn, sizeof pn) || !pn[0]) return;
+    char id[24] = "-", sn[24] = "";
+    if (shooter > 0x10000 && !any_ident(shooter, id, sizeof id)) {
+        uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
+        uint64_t h = coop_enemy_holder(shooter);
+        if (!h || !any_ident(h, id, sizeof id)) snprintf(id, sizeof id, "-");
+    }
+    if (shooter > 0x10000) coop_actor_name(shooter, sn, sizeof sn);
+    Ev *e = ev_take();
+    if (!e) return;
+    e->kind = 'u', e->cls = 0, e->shot = 0, e->aid = 0, e->idx = 0;
+    memcpy(e->a, id, sizeof id), memcpy(e->b, sn, sizeof sn);
+    for (char *q = e->b; *q; q++) if (*q < 0x20 || *q == '"' || *q == '\\' || *q >= 0x7f) { *q = 0; break; }
+    memset(e->key, 0, sizeof e->key);
+    memcpy(e->key, pn, sizeof e->key - 1);
+    memcpy(e->v, p, 12);
+    atomic_store_explicit(&e->ready, 1, memory_order_release);
+}
 // An effect (main+0xa98cf8) or a sound (main+0xa98d00) started by key on a user (x0), the key's string at x1: by an
 // AI node, the enemy sync's replay of one, or anything else that emits by key.
+__thread int coop_check_quiet;   // (set by coop_enemy_physfx.c around its make of an owner's carried emit: no "x" or "s")
 void coop_check_emit(Cpu *c, int sound) {
-    if (!atomic_load_explicit(&ev_on, memory_order_relaxed)) return;
+    if (!atomic_load_explicit(&ev_on, memory_order_relaxed) || coop_check_quiet) return;
     uint64_t a = user_actor(c->x[0], sound ? 2 : 1);
     char id[24];
     if (!a || !any_ident(a, id, sizeof id)) return;
@@ -578,6 +616,7 @@ static void ev_flush(FILE *f) {
         if (e->kind == 'h') fprintf(f, ",\"by\":\"%s\",\"cls\":%u,\"aid\":%u,\"shot\":%u,\"nam\":\"%s\",\"b92\":%u,\"ty\":%u}\n", e->b, e->cls, e->aid, e->shot, e->key, e->b92, e->ty);
         else if (e->kind == 'd' || e->kind == 'p') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"src\":\"%s\",\"from\":\"%#x\"}\n", e->b, e->aid);
         else if (e->kind == 'y' || e->kind == 't') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"from\":\"%#x\",\"from2\":\"%s\"}\n", e->aid, e->b);
+        else if (e->kind == 'u') fputs(",\"key\":", f), put_str(f, e->key), fprintf(f, ",\"byn\":\"%s\",\"p\":[%.2f,%.2f,%.2f]}\n", e->b, e->v[0], e->v[1], e->v[2]);
         else if (e->kind == 'j') fprintf(f, ",\"rec\":\"%08x/%d\",\"c\":%u,\"fr\":%u,\"p\":[%.3f,%.3f,%.3f],\"aim\":[%.3f,%.3f,%.3f]}\n", e->aid, (int)e->idx, e->shot, e->cls,
                                          e->v[0], e->v[1], e->v[2], e->v[3], e->v[4], e->v[5]);
         else fputs(",\"key\":", f), put_str(f, e->key), fputs("}\n", f);
@@ -720,7 +759,8 @@ static unsigned liftable_of(uint64_t a) {
 #define CENSUS_GONE_EVERY 30
 static struct { _Atomic uint64_t actor; uint64_t ns; uint32_t frame; float p0[3]; } cen[CENSUS_N];   // (p0: its place as the game marked it created)
 static _Atomic uint32_t cen_w, cen_lost;
-static struct { uint64_t actor; uint32_t gen; char name[40], by[32], byn[40]; int8_t st; } cen_track[CENSUS_TRACK];   // (st: its state at the last look, the uses' census)
+static uint32_t cen_again;   // (marks of an actor already noted: census_frame, the check's thread alone)
+static struct { uint64_t actor; uint32_t gen, rk; char name[40], by[32], byn[40]; int8_t st; } cen_track[CENSUS_TRACK];   // (rk: its relation key, 0 not known yet)   // (st: its state at the last look, the uses' census)
 #define CENSUS_USE_EVERY 3   // frames between two looks at the noted actors' states (the uses' census)
 int coop_census_on(void) {
     static int on = -1;
@@ -774,7 +814,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
                 if (!cen_track[h].actor) break;   // (the end of its probe: never noted)
                 if (cen_track[h].actor == a && cen_track[h].gen == g0) { seen = 1; break; }
             }
-            if (seen) continue;
+            if (seen) { cen_again++; continue; }   // (counted in the "mkagain" line)
         }
         coop_rd(a + COOP_ACTOR_STATE, &st, 4);
         if (ne < 0)
@@ -815,6 +855,9 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         put_name(ln, &o, (int)sizeof ln, byn);
         if (isfinite(p0[0])) o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"p0\":[%.2f,%.2f,%.2f]", p0[0], p0[1], p0[2]);
         if (near_m >= 0) o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"nm\":%.1f,\"arm\":%d", near_m, near_armed);
+        uint32_t coop_enemy_rel_key(uint64_t child);   // coop_enemy_rel.c: a holder, reserve or Shooter child's relation key
+        uint32_t rk = coop_enemy_rel_key(a);
+        if (rk) o += snprintf(ln + o, sizeof ln - (size_t)o, ",\"rk\":\"%08x\"", rk);
         o += snprintf(ln + o, sizeof ln - (size_t)o, "}\n");
         if (o < (int)sizeof ln) fq_put(ln, o);
         for (int k = 0; k < CENSUS_TRACK; k++) {   // (noted, for its "rm": a free entry, or one whose actor went unseen)
@@ -824,7 +867,7 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
             coop_rd(a + 0x10, &g, 4);
             cen_track[h].actor = a, cen_track[h].gen = g, snprintf(cen_track[h].name, sizeof cen_track[h].name, "%s", nm);
             snprintf(cen_track[h].by, sizeof cen_track[h].by, "%s", by), snprintf(cen_track[h].byn, sizeof cen_track[h].byn, "%s", byn);
-            cen_track[h].st = (int8_t)st;
+            cen_track[h].st = (int8_t)st, cen_track[h].rk = rk;
             break;
         }
     }
@@ -842,6 +885,20 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
             int32_t st = 0;
             uint32_t g = 0;
             if (a <= 1 || !coop_rd(a + COOP_ACTOR_STATE, &st, 4) || !coop_rd(a + 0x10, &g, 4) || g != cen_track[k].gen || st < 2 || st > 6) continue;
+            if (!cen_track[k].rk) {   // (its relation known after its "mk" line: said once, so check.py pairs it by the key; the Talus's ore
+                // in survey-builder's moves-four1 was A's before its attach, its key a moment later, and did not pair)
+                uint32_t coop_enemy_rel_key(uint64_t child);
+                int coop_enemy_rel_parent(uint64_t child, uint64_t *pa, uint32_t *pb);
+                uint32_t rk = coop_enemy_rel_key(a);
+                uint64_t pa = 0;
+                uint32_t pb = 0;
+                if (rk) {
+                    cen_track[k].rk = rk;
+                    if (coop_enemy_rel_parent(a, &pa, &pb)) snprintf(cen_track[k].by, sizeof cen_track[k].by, "rel:%016llx", (unsigned long long)pa);
+                    int o = snprintf(ln, sizeof ln, "{\"k\":\"mkrel\",\"t\":%.6f,\"id\":\"%llx\",\"rk\":\"%08x\",\"by\":\"%s\"}\n", plat_now_ns() / 1e9, (unsigned long long)a, rk, cen_track[k].by);
+                    if (o < (int)sizeof ln) fq_put(ln, o);
+                }
+            }
             int was = cen_track[k].st;
             cen_track[k].st = (int8_t)st;
             int wake = was == 6 && st != 6, sleep = was != 6 && st == 6 && was >= 2;
@@ -894,6 +951,11 @@ static void census_frame(uint64_t me, float lp[][3], int nl) {
         int o = snprintf(ln, sizeof ln, "{\"k\":\"mklost\",\"n\":%u}\n", lost);
         fq_put(ln, o), lost_said = lost;
     }
+    static uint32_t again_said;
+    if (cen_again != again_said) {   // (how many marks were of an actor already noted: no "mk" line for them)
+        int o = snprintf(ln, sizeof ln, "{\"k\":\"mkagain\",\"n\":%u}\n", cen_again);
+        fq_put(ln, o), again_said = cen_again;
+    }
     (void)me;
 }
 // ---- The players' census (docs/coop/census.md): what each Link plays, against its stand-in in the other game. A stand-in
@@ -912,7 +974,7 @@ static void link_cmd(uint64_t a, char out[40]) {   // (slot 0's command name, ""
 }
 static void players_frame(uint64_t me) {
     int coop_anim_slots(uint64_t actor, uint16_t *idx, float *w, int max);   // coop_standin_anim.c
-    static struct { uint64_t actor; uint16_t idx[PL_SLOTS]; char cmd[40]; } pl[PL_N];
+    static struct { uint64_t actor; uint16_t idx[PL_SLOTS]; float w[PL_SLOTS]; char cmd[40]; } pl[PL_N];
     uint64_t co[PL_N];
     int ids[PL_N], k = coop_player_actors(co, ids, COOP_MAX_PLAYERS);
     co[k] = me, ids[k] = coop_net_id(), k++;
@@ -927,7 +989,13 @@ static void players_frame(uint64_t me) {
         float w[PL_SLOTS];
         int n = coop_anim_slots(co[i], idx, w, PL_SLOTS);
         for (int j = 0; j < n; j++) {
-            if (idx[j] == pl[id].idx[j]) continue;
+            // A start: another clip in the slot, or the same clip weighted again. A stand-in keeps the clip of a slot its
+            // owner let go of and plays it at weight 0 (coop_anim_apply), so its owner's next start of that clip there
+            // is the same clip weighted again: the Link's sword-charge hold (clip 451) restarts in slot 2 after a let-go
+            // every 0.8 s, and none of its 12 restarts had a "pa" line on the stand-in in build/survey-players1.
+            int rise = idx[j] == pl[id].idx[j] && !(pl[id].w[j] >= 0.05f) && w[j] >= 0.05f;
+            pl[id].w[j] = w[j] == w[j] ? w[j] : 0;
+            if (idx[j] == pl[id].idx[j] && !rise) continue;
             pl[id].idx[j] = idx[j];
             if (!(w[j] >= 0.05f)) continue;   // (a slot set with no weight shows nothing)
             int o = snprintf(ln, sizeof ln, "{\"k\":\"pa\",\"t\":%.6f,\"a\":\"L%d\",\"own\":%d,\"sl\":%d,\"clip\":%u,\"w\":%.2f,\"cmd\":\"%s\"}\n", t, id,
@@ -1273,6 +1341,30 @@ void coop_check_tick(Cpu *c, uint64_t me) {
         char id[24];
         ident(m, a, id, sizeof id);
         if (snap) snap_actor(f, !sn++, m, a, id, pose);
+    }
+    if (snap) {   // An enemy's parts that are not enemies of the sync (a Talus's ore, a Gleeok's head marks, holder and Shooter
+        // children the enemy sync does not list): each relation child within CHECK_FAR of a Link, by its relation key (the
+        // same in every game), its parent's role here, its state and place, once a second. check.py's part-sits test
+        // compares the copy's place with its owner's (the lead, 2026-11-24: the Talus ore, an eye, horns, a bone).
+        int coop_enemy_rel_list(uint64_t *child, uint32_t *key, uint64_t *parent, int max);   // coop_enemy_rel.c
+        static uint64_t rc[128], rp[128];
+        static uint32_t rk[128];
+        int nr = coop_enemy_rel_list(rc, rk, rp, 128);
+        for (int i = 0; i < nr; i++) {
+            if (en_cell_of(rc[i])) continue;   // (an enemy of the sync already: listed above)
+            EnCell *pm = rp[i] ? en_cell_of(rp[i]) : NULL;
+            int ps = pm ? atomic_load_explicit(&pm->state, memory_order_relaxed) : -1;
+            if (ps != EM_OWNED && ps != EM_COPY) continue;
+            float pose[7] = {0};
+            int32_t st = 0;
+            char nm[48];
+            if (!coop_rd(rc[i] + COOP_ACTOR_STATE, &st, 4) || !coop_rd(rc[i] + COOP_ACTOR_POS, pose, 12)) continue;
+            for (int k = 0; k < 3; k++) if (!isfinite(pose[k])) pose[k] = 0;
+            if (near_link(pose, lp, nl) > CHECK_FAR) continue;
+            coop_actor_name(rc[i], nm, sizeof nm);
+            fprintf(f, "%s{\"id\":\"k%08x\",\"n\":\"%s\",\"r\":\"%c\",\"st\":%d,\"p\":[%.3f,%.3f,%.3f],\"part\":1}", sn++ ? "," : "", rk[i], nm,
+                    ps == EM_OWNED ? 'o' : 'c', (int)st, pose[0], pose[1], pose[2]);
+        }
     }
     if (snap && wild_on()) {   // (the animals and horses the sync does not take, role "u": coop_check_wild)
         static uint64_t listed[WILD_N];   // (one actor a table holds twice, after its name cache let it come again, is listed once)

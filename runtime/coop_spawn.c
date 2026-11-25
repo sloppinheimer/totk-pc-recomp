@@ -599,6 +599,8 @@ int coop_hook(Cpu *c, uint64_t addr) {
         return 0;
     }
     if (addr == MOD_MAIN_BASE + 0x340b94) {   // every XLink event made, by any path, hot: the record's "y" and "t" (coop_check.c)
+        { int coop_linkfx_emit(Cpu *c); if (coop_linkfx_emit(c)) return 1; }   // coop_players.c: this Link's carried to its stand-ins, a stand-in's own refused
+        { int coop_physfx_emit(Cpu *c); if (coop_physfx_emit(c)) return 1; }   // coop_enemy_physfx.c: an enemy's physics and contact effects carried to its copies, a copy's own refused
         void coop_check_emit_made(Cpu *c);
         coop_check_emit_made(c);
         return 0;
@@ -793,6 +795,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
         // entry comes back here, and each drop item was noted twice; code review, 2026-11-17)
         static __thread int depth;
         if (!depth) { void coop_enemy_loot_create(Cpu *c); coop_enemy_loot_create(c); }   // coop_enemy_loot.c: an item of a dying enemy's drop
+        if (!depth) { void coop_enemy_roll_create(Cpu *c); coop_enemy_roll_create(c); }   // coop_enemy_fx.c: an item this game's auto placement makes
         int coop_ent_hook(Cpu *c, uint64_t addr);
         depth++;
         int ran = coop_ent_hook(c, addr);
@@ -812,6 +815,9 @@ int coop_hook(Cpu *c, uint64_t addr) {
             uint64_t a20 = coop_rd_ptr(c->x[0] + 0x20);   // (the job's actor: f_70002f9910 loads it from x0 + 0x20)
             en_act_cct_phase_seen(), en_act_cct_phase(c->x[0]);
             if (a20 > 0x10000 && a20 != c->x[0]) en_act_cct_phase(a20);
+            void en_act_job_phase(uint64_t actor);   // (its landing and its speed, as its foot component reads them)
+            en_act_job_phase(c->x[0]);
+            if (a20 > 0x10000 && a20 != c->x[0]) en_act_job_phase(a20);
         }
         { int en_cond_phase(Cpu *c, uint64_t addr); if (en_cond_phase(c, addr)) return 1; }   // coop_enemy_copy.c: a copy's Condition slots take its owner's touch bits around the phase
         { int en_pose_phase(Cpu *c, uint64_t addr); if (en_pose_phase(c, addr)) return 1; }   // coop_enemy_pose.c: a copy shown in its owner's ragdoll pose
