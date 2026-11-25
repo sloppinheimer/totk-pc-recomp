@@ -120,6 +120,15 @@ if (-not $NoGuards -and (Test-Path $gs)) {
         exit 18
     }
 }
+# No pair starts beside a build: build-queue.ps1 starts a build only while no test game runs, so between a batch's
+# pairs a queued build runs, and this waits for it (build-lock.txt, fresh within an hour) for up to 30 minutes. A build
+# beside a pair pulled it under 58 fps (the lead, 2026-11-23; the wait here, 2026-11-25).
+$bl = 'C:\Dev\totkCoop\build\build-lock.txt'
+$bw0 = Get-Date
+while (-not $NoGuards -and (Test-Path $bl) -and ((Get-Date) - (Get-Item $bl).LastWriteTime).TotalMinutes -lt 60 -and ((Get-Date) - $bw0).TotalMinutes -lt 30) {
+    if (((Get-Date) - $bw0).TotalSeconds -lt 6) { "waiting for a build to finish before the pair starts: $((Get-Content $bl -Raw -ErrorAction SilentlyContinue).Trim())" }
+    Start-Sleep 5
+}
 # The setup guard: no pair starts from a game folder without its RomFS patches (the stand-in's PlayerPuppet pack among
 # them, made by tools\make_puppet_pack.py after tools\make_romfs_patches.py). A worktree's build\v143 without them ran
 # a day of runs on stand-ins not made from the pack (the lead, 2026-11-23). Exit 16, logged void (path).
