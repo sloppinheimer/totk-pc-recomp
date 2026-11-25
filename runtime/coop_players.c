@@ -90,6 +90,9 @@ typedef struct {
         int keep_until;                // (taken_tick) an object handed over to its new owner: kept while its first report comes
         uint8_t adopted;               // a copy enemy's own drop, paired with this object (adopt_for)
         int pick_wait;                 // (taken_tick) an adopted one no longer listed: kept until then for its pick-up here
+        uint8_t trail;                 // an arrow's copy (arrow_trail): 0 not flown, 1 its trail made and flying, 2 ended
+        int tstill;                    // ... ticks it has not moved
+        float tlast[3];                // ... its place the tick before
     } mir[COOP_OBJS];
     _Alignas(16) uint8_t att_str[3][0x60];     // the material names handed to the weapon creates
     int shield_placed;                 // the owner's shield is off its back and out of hand (a shield surf):
@@ -2343,7 +2346,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         if (k == COOP_OBJS) {
             for (k = 0; k < COOP_OBJS && s->mir[k].state; k++) {}
             if (k == COOP_OBJS) continue;
-            s->mir[k].id = o->id, s->mir[k].state = 1, s->mir[k].ticks = 0, s->mir[k].actor = 0, s->mir[k].blowing = 0, s->mir[k].launched = 0, s->mir[k].adopted = 0, s->mir[k].pick_wait = 0;
+            s->mir[k].id = o->id, s->mir[k].state = 1, s->mir[k].ticks = 0, s->mir[k].actor = 0, s->mir[k].blowing = 0, s->mir[k].launched = 0, s->mir[k].adopted = 0, s->mir[k].pick_wait = 0, s->mir[k].trail = 0, s->mir[k].tstill = 0;
             memcpy(s->mir[k].name, o->name, sizeof s->mir[k].name), s->mir[k].name[sizeof s->mir[k].name - 1] = 0;
         }
         s->mir[k].flags = o->flags;
@@ -2543,6 +2546,59 @@ static void beam_copy(Cpu *c, Slot *s, int k, float m[12]) {
         coop_guest_call(c, MOD_MAIN_BASE + 0x25a1f0, body, (uint64_t)(uintptr_t)w, 0, 0);   // SetAngularVelocity
     }
 }
+// ---- The other players' arrow trails (facts/player.md, "Arrows": Trail; the lead's item, 2026-11-25) ----
+// A shot arrow makes its trail once, as its flight starts: the flight object at [[arrow+0x228]+0x3d8]+0x340 (vtable
+// main+0x3693970), whose start main+0x1d24498 emits "ArrowTail" (or "LongThrow_ArrowTail" and "LongThrow_SonicWave")
+// on the arrow's XLink user through main+0x4f4e40 and keeps the handles at +0x1b0 and +0x1c0, +0x1ed set once made
+// [read]. An arrow's copy is placed, never shot, so it made none. And its actor is kept 300 m under the place it is
+// drawn at (place_copy, so it cannot be picked up), so an effect made on it would be made there, where nothing shows it
+// [guess: the two flag words in which net-builder found such an emit's pool entry different from a shot arrow's,
+// +0x8 0x2 against 0x402 and +0x34 0x3 against 0xf, are taken here for its being out of view; not read]. So while its
+// owner's arrow flies (it moves over ARROW_FLY_M a tick, and is neither nocked, nor fused, nor on the Link), the copy's
+// actor is left at its place, where a flying arrow is not picked up, and the game's own flight start is run once on
+// the copy's flight object; once it has stood ARROW_STILL ticks (stuck), the trail is stopped by its handles
+// (main+0x6e34e8, which checks each half first) and the copy goes under again. Counted.
+// Its physics body is not moved with it: place_copy still sets the body 300 m under it every tick (SetTransform on the
+// body, the arrow branch), so nothing in this game is touched, pushed or set off by the copy in flight; its calc is
+// frozen, so its flight update casts no hits either [read: place_copy]. Only the actor's place is its own then: a
+// pick-up goes by it, so for the moment it flies a Link standing in its path could be offered it (a nocked or stuck
+// one, which is how a copy was taken before, stays under).
+#define ARROW_FLY_M 0.3f
+#define ARROW_STILL 6
+static _Atomic uint32_t n_trail_made, n_trail_noobj, n_trail_ended;
+void arrow_trail(Cpu *c, Slot *s, int k) {
+    uint64_t actor = s->mir[k].actor;
+    if (!actor || !strstr(s->mir[k].name, "Arrow") || (s->mir[k].flags & (COOP_OBJ_LOCAL | COOP_OBJ_FUSED | COOP_OBJ_ONLINK)) || s->mir[k].blowing) {
+        memcpy(s->mir[k].tlast, s->mir[k].pos, 12);
+        return;
+    }
+    float d[3] = {s->mir[k].pos[0] - s->mir[k].tlast[0], s->mir[k].pos[1] - s->mir[k].tlast[1], s->mir[k].pos[2] - s->mir[k].tlast[2]};
+    int moved = d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > ARROW_FLY_M * ARROW_FLY_M;
+    memcpy(s->mir[k].tlast, s->mir[k].pos, 12);
+    s->mir[k].tstill = moved ? 0 : s->mir[k].tstill + 1;
+    uint64_t comp = coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x3d8), fo = comp ? comp + 0x340 : 0;
+    if (fo && coop_rd_ptr(fo) != MOD_MAIN_BASE + 0x3693970) fo = 0;
+    if (s->mir[k].trail == 0 && moved && s->mir[k].ticks > 1) {   // (its flight's start: at its place, the game's own start run on it)
+        s->mir[k].trail = 1;
+        if (!fo) { atomic_fetch_add(&n_trail_noobj, 1); return; }
+        memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_POS), s->mir[k].pos, 12);
+        coop_guest_call(c, MOD_MAIN_BASE + 0x1d24498, fo, 0, 0, 0);
+        uint32_t n = atomic_fetch_add(&n_trail_made, 1);
+        if (n < 10 || (n & 255) == 0)
+            rt_log("coop: arrow trail: the copy of player %d's %s %u: its flight's start run here, its trail made (%u made, %u with no flight object, %u ended)",
+                   s->net_id, s->mir[k].name, s->mir[k].id, n + 1, atomic_load(&n_trail_noobj), atomic_load(&n_trail_ended));
+    } else if (s->mir[k].trail == 1 && s->mir[k].tstill >= ARROW_STILL) {   // (stuck: its trail stopped)
+        s->mir[k].trail = 2;
+        if (fo) {
+            static _Alignas(16) uint8_t pair[16];
+            for (int q = 0; q < 2; q++) {
+                memcpy(pair, (void *)(uintptr_t)(fo + 0x1b0 + 0x10 * q), 16);
+                coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)pair, (uint64_t)(uint32_t)-1, 0, 0);
+            }
+        }
+        atomic_fetch_add(&n_trail_ended, 1);
+    }
+}
 // Each tick, a copy is put where its arrow is: actor position and rotation, model matrix and the push to the model
 // units, as the proxy. Done from the tick, not in one of its own updates: the game stopped calling a frozen arrow's
 // calc after two frames (a fused BombFruit's went on), so in a hook only the BombFruit moved (TOTK_COOP_TEST_COPYLOG,
@@ -2600,7 +2656,9 @@ static void place_copy(Cpu *c, Slot *s, int k) {
     // (the paraglider too: held over the proxy, it is not ridden or taken)
     int arrowish = (strstr(s->mir[k].name, "Arrow") || (s->mir[k].flags & (COOP_OBJ_FUSED | COOP_OBJ_ONLINK))) &&
                    !s->mir[k].blowing;   // not one going off
-    if (arrowish) {
+    void arrow_trail(Cpu *c, Slot *s, int k);
+    arrow_trail(c, s, k);   // (its trail: made at its flight's start, and its place its own while it flies)
+    if (arrowish && s->mir[k].trail != 1) {
         float low[3] = {s->mir[k].pos[0], s->mir[k].pos[1] - 300.0f, s->mir[k].pos[2]};
         memcpy((void *)(uintptr_t)(actor + COOP_ACTOR_POS), low, 12);
     }

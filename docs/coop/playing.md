@@ -74,7 +74,7 @@ works: `python server/coop_relay.py --code <code>` on a PC everyone can reach, a
   balloon popped in one game pops in the other.
 - **Shrines.** A player inside a shrine is hidden in the other game until they come out.
 
-Not yet: menus for remote players, arrow trails on the others' arrows. Map chests stay each player's own. A chest an
+Not yet: menus for remote players. The others' arrows get their trails in flight (built, not yet seen in play). Map chests stay each player's own. A chest an
 enemy drops (a boss's death chests) is in every game and opens for whoever opens it first; two players opening it in
 the same second may each get its content (not tested yet).
 
