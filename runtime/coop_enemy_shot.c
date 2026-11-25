@@ -1238,6 +1238,7 @@ static void cnt_owner_scan(void) {
 }
 void en_shot_phase0(void) {
     uint64_t me = coop_ctr_me();
+    { void cct_vt_report(void); cct_vt_report(); }   // (the character controllers' vtables and the take-overs with none, every 30 s: coop_enemy_copy.c)
     for (int k = 0; k < 16; k++) {   // (prep_hist: the enemies run here that prepared in the last second, their frame done)
         if (!own_shooting[k].cell) continue;
         if (coop_sess_frame_no() - own_shooting[k].frame > 60) { own_shooting[k].cell = 0; continue; }

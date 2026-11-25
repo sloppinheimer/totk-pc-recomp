@@ -2808,17 +2808,27 @@ static uint64_t cct_k(uint64_t actor) {
 // main+0x392b7d8: the one vtable every Bokoblin camp enemy's K had in both games (build/hard1, 2026-11-22); in the data
 // it starts after the two zero words that end the one before it, its +0xc0 (main+0x27820) takes the matrix to its own
 // +0x248, its +0x1f8 (main+0x298f418) returns [K+0x20]+0x238, and its +0x200 (main+0x298f424) is a function [read].
+// The list is whole as far as read and seen (2026-11-25): the getter and setter at +0x1f8 and +0x200 (main+0x298f418,
+// main+0x298f424) are referenced from this one vtable only, none of its own methods (its +0x8, +0x20 and others) from any
+// other, and in 355 game logs of the tours and surveys (every family they ran) no other character controller's vtable was
+// ever seen here, where each new one is said once, listed or not [read: Ghidra's references; seen: the logs]. So every
+// enemy with a character controller has this class; an enemy without one (its shape is not a character controller's:
+// en_act_cct_read) is given no move state, place or gravity at a take-over, counted by name below (cct_none_note).
+// Each vtable is counted as seen and as let through, in a line every 30 s (cct_vt_report).
 static const uint32_t cct_vt_known[] = { 0x392b7d8 };
+static _Atomic uint64_t cct_vt_seen[16];
+static _Atomic uint32_t cct_vt_n[16], cct_vt_okn[16];
 static int cct_vt_ok(uint64_t vt, const char *what) {
     uint32_t off = vt > MOD_MAIN_BASE && vt - MOD_MAIN_BASE < 0x4000000 ? (uint32_t)(vt - MOD_MAIN_BASE) : 0;
     int listed = 0, any = 0;
     for (size_t i = 0; i < sizeof cct_vt_known / sizeof *cct_vt_known; i++) any |= cct_vt_known[i] != 0, listed |= off && cct_vt_known[i] == off;
     int ok = listed || !any;
-    static _Atomic uint64_t seen[16];
     for (int i = 0; i < 16; i++) {
-        uint64_t s = atomic_load(&seen[i]);
-        if (s == vt) break;
-        if (!s && atomic_compare_exchange_strong(&seen[i], &s, vt)) {
+        uint64_t s = atomic_load(&cct_vt_seen[i]);
+        if (s == vt) { atomic_fetch_add(&cct_vt_n[i], 1); if (ok) atomic_fetch_add(&cct_vt_okn[i], 1); break; }
+        if (!s && atomic_compare_exchange_strong(&cct_vt_seen[i], &s, vt)) {
+            atomic_fetch_add(&cct_vt_n[i], 1);
+            if (ok) atomic_fetch_add(&cct_vt_okn[i], 1);
             rt_log("coop: en: cct: a character controller's vtable %llx (main+0x%x) at its %s: %s", (unsigned long long)vt, off, what,
                    listed ? "known" : any ? "NOT known: its slots not called" : "seen (no list yet): called");
             break;
@@ -2826,6 +2836,32 @@ static int cct_vt_ok(uint64_t vt, const char *what) {
         if (s == vt) break;
     }
     return ok;
+}
+// (an enemy taken over with no character controller's shape: by name, the first 16 names, counted)
+static struct { char nm[40]; _Atomic uint32_t n; } cct_none[16];
+static void cct_none_note(uint64_t actor) {
+    char nm[40];
+    coop_actor_name(actor, nm, sizeof nm);
+    for (int i = 0; i < 16; i++) {
+        if (!cct_none[i].nm[0]) { snprintf(cct_none[i].nm, sizeof cct_none[i].nm, "%s", nm); atomic_fetch_add(&cct_none[i].n, 1); return; }
+        if (!strcmp(cct_none[i].nm, nm)) { atomic_fetch_add(&cct_none[i].n, 1); return; }
+    }
+}
+void cct_vt_report(void) {   // (phase 0, from the shots line's beat: every 30 s)
+    static uint64_t last;
+    uint64_t now = plat_now_ns();
+    if (now - last < 30000000000ull) return;
+    last = now;
+    char b[600];
+    int k = 0;
+    for (int i = 0; i < 16 && k < (int)sizeof b - 80; i++) {
+        uint64_t v = atomic_load(&cct_vt_seen[i]);
+        if (v) k += snprintf(b + k, sizeof b - k, "%smain+0x%llx seen %u, let through %u", k ? "; " : "", (unsigned long long)(v - MOD_MAIN_BASE), atomic_load(&cct_vt_n[i]), atomic_load(&cct_vt_okn[i]));
+    }
+    char nb[600];
+    int j = 0;
+    for (int i = 0; i < 16 && cct_none[i].nm[0] && j < (int)sizeof nb - 60; i++) j += snprintf(nb + j, sizeof nb - j, "%s%s %u", j ? ", " : "", cct_none[i].nm, atomic_load(&cct_none[i].n));
+    if (k || j) rt_log("coop: en: cct: controllers' vtables: %s; taken over with no character controller (no move state, place or gravity given): %s", k ? b : "none seen", j ? nb : "none");
 }
 // ---- The controller's place at a take-over ---------------------------------------------------------------------------
 // A copy's actor and body are put where its owner's stream says, but its character controller keeps a place of its own
@@ -2881,6 +2917,7 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
     uint8_t ci = 0;
     float v[3], pos[3], r[9];
     int say = 0;
+    { uint8_t c0 = 0; float v0[3]; if (!en_act_cct_read(actor, &c0, v0)) cct_none_note(actor); }   // (counted by name: cct_vt_report)
     // (its owner's move state and velocity first; with the mode (coop_enemy_mode.c), whatever TOTK_COOP_EN_TAKE_STATE
     // says: the controller's state and rotate type are the owner's mode as much as its keys are)
     if ((coop_enemy_takestate_on() || en_mode_on()) && en_act_cct_read(actor, &ci, v)) {
