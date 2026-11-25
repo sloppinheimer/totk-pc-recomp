@@ -4898,8 +4898,10 @@ A Construct and a Hinox did not ragdoll at their deaths in the game that showed 
   velocity of the vector's length, randomly turned. The ragdoll state stays 0. A copy runs no AI nodes, so its list
   stays empty and its pieces stay on the clip: the 2026-11-22 reading above, now with its cause.
   **Fixed** (the owner's event, the copy plays its own): at the owner's model phase entry each entry on the list is
-  told (ENM_DYNB 121, reliable), once even if a phase skips the drain; the copy's game puts the same entries on the
-  copy's own list at its model phase entry, as the node does, and the copy's own phase makes its own pieces fly
+  told (ENM_DYNBODY 121, reliable), once even if a phase skips the drain; the copy's game puts the same entries on the
+  copy's own list at its model phase entry, as the node does (only an entity number one of the copy's own entity sets
+  has, as main+0x1b94030 matches them, and a finite vector under 100 m/s; others refused and counted), and the copy's
+  own phase makes its own pieces fly
   (coop_enemy_pose.c, "A death's pieces made dynamic"). Not streamed: the pieces are physics bodies, their spread random
   in every death, and the stream put on every frame did not move them on 2026-11-22. TOTK_COOP_EN_DYNBODY=0 off. Built,
   self-test passed, not run. [guess: nothing on a copy puts its dynamic pieces back, the root write and the bone-body
