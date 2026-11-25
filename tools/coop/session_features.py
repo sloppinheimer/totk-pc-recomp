@@ -33,6 +33,14 @@ FEATURES = [
          "with a player parked), in all",
          ['act:choicechanges', 'ref:adopterrefused', 'ref:offersheld', 'act:slot0writes', 'act:noticedbyother',
           'info:adoptercalls', 'info:adoptercallsparked'])]),
+    ("An enemy's vehicle held up in the copy's game", 'TOTK_COOP_EN_CARRY_HOLD', [
+        ("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest "
+         "%llu, the build put at once %llu (its parts given their owner's speed %llu), the root driven while farther than "
+         "%.1f m %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor); "
+         "parts destroyed: told %llu, applied here %llu, none of the key here %llu; a copy's game's destroy applied to a "
+         "part held here %llu",
+         ['-', '-', 'ref:refused', '-', '-', 'info:putsatonce', 'act:stilled', '-', 'act:farspeed', '-', '-', '-', '-',
+          '-', 'fail:nokey', '-'])]),
     ('Hit switches', 'TOTK_COOP_SWITCH', [
         ('coop: switch: %d hit switches here; sent %u, taken %u, already so %u; not taken: sender not in this map %u, '
          'switch or its blackboard not here within 10 s %u, queue full %u; AI-thread writes dropped as their slot changed '
