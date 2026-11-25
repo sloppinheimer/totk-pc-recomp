@@ -165,7 +165,10 @@ static void say(Cpu *c, uint64_t P, uint64_t h, const char *what) {
 // again at +0x98) and passes it on only to main+0x38e30 (the "switched off" notice: reads +0x88, +0xa8 and calls the
 // object at +0x80, none of P's address), main+0x2b04908 and main+0x2b049d4 (the Presence's turn to true: under bit 2,
 // which the copy has cleared, so not reached for it), and P+0x40, the place, to the field's virtual +0x290 (a read of
-// three floats). So the copy answers as P would; on a copy found saved as gone, its "switched off" notice is made once
+// three floats). main+0x38e30 hands nothing of its argument's address on: it calls main+0x3c7a34(listener, the hash, 0)
+// and main+0x3c7ce8(listener entry, +0xa8 >> 48, 1) per listener, main+0x39638(table, &a stack copy of the hash, 0), and
+// the +0x80 object's virtual +0x38 as (that object, 0) [read: its decompile whole], so no callee can keep the copy's
+// address. So the copy answers as P would; on a copy found saved as gone, its "switched off" notice is made once
 // more by the game's own ask on P right after, as the game makes it on every pass.
 static int ask_on_p(Cpu *c, const ArgRegs *a) { return args_back(c, a); }   // (the game's own ask on P, its own arguments back)
 int en_placed_ask_hook(Cpu *c) {
