@@ -3608,6 +3608,24 @@ static int warm_inert_on(void) {
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_EN_WARM_INERT"); on = !(v && *v == '0'); }
     return on;
 }
+// (en_copy_hook, in a warm-up) 1: the runners pass again, its interrupt graph not started by frame WARM_FB
+#define WARM_FB 10
+static int warm_fallback(EnCell *m) {
+    if (atomic_load_explicit(&m->warm_fb, memory_order_relaxed)) return 1;
+    if (coop_sess_frame_no() - m->born_frame < WARM_FB) return 0;
+    uint8_t z = 0;
+    if (atomic_compare_exchange_strong(&m->warm_fb, &z, 1)) {
+        static _Atomic uint32_t n_fb;
+        static _Atomic int said;
+        uint32_t k = atomic_fetch_add(&n_fb, 1);
+        uint64_t a = atomic_load_explicit(&m->actor, memory_order_relaxed);
+        char nm[48];
+        if (atomic_fetch_add(&said, 1) < 40 || !((k + 1) % 100))
+            rt_log("coop: en: warm: inert fallback, kind %s: %llx's interrupt graph had not started by frame %d of its warm-up (%u runner entries turned away): its runners pass again until it has (%u so far)",
+                   coop_actor_name(a, nm, sizeof nm), (unsigned long long)a, WARM_FB, atomic_load_explicit(&m->warm_turned, memory_order_relaxed), k + 1);
+    }
+    return 1;
+}
 int en_copy_hook(Cpu *c, uint64_t off) {
     if (!atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;
     if (off == FN_PLIFT_UPD) return lift_hold(c);   // (the Link's lift held for its take-over: above)
@@ -3875,13 +3893,20 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     atomic_store_explicit(&m->run_frame, coop_sess_frame_no(), memory_order_relaxed);
     // A new actor not this game's own (new, held, or a copy) is turned away from its first calc. Its warm-up (the
     // calc's "A new actor thinks until its interrupt graph has started") waits only for that interrupt graph, which its
-    // calc starts inline [read: research enemy/gaps/R1-copy-switch.md, the inline body: main+0x565f74 and
-    // main+0x57f92c on the pending root], not through these runners; letting the runners through as well let a copy act
-    // on its own in its first frames: a Sage copy's brain registered it as this player's follower (sages.md, the add-
-    // follower node main+0xd3438c), and the census left a copy's first second out for its effects.
-    // TOTK_COOP_EN_WARM_INERT=0: the runners pass in the warm-up, as before.
+    // calc starts inline: the brain calc's inline body (research enemy/gaps/R1-copy-switch.md, the calc entered at
+    // main+0x41c6b8) calls the root start main+0x57f92c at main+0x41de18 on the root index [ctrl+0x19c], and
+    // main+0x565f74 then main+0x57f92c at main+0x41f6b8 and main+0x41f6d0 on the pending root (i16)[inst+0xde] [read:
+    // the bl words at those addresses, 2026-11-25; Ghidra has no function over them, so its xrefs to the two list only
+    // the runners below, main+0x2beb80, 0x50b404 and 0x42e0c8, which start their own graphs' roots the same way]. So not
+    // through these runners; letting them through as well let a copy act on its own in its first frames: a Sage copy's
+    // brain registered it as this player's follower (sages.md, the add-follower node main+0xd3438c), and the census left
+    // a copy's first second out for its effects. Should a kind's interrupt graph start through a runner after all, it
+    // would never start here, and a dying copy of it would not die (3dc00666d's Lizalfos): so an actor whose interrupt
+    // graph has not started by frame WARM_FB of its warm-up has its runners let through again until it starts, as before
+    // this change, counted and logged by its name ("inert fallback"). TOTK_COOP_EN_WARM_INERT=0: the runners pass in the
+    // warm-up, as before.
     if (!is_off(atomic_load_explicit(&m->state, memory_order_relaxed)) || noswitch() ||
-        (!atomic_load_explicit(&m->warm, memory_order_relaxed) && !warm_inert_on())) {
+        (!atomic_load_explicit(&m->warm, memory_order_relaxed) && (!warm_inert_on() || warm_fallback(m)))) {
         atomic_fetch_add_explicit(&m->passed, 1, memory_order_relaxed);
         return 0;
     }
