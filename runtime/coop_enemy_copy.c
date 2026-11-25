@@ -5778,6 +5778,49 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
         // copy's). TOTK_COOP_EN_TEST_SKIP=p: not asked.
         float owc = o->cur < EN_CTRL_N ? o->c[o->cur].clock : 0, owas = m->was_clk[i];
         int again = !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && owc < owas - 6.f && !en_test_skip('p');
+        // The first state after a hand-over (the lead's decision of 2026-11-25): a copy that this game ran until the
+        // change has no owner's clock before it to see a fall against, so a new owner that started the command again
+        // from 0 read as one the copy was ahead of by its lag, and the catch-up bent the copy's rate to 0 until the new
+        // owner's clock passed its own. Insect_H effb34b6 in the survey's build/beh-e1b-two-hand: game A parked it (the
+        // reduced body, no AS_update) at clock 2.658 of 0bd501c0 and offered it; B took it and its AI played the command
+        // from 0, and A's copy stood at 2.658 for 14 frames ("bent behind", rate 0) before it moved at 0.2 to 0.6 a frame.
+        // So in the first state of each slot within GIVE_FRAMES of the change, the same command with the owner's clock
+        // under this actor's own by GIVE_FALL (its clip stood at the change, as its new owner's copy then showed exactly
+        // that clock) or by 6 units (it moved: the new owner trails it by up to twice the delay, 4 units at 30 a second,
+        // the fall above) is a new play, asked as that one is. Not past the window, so the lag test elsewhere is as it was.
+        #define GIVE_FRAMES 30
+        #define GIVE_FALL 1.f
+        if (!again && !hold && m->give_on && !m->was_cmd[i] && frame - m->give_frame < GIVE_FRAMES && cmd[0] && fnv_str(cmd) == o->cmd && !en_test_skip('p')) {
+            int gc = 0;
+            uint64_t gx = anim_ctx(s, &gc);
+            float mine = 0;
+            if (gx && coop_rd(gx + 0x68, &mine, 4) && isfinite(mine) && owc < mine - (m->give_still ? GIVE_FALL : 6.f)) {
+                again = 1, owas = mine;
+                static _Atomic uint32_t n_give;
+                uint32_t k = atomic_fetch_add(&n_give, 1) + 1;
+                if (k <= 40 || !(k % 200))
+                    rt_log("coop: en: clip: the copy %llx's slot %d: its new owner plays %s from %.1f, under this game's own %.1f at the hand-over (its clip %s then): played again here (%u so far)",
+                           (unsigned long long)actor, i, cmd, owc, mine, m->give_still ? "stood" : "moved", k);
+            }
+        }
+        // (and a fall of more than GIVE_FALL after the owner's stated clock stood STOOD_NS under one command: a clip that
+        // stood, its own game's LOD having parked it, cannot be cross-fading to a lower clock, so its owner's AI played it
+        // again. Insect_H effb34b6 again: its new owner B parked it too, its stated Wait standing at 2.66 from 100809.5
+        // to 100811.47, then B's AI played Wait from 0; the fall of 2.66, under 6, read as a copy ahead, and A's copy
+        // stood at 2.658 for 14 frames as the catch-up waited at rate 0. A crossfade of a moving clip keeps the 6 above)
+        #define STOOD_NS 250000000ull
+        uint64_t wns = en_now();
+        if (!again && !hold && cmd[0] && fnv_str(cmd) == o->cmd && m->was_cmd[i] == o->cmd && m->was_moved_ns[i] && wns - m->was_moved_ns[i] >= STOOD_NS
+            && owc < owas - GIVE_FALL && !en_test_skip('p')) {
+            again = 1;
+            static _Atomic uint32_t n_stood;
+            uint32_t k = atomic_fetch_add(&n_stood, 1) + 1;
+            if (k <= 40 || !(k % 200))
+                rt_log("coop: en: clip: the copy %llx's slot %d: its owner's %s stood at %.1f for %.2f s and now plays from %.1f: played again here (%u so far)",
+                       (unsigned long long)actor, i, cmd, owas, (double)(wns - m->was_moved_ns[i]) / 1e9, owc, k);
+        }
+        if (m->was_cmd[i] != o->cmd || fabsf(owc - m->was_clk[i]) > 1e-3 || !m->was_moved_ns[i]) m->was_moved_ns[i] = wns;
+        if (m->give_on && frame - m->give_frame >= GIVE_FRAMES) m->give_on = 0;
         m->was_cmd[i] = o->cmd, m->was_clk[i] = owc;
         if (again) {
             static _Atomic int said;
@@ -5935,6 +5978,7 @@ static void slots_release(uint64_t actor, EnCell *m) {
     }
     memset(m->rate_cmd, 0, sizeof m->rate_cmd);
     memset(m->was_cmd, 0, sizeof m->was_cmd);   // (a copy again later takes its first state's clocks afresh)
+    memset(m->was_moved_ns, 0, sizeof m->was_moved_ns);
 }
 
 // ---- A copy's clip kept playing near a Link (PLAN.md step 3 part 7; research R32) ------------------------------------
