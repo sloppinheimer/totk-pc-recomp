@@ -824,8 +824,8 @@ static void copy_as_make(Cpu *c, uint64_t actor, int cell) {
 //   played by the pose stream, so its users hear what its owner's hear.
 // - Act: the owner's game reads its AI's first action object as main+0x253998 does (the action's name, its frame, a
 //   serial moved where that part names it) and states it to the other games (ENM_ACTXL, latest-only, on a change and
-//   once a second); a copy's game names the users' "Act" record on a new serial (main+0x2b7b308, its owner's frame and
-//   the time since) and moves its frame by one each pre-calc (main+0x2b7b374).
+//   once a second); a copy's game names the users' "Act" record on a new serial (main+0x2b7b308, at the frame its owner
+//   named; the same action again ended first, main+0x2b93fc, as main+0x253998 does) and moves its frame by its owner's AI frame's step each pre-calc (main+0x2b7b374; MActXl, below).
 // TOTK_COOP_EN_TEST_SKIP=K: no Skl; =Q: no Act. Each is counted. The Act part is on by default (TOTK_COOP_EN_ACTXL=0
 // off): counted in the owner's and the copy's game over the seconds one runs the enemy and the other shows it, the Stal
 // Bokoblins' Roar_Blow_Allways (Act Wait) came 43 and 20, 30 and 15 times in build/act-stal, where coverage2's run had
@@ -834,11 +834,18 @@ static void copy_as_make(Cpu *c, uint64_t actor, int cell) {
 // against 5021 of the owned enemies' in build/act2-stal, where it was left out for copies to see whether it wrote its
 // idle AI's frame over the carried one): not the shortfall's cause, and it is let run.
 uint64_t en_state_key(Enid id);   // coop_enemy_copy.c: the latest-only key of an enemy's messages
-typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; char slot[8], action[40]; } MActXl;
+// The Act record's frame is the AI action's own frame (+0x60, main+0x253998 writes (int) of it less 1, at least 0), which
+// moves by the game's step, not by one a pre-calc: in build/moves-sp2 (Zonau_Robot_S, the spawn tour) the owner's sound
+// user's Act record (slot 0) held SpinAttack at 45, 105, 165 in its 2 s foot lines while its copy's, moved by one a
+// pre-calc, read 87, 207, 327 [read]. So a frame-timed Act trigger (the Construct's ZonauPower_S_02 at 54 and 68, the
+// Flux Construct's JumpAttack_Impact at 45) came at another time on a copy. The owner states the frame it names (as
+// main+0x253998 computes it, at the send) and its AI frame's own step per pre-calc (the last move it read within one
+// action, kept across actions; 0 before any); the copy names its record at that frame and moves it by that step.
+typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; float step; char slot[8], action[40]; } MActXl;
 #define ACTXL_KEY 0x4143544c00000000ull
-static struct { uint64_t actor; uint32_t gen, serial, frame0, sent_at; char slot[8], action[40]; } act_own[4096];   // (the owner's, for its actor and generation)
-static struct { uint64_t actor; uint32_t serial, frame, look; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's)
-static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied;
+static struct { uint64_t actor; uint32_t gen, serial, sent_at; float step; char slot[8], action[40]; } act_own[4096];   // (the owner's, for its actor and generation)
+static struct { uint64_t actor; uint32_t serial, look; float frame, step; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's)
+static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered;
 static int actxl_on(void) {
     static int on = -1;
     if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_ACTXL"); on = !(e && *e == '0'); }
@@ -872,14 +879,14 @@ static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its
     }
     if (act == 0x11c && !coop_rd(o + 0x4c, &act, 4)) return;
     int fresh = act != act_last[cell].act || f < act_last[cell].frame || !act_own[cell].serial;
+    if (!fresh && f > act_last[cell].frame && f - act_last[cell].frame < 8.0f) act_own[cell].step = f - act_last[cell].frame;   // (its own step, one action's)
     act_last[cell].act = act, act_last[cell].frame = f;
     if (!fresh) return;
     char an[40] = "";
     uint64_t np = act < 0x11c ? coop_rd_ptr(MOD_MAIN_BASE + FN_ACT_NAMES + 8ull * act) : 0;
     if (!np || !coop_rd(np, an, sizeof an - 1) || !an[0]) return;
     memcpy(act_own[cell].slot, "Act", 4), memcpy(act_own[cell].action, an, sizeof an);
-    int fi = (int)f;
-    act_own[cell].serial++, act_own[cell].frame0 = coop_sess_frame_no() - (uint32_t)(fi < 2 ? 0 : fi - 1), act_own[cell].sent_at = 0;
+    act_own[cell].serial++, act_own[cell].sent_at = 0;
     atomic_fetch_add_explicit(&n_act_noted, 1, memory_order_relaxed);
 }
 // (test: who names the users' slots. main+0x2b7b308 (xl, name, frame, index) and main+0x28e8618 (user, name, frame,
@@ -948,7 +955,10 @@ static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: 
     if (!act_own[cell].serial || (act_own[cell].sent_at && fr - act_own[cell].sent_at < 60)) return;
     MActXl q = {0};
     q.id = en_tab[i].id, q.epoch = en_tab[i].epoch, q.key = en_state_key(q.id) ^ ACTXL_KEY, q.serial = act_own[cell].serial;
-    q.frame = fr - act_own[cell].frame0;
+    {   // (the frame main+0x253998 names: (int) of the AI frame less 1, at least 0, read this pre-calc)
+        int fi = (int)act_last[cell].frame;
+        q.frame = (uint32_t)(fi < 2 ? 0 : fi - 1), q.step = act_own[cell].step;
+    }
     memcpy(q.slot, act_own[cell].slot, sizeof q.slot), memcpy(q.action, act_own[cell].action, sizeof q.action);
     int ids[COOP_MAX_PLAYERS];
     char names[COOP_MAX_PLAYERS][17];
@@ -989,27 +999,40 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         int owner = en_peer_id(en_tab[i].owner);
         MActXl q;
         uint64_t age = ~0ull;
-        if (owner > 0 && coop_ctr_latest(owner, ENM_ACTXL, en_state_key(en_tab[i].id) ^ ACTXL_KEY, &q, sizeof q, &age) == (int)sizeof q &&
-            q.epoch == en_tab[i].epoch && enid_eq(q.id, en_tab[i].id) && q.serial != act_copy[cell].serial) {
+        int got = owner > 0 && coop_ctr_latest(owner, ENM_ACTXL, en_state_key(en_tab[i].id) ^ ACTXL_KEY, &q, sizeof q, &age) == (int)sizeof q &&
+                  q.epoch == en_tab[i].epoch && enid_eq(q.id, en_tab[i].id);
+        if (got && q.step > 0.0f && q.step < 8.0f) act_copy[cell].step = q.step;   // (its owner's AI frame's step, from any word)
+        if (got && q.serial != act_copy[cell].serial) {
             q.slot[sizeof q.slot - 1] = 0, q.action[sizeof q.action - 1] = 0;
             int r = xl_slot_rec(eu, q.slot);
             if (r < 0) r = xl_slot_rec(su, q.slot);
             act_copy[cell].serial = q.serial;
             if (r >= 0) {
+                // (the same action again, its owner's frame gone back: main+0x253998 first ends the record's action
+                // (main+0x2b93fc on each user's +0xb0: main+0x2b9544 stops its held events and clears the record's
+                // action, +0x30) and then names it, so its frame-0 triggers come again; naming alone is nothing when
+                // the record holds that action already (main+0x288df0) [read]. The Construct Lookout's Run (Act Walk,
+                // Run, Turn, WalkBackwards, all Run at frame 0, named from main+0x2890c0) came 20 more by its owner in
+                // build/moves-sp2.)
+                if (act_copy[cell].rec == r && !strcmp(act_copy[cell].action, q.action)) {
+                    if (eu) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, eu + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
+                    if (su) coop_guest_call(c, MOD_MAIN_BASE + 0x2b93fc, su + 0xb0, (uint64_t)(uint32_t)r, 0, 0);
+                    atomic_fetch_add_explicit(&n_act_reentered, 1, memory_order_relaxed);
+                }
                 memcpy(act_copy[cell].action, q.action, sizeof q.action);   // (kept here: the users are given this name)
                 // (named at its owner's frame when it was told, not that plus its time on the way: a trigger at an
                 // action's frame 0 alone, the Stal Bokoblins' Roar_Blow_Allways on Act Wait 0..0, fires only for a
                 // record named at 0, and the copies named theirs at 1 to 5, the 6-frame look and the wire's delay,
                 // and made about a third of their owners' in build/act-stal and act2-stal. Its effects come that
                 // late, as its other slots' do.)
-                act_copy[cell].rec = (int8_t)r, act_copy[cell].frame = q.frame;
+                act_copy[cell].rec = (int8_t)r, act_copy[cell].frame = (float)q.frame;
                 (void)age;
-                coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, (uint64_t)(uintptr_t)act_copy[cell].action, act_copy[cell].frame, (uint64_t)(uint32_t)r);
+                coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, (uint64_t)(uintptr_t)act_copy[cell].action, q.frame, (uint64_t)(uint32_t)r);
                 uint32_t k = atomic_fetch_add_explicit(&n_act_applied, 1, memory_order_relaxed);
                 char nm[48];
                 if (k < 20 || !((k + 1) % 600) || act_say(1, actor))
-                    rt_log("coop: en: fx: the copy %s %llx: its owner's %s action %s given to its XLink users at frame %u (%u given)", coop_actor_name(actor, nm, sizeof nm),
-                           (unsigned long long)actor, q.slot, q.action, act_copy[cell].frame, k + 1);
+                    rt_log("coop: en: fx: the copy %s %llx: its owner's %s action %s given to its XLink users at frame %u, moved %.2f a pre-calc (%u given, %u of them the same action again, ended first)", coop_actor_name(actor, nm, sizeof nm),
+                           (unsigned long long)actor, q.slot, q.action, q.frame, act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f, k + 1, atomic_load(&n_act_reentered));
                 return;
             }
             if (act_say(2, actor)) {
@@ -1019,8 +1042,10 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
             }
         }
     }
-    if (act_copy[cell].rec >= 0 && act_copy[cell].action[0])
-        coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, ++act_copy[cell].frame, (uint64_t)(uint32_t)act_copy[cell].rec, 0);
+    if (act_copy[cell].rec >= 0 && act_copy[cell].action[0]) {   // (moved by its owner's step; one a pre-calc before any is heard, as before)
+        act_copy[cell].frame += act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)(int)act_copy[cell].frame, (uint64_t)(uint32_t)act_copy[cell].rec, 0);
+    }
 }
 static void copy_as_poll(Cpu *c, uint64_t actor, int cell) {
     if (en_test_skip('X')) return;
