@@ -135,6 +135,9 @@ Owned by a builder unless marked.
 - Waiting on the tester's eyes: the shrine exit with one player inside, a Like Like's confusion, archers' fruit
   arrows, thunderstorm strikes, an Octorok's hiding grass, the families the tour can't reach. Also the tester's
   description of what looks odd in a Construct's death in window 1.
+- A placed enemy present in one game only, because the two games' world flags differ (a Yiga disguise level at the
+  Gerudo Canyon road trap, the moblin builder's read of 2026-11-25): the spawn sync never announces placed actors, so
+  the other game has no copy. Not owned yet; it is the same gap as two players at different story progress.
 - Not started: temples' insides on the map field; shrine machinery driven by time (water, rails, moving floors);
   story moments seen from the other game (a player in a talk or a cutscene, quest-made enemies and objects, a
   player whose story is further along than the other's); the Sages; more than two players; internet play beyond the
