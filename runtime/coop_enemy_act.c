@@ -1049,15 +1049,18 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
         if (wait_s < 0) { const char *w = cfg_get("TOTK_COOP_TEST_MOVES_WAIT"); wait_s = w ? atoi(w) : 0; }
         if (!moves_target_alive()) {
             int cur = atomic_load(&mv_step);
-            if (!wait_s) return moves_end(k, "the toured enemy died");
+            // (the first step waits 20 s in any tour for its enemy to be loaded and near, and asks no fresh one: none
+            // there yet is not one dead. The review of 6327d40eb: a place tour ended at step 1 as "died" otherwise)
+            int first = cur < 0, wait = first ? 20 : wait_s;
+            if (!wait) return moves_end(k, "the toured enemy died");
             int64_t g0 = 0;
             if (atomic_compare_exchange_strong(&gone_us, &g0, now)) {
                 atomic_store(&tv_verb, 0u), moves_seq_disarm();   // (nothing forced while it waits)
-                rt_log("coop: test: moves: no living %s* within 40 m before step %d of %d: the step waits up to %d s for a fresh one", mv_prefix, k + 1, mv_n, wait_s);
-                if (cfg_get("TOTK_COOP_TEST_SPAWN")) { void coop_test_spawn_again(void); coop_test_spawn_again(); }
-            } else if (g0 && now - g0 > (int64_t)wait_s * 1000000) {
+                rt_log("coop: test: moves: no living %s* within 40 m before step %d of %d: the step waits up to %d s for %s", mv_prefix, k + 1, mv_n, wait, first ? "it" : "a fresh one");
+                if (!first && cfg_get("TOTK_COOP_TEST_SPAWN")) { void coop_test_spawn_again(void); coop_test_spawn_again(); }
+            } else if (g0 && now - g0 > (int64_t)wait * 1000000) {
                 atomic_store(&gone_us, 0);
-                return moves_end(k, "FAIL of the tour: no living enemy to ask");
+                return moves_end(k, first ? "FAIL of the tour: no enemy of the tour near at its start" : "FAIL of the tour: no living enemy to ask");
             }
             return cur;   // (held at the step before)
         }
