@@ -3651,6 +3651,8 @@ int en_copy_hook(Cpu *c, uint64_t off) {
                 }
             }
             if (m0 && en_shot_hook(c, off, m0)) return 1;
+            int en_shot_copy_hook(Cpu *c, uint64_t off, EnCell *m);   // (of a copy here: its own call refused, coop_enemy_shot.c)
+            if (m0 && en_shot_copy_hook(c, off, m0)) return 1;
         }
         static int on = -1;
         static _Atomic int said;
