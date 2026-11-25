@@ -317,8 +317,11 @@ foreach ($x in $todo) {
             $mvList = (& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop_move_list.py') $romfsDir $verbsTsv $actor $mvTxt | Select-Object -Last 1)
             $mvN = @($mvList -split '\|' | Where-Object { $_ }).Count
             # (the tour's prefix: the family's own names, not the family's word: Enemy_Golem asked a Talus's own arm parts,
-            # Enemy_Golem_Lower_Arm_L, in build/moves-four1)
-            $mvPfx = $(if ($x.counted) { @($x.counted -split ',')[0] } else { $actor -replace '\*$', '' })
+            # Enemy_Golem_Lower_Arm_L, in build/moves-four1). A place's names without a wildcard are its enemy's own name:
+            # the Moblin place's names are Enemy_Moriblin_Middle, its counted list begins with Enemy_Moriblin_Junior, and
+            # the tour found no enemy of that prefix in build/moves-moriblin2.
+            $mvPfx = $(if ($x.names -and $x.names -notmatch '\*') { @($x.names -split ',')[0] }
+                       elseif ($x.counted) { @($x.counted -split ',')[0] } else { $actor -replace '\*$', '' })
             "  moves: $mvN from $actor's action roots ($mvTxt), asked of $mvPfx*"
             $mvSet = $(if ($mvN) { "TOTK_COOP_TEST_MOVES=40,$MovePeriodMs,2000,$mvPfx,$mvList" } else { '' })
             $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
