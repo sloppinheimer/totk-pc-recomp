@@ -87,6 +87,14 @@ def main():
             groups['no maker known'].append(l)
         else:
             rest.append(l)
+    # (check.py's verdict first, with its FAIL lines: the census below is one of its sections, and a play whose copies
+    # stood in the wrong place or died wrongly showed nothing of it here before; research enemy R77 4)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import session_findings
+    word, fails, nj = session_findings.verdict(out)
+    print(f'Session {os.path.basename(ses.rstrip(os.sep))}: {session_findings.verdict_line(out)}')
+    for f in fails:
+        print(f'  {f}')
     print(f'Session {os.path.basename(ses.rstrip(os.sep))}: what one game made that the other did not, by family (game 1 = A, game 2 = B)')
     for fam in sorted(groups, key=lambda k: (k == 'no maker known', k)):
         print(f'{fam}:')
@@ -107,14 +115,12 @@ def main():
     print(f"(the checker's whole report: {os.path.join(ses, 'census_report.txt')})")
     # (the same misses as rows for the builders, each with an owner guess, in build\session-findings-<start time>.md:
     # tools\coop\session_findings.py; play_two.ps1 runs this report as a session closes, so nobody has to start it)
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     # (and each feature new since net 48: acted, refused or failed, or never reached, by its own count lines)
     import session_features
     print('\n'.join(session_features.table(ses)))
-    import session_findings
     _, line = session_findings.run(ses)
     print(line)
-    return 0
+    return {'PASS': 0, 'FAIL': 1, 'NOT JUDGED': 2}.get(word, 2)   # (check.py's verdict, as run_pair.ps1 exits)
 
 
 if __name__ == '__main__':

@@ -161,7 +161,9 @@ A planted desync (TOTK_COOP_TEST_NUDGE, in either game's log) must show as "pos"
 
 Targets (PLAN.md step 1) are checked and printed. Exit 1 when any is missed, a FATAL line is in a log, a record has
 lines that cannot be read (beyond a last one cut short), or nothing was compared; exit 2 (not judged) when nothing
-failed but no copy moved enough to measure lag and stutter. --all prints every occurrence of each difference.
+failed but no copy moved enough to measure lag and stutter, or when fewer than JUDGED_SHARE of the enemies whose copy
+had frames paired with its owner's had them measured ("judged N of M enemies", printed under "Every frame").
+--all prints every occurrence of each difference.
 """
 import bisect
 import json
@@ -248,6 +250,10 @@ OWN_NEAR = 120.0   # a copy's frames are judged within this of its own game's Li
 TRAVEL_M = 250.0        # a move of this game's own Link between two seconds' lines that is a travel (coop_notices.c TRAVEL_JUMP_M)
 TRAVEL_LOAD_S = 10.0    # ... after which the seconds its line lists no enemy are its load, at most this long
 SETTLE = 10.0
+JUDGED_SHARE = 0.5   # of the enemies whose copy had frames paired with its owner's near the copy's game's Link, at least
+                     # this share must have their lag, place error at that lag and stutter measured, or the record is NOT
+                     # JUDGED: one calm copy fitted with every other enemy unmeasured passed before (research enemy R77 12).
+                     # The kept PASS records judged 75 to 100 % of theirs (build\gate3 to gate8, rerun3, perf-camp4, throw-test6)
 NOMINAL_LAG = 0.07   # a copy's usual delay behind its owner, seconds (60 to 80 ms measured, research R34 1)
 # The simulated internet link's one-way delay plus its jitter, seconds (TOTK_COOP_TEST_NET, runtime/coop_net.c), the
 # largest either game logged; 0 without it. Every figure above was set with both games on one PC, where a packet takes
@@ -4453,6 +4459,7 @@ def main():
     frozen = [frozen_of(d) for d in args]   # (each game's enemies frozen by an element, by name: the owner's clip check leaves them out)
     print('Every frame (copy against owner):')
     measured = moved = arm_left_all = 0
+    cand, judged = set(), set()   # (the enemies with paired frames, and those whose lag was measured: the "judged N of M" floor)
     for i in sorted(owner):
         for who in (0, 1):
             # (both sides over the seconds who ran it, one second more of the owner's on each side for the lag: the
@@ -4477,6 +4484,8 @@ def main():
             cop = [r for r in cop if (lk := own_links[1 - who].get(int(r[0]))) is None or hdist(r[1], lk) <= OWN_NEAR]
             if not own or not cop:
                 continue
+            if names.get(i, '').startswith('Enemy_'):
+                cand.add(i)
             global COPY_GAME
             COPY_GAME = 1 - who
             r = motion(own, cop, skip.get(i, []), stalls[1 - who], crate, stood[1 - who], ser[1 - who].get(i, []), stood[who], hitch[1 - who], hitch[who])
@@ -4506,10 +4515,15 @@ def main():
                 continue
             measured += 1
             moved += r.get('lag_ms') is not None
+            if r.get('lag_ms') is not None and names.get(i, '').startswith('Enemy_'):
+                judged.add(i)
             arm_left_all += r.get('arm_left', 0)
             report_motion(i, who, r, names, fail)
     if not measured:
         print('  no enemy within 40 m was run by one game and shown by the other')
+    floor_short = bool(cand) and len(judged) < JUDGED_SHARE * len(cand)
+    print(f'  judged {len(judged)} of {len(cand)} enemies (lag, place error at that lag and stutter measured, of those whose copy had '
+          f'frames paired with its owner\'s; at least {JUDGED_SHARE * 100:.0f} % asked){": under it" if floor_short else ""}')
     contacts = [contact_lines(log_lines(d)) for d in args]
     listed = [{} for _ in (0, 1)]   # (when each game's seconds' lines first list each enemy: its actor's appearance there)
     eq_held = [defaultdict(list) for _ in (0, 1)]   # (per enemy: (second, what each equipment slot holds) from those lines)
@@ -4654,9 +4668,12 @@ def main():
         for f_ in fail:
             print(f'  {f_}')
         return 1
-    if not moved or empty:
+    if not moved or empty or floor_short:
         if not moved:
             print('NOT JUDGED: no enemy copy moved enough (2 s) to measure lag, place error at that lag and stutter.')
+        elif floor_short:
+            print(f'NOT JUDGED: {len(judged)} of {len(cand)} enemies judged (lag, place error and stutter), under '
+                  f'{JUDGED_SHARE * 100:.0f} %: the others moved too little or were never fitted.')
         if empty:
             print(f"NOT JUDGED: nothing recorded of {', '.join(empty)} (a fight has all three; a hook that never fires has none).")
         return 2
