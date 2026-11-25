@@ -84,8 +84,8 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
 - **Animals.** Placed animals are one world (one game owns each). The sky dragons are shared on their rails, with
   their parts and back items, on by default since 2026-11-25 (TOTK_COOP_DRAGONS=0 off; the tester's play judges them)
   ([dragons.md](dragons.md)). Birds and fish are one world too (TOTK_COOP_AN_SMALL, on), area-made animals sent at their
-  create mark ([one-roll.md](one-roll.md)), a catch on a copy told to its owner; Stal horses keyed to their riders.
-  Insects and bird swarms are each game's own (being built).
+  create mark ([one-roll.md](one-roll.md)), a catch on a copy told to its owner; Stal horses keyed to their riders;
+  insects (within 60 m of a Link) and bird swarms too; the Light Dragon followed on the same rail.
 - **World objects.** Contraptions, Ultrahand, glue and Zonai devices ([entity-sync.md](entity-sync.md); its last update
   2026-11-17, and no builder has worked on it since: beam emitters, batteries and hydrants untested, Recall and Fuse on
   placed objects not read, the census and the move tour don't cover contraptions yet), moved and

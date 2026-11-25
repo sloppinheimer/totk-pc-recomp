@@ -259,8 +259,34 @@ static EnCell *map_touch(uint64_t actor) {
     uint64_t tag = actor ^ ((uint64_t)gen << 44);
     _Atomic uint64_t *no = &not_ours[(map_h(actor) >> 3) & 8191];
     if (atomic_load_explicit(no, memory_order_relaxed) == tag) return NULL;
+    // (an insect far from every Link: asked again in half a second, not refused for its life; below)
+    // (keyed by actor and generation, 8192 slots of two ways, by a multiplicative hash of the key: many insects on a
+    // few slots of a 1024 table asked again every frame; the lead's review of 5e937e896)
+    static _Atomic uint64_t far_tag[8192];
+    static _Atomic uint32_t far_frame[8192];
+    uint32_t fh = (uint32_t)((tag * 0x9e3779b97f4a7c15ull) >> 51) & 8190;
+    uint32_t fnow = coop_sess_frame_no();
+    for (int w = 0; w < 2; w++)
+        if (atomic_load_explicit(&far_tag[fh + w], memory_order_relaxed) == tag && fnow - atomic_load_explicit(&far_frame[fh + w], memory_order_relaxed) < 30) return NULL;
     char nm[64] = "";
     int kind = kind_of(coop_actor_name(actor, nm, sizeof nm));
+    // An insect is taken only within AN_INSECT_M of a Link, this game's or another's (coop_mount.c small_animals: more are
+    // placed than the table holds where they gather); a far one stays this game's own until a Link comes near.
+    #define AN_INSECT_M 60.0f
+    if (kind == KIND_SMALL && !strncmp(nm, "Animal_Insect_", 14)) {
+        int coop_an_near_link(const float p[3], float r);
+        void coop_an_insect_seen(int in);
+        float p[3];
+        int near = coop_rd(actor + COOP_ACTOR_POS, p, 12) && coop_an_near_link(p, AN_INSECT_M);
+        coop_an_insect_seen(near);
+        if (!near) {   // (into its own way, else the one asked longer ago)
+            int w = atomic_load_explicit(&far_tag[fh + 1], memory_order_relaxed) == tag ? 1 : atomic_load_explicit(&far_tag[fh], memory_order_relaxed) == tag ? 0
+                  : (fnow - atomic_load_explicit(&far_frame[fh + 1], memory_order_relaxed)) > (fnow - atomic_load_explicit(&far_frame[fh], memory_order_relaxed)) ? 1 : 0;
+            atomic_store_explicit(&far_frame[fh + w], fnow, memory_order_relaxed);
+            atomic_store_explicit(&far_tag[fh + w], tag, memory_order_relaxed);
+            return NULL;
+        }
+    }
     if (!kind) {
         // (an animal or a horse the sync does not take: the checker's record lists it all the same, PLAN.md "Animals:
         // one world")
@@ -1129,14 +1155,32 @@ static void handover(En *e, uint64_t now) {
     if (steady) {   // (its player left the place for the other's fight: only the attack waits)
         int gone = dm > HAND_M && best <= HAND_FAR_M;
         if (!gone && now - e->owner_ns < STEADY_HOLD_S * SEC) { e->near_since_ns = 0; return; }   // (a hold after any change: 20 s)
-        if (!gone && fight && !(struck && struck_any_test())) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays)
+        if (!gone && fight && !(struck && (an || struck_any_test()))) { e->near_since_ns = 0; return; }   // (this game's player is in its fight: it stays; a struck animal goes: below)
         if (attacking) { e->near_since_ns = 0; return; }   // (no change mid-attack or mid-aim, nor 1 s after)
     }
     // Test (TOTK_COOP_EN_TEST_HAND_STRUCK=1): an enemy struck by another game's player is offered to it whatever the
     // distances, so a blow meets a hand-over (coop_enemy_hit.c, "A hand-over's life")
     static int struck_any = -1;
     if (struck_any < 0) { const char *v = cfg_get("TOTK_COOP_EN_TEST_HAND_STRUCK"); struck_any = v && *v == '1'; }
-    if (!pk && !(struck && struck_any) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
+    // An animal struck by another game's player is offered to that game even with this game's Link near: an animal
+    // notices only its own game's Link (design 8), so its reaction to the blow, a Kokko's count to its anger and the
+    // swarm at the one who struck it, can run only where the striker is (coop_enemy_hit.c, a blow of no damage). But not
+    // while this game's own Link strikes it too (a blow of this Link's in the last AN_STRUCK_HOLD_S with this Link within
+    // AN_STRUCK_NEAR_M of it): two players taking turns would pass it back and forth every 3 s (the lead's review of
+    // f13bead54). Then it stays here, and its anger and swarm are at this game's Link, the one its own AI notices; the
+    // offers held back are counted.
+    #define AN_STRUCK_HOLD_S 4
+    #define AN_STRUCK_NEAR_M 8.f
+    if (struck && an && !pk && lb && now >= lb && now - lb < AN_STRUCK_HOLD_S * SEC && dm <= AN_STRUCK_NEAR_M) {
+        static _Atomic uint32_t n_held;
+        uint32_t k = atomic_fetch_add(&n_held, 1) + 1;
+        if (k <= 20 || !(k % 100))
+            rt_log("coop: en: hand: %s %016llx struck by player %d is kept here: this game's Link struck it too, %.1f s ago, %.1f m off (%u offers held so far)", e->name,
+                   (unsigned long long)e->id.a, struck, (now - lb) / 1e9, dm, k);
+        e->near_since_ns = 0;
+        return;
+    }
+    if (!pk && !(struck && (struck_any || an)) && (dm <= HAND_FAR_M || (!struck && best + HAND_GAIN_M >= dm))) { e->near_since_ns = 0; return; }   // (this Link out of the fight; by distance the other nearer: above)
     if (steady && !struck && !pk) {   // (the steady rule's margin: nearer by a third of this game's distance at least, for 2 s running)
         float gain = dm / 3 > HAND_GAIN_M ? dm / 3 : HAND_GAIN_M;
         if (best + gain >= dm) { e->near_since_ns = 0; return; }

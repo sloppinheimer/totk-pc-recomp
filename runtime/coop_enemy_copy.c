@@ -6909,7 +6909,11 @@ void en_copy_phase0(Cpu *c) {
             }
             { void en_arm_stream_owner(int cell, Enid id); en_arm_stream_owner(e->cell, e->id); }   // (its node arms stated: coop_enemy_arm.c)
             { void en_seq_stream_owner(int cell, Enid id); en_seq_stream_owner(e->cell, e->id); }   // (its Sequential nodes' steps stated: coop_enemy_seq.c)
-            { void en_flock_owner(Cpu *c, Enid id, uint64_t actor); en_flock_owner(c, e->id, e->actor); }   // (a swarm's members stated: coop_enemy_flock.c)
+            {   // (a swarm's members stated: coop_enemy_flock.c; an animal's, a bird swarm, at its STATE's tier and in its budget)
+                int en_flock_owner(Cpu *c, Enid id, uint64_t actor, int cell, int animal, int due);
+                int an = en_kind_animal(e->kind), fb = en_flock_owner(c, e->id, e->actor, e->cell, an, due);
+                if (an && fb > 0) { void coop_an_flock_sent(const En *e, uint32_t bytes); coop_an_flock_sent(e, (uint32_t)fb); }
+            }
             { void en_carry_owner(Cpu *c, Enid id, uint64_t enemy, int cell); en_carry_owner(c, e->id, e->actor, e->cell); }   // (what it drives stated: coop_enemy_carry.c)
             coop_mount_owner(c, e, due);   // a horse's or an animal's gait, tack and rider, an enemy's horse (coop_mount.c)
             uint32_t let = atomic_exchange(&m->passed, 0);

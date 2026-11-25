@@ -48,6 +48,7 @@ static const float tier_m[3] = {45.f, 60.f, 120.f};   // a tier's outer distance
 static uint8_t tier[EN_N], base_t[EN_N], kept[EN_N], idle_near[EN_N], flee_half[EN_N];   // (idle_near: within 40 m, put to every third frame by the idle rule; flee_half: the 30 Hz test below)
 static float dist_m[EN_N];
 static float est[EN_N];                               // the entry's bytes per STATE lately (0: none sent yet)
+static float est_flock[EN_N];                         // a bird swarm's members' bytes sent with its STATE lately (coop_an_flock_sent)
 static uint32_t sec_states, sec_bytes, sec_down, sec_half;
 // Per entry over the last second: its worst (highest) tier, its base tier then, whether it was kept, and its nearest.
 static uint8_t s_tier[EN_N], s_base[EN_N], s_kept[EN_N], s_seen[EN_N];
@@ -78,7 +79,7 @@ static int by_rank(const void *a, const void *b) {
     return x->d < y->d ? -1 : x->d > y->d;
 }
 static double cost_of(int i, int t, double mb) {
-    double per = (est[i] > 0 ? est[i] : 220.f) + mb;
+    double per = (est[i] > 0 ? est[i] : 220.f) + est_flock[i] + mb;
     int p = t == 0 && flee_half[i] ? 2 : period[t];
     return per * (p ? 60.0 / p : 1.0);
 }
@@ -86,8 +87,31 @@ static double cost_of(int i, int t, double mb) {
 static void left_phase0(void);
 static void catch_phase0(void);
 static void orphans(void);
+// The Links' places as phase 0 last read them (this game's and the others'), for the insects' admission
+// (coop_an_near_link, any thread): a torn read gives a place a frame old.
+static float link_pts[COOP_MAX_PLAYERS + 1][3];
+static _Atomic int link_n;
+static _Atomic uint32_t n_ins_far, n_ins_in;
+int coop_an_near_link(const float p[3], float r) {
+    int n = atomic_load_explicit(&link_n, memory_order_acquire);
+    for (int k = 0; k < n && k <= COOP_MAX_PLAYERS; k++) {
+        float dx = link_pts[k][0] - p[0], dy = link_pts[k][1] - p[1], dz = link_pts[k][2] - p[2];
+        if (dx * dx + dy * dy + dz * dz <= r * r) return 1;
+    }
+    return 0;
+}
+void coop_an_insect_seen(int in) { atomic_fetch_add_explicit(in ? &n_ins_in : &n_ins_far, 1, memory_order_relaxed); }   // (coop_enemy.c)
 void coop_an_plan(void) {
     if (!coop_mounts_on()) return;
+    {   // (the Links' places for the insects' admission)
+        float lp2[COOP_MAX_PLAYERS + 1][3];
+        int n = coop_player_positions(lp2, COOP_MAX_PLAYERS);
+        uint64_t link = coop_player_actor();
+        if (n < 0) n = 0;
+        if (link && coop_rd(link + COOP_ACTOR_POS, lp2[n], 12)) n++;
+        memcpy(link_pts, lp2, sizeof lp2);
+        atomic_store_explicit(&link_n, n, memory_order_release);
+    }
     left_phase0();   // (an animal its own AI deleted here: ENM_AN_LEFT, below)
     catch_phase0();  // (a copy this game's Link caught: ENM_AN_CATCH, below)
     { static uint32_t last; uint32_t f = coop_sess_frame_no(); if (f - last >= 60) last = f, orphans(); }   // (once a second: below)
@@ -172,7 +196,15 @@ void coop_an_sent(const En *e, uint32_t bytes) {
     sec_states++, sec_bytes += bytes, sec_half += flee_half[i];
 }
 void coop_an_mount_sent(uint32_t bytes) { sec_bytes += bytes; }
-void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, tier[i] = 0, s_seen[i] = 0; }   // (leave[] is checked by id and epoch)
+// A bird swarm's members, sent with its STATE (coop_enemy_flock.c en_flock_owner): charged beside it, so its tier's cost
+// counts both.
+void coop_an_flock_sent(const En *e, uint32_t bytes) {
+    int i = (int)(e - en_tab);
+    if (i < 0 || i >= EN_N) return;
+    est_flock[i] = est_flock[i] > 0 ? 0.9f * est_flock[i] + 0.1f * (float)bytes : (float)bytes;
+    sec_bytes += bytes;
+}
+void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, est_flock[i] = 0, tier[i] = 0, s_seen[i] = 0; }   // (leave[] is checked by id and epoch)
 // Once a second, the record (with TOTK_COOP_DEBUG=1): the animals' bytes against the budget, and each animal's worst
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
@@ -193,8 +225,8 @@ void coop_an_second(void) {
             uint64_t me = coop_ctr_me();
             for (int i = 0; i < EN_N; i++)
                 if (en_tab[i].used && en_tab[i].kind == KIND_SMALL) { if (en_tab[i].owner == me) own++; else copy++; }
-            rt_log("coop: an: small: %d birds and fish run here, %d copies of another game's (table %d entries); all animals over 10 s: %u states, %u KB a second of the %u KB budget, %u frames of one dropped a tier by it",
-                   own, copy, EN_N, states10, bytes10 / 10240u, budget_bps() / 1024u, down10);
+            rt_log("coop: an: small: %d birds, fish, insects and bird swarms run here, %d copies of another game's (table %d entries); all animals over 10 s: %u states, %u KB a second of the %u KB budget, %u frames of one dropped a tier by it; insects: %u taken in near a Link, %u asks far from every Link (asked again in half a second)",
+                   own, copy, EN_N, states10, bytes10 / 10240u, budget_bps() / 1024u, down10, atomic_exchange(&n_ins_in, 0), atomic_exchange(&n_ins_far, 0));
             down10 = states10 = bytes10 = 0;
         }
     }

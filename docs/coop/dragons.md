@@ -62,13 +62,13 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    it stays in that Link's game, and with Links of two games on it, in the game that had it** (the lead's rule,
    2026-11-24, as a climbed Talus stays): a hand-over mid-ride would throw the rider. "Stands on" is the touch scan's
    own answer (coop_enemy_copy.c support_of, which now takes a dragon's body for this Link, en_touch_raw).
-2. **The owner sends its rail state, not a pose** (ENM_DRAGON 109, latest-only, ten a second, 56 bytes with the items of design 5): t, its rate
+2. **The owner sends its rail state, not a pose** (ENM_DRAGON 109, latest-only, ten a second, 64 bytes with the items of design 5 and the rail's flag of design 8): t, its rate
    in points a second, the rail's point count, closed and direction, the mode, the mover on, and the sender's Link's
    distance. Every game flies its own dragon by its own mover; a copy only **trims its t** toward the owner's at the
    owner's present (at most a fifth of the frame's own advance), so neither the dragon nor a Link on it is ever moved
    at once while this game's Link is near. More than two seconds of flight off and this Link over 300 m away: t is put
    at the owner's, and the mover's own steer flies it back onto the rail there. Built as piece 1 (coop_dragon.c), the
-   three elemental dragons only; the Light Dragon (five rails, quest flags, events) is piece 2.
+   three elemental dragons; the Light Dragon since 2026-11-25 (design 8).
 3. **What the copy's game writes to its own save for the dragon's place** (IsWritePosToGameData): the place it shows,
    which is the owner's, since its own mover flies the same rail at the owner's t; so a later solo load of either save
    starts where the shared dragon was. Nothing extra is written for it [inferred: which of the two movers the save's
@@ -117,7 +117,6 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    - Counted: "dragon: items: parts: made here, announced, refused, holds taken, within a second of another's; back
      items: taken by this Link, hidden here, reads masked".
    - Not covered:
-     - The Light Dragon's parts (piece 2's dragon).
      - A reload in the session: the held-off timer is not saved, so a reloaded game drops on its own saved time.
      - A copy arrow's hit, if the game counts it as the Link's [open: what type a mirror's arrow has as attacker].
      - A back item knocked loose rather than picked up.
@@ -145,6 +144,21 @@ one dragon each in both games, a Link on its back shown there in both, its parts
 7. Counts (TOTK_COOP_DEBUG=1): "dragon: state sent / taken / put at once", "dragon: ride on body N", the owner changes.
    On by default since 2026-11-25 (the lead's word under the tester's rule, more building and less running: the
    tester's play judges it by its counts); TOTK_COOP_DRAGONS=0 off.
+8. **The Light Dragon** (2026-11-25, built, not run; under TOTK_COOP_DRAGONS):
+   - Enemy_Dragon_Light_001, the flying one with parts (Fang 160, Claw 159, Horn 214, Scale 158) and twelve back items
+     (Item_Enemy_231), and no Shooter, so no shots [read: research enemy/gaps/R3-data q1_child_actors.tsv]. Its parts
+     and back items go by design 5 as the others'.
+   - Its mover's rail is one of five, each with a game-data flag (IsEnabled_*Rail_For_DragonLight) that the player's
+     own quest sets; every tenth frame the mover takes the nearest enabled one (main+0x5ed5b0). Each game states its
+     rail's flag hash (M+0x20, a hash of the flag's name, so the same in every game; MDragon grows 8 bytes to 64), and a
+     game follows the owner only on the same rail and the same point count, closed flag and direction. On another
+     (the two players' quests apart) its dragon flies its own: counted ("not: another rail") and logged with both flags.
+   - The Master Sword on its head, its grab event and its other events are each game's own (the tester's decision of
+     2026-11-25: each player follows the story in their own game). Enemy_Dragon_Light_002 is the event's dragon
+     (category System, only its HairForEvent holder, placed once) and is not taken.
+   - Its free flight (mode 2: ExecuteDragonHoldDisableRailMove, ExecuteDragonSetTargetPos) is not followed, as for the
+     others (counted "not: a mode or mover off").
+   - Not covered: which rail each quest step enables, and whether the mover's own re-find undoes a trim on a rail edge.
 
 **Still to read** (no runs): what advances the manager's entry while no dragon is loaded, and which mover the save's
 place comes from (a game that saves while holding a copy); the attacker type of a mirror's arrow (whether a copy arrow

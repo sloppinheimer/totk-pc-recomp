@@ -1356,7 +1356,7 @@ int en_shot_msg(const CoopCtrMsg *m, int from) {
     if (!ok) { atomic_store(&h->state, 0); return 1; }
     if (ms->id.b == EN_DRAGON_B) {   // (a sky dragon's: only from the game this game's dragon follows now, its owner; the lead's review)
         int coop_dragon_copy_peer(int i);   // coop_dragon.c
-        if ((ms->id.a & ~0xffull) != EN_DRAGON_A(0) || (ms->id.a & 0xff) >= 3 || coop_dragon_copy_peer((int)(ms->id.a & 0xff)) != from) {
+        if ((ms->id.a & ~0xffull) != EN_DRAGON_A(0) || (ms->id.a & 0xff) >= 4 || coop_dragon_copy_peer((int)(ms->id.a & 0xff)) != from) {
             atomic_store(&h->state, 0), atomic_fetch_add(&n_dr_miss, 1);
             return 1;
         }

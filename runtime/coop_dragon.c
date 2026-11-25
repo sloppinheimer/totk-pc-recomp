@@ -22,9 +22,15 @@
 // owner's: the mover's own steer brings the dragon back onto the rail there. Only t is written (4 bytes, the mover's
 // own field): its speed, the pose and the spine are its own update's.
 //
-// Left out on purpose, each counted: the Light Dragon (five rails switched by quest flags, its events; piece 1 takes
-// the three with one rail and no rail flag); a dragon in mode 2 (a free flight) or with its mover off in either game; a
-// rail whose point count, closed flag or direction differ from the owner's. The parts and the back items: dr_items
+// The Light Dragon (Enemy_Dragon_Light_001, since 2026-11-25): its mover's rail is one of five, each with a game-data
+// flag (IsEnabled_*Rail_For_DragonLight) that each game's own quest sets, and every tenth frame the mover takes the
+// nearest enabled one (main+0x5ed5b0). So each game states its rail's flag hash (M+0x20, the same in every game), and a
+// game follows the owner only on the same rail; on another (the two players' quests apart) its dragon flies its own,
+// counted. The Master Sword on its head and its events are each game's own (the tester's rule of 2026-11-25: each
+// player follows the story in their own game); Enemy_Dragon_Light_002, the event's dragon (category System, no parts,
+// placed once: research enemy/gaps/R3-data), is not taken. Its free flight (mode 2) is left as for the others.
+// Left out on purpose, each counted: a dragon in mode 2 (a free flight) or with its mover off in either game; a rail
+// whose point count, closed flag, direction or flag differ from the owner's. The parts and the back items: dr_items
 // below. On by default (the lead's word, 2026-11-25: the tester's play judges it by its counts); TOTK_COOP_DRAGONS=0 off.
 #include <math.h>
 #include <stdatomic.h>
@@ -41,12 +47,12 @@
 #include "host.h"
 #include "layout.h"
 
-#define DR_N 3                                   // Fire, Ice, Electric (the Light Dragon: piece 2)
+#define DR_N 4                                   // Fire, Ice, Electric, Light
 #define DR_KEY 0x4452414730000000ull             // "DRAG0" | its index: the latest-only slot's key
 #define DR_COMP 0x1e0                            // the Dragon component in the actor's component table
 #define DR_FAR_LINK 300.f                        // a put at once only with this game's Link farther than this
 #define DR_HYST 50.f                             // another game takes a dragon over when its Link is this much nearer
-static const char *const dr_name[DR_N] = { "Enemy_Dragon_Fire", "Enemy_Dragon_Ice", "Enemy_Dragon_Electric" };
+static const char *const dr_name[DR_N] = { "Enemy_Dragon_Fire", "Enemy_Dragon_Ice", "Enemy_Dragon_Electric", "Enemy_Dragon_Light_001" };
 
 #define DR_RATE_MAX 50.f   // points a second: no dragon's rail is flown faster (its own rate is held to it too)
 #define DR_SLOTS 128   // (a ride id's slot is 8 bits)
@@ -64,6 +70,8 @@ typedef struct {
     uint16_t hold_min;     // the minutes its dragon's next part is held off for, on the sender's clock
     uint16_t bind;         // the back items the sender's Link took from its dragon this session (bit k: point Item_0k+1)
     uint8_t bind_ok, pad;  // 1 (a state with the items)
+    uint32_t rail;         // its rail's game-data flag hash (M+0x20; 0 a rail with none): the Light Dragon's five rails told apart
+    uint32_t pad2;
 } MDragon;
 
 typedef struct {
@@ -139,7 +147,7 @@ static void find_dragons(void) {
 }
 
 // Its mover's state now. 0: not readable (no actor, no component, no mover, no rail).
-typedef struct { uint64_t M; float t, speed, pos[3]; uint16_t count; uint8_t closed, back, mode, runs, flagged; } DrNow;
+typedef struct { uint64_t M; float t, speed, pos[3]; uint32_t rflag; uint16_t count; uint8_t closed, back, mode, runs, flagged; } DrNow;
 static int dragon_now(uint64_t a, DrNow *o) {
     memset(o, 0, sizeof *o);
     uint64_t comp = a ? coop_rd_ptr(en_comps(a) + DR_COMP) : 0;
@@ -153,7 +161,7 @@ static int dragon_now(uint64_t a, DrNow *o) {
         !coop_rd(rail + 0x10, &cnt, 4) || !coop_rd(rail + 0x40, &closed, 1) || !coop_rd(rail + 0x41, &enabled, 1) || !enabled || !cnt || cnt > 4096 ||
         !isfinite(o->t))
         return 0;
-    o->M = M, o->count = (uint16_t)cnt, o->closed = closed != 0, o->back = f0 & 1, o->mode = (uint8_t)(mode & 0xff), o->runs = fl & 1, o->flagged = flag != 0;
+    o->M = M, o->count = (uint16_t)cnt, o->closed = closed != 0, o->back = f0 & 1, o->mode = (uint8_t)(mode & 0xff), o->runs = fl & 1, o->flagged = flag != 0, o->rflag = flag;
     return 1;
 }
 
@@ -246,8 +254,9 @@ static void body_list_say(int i) {
 static const char *const part_name[DR_N][5] = {   // by kind: 1 Fang, 2 Claw, 3 Horn, 4 Scale (each pack's ActorHolderParam)
     {"", "Item_Enemy_47", "Item_Enemy_39", "Item_Enemy_211", "Item_Enemy_38"},
     {"", "Item_Enemy_51", "Item_Enemy_50", "Item_Enemy_212", "Item_Enemy_49"},
-    {"", "Item_Enemy_55", "Item_Enemy_54", "Item_Enemy_213", "Item_Enemy_53"}};
-static const char *const bind_name[DR_N] = {"Item_Enemy_228", "Item_Enemy_229", "Item_Enemy_230"};
+    {"", "Item_Enemy_55", "Item_Enemy_54", "Item_Enemy_213", "Item_Enemy_53"},
+    {"", "Item_Enemy_160", "Item_Enemy_159", "Item_Enemy_214", "Item_Enemy_158"}};   // (the Light Dragon's: research enemy/gaps/R3-data q1_child_actors.tsv)
+static const char *const bind_name[DR_N] = {"Item_Enemy_228", "Item_Enemy_229", "Item_Enemy_230", "Item_Enemy_231"};
 static _Atomic uint32_t n_part_own, n_part_noted, n_part_refused, n_part_held, n_part_twice, n_bind_mine, n_bind_off, n_bind_masked;
 static _Atomic uint32_t peer_drop_frame;   // (the frame another game's drop was last seen: one here within a second is a double)
 
@@ -459,7 +468,7 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
             MDragon m;
             memset(&m, 0, sizeof m);
             m.key = DR_KEY | (uint64_t)i, m.inc = me, m.ns = now, m.dist = mine, m.owns = d->owner == me, m.rider = (uint8_t)on;
-            if (ok) m.t = cur.t, m.rate = d->rate, m.count = cur.count, m.closed = cur.closed, m.back = cur.back, m.mode = cur.mode, m.runs = cur.runs;
+            if (ok) m.t = cur.t, m.rate = d->rate, m.count = cur.count, m.closed = cur.closed, m.back = cur.back, m.mode = cur.mode, m.runs = cur.runs, m.rail = cur.rflag;
             else m.count = 1;   // (no state to give: mode 0, which a copy does not follow; a count of 1 keeps it a valid message)
             uint32_t hm = atomic_load(&d->hold_min);
             m.drops = (uint16_t)atomic_load(&d->drops), m.hold_min = (uint16_t)(hm > 0xffff ? 0xffff : hm);
@@ -472,11 +481,11 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
 
         // A copy: trim its t toward the owner's at the owner's present.
         atomic_fetch_add(&n_taken, 1);
-        if (best.mode != 1 || cur.mode != 1 || !best.runs || !cur.runs || cur.flagged) { atomic_fetch_add(&n_skip_mode, 1); continue; }
-        if (best.count != cur.count || best.closed != cur.closed || best.back != cur.back) {
+        if (best.mode != 1 || cur.mode != 1 || !best.runs || !cur.runs) { atomic_fetch_add(&n_skip_mode, 1); continue; }
+        if (best.count != cur.count || best.closed != cur.closed || best.back != cur.back || best.rail != cur.rflag) {
             atomic_fetch_add(&n_skip_rail, 1);
-            if (d->say++ < 4) rt_log("coop: dragon: %s: its rail here (%u points, closed %u, backwards %u) is not the owner's (%u, %u, %u): left as it is",
-                                     dr_name[i], cur.count, cur.closed, cur.back, best.count, best.closed, best.back);
+            if (d->say++ < 4) rt_log("coop: dragon: %s: its rail here (%u points, closed %u, backwards %u, flag %08x) is not the owner's (%u, %u, %u, %08x): left as it is",
+                                     dr_name[i], cur.count, cur.closed, cur.back, cur.rflag, best.count, best.closed, best.back, best.rail);
             continue;
         }
         if (!have_t[best_id]) continue;
