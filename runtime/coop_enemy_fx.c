@@ -382,106 +382,81 @@ int en_fx_hook(Cpu *c, uint64_t off) {
 // attacker's playing animation and AttackParam, which a copy plays (facts/enemies.md 7.7, facts/player.md "Perfect
 // dodge and flurry rush") [read]. So it is Ganondorf's: his copy's AI does not run, never held the permission, and a
 // Link could not flurry-rush him in a game that does not run him [inference: that the kind-1 entry is what lets the
-// rush start on him, from the read above]. So the game that runs an enemy notes when it holds the permission (these hooks) and
-// states it in its state (EnState.gb bit 2), and the copy's game asks the same permission for its copy while the bit is
-// set and gives it back when it clears or the enemy is no copy here any more (en_jav_copy), so a permission is never left
-// held (the manager gives out a limited number). The slow of the Flurry Rush is coverage2's (ENM_SLOW); its blows are
-// hits as any (coop_enemy_hit.c). What an enemy does when a rush names it (its side of the rush) is not read
-// (facts/enemies.md, open questions). Counted.
-static struct { _Atomic uint64_t client; _Atomic int held; } jav_own[64];   // (the clients this game's enemies hold it for; filled under jav_own_lk)
-static PlatMutex jav_own_lk = PLAT_MUTEX_INIT;
-static __thread int jav_inside;   // (this file's own asks for a copy: not noted as an owner's)
-static _Atomic uint32_t n_jav_ask, n_jav_give, n_jav_copy_ask, n_jav_copy_granted, n_jav_copy_give;
-int en_jav_hook(Cpu *c, uint64_t off) {   // main+0x1b868a8 (the ask) and main+0x1b868d0 (the give back), x0 the client
-    if (jav_inside) return 0;
-    uint64_t cl = c->x[0];
-    if (cl < 0x10000) return 0;
-    int granted = 0;
-    if (off == 0x1b868a8) {
-        jav_inside = 1, c->pc = MOD_MAIN_BASE + off;
-        rt_dispatch(c);
-        jav_inside = 0;
-        granted = (int)(c->x[0] & 1);
-        if (!granted) return 1;
-        atomic_fetch_add(&n_jav_ask, 1);
-    } else atomic_fetch_add(&n_jav_give, 1);
-    plat_mutex_lock(&jav_own_lk);   // (enemies' calcs run on several threads: one place per client; no game call under it)
-    int at = -1, fr = -1;
-    for (int i = 0; i < 64 && at < 0; i++) {
-        uint64_t v = atomic_load(&jav_own[i].client);
-        if (v == cl) at = i;
-        else if (!v && fr < 0) fr = i;
-    }
-    if (off == 0x1b868a8) {
-        if (at < 0 && fr >= 0) atomic_store(&jav_own[fr].client, cl), at = fr;
-        if (at >= 0) atomic_store(&jav_own[at].held, 1);
-        plat_mutex_unlock(&jav_own_lk);
-        return 1;
-    }
-    if (at >= 0) atomic_store(&jav_own[at].held, 0), atomic_store(&jav_own[at].client, 0);
-    plat_mutex_unlock(&jav_own_lk);
-    return 0;
-}
-int en_jav_held(uint64_t client) {   // (the owner's state: this game's enemy holds it now)
-    for (int i = 0; client && i < 64; i++) if (atomic_load(&jav_own[i].client) == client) return atomic_load(&jav_own[i].held);
-    return 0;
+// rush start on him, from the read above]. The grant (main+0x4f2a48, the limiter's kind-1 list at manager+0x31a8) sets
+// bit 1 of the client's word +0x34, the give back (main+0xb28590) clears it, and the client's own unregister
+// (main+0xb282d0, from its teardown main+0xb28220) gives back a permission still held while that bit is set; a new grant
+// also drops the entries whose actor handle ([client+0x18]+0x10 against the entry's serial) is stale, clearing their
+// bit [read]. So the game that runs an enemy states that bit of its client as it reads it (EnState.gb bit 2,
+// coop_enemy_copy.c), the game's own record of the permission held: no table of ours, nothing left held when the
+// enemy dies or unloads, no address reused. The copy's game asks the same permission for its copy while the bit is
+// set and gives it back when it clears (en_jav_copy); once a frame, at phase 0 (en_jav_sweep), an entry whose actor is
+// still live but no copy here any more is given back through its live client, and one whose actor is gone (or another
+// in its memory), or whose client no longer has the bit, is only freed: the game's teardown or eviction gave it back,
+// and its client may be freed memory, so no call is made with it. The slow of the Flurry Rush is coverage2's
+// (ENM_SLOW); its blows are hits as any (coop_enemy_hit.c). What an enemy does when a rush names it (its side of the
+// rush) is not read (facts/enemies.md, open questions). Counted.
+static _Atomic uint32_t n_jav_copy_ask, n_jav_copy_granted, n_jav_copy_give, n_jav_copy_freed;
+int en_jav_held(uint64_t client) {   // (the owner's state: this game's enemy's client holds it now, by the game's own bit)
+    uint32_t w = 0;
+    return client && coop_rd(client + 0x34, &w, 4) && (w & 2);
 }
 // The copy's side, at its fx apply (its own thread): its owner holds it (want), so this copy asks it; else gives it back.
 // Copies' pre-calcs run on several threads at once, so the table is taken under jav_lk: a place is reserved (1 asking,
 // 3 giving back) before the game's call, which is made outside the lock (it takes the game-balance manager's own lock
 // and calls into it: not to be made under ours), and settled after it (2 held, 0 free). An entry being asked or given
-// back is never taken by another thread, so no permission is given back twice or left held. The sweep of entries whose
-// actor is no copy here any more runs once a frame, by the first copy to come in that frame (the lead's review).
+// back is never taken by another thread, so no permission is given back twice or left held.
 static struct { uint64_t actor, client; uint32_t gen; int st; } jav_copy[32];
 static PlatMutex jav_lk = PLAT_MUTEX_INIT;
-static uint32_t jav_swept;
 static void jav_call(Cpu *c, uint64_t fn, uint64_t client) {
     _Alignas(16) uint64_t rec[2] = {client, 1};
-    jav_inside = 1;
     coop_guest_call(c, MOD_MAIN_BASE + fn, client, (uint64_t)(uintptr_t)rec, 0, 0);
-    jav_inside = 0;
 }
-static void en_jav_copy(Cpu *c, uint64_t actor, int want) {
-    uint64_t give[32];
-    int ngive = 0;
-    uint32_t fr = coop_sess_frame_no();
-    plat_mutex_lock(&jav_lk);
-    if (jav_swept != fr) {   // (once a frame: held for an actor no longer a copy here, or another in its memory: given back)
-        jav_swept = fr;
-        for (int i = 0; i < 32; i++) {
-            if (jav_copy[i].st != 2) continue;
-            EnCell *m = en_cell_of(jav_copy[i].actor);
-            uint32_t g = 0;
-            if (!m || atomic_load(&m->state) != EM_COPY || !coop_rd(jav_copy[i].actor + 0x10, &g, 4) || g != jav_copy[i].gen) jav_copy[i].st = 3, give[ngive++] = (uint64_t)i;
-        }
-    }
-    int at = -1, fr0 = -1;
-    for (int i = 0; i < 32 && at < 0; i++) {
-        if (jav_copy[i].st && jav_copy[i].actor == actor) at = i;
-        else if (!jav_copy[i].st && fr0 < 0) fr0 = i;
-    }
-    int ask = -1;
-    if (!want && at >= 0 && jav_copy[at].st == 2) jav_copy[at].st = 3, give[ngive++] = (uint64_t)at;
-    else if (want && at < 0 && fr0 >= 0) jav_copy[fr0].st = 1, jav_copy[fr0].actor = actor, ask = fr0;
-    plat_mutex_unlock(&jav_lk);
-    for (int q = 0; q < ngive; q++) {   // (outside the lock; then freed)
-        int i = (int)give[q];
+static void jav_give_all(Cpu *c, const int *give, int ngive) {   // (reserved at 3, outside the lock; then freed)
+    for (int q = 0; q < ngive; q++) {
+        int i = give[q];
         jav_call(c, 0x1b868d0, jav_copy[i].client);
         atomic_fetch_add(&n_jav_copy_give, 1);
         plat_mutex_lock(&jav_lk);
         jav_copy[i].st = 0, jav_copy[i].actor = 0;
         plat_mutex_unlock(&jav_lk);
     }
+}
+// Phase 0, every frame (coop_enemy.c coop_enemy_phase0, before en_lock): the held entries checked (above).
+void en_jav_sweep(Cpu *c) {
+    int give[32], ngive = 0;
+    plat_mutex_lock(&jav_lk);
+    for (int i = 0; i < 32; i++) {
+        if (jav_copy[i].st != 2) continue;
+        uint64_t a = jav_copy[i].actor;
+        int alive = en_alive(a, jav_copy[i].gen);
+        uint64_t cl = alive ? coop_rd_ptr(en_comps(a) + 0x268) : 0;
+        if (!alive || cl != jav_copy[i].client || !en_jav_held(cl)) { jav_copy[i].st = 0, jav_copy[i].actor = 0, atomic_fetch_add(&n_jav_copy_freed, 1); continue; }
+        EnCell *m = en_cell_of(a);
+        if (!m || atomic_load(&m->state) != EM_COPY) jav_copy[i].st = 3, give[ngive++] = i;
+    }
+    plat_mutex_unlock(&jav_lk);
+    jav_give_all(c, give, ngive);
+}
+static void en_jav_copy(Cpu *c, uint64_t actor, int want) {
+    int give[1], ngive = 0;
+    plat_mutex_lock(&jav_lk);
+    int at = -1, fr0 = -1;
+    for (int i = 0; i < 32 && at < 0; i++) {
+        if (jav_copy[i].st && jav_copy[i].actor == actor) at = i;
+        else if (!jav_copy[i].st && fr0 < 0) fr0 = i;
+    }
+    int ask = -1;
+    if (!want && at >= 0 && jav_copy[at].st == 2) jav_copy[at].st = 3, give[ngive++] = at;
+    else if (want && at < 0 && fr0 >= 0) jav_copy[fr0].st = 1, jav_copy[fr0].actor = actor, ask = fr0;
+    plat_mutex_unlock(&jav_lk);
+    jav_give_all(c, give, ngive);   // (this copy's own actor: live, its client its own)
     if (ask < 0) return;
     uint64_t cl = coop_rd_ptr(en_comps(actor) + 0x268);
-    uint8_t b34 = 0;
     int ok = 0;
-    if (cl && !(coop_rd(cl + 0x34, &b34, 1) && (b34 & 2))) {   // (as the node's enter: not while its +0x34 bit 1 is set)
+    if (cl && !en_jav_held(cl)) {   // (as the node's enter: not while its +0x34 bit 1 is set)
         _Alignas(16) uint64_t rec[2] = {cl, 1};
         atomic_fetch_add(&n_jav_copy_ask, 1);
-        jav_inside = 1;
         ok = (int)(coop_guest_call(c, MOD_MAIN_BASE + 0x1b868a8, cl, (uint64_t)(uintptr_t)rec, 0, 0) & 1);
-        jav_inside = 0;
     }
     uint32_t gen = 0;
     coop_rd(actor + 0x10, &gen, 4);
@@ -492,8 +467,8 @@ static void en_jav_copy(Cpu *c, uint64_t actor, int want) {
     if (!ok) return;
     uint32_t k = atomic_fetch_add(&n_jav_copy_granted, 1);
     if (k < 20 || (k & 255) == 0)
-        rt_log("coop: en: just-avoid: the copy %llx holds its owner's perfect-dodge permission here (asked %u, granted %u, given back %u; owners' asks %u, gives %u)", (unsigned long long)actor,
-               atomic_load(&n_jav_copy_ask), k + 1, atomic_load(&n_jav_copy_give), atomic_load(&n_jav_ask), atomic_load(&n_jav_give));
+        rt_log("coop: en: just-avoid: the copy %llx holds its owner's perfect-dodge permission here (asked %u, granted %u, given back %u, freed after the game gave it back %u)", (unsigned long long)actor,
+               atomic_load(&n_jav_copy_ask), k + 1, atomic_load(&n_jav_copy_give), atomic_load(&n_jav_copy_freed));
 }
 // A message of this file's (from en_copy_msg). 1: it was one.
 int en_fx_msg(const CoopCtrMsg *m) {
@@ -501,6 +476,7 @@ int en_fx_msg(const CoopCtrMsg *m) {
     { int coop_linkfx_msg(int from, int type, const void *d, int len); if (coop_linkfx_msg(m->from_id, m->type, m->d, m->len)) return 1; }   // coop_players.c: a Link's effects, for its stand-in
     { int coop_physfx_msg(const CoopCtrMsg *m); if (coop_physfx_msg(m)) return 1; }
     { int coop_korok_msg(const CoopCtrMsg *m); if (coop_korok_msg(m)) return 1; }
+    { int coop_gone_msg(const CoopCtrMsg *m); if (coop_gone_msg(m)) return 1; }   // coop_players.c: the session's destroys, in a burst
     { int coop_sage_msg(const CoopCtrMsg *m); if (coop_sage_msg(m)) return 1; }   // coop_sage.c: another player's Sages, for their copies here   // coop_korok.c: a hidden Korok found in another game   // coop_enemy_physfx.c: an enemy's physics and contact effects, for its copy
     if (m->type == ENM_FX) {
         const MFx *f = (const MFx *)m->d;

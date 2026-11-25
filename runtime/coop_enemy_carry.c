@@ -159,7 +159,8 @@ static int slot_of(int cell, int make) {
     cs[free].cell = cell, cs[free].gen = gen ? gen : 1, cs[free].at = fr;
     return free;
 }
-static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, n_byname, n_drop, n_gone_told, n_gone_applied, n_gone_missing, n_held_destroy;
+static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, n_byname, n_drop, n_gone_told, n_gone_applied, n_gone_missing, n_held_destroy,
+                        n_far_speed, n_put_still;
 // (a cached part, before any write through it: its actor alive as the enemy sync reads one, state 2 to 6, and still the
 // part it was, its world key the one it had when found. A part broken or deleted between two scans left a pointer into
 // a freed actor, and the tick wrote into it: the lead's review, 2026-11-23. Dropped, the next scan finds it again.)
@@ -352,6 +353,21 @@ void coop_props_carry_hold(uint64_t a);                                         
 #define CARRY_SNAP_GAP 30     // frames between two such puts at least
 #define CARRY_REST_MPS 0.05f  // the owner's root moving slower than this (and turning slower than this in rad/s) is at rest
 #define CARRY_REST_M 0.05f    // and a copy's root at rest within this of it is left alone: no write at all
+#define CARRY_PULL_MPS 15.f   // the pull toward the target, at most (a root far off between two puts)
+// A build nothing holds up in the copy's game. The Yiga rider's vehicle hangs in the air in its owner's game, held there by
+// its rider's own AI (its Vehicle_Magic, made by main+0x249021c in the owner's record; a copy runs no AI), and fell in the
+// copy's: in survey-builder's build/moves-b13-Assassin_Rider (step2-refusals worktree) the copy's parts travelled 10,488 m
+// against their owner's 0 m, falling up to 15 m below the rider and put back every 30 frames. The root was driven by
+// speed only within CARRY_SNAP_M of its target, and a put keeps each body's speed, so after each put the build fell on at
+// the speed it had, about 0.8 m a frame, and passed through the rider's copy, which stays at its owner's place: 87 Hits
+// on it from its own ControlStick and balloon plate, and 64 damage voices its owner never made. So the root is driven by
+// speed between two puts too (its pull at most CARRY_PULL_MPS), and a put gives each part its owner's speed.
+// TOTK_COOP_EN_CARRY_HOLD=0: as before. Counted.
+static int carry_hold_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_CARRY_HOLD"); v = !(e && *e == '0'); }
+    return v;
+}
 // The copy's game, each tick of the object sync (coop_players.c, after its reports): the build where its owner's is,
 // in its copy of the enemy's frame. Writing every part each tick shook a still vehicle about its place and threw the
 // rail rider's (build/survey-carry1: the copy's parts travelled 15 to 58 times their owner's), each part's write
@@ -448,10 +464,16 @@ void coop_enemy_carry_tick(Cpu *c) {
             // (all of it or none: far from every player the build is the game's own, as a loose object is; a part left
             // out would stay behind its glue)
             int far = coop_far_from_players(rp), nput = 0;
+            float pv[3] = {0, 0, 0}, pw[3] = {0, 0, 0};   // (its owner's speed, from the target's last step: the parts' own after the put)
+            if (cs[s].lt_us > 0 && now > cs[s].lt_us && now - cs[s].lt_us <= 500000) {
+                float dt = (float)(now - cs[s].lt_us) / 1e6f;
+                for (int j = 0; j < 3; j++) pv[j] = (tp[0][j] - cs[s].lt_p[j]) / dt;
+            }
             for (int i = 0; !far && i < cs[s].m.n; i++)
                 if (cs[s].part[i] && (i == 0 || !cs[s].nl || in_local(s, cs[s].part[i]))) {
                     uint64_t b = coop_props_carry_place(c, cs[s].part[i], tp[i], tr[i]);
                     if (nput < CARRY_N) cs[s].put_body[nput++] = b;
+                    if (carry_hold_on() && coop_props_carry_speed(c, cs[s].part[i], pv, pw)) atomic_fetch_add(&n_put_still, 1);
                 }
             cs[s].n_put = nput, cs[s].put_at = fr, cs[s].put_checked = 0;
             {   // (each put body's request pending, [body+0x60]+0xd4 bit 6, right after the puts: all of them should be)
@@ -483,16 +505,22 @@ void coop_enemy_carry_tick(Cpu *c) {
         } else if (cs[s].snap_at && fr - cs[s].snap_at < 3) {
             // (the game's teleport takes at each part's update: no speed is written until it has, or the root would be
             // pulled back across the gap it was put over)
-        } else if (cs[s].lt_us > 0 && now - cs[s].lt_us <= 500000 && gap <= CARRY_SNAP_M) {
+        } else if (cs[s].lt_us > 0 && now - cs[s].lt_us <= 500000 && (gap <= CARRY_SNAP_M || carry_hold_on())) {
             float dt = (float)(now - cs[s].lt_us) / 1e6f, tv[3], tw[3];
             for (int j = 0; j < 3; j++) tv[j] = (tp[0][j] - cs[s].lt_p[j]) / dt;
             rot_delta(tr[0], cs[s].lt_r, tw);
             for (int j = 0; j < 3; j++) tw[j] /= dt;
             if (len3(tv) < CARRY_REST_MPS && len3(tw) < CARRY_REST_MPS && gap < CARRY_REST_M) atomic_fetch_add(&n_rest, 1);   // (at rest, in place)
             else {
-                float v[3], w[3];
-                for (int j = 0; j < 3; j++) v[j] = tv[j] - off[j] * 5, w[j] = tw[j] + turn[j] * 5;
-                if (coop_props_carry_speed(c, root, v, w)) atomic_fetch_add(&n_speed, 1);
+                float v[3], w[3], pull[3];
+                for (int j = 0; j < 3; j++) pull[j] = -off[j] * 5;
+                float pl = len3(pull);
+                if (pl > CARRY_PULL_MPS) for (int j = 0; j < 3; j++) pull[j] *= CARRY_PULL_MPS / pl;
+                for (int j = 0; j < 3; j++) v[j] = tv[j] + pull[j], w[j] = tw[j] + turn[j] * 5;
+                if (coop_props_carry_speed(c, root, v, w)) {
+                    atomic_fetch_add(&n_speed, 1);
+                    if (gap > CARRY_SNAP_M) atomic_fetch_add(&n_far_speed, 1);
+                }
             }
         }
         memcpy(cs[s].lt_p, tp[0], 12), memcpy(cs[s].lt_r, tr[0], 36), cs[s].lt_us = now;
@@ -501,9 +529,10 @@ void coop_enemy_carry_tick(Cpu *c) {
     if (fr - said >= 600) {
         said = fr | 1;
         if (atomic_load(&n_sent) || atomic_load(&n_taken))
-            rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor); parts destroyed: told %llu, applied here %llu, none of the key here %llu; a copy's game's destroy applied to a part held here %llu",
+            rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu (its parts given their owner's speed %llu), the root driven while farther than %.1f m %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor); parts destroyed: told %llu, applied here %llu, none of the key here %llu; a copy's game's destroy applied to a part held here %llu",
                    (unsigned long long)atomic_load(&n_sent), (unsigned long long)atomic_load(&n_taken), (unsigned long long)atomic_load(&n_bad),
                    (unsigned long long)atomic_load(&n_speed), (unsigned long long)atomic_load(&n_rest), (unsigned long long)atomic_load(&n_snap),
+                   (unsigned long long)atomic_load(&n_put_still), (double)CARRY_SNAP_M, (unsigned long long)atomic_load(&n_far_speed),
                    (unsigned long long)atomic_load(&n_put), (unsigned long long)atomic_load(&n_byname), (unsigned long long)atomic_load(&n_drop),
                    (unsigned long long)atomic_load(&n_gone_told), (unsigned long long)atomic_load(&n_gone_applied), (unsigned long long)atomic_load(&n_gone_missing), (unsigned long long)atomic_load(&n_held_destroy));
     }

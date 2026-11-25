@@ -133,6 +133,12 @@ def write(ses, rs):
         mine = sorted((r for r in rs if r[0] == key), key=lambda r: (r[1], r[3]))
         lines += ['| %s | %s | %s |' % (cell(f), cell(s[:220]), o) for _, f, s, o in mine] or ['| - | none | - |']
         lines.append('')
+    try:   # (each new feature: acted, refused or failed, or never reached: tools/coop/session_features.py)
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        import session_features
+        lines += ['## ' + session_features.HEAD, '```'] + [l.strip() for l in session_features.table(ses)[1:]] + ['```', '']
+    except Exception as ex:   # (the findings are written whatever this part does)
+        lines += ['## New features', 'not read: %s' % ex, '']
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, 'w', encoding='utf-8', newline='\n') as fh:
         fh.write('\n'.join(lines))

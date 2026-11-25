@@ -85,7 +85,8 @@ real bugs before merge, several of them crashes or security holes).
     (TOTK_COOP_BOSS_FLAGS, taken only while this game sees the sender in the arena); the other player's arrows have
     their trails; a Link can flurry-rush a Ganondorf the other game runs (his perfect-dodge permission carried).
   - Late join and rejoin: what each sync gives a joiner is in [entity-sync.md](entity-sync.md); since net 50 the
-    Koroks found in the session are sent too. Destroyed placed objects and cut trees for a joiner: net-builder.
+    Koroks found in the session are sent too, and the session's destroyed placed objects and cut trees
+    (TOTK_COOP_GONE_LOG), also applied when a player reaches a place loaded only later.
 - **Players.** Each Link is shown in the other game by a stand-in that plays its owner's pose, clips, gear, effects
   and sounds. Each game says which map it is in (the world, or a shrine): a player in another map is left out of
   every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
@@ -122,6 +123,8 @@ real bugs before merge, several of them crashes or security holes).
 
 The tester's, unless marked as the lead's. Newest first.
 
+- 2026-11-25 (the lead, overnight): the two-player fight goes in on by default after two camp runs; the Sages get
+  one more run from a save with them out, then wait for the tester's play.
 - 2026-11-25 (the lead, within the tester's story rule): a boss fight two players are in together is one fight. The
   flags its phase events set are shared while both are in that arena's map; the story outside the fight stays per
   player.
@@ -153,12 +156,13 @@ The tester's, unless marked as the lead's. Newest first.
 
 Owned by a builder unless marked.
 
-- Late join: destroyed placed objects and cut trees, then placed objects moved by a player who left, then worn
-  objects gone (net-builder).
+- Internet play at real lag (80 and 150 ms, jitter, loss): measured, then the worst fixed (net-builder, from
+  2026-11-25).
 - The Sages made testable without the tester's save (a test summon), then switched on if one run passes (pose-pack).
-- A real two-player fight: read ([two-player-fight.md](two-player-fight.md): the battle switch's park rule, not the
-  slot-0 writer, puts this game's Link back), now being built by survey-builder (the owner chooses between its Link and
-  the stand-ins, held at the switch's one adopter; TOTK_COOP_EN_TWO_FIGHT), with one judged camp run.
+- A real two-player fight: since f37947f9d an enemy's owner chooses between its Link and the stand-ins, held at the
+  battle switch's one adopter (TOTK_COOP_EN_TWO_FIGHT, on; [two-player-fight.md](two-player-fight.md)); two camp runs
+  had most enemies on the other player. Left: an idle enemy noticed only by the other player (survey-builder), the
+  struck flinch, camera-reading enemies.
 - The move tour's findings ([move-tour-findings.md](move-tour-findings.md)), routed 2026-11-25: shots and pooled
   wakes (net-builder), parts, barrels, cut trees and shutters (parts-builder), enemy effects and voices (moblin-builder,
   after the tester's play shows which remain with the Act carry on), enemies spawned in one game (coverage2), Stal
@@ -180,7 +184,7 @@ Owned by a builder unless marked.
   thing made during an event stays in its own game until a player holds it (TOTK_COOP_STORY_OBJ;
   [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
   presses a shrine floor plate (moblin-builder).
-- Not started: more than two players; internet play beyond the one lag study.
+- Not started: more than two players.
 
 ## Enemy message numbers
 

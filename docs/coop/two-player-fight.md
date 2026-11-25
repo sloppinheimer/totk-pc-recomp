@@ -108,6 +108,32 @@ Recommendation, as R21 section 5 put it ("one owner, two targets by the mod"), n
   is not undone and redone each frame (as a re-fill after the switch would be). The notice path (main+0xa70734 from
   the core) is left alone: an idle enemy still notices this game's Link first, and the mod's choice then moves it.
   **read** (the door); the effect is a **guess** until a run.
+- **What the callers do with the 3** (re-read in Ghidra for the review of 8039d39ab). The adopter returns 3 on its own
+  too, when its write fails or the new target is not tracked, so 3 is one of its ordinary results. It has three callers,
+  and none of them clears slot 0 or sets a "switched" flag on a 3; each only keeps the result. **read**
+  - main+0x18669fc (key 8, the parked entry) and main+0x1866d1c (key 3 or 4, reached through main+0x1866aa0) store it
+    in the node's cached result +0x424 and their step's byte +0x421 (2, 3 or 4).
+  - The third caller, near main+0x1863a9c, writes it to its out-parameter.
+  - They call the adopter again only when +0x421 differs from their own step or the call is forced. Otherwise they
+    return the cached +0x424. So a refusal is not retried every frame. It is retried when the node's search changes step
+    (for example, main+0x1865dac's own sight rule sets +0x421 to 1) or when forced (main+0x1865a64 forces it when
+    [+0x26a8] == 3). **read**
+  - The 3 goes up through main+0x1865dac and main+0x1865a64 to main+0x18658f8. That function is called from 13
+    places (node classes' own updates) and maps result 3 to its own result 3. What each graph then does with a 3 is **not read**.
+  - The hook runs at the function's entry (FN_ENTER in runtime/coop_hooks.h returns before the body). So the
+    callee-saved registers and sp are untouched, and only x0 changes, as in the other COOP_HOOKED_EN hooks that return
+    nonzero. **read**
+  - The refusal also skips the adopter's first call, [*this + 0x30](), which the game's own 3 still makes. What that
+    call does is **not read**.
+- **The hook's gate** (review of 8039d39ab). It refuses only while all of these hold:
+  - the enemy is EM_OWNED;
+  - its choice is a player who has an actor in this game now;
+  - slot 0 names a player;
+  - the parked actor is another player.
+
+  The choice is cleared at every bind, every pre-calc not run as the owner, and every way out of two_choose that does
+  not end on a choice: no player in slot 0, a place not read, or no player with an actor. So a stale choice can never
+  keep an enemy from taking its own Link in a fresh fight. **read** (code)
 - **Nothing in the stand-in changes.** It is already fillable (its resident emitter has an id and a kind byte), reads
   alive, and is "seen every frame" once held. **seen** (B.6, B.21)
 - **The copies need nothing new.** STATE already says whom slot 0 names as a player; the other game's copy fills its
@@ -144,5 +170,90 @@ and each refusal at main+0x1866bf4; a Bokoblin whose owner's Link stands 20 m of
 - That the stand-in really holds through a battle with the adopter refused (no run): the one-line slot log above.
 - The stand-in's affiliation type and kind byte (+0x93) with no DefaultAffiliation row: read the emitter record of a
   held stand-in once (it must stay equal or LoseSight's time runs).
-- Whether TOTK_COOP_AN_STANDIN_TERROR's terror also reaches enemies' state 8 (terror notice, verb 0x35) and what that
-  verb does for an enemy: read the state-8 handler (main+0x2748fcc table entry) before turning it on with enemies near.
+- What an enemy's UnidentifiedTerrorDiscovered graph does with slot 6, and whether the stand-in's terror reaches a
+  given enemy's sense list 3 at all (the receiver's filters): a slot log of an idle Bokoblin near a stand-in (below).
+
+## 8. The stand-ins' terror and enemies (2026-11-25, after animal-builder's note animals-terror-path.md)
+
+Every stand-in gives off terror every other frame since main's 0d96ef593, as Link's Player code does (the producer
+main+0x4cac5c, no resident test). **read** (animal-builder). The one place an enemy's notice takes terror is
+ByAffiliationList state 8, read now (the state table at main+0x38e2a68 holds one handler per state, the eighth
+main+0x2748fcc, disassembled with the research's capstone script; its callees in Ghidra):
+
+- it runs only while the module's byte [module+0x3140] is set (a per-module switch; what sets it is not read), and
+  then main+0x18635d0 on the sub-object at module+0x2898: only while the brain's flag ([main+0xaed284(actor)]+0x24
+  bit 3) is clear, it searches **sense list 3** with the battle tracker main+0xb41828 (the comparator of section 2:
+  first entry, same group, affiliation rank), and on a find **writes slot 6 (Investigate), not slot 0**, through
+  main+0x18636ac -> main+0xa70734 (opts {0, 1, 1}, sense 1), then asks brain verb 0x35 with force
+  (main+0xad9844(BSA, 0x35, 1)), once until the state is left (+0x410). **read**
+- Brain verb 0x35 is UnidentifiedTerrorDiscovered, "felt a terror source it cannot see (e.g. an arrow), reaction";
+  83 enemy schedulers have it (SocialEnemyBase, Lynel, AndroidEnemyBase). **read** (build/re/enemy/verbs/brain_verbs_ids.tsv)
+- So the stand-ins' terror, where it reaches an idle enemy, makes it turn to investigate the stand-in, not fight it.
+  To fight, the Bokoblin path copies slot 6's actor into slot 0 only in EnemyDiscovered, which picks it **by its
+  perception id from the sight list** (section 2), and the stand-in is never in the sight list: so the terror leads
+  to an investigation that finds no one and goes back to idle, or the enemy notices this game's Link meanwhile.
+  **read** (the paths); the outcome is a **guess** (no run).
+
+So the terror is not a cheaper lever for the fight than section 5's: it moves only slot 6 and only for an idle
+enemy. It is a useful first half of the notice problem (section 6, "an idle enemy noticed only by the other
+player"): with section 5's hold in place, an owner could take a stand-in in slot 6 after verb 0x35 as the battle
+target, by the same choice and write as section 5. **guess** (design)
+
+## 9. The built change and its one run (2026-11-25)
+
+Built on claude/enemy-survey-ab1684 as section 5 says, TOTK_COOP_EN_TWO_FIGHT (on; =0 off): coop_enemy_copy.c "One owner,
+two targets" (two_choose in an owned enemy's pre-calc, margin 4 m, 3 s; en_two_adopt_hook at main+0x1866bf4's entry,
+registered in coop_hooks.h COOP_HOOKED_EN), B.22 taking the owner's choice as the last change, and coop_enemy.c
+handover holding back a nearness offer while slot 0 names a stand-in (a blow's offer stays). Counted on the reliable
+5 s line (TOTK_COOP_DEBUG): changes of choice, refusals at the adopter, offers held back, writes of slot 0, and whom the
+enemies run in each game fight, this game's Link or another player's stand-in, by name.
+
+The section 8 lever (the stand-ins' terror, on by default since 0d96ef593) is no free notice: state 8 writes slot 6
+and verb 0x35 only, so the noticing half still needs the hand-over or a later step. **read**
+
+The noticing half, added on the lead's word: on an enemy run here for all, with slot 0 empty, brain verb 0x35 and
+slot 6 naming another player's stand-in, that stand-in is taken as the battle target by the same choice and write
+(two_choose), counted apart ("noticed by the other player only"). The verb is left to the game. That this makes an idle
+enemy fight the other player is a **guess** until the camp run counts one or more.
+
+**The run's question, written before it**: in the west camp fight (survey.ps1 -Families Bokoblin, its default scripts and
+strikes, both Links at the camp), with the change on:
+1. Which player each enemy run in each game fights: does any enemy fight the other player's stand-in (the "two: run here
+   and fighting a player" lines), and do the counts show the game's switches refused at the adopter?
+2. Owner changes a minute (check.txt "Owner changes", summed, over game A's world time) against the last camp run,
+   pose-pack's build/phx-b1 (2026-11-24 22:01): 30 changes in 2.3 min, 13.1 a minute, 2 of them by a nearness hand-over.
+3. The frame rate (the runner's windows, floor 45) and no crash.
+Judged on the checker's report and the pictures as every survey run is.
+
+**The run, build/two-camp1** (2026-11-25 07:06, exe of ba637605, judged; ledgered):
+1. Who fights whom, on the 5 s lines: game A ran 6 enemies in a fight, 2 on its own Link and **4 on player 2's stand-in**
+   (three Bokoblin Juniors and the Middle); game B ran 6, 4 on its Link and **2 on player 1's stand-in** (the Dark and a
+   Moblin Junior). So enemies run by one game fought the other player through the stand-in, which before this the
+   game's switch took back to its own Link. **seen**
+   Counts in all: A 0 changes of choice, 0 refusals at the adopter, 22 nearness offers held back, 5 writes of slot 0;
+   B 4 changes, 0 refusals, 13 held back, 7 writes; 0 noticed by the other player only in either game.
+   0 refusals: the game's switch never reached its adopter with another player in this fight (or the hook did not run:
+   not shown by this run). The noticing half stays a **guess** (0 counted).
+2. Owner changes: 22 in 2.3 min, **9.5 a minute** (1 by a nearness hand-over), against 13.1 (30, 2 by a nearness
+   hand-over) in build/phx-b1. **seen**
+3. 59.9 fps in both games (0 frames over 33 ms), no crash, FATAL 0. The checker's 13 findings are effect counts on two
+   Juniors (87 to 95 % found) and 4 Rock_Weapon wakes in A only: the camp's usual kinds, not the target. **seen**
+
+**The second run, build/two-camp2** (2026-11-25, exe of 4de996e4, the review's fixes; **void**, ledgered "fall"): game
+B's Link fell 5.1 m after a strike put, and the run stopped there. Up to then the 5 s lines showed:
+- A: 6 changes of choice, 12 nearness offers held back, 11 writes of slot 0, and at one time 6 of 7 fighting enemies on
+  player 2's stand-in.
+- B: 10 changes, 15 held back, 15 writes, and at one time 6 of 8 on player 1's stand-in.
+- Both: **0 refusals** at the adopter, 59.7-59.8 fps, no crash.
+
+So two runs with enemies held on a stand-in for minutes saw no refusal. Either the game's switch rarely reaches the
+adopter for a player, or the hook is not reached. The generated f_7001866bf4 does start with FN_ENTER (**read**). The
+5 s line now counts every adopter call on an enemy the mod knows, and those on an enemy run here with a player parked
+("calls of the adopter"). The tester's next play shows which explanation holds; no third run was made under the tester's
+rule.
+
+**The mounted stand-in** (the lead gave this case, through animal-builder's note): while the other player rides, the
+stand-in's actor is placed on the seat bone of this game's copy of the mount each frame (coop_players.c, the placement
+step and body_matrix: coop_mount_seat). two_choose reads the stand-in actor's own place, so it takes the seat, not the
+horse. A stand-in has no life component, so it reads alive mounted or not. **read**. That an enemy fights a mounted
+stand-in is not **seen**: the camp script has no ride.

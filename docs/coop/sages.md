@@ -221,6 +221,61 @@ Counted in the "coop: sage:" line every 10 s:
   player's interaction-target search is not found yet.
 - Whether a copy offers the prompt is an inference, not a read: the copies are Npc actors with their own components.
 
+## The summon test hook, and why run sage-c1 made no Sage (read 2026-11-25)
+
+`TOTK_COOP_TEST_SAGE=<name>` (`coop_sage.c` test_sage_tick) does what the pouch's Summon does. The pouch's item
+action is main+0x2173d18, cases 0xf to 0x18: summon and dismiss for each Sage. It takes the companion manager, the
+scene's component 0x12 (main+0x89f9b0, cast with the type object main+0xc1eb14 returns). Then, for Sage k
+(0 Wind/Tulin, 1 Fire/Yunobo, 2 Water/Sidon, 3 Electric/Riju, 4 Soul/Mineru), it calls [read]:
+- main+0x1fa1e20(manager, k), which sets manager+0x160 bit k;
+- main+0xc6c700(manager, k, 1), which creates `Sage_Soul_<k>` beside the Link with "IsCreateFromMenu" (or, if one is
+  there, has the follower manager take it: main+0x1fa0f40), and logs "summon_companion" (main+0x1fa1a4c);
+- main+0x1fa1c60(manager, k, 1), which sets the game data `PlayerStatus.Companion.<k>.IsSummon` (member 0xe2d35fd8 of
+  the struct `PlayerStatus.Companion.<k>`; main+0x1fa1d38 reads it).
+
+The hook leaves out the rest of each case: main+0x20c0750 and main+0x21178d4 (the pouch's own UI), and the menu
+state bits at pouch+0x56a and pouch+0x5d8 [read: the calls are there; what they do is not read].
+
+**Run sage-c1** (void, other): each game's summon made the vow, and the follower slot held it (`follower slot 0 holds
+Sage_Soul_Rito`, `follower slot 2 holds Sage_Soul_Zora`). No avatar (`Npc_*_Sage`) followed within 8 s. It was the
+third void Sage run, so no fourth run was made.
+
+What makes an avatar [read]:
+- The game's `DynamicGenerateSage` create (main+0xd31040) is inside main+0xd30e78. That is the follower manager
+  (scene component 0x16) going over its five slots: a slot's avatar is made when the Companion struct member
+  0xcb7e9f49 (name not found; value hash per Sage, e.g. 0x2e3bb283 for Wind) reads true for that slot, and the slot's
+  handles at manager+0x1c0 and +0x1c8 hold no live actor.
+- main+0xd30e78 runs only when main+0x1b10ec (the scene is TestScene or LearningScene) is true, or manager+0xf40
+  bit 5 is set.
+- Bit 5 is the level's GameBancParam `IsEnableChallengeFollower`. Sequence/OnLoadBancParam's node
+  SeqOneShotInitializeChallengeFollower (calc main+0xcf8bcc) sets it from SeqQueryGetBoolFromGameBancParam at level
+  load, and Sequence/UnloadBanc clears it. Only MainField's GameBancParam has the key, and it is true there.
+- main+0xd30e78 is called only from main+0xd30cf8. That is the calc of the Sequence node
+  SeqOneShotSceneRequestCreateResidentActors (research's node_map.tsv), a one-shot at scene setup. So it makes the
+  avatars of a save whose member 0xcb7e9f49 is set as the scene loads. It does not make a Sage summoned during play.
+- The one writer of member 0xcb7e9f49 found is main+0x1f986dc, which sets it if unset. It is called by the node
+  ExecuteWaitForDynamicSagePresence (main+0x2482e20), whose only use in the RomFS is GameSystemActor's event root AI
+  (`AI/GameSystemActor.event.root.ainb`): an event waiting for a Sage.
+- main+0x1a02a0 (a virtual function, table main+0x36d6238 slot 7; whose class is not read) also reads member
+  0xcb7e9f49 for each slot (+0x1e0, stride 0x120). Before its branch at main+0x1a073c it also reads the global bool
+  0x4ad84dbc (main+0x478c0) and +0x27c bit 0. Where that branch goes is not read.
+
+So [inference, from the reads above]: the summon in play does not reach main+0xd30e78 at all. Its avatar comes from
+another path, unread: the `Sage_Soul_*` actor's own AI or main+0x1a02a0. The gate the lead named was most likely
+open (the camp is in MainField). The hook does make the vow exactly as the pouch does. What it may lack is unread:
+- whatever the vow's own AI waits for;
+- the pouch's menu-state bits, or its closing (the pouch's Summon runs with the menu open, the game paused);
+- a state of the Link's (the camp's Link is fighting).
+
+What a fourth run needs before it can pass:
+1. Read the `Sage_Soul_*` actor's AI (its pack's AI files) and main+0x1a02a0's branch, for what makes `Npc_*_Sage`
+   after a field summon. Or skip that path by starting from a save whose Sages are out: summon in one session, save,
+   and load that save in both games. The scene's resident-actor create then makes the avatars (main+0xd30e78, read
+   above).
+2. Log, at the summon and 8 s later, for the summoned slot: member 0xcb7e9f49, IsSummon, manager+0xf40 bit 5,
+   +0x27c bit 0, and the global 0x4ad84dbc. A void run then says which one held.
+3. A place with no fight near the Links. The camp's Bokoblins keep both Links fighting.
+
 ## What to read next (Ghidra, no runs)
 
 1. How a Sage avatar is made and follows: the companion manager, what it reads to place each avatar, and whether an

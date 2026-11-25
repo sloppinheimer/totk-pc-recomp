@@ -607,6 +607,29 @@ static void out_flush(void) {
         if (total || deepest) rt_log("coop: en: reliable: the last %.0f s, %.0f messages a second queued to the players (the busiest types:%s), at most %u waiting", s, total / s, o ? line : " none", deepest);
         { void en_seq_counts(char *out, int n); char sq[160]; en_seq_counts(sq, sizeof sq); if (strstr(sq, "seq: 0 stated, 0 bad, 0 moved on, 0 held") != sq) rt_log("coop: en: %s", sq); }   // (coop_enemy_seq.c)
         said_ns = now, deepest = 0;
+        {   // (one owner, two targets: coop_enemy_copy.c)
+            extern _Atomic uint32_t en_two_changes, en_two_refused, en_two_held, en_two_written, en_two_noticed, en_two_calls, en_two_calls_player;
+            static uint32_t last[7];
+            uint32_t v[7] = {atomic_load(&en_two_changes), atomic_load(&en_two_refused), atomic_load(&en_two_held), atomic_load(&en_two_written), atomic_load(&en_two_noticed), atomic_load(&en_two_calls), atomic_load(&en_two_calls_player)};
+            if (memcmp(v, last, sizeof v)) rt_log("coop: en: two: %u changes of the owner's choice, %u switches refused at the adopter, %u nearness offers held back, %u writes of slot 0, %u noticed by the other player only, %u calls of the adopter (%u on an enemy run here with a player parked), in all", v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+            // (and whom the enemies run here fight now: slot 0 as STATE names it, this game's Link or another player's
+            // stand-in, by name; the run's question in docs/coop/two-player-fight.md)
+            uint64_t me = coop_ctr_me();
+            int on_me = 0, on_si = 0;
+            char names[200] = "";
+            for (int i = 0; i < EN_N; i++) {
+                En *e = &en_tab[i];
+                if (!e->used || e->owner != me || e->life != EN_LIVE || !e->tgt_cur || e->tgt_cur == 0xff) continue;
+                if (e->tgt_cur - 1 == coop_net_id()) on_me++;
+                else {
+                    on_si++;
+                    size_t l = strlen(names);
+                    if (l + 40 < sizeof names) snprintf(names + l, sizeof names - l, " %.24s>%u", e->name + (strncmp(e->name, "Enemy_", 6) ? 0 : 6), e->tgt_cur - 1);
+                }
+            }
+            if (on_me || on_si) rt_log("coop: en: two: run here and fighting a player: %d this game's Link, %d another player's stand-in:%s", on_me, on_si, names);
+            memcpy(last, v, sizeof v);
+        }
     }
 }
 
@@ -701,7 +724,8 @@ static void burst(int id) {
         if (rm.n == 16 || (i == n_rest && rm.n)) en_send(id, ENM_REST, &rm, (int)(offsetof(MRows, r) + rm.n * sizeof rm.r[0])), rm.n = 0;
     }
     en_copy_burst(id);
-    { void coop_korok_burst(int id); coop_korok_burst(id); }   // (the Koroks found in the session: coop_korok.c)
+    { void coop_korok_burst(int id); coop_korok_burst(id); }
+    { void coop_gone_burst(int id); coop_gone_burst(id); }   // (the session's destroyed placed objects and cut trees: coop_players.c)   // (the Koroks found in the session: coop_korok.c)
     MSyncEnd se = {life_no, count};
     en_send(id, ENM_SYNC_END, &se, sizeof se);
     rt_log("coop: en: everything stated to player %d: %u enemies of this game, %d tombstones, %d resting", id, count, n_tomb, n_rest);
@@ -788,6 +812,7 @@ static void bind(En *e, EnCell *m, uint64_t actor, int state) {
     e->actor = actor, e->gen = atomic_load(&m->gen), e->cell = (int16_t)(m - en_map);
     atomic_store(&m->en, (int16_t)(e - en_tab));
     m->show_on = 0, m->hp_written = 0, m->show_rag = 0;   // (nothing of an earlier owner is shown)
+    atomic_store(&m->two_choice, 0);   // (no choice of an earlier time as owner is kept: coop_enemy_copy.c "One owner, two targets")
     atomic_store(&m->state, (uint8_t)state);
     m->retry = 0;
 }
@@ -1390,6 +1415,18 @@ static void handover(En *e, uint64_t now) {
     // (each return before the margin's own clears its start, so the margin's 2 s are 2 s without a break: the lead's
     // review of 77816a86)
     if (!to || !peer[to].ready || (!pk && best >= reach) || coop_sess_peer(to) != COOP_SESS_RUNS) { e->near_since_ns = 0; return; }   // (a blow from afar counts: an arrow)
+    {   // (one owner, two targets, coop_enemy_copy.c: an enemy whose slot 0 names another player's stand-in already fights
+        // that player here, so no nearness offer moves it away mid-fight; a blow's offer stays)
+        int en_two_on(void);
+        extern _Atomic uint32_t en_two_held;
+        if (!struck && en_two_on() && e->tgt_cur && e->tgt_cur != 0xff && e->tgt_cur - 1 != coop_net_id()) {
+            static uint64_t held_ns[EN_N];   // (counted once an enemy in 10 s)
+            int ix = (int)(e - en_tab);
+            if (ix >= 0 && ix < EN_N && now - held_ns[ix] > 10 * SEC) held_ns[ix] = now, atomic_fetch_add(&en_two_held, 1);
+            e->near_since_ns = 0;
+            return;
+        }
+    }
     if (steady) {   // (its player left the place for the other's fight: only the attack waits)
         int gone = dm > HAND_M && best <= HAND_FAR_M;
         if (!gone && now - e->owner_ns < STEADY_HOLD_S * SEC) { e->near_since_ns = 0; return; }   // (a hold after any change: 20 s)
@@ -2262,6 +2299,7 @@ void coop_enemy_net(void) {
 // ---- Phase 0 ----------------------------------------------------------------------------------------------------------
 void coop_enemy_phase0(Cpu *c) {
     if (!coop_enemy_new()) return;
+    { void en_jav_sweep(Cpu *c); en_jav_sweep(c); }   // (coop_enemy_fx.c: the perfect-dodge permissions held for copies, checked every frame; no en_lock)
     coop_lock_wait(&en_lock);
     if (!atomic_load(&en_active)) { plat_mutex_unlock(&en_lock); return; }
     uint64_t now = en_now();
