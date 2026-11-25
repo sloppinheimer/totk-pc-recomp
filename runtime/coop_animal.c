@@ -33,6 +33,7 @@
 #include "coop_net.h"
 #include "coop_sess.h"
 #include "host.h"
+#include "layout.h"
 #include "platform/platform.h"
 
 #define SEC 1000000000ull
@@ -209,7 +210,7 @@ void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, est_flock[i] = 
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
 static _Atomic uint32_t drv_n[5];   // (coop_an_driver_hook: not run, run for an event, run as named, every call, passed as no copy of a stated command)
-static _Atomic uint32_t n_catch_seen, n_catch_sent, n_catch_ended, n_catch_late, n_caught_own, n_horse_left;
+static _Atomic uint32_t n_catch_seen, n_catch_sent, n_catch_ended, n_catch_late, n_caught_own, n_horse_left, n_terror, n_terror_noem;
 static uint32_t down10, states10, bytes10;   // (the budget's drops and the animals' sends over the last ten seconds: "an: small")
 void coop_an_second(void) {
     down10 += sec_down, states10 += sec_states, bytes10 += sec_bytes;
@@ -218,6 +219,8 @@ void coop_an_second(void) {
                  d = atomic_exchange(&n_catch_late, 0), o = atomic_exchange(&n_caught_own, 0);
         if (a || b || c || d || o)
             rt_log("coop: an: catch: %u of a copy here (%u told its owner), %u of this game's own animals (its death goes as any), %u ended here at another game's word, %u words late (not run here now)", a, b, o, c, d);
+        uint32_t tr = atomic_exchange(&n_terror, 0), tn = atomic_exchange(&n_terror_noem, 0);
+        if (tr || tn) rt_log("coop: an: terror: %u given off by the other players' stand-ins in the last second, %u not (no emitter)", tr, tn);
         uint32_t hl = atomic_exchange(&n_horse_left, 0);
         if (hl) rt_log("coop: an: left: %u horses the owned-horse manager removed here (a stable's register-and-leave, a put-away), ended in every game", hl);
         int coop_an_small_on(void);   // coop_mount.c
@@ -380,6 +383,47 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
             en_map[cell].end_hold = coop_sess_frame_no() + 120, en_map[cell].retry = 0, atomic_store(&en_map[cell].state, EM_COPY);
     }
     return 1;
+}
+
+// ---- Animals notice both players: the stand-ins give off terror (PLAN.md "Animals: one world", design 8's option) ----
+// An animal notices a threat only by the perception's Terror records: its escape target (slot 4) is the Terror record its
+// UpdateTarget module ranks first, a prey's filter taking every one and a predator's every one but a predator's, and a
+// wolf's or bear's battle target (slot 0) is that record copied over [read: research animals/C 2a]. Link's terror is
+// given off by Player code, main+0x4c2bb0 calling the producer main+0x4cac5c(E + 0x20, &event) with E = [[actor+0x228]
+// +0x378] its emitter and the event {u16 0x200, f32 level, s32 -1, the place 0 (its own), flags 0} [read: the lifted
+// call at main+0x4c4d64; the same event at main+0x1c98b78 and main+0x239a9b8]; the producer pushes it into the
+// perception manager's ring with no resident test. A stand-in has no Player component, so it never gave off any: in
+// the game that runs an animal, the other player was not there for it (a wolf pack fought only that game's Link; a deer
+// did not flee the other player walking up). So in phase 0, each other player's stand-in here gives off terror as Link
+// does, level 1 (as the constant emitters, main+0x1c98b78), every other frame; a wolf in this game then turns on the
+// stand-in, its copy in that player's game plays the attack, and the blow lands there as a copy's armed blows do.
+// OFF by default (TOTK_COOP_AN_STANDIN_TERROR=1 on): the call on a stand-in's emitter has not been run. Counted.
+
+void coop_an_standin_terror(Cpu *c) {
+    static int on = -1;
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_STANDIN_TERROR"); on = v && *v == '1'; }
+    if (!on || !coop_mounts_on() || (coop_sess_frame_no() & 1)) return;
+    uint64_t coop_player_standin(int net_id);   // coop_players.c
+    int me = coop_net_id();
+    uint64_t x[31], sp = c->sp, pc = c->pc, nzcv = c->nzcv;
+    static __thread __uint128_t v[32];
+    int saved = 0;
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
+        if (id == me) continue;
+        uint64_t a = coop_player_standin(id), t = a ? coop_rd_ptr(a + 0x228) : 0, em = t ? coop_rd_ptr(t + 0x378) : 0;
+        if (!a) continue;
+        if (!em || !coop_rd_ptr(em + 0x20)) { atomic_fetch_add(&n_terror_noem, 1); continue; }   // (no emitter, or no object in it)
+        if (!saved) memcpy(x, c->x, sizeof x), memcpy(v, c->v, sizeof v), saved = 1;
+        static __thread _Alignas(16) uint8_t ev[32];
+        float one = 1.f;
+        int32_t m1 = -1;
+        uint16_t kind = 0x200;
+        memset(ev, 0, sizeof ev);
+        memcpy(ev, &kind, 2), memcpy(ev + 4, &one, 4), memcpy(ev + 8, &m1, 4);
+        coop_guest_call(c, MOD_MAIN_BASE + 0x4cac5c, em + 0x20, (uint64_t)(uintptr_t)ev, 0, 0);
+        atomic_fetch_add(&n_terror, 1);
+    }
+    if (saved) memcpy(c->x, x, sizeof x), memcpy(c->v, v, sizeof v), c->sp = sp, c->pc = pc, c->nzcv = nzcv;
 }
 
 // ---- A catch on a copy (message 114, ENM_AN_CATCH; PLAN.md "Animals: one world", design item 4) -----------------------
