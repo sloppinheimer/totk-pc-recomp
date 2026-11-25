@@ -824,7 +824,9 @@ static void places_thread(void *arg) { (void)arg, places_up(); }
 // The name of the stage this game has loaded, as QueryBancGetCurrentNormalizedBancName gives it (its execute
 // main+0x25e1474 calls main+0x1995210 on its {buffer, capacity} pair at +0x20): from the scene chain [[main+0x395ff38]
 // +0x28]+0x150, walked down to the innermost stage, its name at +0x158, or else the loaded path with its folders and
-// extension taken off (main+0x511d40). Returns 1 with a name, 0 none. Only the buffer and its capacity are used.
+// extension taken off (main+0x511d40). Returns 1 with a name, 0 none. Only the buffer and its capacity are used: the
+// buffer pointer at +0 and the capacity, an int, at +8 [read: main+0x1995210 copies to *param_1 and clamps to
+// (int)param_1[1]; main+0x511d40 the same; the query's execute keeps the pair at +0x20, reading its int at +0x28].
 #define BANC_NAME_GET 0x1995210
 #define TEMPLE_MAP 0xff00   // + 1..6 a temple's own stage (Fire, Water, Wind, Thunder, Soul, HyruleCastle); above any shrine's 1 + n
 static int banc_name(Cpu *c, char *out, int cap) {
@@ -859,7 +861,8 @@ static uint16_t temple_map(const char *banc) {   // TEMPLE_MAP + n for a LargeDu
 // castle's StartPos_CDungeon073, StartPos_HyruleCastleIncident). main+0x4cb1a0 answers for shrines only, so a temple's
 // stage is told by the stage's own name: TEMPLE_MAP + its number (temple_map below), 0xfeff one of another name.
 static _Atomic uint16_t my_map;
-static _Atomic uint32_t n_temple_in;   // (entries into a temple's own stage)
+static _Atomic uint32_t n_temple_in, n_temple_lost;   // (entries into a temple's own stage; left for a name not read)
+#define TEMPLE_LOST_US 2000000
 static _Atomic uint32_t n_map_changes;
 // TOTK_COOP_MAP=0: off, as before 2026-11-25: this game says the world (0) whatever map its Link is in, and takes every
 // other player's place as a world place (coop_players.c "Another map" reads coop_map_on)
@@ -959,12 +962,12 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
     static int64_t settle_us = -1, dead_us = -1, last_now, cand_us, jump_us, left_us = -1;   // left_us: when it left a shrine
     static char inside[sizeof out.p.label];   // the shrine this Link is in or just left, "*" one not known, "" none
     static uint16_t shrine_m, temple_m, temple_cand;   // (the shrine's map number, the temple stage's, and a new one standing)
-    static int64_t temple_us = -1, temple_cand_us;
+    static int64_t temple_us = -1, temple_cand_us, temple_ok_us;
     static char banc[96];
     if (now < last_now) {   // a save loaded: the map too, until the game answers again (a save loaded in the world from a shrine's
         // sent the old shrine for the seconds until then; the lead's review of 4314878ce)
         have = 0, settle_us = -1, dead_us = -1, in = -1, cand = -1, inside[0] = 0, left_us = -1;
-        shrine_m = temple_m = temple_cand = 0, temple_us = -1, banc[0] = 0;
+        shrine_m = temple_m = temple_cand = 0, temple_us = -1, temple_ok_us = 0, banc[0] = 0;
         if (atomic_exchange(&my_map, 0)) atomic_fetch_add(&n_map_changes, 1), rt_log("coop: map: a save loaded: the world until the game says where this Link is");
     }
     last_now = now;
@@ -973,10 +976,23 @@ void coop_notices_tick(Cpu *c, uint64_t me) {
     if (coop_life_of(me) == 0) dead_us = now;
     // In a temple's own stage or not, by the stage's name, once a second; a new answer counts once it has stood
     // IN_SHRINE_STAND_US, as a shrine's does. Each new name is logged, so a play's log says what the game calls its stages.
-    if (coop_map_on() && (temple_us < 0 || now - temple_us >= 1000000)) {
+    // Not while this game loads or tears a scene down (coop_sess_loading, the heartbeat's own test): the getter walks
+    // the scene chain. A name not read for TEMPLE_LOST_US leaves a temple's stage: the shrine's or the world's answer
+    // again (counted), not the last temple kept for as long as nothing reads.
+    int coop_sess_loading(void);
+    if (coop_map_on() && !coop_sess_loading() && (temple_us < 0 || now - temple_us >= 1000000)) {
         temple_us = now;
         char nm[96];
-        if (banc_name(c, nm, sizeof nm)) {
+        int named = banc_name(c, nm, sizeof nm);
+        if (named) temple_ok_us = now;
+        else if (temple_m && now - temple_ok_us >= TEMPLE_LOST_US) {
+            uint32_t n = atomic_fetch_add(&n_temple_lost, 1) + 1;
+            temple_m = temple_cand = 0;
+            uint16_t was_m = atomic_exchange(&my_map, shrine_m);
+            if (was_m != shrine_m) atomic_fetch_add(&n_map_changes, 1);
+            rt_log("coop: map: the stage's name not read for 2 s: this Link taken as in %s again (map %u; %u such)", shrine_m ? "its shrine" : "the world", (unsigned)shrine_m, n);
+        }
+        if (named) {
             if (strcmp(nm, banc)) rt_log("coop: map: the stage loaded is %s (was %s)", nm, banc[0] ? banc : "none read"), snprintf(banc, sizeof banc, "%s", nm);
             uint16_t t = temple_map(nm);
             if (t != temple_cand) temple_cand = t, temple_cand_us = now;

@@ -60,7 +60,7 @@ static int reward_both(void) {
     return v;
 }
 
-static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear, n_early, n_full;
+static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear, n_early, n_full, n_refused;
 
 // ---- a logic component's bool, by plug id: main+0x5806a8 read as plain reads, without its "not found" log ----
 // (L = [[actor+0x228]+0xd0]; three trees of nodes {+0 left, +8 right, +0x18 u32 id}: L+0x120 the set values (+0x1c set,
@@ -237,6 +237,12 @@ static MKorok in_q[32];
 int coop_korok_msg(const CoopCtrMsg *m) {   // (en_fx_msg, the net thread)
     if (m->type != ENM_KOROK) return 0;
     if (!on() || !reward_both() || m->len != (int)sizeof(MKorok)) return 1;
+    {   // (from another player here, and the player it names: a message of this game's own, or naming another, is dropped)
+        MKorok k;
+        memcpy(&k, m->d, sizeof k);
+        int me = coop_net_id();
+        if (m->from_id < 1 || m->from_id > COOP_MAX_PLAYERS || m->from_id == me || k.player != m->from_id || !k.hash) { atomic_fetch_add(&n_refused, 1); return 1; }
+    }
     uint32_t w = atomic_load(&in_w);
     if (w - atomic_load(&in_r) >= 32) { atomic_fetch_add(&n_dropped, 1); return 1; }
     memcpy(&in_q[w % 32], m->d, sizeof(MKorok));
@@ -345,7 +351,7 @@ void en_korok_phase0(Cpu *c) {
     }
     if ((atomic_load(&n_sent) || atomic_load(&n_told)) && now - said_ns > 30000000000ull) {
         said_ns = now;
-        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 1024 kept",
-               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped), atomic_load(&n_early), atomic_load(&n_full));
+        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 1024 kept; %u messages refused (sender)",
+               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped), atomic_load(&n_early), atomic_load(&n_full), atomic_load(&n_refused));
     }
 }
