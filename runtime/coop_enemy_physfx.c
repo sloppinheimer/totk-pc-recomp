@@ -196,8 +196,9 @@ static __thread int phx_inside;
 // one it tells (PHX_F_CHEM in the word's pad, 0 from an older build: made at once as before), and the copy's game
 // makes it only when its copy's own element made none of that key and kind within PHX_CHEM_PAIR_NS of it: a carried one
 // that finds such an own one is not made, else it waits that long for one, and is made when none came (late by that
-// much). Each own one pairs one carried one. One whose end came while it waited is made and not held (a one-shot that
-// ends by itself; a loop by its name is dropped, as nothing would end it). Counted on the "made on its copy" line.
+// much). Each own one pairs one carried one. One whose end came while it waited is made and held as any other: freed
+// when it ends by itself, else stopped by age (PHX_HELD_MAX_NS) or a hand-over; a loop by its name is dropped. Counted
+// on the "made on its copy" line.
 #define PHX_F_CHEM 1
 #define PHX_CHEM_N 64
 #define PHX_CHEM_PAIR_NS 300000000ull
@@ -671,7 +672,7 @@ static void phx_make(Cpu *c, uint64_t from, const MPhysFx *mp, uint64_t now, int
         int16_t hix;
         memcpy(&hix, held[j].h + (m.kind == 1 ? 2 : 10), 2);
         if (hix < 0) { atomic_fetch_add_explicit(&n_unmade, 1, memory_order_relaxed); held[j].actor = 0; return; }   // (no handle: a one-shot gone at once, or nothing found by its key; counted apart, not as made)
-        if (!hold) held[j].actor = 0;   // (its end already heard: left to end by itself)
+        (void)hold;   // (its end already heard or not, it is held: freed when it ends by itself, stopped at PHX_HELD_MAX_NS or a hand-over, so a burn is never left on)
         uint32_t k = atomic_fetch_add_explicit(&n_made, 1, memory_order_relaxed);
         if (k < 10 || (k & 4095) == 0)
             rt_log("coop: en: physfx: %s %016llx's '%s' (%s) made on its copy (%u made, %u ended, %u of the copies' own refused; %u left no handle (a one-shot gone at once, or nothing found by its key); dropped heard %u, no copy here %u, held ones stopped to make room %u short and %u loops, stopped by age or hand-over %u; "

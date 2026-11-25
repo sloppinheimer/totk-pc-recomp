@@ -860,7 +860,7 @@ static uint64_t xl_rec(uint64_t U, int r);   // (below: a user's record r)
 // (a record's frame found other than the one given it last, under the same name: another writer, "A copy's own AS
 // bridge" below)
 static _Atomic uint32_t n_as_other;
-static _Atomic uint32_t n_asbr_runs, n_asbr_put, n_asbr_named;   // (the copy's own AS bridge: runs, frames it wrote put back, records it named)
+static _Atomic uint32_t n_asbr_copies, n_asbr_runs, n_asbr_put, n_asbr_named;   // (the copy's own AS bridge: called on a copy, run with its frames watched, frames it wrote put back, records it named)
 static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
@@ -1619,10 +1619,10 @@ static void copy_as_poll(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint32_t k = atomic_fetch_add_explicit(&n_as_poll, 1, memory_order_relaxed);
     if (k < 3 || (k & 0x3fff) == 0)
         rt_log("coop: en: fx: a copy's XLink users given its AS slots (%u so far): no AI holder %u, its listener not this actor's poll %u, the poll called %u, made here %u, nothing to make %u, names changed %u, the same text at a new pointer (not given again) %u; slots played here that waited for their update %u, frames held back %u; its owner's step backs (ENM_ASBACK) taken %u: the word before the copy's own %u, after it and given then %u, no step back of its own in %d frames %u, a held step back no word came for %u; "
-               "a record's frame found other than the one given last %u; the copy's own AS bridge ran %u times, frames it wrote put back %u, records it named %u",
+               "a record's frame found other than the one given last %u; the copy's own AS bridge called on a copy %u times, run with its frames watched %u, frames it wrote put back %u, records it named %u",
                k + 1, n_asp[0], n_asp[1], n_asp[2], n_asp[3], n_asp[4], n_asp[5], atomic_load(&n_as_same), atomic_load(&n_as_wait), atomic_load(&n_as_held),
                atomic_load(&n_asb_used), atomic_load(&n_asb_first), atomic_load(&n_asb_late), ASB_WIN, atomic_load(&n_asb_unused), atomic_load(&n_asb_nowords),
-               atomic_load(&n_as_other), atomic_load(&n_asbr_runs), atomic_load(&n_asbr_put), atomic_load(&n_asbr_named));
+               atomic_load(&n_as_other), atomic_load(&n_asbr_copies), atomic_load(&n_asbr_runs), atomic_load(&n_asbr_put), atomic_load(&n_asbr_named));
 }
 // ---- A copy's own AS bridge (main+0x253cb0; survey's build/moves-r3, Bokoblin_D and Bokoblin_Archer) ----
 // The XLink component's update main+0x2526e4 runs on copies too: its RagdollReaction part, refused on copies
@@ -1660,15 +1660,16 @@ int en_asbridge_hook(Cpu *c) {
     uint64_t comp = c->x[0], actor = comp > 0x10000 ? coop_rd_ptr(comp + 0x70) : 0;
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    atomic_fetch_add_explicit(&n_asbr_copies, 1, memory_order_relaxed);   // (called on a copy at all: before the tests below)
     int cell = (int)(m - en_map) & 4095;
     uint64_t xl = coop_rd_ptr(comp + 0x80);
     if (asp[cell].actor != actor || !xl || xl != coop_rd_ptr(en_comps(actor) + 0x68)) return 0;   // (records not taken by copy_as_make yet, or another holder: left)
     uint64_t U[2] = {coop_rd_ptr(xl + 0x70), coop_rd_ptr(xl + 0x78)}, rec[4][2] = {{0}}, act[4][2] = {{0}};
-    int32_t fr[4][2] = {{0}};
+    int32_t fr[4][2] = {{0}}, seen[4][2] = {{0}};   // (+0x24 the frame, +0x28 the frame the pass saw last, which a naming sets too)
     for (int k = 0; k < 4; k++)
         for (int w = 0; w < 2; w++) {
             rec[k][w] = asp[cell].rec[k] >= 0 ? xl_rec(U[w], asp[cell].rec[k]) : 0;
-            if (rec[k][w] && (!coop_rd(rec[k][w] + 0x24, &fr[k][w], 4) || !coop_rd(rec[k][w] + 0x30, &act[k][w], 8))) rec[k][w] = 0;
+            if (rec[k][w] && (!coop_rd(rec[k][w] + 0x24, &fr[k][w], 4) || !coop_rd(rec[k][w] + 0x28, &seen[k][w], 4) || !coop_rd(rec[k][w] + 0x30, &act[k][w], 8))) rec[k][w] = 0;
         }
     asbr_inside = 1, c->pc = MOD_MAIN_BASE + 0x253cb0;
     rt_dispatch(c);
@@ -1677,10 +1678,12 @@ int en_asbridge_hook(Cpu *c) {
     for (int k = 0; k < 4; k++)
         for (int w = 0; w < 2; w++) {
             if (!rec[k][w]) continue;
-            int32_t f = 0;
+            int32_t f = 0, s = 0;
             uint64_t a = 0;
-            if (!coop_rd(rec[k][w] + 0x24, &f, 4) || !coop_rd(rec[k][w] + 0x30, &a, 8)) continue;
-            if (a != act[k][w]) { atomic_fetch_add_explicit(&n_asbr_named, 1, memory_order_relaxed); continue; }   // (named by it: left)
+            if (!coop_rd(rec[k][w] + 0x24, &f, 4) || !coop_rd(rec[k][w] + 0x28, &s, 4) || !coop_rd(rec[k][w] + 0x30, &a, 8)) continue;
+            // (named by it, a new action or the same one again (+0x28 set with the frame): left, as putting +0x24 back
+            // under the new +0x28 would be a step back of its own)
+            if (a != act[k][w] || s != seen[k][w]) { atomic_fetch_add_explicit(&n_asbr_named, 1, memory_order_relaxed); continue; }
             if (f != fr[k][w]) *(int32_t *)(uintptr_t)(rec[k][w] + 0x24) = fr[k][w], atomic_fetch_add_explicit(&n_asbr_put, 1, memory_order_relaxed);   // (read just above: the record is there)
         }
     return 1;

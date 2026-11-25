@@ -157,8 +157,14 @@ Read in the records and Ghidra; built, self-test passed, not run.
   wrote the new clip's frames under the old name [guess: that this write is the one; the counts below say]. **Fixed**
   (coop_enemy_fx.c "A copy's own AS bridge"): the bridge runs, and the frames it writes on the records copy_as_make
   gives are put back, so those have one writer (TOTK_COOP_EN_ASBRIDGE=0 leaves them). The "given its AS slots" line
-  counts the bridge's runs, its frames put back and the records it named, and a read-back: a record's frame found
-  other than the one given last (any other writer).
+  counts the bridge's calls on copies, its watched runs, its frames put back and the records it named, and a
+  read-back: a record's frame found other than the one given last (any other writer). If the bridge wrote every
+  frame, copy_as_make's holds (the Gleeok's Tongue, ENM_ASBACK) never held before this, which the r3 Tongue extras (7
+  and 5, with both in the build) fit; with it, watch for copies making fewer AS-trigger effects than their owners.
+- **Moriblin** (the camp): Moriblin_Vo_Roar_Wait_Blow_Small (13 and 4 more) and Vo_AttackPre_Big (9 and 3) on the
+  copies, AS[0] frame-0 and frame-2 triggers, the extras from the pass; at 91448.54 the copy's game made the Roar twice
+  in two frames after its change of clip, its owner once [seen]. Read as the same cause [guess: not traced per frame].
+- **Lizalfos**: void (game B under 58 fps), no rows. Lynel_D, Wizzrobe, Keese, LikeLike and Zombie were still running.
 - **Chemical_Fire twice on the burning Bokoblin's copy** (3 burns): its owner's carried one (0x340ab8) and its own
   element's (0x18d823c) about 80 ms later. A copy's chemical emits are not refused, as its element reads their
   handle (coop_enemy_physfx.c). **Fixed** (coop_enemy_physfx.c "One chemical event"): the owner marks a chemical one,
