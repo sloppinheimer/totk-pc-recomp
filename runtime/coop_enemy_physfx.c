@@ -24,7 +24,7 @@
 // effect's handle at +0, the sound's at +8) when its end comes, when it is kept past PHX_HELD_MAX_NS, when its place
 // in the table is needed, or when the enemy is no longer a copy here. Not carried: where the effect is placed after its
 // emit (a contact's point): it is made at the copy's user's own place. Every drop is counted in the log lines.
-// TOTK_COOP_EN_PHYSFX=0 turns it off.
+// Off by default: TOTK_COOP_EN_PHYSFX=1 turns it on (the 2026-11-24 review found problems still to fix).
 #include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -49,7 +49,7 @@ typedef struct { Enid id; uint32_t ev; uint8_t kind, mode, pad[2]; char key[48];
 
 static int phx_on(void) {
     static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX"); v = !(e && *e == '0'); }
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_EN_PHYSFX"); v = e && *e && *e != '0'; }   // (off unless set: the 2026-11-24 review's fixes are not in yet)
     return v;
 }
 // The callers carried, by the emit's return (x30 at its entry) and its caller's ([x29 + 8]), main+ offsets: every emit
@@ -119,7 +119,7 @@ static int entry_of_user(uint64_t u, int *kind) {
 
 // From coop_spawn.c at main+0x340b94's entry. 1: handled here (the emit made, or refused); 0: run on.
 int coop_physfx_emit(Cpu *c) {
-    if (phx_inside || !phx_on() || !atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;
+    if (!phx_on() || phx_inside || !atomic_load_explicit(&en_active, memory_order_relaxed)) return 0;   // (the setting first: off reads nothing)
     uint64_t u = c->x[0];
     if (u < 0x10000 || c->x[1] < 0x10000) return 0;
     uint32_t from = main_off(c->x[30]);
@@ -166,6 +166,7 @@ int coop_physfx_emit(Cpu *c) {
 // From coop_enemy_fx.c en_fx_msg: one heard, kept for phase 0. 1: it was one.
 int coop_physfx_msg(const CoopCtrMsg *msg) {
     if (msg->type != ENM_PHYSFX) return 0;
+    if (!phx_on()) return 1;   // (off here: the other game's told ones are dropped, as nothing makes them)
     const MPhysFx *m = (const MPhysFx *)msg->d;
     if (msg->len != (int)sizeof *m || !memchr(m->key, 0, sizeof m->key) || (m->kind != 1 && m->kind != 2) || (m->mode != 1 && m->mode != 2)) return 1;
     uint32_t w = atomic_load(&phx_in_w);
