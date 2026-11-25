@@ -501,10 +501,10 @@ foreach ($x in $todo) {
     # K asked; S performed of the M' startable, M less the E sequences that ended at once, which are listed and keep the
     # run from passing. VOID when S is under 80 % of M', or M' under half of M: a tour that did not do its moves judges
     # nothing of them (the lead's rule of 2026-11-25))
-    $tourLine = ''; $tourVoid = ''; $tourOpen = ''
+    $tourLine = ''; $tourVoid = ''; $tourOpen = ''; $tourHeld = ''
     if ($Moves) {
         $best = @{}; $what = @{}; $mN = 0
-        $rank = @{ 'not run here' = 0; 'not asked' = 1; 'asked, not performed' = 2; 'ended at once' = 3; 'performed' = 4 }
+        $rank = @{ 'not run here' = 0; 'not asked' = 1; 'asked, not performed' = 2; 'ended at once' = 3; 'preempted at once' = 3; 'performed' = 4 }
         foreach ($g in 'A', 'B') {
             $lg = Join-Path $root "$rel\$g\totk.log"
             foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (.*) at step (\d+) of (\d+): steps \d+ to \d+ untested' -ErrorAction SilentlyContinue)) {
@@ -513,11 +513,28 @@ foreach ($x in $todo) {
                 else { $notes += "in $g $($w[1].Value) at step $($w[2].Value) of $($w[3].Value)" }
             }
             foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (\d+) moves from ' -ErrorAction SilentlyContinue)) { $mN = [Math]::Max($mN, [int]$m.Matches[0].Groups[1].Value) }
-            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: step (\d+) of \d+ \(([^)]*)\) ends: (performed|ended at once|asked, not performed|not asked|not run here)' -ErrorAction SilentlyContinue)) {
+            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: step (\d+) of \d+ \(([^)]*)\) ends: (performed|ended at once|preempted at once|asked, not performed|not asked|not run here)' -ErrorAction SilentlyContinue)) {
                 $w = $m.Matches[0].Groups; $s = [int]$w[1].Value; $r = $rank[$w[3].Value]
                 $what[$s] = $w[2].Value
                 if (-not $best.ContainsKey($s) -or $r -gt $best[$s]) { $best[$s] = $r }
             }
+        }
+        # (what the toured enemy held: each game's snapshots' "eq" of the actors named by the tour's prefix. The spawn
+        # gives a test-made enemy nothing (research G8 3.1): Moriblin r4's eight slots were empty all run, the reader's read
+        # of 2026-11-25, so a tour's verbs and sequences ran unarmed whatever their weapon class)
+        $held = @{}
+        if ($mvPfx) {
+            foreach ($g in 'A', 'B') {
+                $cj = Join-Path $root "$rel\$g\check.jsonl"
+                if (-not (Test-Path $cj)) { continue }
+                foreach ($ln in [IO.File]::ReadLines($cj)) {
+                    if (-not $ln.StartsWith('{"k":"s"')) { continue }
+                    foreach ($mm in [regex]::Matches($ln, '"n":"' + [regex]::Escape($mvPfx) + '[^"]*"[^{}]*?"eq":\[((?:\["[^"]*",-?\d+\],?)*)\]')) {
+                        foreach ($q in [regex]::Matches($mm.Groups[1].Value, '\["([^"]+)",')) { $held[$q.Groups[1].Value] = 1 }
+                    }
+                }
+            }
+            $tourHeld = if ($held.Count) { "held: $(@($held.Keys | Sort-Object) -join ', ')" } else { 'held: nothing (all its equipment slots empty in both games'' snapshots)' }
         }
         if (-not $mN -or -not $best.Count) { $tourVoid = 'no step outcome lines in either log (an exe before them, or the tour never began)' }
         else {
@@ -526,10 +543,10 @@ foreach ($x in $todo) {
             $once = @($best.Keys | Where-Object { $best[$_] -eq 3 } | Sort-Object)
             $startable = $mN - $once.Count
             $notPerf = @(1..$mN | Where-Object { -not $best.ContainsKey($_) -or $best[$_] -lt 3 })
-            $tourLine = "moves $mN; asked $asked; performed $tPerf of startable $startable; ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
+            $tourLine = "$(if ($tourHeld) { "$tourHeld; " })moves $mN; asked $asked; performed $tPerf of startable $startable; ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
             if ($startable -lt $mN / 2) { $tourVoid = "startable $startable of $mN steps, under half" }
             elseif ($startable -le 0 -or $tPerf / $startable -lt 0.8) { $tourVoid = "performed $tPerf of startable $startable, under 80 %" }
-            if ($once) { $tourOpen = "$($once.Count) sequences ended at once, untested" }
+            if ($once) { $tourOpen = "$($once.Count) sequences ended or preempted at once, untested" }
         }
     }
     # (a Link that fell off the place: step6_run.ps1 lists the findings and does not judge them, and neither does this)
