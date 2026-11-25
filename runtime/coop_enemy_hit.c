@@ -962,7 +962,9 @@ void en_hit_phase0(void) {
             if (now - first_ns < (uint64_t)at * SEC) break;
             if (want[0] && strncmp(e->name, want, strlen(want))) continue;
             float dx = e->pose[0] - lp[0], dz = e->pose[2] - lp[2];
-            if (dx * dx + dz * dz > 60.f * 60.f) continue;
+            // (after a tour, any distance: its enemy is the family's own, named by the prefix, and this game's Link may
+            // have been knocked far from it; the Moriblin proof run of 2026-11-25 ended with A's Link 84 m off and no kill)
+            if (!after_tour && dx * dx + dz * dz > 60.f * 60.f) continue;
             {   // (the nearest of them)
                 int near = 0;
                 for (int k = 0; k < EN_N && !near; k++) {

@@ -327,7 +327,8 @@ foreach ($x in $todo) {
             # tour's 40 m of the spots, by the names the games ran there, else the map's, and that the move list for them
             # isn't empty, and that each Link's put (-PutA, -PutB, else the place's spot) is on a recorded floor 12 m or more from
             # them; it gives the tour's prefix and the name the list is read for. A refused family is not run.)
-            $pc = if ($Rejudge) { @() } else { @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($WakeA) { "W=$WakeA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
+            $pc = if ($Rejudge -and -not $Spawn) { @() } else {   # (a spawn rejudge reads its spawn line again: the arena is the pre-check's)
+                @(& (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $root 'tools\coop\tour_precheck.py') $romfsDir $verbsTsv (Join-Path $PSScriptRoot 'survey_places.ps1') $x.f $(if ($PutA) { "A=$PutA" }) $(if ($WakeA) { "W=$WakeA" }) $(if ($PutB) { "B=$PutB" }) $(if ($Spawn) { 'SPAWN' }) 2>&1 | ForEach-Object { "$_" }) }
             $pcLine = @($pc | Where-Object { $_ -like "$($x.f): *" }) | Select-Object -First 1
             $pcPfx = @($pc | Where-Object { $_ -like "PREFIX $($x.f) *" }) | Select-Object -First 1
             if ($Rejudge -and -not $pcPfx) { $pcPfx = "PREFIX $($x.f) $($actor -replace '\*$', '') $actor" }   # (a rejudge starts no game: the puts are not checked)
@@ -521,13 +522,13 @@ foreach ($x in $todo) {
         if (-not $mN -or -not $best.Count) { $tourVoid = 'no step outcome lines in either log (an exe before them, or the tour never began)' }
         else {
             $asked = @($best.Keys | Where-Object { $best[$_] -ge 2 }).Count
-            $perf = @($best.Keys | Where-Object { $best[$_] -eq 4 }).Count
+            $tPerf = @($best.Keys | Where-Object { $best[$_] -eq 4 }).Count
             $once = @($best.Keys | Where-Object { $best[$_] -eq 3 } | Sort-Object)
             $startable = $mN - $once.Count
             $notPerf = @(1..$mN | Where-Object { -not $best.ContainsKey($_) -or $best[$_] -lt 3 })
-            $tourLine = "moves $mN; asked $asked; performed $perf of startable $startable; ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
+            $tourLine = "moves $mN; asked $asked; performed $tPerf of startable $startable; ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
             if ($startable -lt $mN / 2) { $tourVoid = "startable $startable of $mN steps, under half" }
-            elseif ($startable -le 0 -or $perf / $startable -lt 0.8) { $tourVoid = "performed $perf of startable $startable, under 80 %" }
+            elseif ($startable -le 0 -or $tPerf / $startable -lt 0.8) { $tourVoid = "performed $tPerf of startable $startable, under 80 %" }
             if ($once) { $tourOpen = "$($once.Count) sequences ended at once, untested" }
         }
     }
