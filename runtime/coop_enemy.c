@@ -859,6 +859,17 @@ static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
         if (e->actor && coop_enemy_rel_parent(e->actor, &pa, &pb)) {
             Enid pid = {pa, pb, 0};
             En *b = en_find(pid);
+            // (not a rider in its mount's holder: a ridden horse goes to its rider's game (coop_mount_claim), and with
+            // the rider taken as the horse's part the two rules pulled the pair opposite ways, each game holding one
+            // and claiming the other every second: Stal Bokoblin 3524ff392aea3115 and its horse 2c037d15 changed owner
+            // 159 and 148 times in one run, build/moves-b10-Bokoblin_Bone_D in the step2-refusals worktree. The
+            // mount's rule alone decides the pair; counted)
+            int coop_mount_kind(const char *nm);   // coop_mount.c: 0 not a mount
+            if (b && b != e && b->life == EN_LIVE && coop_mount_kind(b->name)) {
+                static uint32_t n_rider;
+                if (!(n_rider++ % 100)) rt_log("coop: en: own: %s %016llx rides %s %016llx: not its part, its mount goes with it instead (%u looks)", e->name, (unsigned long long)e->id.a, b->name, (unsigned long long)b->id.a, n_rider);
+                b = NULL;
+            }
             if (b && b != e && b->life == EN_LIVE) {
                 e->part_of = (int16_t)(b - en_tab + 1), e->part_sure = 1;
                 return (int)(b - en_tab);
