@@ -715,6 +715,7 @@ int en_cond_phase(Cpu *c, uint64_t addr) {
     uint64_t actor = c->x[0];
     EnCell *m = actor > 0x10000 ? en_cell_of(actor) : NULL;
     if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_COPY) return 0;
+    uint64_t t0 = plat_now_ns();   // (this path's own time, the phase it runs aside: the "en: cond:" line's ms)
     uint32_t want = m->show_cdw, n = 0;
     uint64_t sl = (want & 0x80000000u) ? cnd_slots(actor, &n) : 0;
     if (!sl) return 0;
@@ -727,10 +728,11 @@ int en_cond_phase(Cpu *c, uint64_t addr) {
         saved[i] = w, put[i] = (w & ~0xc1u) | (b & 1) | (b & 2) << 6 | (b & 4) << 4;
         if (put[i] != w) memcpy((void *)(uintptr_t)a, &put[i], 4), changed++;
     }
+    uint64_t t1 = plat_now_ns();
     deep = 1, c->pc = addr;
     rt_dispatch(c);
     deep = 0;
-    uint64_t r0 = c->x[0];
+    uint64_t t2 = plat_now_ns(), r0 = c->x[0];
     for (uint32_t i = 0; i < k; i++) {
         uint64_t a = sl + i * 0x100 + 0x2c;
         uint32_t w = 0;
@@ -741,12 +743,19 @@ int en_cond_phase(Cpu *c, uint64_t addr) {
     }
     atomic_fetch_add_explicit(&n_cnd_phase, 1, memory_order_relaxed);
     if (changed) atomic_fetch_add_explicit(&n_cnd_set, (uint32_t)changed, memory_order_relaxed);
-    static uint64_t said_ns;   // (once in 10 s)
+    static _Atomic uint64_t own_ns, phase_ns;   // (this path's own time and the phases it ran, since the last line)
+    static _Atomic uint64_t said_ns;   // (once in 10 s)
+    static _Atomic uint32_t said_fr;
     uint64_t now = plat_now_ns();
-    if (now - said_ns > 10000000000ull) {
-        said_ns = now;
-        rt_log("coop: en: cond: %u copies' model phases with their owner's touch bits, %u slot words changed for them, in 10 s",
-               atomic_exchange(&n_cnd_phase, 0), atomic_exchange(&n_cnd_set, 0));
+    atomic_fetch_add_explicit(&own_ns, (t1 - t0) + (now - t2), memory_order_relaxed);
+    atomic_fetch_add_explicit(&phase_ns, t2 - t1, memory_order_relaxed);
+    uint64_t was = atomic_load_explicit(&said_ns, memory_order_relaxed);
+    if (now - was > 10000000000ull && atomic_compare_exchange_strong(&said_ns, &was, now)) {
+        uint32_t fr = coop_sess_frame_no(), f0 = atomic_exchange(&said_fr, fr), nf = was && fr > f0 ? fr - f0 : 0;
+        double ms = atomic_exchange(&own_ns, 0) / 1e6, pms = atomic_exchange(&phase_ns, 0) / 1e6;
+        rt_log("coop: en: cond: %u copies' model phases with their owner's touch bits, %u slot words changed for them, in 10 s; "
+               "this path's own time %.3f ms (%.4f ms a frame over %u frames), the phases it ran %.3f ms",
+               atomic_exchange(&n_cnd_phase, 0), atomic_exchange(&n_cnd_set, 0), ms, nf ? ms / nf : 0.0, nf, pms);
     }
     c->x[0] = r0;
     return 1;
