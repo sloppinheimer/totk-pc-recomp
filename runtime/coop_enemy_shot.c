@@ -629,6 +629,10 @@ static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, 
         // tried again. Before, the copy waited 30 frames and fell back to the bare prepare, and the arrow's fused fruit
         // was its owner's only: 65 such prepares in a Stal camp (net-builder's tour, build/moves-net1, Bokoblin_Bone),
         // 52 at survey-builder's Lizalfos place (build/moves-b2, ElectricalFruit). A record in flight (state 2) is let be.
+        // A record is prepared as the game's own test reads it (main+0x1bfb340, which the call above runs on the key's
+        // records): its +0xde is 1, or its +0xe0 is set and its +0xdf is 1. Only +0xdf was read here, so a record
+        // prepared by +0xde was never put to sleep: in internet-play's inet-150g camp the copy of A's archer waited on
+        // one for 14 of its 16 shots, its states by +0xdf all 0 or 2, and shot each as a bare arrow, no fruit.
         if (h->eu_tries == 5 && stale_on()) {
             uint64_t tab = coop_rd_ptr(s + 0x20);
             int32_t n = 0, put = 0;
@@ -640,16 +644,17 @@ static int eu_prep_copy(Cpu *c, uint64_t actor, EnCell *m, uint64_t s, Shot *h, 
                     uint64_t arr = coop_rd_ptr(tab + (uint64_t)i * 0x38 + 0x10);
                     if (!arr || !coop_rd(tab + (uint64_t)i * 0x38, &k, 4) || k != h->key || !coop_rd(tab + (uint64_t)i * 0x38 + 8, &cnt, 4) || cnt <= 0 || cnt > 64) continue;
                     for (int j = 0; j < cnt; j++) {
-                        uint8_t rs = 0;
-                        coop_rd(arr + (uint64_t)j * 0xf8 + 0xdf, &rs, 1);
-                        if (j < 32) { size_t l = strlen(st); snprintf(st + l, sizeof st - l, "%u", rs > 9 ? 9 : rs); }
-                        if (rs == 1 && j != h->idx) coop_guest_call(c, MOD_MAIN_BASE + 0x1bfa698, s, (uint64_t)h->key, (uint64_t)(uint32_t)j, 0), put++;
+                        uint8_t rb[3] = {0};   // (+0xde, +0xdf, +0xe0)
+                        coop_rd(arr + (uint64_t)j * 0xf8 + 0xde, rb, 3);
+                        int prep = rb[0] == 1 || (rb[2] && rb[1] == 1);
+                        if (j < 16) { size_t l = strlen(st); snprintf(st + l, sizeof st - l, "%u%u ", rb[0] > 9 ? 9 : rb[0], rb[1] > 9 ? 9 : rb[1]); }
+                        if (prep && j != h->idx) coop_guest_call(c, MOD_MAIN_BASE + 0x1bfa698, s, (uint64_t)h->key, (uint64_t)(uint32_t)j, 0), put++;
                     }
                 }
             atomic_fetch_add(&n_eu_stale, (uint32_t)put);
             static _Atomic int said3;
             if (atomic_fetch_add(&said3, 1) < 20)
-                rt_log("coop: en: shot: fruit: the copy %llx's arrow %08x/%d waits on a prepared record: its records' states %s; %d other prepared put to sleep as its owner's were", (unsigned long long)actor, h->key, (int)h->idx, st, put);
+                rt_log("coop: en: shot: fruit: the copy %llx's arrow %08x/%d waits on a prepared record: its records' states (+0xde +0xdf) %s; %d other prepared put to sleep as its owner's were", (unsigned long long)actor, h->key, (int)h->idx, st, put);
         }
         if (h->eu_tries++ < 30) return 2;
         if (atomic_fetch_add(&said, 1) < 20) rt_log("coop: en: shot: fruit: the copy %llx's arrow %08x/%d: a record still prepared after 30 frames: the bare prepare, no fruit", (unsigned long long)actor, h->key, (int)h->idx);
