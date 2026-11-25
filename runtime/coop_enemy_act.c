@@ -2077,6 +2077,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
     static struct {
         _Atomic uint64_t actor; uint64_t id, rec, first_ns, rec_ns, as_ns, vb_ns, own_ns; int ix, bv, verb, rx, rec_n, as_n, vb_n, given, lift, layer;
         char as[40], eq[EN_EQ_N][40];
+        int8_t eqv[EN_EQ_N];   // (each equipment row: -1 unread, else bit 0 valid, bit 1 in hand)
     } w[32];
     int k = -1;
     for (int i = 0; i < 32 && k < 0; i++) if (atomic_load(&w[i].actor) == actor) k = i;
@@ -2085,7 +2086,7 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         if (atomic_compare_exchange_strong(&w[i].actor, &z, actor)) {
             k = i, w[i].rec = 0, w[i].ix = w[i].bv = w[i].verb = w[i].rx = w[i].lift = w[i].layer = -1, w[i].rec_n = w[i].as_n = w[i].vb_n = 0, w[i].given = 0;
             w[i].as[0] = 0, w[i].first_ns = en_now(), w[i].id = 0, w[i].own_ns = 0;
-            for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0;
+            for (int s = 0; s < EN_EQ_N; s++) w[i].eq[s][0] = 0, w[i].eqv[s] = -1;
             for (int j = 0; j < EN_N; j++) if (en_tab[j].used && en_tab[j].actor == actor) w[i].id = en_tab[j].id.a;
             uint32_t a3f0 = 0;
             coop_rd(actor + 0x3f0, &a3f0, 4);   // (the id a Lifter keeps of what it threw, L+0x1c8: research enemy R75)
@@ -2121,6 +2122,25 @@ void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
         int8_t shown[EN_EQ_N];
         memset(held, 0, sizeof held);
         en_read_equip(actor, held, es, shown);
+        {   // (each row valid as the game reads it, research enemy R75 points 4: EQ = [comps+0x230], row k = EQ+0x20+k*0x18,
+            // +8 the reference cell, +0x10 the id (written last, -1 empty); valid when the id is not -1, the cell's +0x48 is
+            // that id and its actor +0x40 is not in state 7..11; "in hand" is bit 1 of the byte EQ+0x4620+k, set by the draw
+            // and cleared by the put-away after the row is filled: a weapon held in its row may not be drawn)
+            uint64_t eu = coop_rd_ptr(en_comps(actor) + 0x230);
+            for (int s = 0; eu && s < EN_EQ_N; s++) {
+                uint64_t row = eu + 0x20 + (uint64_t)s * 0x18, cell = coop_rd_ptr(row + 8), ea = 0;
+                int32_t id = -1, cid = 0, est = 0;
+                uint8_t hb2 = 0;
+                coop_rd(row + 0x10, &id, 4), coop_rd(eu + 0x4620 + s, &hb2, 1);
+                int ok = id != -1 && cell && coop_rd(cell + 0x48, &cid, 4) && cid == id && (ea = coop_rd_ptr(cell + 0x40)) && coop_rd(ea + 0x24, &est, 4) && !(est >= 7 && est <= 11);
+                int v = (ok ? 1 : 0) | ((hb2 >> 1 & 1) << 1);
+                if (v != w[k].eqv[s]) {
+                    if (w[k].eqv[s] >= 0 || v) rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment row %d: %s, %s (id %x)", t, nm, (unsigned long long)actor, who, s, ok ? "valid" : "empty or not valid",
+                                                       v & 2 ? "in hand" : "not in hand", (unsigned)id);
+                    w[k].eqv[s] = (int8_t)v;
+                }
+            }
+        }
         for (int s = 0; s < EN_EQ_N; s++)
             if (strcmp(held[s], w[k].eq[s])) {
                 rt_log("coop: test: beh: t %.3f %s %llx (%s): equipment slot %d %s -> %s", t, nm, (unsigned long long)actor, who, s, w[k].eq[s][0] ? w[k].eq[s] : "-", held[s][0] ? held[s] : "-");

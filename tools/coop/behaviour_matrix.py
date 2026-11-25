@@ -22,6 +22,7 @@ PICK_END = re.compile(r'own pick seq (-?\d+) of brain verb (-?\d+) ended after (
 VERB_ON = re.compile(r'slot 0 verb (\d+) started')
 VERB_RAN = re.compile(r'slot 0 verb (\d+) ran ([\d.]+) s')
 EQ = re.compile(r'equipment slot (\d) (\S+) -> (\S+)')
+ROW = re.compile(r'equipment row (\d): (valid|empty or not valid), (in hand|not in hand)')
 LIFT = re.compile(r'lifter state (-?\d+) -> (\d+)')
 RELEASE = re.compile(r'lifter released: how (\d+)')
 LAYER = re.compile(r'rigid body layer ([0-9a-f]+) -> ([0-9a-f]+)')
@@ -116,6 +117,10 @@ def read_game(path):
             x = LIFT.search(rest)
             if x:   # (L+0x98: 3 held)
                 a['lift'].append((t, int(x.group(2))))
+                continue
+            x = ROW.search(rest)
+            if x:   # (research enemy R75 point 4: the row valid as the game reads it, and the in-hand byte)
+                a.setdefault('rows', []).append((t, int(x.group(1)), x.group(2) == 'valid', x.group(3) == 'in hand'))
                 continue
             x = EQ.search(rest)
             if x:
@@ -217,9 +222,16 @@ def main():
                         wins.append((gi, t, t + 1.0, a))
             elif k.startswith('eq'):
                 s = int(k[2:])
-                for t, sl, new in a['eq']:
-                    if sl == s and new != '-':
-                        wins.append((gi, t, t, a))
+                if a.get('rows'):   # (held = the row valid; whether it was ever drawn, said beside it)
+                    wins += [(gi, t, t, a) for t, sl, ok, _ in a['rows'] if sl == s and ok][:1]
+                else:
+                    for t, sl, new in a['eq']:
+                        if sl == s and new != '-':
+                            wins.append((gi, t, t, a))
+        if wins and k.startswith('eq') and wins[0][3].get('rows'):
+            s = int(k[2:])
+            drawn = [t for t, sl, ok, ih in wins[0][3]['rows'] if sl == s and ok and ih]
+            r['label'] += f" (drawn: {'yes, first at %.1f' % drawn[0] if drawn else 'NO, held in its row but never in hand'})"
         if not wins:
             if r['unproven']:
                 n['unproven'] += 1
@@ -242,8 +254,9 @@ def main():
             miss = [] if ok else ["its copy's layer 0x10"]
         elif k.startswith('eq'):
             s = int(k[2:])
-            ok = any(sl == s and new != '-' for _, sl, new in cp['eq'])
-            miss = [] if ok else [f'slot {s} filled']
+            ok = (any(sl == s and v for _, sl, v, _ in cp['rows']) if cp.get('rows')
+                  else any(sl == s and new != '-' for _, sl, new in cp['eq']))
+            miss = [] if ok else [f'row {s} valid']
         else:
             own_cmds = sorted({c for t, c in a['as'] if t0 <= t <= t1 and c != '-'})
             if not own_cmds:   # (the move's own clip began before the window: the owner's command at the window's start)
