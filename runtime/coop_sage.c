@@ -40,7 +40,7 @@
 // Not read: whether this game's Link can use a copy (a Sage's skill prompt, Yunobo's ride, mounting Mineru's construct)
 // through the copy's own components (sages.md); whether the copy's own animation graph writes its slots between two
 // plays (counted: "slots rewritten").
-// TOTK_COOP_SAGES=0: none of it.
+// TOTK_COOP_SAGES=1 turns it on (off by default until a run rules out a crash).
 #include <math.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -65,15 +65,19 @@
 static const char *const sage_name[SAGE_N] = {"Npc_Tulin_Sage", "Npc_Goron_Yunbo_Sage", "Npc_Zora_Prince_Sage", "Npc_Gerudo_Queen_Young", "Npc_RaumiGolem_Sage"};
 
 typedef struct { uint8_t idx, pad[3]; float pos[3], q[4]; CoopAnim anim[SAGE_ANIM]; } SageOne;
-typedef struct { uint32_t seq; uint8_t n, pad[3]; uint64_t frame_ns; SageOne s[SAGE_N]; } MSage;   // n of s are sent
+typedef struct { uint8_t kind, n, pad[2]; uint32_t seq; uint64_t frame_ns; SageOne s[SAGE_N]; } MSage;   // kind 1: the state (n of s are sent)
+typedef struct { uint8_t kind, idx, fx, mode; uint32_t ev; char key[48]; } MSageFx;   // kind 2: an effect (fx 1) or sound (fx 2) of Sage idx made (mode 1) or ended (2)
 
 static int sages_on(void) {
     static int v = -1;
-    if (v < 0) { const char *e = cfg_get("TOTK_COOP_SAGES"); v = !(e && *e == '0'); }
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_SAGES"); v = e && *e == '1'; }   // (off by default until a run rules out a crash: the lead, 2026-11-25)
     return v;
 }
 static void mat_q(const float r[9], float q[4]);
 static void q_mat(const float q[4], float r[9]);
+void sfx_owner_users(const uint64_t *mine);
+static void sfx_copy_users(int id, int k, uint64_t actor);
+static void sfx_tick(Cpu *c);
 int coop_sage_is_copy(uint64_t actor);
 
 // ---- The follower manager --------------------------------------------------------------------------------------------
@@ -103,7 +107,8 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
     if (!mgr || !me || !coop_rd(me + COOP_ACTOR_POS, lp, 12)) return;
     MSage m;
     memset(&m, 0, sizeof m);
-    m.frame_ns = coop_sess_frame_ns();
+    m.kind = 1, m.frame_ns = coop_sess_frame_ns();
+    uint64_t mine[SAGE_N] = {0};
     for (int k = 0; k < SAGE_N; k++) {
         uint64_t a = slot_actor(mgr, k), gmc = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x280) : 0;
         float p[3], r[9];
@@ -113,6 +118,7 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
         if (!coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36) || (gmc && coop_rd(gmc + 0x9b, &hidden, 1) && hidden)) continue;
         float dx = p[0] - lp[0], dy = p[1] - lp[1], dz = p[2] - lp[2];
         if (dx * dx + dy * dy + dz * dz > SAGE_NEAR_M * SAGE_NEAR_M || !isfinite(p[0])) continue;
+        mine[k] = a;
         SageOne *o = &m.s[m.n++];
         o->idx = (uint8_t)k, memcpy(o->pos, p, 12), mat_q(r, o->q);
         CoopAnim all[COOP_ANIM_SLOTS];
@@ -120,6 +126,7 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
         coop_anim_pack_k(a, all, k + 1);
         memcpy(o->anim, all, sizeof o->anim);
     }
+    sfx_owner_users(mine);
     m.seq = ++seq;
     int len = (int)(offsetof(MSage, s) + (size_t)m.n * sizeof(SageOne));
     if (m.n && coop_ctr_send(0, ENM_SAGE, 0, &m, len)) atomic_fetch_add(&n_bytes, (uint64_t)len), atomic_fetch_add(&n_states, 1);
@@ -149,6 +156,8 @@ int coop_sage_msg(const CoopCtrMsg *msg) {   // (en_fx_msg, the net thread) 1: i
     if (!sages_on()) return 1;
     const MSage *m = (const MSage *)msg->d;
     int id = msg->from_id;
+    if (msg->len >= 1 && m->kind == 2) { int sfx_msg(int id, const void *d, int len); return sfx_msg(id, msg->d, msg->len); }
+    if (msg->len < 1 || m->kind != 1) { atomic_fetch_add(&n_bad, 1); return 1; }
     // (checked where it is received, docs/coop/README.md rule 7: the sender a player, the count within the bytes; each
     // index one of the five, each place and turn finite and within the world, each slot's frame and rate finite and in
     // range and its clip a plausible index; a bad one is dropped whole)
@@ -188,7 +197,7 @@ static void copy_drop(Cpu *c, SageCopy *s, const char *why, int id, int k) {
     if (a) {
         uint32_t g = 0;
         if (coop_rd(a + 0x10, &g, 4) && g == s->gen) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
-        atomic_store(&s->actor, 0), atomic_fetch_sub(&n_copies, 1), atomic_fetch_add(&n_deleted, 1);
+        atomic_store(&s->actor, 0), atomic_fetch_sub(&n_copies, 1), atomic_fetch_add(&n_deleted, 1), sfx_copy_users(id, k, 0);
         rt_log("coop: sage: player %d's %s copy deleted here (%s)", id, sage_name[k], why);
     }
     s->have = 0;
@@ -270,7 +279,7 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
             uint32_t g = 0;
             if (!coop_rd(a + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6 || !coop_rd(a + 0x10, &g, 4) || g != s->gen) {   // (gone here: asked for again after SAGE_RETRY_NS)
                 atomic_store(&s->actor, 0), atomic_fetch_sub(&n_copies, 1), s->have = 0, s->retry_ns = now + SAGE_RETRY_NS;
-                atomic_fetch_add(&n_remade, 1);
+                atomic_fetch_add(&n_remade, 1), sfx_copy_users(id, k, 0);
                 continue;
             }
             {   // (its slots as this tick finds them: one whose clip is not what was played on it last is counted)
@@ -280,6 +289,7 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
                 int ns = coop_anim_slots(a, ix, wt, SAGE_ANIM);
                 for (int i = 0; i < ns; i++) if (s->played[i] != 0xffff && ix[i] != s->played[i]) atomic_fetch_add(&n_rewritten, 1);
             }
+            sfx_copy_users(id, k, a);
             _Alignas(16) float mtx[12];
             for (int i = 0; i < 3; i++) { for (int j = 0; j < 3; j++) mtx[i * 4 + j] = r[i * 3 + j]; mtx[i * 4 + 3] = st.pos[i]; }
             coop_guest_call(c, MOD_MAIN_BASE + COOP_FORCE_MATRIX, a, (uint64_t)(uintptr_t)mtx, 0, 0);
@@ -337,25 +347,182 @@ int coop_sage_follow_hook(Cpu *c) {
     return 1;
 }
 
-// ---- The tick (coop_players.c, the players' tick) ---------------------------------------------------------------------
-void coop_sage_tick(Cpu *c, uint64_t me) {
-    if (!sages_on()) return;
-    static uint32_t last_fr;
-    uint32_t fr = coop_sess_frame_no();
-    uint64_t mgr = 0;
-    if (fr - last_fr >= SAGE_EVERY) last_fr = fr, mgr = follow_mgr(c), owner_tick(c, me, mgr);
-    viewer_tick(c, me, mgr);
-    static uint64_t said_ns, last_bytes;
+
+// ---- A Sage's effects and sounds, carried to its copies ---------------------------------------------------------------
+// A copy never thinks, so it makes none of what its owner's Sage's abilities make (sages.md: Tulin's gust, Yunobo's
+// charge and blast, Riju's charge, Sidon's water are nodes of the Sage's own brain). As for a Link and its stand-in
+// (coop_players.c, "A Link's effects and sounds, carried to its stand-in"): every effect and sound made on one of this
+// game's Sage avatars' users, at the one place an XLink event is set up (main+0x340b94, x0 the user, x1 the call-table
+// entry whose first word is the key), is told by key (ENM_SAGE kind 2, reliable), and one still alive after its make (its
+// handle names a live event, as main+0x7c44f8 checks it) is told again when it ends. The copy's game makes it on the
+// copy's user of the same kind (main+0xa98cf8, main+0xa98d00) and stops it at its end, after SFX_HELD_MAX_NS, or when
+// the copy goes (main+0x6e34e8, the pair: the effect's handle at +0, the sound's at +8). One source per effect: the
+// copy's own emits (its animation's triggers) are refused. Not carried: where an effect is placed after its emit; the
+// actors an ability makes (Yunobo's ExpandField_GoronSage is no effect: not shown in the other game). Counted.
+#define SFX_OUT 256
+#define SFX_LIVE 128
+#define SFX_IN 512
+#define SFX_HELD 128
+#define SFX_HELD_MAX_NS 30000000000ull
+static _Atomic uint64_t sfx_eu[SAGE_N], sfx_su[SAGE_N];                                          // this game's avatars' users (the owner)
+static _Atomic uint64_t sfx_ceu[COOP_MAX_PLAYERS + 1][SAGE_N], sfx_csu[COOP_MAX_PLAYERS + 1][SAGE_N];   // the copies' users here
+static _Atomic int sfx_any;
+static PlatMutex sfx_lk = PLAT_MUTEX_INIT;
+static MSageFx sfx_out[SFX_OUT];
+static int sfx_out_n;
+static struct { uint32_t ev; uint8_t idx, fx, used; uint8_t h[8]; char key[48]; } sfx_live[SFX_LIVE];
+static struct { int from; MSageFx m; } sfx_in[SFX_IN];
+static _Atomic uint32_t sfx_in_w, sfx_in_r, sfx_ev;
+static struct { int from; uint8_t idx; uint32_t ev; uint64_t actor, ns; _Alignas(16) uint8_t h[16]; } sfx_held[SFX_HELD];
+static _Atomic uint32_t n_sfx_sent, n_sfx_made, n_sfx_ended, n_sfx_refused, n_sfx_drop, n_sfx_bad, n_sfx_unmade, n_sfx_aged;
+static __thread int sfx_inside;
+static int sfx_users(uint64_t actor, uint64_t *eu, uint64_t *su) {
+    uint64_t xl = actor ? coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x68) : 0;
+    *eu = xl ? coop_rd_ptr(xl + 0x70) : 0, *su = xl ? coop_rd_ptr(xl + 0x78) : 0;
+    return xl != 0;
+}
+static int sfx_alive(const uint8_t h[8]) {
+    int8_t pool = (int8_t)h[0];
+    int16_t ix;
+    int32_t gen;
+    memcpy(&ix, h + 2, 2), memcpy(&gen, h + 4, 4);
+    if (ix < 0 || pool < 0 || pool > 15) return 0;
+    uint64_t bases = coop_rd_ptr(MOD_MAIN_BASE + 0x395f388), strides = coop_rd_ptr(MOD_MAIN_BASE + 0x395f390);
+    uint64_t b = bases ? coop_rd_ptr(bases + 8ull * (uint64_t)pool) : 0, st = strides ? coop_rd_ptr(strides + 8ull * (uint64_t)pool) : 0;
+    int32_t g = 0;
+    return b && st && coop_rd(b + st * (uint64_t)ix + 0x20, &g, 4) && g == gen;
+}
+static void sfx_refresh_any(void) {
+    int any = 0;
+    for (int k = 0; k < SAGE_N; k++) any |= atomic_load(&sfx_eu[k]) || atomic_load(&sfx_su[k]);
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++) for (int k = 0; k < SAGE_N; k++) any |= atomic_load(&sfx_ceu[id][k]) || atomic_load(&sfx_csu[id][k]);
+    atomic_store(&sfx_any, any);
+}
+void sfx_owner_users(const uint64_t *mine) {   // (owner_tick: this game's avatars sent this round, 0 none)
+    for (int k = 0; k < SAGE_N; k++) {
+        uint64_t eu = 0, su = 0;
+        if (mine && mine[k]) sfx_users(mine[k], &eu, &su);
+        atomic_store(&sfx_eu[k], eu), atomic_store(&sfx_su[k], su);
+    }
+    sfx_refresh_any();
+}
+static void sfx_copy_users(int id, int k, uint64_t actor) {   // (viewer_tick: a copy here, 0 none)
+    uint64_t eu = 0, su = 0;
+    if (actor) sfx_users(actor, &eu, &su);
+    if (atomic_load(&sfx_ceu[id][k]) != eu || atomic_load(&sfx_csu[id][k]) != su) atomic_store(&sfx_ceu[id][k], eu), atomic_store(&sfx_csu[id][k], su), sfx_refresh_any();
+}
+// From coop_spawn.c at main+0x340b94's entry. 1: handled here (the emit made and told, or refused); 0: run on.
+int coop_sage_emit(Cpu *c) {
+    if (sfx_inside || !atomic_load_explicit(&sfx_any, memory_order_relaxed)) return 0;
+    uint64_t u = c->x[0];
+    if (u < 0x10000) return 0;
+    int idx = -1, fx = 0;
+    for (int k = 0; k < SAGE_N && idx < 0; k++)
+        if (u == atomic_load_explicit(&sfx_eu[k], memory_order_relaxed)) idx = k, fx = 1;
+        else if (u == atomic_load_explicit(&sfx_su[k], memory_order_relaxed)) idx = k, fx = 2;
+    if (idx < 0) {   // (a copy's own: refused, its owner's carried)
+        for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
+            for (int k = 0; k < SAGE_N; k++)
+                if (u == atomic_load_explicit(&sfx_ceu[id][k], memory_order_relaxed) || u == atomic_load_explicit(&sfx_csu[id][k], memory_order_relaxed)) {
+                    atomic_fetch_add_explicit(&n_sfx_refused, 1, memory_order_relaxed);
+                    return 1;
+                }
+        return 0;
+    }
+    char key[48] = "";
+    uint64_t entry = c->x[1] > 0x10000 ? coop_rd_ptr(c->x[1]) : 0, kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
+    if (kp > 0x10000) coop_rd(kp, key, sizeof key - 1);
+    key[sizeof key - 1] = 0;
+    for (char *q = key; *q; q++) if (*q < 0x20 || *q >= 0x7f) { *q = 0; break; }
+    if (!key[0]) return 0;
+    uint64_t hp = c->x[2];
+    sfx_inside = 1, c->pc = MOD_MAIN_BASE + 0x340b94;
+    rt_dispatch(c);
+    sfx_inside = 0;
+    uint8_t h[8] = {0};
+    uint32_t ev = atomic_fetch_add_explicit(&sfx_ev, 1, memory_order_relaxed) + 1;
+    int live = hp > 0x10000 && coop_rd(hp, h, 8) && sfx_alive(h);
+    plat_mutex_lock(&sfx_lk);
+    if (sfx_out_n < SFX_OUT) {
+        MSageFx *m = &sfx_out[sfx_out_n++];
+        memset(m, 0, sizeof *m);
+        m->kind = 2, m->idx = (uint8_t)idx, m->fx = (uint8_t)fx, m->mode = 1, m->ev = ev;
+        snprintf(m->key, sizeof m->key, "%s", key);
+        for (int j = 0; live && j < SFX_LIVE; j++)
+            if (!sfx_live[j].used) { sfx_live[j].used = 1, sfx_live[j].ev = ev, sfx_live[j].idx = (uint8_t)idx, sfx_live[j].fx = (uint8_t)fx, memcpy(sfx_live[j].h, h, 8), snprintf(sfx_live[j].key, sizeof sfx_live[j].key, "%s", key); break; }
+    } else atomic_fetch_add_explicit(&n_sfx_drop, 1, memory_order_relaxed);
+    plat_mutex_unlock(&sfx_lk);
+    return 1;
+}
+int sfx_msg(int id, const void *d, int len) {   // (the net thread: kept for the tick) 1
+    const MSageFx *m = d;
+    if (len != (int)sizeof *m || m->idx >= SAGE_N || (m->fx != 1 && m->fx != 2) || (m->mode != 1 && m->mode != 2) || !memchr(m->key, 0, sizeof m->key)) { atomic_fetch_add(&n_sfx_bad, 1); return 1; }
+    uint32_t w = atomic_load(&sfx_in_w);
+    if (w - atomic_load(&sfx_in_r) >= SFX_IN) { atomic_fetch_add(&n_sfx_drop, 1); return 1; }
+    sfx_in[w % SFX_IN].from = id, sfx_in[w % SFX_IN].m = *m;
+    atomic_store(&sfx_in_w, w + 1);
+    return 1;
+}
+static void sfx_stop(Cpu *c, int j) {
+    uint32_t g = 0;
+    (void)g;
+    if (sfx_held[j].actor) coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)sfx_held[j].h, (uint64_t)(uint32_t)-1, 0, 0);
+    sfx_held[j].actor = 0, sfx_held[j].ev = 0;
+}
+// The tick: this game's held ones that ended, told after the makes; the other games' told ones made or stopped here.
+static void sfx_tick(Cpu *c) {
+    static MSageFx out[SFX_OUT + SFX_LIVE];
+    int n = 0;
+    plat_mutex_lock(&sfx_lk);
+    memcpy(out, sfx_out, sizeof *out * (size_t)sfx_out_n), n = sfx_out_n, sfx_out_n = 0;   // (the makes first: an end never before its make)
+    for (int j = 0; j < SFX_LIVE; j++) if (sfx_live[j].used && !sfx_alive(sfx_live[j].h)) {
+        MSageFx *m = &out[n++];
+        memset(m, 0, sizeof *m);
+        m->kind = 2, m->idx = sfx_live[j].idx, m->fx = sfx_live[j].fx, m->mode = 2, m->ev = sfx_live[j].ev;
+        snprintf(m->key, sizeof m->key, "%s", sfx_live[j].key);
+        sfx_live[j].used = 0;
+    }
+    plat_mutex_unlock(&sfx_lk);
+    for (int k = 0; k < n; k++) en_send_all(ENM_SAGE, &out[k], (int)sizeof out[k]);
+    if (n) atomic_fetch_add(&n_sfx_sent, (uint32_t)n), atomic_fetch_add(&n_bytes, (uint64_t)n * sizeof(MSageFx));
     uint64_t now = plat_now_ns();
-    if (now - said_ns >= 10000000000ull) {
-        uint64_t b = atomic_load(&n_bytes);
-        double s = said_ns ? (double)(now - said_ns) / 1e9 : 10.0;
-        if (b != last_bytes || atomic_load(&n_heard))
-            rt_log("coop: sage: %.0f bytes a second sent (%llu states); heard %u, refused as bad %u; copies here %d (made %u, deleted %u, gone and made again %u); runner calls turned away %u, nodes refused %u, brains emptied %u (record not found %u), follower registrations refused %u, copies found in a follower slot %u; slots rewritten between plays %u",
-                   (double)(b - last_bytes) / s, (unsigned long long)atomic_load(&n_states), atomic_load(&n_heard), atomic_load(&n_bad), atomic_load(&n_copies),
-                   atomic_load(&n_made), atomic_load(&n_deleted), atomic_load(&n_remade), atomic_load(&n_turned), atomic_load(&n_node), atomic_load(&n_emptied),
-                   atomic_load(&n_nobrain), atomic_load(&n_refused_follow), atomic_load(&n_in_slot), atomic_load(&n_rewritten));
-        said_ns = now, last_bytes = b;
+    for (int j = 0; j < SFX_HELD; j++) if (sfx_held[j].actor) {   // (its copy gone or another, or held too long: stopped)
+        uint64_t a = atomic_load(&sc[sfx_held[j].from][sfx_held[j].idx].actor);
+        if (a != sfx_held[j].actor || (!sfx_alive(sfx_held[j].h) && !sfx_alive(sfx_held[j].h + 8))) sfx_held[j].actor = 0, sfx_held[j].ev = 0;   // (gone, another, or ended by itself)
+        else if (now - sfx_held[j].ns > SFX_HELD_MAX_NS) sfx_stop(c, j), atomic_fetch_add(&n_sfx_aged, 1);
+    }
+    static _Alignas(16) char key[48];
+    while (atomic_load(&sfx_in_r) != atomic_load(&sfx_in_w)) {
+        uint32_t r = atomic_load(&sfx_in_r);
+        int from = sfx_in[r % SFX_IN].from;
+        MSageFx m = sfx_in[r % SFX_IN].m;
+        atomic_store(&sfx_in_r, r + 1);
+        if (from < 1 || from > COOP_MAX_PLAYERS) continue;
+        if (m.mode == 2) {
+            for (int j = 0; j < SFX_HELD; j++) if (sfx_held[j].actor && sfx_held[j].from == from && sfx_held[j].idx == m.idx && sfx_held[j].ev == m.ev) { sfx_stop(c, j), atomic_fetch_add(&n_sfx_ended, 1); break; }
+            continue;
+        }
+        uint64_t a = atomic_load(&sc[from][m.idx].actor), eu = 0, su = 0;
+        if (!a || !sfx_users(a, &eu, &su) || !(m.fx == 1 ? eu : su)) { atomic_fetch_add(&n_sfx_unmade, 1); continue; }
+        int j = 0;
+        while (j < SFX_HELD && sfx_held[j].actor) j++;
+        if (j == SFX_HELD) {   // (none free: the oldest stopped)
+            uint64_t old = ~0ull;
+            for (int q = 0; q < SFX_HELD; q++) if (sfx_held[q].ns < old) old = sfx_held[q].ns, j = q;
+            sfx_stop(c, j);
+        }
+        memset(sfx_held[j].h, 0, sizeof sfx_held[j].h);
+        sfx_held[j].h[0] = sfx_held[j].h[8] = 0xff, sfx_held[j].h[2] = sfx_held[j].h[3] = sfx_held[j].h[10] = sfx_held[j].h[11] = 0xff;   // (both halves blank, index -1)
+        snprintf(key, sizeof key, "%s", m.key);
+        extern __thread int coop_check_quiet;
+        sfx_inside = 1, coop_check_quiet = 1;
+        coop_guest_call(c, MOD_MAIN_BASE + (m.fx == 1 ? 0xa98cf8 : 0xa98d00), m.fx == 1 ? eu : su, (uint64_t)(uintptr_t)key, (uint64_t)(uintptr_t)(sfx_held[j].h + (m.fx == 1 ? 0 : 8)), 0);
+        sfx_inside = 0, coop_check_quiet = 0;
+        int16_t hix;
+        memcpy(&hix, sfx_held[j].h + (m.fx == 1 ? 2 : 10), 2);
+        if (hix < 0) { atomic_fetch_add(&n_sfx_unmade, 1); continue; }   // (a one-shot gone at once, or nothing by that key)
+        sfx_held[j].from = from, sfx_held[j].idx = m.idx, sfx_held[j].ev = m.ev, sfx_held[j].actor = a, sfx_held[j].ns = now;
+        atomic_fetch_add(&n_sfx_made, 1);
     }
 }
 
@@ -373,4 +540,32 @@ static void q_mat(const float q[4], float r[9]) {   // (as coop_players.c quat_m
     r[0] = 1 - 2 * (y * y + z * z), r[1] = 2 * (x * y - z * w), r[2] = 2 * (x * z + y * w);
     r[3] = 2 * (x * y + z * w), r[4] = 1 - 2 * (x * x + z * z), r[5] = 2 * (y * z - x * w);
     r[6] = 2 * (x * z - y * w), r[7] = 2 * (y * z + x * w), r[8] = 1 - 2 * (x * x + y * y);
+}
+
+// ---- The tick (coop_players.c, the players' tick) ---------------------------------------------------------------------
+void coop_sage_tick(Cpu *c, uint64_t me) {
+    if (!sages_on()) return;
+    static uint32_t last_fr;
+    uint32_t fr = coop_sess_frame_no();
+    uint64_t mgr = 0;
+    if (fr - last_fr >= SAGE_EVERY) {
+        last_fr = fr, mgr = follow_mgr(c);
+        if (mgr) owner_tick(c, me, mgr); else sfx_owner_users(NULL);
+    }
+    viewer_tick(c, me, mgr);
+    sfx_tick(c);
+    static uint64_t said_ns, last_bytes;
+    uint64_t now = plat_now_ns();
+    if (now - said_ns >= 10000000000ull) {
+        uint64_t b = atomic_load(&n_bytes);
+        double s = said_ns ? (double)(now - said_ns) / 1e9 : 10.0;
+        if (b != last_bytes || atomic_load(&n_heard))
+            rt_log("coop: sage: %.0f bytes a second sent (%llu states); heard %u, refused as bad %u; copies here %d (made %u, deleted %u, gone and made again %u); runner calls turned away %u, nodes refused %u, brains emptied %u (record not found %u), follower registrations refused %u, copies found in a follower slot %u; slots rewritten between plays %u; effects and sounds told %u, made on copies %u (ended %u, aged %u, left no handle %u), copies' own refused %u, dropped %u, bad %u",
+                   (double)(b - last_bytes) / s, (unsigned long long)atomic_load(&n_states), atomic_load(&n_heard), atomic_load(&n_bad), atomic_load(&n_copies),
+                   atomic_load(&n_made), atomic_load(&n_deleted), atomic_load(&n_remade), atomic_load(&n_turned), atomic_load(&n_node), atomic_load(&n_emptied),
+                   atomic_load(&n_nobrain), atomic_load(&n_refused_follow), atomic_load(&n_in_slot), atomic_load(&n_rewritten),
+                   atomic_load(&n_sfx_sent), atomic_load(&n_sfx_made), atomic_load(&n_sfx_ended), atomic_load(&n_sfx_aged), atomic_load(&n_sfx_unmade), atomic_load(&n_sfx_refused),
+                   atomic_load(&n_sfx_drop), atomic_load(&n_sfx_bad));
+        said_ns = now, last_bytes = b;
+    }
 }

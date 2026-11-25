@@ -164,10 +164,28 @@ Counted in the "coop: sage:" line every 10 s:
 - follower registrations refused, and copies found in a follower slot;
 - slots the copy's own graph rewrote between two plays.
 
-Built, not run. Unread:
-- whether creating an avatar by name (with an empty create reason, where the game's own create passes
-  "DynamicGenerateSage") is safe;
-- whether this game's Link can use a copy: a Sage's skill prompt, Yunobo's ride, or mounting Mineru's construct.
+**Off by default** (`TOTK_COOP_SAGES=1` turns it on) until one run rules out a crash (the lead, 2026-11-25).
+
+**The abilities, carried show-only** (`coop_sage.c`, "A Sage's effects and sounds"):
+- Every effect and sound made on one of this game's avatars' XLink users is told by key (ENM_SAGE kind 2, reliable),
+  and so is its end. The copy's game makes it on the copy's user and stops it at its end, after 30 s, or when the
+  copy goes. The copy's own emits are refused.
+- So Tulin's gust, Yunobo's charge, Riju's charge and Sidon's water show with their effects and sounds, wherever
+  those are effects of the avatar.
+- Not carried: the actors an ability makes (Yunobo's ExpandField_GoronSage), and where an effect is placed after its
+  emit. Counted in the sage line.
+
+**The create reason, read:**
+- The text "DynamicGenerateSage" exists once (main+0x2c4f5f9), and the follower register function main+0xd344a0 is
+  its only reader. It compares the reason at `[actor+0x370]+0xf8` (main+0x2af54d4) to decide which of two avatars in a
+  slot to keep.
+- A copy never reaches it, because its registration is refused. Were one to slip through, the reason would make the
+  copy the one kept, so the copy's empty reason is the safer choice.
+
+**Unread:**
+- Whether this game's Link can use a copy: a Sage's A prompt, Yunobo's ride, or mounting Mineru's construct. The
+  player's interaction-target search is not found yet.
+- Whether a copy offers the prompt is an inference, not a read: the copies are Npc actors with their own components.
 
 ## What to read next (Ghidra, no runs)
 
