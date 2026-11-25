@@ -2037,13 +2037,18 @@ static uint64_t beh_eq_create(Cpu *c, uint64_t actor, int kind, const char *name
         int32_t cap = 0x40;
         memcpy(st[j], &tp, 8), memcpy(st[j] + 8, &cap, 4);
     }
-    uint64_t sp0 = c->sp, sp = (sp0 - 0x100) & ~0xfull;
+    // (the caller's registers kept around the call: this runs at the entry of the enemy's calc, main+0x41bb20, whose
+    // x0 is the actor. Without it the create's answer, 1, was left in x0, and the calc read [1 + 0x5b4] and crashed,
+    // build/beh-p1-spear game A; tests/coop_static_check.py check 4 names it)
+    uint64_t saved_x[31], sp0 = c->sp, sp = (sp0 - 0x100) & ~0xfull;
+    memcpy(saved_x, c->x, sizeof saved_x);
     uint64_t stack[6] = {0, 0, 0, (uint64_t)(uint32_t)-1, 0, (uint64_t)(uint32_t)-1};   // arguments 9 to 14
     memcpy((void *)(uintptr_t)sp, stack, sizeof stack);
     c->sp = sp;
     uint64_t r = rt_call(c, MOD_MAIN_BASE + 0xaf100c, 8, eu, (uint64_t)kind, (uint64_t)(uintptr_t)st[0], (uint64_t)1, (uint64_t)(uint32_t)-1,
                          (uint64_t)(uint32_t)-1, (uint64_t)(uintptr_t)st[1], (uint64_t)1);
     c->sp = sp0;
+    memcpy(c->x, saved_x, sizeof saved_x);
     return r;
 }
 void en_test_behave(Cpu *c, uint64_t actor, EnCell *m) {
