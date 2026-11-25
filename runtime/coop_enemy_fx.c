@@ -903,8 +903,8 @@ typedef struct { uint64_t key; Enid id; uint32_t epoch, serial, frame; float ste
 #define ACTXL_KEY 0x4143544d00000000ull
 #define ACTXL_FRAME_MAX 100000u   // (an AI action's frame told by another game: above it the word is refused)
 static struct { uint64_t actor; uint32_t gen, serial, sent_at; float step; char slot[8], action[40]; } act_own[4096];   // (the owner's, for its actor and generation)
-static struct { uint64_t actor; uint32_t serial, look; float frame, step; int8_t rec, skl_rec, nskl; uint8_t yield; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's)
-static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered;
+static struct { uint64_t actor; uint32_t serial, look; float frame, step; int32_t wrote; uint8_t hold, yield; int8_t rec, skl_rec, nskl; uint32_t skl_last[4]; char action[40]; } act_copy[4096];   // (the copy's; wrote: the frame this game wrote last, which xl_frame_ok checks)
+static _Atomic uint32_t n_skl, n_act_noted, n_act_sent, n_act_applied, n_act_reentered, n_act_resync, n_act_held;
 // Whether a copy's carried slot may be moved on: its record's frame is still the one written last. Each user's trigger
 // pass (main+0x390670) keeps the frame it last saw at the record's +0x28 and fires an action's triggers again when the
 // frame at +0x24 goes back below it. A copy's record had a second writer: the copy's own XLink component, whose Act
@@ -972,7 +972,10 @@ static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its
     }
     if (act == 0x11c && !coop_rd(o + 0x4c, &act, 4)) return;
     int fresh = act != act_last[cell].act || f < act_last[cell].frame || !act_own[cell].serial;
-    if (!fresh && f > act_last[cell].frame && f - act_last[cell].frame < 8.0f) act_own[cell].step = f - act_last[cell].frame;   // (its own step, one action's)
+    if (!fresh && f > act_last[cell].frame && f - act_last[cell].frame < 8.0f) {   // (its own step, one action's)
+        if (act_own[cell].step <= 0.0f) act_own[cell].sent_at = 0;   // (the first step known: told now, not at the second's resend, as the first word carried none)
+        act_own[cell].step = f - act_last[cell].frame;
+    }
     act_last[cell].act = act, act_last[cell].frame = f;
     if (!fresh) return;
     char an[40] = "";
@@ -1072,7 +1075,7 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         act_copy[cell].actor = actor;
         int first;
         act_copy[cell].nskl = (int8_t)skl_count(eu, su, &first), act_copy[cell].skl_rec = (int8_t)first;
-        act_copy[cell].rec = -1;
+        act_copy[cell].rec = -1, act_copy[cell].wrote = -1;   // (wrote: the frame this game last wrote, -1 none)
     }
     if (act_copy[cell].nskl > 0 && !en_test_skip('K')) {
         _Alignas(16) uint8_t fp[0x90] = {0};   // (our poll: what main+0x2b80194 reads of one, above)
@@ -1095,6 +1098,17 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
         int got = owner > 0 && coop_ctr_latest(owner, ENM_ACTXL, en_state_key(en_tab[i].id) ^ ACTXL_KEY, &q, sizeof q, &age) == (int)sizeof q &&
                   q.epoch == en_tab[i].epoch && enid_eq(q.id, en_tab[i].id) && q.frame <= ACTXL_FRAME_MAX;
         if (got && q.step >= 0.05f && q.step < 8.0f) act_copy[cell].step = q.step;   // (its owner's AI frame's step, from any word)
+        if (got && q.serial == act_copy[cell].serial && act_copy[cell].rec >= 0 && act_copy[cell].action[0] && act_copy[cell].step > 0.0f) {
+            // (the same action told again, once a second: its frame then, plus its steps since this game heard it at
+            // about 60 pre-calcs a second, against the copy's. Behind by more than 3 steps: moved forward to it (the
+            // triggers between come as they are crossed). Ahead: held one pre-calc a look, never moved back, as a frame
+            // lower than the record's last is the action gone back to the trigger pass, which stops its fired events.)
+            uint64_t af = age / 16666667ull;
+            if (af > 120) af = 120;   // (a word kept over 2 s: its frame not run further than that)
+            float want = (float)q.frame + act_copy[cell].step * (float)af, slack = 3.0f * act_copy[cell].step;
+            if (want > act_copy[cell].frame + slack) act_copy[cell].frame = want - act_copy[cell].step, atomic_fetch_add_explicit(&n_act_resync, 1, memory_order_relaxed);
+            else if (act_copy[cell].frame > want + slack) act_copy[cell].hold = 1, atomic_fetch_add_explicit(&n_act_held, 1, memory_order_relaxed);
+        }
         if (got && q.serial != act_copy[cell].serial) {
             q.slot[sizeof q.slot - 1] = 0, q.action[sizeof q.action - 1] = 0;
             int r = xl_slot_rec(eu, q.slot);
@@ -1120,14 +1134,15 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
                 // record named at 0, and the copies named theirs at 1 to 5, the 6-frame look and the wire's delay,
                 // and made about a third of their owners' in build/act-stal and act2-stal. Its effects come that
                 // late, as its other slots' do.)
-                act_copy[cell].rec = (int8_t)r, act_copy[cell].frame = (float)q.frame, act_copy[cell].yield = 0;
+                act_copy[cell].rec = (int8_t)r, act_copy[cell].frame = (float)q.frame, act_copy[cell].wrote = (int32_t)q.frame, act_copy[cell].yield = 0;
                 (void)age;
                 coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, (uint64_t)(uintptr_t)act_copy[cell].action, q.frame, (uint64_t)(uint32_t)r);
                 uint32_t k = atomic_fetch_add_explicit(&n_act_applied, 1, memory_order_relaxed);
                 char nm[48];
                 if (k < 20 || !((k + 1) % 600) || act_say(1, actor))
-                    rt_log("coop: en: fx: the copy %s %llx: its owner's %s action %s given to its XLink users at frame %u, moved %.2f a pre-calc (%u given, %u of them the same action again, ended first)", coop_actor_name(actor, nm, sizeof nm),
-                           (unsigned long long)actor, q.slot, q.action, q.frame, act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f, k + 1, atomic_load(&n_act_reentered));
+                    rt_log("coop: en: fx: the copy %s %llx: its owner's %s action %s given to its XLink users at frame %u, moved %.2f a pre-calc (%u given, %u of them the same action again, ended first; frames moved up to the owner's %u times, held %u times)", coop_actor_name(actor, nm, sizeof nm),
+                           (unsigned long long)actor, q.slot, q.action, q.frame, act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f, k + 1, atomic_load(&n_act_reentered),
+                           atomic_load(&n_act_resync), atomic_load(&n_act_held));
                 return;
             }
             if (act_say(2, actor)) {
@@ -1137,9 +1152,14 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
             }
         }
     }
-    if (act_copy[cell].rec >= 0 && act_copy[cell].action[0] && xl_frame_ok(actor, xl, act_copy[cell].rec, (int32_t)act_copy[cell].frame, &act_copy[cell].yield, "Act")) {   // (moved by its owner's step; one a pre-calc before any is heard, as before)
-        act_copy[cell].frame += act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f;
-        coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)(int)act_copy[cell].frame, (uint64_t)(uint32_t)act_copy[cell].rec, 0);
+    // (moved by its owner's step, one a pre-calc before any is heard; held a pre-calc when ahead of its owner; left to
+    // another writer once the record's frame is found other than the one written last, xl_frame_ok. It is checked
+    // against wrote, not frame: a resync above moves frame without a write)
+    if (act_copy[cell].rec >= 0 && act_copy[cell].action[0] && xl_frame_ok(actor, xl, act_copy[cell].rec, act_copy[cell].wrote, &act_copy[cell].yield, "Act")) {
+        if (act_copy[cell].hold) act_copy[cell].hold = 0;   // (ahead of its owner: this pre-calc's step left out)
+        else act_copy[cell].frame += act_copy[cell].step > 0.0f ? act_copy[cell].step : 1.0f;
+        act_copy[cell].wrote = (int32_t)act_copy[cell].frame;
+        coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, (uint64_t)(uint32_t)act_copy[cell].wrote, (uint64_t)(uint32_t)act_copy[cell].rec, 0);
     }
 }
 // ---- A copy's RagdollReaction slot (the lead's list after the spawn tours, 2026-11-25) -----------------------------
