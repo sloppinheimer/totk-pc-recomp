@@ -508,15 +508,11 @@ void en_send(int id, int type, const void *d, int len) {
 void en_send_all(int type, const void *d, int len) {
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) if (peer[id].ready) en_send(id, type, d, len);
 }
-// The fewest free places in a ready player's queue (OUT_N when none is ready): what en_send_all can queue now without
-// a drop (coop_enemy_physfx.c spreads its burst over frames by it).
-int en_out_room(void) {
-    int room = OUT_N;
-    for (int id = 1; id <= COOP_MAX_PLAYERS; id++) if (peer[id].ready && peer[id].out) {
-        int f = OUT_N - (int)(peer[id].out_w - peer[id].out_r);
-        if (f < room) room = f;
-    }
-    return room;
+// The free places in a player's queue, -1 when it is not ready: what en_send can queue to it now without a drop
+// (coop_enemy_physfx.c spreads its burst over frames by it, per player).
+int en_out_room_of(int id) {
+    if (id < 1 || id > COOP_MAX_PLAYERS || !peer[id].ready) return -1;
+    return peer[id].out ? OUT_N - (int)(peer[id].out_w - peer[id].out_r) : OUT_N;
 }
 static void out_flush(void) {
     static uint32_t deepest;   // (the most messages waiting for one player at a pass, for the 5 s line)

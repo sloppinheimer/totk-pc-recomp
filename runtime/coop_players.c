@@ -5092,8 +5092,8 @@ static int ride_place(const Slot *s, float out[3]) {
         !coop_rd(a + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_ROT, r, 36)) return 0;   // (the same actor still: finding 8)
     for (int i = 0; i < 3; i++) out[i] = p[i] + r[i * 3 + 0] * s->ride_off[0] + r[i * 3 + 1] * s->ride_off[1] + r[i * 3 + 2] * s->ride_off[2];
     if (s->ride_owner == COOP_RIDE_LIFT) {   // (this game's lift where it is at the owner's place; else its owner's world place: coop_story.c)
-        int coop_lift_ride_ok(int slot, const float on_lift[3], const float owner_at[3]);
-        return coop_lift_ride_ok((int)(s - slots), out, s->want_pos);
+        int coop_lift_ride_ok(int slot, uint32_t id, const float on_lift[3], const float owner_at[3]);
+        return coop_lift_ride_ok((int)(s - slots), s->ride_id, out, s->want_pos);
     }
     // An entity's place read here is the last physics step's: the stand-in is placed before this frame's step moves
     // the part, and showed one frame of the part's travel behind it. On a platform lifted by rockets (a play session,
@@ -5311,6 +5311,8 @@ static void ride_carry(Cpu *c, uint64_t me) {
     static float stand_y;   // this Link's height above the object's origin, in its frame, when it stepped on
     const RideObj *on = NULL;
     float best = 1e9f;
+    uint64_t sup = 0;   // (what this Link stands on, read once when a lift is near: coop_story.c "Lifts")
+    int sup_read = 0;
     // What it rides stays while it is still on it; else the nearest it is on (the first in the list was taken: with
     // a build's reach several parts answer, and the list's order is the registry's).
     for (int i = 0; i < n; i++) {
@@ -5319,6 +5321,13 @@ static void ride_carry(Cpu *c, uint64_t me) {
         float lo = objs[i].actor == riding ? stand_y - 0.5f : 0;
         if (dx * dx + dz * dz >= objs[i].reach * objs[i].reach || dy <= lo || dy >= objs[i].top) continue;
         if (objs[i].actor == riding) { on = &objs[i]; break; }
+        if (objs[i].owner == COOP_RIDE_LIFT) {   // (a lift only when it is what this Link stands on, by its floor contact)
+            uint64_t en_support_any(void);   // coop_enemy_copy.c: read at phase 0
+            void coop_lift_contact(int on_it);
+            if (!sup_read) sup = en_support_any(), sup_read = 1;
+            coop_lift_contact(sup == objs[i].actor);
+            if (sup != objs[i].actor) continue;
+        }
         float d2 = dx * dx + dy * dy + dz * dz;
         if (d2 < best) best = d2, on = &objs[i];
     }

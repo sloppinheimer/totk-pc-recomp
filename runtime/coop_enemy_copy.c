@@ -4006,7 +4006,7 @@ static uint64_t support_of(Cpu *c, uint64_t E, uint64_t *body_out, int dragons) 
         else { if (!cur || cur == head || cur == lend) break; ent = cur; }
         uint64_t body = coop_guest_call(c, MOD_MAIN_BASE + 0x297eb8c, ent, 0, 0, 0), a = body_actor(body), ct = coop_rd_ptr(ent);
         float nrm[3] = {0};
-        if (a && a != E && (en_cell_of(a) || (dragons && coop_dragon_is(a))) && ct && coop_rd(ct + 0x0c, nrm, 12) && isfinite(nrm[1]) && fabsf(nrm[1]) > best_ny) best_ny = fabsf(nrm[1]), best = a, best_body = body;
+        if (a && a != E && (dragons == 2 || en_cell_of(a) || (dragons && coop_dragon_is(a))) && ct && coop_rd(ct + 0x0c, nrm, 12) && isfinite(nrm[1]) && fabsf(nrm[1]) > best_ny) best_ny = fabsf(nrm[1]), best = a, best_body = body;
         if (!list) {   // (the next entry kept: as the node's loop skips)
             for (idx++; idx < end; idx++) {
                 uint64_t e2 = base + (uint64_t)idx * 0x10, c2 = coop_rd_ptr(e2);
@@ -4030,6 +4030,16 @@ static uint64_t support_of(Cpu *c, uint64_t E, uint64_t *body_out, int dragons) 
     if (best_ny < 0.5f) return 0;   // (a wall, not a floor)
     *body_out = best_body;
     return best;
+}
+// What this Link stands on, of any kind (support_of with dragons 2: every actor, not only enemies and dragons), for
+// coop_players.c's lift ride (coop_story.c, "Lifts"). Read by en_touch_scan at phase 0, where the contact list is read
+// for the touch, and only while the tick has asked in the last second (a lift near); the tick gets the latest, 0 when
+// none was read in the last 0.2 s.
+static _Atomic uint64_t sup_any, sup_any_ns, sup_any_want_ns;
+uint64_t en_support_any(void) {
+    uint64_t now = plat_now_ns();
+    atomic_store(&sup_any_want_ns, now);
+    return now - atomic_load(&sup_any_ns) < 200000000ull ? atomic_load(&sup_any) : 0;
 }
 // ---- What this Link stands on or climbs (PLAN.md "A Link flung off the fort Talus at a take-over", design (a)) ------
 // The game whose Link stands on or climbs an enemy runs it (coop_enemy.c own_pass, en_touched_here): only that game has
@@ -4122,6 +4132,10 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         memcpy(x, c->x, sizeof x);
         if ((a = link_climbed(A, &verb)) != 0) climb = 1;
         else a = support_of(c, A, &body, 1);
+        if (plat_now_ns() - atomic_load(&sup_any_want_ns) < 1000000000ull) {   // (a lift near: what it stands on, of any kind)
+            uint64_t b2 = 0;
+            atomic_store(&sup_any, climb ? 0 : support_of(c, A, &b2, 2)), atomic_store(&sup_any_ns, plat_now_ns());
+        }
         memcpy(c->x, x, sizeof x), c->sp = sp, c->pc = pc;
     }
     if (a) {

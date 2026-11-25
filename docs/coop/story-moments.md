@@ -110,5 +110,9 @@ reading: nothing here was run. Marks: [code] read in our runtime for this page, 
    - The viewer finds its own lift by that hash. It places the stand-in on it only while that lift is within 1.5 m
      of the owner's place. Otherwise it keeps the owner's world place, the only-the-owner-called-it case, as
      before. Both choices are counted.
-   - A lift's footprint is not read: within 4 m across and 0 to 3 m above its origin counts as on it [guess,
-     logged at each step on].
+   - A lift's footprint is not read. A Link steps on one only when it is within 4 m across and 0 to 3 m above the
+     lift's origin, and its floor contact is that lift. The contact is read at phase 0 from the Player controller's
+     contact list (`coop_enemy_copy.c` en_support_any), only while a lift is near. Both outcomes of that test are
+     counted.
+   - The viewer goes onto its lift within 1.5 m and off beyond 3 m, or after 0.5 s beyond 1.5 m. Each switch is
+     counted and logged (the lead's review).

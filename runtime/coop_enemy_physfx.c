@@ -19,8 +19,10 @@
 //   (its handle {pool u8, index s16 at +2, generation s32 at +4} names a live event, as main+0x7c44f8 checks it) is told
 //   again when it ends, always after its make: an end is queued only once its make has been, and an event whose make
 //   was not queued is not tracked. A frame queues at most PHX_SEND_MAX and leaves PHX_SEND_KEEP places free in each
-//   player's queue (coop_enemy.c en_out_room, which en_send drops past): the ends first, then the makes, and what does
-//   not fit waits for the next frame; a make whose event has ended is dropped once it waited PHX_OUT_WAIT_NS (counted),
+//   player's queue (coop_enemy.c en_out_room_of, which en_send drops past), per player: a player whose queue has not
+//   PHX_PEER_MIN places past those is skipped for the frame and counted, the others still served, and only when every
+//   player is so stalled does the frame wait (the lead's review: one stalled player held every other's back). The ends
+//   first, then the makes, and what does not fit waits for the next frame; a make whose event has ended is dropped once it waited PHX_OUT_WAIT_NS (counted),
 //   one still alive (a loop) and an end never, as a lost end leaves the other game's held loop running until
 //   PHX_HELD_MAX_NS (code review, 2026-11-25);
 // - a copy here: refused, so each effect has one source. A refused emit returns as the emit's own guard does
@@ -53,6 +55,7 @@
 #include "coop_ctr.h"
 #include "coop_enemy.h"
 #include "coop_game.h"
+#include "coop_net.h"
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
@@ -65,6 +68,7 @@ typedef struct { Enid id; uint32_t ev; uint8_t kind, mode, pad[2]; char key[48];
 #define PHX_IN 2048
 #define PHX_SEND_MAX 192                   // (told per frame at most: a fight's burst is spread over frames)
 #define PHX_SEND_KEEP 512                  // (places left free in a player's queue for the other enemy messages)
+#define PHX_PEER_MIN 48                    // (a player with fewer places than this past PHX_SEND_KEEP is skipped for the frame)
 #define PHX_OUT_WAIT_NS 500000000ull       // (a make not sent this long after its emit is dropped: too late to show)
 #define PHX_HELD 1024                      // (a fight of several copies, each with its held loops and short sounds)
 #define PHX_HELD_MAX_NS 30000000000ull     // (a held one heard no end for this long is stopped here)
@@ -131,11 +135,17 @@ static int users_of(uint64_t actor, uint64_t *eu, uint64_t *su) {
     *eu = xl ? coop_rd_ptr(xl + 0x70) : 0, *su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     return xl != 0;
 }
-static int phx_same_actor(uint64_t actor, uint32_t gen, int kind, uint64_t u, uint64_t eu0, uint64_t su0) {   // (its generation and users still those kept)
+// 1 only when the memory clearly holds another actor: its generation (actor+0x10) read and another, or its name read and
+// another than the one kept (aname, "" not kept). An actor being taken apart, whose users or name cannot be read, is
+// still the one kept (the lead's review of ecbc471a1: users_of fails at a swarm's sleep).
+static int phx_other_actor(uint64_t actor, uint32_t gen, const char *aname) {
     uint32_t g = 0;
-    uint64_t eu = 0, su = 0;
-    if (actor <= 1 || !coop_rd(actor + 0x10, &g, 4) || g != gen || !users_of(actor, &eu, &su)) return 0;
-    return kind ? (kind == 1 ? eu : su) == u : eu == eu0 && su == su0;
+    if (actor <= 1) return 1;
+    if (coop_rd(actor + 0x10, &g, 4) && g != gen) return 1;
+    if (!aname || !aname[0]) return 0;
+    char nm[48];
+    coop_actor_name(actor, nm, sizeof nm);
+    return nm[0] && strcmp(nm, aname) != 0;
 }
 static int phx_alive(const uint8_t h[8]) {
     int8_t pool = (int8_t)h[0];
@@ -156,7 +166,7 @@ static int phx_out_n, phx_end_n;
 static struct { Enid id; uint32_t ev; uint8_t kind, used, told; uint8_t h[8]; char key[48]; } phx_live[PHX_LIVE];   // this game's held ones (told: its make queued to the players)
 static struct { uint64_t from; MPhysFx m; } phx_in[PHX_IN];
 static _Atomic uint32_t phx_in_w, phx_in_r, phx_ev;
-static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_local, n_chem_kept, n_hand_asked, n_ho_own, n_ho_carried, n_gone_refused, n_gone_dropped, n_gone_other;
+static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_local, n_chem_kept, n_hand_asked, n_ho_own, n_ho_carried, n_gone_refused, n_gone_dropped, n_gone_other, n_peer_skipped;
 static __thread int phx_inside;
 
 // The enemies of the sync with their users, read at phase 0 (phx_cache_tick, under en_lock and phx_lk) for the hook,
@@ -164,9 +174,10 @@ static __thread int phx_inside;
 // A copy whose entry has just left the table stays in it for PHX_GONE_NS more as a copy, gone: a Gloom swarm's copy
 // hands still asked for their MiasmaGround as the swarm went to sleep, after their entries had left (build/phx-b5, 3 at
 // 34010.1 in B, none in A), and those asks are refused and counted as such ("gone copies' own refused"). Its actor and
-// that actor's generation (actor+0x10, as en_alive reads it) are kept with it: another actor in its memory
-// drops it at the next frame, and the hook checks both again, and that the actor's users are still the ones matched,
-// before it refuses one, so an actor out of the sync that takes the memory within the frame runs its own.
+// that actor's generation (actor+0x10, as en_alive reads it) and name are kept with it: another actor in its memory
+// (another generation or name read there) drops it at the next frame, and the hook reads the generation again before
+// it refuses one, so an actor out of the sync that takes the memory within the frame runs its own. What cannot be read
+// keeps it: at the swarm's sleep its users may not be readable while its late asks come (the lead's review).
 #define PHX_GONE 32
 #define PHX_GONE_NS 1000000000ull
 static _Atomic uint64_t phx_c_eu[EN_N + PHX_GONE], phx_c_su[EN_N + PHX_GONE];
@@ -206,7 +217,7 @@ static void phx_cache_tick(void) {
     int n = 0;
     static struct { Enid id; uint8_t mine; uint64_t eu, su, actor; uint32_t gen; char name[48]; } prev[EN_N];
     static int prev_n;
-    static struct { Enid id; uint64_t eu, su, ns, actor; uint32_t gen; char name[48]; } gone[PHX_GONE];
+    static struct { Enid id; uint64_t eu, su, ns, actor; uint32_t gen; char name[48], aname[48]; } gone[PHX_GONE];
     static int gone_n;
     uint64_t now = plat_now_ns();
     plat_mutex_lock(&phx_lk);
@@ -227,15 +238,16 @@ static void phx_cache_tick(void) {
         if (still || gone_n >= PHX_GONE) continue;
         gone[gone_n].id = prev[q].id, gone[gone_n].eu = prev[q].eu, gone[gone_n].su = prev[q].su, gone[gone_n].ns = now;
         gone[gone_n].actor = prev[q].actor, gone[gone_n].gen = prev[q].gen;
+        coop_actor_name(prev[q].actor, gone[gone_n].aname, sizeof gone[gone_n].aname);   // ("" when not read: the generation alone)
         memcpy(gone[gone_n].name, prev[q].name, sizeof gone[gone_n].name);
         gone_n++;
     }
     for (int q = 0; q < gone_n; q++) {
         int back = 0;   // (listed again, or its users another listed enemy's now: dropped)
         for (int k = 0; k < live_n && !back; k++) back = enid_eq(phx_c[k].id, gone[q].id) || (gone[q].eu && phx_c_eu[k] == gone[q].eu) || (gone[q].su && phx_c_su[k] == gone[q].su);
-        int same = phx_same_actor(gone[q].actor, gone[q].gen, 0, 0, gone[q].eu, gone[q].su);   // (another actor in its memory, or other users: dropped, counted)
-        if (!back && !same) atomic_fetch_add_explicit(&n_gone_dropped, 1, memory_order_relaxed);
-        if (back || !same || now - gone[q].ns > PHX_GONE_NS) { gone[q] = gone[--gone_n]; q--; continue; }
+        int other = phx_other_actor(gone[q].actor, gone[q].gen, gone[q].aname);   // (another actor in its memory: dropped, counted)
+        if (!back && other) atomic_fetch_add_explicit(&n_gone_dropped, 1, memory_order_relaxed);
+        if (back || other || now - gone[q].ns > PHX_GONE_NS) { gone[q] = gone[--gone_n]; q--; continue; }
         phx_c[n].id = gone[q].id, phx_c[n].mine = 0, phx_c[n].gone = 1, phx_c[n].actor = gone[q].actor, phx_c[n].gen = gone[q].gen;
         memcpy(phx_c[n].name, gone[q].name, sizeof phx_c[n].name);
         atomic_store_explicit(&phx_c_eu[n], gone[q].eu, memory_order_relaxed), atomic_store_explicit(&phx_c_su[n], gone[q].su, memory_order_relaxed);
@@ -317,9 +329,9 @@ int coop_physfx_emit(Cpu *c) {
     if (PHX_CHEM(from)) { atomic_fetch_add_explicit(&n_chem_kept, 1, memory_order_relaxed); return 0; }   // (the element reads its handle: not refused, above)
     // (a copy here: its own refused, its owner's carried instead)
     if (gone_copy) {   // (a copy whose entry has just left the table: above)
-        if (!phx_same_actor(g_actor, g_gen, kind, u, 0, 0)) { atomic_fetch_add_explicit(&n_gone_other, 1, memory_order_relaxed); return 0; }   // (another actor in its memory since the frame began: its own)
+        if (phx_other_actor(g_actor, g_gen, NULL)) { atomic_fetch_add_explicit(&n_gone_other, 1, memory_order_relaxed); return 0; }   // (another actor in its memory since the frame began: its own)
         uint32_t q = atomic_fetch_add_explicit(&n_gone_refused, 1, memory_order_relaxed);
-        if (q < 10 || (q & 1023) == 0) rt_log("coop: en: physfx: the copy of %s %016llx, gone from the table just now: its own '%s' not made (%u gone copies' own refused; %u gone ones dropped as another actor or other users took their place, %u emits of such left to run)", name, (unsigned long long)id.a, key, q + 1, atomic_load(&n_gone_dropped), atomic_load(&n_gone_other));
+        if (q < 10 || (q & 1023) == 0) rt_log("coop: en: physfx: the copy of %s %016llx, gone from the table just now: its own '%s' not made (%u gone copies' own refused; %u gone ones dropped as another actor took their place, %u emits of such left to run)", name, (unsigned long long)id.a, key, q + 1, atomic_load(&n_gone_dropped), atomic_load(&n_gone_other));
         return 1;
     }
     if (from3 == 0x2376590) {   // (a copy hand's MiasmaGround: asked again at each update while its action runs, counted apart)
@@ -415,7 +427,14 @@ void en_physfx_phase0(Cpu *c) {
     phx_cache_tick();
     phx_handover(c);
     static MPhysFx out[PHX_SEND_MAX];
-    int room = en_out_room() - PHX_SEND_KEEP, budget = room < 0 ? 0 : room < PHX_SEND_MAX ? room : PHX_SEND_MAX, n = 0;
+    int served[COOP_MAX_PLAYERS + 1] = {0}, nready = 0, nserve = 0, room = PHX_SEND_MAX, n = 0;
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {   // (each ready player's own room: a stalled one skipped, the others served)
+        int r = en_out_room_of(id);
+        if (r < 0) continue;
+        nready++;
+        if (r - PHX_SEND_KEEP >= PHX_PEER_MIN) served[id] = 1, nserve++, room = r - PHX_SEND_KEEP < room ? r - PHX_SEND_KEEP : room;
+    }
+    int budget = nserve ? room : 0;   // (every ready player stalled: the frame waits)
     plat_mutex_lock(&phx_lk);
     uint64_t t0 = plat_now_ns();   // (under the lock: every queued make's time is before it)
     for (int j = 0; j < PHX_LIVE; j++) if (phx_live[j].used && phx_live[j].told && !phx_alive(phx_live[j].h)) {   // (an end only once its make has gone)
@@ -453,12 +472,12 @@ void en_physfx_phase0(Cpu *c) {
     if (left_e || left_m) wait_frames++, ends_waited += (uint32_t)left_e, makes_waited += (uint32_t)left_m;
     if (t0 - said_ns >= 10000000000ull && (peak != said[0] || wait_frames != said[1] || ends_waited != said[2] || makes_waited != said[3])) {
         said_ns = t0, said[0] = peak, said[1] = wait_frames, said[2] = ends_waited, said[3] = makes_waited;
-        rt_log("coop: en: physfx: sends: at most %u told in a frame (budget %d now, %d at most); %u frames left some for the next: ends waiting a frame %u, makes %u (frame-counts); %u makes dropped",
-               peak, budget, PHX_SEND_MAX, wait_frames, ends_waited, makes_waited, atomic_load(&n_drop_out));
+        rt_log("coop: en: physfx: sends: at most %u told in a frame (budget %d now, %d at most); %u frames left some for the next: ends waiting a frame %u, makes %u (frame-counts); %u makes dropped; messages not sent to a stalled player %u",
+               peak, budget, PHX_SEND_MAX, wait_frames, ends_waited, makes_waited, atomic_load(&n_drop_out), atomic_load(&n_peer_skipped));
     }
     if (n) {
-        void en_send_all(int type, const void *d, int len);   // coop_enemy.c: queued per player, sent in order by out_flush
-        for (int k = 0; k < n; k++) en_send_all(ENM_PHYSFX, &out[k], (int)sizeof out[k]);
+        for (int id = 1; id <= COOP_MAX_PLAYERS; id++) if (served[id]) for (int k = 0; k < n; k++) en_send(id, ENM_PHYSFX, &out[k], (int)sizeof out[k]);
+        if (nready > nserve) atomic_fetch_add_explicit(&n_peer_skipped, (uint32_t)(n * (nready - nserve)), memory_order_relaxed);
         uint32_t s = atomic_fetch_add_explicit(&n_sent, (uint32_t)n, memory_order_relaxed);
         if (s < 5 || (s & ~0x3ffu) != ((s + (uint32_t)n) & ~0x3ffu))
             rt_log("coop: en: physfx: this game's enemies' physics and contact effects told to the other games: %u so far (dropped: %u makes, %u ends held back, %u held ones untracked; %u kept local, %u of the copies' own chemical ones kept, %u copy hands' MiasmaGround asks refused)",

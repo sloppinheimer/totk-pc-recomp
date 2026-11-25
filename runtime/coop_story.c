@@ -95,13 +95,19 @@ void coop_story_hidden(int slot, int was, int now) {
 // where that lift is within LIFT_APART_M of the owner's place (both lifts at one height: no sink, no float between
 // them); where it is not (only the owner called it), the stand-in keeps its owner's world place, as before. Which
 // actors are lifts: the 1.4.3 actor list's (story-moments.md 4), their far models left out. Their footprint is not
-// read: a Link within LIFT_REACH_M across and 0 to LIFT_TOP_M above a lift's origin is taken to stand on it [guess,
-// logged with the place in the lift's frame at each step on].
+// read: a Link within LIFT_REACH_M across and 0 to LIFT_TOP_M above a lift's origin, whose floor contact is that lift
+// (coop_enemy_copy.c en_support_any, the Player controller's contact list the touch scan reads), steps on it; once on,
+// it stays while within those bounds (coop_players.c ride_carry). The viewer goes onto its lift within LIFT_APART_M
+// of the owner's place and off beyond LIFT_LEAVE_M, or after LIFT_LEAVE_NS beyond LIFT_APART_M, so a lift a little
+// behind its owner's does not move the stand-in between the two every few frames (the lead's review); each switch is
+// counted. The cached lifts are checked for their generation and name before use (a freed actor's memory reused).
 #include "coop_world_int.h"
 uint64_t en_hash_of(uint64_t actor);   // coop_enemy.c
 #define LIFT_REACH_M 4.0f
 #define LIFT_TOP_M 3.0f
 #define LIFT_APART_M 1.5f
+#define LIFT_LEAVE_M 3.0f
+#define LIFT_LEAVE_NS 500000000ull
 static int is_lift(const char *nm) {
     static const char *const pre[] = {"Obj_Zonau_DeepElevator_", "MinusObj_Zonau_DeepElevatorBase_", "Obj_GerdoElevatorStep_", "FldObj_HugeMazeElevator_",
                                       "DgnObj_ElectricElevator_", "DgnObj_Small_Lift_"};
@@ -114,7 +120,7 @@ uint32_t coop_lift_id(uint64_t a) {
     uint32_t f = (uint32_t)(h ^ (h >> 32)) & ~COOP_OBJ_KEYED;
     return h ? COOP_OBJ_KEYED | (f ? f : 1) : 0;
 }
-typedef struct { uint64_t a[16]; int n; float at[3]; uint32_t want; uint64_t found; } LiftScan;
+typedef struct { uint64_t a[16]; uint32_t gen[16]; char nm[16][48]; int n; float at[3]; uint32_t want; uint64_t found; } LiftScan;
 static void lift_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     (void)key;
     LiftScan *ls = arg;
@@ -123,7 +129,7 @@ static void lift_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     float dx = p[0] - ls->at[0], dy = p[1] - ls->at[1], dz = p[2] - ls->at[2];
     if (dx * dx + dy * dy + dz * dz > 100.0f * 100.0f) return;
     if (ls->want) { if (!ls->found && coop_lift_id(a) == ls->want) ls->found = a; return; }
-    if (ls->n < 16) ls->a[ls->n++] = a;
+    if (ls->n < 16 && coop_rd(a + 0x10, &ls->gen[ls->n], 4)) snprintf(ls->nm[ls->n], sizeof ls->nm[0], "%s", nm), ls->a[ls->n++] = a;
 }
 // The lifts within 100 m of p, found again at most every 30 calls (the actor list is long). Live ones only.
 int coop_lifts_near(const float p[3], uint64_t *out, int max) {
@@ -131,9 +137,13 @@ int coop_lifts_near(const float p[3], uint64_t *out, int max) {
     static int calls;
     if (calls++ % 30 == 0) { memset(&ls, 0, sizeof ls), memcpy(ls.at, p, 12); coop_actors_all(lift_fn, &ls); }
     int n = 0;
-    for (int i = 0; i < ls.n && n < max; i++) {
+    for (int i = 0; i < ls.n && n < max; i++) {   // (live, and still that actor: its generation and name)
         int32_t st = 0;
-        if (coop_rd(ls.a[i] + COOP_ACTOR_STATE, &st, 4) && st >= 2 && st <= 6) out[n++] = ls.a[i];
+        uint32_t g = 0;
+        char nm[48];
+        if (!coop_rd(ls.a[i] + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || !coop_rd(ls.a[i] + 0x10, &g, 4) || g != ls.gen[i]) continue;
+        if (strcmp(coop_actor_name(ls.a[i], nm, sizeof nm), ls.nm[i])) continue;
+        out[n++] = ls.a[i];
     }
     return n;
 }
@@ -146,18 +156,31 @@ uint64_t coop_lift_find(uint32_t id, const float near[3]) {
     coop_actors_all(lift_fn, &ls);
     return ls.found;
 }
-// The viewer's choice at each placement: its own lift (1) or its owner's world place (0), counted.
-static _Atomic uint32_t n_lift_rode, n_lift_apart;
-int coop_lift_ride_ok(int slot, const float on_lift[3], const float owner_at[3]) {
-    float dx = on_lift[0] - owner_at[0], dy = on_lift[1] - owner_at[1], dz = on_lift[2] - owner_at[2];
-    int ok = dx * dx + dy * dy + dz * dz <= LIFT_APART_M * LIFT_APART_M;
-    uint32_t k = atomic_fetch_add(ok ? &n_lift_rode : &n_lift_apart, 1);
-    static int said[2];
-    if (said[ok] < 10 || (k & 1023) == 0) {
-        said[ok]++;
-        rt_log("coop: story: slot %d on a lift: %s (%.2f m apart; placements on this game's lift %u, at its owner's place as the lifts were apart %u)", slot,
-               ok ? "placed on this game's lift" : "this game's lift elsewhere: placed at its owner's place", sqrtf(dx * dx + dy * dy + dz * dz),
-               atomic_load(&n_lift_rode), atomic_load(&n_lift_apart));
+// The sender's test of a near lift: whether this Link's floor contact is that lift (counted).
+static _Atomic uint32_t n_lift_contact, n_lift_nocontact;
+void coop_lift_contact(int on_it) { atomic_fetch_add(on_it ? &n_lift_contact : &n_lift_nocontact, 1); }
+// The viewer's choice at each placement: its own lift (1) or its owner's world place (0), with the hysteresis above.
+static _Atomic uint32_t n_lift_rode, n_lift_apart, n_lift_switch;
+int coop_lift_ride_ok(int slot, uint32_t id, const float on_lift[3], const float owner_at[3]) {
+    static struct { uint32_t id; int on; uint64_t apart_ns; } st[COOP_MAX_PLAYERS];
+    if (slot < 0 || slot >= COOP_MAX_PLAYERS) return 0;
+    float dx = on_lift[0] - owner_at[0], dy = on_lift[1] - owner_at[1], dz = on_lift[2] - owner_at[2], d = sqrtf(dx * dx + dy * dy + dz * dz);
+    uint64_t now = plat_now_ns();
+    if (st[slot].id != id) st[slot].id = id, st[slot].on = 0, st[slot].apart_ns = 0;
+    int was = st[slot].on;
+    if (!was) st[slot].on = d <= LIFT_APART_M;
+    else if (d > LIFT_LEAVE_M) st[slot].on = 0;
+    else if (d > LIFT_APART_M) { if (!st[slot].apart_ns) st[slot].apart_ns = now; else if (now - st[slot].apart_ns > LIFT_LEAVE_NS) st[slot].on = 0; }
+    else st[slot].apart_ns = 0;
+    if (!st[slot].on) st[slot].apart_ns = 0;
+    int ok = st[slot].on;
+    atomic_fetch_add(ok ? &n_lift_rode : &n_lift_apart, 1);
+    if (ok != was) {
+        uint32_t k = atomic_fetch_add(&n_lift_switch, 1);
+        if (k < 40 || (k & 255) == 0)
+            rt_log("coop: story: slot %d on a lift: %s (%.2f m apart; switches %u; placements on this game's lift %u, at its owner's place %u; this Link's lift tests by floor contact: on it %u, not %u)", slot,
+                   ok ? "placed on this game's lift" : "this game's lift elsewhere: placed at its owner's place", d, k + 1, atomic_load(&n_lift_rode), atomic_load(&n_lift_apart),
+                   atomic_load(&n_lift_contact), atomic_load(&n_lift_nocontact));
     }
     return ok;
 }
