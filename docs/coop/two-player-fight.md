@@ -144,5 +144,31 @@ and each refusal at main+0x1866bf4; a Bokoblin whose owner's Link stands 20 m of
 - That the stand-in really holds through a battle with the adopter refused (no run): the one-line slot log above.
 - The stand-in's affiliation type and kind byte (+0x93) with no DefaultAffiliation row: read the emitter record of a
   held stand-in once (it must stay equal or LoseSight's time runs).
-- Whether TOTK_COOP_AN_STANDIN_TERROR's terror also reaches enemies' state 8 (terror notice, verb 0x35) and what that
-  verb does for an enemy: read the state-8 handler (main+0x2748fcc table entry) before turning it on with enemies near.
+- What an enemy's UnidentifiedTerrorDiscovered graph does with slot 6, and whether the stand-in's terror reaches a
+  given enemy's sense list 3 at all (the receiver's filters): a slot log of an idle Bokoblin near a stand-in (below).
+
+## 8. The stand-ins' terror and enemies (2026-11-25, after animal-builder's note animals-terror-path.md)
+
+Every stand-in gives off terror every other frame since main's 0d96ef593, as Link's Player code does (the producer
+main+0x4cac5c, no resident test). **read** (animal-builder). The one place an enemy's notice takes terror is
+ByAffiliationList state 8, read now (the state table at main+0x38e2a68 holds one handler per state, the eighth
+main+0x2748fcc, disassembled with the research's capstone script; its callees in Ghidra):
+
+- it runs only while the module's byte [module+0x3140] is set (a per-module switch; what sets it is not read), and
+  then main+0x18635d0 on the sub-object at module+0x2898: only while the brain's flag ([main+0xaed284(actor)]+0x24
+  bit 3) is clear, it searches **sense list 3** with the battle tracker main+0xb41828 (the comparator of section 2:
+  first entry, same group, affiliation rank), and on a find **writes slot 6 (Investigate), not slot 0**, through
+  main+0x18636ac -> main+0xa70734 (opts {0, 1, 1}, sense 1), then asks brain verb 0x35 with force
+  (main+0xad9844(BSA, 0x35, 1)), once until the state is left (+0x410). **read**
+- Brain verb 0x35 is UnidentifiedTerrorDiscovered, "felt a terror source it cannot see (e.g. an arrow), reaction";
+  83 enemy schedulers have it (SocialEnemyBase, Lynel, AndroidEnemyBase). **read** (build/re/enemy/verbs/brain_verbs_ids.tsv)
+- So the stand-ins' terror, where it reaches an idle enemy, makes it turn to investigate the stand-in, not fight it.
+  To fight, the Bokoblin path copies slot 6's actor into slot 0 only in EnemyDiscovered, which picks it **by its
+  perception id from the sight list** (section 2), and the stand-in is never in the sight list: so the terror leads
+  to an investigation that finds no one and goes back to idle, or the enemy notices this game's Link meanwhile.
+  **read** (the paths); the outcome is a **guess** (no run).
+
+So the terror is not a cheaper lever for the fight than section 5's: it moves only slot 6 and only for an idle
+enemy. It is a useful first half of the notice problem (section 6, "an idle enemy noticed only by the other
+player"): with section 5's hold in place, an owner could take a stand-in in slot 6 after verb 0x35 as the battle
+target, by the same choice and write as section 5. **guess** (design)
