@@ -239,6 +239,11 @@ FEATURES = [
          "dropped %u, bad %u",
          ['-', 'act:states', 'act:heard', 'fail:bad', '-', 'act:made', '-', '-', '-', '-', '-', 'fail:norecord', '-', '-',
           '-', '-', 'act:fx', '-', '-', '-', '-', 'fail:fxdropped', '-'])]),
+    ("A holder child its owner's graph makes (a camp member's meal meat), on its copy", 'TOTK_COOP_EN_HOLDKID', [
+        ("coop: en: holder child: %u keys noted at the create node, %u told live, %u told gone, %u not items; %u words "
+         "taken, %u children made, %u makes failed, %u deleted, %u with no such key, %u words refused, in all",
+         ['info:noted', 'act:toldlive', 'act:toldgone', 'info:notitems', 'info:taken', 'act:made', 'fail:makefailed',
+          'act:deleted', 'fail:nokey', 'ref:bad'])]),
 ]
 NOT_HERE = []
 
