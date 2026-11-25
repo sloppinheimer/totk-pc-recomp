@@ -966,12 +966,13 @@ uint64_t coop_enemy_worn_held(uint64_t ha, int rt, int slot, uint64_t *enemy, in
 // kind from its slot parameter 1 to 7 by the table at main+0x2d09558 (main+0x1c93c60), the same kinds. So an Octorok's
 // hiding grass (OctObj_Grass_05, _07, _08), its AI's slot 7, is kind 14: the copy had -1 there and never made it, though
 // it saw its owner's (13 "this game's copy nothing" lines on slot 7, and none on slots 1, 2, 5, 6, in the 222 logs of
-// 2026-11-24's runs from 17:00; survey-mark1's Snow Octorok hid again in a new grass in A alone). TOTK_COOP_EN_EQ_SLOTS=0
-// keeps the old table (weapon, bow and shield only).
+// 2026-11-24's runs from 17:00; survey-mark1's Snow Octorok hid again in a new grass in A alone). Off by default until a
+// run shows a copy given its owner's slot-7 grass (build/survey-grass1 and -grass2 were void: no Octorok drew a second
+// grass): TOTK_COOP_EN_EQ_SLOTS=1 turns it on; without it the old table holds (weapon, bow and shield only).
 static const int8_t eq_kind_all[EN_EQ_N] = {0, 1, 2, 7, 8, 12, 13, 14}, eq_kind_old[EN_EQ_N] = {0, -1, -1, 7, 8, -1, -1, -1};
 static int eq_kind_of(int k) {
     static int all = -1;
-    if (all < 0) { const char *e = cfg_get("TOTK_COOP_EN_EQ_SLOTS"); all = !(e && *e == '0'); }
+    if (all < 0) { const char *e = cfg_get("TOTK_COOP_EN_EQ_SLOTS"); all = e && *e == '1'; }
     return k < 0 || k >= EN_EQ_N ? -1 : all ? eq_kind_all[k] : eq_kind_old[k];
 }
 typedef struct { uint8_t bit, red; uint32_t st, w3; uint64_t rec; uint16_t rst; int32_t hst; } EqCreate;
