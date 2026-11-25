@@ -135,6 +135,7 @@ typedef struct {
     uint8_t show_gq[4], show_rgear, show_gon; float show_g30, show_stx;   // its owner's EnState gear (gear_write)
     uint8_t show_qev, qev_asked;   // its owner's Quadruped event, and the last one asked of this copy (gear_write)
     uint32_t qev_frame;            // the frame an event was asked of this copy: its component starts slot 0's command (slots_apply)
+    uint8_t as_stale, as_back; uint32_t as_back_at; uint64_t as_play_d8;   // (a copy) slots 0 to 3 slots_apply played (bit k) and its animation's update count then; those played on their owner's own return, and when (coop_enemy_fx.c copy_as_make)
     uint8_t gear_wrote, gear_wrote_rg; float gear_wrote_stx;   // (a copy) the RequestGear and StickX gear_write last wrote before its calc, for its log
     uint8_t show_bkm; int8_t show_bkv[EN_BK_N];   // its owner's EnState bound keys (bk_write)
     uint8_t show_akm; float show_akv[EN_AK_N];   // its owner's EnState animation floats (ak_write)
