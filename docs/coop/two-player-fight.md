@@ -171,6 +171,48 @@ and each refusal at main+0x1866bf4; a Bokoblin whose owner's Link stands 20 m of
   stay as they are.
 - **The take-over itself** is unchanged: B.6's fill of slot 0 at a change of owner is what the owner's hold extends.
 
+**How near a Link must be for its game to run an enemy** (read 2026-11-25; it sets the hand-over window).
+
+The mod's own test: a game "runs" an enemy when all three hold (coop_enemy.c cell_runs). **read**
+- its calc ran in the last 30 frames;
+- its far gate is open (en_gate_open: [[comps+0xb0]+0x84] <= [X+0x264]^2);
+- a graph runner of it was entered in the last 90 frames (coop_enemy_copy.c en_copy_hook sets run_frame).
+
+Once the test fails, the owner offers the enemy ("this game no longer runs it") within half a second.
+TOTK_COOP_EN_HANDOVER=0 does not hold that offer back.
+
+What decides it, for the Bokoblin family:
+- **Not the ActorInfo CalcRadius.** It is 20 m for 143 enemy rows, Bokoblins and Moblins among them, yet they fight
+  and run well beyond 20 m. Its use as the calc's bound is **not read**. The ActorInfo radii are 20 (calc), 150
+  (display) and 250 (load), and DeleteRadiusOffset is 10. The far delete is at DisplayRadius + DeleteRadiusOffset =
+  160 m from an observer (research zonai unload-travel, main+0x265928). **read** (data and that function)
+- **The calc skip of the LOD component.** The Bokoblin Junior's LODParam (ForbidPushJobDefault_RescueHigh) holds:
+  - CalcSkipRescueDistance 50, at LODParam+0x54 (parser main+0x2b8ce14);
+  - AreaNearDistance 10 and AreaMiddle0DistanceScale 5, which also make 50 m;
+  - EnableCalcSkip Null;
+  - ForbidPushJobDistance 500.
+
+  The data are **read**. That the calc is skipped beyond 50 m for an idle enemy and kept within it is a **guess** from
+  the names: the code that reads +0x54 and writes [LOD+0x84] is not read.
+- **Seen in two-notice1.** Game A's Link stood 56 to 83 m from the camp's ten enemies. A's game stopped running every
+  one of them within seconds of its put, the nearest at 56 m. They stood idle, and nothing had noticed anyone. In the
+  camp fights both Links were within about 15 m and both games ran the enemies. **seen**
+
+So, as read: an idle enemy is run only by a game whose Link is within about 50 m, and an owner whose Link is farther
+offers it at once.
+- The nearness offer (the other Link 6 m nearer for 6 s, within 35 m) acts only while both Links are inside that 50 m.
+- Beyond it, the "no longer runs it" offer moves the enemy as soon as the owner's game stops running it.
+- So an idle enemy that only the other player is near is, in practice, run by that player's game (section 9,
+  two-notice1).
+- Not settled:
+  - whether a fighting enemy (in a battle verb, or one whose LOD is "rescued" by its target) keeps its calc beyond
+    50 m;
+  - the far gate's radius [X+0x264];
+  - what CalcRadius does.
+
+  A cheap check that settles the 50 m: one line per second of [LOD+0x84] and whether a runner was entered, for an
+  idle Bokoblin as one Link walks away (no such run made).
+
 ## 7. Open, and what settles each
 
 - That the stand-in really holds through a battle with the adopter refused (no run): the one-line slot log above.
