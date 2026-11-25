@@ -110,7 +110,10 @@ Events, each game's own, matched with the other game's within 0.3 s before to 0.
   census     every actor each game made within 150 m of a Link (the record's "mk" lines, from 2026-11-24 on), paired
               with the other game's by name, place within CENSUS_PAIR_M and time within CENSUS_PAIR_S: each name made
               in one game with no match in the other, where the other game had a Link near, with what made it; a name
-              unpaired CENSUS_MIN times in one game is a finding (CENSUS_OWN lists what each game makes for itself).
+              unpaired once in one game is a finding in a record that names the co-op code's makers ("mkby": the
+              object mirror's copies, the equipment sync's makes, the stand-ins' gear, left out by that maker), and
+              CENSUS_MIN times in one from before it (CENSUS_OWN lists what each game makes for itself; animals count
+              only where the record syncs them).
               The effects made by one game only (above) are listed in the same report
   shot-aim    an enemy's shot on its copy against its owner's (the record's "j" samples, records from 2026-11-22 on: its
               projectile's place and aim point 1, 10, 30, 60 and 90 frames after the shoot, in each game): a copy's
@@ -3550,7 +3553,14 @@ CENSUS_OWN_M = 90.0    # and a thing no enemy made, a map-placed one, only where
 DRESS_RX = re.compile(r'^(Armor_\d|Armor_Default|Accessory_|PurificationWave|Weapon_(Sheath|Quiver)_)|^Expand\w*Field_Player')
 GEAR_RX = re.compile(r'^(Armor_|Weapon_|Accessory_|PurificationWave)|^Expand\w*Field_Player')
 DRESS_MIN, DRESS_S, DRESS_M = 4, 1.0, 3.0
-CENSUS_MIN = 2         # a name unpaired this many times in one game is a finding (with no maker known)
+CENSUS_MIN = 2         # a name unpaired this many times in one game is a finding (with no maker known), in a record
+                       # without the co-op code's makers ("mkby" lines, from 2026-11-25 on)
+CENSUS_MIN_MARKED = 1  # and in one with them: a single one. With the mirror's copies, the equipment sync's makes and the
+                       # stand-ins' gear unnamed, CENSUS_MIN 2 hid them, and with them a real miss (the census's single
+                       # rows read 2026-11-25: survey-droppick5's B Bokoblin_Junior ate an Item_Meat_01 that stood 25 s,
+                       # its copy in A played EatMeat with none; one a run, as the effects check's FX_TOL_N hid a move)
+CENSUS_MARKED = {}     # a record's folder -> its "mkby" header (census_lines): it names those makers, and whether its birds,
+                       # fish and insects are synced ("an")
 CENSUS_MIN_MADE = 1    # and this many with its maker known: its parent by the relation, or an enemy within CENSUS_ARM_M in an
 CENSUS_ARM_M = 10.0    # attack (a boss's one pillar, totem or minion: the miss the tester found by eye; the lead, 2026-11-24)
 CENSUS_MAKER_S = 60.0  # the second pass: the same name and the same maker (a sync identity, the same in both games) within this
@@ -3564,8 +3574,18 @@ CENSUS_OWN = [
     (r'^Obj_Grass|Grass_?Cut|^Obj_.*Cut$', "grass and the like cut by a game's own Link: not synced"),
     (r'^(Area|.*Tag$|.*Sensor|Camera|SpotBgm)', "an area, a tag, a sensor or a camera: a game's own system actor"),
     (r'^Dm_', "a demo's actor, made by that game's own event"),
-    (r'^Animal_Insect', "an insect, made by each game's own area spawner and no sync's (build/survey-census2: 23 and 19, none at the same place)"),
 ]
+# (an animal where the record does not sync it: before 2026-11-25 the birds, fish and insects were each game's own (the
+# tours' hawks and herons, one a run in A or B alone, made by each game's area spawner), and the land animals before
+# 2026-11-23 (runtime/coop_mount.c coop_mount_kind: TOTK_COOP_MOUNTS, TOTK_COOP_AN_SMALL). A record with the "mkby" header
+# says so ("an"); in one without it only the insects are left out, as before (build/survey-census2: 23 and 19 insects,
+# none at the same place)
+CENSUS_ANIMAL_OWN = "an animal, made by each game's own area spawner: this record syncs no birds, fish or insects (its census header; in a record from before it, the insects alone, as before)"
+CENSUS_MAKER_OWN = {
+    'mirror': "the object mirror's copy of the other game's object (runtime/coop_players.c, named in the record): the mirror's own record judges it",
+    'equip': "the equipment sync's make in a copy enemy's slot, as its owner's enemy holds (runtime/coop_enemy_copy.c, named in the record): the equipment checks judge it",
+    'standin': "a stand-in's gear, given by the players' sync (runtime/coop_players.c, named in the record): the players' census judges it",
+}
 
 
 MIRROR_EARLY_S, MIRROR_LATE_S = 1.0, 2.5   # a make is the object mirror's copy when the copy is first listed this near in time
@@ -3604,7 +3624,7 @@ def census_lines(d):
     """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links, and
     its "s" lines' actors listed under a key both games share (a placement's p, a spawn's r): key -> [name, [(t, place)]]"""
     mk, rm, links, lost, listed = [], [], [], 0, {}
-    live, by_id = {}, {}   # (live: address -> name)
+    live, by_id, mb_wait = {}, {}, {}   # (live: address -> name; mb_wait: a maker's line before its make's, by address and name)
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return mk, rm, links, lost, listed
@@ -3628,12 +3648,24 @@ def census_lines(d):
                 live[r.get('id')] = r.get('n')
                 mk.append(r)
                 by_id[r.get('id')] = r
+                pm = mb_wait.pop((r.get('id'), r.get('n')), None)
+                if pm and r['t'] - pm[1] <= 5.0:   # (its maker's line came first: the mirror names a copy at its claim)
+                    r['mb'] = pm[0]
             elif k == 'mkrel':   # (its relation key, known after its line: the record's own, merged in)
                 m = by_id.get(r.get('id'))
                 if m is not None:
                     m['rk'] = r.get('rk')
                     if r.get('by', '').startswith('rel:'):
                         m['by'] = r['by']
+            elif k == 'mkby':   # (a maker the co-op code names: runtime/coop_check.c coop_census_maker; id "0": the record has them)
+                if r.get('id') == '0':
+                    CENSUS_MARKED[d] = {'an': r.get('an', 0)}
+                    continue
+                m = by_id.get(r.get('id'))
+                if m is not None and m.get('n') == r.get('n') and abs(r['t'] - m['t']) <= 5.0:   # (its make's line first, or its rm too: a copy gone in under a second)
+                    m['mb'] = r.get('by')
+                else:
+                    mb_wait[(r.get('id'), r.get('n'))] = (r.get('by'), r['t'])
             elif k == 'rm':
                 if live.get(r.get('id')) == r.get('n'):
                     del live[r.get('id')]
@@ -3817,6 +3849,9 @@ def census_judged(args, fail, game_names=('A', 'B')):
     key_used = [set(), set()]
     n_listed = [0, 0]
     n_mirror = [0, 0]
+    n_maker = [0, 0]   # (left out by the maker the record names: CENSUS_MAKER_OWN)
+    marked = [CENSUS_MARKED.get(d) or {} for d in args[:2]]
+    cmin = [CENSUS_MIN_MARKED if marked[g] else CENSUS_MIN for g in (0, 1)]
     n_unloaded = [0, 0]
     first_listed = [{i: min(t for t, _ in ts) for i, (n, ts) in C[g][4].items() if ts} for g in (0, 1)]
 
@@ -3832,6 +3867,8 @@ def census_judged(args, fail, game_names=('A', 'B')):
         for k, r in enumerate(pool[g]):
             n = r.get('n', '?')
             why = next((w for rx, w in own if rx.search(n)), None)
+            if not why and n.startswith('Animal_') and (not marked[g].get('an') if marked[g] else n.startswith('Animal_Insect')):
+                why = CENSUS_ANIMAL_OWN
             if not why and re.match(r'^(Armor_|Weapon_)', n) and not r.get('byn') and on_a_link(g, r['t'], r['p']):
                 why = "a Link's or a stand-in's gear, made within 3 m of it by its own game (build/survey-census2: a stand-in's armour and sword)"
             if not why and GEAR_RX.search(n) and in_dressing(g, r):
@@ -3877,6 +3914,10 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if by_listing(g, r, pl):
                 e[2] += 1
                 n_listed[g] += 1
+                continue
+            if r.get('mb') in CENSUS_MAKER_OWN:   # (after both pairings: a named copy still pairs with its original's make)
+                left_out[(n, CENSUS_MAKER_OWN[r['mb']])] += 1
+                n_maker[g] += 1
                 continue
             if mirror_copy(g, r):
                 left_out[(n, "the object mirror's copy of the other game's object, or the weapon made as a copy enemy took that copy "
@@ -3925,7 +3966,7 @@ def census_judged(args, fail, game_names=('A', 'B')):
         print(f"  {n}: made {ua} times in game {game_names[0]} and {ub} in game {game_names[1]} with no match in the other ({pr} paired); "
               f"the first {mk_by} at {p0[0]:.1f} {p0[1]:.1f} {p0[2]:.1f} in {game_names[g]} at {t0:.2f}")
         for gg, u, kn in ((0, ua, ka), (1, ub, kb)):
-            if u >= CENSUS_MIN or kn >= CENSUS_MIN_MADE:
+            if u >= cmin[gg] or kn >= CENSUS_MIN_MADE:
                 fail.append(f"census: {n} made {u} times in game {game_names[gg]} with none in game {game_names[1 - gg]} ({mk_by})")
     if len(rows) > 60:
         print(f"  ... {len(rows) - 60} names more")
@@ -3954,6 +3995,12 @@ def census_judged(args, fail, game_names=('A', 'B')):
     if any(n_unloaded):
         print(f"  not judged, made and gone before the other game listed its nearest enemy: "
               f"{n_unloaded[0]} of {game_names[0]}'s, {n_unloaded[1]} of {game_names[1]}'s")
+    if any(n_maker):
+        print(f"  left out by the maker the record names (the object mirror, the equipment sync, a stand-in's gear): "
+              f"{n_maker[0]} of {game_names[0]}'s, {n_maker[1]} of {game_names[1]}'s")
+    if not all(marked):
+        print(f"  a record without the co-op code's makers ({', '.join(game_names[g] for g in (0, 1) if not marked[g])}): a name counts "
+              f"there from {CENSUS_MIN} unpaired, and its insects are taken as each game's own")
     if any(n_mirror):
         print(f"  left out as the object mirror's copies of the other game's objects, or a copy enemy's take of one: "
               f"{n_mirror[0]} of {game_names[0]}'s, {n_mirror[1]} of {game_names[1]}'s")

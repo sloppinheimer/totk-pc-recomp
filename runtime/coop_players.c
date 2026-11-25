@@ -2444,6 +2444,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
                 s->mir[k].state = s->mir[k].actor ? 3 : 0;
                 static int said;
                 if (s->mir[k].actor && said++ < 20) rt_log("coop: slot %d: a copy of object %u (%s) is here", (int)(s - slots), s->mir[k].id, s->mir[k].name);
+                { void coop_census_maker(uint64_t actor, int tag); coop_census_maker(s->mir[k].actor, 1); }   // (the census: the mirror's copy, coop_check.c)
                 if (s->mir[k].actor && coop_chest_name(s->mir[k].name)) coop_chest_copy_made(s->net_id, s->mir[k].id, s->mir[k].actor);
             }
         } else if (s->mir[k].state == 3 && ++s->mir[k].ticks >= COPY_WARMUP) {
@@ -8593,6 +8594,18 @@ void coop_players_tick(Cpu *c) {
                 rt_log("coop: slot %d: its Player went away (state %d)", i, st);
                 s->actor = 0, s->state = s->state == LIVE ? WANTED : FREE;
                 continue;
+            }
+            // (the census: what a stand-in's EquipmentUser rows hold is the players' sync's make, each new actor named once,
+            // coop_check.c coop_census_maker; dry-stands6's A dressed a stand-in in the sky, 11 rows the 3 m rule missed)
+            if (s->state == LIVE && s->source == SRC_NET && !(s->live_ticks & 7)) {
+                static uint64_t cen_gear[COOP_MAX_PLAYERS][24];
+                void coop_census_maker(uint64_t actor, int tag);
+                uint64_t geq = eq_of_actor(s->actor);
+                for (int row = 0; geq && row < 24; row++) {
+                    uint64_t ga = gear_row_actor(geq, row);
+                    if (ga && ga != cen_gear[i][row]) coop_census_maker(ga, 3);
+                    cen_gear[i][row] = ga;
+                }
             }
             // Its owner's character got a set of its own while the game runs (coop_chars.c, a fetched character in a
             // stand-in slot): the stand-in is deleted, and made again as the new actor when it is gone (WANTED below).
