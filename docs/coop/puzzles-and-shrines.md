@@ -477,6 +477,22 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   next step is then a forced clear there (the passenger's IsClear, or the contact message), which needs a read of
   ExecuteKorokCarryGoal / StartReceiver first.
 
+## Floor plates and the other player's stand-in (2026-11-25, moblin-builder: read; a watch built, not run)
+
+- **The plate** (an actor whose name has "SwitchStep": DgnObj_SwitchStepOnce_*, FldObj_SwitchStep_Cave, ...): its button
+  (Ptm_DgnObjStaticDynamicSwitch_01_Button, SwitchStep_Body_1) is a Dynamic body on the GroundObject layer **[read:
+  research zonai/gear-physics body_layers table]**, on a slider whose travel is its On or Off (coverage2's read).
+- **The stand-in**: its main body is made static (motion type 0, main+0xae4300) every tick and put at its owner's place
+  (coop_players.c, TOTK_COOP_STANDIN_MOTION) **[read]**. Its owner's Link stands on the pressed button in its own game, so
+  here the stand-in overlaps the raised button, which the solver can only push down **[guess: it presses by
+  penetration, whatever its weight; not seen]**. It would not if its feet stood above the button (it is about 60 ms
+  behind its owner) or if their layers did not meet.
+- **The watch** (coop_plates.c, TOTK_COOP_PLATE_WATCH, on unless 0): once a second, for each plate within 30 m of a
+  stand-in, the button's height against its rest (its highest with no Link or stand-in within 3 m); a stand-in standing
+  on it (1 m across, 0 to 1.5 m above) logs "coop: plate: <plate> pressed by player <n>'s stand-in" once per plate and
+  player, or "<plate>: player <n>'s stand-in stands on it here but its button is not down" at most once per plate a
+  minute, with the counts. If the next play shows the second line, the plate's state is carried as one share with H.
+
 ## Shrine machinery on a clock (2026-11-25, read; WaveLoop built, not run)
 
 - **What runs on a clock** [read: the 1.4.3 Banc files]: only the GroundControlActor loops.

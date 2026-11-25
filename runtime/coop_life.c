@@ -681,8 +681,10 @@ int coop_life_v3(Cpu *c, uint64_t off) {
 // the log of which pairs were refused (veto_note).
 static struct {
     uint64_t s[VETO_S], p[VETO_P], d[VETO_P], m[VETO_P], sbits[4], pbits[16], dbits[16], so[VETO_S], po[VETO_P], dn[VETO_P];
-    int ns, np, nd, nm;
+    uint64_t g[VETO_S], gbits[4], go[VETO_S];   // (g: the records of the actors kept out of reach, every pair of theirs refused: coop_disguise.c; go: the actor of each)
+    int ns, np, nd, nm, ng;
 } veto_buf[2];
+static _Atomic uint32_t veto_ghost;   // (pairs refused for a record of g)
 static _Atomic int veto_cur = -1;
 static _Atomic uint32_t veto_count, veto_seen;   // pairs refused; pairs with a stand-in body at all
 static _Atomic uint32_t veto_copies;             // pairs of two driven copies refused
@@ -897,7 +899,16 @@ void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uin
     for (int i = 0; i < ns; i++) { unsigned h = veto_hash(veto_buf[w].s[i]) & 255; veto_buf[w].sbits[h >> 6] |= 1ull << (h & 63); }
     for (int i = 0; i < np; i++) { unsigned h = veto_hash(veto_buf[w].p[i]) & 1023; veto_buf[w].pbits[h >> 6] |= 1ull << (h & 63); }
     veto_buf[w].ns = ns && np ? ns : 0, veto_buf[w].np = np;
-    atomic_store(&veto_cur, (ns && np) || veto_buf[w].nd ? w : -1);
+    {   // (the actors kept out of reach: a disguised Yiga hidden here, coop_disguise.c; every contact pair of theirs refused)
+        int coop_disguise_ghosts(uint64_t *out, int max);
+        uint64_t ga[16];
+        int nga = coop_disguise_ghosts(ga, 16), ng = 0;
+        for (int i = 0; i < nga; i++) ng = actor_holders(c, ga[i], veto_buf[w].g, ng, VETO_S, veto_buf[w].go, ga[i]);
+        memset(veto_buf[w].gbits, 0, sizeof veto_buf[w].gbits);
+        for (int i = 0; i < ng; i++) { unsigned h = veto_hash(veto_buf[w].g[i]) & 255; veto_buf[w].gbits[h >> 6] |= 1ull << (h & 63); }
+        veto_buf[w].ng = ng;
+    }
+    atomic_store(&veto_cur, (ns && np) || veto_buf[w].nd || veto_buf[w].ng ? w : -1);
     static int64_t said;
     if (now - said > 10000000 && ns && np) {
         said = now;
@@ -906,10 +917,29 @@ void coop_life_veto_rebuild(Cpu *c, const uint64_t *parts, int nparts, const uin
                atomic_load(&veto_count), atomic_load(&veto_seen), nd, ndriven, atomic_load(&veto_copies));
     }
 }
+// (coop_disguise.c) an actor kept out of reach is gone or no longer hidden: its records leave the lists now, not at the
+// next rebuild, so a record the game frees and gives to another actor meanwhile refuses none of that actor's pairs. A
+// record is only compared, never read through; a zeroed one matches no pair (a pair's record is never 0).
+void coop_life_veto_ghost_drop(uint64_t actor) {
+    for (int w = 0; w < 2; w++)
+        for (int i = 0; i < veto_buf[w].ng && i < VETO_S; i++)
+            if (veto_buf[w].go[i] == actor) __atomic_store_n(&veto_buf[w].g[i], 0, __ATOMIC_RELEASE);
+}
+uint32_t coop_life_veto_ghost_count(void) { return atomic_load(&veto_ghost); }
 int coop_life_veto(Cpu *c) {   // main+0x40a240's entry: 1 when the pair is refused (x0 = 0, the caller reads no collision)
     int cur = atomic_load_explicit(&veto_cur, memory_order_acquire);
     if (cur < 0) return 0;
     const uint64_t ha = c->x[1] - 8, hb = c->x[2] - 8;
+    if (veto_buf[cur].ng) {   // a record of an actor kept out of reach: every pair of it refused (coop_disguise.c)
+        const uint64_t *gb = veto_buf[cur].gbits;
+        unsigned ga = veto_hash(ha) & 255, gq = veto_hash(hb) & 255;
+        if ((((gb[ga >> 6] >> (ga & 63)) & 1) && veto_at(veto_buf[cur].g, veto_buf[cur].ng, ha) >= 0) ||
+            (((gb[gq >> 6] >> (gq & 63)) & 1) && veto_at(veto_buf[cur].g, veto_buf[cur].ng, hb) >= 0)) {
+            atomic_fetch_add_explicit(&veto_ghost, 1, memory_order_relaxed);
+            c->x[0] = 0;
+            return 1;
+        }
+    }
     if (veto_buf[cur].nd) {   // two copies this game drives
         const uint64_t *db = veto_buf[cur].dbits;
         unsigned da = veto_hash(ha) & 1023, dq = veto_hash(hb) & 1023;

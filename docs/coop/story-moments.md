@@ -136,9 +136,10 @@ thing that one game's quest makes and the other game's story never makes, and a 
   The whole Ganondorf finale is built that way: its waves, the rematches, the Phantom Ganons and Ganondorf himself are
   placements in MinusField E-4 behind DefeatGanondorf_* flags (`coop_enemy_placed.c`'s notes) **[read]**.
 - A disguised Yiga (Npc_Assassin_*) holds its enemy in an ActorHolder slot "Identity" (Enemy_Assassin_Junior, MaxActors
-  1). The NPC's own AI is a three-node utility graph, so the reveal is done by its event (AssassinText_MagicTrap,
-  AssassinText_BurnTrap, through EventRequestActors) **[read]**. When that event makes the Identity child is not read
-  **[guess: at the reveal]**.
+  1). The NPC's own AI is a three-node utility graph; its reveal is its own event flow (Npc_Assassin_001.bfevfl), which
+  names Enemy_Assassin_Junior as the event member NpcAssassin_Identity with an EventMemberCreateMethod, beside
+  Npc_Assassin_001_Appear and the cutscene Dm_SY_0004 **[read: the flow's strings]**. So the enemy is made as that
+  event's member at the reveal, not at the NPC's load **[read; the order of the flow's steps not parsed]**.
 
 **What the other game sees.**
 - **An enemy a quest makes at run time** (no map placement): the spawn sync announces every `Enemy_` it is handed with
@@ -152,8 +153,15 @@ thing that one game's quest makes and the other game's story never makes, and a 
   it) is left out and counted.
 - **A Yiga revealed in one game**: its Identity child is an `Enemy_` made at run time, so it is announced and copied as
   above **[read]**. Its NPC is no enemy of the sync, so the relation keying (`coop_enemy_rel.c`, which walks enemy
-  parents only) does not key it by its parent **[read]**. Whether the other game's own NPC makes its own child at load,
-  so that two stand at one place, is not seen **[guess: the 3 m rule above takes it]**.
+  parents only) does not key it by its parent **[read]**. The reveal is the talking player's event alone, so the other
+  game's own NPC, never revealed there, stood in disguise beside the copy: two figures, which the 3 m rule does not take
+  (it acts only when that game's own reveal makes its own enemy) **[read]**. Now, while another game's Enemy_Assassin_*
+  (a copy, or one made here for another game) is within 3 m of this game's Npc_Assassin_*, that NPC is not drawn, not
+  talked to (its attention sender switched off as the game's own OneShotAttentionSenderChangeValid does it, main+0xf54cd8)
+  and not touched (its main body static, every contact pair of its bodies refused by the contact veto); it comes back
+  once no such Yiga is beside it and no Link is within 60 m (TOTK_COOP_STORY_DISGUISE, on unless 0; `coop_disguise.c`;
+  counted and named) **[built, not run]**. The contact veto is rebuilt by the contraption sync's tick
+  (`coop_ent.c`), so with that sync off the NPC is not drawn and not talked to but can still be touched **[read]**.
 - **A thing (no enemy) a quest makes** (an NPC's cart, a cutscene's prop): the object mirror sends a thing as this
   Link's made object only when it first appears within 6 m of this Link and nearer it than any stand-in, or when this
   Link holds it **[read: coop_players.c prop_fn]**. A quest thing made beside the player was so taken for the player's,
