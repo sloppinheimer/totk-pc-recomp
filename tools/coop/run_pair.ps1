@@ -324,7 +324,12 @@ function Step-Guards {   # one second's reading; the first guard that trips, as 
                 # (from where it landed: the first place recorded after the put, not the highest since. In the fort test
                 # build/talus-on13 the waking Talus lifted B's Link 8 m and set it down where it was put, and a fall
                 # from the highest stopped a good run)
-                if ($null -eq $u.top -and $s.nrec -gt $u.rec) { $u.top = $s.here[1] }
+                # (and only from a line recorded at the put's place: the record's line read in the same second as the
+                # put's log line can be one written before the put, at the start spot. Puts into the Depths, 600 m
+                # below it, read as falls of 587 and 678 m within 1 s in build/moves-b11-Zonau_Robot_D and
+                # build/moves-b13-Gerudo_Underground, their Links standing where they were put)
+                $atPut = -not $u.to -or [math]::Sqrt([math]::Pow($s.here[0] - $u.to[0], 2) + [math]::Pow($s.here[2] - $u.to[2], 2)) -lt 50
+                if ($null -eq $u.top -and $s.nrec -gt $u.rec -and $atPut) { $u.top = $s.here[1] }
                 if ($null -ne $u.top -and $u.top - $s.here[1] -gt 5) {
                     return @{ code = 11; reason = 'fall'; note = "game $k's Link fell $('{0:N1}' -f ($u.top - $s.here[1])) m below where its put left it, within $([int]$age) s ($($u.what))" }
                 }
