@@ -177,8 +177,10 @@ Owned by a builder unless marked.
   were the only clocks and are synced; water levels, timed gates and gears follow switch state. So the one shrine gap
   is switch state (H): coverage2, by reading, from 2026-11-25.
 - Fuse on world objects (what the other game shows of an object a player fused): parts-builder, from 2026-11-25.
-- Quest-made enemies and objects seen from the other game, and a player whose story is further along than the
-  other's: moblin-builder, from 2026-11-25.
+- Quest-made enemies and objects: since 84239d7a2 a quest's enemy is copied like any (it fights both players) and a
+  thing made during an event stays in its own game until a player holds it (TOTK_COOP_STORY_OBJ;
+  [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
+  presses a shrine floor plate (moblin-builder).
 - Not started: more than two players; internet play beyond the one lag study.
 
 ## Enemy message numbers
