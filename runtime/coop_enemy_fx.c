@@ -964,8 +964,15 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
                 // those names live and how long is not read, so its text is read again and the name given only while it
                 // still reads as kept; else dropped, counted. The naming main+0x2b7b308 takes the name by pointer, so a
                 // copy of the text here, outside the guest's memory, would not do)
+                // (read a byte at a time up to its end, as coop_rd is all or nothing and a short name near the end of a
+                // readable page would fail as a whole)
                 char again[40] = "";
-                if (coop_rd(asp[cell].missp[k], again, sizeof again - 1) && !strcmp(again, asp[cell].missn[k])) {
+                int ok = 1;
+                for (int b = 0; ok && b < (int)sizeof again - 1; b++) {
+                    ok = coop_rd(asp[cell].missp[k] + (uint64_t)b, &again[b], 1);
+                    if (ok && !again[b]) break;
+                }
+                if (ok && !strcmp(again, asp[cell].missn[k])) {
                     coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, asp[cell].missp[k], 0, (uint64_t)(uint32_t)r);
                     atomic_fetch_add_explicit(&n_as_missed, 1, memory_order_relaxed);
                 } else atomic_fetch_add_explicit(&n_as_missgone, 1, memory_order_relaxed);
