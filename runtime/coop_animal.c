@@ -333,6 +333,20 @@ static void left_phase0(void) {
         en_entry_free(e);
     }
 }
+// (coop_enemy.c own_pass, "Gone near this game's Link") an enemy of this game's whose actor went away near this
+// game's Link: ended in every game as an animal its AI deleted is, reason 4 (no tomb: the game may place it again)
+void coop_an_end_near(En *e, float d) {
+    static uint32_t n;
+    MAnLeft l;
+    memset(&l, 0, sizeof l);
+    l.id = e->id, l.epoch = e->epoch, l.reason = 4;
+    en_send_all(ENM_AN_LEFT, &l, sizeof l);
+    n++;
+    if (n <= 40 || !(n % 100))
+        rt_log("coop: en: own: %s %016llx/%u epoch %u (run here): its actor went away %.0f m from this game's Link, the world running: ended in every game, not offered (%u so far)",
+               e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, d, n);
+    en_entry_free(e);
+}
 // A reliable message of another game (coop_enemy.c's reader). 1: it was this file's.
 static int catch_msg(const CoopCtrMsg *msg);
 int coop_an_msg(const CoopCtrMsg *msg, int from) {
@@ -340,11 +354,11 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
     if (msg->type == ENM_AN_CATCH) return catch_msg(msg);
     if (msg->type != ENM_AN_LEFT) return 0;
     const MAnLeft *l = (const MAnLeft *)msg->d;
-    if (msg->len != (int)sizeof *l || l->reason > 3) return 1;
+    if (msg->len != (int)sizeof *l || l->reason > 4) return 1;   // (4: an enemy gone near its owner's Link, coop_an_end_near)
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
         // (only the game that runs it says so, of its own epoch, and only of a horse or an animal: README rule 7)
-        if (!e->used || !enid_eq(e->id, l->id) || e->owner != msg->from || e->epoch != l->epoch || !en_kind_animal(e->kind)) continue;
+        if (!e->used || !enid_eq(e->id, l->id) || e->owner != msg->from || e->epoch != l->epoch || (!en_kind_animal(e->kind) && l->reason != 4)) continue;
         if (!l->reason && e->id.b != EN_RT && e->id.b >= en_life_no()) en_tomb_add(e->id.a, e->id.b, 1);
         if (e->cell >= 0) {
             EnCell *m = &en_map[e->cell];

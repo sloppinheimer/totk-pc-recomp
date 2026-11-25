@@ -968,6 +968,7 @@ static void take(En *e, const char *why, uint64_t now) {
     claim_send(0, e), decl_send(0, e);
     (void)now;
 }
+#define GONE_NEAR_M 30.0f   // (own_pass, "Gone near this game's Link")
 static void gone(En *e, const char *why) {
     row_send(0, ENM_GONE, e, 0);
     en_log_own(e, "let go: it rests", why);
@@ -1462,6 +1463,24 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 continue;
             }
             if (e->offered && e->offer_to) e->offered = 0, e->offer_to = 0;   // (no longer run here: the open offer below takes over)
+            {   // Gone near this game's Link: ended in every game, not offered. An enemy unloaded goes far from its game's
+                // Link or in a load; one whose actor goes away within GONE_NEAR_M of a Link that stands in a running world
+                // was ended by the game itself (its AI's delete, a form it leaves). Offered, another game's copy, whose AI
+                // is off and never ends it, took it over and ran it on alone: a Gloom swarm in game B, its owner, ended
+                // by its own AI (its death drop, then a new swarm in its place, at 24490 s), was taken over by game A
+                // and shown there only for 88 s (build/moves-b4-Gloom in the step2-refusals worktree; boss-fights.md
+                // gap 6). The owner's game tells every game to put its copy away (ENM_AN_LEFT, reason 4: coop_animal.c),
+                // as an animal its AI deleted. Counted. TOTK_COOP_EN_GONE_NEAR=0: offered as before.
+                static int gn_on = -1;
+                if (gn_on < 0) { const char *v = cfg_get("TOTK_COOP_EN_GONE_NEAR"); gn_on = !(v && *v == '0'); }
+                float d2 = 0;
+                for (int k = 0; k < 3; k++) d2 += (e->pose[k] - hand_me[k]) * (e->pose[k] - hand_me[k]);
+                if (gn_on && e->cell < 0 && !e->offered && hand_have_me && stood_ms < 0 && !coop_sess_loading() && d2 <= GONE_NEAR_M * GONE_NEAR_M) {
+                    void coop_an_end_near(En *e, float d);   // coop_animal.c
+                    coop_an_end_near(e, sqrtf(d2));
+                    continue;
+                }
+            }
             if (!e->notrun_ns) e->notrun_ns = now;
             // Not held while its ragdoll lies (as an offer to a nearer player is, handover): this game runs no graph of
             // it now, so no Recover node ends a full ragdoll here, and waiting only delays the offer (the 3 s hold of
