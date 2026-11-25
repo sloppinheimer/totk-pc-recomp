@@ -275,6 +275,9 @@ def main():
         bad = []
         for k in 'AB':
             ps = puts.get(f, {}).get(k) or x[k.lower()]
+            if not ps:   # (a place with no spot for this Link and no put given: the run would have nowhere to put it)
+                bad.append('%s: no put given and the place has no %s spot' % (k, k.lower()))
+                continue
             pt = tuple(float(v) for v in ps.split(','))
             fo = floor_at(fl, pt)
             if not fo:
