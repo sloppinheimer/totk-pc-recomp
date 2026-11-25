@@ -4687,6 +4687,7 @@ int en_copy_hook(Cpu *c, uint64_t off) {
     case 0x1c3af24: case 0x1c3b584: case 0x1c3b9f0: case 0x1c3bda8: case 0x1c3c334: case 0x1c3c808: { int en_flux_hook(Cpu *c, uint64_t off); return en_flux_hook(c, off); }   // coop_enemy_shot.c: a Flux Construct's block shots
     case 0x1bfa698: case 0x1bfa87c: case 0x1bfa4e0: { int en_shs_hook(Cpu *c, uint64_t off); return en_shs_hook(c, off); }   // coop_enemy_shot.c: a Shooter put to sleep
     case 0x254d10: { int en_rag_hook(Cpu *c); return en_rag_hook(c); }   // coop_enemy_fx.c: a copy's own RagdollReaction naming refused
+    case 0x253998: { int en_actpart_hook(Cpu *c); return en_actpart_hook(c); }   // coop_enemy_fx.c: a copy's own Act naming refused
     case 0x25aafec: case 0x25216a4: case 0x21cdf44: case 0x1d71dfc: case 0x24901b0: case 0x24902e0: { int en_fx_hook(Cpu *c, uint64_t off); return en_fx_hook(c, off); }   // coop_enemy_fx.c
     case 0x53c7f0: { int en_roll_confirm(Cpu *c); return en_roll_confirm(c); }   // the auto placement's confirm of a member: the one roll (coop_enemy_fx.c)
     case 0xd7ff68: { int coop_mount_herd_hook(Cpu *c); return coop_mount_herd_hook(c); }   // a wild herd is made in one game (coop_mount.c)
@@ -5759,7 +5760,9 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
                 uint64_t d8 = 0;
                 coop_rd(g + 0xd8, &d8, 8);
                 m->as_play_d8 = d8, m->as_play_at = frame, m->as_stale |= (uint8_t)(1u << i);
-                if (again) m->as_back |= (uint8_t)(1u << i), m->as_back_at = frame;
+                // (a step back on its XLink users is let through when its owner's own was told, ENM_ASBACK
+                // (coop_enemy_fx.c "An owner's AS slot frame stepping back"), not on this clock's fall: a Hinox's
+                // walk and run cross-fades fell under one command with no step back in its owner's game)
             }
             anim_cmd(s, cmd, sizeof cmd);   // (the play changes the slot's command at once: facts/enemies.md 5.1)
             if (fnv_str(cmd) != o->cmd) {
