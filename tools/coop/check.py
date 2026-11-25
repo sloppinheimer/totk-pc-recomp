@@ -963,6 +963,25 @@ def takes_of(lines, any_pos=False):
     return out
 
 
+BECAME_COPY = re.compile(r"coop: en: own: \S+ ([0-9a-f]{16})/\d+ epoch \d+ another game's now: this game's is a copy")
+COPY_AT = [{}, {}]   # game -> enemy id ('p'/'r' + key) -> [PC seconds it became a copy there] (main fills it: copies_of)
+
+
+def copies_of(lines):
+    """when that game's actor of each enemy became a copy (key -> [PC seconds]), by the last position line before the
+    log's line, as takes_of stamps a take-over: the seconds' owner map names the old owner for the rest of that second"""
+    out, last = defaultdict(list), None
+    for l in lines:
+        m = POS_ANY.search(l)
+        if m:
+            last = int(m.group(1)) / 1e9
+            continue
+        m = BECAME_COPY.search(l)
+        if m and last is not None:
+            out[m.group(1)].append(last)
+    return out
+
+
 def fnv(s):
     h = 2166136261
     for ch in s.encode():
@@ -3454,13 +3473,13 @@ CENSUS_OWN = [
 def census_lines(d):
     """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links"""
     mk, rm, links, lost = [], [], [], 0
-    live = set()
+    live, by_id = set(), {}
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
         return mk, rm, links, lost
     with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
-            if '"k":"mk"' not in line and '"k":"rm"' not in line and '"k":"s"' not in line and '"mklost"' not in line:
+            if '"k":"mk' not in line and '"k":"rm"' not in line and '"k":"s"' not in line and '"mklost"' not in line:
                 continue
             try:
                 r = json.loads(line)
@@ -3474,6 +3493,13 @@ def census_lines(d):
                     continue
                 live.add(r.get('id'))
                 mk.append(r)
+                by_id[r.get('id')] = r
+            elif k == 'mkrel':   # (its relation key, known after its line: the record's own, merged in)
+                m = by_id.get(r.get('id'))
+                if m is not None:
+                    m['rk'] = r.get('rk')
+                    if r.get('by', '').startswith('rel:'):
+                        m['by'] = r['by']
             elif k == 'rm':
                 live.discard(r.get('id'))
                 rm.append(r)
@@ -3487,12 +3513,65 @@ def census_lines(d):
 CENSUS_FX = []
 # (effects every enemy makes all the time, footsteps and the like: one summary line each in the census, not one per enemy,
 # so they neither flood the list nor hide a regression; the lead, 2026-11-24)
-CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise)')
+CENSUS_COMMON = re.compile(r'^(FootStep|Footprint|GrassTrack|Drag:|RagdollLand|v_Rebound|jump$|v_noise)|Track|Loop$')   # (and a held loop, a trail: its start and stop a few frames apart in the two
+#  games, not a missing source: pose-pack's read of moves-four1's WaterTrack, 46 and 45 paired, 8 and 5 alone)
 CENSUS_KEYCNT = defaultdict(lambda: [0, 0, 0, set()])   # effect name -> owners' made, found in the copy's game, copy's extra, enemies short
 
 
 def census_common(k):
-    return bool(CENSUS_COMMON.match(k or ''))   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
+    return bool(CENSUS_COMMON.search(k or ''))   # (enemy name, enemy id, owner game, kind, [effects the owner made the copy's game had not], [the copy's the owner had not])
+
+
+SHOT_LINE = re.compile(r'coop: en: shot: arrow: (the copy )?\S+ ([0-9a-f]{16}) (?:\(run here\) )?shoots ([0-9a-f]{8})/')
+SHOT_NAMES = [f'{side}_{kind}' for side in ('Left', 'Center', 'Right') for kind in ('Beam_Small', 'Burst_Beam_Small', 'Burst_Beam_Large')] + \
+             ['Arrow', 'Bullet', 'Bomb', 'Rock', 'Fire', 'Ice', 'Electric', 'Beam']
+
+
+def shots_judged(args, fail, game_names=('A', 'B')):
+    """A pooled shootable's use (move-tour.md "why the census cannot see it"): a Shooter's projectiles are made once,
+    at its enemy's load, in both games, so a shot makes nothing for the census to see. Each game logs each shot of an
+    enemy it runs ("(run here) shoots <key>/<index>") and each it replays on a copy ("the copy ... shoots"). Per enemy
+    and shootable key, the owner's shots are matched with the copy's replays in the other game; a difference is a
+    finding. The keys are named where a known name hashes to them (MurmurHash3, as the game hashes its keys)."""
+    own, rep = defaultdict(int), defaultdict(int)
+    for g, d in enumerate(args):
+        for l in log_lines(d):
+            m = SHOT_LINE.search(l)
+            if m:
+                (rep if m.group(1) else own)[(g, m.group(2), m.group(3))] += 1
+    names = {'%08x' % mm3_name(n): n for n in SHOT_NAMES}
+    print('Shots of pooled shootables (an owner\'s shots against the copy\'s replays in the other game, per enemy and key):')
+    rows = 0
+    for (g, en, key), n in sorted(own.items()):
+        r = rep.get((1 - g, en, key), 0)
+        print(f'  {en} run by {game_names[g]}: {names.get(key, key)} shot {n} times, replayed {r} in game {game_names[1 - g]}')
+        rows += 1
+        if r < n:
+            fail.append(f'shots: {names.get(key, key)} of {en}: {n} shot in game {game_names[g]}, {r} replayed in game {game_names[1 - g]}')
+    for (g, en, key), r in sorted(rep.items()):
+        if (1 - g, en, key) not in own:
+            print(f'  {en}: {names.get(key, key)} replayed {r} times in game {game_names[g]} with no owner\'s shot logged')
+            rows += 1
+    if not rows:
+        print('  no shot of an enemy logged')
+
+
+def mm3_name(text):   # (the game's 32-bit MurmurHash3, seed 0, of a key's name)
+    d, h, n = text.encode(), 0, len(text)
+    c1, c2 = 0xcc9e2d51, 0x1b873593
+    rot = lambda x, r: ((x << r) | (x >> (32 - r))) & 0xffffffff
+    for i in range(0, n // 4 * 4, 4):
+        k = rot(int.from_bytes(d[i:i + 4], 'little') * c1 & 0xffffffff, 15) * c2 & 0xffffffff
+        h = (rot(h ^ k, 13) * 5 + 0xe6546b64) & 0xffffffff
+    t = d[n // 4 * 4:]
+    if t:
+        h ^= rot(int.from_bytes(t, 'little') * c1 & 0xffffffff, 15) * c2 & 0xffffffff
+    h ^= n
+    h ^= h >> 16
+    h = h * 0x85ebca6b & 0xffffffff
+    h ^= h >> 13
+    h = h * 0xc2b2ae35 & 0xffffffff
+    return h ^ (h >> 16)
 
 
 def census_judged(args, fail, game_names=('A', 'B')):
@@ -3540,6 +3619,12 @@ def census_judged(args, fail, game_names=('A', 'B')):
                 continue
             o = 1 - g
             pl = lambda x: x.get('p0') or x['p']   # (its place as made, where the record has it)
+            if r.get('rk'):   # (first by its relation key: the same key is one thing in both games, wherever and whenever made)
+                m = next((j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and x.get('rk') == r['rk']), None)
+                if m is not None:
+                    used[g].add(k), used[o].add(m)
+                    by.setdefault(n, [0, 0, 0, None, None, 0, 0])[2] += 1
+                    continue
             cand = [j for j, x in enumerate(pool[o]) if j not in used[o] and x.get('n') == n and abs(x['t'] - r['t']) <= CENSUS_PAIR_S and dist(pl(x), pl(r)) <= CENSUS_PAIR_M]
             m = min(cand, key=lambda j: abs(pool[o][j]['t'] - r['t'])) if cand else None
             e = by.setdefault(n, [0, 0, 0, None, None, 0, 0])
@@ -3752,6 +3837,94 @@ def players_judged(args, EA, EB, fail, game_names=('A', 'B')):
             print(f"    clip {clip}: {n} times started by the stand-in, its Link 0")
         if left:
             print("    left out as the player's own: " + '; '.join(f"{k} {n} ({w})" for (k, w), n in sorted(left.items(), key=lambda x: -x[1])[:8]))
+
+
+# ---- The uses' census (docs/coop/census.md): each wake of a pooled actor ("wk": a shot fired, an impact shown) paired
+# between the games. A shot's wake is exact in time: the copy's shooter fires its owner's at the copy's delay.
+USE_PAIR_S = 1.0     # a wake pairs with the other game's of the same name within this time
+USE_PAIR_M = 8.0     # and this distance (where it woke: a copy's shooter stands where its owner's does, give or take its error)
+USE_MAKER_M = 40.0   # or, with the same maker, this distance (a beam that wakes at its head, whose turn differs a little)
+USE_MIN = 2          # unpaired with no maker known (or only the nearest enemy) this many times is a finding; one is with its maker known
+
+
+def uses_judged(args, fail, game_names=('A', 'B')):
+    """Each game's wakes of pooled actors paired with the other's; each name woken in one game only, where the other had
+    a Link near, with its maker; one with its Shooter's enemy known by the relation is a finding, two otherwise"""
+    W = []
+    for d in args[:2]:
+        w, live = [], {}
+        path = logf(d, 'check.jsonl')
+        if os.path.exists(path):
+            with open(path, encoding='utf-8', errors='replace') as f:
+                for line in f:
+                    if '"k":"wk"' in line or '"w":"u"' in line:
+                        try:
+                            r = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if r.get('w') == 'u':   # (a shot: every Shooter's shoot, its projectile and its shooter, coop_check.c coop_check_shot_use)
+                            r = {'k': 'wk', 't': r['t'], 'n': r.get('key'), 'p': r.get('p'), 'shot': 1,
+                                 'by': ('shooter:' + r['a']) if r.get('a') not in (None, '-') else '', 'byn': r.get('byn', '')}
+                        w.append(r)
+        w.sort(key=lambda r: r['t'])
+        dd = []   # (a shoot logged twice within 10 ms, by the hook's own re-dispatch in records before 2026-11-24's fix: once)
+        for r in w:
+            if r.get('shot') and dd and dd[-1].get('shot') and dd[-1]['n'] == r['n'] and dd[-1].get('by') == r.get('by') and r['t'] - dd[-1]['t'] < 0.01:
+                continue
+            dd.append(r)
+        W.append(dd)
+    print(f"Uses of pooled actors (each wake from asleep, a shot fired or an impact shown; paired by name within {USE_PAIR_S:.0f} s and {USE_PAIR_M:.0f} m, "
+          f"or {USE_MAKER_M:.0f} m with the same maker):")
+    if not W[0] and not W[1]:
+        print("  no wake lines in either record (from 2026-11-24 on, with the census)")
+        return
+    links = [census_lines(d)[2] for d in args[:2]]
+    import bisect
+
+    def other_near(g, t, p):
+        L = links[1 - g]
+        if not L:
+            return False
+        ts = [x[0] for x in L]
+        k = bisect.bisect_left(ts, t)
+        return any(dist(p, q) <= CENSUS_NEAR_M for j in (k - 1, k) if 0 <= j < len(L) for q in L[j][1])
+
+    used = [set(), set()]
+    by = {}
+    for g in (0, 1):
+        o = 1 - g
+        for k, r in enumerate(W[g]):
+            if k in used[g]:
+                continue
+            n = r.get('n')
+            cand = [j for j, x in enumerate(W[o]) if j not in used[o] and x.get('n') == n and bool(x.get('shot')) == bool(r.get('shot')) and abs(x['t'] - r['t']) <= USE_PAIR_S and
+                    (dist(x['p'], r['p']) <= USE_PAIR_M or (x.get('by') and x.get('by') == r.get('by') and dist(x['p'], r['p']) <= USE_MAKER_M))]
+            m = min(cand, key=lambda j: abs(W[o][j]['t'] - r['t'])) if cand else None
+            e = by.setdefault(n + (' (shot)' if r.get('shot') else ' (woken)'), [0, 0, 0, None, 0, 0])
+            if m is not None:
+                used[g].add(k), used[o].add(m)
+                e[2] += 1
+                continue
+            if not other_near(g, r['t'], r['p']):
+                continue
+            e[g] += 1
+            b = r.get('by', '')
+            if b.startswith(('rel:', 'near:', 'shooter:')):   # (a pooled shot wakes at its shooter: the nearest enemy at its make is one too)
+                e[4 + g] += 1
+            if e[3] is None:
+                bn = r.get('byn') or '?'
+                e[3] = (f"its shooter {bn} {b[8:]} (its shoot)" if b.startswith('shooter:') else
+                        f"its shooter {bn} (by the relation, {b[4:]})" if b.startswith('rel:') else
+                        f"maker not known; the nearest enemy at its make {bn} {b[5:]}" if b.startswith('near:') else 'maker not known')
+    rows = sorted(((n, e) for n, e in by.items() if e[0] or e[1]), key=lambda x: -(x[1][0] + x[1][1]))
+    for n, (ua, ub, pr, mk, ka, kb) in rows[:40]:
+        print(f"  {n}: woken {ua} times in game {game_names[0]} and {ub} in game {game_names[1]} with no match in the other ({pr} paired); {mk}")
+        for gg, u, kn in ((0, ua, ka), (1, ub, kb)):
+            if kn >= 1 or u >= USE_MIN:
+                fail.append(f"uses: {n} woken {u} times in game {game_names[gg]} with none in game {game_names[1 - gg]} ({mk})")
+    if not rows:
+        print("  none unpaired")
+    print(f"  paired {sum(e[2] for e in by.values())}; wakes recorded {len(W[0])} and {len(W[1])}")
 
 
 def main():
@@ -4038,10 +4211,14 @@ def main():
             print(f"  element generators (a copy's second against its owner's): {same} alike, {diff} not")
             for t, g, en, a_, b_ in sorted(dl)[:8]:
                 print(f"    at {t}: {names.get(en, en)} {en} in {'AB'[g]} has {a_:#x} on, its owner {b_:#x}")
+    for g, d in enumerate(args[:2]):
+        COPY_AT[g] = copies_of(log_lines(d))
     blows_unjudged = compare_events(EA, EB, owner, ser, names, fail, me_ids, (stand_ins(FA), stand_ins(FB)), contacts, stood,
                                     listed, eq_held, [takes_of(log_lines(d)) for d in args],
                                     [takes_of(log_lines(d), any_pos=True) for d in args], chg_by, cnd_by)
     players_judged(args, EA, EB, fail)   # (each Link against its stand-in in the other game: docs/coop/census.md)
+    shots_judged(args, fail)   # (a pooled shootable's shots, owner against replays: the census cannot see them)
+    uses_judged(args, fail)   # (each wake of a pooled actor, a shot or an impact: docs/coop/census.md)
     census_judged(args, fail)   # (every actor made near a Link, one game's against the other's, with the effects compare's unmatched ones)
     freezes(ser, (SA, SB), owner, stood, [menu_samples(d) for d in args], takeovers, [offers_of(log_lines(d)) for d in args],
             names, fail, crate)
@@ -4346,6 +4523,7 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
     # action or a replay (src empty), and B's was counted as the copy's extra. Not the first per-frame line: that lists
     # only enemies within 40 m, so it would also take one that walks in and draws, which must be judged)
     at_load = [0]
+    at_copy_start = [0]
     before_copy = [0]
     in_stand = [0]
     by_ai = [0]
@@ -4387,6 +4565,28 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
             for t, eq in eq_held[g].get(e['a'], []):
                 if t > e['t'] and k >= 0:
                     return t - e['t'] <= DP_GONE_S and k < len(eq) and not eq[k]
+        return False
+
+    def became_copy_just(g, e):   # (that game's actor of it became a copy in the second before, by the log's moment)
+        k = e['a'][1:]
+        return any(0 <= e['t'] - t <= 1.0 for t in COPY_AT[g].get(k, []))
+
+    def copy_start(g, e):
+        # (an effect or sound of a copy in its first second after it appeared in that game or became the copy there: the
+        # copy starting an action its owner began before the copy existed, through its first AS poll; right, not a gap.
+        # pose-pack's read of moves-four1: each extra one per key, the Talus's Unite, the Molduga's Dive, Appear, was that)
+        if e['w'] not in 'xsyt':
+            return False
+        f = listed[g].get(e['a'])
+        if f is not None and 0 <= e['t'] - f <= 1.0:
+            return True
+        if became_copy_just(g, e):
+            return True
+        ow = owner.get(e['a'], {})
+        sec = int(e['t'])
+        for s0 in (sec, sec - 1):
+            if ow.get(s0) is not None and ow.get(s0) != g and ow.get(s0 - 1) in (None, g) and 0 <= e['t'] - s0 <= 1.0:
+                return True
         return False
 
     def near(g, i, t):   # the game shows that enemy within 40 m about then
@@ -4469,6 +4669,10 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     if m:
                         m['load'] = 1
                     continue
+                if g == ow and e['w'] in 'xsyt' and became_copy_just(g, e):   # (made as a copy: the owner map is by the whole second)
+                    at_copy_start[0] += 1
+                    e['used'] = 1
+                    continue
                 if g == ow and near(o, i, e['t']):
                     fx[(i, ow)][0] += 1
                     by_kind[e['w']][0] += 1
@@ -4496,6 +4700,9 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
                     continue
                 if appearing(g, e):
                     at_load[0] += 1
+                    continue
+                if copy_start(g, e):
+                    at_copy_start[0] += 1
                     continue
                 # (not one its owner made in the window, judged or not: an owner's event left out above, at the edge of the
                 # copy's game's 40 m or its stand, left its copy's match to be counted as made by the copy alone. The
@@ -4547,6 +4754,9 @@ def compare_events(EA, EB, owner, ser, names, fail, me_ids, sl, contacts, stood=
         judge('yt', ('', 'effects made', 'made one', ''))
     if before_copy[0]:
         print(f"  left out: {before_copy[0]} by an owner before its copy's first frame in the other game (no copy there yet)")
+    if at_copy_start[0]:
+        print(f"  at a copy's start: {at_copy_start[0]} made by a copy in its first second after it appeared or became the copy "
+              f"(an action its owner began before, started by the copy's first AS poll: not a gap)")
     # (draws and put-aways of what a slot holds, main+0x4f59ec modes 1 and 2: keyed by the slot; the copy's own action
     # makes them for the action layer's names, the sync's replay for others; PLAN.md step 5 item 8)
     print('Draws and put-aways of what a slot holds (the owner\'s against the copy\'s game; key: the slot):')
