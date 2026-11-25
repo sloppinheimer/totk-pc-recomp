@@ -443,7 +443,19 @@ void en_physfx_phase0(Cpu *c) {
         phx_out[w] = phx_out[q], phx_out_ns[w++] = phx_out_ns[q];   // (kept for the next frame)
     }
     phx_out_n = w;
+    int left_e = phx_end_n, left_m = w;
     plat_mutex_unlock(&phx_lk);
+    // (the send budget's numbers: the most told in a frame, the frames that left some for the next, and the ends and
+    // makes so left, each counted at every frame it waited; a line every 10 s while any changed)
+    static uint32_t peak, wait_frames, ends_waited, makes_waited, said[4];
+    static uint64_t said_ns;
+    if ((uint32_t)n > peak) peak = (uint32_t)n;
+    if (left_e || left_m) wait_frames++, ends_waited += (uint32_t)left_e, makes_waited += (uint32_t)left_m;
+    if (t0 - said_ns >= 10000000000ull && (peak != said[0] || wait_frames != said[1] || ends_waited != said[2] || makes_waited != said[3])) {
+        said_ns = t0, said[0] = peak, said[1] = wait_frames, said[2] = ends_waited, said[3] = makes_waited;
+        rt_log("coop: en: physfx: sends: at most %u told in a frame (budget %d now, %d at most); %u frames left some for the next: ends waiting a frame %u, makes %u (frame-counts); %u makes dropped",
+               peak, budget, PHX_SEND_MAX, wait_frames, ends_waited, makes_waited, atomic_load(&n_drop_out));
+    }
     if (n) {
         void en_send_all(int type, const void *d, int len);   // coop_enemy.c: queued per player, sent in order by out_flush
         for (int k = 0; k < n; k++) en_send_all(ENM_PHYSFX, &out[k], (int)sizeof out[k]);
