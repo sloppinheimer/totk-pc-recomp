@@ -98,11 +98,32 @@ static int16_t q16(float x, float k) {
 // (due: its tier in the animals' rates, coop_animal.c) and at most every other frame, and its bytes are charged to
 // the animals' budget with its STATE's (the return: the bytes sent): sent as a Keese swarm's, every other frame in two
 // messages of about 1.1 KB, one bird swarm would take 66 KB a second of the 80 KB budget [inferred: by the sizes].
-static _Atomic uint64_t n_sent, n_taken, n_bad, n_put;
-static uint32_t last_frame[EN_MAP_N];   // (an animal's swarm: the frame its members were last stated, by cell)
+static _Atomic uint64_t n_sent, n_taken, n_bad, n_put, n_rot_off, n_rot_back;
+static uint32_t last_frame[EN_MAP_N];
+// The swarm's own calc on a copy. The Gull node (ExecuteSwarmGullMove, its update main+0x2465ac0 at its class's slot +0xd0)
+// is ticked only by the node tick main+0x1920 (its call through slot +0xd0 at main+0x1a3c) [read: Ghidra, the class's
+// vtable main+0x37aeeb8], which the copy switch refuses for a switched-off copy (coop_enemy_copy.c en_copy_hook, case
+// 0x1920, with the runners): a swarm copy, having no BSA, is switched off once its first 30 frames are up. The swarm
+// component's calc main+0x1c14f3c is native and runs on a copy: the actor calc calls it unless actor+0x3fc & 0xc4 (the
+// LOD pause, which the mod does not set on a copy), and by its rotate type S+0xa8 it rewrites each near member's turn
+// after this file's writes (1: the actor's rotation rows into the member matrix; 2, 3: main+0x1d69334, main+0x1d695e8)
+// [read: research animals/scratch-B f_01c14f3c.c, the lifted calc, at main+0x1c15040 and main+0x1c15170]. So on a copy
+// the type is set to 0 (no rewrite) before its calc and kept here, and put back when this game runs the swarm again.
+static int32_t rot_saved[EN_MAP_N];
+static uint32_t rot_gen[EN_MAP_N];
+static uint8_t rot_have[EN_MAP_N];
+static void rot_back(uint64_t actor, int cell) {   // (the owner's pass: its own type again, if a copy here had it set to 0)
+    if (cell < 0 || cell >= EN_MAP_N || !rot_have[cell]) return;
+    uint64_t s = coop_rd_ptr(en_comps(actor) + 0x498);
+    rot_have[cell] = 0;
+    if (!s || rot_gen[cell] != atomic_load(&en_map[cell].gen)) return;
+    memcpy((void *)(uintptr_t)(s + 0xa8), &rot_saved[cell], 4);
+    atomic_fetch_add(&n_rot_back, 1);
+}   // (an animal's swarm: the frame its members were last stated, by cell)
 int en_flock_owner(Cpu *c, Enid id, uint64_t actor, int cell, int animal, int due) {
     uint32_t fr = coop_sess_frame_no();
     if (!flock_on()) return 0;
+    rot_back(actor, cell);
     if (!animal && (fr & 1)) return 0;
     if (animal && (!due || cell < 0 || cell >= EN_MAP_N || fr - last_frame[cell] < 2)) return 0;
     uint64_t tab;
@@ -237,6 +258,14 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
         uint64_t sc = coop_rd_ptr(en_comps(actor) + 0x498);
         int32_t lv = b->live;
         if (sc && lv >= 0 && lv <= 255) memcpy((void *)(uintptr_t)(sc + 0x9c), &lv, 4);
+        int32_t rt = 0;   // (its calc's turn rewrite off: above rot_back)
+        if (sc && coop_rd(sc + 0xa8, &rt, 4) && rt) {
+            uint32_t g = atomic_load(&en_map[cell].gen);
+            if (!rot_have[cell] || rot_gen[cell] != g) rot_saved[cell] = rt, rot_gen[cell] = g, rot_have[cell] = 1;
+            int32_t z = 0;
+            memcpy((void *)(uintptr_t)(sc + 0xa8), &z, 4);
+            atomic_fetch_add(&n_rot_off, 1);
+        }
     }
     float u = 1.f;
     for (int part = 0; part < FLOCK_PARTS; part++) {
@@ -318,9 +347,9 @@ void en_flock_write(Cpu *c, uint64_t actor, int cell) {
     uint32_t fr = coop_sess_frame_no();
     if (fr - said_frame >= 600 || !said_frame) {   // (every 10 s: what the flock carry did)
         said_frame = fr | 1;
-        rt_log("coop: en: flock: %llu messages sent, %llu taken, %llu refused, %llu member puts; this copy %d members, its owner's %u, at %.2f between its two newest",
+        rt_log("coop: en: flock: %llu messages sent, %llu taken, %llu refused, %llu member puts; this copy %d members, its owner's %u, at %.2f between its two newest; the swarm calc's turn rewrite turned off on a copy %llu times, put back %llu",
                (unsigned long long)atomic_load(&n_sent), (unsigned long long)atomic_load(&n_taken), (unsigned long long)atomic_load(&n_bad),
-               (unsigned long long)atomic_load(&n_put), n, b->n, u);
+               (unsigned long long)atomic_load(&n_put), n, b->n, u, (unsigned long long)atomic_load(&n_rot_off), (unsigned long long)atomic_load(&n_rot_back));
     }
 }
 // The checker's record (coop_check.c): the first four members' places in the swarm root's frame, as this game draws
