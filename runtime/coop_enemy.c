@@ -1443,6 +1443,7 @@ static void own_pass(uint64_t now, uint32_t frame) {
 // an entry within 10 s (a create takes up to 10 s; one the game unloads again would be asked every frame).
 // [guess: 60 m is inside a Bokoblin's own unload radius; facts/enemies.md 13.5 leaves those radii open.]
 #define REMAKE_M 60.f
+#define POOL_WAIT_NS (5 * SEC)
 static void remake_pass(uint64_t now) {
     int coop_spawn_remake(uint32_t key, const char *name, const float pos[3], const float rot[9], int from);   // coop_spawn_sync.c
     int en_owner_place(const En *e, float pos[3], float quat[4]);   // coop_enemy_copy.c
@@ -1459,9 +1460,24 @@ static void remake_pass(uint64_t now) {
         // two Chins in game A, the one made by name never back in a reserve, its copy in B asleep (build/survey-parts,
         // part-place 4 and 12 s; the tester's "ripped bones in one game only"))
         int coop_enemy_rel_key_known(uint32_t key);   // coop_enemy_rel.c
-        if (coop_enemy_rel_key_known((uint32_t)e->id.a)) {
+        int coop_enemy_rel_pool_key(uint32_t key);   // coop_enemy_rel.c
+        int known = coop_enemy_rel_key_known((uint32_t)e->id.a), pool = !known && coop_enemy_rel_pool_key((uint32_t)e->id.a);
+        // (a pool wait is held POOL_WAIT_NS at most, from its first pass for that enemy: an owner that never states its
+        // count would leave the part unmade for good; past it the part is made by name as before, counted)
+        static uint64_t pool_since[EN_N];
+        static Enid pool_for[EN_N];
+        static unsigned n_pool_late;
+        if (pool && !enid_eq(pool_for[i], e->id)) pool_for[i] = e->id, pool_since[i] = now;
+        if (pool && now - pool_since[i] > POOL_WAIT_NS) {
+            pool = 0;
+            if (n_pool_late++ < 20) rt_log("coop: en: own: %s %016llx/%u: its Shooter's pool record not made here after %llu s of waiting: made by name as before (%u so far)", e->name, (unsigned long long)e->id.a, e->id.b, (unsigned long long)(POOL_WAIT_NS / SEC), n_pool_late);
+        }
+        if (known || pool) {   // (pool: a record of this game's enemy's Shooter not made yet here; its grow to its owner's count makes it)
             static int said_rk;
-            if (said_rk++ < 40) rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: a part of this game's own enemy by its relation, not made by name (its parent's replay wakes this game's own)", e->name, (unsigned long long)e->id.a, e->id.b, en_peer_id(e->owner));
+            static unsigned n_pool;
+            n_pool += pool;
+            if (said_rk++ < 40) rt_log("coop: en: own: %s %016llx/%u lives on in player %d's game and has no actor here: a part of this game's own enemy by its relation%s, not made by name (its parent's replay wakes this game's own; %u waits on a pool so far)", e->name, (unsigned long long)e->id.a, e->id.b, en_peer_id(e->owner),
+                                       pool ? " (a record of its Shooter's pool not made here yet)" : "", n_pool);
             e->remake_ns = now;
             continue;
         }
