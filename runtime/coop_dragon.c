@@ -47,6 +47,8 @@
 #define DR_HYST 50.f                             // another game takes a dragon over when its Link is this much nearer
 static const char *const dr_name[DR_N] = { "Enemy_Dragon_Fire", "Enemy_Dragon_Ice", "Enemy_Dragon_Electric" };
 
+#define DR_RATE_MAX 50.f   // points a second: no dragon's rail is flown faster (its own rate is held to it too)
+#define DR_SLOTS 128   // (a ride id's slot is 8 bits)
 typedef struct {
     uint64_t key;          // DR_KEY | index (the slot)
     uint64_t inc;          // the sender's incarnation (coop_ctr_me)
@@ -65,8 +67,9 @@ typedef struct {
     float t_prev; int64_t ns_prev; float rate;   // this game's own last t, its frame and its rate (for its own sends)
     uint32_t say;          // its lines so far
     _Atomic int follow_id; // the relay id of the game whose dragon this one follows now, 0 none (the shots ask it)
-    int nb; uint64_t body[64];   // its bodies (coop_life.c coop_life_entity_bodies), read again each second at phase 0
-    uint32_t pose_frame[64]; float pose_prev[64][3], pose_now[64][3];   // (a body's place this frame and the last: its lead)
+    int nb; uint64_t body[DR_SLOTS];   // its bodies by slot, 0 an empty one (coop_life.c coop_life_entity_bodies), read again each second at phase 0
+    int said_nb;                       // (the slot count last logged)
+    uint32_t pose_frame[DR_SLOTS]; float pose_prev[DR_SLOTS][3], pose_now[DR_SLOTS][3];   // (a body's place this frame and the last: its lead)
 } Dr;
 static Dr dr[DR_N];
 static int dragons_on(void);
@@ -137,12 +140,20 @@ static int dragon_now(uint64_t a, DrNow *o) {
     return 1;
 }
 
+// t put on a closed rail of count points: in [0, count). (fmodf, not a loop: a huge t from a packet or a frame would
+// loop for ever on phase 0; the lead's review.)
+static float rail_wrap(float t, int count) {
+    if (count <= 0 || !isfinite(t)) return 0;
+    float w = fmodf(t, (float)count);
+    if (w < 0) w += (float)count;
+    return w >= (float)count ? 0 : w;
+}
 // The step from a to b on the rail, in points: on a closed rail the shorter way round.
 static float rail_step(float a, float b, int count, int closed) {
     float d = b - a;
     if (closed && count > 0) {
-        while (d > count * 0.5f) d -= (float)count;
-        while (d < -count * 0.5f) d += (float)count;
+        d = rail_wrap(d, count);
+        if (d > count * 0.5f) d -= (float)count;
     }
     return d;
 }
@@ -153,6 +164,25 @@ static float link_dist(uint64_t a) {
     if (!me || !a || !coop_rd(me + COOP_ACTOR_POS, p, 12) || !coop_rd(a + COOP_ACTOR_POS, q, 12)) return 1e9f;
     float dx = p[0] - q[0], dy = p[1] - q[1], dz = p[2] - q[2];
     return sqrtf(dx * dx + dy * dy + dz * dz);
+}
+
+// The record of a dragon's body slots (TOTK_COOP_DEBUG=1, when their count changes): the count, the empty slots, and
+// each slot's distance from slot 0 in tenths of a metre, so two games' lines show whether their slots are the same
+// bodies (a different order shows as different distances; the spine's bend moves them a little).
+static int body_pose_rd(uint64_t body, float p[3], float r[9]);
+static void body_list_say(int i) {
+    char line[900];
+    int at = snprintf(line, sizeof line, "coop: dragon: %s bodies: %d slots; empty:", dr_name[i], dr[i].nb);
+    for (int k = 0; k < dr[i].nb && at < (int)sizeof line - 8; k++) if (!dr[i].body[k]) at += snprintf(line + at, sizeof line - (size_t)at, " %d", k);
+    at += snprintf(line + at, sizeof line - (size_t)at, "; from slot 0 (dm):");
+    float p0[3], r0[9], p[3], r[9];
+    int have0 = body_pose_rd(dr[i].body[0], p0, r0);
+    for (int k = 0; k < dr[i].nb && at < (int)sizeof line - 8; k++) {
+        float d = -1;
+        if (have0 && body_pose_rd(dr[i].body[k], p, r)) d = sqrtf((p[0] - p0[0]) * (p[0] - p0[0]) + (p[1] - p0[1]) * (p[1] - p0[1]) + (p[2] - p0[2]) * (p[2] - p0[2]));
+        at += snprintf(line + at, sizeof line - (size_t)at, " %d", d < 0 ? -1 : (int)(d * 10.f + 0.5f));
+    }
+    rt_log("%s", line);
 }
 
 // Once a frame, in the copies' pass of the enemy sync (coop_enemy_copy.c en_copy_phase0, after the peers' clocks are
@@ -166,7 +196,11 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
     if (frame - last_find >= 60 || !last_find) {
         last_find = frame ? frame : 1, find_dragons();
         int coop_life_entity_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max);   // coop_life.c: in an order every game has the same
-        for (int i = 0; i < DR_N; i++) dr[i].nb = dr[i].actor && c ? coop_life_entity_bodies(c, dr[i].actor, dr[i].body, 64) : 0;
+        for (int i = 0; i < DR_N; i++) {
+            dr[i].nb = dr[i].actor && c ? coop_life_entity_bodies(c, dr[i].actor, dr[i].body, DR_SLOTS) : 0;
+            if (dr[i].nb && dr[i].nb != dr[i].said_nb && coop_debug()) body_list_say(i);   // (to lay the two games' lists side by side)
+            dr[i].said_nb = dr[i].nb;
+        }
     }
     uint64_t me = coop_ctr_me();
     int64_t now = (int64_t)coop_sess_frame_ns();
@@ -174,14 +208,14 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
         Dr *d = &dr[i];
         if (!d->actor) { atomic_store(&d->follow_id, 0); continue; }
         DrNow cur;
-        int ok = dragon_now(d->actor, &cur);
-        if (!ok) continue;
+        int ok = dragon_now(d->actor, &cur);   // (0: its mover not readable now; the owner and follow_id are still kept, the state not sent or trimmed)
         // (this game's own rate, from its last frame: what it states when it runs the dragon)
-        if (d->ns_prev && now > d->ns_prev) {
+        if (!ok) d->ns_prev = 0;
+        else if (d->ns_prev && now > d->ns_prev) {
             float r = rail_step(d->t_prev, cur.t, cur.count, cur.closed) * 1e9f / (float)(now - d->ns_prev);
-            if (isfinite(r) && fabsf(r) < 50.f) d->rate = d->rate == 0 ? r : 0.8f * d->rate + 0.2f * r;
+            if (isfinite(r) && fabsf(r) < DR_RATE_MAX) d->rate = d->rate == 0 ? r : 0.8f * d->rate + 0.2f * r;
         }
-        d->t_prev = cur.t, d->ns_prev = now;
+        if (ok) d->t_prev = cur.t, d->ns_prev = now;
         float mine = link_dist(d->actor);
         uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb);   // coop_enemy_copy.c: what this Link touched in the last second
         int on = en_touch_raw(en_now(), NULL, NULL) == d->actor;
@@ -196,7 +230,9 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
             uint64_t age = 0;
             int len = coop_ctr_latest(id, ENM_DRAGON, DR_KEY | (uint64_t)i, &m, sizeof m, &age);
             if (len != (int)sizeof m || age > 1500000000ull || m.inc == me) continue;
-            if (m.key != (DR_KEY | (uint64_t)i) || !isfinite(m.dist) || !isfinite(m.t) || !isfinite(m.rate)) { atomic_fetch_add(&n_bad, 1); continue; }
+            // (a state off its own rail or faster than a dragon flies is no state: DR_RATE_MAX, the own rate's limit too)
+            if (m.key != (DR_KEY | (uint64_t)i) || !isfinite(m.dist) || !isfinite(m.t) || !isfinite(m.rate) || !m.count || m.count > 4096 ||
+                m.t < 0 || m.t >= (float)m.count || fabsf(m.rate) > DR_RATE_MAX) { atomic_fetch_add(&n_bad, 1); continue; }
             if (m.dist < others_min || (m.dist == others_min && m.inc < others_min_inc)) others_min = m.dist, others_min_inc = m.inc;
             if (m.rider && (!rider_inc || m.inc < rider_inc)) rider_inc = m.inc;
             if (m.owns) best = m, have_best = 1, best_id = id;
@@ -230,11 +266,12 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
             MDragon m;
             memset(&m, 0, sizeof m);
             m.key = DR_KEY | (uint64_t)i, m.inc = me, m.ns = now, m.dist = mine, m.owns = d->owner == me, m.rider = (uint8_t)on;
-            m.t = cur.t, m.rate = d->rate, m.count = cur.count, m.closed = cur.closed, m.back = cur.back, m.mode = cur.mode, m.runs = cur.runs;
+            if (ok) m.t = cur.t, m.rate = d->rate, m.count = cur.count, m.closed = cur.closed, m.back = cur.back, m.mode = cur.mode, m.runs = cur.runs;
+            else m.count = 1;   // (no state to give: mode 0, which a copy does not follow; a count of 1 keeps it a valid message)
             if (coop_ctr_send(0, ENM_DRAGON, 0, &m, sizeof m)) atomic_fetch_add(&n_sent, 1);
         }
         atomic_store(&d->follow_id, d->owner != me && have_best && best.inc == d->owner ? best_id : 0);
-        if (d->owner == me || !have_best || best.inc != d->owner) continue;
+        if (d->owner == me || !have_best || best.inc != d->owner || !ok) continue;
 
         // A copy: trim its t toward the owner's at the owner's present.
         atomic_fetch_add(&n_taken, 1);
@@ -251,7 +288,7 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
         if (ahead < 0) ahead = 0;
         if (ahead > 1.0f) ahead = 1.0f;
         float want = best.t + best.rate * ahead;
-        if (cur.closed) { while (want >= cur.count) want -= (float)cur.count; while (want < 0) want += (float)cur.count; }
+        if (cur.closed) want = rail_wrap(want, cur.count);
         else if (want < 0 || want > cur.count - 1) continue;
         float err = rail_step(cur.t, want, cur.count, cur.closed), step = fabsf(d->rate) / 60.f;
         float far_pts = 2.f * fabsf(best.rate) + 0.05f;
@@ -260,7 +297,7 @@ void coop_dragon_frame(Cpu *c, const int64_t *T, const int64_t *delay, const int
         else {
             float lim = 0.2f * step + 1e-5f;
             next = cur.t + (err > lim ? lim : err < -lim ? -lim : err);
-            if (cur.closed) { while (next >= cur.count) next -= (float)cur.count; while (next < 0) next += (float)cur.count; }
+            if (cur.closed) next = rail_wrap(next, cur.count);
             atomic_fetch_add(&n_trim, 1);
         }
         if (next != cur.t && isfinite(next)) memcpy((void *)(uintptr_t)(cur.M + 0x2c), &next, 4);
@@ -307,7 +344,7 @@ int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]) {
     uint64_t now = en_now(), a = en_touch_raw(now, NULL, NULL), b = a ? en_touch_body(now) : 0;
     int i = a && b ? coop_dragon_index(a) : -1;
     if (i < 0) return 0;
-    for (int k = 0; k < dr[i].nb && k < 64; k++)
+    for (int k = 0; k < dr[i].nb && k < DR_SLOTS; k++)
         if (dr[i].body[k] == b && body_pose_rd(b, p, r)) { *id = (uint32_t)(i + 1) << 8 | (uint32_t)k; atomic_fetch_add(&n_ride_sent, 1); return 1; }
     atomic_fetch_add(&n_ride_nobody, 1);   // (on the dragon, by a body not in the list: not stated)
     return 0;
@@ -317,7 +354,7 @@ int coop_dragon_ride_here(uint32_t *id, float p[3], float r[9]) {
 // no such dragon or body here.
 int coop_dragon_body_pose(uint32_t id, float p[3], float r[9]) {
     int i = (int)(id >> 8) - 1, k = (int)(id & 0xff);
-    if (!dragons_on() || i < 0 || i >= DR_N || k >= dr[i].nb || !dr[i].actor || !body_pose_rd(dr[i].body[k], p, r)) { atomic_fetch_add(&n_ride_miss, 1); return 0; }
+    if (!dragons_on() || i < 0 || i >= DR_N || k >= dr[i].nb || !dr[i].actor || !dr[i].body[k] || !body_pose_rd(dr[i].body[k], p, r)) { atomic_fetch_add(&n_ride_miss, 1); return 0; }
     uint32_t fr = coop_sess_frame_no();
     if (dr[i].pose_frame[k] != fr) {
         int fresh = dr[i].pose_frame[k] + 1 == fr;

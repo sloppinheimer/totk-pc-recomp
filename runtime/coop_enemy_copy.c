@@ -3692,7 +3692,8 @@ int en_copy_hook(Cpu *c, uint64_t off) {
         return m0 ? en_eu_prep_hook(c, m0, is_off(atomic_load_explicit(&m0->state, memory_order_relaxed))) : 0;
     }
     case 0x1bfa698: case 0x1bfa87c: case 0x1bfa4e0: { int en_shs_hook(Cpu *c, uint64_t off); return en_shs_hook(c, off); }   // coop_enemy_shot.c: a Shooter put to sleep
-    case 0x25aafec: case 0x21cdf44: case 0x1d71dfc: case 0x24901b0: case 0x24902e0: case 0xa80f28: { int en_fx_hook(Cpu *c, uint64_t off); return en_fx_hook(c, off); }   // coop_enemy_fx.c
+    case 0x25aafec: case 0x21cdf44: case 0x1d71dfc: case 0x24901b0: case 0x24902e0: { int en_fx_hook(Cpu *c, uint64_t off); return en_fx_hook(c, off); }   // coop_enemy_fx.c
+    case 0x53c7f0: { int en_roll_confirm(Cpu *c); return en_roll_confirm(c); }   // the auto placement's confirm of a member: the one roll (coop_enemy_fx.c)
     case 0xd7ff68: { int coop_mount_herd_hook(Cpu *c); return coop_mount_herd_hook(c); }   // a wild herd is made in one game (coop_mount.c)
     case 0x21cd650: { void en_moon_local(void); en_moon_local(); return 0; }   // the blood moon begins here (coop_enemy.c)
     case 0x1c78060: case 0x1b738e4: case 0x1b73be4: case 0xb28394: { int en_loot_hook(Cpu *c, uint64_t off); return en_loot_hook(c, off); }   // coop_enemy_loot.c
@@ -4101,9 +4102,14 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         tch_raw = 0;
     }
 }
-// The body of the actor this Link stands on now (0 none, a climb, or no contact this second): the sky dragons' rider
-// (coop_dragon.c coop_dragon_ride_here).
-uint64_t en_touch_body(uint64_t now) { return tch_raw && now - tch_last_ns < SEC ? tch_body : 0; }
+// The body of the actor this Link stands on now: 0 none, a climb, or no contact in this unbroken run (the same gap of a
+// frame as en_touch_raw's run, not its 1 s hold: a ride held a second after the Link left stated an offset of tens of
+// metres; the lead's review). The sky dragons' rider (coop_dragon.c coop_dragon_ride_here).
+uint64_t en_touch_body(uint64_t now) {
+    uint64_t gap = (uint64_t)frame_step_now_us() * 2500;
+    if (gap < 40000000ull) gap = 40000000ull;
+    return tch_raw && tch_run_last == tch_last_ns && now - tch_run_last <= gap ? tch_body : 0;
+}
 // The actor this Link touched in the last second (0 none), whether by a climb, and its current unbroken contact's
 // start (0 when this Link does not touch it now: the 1 s hold alone).
 uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb) {
