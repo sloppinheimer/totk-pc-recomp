@@ -701,7 +701,8 @@ static void burst(int id) {
         if (rm.n == 16 || (i == n_rest && rm.n)) en_send(id, ENM_REST, &rm, (int)(offsetof(MRows, r) + rm.n * sizeof rm.r[0])), rm.n = 0;
     }
     en_copy_burst(id);
-    { void coop_korok_burst(int id); coop_korok_burst(id); }   // (the Koroks found in the session: coop_korok.c)
+    { void coop_korok_burst(int id); coop_korok_burst(id); }
+    { void coop_gone_burst(int id); coop_gone_burst(id); }   // (the session's destroyed placed objects and cut trees: coop_players.c)   // (the Koroks found in the session: coop_korok.c)
     MSyncEnd se = {life_no, count};
     en_send(id, ENM_SYNC_END, &se, sizeof se);
     rt_log("coop: en: everything stated to player %d: %u enemies of this game, %d tombstones, %d resting", id, count, n_tomb, n_rest);

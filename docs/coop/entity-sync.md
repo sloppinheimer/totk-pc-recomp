@@ -19,10 +19,12 @@ A joiner misses what is sent once and not kept. Each sync, read:
   Korok is set only after it has read not-found for 2 s since it loaded, so one in the joiner's save is not given again.
 - **Entities (devices, glued or grabbed map objects):** every island owned here is stated at a join. DEAD and GONE rows
   last 10 s, so a joiner does not hear of a placed map entity destroyed earlier (as below).
-- **Destroyed placed objects and cut trees:** told once, to the games there, and taken only where the object stands
-  loaded with its destroyer's Link within 40 m (`coop_players.c destroy_apply`). A joiner, or a game that had not
-  loaded it, keeps it whole. Not fixed: the lead's decision (the game keeps them gone by its per-object save flags, the
-  ground of the shared world progress, off by default).
+- **Destroyed placed objects and cut trees:** told once to the games there (OBJS kind 3), and kept for the session in
+  a log (`coop_players.c`, "The session's destroys", 2026-11-25; `TOTK_COOP_GONE_LOG=0` off): sent in the enemy sync's
+  burst, applied in a game where the object stands loaded later (key, name, a standing actor within 2 m of the logged
+  place, destroy_apply's guards), a cut tree with its logged pieces. Cleared at a Blood Moon (the life number); an
+  entry whose object stands again in a game that had it gone is dropped there. Placed map entities' DEAD rows still last
+  10 s; their destroy goes by this log when the object watch saw it.
 - **Shared world progress** (`coop_gamedata.c`: chests opened, shrines, quest and boss flags): its own catch-up on a
   join, but off by default (`TOTK_COOP_SHARE_WORLD=1`).
 - **Time of day and weather:** follow the host continuously. **Loose objects and drops:** sent continuously while
