@@ -453,3 +453,7 @@ if ($end) {
     exit $end.code
 }
 "=== check"; & (Join-Path $root '.venv\Scripts\python.exe') (Join-Path $PSScriptRoot 'check.py') $a $b $(if ($Nudge) { '--expect-nudge' })
+# (check.py's verdict as this script's exit code: 0 PASS, 1 FAIL, 2 its usage. powershell -File exits 0 after a native
+# call unless the script exits with its code, so a FAIL read as success to every caller; research enemy R77 2. The
+# guards' 10 to 19 above stay apart from these.)
+exit $LASTEXITCODE
