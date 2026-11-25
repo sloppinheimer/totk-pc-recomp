@@ -142,14 +142,19 @@ static int phx_out_n, phx_end_n;
 static struct { Enid id; uint32_t ev; uint8_t kind, used; uint8_t h[8]; char key[48]; } phx_live[PHX_LIVE];   // this game's held ones
 static struct { uint64_t from; MPhysFx m; } phx_in[PHX_IN];
 static _Atomic uint32_t phx_in_w, phx_in_r, phx_ev;
-static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_local, n_chem_kept, n_hand_asked, n_ho_own, n_ho_carried;
+static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_local, n_chem_kept, n_hand_asked, n_ho_own, n_ho_carried, n_gone_refused;
 static __thread int phx_inside;
 
 // The enemies of the sync with their users, read at phase 0 (phx_cache_tick, under en_lock and phx_lk) for the hook,
 // which compares a user with them unlocked and takes phx_lk only on a match, to read the rest.
-static _Atomic uint64_t phx_c_eu[EN_N], phx_c_su[EN_N];
+// A copy whose entry has just left the table stays in it for PHX_GONE_NS more as a copy, gone: a Gloom swarm's copy
+// hands still asked for their MiasmaGround as the swarm went to sleep, after their entries had left (build/phx-b5, 3 at
+// 34010.1 in B, none in A), and those asks are refused and counted as such ("gone copies' own refused").
+#define PHX_GONE 32
+#define PHX_GONE_NS 1000000000ull
+static _Atomic uint64_t phx_c_eu[EN_N + PHX_GONE], phx_c_su[EN_N + PHX_GONE];
 static _Atomic int phx_c_n;
-static struct { Enid id; uint8_t mine; char name[48]; } phx_c[EN_N];   // (under phx_lk)
+static struct { Enid id; uint8_t mine, gone; char name[48]; } phx_c[EN_N + PHX_GONE];   // (under phx_lk)
 // The enemies whose owner changed between two frames, here or away (phx_cache_tick, read by en_physfx_phase0).
 #define PHX_CHG 32
 static struct { Enid id; uint8_t mine; } phx_chg[PHX_CHG];
@@ -157,27 +162,52 @@ static int phx_chg_n;
 static void phx_cache_tick(void) {
     uint64_t me = coop_ctr_me();
     int n = 0;
-    static struct { Enid id; uint8_t mine; } prev[EN_N];
+    static struct { Enid id; uint8_t mine; uint64_t eu, su; char name[48]; } prev[EN_N];
     static int prev_n;
+    static struct { Enid id; uint64_t eu, su, ns; char name[48]; } gone[PHX_GONE];
+    static int gone_n;
+    uint64_t now = plat_now_ns();
     plat_mutex_lock(&phx_lk);
     for (int i = 0; i < EN_N && me; i++) {
         uint64_t a = en_tab[i].used && en_tab[i].cell >= 0 && en_tab[i].owner ? en_tab[i].actor : 0, eu = 0, su = 0;
         if (a < 0x10000 || !users_of(a, &eu, &su) || (!eu && !su)) continue;
-        phx_c[n].id = en_tab[i].id, phx_c[n].mine = en_tab[i].owner == me;
+        phx_c[n].id = en_tab[i].id, phx_c[n].mine = en_tab[i].owner == me, phx_c[n].gone = 0;
         snprintf(phx_c[n].name, sizeof phx_c[n].name, "%s", en_tab[i].name);
         atomic_store_explicit(&phx_c_eu[n], eu, memory_order_relaxed), atomic_store_explicit(&phx_c_su[n], su, memory_order_relaxed);
+        n++;
+    }
+    int live_n = n;
+    for (int q = 0; q < prev_n; q++) {   // (a copy listed last frame and not now: gone, kept PHX_GONE_NS)
+        if (prev[q].mine) continue;
+        int still = 0;
+        for (int k = 0; k < live_n && !still; k++) still = enid_eq(phx_c[k].id, prev[q].id);
+        if (still || gone_n >= PHX_GONE) continue;
+        gone[gone_n].id = prev[q].id, gone[gone_n].eu = prev[q].eu, gone[gone_n].su = prev[q].su, gone[gone_n].ns = now;
+        memcpy(gone[gone_n].name, prev[q].name, sizeof gone[gone_n].name);
+        gone_n++;
+    }
+    for (int q = 0; q < gone_n; q++) {
+        int back = 0;   // (listed again, or its users another listed enemy's now: dropped)
+        for (int k = 0; k < live_n && !back; k++) back = enid_eq(phx_c[k].id, gone[q].id) || (gone[q].eu && phx_c_eu[k] == gone[q].eu) || (gone[q].su && phx_c_su[k] == gone[q].su);
+        if (back || now - gone[q].ns > PHX_GONE_NS) { gone[q] = gone[--gone_n]; q--; continue; }
+        phx_c[n].id = gone[q].id, phx_c[n].mine = 0, phx_c[n].gone = 1;
+        memcpy(phx_c[n].name, gone[q].name, sizeof phx_c[n].name);
+        atomic_store_explicit(&phx_c_eu[n], gone[q].eu, memory_order_relaxed), atomic_store_explicit(&phx_c_su[n], gone[q].su, memory_order_relaxed);
         n++;
     }
     for (int k = n; k < atomic_load_explicit(&phx_c_n, memory_order_relaxed); k++)
         atomic_store_explicit(&phx_c_eu[k], 0, memory_order_relaxed), atomic_store_explicit(&phx_c_su[k], 0, memory_order_relaxed);
     atomic_store(&phx_c_n, n);
     phx_chg_n = 0;
-    for (int k = 0; k < n; k++) for (int q = 0; q < prev_n; q++) if (enid_eq(prev[q].id, phx_c[k].id)) {
+    for (int k = 0; k < live_n; k++) for (int q = 0; q < prev_n; q++) if (enid_eq(prev[q].id, phx_c[k].id)) {
         if (prev[q].mine != phx_c[k].mine && phx_chg_n < PHX_CHG) phx_chg[phx_chg_n].id = phx_c[k].id, phx_chg[phx_chg_n++].mine = phx_c[k].mine;
         break;
     }
-    for (int k = 0; k < n; k++) prev[k].id = phx_c[k].id, prev[k].mine = phx_c[k].mine;
-    prev_n = n;
+    for (int k = 0; k < live_n; k++) {
+        prev[k].id = phx_c[k].id, prev[k].mine = phx_c[k].mine, prev[k].eu = phx_c_eu[k], prev[k].su = phx_c_su[k];
+        memcpy(prev[k].name, phx_c[k].name, sizeof prev[k].name);
+    }
+    prev_n = live_n;
     plat_mutex_unlock(&phx_lk);
 }
 
@@ -215,7 +245,7 @@ int coop_physfx_emit(Cpu *c) {
     plat_mutex_lock(&phx_lk);
     int ok = k < atomic_load_explicit(&phx_c_n, memory_order_relaxed) && (kind == 1 ? phx_c_eu[k] : phx_c_su[k]) == u;   // (still the one compared)
     Enid id = phx_c[k].id;
-    int mine = phx_c[k].mine;
+    int mine = phx_c[k].mine, gone_copy = phx_c[k].gone;
     char name[48];
     snprintf(name, sizeof name, "%s", phx_c[k].name);
     plat_mutex_unlock(&phx_lk);
@@ -240,6 +270,11 @@ int coop_physfx_emit(Cpu *c) {
     }
     if (PHX_CHEM(from)) { atomic_fetch_add_explicit(&n_chem_kept, 1, memory_order_relaxed); return 0; }   // (the element reads its handle: not refused, above)
     // (a copy here: its own refused, its owner's carried instead)
+    if (gone_copy) {   // (a copy whose entry has just left the table: above)
+        uint32_t q = atomic_fetch_add_explicit(&n_gone_refused, 1, memory_order_relaxed);
+        if (q < 10 || (q & 1023) == 0) rt_log("coop: en: physfx: the copy of %s %016llx, gone from the table just now: its own '%s' not made (%u gone copies' own refused)", name, (unsigned long long)id.a, key, q + 1);
+        return 1;
+    }
     if (from3 == 0x2376590) {   // (a copy hand's MiasmaGround: asked again at each update while its action runs, counted apart)
         uint32_t q = atomic_fetch_add_explicit(&n_hand_asked, 1, memory_order_relaxed);
         if (q < 3 || (q & 4095) == 0) rt_log("coop: en: physfx: the copy hand %s %016llx: its own '%s' not made: its owner's are carried (%u asks refused so far)", name, (unsigned long long)id.a, key, q + 1);
