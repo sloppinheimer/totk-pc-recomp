@@ -103,9 +103,19 @@ static int phx_from(uint32_t from) {   // (the emit's return alone: no read)
 // main+0x18d91ac, main+0x233fdf0), each of which checks the index for -1 and the generation first [ghidra]: a refused
 // one leaves the copy's node an invalid or ended handle, and nothing of its own. The carried one is made at the copy's
 // user's own place, at its key's own size: the owner's place and size are not carried.
+// And a Gloom hand's MiasmaGround: its action main+0x2375b00 (a MiasmaTentacle's, the one coop_enemy_copy.c hand_tinfo
+// names) loads the key at main+0x2376574 (no other code loads it) and emits it through the by-key helper main+0x4f4e40
+// (its call returning to main+0x2376590), whose effect and sound calls return to main+0x4f4ea4 and main+0x4f4ed8; the
+// helper has 75 callers, a Link's voices among them. The helper writes the invalid pair before its emits, and the
+// action stores the pair at +0x98 of its node, tests it alive (main+0xb9b684) to emit only when none is, and stops it
+// (main+0x6e34e8) as it leaves, each checking the index and generation first [ghidra; the code read in build/extracted
+// with capstone]: a refused one leaves the copy's node no event, so the copy's action asks again at its next update,
+// refused again (counted with the refusals). moblin-builder's build/tseq-gloom: A made 10 and B 24 over the run, and
+// after the take-overs the new owners 19 against the old owners' 5.
 static int phx_caller(uint32_t from, uint32_t from2, uint32_t from3) {
     if (from != 0x340ab8) return phx_from(from);
     if (from2 == 0x6d24e4 || from2 == 0x6d2538) return from3 == 0x233fdc0;   // (the ChemicalAttack node)
+    if (from2 == 0x4f4ea4 || from2 == 0x4f4ed8) return from3 == 0x2376590;   // (a Gloom hand's MiasmaGround)
     return from2 >= 0x3291a0 && from2 < 0x32c33c;   // (the foot component's landing and trails)
 }
 static uint32_t main_off(uint64_t a) { return a >= MOD_MAIN_BASE && a - MOD_MAIN_BASE < 0x10000000ull ? (uint32_t)(a - MOD_MAIN_BASE) : 0; }
@@ -132,7 +142,7 @@ static int phx_out_n, phx_end_n;
 static struct { Enid id; uint32_t ev; uint8_t kind, used; uint8_t h[8]; char key[48]; } phx_live[PHX_LIVE];   // this game's held ones
 static struct { uint64_t from; MPhysFx m; } phx_in[PHX_IN];
 static _Atomic uint32_t phx_in_w, phx_in_r, phx_ev;
-static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_local, n_chem_kept;
+static _Atomic uint32_t n_sent, n_made, n_ended, n_refused, n_drop_out, n_drop_end, n_untracked, n_drop_in, n_evicted, n_evicted_loop, n_aged, n_no_copy, n_unmade, n_local, n_chem_kept, n_hand_asked;
 static __thread int phx_inside;
 
 // The enemies of the sync with their users, read at phase 0 (phx_cache_tick, under en_lock and phx_lk) for the hook,
@@ -180,7 +190,7 @@ int coop_physfx_emit(Cpu *c) {
     k--;
     uint64_t fp = from == 0x340ab8 && c->x[29] > 0x10000 ? c->x[29] : 0;   // (the stack's frame records: the wrapper's, then its caller's)
     uint32_t from2 = fp ? main_off(coop_rd_ptr(fp + 8)) : 0, from3 = 0;
-    if (from2 == 0x6d24e4 || from2 == 0x6d2538) { uint64_t up = coop_rd_ptr(fp); from3 = up > 0x10000 ? main_off(coop_rd_ptr(up + 8)) : 0; }
+    if (from2 == 0x6d24e4 || from2 == 0x6d2538 || from2 == 0x4f4ea4 || from2 == 0x4f4ed8) { uint64_t up = coop_rd_ptr(fp); from3 = up > 0x10000 ? main_off(coop_rd_ptr(up + 8)) : 0; }
     if (!phx_caller(from, from2, from3)) return 0;
     char key[48] = "";
     uint64_t entry = coop_rd_ptr(c->x[1]), kp = entry > 0x10000 ? coop_rd_ptr(entry) : 0;
@@ -217,6 +227,11 @@ int coop_physfx_emit(Cpu *c) {
     }
     if (PHX_CHEM(from)) { atomic_fetch_add_explicit(&n_chem_kept, 1, memory_order_relaxed); return 0; }   // (the element reads its handle: not refused, above)
     // (a copy here: its own refused, its owner's carried instead)
+    if (from3 == 0x2376590) {   // (a copy hand's MiasmaGround: asked again at each update while its action runs, counted apart)
+        uint32_t q = atomic_fetch_add_explicit(&n_hand_asked, 1, memory_order_relaxed);
+        if (q < 3 || (q & 4095) == 0) rt_log("coop: en: physfx: the copy hand %s %016llx: its own '%s' not made: its owner's are carried (%u asks refused so far)", name, (unsigned long long)id.a, key, q + 1);
+        return 1;
+    }
     uint32_t r = atomic_fetch_add_explicit(&n_refused, 1, memory_order_relaxed);
     if (r < 10 || (r & 4095) == 0) rt_log("coop: en: physfx: the copy of %s %016llx: its own '%s' not made: its owner's are carried (%u refused so far)", name, (unsigned long long)id.a, key, r + 1);
     return 1;
@@ -286,8 +301,8 @@ void en_physfx_phase0(Cpu *c) {
         for (int k = 0; k < n; k++) en_send_all(ENM_PHYSFX, &out[k], (int)sizeof out[k]);
         uint32_t s = atomic_fetch_add_explicit(&n_sent, (uint32_t)n, memory_order_relaxed);
         if (s < 5 || (s & ~0x3ffu) != ((s + (uint32_t)n) & ~0x3ffu))
-            rt_log("coop: en: physfx: this game's enemies' physics and contact effects told to the other games: %u so far (dropped: %u makes, %u ends held back, %u held ones untracked; %u kept local, %u of the copies' own chemical ones kept)",
-                   s + (uint32_t)n, atomic_load(&n_drop_out), atomic_load(&n_drop_end), atomic_load(&n_untracked), atomic_load(&n_local), atomic_load(&n_chem_kept));
+            rt_log("coop: en: physfx: this game's enemies' physics and contact effects told to the other games: %u so far (dropped: %u makes, %u ends held back, %u held ones untracked; %u kept local, %u of the copies' own chemical ones kept, %u copy hands' MiasmaGround asks refused)",
+                   s + (uint32_t)n, atomic_load(&n_drop_out), atomic_load(&n_drop_end), atomic_load(&n_untracked), atomic_load(&n_local), atomic_load(&n_chem_kept), atomic_load(&n_hand_asked));
     }
     uint64_t now = plat_now_ns();
     static uint64_t aged_at;
