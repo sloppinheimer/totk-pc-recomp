@@ -826,6 +826,7 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 // its owner's own return (as_back: the owner's clock fell under the same command, which re-fires its triggers in its
 // own game too). Counted ("waited for their update", "frames held back"). TOTK_COOP_EN_TEST_SKIP=B: neither.
 #define AS_START 3
+#define AS_FROM_START 8   // (a new name's frame at or under this is a play from its start: at 30 a second, a play 12 frames of 60 late)
 static struct { uint64_t actor; int8_t rec[4]; char last[4][40]; uint64_t lastp[4]; int32_t lastu[4]; uint32_t stale_at; } asp[4096];
 static _Atomic uint32_t n_as_same, n_as_wait, n_as_held;   // (a name of the same text at a new pointer, not given again: what the pointer test gave again)
 static int xl_slot_rec(uint64_t U, const char *want) {   // (the record index whose slot definition is named want, -1 none)
@@ -878,7 +879,12 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         if (!coop_rd(name, nt, sizeof nt - 1)) continue;
         if (stale >> k & 1) { atomic_fetch_add_explicit(&n_as_wait, 1, memory_order_relaxed); continue; }
         if (strcmp(nt, asp[cell].last[k])) {
-            coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, name, u, (uint64_t)(uint32_t)r);
+            // (a play from its start, given a frame or more late (the wait above; a play retried 12 frames on): named at
+            // 0 and moved to its frame, so the pass fires its triggers from 0 to there, those at 0 by the naming, as its
+            // owner's did; one resumed mid-clip is named at its frame)
+            int from0 = guard && u <= AS_FROM_START;
+            coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, name, from0 ? 0 : u, (uint64_t)(uint32_t)r);
+            if (from0 && u) coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
             memcpy(asp[cell].last[k], nt, sizeof nt), atomic_fetch_add_explicit(&n_asp[5], 1, memory_order_relaxed);
         } else {
             int back = (int32_t)u < asp[cell].lastu[k], owners = m->as_back >> k & 1;

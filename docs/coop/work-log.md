@@ -6260,7 +6260,9 @@ Branch `claude/pose-pack-5d2baf`, main merged in at 44066ee7. None of its code c
       comment cites this run) [read: coop_enemy_copy.c clip_drive].
     - What starts the copy's clip again: not found [guess: the copy's own calc, after slots_apply; slots_apply's own
       plays write the clock in the same call, and so do not leave a 0.0 for a frame]. The wolf record is gone, so the
-      four times cannot be checked for "played again" or "slot empty" lines.
+      four times cannot be checked for "played again" or "slot empty" lines. No enemy's copy in the 18 spawn tours
+      (moves-sp1, moves-sp2) had its slot-0 clock at 0.0 for one frame under an unchanged clip [seen: a scan of their
+      frame records], so the restart is not seen outside the wolves; not fixed.
 
 ### AS frames that step back: a copy's action triggers fired again (2026-11-25, moblin-builder, the Gleeok's Tongue)
 
@@ -6286,7 +6288,9 @@ owner, and the copy made 127 Tongues against 107. Tongue sits on AS[2] Fly_Hover
   frame's move to the new clip's own frame then crossed its triggers (forward) or went back over them. A catch-up
   write back does the latter directly.
 - **Fixed** (coop_enemy_fx.c copy_as_make, with slots_apply marking its plays):
-  - A slot just played is given nothing until G+0xd8 moves (30 frames at most).
+  - A slot just played is given nothing until G+0xd8 moves (30 frames at most). A new name whose frame is then at 8
+    or under (a play from its start) is named at 0 and moved to its frame in the same pre-calc, so its triggers at 0
+    and up to there fire as its owner's did.
   - An unchanged name's frame below the last given is held there. It is let through when it is under 3 (a new play),
     in the lower half of the last given (a loop's wrap), or the owner's own return (slots_apply's `again`).
   - TOTK_COOP_EN_TEST_SKIP=B: neither. Counted on the "given its AS slots" line.
