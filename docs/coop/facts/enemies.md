@@ -361,6 +361,13 @@ R22 Q5, enemy/verify/06; spec A ("Shots"), B.9, B.13, B.14, B.17, B.35, B.36, 5.
 | Prepare a shot | main+0x1bf9af8 | on a Shooter record (section 11) | read, measured |
 | Shoot | main+0x1bfbc44 | the record goes to state 2 with the request's data | read, measured |
 | Ask for a projectile | main+0x1bfd6a8(S, key, n) | raises the slot's records in use (+0x34, a byte) by n, capped at its record count +8; on the slot's first use (+0x24 -1) by n + 1; writes nothing else | read, measured |
+| Sleep an actor | main+0x55251c(actor, k) | sets bit k (a bit index, 1 << (k & 31)) of the sleep mask actor+0x28; main+0x9d5414(actor, mask) clears bits and wakes only at 0 | read |
+| Shooter's records in use | main+0x1bf7fe0 | walks each slot's records 0 to min(+0x34, +8) | read |
+| Prepare's wake place | main+0x1bf9af8 | wakes the record's projectile (main+0x2ba758(actor, place, 5)) at the shooter's root (+0x2b4) when the block names a track bone (Q+8), else at Q+0x1930; stores the bone name at R+0x50, the track flag (Q+0x1970) as R+0xd9 bit 1 | read |
+| Projectile's record poll | main+0x1bf6d88 | the Shootable ([comps+0x440]) finds its record (main+0x1bf6488), copies it to +0x248 on a change (main+0x1bf6cb4, main+0x1bf7410) and sets its state (main+0x7307e8) | read |
+| Bone bind of a held shot | main+0x1d30aa8 | from the Shootable state's enter: links B = [proj+0x228]+0x18 (B+0x70) to the shooter, copies the bone name to B+0x88, B+0x38 = -1, the offset to B+0x40; only while B+0x70 is unlinked; the per-frame follow is not found | read (a reader) |
+| Holder wake | main+0x1b11a5c(holder, &key, &block) | main+0x1b1171c finds the slot's first entry whose vtable +0x10 takes it as asleep, then that entry's +0x18 wakes it | read |
+| WeakPointUser entries | [comps+0x500] | count +0x20, entries of 0x20 at the pointer +0x28 (every run's line: "pointed to by"), +0 the actor link, +0x14 0 and +0x15 nonzero to count | read, seen |
 | Put shots to sleep | main+0x1bfa698(S, name hash, index), main+0x1bfa4e0(S, name hash, force), main+0x1bfa87c(S) | one, all of a name, every prepared | read |
 | Arm an attack | main+0x1bf20cc(SensorHit component, request) | section 7.2 | read, measured |
 | Ask for a death | main+0x1b4b738(D, cause, second cause, flag) | section 9 | read, measured |
