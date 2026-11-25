@@ -435,7 +435,13 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - All of these are counted in the sync's line ("not taken: cells from another map, from another layer, strikes from
     another map") and logged.
   - `TOTK_COOP_ELEM_MAP=0` and `TOTK_COOP_ELEM_LAYER=0` turn them off.
-- **[estimate] The 300 m layer test** uses a Link's height for its cells' heights. Their window lies around that Link,
-  but its size is not read. A cliff over 300 m inside one window would hide the other player's fire there.
-  - The safe fix carries each cell's height (the record's centre y, R_CENTRE + 4, not read). That changes the cell's
-    wire size and the net version, so it is not done.
+- **Each cell's own height (built after the lead's yes, same day) [read].**
+  - The cell's set-up, main+0x1f100e8 (FN_CELL_INIT), writes its centre: x at +0x2c, y at +0x30, z at +0x34. The y is
+    taken from the ground's heights there (+0x14, +0x18), and +0xa is 1 once set up.
+  - ElmCell now carries that y and is 16 bytes, not 12. CELLS_PAGE goes from 96 to 72, so a page still fits a message
+    and 4 pages still hold 254 cells. This moves the net version, with the batch's own bump.
+  - A copied cell whose height and this game's own cell's at that x and z differ by more than 20 m is another layer's
+    ground, and is not taken (counted, "at another height"). Both games set a cell up from the same ground, so the same
+    cell's heights agree.
+  - The 300 m test of the Links' heights stays only as the fallback for a cell stated without its height (its record
+    not set up), counted apart.
