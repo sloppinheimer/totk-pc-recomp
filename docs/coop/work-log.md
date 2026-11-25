@@ -4912,7 +4912,22 @@ Read from the kept records (no runs) and the code.
   state and poses: neither the copy pass (coop_enemy_copy.c) nor the put (coop_enemy_pose.c) tests the enemy's life, a
   dying owner is still stated, and its ragdoll poses go out whatever the pick. The 2026-11-20 cause (89 bones a
   message) is the cause of the play the tester spoke of; it is fixed and its fix is seen on Hinox flinches, never yet
-  at a Hinox death. The re-tour's forced Hinox kill answers it.
+  at a Hinox death. The re-tour's forced Hinox kill answers it. It did (the lead, 2026-11-25): B's Hinox in ragdoll
+  state 3 for 2 s, 30 poses sent, 64 put on A's copy, check.py's ragdoll column "shown". No Hinox fix.
+- **The other families' death modules** [read: R19's node table over every family's die and interrupt-die modules,
+  and the Constructs' module dumped from Pack/AI.Global.Product.140.pack.zs]. What a copy does not run there:
+  - Skeleton ragdolls shaped by nodes (the Talus's ExecuteRagdollReactionProcess, GolemPhysicsReduceRagdollVelocity,
+    the ragdoll animation ratio and body reaction factor; the Stals' bone constraints): the copy shows its owner's
+    streamed pose, so they reach it through the stream (the fort Talus's death passed at 0.27 m on 2026-11-22).
+  - Equipment drops, basket drops, drop places, death signals: carried by the equipment, loot and death syncs.
+  - Still not carried, the Constructs' module only: the main rigid body put on collision layer 12
+    (QueryPhysicsGetMainRigidBody -> OneShotPhysicsChangeRigidBodyLayerEntity, main+0x2557bd8 -> main+0x29adc08); the
+    body of alias entity 1 set to a "head safe" pose made from BodyParts_00's Dynamic_Head
+    (QueryCalcZonauCommonCalcHeadSafePos -> OneShotPhysicsRigidBodyChangePositionAndRotationByInput, main+0x255b5e4 ->
+    main+0x25a450); and the character controller's shape 'Dead' and move state 2. [guess: the layer decides what
+    the dead body collides with, the safe pose keeps the head out of a wall; neither is what the tester saw.] Each acts
+    on a body a query node finds, so a carry would name the body by its controller and name (or alias), not by
+    pointer. Not built.
 - **For the run.** It needs pose-pack's build: (a) and (c) fire only while a dying enemy stays streamed (7d9eddfa).
   The dying lines stop at 1500, about three deaths of both kinds, so kill the constructs first. Read (b) at `Die` 0 to
   10, before the actor turns: it is in the root frame.

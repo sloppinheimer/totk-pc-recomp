@@ -2904,7 +2904,9 @@ static void dynb_line(const char *what, uint64_t actor, const MDynb *q) {
 // (the list as last told, per cell: the drain sits on the phase's main path, after the tests of actor+0x3fc's bits 0x3
 // and 0xc4 [read: f_7000245030 to L_700024661c], so a phase that skips it leaves the same entries for the next; they are
 // told once. The list empty at an entry clears it, so a later request is told even in a reused entry)
-static struct { int32_t n; uint64_t p[4]; DynbEntry e[4]; } dynb_last[4096];
+// (all DYNB_SENT entries that are told are compared, not the first four only: the reviewer's point, 2026-11-25)
+#define DYNB_SENT 16
+static struct { int32_t n; uint64_t p[DYNB_SENT]; DynbEntry e[DYNB_SENT]; } dynb_last[4096];
 static void dynb_own(uint64_t actor, EnCell *m) {   // (the owner's model phase entry, before the phase drains the list)
     uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8), arr = rg ? coop_rd_ptr(rg + 0x1a8) : 0;
     int32_t n = 0;
@@ -2912,10 +2914,10 @@ static void dynb_own(uint64_t actor, EnCell *m) {   // (the owner's model phase 
     if (!arr || !coop_rd(rg + 0x1a0, &n, 4) || n <= 0 || n > 64) { dynb_last[cl].n = 0; return; }
     {
         int same = dynb_last[cl].n == n;
-        uint64_t p[4] = {0};
-        DynbEntry e[4];
+        uint64_t p[DYNB_SENT] = {0};
+        DynbEntry e[DYNB_SENT];
         memset(e, 0, sizeof e);
-        for (int k = 0; k < n && k < 4; k++) {
+        for (int k = 0; k < n && k < DYNB_SENT; k++) {
             p[k] = coop_rd_ptr(arr + 8ull * (uint32_t)k);
             if (p[k] > 0x10000) coop_rd(p[k], &e[k], sizeof e[k]);
         }
@@ -2926,7 +2928,7 @@ static void dynb_own(uint64_t actor, EnCell *m) {   // (the owner's model phase 
     int16_t i = atomic_load(&m->en);
     if (i < 0 || i >= EN_N || !en_tab[i].used) return;
     void coop_lock_wait(PlatMutex *mx);   // coop_spawn.c
-    for (int k0 = 0; k0 < n && k0 < 16; k0 += 4) {
+    for (int k0 = 0; k0 < n && k0 < DYNB_SENT; k0 += 4) {
         MDynb q;
         memset(&q, 0, sizeof q);
         for (int k = k0; k < n && k < k0 + 4; k++) {
@@ -2974,6 +2976,10 @@ static void dynb_copy(uint64_t actor, EnCell *m) {   // (the copy's model phase 
         if (atomic_load_explicit(&dynbq[k].cell, memory_order_acquire) != mine || !atomic_compare_exchange_strong(&dynbq[k].cell, &mine, -1)) continue;
         MDynb q = dynbq[k].q;
         atomic_store(&dynbq[k].cell, 0);
+        // (the cell's enemy now must be the one told: a cell freed and reused within the queue's 300 frames would take
+        // another enemy's word; dropped, counted stale. The reviewer's point, 2026-11-25)
+        int16_t ei = atomic_load(&m->en);
+        if (ei < 0 || ei >= EN_N || !en_tab[ei].used || !enid_eq(en_tab[ei].id, q.id)) { atomic_fetch_add(&n_dynb_stale, 1); continue; }
         uint64_t rg = coop_rd_ptr(en_comps(actor) + 0x3e8);
         if (!rg) { atomic_fetch_add(&n_dynb_norag, 1); continue; }
         int put = 0;
