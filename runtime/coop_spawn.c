@@ -600,6 +600,7 @@ int coop_hook(Cpu *c, uint64_t addr) {
     }
     if (addr == MOD_MAIN_BASE + 0x340b94) {   // every XLink event made, by any path, hot: the record's "y" and "t" (coop_check.c)
         { int coop_linkfx_emit(Cpu *c); if (coop_linkfx_emit(c)) return 1; }   // coop_players.c: this Link's carried to its stand-ins, a stand-in's own refused
+        { int coop_physfx_emit(Cpu *c); if (coop_physfx_emit(c)) return 1; }   // coop_enemy_physfx.c: an enemy's physics and contact effects carried to its copies, a copy's own refused
         void coop_check_emit_made(Cpu *c);
         coop_check_emit_made(c);
         return 0;

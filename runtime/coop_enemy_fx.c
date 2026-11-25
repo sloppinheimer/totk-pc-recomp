@@ -268,6 +268,7 @@ int en_fx_hook(Cpu *c, uint64_t off) {
 int en_fx_msg(const CoopCtrMsg *m) {
     uint64_t me = coop_ctr_me();
     { int coop_linkfx_msg(int from, int type, const void *d, int len); if (coop_linkfx_msg(m->from_id, m->type, m->d, m->len)) return 1; }   // coop_players.c: a Link's effects, for its stand-in
+    { int coop_physfx_msg(const CoopCtrMsg *m); if (coop_physfx_msg(m)) return 1; }   // coop_enemy_physfx.c: an enemy's physics and contact effects, for its copy
     if (m->type == ENM_FX) {
         const MFx *f = (const MFx *)m->d;
         if (m->len != (int)sizeof *f || !memchr(f->key, 0, sizeof f->key)) return 1;

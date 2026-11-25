@@ -375,3 +375,6 @@ uint64_t en_bb_of(uint64_t actor);                                 // coop_enemy
 // ENM_LINKFX (110), reliable: an effect or sound made on the sender's Link, by key, or its end (coop_players.c, "A Link's
 // effects and sounds, carried to its stand-in"), made on its stand-in here.
 #define ENM_LINKFX 110
+// ENM_PHYSFX (111), reliable: an effect or sound an owned enemy's physics or contact path made on it, by key, or its
+// end (coop_enemy_physfx.c), made on its copy here.
+#define ENM_PHYSFX 111
