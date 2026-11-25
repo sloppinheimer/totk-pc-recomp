@@ -95,7 +95,7 @@ param([ValidateSet('west', 'plateau', 'tower', 'cliff', 'moblin', 'seniors')][st
       [string]$ScriptA = 'tools\coop\step6_a.txt', [string]$ScriptB = 'tools\coop\step6_b.txt',
       [string]$ShotsA = 'w5-85:1,w13-24:0.25,w36-41:0.25', [string]$ShotsB = 'w5-85:1,w7-15:0.25,w26-31:0.25,w63-68:0.25', [switch]$Rejudge, [string]$GameEnv = '', [string]$ExtraA = '', [string]$ExtraB = '',
       [string]$ADir = 'build\v143', [string]$Tag = '', [int]$Port = 41900, [int]$Row = 0,
-      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512')
+      [string]$OutputRes = '1280x720', [string]$RenderScale = '50', [string]$ShadowRes = '512', [string]$StopWhen = '', [int]$StopGrace = 3, [switch]$NoEarthwake)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 Set-Location $root
@@ -169,6 +169,7 @@ if (-not $Rejudge) {
             '-ScriptA', $ScriptA, '-ScriptB', $ScriptB, '-EnvA', $envA, '-EnvB', $envB, '-BDir', $BDir, '-ADir', $aRel, '-Port', "$Port", '-Row', "$Row",
             '-OutputRes', $OutputRes, '-RenderScale', $RenderScale, '-ShadowRes', $ShadowRes, '-ShotsA', $ShotsA, '-ShotsB', $ShotsB, '-ShotsDir', $shots, '-ShotsSmall')
     if ($Tag) { $rp += @('-Tag', $Tag) }
+    if ($StopWhen) { $rp += @('-StopWhen', $StopWhen, '-StopGrace', "$StopGrace") }   # (run_pair.ps1's early stop: survey.ps1 -Moves ends at the tour's end)
     if ($RunId) { $rp += @('-RunId', $RunId) } elseif ($Label) { $rp += @('-RunId', $Label) }   # (-RunId: the ledger's name for the run, else the label)
     $rpOut = @(powershell @rp)
     # (a guard of run_pair.ps1 stopped the run: fps, fall, place, or a crash, 10 to 14, already logged void to the run
@@ -196,6 +197,9 @@ $cases = @(
     @{n = "B's pause: B offers its enemies as its world stands, A takes them"; pause = 'B'; want = @("B:offered \(this game's world stands\)", 'A:taken over by this game \(its owner offered it and this game runs it\)')},
     @{n = "A's pause: A offers its enemies as its world stands, B takes them"; pause = 'A'; want = @("A:offered \(this game's world stands\)", 'B:taken over by this game \(its owner offered it and this game runs it\)')}
 )
+# (-NoEarthwake: scripts that cast none, the move tour's survey_a_moves.txt and survey_b_moves.txt; their two cases
+# were each listed "broken off" in every row otherwise)
+if ($NoEarthwake) { $cases = @($cases | Where-Object { -not $_.burst }) }
 # (a pause: the first "this Link is paused" after that game's scripted PLUS, and how many enemies the game ran then,
 # from its last table line before it ("N entries (M this game's"). One that ran none had nothing to offer: not judged)
 # (nth: B pauses twice, at its 27 s and again at its 64 s after taking A's enemies at A's pause, so one of the two has

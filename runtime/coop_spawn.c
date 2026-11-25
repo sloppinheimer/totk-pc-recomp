@@ -37,6 +37,9 @@ static const char *names[2] = {"Item_Fruit_A", "Npc_Kokiri007"};   // [1]: TOTK_
 // The handle the manager fills when the actor exists; it keeps the address, so it outlives the call.
 static _Alignas(16) uint8_t handles[2][0x40];
 static _Alignas(16) uint8_t links[2][0x40];
+// The move tour's ask for a fresh test spawn (coop_enemy_act.c moves_step, its enemy dead): asked and made counts
+static _Atomic int test_respawn_ask, test_respawned;
+void coop_test_spawn_again(void) { atomic_fetch_add(&test_respawn_ask, 1); }
 static uint64_t foe;   // the actor TOTK_COOP_TEST_SPAWN made (slot 1), for foe_log   // the actor link the claim fills (the node keeps it at node+0x28)
 static int last_status[2] = {-1, -1};
 int coop_watch_arm(uint64_t addr, uint64_t len);   // coop_watch_win.c
@@ -192,7 +195,12 @@ static void spawn(Cpu *c, int k) {
             at[0] = pos[0] + 3 * rot[2], at[1] = pos[1] + 0.5f, at[2] = pos[2] + 3 * rot[8];
             back = 1;
             rt_log("coop: spawn %s 3 m in front of this Link at %.1f %.1f %.1f", names[k], pos[0], pos[1], pos[2]);
-        } else if (e && sscanf(e, "%f,%f,%f,%d", &q[0], &q[1], &q[2], &back) >= 3) memcpy(at, q, sizeof at);
+        } else if (e && sscanf(e, "%f,%f,%f,%d", &q[0], &q[1], &q[2], &back) >= 3) {
+            memcpy(at, q, sizeof at);
+            // (a fresh one for the move tour, coop_test_spawn_again: 1.5 m further along x each time, so its place, its
+            // key in both games, is not the dead one's)
+            at[0] += 1.5f * (float)atomic_load(&test_respawned);
+        }
         if (back == 1)
             for (int r = 0; r < 3; r++) rot[r * 3 + 0] = -rot[r * 3 + 0], rot[r * 3 + 2] = -rot[r * 3 + 2];
     }
@@ -1162,6 +1170,13 @@ void coop_tick(struct Cpu *c) {
         }
         static double test_after;
         const char *tg = cfg_get("TOTK_COOP_TEST_SPAWN_GAP");
+        if (k == 1 && at && test_spawned && atomic_load(&test_respawn_ask) > atomic_load(&test_respawned)) {
+            // (the move tour's enemy died: the last name made again, coop_test_spawn_again)
+            int n = atomic_fetch_add(&test_respawned, 1) + 1;
+            rt_log("coop: test spawn again (%d) for the move tour: %s", n, names[1]);
+            last_status[1] = -1;
+            spawn(c, 1);
+        }
         if (k == 1 && at && !test_spawned && ahead_ready && frame_step_world_us() / 1e6 >= atof(at + 1) + (tg ? 0.0 : 4.0 * test_next) && frame_step_world_us() / 1e6 >= test_after) {
             {   // (TOTK_COOP_TEST_SPAWN_GAP=<s>: the time between one test spawn and the next, 4 s unless set; the first
                 // of a fixed set waits for its moment, the rest follow at this gap)
