@@ -1032,7 +1032,8 @@ static void pick_find(uint64_t actor, const char *name, uint32_t key, void *arg)
     struct { const char *name; const float *pos; uint64_t hit; } *q = arg;
     float p[3];
     (void)key;
-    if (q->hit || strcmp(name, q->name) || coop_enemy_holder(actor) || !coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
+    uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c (a weapon just let go of is still on its enemy's Shooter's list)
+    if (q->hit || strcmp(name, q->name) || coop_enemy_hand_holder(actor) || !coop_rd(actor + COOP_ACTOR_POS, p, 12)) return;
     float dx = p[0] - q->pos[0], dy = p[1] - q->pos[1], dz = p[2] - q->pos[2];
     if (dx * dx + dy * dy + dz * dz < 2.5f * 2.5f) q->hit = actor;
 }
@@ -1042,7 +1043,8 @@ static void pick_find(uint64_t actor, const char *name, uint32_t key, void *arg)
 // that key found B's own Link's Weapon_Sword_168: B's gear went to none right after the delete, and A's stand-in of
 // it was emptied. [guess: both Links carry that sword from the camp save's one starting spot, so its key is the same]
 static int held_by_anyone(uint64_t a) {
-    if (coop_enemy_holder(a)) return 1;
+    uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c (in a hand, not only on a Shooter's list)
+    if (coop_enemy_hand_holder(a)) return 1;
     int coop_player_actors(uint64_t *actors, int *net_ids, int max);   // coop_players.c
     uint64_t who[9];
     int ids[8], n = coop_player_actors(who, ids, 8);

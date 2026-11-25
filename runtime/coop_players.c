@@ -1149,10 +1149,10 @@ static void ehold_note(int owner, uint32_t id, uint64_t actor, const char *name)
 }
 static int actor_is(uint64_t a, const char *name);   // (below)
 static int ehold_skip(int owner, uint32_t id) {
-    uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
+    uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c (in a hand, not only on a Shooter's list)
     for (int i = 0; i < EHOLD_N; i++) {
         if (!ehold[i].actor || ehold[i].owner != owner || ehold[i].id != id) continue;
-        if (actor_is(ehold[i].actor, ehold[i].name) && coop_enemy_holder(ehold[i].actor)) return 1;
+        if (actor_is(ehold[i].actor, ehold[i].name) && coop_enemy_hand_holder(ehold[i].actor)) return 1;
         ehold[i].actor = 0;
     }
     return 0;
@@ -1931,7 +1931,7 @@ static int adopt_for(Slot *s, int k) {
 }
 void coop_deleted_here(uint64_t a);   // (below)
 static void adopt_sweep(Cpu *c) {   // (once a frame) drops never paired, 10 s on and in no hand: deleted
-    uint64_t coop_enemy_holder(uint64_t actor);   // coop_enemy_copy.c
+    uint64_t coop_enemy_hand_holder(uint64_t actor);   // coop_enemy_copy.c (in a hand, not only on a Shooter's list)
     void coop_enemy_drop_count(int k);
     static uint32_t last;
     uint32_t fr = coop_sess_frame_no();
@@ -1941,7 +1941,7 @@ static void adopt_sweep(Cpu *c) {   // (once a frame) drops never paired, 10 s o
         uint64_t a = adopt[i].actor;
         if (!a || fr - adopt[i].tick < 600) continue;
         adopt[i].actor = 0;
-        if (!actor_is(a, adopt[i].name) || coop_enemy_holder(a) || in_my_gear(a)) continue;
+        if (!actor_is(a, adopt[i].name) || coop_enemy_hand_holder(a) || in_my_gear(a)) continue;
         coop_deleted_here(a);
         coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
         rt_log("coop: a copy's own dropped %s was never paired with its owner's object in 10 s: deleted", adopt[i].name);
@@ -2259,9 +2259,9 @@ static void arrow_copies(Cpu *c, Slot *s) {
         // after its blast, was sent back as a placed BombFruit this game moved, and the other game showed a copy of it,
         // a bomb that could go off there.
         {   // ("A dropped weapon, once") its owner's enemy picked it up and this game's copy of that enemy holds it now
-            uint64_t coop_enemy_holder(uint64_t actor);
-            int coop_enemy_drop_own(void);   // (only with drops on, TOTK_COOP_EN_DROP_OWN=1: off is the behaviour before them)
-            if (coop_enemy_drop_own() && s->mir[k].actor && copy_alive(s, k) && coop_enemy_holder(s->mir[k].actor)) { ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name), s->mir[k].state = 0, s->mir[k].actor = 0; continue; }
+            uint64_t coop_enemy_hand_holder(uint64_t actor);   // (in a hand, not only on a Shooter's list: coop_enemy_copy.c)
+            int coop_enemy_drop_own(void);   // (drops on, TOTK_COOP_EN_DROP_OWN; 0 is the behaviour before them)
+            if (coop_enemy_drop_own() && s->mir[k].actor && copy_alive(s, k) && coop_enemy_hand_holder(s->mir[k].actor)) { ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name), s->mir[k].state = 0, s->mir[k].actor = 0; continue; }
         }
         if (s->mir[k].actor && copy_alive(s, k))   // (not another actor in its memory)
             coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, s->mir[k].actor, COOP_DELETE_REASON, 0, 0), set_driven(s->mir[k].actor);
@@ -2374,10 +2374,10 @@ static void arrow_copies(Cpu *c, Slot *s) {
         } else if (s->mir[k].state == 3 && ++s->mir[k].ticks >= COPY_WARMUP) {
             if (coop_held_here(s->mir[k].actor) && obj_take_over(s, k)) continue;   // (held here: this game's now, plan 44.2 item 3)
             {   // ("A dropped weapon, once") picked up by a copy enemy here as its owner's was: the enemy's now
-                uint64_t coop_enemy_holder(uint64_t actor);
+                uint64_t coop_enemy_hand_holder(uint64_t actor);   // (in a hand, not only on a Shooter's list: coop_enemy_copy.c)
                 void coop_enemy_drop_count(int k);
-                int coop_enemy_drop_own(void);   // (drops on only, TOTK_COOP_EN_DROP_OWN=1)
-                if (coop_enemy_drop_own() && coop_enemy_holder(s->mir[k].actor)) {
+                int coop_enemy_drop_own(void);   // (drops on, TOTK_COOP_EN_DROP_OWN)
+                if (coop_enemy_drop_own() && coop_enemy_hand_holder(s->mir[k].actor)) {
                     rt_log("coop: slot %d: the copy of object %u (%s) is in an enemy's hand here: let go of by the mirror", (int)(s - slots), s->mir[k].id, s->mir[k].name);
                     ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name);
                     s->mir[k].state = 0, s->mir[k].actor = 0;
