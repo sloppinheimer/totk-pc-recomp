@@ -2061,8 +2061,22 @@ static void stal_head_follow(Cpu *c, uint64_t body, EnCell *m, const char *name)
         blk[0x48] = 7;
         *t = fr;
         uint64_t r = coop_guest_call(c, MOD_MAIN_BASE + 0x1b11a5c, holder, (uint64_t)(uintptr_t)&kp, (uint64_t)(uintptr_t)blk, 0);
-        rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x): %s", name,
-               (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, r ? "woken" : "refused");
+        // (refused: which step. The wake finds the slot's first entry whose own test, its vtable +0x10, takes it as asleep
+        // (main+0x1b1171c), then asks that entry to wake, its vtable +0x18 [read]. Game A refused one head 677 times in
+        // build/moves-b10-Bokoblin_Bone_D, a line each, with neither step named)
+        static _Atomic uint32_t n_ref, n_ref_none;
+        const char *why = "woken";
+        uint32_t sm = 0;
+        if (!r) {
+            uint64_t ent = coop_guest_call(c, MOD_MAIN_BASE + 0x1b1171c, holder, (uint64_t)(uintptr_t)&kp, 0, 0);
+            coop_rd(head + 0x28, &sm, 4);
+            why = ent ? "refused by the slot's entry's wake (its +0x18)" : "refused: no entry of the slot takes itself as asleep (their +0x10)";
+            if (!ent) atomic_fetch_add(&n_ref_none, 1);
+        }
+        uint32_t nr = r ? 0 : atomic_fetch_add(&n_ref, 1);
+        if (r || nr < 10 || !((nr + 1) % 100))
+            rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game: wakes this game's own head %s %llx (%08x, state %d, sleep reasons %03x): %s (refusals %u, %u of them no sleeping entry)", name,
+                   (unsigned long long)body, coop_actor_name(head, hn, sizeof hn), (unsigned long long)head, key, (int)st, sm & 0x7ff, why, r ? atomic_load(&n_ref) : nr + 1, atomic_load(&n_ref_none));
     } else if (!(m->show_mat & 1) && !asleep && !(*sd & 4)) {
         *sd |= 4;
         rt_log("coop: en: stal head: the copy %s %llx's head is off in its owner's game; this game's own head %llx is awake already (state %d)", name, (unsigned long long)body, (unsigned long long)head, st);
