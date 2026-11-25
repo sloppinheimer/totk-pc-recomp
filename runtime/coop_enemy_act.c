@@ -1062,6 +1062,7 @@ static int moves_step(int64_t now, double from_s, double period_ms) {
             return cur;   // (held at the step before)
         }
         int64_t g1 = atomic_exchange(&gone_us, 0);
+        if (g1) rt_log("coop: test: moves: a living %s* again after %.1f s: the tour goes on at step %d", mv_prefix, (now - g1) / 1e6, k + 1);
     }
     if (atomic_exchange(&mv_step, k) != k) {
         atomic_store(&mv_step_us, now), atomic_store(&mv_seq_asked, 0), atomic_store(&mv_seq_open, 0);
