@@ -126,9 +126,10 @@ the last change is put back.
 ### 4. Copied
 
 (A copy whose owner's enemy holds the perfect-dodge permission, the limiter's kind-1 list that Ganondorf's and the
-Sages' nodes ask for, asks the same permission here while its owner's state says so (EnState.gb bit 2, hooks on
-main+0x1b868a8 and main+0x1b868d0, `coop_enemy_fx.c` "The perfect dodge's permission"), so a Link here can
-flurry-rush it; given back when it clears.)
+Sages' nodes ask for, asks the same permission here while its owner's state says so (EnState.gb bit 2: the owner's
+client's +0x34 bit 1, the game's own mark of it held, `coop_enemy_fx.c` "The perfect dodge's permission"), so a Link
+here can flurry-rush it; given back when it clears or the copy stops being one, checked every frame at phase 0; an
+entry whose actor is gone is only freed, as the game's teardown gave it back.)
 
 (A Sage copy, `coop_sage.c`, is no actor of this sync, but the same hook turns its runners, its action request and its
 node ticks away, `coop_enemy_calc` empties its brain from its first calc, and the hook on main+0xd3438c refuses its

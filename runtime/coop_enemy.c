@@ -2263,6 +2263,7 @@ void coop_enemy_net(void) {
 // ---- Phase 0 ----------------------------------------------------------------------------------------------------------
 void coop_enemy_phase0(Cpu *c) {
     if (!coop_enemy_new()) return;
+    { void en_jav_sweep(Cpu *c); en_jav_sweep(c); }   // (coop_enemy_fx.c: the perfect-dodge permissions held for copies, checked every frame; no en_lock)
     coop_lock_wait(&en_lock);
     if (!atomic_load(&en_active)) { plat_mutex_unlock(&en_lock); return; }
     uint64_t now = en_now();

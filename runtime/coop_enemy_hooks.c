@@ -25,7 +25,6 @@ int coop_enemy_hook(Cpu *c, uint64_t off) {
     // (the model's push: a streamed copy's pose goes into its records before its model phase's own push; hot, it lets the
     // function run. coop_enemy_pose.c en_pose_push, R69)
     if (off == 0x24cc30) { int en_pose_push(Cpu *c); return en_pose_push(c); }
-    if (off == 0x1b868a8 || off == 0x1b868d0) { int en_jav_hook(Cpu *c, uint64_t off); return en_jav_hook(c, off); }   // (the perfect dodge's permission asked and given back: coop_enemy_fx.c)
     if (off == 0xd3438c) { int coop_sage_follow_hook(Cpu *c); return coop_sage_follow_hook(c); }   // (OneShotAddFollowPlayer's calc: a Sage copy not registered, coop_sage.c)
     if (off == 0x4be790) { int coop_an_driver_hook(Cpu *c); return coop_an_driver_hook(c); }   // (the Quadruped component's own command driver, not run on a quadruped's copy where its name is not its owner's command: coop_animal.c)
     if (off == 0x4ed370) { void coop_dragon_precalc(Cpu *c); coop_dragon_precalc(c); return 0; }   // (a sky dragon's component update: its owner's shots first, coop_dragon.c)
