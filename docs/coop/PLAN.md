@@ -156,6 +156,11 @@ Owned by a builder unless marked.
 - Waiting on the tester's eyes: the shrine exit with one player inside, a Like Like's confusion, archers' fruit
   arrows, thunderstorm strikes, an Octorok's hiding grass, the families the tour can't reach. Also the tester's
   description of what looks odd in a Construct's death in window 1.
+- A real two-player fight with enemies: today an enemy fights only the player of the game that runs it, and the
+  hand-overs make up for it. Enemies notice by sight and affiliation; a stand-in was noticed once (2026-11-07) but
+  the enemy's target writer put this game's Link back. About a day of reading (where the slot-0 writer replaces a
+  perceived player, main+0xa70734) before any code; the animals' terror from stand-ins (TOTK_COOP_AN_STANDIN_TERROR)
+  is the first step. Not owned yet.
 - A placed enemy present in one game only, because the two games' world flags differ (a Yiga disguise level at the
   Gerudo Canyon road trap, the moblin builder's read of 2026-11-25): the spawn sync never announces placed actors, so
   the other game has no copy. Not owned yet; it is the same gap as two players at different story progress.
