@@ -289,6 +289,30 @@ adopter for a player, or the hook is not reached. The generated f_7001866bf4 doe
 ("calls of the adopter"). The tester's next play shows which explanation holds; no third run was made under the tester's
 rule.
 
+**The third run, build/two-camp3** (2026-11-25 08:15, exe of 402e1df9, judged; ledgered).
+
+What it ran: the stand-in's row had the Player's DefaultAffiliation, with the pack and character sets made again in this
+worktree's build, and stand-in terror was on: 30 events a second in each game, none without an emitter. The questions
+were written first (build/two-camp3/question.txt).
+1. Noticed by the other player only: **0** in both games. The camp script never makes this case: both Links walk into
+   the camp together, so no idle enemy has only the other player near it. The run does not answer the question either
+   way.
+2. Nothing turned on the stand-in that should not. **seen**
+   - There was no stand-in damage or death line, and FATAL was 0.
+   - The checker's 11 counted findings are the camp's usual effect counts: Vo_SmallDamage on four enemies run by A, and
+     Chemical_Fire on the Dark (13 in two-camp1).
+   - The stand-in contacts read as before: 10 found and 4 none, against 11 and 6.
+   - Owner changes were 10.3 a minute, against 9.5.
+   - The pictures show both fights and both stand-ins as before.
+   - The sync audit found 1 mismatch, which two-camp1 did not have: player 1's Link was 6.56 m off in game B at 79.4 s,
+     moving at 4.7 m/s (a pair of snapshots).
+   - The camp has no NPC or guard, so that case is not covered.
+3. Load: 59.9 fps in both games (2 frames over 33 ms each), no crash.
+4. The adopter's count: **13 and 12 calls on enemies the mod knows, 0 of them on an enemy run here with a player
+   parked.** **seen** So in these fights the game's battle switch never offered a player to its adopter. The refusal
+   cannot fire there, and the hold on the other player's stand-in rests on the owner's own writes of slot 0 (11 and 17
+   writes).
+
 **The mounted stand-in** (the lead gave this case, through animal-builder's note): while the other player rides, the
 stand-in's actor is placed on the seat bone of this game's copy of the mount each frame (coop_players.c, the placement
 step and body_matrix: coop_mount_seat). two_choose reads the stand-in actor's own place, so it takes the seat, not the
