@@ -16,6 +16,7 @@
 // their key is the payload's first 8 bytes.
 
 #include <stdatomic.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -32,7 +33,7 @@ int64_t frame_step_world_us(void);
 typedef struct {
     char magic[4];       // "CTR1"
     uint8_t type, flags;   // flags: COOP_CTR_RELIABLE, COOP_CTR_SPEC, COOP_CTR_BULK
-    uint16_t pad;
+    uint16_t gen;          // the link's stream generation ("Streams started again", below); 0 from an older build
     uint64_t inc;        // the sender's incarnation
     uint16_t seq, ack;   // a reliable message's number in its stream; (ACK messages carry theirs in the payload)
     uint32_t ack_bits;
@@ -77,6 +78,7 @@ typedef struct {
     double srtt, rttvar;           // seconds; srtt 0: no sample yet
     uint64_t hello_ns;             // HELLO_C sent to it (0 not yet)
     uint32_t resent, refused;      // counters for the log
+    uint16_t gen;                  // the link's stream generation, kept across peer_reset ("Streams started again")
 } Peer;
 
 static PlatMutex lock = PLAT_MUTEX_INIT;
@@ -88,7 +90,7 @@ static int inbox_head, inbox_n;
 static struct { int id; uint8_t type; uint64_t key; uint64_t at_ns; int len; uint8_t d[PAYLOAD]; } slots[SLOTS];
 static struct { uint64_t inc; int id, joined; } events[64];
 static int ev_head, ev_n;
-static uint32_t stat_bad, stat_resent, stat_refused, stat_sent, stat_got;
+static uint32_t stat_bad, stat_resent, stat_refused, stat_sent, stat_got, stat_restart, stat_stale, stat_slot_live_evict, stat_inbox_full;
 static CoopCtrHb hb_mine;          // what this game's HB says beyond the clock (coop_ctr_hb_set)
 
 static uint64_t mix64(uint64_t x) {   // splitmix64's finaliser
@@ -110,18 +112,46 @@ static void event(uint64_t inc, int id, int joined) {   // (lock held)
     events[at].inc = inc, events[at].id = id, events[at].joined = joined;
 }
 
+// ---- Streams started again ---------------------------------------------------------------------------------------------
+// A player silent for 6 s is gone in this game (coop_net.c) and its streams go (presence_check, peer_reset), but the
+// silence may be this game's view only: a one-way loss, or that game's states held up, while it heard this game all
+// along and kept its streams. When its states came back, this game's streams began again at 0 and its stayed where they
+// were: its reliable messages, numbered past this game's window, were refused for good, and this game's new ones, under
+// the numbers it had handed on already, were taken there as repeats and dropped, both ways for the rest of the session
+// [read: take_reliable, fill_window]. So each link has a generation, the same in both games: every packet carries it
+// (CtrHdr.gen, two bytes that were padding), a game that lets a player's streams go adds one to it, and a game that hears
+// a greater one from a player it knows starts its streams with that player again too, says that player left and came
+// back (the readers above take it as a new player, as the other game does), and goes by the greater. A packet of a
+// lower one was sent before that start and is dropped. A player first heard of (a new incarnation) takes the greater of
+// the two at once, with nothing to start again. Counted: streams started again at a player's word, packets dropped as
+// sent before a start. (Older builds send 0: not judged.)
 static void peer_reset(int id) {   // (lock held) everything kept for that relay id goes
     uint32_t presence = peers[id].presence;
+    uint16_t gen = peers[id].gen;
     memset(&peers[id], 0, sizeof peers[id]);
-    peers[id].presence = presence;
+    uint16_t g2 = (uint16_t)(gen + 1);
+    peers[id].presence = presence, peers[id].gen = g2 ? g2 : 1;
     for (int i = 0; i < SLOTS; i++)
         if (slots[i].id == id) slots[i].id = 0;
 }
+static void streams_restart(int id) {   // (lock held) a known player's streams begin again, as that player's did
+    Peer *p = &peers[id];
+    memset(p->out, 0, sizeof p->out), memset(p->in, 0, sizeof p->in);
+}
 
 
+static int slots_used(void) {   // (lock held for the count to be exact; read for the log)
+    int n = 0;
+    for (int i = 0; i < SLOTS; i++) n += slots[i].id != 0;
+    return n;
+}
 static void raw_send(int to, const CtrHdr *h, const void *d, int len) {   // (lock held)
     uint8_t b[COOP_CTR_MAX];
     memcpy(b, h, sizeof *h);
+    if (to >= 1 && to <= COOP_MAX_PLAYERS) {   // (the link's generation, whatever header was built: a resent message carries the newest)
+        if (!peers[to].gen) peers[to].gen = 1;
+        memcpy(b + offsetof(CtrHdr, gen), &peers[to].gen, 2);
+    }
     if (len) memcpy(b + sizeof *h, d, len);
     if (coop_net_ctr_send(to, b, (int)sizeof *h + len)) stat_sent++;
 }
@@ -331,6 +361,9 @@ static void take_reliable(int id, const CtrHdr *h, const uint8_t *d, int len) { 
         inbox[at].len = in->buf[k].len, memcpy(inbox[at].d, in->buf[k].d, in->buf[k].len);
         in->have[k] = 0, in->next++;
     }
+    // (the inbox is every player's: full, the next message waits here, unacknowledged, until it comes again; counted,
+    // since with more players than two it fills sooner)
+    if (in->have[in->next % WIN] && inbox_n >= INBOX) stat_inbox_full++;
 }
 
 static void take_unreliable(int id, const CtrHdr *h, const uint8_t *d, int len) {   // (lock held)
@@ -343,7 +376,13 @@ static void take_unreliable(int id, const CtrHdr *h, const uint8_t *d, int len) 
         if (slots[i].at_ns < slots[oldest].at_ns) oldest = i;
     }
     if (at < -1) at = -2 - at;
-    else if (at == -1) at = oldest;
+    else if (at == -1) {
+        at = oldest;
+        // (every player's streamed states share these slots: an enemy's state, its keys and pose parts, mounts, the
+        // entity sync's poses. Full, the oldest goes; one under 2 s old was still being read. Counted for the log: with
+        // more players than two, SLOTS may need to grow)
+        if (plat_now_ns() - slots[at].at_ns < 2000000000ull) stat_slot_live_evict++;
+    }
     slots[at].id = id, slots[at].type = h->type, slots[at].key = key, slots[at].at_ns = plat_now_ns(), slots[at].len = len;
     memcpy(slots[at].d, d, len);
 }
@@ -370,6 +409,14 @@ static void receive(void) {   // (lock held)
             if (peers[from].inc) peer_reset(from);
             peers[from].inc = h.inc;
             event(h.inc, from, 1);
+            if (h.gen && (!peers[from].gen || (int16_t)(h.gen - peers[from].gen) > 0)) peers[from].gen = h.gen;   // (the greater of the two)
+        }
+        if (h.gen && peers[from].gen && h.gen != peers[from].gen) {   // ("Streams started again")
+            if ((int16_t)(h.gen - peers[from].gen) < 0) { stat_stale++; continue; }   // (sent before a start: dropped)
+            rt_log("coop: ctr: player %d (%016llx) started its streams with this game again (generation %u, was %u): this game's start again too",
+                   from, (unsigned long long)h.inc, h.gen, peers[from].gen);
+            event(h.inc, from, 0), streams_restart(from), event(h.inc, from, 1);
+            peers[from].gen = h.gen, stat_restart++;
         }
         const uint8_t *d = b + sizeof h;
         int len = n - (int)sizeof h;
@@ -505,10 +552,11 @@ void coop_ctr_tick(void) {
         static uint32_t od0, id0, rs0, rf0, bad0;
         uint32_t od, idr;
         coop_net_ctr_drops(&od, &idr);
-        if (od != od0 || idr != id0 || stat_resent != rs0 || stat_refused != rf0 || stat_bad != bad0) {
-            rt_log("coop: ctr: net drops out %u in %u, resent %u, refused %u, bad %u; %u packets sent, %u taken (all since the start)",
-                   od, idr, stat_resent, stat_refused, stat_bad, stat_sent, stat_got);
-            od0 = od, id0 = idr, rs0 = stat_resent, rf0 = stat_refused, bad0 = stat_bad;
+        static uint32_t rt0, st0, ev0, ib0;
+        if (od != od0 || idr != id0 || stat_resent != rs0 || stat_refused != rf0 || stat_bad != bad0 || stat_restart != rt0 || stat_stale != st0 || stat_slot_live_evict != ev0 || stat_inbox_full != ib0) {
+            rt_log("coop: ctr: net drops out %u in %u, resent %u, refused %u, bad %u; %u packets sent, %u taken; streams started again at a player's word %u, packets from before a start dropped %u; latest-only slots in use %d of %d, a slot under 2 s old given to another %u; messages held for a full inbox %u (all since the start)",
+                   od, idr, stat_resent, stat_refused, stat_bad, stat_sent, stat_got, stat_restart, stat_stale, slots_used(), SLOTS, stat_slot_live_evict, stat_inbox_full);
+            od0 = od, id0 = idr, rs0 = stat_resent, rf0 = stat_refused, bad0 = stat_bad, rt0 = stat_restart, st0 = stat_stale, ev0 = stat_slot_live_evict, ib0 = stat_inbox_full;
         }
     }
 }
