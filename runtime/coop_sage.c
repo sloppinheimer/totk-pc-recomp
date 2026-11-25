@@ -65,7 +65,10 @@
 static const char *const sage_name[SAGE_N] = {"Npc_Tulin_Sage", "Npc_Goron_Yunbo_Sage", "Npc_Zora_Prince_Sage", "Npc_Gerudo_Queen_Young", "Npc_RaumiGolem_Sage"};
 
 typedef struct { uint8_t idx, pad[3]; float pos[3], q[4]; CoopAnim anim[SAGE_ANIM]; } SageOne;
-typedef struct { uint8_t kind, n, pad[2]; uint32_t seq; uint64_t frame_ns; SageOne s[SAGE_N]; } MSage;   // kind 1: the state (n of s are sent)
+// kind 1, the state of one Sage, latest-only: the channel keeps the newest per (sender, type, the payload's first 8
+// bytes), so those bytes are SAGE_KEY(idx), the same for every state of that Sage (coop_ctr.c take_unreliable)
+#define SAGE_KEY(k) (0x5347410000000001ull | (uint64_t)(k) << 8)   // (kind 1 in the first byte, the index in the second)
+typedef struct { uint64_t key; uint32_t seq, pad; uint64_t frame_ns; SageOne s; } MSage;
 typedef struct { uint8_t kind, idx, fx, mode; uint32_t ev; char key[48]; } MSageFx;   // kind 2: an effect (fx 1) or sound (fx 2) of Sage idx made (mode 1) or ended (2)
 
 static int sages_on(void) {
@@ -105,10 +108,7 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
     static uint32_t seq;
     float lp[3];
     if (!mgr || !me || !coop_rd(me + COOP_ACTOR_POS, lp, 12)) return;
-    MSage m;
-    memset(&m, 0, sizeof m);
-    m.kind = 1, m.frame_ns = coop_sess_frame_ns();
-    uint64_t mine[SAGE_N] = {0};
+    uint64_t mine[SAGE_N] = {0}, fns = coop_sess_frame_ns();
     for (int k = 0; k < SAGE_N; k++) {
         uint64_t a = slot_actor(mgr, k), gmc = a ? coop_rd_ptr(coop_rd_ptr(a + 0x228) + 0x280) : 0;
         float p[3], r[9];
@@ -119,17 +119,18 @@ static void owner_tick(Cpu *c, uint64_t me, uint64_t mgr) {
         float dx = p[0] - lp[0], dy = p[1] - lp[1], dz = p[2] - lp[2];
         if (dx * dx + dy * dy + dz * dz > SAGE_NEAR_M * SAGE_NEAR_M || !isfinite(p[0])) continue;
         mine[k] = a;
-        SageOne *o = &m.s[m.n++];
+        MSage m;
+        memset(&m, 0, sizeof m);
+        m.key = SAGE_KEY(k), m.seq = ++seq, m.frame_ns = fns;
+        SageOne *o = &m.s;
         o->idx = (uint8_t)k, memcpy(o->pos, p, 12), mat_q(r, o->q);
         CoopAnim all[COOP_ANIM_SLOTS];
         void coop_anim_pack_k(uint64_t actor, CoopAnim *out, int k);
         coop_anim_pack_k(a, all, k + 1);
         memcpy(o->anim, all, sizeof o->anim);
+        if (coop_ctr_send(0, ENM_SAGE, 0, &m, (int)sizeof m)) atomic_fetch_add(&n_bytes, (uint64_t)sizeof m), atomic_fetch_add(&n_states, 1);
     }
     sfx_owner_users(mine);
-    m.seq = ++seq;
-    int len = (int)(offsetof(MSage, s) + (size_t)m.n * sizeof(SageOne));
-    if (m.n && coop_ctr_send(0, ENM_SAGE, 0, &m, len)) atomic_fetch_add(&n_bytes, (uint64_t)len), atomic_fetch_add(&n_states, 1);
 }
 
 // ---- The viewer's side -----------------------------------------------------------------------------------------------
@@ -143,7 +144,7 @@ typedef struct {
     uint64_t retry_ns;      // (tick) not asked for again before this
     _Alignas(16) uint8_t handle[0x40], link[0x40];
     _Atomic uint64_t actor; // the copy here, 0 none (read by the hooks on any thread)
-    uint32_t gen;
+    uint32_t gen, last_seq;
     uint16_t played[SAGE_ANIM];
 } SageCopy;
 static SageCopy sc[COOP_MAX_PLAYERS + 1][SAGE_N];
@@ -151,39 +152,43 @@ static PlatMutex lk = PLAT_MUTEX_INIT;
 static _Atomic int n_copies;   // (copies made here now: the hooks' quick no)
 static _Atomic uint32_t n_heard, n_bad, n_made, n_deleted, n_remade, n_refused_follow, n_turned, n_emptied, n_nobrain, n_node, n_in_slot, n_rewritten;
 
-int coop_sage_msg(const CoopCtrMsg *msg) {   // (en_fx_msg, the net thread) 1: it was one
+int coop_sage_msg(const CoopCtrMsg *msg) {   // (en_fx_msg, the net thread: a reliable one, kind 2) 1: it was one
     if (msg->type != ENM_SAGE) return 0;
     if (!sages_on()) return 1;
-    const MSage *m = (const MSage *)msg->d;
-    int id = msg->from_id;
-    if (msg->len >= 1 && m->kind == 2) { int sfx_msg(int id, const void *d, int len); return sfx_msg(id, msg->d, msg->len); }
-    if (msg->len < 1 || m->kind != 1) { atomic_fetch_add(&n_bad, 1); return 1; }
-    // (checked where it is received, docs/coop/README.md rule 7: the sender a player, the count within the bytes; each
-    // index one of the five, each place and turn finite and within the world, each slot's frame and rate finite and in
-    // range and its clip a plausible index; a bad one is dropped whole)
-    if (id < 1 || id > COOP_MAX_PLAYERS || msg->len < (int)offsetof(MSage, s) || m->n > SAGE_N ||
-        msg->len < (int)(offsetof(MSage, s) + (size_t)m->n * sizeof(SageOne))) { atomic_fetch_add(&n_bad, 1); return 1; }
-    uint64_t now = plat_now_ns();
-    for (int i = 0; i < m->n; i++) {
-        const SageOne *o = &m->s[i];
-        int ok = o->idx < SAGE_N;
-        for (int k = 0; k < 3 && ok; k++) ok = isfinite(o->pos[k]) && fabsf(o->pos[k]) < 100000.f;
-        for (int k = 0; k < 4 && ok; k++) ok = isfinite(o->q[k]) && fabsf(o->q[k]) <= 1.01f;
-        for (int k = 0; k < SAGE_ANIM && ok; k++) {
-            const CoopAnim *a = &o->anim[k];
-            ok = a->idx == 0xffff || (a->idx < 0x4000 && isfinite(a->frame) && a->frame >= 0 && a->frame < 100000.f && isfinite(a->rate) && fabsf(a->rate) <= 600.f);
-        }
-        if (!ok) { atomic_fetch_add(&n_bad, 1); continue; }
-        SageCopy *s = &sc[id][o->idx];
-        plat_mutex_lock(&lk);
-        s->st[1] = s->st[0], s->f_ns[1] = s->f_ns[0];
-        s->st[0] = *o, s->f_ns[0] = m->frame_ns, s->heard_ns = now;
-        s->nst = s->nst < 2 ? s->nst + 1 : 2;
-        atomic_store(&s->seq, m->seq ? m->seq : 1);
-        plat_mutex_unlock(&lk);
-        atomic_fetch_add(&n_heard, 1);
-    }
+    if (msg->len >= 1 && msg->d[0] == 2) { int sfx_msg(int id, const void *d, int len); return sfx_msg(msg->from_id, msg->d, msg->len); }
+    atomic_fetch_add(&n_bad, 1);
     return 1;
+}
+// Each player's Sage states, from their latest-only slots (coop_ctr_latest), on the tick: a new one (another seq) kept
+// as the newest. Checked where it is received (docs/coop/README.md rule 7): its key and index the slot's, its place and
+// turn finite and within the world, each slot's frame and rate finite and in range and its clip a plausible index.
+static void states_take(void) {
+    uint64_t now = plat_now_ns();
+    for (int id = 1; id <= COOP_MAX_PLAYERS; id++)
+        for (int k = 0; k < SAGE_N; k++) {
+            MSage m;
+            uint64_t age = 0;
+            if (coop_ctr_latest(id, ENM_SAGE, SAGE_KEY(k), &m, (int)sizeof m, &age) != (int)sizeof m) continue;
+            SageCopy *s = &sc[id][k];
+            if (m.seq == s->last_seq) continue;
+            s->last_seq = m.seq;
+            const SageOne *o = &m.s;
+            int ok = o->idx == k;
+            for (int q = 0; q < 3 && ok; q++) ok = isfinite(o->pos[q]) && fabsf(o->pos[q]) < 100000.f;
+            for (int q = 0; q < 4 && ok; q++) ok = isfinite(o->q[q]) && fabsf(o->q[q]) <= 1.01f;
+            for (int q = 0; q < SAGE_ANIM && ok; q++) {
+                const CoopAnim *a = &o->anim[q];
+                ok = a->idx == 0xffff || (a->idx < 0x4000 && isfinite(a->frame) && a->frame >= 0 && a->frame < 100000.f && isfinite(a->rate) && fabsf(a->rate) <= 600.f);
+            }
+            if (!ok) { atomic_fetch_add(&n_bad, 1); continue; }
+            plat_mutex_lock(&lk);
+            s->st[1] = s->st[0], s->f_ns[1] = s->f_ns[0];
+            s->st[0] = *o, s->f_ns[0] = m.frame_ns, s->heard_ns = now - age;
+            s->nst = s->nst < 2 ? s->nst + 1 : 2;
+            atomic_store(&s->seq, m.seq ? m.seq : 1);
+            plat_mutex_unlock(&lk);
+            atomic_fetch_add(&n_heard, 1);
+        }
 }
 int coop_sage_is_copy(uint64_t actor) {
     if (!actor || !atomic_load_explicit(&n_copies, memory_order_relaxed)) return 0;
@@ -191,9 +196,15 @@ int coop_sage_is_copy(uint64_t actor) {
         for (int k = 0; k < SAGE_N; k++) if (atomic_load_explicit(&sc[id][k].actor, memory_order_relaxed) == actor) return 1;
     return 0;
 }
+static void sfx_stop_copy(Cpu *c, int id, int k);
 static void copy_drop(Cpu *c, SageCopy *s, const char *why, int id, int k) {
     uint64_t a = atomic_load(&s->actor);
-    if (s->have == 1) coop_handle_release(c, s->handle);
+    if (a) sfx_stop_copy(c, id, k);   // (its held effects stopped while its users are still there)
+    if (s->have == 1) {   // (asked for: an actor already made is claimed, so it is deleted below and left nowhere thinking; a pending one cancelled)
+        uint64_t ref = 0, got = coop_handle_status(s->handle) == 3 ? coop_claim(c, s->handle, s->link, &ref) : 0;
+        if (!got) coop_handle_release(c, s->handle);
+        if (got && !a) a = got, atomic_store(&s->actor, a), atomic_fetch_add(&n_copies, 1), coop_rd(a + 0x10, &s->gen, 4);
+    }
     if (a) {
         uint32_t g = 0;
         if (coop_rd(a + 0x10, &g, 4) && g == s->gen) coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, a, COOP_DELETE_REASON, 0, 0);
@@ -222,6 +233,7 @@ static void place_at_t(SageCopy *s, int id, SageOne *out) {   // (its owner's pl
     plat_mutex_unlock(&lk);
 }
 static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
+    states_take();
     uint64_t now = plat_now_ns();
     int coop_player_unshown(int net_id);
     float lp[3];
@@ -263,14 +275,21 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
             }
             uint64_t a = atomic_load(&s->actor);
             if (s->have == 1) {
+                // (marked a copy as soon as its request's record holds the actor, [*handle+8], before it is handed over
+                // and before any calc of it: its brain and its registration are refused from the start)
+                uint64_t rec = coop_rd_ptr((uint64_t)(uintptr_t)s->handle), ra = rec ? coop_rd_ptr(rec + 8) : 0;
+                if (ra && !a) a = ra, coop_rd(a + 0x10, &s->gen, 4), atomic_store(&s->actor, a), atomic_fetch_add(&n_copies, 1);
                 int hs = coop_handle_status(s->handle);
-                if (hs != 3) { if (hs == 4) coop_handle_release(c, s->handle), s->have = 0, s->retry_ns = now + SAGE_RETRY_NS; continue; }
-                uint64_t ref = 0;
-                a = coop_claim(c, s->handle, s->link, &ref);
-                if (!a) { coop_handle_release(c, s->handle), s->have = 0, s->retry_ns = now + SAGE_RETRY_NS; continue; }
-                coop_rd(a + 0x10, &s->gen, 4);
+                if (hs != 3) { if (hs == 4) copy_drop(c, s, "its create failed", id, k), s->retry_ns = now + SAGE_RETRY_NS; continue; }
+                uint64_t ref = 0, got = coop_claim(c, s->handle, s->link, &ref);
+                if (!got || (a && got != a)) {   // (none, or another than the record's: let go of, asked for again later)
+                    if (got && !a) a = got, atomic_store(&s->actor, a), atomic_fetch_add(&n_copies, 1), coop_rd(a + 0x10, &s->gen, 4);
+                    s->have = 2, copy_drop(c, s, "its claim gave another actor", id, k), s->retry_ns = now + SAGE_RETRY_NS;
+                    continue;
+                }
+                if (!a) a = got, coop_rd(a + 0x10, &s->gen, 4), atomic_store(&s->actor, a), atomic_fetch_add(&n_copies, 1);
                 memset(s->played, 0xff, sizeof s->played);
-                atomic_store(&s->actor, a), atomic_fetch_add(&n_copies, 1), s->have = 2;
+                s->have = 2;
                 uint32_t n = atomic_fetch_add(&n_made, 1);
                 rt_log("coop: sage: player %d's %s made here as a copy, at %.1f %.1f %.1f (%u made; it never thinks: its brain emptied at each calc, its runners and its follower registration refused)",
                        id, sage_name[k], st.pos[0], st.pos[1], st.pos[2], n + 1);
@@ -278,6 +297,7 @@ static void viewer_tick(Cpu *c, uint64_t me, uint64_t mgr) {
             int32_t ast = 0;
             uint32_t g = 0;
             if (!coop_rd(a + COOP_ACTOR_STATE, &ast, 4) || ast < 2 || ast > 6 || !coop_rd(a + 0x10, &g, 4) || g != s->gen) {   // (gone here: asked for again after SAGE_RETRY_NS)
+                sfx_stop_copy(c, id, k);
                 atomic_store(&s->actor, 0), atomic_fetch_sub(&n_copies, 1), s->have = 0, s->retry_ns = now + SAGE_RETRY_NS;
                 atomic_fetch_add(&n_remade, 1), sfx_copy_users(id, k, 0);
                 continue;
@@ -337,6 +357,7 @@ int coop_sage_node_tick(uint64_t node) {
 // OneShotAddFollowPlayer's calc (main+0xd3438c, x0 the node): a Sage copy is not registered with this game's follower
 // manager; the node's result as its failed path leaves it.
 int coop_sage_follow_hook(Cpu *c) {
+    if (!atomic_load_explicit(&n_copies, memory_order_relaxed)) return 0;
     uint64_t node = c->x[0], ctl = node > 0x10000 ? coop_rd_ptr(coop_rd_ptr(node + 8) + 8) : 0, a = ctl ? coop_rd_ptr(ctl + 0x1f8) : 0;
     if (!coop_sage_is_copy(a)) return 0;
     uint32_t f = 0;
@@ -357,7 +378,9 @@ int coop_sage_follow_hook(Cpu *c) {
 // handle names a live event, as main+0x7c44f8 checks it) is told again when it ends. The copy's game makes it on the
 // copy's user of the same kind (main+0xa98cf8, main+0xa98d00) and stops it at its end, after SFX_HELD_MAX_NS, or when
 // the copy goes (main+0x6e34e8, the pair: the effect's handle at +0, the sound's at +8). One source per effect: the
-// copy's own emits (its animation's triggers) are refused. Not carried: where an effect is placed after its emit; the
+// copy's own emits (its animation's triggers) are refused. A told key is made by the by-key emit, which looks it up in
+// the copy's own XLink resources alone (nothing by that key: no handle, counted), so a peer can name only what that
+// Sage's own XLink holds; the key's bytes are checked printable and ended. Not carried: where an effect is placed after its emit; the
 // actors an ability makes (Yunobo's ExpandField_GoronSage is no effect: not shown in the other game). Counted.
 #define SFX_OUT 256
 #define SFX_LIVE 128
@@ -457,6 +480,7 @@ int coop_sage_emit(Cpu *c) {
 int sfx_msg(int id, const void *d, int len) {   // (the net thread: kept for the tick) 1
     const MSageFx *m = d;
     if (len != (int)sizeof *m || m->idx >= SAGE_N || (m->fx != 1 && m->fx != 2) || (m->mode != 1 && m->mode != 2) || !memchr(m->key, 0, sizeof m->key)) { atomic_fetch_add(&n_sfx_bad, 1); return 1; }
+    for (const char *q = m->key; *q; q++) if (*q < 0x21 || *q > 0x7e) { atomic_fetch_add(&n_sfx_bad, 1); return 1; }   // (printable, no spaces: a key's own)
     uint32_t w = atomic_load(&sfx_in_w);
     if (w - atomic_load(&sfx_in_r) >= SFX_IN) { atomic_fetch_add(&n_sfx_drop, 1); return 1; }
     sfx_in[w % SFX_IN].from = id, sfx_in[w % SFX_IN].m = *m;
@@ -468,6 +492,9 @@ static void sfx_stop(Cpu *c, int j) {
     (void)g;
     if (sfx_held[j].actor) coop_guest_call(c, MOD_MAIN_BASE + 0x6e34e8, (uint64_t)(uintptr_t)sfx_held[j].h, (uint64_t)(uint32_t)-1, 0, 0);
     sfx_held[j].actor = 0, sfx_held[j].ev = 0;
+}
+static void sfx_stop_copy(Cpu *c, int id, int k) {   // (a copy going: its held ones stopped)
+    for (int j = 0; j < SFX_HELD; j++) if (sfx_held[j].actor && sfx_held[j].from == id && sfx_held[j].idx == k) sfx_stop(c, j);
 }
 // The tick: this game's held ones that ended, told after the makes; the other games' told ones made or stopped here.
 static void sfx_tick(Cpu *c) {
@@ -488,7 +515,8 @@ static void sfx_tick(Cpu *c) {
     uint64_t now = plat_now_ns();
     for (int j = 0; j < SFX_HELD; j++) if (sfx_held[j].actor) {   // (its copy gone or another, or held too long: stopped)
         uint64_t a = atomic_load(&sc[sfx_held[j].from][sfx_held[j].idx].actor);
-        if (a != sfx_held[j].actor || (!sfx_alive(sfx_held[j].h) && !sfx_alive(sfx_held[j].h + 8))) sfx_held[j].actor = 0, sfx_held[j].ev = 0;   // (gone, another, or ended by itself)
+        if (!sfx_alive(sfx_held[j].h) && !sfx_alive(sfx_held[j].h + 8)) sfx_held[j].actor = 0, sfx_held[j].ev = 0;   // (ended by itself)
+        else if (a != sfx_held[j].actor) sfx_stop(c, j);   // (its copy gone or another: stopped by its handles, which the stop checks first)
         else if (now - sfx_held[j].ns > SFX_HELD_MAX_NS) sfx_stop(c, j), atomic_fetch_add(&n_sfx_aged, 1);
     }
     static _Alignas(16) char key[48];
