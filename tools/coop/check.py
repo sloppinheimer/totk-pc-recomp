@@ -564,6 +564,7 @@ def travel_loads(S):
 
 SNAP_KEYS = ('p', 'q', 'r', 'st', 'hp', 'ds', 'rag')   # (what compare_snaps reads of each enemy row)
 SHORT_ROWS = [0]   # (row pairs left out of compare_snaps for want of one of those: a part's)
+PART_ASLEEP = [0]   # (part row pairs left out of compare_snaps: asleep in both games)
 
 
 def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stood=((), ()), ser=({}, {})):
@@ -649,6 +650,17 @@ def compare_snaps(SA, SB, names, clip_rate=CLIP_RATE, loads=(set(), set()), stoo
             # pose-pack's build/phx-b5 and the tseq-gloom run)
             if any(k not in x for x in (a, b) for k in SNAP_KEYS):
                 SHORT_ROWS[0] += 1
+                continue
+            # (a part asleep in both games, state 3 or 6: a Talus's thrown arm that died on landing (Death_Disappear in
+            # both) and went back to sleep for its next prepare, which wakes and places it again in each game. It lies
+            # where each game's own landing or the copy's sleep left it, and its death word is its own game's: the
+            # sleep follow puts a copy's part to sleep without its death (coop_enemy_copy.c part_sleep_follow). In
+            # build/moves-r2 Golem_Fort the four arms asleep in both read 2 to 15 m apart for 60 to 70 s as "pos",
+            # "rot", "drawn" and "dead", and 0.3 m apart again once the next prepare woke them (Golem_Fort_D at 89351).
+            # One asleep and one awake is still judged: that is the replayed prepare's wake lost)
+            # (a part by its row's "part", or by its name, PARTS: an awake or dying part's row is a whole one, with no "part")
+            if (a.get('part') or b.get('part') or any(pt.match(a.get('n', '')) for _, pt in PARTS)) and a.get('st') in (3, 6) and b.get('st') in (3, 6):
+                PART_ASLEEP[0] += 1
                 continue
             compared += 1
             roles = a['r'] + b['r']
@@ -4247,6 +4259,8 @@ def main():
     if SHORT_ROWS[0]:
         print(f"  ({SHORT_ROWS[0]} enemy rows of a second left out of the place, turn and life compare: a part's row, without "
               f"{'/'.join(SNAP_KEYS)})")
+    if PART_ASLEEP[0]:
+        print(f"  ({PART_ASLEEP[0]} part rows of a second left out of the place, turn, life and drawn compare: the part asleep in both games)")
     nudges = []
     for d, who, S in ((args[0], 'A', SA), (args[1], 'B', SB)):
         for l in log_lines(d):
