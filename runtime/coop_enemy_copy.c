@@ -2678,6 +2678,18 @@ static const BkKey bk_keys[] = {
     // no AI, so Confusion came 4 by the owner and 0 on the copy at each of the three Like Like places of survey-builder's
     // move tour, build/moves-b7-LikeLike*, over the seconds one game ran it and the other showed it)
     {"Enemy_LikeLike", "IsConfusePresentation", BBT_BOOL},
+    // (the Flux Construct's block-held bools, its SLink user's local properties (Enemy_Zonau_BlockMaster_Junior), on which
+    // its Skl[0] Attack_UFO_* triggers' conditions stand (UFOShot_Block_Stanby five times on Attack_UFO_Start, UFO_Shot
+    // on each shot) [read: the SLink2 user's slot, trigger and condition tables]. Its own component sets them from its
+    // block slots: main+0x1c33934's part main+0x1c33fac (the hands, at the hash table main+0x2d08bb0) and main+0x1c34010
+    // (the feet, main+0x2d08ba8), only when its slot flags (+0x51a against +0x51c) change, through main+0x1876208
+    // [read: Ghidra]; no AI graph names them. In build/moves-sp2 (Zonau_BlockMaster_S) its owner made
+    // UFOShot_Block_Stanby 25 and UFO_Shot 28, its copy 5 and 17. That the copy's values were not its owner's is not
+    // seen [guess]: the key test below counts it.)
+    {"Enemy_Zonau_BlockMaster", "IsExistHandBlockL", BBT_BOOL},
+    {"Enemy_Zonau_BlockMaster", "IsExistHandBlockR", BBT_BOOL},
+    {"Enemy_Zonau_BlockMaster", "IsExistFootBlockL", BBT_BOOL},
+    {"Enemy_Zonau_BlockMaster", "IsExistFootBlockR", BBT_BOOL},
     // (research R59's actor-blackboard keys that steer a new owner's first decisions after a take-over, in every family:
     // node memory a copy's AI never reads, so stated for the take-over. Kept by the key test: not written, the copy's value
     // was not its owner's on 61 % of its frames (IsReturnedHome: Bokoblins, Lizalfos, Lynel, Moblin up to 100 %), 16 %
