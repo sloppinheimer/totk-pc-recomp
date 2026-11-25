@@ -123,7 +123,10 @@ Owned by a builder unless marked.
 - The Korok reveal and reward, Korok balloons and targets at range; the shrine ball-switch run; shrine hit switches
   only if that run shows they need it.
 - Area-made small animals; the dragons switched on after a run near one.
-- The rest of the move tour's families, and routing its findings (the lead).
+- The move tour's findings ([move-tour-findings.md](move-tour-findings.md)), routed 2026-11-25: shots and pooled
+  wakes (net-builder), parts, barrels, cut trees and shutters (parts-builder), enemy effects and voices (moblin-builder,
+  after the tester's play shows which remain with the Act carry on), enemies spawned in one game (coverage2), Stal
+  horses (animal-builder). Every family has had one tour; the rest are hand play.
 - Contraptions re-proven: the census extended to contraption parts and device states, and a scripted contraption
   tour (build, glue, steer, hand over, every device kind), as the enemies have. Later, by the tester's choice
   (2026-11-25: "last I checked it was in a decent state").
@@ -138,7 +141,8 @@ Owned by a builder unless marked.
 ## Enemy message numbers
 
 Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 (ENM_DRAGON), 110 (ENM_LINKFX),
-111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). Reserved: 113 for the puzzle work.
+111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). Reserved: 113 for the puzzle work
+(Korok found), 114 for a catch of a small animal on a copy.
 A builder asks the lead for a number before using one; `coop_enemy.c` `enm_numbers_once` makes a duplicate a compile
 error.
 ## Rules for this work
