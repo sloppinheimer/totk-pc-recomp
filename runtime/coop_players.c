@@ -87,6 +87,8 @@ typedef struct {
         uint64_t actor, ref;
         int ticks;
         int keep_until;                // (taken_tick) an object handed over to its new owner: kept while its first report comes
+        uint8_t adopted;               // a copy enemy's own drop, paired with this object (adopt_for)
+        int pick_wait;                 // (taken_tick) an adopted one no longer listed: kept until then for its pick-up here
     } mir[COOP_OBJS];
     _Alignas(16) uint8_t att_str[3][0x60];     // the material names handed to the weapon creates
     int shield_placed;                 // the owner's shield is off its back and out of hand (a shield surf):
@@ -1137,6 +1139,7 @@ static void take_note(int owner, uint32_t id) {
 // told to the owner, whose own enemy holds it there too. Once the copy enemy lets go of it again (its owner's next
 // drop, which keeps the object's number), the entry ends and the object is wanted again, to be paired with that drop
 // (adopt_for).
+static _Atomic uint32_t n_pick_wait_hand, n_pick_wait_out;   // (an adopted drop's wait for its pick-up here: arrow_copies)
 #define EHOLD_N 32
 static struct { int owner; uint32_t id; uint64_t actor; char name[48]; } ehold[EHOLD_N];
 static void ehold_note(int owner, uint32_t id, uint64_t actor, const char *name) {
@@ -1922,7 +1925,7 @@ static int adopt_for(Slot *s, int k) {
             coop_enemy_drop_count(2);
             return 1;
         }
-        s->mir[k].actor = a, s->mir[k].state = 3, s->mir[k].ticks = 0;
+        s->mir[k].actor = a, s->mir[k].state = 3, s->mir[k].ticks = 0, s->mir[k].adopted = 1, s->mir[k].pick_wait = 0;
         rt_log("coop: slot %d: object %u (%s) is the copy's own drop here, %.1f m off: taken as its copy, none made", (int)(s - slots), s->mir[k].id, s->mir[k].name, sqrtf(dx * dx + dy * dy + dz * dz));
         coop_enemy_drop_count(1);
         return 1;
@@ -2261,7 +2264,24 @@ static void arrow_copies(Cpu *c, Slot *s) {
         {   // ("A dropped weapon, once") its owner's enemy picked it up and this game's copy of that enemy holds it now
             uint64_t coop_enemy_hand_holder(uint64_t actor);   // (in a hand, not only on a Shooter's list: coop_enemy_copy.c)
             int coop_enemy_drop_own(void);   // (drops on, TOTK_COOP_EN_DROP_OWN; 0 is the behaviour before them)
-            if (coop_enemy_drop_own() && s->mir[k].actor && copy_alive(s, k) && coop_enemy_hand_holder(s->mir[k].actor)) { ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name), s->mir[k].state = 0, s->mir[k].actor = 0; continue; }
+            if (coop_enemy_drop_own() && s->mir[k].actor && copy_alive(s, k) && coop_enemy_hand_holder(s->mir[k].actor)) {
+                if (s->mir[k].pick_wait) atomic_fetch_add(&n_pick_wait_hand, 1);
+                ehold_note(s->net_id, s->mir[k].id, s->mir[k].actor, s->mir[k].name), s->mir[k].state = 0, s->mir[k].actor = 0;
+                continue;
+            }
+            // An adopted drop its owner no longer lists: most likely its owner's enemy picked it up, and this game's copy
+            // of that enemy picks up this one when the pick message comes (ENM_PICK, coop_enemy_fx.c pick_own) and shows
+            // as holding it at the held set's next rebuild (four times a second). Kept 1.5 s for that, not deleted at
+            // once; then deleted as before. (The Shooter's list misread of before, mended in 5c677a972, covered this gap
+            // by chance.) Counted: waits ended in a hand here, waits run out.
+            if (coop_enemy_drop_own() && s->mir[k].adopted && s->mir[k].state == 3 && copy_alive(s, k)) {
+                if (!s->mir[k].pick_wait) s->mir[k].pick_wait = taken_tick + 90;
+                if (taken_tick < s->mir[k].pick_wait) continue;
+                atomic_fetch_add(&n_pick_wait_out, 1);
+                static int said_pw;
+                if (said_pw++ < 20) rt_log("coop: slot %d: the copy of object %u (%s), a copy's own drop, no longer listed and in no hand here after 1.5 s: deleted (%u waits ended in a hand, %u ran out)",
+                                           (int)(s - slots), s->mir[k].id, s->mir[k].name, atomic_load(&n_pick_wait_hand), atomic_load(&n_pick_wait_out));
+            }
         }
         if (s->mir[k].actor && copy_alive(s, k))   // (not another actor in its memory)
             coop_guest_call(c, MOD_MAIN_BASE + COOP_REQUEST_DELETE, s->mir[k].actor, COOP_DELETE_REASON, 0, 0), set_driven(s->mir[k].actor);
@@ -2296,7 +2316,7 @@ static void arrow_copies(Cpu *c, Slot *s) {
         if (k == COOP_OBJS) {
             for (k = 0; k < COOP_OBJS && s->mir[k].state; k++) {}
             if (k == COOP_OBJS) continue;
-            s->mir[k].id = o->id, s->mir[k].state = 1, s->mir[k].ticks = 0, s->mir[k].actor = 0, s->mir[k].blowing = 0, s->mir[k].launched = 0;
+            s->mir[k].id = o->id, s->mir[k].state = 1, s->mir[k].ticks = 0, s->mir[k].actor = 0, s->mir[k].blowing = 0, s->mir[k].launched = 0, s->mir[k].adopted = 0, s->mir[k].pick_wait = 0;
             memcpy(s->mir[k].name, o->name, sizeof s->mir[k].name), s->mir[k].name[sizeof s->mir[k].name - 1] = 0;
         }
         s->mir[k].flags = o->flags;
