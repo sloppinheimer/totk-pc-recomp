@@ -65,6 +65,41 @@ static int elem_on(void) {
     if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM"); v = !(e && *e == '0'); }
     return v;
 }
+// ---- another player's place: its map, and its layer (sky, surface, Depths) ------------------------------------------
+// A ground cell is named by x and z alone (cell_id) and a strike by a place, so neither may come from another map, whose
+// frame is its own: a shrine's or a temple stage's placements stand within a few hundred metres of the world's origin
+// (coop_notices.c coop_map_here), and a fire on a shrine's grass would light the world's grass near its origin in the
+// other game. TOTK_COOP_ELEM_MAP=0: taken from every map, as before 2026-11-25.
+static int elem_map_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM_MAP"); v = !(e && *e == '0'); }
+    return v;
+}
+// And a cell, named by x and z, from a Link more than ELM_LAYER_M above or below this one is another layer's ground: a
+// sky island's grass over the surface's, the surface's over the Depths' (the Depths' floor is several hundred metres
+// below the surface, the sky islands over a thousand above). [estimate] The cells a game states lie in its chemical
+// grid's window around its own Link, so its Link's height stands for theirs; a cliff over 300 m inside one window
+// would be taken as another layer and its fire not shown. TOTK_COOP_ELEM_LAYER=0: off.
+#define ELM_LAYER_M 300.0f
+static int elem_layer_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_ELEM_LAYER"); v = !(e && *e == '0'); }
+    return v;
+}
+static _Atomic uint32_t n_cells_other_map, n_cells_other_layer, n_strikes_other_map;
+// 1: player id is in another map than this game's; *dy its Link's height less this Link's (0 when not known).
+static int peer_elsewhere(int id, float *dy) {
+    uint16_t coop_map_here(void);
+    int coop_map_on(void);
+    NetState st;
+    uint64_t age = 0;
+    *dy = 0;
+    if (!coop_net_remote(id, &st, &age)) return 0;
+    uint64_t me = coop_player_actor();
+    float p[3];
+    if (me && coop_rd(me + COOP_ACTOR_POS, p, 12) && isfinite(st.pos[1]) && isfinite(p[1])) *dy = st.pos[1] - p[1];
+    return elem_map_on() && coop_map_on() && st.map != coop_map_here();
+}
 static int wr(uint64_t a, const void *v, size_t n) {
     uint8_t probe;
     if (!a || !coop_rd(a, &probe, 1) || !coop_rd(a + n - 1, &probe, 1)) return 0;
@@ -1175,6 +1210,14 @@ static void strikes_phase0(Cpu *c, const int *ids, int np, uint32_t frame) {
                     (!played_any[id] || (int32_t)(m.serial - played[id]) > 0) && (!have || (int32_t)(m.serial - best.serial) < 0)) best = m, have = 1;
             if (!have) break;
             played[id] = best.serial, played_any[id] = 1;
+            {   // (a strike from another map's frame: not shown here, peer_elsewhere)
+                float dy = 0;
+                if (peer_elsewhere(id, &dy)) {
+                    uint32_t n = atomic_fetch_add(&n_strikes_other_map, 1) + 1;
+                    if (n <= 10 || n % 100 == 0) rt_log("coop: elem: player %d's strike %u not shown: it is in another map (%u such so far)", id, best.serial, n);
+                    continue;
+                }
+            }
             uint64_t tm = thunder_mgr();
             if (!tm || coop_sess_loading()) continue;
             static _Alignas(16) float pos[4];
@@ -1518,6 +1561,18 @@ void coop_elem_phase0(Cpu *c) {
     int wn = 0;
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         if (id == me || !cell_list[id]) continue;
+        if (cell_list[id]->n) {   // (another map's cells, or another layer's: not this game's ground, peer_elsewhere)
+            float dy = 0;
+            int other_map = peer_elsewhere(id, &dy), other_layer = !other_map && elem_layer_on() && fabsf(dy) > ELM_LAYER_M;
+            if (other_map || other_layer) {
+                static uint32_t said;
+                uint32_t n = atomic_fetch_add(other_map ? &n_cells_other_map : &n_cells_other_layer, (uint32_t)cell_list[id]->n) + (uint32_t)cell_list[id]->n;
+                if (said++ < 10 || said % 600 == 0)
+                    rt_log("coop: elem: player %d's %d burning or heated cells not taken: %s (%u such so far)", id, cell_list[id]->n,
+                           other_map ? "it is in another map" : "its Link is on another layer, more than 300 m above or below", n);
+                continue;
+            }
+        }
         for (int i = 0; i < cell_list[id]->n && wn < CELLS_MAX * 2; i++) {
             const ElmCell *e = &cell_list[id]->c[i];
             int dup = 0;
@@ -1625,10 +1680,11 @@ void coop_elem_phase0(Cpu *c) {
     static uint32_t said;
     if (frame - said >= 30 && (cn || tn || wn || n_copy)) {
         said = frame;
-        rt_log("coop: elem: cells mine %d, copied %u, not shown %u; things mine %d, copied %d; requests %u, reactions dropped %u, contacts dropped %u, spread heat undone %u, mirrored projectiles made inert %u; strikes mine %u, shown %u, at another player not made %u, reactions from shown-only actors dropped %u",
+        rt_log("coop: elem: cells mine %d, copied %u, not shown %u; things mine %d, copied %d; requests %u, reactions dropped %u, contacts dropped %u, spread heat undone %u, mirrored projectiles made inert %u; strikes mine %u, shown %u, at another player not made %u, reactions from shown-only actors dropped %u; not taken: cells from another map %u, from another layer %u, strikes from another map %u",
                cn, atomic_load(&n_cell_copies), atomic_load(&n_not_shown), tn, n_copy, atomic_load(&n_req), atomic_load(&n_react_drop),
                atomic_load(&n_contact_drop), atomic_load(&n_spread_undone), atomic_load(&n_mirrors), atomic_load(&n_strikes_mine), atomic_load(&n_strikes_shown),
-               atomic_load(&n_strikes_theirs), atomic_load(&n_src_drop));
+               atomic_load(&n_strikes_theirs), atomic_load(&n_src_drop), atomic_load(&n_cells_other_map), atomic_load(&n_cells_other_layer),
+               atomic_load(&n_strikes_other_map));
     }
     tests(c);
 }

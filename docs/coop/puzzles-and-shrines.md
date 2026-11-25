@@ -103,7 +103,7 @@ The puzzle shrines are built from these mechanisms. A shrine usually has several
 | F. The answer check (KorokAnswerResponce, Area, the goal of a shrine) | None. Each game judges its own world. | Nothing, if A, B and E make both worlds the same: each game then finds the answer itself. **[estimate]** |
 | G. The Korok's reveal (it pops out, says its line, gives the seed) | None. | **Missing.** One generic event: "Korok <placement hash> found by player N". The other game plays the reveal, and its flag follows the reward option the tester picks (solver only, or coop_share_world). |
 | H. Switch, gate and floor states (a switch hit by a blow, a crystal, a timed gate) | None for map-placed switches. coop_ctn.c covers Zonai device switches only. | **Missing.** A generic state sync for map-placed switch actors (on/off and timer), owned by the game whose Link touched it last, as the device switches are. |
-| I. Elements (fire, ice, electricity, burning ivy and candles) | `coop_elem.c`, off by default (coop_elem = 1, "not for play yet"). | **Missing for play:** turn it on, and check burning on map-placed objects. |
+| I. Elements (fire, ice, electricity, burning ivy and candles) | `coop_elem.c`, on by default since 2026-11-24 (141306aac; this row first said off, wrongly). Placed objects with a chemical component are carried by placement hash. | Fixed 2026-11-25 (below, "I, read"): ground fire and strikes from another map or layer. |
 | J. Being in the same map | coop_notices.c knows when a Link enters a shrine. | **Missing:** a stand-in whose player is in another map (one Link in a shrine) shown nowhere. Possibly a notice "wait at the shrine" or a follow-in. |
 | K. Water, rails, trolleys, moving floors, beams | None. Map machinery each game runs itself. | **[estimate]** These follow from H if they are driven by switch states; time-driven ones (WaveLoop) differ in phase between the games. |
 | L. Timed sequences (flower chase, seed catch, races) | None. | Per kind (section 5). |
@@ -413,3 +413,29 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **[estimate]** That the name of a temple's own stage reads `LargeDungeon<X>` follows from the file names. The first
   play's `the stage loaded is` lines show the real names: MainField and MinusField in the world, and something for a
   shrine.
+
+## I, read (2026-11-25, built, not run)
+
+- **The element sync has been on by default since 2026-11-24** (141306aac, `TOTK_COOP_ELEM=0` turns it off). The table
+  above said otherwise, wrongly.
+- **What it states:**
+  - Placed objects with a chemical component (ivy, wood, candles, torches) and the enemy sync's enemies, each named by
+    its placement hash or sync key. These are the same in every map, so they are safe.
+  - Ground cells (fire on grass), named by **x and z alone**.
+  - Lightning strikes, named by a place.
+- **What was unsafe:**
+  - **Another map:** a cell or strike from a player in a shrine or a temple's own stage stands in that map's local frame,
+    near the world's origin. It would light the world's grass near the origin in the other game.
+  - **Another layer:** a cell from a player on a sky island lands on the surface grass at the same x and z, and a cell
+    from the surface lands on the Depths' grass, whenever the other player's cell window covers that place.
+- **Built** (coop_elem.c peer_elsewhere):
+  - A player's cells are not taken while it is in another map, or while its Link is more than 300 m above or below this
+    Link.
+  - A strike from another map is not shown.
+  - All of these are counted in the sync's line ("not taken: cells from another map, from another layer, strikes from
+    another map") and logged.
+  - `TOTK_COOP_ELEM_MAP=0` and `TOTK_COOP_ELEM_LAYER=0` turn them off.
+- **[estimate] The 300 m layer test** uses a Link's height for its cells' heights. Their window lies around that Link,
+  but its size is not read. A cliff over 300 m inside one window would hide the other player's fire there.
+  - The safe fix carries each cell's height (the record's centre y, R_CENTRE + 4, not read). That changes the cell's
+    wire size and the net version, so it is not done.
