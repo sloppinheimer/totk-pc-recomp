@@ -61,6 +61,7 @@ static int reward_both(void) {
 }
 
 static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear, n_early, n_full, n_refused;
+static _Atomic uint32_t n_ev_seen, n_ev_never, ev_wait_sum_ms, ev_wait_max_ms;   // (the discovery event's waits here)
 
 // ---- a logic component's bool, by plug id: main+0x5806a8 read as plain reads, without its "not found" log ----
 // (L = [[actor+0x228]+0xd0]; three trees of nodes {+0 left, +8 right, +0x18 u32 id}: L+0x120 the set values (+0x1c set,
@@ -126,6 +127,7 @@ static struct { uint64_t actor, hash; uint32_t gen; int8_t appear, checked; } kr
 static int nkr;
 static uint64_t told[TOLD_N];   // placements found in another game (set here, or waiting to be)
 static uint8_t told_done[TOLD_N];
+static uint64_t told_set_ns[TOLD_N];   // (when this game wrote its IsChecked: the discovery event's wait counted from it)
 static int ntold;
 static uint64_t sent_h[TOLD_N];
 static int nsent;
@@ -326,9 +328,36 @@ void en_korok_phase0(Cpu *c) {
             static uint8_t one = 1;
             if (ix < 0) { told_done[ti] = 0; continue; }   // (its blackboard not readable now: asked again)
             coop_guest_call(c, MOD_MAIN_BASE + BB_SET_BOOL, bb, (uint64_t)ix, (uint64_t)(uintptr_t)&one, 0);
+            told_set_ns[ti] = now_ns;
             uint32_t n = atomic_fetch_add(&n_set, 1) + 1;
             rt_log("coop: korok: %s %016llx found in another game: its IsChecked set here, so its own discovery event comes (%u so far)",
                    coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, n);
+        }
+    }
+    // The discovery event's wait in this game, from its IsChecked written to the event playing [read: the game brings
+    // a player into an event itself when it can: Player.action.root's InterruptWaitForEventStart, and the pre-event
+    // pose by what the player does, Player.scheduler.reactionpreevent (Wait, Ride, Swim, Crouch, Manipulate ...); so no
+    // gate here, the wait only counted]. One wait at a time: the oldest set and not yet seen.
+    {
+        int coop_story_event_name(char *name, int n);   // coop_story.c
+        char ev[64];
+        coop_story_event_name(ev, sizeof ev);
+        int playing = !strcmp(ev, "DmF_SY_HideCharaDiscovery");
+        for (int k = 0; k < ntold; k++) {
+            if (!told_set_ns[k]) continue;
+            double w = (double)(now_ns - told_set_ns[k]) / 1e9;
+            if (playing) {
+                told_set_ns[k] = 0;
+                uint32_t n = atomic_fetch_add(&n_ev_seen, 1) + 1;
+                if (w * 1000 > atomic_load(&ev_wait_max_ms)) atomic_store(&ev_wait_max_ms, (uint32_t)(w * 1000));
+                atomic_fetch_add(&ev_wait_sum_ms, (uint32_t)(w * 1000));
+                rt_log("coop: korok: %016llx's discovery event plays here %.1f s after its IsChecked was set (%u such)", (unsigned long long)told[k], w, n);
+            } else if (w > 120) {
+                told_set_ns[k] = 0;
+                uint32_t n = atomic_fetch_add(&n_ev_never, 1) + 1;
+                rt_log("coop: korok: %016llx's discovery event did not play here within 120 s of its IsChecked (%u such)", (unsigned long long)told[k], n);
+            }
+            break;
         }
     }
     nprev = 0;
@@ -346,7 +375,8 @@ void en_korok_phase0(Cpu *c) {
     }
     if ((atomic_load(&n_sent) || atomic_load(&n_told)) && now - said_ns > 30000000000ull) {
         said_ns = now;
-        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 1024 kept; %u messages refused (sender)",
-               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped), atomic_load(&n_early), atomic_load(&n_full), atomic_load(&n_refused));
+        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 1024 kept; %u messages refused (sender); discovery events played %u (wait %.1f s on average, %.1f s at most), not within 120 s %u",
+               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped), atomic_load(&n_early), atomic_load(&n_full), atomic_load(&n_refused), atomic_load(&n_ev_seen),
+               atomic_load(&n_ev_seen) ? atomic_load(&ev_wait_sum_ms) / 1000.0 / atomic_load(&n_ev_seen) : 0.0, atomic_load(&ev_wait_max_ms) / 1000.0, atomic_load(&n_ev_never));
     }
 }

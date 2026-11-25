@@ -519,3 +519,20 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **Stand-ins on moving ground:** ride_resolve names a ridden placed object by its key from where it was first seen.
   For a moving platform that differs between the games, so the stand-in stands at its player's world place. With the
   phases the same, that place is on the platform in both games.
+
+## The discovery event in the other game (2026-11-25, read; counted, not run)
+
+- G's "both" makes the other game's own discovery event (DmF_SY_HideCharaDiscovery) run whenever the solver finds a
+  Korok. **The game waits for a fitting moment itself** [read, the player's AI]:
+  - Player.action.root has an InterruptWaitForEventStart state.
+  - Player.scheduler.reactionpreevent picks the pre-event pose by what the player is doing: Wait, Ride, RideRobot,
+    RideDragon, Manipulate, Swim or Crouch.
+  - So the receiver adds no gate of its own. [estimate: whether a fight or a glide holds the event back is not read;
+    the count below shows it]
+- **Counted** (coop_korok.c): from this game's IsChecked write to the event playing here, read by pose-pack's
+  coop_story.c (`coop_story_event_name`).
+  - Each wait is logged: "discovery event plays here N s after".
+  - One not played within 120 s is logged and counted.
+  - The 30 s line gives the average and the longest wait.
+- **The stand-in through the event:** coop_story.c (pose-pack, in main since net 48) hides a stand-in while its
+  player is in a "Dm*" cutscene, and this event is one. Nothing more is needed here.
