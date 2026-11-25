@@ -4904,7 +4904,10 @@ Read from the kept records (no runs) and the code.
   has, as main+0x1b94030 matches them, and a finite vector under 100 m/s; others refused and counted), and the copy's
   own phase makes its own pieces fly
   (coop_enemy_pose.c, "A death's pieces made dynamic"). Not streamed: the pieces are physics bodies, their spread random
-  in every death, and the stream put on every frame did not move them on 2026-11-22. TOTK_COOP_EN_DYNBODY=0 off. Built,
+  in every death, and the stream put on every frame did not move them on 2026-11-22. TOTK_COOP_EN_DYNBODY=0 off.
+  check.py (dynbody_judged): such a death has no ragdoll state, so poses_judged never saw it; a game that told pieces
+  of a family the other game showed as a copy, where the other game put none, is a FAIL, and so is any entry the
+  copy's game refused. Tested on made-up lines (both verdicts), and check.py runs on a kept record. Built,
   self-test passed, not run. [guess: nothing on a copy puts its dynamic pieces back, the root write and the bone-body
   pass (Talus kinds only) included; and the copy's phase takes the drain's path.] A run shows "en: dynbody:" lines in
   both games at a Construct's death and its pieces lying apart on the copy.
