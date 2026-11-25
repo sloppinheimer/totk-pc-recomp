@@ -1073,7 +1073,9 @@ static int pose_stream_molduga(EnCell *m) {
     int16_t ei = m ? atomic_load_explicit(&m->en, memory_order_relaxed) : -1;
     // (and the Gloom Hands' swarm and hands: their copies are drawn from their owner's pose, the hands' bones with their
     // scale, PLAN.md "The Gloom Hands" gate A, which passed with the stream on; step 5 makes it their default)
-    return on && ei >= 0 && ei < EN_N && en_tab[ei].used && (!strncmp(en_tab[ei].name, "Enemy_Sandworm", 14) || !strncmp(en_tab[ei].name, "Miasma", 6));
+    // (and a horse or an animal a player's Link sits on: coop_mount.c coop_mount_player_ridden says why)
+    int coop_mount_player_ridden(int i);
+    return on && ei >= 0 && ei < EN_N && en_tab[ei].used && (!strncmp(en_tab[ei].name, "Enemy_Sandworm", 14) || !strncmp(en_tab[ei].name, "Miasma", 6) || coop_mount_player_ridden(ei));
 }
 // ---- Every family's pose, for the enemies another player sees (PLAN.md "The owner's pose for every family") ---------
 // The survey gate of 2026-11-21 failed drawn-pose in every family whose copy samples its own clips and passed it where
