@@ -256,8 +256,11 @@ static int slot_used(uint64_t s, uint32_t key) {   // the slot's records in use 
     return sl && coop_rd(sl + 0x34, &u, 1) ? u : 0;
 }
 // The copy's slot of that key grown to want records in use (at most its +8). 1 grown, 0 not (already there, no slot).
-// The request where it lands there; where it cannot (the slot's first use and want one above its count, which the
-// request would overshoot by one), the request's own two writes are made here as it makes them.
+// The request where it lands there. It cannot in one case: the slot's first use (+0x24 still -1) and want one above the
+// count. There the request sets +0x24 to min(+0x34 + 1, +8) - 1 and +0x34 to that count + 1, then adds n, and n 0 does
+// nothing, so every call lands at least two above [read: main+0x1bfd6a8, 0x1bfd6f4 to 0x1bfd764]. There the request's own
+// two writes are made here as it makes them: the int32 +0x24 (its cursor) set to the old count, the byte +0x34 to want.
+// It writes nothing else.
 static int slot_grow(Cpu *c, uint64_t s, uint32_t key, int want, int at_bind, uint64_t actor) {
     uint64_t sl = slot_of(s, key);
     uint8_t own = 0;

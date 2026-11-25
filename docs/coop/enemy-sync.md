@@ -249,6 +249,17 @@ Before each calc, `en_copy_precalc`:
 - **A Shooter put to sleep** (B.36): `en_shs_precalc` makes the owner's calls of main+0x1bfa698, 0x1bfa87c and
   0x1bfa4e0 on the copy's Shooter. Those hooks were registered with a wrong address until commit 6287624e; this replay
   only started running then. Not confirmed in play.
+- **A copy's pool in step** (`coop_enemy_shot.c slot_grow`): a Shooter slot's byte +0x34 is how many of its records
+  are in use (the Shooter's loop main+0x1bf7fe0 walks records 0 to min(+0x34, +8)); the owner's graph raises it with
+  the request main+0x1bfd6a8(S, key, n), a copy's graph never runs. The owner states each slot's count with each shot
+  (MShot.want) and in SHS (fn main+0x1bfd6a8, a1 the key, a2 the count) on a change and every 5 s; the copy's slot is
+  grown to it, never shrunk, at the statement and at each replayed shot. The grow is the request where the request can
+  land on the count. It cannot in one case: the slot's first use (its cursor +0x24 still -1) and a count one above the
+  copy's. There the request first sets +0x24 to min(+0x34 + 1, +8) - 1 and +0x34 to min(+0x34 + 1, +8), then adds n,
+  and n 0 makes it return with nothing done, so any call lands at least two above [read: main+0x1bfd6a8's disassembly,
+  0x1bfd6f4 to 0x1bfd764]. So those two writes are made directly, as the request makes them: the slot's int32 +0x24
+  (the cursor) set to the copy's old count, and its byte +0x34 set to the owner's. The request writes nothing else.
+  Counted as direct grows, each logged with the count and cursor before and after.
 - **AI memory.** `mem_write` gives the copy's blackboard the owner's `IsMagicWeather` and `IsShootMagicObj`, so a
   game that takes the enemy over finds them.
 - **Prompts.** `attn_copy` gives the copy the owner's attention reasons (Sneakstrike, lock-on, auto-aim), through the
@@ -513,7 +524,7 @@ All go through `coop_msg.c` on the enemy stream. "Reliable" ones go through the 
 | 61 | ARM | reliable | a node-armed attack request (`coop_enemy_arm.c`); with `TOTK_COOP_EN_ARM_STREAM` (on) the owner sends ARMS instead, and a copy still takes ARM |
 | 62 | DECL | reliable | name, kind, life, pose of a claimed enemy |
 | 63 | PLAY | reliable | a command or held thing's name for its hash, once per name and peer |
-| 64 | SHS | reliable | a Shooter put to sleep (`coop_enemy_shot.c en_shs_hook`) |
+| 64 | SHS | reliable | a Shooter put to sleep (`coop_enemy_shot.c en_shs_hook`); with fn main+0x1bfd6a8, a slot's records in use (`cnt_owner_scan`) |
 | 65 | HIT | reliable | life a player's blows took from a copy |
 | 66 | ACT | reliable | the action layer's request: an enter, a stop, a slot 1 to 4 request; Main's repeats go as ACTL with `TOTK_COOP_EN_ACT_STREAM` (on) |
 | 67 | OUTCOME | reliable | how a copy's blow on a Link ended |
