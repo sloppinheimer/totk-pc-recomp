@@ -41,7 +41,8 @@
 #define BB_BOOLS 0x198
 #define BB_SET_BOOL 0xb37cc0   // the game's blackboard bool setter (bb, index, &value): coop_chest.c
 #define KN 128                 // Koroks noted here at once
-#define TOLD_N 256             // placements found elsewhere, kept for the session
+#define TOLD_N 1024            // placements found elsewhere, and those sent, kept for the session (908 Koroks in all)
+#define SETTLE_NS 2000000000ull  // a Korok counts as found here only after reading not-found this long since it loaded
 
 typedef struct { uint64_t hash; uint8_t player, pad[7]; } MKorok;   // ENM_KOROK
 
@@ -58,7 +59,7 @@ static int reward_both(void) {
     return v;
 }
 
-static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear;
+static _Atomic uint32_t n_sent, n_set, n_already, n_waiting, n_told, n_dropped, n_by_checked, n_by_appear, n_early, n_full;
 
 // ---- a logic component's bool, by plug id: main+0x5806a8 read as plain reads, without its "not found" log ----
 // (L = [[actor+0x228]+0xd0]; three trees of nodes {+0 left, +8 right, +0x18 u32 id}: L+0x120 the set values (+0x1c set,
@@ -172,11 +173,16 @@ void en_korok_phase0(Cpu *c) {
     for (uint32_t r = atomic_load(&in_r), w = atomic_load(&in_w); r != w; r++) {   // (the heard ones first)
         MKorok k = in_q[r % 32];
         atomic_store(&in_r, r + 1);
-        if (!has(told, ntold, k.hash) && ntold < TOLD_N) told[ntold] = k.hash, told_done[ntold] = 0, ntold++, atomic_fetch_add(&n_told, 1);
+        if (!has(told, ntold, k.hash)) {
+            if (ntold < TOLD_N) told[ntold] = k.hash, told_done[ntold] = 0, ntold++, atomic_fetch_add(&n_told, 1);
+            else atomic_fetch_add(&n_full, 1);
+        }
     }
     if (++tick % 15) return;
     static uint64_t prev_h[KN];
     static int8_t prev_a[KN], prev_c[KN];
+    static uint64_t prev_z[KN];   // (since when it has read not-found, Appear and IsChecked both not true, in every scan; 0: not)
+    uint64_t now_ns = plat_now_ns(), zs[KN];
     static int nprev;
     scan();
     static uint32_t id_found, id_appear;
@@ -194,13 +200,25 @@ void en_korok_phase0(Cpu *c) {
                    coop_actor_name(a, nm, sizeof nm), (unsigned long long)h);
         }
         int was = -2, wasc = -2;
-        for (int k = 0; k < nprev; k++) if (prev_h[k] == h) was = prev_a[k], wasc = prev_c[k];
+        uint64_t wasz = 0;
+        for (int k = 0; k < nprev; k++) if (prev_h[k] == h) was = prev_a[k], wasc = prev_c[k], wasz = prev_z[k];
+        zs[i] = ap != 1 && ck != 1 ? (wasz ? wasz : now_ns) : 0;
         int ti = -1;
         for (int k = 0; k < ntold; k++) if (told[k] == h) ti = k;
         // (found here: its blackboard IsChecked or its logic plug Appear turned true since the last look, both read twice a
         // second; which of the two is the game's own sign of a find is not read, so either counts, and each is counted. A
         // Korok this file set from another game's word is in told[], so its own turn is never sent back)
         int by_ck = ck == 1 && wasc == 0, by_ap = ap == 1 && was == 0;
+        // (and only one that read not-found for SETTLE_NS since it loaded: a Korok found long ago can stream in with Appear
+        // 0 and take it from the save's IsAppearKorok a few frames later, which is no find; the lead's review of f019f0d2a)
+        if ((by_ck || by_ap) && ti < 0 && (!wasz || now_ns - wasz < SETTLE_NS)) {
+            uint32_t n = atomic_fetch_add(&n_early, 1) + 1;
+            if (n <= 20 || n % 100 == 0)
+                rt_log("coop: korok: %s %016llx turned found %.1f s after it loaded: taken as its saved state, not told (%u so far)",
+                       coop_actor_name(a, nm, sizeof nm), (unsigned long long)h, wasz ? (double)(now_ns - wasz) / 1e9 : 0.0, n);
+            by_ck = by_ap = 0;
+        }
+        if ((by_ck || by_ap) && ti < 0 && !has(sent_h, nsent, h) && nsent >= TOLD_N) atomic_fetch_add(&n_full, 1);
         if ((by_ck || by_ap) && ti < 0 && !has(sent_h, nsent, h) && nsent < TOLD_N) {
             MKorok m = {.hash = h, .player = (uint8_t)coop_net_id()};
             void en_send_all(int type, const void *d, int len);   // coop_enemy.c
@@ -226,7 +244,7 @@ void en_korok_phase0(Cpu *c) {
         }
     }
     nprev = 0;
-    for (int i = 0; i < nkr && i < KN; i++) prev_h[nprev] = kr[i].hash, prev_c[nprev] = kr[i].checked, prev_a[nprev++] = kr[i].appear;
+    for (int i = 0; i < nkr && i < KN; i++) prev_h[nprev] = kr[i].hash, prev_c[nprev] = kr[i].checked, prev_z[nprev] = zs[i], prev_a[nprev++] = kr[i].appear;
     uint32_t wait = 0;
     for (int k = 0; k < ntold; k++) wait += !told_done[k];
     atomic_store(&n_waiting, wait);
@@ -234,7 +252,7 @@ void en_korok_phase0(Cpu *c) {
     uint64_t now = plat_now_ns();
     if ((atomic_load(&n_sent) || atomic_load(&n_told)) && now - said_ns > 30000000000ull) {
         said_ns = now;
-        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full)",
-               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped));
+        rt_log("coop: korok: %u found here and told (%u by IsChecked, %u by Appear); %u heard from another game, %u of them set here, %u appeared here already, %u not loaded here yet; %u dropped (queue full); %u turned found within 2 s of loading (not told); %u past the 1024 kept",
+               atomic_load(&n_sent), atomic_load(&n_by_checked), atomic_load(&n_by_appear), atomic_load(&n_told), atomic_load(&n_set), atomic_load(&n_already), wait, atomic_load(&n_dropped), atomic_load(&n_early), atomic_load(&n_full));
     }
 }
