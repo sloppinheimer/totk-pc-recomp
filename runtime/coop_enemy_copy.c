@@ -4101,9 +4101,14 @@ void en_touch_scan(Cpu *c, uint64_t now) {
         tch_raw = 0;
     }
 }
-// The body of the actor this Link stands on now (0 none, a climb, or no contact this second): the sky dragons' rider
-// (coop_dragon.c coop_dragon_ride_here).
-uint64_t en_touch_body(uint64_t now) { return tch_raw && now - tch_last_ns < SEC ? tch_body : 0; }
+// The body of the actor this Link stands on now: 0 none, a climb, or no contact in this unbroken run (the same gap of a
+// frame as en_touch_raw's run, not its 1 s hold: a ride held a second after the Link left stated an offset of tens of
+// metres; the lead's review). The sky dragons' rider (coop_dragon.c coop_dragon_ride_here).
+uint64_t en_touch_body(uint64_t now) {
+    uint64_t gap = (uint64_t)frame_step_now_us() * 2500;
+    if (gap < 40000000ull) gap = 40000000ull;
+    return tch_raw && tch_run_last == tch_last_ns && now - tch_run_last <= gap ? tch_body : 0;
+}
 // The actor this Link touched in the last second (0 none), whether by a climb, and its current unbroken contact's
 // start (0 when this Link does not touch it now: the 1 s hold alone).
 uint64_t en_touch_raw(uint64_t now, uint64_t *run_ns, int *climb) {

@@ -57,13 +57,17 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    component's back while the dragon is loaded, the save keeps the place of the last load instead].
 4. **A Link on its back** (piece 3, built): the players' ride path gets a third kind, COOP_RIDE_DRAGON (ride_owner
    0xfc): the body this Link stands on is the touch scan's support body (coop_enemy_copy.c en_touch_body), the ride id
-   (1 + the dragon's index) << 8 | that body's index in coop_life.c coop_life_entity_bodies' list, the offset in that body's
+   (1 + the dragon's index) << 8 | that body's slot in coop_life.c coop_life_entity_bodies' list, the offset in that body's
    frame (coop_players.c ride_carry; nothing forced: the dragon's own body carries this Link). Another game puts its
    stand-in on that body of its own dragon, its last place led by its travel of the last frame (ride_place;
    coop_dragon.c coop_dragon_body_pose), so it does not trail 80 ms behind a dragon at flight speed. The list takes only
    the arrays walked by index (the main and controller bodies, the named array, the pack's entity sets in its order),
    not the sensor sets or the extra holder's linked lists, whose order is the order nodes were added [read: coop_life.c
-   all_bodies' sources; inferred: each array is filled in the pack's order]. Counted ("dragon: ride: ...").
+   all_bodies' sources; inferred: each array is filled in the pack's order]. Every entry keeps its slot, an empty one
+   too, none merged, so one game's missing body moves no other's (the lead's review); "dragon: <name> bodies: N slots;
+   empty ...; from slot 0 (dm) ..." is logged in each game when the count changes, to check the order [open until a run
+   lays two games' lines side by side]. The ride lasts while the contact is unbroken (a frame's gap), not the touch
+   scan's 1 s hold, which stated an offset of tens of metres after the Link had left. Counted ("dragon: ride: ...").
 5. **Parts and drops**: a part shot off in either game is its owner's to drop, sent as a made object, the copy's part
    hidden at the same moment; the bind items one set, a pickup in one game takes it in both. [open: read first]
 6. **Its shots** (piece 2, built): the AI's only work is to shoot. Its graph's module DragonShootBullet.module
@@ -75,9 +79,16 @@ one dragon each in both games, a Link on its back shown there in both, its parts
    copy's refused calls) and makes the owner's on its own Shooter, [[dragon+0x228]+0x448], when it shows that owner at
    the shot's time, at the entry of its Dragon component's update (main+0x4ed370), in the dragon's own calc, as an enemy
    copy's shots are made in its pre-calc (coop_enemy_shot.c en_shot_dragon_hook, en_shot_dragon_replay; coop_dragon.c
-   coop_dragon_precalc). So a fireball flies at the owner's Link, in both games. The copy's
+   coop_dragon_precalc), every register of the update put back after. A dragon's shot is taken only from the game its
+   dragon follows now. A follower's prepare is refused, not answered as done [read: the node's prepare step
+   main+0x2451bec asks again each frame while its index is unset and sets no failure on a -1; main+0x1bf9348 tries each
+   ready record in turn]: its AI waits in the prepare holding no record, where a "done" would give it an index it then
+   shoots and lets go of. So a fireball flies at the owner's Link, in both games. The copy's
    fireball is not marked a mirror for the element sync: it burns where it lands in each game, as the owner's does.
    Counted in the dragon line ("shots: stated, own refused, owners' made here, dropped").
+   A state is taken only on its rail (0 <= t < its count) and at most 50 points a second; t is wrapped with fmodf, so
+   no number from a packet can hold phase 0 in a loop (the lead's review). A game whose own mover cannot be read now
+   still keeps the owner and the game it follows, and states its distance alone.
 7. Counts (TOTK_COOP_DEBUG=1): "dragon: state sent / taken / put at once", "dragon: ride on body N", the owner changes.
    Off by default until a run near a dragon has judged it; TOTK_COOP_DRAGONS=1 on.
 

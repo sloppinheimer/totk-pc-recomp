@@ -738,7 +738,9 @@ static void veto_pairs_say(int64_t now) {
 }
 // ---- every rigid body of an actor (main+0x3cc9b4 and main+0x2962c58) ----
 #define AB_CAP 256   // (ours: the game checks no count)
+static __thread int ab_slots;   // (coop_life_entity_bodies: every entry kept at its place, a null one too, none merged)
 static void ab_add(uint64_t *out, int *n, int max, uint64_t body) {
+    if (ab_slots) { if (*n < max) out[(*n)++] = body; return; }
     if (!body) return;
     for (int i = 0; i < *n; i++) if (out[i] == body) return;
     if (*n < max) out[(*n)++] = body;
@@ -809,16 +811,20 @@ static int all_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
     return n;
 }
 int coop_life_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) { return all_bodies(c, actor, out, max); }   // (the enemy sync's riders, coop_enemy_copy.c)
-// An actor's bodies in an order every game has the same: the main body, the controller's, the named array and the
-// entity sets, each an array walked by its index, the sets those of the pack's ControllerSetParam in its order (local
-// ones, then the provider's by the game's own index) [read: all_bodies' sources; inferred: each array is filled in the
-// pack's order, as the files are]. Left out: the sensor sets and the extra holder's two linked lists, whose order is the
-// order their nodes were added in, which this does not show to be the same in every game. A sky dragon's 31 bodies
-// (its RigidBodyControllerEntityParam Enemy_Dragon_Body) are an entity set. For the dragons' riders (coop_dragon.c).
+// An actor's bodies by slot, in an order every game has the same: the main body, the controller's, the named array and
+// the entity sets, each an array walked by its index, the sets those of the pack's ControllerSetParam in its order
+// (local ones, then the provider's by the game's own index) [read: all_bodies' sources; inferred: each array is filled
+// in the pack's order, as the files are]. Every entry keeps its slot: a null one is a 0 there and a body in two slots is
+// in both, so one game's missing body moves no other body's slot (the lead's review: a de-duplicated list shifted every
+// later index). Left out: the sensor sets and the extra holder's two linked lists, whose order is the order their nodes
+// were added in, which this does not show to be the same in every game. A sky dragon's 31 bodies (its
+// RigidBodyControllerEntityParam Enemy_Dragon_Body) are an entity set. For the dragons' riders (coop_dragon.c), which
+// log the list in each game to check the order.
 int coop_life_entity_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
     int n = 0;
     uint64_t ctl = actor ? coop_rd_ptr(coop_rd_ptr(coop_rd_ptr(actor + 0x228) + 0x50) + 0x20) : 0;
     if (!ctl) return 0;
+    ab_slots = 1;
     ab_add(out, &n, max, coop_rd_ptr(ctl + 0x150));
     uint64_t H = coop_rd_ptr(ctl + 0x10), P = H ? coop_rd_ptr(H + 8) : 0;
     if (P) ab_add(out, &n, max, coop_rd_ptr(P + 0x18));
@@ -828,6 +834,7 @@ int coop_life_entity_bodies(Cpu *c, uint64_t actor, uint64_t *out, int max) {
         for (int i = 0; arr && i < hn && i < AB_CAP; i++) ab_add(out, &n, max, coop_rd_ptr(arr + 8 * (uint64_t)i));
     }
     ab_sets(c, ctl, 0, out, &n, max);
+    ab_slots = 0;
     return n;
 }
 // the record holders of every body of an actor, of both physics worlds
