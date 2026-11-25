@@ -253,6 +253,13 @@ Before each calc, `en_copy_precalc`:
 - **A Shooter put to sleep** (B.36): `en_shs_precalc` makes the owner's calls of main+0x1bfa698, 0x1bfa87c and
   0x1bfa4e0 on the copy's Shooter. Those hooks were registered with a wrong address until commit 6287624e; this replay
   only started running then. Not confirmed in play.
+- **A recalled projectile** (`coop_enemy_shot.c`, ENM_RECALL 117, latest-only): Recall on an enemy's thrown rock or shot
+  runs only in the caster's game. That game states the rewound projectile's record and pose while it is rewound
+  (`coop_rewound_here`, coverage2's) and for 3 s after while it flies back. Every other game drives its own projectile
+  of that record to that pose with the object mirror's put (`coop_players_follow_pose`). In the caster's game the recalled
+  projectile's hit on a copy enemy is this Link's blow, sent whole; before, `contacts_filter` took it out as the enemy's
+  own shot. A projectile driven on another game's recall takes no hit of its own. Counted ("recall:" lines). Built, not
+  run.
 - **A copy's pool in step** (`coop_enemy_shot.c slot_grow`): a Shooter slot's byte +0x34 is how many of its records
   are in use (the Shooter's loop main+0x1bf7fe0 walks records 0 to min(+0x34, +8)); the owner's graph raises it with
   the request main+0x1bfd6a8(S, key, n), a copy's graph never runs. The owner states each slot's count with each shot

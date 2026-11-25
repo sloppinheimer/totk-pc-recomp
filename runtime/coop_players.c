@@ -4443,6 +4443,7 @@ static void worn_apply(Cpu *c, const CoopObj *o, int from) {
 // Within m metres of the stand-in of player `from` (LIVE here), as a place another game reports about its own Link's
 // surroundings must be: its notices about this game's placed objects were taken anywhere (code review, 2026-11-17).
 int coop_players_near_sender(int from, const float p[3], float m);   // (below: for coop_enemy_rel.c's weak-point breaks)
+void coop_recall_follow(Cpu *c);   // coop_enemy_shot.c "A recalled projectile"
 static int near_sender(int from, const float p[3], float m) {
     NetState st;   // (the place it last reported, not its stand-in's: that lags behind a warp, or is being made again)
     uint64_t age;
@@ -4453,6 +4454,14 @@ static int near_sender(int from, const float p[3], float m) {
     return d2 <= m * m;
 }
 int coop_players_near_sender(int from, const float p[3], float m) { return near_sender(from, p, m); }
+// (coop_enemy_shot.c "A recalled projectile": another game's recalled projectile, followed here) a's pose driven to a
+// place and rotation (rows) as a placed object another player moves is: marked driven, and force_to
+void coop_players_follow_pose(Cpu *c, uint64_t a, const float pos[3], const float rot[9]) {
+    float q[4];
+    mat_quat(rot, q);
+    set_driven(a);
+    force_to(c, a, pos, q);
+}
 // ---- A blast made here (the lead, 2026-11-23: every blast in every game) -------------------------------------------------
 // An explosive made by name at a place, claimed, and set off after a delay as a copy is (copy_set_off: its life taken,
 // or the death of kind 16): for a made object another game killed of which this game holds no copy (made_died_apply's
@@ -7421,7 +7430,7 @@ void coop_players_tick(Cpu *c) {
         void coop_blur_pack(Cpu *c, uint64_t me, NetState *st);   // coop_world.c: the sword trail
         coop_blur_pack(c, me, &st);
         coop_net_publish(&st);
-        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), cut_tick(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
+        props_receive(c), ride_resolve(), ride_carry(c, me), destroy_watch(me), old_items_tick(c), blast_tick(c), cut_tick(c), coop_recall_follow(c), bomb_test(c), hold_test(c);   // placed objects co-op players move; riding them; destroyed
         { void coop_enemy_carry_tick(Cpu *c); coop_enemy_carry_tick(c); }   // (what a copy of an enemy drives, where its owner's is: coop_enemy_carry.c)
         { void coop_sage_tick(Cpu *c, uint64_t me); coop_sage_tick(c, me); }   // (this player's Sages stated; the other players' shown as copies: coop_sage.c)
         pickup_test(c, me), chest_test(c, me), link_hit_test(me);
