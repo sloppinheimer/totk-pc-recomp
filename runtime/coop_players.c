@@ -4008,6 +4008,13 @@ static void worn_note(int i, uint64_t a) {
         if (worn_now[k].obj == a) { dwatch[i].worn = 1, dwatch[i].wa = worn_now[k].ha, dwatch[i].wrt = worn_now[k].rt, dwatch[i].ws = worn_now[k].slot; return; }
 }
 
+#define TARGET_WATCH_M 120.0f
+static int target_watch_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_TARGET_WATCH"); v = !(e && *e == '0'); }
+    return v;
+}
+static _Atomic uint32_t n_target_told;   // (Korok balloons and targets told as broken: destroy_watch)
 static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     const float *me = arg;
     float p[3];
@@ -4017,7 +4024,11 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     int coop_enemy_arrow_fruit(uint64_t a);   // (an enemy's arrow fruit is its enemy's in each game: coop_enemy_shot.c)
     if (coop_ent_is(a) || prop_skip(nm) || is_beam(nm) || !strncmp(nm, "Parasail", 8) || copy_of(a, &cs, &ck) || coop_is_resident(a) || old_item(a) ||
         coop_contraption_made(a) || is_preview(a) || coop_enemy_arrow_fruit(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
-    if ((p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]) > 400) return;
+    float d2 = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
+    // (a Korok's balloon or target, FldObj_KorokTarget_A_01: a placed actor of its own, with a life and a death, mostly
+    // shot from farther than 20 m: noted within TARGET_WATCH_M, so its break is told; docs/coop/puzzles-and-shrines.md
+    // "E". TOTK_COOP_TARGET_WATCH=0: 20 m as for the rest)
+    if (d2 > 400 && !(target_watch_on() && !strncmp(nm, "FldObj_KorokTarget", 18) && d2 <= TARGET_WATCH_M * TARGET_WATCH_M)) return;
     for (int i = 0; i < 32; i++) if (my_arrows[i].actor == a) return;
     int free = -1;
     for (int i = 0; i < 512; i++) {
@@ -4130,6 +4141,10 @@ static void destroy_watch(uint64_t me) {
                 o->id = COOP_OBJ_KEYED | dwatch[i].key;
                 snprintf(o->name, sizeof o->name, "%s", dwatch[i].name);
                 coop_rd(dwatch[i].actor + COOP_ACTOR_POS, o->pos, 12);
+                if (!strncmp(dwatch[i].name, "FldObj_KorokTarget", 18)) {
+                    uint32_t n = ++n_target_told;
+                    if (n <= 20 || n % 50 == 0) rt_log("coop: korok target: %s key %08x broke here: told (Korok targets told: %u)", dwatch[i].name, dwatch[i].key, n);
+                }
             }
         }
         dwatch[i].actor = 0;

@@ -357,3 +357,26 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     event would otherwise send "found" back.
 - **The blackboard write itself** is a known pattern: coop_chest.c sets IsOpened through the game's bool setter
   main+0xb37cc0 (bb, index, &value).
+
+## Built (2026-11-25, no runs: the tester's play checks it) [built; read]
+
+- **G** (`runtime/coop_korok.c`, ENM_KOROK 113): every 15 frames each loaded `Npc_HiddenKorok*` is read for its
+  logic plug Appear, by a plain-read copy of the game's own lookup main+0x5806a8 (three trees of the logic component
+  `[actor+0x228]+0xd0`). Appear turning 0 to 1 on a Korok not told by another game sends its placement hash, once; a
+  Korok already out when it loads is not sent. A heard hash writes IsChecked (main+0xb37cc0) on this game's Korok of
+  that placement, so its own event runs; one already out is counted and left; one not loaded waits for its load. A
+  Korok set so is not sent back.
+  - **[estimate]** The plug id is murmur3_32("Appear"), like the blackboard keys. The first Korok seen logs the ids and
+    what each reads (`coop: korok: plugs`); a plug not found reads -1 and nothing is sent. The tester's session log
+    confirms it or shows it wrong.
+  - Counts every 30 s: `coop: korok: ... found here and told; ... heard, ... set here, ... appeared here already, ...
+    not loaded here yet; ... dropped`.
+  - Not done: a Korok found while the other game is away. The told list lives for the session only, and the save's
+    IsAppearKorok key is still unread (above).
+- **E** (`coop_players.c dwatch_fn`): `FldObj_KorokTarget*` noted within 120 m (TOTK_COOP_TARGET_WATCH=0: 20 m).
+  Each told break logs `coop: korok target: ... told`.
+  - **[estimate]** A target on a pinwheel or rail moves. Its world key is its name and the place it was first seen in
+    each game, so the two games' keys may differ for a moving one, and its break is then not matched. Fixed targets
+    and balloons on the ground are unaffected.
+- **H**: no code. coop_contact.c filters only contacts on stand-ins and known enemies, so a stand-in's blow reaches a
+  map switch. Whether the switch flips is for the tester's play.

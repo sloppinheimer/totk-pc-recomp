@@ -345,6 +345,9 @@ enum {
 // ENM_ACTXL (112), latest-only: the AI's Act slot action of an enemy, from its owner to the copies' games, which give it
 // to the copy's XLink users (coop_enemy_fx.c "A copy's Skl and Act slots")
 #define ENM_ACTXL 112
+// ENM_KOROK (113), reliable: a hidden Korok found in the sender's game, by its placement hash (coop_korok.c); this game
+// sets its own of that placement found, so its own discovery event gives this player the seed.
+#define ENM_KOROK 113
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
 // (coop_animal.c).
 #define ENM_AN_LEFT 104
