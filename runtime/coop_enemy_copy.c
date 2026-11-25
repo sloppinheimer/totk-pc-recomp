@@ -3017,7 +3017,7 @@ static void cct_place(Cpu *c, uint64_t actor, EnCell *m) {
     if (grav_carry_on() && en_act_cct_read(actor, &ci, v)) {   // ("The gravity at a take-over")
         float g0[3] = {0, 0, 0};
         int have = cct_gravity(c, actor, g0);
-        int stated = m->show_cgrav[0] || m->show_cgrav[1] || m->show_cgrav[2];
+        int stated = (m->show_cct & 0xa0) == 0xa0;   // (cct bit 0x20: its owner read its gravity, 0 0 0 included)
         if (!have || !stated) atomic_fetch_add(&n_grav_unknown, 1);
         else if (fabsf(g0[0] - m->show_cgrav[0]) + fabsf(g0[1] - m->show_cgrav[1]) + fabsf(g0[2] - m->show_cgrav[2]) < 0.01f) atomic_fetch_add(&n_grav_same, 1);
         else {
@@ -3098,7 +3098,7 @@ static void resume_arm(Cpu *c, uint64_t actor, EnCell *m, uint64_t bsa) {
     uint32_t vb = 0;
     if (!bsa || !coop_rd(bsa + 0x58, &vb, 4)) return;
     en_act_cct_put(c, actor, m);
-    if ((m->show_cct & 0x83) == 0x81 && (m->show_cgrav[0] || m->show_cgrav[1] || m->show_cgrav[2]))   // (its owner's in the air: written again after the first tick, below)
+    if ((m->show_cct & 0xa3) == 0xa1)   // (its owner's in the air: written again after the first tick, below)
         m->lp_frame = coop_sess_frame_no() + 1, m->lp_left = 3;
     else if ((m->show_cct & 0x80) && (m->show_cct & 3) != 0) {   // (in the air or jumping by its owner's statement, and not written: why)
         static _Atomic int said_air;
@@ -6986,19 +6986,29 @@ void en_copy_phase0(Cpu *c) {
                                        coop_actor_name(e->actor, nm, sizeof nm), (unsigned long long)e->actor, rt, up[0], up[1], up[2], rm[1], rm[4], rm[7], rb);
                         }
                     }
-                    if (ci != s->cct) e->send_burst = 3;
-                    s->cct = ci, memcpy(s->cvel, cv, 12);
-                    {   // (its controller's gravity, read once a second and kept, stated always: "The gravity at a take-over")
+                    {   // (its controller's gravity, read once a second and kept, stated always: "The gravity at a take-over";
+                        // kept per entry slot and keyed by the entry's id and epoch, so a new entry in a freed slot, or the
+                        // same enemy back after a change of owner, reads its own at once and never states the old one's;
+                        // cct bit 0x20: the gravity was read, so a real 0 0 0 is stated and a failed read is not taken
+                        // for one: the lead's review of e6424dc7f)
                         static float g_keep[EN_N][3];
                         static uint32_t g_frame[EN_N];
+                        static uint64_t g_ida[EN_N], g_idb[EN_N];
+                        static uint8_t g_ok[EN_N];
                         int gi = (int)(e - en_tab);
                         uint32_t fr = coop_sess_frame_no();
+                        uint64_t idb = (uint64_t)e->id.b << 32 | e->epoch;
+                        if (g_ida[gi] != e->id.a || g_idb[gi] != idb) g_ida[gi] = e->id.a, g_idb[gi] = idb, g_frame[gi] = 0;
                         if (!g_frame[gi] || fr - g_frame[gi] >= 60) {
                             g_frame[gi] = fr | 1;
-                            if (!(grav_carry_on() || coop_enemy_resume_on()) || !cct_gravity(c, e->actor, g_keep[gi])) memset(g_keep[gi], 0, 12);
+                            g_ok[gi] = ci && (grav_carry_on() || coop_enemy_resume_on()) && cct_gravity(c, e->actor, g_keep[gi]);
+                            if (!g_ok[gi]) memset(g_keep[gi], 0, 12);
                         }
                         memcpy(s->cgrav, g_keep[gi], 12);
+                        if (g_ok[gi] && ci) ci |= 0x20;
                     }
+                    if (ci != s->cct) e->send_burst = 3;
+                    s->cct = ci, memcpy(s->cvel, cv, 12);
                 }
                 {   // its action-sequence scheduler's running record's index under its brain verb ("The take-over
                     // resumes the owner's step")
