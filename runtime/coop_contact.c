@@ -320,18 +320,26 @@ uint64_t coop_contact_kept_ns(uint64_t copy) {   // 0 when none was kept lately
 // B's copy of the Gleeok, which B sent as its own player's, and A, the owner, took it on top of its own bomb's. The
 // owner's game has the same blast, so on a copy each node is marked skipped here, before the game applies it, the way
 // the game marks one: the copy loses no life to a blast, and nothing of a blast is ever sent. The first ones are logged
-// with their source: [[node+0x48]+0x270] when the handle at +0x48 is its object [guess: the game resolves it through
-// the handle's virtual +0]. TOTK_COOP_EN_BLAST_SEND=1: left to the copy and sent as before.
+// with their source (blast_source). TOTK_COOP_EN_BLAST_SEND=1: left to the copy and sent as before.
 // A blast on a placed breakable (the lead, 2026-11-25: one game decides what its blast breaks). Every explosive goes
 // off in every game, so each game's blast broke that game's crates, barrels and trees, and the two worlds parted where
 // the blasts did not land alike (a blast made here for a far one, or a copy a little off its owner's place). The list
-// node's source is the object at +0x48: main+0x18ddbc4 stores the source there, and the game resolves it by a cast
-// through its vtable +0 and takes its actor at +0x270 (main+0x1cd16c4, main+0x1b35b70) [read]. It is read here as
-// [[node+0x48]+0x270], which holds when the cast returns the object itself [guess]; the actor must have a name, or
-// the node is left alone (counted). A blast whose source goes off here on another game's word
+// node's source is read by blast_source; the actor must have a name, or the node is left alone (counted), and that
+// blast acts in both games as before. A blast whose source goes off here on another game's word
 // (coop_players_blast_others) is marked skipped on a placed breakable (coop_obj_breakable, not an enemy the sync knows).
 // That game breaks its own and tells it. This game's own blast on one is noted for the struck path
 // (coop_players_struck_by_mine), so its break is told from anywhere loaded. TOTK_COOP_BLAST_BREAK=1: the old way.
+// A blast node's source actor. main+0x18ddbc4 stores the source object at node+0x48; the game (main+0x1cd16c4,
+// main+0x1b35b70) casts it through its vtable entry 0 with the type tag of main+0x18d0a2c and, when that gives
+// non-null, takes the actor at +0x270 [read]. The only function answering that tag is main+0x18d50f4 (reached by the
+// thunk main+0x18d4bb4, entry 0 of the vtable at main+0x3626048, offset-to-top 0): it returns the object itself, no
+// pointer adjustment, when the tag is one of its three, and 0 otherwise [read]. So the cast is the same as the check
+// that entry 0 is that thunk, and the source is [object+0x270]. Any other object gives 0 (not read).
+static uint64_t blast_source(uint64_t node) {
+    uint64_t h = coop_rd_ptr(node + 0x48), vt = h ? coop_rd_ptr(h) : 0;
+    if (!vt || coop_rd_ptr(vt) != MOD_MAIN_BASE + 0x18d4bb4) return 0;
+    return coop_rd_ptr(h + 0x270);
+}
 static void blast_breakables(uint64_t dc, uint64_t o, uint64_t first, int32_t off) {
     static int on = -1;
     if (on < 0) { const char *v = cfg_get("TOTK_COOP_BLAST_BREAK"); on = !(v && *v == '1'); }
@@ -346,7 +354,7 @@ static void blast_breakables(uint64_t dc, uint64_t o, uint64_t first, int32_t of
     for (int k = 0; k < 32 && first && first != head; k++) {
         uint8_t b = 0;
         if (!coop_rd(node, &b, 1)) break;
-        uint64_t h = coop_rd_ptr(node + 0x48), src = h ? coop_rd_ptr(h + 0x270) : 0;
+        uint64_t src = blast_source(node);
         if (!(b & 4)) {
             if (!src || !coop_actor_name(src, sn, sizeof sn)[0]) atomic_fetch_add(&n_unread, 1);
             else if (coop_players_blast_others(src)) {
@@ -391,9 +399,9 @@ static void blasts_filter(uint64_t dc) {
             dropped++;
             static _Atomic int said;
             if (atomic_fetch_add(&said, 1) < 40) {
-                uint64_t h = coop_rd_ptr(node + 0x48), src = h ? coop_rd_ptr(h + 0x270) : 0;
+                uint64_t src = blast_source(node);
                 char an[48], sn[48], hn[48];
-                rt_log("coop: contact: a blast on the copy %s%s%s: taken out (its owner's game has the same blast); its source %s [guess: the handle as its object]",
+                rt_log("coop: contact: a blast on the copy %s%s%s: taken out (its owner's game has the same blast); its source %s",
                        coop_actor_name(a, an, sizeof an), holder ? ", a part of " : "", holder ? coop_actor_name(holder, hn, sizeof hn) : "",
                        src ? coop_actor_name(src, sn, sizeof sn) : "not read");
             }

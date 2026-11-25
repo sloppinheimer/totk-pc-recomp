@@ -371,8 +371,11 @@ take the result. The move tour's one-game trees (move-tour-findings.md) were eac
   - A blast does not come through the contact list. It is the second list [dc+0x1900] of the hit update.
   - Each node's source is the object at +0x48. main+0x18ddbc4 stores the source there, and the game resolves it by
     a cast through its vtable +0 and takes the actor at +0x270 (main+0x1cd16c4, main+0x1b35b70) [read].
-  - The mod reads it as [[node+0x48]+0x270], which holds when the cast returns the object itself [guess]. A source
-    with no name is left alone and counted.
+  - The cast is answered only by main+0x18d50f4 (thunk main+0x18d4bb4, entry 0 of the vtable at main+0x3626048,
+    offset-to-top 0), which returns the object itself or 0 [read]. coop_contact.c blast_source does the same: entry 0
+    must be that thunk, and then the source is [object+0x270].
+  - A source that cannot be read (another cast, no actor, no name) is counted and its node left alone: that blast
+    acts in both games as before, breaking each game's breakable on its own.
   - Another game's blast (coop_players_blast_others) is marked skipped on a placed breakable that the enemy sync does
     not know. Its source is another game's here: a copy of another player's object, a placed one held at another
     game's report, one set off here by another game's destroy notice, one made here to go off for another game's,
