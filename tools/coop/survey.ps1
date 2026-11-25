@@ -377,7 +377,7 @@ foreach ($x in $todo) {
                 $bhFirst = @($bh[4] -split ',')[0]
                 $spawnSet = "TOTK_COOP_TEST_SPAWN=$($bh[2])@30;TOTK_COOP_TEST_SPAWN_AT=$spawnAt;TOTK_COOP_TEST_SPAWN_GAP=2"
                 $mvSet = "TOTK_COOP_TEST_BEHAVE=$($bh[4] -replace ',', '|')"
-                $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3])" } else { '' }   # (game A only: it makes the enemy; a hand-over must not equip it twice)
+                $bhEq = if ($bh[3]) { ";TOTK_COOP_TEST_BEHAVE_EQUIP=$($bh[3])" } else { '' }   # (both games: the one that runs it 3 s on end gives it, coop_enemy_act.c en_test_behave)
                 $mvWait = ''; $stopWhen = ''; $stopGrace = 3
                 $runSecs = if ($bh[5]) { [int]$bh[5] } else { 130 }
                 "  setup $Setup`: spawn $($bh[2]); equipment $(if ($bh[3]) { $bh[3] } else { 'none' }); watched $($bh[4]); $runSecs s; Links put 2/6/15/30 m from the $bhFirst in turn"
@@ -429,7 +429,7 @@ foreach ($x in $todo) {
         if ($Moves) { $strA = $strB = @(@($mvSet, $killSet, $mvWait) | Where-Object { $_ }) -join ';' }   # (-Moves: the tour, no strikes; -Kill its kill)
         if ($bh) {   # (-Setup: each Link put 2, 6, 15 and 30 m from the setup's enemy, B's list a half turn on, every 3 s, no swing)
             $strA = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,2/6/15/30,$bhFirst,0,60$(if ($bh[6]) { ";$($bh[6])" })"
-            $strB = "$mvSet;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,15/30/2/6,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
+            $strB = "$mvSet$bhEq;TOTK_COOP_TEST_STRIKE=38,$($runSecs - 5),3000,15/30/2/6,$bhFirst,0,60$(if ($bh[7]) { ";$($bh[7])" })"
         }
         if ($StrikeA -eq 'off') { $strA = '' } elseif ($StrikeA) { $strA = "TOTK_COOP_TEST_STRIKE=$StrikeA,$reach,$pfx6$up" }
         if ($StrikeB -eq 'off') { $strB = '' } elseif ($StrikeB) { $strB = "TOTK_COOP_TEST_STRIKE=$StrikeB,$reach,$pfx6$up" }
@@ -534,7 +534,7 @@ foreach ($x in $todo) {
         if ($ml -match 'missing \(not picked\) (\d+), setup unproven (\d+)' -and ([int]$Matches[1] + [int]$Matches[2])) { $tourOpen = "$($Matches[1]) behaviours not picked, $($Matches[2]) setups unproven" }
     } elseif ($Moves) {
         $best = @{}; $what = @{}; $mN = 0
-        $rank = @{ 'not run here' = 0; 'not asked' = 1; 'asked, not performed' = 2; 'ended at once' = 3; 'preempted at once' = 3; 'performed' = 4 }
+        $rank = @{ 'not run here' = 0; 'not asked' = 1; 'asked, not performed' = 2; 'ended at once' = 3; 'preempted at once' = 3; 'performed' = 4; 'not startable' = -1 }
         foreach ($g in 'A', 'B') {
             $lg = Join-Path $root "$rel\$g\totk.log"
             foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (.*) at step (\d+) of (\d+): steps \d+ to \d+ untested' -ErrorAction SilentlyContinue)) {
@@ -543,10 +543,11 @@ foreach ($x in $todo) {
                 else { $notes += "in $g $($w[1].Value) at step $($w[2].Value) of $($w[3].Value)" }
             }
             foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: (\d+) moves from ' -ErrorAction SilentlyContinue)) { $mN = [Math]::Max($mN, [int]$m.Matches[0].Groups[1].Value) }
-            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: step (\d+) of \d+ \(([^)]*)\) ends: (performed|ended at once|preempted at once|asked, not performed|not asked|not run here)' -ErrorAction SilentlyContinue)) {
+            foreach ($m in @(Select-String -Path $lg -Pattern 'test: moves: step (\d+) of \d+ \(([^)]*)\) ends: (performed|ended at once|preempted at once|not startable|asked, not performed|not asked|not run here)' -ErrorAction SilentlyContinue)) {
                 $w = $m.Matches[0].Groups; $s = [int]$w[1].Value; $r = $rank[$w[3].Value]
                 $what[$s] = $w[2].Value
-                if (-not $best.ContainsKey($s) -or $r -gt $best[$s]) { $best[$s] = $r }
+                # (not startable here beats not run there: the game that ran the enemy is the one that knows)
+                if (-not $best.ContainsKey($s) -or ($r -gt $best[$s] -and -not ($best[$s] -eq -1 -and $r -eq 0)) -or ($r -eq -1 -and $best[$s] -eq 0)) { $best[$s] = $r }
             }
         }
         # (what the toured enemy held: each game's snapshots' "eq" of the actors named by the tour's prefix. The spawn
@@ -571,9 +572,12 @@ foreach ($x in $todo) {
             $asked = @($best.Keys | Where-Object { $best[$_] -ge 2 }).Count
             $tPerf = @($best.Keys | Where-Object { $best[$_] -eq 4 }).Count
             $once = @($best.Keys | Where-Object { $best[$_] -eq 3 } | Sort-Object)
-            $startable = $mN - $once.Count
-            $notPerf = @(1..$mN | Where-Object { -not $best.ContainsKey($_) -or $best[$_] -lt 3 })
-            $tourLine = "$(if ($tourHeld) { "$tourHeld; " })moves $mN; asked $asked; performed $tPerf of startable $startable; ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
+            # (a sequence of another form's container, a mount's or a seat's, cannot be asked of the enemy on foot: out of
+            # M', listed; moves-r6 Bokoblin_Archer's last six steps, HorseRide and RideSeat, read "not asked")
+            $noStart = @($best.Keys | Where-Object { $best[$_] -eq -1 } | Sort-Object)
+            $startable = $mN - $once.Count - $noStart.Count
+            $notPerf = @(1..$mN | Where-Object { -not $best.ContainsKey($_) -or ($best[$_] -lt 3 -and $best[$_] -ge 0) })
+            $tourLine = "$(if ($tourHeld) { "$tourHeld; " })moves $mN; asked $asked; performed $tPerf of startable $startable; ended at once $($once.Count)$(if ($once) { " ($(($once | ForEach-Object { "step $_ $($what[$_])" }) -join ', '))" })$(if ($noStart) { "; not startable (another form's): steps $($noStart -join ',')" })$(if ($notPerf) { "; not performed: steps $($notPerf -join ',')" })"
             if ($startable -lt $mN / 2) { $tourVoid = "startable $startable of $mN steps, under half" }
             elseif ($startable -le 0 -or $tPerf / $startable -lt 0.8) { $tourVoid = "performed $tPerf of startable $startable, under 80 %" }
             if ($once) { $tourOpen = "$($once.Count) sequences ended or preempted at once, untested" }

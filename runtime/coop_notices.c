@@ -677,6 +677,16 @@ static void strike_test(Cpu *c, uint64_t me, int64_t now) {
         next_us = (int64_t)(from_s * 1e6);
     }
     if (from_s < 0 || now < next_us || now > (int64_t)(to_s * 1e6)) return;
+    {   // (a list of reaches, the behaviour tour: each held while an own-pick record of the toured enemy begun after the
+        // put still runs, 8 s at most, so a put does not cut off the attack its reach brought on; the lead, 2026-11-25)
+        static int64_t put_us;
+        static uint64_t put_ns;
+        uint64_t coop_beh_record_since(void);
+        uint64_t en_now(void);
+        uint64_t rs = nreach > 1 ? coop_beh_record_since() : 0;
+        if (rs && put_ns && rs > put_ns && now - put_us < 8000000) return;
+        put_us = now, put_ns = en_now();
+    }
     while (next_us <= now) next_us += (int64_t)(period_ms * 1e3);
     reach = reaches[ri++ % nreach];
     uint64_t coop_enemy_nearest_named(const float p[3], const char *prefixes, float max_m, float max_up, float out[3], float *above);   // coop_enemy_copy.c
