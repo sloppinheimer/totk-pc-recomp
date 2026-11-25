@@ -374,6 +374,15 @@ static int spawn_send(uint64_t a, const char *nm) {
     // swarm's cadavers; summons such as a Wizzrobe's Keese bear ordinary names and are sent once their parent is known)
     if (!pkey && reserve_child_name(nm)) return 0;
     SpawnPacket sp = {.key = pkey ? pkey : coop_world_enemy_key(nm, p), .kind = SPAWN_KIND};
+    {   // (one made while this game plays an event, a quest's or a cutscene's: announced as any, so the other game has
+        // its copy, which fights both players; counted and named: docs/coop/story-moments.md "What a quest makes")
+        int coop_story_event_playing(void);   // coop_story.c
+        static _Atomic uint32_t n_story;
+        if (coop_story_event_playing()) {
+            uint32_t k = atomic_fetch_add(&n_story, 1);
+            if (k < 40 || !((k + 1) % 100)) rt_log("coop: spawn sync: %s %llx made while this game plays an event (a quest's or a cutscene's): announced, the others show its copy (%u so far)", nm, (unsigned long long)a, k + 1);
+        }
+    }
 
     // This game's own actor where a copy made here for another game stands, of its key or its name within 3 m: that
     // game sent its own first, and this one is the same enemy made here by this game's own spawner. It takes the copy's
@@ -446,11 +455,19 @@ static int spawn_send(uint64_t a, const char *nm) {
 // sends only one that is placed nowhere in the map and has no key yet. An enemy both games made at one place has one
 // key in both: the game that gets the other's packet keeps its own under that key and makes no second (spawn_take).
 // Needs another player here.
+// The candidates are the actors that could be sent: made at run time (no placement hash) as well as unkeyed. The placed
+// ones were counted here too and let go only in spawn_send, so at a busy place they filled the 64 places of the count,
+// each going round from 1 to 4 and back, and an actor later in the live list never had 4 scans running: never sent
+// [read: this function and spawn_send; the roll-wolves run's two Animal_Fox_A made in A at the save's start place and
+// never sent (build/roll-wolves in moblin-builder's worktree), the likely case]. Now a placed actor is no candidate, the
+// count holds SCAN_N, and a candidate past it is counted ("scan full").
 #define SCAN_SETTLE 4
+#define SCAN_N 256
+static _Atomic uint32_t n_scan_full;
 static void spawn_scan(void) {
     static uint64_t last;
-    static uint64_t seen[64];
-    static int seen_n[64];
+    static uint64_t seen[SCAN_N];
+    static int seen_n[SCAN_N];
     static int nseen;
     uint64_t now = plat_now_ns();
     if (now - last < 500000000ull) return;
@@ -458,18 +475,24 @@ static void spawn_scan(void) {
     int ids[COOP_MAX_PLAYERS];
     char names[COOP_MAX_PLAYERS][17];
     if (coop_net_players(ids, names, COOP_MAX_PLAYERS) <= 0) { nseen = 0; return; }
-    uint64_t next[64];
-    int next_n[64], nnext = 0;
+    static uint64_t next[SCAN_N];
+    static int next_n[SCAN_N];
+    int nnext = 0;
     for (int i = 0; i < coop_world_n_enemies; i++) {
         uint64_t a = coop_world_enemies[i];
         int32_t st = 0;
         char nm[48];
         if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || keyed_of(a)) continue;
         if (!spawn_kind(coop_actor_name(a, nm, sizeof nm))) continue;
+        if (coop_actor_placed(a)) { animal_not_sent(nm, "it has a placement hash ([actor+0x370]+0x88), so is taken as placed in every game"); continue; }   // (placed: every game has it, above)
         int was = 0;
         for (int k = 0; k < nseen; k++) if (seen[k] == a) was = seen_n[k];
         if (was + 1 >= SCAN_SETTLE) { spawn_send(a, nm); continue; }
-        if (nnext < 64) next[nnext] = a, next_n[nnext++] = was + 1;
+        if (nnext < SCAN_N) next[nnext] = a, next_n[nnext++] = was + 1;
+        else {
+            uint32_t k = atomic_fetch_add(&n_scan_full, 1) + 1;
+            if (k <= 10 || !(k % 1000)) rt_log("coop: spawn sync: scan full: %s %llx not counted this scan (%d candidates; %u so far)", nm, (unsigned long long)a, SCAN_N, k);
+        }
     }
     memcpy(seen, next, (size_t)nnext * sizeof next[0]), memcpy(seen_n, next_n, (size_t)nnext * sizeof next_n[0]), nseen = nnext;
 }

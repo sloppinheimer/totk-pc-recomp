@@ -1,0 +1,148 @@
+# A real two-player fight with enemies (a read, 2026-11-25, the survey builder; no code, no run)
+
+PLAN's open item: today an enemy fights only the player of the game that runs it, and the hand-overs make up for it.
+This reads how an enemy perceives and chooses its target, where its battle target (slot 0) is written, where the game
+puts its own Link back over a stand-in, and names the smallest change that lets an owner fight the other player's
+stand-in. Marks: **read** (decompiled or read in data this pass, or in the research note named), **seen** (measured in a
+run, the run named), **guess** (no code or run behind it). Addresses are main+offset (Ghidra 0x7100000000 + offset).
+Built on research enemy/gaps R21 (this same question, 2026-11-17), G2 and R10, and enemy/verify/03; what this pass
+re-read in Ghidra says so.
+
+## 1. How an enemy perceives
+
+- **Who can be a candidate.** An enemy picks only from its own perception receiver's lists, [[actor+0x228]+0x380]+0x40
+  + sense*8 (0 sight, 1 hearing); none of the search or switch code reads a global player. **read** (facts/enemies.md
+  6.5; verify/03 claim 1)
+- **What fills the sight list.** The receiver update main+0x45b930 rebuilds it every full update: resident emitters only
+  while receiver bit 3 is set (the force-battle graphs), this frame's events (hearing, terror), the registry, and the
+  sensor world's box query (non-resident emitters on a sensor layer). **read** (facts/enemies.md 6.3)
+- **The affiliation filter** main+0x9755a4 (re-read in Ghidra this pass): an emitter record whose affiliation byte (+4)
+  is set in the enemy's blocked mask (u16 +0x48) is dropped; one whose byte is in the enemy's target-affiliation list
+  is kept (type 10 with further checks); otherwise a fallback keeps it only for owner type in mask 0x81e, emitter
+  affiliation 1..4 or 11, emitter flag +0x1c bit 12, level > 0 and emitter +6 in 0x81e. **read**
+- **The sight test** main+0x1f41c90: affiliation, range, angle, vertical band, then a ray. **read** (facts 6.3)
+- **The Player's emitter is resident**, so an ordinary enemy (receiver bit 3 clear) never senses it through the box
+  query; it senses this game's Link anyway because the Player code feeds it [guess on the exact path: the manager's
+  player field main+0x3a6ea80 +0x58 is read by 0x45b930, facts/player.md 6, "doubtful"]. A second actor with the
+  Player's resident emitter is never noticed. **seen** (2026-11-05 to 11-07, facts/player.md 6)
+
+## 2. How an enemy chooses, and where slot 0 is written
+
+Slot k = [comps+0x4b0] + 0x28 + k*0xe8 (0 Main, 6 Investigate): an actor link (+8), the emitter id (+0x84), kind
+(+0xe2: 1 a place, 2 an actor), kind byte (+0x93, the target's affiliation type), time since seen (+0x80), the cached
+place (+0x20..+0x28). **read** (facts 6.4)
+
+- **main+0xa70734, the writer from a perceived record** (re-read in Ghidra): (slot, PerceiveData pd, opts). It resets the
+  slot, resolves pd's emitter ([pd+0xb8]) to its actor link ([pd+0xb8]+0x1f8); if that actor is live and not in state 7
+  to 11 ([actor+0x24]), it fills the slot from the link (main+0xa70a1c) and stores the emitter id at +0x84; otherwise it
+  writes a PLACE target (+0xe2 = 1) at the emitter's place, its id at +0xd4. 41 callers, among them the notice core
+  main+0x1866e14 (twice, at 0x1867218 and 0x18672d0). It chooses no one: it writes the record it is handed. **read**
+- **main+0xa70a1c, the writer from an actor link**: the slot from a link, kind byte from the target's emitter; a target
+  with no emitter is not written; states 7..11 refused. 15 callers. **read** (verify/03 claim 3; R10)
+- **Notice** (an idle enemy): ByAffiliationList (update main+0x2748258) runs ten states in priority order: confusion,
+  damage (the last attacker, Life+0x1170), a friend's payload, hearing, a friend's alert, terror (state 8, verb 0x35),
+  the sight search (state 9 -> main+0x1863290 -> core 0x1866e14), which takes the LAST sight entry that passes the
+  filters and writes it with 0xa70734 (into slot 6 for a Bokoblin; EnemyDiscovered then copies slot 6's actor into
+  slot 0 by its perception id). **read** (facts 6.5; verify/03 claims 1, 2, 4)
+- **In battle: SwitchBattleTargetIfNeeded** (base main+0x18658f8) each frame parks one candidate and adopts it:
+  - the tracker main+0x1866728 looks at the FIRST sight entry `cand` (a native comparator: same group, then
+    affiliation rank; equal ranks keep the first) **read** (verify/03 3.3);
+  - if slot 0's actor is "bad" (main+0x1865e88: dying or dead by its death component, BSA status 0x13, owner-side
+    checks), `cand` replaces it at once when inside the sight radius **read**;
+  - else main+0x1865f9c (re-read in Ghidra): `cand` is parked only if its distance is no more than the distance to
+    slot 0's CACHED place (+0x20) and it is inside the sight radius (main+0x18660ec); then code 9 when the current
+    target is beyond 15 m, else code 10 when `cand` is within 20 degrees of facing (the float at main+0x2d024b4), else
+    nothing **read**;
+  - the adopter **main+0x1866bf4** (re-read in Ghidra) writes slot 0 from the parked entry's actor link
+    (main+0x1859ce0 -> main+0xa70a1c) and returns 2, or 3 when the new target is not tracked in the receiver's list 0.
+    Every switch of slot 0 in battle goes through it. **read**
+  - the last attacker is adopted only when not visible (key 7); a lost slot 0 falls back to the nearest earlier
+    battle target (key 4). **read** (verify/03 3.4)
+
+## 3. Where the game puts this game's Link back over a stand-in
+
+The owner's game knows the other player only as the stand-in (a PlayerPuppet). The mod already writes it into slot 0:
+a copy's and a taken-over enemy's slot 0 is filled with this game's actor for the player its owner names
+(coop_enemy_copy.c brain_hold, main+0xa70a1c), and a taken-over Wizzrobe held a stand-in there, "seen every frame and
+fought". **read** (code), **seen** (enemy-sync B.6, B.21)
+
+What then takes slot 0 back to this game's Link, on the game that runs the enemy:
+1. **The switch rule, every battle frame** (section 2). The stand-in is not in the sight list (its emitter is the
+   Player's, resident; section 4), so this game's Link is the only sight candidate, and it is parked and adopted through
+   main+0x1866bf4 whenever it is no farther than the stand-in's cached place and either the stand-in is beyond 15 m or
+   the Link is within 20 degrees of the enemy's facing. **read** (the rule); that this is what happens to a held
+   stand-in is a **guess** (no slot log of an owner holding one).
+2. **Not the "bad target" path**: the death test main+0x19634cc (re-read in Ghidra) returns "alive" for an actor with no
+   death component ([[X+0x228]+0x1c8] null), and the stand-in's pack leaves the life components out (facts/player.md
+   7). So a stand-in in slot 0 is never dropped as dead. **read**
+3. **LoseSight** (core main+0x185c65c) rises only when the slot's link is invalid or the target's affiliation type
+   differs from the slot's kind byte +0x93; it writes slot 6, not slot 0. **read** (facts 6.5)
+4. **The notice path** of an idle enemy only ever sees this game's Link (the stand-in is not sensed), so an enemy that
+   has not noticed anyone always starts on this game's Link. **read** (the path), **seen** (2026-11-07: a stand-in made
+   sensed with --target-fix was noticed for 3 s, then the enemy fought this game's Link 30 m away; why is open).
+5. **The mod's own rule B.22** (coop_enemy_copy.c, the owner's state): a change of slot 0 from one player to another
+   within 3 s of the last is put back; a change to no one or to a non-player is left alone. **read** (code)
+
+## 4. What a stand-in lacks that a Link has
+
+| | Link | stand-in (PlayerPuppet, default pack) | effect on a fight |
+| --- | --- | --- | --- |
+| perception emitter | the Player's, resident, PerceptionPlayer | the same, resident (non-resident only with make_puppet_pack.py --target-fix, a test, off) | never in an ordinary enemy's sight list: never noticed, never a switch candidate **read** |
+| DefaultAffiliation (GameActorInfo) | Player | none (Player only with --target-fix) | the emitter's affiliation type at registration is the affiliation component's [guess: none or 0 without the row]; the slot's kind byte +0x93 is taken from it, so it must not change while held **read** (the rule), **guess** (the stand-in's value) |
+| Player component | yes | left out | gives off no Terror (Player code main+0x4c2bb0 calls the producer main+0x4cac5c): an animal never noticed it, and an enemy's terror notice (ByAffiliationList state 8) never sees it **read**; coop_animal.c TOTK_COOP_AN_STANDIN_TERROR gives off that terror for it (off, not run) |
+| life / death components | yes | left out | reads as alive to the switch's death test (section 3) **read**; its hits are taken out in the owner's game (contacts_filter), so damage reaches the real player only through the copy's own attack in that player's game **read** (R21 3b) |
+| Rider, brain, camera | yes | left out | camera-reading enemy nodes and QueryGetResidentPlayerPos use the local player **read** (R21 2b) |
+
+## 5. The smallest change: the owner fights the stand-in, by the mod's choice held at the adopter
+
+Recommendation, as R21 section 5 put it ("one owner, two targets by the mod"), narrowed to one hook:
+
+- **The owner chooses.** In the enemy's pre-calc on the game that runs it, for an enemy in a battle verb, the mod
+  picks between this game's Link and each other player's stand-in at its owner-reported place: the nearer, switching
+  only when the other is nearer by a margin and the last change is 3 s old (B.22's number). It writes its choice with
+  main+0xa70a1c when slot 0 does not name it (as brain_hold already does), clearing slot 6 only on a change. **guess**
+  (design)
+- **The game's own switch is refused at its one door.** A hook at the entry of main+0x1866bf4 (the adopter): when the
+  mod holds a choice and the parked entry's actor is not it, return 3 ("not usable") without the write. Every battle
+  switch goes through that call (section 2), so the Link no longer takes slot 0 back from a held stand-in, and the hold
+  is not undone and redone each frame (as a re-fill after the switch would be). The notice path (main+0xa70734 from
+  the core) is left alone: an idle enemy still notices this game's Link first, and the mod's choice then moves it.
+  **read** (the door); the effect is a **guess** until a run.
+- **Nothing in the stand-in changes.** It is already fillable (its resident emitter has an id and a kind byte), reads
+  alive, and is "seen every frame" once held. **seen** (B.6, B.21)
+- **The copies need nothing new.** STATE already says whom slot 0 names as a player; the other game's copy fills its
+  slot 0 with its actor for that player, which there is that player's own Link, so the copy's attack is aimed at the real
+  player and its blow lands there as a copy's armed blows do. **read** (brain_hold); for kinds armed by nodes only
+  (Chuchu, Keese swarm) the copy's attack needs the node-arming relay to hurt anyone **read** (coop_enemy_arm.c header)
+
+Why not the other way (the stand-in made a sensed, Player-affiliated emitter, --target-fix): the game then chooses
+between the two by list order and the switch rule; it makes the stand-in a target for every enemy of the owner at
+once, synced or not; and its only run fought the local Link anyway. **seen** (2026-11-07), **read** (G2 7)
+
+Checked in a run by: one line per second per held enemy on its owner, slot 0's +0xe2/+0x84/+0x80, the mod's choice,
+and each refusal at main+0x1866bf4; a Bokoblin whose owner's Link stands 20 m off and the stand-in 5 m keeps
+`slot 0 = PlayerPuppet` for 20 s, closes on the stand-in's place, and its copy in the other game attacks that player.
+
+## 6. What it breaks in the hand-over rules (coop_enemy.c handover, own_pass; R21 1a)
+
+- **The nearness offer** (the other player 6 m nearer than the owner's for 6 s, within 35 m) becomes the wrong tool:
+  with the owner fighting the stand-in, an offer would move the enemy away in the middle of a fight it is already
+  having with that player, and change its owner and its target at once. It has to stop for an enemy whose slot 0 names
+  the stand-in, or for every enemy in a battle verb. **guess** (design)
+- **B.22's put-back** would fight the mod's own choice: the owner's choice must set the same "last change" time, or a
+  choice made within 3 s of the game's own change is put back. **read** (the rule)
+- **Still needs the hand-over** (R21 5, **guess** unless marked): an idle enemy noticed only by the other player (the
+  notice sees only the owner's Link, **read**); the struck flinch and knock-back (the hitter's physics); enemies whose
+  nodes read the local camera or the resident player (bosses, Assassin, Dragon, Octarock, the cave master, **read**
+  R21 2b); force-battle receivers (bit 3), whose graph searches slot 0 from the resident list itself; latency for melee
+  against a far player; Kohga-like two-actor fights. The "struck" offer and the "no longer runs it" and load offers
+  stay as they are.
+- **The take-over itself** is unchanged: B.6's fill of slot 0 at a change of owner is what the owner's hold extends.
+
+## 7. Open, and what settles each
+
+- That the stand-in really holds through a battle with the adopter refused (no run): the one-line slot log above.
+- The stand-in's affiliation type and kind byte (+0x93) with no DefaultAffiliation row: read the emitter record of a
+  held stand-in once (it must stay equal or LoseSight's time runs).
+- Whether TOTK_COOP_AN_STANDIN_TERROR's terror also reaches enemies' state 8 (terror notice, verb 0x35) and what that
+  verb does for an enemy: read the state-8 handler (main+0x2748fcc table entry) before turning it on with enemies near.
