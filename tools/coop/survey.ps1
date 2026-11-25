@@ -86,7 +86,7 @@
 param([string]$Family = '', [int]$Seconds = 160, [string]$BDir = 'build\v143b', [switch]$Plan, [switch]$Rejudge,
       [Alias('Half')][int]$Pair = 0, [switch]$Parallel, $Families = '', [string]$Records = 'build\survey', [switch]$FullQuality,
       [switch]$Perf, [switch]$LoadCheck, [int]$NeedGB = 32, [string]$Cases = '', [string]$ExtraEnv = '', [string]$Net = '', [string]$ClockB = '', [string]$ScriptB = 'tools\coop\survey_b.txt', [string]$ScriptA = 'tools\coop\survey_a.txt', [string]$StrikeA = '', [string]$StrikeB = '', [string]$ExtraA = '', [string]$ExtraB = '', [string]$RunId = '', [switch]$Moves,
-      [int]$MovePeriodMs = 5000, [string]$PutB = '')
+      [int]$MovePeriodMs = 5000, [string]$PutA = '', [string]$PutB = '')
 $ErrorActionPreference = 'Stop'
 if ($Net) { $ExtraEnv = @(@($ExtraEnv, "TOTK_COOP_TEST_NET=$Net") | Where-Object { $_ }) -join ';' }   # (-Net: the test link in both games)
 $root = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -298,6 +298,7 @@ foreach ($x in $todo) {
     $out = @(); $rc = -1; $t0 = Get-Date
     try {
         # (-PutB x,y,z: game B's Link put there instead of the place's own spot, for one run: a recorded Link stand, rule 4)
+# (-PutA x,y,z: the same for game A's Link)
 # (-Moves: the move tour instead of the strikes, PLAN.md "The move tour". Each game asks each move of the family's
         # action roots (tools\coop_move_list.py, from the RomFS; its list kept in the record folder) of the enemies it
         # runs, one every -MovePeriodMs from 40 s, held 2 s, both Links at the place and kept alive; the run as long as
@@ -321,7 +322,7 @@ foreach ($x in $todo) {
             $mvSeqN = @($mvList -split '\|' | Where-Object { $_ -like 's*' }).Count   # (a sequence step lasts till it ends, 30 s at most)
             $runSecs = [Math]::Max(60, 40 + [int](($mvN - $mvSeqN) * $MovePeriodMs / 1000) + 30 * $mvSeqN + 20)
         }
-        $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $x.a, '-PutB', $(if ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
+        $args6 = @('-ExecutionPolicy', 'Bypass', '-File', $step6, '-PutA', $(if ($PutA) { $PutA } else { $x.a }), '-PutB', $(if ($PutB) { $PutB } else { $x.b }), '-Names', $x.names, '-Label', $x.f,
                    '-Keep', $rel, '-ScriptA', $ScriptA, '-ScriptB', $ScriptB,
                    '-ShotsA', 'w5-125:1,w13-24:0.25,w31-36:0.25,w89-94:0.25', '-ShotsB', 'w5-125:1,w7-15:0.25,w49-58:0.25,w113-118:0.25',
                    '-Seconds', "$runSecs", '-BDir', $pd.b, '-ADir', $pd.a, '-Port', "$($pd.port)", '-Row', "$($pd.row)",
