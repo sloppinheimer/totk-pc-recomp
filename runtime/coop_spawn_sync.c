@@ -186,15 +186,15 @@ void coop_actor_marked(uint64_t a) {
         return;
     born_add(a, 1);
 }
-static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from; uint8_t gone, lk_said; uint32_t gen;
+static struct { uint32_t key; char name[48]; float pos[3]; int state; uint64_t actor, ref, ns; int from; uint8_t gone, lk_said;
                 _Alignas(16) uint8_t handle[0x40], link[0x40]; } made[32];   // the copies being made here (state 1, 2 made;
                                                                              // gone: its GONE came before it was ready, spawn_tick)
 // The game's own link to a copy, which its claim fills (main+0x1877160 -> main+0x61aa24(link, actor, 1): link+8 the
 // actor's reference object [actor+0x1a8], link+0x10 the actor's id [actor+0x10] then, and a count on the reference
 // object at +0x50 [ghidra]); live while [ref+0x48] is that id, its actor [ref+0x40] (coop_enemy_rel.c, "an actor link").
-// A log only for now: the copy's id at its claim, at its first ready, at a GONE for it and where it is let go of, so a
-// run with a copy gone while being made shows whether the link holds the copy's id throughout and reads dead once the
-// copy is freed, before the GONE-while-made delete is made to go by it (the lead's review of 64c2753ee).
+// The GONE-while-made delete goes by it (spawn_tick). Said in the log at the copy's claim, its first ready, a GONE for
+// it, its delete and where it is let go of: build/parts-del1 read the copy's id, live, at each (the lead's review of
+// 64c2753ee).
 static int made_link(int k, uint32_t *id, uint32_t *rid, uint64_t *ra) {
     uint64_t ref = 0;
     memcpy(&ref, made[k].link + 8, 8);
@@ -699,14 +699,20 @@ void spawn_tick(Cpu *c) {
     now = plat_now_ns();   // (again: a create remake_tick asked just now is stamped after the first read, and the made[] loop's
                            // unsigned "given up after 10 s" test wrapped and cancelled it in the same tick: research R36 3)
     for (int k = 0; k < 32; k++) {   // the copies being made; made ones let go of 10 s on (handed over by then)
-        // (its GONE came while it was made: spawn_take. The copy is told by its address and its +0x10 as read at its claim
-        // (gen; another value there is another actor, as coop_enemy_loot.c's bound actors are checked), not by its key
-        // alone: keyed_prune lets go of the key of an actor under state 2, so a copy claimed not yet ready can read
-        // keyed_of 0 for good, and was then dropped at the 10 s below and never deleted, a copy left in this game alone.
-        // Nor by its name, which can read "" while it is not ready, and which this game's own enemy of that name at a
-        // freed copy's address would share (the lead's reviews of 38ce7a8d0 and 164547af7). Another key at the address
-        // is another actor's, or this one keyed again: not deleted. One still under state 2 at 10 s is waited for up to
-        // 60 s, said in the log if it never gets there. A gen unread at the claim (0) leaves the key test alone, as before)
+        // (its GONE came while it was made: spawn_take. The copy is told by the game's own link its claim filled
+        // (made_link): live, as the game's own ActorLink test reads it (main+0x1b2f20: the link's id not -1, [ref+0x48]
+        // that id, [ref+0x40] not 0), and naming the copy's address ([ref+0x40] == made[k].actor). Not by its key: keyed_prune
+        // lets go of the key of an actor under state 2, so a copy claimed not yet ready can read keyed_of 0 for good, and
+        // was then dropped at the 10 s below and never deleted, a copy left in this game alone. Nor by its name, which can
+        // read "" while it is not ready and which this game's own enemy of that name at a freed copy's address would
+        // share, nor by +0x10 read at the address after the claim, which would be that enemy's (the lead's reviews of
+        // 38ce7a8d0, 164547af7 and 64c2753ee). A freed copy's link does not read live with another actor: its id is the
+        // copy's +0x10 at the claim (main+0x61aa24 copies [actor+0x10] to link+0x10 [ghidra]), and [ref+0x48] is the id of
+        // the actor the reference object serves now, so it reads live only for an actor of the copy's own id, which no
+        // other actor has [seen: ids given in order, build/parts-del1 319 to 325 over its copies; the game's own links
+        // rest on the same test; the code that gives ids is not read]. Another key at the address is another actor's, or
+        // this one keyed again: not deleted. One live and still under state 2 at 10 s is waited for up to 60 s, said in
+        // the log if it never gets there)
         if (made[k].state == 2 && made[k].actor && !(made[k].lk_said & 1)) {   // (the link at the copy's first ready: made_link)
             int32_t st0 = 0;
             uint32_t id = 0, rid = 0;
@@ -721,10 +727,10 @@ void spawn_tick(Cpu *c) {
         if (made[k].state == 2 && made[k].gone && made[k].actor) {
             uint64_t a = made[k].actor;
             int32_t st = 0;
-            uint32_t g = 0, ka = keyed_of(a);
-            int rd = coop_rd(a + COOP_ACTOR_STATE, &st, 4);
-            int same = made[k].gen ? coop_rd(a + 0x10, &g, 4) && g == made[k].gen : ka == made[k].key;
-            int ours = rd && same && (!ka || ka == made[k].key);
+            uint32_t ka = keyed_of(a), id = 0, rid = 0;
+            uint64_t ra = 0;
+            int live = made_link(k, &id, &rid, &ra) && ra == a;   // (the copy itself, by its claim's link: above)
+            int ours = live && coop_rd(a + COOP_ACTOR_STATE, &st, 4) && (!ka || ka == made[k].key);
             uint64_t age = now - made[k].ns;
             if (ours && st >= 0 && st < 2 && age > 10000000000ull) {
                 if (age < 60000000000ull) continue;   // (not ready yet: the 10 s let-go below waits for it)
@@ -750,7 +756,7 @@ void spawn_tick(Cpu *c) {
         int st = coop_handle_status(made[k].handle);
         if (st == 3) {
             uint64_t a = coop_claim(c, made[k].handle, made[k].link, &made[k].ref);
-            if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, made[k].gen = 0, coop_rd(a + 0x10, &made[k].gen, 4), keyed_set(a, made[k].key), made_held_add(made[k].key, a, made[k].from, made[k].name), made[k].lk_said = 0;
+            if (a) made[k].actor = a, made[k].state = 2, made[k].ns = now, keyed_set(a, made[k].key), made_held_add(made[k].key, a, made[k].from, made[k].name), made[k].lk_said = 0;
             else made[k].state = 0;
             rt_log("coop: spawn sync: %s %08x for player %d %s", made[k].name, made[k].key, made[k].from, a ? "made here" : "not made");
             static int n_lk;
