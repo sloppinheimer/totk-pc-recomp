@@ -607,7 +607,7 @@ foreach ($x in $todo) {
                elseif ($last -match '^PASS on the rest; NOT JUDGED: (.*)') { "NOT JUDGED ($($Matches[1]))" }
                elseif ($last -match '^FAIL' -and $dropped) { "PASS (step6_run.ps1's FAIL was $(($dropped | Select-Object -Unique) -join ', '))" }
                else { "NOT JUDGED ($last; nothing of the family's named)" }
-    if ($tourVoid -and $verdict -notmatch '^VOID') { $verdict = "VOID (the tour: $tourVoid)" }
+    if ($tourVoid -and $verdict -notmatch '^VOID') { $verdict = "VOID (AI-action coverage: $tourVoid)" }
     elseif ($tourOpen -and $verdict -match '^PASS') { $verdict = "PASS on the rest; OPEN: $tourOpen" }
     if ($x.env) { $notes += "run with $($x.env)" }
     if ($notes) { $verdict += " [$(($notes | Select-Object -Unique) -join '; ')]" }
@@ -660,7 +660,7 @@ foreach ($x in $todo) {
         $notes += $specNote
         if ($verdict -notmatch '\[') { $verdict += " [$specNote]" } else { $verdict = $verdict -replace '\]$', "; $specNote]" }
     }
-    $line = "$($x.f) | $($x.place) | $verdict |$(if ($tourLine) { " tour: $tourLine |" }) findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
+    $line = "$($x.f) | $($x.place) | $verdict |$(if ($tourLine) { " AI-action coverage: $tourLine |" }) findings: $(if ($kinds) { $kinds -join ', ' } else { 'none' }) | other families' findings: $(if ($null -ne $other) { $other } else { '?' }) | refused: $([int]$req) requests, $([int]$calls) engine calls | FATAL: $fatal | $fightNote | load: $($load -join '; ')$(if ($FullQuality) { ' (the game''s own graphics)' })"
     Add-Content $summary $line
     "  $line"
     if ($rc -ge 10 -and $rc -le 19) { $voidRc = $rc; $voided += $x.f }
