@@ -516,6 +516,19 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - **A way that needs no cursor:** the map's host states the node's current and target matrices, and the others write
     both. The node then moves as the host's, and the next point the copy's own rail picks is put right at the next
     statement.
+- **Everything else that moves on its own in a shrine** (parts-hang, 2026-11-25) [read: every actor placed in the 691
+  Banc/SmallDungeon maps, and their packs' AI and blackboards]:
+  - DgnObj_FloatingWaterTap_A_03, 5 taps in Dungeon069 only, is the one more clock. Its AI (CreateFloatingWater:
+    ExecuteShootFloatingWater, IntervalTime 3 s) shoots a floating water block at an interval and moves it with a set
+    velocity. Its frame counter (CreateCurrentFrame, CreateTotalFrame) is the graph's own variable, not a blackboard key:
+    the tap's blackboard holds IntervalTime, OunceRestitutionScale, StartSpeed and two bools only. So two games' taps
+    shoot out of step, by their load times. Syncing it means first reading where that node keeps its frame. **Not built,
+    for the lead's call:** one shrine, as the Seized Construct.
+  - Water levels: the water planes (FldObj_WaterPlane_A_01 in 12 shrines, DgnObj_Small_WaterPlane_A_01) have no AI. They
+    rise or fall only as GroundControl moves started by a switch, so they follow H.
+  - Not clocks: the clock hands (DgnObj_Small_ClockHand_A_01, Dungeon063: SwitchGear AI) and the water wheels
+    (DgnObj_Small_WaterWheel_A_01 to _03: SpurGear AI, Rotate with start and end speeds) turn when their gear is turned.
+    The waterfalls and DungeonWaterFlow are models and effects that do not move.
 - **Stand-ins on moving ground:** ride_resolve names a ridden placed object by its key from where it was first seen.
   For a moving platform that differs between the games, so the stand-in stands at its player's world place. With the
   phases the same, that place is on the platform in both games.
