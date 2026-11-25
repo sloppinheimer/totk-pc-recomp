@@ -6099,8 +6099,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // made again by name in the copy's hand
             // (a weapon already in a hand, such as the copy's own taken up by the slot check above, is left)
             uint64_t pa = atomic_exchange(&m->pick_actor, 0);
+            uint32_t parg = atomic_load(&m->pick_arg);
             int32_t ps = 0;
-            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, m->pick_arg)) {
+            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, parg)) {
                 if (m->own_drop == pa) m->own_drop = 0;
                 void coop_enemy_drop_count(int k);
                 coop_enemy_drop_count(3);
@@ -7322,22 +7323,39 @@ int en_owner_place(const En *e, float pos[3], float quat[4]) {
 // ground meanwhile. Now the copy drops its own with the owner's request (main+0x1b738e4), the object mirror pairs it with
 // the owner's object of it when that comes (coop_players.c coop_obj_adoptable) instead of making a second, and when the
 // owner's enemy picks it up (ENM_PICK) the copy picks up that same actor (main+0x1d71dfc). A drop this game's Link picks
-// up first is told to the owner as a pick-up of its object, so its enemy cannot take a second. Off by default (the
-// tester's rule, 2026-11-24): with it on, build/survey-droppick5 still made extra swords by name (12 in game A, 3 in B),
-// so copies keep the delete and the make by name until it is mended; TOTK_COOP_EN_DROP_OWN=1 turns drops and the copies'
-// pick-ups on. Counts: drops made, pairings, taken by this Link before the pairing,
+// up first is told to the owner as a pick-up of its object, so its enemy cannot take a second. It was off from
+// 2026-11-24 (the tester's rule): with it on, build/survey-droppick5 still made extra swords by name (12 in game A, 3 in
+// B); mended below, and on again. Counts: drops made, pairings, taken by this Link before the pairing,
 // copies' pick-ups, mirror copies let go of to an enemy's hand, drops never paired (deleted).
-static _Atomic uint32_t n_dropc[6];
+// Mended (2026-11-25, net-builder): the mirror took a weapon for one "in an enemy's hand" by the held set
+// (coop_enemy_holder), which also lists the projectiles an enemy's Shooter keeps ready, and a weapon its enemy has just
+// let go of stays on that list for a while [seen: the owner's "listed by the enemy ... in no slot (among its Shooter's
+// ready projectiles)"]. So a copy's drop, lying on the ground and paired, was let go of by the mirror a second later
+// ("the copy of object 2 (Weapon_Sword_103) is in an enemy's hand here", game A of build/survey-droppick5 at 25119 s,
+// 4 s before any enemy picked one up), kept from being made while the list held it (ehold), and made again by name once
+// the list let it go: the extra swords. Now a weapon is in a hand only when it is in its holder's equipment slots
+// (coop_enemy_hand_holder, by coop_enemy_in_hand); one only on a Shooter's list stays paired, counted. On by default:
+// TOTK_COOP_EN_DROP_OWN=0 is the delete and the make by name as before.
+static _Atomic uint32_t n_dropc[6], n_drop_listed;
 int coop_enemy_drop_own(void) {
     static int on = -1;
-    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DROP_OWN"); on = e && *e == '1'; }
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_EN_DROP_OWN"); on = !(e && *e == '0'); }
     return on;
+}
+// The enemy that holds an actor in one of its equipment slots (or fused to what is in one), 0 none: not one whose
+// Shooter only lists it among its ready projectiles (a weapon it has just let go of is still there).
+uint64_t coop_enemy_hand_holder(uint64_t actor) {
+    uint64_t h = coop_enemy_holder(actor);
+    if (!h) return 0;
+    if (coop_enemy_in_hand(actor, 0)) return h;
+    atomic_fetch_add(&n_drop_listed, 1);
+    return 0;
 }
 void coop_enemy_drop_count(int k) {
     if (k < 0 || k >= 6) return;
     atomic_fetch_add(&n_dropc[k], 1);
-    rt_log("coop: en: drops: %u dropped by the copies, %u paired with their owner's object, %u taken by this Link first, %u picked up by a copy, %u let go to an enemy's hand by the mirror, %u never paired (deleted)",
-           atomic_load(&n_dropc[0]), atomic_load(&n_dropc[1]), atomic_load(&n_dropc[2]), atomic_load(&n_dropc[3]), atomic_load(&n_dropc[4]), atomic_load(&n_dropc[5]));
+    rt_log("coop: en: drops: %u dropped by the copies, %u paired with their owner's object, %u taken by this Link first, %u picked up by a copy, %u let go to an enemy's hand by the mirror, %u never paired (deleted); %u looks at a weapon on a Shooter's list but in no hand (kept paired)",
+           atomic_load(&n_dropc[0]), atomic_load(&n_dropc[1]), atomic_load(&n_dropc[2]), atomic_load(&n_dropc[3]), atomic_load(&n_dropc[4]), atomic_load(&n_dropc[5]), atomic_load(&n_drop_listed));
 }
 // Test (TOTK_COOP_EN_TEST_DROP=<from s>,<period s>,<name prefix>): from world second <from>, every <period>, an enemy
 // this game runs whose name begins so lets go of what slot 0 holds, in place, by the game's own let-go

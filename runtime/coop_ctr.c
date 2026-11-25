@@ -90,9 +90,27 @@ static uint32_t seen_session;
 static struct { uint64_t inc; int id; uint8_t type, flags; int len; uint8_t d[PAYLOAD]; } inbox[INBOX];
 static int inbox_head, inbox_n;
 static struct { int id; uint8_t type; uint64_t key; uint64_t at_ns; int len; uint8_t d[PAYLOAD]; } slots[SLOTS];
+// ---- A fair share for each player ------------------------------------------------------------------------------------
+// The latest-only slots and the reliable inbox are every player's together, and with four or more one busy player could
+// take them all: its streamed states pushed the others' out of the slots (the oldest went), and its reliable messages
+// filled the inbox, where the others' then waited for a resend. Each player now has a floor of each, FAIR_SLOTS and
+// FAIR_INBOX: one over its floor takes a free one only while the others' unfilled floors stay free, and a full store
+// gives up a slot of the player most over its floor (its oldest), never one of a player under its floor. One player
+// alone may use all of both, as before. Counted: slots taken from a player over its floor, messages held for another
+// player's floor.
+#define FAIR_SLOTS 96
+#define FAIR_INBOX 24
+static int slot_n[COOP_MAX_PLAYERS + 1], inbox_of[COOP_MAX_PLAYERS + 1];
+static uint32_t stat_slot_fair, stat_inbox_fair;
+static int fair_others(int id, const int *have, int floor) {   // (lock held) the room the other players here still have below their floor
+    int room = 0;
+    for (int i = 1; i <= COOP_MAX_PLAYERS; i++)
+        if (i != id && peers[i].inc && have[i] < floor) room += floor - have[i];
+    return room;
+}
 static struct { uint64_t inc; int id, joined; } events[64];
 static int ev_head, ev_n;
-static uint32_t stat_bad, stat_resent, stat_refused, stat_sent, stat_got, stat_restart, stat_stale, stat_slot_live_evict, stat_inbox_full, stat_gen_given;
+static uint32_t stat_bad, stat_resent, stat_refused, stat_sent, stat_got, stat_restart, stat_stale, stat_slot_live_evict, stat_inbox_full, stat_gen_given, stat_bcast;
 static CoopCtrHb hb_mine;          // what this game's HB says beyond the clock (coop_ctr_hb_set)
 
 static uint64_t mix64(uint64_t x) {   // splitmix64's finaliser
@@ -128,6 +146,7 @@ static void event(uint64_t inc, int id, int joined) {   // (lock held)
 // the two at once, with nothing to start again. Counted: streams started again at a player's word, packets dropped as
 // sent before a start. (Older builds send 0: not judged.)
 static void peer_reset(int id) {   // (lock held) everything kept for that relay id goes
+    slot_n[id] = 0;
     uint32_t presence = peers[id].presence;
     uint16_t gen = peers[id].gen;
     uint64_t last = peers[id].last_inc;
@@ -206,6 +225,19 @@ int coop_ctr_send(int to, int type, int flags, const void *d, int len) {
     int ok = 0;
     plat_mutex_lock(&lock);
     if (my_inc && coop_net_id()) {
+        // (an unreliable one to everyone goes once, to relay id 0, which hands it to every other player [read: both relays,
+        // runtime/coop_relay.c and server/coop_relay.py]: it went once per player, so a game's upload of streamed states
+        // grew with the player count. Its header carries generation 0, not judged: a link's generation goes on its own
+        // heartbeats, ACKs and reliable messages)
+        int any = 0;
+        for (int id = 1; id <= COOP_MAX_PLAYERS && !any; id++) any = id != coop_net_id() && coop_net_live(id);
+        if (!to && !(flags & COOP_CTR_RELIABLE)) {
+            if (any) {
+                CtrHdr h;
+                header(&h, type, flags, 0);
+                raw_send(0, &h, d, len), ok = 1, stat_bcast++;
+            }
+        } else
         for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
             if ((to && id != to) || id == coop_net_id() || !coop_net_live(id)) continue;
             if (flags & COOP_CTR_RELIABLE) ok |= queue_reliable(id, type, flags, d, len);
@@ -247,6 +279,7 @@ int coop_ctr_recv(CoopCtrMsg *m) {
         int at = inbox_head;
         m->from = inbox[at].inc, m->from_id = inbox[at].id, m->type = inbox[at].type, m->flags = inbox[at].flags;
         m->len = inbox[at].len, memcpy(m->d, inbox[at].d, inbox[at].len);
+        if (inbox[at].id >= 1 && inbox[at].id <= COOP_MAX_PLAYERS && inbox_of[inbox[at].id] > 0) inbox_of[inbox[at].id]--;
         inbox_head = (inbox_head + 1) % INBOX, inbox_n--;
     }
     plat_mutex_unlock(&lock);
@@ -357,12 +390,13 @@ static void take_reliable(int id, const CtrHdr *h, const uint8_t *d, int len) { 
         memcpy(in->buf[k].d, d, len);
     }
     in->ack_owed = 1;
-    while (in->have[in->next % WIN] && inbox_n < INBOX) {   // in order into the inbox, while it has room
+    while (in->have[in->next % WIN] && inbox_n < INBOX &&
+           (inbox_of[id] < FAIR_INBOX || inbox_n < INBOX - fair_others(id, inbox_of, FAIR_INBOX) || (stat_inbox_fair++, 0))) {   // in order into the inbox, while it has room (and the others' floors: "A fair share")
         k = in->next % WIN;
         int at = (inbox_head + inbox_n++) % INBOX;
         inbox[at].inc = peers[id].inc, inbox[at].id = id, inbox[at].type = in->buf[k].type, inbox[at].flags = in->buf[k].flags;
         inbox[at].len = in->buf[k].len, memcpy(inbox[at].d, in->buf[k].d, in->buf[k].len);
-        in->have[k] = 0, in->next++;
+        in->have[k] = 0, in->next++, inbox_of[id]++;
     }
     // (the inbox is every player's: full, the next message waits here, unacknowledged, until it comes again; counted,
     // since with more players than two it fills sooner)
@@ -372,19 +406,32 @@ static void take_reliable(int id, const CtrHdr *h, const uint8_t *d, int len) { 
 static void take_unreliable(int id, const CtrHdr *h, const uint8_t *d, int len) {   // (lock held)
     uint64_t key = 0;
     if (len >= 8) memcpy(&key, d, 8);
-    int at = -1, oldest = 0;
+    int at = -1, nfree = 0, first_free = -1;
     for (int i = 0; i < SLOTS; i++) {
         if (slots[i].id == id && slots[i].type == h->type && slots[i].key == key) { at = i; break; }
-        if (!slots[i].id && at < 0) at = -2 - i;   // (a free one, if no match)
-        if (slots[i].at_ns < slots[oldest].at_ns) oldest = i;
+        if (!slots[i].id) { nfree++; if (first_free < 0) first_free = i; }
     }
-    if (at < -1) at = -2 - at;
-    else if (at == -1) {
-        at = oldest;
-        // (every player's streamed states share these slots: an enemy's state, its keys and pose parts, mounts, the
-        // entity sync's poses. Full, the oldest goes; one under 2 s old was still being read. Counted for the log: with
-        // more players than two, SLOTS may need to grow)
-        if (plat_now_ns() - slots[at].at_ns < 2000000000ull) stat_slot_live_evict++;
+    if (at < 0) {
+        // A new slot: a free one, unless this player is over its floor and the free ones are the others' floors'
+        // ("A fair share"); else the oldest of this player's own when over its floor, or of the player most over its
+        // floor. (Every player's streamed states share these slots: an enemy's state, its keys and pose parts, mounts,
+        // the entity sync's poses. One under 2 s old given up was still being read: counted.)
+        int over = slot_n[id] >= FAIR_SLOTS;
+        if (first_free >= 0 && (!over || nfree > fair_others(id, slot_n, FAIR_SLOTS))) at = first_free;
+        else {
+            int from = id, most = slot_n[id] - FAIR_SLOTS;
+            if (!over) {   // (under its floor: from the player most over its own)
+                from = -1, most = 0;
+                for (int i = 1; i <= COOP_MAX_PLAYERS; i++) if (slot_n[i] - FAIR_SLOTS > most) most = slot_n[i] - FAIR_SLOTS, from = i;
+            }
+            for (int i = 0; i < SLOTS; i++)
+                if ((from < 0 ? slots[i].id != 0 : slots[i].id == from) && (at < 0 || slots[i].at_ns < slots[at].at_ns)) at = i;
+            if (at < 0) return;   // (nothing to give up: dropped)
+            if (slots[at].id != id) stat_slot_fair++;
+            if (plat_now_ns() - slots[at].at_ns < 2000000000ull) stat_slot_live_evict++;
+        }
+        if (slots[at].id >= 1 && slots[at].id <= COOP_MAX_PLAYERS) slot_n[slots[at].id]--;
+        slot_n[id]++;
     }
     slots[at].id = id, slots[at].type = h->type, slots[at].key = key, slots[at].at_ns = plat_now_ns(), slots[at].len = len;
     memcpy(slots[at].d, d, len);
@@ -421,6 +468,8 @@ static void receive(void) {   // (lock held)
             } else if (h.gen) peers[from].gen = h.gen, peers[from].fresh_ns = plat_now_ns(), stat_gen_given++;
             peers[from].last_inc = h.inc;
         }
+        // (a packet of generation 0, an unreliable one to everyone or an older build's, is not judged: one sent before a
+        // start may still be taken, which for a latest-only state is one stale update, overwritten by the next)
         if (h.gen && peers[from].gen && h.gen != peers[from].gen && peers[from].fresh_ns && plat_now_ns() - peers[from].fresh_ns < 2000000000ull) {
             if ((int16_t)(h.gen - peers[from].gen) > 0) peers[from].gen = h.gen;   // (both new to each other: the greater, nothing dropped)
         } else if (h.gen && peers[from].gen && h.gen != peers[from].gen) {   // ("Streams started again")
@@ -512,7 +561,7 @@ static void session_check(void) {   // (lock held) a new session (or none): a ne
         if (peers[id].inc) event(peers[id].inc, id, 0);
         memset(&peers[id], 0, sizeof peers[id]);
     }
-    memset(slots, 0, sizeof slots);
+    memset(slots, 0, sizeof slots), memset(slot_n, 0, sizeof slot_n), memset(inbox_of, 0, sizeof inbox_of);
     inbox_n = 0;
     my_inc = coop_net_id() ? draw_incarnation() : 0;
     if (my_inc) rt_log("coop: ctr: this game is incarnation %016llx as player %d", (unsigned long long)my_inc, coop_net_id());
@@ -566,8 +615,8 @@ void coop_ctr_tick(void) {
         coop_net_ctr_drops(&od, &idr);
         static uint32_t rt0, st0, ev0, ib0;
         if (od != od0 || idr != id0 || stat_resent != rs0 || stat_refused != rf0 || stat_bad != bad0 || stat_restart != rt0 || stat_stale != st0 || stat_slot_live_evict != ev0 || stat_inbox_full != ib0) {
-            rt_log("coop: ctr: net drops out %u in %u, resent %u, refused %u, bad %u; %u packets sent, %u taken; streams started again at a player's word %u, packets from before a start dropped %u, new players' generations taken %u; latest-only slots in use %d of %d, a slot under 2 s old given to another %u; messages held for a full inbox %u (all since the start)",
-                   od, idr, stat_resent, stat_refused, stat_bad, stat_sent, stat_got, stat_restart, stat_stale, stat_gen_given, slots_used(), SLOTS, stat_slot_live_evict, stat_inbox_full);
+            rt_log("coop: ctr: net drops out %u in %u, resent %u, refused %u, bad %u; %u packets sent, %u taken; streams started again at a player's word %u, packets from before a start dropped %u, new players' generations taken %u; latest-only slots in use %d of %d, a slot under 2 s old given to another %u; messages held for a full inbox %u; a fair share: slots taken from a player over its floor %u, messages held for another's floor %u; unreliable sends to everyone at once %u (all since the start)",
+                   od, idr, stat_resent, stat_refused, stat_bad, stat_sent, stat_got, stat_restart, stat_stale, stat_gen_given, slots_used(), SLOTS, stat_slot_live_evict, stat_inbox_full, stat_slot_fair, stat_inbox_fair, stat_bcast);
             od0 = od, id0 = idr, rs0 = stat_resent, rf0 = stat_refused, bad0 = stat_bad, rt0 = stat_restart, st0 = stat_stale, ev0 = stat_slot_live_evict, ib0 = stat_inbox_full;
         }
     }

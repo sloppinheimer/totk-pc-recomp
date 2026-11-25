@@ -252,6 +252,7 @@ static EnCell *map_touch(uint64_t actor) {
         // another actor in a gone one's memory: the cell starts again, and phase 0 lets the old binding go
         void en_act_forget(int cell);   // coop_enemy_act.c: its action queues (the old actor's requests) let go of
         en_act_forget((int)(m - en_map) + 1);
+        atomic_store(&m->pick_actor, 0), atomic_store(&m->pick_arg, 0);   // (a pick-up asked of the old actor's copy: not the new actor's)
         atomic_store(&m->en, -1);
         atomic_store(&m->state, EM_FREE);
         atomic_store(&m->actor, 1);
@@ -346,7 +347,7 @@ static EnRest rest[EN_REST_N];
 static EnTomb tomb[EN_TOMB_N];
 static int n_rest, n_tomb;
 static uint32_t life_no = 1;          // 1 + the blood moons this session has stated
-static uint32_t n_full, n_dropped, n_changes, n_full_ent;   // (n_full_ent: the entry table alone, of n_full's three tables)
+static uint32_t n_full, n_dropped, n_changes, n_full_ent, n_part_back;   // (n_full_ent: the entry table alone, of n_full's three tables; n_part_back: parts lost within 2 s of their claim, en_apply_owner)
 
 static En *en_find(Enid id) {
     for (int i = 0; i < EN_N; i++) if (en_tab[i].used && enid_eq(en_tab[i].id, id)) return &en_tab[i];
@@ -688,6 +689,15 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     if (!e && !(e = en_alloc(id))) return 0;
     if (r) { if (!e->have_decl) e->hp = r->hp, memcpy(e->pose, r->pose, 28); rest_del(id); }
     uint64_t was = e->owner;
+    // (a part this game claimed for its enemy under 2 s ago and now another game's: both games claim it, each for an
+    // enemy it runs. This one stops claiming it as a part for 30 s: "Parts claimed by two games", own_pass)
+    if (was == me && owner != me && e->part_take_ns && en_now() - e->part_take_ns < 2 * SEC) {
+        e->part_back_ns = en_now() + 30 * SEC, n_part_back++;
+        int pk = e->part_of - 1;
+        if (n_part_back <= 40 || !(n_part_back % 100))
+            rt_log("coop: en: own: %s %016llx claimed here as a part of %s %016llx and taken by another game within 2 s: not claimed as a part for 30 s (%u times so far)",
+                   e->name, (unsigned long long)e->id.a, pk >= 0 && en_tab[pk].used ? en_tab[pk].name : "?", pk >= 0 && en_tab[pk].used ? (unsigned long long)en_tab[pk].id.a : 0ull, n_part_back);
+    }
     coop_mount_forget((int)(e - en_tab), e->cell);   // (the cell's shown ride too: coop_mount.c, coop_mount_forget)
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
     e->snap_w = 0, e->tele_seen = 0;   // (the ring of states is the old owner's)
@@ -904,6 +914,17 @@ static int en_part_of(En *e, uint64_t now) {   // its enemy's index, -1 none
         if (e->actor && coop_enemy_rel_parent(e->actor, &pa, &pb)) {
             Enid pid = {pa, pb, 0};
             En *b = en_find(pid);
+            // (not a rider in its mount's holder: a ridden horse goes to its rider's game (coop_mount_claim), and with
+            // the rider taken as the horse's part the two rules pulled the pair opposite ways, each game holding one
+            // and claiming the other every second: Stal Bokoblin 3524ff392aea3115 and its horse 2c037d15 changed owner
+            // 159 and 148 times in one run, build/moves-b10-Bokoblin_Bone_D in the step2-refusals worktree. The
+            // mount's rule alone decides the pair; counted)
+            int coop_mount_kind(const char *nm);   // coop_mount.c: 0 not a mount
+            if (b && b != e && b->life == EN_LIVE && coop_mount_kind(b->name)) {
+                static uint32_t n_rider;
+                if (!(n_rider++ % 100)) rt_log("coop: en: own: %s %016llx rides %s %016llx: not its part, its mount goes with it instead (%u looks)", e->name, (unsigned long long)e->id.a, b->name, (unsigned long long)b->id.a, n_rider);
+                b = NULL;
+            }
             if (b && b != e && b->life == EN_LIVE) {
                 e->part_of = (int16_t)(b - en_tab + 1), e->part_sure = 1;
                 return (int)(b - en_tab);
@@ -1468,7 +1489,13 @@ static void own_pass(uint64_t now, uint32_t frame) {
             int resting = e->life == EN_DYING && e->cell >= 0 && e->actor && en_reserve_child(e->actor) &&
                           ((coop_rd(e->actor + COOP_ACTOR_STATE, &ast, 4) && ast == 6) || atomic_load(&en_map[e->cell].woke));
             int pk = (e->life == EN_LIVE || resting) && e->cell >= 0 ? en_part_of(e, now) : -1;
-            if (pk >= 0 && e->part_sure && en_tab[pk].owner == me && en_tab[pk].life == EN_LIVE) {
+            // Parts claimed by two games: each game names a part's enemy from its own reading (the game's relation of a
+            // holder slot or reserve, else name and place), and a part each game took for an enemy it runs was claimed by
+            // both every second: a Stal Bokoblin changed owner 159 times in one run by this rule alone (build/moves-
+            // b10-Bokoblin_Bone_D in the step2-refusals worktree, 3524ff392aea3115, "a part goes with its enemy" in both
+            // games). The game that loses a part within 2 s of claiming it backs off for 30 s (en_apply_owner), so the
+            // last claim stands; counted and logged with the enemy this game named.
+            if (pk >= 0 && e->part_sure && en_tab[pk].owner == me && en_tab[pk].life == EN_LIVE && now >= e->part_back_ns) {
                 if (!e->part_take_ns || now - e->part_take_ns >= SEC) e->part_take_ns = now, take(e, "its enemy is this game's: a part goes with its enemy", now);
                 continue;
             }

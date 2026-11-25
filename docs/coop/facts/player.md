@@ -343,6 +343,9 @@ contraption-game-facts 35 (seat-rider); contraption-sync-v3 45.1; research: zona
   shot lives in the effect pool but draws nothing; its pool entry differs from a shot arrow's only in two flag words
   (+0x8 0x2 against 0x402, +0x34 0x3 against 0xf). What sets those bits is open. Effect pool handles are checked
   against group bases `[main+0x395f388]`, sizes `[main+0x395f390]` and a serial at +0x20.
+- Copied arrows' trails (2026-11-25): the mirror's arrow copies are placed, never shot, so they have no trail.
+  Carrying one needs either what sets the two flag words above or the flight start replayed on the copy: a read of
+  the flight object, later in PLAN.md [open].
 - The bow function family near main+0x1d1f960, 0x1d1f9e4, 0x1d1fa54 and 0x1d1ffd0 is where TotK Online puts its
   crash guards [read].
 Source: re-notes "Arrows", "Arrow copies are not drawn"; proxy-plan "arrow trails".
