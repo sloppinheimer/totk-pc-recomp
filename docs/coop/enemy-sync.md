@@ -168,7 +168,11 @@ Before each calc, `en_copy_precalc`:
   again on the copy (the request's ignore_same 0), so the clip and its nodes start again with the owner's: written
   back alone, the clock went to the start and the nodes stayed at the clip's end, and the Talus's repeated slams
   armed the first pass only (the fifth survey). Not under hold, nor at a copy's first state
-  (`TOTK_COOP_EN_TEST_SKIP=p` leaves it). A slot 1 or above that its owner stated empty in two shown states running
+  (`TOTK_COOP_EN_TEST_SKIP=p` leaves it), but for one exception: in each slot's first state within 30 frames of this
+  game giving the enemy up, the same command with the new owner's clock under this actor's own by 1 unit (its clip
+  stood at the change) or by 6 (it moved) is a new play too (`EnCell.give_on`, set in `coop_enemy.c`
+  en_apply_owner). A new owner that started the command from 0 read as one the copy was ahead of, and the catch-up
+  held the copy at rate 0 until it passed (Insect_H effb34b6 in the survey's build/beh-e1b-two-hand, 14 frames). A slot 1 or above that its owner stated empty in two shown states running
   is removed on the copy by the game's slot removal (main+0x2934934, as the AI's node calls it): an AI node empties a
   partial slot, and the copy, which runs no AI, played the constructs' `Mat_EyeOff` on for 20 s and more
   (`TOTK_COOP_EN_TEST_SKIP=e` leaves it). A copy behind by more than half a unit is caught up by up
