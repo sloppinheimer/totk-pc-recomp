@@ -3452,6 +3452,10 @@ CENSUS_PAIR_S = 20.0   # and within this time, the nearest in time taken (PC clo
                        # created): the two games load an area seconds apart (build/survey-census2: the camp's FireFruit, 50 in
                        # A and 105 in B and none paired at 3 s, B's load some 5 s after A's)
 CENSUS_NEAR_M = 120.0  # judged only where the other game had a Link (its own or a stand-in) this near at that second
+# A Link's or a stand-in's dressing at a load (census_judged): its own kinds of gear, and what of a Link's gear goes with it
+DRESS_RX = re.compile(r'^(Armor_\d|Armor_Default|Accessory_|PurificationWave|Weapon_(Sheath|Quiver)_)|^Expand\w*Field_Player')
+GEAR_RX = re.compile(r'^(Armor_|Weapon_|Accessory_|PurificationWave)|^Expand\w*Field_Player')
+DRESS_MIN, DRESS_S, DRESS_M = 4, 1.0, 3.0
 CENSUS_MIN = 2         # a name unpaired this many times in one game is a finding (with no maker known)
 CENSUS_MIN_MADE = 1    # and this many with its maker known: its parent by the relation, or an enemy within CENSUS_ARM_M in an
 CENSUS_ARM_M = 10.0    # attack (a boss's one pillar, totem or minion: the miss the tester found by eye; the lead, 2026-11-24)
@@ -3595,6 +3599,25 @@ def census_judged(args, fail, game_names=('A', 'B')):
     Returns {name: [unpaired in A, unpaired in B, paired, first creator, first place]}"""
     C = [census_lines(d) for d in args[:2]]
     have_mk = any(c[0] for c in C)
+    # (a Link's or a stand-in's dressing: DRESS_MIN or more of its own kinds of gear, armour by number, accessories, the
+    # sheath and quiver, the sword beams, the element fields of its arrows, made within DRESS_S of each other; it is made
+    # at a load, before the Link or stand-in stands where it is shown, so the 3 m rule misses it. Its place: the median of
+    # those, and what else of a Link's gear is made then within DRESS_M of it is its too)
+    dress = [[], []]
+    for g in (0, 1):
+        ds = sorted((r for r in C[g][0] if DRESS_RX.search(r.get('n', ''))), key=lambda r: r['t'])
+        i = 0
+        while i < len(ds):
+            j = i
+            while j + 1 < len(ds) and ds[j + 1]['t'] - ds[i]['t'] <= DRESS_S:
+                j += 1
+            if j - i + 1 >= DRESS_MIN:
+                ps = sorted((x['p'] for x in ds[i:j + 1]), key=lambda q: q[0])
+                dress[g].append((ds[i]['t'], ds[j]['t'], ps[len(ps) // 2]))
+            i = j + 1
+
+    def in_dressing(g, r):
+        return any(t0 - DRESS_S <= r['t'] <= t1 + DRESS_S and dist(r['p'], q) <= DRESS_M for t0, t1, q in dress[g])
     own = [(re.compile(rx), why) for rx, why in CENSUS_OWN]
     import bisect
 
@@ -3625,6 +3648,9 @@ def census_judged(args, fail, game_names=('A', 'B')):
             why = next((w for rx, w in own if rx.search(n)), None)
             if not why and re.match(r'^(Armor_|Weapon_)', n) and not r.get('byn') and on_a_link(g, r['t'], r['p']):
                 why = "a Link's or a stand-in's gear, made within 3 m of it by its own game (build/survey-census2: a stand-in's armour and sword)"
+            if not why and GEAR_RX.search(n) and in_dressing(g, r):
+                why = ("a Link's or a stand-in's gear, made in its dressing at a load (its armour, accessories, sheath and quiver made "
+                       "together, before it stands where it is shown: parts-builder's read of moves-b7-LikeLike_D)")
             if why:
                 left_out[(n, why)] += 1
                 continue
