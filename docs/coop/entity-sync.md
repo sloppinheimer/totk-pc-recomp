@@ -19,15 +19,23 @@ A joiner misses what is sent once and not kept. Each sync, read:
   Korok is set only after it has read not-found for 2 s since it loaded, so one in the joiner's save is not given again.
 - **Entities (devices, glued or grabbed map objects):** every island owned here is stated at a join. DEAD and GONE rows
   last 10 s, so a joiner does not hear of a placed map entity destroyed earlier (as below).
-- **Destroyed placed objects and cut trees:** told once, to the games there, and taken only where the object stands
-  loaded with its destroyer's Link within 40 m (`coop_players.c destroy_apply`). A joiner, or a game that had not
-  loaded it, keeps it whole. Not fixed: the lead's decision (the game keeps them gone by its per-object save flags, the
-  ground of the shared world progress, off by default).
+- **Destroyed placed objects and cut trees:** told once to the games there (OBJS kind 3), and kept for the session in
+  a log (`coop_players.c`, "The session's destroys", 2026-11-25; `TOTK_COOP_GONE_LOG=0` off): sent in the enemy sync's
+  burst, applied in a game where the object stands loaded later (key, name, a standing actor within 2 m of the logged
+  place, destroy_apply's guards), a cut tree with its logged pieces. Cleared at a Blood Moon (the life number); an
+  entry whose object stands again in a game that had it gone is dropped there. Placed map entities' DEAD rows still last
+  10 s; their destroy goes by this log when the object watch saw it.
 - **Shared world progress** (`coop_gamedata.c`: chests opened, shrines, quest and boss flags): its own catch-up on a
   join, but off by default (`TOTK_COOP_SHARE_WORLD=1`).
 - **Time of day and weather:** follow the host continuously. **Loose objects and drops:** sent continuously while
   within 20 m (drops 100 m) of a Link. **Enemy drop chests:** stated once a second.
-- **Not read:** placed objects moved whose mover has left the area; worn objects gone (OBJS kind 5).
+- **Placed objects moved:** the mover's game sends a moved placed object, at rest too, whenever any player's Link
+  (a joiner's too) is within 20 m of it, while that game has it loaded (`coop_players.c prop_fn`, its touched entries
+  kept). Not covered: once the mover's game has unloaded it or left; whether the game puts a moved placed object back
+  at its place on its own reload is not read.
+- **What an enemy wore, gone** (OBJS kind 5 carries the live break): a copy compares what each equipment slot holds
+  with its owner's stated equipment at every look and lets go of what the owner's lacks after three looks
+  (`coop_enemy_copy.c`, the equipment compare), so a joiner's copy drops a helmet broken before it came.
 
 ## In one paragraph
 
@@ -268,6 +276,51 @@ that is a destroy, not an unload, states the entity DEAD. An accepted death requ
 with its kind. Copies replay it with the game's death request (main+0x1953184, G4 lifted for it; `ctn_death_put`), or
 delete the part if the replay did not take it in a second. DEAD and GONE rows are dropped 10 s after the last
 statement of them.
+
+## A fused world object
+
+A player's Fuse takes a world object (a rock, a Zonai device, a shroom, a monster part on the ground) onto its weapon,
+shield or arrow (coop_players.c "A fused object").
+- **What the other game showed.** The fusing game makes its weapon again with the material's name (main+0xaf100c's 7th
+  argument) [read], and the other game's stand-in shows that weapon fused [seen: "owner's gear slot 0 is ... fused
+  with ..."]. The source object was not told. In build/sessions/20261120-192157, game 1 fused an
+  AsbObj_RockParts_C_S_01, and its log has neither a destroy notice nor a pick-up notice for it [seen]. So the other
+  game kept it lying there [inferred].
+- **What the Fuse does to its source: not read.** It may delete it or keep it as the attachment. The node,
+  ExecutePlayerOneTouchBond, sits in code Ghidra has made no functions of. The existing paths cover part of it:
+  - a copy of another player's object that goes away here is told to its owner whatever its name (the "went away here"
+    branch) [read];
+  - a placed object that goes within 20 m of the Link is told as destroyed, and the other game takes its life, which
+    breaks a rock rather than taking it away [read];
+  - neither path sees a source kept alive as the attachment.
+- **Built** (TOTK_COOP_FUSE_TAKE, on; =0 off; counted):
+  - When it runs: for up to a second after a fuse in play (not the save's gear at a load).
+  - The source: the object of the material's name within 6 m of this Link that went away, or that is now the attachment
+    of this Link's weapon, bow or shield ([[[W+0x228]+0x208]+0xb8]+0x40).
+  - A copy of another player's object is told to its owner as a pick-up (take_note) and no longer placed here.
+  - A placed or keyed object is told in OBJS kind 7. Each other game, from within 40 m of the sender, deletes its own of
+    that key, or of that name within 2 m of the place.
+  - This game's own made object (sent by number) is told by its listing. Every other game deletes the copy of a made
+    object its owner no longer lists, which takes it away the way a pick-up does. A destroy notice by number would set
+    the copy off instead (a fused bomb flower's blast) [read: arrow_copies, copy_set_off].
+    - One that went away was let go by the props report already.
+    - One kept as the attachment is let go then, and is not taken as made again.
+    - Logged as "went away" or "kept as the attachment", which also answers what the Fuse does to its source.
+  - Kind 7 gets at most 30 a second from each sender, with its own budget beside the destroy notices', counted.
+  - The pending fuse is handed from the gear hook (any guest thread) to the players tick under a lock with a sequence
+    number.
+  - A made object's death that may be the Fuse's: whether the Fuse ends its source with a death is not read.
+    - The one static path from the node's methods to a death request goes through main+0x1b74658, which is death kind
+      12 or a delete. It is reached only through a Player helper (main+0x6c54d0), not shown to be the Fuse's [read, a
+      direct-call search over the lifted C].
+    - No play log has this game's own made object fused.
+    - So destroy_watch holds back the destroy notice of a made object that matches the Fuse: the name this Link
+      fused within the last second, within 6 m of it. Its listing's end then takes the copies away. This is counted
+      ("died as this Link fused it").
+  - Not covered:
+    - a fused arrow's material (the arrow code's);
+    - a death that comes a frame before its weapon's create.
+  - Built, not run.
 
 ## Messages
 

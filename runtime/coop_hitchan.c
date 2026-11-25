@@ -21,6 +21,7 @@ void coop_hitchan_tick(Cpu *c, uint64_t me) {
     static _Alignas(16) uint8_t in[COOP_HIT_MAX];
     while ((n = coop_net_hit_take(in, sizeof in, &from)) != 0) {
         if (coop_gamedata_take(in, n, from)) continue;
+        { int coop_switch_take(const void *data, int n, int from); if (coop_switch_take(in, n, from)) continue; }   // (a shrine's hit switch: coop_switch.c)
         const SpawnPacket *sp = (const SpawnPacket *)in;
         if (n >= (int)offsetof(GroundPacket, g) && ((const GroundPacket *)in)->kind == GROUND_KIND) ground_take((const GroundPacket *)in, n, from);
         else if (n >= (int)offsetof(WavePacket, w) && ((const WavePacket *)in)->kind == WAVE_KIND) wave_take((const WavePacket *)in, n, from);

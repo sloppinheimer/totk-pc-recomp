@@ -85,7 +85,8 @@ real bugs before merge, several of them crashes or security holes).
     (TOTK_COOP_BOSS_FLAGS, taken only while this game sees the sender in the arena); the other player's arrows have
     their trails; a Link can flurry-rush a Ganondorf the other game runs (his perfect-dodge permission carried).
   - Late join and rejoin: what each sync gives a joiner is in [entity-sync.md](entity-sync.md); since net 50 the
-    Koroks found in the session are sent too. Destroyed placed objects and cut trees for a joiner: net-builder.
+    Koroks found in the session are sent too, and the session's destroyed placed objects and cut trees
+    (TOTK_COOP_GONE_LOG), also applied when a player reaches a place loaded only later.
 - **Players.** Each Link is shown in the other game by a stand-in that plays its owner's pose, clips, gear, effects
   and sounds. Each game says which map it is in (the world, or a shrine): a player in another map is left out of
   every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
@@ -108,8 +109,9 @@ real bugs before merge, several of them crashes or security holes).
   and electricity on the world) is on by default since 2026-11-24 (TOTK_COOP_ELEM=0 off).
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
   Since net 48: a Korok found in one game is found in the other, whose own event gives that player the seed
-  (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Shrine switches:
-  the tester's play shows whether the other player's hit flips them; code only if not.
+  (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Since
+  31bc5b1cf a shrine's hit switch flipped in one game flips in the others in that shrine (TOTK_COOP_SWITCH); plates and
+  ball switches go by physics (the mirror moves the ball; a watch logs whether a stand-in presses a plate).
 - **Tools.** The census and its report (`session_report.py`), the move tour and its pre-check (a put must be on a
   recorded floor, 12 m from the place's enemies), the run guards, the ledger. A closed play session writes its sync
   misses by owner to build/session-findings-<time>.md by itself. `tests/coop_static_check.py` now also fails on a
@@ -121,6 +123,8 @@ real bugs before merge, several of them crashes or security holes).
 
 The tester's, unless marked as the lead's. Newest first.
 
+- 2026-11-25 (the lead, overnight): the two-player fight goes in on by default after two camp runs; the Sages get
+  one more run from a save with them out, then wait for the tester's play.
 - 2026-11-25 (the lead, within the tester's story rule): a boss fight two players are in together is one fight. The
   flags its phase events set are shared while both are in that arena's map; the story outside the fight stays per
   player.
@@ -152,12 +156,13 @@ The tester's, unless marked as the lead's. Newest first.
 
 Owned by a builder unless marked.
 
-- Shrine hit and ball switches: only if the tester's play shows they need code.
-- Late join: destroyed placed objects and cut trees, then placed objects moved by a player who left, then worn
-  objects gone (net-builder).
+- Internet play at real lag (80 and 150 ms, jitter, loss): measured, then the worst fixed (net-builder, from
+  2026-11-25).
 - The Sages made testable without the tester's save (a test summon), then switched on if one run passes (pose-pack).
-- How an enemy chooses its target, for a real two-player fight: a read first (survey-builder,
-  docs/coop/two-player-fight.md).
+- A real two-player fight: since f37947f9d an enemy's owner chooses between its Link and the stand-ins, held at the
+  battle switch's one adopter (TOTK_COOP_EN_TWO_FIGHT, on; [two-player-fight.md](two-player-fight.md)); two camp runs
+  had most enemies on the other player. Left: an idle enemy noticed only by the other player (survey-builder), the
+  struck flinch, camera-reading enemies.
 - The move tour's findings ([move-tour-findings.md](move-tour-findings.md)), routed 2026-11-25: shots and pooled
   wakes (net-builder), parts, barrels, cut trees and shutters (parts-builder), enemy effects and voices (moblin-builder,
   after the tester's play shows which remain with the Act carry on), enemies spawned in one game (coverage2), Stal
@@ -168,27 +173,25 @@ Owned by a builder unless marked.
 - Waiting on the tester's eyes: the shrine exit with one player inside, a Like Like's confusion, archers' fruit
   arrows, thunderstorm strikes, an Octorok's hiding grass, the families the tour can't reach. Also the tester's
   description of what looks odd in a Construct's death in window 1.
-- A real two-player fight with enemies: today an enemy fights only the player of the game that runs it, and the
-  hand-overs make up for it. Enemies notice by sight and affiliation; a stand-in was noticed once (2026-11-07) but
-  the enemy's target writer put this game's Link back. About a day of reading (where the slot-0 writer replaces a
-  perceived player, main+0xa70734) before any code; the animals' terror from stand-ins (TOTK_COOP_AN_STANDIN_TERROR)
-  is the first step. The read: survey-builder.
 - Later (the lead, 2026-11-25: hours of reading for a rare race): a boss chest opened by two players in one second,
   gated at the press (work-log.md, "The press, read 2026-11-25").
 - Parked (the lead, 2026-11-25): the Sages until a save has one out; the Seized Construct's devices
-  ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines.
-- Shrine machinery driven by time (water levels, moving floors; rail platforms parked): parts-builder, from
-  2026-11-25.
-- Quest-made enemies and objects seen from the other game, and a player whose story is further along than the
-  other's: moblin-builder, from 2026-11-25.
-- Not started: more than two players; internet play beyond the one lag study.
+  ([boss-fights.md](boss-fights.md)); the Queen Gibdo's fall; rail platforms in shrines; Dungeon069's floating water
+  tap (one shrine, timing only).
+- Fuse on world objects: since 13ef1378a a fused object goes in every game (TOTK_COOP_FUSE_TAKE; entity-sync.md "A
+  fused world object"). Left: a rate cap on its notice, and this game's own made object fused (parts-builder).
+- Quest-made enemies and objects: since 84239d7a2 a quest's enemy is copied like any (it fights both players) and a
+  thing made during an event stays in its own game until a player holds it (TOTK_COOP_STORY_OBJ;
+  [story-moments.md](story-moments.md)). Left: the Yiga reveal (a guess), and whether the other player's stand-in
+  presses a shrine floor plate (moblin-builder).
+- Not started: more than two players.
 
 ## Enemy message numbers
 
 Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 (ENM_DRAGON), 110 (ENM_LINKFX),
 111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). 113 (ENM_KOROK),
 114 (ENM_AN_CATCH), 115 (ENM_SAGE, the Sages shown in the other game), 116 (ENM_SLOW, an asked slow-motion),
-117 (ENM_RECALL, an enemy's projectile recalled). The next free number is 118. Every number is in `ENM_ALL`
+117 (ENM_RECALL, an enemy's projectile recalled), 118 (ENM_GONELOG, the session's destroys for a late joiner; net-builder, on its branch). The next free number is 119. Every number is in `ENM_ALL`
 (`coop_enemy.h`), which routes it and refuses a duplicate.
 A builder asks the lead for a number before using one; `coop_enemy.c` `enm_numbers_once` makes a duplicate a compile
 error.

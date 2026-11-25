@@ -477,6 +477,22 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   next step is then a forced clear there (the passenger's IsClear, or the contact message), which needs a read of
   ExecuteKorokCarryGoal / StartReceiver first.
 
+## Floor plates and the other player's stand-in (2026-11-25, moblin-builder: read; a watch built, not run)
+
+- **The plate** (an actor whose name has "SwitchStep": DgnObj_SwitchStepOnce_*, FldObj_SwitchStep_Cave, ...): its button
+  (Ptm_DgnObjStaticDynamicSwitch_01_Button, SwitchStep_Body_1) is a Dynamic body on the GroundObject layer **[read:
+  research zonai/gear-physics body_layers table]**, on a slider whose travel is its On or Off (coverage2's read).
+- **The stand-in**: its main body is made static (motion type 0, main+0xae4300) every tick and put at its owner's place
+  (coop_players.c, TOTK_COOP_STANDIN_MOTION) **[read]**. Its owner's Link stands on the pressed button in its own game, so
+  here the stand-in overlaps the raised button, which the solver can only push down **[guess: it presses by
+  penetration, whatever its weight; not seen]**. It would not if its feet stood above the button (it is about 60 ms
+  behind its owner) or if their layers did not meet.
+- **The watch** (coop_plates.c, TOTK_COOP_PLATE_WATCH, on unless 0): once a second, for each plate within 30 m of a
+  stand-in, the button's height against its rest (its highest with no Link or stand-in within 3 m); a stand-in standing
+  on it (1 m across, 0 to 1.5 m above) logs "coop: plate: <plate> pressed by player <n>'s stand-in" once per plate and
+  player, or "<plate>: player <n>'s stand-in stands on it here but its button is not down" at most once per plate a
+  minute, with the counts. If the next play shows the second line, the plate's state is carried as one share with H.
+
 ## Shrine machinery on a clock (2026-11-25, read; WaveLoop built, not run)
 
 - **What runs on a clock** [read: the 1.4.3 Banc files]: only the GroundControlActor loops.
@@ -516,6 +532,19 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - **A way that needs no cursor:** the map's host states the node's current and target matrices, and the others write
     both. The node then moves as the host's, and the next point the copy's own rail picks is put right at the next
     statement.
+- **Everything else that moves on its own in a shrine** (parts-hang, 2026-11-25) [read: every actor placed in the 691
+  Banc/SmallDungeon maps, and their packs' AI and blackboards]:
+  - DgnObj_FloatingWaterTap_A_03, 5 taps in Dungeon069 only, is the one more clock. Its AI (CreateFloatingWater:
+    ExecuteShootFloatingWater, IntervalTime 3 s) shoots a floating water block at an interval and moves it with a set
+    velocity. Its frame counter (CreateCurrentFrame, CreateTotalFrame) is the graph's own variable, not a blackboard key:
+    the tap's blackboard holds IntervalTime, OunceRestitutionScale, StartSpeed and two bools only. So two games' taps
+    shoot out of step, by their load times. Syncing it means first reading where that node keeps its frame. **Not built,
+    for the lead's call:** one shrine, as the Seized Construct. **Parked** (the lead, 2026-11-25): one shrine, and only its timing differs.
+  - Water levels: the water planes (FldObj_WaterPlane_A_01 in 12 shrines, DgnObj_Small_WaterPlane_A_01) have no AI. They
+    rise or fall only as GroundControl moves started by a switch, so they follow H.
+  - Not clocks: the clock hands (DgnObj_Small_ClockHand_A_01, Dungeon063: SwitchGear AI) and the water wheels
+    (DgnObj_Small_WaterWheel_A_01 to _03: SpurGear AI, Rotate with start and end speeds) turn when their gear is turned.
+    The waterfalls and DungeonWaterFlow are models and effects that do not move.
 - **Stand-ins on moving ground:** ride_resolve names a ridden placed object by its key from where it was first seen.
   For a moving platform that differs between the games, so the stand-in stands at its player's world place. With the
   phases the same, that place is on the platform in both games.
@@ -594,3 +623,45 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     event, so it plays there too, at most the network's delay later. The count shows any longer wait.
   - The arena limits are "the same map, within 200 m of each other", not the arena's own outline. The arena outlines
     are map data, and would have to come from the RomFS at run time, not from the repository.
+
+## H, hit switches: read and built (2026-11-25, not run)
+
+- **Switch kinds in the SmallDungeon maps:**
+  - The physical objects: DgnObj_*SwitchTarget, *AncientBallSwitch*, *SwitchStep*, *SwitchGear*, candlesticks and
+    SpObj_SwitchWheel.
+  - The helper switch actors: SwitchHit 11, AncientBallSwitch 8, SwitchStep 6, SwitchStepOnce 5, SwitchGear 6,
+    SwitchCandlestick 4, SwitchWind 7, SwitchHitOnce 2.
+- **How each states itself** [read: their packs' AI]:
+  - All of them give the shrine's logic plugs (OnState/OffState, or SwitchAS), which their own AI rewrites every
+    update. A plug written from outside does not hold.
+  - **Plate** (SwitchStep): SelectorSwitchStepOnOff, from its slider constraint, i.e. physics. Its cause is a weight.
+  - **Ball switch** (AncientBallSwitch): ActorLogicSwitchAS, i.e. the ball's body on it.
+  - **Hit switch** (SwitchHit, SwitchHitOnce, DgnObj_SwitchHitGravity): its root AI's own bool "Active". A hit sets it
+    with ExecuteBlackboardSetBool, and SwitchControl turns it into the plugs.
+  - **Candlestick:** no AI. Its fire is the element sync's.
+  - **Wind switch:** a windmill's rotation, its physics.
+- **What was carried:**
+  - A ball moved by a player is a keyed object the mirror carries, so the other game's own ball reaches its own switch.
+  - Nothing carried a hit or a switch's state.
+- **Built** (coop_switch.c, TOTK_COOP_SWITCH=0 off):
+  - The game whose hit switch's own AI writes "Active" (ExecuteBlackboardSetBool's execute main+0x625fc8, hooked; kind
+    0, the name "Active", the switch's actor known by its placement hash) sends {placement hash, value}. It sends it
+    three times, in "SWCH" packets on the HIT channel.
+  - A game whose Link is in the sender's map sets the same bool on its own switch, through the blackboard's own setter
+    (vtable +0x78). The map is a shrine or a temple stage, never the world, and is judged by this game's own view of
+    the sender, its NetState.
+  - The switch's root blackboard is found from its nodes' ticks (main+0x1920), keeping the one whose lookup of
+    "Active" answers.
+  - **No echo:** the setter is not the node, and a write of the value already held is no news.
+  - **Counted:** sent, taken, already so, sender not in this map, switch or blackboard not known within 10 s.
+  - The read of the AI's own blackboard is facts/engine.md 9.1.
+- **The toggle SwitchHit, read (2026-11-25)** [read: SwitchHit.root.ainb with research's ainb.py; Ghidra]: its root's
+  own bool #0 is "Active", as SwitchHitOnce's. Its writes are ExecuteBlackboardSetBool of kind 0 and key Active: True
+  (nodes 3, 4), False (6, 30), and the toggle (node 32), whose value is QueryInvertBool of Active (node 40). SwitchControl
+  (node 7) and SwitchControlState read it.
+  - The execute writes only when the node's +0x18 bit 1 is set and its class's vtable +0x110 is the base one. The
+    sender now checks both: without them, a toggle node run again with the bit clear would have read the old value as
+    a change and sent a false flip. Counted as "set-bool calls that write nothing".
+- **Not done:**
+  - Plates: a stand-in's weight is not read, so it is on the tester's play list.
+  - Ball switches: the shrine-ball run was held, so they are left to the mirror.

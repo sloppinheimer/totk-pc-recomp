@@ -117,6 +117,7 @@ typedef struct {
     uint64_t own_drop; uint32_t own_drop_id, own_drop_frame, own_ask_frame;   // (own_drop_id: its actor's id, +0x10, so another actor made at that address is not taken for it)   // (own_ask_frame: the slot check's first ask since that drop)   // what the copy dropped by its owner's word, and when: not deleted as "held otherwise" meanwhile
     _Atomic uint64_t pick_actor; _Atomic uint32_t pick_arg;   // a lying weapon of this game's its owner's enemy picked up: the copy picks it up itself (main+0x1d71dfc)
     _Atomic uint8_t tgt_back;   // the player (1 + net id) its target slot is to name again: a change too soon after the last (B.22)
+    _Atomic uint8_t two_choice; uint64_t two_since_ns; uint32_t two_try_frame, two_note_frame;   // the player (1 + net id) the owner chose for slot 0, since when, and the frames of the last write of the choice and of the last notice by the other player (coop_enemy_copy.c "One owner, two targets"; cleared at every bind)
     uint8_t show_gb;   // its owner's game-balance bits, as EnState.gb (B.31)
     uint8_t show_mv, mv_done;   // its owner's EnState.mv, and the value last given to this actor (mv_write)
     uint8_t show_hsm, show_hsm_on;   // its owner's head-shot mask (Life+0x114a) and whether it was stated (coop_enemy_hit.c, weak points)
@@ -370,6 +371,9 @@ enum {
 // ENM_RECALL (117), latest-only, one per sender (key RECALL_KEY): an enemy's projectile this game's Link rewinds with
 // Recall, its record and pose, for every other game to drive its own to (coop_enemy_shot.c "A recalled projectile").
 #define ENM_RECALL 117
+// ENM_GONELOG (118), reliable: the session's destroyed placed objects and cut trees, to a player in the burst
+// (coop_players.c "The session's destroys").
+#define ENM_GONELOG 118
 #define RECALL_KEY 0x5245434c00000000ull
 typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3], rot[9]; uint8_t phase, pad[3]; uint32_t seq; } MRecall;   // phase 1 rewinding, 2 flying after, 3 ended
 // ENM_AN_LEFT (104), reliable: a horse or an animal its owner's own AI deleted, gone in every game with no death
@@ -388,7 +392,7 @@ typedef struct { uint64_t key; Enid id; uint32_t skey; int32_t idx; float pos[3]
     X(ENM_INDEX) X(ENM_SYNC_END) X(ENM_PROJ) X(ENM_BLOW) X(ENM_EQUIP) X(ENM_MOON) X(ENM_UNSYNCED) X(ENM_SWEEP) X(ENM_POSE) \
     X(ENM_ATTN) X(ENM_FX) X(ENM_PICK) X(ENM_SWARM) X(ENM_ARMS) X(ENM_ACTL) X(ENM_KACK) X(ENM_HOLD) X(ENM_SEQS) X(ENM_FLOCK) \
     X(ENM_CARRY) X(ENM_MODE) X(ENM_AN_LEFT) X(ENM_HITFX) X(ENM_SEEN) X(ENM_AIM) X(ENM_DRAGON) X(ENM_LINKFX) X(ENM_PHYSFX) \
-    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL)
+    X(ENM_ACTXL) X(ENM_KOROK) X(ENM_AN_CATCH) X(ENM_SAGE) X(ENM_SLOW) X(ENM_RECALL) X(ENM_GONELOG)
 // ENM_DRAGON (109), latest-only: a sky dragon's rail state and each game's Link's distance to it (coop_dragon.c).
 #define ENM_DRAGON 109
 // The kinds coop_mount.c gives horses and land animals (coop_mount_kind), above every enemy kind of kind_of
