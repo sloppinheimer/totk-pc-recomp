@@ -454,9 +454,12 @@ static void cell_unbind(En *e) {
     }
     e->actor = 0, e->gen = 0, e->cell = -1;
 }
+void en_delete_forget(int i);   // ("Gone: ended or offered", below)
 static void en_free(En *e) {
     coop_mount_forget((int)(e - en_tab), e->cell);
     cell_unbind(e);
+    en_delete_forget((int)(e - en_tab));   // (after the unbind, so no delete seen of its actor lands here after it; a note
+                                           // that raced in anyway names this entry's id and epoch, not the next one's)
     memset(e, 0, sizeof *e);
     e->cell = -1;
 }
@@ -968,6 +971,59 @@ static void take(En *e, const char *why, uint64_t now) {
     claim_send(0, e), decl_send(0, e);
     (void)now;
 }
+#define GONE_NEAR_M 30.0f   // (own_pass, "Gone: ended or offered", the fallback when no delete was seen)
+// ---- Gone: ended or offered ------------------------------------------------------------------------------------------
+// An enemy this game runs whose actor went away is ended in every game when the game itself ended it, and offered to
+// the others when it was only unloaded. The delete request (main+0x63baa8) and its deferring form (main+0x63b6b0) are
+// seen at their entry (coop_life.c) with their reason and caller, noted here per entry: an AI node's own delete
+// (OneShotGenericDeleteThisActor and its far form: the calls returning to main+0x2534c7c, 0x2534c98, 0x2534d34,
+// 0x2534d50, and a bird's take-off main+0x2239e78 [read: coop_animal.c's notes, research animals/C 1a, 1b]) ends it;
+// the lifetime function's unload (main+0x9550f0, its calls returning to main+0x955a20 and 0x955ef0 [read: coop_life.c's
+// notes, research R23]) offers it; an AI delete noted first is kept over the deferred runner's later request. When
+// neither was seen in the last 10 s, the fallback: ended when it went within GONE_NEAR_M of this game's Link in a running
+// world, offered otherwise. Each way counted, with the caller logged (the Gloom swarm's own end not read yet).
+// A note names the entry's id and epoch as they were at the request (read without the entry lock, on the game thread
+// that asked): a note that names another entry than the one judged, or a torn read, is not used (counted). An AI
+// delete counts only when the actor is gone within DEL_AI_FRAMES of its request: one the actor survived (a fading
+// delete, a request refused) and a later unload are the unload's, not the AI's (the lead's review of e6424dc7f).
+enum { DEL_NONE, DEL_AI, DEL_UNLOAD, DEL_OTHER };
+#define DEL_AI_FRAMES 120u   // (about 2 s at 60 frames a second)
+static _Atomic uint64_t del_seen[EN_N];   // frame << 32 | kind << 24 | reason << 16, by entry (a game thread writes, phase 0 reads)
+static _Atomic uint64_t del_lr[EN_N], del_ida[EN_N], del_idb[EN_N];   // (del_idb: id.b << 32 | epoch)
+static uint32_t n_gone_ai, n_gone_unload, n_gone_near, n_gone_far;
+static _Atomic uint32_t n_del_other_entry, n_del_ai_late;
+void en_delete_seen(uint64_t a, uint64_t reason, uint64_t ret_off) {
+    EnCell *m = a > 0x10000 ? en_cell_of(a) : NULL;
+    if (!m || atomic_load_explicit(&m->state, memory_order_relaxed) != EM_OWNED) return;
+    int16_t ei = atomic_load_explicit(&m->en, memory_order_relaxed);
+    if (ei < 0 || ei >= EN_N) return;
+    const En *e = &en_tab[ei];
+    uint64_t ida = e->id.a, idb = (uint64_t)e->id.b << 32 | e->epoch;
+    if (!e->used || atomic_load_explicit(&m->en, memory_order_relaxed) != ei) return;   // (freed or moved meanwhile)
+    int kind = ret_off == 0x2534c7c || ret_off == 0x2534c98 || ret_off == 0x2534d34 || ret_off == 0x2534d50 || ret_off == 0x2239e78 ? DEL_AI :
+               ret_off == 0x955a20 || ret_off == 0x955ef0 ? DEL_UNLOAD : DEL_OTHER;
+    uint64_t was = atomic_load(&del_seen[ei]), fr = coop_sess_frame_no();
+    if ((int)(was >> 24 & 0xff) == DEL_AI && fr - (uint32_t)(was >> 32) < DEL_AI_FRAMES && kind != DEL_AI &&
+        atomic_load(&del_ida[ei]) == ida && atomic_load(&del_idb[ei]) == idb) return;   // (the AI's own kept over a later deferred request)
+    atomic_store(&del_seen[ei], 0);
+    atomic_store(&del_ida[ei], ida), atomic_store(&del_idb[ei], idb), atomic_store(&del_lr[ei], ret_off);
+    atomic_store(&del_seen[ei], fr << 32 | (uint64_t)kind << 24 | (reason & 0xff) << 16);
+}
+void en_delete_forget(int i) { if (i >= 0 && i < EN_N) atomic_store(&del_seen[i], 0), atomic_store(&del_lr[i], 0), atomic_store(&del_ida[i], 0), atomic_store(&del_idb[i], 0); }
+static int del_kind(const En *e, uint32_t *reason, uint64_t *lr) {   // (phase 0) the delete seen for this entry in the last 10 s
+    int i = (int)(e - en_tab);
+    uint64_t v = atomic_load(&del_seen[i]);
+    *reason = (uint32_t)(v >> 16 & 0xff), *lr = atomic_load(&del_lr[i]);
+    uint32_t age = coop_sess_frame_no() - (uint32_t)(v >> 32);
+    if (!v || age >= 600) return DEL_NONE;
+    if (atomic_load(&del_ida[i]) != e->id.a || atomic_load(&del_idb[i]) != ((uint64_t)e->id.b << 32 | e->epoch) || atomic_load(&del_seen[i]) != v) {
+        atomic_fetch_add(&n_del_other_entry, 1);
+        return DEL_NONE;
+    }
+    int k = (int)(v >> 24 & 0xff);
+    if (k == DEL_AI && age >= DEL_AI_FRAMES) { atomic_fetch_add(&n_del_ai_late, 1); return DEL_NONE; }   // (the actor outlived its AI's delete)
+    return k;
+}
 static void gone(En *e, const char *why) {
     row_send(0, ENM_GONE, e, 0);
     en_log_own(e, "let go: it rests", why);
@@ -1463,6 +1519,39 @@ static void own_pass(uint64_t now, uint32_t frame) {
                 continue;
             }
             if (e->offered && e->offer_to) e->offered = 0, e->offer_to = 0;   // (no longer run here: the open offer below takes over)
+            {   // Gone: ended or offered (by the delete seen: above, at GONE_NEAR_M). Why: an enemy unloaded goes far from its game's
+                // Link or in a load; one whose actor goes away within GONE_NEAR_M of a Link that stands in a running world
+                // was ended by the game itself (its AI's delete, a form it leaves). Offered, another game's copy, whose AI
+                // is off and never ends it, took it over and ran it on alone: a Gloom swarm in game B, its owner, ended
+                // by its own AI (its death drop, then a new swarm in its place, at 24490 s), was taken over by game A
+                // and shown there only for 88 s (build/moves-b4-Gloom in the step2-refusals worktree; boss-fights.md
+                // gap 6). The owner's game tells every game to put its copy away (ENM_AN_LEFT, reason 4: coop_animal.c),
+                // as an animal its AI deleted. Counted. TOTK_COOP_EN_GONE_NEAR=0: offered as before.
+                static int gn_on = -1;
+                if (gn_on < 0) { const char *v = cfg_get("TOTK_COOP_EN_GONE_NEAR"); gn_on = !(v && *v == '0'); }
+                float d2 = 0;
+                for (int k = 0; k < 3; k++) d2 += (e->pose[k] - hand_me[k]) * (e->pose[k] - hand_me[k]);
+                if (gn_on && e->cell < 0 && !e->offered) {
+                    uint32_t why = 0;
+                    uint64_t lr = 0;
+                    int dk = del_kind(e, &why, &lr), end = 0;
+                    const char *how;
+                    if (dk == DEL_AI) end = 1, n_gone_ai++, how = "its own AI deleted it";
+                    else if (dk == DEL_UNLOAD) n_gone_unload++, how = "unloaded";
+                    else if (hand_have_me && stood_ms < 0 && !coop_sess_loading() && d2 <= GONE_NEAR_M * GONE_NEAR_M) end = 1, n_gone_near++, how = dk == DEL_OTHER ? "deleted by another caller, near this game's Link" : "no delete seen, near this game's Link";
+                    else n_gone_far++, how = dk == DEL_OTHER ? "deleted by another caller, far" : "no delete seen, far";
+                    static uint32_t said;
+                    if (said++ < 60 || !(said % 200))
+                        rt_log("coop: en: own: %s %016llx/%u epoch %u gone here: %s (reason %u, from main+%#llx; %.0f m from this game's Link): %s (ended: AI %u, near %u; offered: unload %u, far %u; notes not used: another entry's %u, an AI delete the actor outlived %u)",
+                               e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, how, why, (unsigned long long)lr, hand_have_me ? sqrtf(d2) : -1.f,
+                               end ? "ended in every game" : "offered", n_gone_ai, n_gone_near, n_gone_unload, n_gone_far, atomic_load(&n_del_other_entry), atomic_load(&n_del_ai_late));
+                    if (end) {
+                        void coop_an_end_near(En *e, float d);   // coop_animal.c
+                        coop_an_end_near(e, sqrtf(d2));
+                        continue;
+                    }
+                }
+            }
             if (!e->notrun_ns) e->notrun_ns = now;
             // Not held while its ragdoll lies (as an offer to a nearer player is, handover): this game runs no graph of
             // it now, so no Recover node ends a full ragdoll here, and waiting only delays the offer (the 3 s hold of

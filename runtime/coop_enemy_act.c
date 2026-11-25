@@ -596,7 +596,7 @@ static void cct_write(Cpu *c, uint64_t actor, EnCell *m);
 // (the same at a take-over, before the new owner's first step: coop_enemy_copy.c, "The take-over resumes the owner's step")
 void en_act_cct_put(Cpu *c, uint64_t actor, EnCell *m) { cct_write(c, actor, m); }
 // The owner's state is EnState.cct: bits 0 and 1 the move state, 0x80 stated, and its rotate type in bits 2 and 3 with
-// 0x40 stated (coop_enemy_copy.c, where the owner fills its state).
+// 0x40 stated, and 0x20 when its gravity (EnState.cgrav) was read (coop_enemy_copy.c, where the owner fills its state).
 // A controller in Free (state 2: no gravity, the flyers' and the clingers' state) held to a wall or a ceiling with a
 // rotate type other than the upright one is its enemy's cling (the tester's Like Like play, 2026-11-22: a wall Like Like
 // hangs tilted in Free). Given Free alone, as a bare index, the take-over's first step turned the Like Like upright
