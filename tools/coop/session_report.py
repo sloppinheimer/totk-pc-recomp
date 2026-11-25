@@ -93,6 +93,12 @@ def main():
     for l in players or ['(no section)']:
         print(f'  {l}')
     print(f"(the checker's whole report: {os.path.join(ses, 'census_report.txt')})")
+    # (the same misses as rows for the builders, each with an owner guess, in build\session-findings-<start time>.md:
+    # tools\coop\session_findings.py; play_two.ps1 runs this report as a session closes, so nobody has to start it)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import session_findings
+    _, line = session_findings.run(ses)
+    print(line)
     return 0
 
 
