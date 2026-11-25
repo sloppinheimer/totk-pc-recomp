@@ -4437,6 +4437,11 @@ def main():
     stood = [stood_of(d) for d in args]   # (when each game's world stood: a copy there is not judged for arming then)
     hitch = [hitches_of(F) for F in (FA, FB)]   # (and each game's hitches, for the arming alone)
     own_links = [{int(x['t']): x['links'][0] for x in S if x.get('links')} for S in (SA, SB)]   # (each game's own Link a second)
+    # (each game's stand-ins per frame, by the frame line's time, as series() keeps it; a frame with none has no "sl",
+    # so a record that has the field anywhere reads its absence as no stand-in shown)
+    sl_at = [{r['t']: r['sl'] for r in F if r.get('sl')} for F in (FA, FB)]
+    sl_have = [bool(m) for m in sl_at]
+    sl_ts = [sorted(m) for m in sl_at]
     frozen = [frozen_of(d) for d in args]   # (each game's enemies frozen by an element, by name: the owner's clip check leaves them out)
     print('Every frame (copy against owner):')
     measured = moved = arm_left_all = 0
@@ -4471,7 +4476,20 @@ def main():
                 FITTED_LAG[i] = (r['lag_fit_ms'] if r.get('lag_fit_ms') is not None else r['lag_ms']) / 1000.0
             # (the owner's own steadiness, judged only where the other game's Link was within 40 m: one near its own Link
             # only, its game may thin as it would alone; research R47)
-            seen_own = [x for x in sorted(own, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
+            # (only the frames who ran it, as the copy's above: `own` takes a second more on each side for the lag fit,
+            # and those are frames of its copy in who's game. Insect_H 378e9738 in build/beh-p4-unarmed-bokoblin, run by A
+            # to 97944.31, was 14.5 % "held" with them, its copy in A standing after the hand-over as its new owner
+            # stood, and 0.8 % without)
+            seen_own = [x for x in sorted(own, key=lambda x: x[0]) if secs.get(int(x[0])) == who and before_take(x[0])]
+            # (and the other Link's distance per frame, from the stand-in's place in the owner's own frame line ("sl"), the
+            # place the runtime's hold reads (coop_enemy_copy.c lod_hold); the once-a-second Link place only for a record
+            # without it. Insect_T 59ad1a05 in build/beh-p4-spear, run by B: its clip stood while A's stand-in stood 49.8 m
+            # off after the tour moved A's Link at 97665.17, and the second's Link place, 39.4 m at 97665.01, counted those
+            # frames as seen: 19 % with them and the frames of 1 above, 0.6 % by the frame's stand-in)
+            if sl_have[who]:
+                seen_own = [x for x in seen_own if any(hdist(x[1], s[2:5]) <= 40.0 for s in sl_at[who].get(x[0], ()) if len(s) >= 5)]
+            else:
+                seen_own = [x for x in seen_own if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0]
             n_near = len(seen_own)
             seen_own = [x for x in seen_own if not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]   # (nor in its own game's menu or load stand, where its world stands)
             n_stand = n_near - len(seen_own)
@@ -4485,7 +4503,18 @@ def main():
             # (and, as motion() takes them, none in either game's menu or load stand: the copy's world stands there and only
             # the hard writes move its clock, one jump in 3 to 5 frames; left in, a copy's own game's two inventory pauses
             # were nearly all of its held steps in the Boss Bokoblin repro on 00ab4866, 230 of Armor_Dark's 253)
-            seen_cop = [x for x in sorted(cop, key=lambda x: x[0]) if (lk := own_links[1 - who].get(int(x[0]))) is not None and hdist(x[1], lk) <= 40.0
+            # (the copy's game's own Link per frame too: its stand-in in the owner's game's frame line nearest in time, within
+            # 50 ms, when the record has it. The same tour move: A's copy of that Insect_T stood with its owner 6 % of its
+            # steps while A's Link was 49.8 m off, which the second's place, 39.4 m, counted as seen)
+            def cop_near(x):
+                if sl_have[who]:
+                    k = bisect.bisect_left(sl_ts[who], x[0])
+                    q = min((j for j in (k - 1, k) if 0 <= j < len(sl_ts[who])), key=lambda j: abs(sl_ts[who][j] - x[0]), default=None)
+                    if q is not None and abs(sl_ts[who][q] - x[0]) <= 0.05:
+                        return any(hdist(x[1], s[2:5]) <= 40.0 for s in sl_at[who][sl_ts[who][q]] if len(s) >= 5 and (me_ids[1 - who] is None or s[0] == f'L{me_ids[1 - who]}'))
+                lk = own_links[1 - who].get(int(x[0]))
+                return lk is not None and hdist(x[1], lk) <= 40.0
+            seen_cop = [x for x in sorted(cop, key=lambda x: x[0]) if cop_near(x)
                         and not (len(x) > 8 and x[8] and len(x[8]) > 9 and x[8][9] < 2)
                         and not any(t0 <= x[0] <= t1 for t0, t1 in stood[1 - who]) and not any(t0 <= x[0] <= t1 for t0, t1 in stood[who])]
             r['clip_uneven'], r['clip_steps'] = clip_uneven(seen_cop)
