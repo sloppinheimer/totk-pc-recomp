@@ -45,6 +45,10 @@ FEATURES = [
         ("coop: en: two: camera: %u asks of the camera by enemies run here, %u answered with the other player's camera "
          "(the enemy's choice), in all",
          ['info:asked', 'act:answeredother'])]),
+    ("A place in any player's view (the Octorok's spring-out)", 'TOTK_COOP_EN_ANY_VIEW', [
+        ("coop: en: view: place: %u asks whether a place is in view that this game's camera said no to, by enemies run "
+         "here, %u answered yes by another player's camera, in all",
+         ['info:asked', 'act:answeredyes'])]),
     ("An enemy's vehicle held up in the copy's game", 'TOTK_COOP_EN_CARRY_HOLD', [
         ("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest "
          "%llu, the build put at once %llu (its parts given their owner's speed %llu), the root driven while farther than "
