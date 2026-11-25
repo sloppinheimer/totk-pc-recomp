@@ -50,11 +50,18 @@ FLOOR_XZ, FLOOR_DY, CLEAR = 0.6, 1.0, 12.0
 # are the surface's actors (Chuchu_Junior, Keese_AllDay, Toby_Junior), made on the surface arena; the Depths families'
 # on the Depths one (the Stals there are out by day).
 #   surface: the camp save's field, 2061 records, floors within 30 m over 2.7 m of height, the nearest placed enemy 56 m
-#   from the spawn; Depths: 24 records, 0.3 m, 52 m.
+#   from the spawn; Depths: the floor by build/moves-b9-Giant_D's stands, 24 floors within 30 m over 0.6 m of height,
+#   the nearest placed enemy a Hinox 138 m off, the nearest boss a Frox 433 m off.
+# No boss-class actor (BOSS) placed, or run in any record, within BOSS_REACH of an arena's spawn either: a flying one
+# comes from farther than the 50 m rule. The first Depths arena (336 -515 -3121) had a King Gleeok placed 51 m off that
+# joined every fight there, its boss bar up and its beam on the arena (the tester, the re-tour of 2026-11-25), so its
+# runs' Drake_Mix lines were the arena's own.
 ARENAS = {
     'surface': {'a': (-25.3, 132.3, 546.2), 'b': (-28.2, 132.2, 548.2), 's': (-42.1, 131.4, 546.3)},
-    'depths': {'a': (350.5, -515.5, -3115.1), 'b': (352.3, -515.5, -3116.0), 's': (336.2, -515.3, -3120.9)},
+    'depths': {'a': (-4283.1, -387.8, 3350.3), 'b': (-4271.8, -387.7, 3322.4), 's': (-4275.1, -388.0, 3337.0)},
 }
+BOSS = re.compile(r'^Enemy_(Drake|DungeonBoss|Sandworm|Ganondorf|PhantomGanon|\w+_Underground|Mogurudo|Assassin_Senior)')
+BOSS_REACH = 300.0
 def realm(spots):
     return 'depths' if min(s[1] for s in spots) < -150 else 'surface'
 BANC_DIRS = ('Banc/MainField/', 'Banc/MinusField/', 'Banc/SmallDungeon/', 'Banc/LargeDungeon/', 'Banc/NormalStage/')
@@ -99,7 +106,8 @@ def banc_enemies(rom, cache):
 def seen_in_records(main, wants):
     """{family: {name: [records, place, record, line]}}: the family's enemies the games ran within REACH of its spots,
     by name, each counted once a record (its first sighting's place, record and line). wants: {family: (test of a
-    name, spots)}."""
+    name, spots[, reach in m, REACH if left out])}."""
+    wants = {f: (w[0], w[1], w[2] if len(w) > 2 else REACH) for f, w in wants.items()}
     seen = {f: {} for f in wants}
     roots = [main / 'build'] + list((main / '.claude' / 'worktrees').glob('*/build'))
     for root in roots:
@@ -119,8 +127,8 @@ def seen_in_records(main, wants):
                         continue
                     for a in r.get('a') or []:
                         n = a.get('n', '')
-                        for f, (is_own, spots) in wants.items():
-                            if (f, n) not in here and is_own(n) and min(math.dist(a['p'], s) for s in spots) <= REACH:
+                        for f, (is_own, spots, reach) in wants.items():
+                            if (f, n) not in here and is_own(n) and min(math.dist(a['p'], s) for s in spots) <= reach:
                                 here.add((f, n))
                                 e = seen[f].setdefault(n, [0, a['p'], str(fp), ln])
                                 e[0] += 1
@@ -264,7 +272,9 @@ def main():
         mapped[f] = ('%s p%s placed %.1f m from the nearer spot (%d of its enemies within %d m)' % (
             near[0][1], near[0][3], near[0][0], len(near), REACH), near[0][1], {q[1] for q in near}) if near else None
         need_rec[f] = (is_own, spots)
-    seen = seen_in_records(main_dir, need_rec) if need_rec else {}
+    # (the spawn tour's arenas: the boss-class actors the records ran within BOSS_REACH of each, in the same pass)
+    boss_rec = {('boss', rn): (BOSS.match, [ar['s']], BOSS_REACH) for rn, ar in ARENAS.items()} if spawn else {}
+    seen = seen_in_records(main_dir, {**need_rec, **boss_rec}) if need_rec else {}
     for f, (is_own, spots) in need_rec.items():
         if seen.get(f):
             # (the most seen name that has moves: a Stalnox's bones are actors of their own, Enemy_Giant_Bone_Rib seen
@@ -307,6 +317,12 @@ def main():
         other = [q for q in banc if q[0].startswith(n) and math.dist(q[1], ar['s']) <= REACH]
         if other:
             bad.append('%d %s placed within %d m of the %s arena' % (len(other), n, REACH, rn))
+        # (a boss-class actor near: it joins the fight from farther than an enemy walks, ARENAS says why)
+        bosses = sorted((math.dist(q[1], ar['s']), q[0]) for q in banc if BOSS.match(q[0]) and math.dist(q[1], ar['s']) <= BOSS_REACH)
+        if bosses:
+            bad.append('%s placed %.0f m from the %s arena (a boss: %d m or more)' % (bosses[0][1], bosses[0][0], rn, BOSS_REACH))
+        for bn, (k, p, fp, ln) in sorted(seen.get(('boss', rn), {}).items()):
+            bad.append('%s run %.0f m from the %s arena in %d records (%s line %d)' % (bn, math.dist(p, ar['s']), rn, k, fp, ln))
         if bad:
             res[f] = 'REFUSE: spawn tour of %s: %s' % (n, '; '.join(bad))
             continue
