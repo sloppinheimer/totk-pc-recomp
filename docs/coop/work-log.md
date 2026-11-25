@@ -6291,8 +6291,12 @@ owner, and the copy made 127 Tongues against 107. Tongue sits on AS[2] Fly_Hover
   - A slot just played is given nothing until G+0xd8 moves (30 frames at most). A new name whose frame is then at 8
     or under (a play from its start) is named at 0 and moved to its frame in the same pre-calc, so its triggers at 0
     and up to there fire as its owner's did.
-  - An unchanged name's frame below the last given is held there. It is let through when it is under 3 (a new play),
-    in the lower half of the last given (a loop's wrap), or the owner's own return (slots_apply's `again`).
+  - An unchanged name's frame below the last given is held there. It is let through at a loop's wrap (the slot's
+    current controller unchanged and its clock not gone back) or the owner's own return (slots_apply's `again`). The
+    first rule took a wrap from the frame alone (the lower half of the last given), which held a loop starting late
+    (100 to 60) for a whole lap: the reviewer, 2026-11-25. The wait runs from the slot's last play, not its first.
+  - The move after a name at 0 is made only while the record still holds that 0 (xl_frame_ok). It fires
+    0 < start <= u [read: the pass's test, last seen < start <= frame < end].
   - TOTK_COOP_EN_TEST_SKIP=B: neither. Counted on the "given its AS slots" line.
 - **Not fixed:**
   - The owner's 10 unpaired Tongues.

@@ -482,6 +482,16 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
 - **The plate** (an actor whose name has "SwitchStep": DgnObj_SwitchStepOnce_*, FldObj_SwitchStep_Cave, ...): its button
   (Ptm_DgnObjStaticDynamicSwitch_01_Button, SwitchStep_Body_1) is a Dynamic body on the GroundObject layer **[read:
   research zonai/gear-physics body_layers table]**, on a slider whose travel is its On or Off (coverage2's read).
+- **What the plate tests** [read, 2026-11-25: the pack's AI SwitchStepSliderConstraint(Once).root.ainb; its one
+  selector SelectorSwitchStepOnOff, main+0x279c76c, parameters at main+0x279cb8c]: the travel alone. Each update
+  reads the physics constraint named "SwitchSlider" and takes its position less its minimum. It is On once that is
+  at or under DistanceThreshold for FrameThreshold frames running, and Off again past it unless IsOnce. No actor, no
+  contact and no weight is read. So whatever holds the button down presses the plate, whether a Link, a box or a
+  stand-in, and the stand-in presses it exactly when its body pushes the button down.
+- **Whether the stand-in's body does** is not settled by reading [guess]. The stand-in is Player.pack without the
+  Player component (tools/coop/make_puppet_pack.py), so it has Link's bodies. Which of them stands on the ground, and
+  whether its layer meets GroundObject once its main body is made static, is not read. A static body has no weight
+  to give; it can only push the button out of an overlap.
 - **The stand-in**: its main body is made static (motion type 0, main+0xae4300) every tick and put at its owner's place
   (coop_players.c, TOTK_COOP_STANDIN_MOTION) **[read]**. Its owner's Link stands on the pressed button in its own game, so
   here the stand-in overlaps the raised button, which the solver can only push down **[guess: it presses by

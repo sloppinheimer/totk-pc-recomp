@@ -820,14 +820,16 @@ static _Atomic uint32_t n_as_poll, n_asp[6];   // 0 no AI holder, 1 holder's lis
 //   AS[2]]. And twice a catch-up wrote slot 0's clock 3 to 3.5 units back (path 2), each time with two Tongues in that
 //   frame, the 15 and the 117 [seen]. Each enemy's copy has the same path; the Gleeok's long looping hover shows it.
 // So a slot slots_apply played (as_stale) is given nothing until its animation has updated since (G+0xd8 moved, at
-// most 30 frames), and an unchanged name's frame below the last given is held there, unless it is at the clip's start
-// (under AS_START: a new play) or in the lower half of the last given (a loop's wrap, also one past a clock written
-// forward across the loop's end, which a hold would have frozen for a whole loop), or slots_apply played that slot on
-// its owner's own return (as_back: the owner's clock fell under the same command, which re-fires its triggers in its
-// own game too). Counted ("waited for their update", "frames held back"). TOTK_COOP_EN_TEST_SKIP=B: neither.
-#define AS_START 3
+// most 30 frames after its last play), and an unchanged name's frame below the last given is held there, unless it is a
+// loop's wrap or slots_apply played that slot on its owner's own return (as_back: the owner's clock fell under the same
+// command, which re-fires its triggers in its own game too). A wrap is told by the slot's current controller: the same
+// one, its clock (ctx+0x68, which runs on past the loop: facts/enemies.md 5.2) not gone back. So a loop whose region
+// starts late (100 to 60), or one past a clock written forward across its end, goes on; a clock written back, or
+// another controller lower (a play's), is held. (A first rule, the frame in the lower half of the last given, held a
+// late-starting loop for a whole lap: the reviewer, 2026-11-25.) Counted ("waited for their update", "frames held
+// back"). TOTK_COOP_EN_TEST_SKIP=B: neither.
 #define AS_FROM_START 8   // (a new name's frame at or under this is a play from its start: at 30 a second, a play 12 frames of 60 late)
-static struct { uint64_t actor; int8_t rec[4]; char last[4][40]; uint64_t lastp[4]; int32_t lastu[4]; uint32_t stale_at; } asp[4096];
+static struct { uint64_t actor; int8_t rec[4]; char last[4][40]; uint64_t lastp[4], lastctx[4]; int32_t lastu[4]; float lastclk[4]; } asp[4096];
 static _Atomic uint32_t n_as_same, n_as_wait, n_as_held;   // (a name of the same text at a new pointer, not given again: what the pointer test gave again)
 static int xl_slot_rec(uint64_t U, const char *want) {   // (the record index whose slot definition is named want, -1 none)
     uint32_t ix = 0, cnt = 0;
@@ -841,13 +843,14 @@ static int xl_slot_rec(uint64_t U, const char *want) {   // (the record index wh
     }
     return -1;
 }
+static int xl_frame_ok(uint64_t actor, uint64_t xl, int r, int32_t last, uint8_t *yield, const char *slot);   // (below, "A copy's Skl and Act slots")
 static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     uint64_t xl = coop_rd_ptr(en_comps(actor) + 0x68), eu = xl ? coop_rd_ptr(xl + 0x70) : 0, su = xl ? coop_rd_ptr(xl + 0x78) : 0;
     uint64_t ac = coop_rd_ptr(en_comps(actor) + 0x40), a1 = ac ? coop_rd_ptr(ac + 0x18) : 0, AS = a1 ? coop_rd_ptr(a1 + 0x18) : 0, tb = AS ? coop_rd_ptr(AS + 0x20) : 0;
     int32_t nsl = 0;
     if (!xl || !tb || !coop_rd(AS + 0x18, &nsl, 4) || nsl <= 0) { atomic_fetch_add_explicit(&n_asp[4], 1, memory_order_relaxed); return; }
     if (asp[cell].actor != actor) {
-        asp[cell].actor = actor, asp[cell].stale_at = 0;
+        asp[cell].actor = actor;
         for (int k = 0; k < 4; k++) {
             char want[8];
             snprintf(want, sizeof want, "AS[%d]", k);
@@ -863,10 +866,9 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
     if (m->as_stale && guard) {
         uint64_t d8 = 0;
         coop_rd(AS + 0xd8, &d8, 8);
-        if (!asp[cell].stale_at) asp[cell].stale_at = fno | 1;
-        if (d8 != m->as_play_d8 || fno - asp[cell].stale_at > 30) m->as_stale = 0, asp[cell].stale_at = 0;
+        if (d8 != m->as_play_d8 || fno - m->as_play_at > 30) m->as_stale = 0;   // (from the last play: slots_apply sets as_play_at at each)
         else stale = m->as_stale;
-    } else m->as_stale = 0, asp[cell].stale_at = 0;
+    } else m->as_stale = 0;
     if (m->as_back && fno - m->as_back_at > 30) m->as_back = 0;
     int made = 0;
     for (int k = 0; k < 4 && k < nsl; k++) {
@@ -878,17 +880,27 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
         char nt[40] = "";
         if (!coop_rd(name, nt, sizeof nt - 1)) continue;
         if (stale >> k & 1) { atomic_fetch_add_explicit(&n_as_wait, 1, memory_order_relaxed); continue; }
+        uint64_t cx = coop_rd_ptr(so + 0x50), ctx = 0;   // (its current controller and clock, as coop_enemy_copy.c anim_ctx reads them)
+        uint8_t ci = 0xff;
+        float clk = -1;
+        if (cx && coop_rd(cx + 0x95, &ci, 1) && ci < 8) ctx = coop_rd_ptr(cx + 0x28 + 8ull * ci);
+        if (!ctx || !coop_rd(ctx + 0x68, &clk, 4) || !isfinite(clk)) ctx = 0, clk = -1;
         if (strcmp(nt, asp[cell].last[k])) {
             // (a play from its start, given a frame or more late (the wait above; a play retried 12 frames on): named at
             // 0 and moved to its frame, so the pass fires its triggers from 0 to there, those at 0 by the naming, as its
             // owner's did; one resumed mid-clip is named at its frame)
+            // (the move after it fires 0 < start <= u, as the pass reads the frame named against the frame moved to
+            // [read: main+0x390670, last seen < start <= frame < end]; moved only while the record still holds the 0
+            // named, xl_frame_ok)
             int from0 = guard && u <= AS_FROM_START;
             coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, name, from0 ? 0 : u, (uint64_t)(uint32_t)r);
-            if (from0 && u) coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
+            uint8_t yield = 0;
+            if (from0 && u && xl_frame_ok(actor, xl, r, 0, &yield, "AS")) coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
             memcpy(asp[cell].last[k], nt, sizeof nt), atomic_fetch_add_explicit(&n_asp[5], 1, memory_order_relaxed);
         } else {
             int back = (int32_t)u < asp[cell].lastu[k], owners = m->as_back >> k & 1;
-            if (back && guard && (int32_t)u >= AS_START && 2 * (int32_t)u > asp[cell].lastu[k] && !owners) {   // (held at the last frame given until the clip passes it)
+            int wrap = ctx && ctx == asp[cell].lastctx[k] && clk >= asp[cell].lastclk[k];
+            if (back && guard && !wrap && !owners) {   // (held at the last frame given until the clip passes it)
                 atomic_fetch_add_explicit(&n_as_held, 1, memory_order_relaxed);
                 asp[cell].lastp[k] = name;
                 continue;
@@ -897,7 +909,7 @@ static void copy_as_make(Cpu *c, uint64_t actor, EnCell *m, int cell) {
             if (name != asp[cell].lastp[k] && asp[cell].lastp[k]) atomic_fetch_add_explicit(&n_as_same, 1, memory_order_relaxed);
             coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b374, xl, u, (uint64_t)(uint32_t)r, 0);
         }
-        asp[cell].lastu[k] = (int32_t)u;
+        asp[cell].lastu[k] = (int32_t)u, asp[cell].lastctx[k] = ctx, asp[cell].lastclk[k] = clk;   // (not while held: the wrap test reads the controller's clock against the frame given last)
         asp[cell].lastp[k] = name;
         made = 1;
     }

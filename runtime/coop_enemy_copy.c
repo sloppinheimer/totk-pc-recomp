@@ -5757,7 +5757,7 @@ static void slots_apply(Cpu *c, uint64_t actor, EnCell *m, const EnSlot *want, i
             if (i < 4) {   // (for the XLink users' AS[i] record: its frame is the old clip's until the next update, coop_enemy_fx.c copy_as_make)
                 uint64_t d8 = 0;
                 coop_rd(g + 0xd8, &d8, 8);
-                m->as_play_d8 = d8, m->as_stale |= (uint8_t)(1u << i);
+                m->as_play_d8 = d8, m->as_play_at = frame, m->as_stale |= (uint8_t)(1u << i);
                 if (again) m->as_back |= (uint8_t)(1u << i), m->as_back_at = frame;
             }
             anim_cmd(s, cmd, sizeof cmd);   // (the play changes the slot's command at once: facts/enemies.md 5.1)
