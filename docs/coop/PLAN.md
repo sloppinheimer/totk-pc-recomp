@@ -55,7 +55,8 @@ batches, and the tester's time goes to how the game feels.
 
 ## Where it stands (2026-11-25)
 
-Each area's how-it-works page is the detail; this is the summary. "On" means on by default.
+Each area's how-it-works page is the detail; this is the summary. "On" means on by default. `main` is at net version
+47, with the batch of 2026-11-25 (six branches) merged.
 
 - **Enemies** ([enemy-sync.md](enemy-sync.md)). One game owns each enemy; the other shows a copy. Copies take their
   owner's pose, slots, AI actions (the Act carry), effects and sounds (the effect carry, ENM_PHYSFX), element touches
@@ -76,7 +77,8 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
   their parts and back items, but off by default (TOTK_COOP_DRAGONS) until a run near a dragon judges them
   ([dragons.md](dragons.md)). Area-made small animals (birds, fish, foxes, insects) are each game's own: next.
 - **World objects.** Contraptions, Ultrahand, glue and Zonai devices ([entity-sync.md](entity-sync.md)), moved and
-  destroyed placed objects (the object mirror), weather and time of day, elements.
+  destroyed placed objects (the object mirror), weather and time of day. The element sync (`coop_elem.c`, fire, ice
+  and electricity on the world) is off by default; turning it on is part of the shrine work.
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
   Being built, in order: the Korok reveal in both games (both players get the seed by default), Korok balloons and
   targets shared at range, then a ball-switch shrine run that decides whether shrine switches need their own sync.
@@ -86,6 +88,11 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
 ## Decisions
 
 The tester's, unless marked as the lead's. Newest first.
+
+- 2026-11-25: **story and quests are not synced as such.** Each player talks to their own NPCs and follows the story
+  in their own game; what matters is that progressing together feels like co-op and looks right, without glitches.
+  The work is in what one player sees of the other during story moments (talks, cutscenes, quest-made actors), not
+  in sharing quest flags.
 
 - 2026-11-25: Korok puzzles are solved together, and **both players get the seed** (each game plays its own reward
   and saves its own flag; "solver only" is a setting). Puzzle and shrine work goes ahead from the study.
@@ -113,7 +120,10 @@ Owned by a builder unless marked.
 - Waiting on the tester's eyes: the shrine exit with one player inside, a Like Like's confusion, archers' fruit
   arrows, thunderstorm strikes, an Octorok's hiding grass, the families the tour can't reach. Also the tester's
   description of what looks odd in a Construct's death in window 1.
-- Not started: temples' insides on the map field; shrine machinery driven by time (water, rails, moving floors).
+- Not started: temples' insides on the map field; shrine machinery driven by time (water, rails, moving floors);
+  story moments seen from the other game (a player in a talk or a cutscene, quest-made enemies and objects, a
+  player whose story is further along than the other's); the Sages; more than two players; internet play beyond the
+  one lag study.
 
 ## Enemy message numbers
 

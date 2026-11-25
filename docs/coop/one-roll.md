@@ -1,6 +1,6 @@
 # The one roll for ambient spawns
 
-Moved out of [PLAN.md](PLAN.md) whole, since PLAN.md is at the content check's size limit. The plan's own entries on ambient spawns ("Animals: one world", item 2) point here.
+Moved out of [PLAN.md](PLAN.md) whole, since PLAN.md was then at the content check's size limit (2026-11-24; it is short again since 2026-11-25). The plan's own entries on ambient spawns ("Animals: one world", item 2) point here.
 
 ## The one roll by the member's own radius, and the rolled items announced (2026-11-24; the moblin builder)
 

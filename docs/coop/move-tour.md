@@ -1,6 +1,6 @@
 # The move tour
 
-(Moved from PLAN.md, which is at its size limit.)
+(Moved from PLAN.md, which was then at its size limit (2026-11-24; PLAN.md is short again since 2026-11-25).)
 
 ### The move tour: every attack of every family in a scripted pair (2026-11-24, the survey builder; the tester's ask)
 

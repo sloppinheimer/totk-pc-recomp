@@ -1,6 +1,6 @@
 # The map markers by layer
 
-Moved out of [PLAN.md](PLAN.md) whole, since PLAN.md is at the content check's size limit.
+Moved out of [PLAN.md](PLAN.md) whole, since PLAN.md was then at the content check's size limit (2026-11-24; it is short again since 2026-11-25).
 
 ## The map markers by layer (the tester's design, 2026-11-24; the moblin builder)
 
