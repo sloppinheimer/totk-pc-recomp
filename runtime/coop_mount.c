@@ -297,6 +297,18 @@ static uint64_t mount_of_rider(uint64_t rider, uint32_t *seat, uint32_t *type) {
     if (type) coop_rd(rider + 0x44, type, 4);
     return a;
 }
+// The enemy copy here whose Rider sits on actor a (coop_spawn_sync.c spawn_make: a Stal Bokoblin's copy makes and rides its
+// own Stal horse here, which then takes its owner's horse's key), 0 none.
+int coop_enemy_is_copy(uint64_t actor);   // coop_enemy.c
+uint64_t coop_mount_copy_rider_of(uint64_t a) {
+    extern uint64_t coop_world_enemies[512];
+    extern int coop_world_n_enemies;
+    for (int i = 0; a && i < coop_world_n_enemies && i < 512; i++) {
+        uint64_t r = coop_world_enemies[i];
+        if (r && r != a && mount_of_rider(rider_of(r), NULL, NULL) == a && coop_enemy_is_copy(r)) return r;
+    }
+    return 0;
+}
 static void to_frame(const float pose[7], const float p[3], float out[3]) {   // p in the frame of an actor at pose: R^T (p - pos)
     float r[9], d[3] = {p[0] - pose[0], p[1] - pose[1], p[2] - pose[2]};
     en_rot_of_quat(pose + 3, r);

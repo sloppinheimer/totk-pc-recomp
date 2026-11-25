@@ -419,7 +419,11 @@ static int catch_msg(const CoopCtrMsg *msg) {
 // and deer's gaits: their copies' command was the same in every frame, build/survey-animals-r7/r8-Animals_Deer), and
 // returns at once elsewhere, as its own first test does when Q+0xac bit 3 is set (the registers as they came; it answers
 // nothing). That covers a ridden horse, deer, bear or Lynel, and an eat or death clip, by the same test. Counted by
-// reason once a second ("an: driver"). OFF by default: TOTK_COOP_AN_DRIVER=1 turns the test on.
+// reason once a second ("an: driver"). On by default since 2026-11-25 (TOTK_COOP_AN_DRIVER=0 off): it was off because it
+// never acted on a deer copy (their calcs are held by the pause mask), and the move tour's Stal horses showed the
+// fault it is for, each copy's slot 0 empty while its owner played Move_Ridden, and its rein and spur effects
+// (ReinBridle, SpursWeak, TopGear) hundreds fewer than its owner's [inferred: played by that clip]
+// (build/moves-b10-Bokoblin_Bone_D in the step2-refusals worktree).
 // (drv_n, above coop_an_second: 0 not run, its name not its owner's command; 1 run for an event; 2 run, its name its owner's)
 static uint32_t drv_fnv(const char *s) {
     uint32_t h = 2166136261u;
@@ -428,7 +432,7 @@ static uint32_t drv_fnv(const char *s) {
 }
 int coop_an_driver_hook(Cpu *c) {
     static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_DRIVER"); on = v && *v == '1'; }   // (OFF by default: its counts never moved in the ninth deer run, build/survey-animals-r9b-Animals_Deer; the lead's word, 2026-11-23)
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_DRIVER"); on = !(v && *v == '0'); }   // (on unless 0: above)
     if (!on || !coop_enemy_new()) return 0;
     atomic_fetch_add_explicit(&drv_n[3], 1, memory_order_relaxed);   // (every call, before any test: a 0 here means the hook is not reached)
     uint64_t qs = c->x[0];

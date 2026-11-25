@@ -783,6 +783,33 @@ static void spawn_make(Cpu *c, uint32_t key, const char *name, const float pos[3
         rt_log("coop: spawn sync: %s %08x %s: this game's copy's own part, %.1f m off, takes its key", name, key, why, bd);
         return;
     }
+    // A mount this game's copy of a rider sits on, the nearest within 20 m (a Stal Bokoblin's copy makes and rides its own
+    // Stal horse; the carry puts it at its owner's horse's place, coop_enemy_carry.c): it takes the owner's horse's key.
+    // Before, one within 3 m took it and the rest were made again by name beside it: the move tour's Bokoblin_Bone_D had
+    // its Stal horses 3 in A and 2 in B unpaired, A's own horses 3.2 to 5.5 m off its owner's at B's SPAWN
+    // (build/moves-b10-Bokoblin_Bone_D in the step2-refusals worktree, A's "carry" and "spawn sync" lines).
+    {
+        uint64_t coop_mount_copy_rider_of(uint64_t a);   // coop_mount.c
+        static _Atomic uint32_t n_ridden;
+        uint64_t mb = 0;
+        float md = 20;
+        for (int i = 0; !remake && i < coop_world_n_enemies; i++) {
+            uint64_t a = coop_world_enemies[i];
+            int32_t st = 0;
+            float q[3], d;
+            char nm[48];
+            if (!coop_rd(a + COOP_ACTOR_STATE, &st, 4) || st < 2 || st > 6 || keyed_of(a) || !coop_rd(a + COOP_ACTOR_POS, q, 12) ||
+                (d = dist3(q, pos)) > md || strcmp(coop_actor_name(a, nm, sizeof nm), name) || !coop_mount_copy_rider_of(a))
+                continue;
+            mb = a, md = d;
+        }
+        if (mb) {
+            keyed_set(mb, key);
+            rt_log("coop: spawn sync: %s %08x %s: the mount this game's copy of its rider sits on, %.1f m off, takes its key (%u so far)", name, key, why, md,
+                   atomic_fetch_add(&n_ridden, 1) + 1);
+            return;
+        }
+    }
     for (int k = 0; k < 32; k++) {
         if (made[k].state) continue;
         memset(made[k].handle, 0, sizeof made[k].handle);
