@@ -758,11 +758,15 @@ static int skl_count(uint64_t eu, uint64_t su, int *first) {   // (the users' Sk
 }
 #define FN_ACT_NAMES 0x36370b8   // (the AI's action names, 284 pointers: main+0x253998)
 static struct { uint32_t act; float frame; } act_last[4096];   // (the owner's: its AI's action and frame at its last read)
+static int act_say(int kind, uint64_t actor);   // (below)
 static void act_read(uint64_t actor, int cell) {   // (the owner's pre-calc: its AI's first action, as main+0x253998 reads it)
     uint64_t ai = coop_rd_ptr(en_comps(actor) + 0x158), o = ai ? coop_rd_ptr(ai + 0x1f0) : 0;
     uint32_t act = 0;
     float f = 0;
-    if (!o || !coop_rd(o + 0x28, &act, 4) || !coop_rd(o + 0x60, &f, 4)) return;
+    if (!o || !coop_rd(o + 0x28, &act, 4) || !coop_rd(o + 0x60, &f, 4)) {
+        if (act_say(3, actor)) { char nm[48]; rt_log("coop: en: fx: %s %llx (run here): no AI action to read (AI component %llx, its first action %llx)", coop_actor_name(actor, nm, sizeof nm), (unsigned long long)actor, (unsigned long long)ai, (unsigned long long)o); }
+        return;
+    }
     if (act == 0x11c && !coop_rd(o + 0x4c, &act, 4)) return;
     int fresh = act != act_last[cell].act || f < act_last[cell].frame || !act_own[cell].serial;
     act_last[cell].act = act, act_last[cell].frame = f;
@@ -808,6 +812,25 @@ void en_xlset_seen(Cpu *c, uint64_t off) {
                (unsigned long long)lr, nm, idx, n, total, sz);
     else if (!(total % 20000)) rt_log("coop: en: fx: slot name set: %u calls, %u kinds", total, sz);
 }
+// (the Act lines' first three of each kind for each actor name: the run-wide first 20 were all of the enemies that
+// came first, and build/act3-mbone's Bone Moblin heads, which their owner's game alone gave Head_Bite, said nothing)
+static int act_say(int kind, uint64_t actor) {
+    static struct { uint32_t h; uint8_t n[4]; } tab[128];
+    static PlatMutex lk = PLAT_MUTEX_INIT;
+    char nm[48];
+    uint32_t h = 2166136261u;
+    for (const char *q = coop_actor_name(actor, nm, sizeof nm); q && *q; q++) h = (h ^ (uint8_t)*q) * 16777619u;
+    int say = 0;
+    plat_mutex_lock(&lk);
+    for (int i = 0; i < 128; i++) {
+        if (tab[i].h && tab[i].h != h) continue;
+        tab[i].h = h;
+        if (tab[i].n[kind & 3] < 3) tab[i].n[kind & 3]++, say = 1;
+        break;
+    }
+    plat_mutex_unlock(&lk);
+    return say;
+}
 static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: a new action at once, else once a second)
     int cell = (int)(m - en_map) & 4095;
     uint32_t fr = coop_sess_frame_no();
@@ -830,7 +853,7 @@ static void actxl_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc: 
     for (int k = 0; k < n; k++) if (ids[k] > 0) coop_ctr_send(ids[k], ENM_ACTXL, 0, &q, sizeof q);
     uint32_t ns = atomic_fetch_add_explicit(&n_act_sent, 1, memory_order_relaxed);
     char nm[48];
-    if (ns < 20 || !((ns + 1) % 600))
+    if (ns < 20 || !((ns + 1) % 600) || act_say(0, actor))
         rt_log("coop: en: fx: %s %llx (run here): its AI's %s action %s told to its copies (%u told, %u actions noted)", coop_actor_name(actor, nm, sizeof nm),
                (unsigned long long)actor, q.slot, q.action, ns + 1, atomic_load(&n_act_noted));
     act_own[cell].sent_at = fr ? fr : 1;
@@ -881,10 +904,15 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
                 coop_guest_call(c, MOD_MAIN_BASE + 0x2b7b308, xl, (uint64_t)(uintptr_t)act_copy[cell].action, act_copy[cell].frame, (uint64_t)(uint32_t)r);
                 uint32_t k = atomic_fetch_add_explicit(&n_act_applied, 1, memory_order_relaxed);
                 char nm[48];
-                if (k < 20 || !((k + 1) % 600))
+                if (k < 20 || !((k + 1) % 600) || act_say(1, actor))
                     rt_log("coop: en: fx: the copy %s %llx: its owner's %s action %s given to its XLink users at frame %u (%u given)", coop_actor_name(actor, nm, sizeof nm),
                            (unsigned long long)actor, q.slot, q.action, act_copy[cell].frame, k + 1);
                 return;
+            }
+            if (act_say(2, actor)) {
+                char nm[48];
+                rt_log("coop: en: fx: the copy %s %llx: its owner's %s action %s has no record of that slot in its users (effect user %llx, sound user %llx)", coop_actor_name(actor, nm, sizeof nm),
+                       (unsigned long long)actor, q.slot, q.action, (unsigned long long)eu, (unsigned long long)su);
             }
         }
     }
