@@ -449,9 +449,15 @@ through the enemy's own receiver (QueryPerceptionIsPlayerDiscoveredBySenseType, 
   camera when its state is under 1 s old and in this game's map, through the game's own output setters; anything else
   runs the game's own. Counted on the 5 s line ("two: camera"), read by the session table. The pick of the player is
   the one the player-place hook uses (two_node_other, the node's actor read guarded).
-- **Not done (camera):** the Lynel's selector (above); the view tests: the Octorok's spring-out also asks whether its
-  appear place is in view (QueryUserPerceptionIsInsideSphereAnyPos, feeding its delete condition), which still asks
-  this game's camera (TOTK_COOP_EN_ANY_VIEW covers the plain class only, vtable main+0x38d9330); what +0x43d0 is (by
-  its name the camera's Z axis) is read raw, not decoded: the answer is the other game's same field either way.
+- **Built** (TOTK_COOP_EN_ANY_VIEW, widened): the Octorok's spring-out also asks whether its appear place is in view
+  (QueryUserPerceptionIsInsideSphereAnyPos, vtable main+0x38d9460, feeding its delete condition). Its execute is a jump
+  to the same calc as the plain class (main+0xabf024, already hooked), its sphere centred on its Vector input **read**
+  (machine code). For an enemy run here, when this game's camera says no, each other player's sent camera is asked: the
+  place is moved to where it sits in this game's camera's frame were it at that place in the other's, and the game's own
+  calc runs on a node of its own (coop_enemy_copy.c view_place). The view volume is this game's (field of view, near and
+  far planes), the camera the other's. Counted on the 5 s line ("view: place").
+- **Not done (camera):** the Lynel's selector (above). What +0x43d0 is (by its name the camera's Z axis) is read raw,
+  not decoded: the answer is the other game's same field either way. A zoomed camera (a bow's aim) on the other side
+  has a narrower view than this game's volume assumes.
 - **Not done:** whether the choice still names the killer when the die module runs (two_choose clears a choice when
   slot 0 names no player; the hook then falls back to slot 0, then to the game's own). The camera rows: answered above, but for the Lynel.
