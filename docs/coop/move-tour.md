@@ -42,6 +42,11 @@ the census diff finds what does not sync.
      one (the rewrite of the game's own request, ",both", the hold), once round the list. Logged: each ask with its
      verb and the slot's root before and after, and a count of the asks that took (rule 10). TOTK_COOP_TEST_KEEP_LIFE=1
      keeps this Link's life at its value at the first ask, so an attack does not end the tour.
+     In a hold, only the first request carries the force (flag bit 8); a later one keeps the verb without it, and is
+     forced again only when the slot no longer runs the verb with its action started (2026-11-25: the force on every
+     request re-entered the action each frame, and the census read its enter's effects as the enemy's; move-tour-findings.md
+     "The tour's own re-entry"). Counted in the tour's done line. TOTK_COOP_TEST_MOVES_REFORCE=1: the force on every
+     request, as before.
   3. survey.ps1 -Moves: for each family, the list made by step 1 for its counted names, the strikes off, both Links put
      at the family's place, the tour from 40 s; one short run per family, logged in the ledger by its record folder.
 - **Pass** (a numbers run per family: what synced, judged by the census diff, not by looks; 45 fps floor, rule 8): in the

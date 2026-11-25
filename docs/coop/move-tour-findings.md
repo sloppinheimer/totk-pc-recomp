@@ -82,7 +82,7 @@ the next tour. Not read here: which slot each trigger sits on (the Treant's are 
 | Wizzrobe | Hand, Doron, Summon, Warp | **still:** Hand 7 and 15, Doron 5 and 7, owner only under either owner. Summon and Warp are gone |
 | Golem_Fort (fort3) | Talus Unite, RepairPullOut, ReactionEffect, Rub, Debris; arms' Death_Disappear in A only | **still:** ReactionEffect 3 owner only; RubShort 3 more on the copy (information). The rest are gone, and b2's and b3's runs have no row |
 | Golem_D, Golem_Fort_D | arm Death_Disappear 18 / 4 more in A, MiasmaAura 9 more; Wood_Creak 30 more in B | **still, parts:** the arms' Death_Disappear 18 and 4 and MiasmaAura 9 owner only; Wood_Creak 30 more on the copy |
-| Bokoblin_Bone_D | Stal horses' ReinBridle and SpursWeak 100s more in one game; StalBokoblin roar 16-191 more | **still:** the roar 16 owner only (ACTXL measured it, enemy-sync.md 112); the horses as before (animal, built). New by count: the detached heads' Roll and Land 3 to 15 owner only (pose), and one head's MiasmaAura 63 and BlownOff 41 on the copy only |
+| Bokoblin_Bone_D | Stal horses' ReinBridle and SpursWeak 100s more in one game; StalBokoblin roar 16-191 more | **the tour's own (2026-11-25):** the roar's 16 owner-only fall in step 11's hold (verb 137), where the owner made StalBokoblin_Vo_Roar_Blow_Allways 59 times in 2 s, one a frame: the tour re-entered the action each frame (below); not a miss of the copy; the horses as before (animal, built). New by count: the detached heads' Roll and Land 3 to 15 owner only (pose), and one head's MiasmaAura 63 and BlownOff 41 on the copy only |
 | Zonau_Robot, Zonau_Robot_D | construct Sensor, SearchFanLaserStart 90 more in A, Run 5-94 more, Mvmt_Rattle | **still:** Sensor and SearchFanLaserStart 8 to 90, Run 5 to 94 and ZonauPower_S_02 4 to 14 owner only; Mvmt_Rattle 6 and 13 and ZonauStringParticle 3 and 4 on the copy only. b11's run has no row |
 | Zonau_Golem | Sensor 6-7 more in A | **still:** Sensor 6 and 7 owner only |
 | Gloom-hands | tentacles' MiasmaGround 5-7 and Bone_Mvmt 4-5 more in B; the swarm's Vo_Attack_L 6 more in B | **still,** as listed (owner only) |
@@ -91,10 +91,22 @@ the next tour. Not read here: which slot each trigger sits on (the Treant's are 
 | Lynel_D | Vo_Roar_Move 9 more in A | **still:** 9 owner only |
 | Giant_Bone_Night | the Stalnox bones' Land:Obj 6-7 more in A | **still, pose:** Land:Obj 6 and 7 owner only on four bones; Vo_Damage_S 5 owner only |
 | Lizalfos (b2) | Vo_Jump, SknSmall/SknBig, Throw, the Guard's PlayPipe, an Aerocuda's flap | **still:** Vo_Damage_S 10 and Vo_Die 3 owner only (Lizalfos_Middle). Chemical_Electricity is 3 and 4 apart in both directions (not a miss). The rest are gone |
-| Zonau_BlockMaster_D, _S (b17) | Cube_Attack_Pre 55 and 57 more in A; UFOShot_Block_Stanby 6 and UFO_Shot 4 more in B | **still:** Cube_Attack_Pre 55 and 57 owner only; the UFO shots 6 and 4 on the copy only |
+| Zonau_BlockMaster_D, _S (b17) | Cube_Attack_Pre 55 and 57 more in A; UFOShot_Block_Stanby 6 and UFO_Shot 4 more in B | **the tour's own (2026-11-25):** Cube_Attack_Pre 55 and 57 owner only fall in step 8's hold (verb 134), 59 and 57 in its 2 s, one a frame: the tour re-entered the action each frame (below); not a miss of the copy; the UFO shots 6 and 4 on the copy only |
 | Golem_Little (b2) | (new by count) | RubHigh 5 and 6 on the copy only (information) |
 
 The rejudged reports: coverage2's scratchpad, not kept; rerun `tools/coop/check.py <run>/A <run>/B` on any of them.
+
+## The tour's own re-entry (coverage2, 2026-11-25)
+
+Until 2026-11-25 a tour step's hold asked its verb with the force on every request, which re-entered the action each
+frame, and its enter's effects and draws with it (coop_enemy_act.c en_test_verb_req; now the force goes only on the first
+request and when the slot no longer runs the verb). A scan of every run here for one key at 25 a second or more inside a
+step's hold, on the enemy (a one-off scan, not kept) found: the Yiga rider's bow 120 draws and
+put-aways (Assassin_Rider), the Flux Constructs' Cube_Attack_Pre 57 and 59 (Zonau_BlockMaster), the Stal Bokoblins'
+Roar_Blow_Allways 55 to 59 (Bokoblin_Bone, Bokoblin_Bone_D), the Gloom Spawn and the Depths bosses' WarpOut 76 to 118
+(DungeonBoss_Underground, Gerudo_Underground, Goron_Underground) and the King Gleeok's Burst_Beam_*_Start 91 to 118
+(gleeok1 to 4). The rows above that they explain are marked; the WarpOut and beam counts paired in both games and made
+no row. A Link's own FallFlap in the Treant run is a Link's, not the tour's.
 
 ## Not judged, and why
 - Hand play (tester): Chuchu (void twice), Chuchu_Ice, Kohga (never showed from 12-15 m), Chuchu_Fire, CaveMaster_S,
