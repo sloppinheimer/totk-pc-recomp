@@ -103,7 +103,7 @@ The puzzle shrines are built from these mechanisms. A shrine usually has several
 | F. The answer check (KorokAnswerResponce, Area, the goal of a shrine) | None. Each game judges its own world. | Nothing, if A, B and E make both worlds the same: each game then finds the answer itself. **[estimate]** |
 | G. The Korok's reveal (it pops out, says its line, gives the seed) | None. | **Missing.** One generic event: "Korok <placement hash> found by player N". The other game plays the reveal, and its flag follows the reward option the tester picks (solver only, or coop_share_world). |
 | H. Switch, gate and floor states (a switch hit by a blow, a crystal, a timed gate) | None for map-placed switches. coop_ctn.c covers Zonai device switches only. | **Missing.** A generic state sync for map-placed switch actors (on/off and timer), owned by the game whose Link touched it last, as the device switches are. |
-| I. Elements (fire, ice, electricity, burning ivy and candles) | `coop_elem.c`, off by default (coop_elem = 1, "not for play yet"). | **Missing for play:** turn it on, and check burning on map-placed objects. |
+| I. Elements (fire, ice, electricity, burning ivy and candles) | `coop_elem.c`, on by default since 2026-11-24 (141306aac; this row first said off, wrongly). Placed objects with a chemical component are carried by placement hash. | Fixed 2026-11-25 (below, "I, read"): ground fire and strikes from another map or layer. |
 | J. Being in the same map | coop_notices.c knows when a Link enters a shrine. | **Missing:** a stand-in whose player is in another map (one Link in a shrine) shown nowhere. Possibly a notice "wait at the shrine" or a follow-in. |
 | K. Water, rails, trolleys, moving floors, beams | None. Map machinery each game runs itself. | **[estimate]** These follow from H if they are driven by switch states; time-driven ones (WaveLoop) differ in phase between the games. |
 | L. Timed sequences (flower chase, seed catch, races) | None. | Per kind (section 5). |
@@ -386,3 +386,136 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
     is now taken with the sender within 130 m, as it is told from up to 120 m.
 - **H**: no code. coop_contact.c filters only contacts on stand-ins and known enemies, so a stand-in's blow reaches a
   map switch. Whether the switch flips is for the tester's play.
+
+## Temples' own stages on the map field (2026-11-25, built, not run) [read; the stage names an estimate]
+
+- **A temple is placed twice** in the 1.4.3 Banc files:
+  - **In the world:** Banc/MainField/LargeDungeon (Wind, Water, Thunder) and Banc/MinusField/LargeDungeon (Fire), at
+    the world's coordinates (Wind at x -2976..-2745, y 1485..2086). A player walks into these, and the map stays the
+    world, as it should.
+  - **As stages of their own:** Banc/LargeDungeon/LargeDungeon<Fire|Water|Wind|Thunder|Soul|HyruleCastle>, in a local
+    frame within about 300 m of the origin. Banc/LargeDungeon/StartPos names them for the bosses
+    (StartPos_LargeDungeonFire_Boss, _DefeatBoss), the castle (StartPos_CDungeon073) and the prologue
+    (StartPos_HyruleCastleIncident). Soul and HyruleCastle have no world copy.
+- **How the game says which stage it has loaded:** QueryBancGetCurrentNormalizedBancName (its execute main+0x25e1474)
+  calls main+0x1995210 on a {buffer, capacity} pair.
+  - That function walks the scene chain [[main+0x395ff38]+0x28]+0x150 down to the innermost stage and copies its
+    name (+0x158).
+  - Otherwise it takes the loaded path without its folders and extension (main+0x511d40).
+  - It uses nothing of the pair but the buffer and its capacity.
+- **Built** (coop_notices.c banc_name, temple_map):
+  - Once a second each game reads that name.
+  - A name `LargeDungeon<X>` is map 0xff00 + 1..6, held 0.5 s before it counts, as a shrine's entry is; 0xfeff is
+    another LargeDungeon name. A shrine stays 1 + n; a temple stage comes first.
+  - Every new name is logged (`coop: map: the stage loaded is ...`), and entries are counted ("temple stages
+    entered").
+  - TOTK_COOP_MAP=0 turns it off with the rest of the map field.
+- **[estimate]** That the name of a temple's own stage reads `LargeDungeon<X>` follows from the file names. The first
+  play's `the stage loaded is` lines show the real names: MainField and MinusField in the world, and something for a
+  shrine.
+
+## I, read (2026-11-25, built, not run)
+
+- **The element sync has been on by default since 2026-11-24** (141306aac, `TOTK_COOP_ELEM=0` turns it off). The table
+  above said otherwise, wrongly.
+- **What it states:**
+  - Placed objects with a chemical component (ivy, wood, candles, torches) and the enemy sync's enemies, each named by
+    its placement hash or sync key. These are the same in every map, so they are safe.
+  - Ground cells (fire on grass), named by **x and z alone**.
+  - Lightning strikes, named by a place.
+- **What was unsafe:**
+  - **Another map:** a cell or strike from a player in a shrine or a temple's own stage stands in that map's local frame,
+    near the world's origin. It would light the world's grass near the origin in the other game.
+  - **Another layer:** a cell from a player on a sky island lands on the surface grass at the same x and z, and a cell
+    from the surface lands on the Depths' grass, whenever the other player's cell window covers that place.
+- **Built** (coop_elem.c peer_elsewhere):
+  - A player's cells are not taken while it is in another map, or while its Link is more than 300 m above or below this
+    Link.
+  - A strike from another map is not shown.
+  - All of these are counted in the sync's line ("not taken: cells from another map, from another layer, strikes from
+    another map") and logged.
+  - `TOTK_COOP_ELEM_MAP=0` and `TOTK_COOP_ELEM_LAYER=0` turn them off.
+- **Each cell's own height (built after the lead's yes, same day) [read].**
+  - The cell's set-up, main+0x1f100e8 (FN_CELL_INIT), writes its centre: x at +0x2c, y at +0x30, z at +0x34. The y is
+    taken from the ground's heights there (+0x14, +0x18), and the state byte +0xa (R_STATE) is not 0 once set up: the set-up writes it 1, and burning (2) and burnt (3) follow. (The first build of this, ee079db04, tested for 1 and so sent no height for a burning cell; fixed the same day.)
+  - ElmCell now carries that y and is 16 bytes, not 12. CELLS_PAGE goes from 96 to 72, so a page still fits a message
+    and 4 pages still hold 254 cells. This moves the net version, with the batch's own bump.
+  - A copied cell whose height and this game's own cell's at that x and z differ by more than 20 m is another layer's
+    ground, and is not taken (counted, "at another height"). Both games set a cell up from the same ground, so the same
+    cell's heights agree.
+  - The 300 m test of the Links' heights stays only as the fallback for a cell stated without its height (its record
+    not set up), counted apart.
+
+## Carry pairs (2026-11-25, read; a watch built, not run)
+
+- **The pair** [read: the packs' AI, Logic/KorokCarry_Pair_*]:
+  - A placed passenger (KorokCarryPassenger_Pair, a physics actor with a constraint, so it rides a back or a
+    contraption).
+  - Its friend (KorokCarry_Destination), with a tent (_Backpack).
+  - A ProgressKeeper that writes the save's `KorokCarryProgress[its instance id]` = InProgress, then Clear. Both
+    Koroks leave on a load once it reads Clear.
+  - The friend clears the pair by a physics contact: HoldSendMessageToKorokCarryBySensorHitInfo messages the
+    passenger, whose ExecuteKorokCarryStartReceiver runs KorokCarryProcessWhenClear (ExecuteKorokCarryOnComplete). The
+    pair's event gives the seed.
+  - The passenger's blackboard bools include IsInProgress, IsInClearDist and IsClear. The friend has IsInClearDist and
+    NearClearDist (20 m).
+- **Shown on the carrier's stand-in, and the reward in both, by what exists** [estimate: read, not run]:
+  - The passenger is a placed object a Link moves, so the object mirror (coop_players.c prop_fn) reports it as moved
+    ("touched", by its key; its name is not denied). The other game moves its own passenger to match, so the passenger
+    follows the carrier's stand-in.
+  - Delivered, the other game's own passenger reaches its own friend. That contact clears the other game's own pair,
+    with its own event and seed: the reward in both, as G gives it.
+  - No new sync is written for the show or the reveal.
+- **The watch** (coop_korok.c carry_phase):
+  - Each game reads its passengers' IsInProgress and IsClear by placement hash and logs "carried here" and "cleared
+    here".
+  - A game's own clear is told to the others in ENM_KOROK with kind 1 (in the message's former padding).
+  - The other game counts whether its own pair also cleared within 15 s, or logs why not: not loaded, reads clear now,
+    or "stands here, not delivered".
+  - A 30 s line gives the counts (`coop: korok: carry:`).
+- **If the play shows "not delivered":** the mirror did not bring the other game's passenger to its friend. The
+  next step is then a forced clear there (the passenger's IsClear, or the contact message), which needs a read of
+  ExecuteKorokCarryGoal / StartReceiver first.
+
+## Shrine machinery on a clock (2026-11-25, read; WaveLoop built, not run)
+
+- **What runs on a clock** [read: the 1.4.3 Banc files]: only the GroundControlActor loops.
+  - 20 in 8 shrines: Dungeon053 has 10 WaveLoop platforms; 007 has 3 RailLoops carrying IR beam devices; 043 a
+    RailLoop and a Rotate carrying a jump board; 004 a Rotate (a pile and a board); 044 a WaveLoop carrying an
+    AncientBallSwitch; 048 a rotating floor; 042 a rotating cylinder; 066 a WaveLoop carrying a SwitchTarget.
+  - The world has 24 Rotate and 2 WaveLoop more.
+- **What follows a switch instead:**
+  - SimpleMoveTo (47 in 15 shrines) makes one move, started by its logic.
+  - The shrines' logic timers (HoldGeneralDelayBool 117 in 63 graphs, HoldGeneralTimerSwitch 28 in 18) count from a
+    switch.
+  - These follow switch state (H), not a clock.
+- **Rotate was already synced:** coop_ground.c, TOTK_COOP_GROUND, since 2026-11-07. The host sends each node's angle,
+  speed and switch bytes, and the others' updates take them.
+- **WaveLoop, built** (coop_ground.c "Swaying ground", TOTK_COOP_WAVE=0 off):
+  - Its helper (main+0x298ac9c) keeps six phases at +0x38..+0x4c, each moved on by 2 pi x time / its cycle.
+  - Its enter (main+0x298a800) takes each phase from where the group stands, so two games' swings stand apart by their
+    load times.
+  - Both nodes' updates are hooked: logic main+0x1cf0668 (helper node+0x28, actor node+8), and AI main+0x2329edc
+    (helper node+0x20, actor [[[node+8]+8]+0x1f8]).
+  - The host sends the phases ten times a second ("WV" packets on the HIT channel). Each other game's update takes them,
+    moved on to now by its own cycles, only when they stand more than 0.05 rad apart.
+  - Counted: nodes adopted, phases put right, statements sent. Each node is logged once with its key (`coop: wave:`).
+  - After the lead's review (2026-11-25):
+    - The host also sends its factor. It is 0 while paused: the AI node's byte at [node+0x78] is 0, or the logic node's
+      input at node+0x24 is 0. A paused host's phases are not moved on.
+    - A node is keyed by its placement alone; one without a placement is skipped and counted.
+    - A node seen up to 2 s ago is read only while its actor's state (2..6) and generation still hold, counted.
+- **RailLoop, parked (the lead, 2026-11-25: four loops in two shrines; writing the copy's matrices would overwrite its motion, not follow its cause):** 4, in Dungeon007 and 043. [read, partly]
+  - main+0x1cf0c04 is a logic node's update (vtable main+0x36917d8). It moves a current matrix (node+0x20) toward a
+    target matrix (node+0x50) at node+0x80 (linear) and +0x84 (angular), and puts it on the ground control.
+  - Its enter, main+0x1cf0b04, sets both matrices to the group's transform now.
+  - Nothing in that node picks the next rail point, so the target is set from outside it: where the rail cursor
+    lives is not read.
+  - **Not confirmed:** that this class is RailLoop's, not CommandMoveTo's or another move-to node's. The next read is
+    the logic node factory's entry for ActorLogicGroundControlRailLoop, and what writes node+0x50.
+  - **A way that needs no cursor:** the map's host states the node's current and target matrices, and the others write
+    both. The node then moves as the host's, and the next point the copy's own rail picks is put right at the next
+    statement.
+- **Stand-ins on moving ground:** ride_resolve names a ridden placed object by its key from where it was first seen.
+  For a moving platform that differs between the games, so the stand-in stands at its player's world place. With the
+  phases the same, that place is on the platform in both games.

@@ -18,6 +18,13 @@ typedef struct { uint32_t kind, n; GroundState g[GR_MAX]; } GroundPacket;
 _Static_assert(sizeof(GroundPacket) <= COOP_HIT_MAX, "GroundPacket fits a HIT packet");
 void ground_tick(Cpu *c, uint64_t me);
 void ground_take(const GroundPacket *p, int n, int from);
+// The swaying ground (GroundControlActor_WaveLoop, coop_ground.c "Swaying ground"): the host's six phases of each
+#define WAVE_KIND 0x5657     // "WV"
+#define WV_MAX 16
+typedef struct { uint32_t key; float ph[6], factor; } WaveState;   // ph: the helper's +0x38..+0x4c (radians, 0..2 pi); factor: 0 paused
+typedef struct { uint32_t kind, n; WaveState w[WV_MAX]; } WavePacket;
+_Static_assert(sizeof(WavePacket) <= COOP_HIT_MAX, "WavePacket fits a HIT packet");
+void wave_take(const WavePacket *p, int n, int from);
 
 // The players' body poses and the stand-in (coop_standin_pose.c); the older enemy sync's bone packets use its numbers.
 #define POSE_BONE 12   // bytes a bone takes in a pose packet

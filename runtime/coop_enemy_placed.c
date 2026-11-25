@@ -46,6 +46,7 @@
 #include "cfg.h"
 #include "coop_ctr.h"
 #include "coop_enemy.h"
+#include "coop_game.h"
 #include "coop_sess.h"
 #include "host.h"
 #include "layout.h"
@@ -112,9 +113,9 @@ int en_placed_forced(uint64_t hash) {
 }
 
 static _Atomic uint32_t n_made, n_refused, n_kept, n_back, n_unknown, n_guard, n_cond, n_masked, n_full;
-// rt_call (runtime/hostfn.c) writes x0 to x(n-1) and the answer into x0, and puts back only x30 and pc: a hook that
-// calls the game and then lets the hooked function run (return 0) puts its argument registers back first (the lead's
-// review of daeb4ca19: absent_here's getter call left x0 the getter's answer and x1 its byte's address).
+// The game is called with coop_guest_call, which keeps every register (rt_call writes x0 to x(n-1) and puts back only
+// x30 and pc: absent_here's getter call once left x0 the getter's answer and x1 its byte's address, the lead's review of
+// daeb4ca19); the argument registers are kept besides, for the ask's run on the copy, which sets x0 itself.
 typedef struct { uint64_t x[8]; } ArgRegs;
 static void args_keep(const Cpu *c, ArgRegs *a) { memcpy(a->x, c->x, sizeof a->x); }
 static int args_back(Cpu *c, const ArgRegs *a) { memcpy(c->x, a->x, sizeof a->x); return 0; }
@@ -132,7 +133,7 @@ static int absent_here(Cpu *c, uint64_t P) {
     if (!g || !mgr) return -1;
     static __thread _Alignas(16) uint8_t val[16];
     val[0] = 0;
-    if (!(rt_call(c, g, 3, mgr, (uint64_t)(uintptr_t)val, (uint64_t)flag) & 1)) return -1;
+    if (!(coop_guest_call(c, g, mgr, (uint64_t)(uintptr_t)val, (uint64_t)flag, 0) & 1)) return -1;
     int absent = val[0] == 0;
     if (f & 2) absent = !absent;
     return absent;
@@ -140,11 +141,11 @@ static int absent_here(Cpu *c, uint64_t P) {
 // The Presence's turn to true, as the game makes it (main+0x66aa70, main+0x639f90: bit 1 off, then its two calls).
 static void present_now(Cpu *c, uint64_t P) {
     uint32_t old = __atomic_fetch_and((uint32_t *)(uintptr_t)(P + 0x98), ~2u, __ATOMIC_SEQ_CST);
-    if ((old & 0x800783) == 2) rt_call(c, MOD_MAIN_BASE + 0x2b04908, 1, P);
+    if ((old & 0x800783) == 2) coop_guest_call(c, MOD_MAIN_BASE + 0x2b04908, P, 0, 0, 0);
     if (old & 2) {
         static __thread _Alignas(16) int32_t zero[4];
         zero[0] = 0;
-        rt_call(c, MOD_MAIN_BASE + 0x2b049d4, 2, P, (uint64_t)(uintptr_t)zero);
+        coop_guest_call(c, MOD_MAIN_BASE + 0x2b049d4, P, (uint64_t)(uintptr_t)zero, 0, 0);
     }
 }
 static void say(Cpu *c, uint64_t P, uint64_t h, const char *what) {
@@ -165,7 +166,10 @@ static void say(Cpu *c, uint64_t P, uint64_t h, const char *what) {
 // again at +0x98) and passes it on only to main+0x38e30 (the "switched off" notice: reads +0x88, +0xa8 and calls the
 // object at +0x80, none of P's address), main+0x2b04908 and main+0x2b049d4 (the Presence's turn to true: under bit 2,
 // which the copy has cleared, so not reached for it), and P+0x40, the place, to the field's virtual +0x290 (a read of
-// three floats). So the copy answers as P would; on a copy found saved as gone, its "switched off" notice is made once
+// three floats). main+0x38e30 hands nothing of its argument's address on: it calls main+0x3c7a34(listener, the hash, 0)
+// and main+0x3c7ce8(listener entry, +0xa8 >> 48, 1) per listener, main+0x39638(table, &a stack copy of the hash, 0), and
+// the +0x80 object's virtual +0x38 as (that object, 0) [read: its decompile whole], so no callee can keep the copy's
+// address. So the copy answers as P would; on a copy found saved as gone, its "switched off" notice is made once
 // more by the game's own ask on P right after, as the game makes it on every pass.
 static int ask_on_p(Cpu *c, const ArgRegs *a) { return args_back(c, a); }   // (the game's own ask on P, its own arguments back)
 int en_placed_ask_hook(Cpu *c) {

@@ -58,7 +58,8 @@ batches, and the tester's time goes to how the game feels.
 ## Where it stands (2026-11-25)
 
 Each area's how-it-works page is the detail; this is the summary. "On" means on by default. `main` is at net version
-48, with both batches of 2026-11-25 merged (twelve branch merges, each reviewed).
+49, with the three batches of 2026-11-25 merged (each branch reviewed; the reviews found and had fixed about a
+dozen real bugs before merge, three of them crashes or security holes).
 
 - **Enemies** ([enemy-sync.md](enemy-sync.md)). One game owns each enemy; the other shows a copy. Copies take their
   owner's pose, slots, AI actions (the Act carry), effects and sounds (the effect carry, ENM_PHYSFX), element touches
@@ -72,7 +73,10 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
   - Since net 48: a projectile's own shots (the Mucktorok shark's beams, the King Gleeok's falling ice) are the
     owner's only (TOTK_COOP_EN_SUB_SHOT); a copy's Shooter keeps its owner's reserve count (the Stalnox's thrown ribs);
     a copy's own Shooter sleep-all is refused (TOTK_COOP_EN_COPY_SHS); a copy's ride is cleared at every change of owner.
-  - In progress: a placed enemy present in one game only (world flags differ) shown as a copy there.
+  - Since net 49: a placed enemy present in one game only (world flags differ) is shown there as its copy
+    (TOTK_COOP_EN_PLACED_COPY); a copy's AI runners are turned away from its first frame (TOTK_COOP_EN_WARM_INERT,
+    with a fallback for a kind whose interrupt graph doesn't start); drops and pick-ups on again; a rider is not a
+    part of its mount (no more owner flapping).
 - **Players.** Each Link is shown in the other game by a stand-in that plays its owner's pose, clips, gear, effects
   and sounds. Each game says which map it is in (the world, or a shrine): a player in another map is left out of
   every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
@@ -96,7 +100,11 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
   (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Shrine switches:
   the tester's play shows whether the other player's hit flips them; code only if not.
 - **Tools.** The census and its report (`session_report.py`), the move tour and its pre-check (a put must be on a
-  recorded floor, 12 m from the place's enemies), the run guards, the ledger.
+  recorded floor, 12 m from the place's enemies), the run guards, the ledger. A closed play session writes its sync
+  misses by owner to build/session-findings-<time>.md by itself. `tests/coop_static_check.py` now also fails on a
+  hook's rt_call without the caller's registers kept, and on a message type sent with no reader.
+- **Trees and shrine machinery** (since net 49). A tree one player cuts falls in every game. Swaying and rotating
+  shrine platforms follow the lowest player id in that map. Rail platforms (4, in two shrines) are parked.
 
 ## Decisions
 

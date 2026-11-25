@@ -166,6 +166,20 @@ Counted in the "coop: sage:" line every 10 s:
 
 **Off by default** (`TOTK_COOP_SAGES=1` turns it on) until one run rules out a crash (the lead, 2026-11-25).
 
+**After the review of 136381b93** (the lead, 2026-11-25):
+- **Each state on its own latest-only slot.** Each Sage's state goes as its own latest-only message, and its first 8
+  bytes are a key fixed per Sage (SAGE_KEY). The viewer reads each player's five slots with `coop_ctr_latest` on the
+  tick. Before this, the state went to a slot keyed by its sequence number: never read, and a new slot each time.
+- **Marked a copy from its create request.** A copy is marked as soon as its request's record holds the actor
+  (`[*handle+8]`, as main+0x50d6bc hands it over), before any calc of it.
+  - A dropped copy that was already made is claimed and deleted, and a pending request is cancelled.
+- **The brain's offsets are the ones every actor's calc uses.** The generic actor calc (main+0x41bb20, the lifted
+  f_700041bb20, which every actor runs) reads `[comps+0x158]+0x2618`, the controller's +0x19c and the instance's +0xde
+  and +0xd8. So the writes go to the fields a Sage's own calc uses [read].
+- **Held effects stopped, not forgotten.** A copy's held effects are stopped by their handles when it goes.
+- **Told keys stay inside the Sage's own resources.** A told effect key is looked up in the copy's own XLink
+  resources alone.
+
 **The abilities, carried show-only** (`coop_sage.c`, "A Sage's effects and sounds"):
 - Every effect and sound made on one of this game's avatars' XLink users is told by key (ENM_SAGE kind 2, reliable),
   and so is its end. The copy's game makes it on the copy's user and stops it at its end, after 30 s, or when the
