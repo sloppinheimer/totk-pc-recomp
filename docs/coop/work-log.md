@@ -4879,6 +4879,27 @@ game 2 looked right. Read from the play's live records (build\v143play\logs of b
   the sample moves after that writer. If (c) differs, the copy's put goes after what overwrites it. Not written until
   the measure has answered.
 
+### The re-tour's batch 1: a Construct's and a Hinox's extra or missing voices (2026-11-25, moblin-builder)
+
+Read from survey's records (build\moves-r1 in its worktree), no runs.
+- **The Lookout Construct's copy made 4 fewer damage voices** (ZonauPower_S, Mvmt_Damage_S, Vo_Damage_S) [seen: A's
+  log]. A, the owner, flinched 12 times (ragdoll state 0 -> 2) and told 10 RagdollReaction starts; B named all 10. The
+  two missed flinches (A's log lines 5600 and 5672) began while the slot still held 'SmallDamage_' from the one before,
+  its end not yet read: the game named the same name again, the CRC the carry watches stayed, and the owner's frame-0
+  triggers fired again [read: main+0x288df0 sets the record's frame and fires the one-shots starting there]. **Fixed**
+  (coop_enemy_fx.c rag_send): a frame stepping back under the same name, with an action, is told as a start again.
+  Built, self-test passed, not run.
+- **The Hinox's copy made extra Vo_Run1, Vo_PreSmall and Yodare** (9 to 29 more in the copy's game) [seen: the
+  emits' callers]. Every unpaired one came from the trigger pass main+0x390670 (from2 0x3916e0), the path that fires
+  again after a frame steps back; every one from the naming (0x2890c0) paired. Vo_Run1 is a frame-0 trigger of
+  AS[0]/Move_Normal, Vo_PreSmall of AS[0]'s attacks [read: the SLink2 tables]. The copy lets its own step back fire
+  when its owner's slot clock fell under the same command (slots_apply's again, which sets as_back). A Hinox's
+  Move_Normal cross-fades walk and run controllers under one command, so its owner's clock falls while its owner's
+  XLink frame does not [guess: the owner's own step-back fires were 1 to 3 against the copy's 27 and 9]. Not fixed yet.
+- **The Hinox record's 15 s with no animation update** are two insects', not the Hinox's [seen]: Animal_Insect_H run
+  by A with its calcs driven through the 0xc4 pause mask (actor+0x3fc 0x2e140), and Animal_Insect_I run by B with no
+  mask and no update (its cause not read). Left a FAIL: the owner-side rule is there to catch parks like these.
+
 ### The death ragdoll on copies (the tester's report of 2026-11-25, moblin-builder)
 
 A Construct and a Hinox did not ragdoll at their deaths in the game that showed the copy: the tester's answer, on

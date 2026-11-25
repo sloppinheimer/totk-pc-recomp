@@ -1258,7 +1258,7 @@ static void copy_skl_act(Cpu *c, uint64_t actor, EnCell *m, int cell) {   // (th
 // TOTK_COOP_EN_RAGXL=0: off (the copy's own then runs). Counted in the "ragdoll reaction" lines.
 #define RAG_RETRY 30
 typedef struct { Enid id; uint32_t seq; uint8_t start, pad[3]; int32_t frame; char action[40]; } MRagXl;
-static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int8_t rec; } rag_own[4096];   // (the owner's: its record's last name)
+static struct { uint64_t actor; uint32_t gen, crc, seq, tried; int32_t fr; int8_t rec; } rag_own[4096];   // (the owner's: its record's last name and frame)
 static struct { uint64_t actor; uint32_t named, frame, tried; int8_t rec; uint8_t held, yield; char action[40]; } rag_copy[4096];   // (the copy's: the name this carry gave its record)
 static struct { _Atomic int cell; uint32_t frame; MRagXl q; } ragq[32];   // (told, waiting for the copy's pre-calc: cell + 1, 0 free, -1 being filled or taken)
 static _Atomic uint32_t n_rag_sent, n_rag_taken, n_rag_named, n_rag_ended, n_rag_again, n_rag_own, n_rag_stale, n_rag_full, n_rag_norec, n_rag_noname, n_rag_endput;
@@ -1310,12 +1310,22 @@ static void rag_send(uint64_t actor, EnCell *m) {   // (the owner's pre-calc)
     uint64_t rs = xl_rec(su, rag_own[cell].rec), re = xl_rec(eu, rag_own[cell].rec);
     uint32_t crc = 0;
     if (!(rs && coop_rd(rs + 0x20, &crc, 4)) && !(re && coop_rd(re + 0x20, &crc, 4))) return;
-    if (crc == rag_own[cell].crc) return;
+    uint64_t act = rs ? coop_rd_ptr(rs + 0x30) : 0, rec = rs;
+    if (act < 0x10000) act = re ? coop_rd_ptr(re + 0x30) : 0, rec = re;
+    int32_t fr = 0;
+    if (!rec || !coop_rd(rec + 0x24, &fr, 4)) fr = 0;
+    // (the same reaction named again: a flinch begun while the record still held the last one's name, before its end
+    // was read. The naming main+0x288df0 sets the record's frame to the one given and fires the one-shots starting
+    // there [read], so the owner's triggers at frame 0 fire again while the name, and so its CRC, stays: the Lookout
+    // Construct's owner in the re-tour (moves-r1, game A) flinched 12 times and told 10 starts, its copy's voices 4
+    // short. A frame that steps back under the same name, with an action, is told as a start again; the copy's game
+    // names "no action" first and then the name, as it does for a start of the name it already holds)
+    int again = crc == rag_own[cell].crc && act > 0x10000 && fr < rag_own[cell].fr;
+    rag_own[cell].fr = fr;
+    if (crc == rag_own[cell].crc && !again) return;
     rag_own[cell].crc = crc;
     MRagXl q;
     memset(&q, 0, sizeof q);
-    uint64_t act = rs ? coop_rd_ptr(rs + 0x30) : 0, rec = rs;
-    if (act < 0x10000) act = re ? coop_rd_ptr(re + 0x30) : 0, rec = re;
     uint64_t np = act > 0x10000 ? coop_rd_ptr(act) : 0;
     if (np > 0x10000 && coop_rd(np, q.action, sizeof q.action - 1)) {
         q.action[sizeof q.action - 1] = 0;
