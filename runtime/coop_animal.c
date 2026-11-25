@@ -374,10 +374,10 @@ static void catch_phase0(void) {
         MAnCatch k;
         memset(&k, 0, sizeof k);
         k.id = e->id, k.epoch = e->epoch;
-        en_send((int)e->owner, ENM_AN_CATCH, &k, sizeof k);
-        atomic_fetch_add(&n_catch_sent, 1);
-        rt_log("coop: an: catch: %s %016llx/%u epoch %u (a copy here) caught by this game's Link: kept here, told its owner %d, this copy put away",
-               e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, (int)e->owner);
+        int to = en_peer_id(e->owner);   // (the owner is an incarnation; en_send takes the player's id: the lead's review of a34829098)
+        if (to) en_send(to, ENM_AN_CATCH, &k, sizeof k), atomic_fetch_add(&n_catch_sent, 1);
+        rt_log("coop: an: catch: %s %016llx/%u epoch %u (a copy here) caught by this game's Link: kept here, %s %d, this copy put away",
+               e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to ? "told its owner, player" : "its owner not here now, not told: player", to);
         if (e->id.b != EN_RT && e->id.b >= en_life_no()) en_tomb_add(e->id.a, e->id.b, 1);   // (not made again here this life)
         m->put_done = 0, atomic_store(&m->put_away, 1);   // (en_hit_precalc: deleted)
         en_entry_free(e);
@@ -396,8 +396,8 @@ static int catch_msg(const CoopCtrMsg *msg) {
         EnCell *m = &en_map[e->cell];
         m->put_done = 0, atomic_store(&m->put_away, 1);   // (deleted at its next pre-calc here; left_phase0 then ends it everywhere)
         atomic_fetch_add(&n_catch_ended, 1);
-        rt_log("coop: an: catch: %s %016llx/%u epoch %u (run here) caught in game %d: put away here, ended in every game once gone", e->name,
-               (unsigned long long)e->id.a, e->id.b, e->epoch, (int)msg->from);
+        rt_log("coop: an: catch: %s %016llx/%u epoch %u (run here) caught in player %d's game: put away here, ended in every game once gone", e->name,
+               (unsigned long long)e->id.a, e->id.b, e->epoch, en_peer_id(msg->from));
         return 1;
     }
     atomic_fetch_add(&n_catch_late, 1);

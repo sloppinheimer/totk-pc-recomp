@@ -86,6 +86,7 @@ typedef struct {
     _Atomic uint32_t taken_here, taken_there;           // the back items this game's Link took this session, and the other games' (kept)
     uint16_t seen_drops[COOP_MAX_PLAYERS + 1];          // (phase 0) each peer's last drop count
     uint8_t seen_have[COOP_MAX_PLAYERS + 1];
+    uint64_t seen_inc[COOP_MAX_PLAYERS + 1];            // (phase 0) the incarnation whose count it is: another in that slot starts again
 } Dr;
 static Dr dr[DR_N];
 static int dragons_on(void);
@@ -265,6 +266,9 @@ static void dr_items_decide(int i, const MDragon *got, const uint8_t *ok) {
     for (int id = 1; id <= COOP_MAX_PLAYERS; id++) {
         if (!ok[id]) continue;
         const MDragon *m = &got[id];
+        // (a player who left and another, or the same one after a restart, in that slot: its count is not the last one's,
+        // so its first state only records it; the lead's review of a34829098)
+        if (d->seen_inc[id] != m->inc) d->seen_have[id] = 0, d->seen_inc[id] = m->inc;
         if (d->seen_have[id] && m->drops != d->seen_drops[id] && m->hold_min) {   // another game dropped one: hold this game's next off as long
             // (at most a day: a hold is no longer than the param's interval, and a number from a packet holds nothing longer)
             atomic_store(&d->want_hold, m->hold_min > 1440 ? 1440u : m->hold_min), atomic_fetch_add(&d->want_hold_sn, 1);
@@ -312,7 +316,9 @@ static void dr_items(Cpu *c, int i, uint64_t comp, uint64_t a) {
         if (frame - d->note_frame > 120 && (tm <= now || tm == d->tm_wrote)) {
             float buf[32] = {0};
             int32_t kind = 0;
-            uint64_t hit = coop_guest_call(c, MOD_MAIN_BASE + FN_PART_HIT, DM, (uint64_t)(uintptr_t)buf, (uint64_t)(uintptr_t)&kind, 0) & 1;
+            // (main+0x1c6b0dc writes floats 0 to 16 of its out (68 bytes) and kind, and only reads x3 when it is not 0 [read:
+    // Ghidra, 2026-11-25]: buf's 32 floats hold it)
+    uint64_t hit = coop_guest_call(c, MOD_MAIN_BASE + FN_PART_HIT, DM, (uint64_t)(uintptr_t)buf, (uint64_t)(uintptr_t)&kind, 0) & 1;
             if (hit && kind >= 1 && kind <= 4 && isfinite(buf[0]) && isfinite(buf[1]) && isfinite(buf[2]) && link_dist(a) <= 300.f) {
                 d->note_frame = frame ? frame : 1;
                 if (tm > now) atomic_fetch_add(&n_part_refused, 1);   // (held off by another game's drop)
