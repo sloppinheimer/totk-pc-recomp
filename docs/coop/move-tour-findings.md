@@ -21,19 +21,19 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | Chuchu_D | Ice Lizalfos ExpandIceField shot 3 in B only | net: likely the same ice-ball case (the shoot request); not rerun |
 | Wizzrobe | ThunderRodLv1Thunder woken 6 A / 2 B unmatched | net: fixed by the copy-shot refusal (dd4f6335; build/moves-net4 matched) |
 | Wizzrobe_S | ThunderRodLv1Thunder woken 15/12 and shot 5/5 unmatched | net: covered by the copy-shot refusal (the same rod's pool); not rerun |
-| Zonau_Robot | NormalArrow woken 99 A / 3 B unmatched (49 paired); BeamosBeam 1 in B only | net |
+| Zonau_Robot | NormalArrow woken 99 A / 3 B unmatched (49 paired); BeamosBeam 1 in B only | net, the arrows covered by the order fixes (c5f1b564 in main, 6944937c): the owner (A) prepares arrow N, puts record N and then the whole Shooter to sleep, and prepares the next arrow (/2 then /4), which it keeps drawn (its own calls in order, b12 A's log). The tour's exe made a frame's prepares before its sleeps, so the copy slept the drawn arrow: 45 of the copy's 52 arrow wakes slept within 0.12 s, against 1 of the owner's 148, and the census missed the rest. Not rerun. BeamosBeam not read |
 | Zonau_Robot_D | Rock_Weapon shot 5 and woken 4 in A only | net |
-| Golem_Fort_D | NormalArrow woken 17/17 unmatched (81 paired), the cliff Bokoblins' | net |
-| Moriblin (moriblin3) | NormalArrow woken 2/9 unmatched (67 paired) | net |
-| Lynel_D | NormalArrow woken 1 in A only | net |
-| Keese_D (void run) | a Chuchu's shot (3893906e) shot 1, replayed 0; NormalArrow 2/3 unmatched | net |
+| Golem_Fort_D | NormalArrow woken 17/17 unmatched (81 paired), the cliff Bokoblins' | net, not the Zonau_Robot's case: 98 wakes in each game, 6 and 3 slept at once; the 17/17 are pairing misses of equal counts [guess: timing; not read further] |
+| Moriblin (moriblin3) | NormalArrow woken 2/9 unmatched (67 paired) | net, not the Zonau_Robot's case: 69 and 76 wakes, none slept at once; not read further |
+| Lynel_D | NormalArrow woken 1 in A only | net, not read: 66 and 61 wakes, both games' arrows sleep at once alike (40 and 26) |
+| Keese_D (void run) | a Chuchu's shot (3893906e) shot 1, replayed 0; NormalArrow 2/3 unmatched | net, not read (a void run; 7 and 8 arrow wakes) |
 | Gloom, Gloom-hands | GanondorfArrow woken 1 B only / 7 A only | net, not fixed: no stated shot names it (the census has makes and sleeps only, maker not known). Gloom-hands: the 7 are in the copy's game (A took 122 shots and made 122), so the copy's own Shooter calls, now refused and counted by the copy-shot refusal and 6944937c's refusal of a copy's own sleeps (TOTK_COOP_EN_COPY_SHS), are the likely source [guess: which Shooter wakes it not read]. Gloom (b4): the 1 is in the owner's game while A dropped 120 of 122 shots for want of a copy: a missing copy, not a shot |
 | Gerudo_Underground | DungeonBoss_Gerudo_Beam woken 5 in A only (38 paired) | net: ruled out as a desync. One beam actor sleeps and wakes about every frame in both games (b14: A 47 sleeps and 46 wakes, B 40 and 39, in the same seconds), the Lynel flame's sleep-then-prepare; the census, one look in 3 frames, catches a different share of the toggles in each game. All 139 shots were made on the copy. The order fixes c5f1b564 and 6944937c apply; nothing more built |
 | DungeonBoss_Underground | Mucktorok SharkFin bullets woken 1/2, Shark 0/1 unmatched | moblin (sub-shot carry) |
 | Golem_D | Talus arm shots 3 against 2 replayed (two keys); arm wakes 10 in A only, 2 in B only | parts |
 | Golem_Fort_D | Talus arm wakes 2 in A only | parts |
 | Giant_Bone | Enemy_Giant_Bone_Rib woken 2 in A only (its shooter the Stalnox) | parts (routed) |
-| Bokoblin_Bone_D | Stal Bokoblin heads woken 23 in B only; Rock_Weapon shot 6/6 and woken 4/4, none paired | parts (heads); the rocks ruled out for net: the throws come at the same times in both games (41814.26/41814.19, 41820.08/41820.01, 41823.06/41822.99 s), but the thrower p1bb1ff65a1e3a63d stands 119 m apart in the two games (A -3988 -362 3619, B -3995 -362 3500), so nothing pairs: a place or identity desync of that Stal, for parts or the spawn sync |
+| Bokoblin_Bone_D | Stal Bokoblin heads woken 23 in B only; Rock_Weapon shot 6/6 and woken 4/4, none paired | parts (heads); the rocks ruled out for net: the throws come at the same times in both games (41814.26/41814.19, 41820.08/41820.01, 41823.06/41822.99 s), but the thrower p1bb1ff65a1e3a63d stands 119 m apart in the two games (A -3988 -362 3619, B -3995 -362 3500), so nothing pairs. Fixed in the mount sync: game A, taking the Stal back as a copy, seated it on its Stal horse by game B's statement of 40 s before (a change of owner kept the cell's shown ride: coop_enemy.c en_apply_owner passed no cell to coop_mount_forget), the horse 47 m off in A, and B, riding nothing, never said so; the copy stayed on the horse to the end. Now the cell's ride goes with the owner, and a new owner states its ride once (counted: rides cleared, first statements). Not rerun |
 
 ## Made in one game (census)
 | family | finding | owner |

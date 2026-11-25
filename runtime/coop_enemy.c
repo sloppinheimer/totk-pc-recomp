@@ -656,7 +656,7 @@ static int en_apply_owner(Enid id, uint64_t owner, uint32_t epoch, const char *w
     if (!e && !(e = en_alloc(id))) return 0;
     if (r) { if (!e->have_decl) e->hp = r->hp, memcpy(e->pose, r->pose, 28); rest_del(id); }
     uint64_t was = e->owner;
-    coop_mount_forget((int)(e - en_tab), -1);
+    coop_mount_forget((int)(e - en_tab), e->cell);   // (the cell's shown ride too: coop_mount.c, coop_mount_forget)
     e->owner = owner, e->epoch = epoch, e->offered = 0, e->offer_to = 0, e->offer_seen_ns = 0, e->notrun_ns = 0, e->owner_ns = en_now();
     e->snap_w = 0, e->tele_seen = 0;   // (the ring of states is the old owner's)
     if (e->life == EN_UNSYNCED) e->life = EN_LIVE;
