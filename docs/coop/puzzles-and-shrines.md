@@ -500,10 +500,17 @@ The plan above took `IsChecked` for a quiet reveal. The bindings say otherwise:
   - The host sends the phases ten times a second ("WV" packets on the HIT channel). Each other game's update takes them,
     moved on to now by its own cycles, only when they stand more than 0.05 rad apart.
   - Counted: nodes adopted, phases put right, statements sent. Each node is logged once with its key (`coop: wave:`).
-- **RailLoop, not built:** 4, in Dungeon007 and 043.
-  - Its logic update (main+0x1cf0c04) moves the group's matrix toward a target matrix.
-  - Where it keeps its place on the rail (the node it heads to, and its progress) is not read yet.
-  - Its state is the next read: the same pattern then applies.
+- **RailLoop, not built:** 4, in Dungeon007 and 043. [read, partly]
+  - main+0x1cf0c04 is a logic node's update (vtable main+0x36917d8). It moves a current matrix (node+0x20) toward a
+    target matrix (node+0x50) at node+0x80 (linear) and +0x84 (angular), and puts it on the ground control.
+  - Its enter, main+0x1cf0b04, sets both matrices to the group's transform now.
+  - Nothing in that node picks the next rail point, so the target is set from outside it: where the rail cursor
+    lives is not read.
+  - **Not confirmed:** that this class is RailLoop's, not CommandMoveTo's or another move-to node's. The next read is
+    the logic node factory's entry for ActorLogicGroundControlRailLoop, and what writes node+0x50.
+  - **A way that needs no cursor:** the map's host states the node's current and target matrices, and the others write
+    both. The node then moves as the host's, and the next point the copy's own rail picks is put right at the next
+    statement.
 - **Stand-ins on moving ground:** ride_resolve names a ridden placed object by its key from where it was first seen.
   For a moving platform that differs between the games, so the stand-in stands at its player's world place. With the
   phases the same, that place is on the platform in both games.
