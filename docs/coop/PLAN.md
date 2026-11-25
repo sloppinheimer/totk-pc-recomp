@@ -90,7 +90,7 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
   2026-11-17, and no builder has worked on it since: beam emitters, batteries and hydrants untested, Recall and Fuse on
   placed objects not read, the census and the move tour don't cover contraptions yet), moved and
   destroyed placed objects (the object mirror), weather and time of day. The element sync (`coop_elem.c`, fire, ice
-  and electricity on the world) is off by default; turning it on is part of the shrine work.
+  and electricity on the world) is on by default since 2026-11-24 (TOTK_COOP_ELEM=0 off).
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
   Since net 48: a Korok found in one game is found in the other, whose own event gives that player the seed
   (TOTK_COOP_KOROK, reward "both" by default), and Korok balloons and targets are shared within 120 m. Shrine switches:
