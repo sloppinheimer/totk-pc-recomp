@@ -2878,6 +2878,7 @@ static int dtick;
 // 2026-11-09). In the first camp play a Bokoblin copy's sword and shield, deleted here when its owner's enemy let go
 // of them, were told as destroyed, and the owner's game took the life of its own dropped loot (PLAN.md step 4a).
 void coop_deleted_here(uint64_t a) { if (a) dkilled[dkilled_n++ % 64] = a; }
+static int dkilled_has(uint64_t a) { for (int i = 0; i < 64; i++) if (dkilled[i] == a) return 1; return 0; }
 int old_fuse_name(const char *nm) {   // (a loose one is not sent: old_items_tick deletes it)
     for (int i = 0; i < OLD_N; i++) if (old_items[i].actor && old_items[i].fuse[0] && !strcmp(nm, old_items[i].fuse)) return 1;
     return 0;
@@ -4011,6 +4012,32 @@ static void worn_note(int i, uint64_t a) {
         if (worn_now[k].obj == a) { dwatch[i].worn = 1, dwatch[i].wa = worn_now[k].ha, dwatch[i].wrt = worn_now[k].rt, dwatch[i].ws = worn_now[k].slot; return; }
 }
 
+#define TARGET_WATCH_M 120.0f
+static int target_watch_on(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = cfg_get("TOTK_COOP_TARGET_WATCH"); v = !(e && *e == '0'); }
+    return v;
+}
+static _Atomic uint32_t n_target_told, n_target_near;   // (Korok balloons and targets told as broken: destroy_watch; set off here
+                                                       // by the nearest of the name, its key not found here: destroy_receive)
+// A Korok balloon or target on a pinwheel or a rail moves, and its key is its name and the place each game first saw it
+// (coop_world.c coop_actors_all), so the two games' keys differ for one that moved before each saw it. A told break whose
+// key is not here sets off the nearest live one of that name within TARGET_NEAR_M of the told place instead, one not
+// already set off: a pinwheel's balloons are told apart by place, not by which one, so each told break takes one here and
+// the Korok's count of them holds.
+#define TARGET_NEAR_M 8.0f
+typedef struct { const char *name; float p[3], best; uint64_t actor; } TargetNear;
+static int dkilled_has(uint64_t a);
+static void target_near_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
+    TargetNear *t = arg;
+    float q[3];
+    (void)key;
+    if (strcmp(nm, t->name) || !coop_rd(a + COOP_ACTOR_POS, q, 12) || dkilled_has(a)) return;
+    int coop_life_of(uint64_t a);
+    if (coop_life_of(a) <= 0) return;
+    float d2 = (q[0] - t->p[0]) * (q[0] - t->p[0]) + (q[1] - t->p[1]) * (q[1] - t->p[1]) + (q[2] - t->p[2]) * (q[2] - t->p[2]);
+    if (d2 < t->best) t->best = d2, t->actor = a;
+}
 static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     const float *me = arg;
     float p[3];
@@ -4020,7 +4047,11 @@ static void dwatch_fn(uint64_t a, const char *nm, uint32_t key, void *arg) {
     int coop_enemy_arrow_fruit(uint64_t a);   // (an enemy's arrow fruit is its enemy's in each game: coop_enemy_shot.c)
     if (coop_ent_is(a) || prop_skip(nm) || is_beam(nm) || !strncmp(nm, "Parasail", 8) || copy_of(a, &cs, &ck) || coop_is_resident(a) || old_item(a) ||
         coop_contraption_made(a) || is_preview(a) || coop_enemy_arrow_fruit(a) || !coop_rd(a + COOP_ACTOR_POS, p, 12)) return;
-    if ((p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]) > 400) return;
+    float d2 = (p[0] - me[0]) * (p[0] - me[0]) + (p[1] - me[1]) * (p[1] - me[1]) + (p[2] - me[2]) * (p[2] - me[2]);
+    // (a Korok's balloon or target, FldObj_KorokTarget_A_01: a placed actor of its own, with a life and a death, mostly
+    // shot from farther than 20 m: noted within TARGET_WATCH_M, so its break is told; docs/coop/puzzles-and-shrines.md
+    // "E". TOTK_COOP_TARGET_WATCH=0: 20 m as for the rest)
+    if (d2 > 400 && !(target_watch_on() && !strncmp(nm, "FldObj_KorokTarget", 18) && d2 <= TARGET_WATCH_M * TARGET_WATCH_M)) return;
     for (int i = 0; i < 32; i++) if (my_arrows[i].actor == a) return;
     int free = -1;
     for (int i = 0; i < 512; i++) {
@@ -4133,6 +4164,10 @@ static void destroy_watch(uint64_t me) {
                 o->id = COOP_OBJ_KEYED | dwatch[i].key;
                 snprintf(o->name, sizeof o->name, "%s", dwatch[i].name);
                 coop_rd(dwatch[i].actor + COOP_ACTOR_POS, o->pos, 12);
+                if (!strncmp(dwatch[i].name, "FldObj_KorokTarget", 18)) {
+                    uint32_t n = ++n_target_told;
+                    if (n <= 20 || n % 50 == 0) rt_log("coop: korok target: %s key %08x broke here: told (Korok targets told: %u)", dwatch[i].name, dwatch[i].key, n);
+                }
             }
         }
         dwatch[i].actor = 0;
@@ -4497,6 +4532,16 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     coop_actors_all(keyfind_fn, &kf);
     uint64_t a = kf.actor[0];
     char nm[48];
+    int ktarget = target_watch_on() && !strncmp(o->name, "FldObj_KorokTarget", 18);   // (a Korok balloon or target: "E")
+    if (!a && ktarget && isfinite(o->pos[0]) && isfinite(o->pos[1]) && isfinite(o->pos[2])) {
+        TargetNear tn = {.name = o->name, .p = {o->pos[0], o->pos[1], o->pos[2]}, .best = TARGET_NEAR_M * TARGET_NEAR_M};
+        coop_actors_all(target_near_fn, &tn);
+        if ((a = tn.actor)) {
+            uint32_t n = ++n_target_near;
+            rt_log("coop: korok target: player %d's %s (key %08x) not here by its key: the nearest of the name, %.1f m off, taken (%u so far)",
+                   from, o->name, o->id & ~COOP_OBJ_KEYED, sqrtf(tn.best), n);
+        }
+    }
     // (never a Link's gear or a stand-in's, nor one of a name their gear has: a fused stick deleted in the other game
     // was told as destroyed, and the stand-in's held stick of that name broke here. Nor, with TOTK_COOP_EN_CARRY=1, what
     // an enemy here holds or drives: in the tester's play of 2026-11-22 game 1's destroy of a Yiga vehicle's wing took
@@ -4506,7 +4551,7 @@ static void destroy_apply(Cpu *c, const CoopObj *o, int from) {
     int coop_enemy_arrow_fruit(uint64_t a), carry_on(void), coop_enemy_holds(uint64_t actor);
     if (!a || strcmp(coop_actor_name(a, nm, sizeof nm), o->name) || coop_is_resident(a) || !strncmp(nm, "Parasail", 8) || fuse_on_held(a) || coop_enemy_arrow_fruit(a) ||
         (carry_on() && coop_enemy_holds(a)) ||
-        !coop_rd(a + COOP_ACTOR_POS, ap, 12) || !near_sender(from, ap, 40.0f)) {
+        !coop_rd(a + COOP_ACTOR_POS, ap, 12) || !near_sender(from, ap, ktarget ? TARGET_WATCH_M + 10.0f : 40.0f)) {   // (a Korok target is told from up to TARGET_WATCH_M)
         rt_log("coop: player %d destroyed %s (key %08x): not here (or one not to destroy)", from, o->name, o->id & ~COOP_OBJ_KEYED);
         return;
     }

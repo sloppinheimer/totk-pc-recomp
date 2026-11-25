@@ -1138,6 +1138,18 @@ static void shot_state(Shot *h, Enid id, const char *name) {
         sub_last_ns = t;
     }
     else if (atomic_fetch_add(&n_big, 1) < 5) rt_log("coop: en: shot: a request block of %s does not fit a message: not stated", name);
+    if (ok) {   // (each enemy's first stated shot named once, so a copy's game that drops them names the shooter: Gloom b4,
+                // 120 shots dropped in the copy's game for want of a copy, the shooter never named)
+        static Enid named[32];
+        static int nnamed;
+        int seen = 0;
+        for (int k = 0; k < nnamed; k++) seen |= enid_eq(named[k], id);
+        if (!seen && nnamed < 32) {
+            named[nnamed++] = id;
+            rt_log("coop: en: shot: %s %016llx/%08x states its first shot, projectile %08x (shooters named so far: %d)", name,
+                   (unsigned long long)id.a, id.b, h->key, nnamed);
+        }
+    }
     if (ok && atomic_load(&n_sent) <= 12)
         rt_log("coop: en: shot: %s %016llx %s its projectile %08x/%d (shooter %u): stated (%d bytes)", name, (unsigned long long)id.a, h->kind == 2 ? "shoots" : "prepares", h->key, h->idx, h->via, n);
 }
@@ -1233,7 +1245,21 @@ void en_shot_phase0(void) {
         En *e = NULL;
         for (int k = 0; k < EN_N; k++) if (en_tab[k].used && enid_eq(en_tab[k].id, h->id)) e = &en_tab[k];
         int id = e ? en_peer_id(e->owner) : 0;
-        if (!e || e->owner == me || e->cell < 0) { if (!e || en_now() - h->taken_ns > 2 * SEC) atomic_store(&h->state, 0), atomic_fetch_add(&n_miss, 1); continue; }
+        if (!e || e->owner == me || e->cell < 0) {
+            if (!e || en_now() - h->taken_ns > 2 * SEC) {
+                atomic_store(&h->state, 0), atomic_fetch_add(&n_miss, 1);
+                static Enid missed[32];   // (each enemy whose shots find no copy here named once: its owner's log names it, "states its first shot")
+                static uint32_t missed_n[32];
+                static int nmissed;
+                int k = 0;
+                while (k < nmissed && !enid_eq(missed[k], h->id)) k++;
+                if (k == nmissed && nmissed < 32) missed[nmissed++] = h->id, missed_n[k] = 0;
+                if (k < nmissed && (missed_n[k]++ == 0 || missed_n[k] % 100 == 0))
+                    rt_log("coop: en: shot: %016llx/%08x's shot (projectile %08x) dropped: %s here (%u of its shots so far)", (unsigned long long)h->id.a,
+                           h->id.b, h->key, !e ? "no copy of it" : e->owner == me ? "run here" : "its copy not placed", missed_n[k]);
+            }
+            continue;
+        }
         if (id && peer_T[id] && peer_T[id] < h->ns && en_now() - h->taken_ns < SEC) continue;
         h->cell = e->cell;
         atomic_store(&h->state, 3);

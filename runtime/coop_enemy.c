@@ -2014,16 +2014,12 @@ void en_moon_local(void) {
 
 // Every enemy message number once (the build refuses one taken twice: a duplicate case value is a compile error). ENM_AIM
 // was 81 beside ENM_BLOW for a day, and the aim's reader took every blow sent whole and dropped it: no copy's player's
-// blow reached its owner's damage step (2026-11-24). A new ENM_* number is added here as it is added to coop_enemy.h.
-__attribute__((unused)) static int enm_numbers_once(int t) {
+// blow reached its owner's damage step (2026-11-24). A new ENM_* number goes in coop_enemy.h ENM_ALL alone.
+__attribute__((unused)) static int enm_numbers_once(int t) {   // (from coop_enemy.h ENM_ALL)
     switch (t) {
-        case ENM_STATE: case ENM_ARM: case ENM_DECL: case ENM_PLAY: case ENM_SHS: case ENM_HIT: case ENM_ACT:
-        case ENM_OUTCOME: case ENM_DEATH: case ENM_DEATH_END: case ENM_MOUNT: case ENM_TOMBS: case ENM_CLAIM:
-        case ENM_LIFT: case ENM_REST: case ENM_OFFER: case ENM_GONE: case ENM_NEED: case ENM_INDEX:
-        case ENM_SYNC_END: case ENM_PROJ: case ENM_BLOW: case ENM_EQUIP: case ENM_MOON: case ENM_UNSYNCED:
-        case ENM_SWEEP: case ENM_POSE: case ENM_ATTN: case ENM_FX: case ENM_PICK: case ENM_SWARM: case ENM_ARMS:
-        case ENM_ACTL: case ENM_KACK: case ENM_HOLD: case ENM_SEQS: case ENM_FLOCK: case ENM_CARRY: case ENM_MODE:
-        case ENM_AN_LEFT: case ENM_HITFX: case ENM_SEEN: case ENM_AIM: case ENM_DRAGON: case ENM_LINKFX: case ENM_PHYSFX: case ENM_ACTXL:
+#define ENM_CASE(n) case n:
+        ENM_ALL(ENM_CASE)
+#undef ENM_CASE
         return 1;
     default: return 0;
     }

@@ -16,6 +16,7 @@
 
 #include "cfg.h"
 #include "coop_ctr.h"
+#include "coop_enemy.h"
 #include "coop_msg.h"
 #include "host.h"
 #include "platform/platform.h"
@@ -49,9 +50,19 @@ static void lock_take(void) { plat_mutex_lock(&lock); }
 // until 2026-11-24; 105 is left unused, a number older builds gave another meaning), 109 the sky dragons' rail
 // state (ENM_DRAGON, latest-only, coop_dragon.c), 110 an effect or sound made on a Link, for its stand-in (ENM_LINKFX,
 // reliable; coop_players.c), 111 an effect or sound an enemy's physics or contact path made, for its copy (ENM_PHYSFX,
-// reliable; coop_enemy_physfx.c). A new type
-// takes a free number and is routed here by its number alone, never by widening a range.
-static int reader_of(int type) { return (type >= 60 && type <= 89) || type == 95 || type == 96 || type == 97 || type == 99 || type == 100 || type == 101 || type == 102 || type == 103 || type == 104 || type == 106 || type == 107 || type == 108 || type == 109 || type == 110 || type == 111 || type == 112 ? COOP_MSG_ENEMY : COOP_MSG_ENT; }
+// reliable; coop_enemy_physfx.c), 112 the Act carry (ENM_ACTXL), 113 a hidden Korok found (ENM_KOROK, reliable;
+// coop_korok.c), 114 an animal's catch (ENM_AN_CATCH). The enemy reader's numbers are coop_enemy.h ENM_ALL alone: a new
+// one takes a free number and is added there, never by widening a range. (98, ENM_KACK, was missing from the old list
+// here; it is latest-only and read from its slots, so no message of it was lost.)
+static int reader_of(int type) {   // (the enemy reader's numbers: coop_enemy.h ENM_ALL, the one list)
+    switch (type) {
+#define ENM_CASE(n) case n:
+        ENM_ALL(ENM_CASE)
+#undef ENM_CASE
+        return COOP_MSG_ENEMY;
+    default: return COOP_MSG_ENT;
+    }
+}
 
 void coop_msg_open(int reader) {
     if (reader < 0 || reader >= COOP_MSG_READERS) return;

@@ -3495,12 +3495,13 @@ CENSUS_OWN = [
 
 
 def census_lines(d):
-    """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links"""
-    mk, rm, links, lost = [], [], [], 0
+    """[(kind, record)] of a game's "mk" and "rm" lines (runtime/coop_check.c census_frame), with its "s" lines' Links, and
+    its "s" lines' actors listed under a key both games share (a placement's p, a spawn's r): key -> [name, [(t, place)]]"""
+    mk, rm, links, lost, listed = [], [], [], 0, {}
     live, by_id = {}, {}   # (live: address -> name)
     path = logf(d, 'check.jsonl')
     if not os.path.exists(path):
-        return mk, rm, links, lost
+        return mk, rm, links, lost, listed
     with open(path, encoding='utf-8', errors='replace') as f:
         for line in f:
             if '"k":"mk' not in line and '"k":"rm"' not in line and '"k":"s"' not in line and '"mklost"' not in line:
@@ -3533,9 +3534,22 @@ def census_lines(d):
                 rm.append(r)
             elif k == 's':
                 links.append((r['t'], r.get('links') or []))
+                for a in r.get('a') or []:
+                    i = a.get('id') or ''
+                    if i[:1] in ('p', 'r') and a.get('p'):
+                        listed.setdefault(i, [a.get('n'), []])[1].append((r['t'], a['p']))
             elif k == 'mklost':
                 lost = r.get('n', 0)
-    return mk, rm, links, lost
+    # (each make's going: the first rm of its address and name after it. After the read, as a make's line can be written
+    # after its rm's: moves-b8-Wizzrobe_S, B's fields made at 37137.85 and gone at 37138.43, their rm lines first)
+    rms = defaultdict(list)
+    for x in rm:
+        rms[(x.get('id'), x.get('n'))].append(x['t'])
+    for m in mk:
+        ts = [t for t in rms.get((m.get('id'), m.get('n')), ()) if t >= m['t']]
+        if ts:
+            m['gone'] = min(ts)
+    return mk, rm, links, lost, listed
 
 
 CENSUS_FX = []
@@ -3663,6 +3677,26 @@ def census_judged(args, fail, game_names=('A', 'B')):
     own_far = [defaultdict(int), defaultdict(int)]   # (no-maker makes left out for the other game's own Link 90 to 120 m off, by name)
     pool = [sorted(C[g][0], key=lambda r: r['t']) for g in (0, 1)]
     used = [set(), set()]
+    # (an actor both games list under one key, a placement's or an announced spawn's, at a make's place soon after it: made
+    # in both games, whatever their make lines say. A game loading an area logs some makes and not others, and a pooled
+    # make is logged at its parked place. moves-b10-Zombie_D: all 13 placed Gibdos listed in both games for the whole
+    # run, B's makes of two of them unpaired; moves-b11-Toby: A's Chuchu made at 2749.9 1183.2 and moved to 2727 1199
+    # before its first listing, B's copy made there by the spawn sync. A key taken once per game)
+    shared = {}
+    for i, (n, ts) in C[0][4].items():
+        if i in C[1][4] and C[1][4][i][0] == n:
+            shared.setdefault(n, []).append((i, ts + C[1][4][i][1]))
+    key_used = [set(), set()]
+    n_listed = [0, 0]
+
+    def by_listing(g, r, pl):
+        for i, ts in shared.get(r.get('n'), ()):
+            if i in key_used[g]:
+                continue
+            if any(r['t'] - 1.0 <= t <= r['t'] + CENSUS_PAIR_S and min(dist(q, r['p']), dist(q, pl(r))) <= CENSUS_PAIR_M for t, q in ts):
+                key_used[g].add(i)
+                return True
+        return False
     for g in (0, 1):
         for k, r in enumerate(pool[g]):
             n = r.get('n', '?')
@@ -3672,6 +3706,10 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if not why and GEAR_RX.search(n) and in_dressing(g, r):
                 why = ("a Link's or a stand-in's gear, made in its dressing at a load (its armour, accessories, sheath and quiver made "
                        "together, before it stands where it is shown: parts-builder's read of moves-b7-LikeLike_D)")
+            if not why and n.startswith('Expand') and (r.get('st') or 0) >= 7 and r.get('gone') is not None and r['gone'] - r['t'] <= 1.0:
+                why = ("a pooled element field marked made while already going away (state 7 to 11) and gone within a second: "
+                       "shown in neither game (moves-b3-Zombie: a shock-fruit tree's fields, Obj_TreeChemical_B_01 with its "
+                       "ElectricalFruit, 54 and 164 such in A and B, 15 and 27 pooled addresses, each gone in 0.2 to 0.6 s)")
             if why:
                 left_out[(n, why)] += 1
                 continue
@@ -3705,6 +3743,10 @@ def census_judged(args, fail, game_names=('A', 'B')):
                     used[g].add(k), used[o].add(m)
                     e[2] += 1
                     continue
+            if by_listing(g, r, pl):
+                e[2] += 1
+                n_listed[g] += 1
+                continue
             # (a thing no enemy made, the world's own placed or made, is loaded around each game's own Link, never a
             # stand-in: judged only where the other game's own Link was near. survey-builder's moves-b3-Horablin: A's
             # Link 100 m from ten LikeLikeRock made at once (a load), B's own 175 m off with A's
@@ -3761,7 +3803,8 @@ def census_judged(args, fail, game_names=('A', 'B')):
                   for k, v in cnt.most_common(8)) + f" in game {game_names[made_in]} than in the other, over the run")
     paired = sum(e[2] for e in by.values())
     print(f"  paired {paired}; not judged (no Link of the other game within {CENSUS_NEAR_M:.0f} m): {not_near[0]} of {game_names[0]}'s, {not_near[1]} of {game_names[1]}'s; "
-          f"creations the records lost: {C[0][3]} and {C[1][3]}")
+          f"creations the records lost: {C[0][3]} and {C[1][3]}; paired as one actor both games list under one key, "
+          f"its other make not logged or logged elsewhere: {n_listed[0]} of {game_names[0]}'s, {n_listed[1]} of {game_names[1]}'s")
     for g in (0, 1):
         if own_far[g]:
             print(f"  not judged, made by no enemy in game {game_names[g]} with the other game's own Link {CENSUS_OWN_M:.0f} to {CENSUS_NEAR_M:.0f} m off "

@@ -6560,7 +6560,8 @@ static void grass_drop_test(Cpu *c) {
 void en_copy_phase0(Cpu *c) {
     grass_drop_test(c);
     { void en_hitfx_phase0(Cpu *c); en_hitfx_phase0(c); }   // (the other game's blows' hit reactions posted here: coop_enemy_hitfx.c)
-    { void en_physfx_phase0(Cpu *c); en_physfx_phase0(c); }   // (the enemies' physics and contact effects told, and the other games' made on the copies: coop_enemy_physfx.c)
+    { void en_physfx_phase0(Cpu *c); en_physfx_phase0(c); }
+    { void en_korok_phase0(Cpu *c); en_korok_phase0(c); }   // (a hidden Korok found here told, and one found in another game set found here: coop_korok.c)   // (the enemies' physics and contact effects told, and the other games' made on the copies: coop_enemy_physfx.c)
     coop_mount_phase0(c);
     swarm_hands_phase0();   // (a Gloom Hands swarm's hands die in every game)
     uint64_t me = coop_ctr_me(), now = en_now(), stamp = coop_sess_frame_ns();
