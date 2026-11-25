@@ -123,6 +123,8 @@ real bugs before merge, several of them crashes or security holes).
 
 The tester's, unless marked as the lead's. Newest first.
 
+- 2026-11-25 (the lead, overnight): the two-player fight goes in on by default after two camp runs; the Sages get
+  one more run from a save with them out, then wait for the tester's play.
 - 2026-11-25 (the lead, within the tester's story rule): a boss fight two players are in together is one fight. The
   flags its phase events set are shared while both are in that arena's map; the story outside the fight stays per
   player.
@@ -157,9 +159,10 @@ Owned by a builder unless marked.
 - Internet play at real lag (80 and 150 ms, jitter, loss): measured, then the worst fixed (net-builder, from
   2026-11-25).
 - The Sages made testable without the tester's save (a test summon), then switched on if one run passes (pose-pack).
-- A real two-player fight: read ([two-player-fight.md](two-player-fight.md): the battle switch's park rule, not the
-  slot-0 writer, puts this game's Link back), now being built by survey-builder (the owner chooses between its Link and
-  the stand-ins, held at the switch's one adopter; TOTK_COOP_EN_TWO_FIGHT), with one judged camp run.
+- A real two-player fight: since f37947f9d an enemy's owner chooses between its Link and the stand-ins, held at the
+  battle switch's one adopter (TOTK_COOP_EN_TWO_FIGHT, on; [two-player-fight.md](two-player-fight.md)); two camp runs
+  had most enemies on the other player. Left: an idle enemy noticed only by the other player (survey-builder), the
+  struck flinch, camera-reading enemies.
 - The move tour's findings ([move-tour-findings.md](move-tour-findings.md)), routed 2026-11-25: shots and pooled
   wakes (net-builder), parts, barrels, cut trees and shutters (parts-builder), enemy effects and voices (moblin-builder,
   after the tester's play shows which remain with the Act carry on), enemies spawned in one game (coverage2), Stal
