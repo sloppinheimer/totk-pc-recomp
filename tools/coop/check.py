@@ -3743,6 +3743,8 @@ def census_judged(args, fail, game_names=('A', 'B')):
     key_used = [set(), set()]
     n_listed = [0, 0]
     n_mirror = [0, 0]
+    n_unloaded = [0, 0]
+    first_listed = [{i: min(t for t, _ in ts) for i, (n, ts) in C[g][4].items() if ts} for g in (0, 1)]
 
     def by_listing(g, r, pl):
         for i, ts in shared.get(r.get('n'), ()):
@@ -3821,6 +3823,16 @@ def census_judged(args, fail, game_names=('A', 'B')):
             if not r.get('by') and not other_near(g, r['t'], r['p'], own=True, m=CENSUS_OWN_M):
                 own_far[g][n] += 1
                 continue
+            # (and only where the other game had its nearest enemy by then: a thing made and gone before the other game
+            # loaded its maker was never there to be copied. internet-play's runs: B's Link reached the camp first, B
+            # claimed its Bokoblins and their camp meal made an Item_Meat_01 in hand, gone within 0.6 s as they saw the
+            # Link; A's copies of them appeared 4 s later. Unpaired in every run, LAN too. A thing still there when the
+            # other game loads its maker is judged as before)
+            if mk_id.startswith('near:') and mk_id[5:] in C[o][4]:
+                fl = first_listed[o].get(mk_id[5:])
+                if fl is not None and fl > (r.get('gone') if r.get('gone') is not None else r['t']) + 1.0:
+                    n_unloaded[g] += 1
+                    continue
             e[g] += 1
             if mk_id.startswith('rel:') or (mk_id.startswith('near:') and r.get('arm') and (r.get('nm') or 99) <= CENSUS_ARM_M):
                 e[5 + g] += 1   # (its maker known: a single one is a finding)
@@ -3865,6 +3877,9 @@ def census_judged(args, fail, game_names=('A', 'B')):
     print(f"  paired {paired}; not judged (no Link of the other game within {CENSUS_NEAR_M:.0f} m): {not_near[0]} of {game_names[0]}'s, {not_near[1]} of {game_names[1]}'s; "
           f"creations the records lost: {C[0][3]} and {C[1][3]}; paired as one actor both games list under one key, "
           f"its other make not logged or logged elsewhere: {n_listed[0]} of {game_names[0]}'s, {n_listed[1]} of {game_names[1]}'s")
+    if any(n_unloaded):
+        print(f"  not judged, made and gone before the other game listed its nearest enemy: "
+              f"{n_unloaded[0]} of {game_names[0]}'s, {n_unloaded[1]} of {game_names[1]}'s")
     if any(n_mirror):
         print(f"  left out as the object mirror's copies of the other game's objects, or a copy enemy's take of one: "
               f"{n_mirror[0]} of {game_names[0]}'s, {n_mirror[1]} of {game_names[1]}'s")
