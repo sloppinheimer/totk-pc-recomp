@@ -55,7 +55,7 @@ animal = animal-builder; cov2 = coverage2 (the count-based recheck first); ? = n
 | Horablin | LikeLikeRock 10 in A only (another place's) | moblin |
 | Hinox (four1) | stone-throw effects owner only | moblin |
 | Moriblin (moriblin3) | BarrelBomb2 4 and a crate 2 in A only; v_lifted on four Bokoblins in the copy game only | parts (barrels), moblin (lift, routed) |
-| Lizalfos_PopUp | the Yiga's AttackGrave and WindCutter (four kinds) 2 each in A only, no enemy within 30 m | moblin |
+| Lizalfos_PopUp | the Yiga's AttackGrave and WindCutter (four kinds) 2 each in A only, no enemy within 30 m. **Read (moblin-builder): not an effect.** They are the reserves of a Yiga Blademaster that only game A placed, 85 m from the Links at -2255.9 256.5 1813.7: the Gerudo Canyon road trap RoadTrapAssassin1 (C-6_Static: AssasinTextNPC with the banana trap). Three alternatives stand on that spot, each with its own Presence flag: Enemy_Assassin_Junior on DisguiseAssassinLv1 and on Lv4A, and Enemy_Assassin_Middle on Lv4B. AttackGrave is the Middle's Shootable child, and the WindCutters belong to its Weapon_Lsword_114, which A made at that spot and B did not. So the two games' DisguiseAssassin flags differed. Not found by reading: what sets those flags (no string in main, the AI packs or the event files). | world flags |
 | Zonau_BlockMaster_S | Block 1/2 and CoreBlock 1/1 unpaired; EnemyShockWave_DetectHit 1 in B only | parts |
 | Octarock, Toby, Moriblin | an Octorok and its bullet/grass made in one game, 100 m off (another place's spawn) | ? (spawn sync) |
 | several | trees cut (Obj_Tree*_Stump/Trunk) and Zonai shutters (DgnObj_Zonau_Shutter_A_04) in one game | parts |
