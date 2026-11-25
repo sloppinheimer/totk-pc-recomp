@@ -37,8 +37,9 @@ batches, and the tester's time goes to how the game feels.
 
 - **Batches.** When builders have fixes ready, each sends the lead one line: the branch tip, "builds clean", and
   what the tester should look at. The lead reviews each branch, merges them into `main`, bumps `COOP_NET_VERSION`
-  once if a message changed, builds, and runs one smoke run (both games join, no crash, at least 45 fps, 2 minutes).
-  Then the tester gets the play build and a list of what to look at.
+  once if a message changed, and builds. Then the tester gets the play build and a list of what to look at; the
+  tester's launch is the check that both games start and join, and a failed launch is fixed or rolled back at once.
+  (A 2-minute smoke run before the hand-over was dropped on 2026-11-25: it never failed in four batches.)
 - **A fix ships on by default**, with a setting only to turn it off. It needs to build clean, to have been read
   (no guesses), and to log a count of when it acts. A fix that is not proven and could do harm ships off, and the
   plan says so.
@@ -46,16 +47,18 @@ batches, and the tester's time goes to how the game feels.
   actor, effect and sound one game made near the Links against the other game's, from every scripted run and every
   hand-play session. The move tour ([move-tour.md](move-tour.md)) makes each family's enemy perform every attack it
   has, so the census covers every move without hand play.
-- **Scripted runs answer what eyes can't**: data rates, lag and timing, which game owns what, crashes, and the
-  census. Looks (poses, beams, attachment, feel) go to the tester's hand play. One run per question. A run that
-  doesn't answer its question twice stops, and the question goes to the tester.
+- **More building, less running** (the tester, 2026-11-25). A fix's proof is the tester's next play, which the
+  census reads; builders don't run proof or regression runs. A scripted run only when a fix
+  can't ship without a number (a data rate that could swamp the link, a crash to rule out), one run, asked of the
+  lead first. The move tour still visits each family once to find misses. Looks go to the tester's hand play.
 - **One GPU slot.** Runs take the slot through `build\gpu-slot.ps1`; builds go through `build\build-queue.ps1`;
   every run is logged in the run ledger. The share of runs that answer their question is meant to be at least 90 %.
 - **The lead hands out enemy message numbers** (below), and keeps this page current at every batch.
 
 ## Where it stands (2026-11-25)
 
-Each area's how-it-works page is the detail; this is the summary. "On" means on by default.
+Each area's how-it-works page is the detail; this is the summary. "On" means on by default. `main` is at net version
+47, with the batch of 2026-11-25 (six branches) merged.
 
 - **Enemies** ([enemy-sync.md](enemy-sync.md)). One game owns each enemy; the other shows a copy. Copies take their
   owner's pose, slots, AI actions (the Act carry), effects and sounds (the effect carry, ENM_PHYSFX), element touches
@@ -75,8 +78,11 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
 - **Animals.** Placed animals are one world (one game owns each). The sky dragons are shared on their rails, with
   their parts and back items, but off by default (TOTK_COOP_DRAGONS) until a run near a dragon judges them
   ([dragons.md](dragons.md)). Area-made small animals (birds, fish, foxes, insects) are each game's own: next.
-- **World objects.** Contraptions, Ultrahand, glue and Zonai devices ([entity-sync.md](entity-sync.md)), moved and
-  destroyed placed objects (the object mirror), weather and time of day, elements.
+- **World objects.** Contraptions, Ultrahand, glue and Zonai devices ([entity-sync.md](entity-sync.md); its last update
+  2026-11-17, and no builder has worked on it since: beam emitters, batteries and hydrants untested, Recall and Fuse on
+  placed objects not read, the census and the move tour don't cover contraptions yet), moved and
+  destroyed placed objects (the object mirror), weather and time of day. The element sync (`coop_elem.c`, fire, ice
+  and electricity on the world) is off by default; turning it on is part of the shrine work.
 - **Puzzles and shrines** (the tester's go, 2026-11-25). The study is [puzzles-and-shrines.md](puzzles-and-shrines.md).
   Being built, in order: the Korok reveal in both games (both players get the seed by default), Korok balloons and
   targets shared at range, then a ball-switch shrine run that decides whether shrine switches need their own sync.
@@ -88,6 +94,16 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
 ## Decisions
 
 The tester's, unless marked as the lead's. Newest first.
+
+- 2026-11-25: **more building, less running**: fixes ship on a read, a clean build and a count; the proof is the
+  tester's play.
+- 2026-11-25: no smoke run before a play build; the tester's launch is the check.
+- 2026-11-25: contraptions are re-proven later ("last I checked it was in a decent state").
+
+- 2026-11-25: **story and quests are not synced as such.** Each player talks to their own NPCs and follows the story
+  in their own game; what matters is that progressing together feels like co-op and looks right, without glitches.
+  The work is in what one player sees of the other during story moments (talks, cutscenes, quest-made actors), not
+  in sharing quest flags.
 
 - 2026-11-25: Korok puzzles are solved together, and **both players get the seed** (each game plays its own reward
   and saves its own flag; "solver only" is a setting). Puzzle and shrine work goes ahead from the study.
@@ -111,16 +127,26 @@ Owned by a builder unless marked.
 - The Korok reveal and reward, Korok balloons and targets at range; the shrine ball-switch run; shrine hit switches
   only if that run shows they need it.
 - Area-made small animals; the dragons switched on after a run near one.
-- The rest of the move tour's families, and routing its findings (the lead).
+- The move tour's findings ([move-tour-findings.md](move-tour-findings.md)), routed 2026-11-25: shots and pooled
+  wakes (net-builder), parts, barrels, cut trees and shutters (parts-builder), enemy effects and voices (moblin-builder,
+  after the tester's play shows which remain with the Act carry on), enemies spawned in one game (coverage2), Stal
+  horses (animal-builder). Every family has had one tour; the rest are hand play.
+- Contraptions re-proven: the census extended to contraption parts and device states, and a scripted contraption
+  tour (build, glue, steer, hand over, every device kind), as the enemies have. Later, by the tester's choice
+  (2026-11-25: "last I checked it was in a decent state").
 - Waiting on the tester's eyes: the shrine exit with one player inside, a Like Like's confusion, archers' fruit
   arrows, thunderstorm strikes, an Octorok's hiding grass, the families the tour can't reach. Also the tester's
   description of what looks odd in a Construct's death in window 1.
-- Not started: temples' insides on the map field; shrine machinery driven by time (water, rails, moving floors).
+- Not started: temples' insides on the map field; shrine machinery driven by time (water, rails, moving floors);
+  story moments seen from the other game (a player in a talk or a cutscene, quest-made enemies and objects, a
+  player whose story is further along than the other's); the Sages; more than two players; internet play beyond the
+  one lag study.
 
 ## Enemy message numbers
 
 Taken on `main`: 60-89 (the `ENM_*` enum), 95-104, 106, 107, 108 (ENM_AIM), 109 (ENM_DRAGON), 110 (ENM_LINKFX),
-111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). Reserved: 113 for the puzzle work.
+111 (ENM_PHYSFX), 112 (the Act carry). 105 is left unused (an old meaning). Reserved: 113 for the puzzle work
+(Korok found), 114 for a catch of a small animal on a copy.
 A builder asks the lead for a number before using one; `coop_enemy.c` `enm_numbers_once` makes a duplicate a compile
 error.
 ## Rules for this work

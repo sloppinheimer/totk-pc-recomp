@@ -23,6 +23,7 @@ Topic pages: one area's reading, design and proof, kept by the builder who works
 |---|---|
 | [census.md](census.md) | The census: every actor, effect and sound one game made near the Links, paired against the other game's |
 | [move-tour.md](move-tour.md) | The move tour: each family's enemy performs every attack in a scripted pair, so the census covers every move |
+| [move-tour-findings.md](move-tour-findings.md) | Every finding of the move tour by family, with its owner; builders mark rows fixed or ruled out |
 | [survey-gate.md](survey-gate.md) | The survey gate before a play: every family at its place on the build the tester will play |
 | [one-roll.md](one-roll.md) | Ambient spawns and items rolled once, by one game, and announced |
 | [shot-targets.md](shot-targets.md) | A copy's replayed shot gets its owner's target (the King Gleeok's ice pillars) |
