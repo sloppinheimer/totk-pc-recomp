@@ -134,7 +134,7 @@ uint64_t en_state_key(Enid id);                     // coop_enemy_copy.c
 // turn and its world time (lt_*), and the frame of the last time the whole build was put at once (snap_at).
 static struct {
     int cell; uint32_t gen; int n, no; uint64_t own[CARRY_HOLD], part[CARRY_N]; uint32_t at; MCarry m; int have_m; uint32_t scan_at; int nl; uint64_t local[CARRY_HOLD]; uint32_t local_at;
-    float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go;
+    float lt_p[3], lt_r[9]; int64_t lt_us; uint32_t snap_at; int let_go; uint8_t busy;   // (busy: ticks its put at once waited for the step lock)
     float fp[3], fq[4]; uint32_t f_at; int f_on;   // (copies) the owner's world place and turn of the enemy at the instant shown (en_carry_frame)
     uint32_t mkey[CARRY_N], pkey[CARRY_N];   // pkey: the part's own world key when it was matched (a part matched by name has another than its owner's)
     uint64_t put_body[CARRY_N]; int n_put, put_pend, put_checked, put_tel; uint32_t put_at;   // (copies) the last put-at-once's bodies, for its check a frame on   // (copies) the key each part was matched for, by key or by name: a new message's other key finds it again
@@ -151,7 +151,7 @@ static int slot_of(int cell, int make) {
     cs[free].cell = cell, cs[free].gen = gen ? gen : 1, cs[free].at = fr;
     return free;
 }
-static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, n_byname, n_drop;
+static _Atomic uint64_t n_sent, n_taken, n_put, n_bad, n_snap, n_speed, n_rest, n_byname, n_drop, n_snap_locked, n_snap_busy, n_snap_nolock, n_snap_w1, n_snap_after_busy;
 // (a cached part, before any write through it: its actor alive as the enemy sync reads one, state 2 to 6, and still the
 // part it was, its world key the one it had when found. A part broken or deleted between two scans left a pointer into
 // a freed actor, and the tick wrote into it: the lead's review, 2026-11-23. Dropped, the next scan finds it again.)
@@ -302,8 +302,37 @@ uint64_t coop_props_carry_place(Cpu *c, uint64_t a, const float pos[3], const fl
 #include "coop_far.h"
 int coop_props_carry_speed(Cpu *c, uint64_t a, const float v[3], const float w[3]);                 // coop_players.c
 void coop_props_carry_hold(uint64_t a);                                                             // coop_players.c
+// The physics world's step lock (research enemy/gaps/R79 8.1, 8.2 (b)): the step main+0x299fd0c holds the mutex
+// [S->vtable+0x30](S, 0) + 0x88 from before its flush (main+0x182410, inside main+0x299f5cc) to after the Havok step,
+// main+0x29bf224 taking it and main+0x29bf374 letting go (a per-thread counted lock: its owner and count in the word
+// at +0x28, 0 free) [read]. S is [[[main+0x395dac0]] + 200], the object whose +0xd0 request manager SetTransform
+// main+0x25a450 pushes its put on, as the step's flush pops S+0xd0 [read]; S is taken only when its vtable holds the
+// step main+0x299fd0c or its twin main+0x299fc58 (the slots main+0x392cce0 and main+0x392ccd8 [read]). The put at once
+// of a build holds it, so no flush runs between its parts' puts. Hardening, not a found cause: R79 7.4 guesses that the
+// puts of the C-8 rail vehicle made back to back could straddle a flush on the stepping thread, the parts put before it
+// landing a step before the rest, and a bond with its ends metres apart for a step breaking by strain; the one-flush
+// put alone kept the build whole in its only run (build/survey-carry8, void at about 36 fps). 0: not found.
+static uint64_t step_mutex(Cpu *c) {
+    uint64_t g = coop_rd_ptr(MOD_MAIN_BASE + 0x395dac0), G = g ? coop_rd_ptr(g) : 0, S = G ? coop_rd_ptr(G + 200) : 0;
+    uint64_t vt = S ? coop_rd_ptr(S) : 0, fn = vt ? coop_rd_ptr(vt + 0x30) : 0;
+    if (fn < MOD_MAIN_BASE || fn - MOD_MAIN_BASE >= 0x10000000ull) return 0;
+    static uint64_t vt_ok;   // (the vtable seen to hold the step: checked once)
+    if (vt != vt_ok) {
+        int step = 0;
+        for (int k = 0; k < 96 && !step; k++) {
+            uint64_t f = coop_rd_ptr(vt + 8ull * (uint64_t)k);
+            step = f == MOD_MAIN_BASE + 0x299fd0c || f == MOD_MAIN_BASE + 0x299fc58;
+        }
+        if (!step) return 0;
+        vt_ok = vt;
+    }
+    uint64_t w = coop_guest_call(c, fn, S, 0, 0, 0), held = 0;
+    if (w <= 0x10000 || !coop_rd(w + 0x88 + 0x28, &held, 8)) return 0;
+    return w + 0x88;
+}
 #define CARRY_SNAP_M 0.5f     // the root this far from its owner's place (or CARRY_SNAP_RAD turned): the build put at once
 #define CARRY_SNAP_RAD 0.35f
+#define CARRY_BUSY_MAX 3     // ticks a put at once waits for the step's lock at most
 #define CARRY_SNAP_GAP 30     // frames between two such puts at least
 #define CARRY_REST_MPS 0.05f  // the owner's root moving slower than this (and turning slower than this in rad/s) is at rest
 #define CARRY_REST_M 0.05f    // and a copy's root at rest within this of it is left alone: no write at all
@@ -402,12 +431,25 @@ void coop_enemy_carry_tick(Cpu *c) {
         if ((gap > CARRY_SNAP_M || tgap > CARRY_SNAP_RAD) && fr - cs[s].snap_at >= CARRY_SNAP_GAP) {
             // (all of it or none: far from every player the build is the game's own, as a loose object is; a part left
             // out would stay behind its glue)
+            // (under the world's step lock, so one flush takes every part's put; while the step runs, the next tick)
             int far = coop_far_from_players(rp), nput = 0;
+            // (put off at most CARRY_BUSY_MAX ticks in a row, then put without it as before, counted)
+            uint64_t mx = far ? 0 : step_mutex(c), held = 0;
+            if (mx && (!coop_rd(mx + 0x28, &held, 8) || held)) {
+                if (cs[s].busy < CARRY_BUSY_MAX) { cs[s].busy++, atomic_fetch_add(&n_snap_busy, 1); continue; }   // (not stamped: the frame's second tick tries again)
+                mx = 0, atomic_fetch_add(&n_snap_after_busy, 1);
+            } else if (!far) atomic_fetch_add(mx ? &n_snap_locked : &n_snap_nolock, 1);
+            cs[s].busy = 0;
+            if (mx) coop_guest_call(c, MOD_MAIN_BASE + 0x29bf224, mx, 0, 0, 0);
             for (int i = 0; !far && i < cs[s].m.n; i++)
                 if (cs[s].part[i] && (i == 0 || !cs[s].nl || in_local(s, cs[s].part[i]))) {
                     uint64_t b = coop_props_carry_place(c, cs[s].part[i], tp[i], tr[i]);
                     if (nput < CARRY_N) cs[s].put_body[nput++] = b;
                 }
+            for (int k = 0; k < nput; k++) {   // (a body of the other world, body+0x68 bit 5, is flushed by that world's step: counted)
+                uint64_t f = 0;
+                if (cs[s].put_body[k] && coop_rd(cs[s].put_body[k] + 0x68, &f, 8) && (f >> 5 & 1)) { atomic_fetch_add(&n_snap_w1, 1); break; }
+            }
             cs[s].n_put = nput, cs[s].put_at = fr, cs[s].put_checked = 0;
             {   // (each put body's request pending, [body+0x60]+0xd4 bit 6, right after the puts: all of them should be)
                 int pend = 0;
@@ -418,6 +460,7 @@ void coop_enemy_carry_tick(Cpu *c) {
                 }
                 cs[s].put_pend = pend;
             }
+            if (mx) coop_guest_call(c, MOD_MAIN_BASE + 0x29bf374, mx, 0, 0, 0);   // (after the pending read: no flush has taken them yet)
             cs[s].snap_at = fr, atomic_fetch_add(&n_snap, 1);
             static int said;
             if (said++ < 20) {   // (each part: its name, whether it is glued to this game's build, how far off its target)
@@ -456,10 +499,11 @@ void coop_enemy_carry_tick(Cpu *c) {
     if (fr - said >= 600) {
         said = fr | 1;
         if (atomic_load(&n_sent) || atomic_load(&n_taken))
-            rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor)",
+            rt_log("coop: en: carry: %llu messages sent, %llu taken, %llu refused; the root moved by speed %llu times, left at rest %llu, the build put at once %llu; %llu loose part puts; %llu parts found by name; %llu cached parts let go of (gone or another actor); puts at once under the step lock %llu, put off a tick as the step ran %llu, made without it (lock not found) %llu, after %d ticks put off %llu, with a body of world 1 %llu",
                    (unsigned long long)atomic_load(&n_sent), (unsigned long long)atomic_load(&n_taken), (unsigned long long)atomic_load(&n_bad),
                    (unsigned long long)atomic_load(&n_speed), (unsigned long long)atomic_load(&n_rest), (unsigned long long)atomic_load(&n_snap),
-                   (unsigned long long)atomic_load(&n_put), (unsigned long long)atomic_load(&n_byname), (unsigned long long)atomic_load(&n_drop));
+                   (unsigned long long)atomic_load(&n_put), (unsigned long long)atomic_load(&n_byname), (unsigned long long)atomic_load(&n_drop),
+                   (unsigned long long)atomic_load(&n_snap_locked), (unsigned long long)atomic_load(&n_snap_busy), (unsigned long long)atomic_load(&n_snap_nolock), CARRY_BUSY_MAX, (unsigned long long)atomic_load(&n_snap_after_busy), (unsigned long long)atomic_load(&n_snap_w1));
     }
 }
 // The checker's record (coop_check.c): the build's first four parts in an order both games agree on with the setting
