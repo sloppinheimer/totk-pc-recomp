@@ -252,6 +252,7 @@ static EnCell *map_touch(uint64_t actor) {
         // another actor in a gone one's memory: the cell starts again, and phase 0 lets the old binding go
         void en_act_forget(int cell);   // coop_enemy_act.c: its action queues (the old actor's requests) let go of
         en_act_forget((int)(m - en_map) + 1);
+        atomic_store(&m->pick_actor, 0), atomic_store(&m->pick_arg, 0);   // (a pick-up asked of the old actor's copy: not the new actor's)
         atomic_store(&m->en, -1);
         atomic_store(&m->state, EM_FREE);
         atomic_store(&m->actor, 1);

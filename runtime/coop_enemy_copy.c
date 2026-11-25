@@ -6053,8 +6053,9 @@ void en_copy_precalc(Cpu *c, uint64_t actor, EnCell *m) {
             // made again by name in the copy's hand
             // (a weapon already in a hand, such as the copy's own taken up by the slot check above, is left)
             uint64_t pa = atomic_exchange(&m->pick_actor, 0);
+            uint32_t parg = atomic_load(&m->pick_arg);
             int32_t ps = 0;
-            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, m->pick_arg)) {
+            if (pa && coop_rd(pa + COOP_ACTOR_STATE, &ps, 4) && ps >= 2 && ps <= 6 && !coop_enemy_in_hand(pa, 0) && pick_lying(c, actor, pa, parg)) {
                 if (m->own_drop == pa) m->own_drop = 0;
                 void coop_enemy_drop_count(int k);
                 coop_enemy_drop_count(3);
