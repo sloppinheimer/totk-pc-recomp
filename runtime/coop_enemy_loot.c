@@ -147,6 +147,38 @@ void coop_enemy_loot_create(Cpu *c) {
     if (atomic_fetch_add(&n_items, 1) < 40)
         rt_log("coop: en: loot: %s's drop asks for %s (noted drop %u): this game's, wherever it lands, until its death has ended", by, nm, sn);
 }
+// A drop another file knows is coming, by name, its dropper and the place it is made at (the sky dragons' parts:
+// coop_dragon.c dr_items, which reads the hit that drops one before the dragon's own update makes it). Noted as a
+// drop's ask is, so the object mirror takes the part as this game's made object wherever it falls.
+void coop_enemy_loot_note_drop(const char *nm, uint64_t dropper, const float at[3]) {
+    if (!nm || !nm[0]) return;
+    uint32_t frame = coop_sess_frame_no();
+    if (!frame) frame = 1;
+    char by[48] = "?";
+    if (dropper) coop_actor_name(dropper, by, sizeof by);
+    plock();
+    int i = 0;
+    while (i < PEND_N && pend[i].state) i++;
+    uint32_t sn = 0;
+    if (i < PEND_N) {
+        Pend *e = &pend[i];
+        memset(e, 0, sizeof *e);
+        snprintf(e->name, sizeof e->name, "%s", nm), memcpy(e->by, by, sizeof by);
+        e->dropper = dropper, e->frame = e->alive = frame, e->serial = sn = ++pend_serial, e->has_at = 1;
+        memcpy(e->at, at, 12), memcpy(e->last, at, 12);
+        e->state = 2;
+        atomic_fetch_add(&n_pend, 1);
+        ev_push(1, e, 0, NULL);
+    }
+    punlock();
+    if (i == PEND_N) {
+        static int said;
+        if (said++ < 20) rt_log("coop: en: loot: %s drops %s, and the table of noted drops is full (%d): not noted, so not sent", by, nm, PEND_N);
+        return;
+    }
+    if (atomic_fetch_add(&n_items, 1) < 40)
+        rt_log("coop: en: loot: %s drops %s at %.0f %.0f %.0f (noted drop %u): this game's, wherever it lands", by, nm, at[0], at[1], at[2], sn);
+}
 // ---- Items this game's auto placement made (docs/coop/one-roll.md "The one roll by the member's own radius, and the rolled items
 // announced"): coop_enemy_fx.c notes each at its create call (x30 main+0x538ca8) with its slot's place and the create's
 // handle cell, as a drop is noted, by "AutoPlacement". The game marks its actor created later (main+0x54cb00): the
