@@ -1,0 +1,15 @@
+# The horse hand-over at a mount (tools\coop\survey_places.ps1 Animals_Horse_Mount, run with survey.ps1 -ScriptB this
+# file), game B (the guest, player 2), with survey_a.txt in game A. World seconds of this game (its clock runs some 3 to
+# 6 s behind A's):
+#   21    (TOTK_COOP_TEST_TRAVEL) put 8 m from the horse's spot, 2.5 m beside A
+#   (about 35: the horse game A made at its 40 s, A running it, shows here as its copy)
+#   48    (TOTK_COOP_TEST_RIDE=48,GameRomHorse01,2, coop_mount.c ride_test) this Link claims seat 0 of the horse by the
+#         game's own seat call, tried once a second up to 5 times; this game then claims the horse (coop_mount_claim)
+#   54    the stick forward 6 s (the ride: this game's pad drives the horse), let go 3 s, forward 6 s again
+# No pause and no swing: the question is the owner, the horse's path in both games and the stand-in on its seat.
+480 A 4
+700 A 4
+880 A 4
+1080 A 4
+@54000 LSTICK 0 32767 6000
+@63000 LSTICK 0 32767 6000

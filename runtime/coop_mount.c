@@ -438,6 +438,20 @@ int coop_mount_keep(const En *e) {
     if (!ride_on() || e->cell < 0) return 0;
     return sitter_of(e->actor, NULL, NULL) != 0;
 }
+// A horse or an animal a player's Link sits on, as MOUNT states it: in the game that runs it, this game's own statement
+// (coop_mount_owner); in a copy's game, its owner's (coop_mount_take). Its pose is then always streamed
+// (coop_enemy_pose.c pose_stream_molduga): a copy draws its own sample of its owner's clip, and a ridden horse's copy held
+// its body still through Move_Normal at gear 3 and Move_Ridden, bones 5 and 40 at one height to the millimetre for 16 s
+// while its owner's rose and fell 0.2 to 0.3 m, so the other player's stand-in on its seat bone sat still on a horse
+// that did not gallop: p95 0.37 m off its Link on the mount (build/survey-horse-mount, the hand-over row, 2026-11-25).
+// The pose stream sends the owner's drawn pose, as the Molduga's. TOTK_COOP_RIDE_POSE=0 turns it off.
+int coop_mount_player_ridden(int i) {
+    static int on = -1;
+    if (on < 0) { const char *e = cfg_get("TOTK_COOP_RIDE_POSE"); on = !(e && *e == '0'); }
+    if (!on || i < 0 || i >= EN_N || !ride_on() || !mt_have[i]) return 0;
+    uint8_t r = mt[i].rider;
+    return r >= 1 && r != 0xff && kind_is_mount(en_tab[i].kind);
+}
 // An entry another game runs whose last state names a rider: not taken because its owner is paused (spec 4.6: the
 // rider is in a menu, still sitting on it).
 int coop_mount_ridden(const En *e) {
