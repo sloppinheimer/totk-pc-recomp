@@ -209,7 +209,7 @@ void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, est_flock[i] = 
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
 static _Atomic uint32_t drv_n[5];   // (coop_an_driver_hook: not run, run for an event, run as named, every call, passed as no copy of a stated command)
-static _Atomic uint32_t n_catch_seen, n_catch_sent, n_catch_ended, n_catch_late, n_caught_own;
+static _Atomic uint32_t n_catch_seen, n_catch_sent, n_catch_ended, n_catch_late, n_caught_own, n_horse_left;
 static uint32_t down10, states10, bytes10;   // (the budget's drops and the animals' sends over the last ten seconds: "an: small")
 void coop_an_second(void) {
     down10 += sec_down, states10 += sec_states, bytes10 += sec_bytes;
@@ -218,6 +218,8 @@ void coop_an_second(void) {
                  d = atomic_exchange(&n_catch_late, 0), o = atomic_exchange(&n_caught_own, 0);
         if (a || b || c || d || o)
             rt_log("coop: an: catch: %u of a copy here (%u told its owner), %u of this game's own animals (its death goes as any), %u ended here at another game's word, %u words late (not run here now)", a, b, o, c, d);
+        uint32_t hl = atomic_exchange(&n_horse_left, 0);
+        if (hl) rt_log("coop: an: left: %u horses the owned-horse manager removed here (a stable's register-and-leave, a put-away), ended in every game", hl);
         int coop_an_small_on(void);   // coop_mount.c
         static uint32_t quiet;
         if (coop_an_small_on() && quiet++ % 10 == 0) {
@@ -274,8 +276,24 @@ void coop_an_second(void) {
 static _Atomic uint64_t left_q[AN_LEFT_Q], left_why[AN_LEFT_Q];
 // (coop_life.c, the delete request and its deferring form, any thread) 1: it was an AI node's own delete of an
 // animal: noted for phase 0; the delete goes on.
+
 int coop_an_ai_delete(uint64_t actor, uint64_t reason, uint64_t ret_off) {
     if (!coop_mounts_on() || actor <= 0x10000) return 0;
+    // A horse the owned-horse manager removes, by its delete of reason 8: a wild horse registered and left at a stable
+    // (IsLeaveRegisterHorse), the owned horse put away when another is taken out or entrusted [read: research side notes
+    // horse-register-coat.md: main+0x63baa8(actor, 8) after main+0x1fbd6e8, main+0x1fbdb90, main+0x1fbf424 through
+    // main+0x2ae6d8c]. Gone in this game for good, it is ended in every game as an AI delete is (ENM_AN_LEFT), with no
+    // tomb; before, the other game took the entry over and its copy stood on at the stable.
+    if (reason == 8) {
+        EnCell *hm = en_cell_of(actor);
+        if (hm && hm->kind == KIND_HORSE && atomic_load(&hm->state) == EM_OWNED) {
+            for (int i = 0; i < AN_LEFT_Q; i++) {
+                uint64_t z = 0;
+                if (atomic_compare_exchange_strong(&left_q[i], &z, actor)) { atomic_store(&left_why[i], 2); atomic_fetch_add(&n_horse_left, 1); return 1; }
+            }
+        }
+        return 0;
+    }
     // (and a bird's take-off: the flee module ExecuteBirdFleeModule deletes the bird itself, main+0x2239d54 calling
     // main+0x63b6b0(actor, 0) at main+0x2239e74 [read: Ghidra; research animals/B Q1, Q5])
     if (ret_off != 0x2534c7c && ret_off != 0x2534c98 && ret_off != 0x2534d34 && ret_off != 0x2534d50 && ret_off != 0x2239e78) return 0;
