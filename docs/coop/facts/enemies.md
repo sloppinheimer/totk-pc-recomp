@@ -1230,7 +1230,7 @@ becomes in another save is **open**.
     is gone.
   - The ActorHolder component (201 rows in 128 packs) through OneShotActorHolderTryRequestCreateActor ->
     main+0x1b11d38: Stal head and arm weapon, Wizzrobe summons, Evermean dummy to real Evermean, Stalnox eye, camp
-    meat, dragon parts, Colgera thorns, the Seized Construct's devices.
+    meat, Colgera thorns, the Seized Construct's devices. (Not the dragons' parts: their Dragon component makes them, main+0x1c6a7c0; docs/coop/dragons.md.)
   - The creator node main+0x231d288: Gibdo nests only (ZombieSpawnControl and GenericCreateActorsAsync are in no
     graph).
   - The army manager main+0x1b1edcc; event and quest creates. Camps create nothing.

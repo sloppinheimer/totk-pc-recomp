@@ -2814,6 +2814,7 @@ static int prop_skip(const char *nm) {
     // this Link, so the others see it struck: The tester's list, 2026-11-06. Its copy runs its own update, copy_place.)   // chests: each player's own
     if (deny_name(nm)) return 1;
     if (strstr(nm, "Arrow")) return 1;
+    { int coop_dragon_bind_name(const char *nm); if (coop_dragon_bind_name(nm)) return 1; }   // a sky dragon's back items: each game its own twelve, synced by coop_dragon.c
     // An object fixed to an enemy (a fort Talus's board, "Objects fixed to an enemy" below) goes by its enemy, in its
     // frame, never as a world object: kept here as the safety net, so no game ever sends it by key or makes a copy of
     // it by name (a key is the name and the place this game first saw it run, and differs where the Taluses moved apart).

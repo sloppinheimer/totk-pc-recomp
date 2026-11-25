@@ -84,10 +84,12 @@ static double cost_of(int i, int t, double mb) {
 }
 // Once a frame, before the owner's pass (en_copy_phase0, under en_lock): each owned animal's tier.
 static void left_phase0(void);
+static void catch_phase0(void);
 static void orphans(void);
 void coop_an_plan(void) {
     if (!coop_mounts_on()) return;
     left_phase0();   // (an animal its own AI deleted here: ENM_AN_LEFT, below)
+    catch_phase0();  // (a copy this game's Link caught: ENM_AN_CATCH, below)
     { static uint32_t last; uint32_t f = coop_sess_frame_no(); if (f - last >= 60) last = f, orphans(); }   // (once a second: below)
     float lp[COOP_MAX_PLAYERS][3];
     int nl = coop_player_positions(lp, COOP_MAX_PLAYERS);   // (the other games' Links only)
@@ -175,7 +177,27 @@ void coop_an_forget(int i) { if (i >= 0 && i < EN_N) est[i] = 0, tier[i] = 0, s_
 // tier in the second with its base tier, its distance then and "k" when kept (check.py: a kept or near one never
 // dropped). The tiers go 40 to a line, by the entry's state key.
 static _Atomic uint32_t drv_n[5];   // (coop_an_driver_hook: not run, run for an event, run as named, every call, passed as no copy of a stated command)
+static _Atomic uint32_t n_catch_seen, n_catch_sent, n_catch_ended, n_catch_late, n_caught_own;
+static uint32_t down10, states10, bytes10;   // (the budget's drops and the animals' sends over the last ten seconds: "an: small")
 void coop_an_second(void) {
+    down10 += sec_down, states10 += sec_states, bytes10 += sec_bytes;
+    {   // (the catches of birds and fish, TOTK_COOP_AN_SMALL, and how many of them the table holds now)
+        uint32_t a = atomic_exchange(&n_catch_seen, 0), b = atomic_exchange(&n_catch_sent, 0), c = atomic_exchange(&n_catch_ended, 0),
+                 d = atomic_exchange(&n_catch_late, 0), o = atomic_exchange(&n_caught_own, 0);
+        if (a || b || c || d || o)
+            rt_log("coop: an: catch: %u of a copy here (%u told its owner), %u of this game's own animals (its death goes as any), %u ended here at another game's word, %u words late (not run here now)", a, b, o, c, d);
+        int coop_an_small_on(void);   // coop_mount.c
+        static uint32_t quiet;
+        if (coop_an_small_on() && quiet++ % 10 == 0) {
+            int own = 0, copy = 0;
+            uint64_t me = coop_ctr_me();
+            for (int i = 0; i < EN_N; i++)
+                if (en_tab[i].used && en_tab[i].kind == KIND_SMALL) { if (en_tab[i].owner == me) own++; else copy++; }
+            rt_log("coop: an: small: %d birds and fish run here, %d copies of another game's (table %d entries); all animals over 10 s: %u states, %u KB a second of the %u KB budget, %u frames of one dropped a tier by it",
+                   own, copy, EN_N, states10, bytes10 / 10240u, budget_bps() / 1024u, down10);
+            down10 = states10 = bytes10 = 0;
+        }
+    }
     {   // (how often the quadruped copies' driver test acted, by reason: a fix's own count, the test-run rules' rule 10)
         uint32_t k0 = atomic_exchange(&drv_n[0], 0), k1 = atomic_exchange(&drv_n[1], 0), k2 = atomic_exchange(&drv_n[2], 0), k3 = atomic_exchange(&drv_n[3], 0), k4 = atomic_exchange(&drv_n[4], 0);
         static uint32_t quiet;
@@ -222,11 +244,13 @@ static _Atomic uint64_t left_q[AN_LEFT_Q], left_why[AN_LEFT_Q];
 // animal: noted for phase 0; the delete goes on.
 int coop_an_ai_delete(uint64_t actor, uint64_t reason, uint64_t ret_off) {
     if (!coop_mounts_on() || actor <= 0x10000) return 0;
-    if (ret_off != 0x2534c7c && ret_off != 0x2534c98 && ret_off != 0x2534d34 && ret_off != 0x2534d50) return 0;
+    // (and a bird's take-off: the flee module ExecuteBirdFleeModule deletes the bird itself, main+0x2239d54 calling
+    // main+0x63b6b0(actor, 0) at main+0x2239e74 [read: Ghidra; research animals/B Q1, Q5])
+    if (ret_off != 0x2534c7c && ret_off != 0x2534c98 && ret_off != 0x2534d34 && ret_off != 0x2534d50 && ret_off != 0x2239e78) return 0;
     EnCell *m = en_cell_of(actor);
     // (not a horse: the four AI-node deletes are not read to spare a horse the player has registered, called or ridden, so
     // a horse goes by the enemy sync's own end, never by ENM_AN_LEFT; the lead's review of 2026-11-23)
-    if (!m || m->kind != KIND_ANIMAL || atomic_load(&m->state) != EM_OWNED) return 0;
+    if (!m || (m->kind != KIND_ANIMAL && m->kind != KIND_SMALL) || atomic_load(&m->state) != EM_OWNED) return 0;
     for (int i = 0; i < AN_LEFT_Q; i++) {
         uint64_t z = 0;
         if (atomic_compare_exchange_strong(&left_q[i], &z, actor)) { atomic_store(&left_why[i], reason & 0xff); return 1; }
@@ -278,8 +302,10 @@ static void left_phase0(void) {
     }
 }
 // A reliable message of another game (coop_enemy.c's reader). 1: it was this file's.
+static int catch_msg(const CoopCtrMsg *msg);
 int coop_an_msg(const CoopCtrMsg *msg, int from) {
     (void)from;
+    if (msg->type == ENM_AN_CATCH) return catch_msg(msg);
     if (msg->type != ENM_AN_LEFT) return 0;
     const MAnLeft *l = (const MAnLeft *)msg->d;
     if (msg->len != (int)sizeof *l || l->reason > 3) return 1;
@@ -306,6 +332,78 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
     return 1;
 }
 
+// ---- A catch on a copy (message 114, ENM_AN_CATCH; PLAN.md "Animals: one world", design item 4) -----------------------
+// A bird or fish caught goes into the picker's pouch and asks its death with cause 7, PickedUp (main+0x1bd7ce4 ->
+// main+0x1b4b738(D, 7, 0, 0): no drop, its respawn flag cleared) [read: research animals/B Q3]. On a copy the pouch
+// add runs, but its death component refuses the request (coop_enemy_hit.c en_hit_precalc sets D+0x2c's 0x81 on a copy),
+// so the copy stood on and could be caught again. So at that request (coop_life.c, the death component's entry, cause 7)
+// the catcher's game keeps its catch, puts its copy away (deleted at its next pre-calc, as an ENM_AN_LEFT's copy is),
+// frees the entry here, and tells the game that runs it, which ends its own as its AI's delete does (leave[], reason 0:
+// tombed for the life if placed, ENM_AN_LEFT to every other game once its actor is gone). A catch of this game's own
+// animal is the game's own death, sent to the copies by the enemy sync as any death (cause 7 drops nothing). Both
+// players catching one fish within one network delay each keep one (counted as late at the owner; not prevented).
+#define AN_CATCH_Q 16
+static _Atomic uint64_t catch_q[AN_CATCH_Q];
+typedef struct { Enid id; uint32_t epoch; } MAnCatch;
+// (coop_life.c, at the death component's entry, the game's thread) a death request of cause 7 on actor a: noted when a
+// is a bird or fish copy here. The request goes on (refused by the copy's death component, as before).
+void coop_an_caught(uint64_t a) {
+    if (!coop_mounts_on() || a <= 0x10000) return;
+    EnCell *m = en_cell_of(a);
+    if (!m || m->kind != KIND_SMALL) return;
+    int st = atomic_load(&m->state);
+    if (st == EM_OWNED) { atomic_fetch_add(&n_caught_own, 1); return; }
+    if (st != EM_COPY) return;
+    for (int i = 0; i < AN_CATCH_Q; i++) if (atomic_load(&catch_q[i]) == a) return;   // (asked again before phase 0)
+    for (int i = 0; i < AN_CATCH_Q; i++) {
+        uint64_t z = 0;
+        if (atomic_compare_exchange_strong(&catch_q[i], &z, a)) { atomic_fetch_add(&n_catch_seen, 1); return; }
+    }
+}
+// Phase 0, under en_lock (coop_an_plan).
+static void catch_phase0(void) {
+    uint64_t me = coop_ctr_me();
+    for (int q = 0; q < AN_CATCH_Q; q++) {
+        uint64_t a = atomic_exchange(&catch_q[q], 0);
+        if (!a) continue;
+        EnCell *m = en_cell_of(a);
+        int16_t ei = m ? atomic_load(&m->en) : (int16_t)-1;
+        if (ei < 0) continue;
+        En *e = &en_tab[ei];
+        if (!e->used || e->owner == me || e->actor != a || e->kind != KIND_SMALL) continue;
+        MAnCatch k;
+        memset(&k, 0, sizeof k);
+        k.id = e->id, k.epoch = e->epoch;
+        int to = en_peer_id(e->owner);   // (the owner is an incarnation; en_send takes the player's id: the lead's review of a34829098)
+        if (to) en_send(to, ENM_AN_CATCH, &k, sizeof k), atomic_fetch_add(&n_catch_sent, 1);
+        rt_log("coop: an: catch: %s %016llx/%u epoch %u (a copy here) caught by this game's Link: kept here, %s %d, this copy put away",
+               e->name, (unsigned long long)e->id.a, e->id.b, e->epoch, to ? "told its owner, player" : "its owner not here now, not told: player", to);
+        if (e->id.b != EN_RT && e->id.b >= en_life_no()) en_tomb_add(e->id.a, e->id.b, 1);   // (not made again here this life)
+        m->put_done = 0, atomic_store(&m->put_away, 1);   // (en_hit_precalc: deleted)
+        en_entry_free(e);
+    }
+}
+// The owner's side: its animal of that id and epoch ended as its AI's delete ends one (left_phase0).
+static int catch_msg(const CoopCtrMsg *msg) {
+    const MAnCatch *k = (const MAnCatch *)msg->d;
+    if (msg->len != (int)sizeof *k) return 1;
+    uint64_t me = coop_ctr_me();
+    for (int i = 0; i < EN_N; i++) {
+        En *e = &en_tab[i];
+        if (!e->used || !enid_eq(e->id, k->id) || e->epoch != k->epoch || e->kind != KIND_SMALL) continue;
+        if (e->owner != me || e->life != EN_LIVE || e->cell < 0 || leave[i].on) break;
+        leave[i].id = e->id, leave[i].epoch = e->epoch, leave[i].reason = 0, leave[i].on = 1, leave[i].ns = plat_now_ns();
+        EnCell *m = &en_map[e->cell];
+        m->put_done = 0, atomic_store(&m->put_away, 1);   // (deleted at its next pre-calc here; left_phase0 then ends it everywhere)
+        atomic_fetch_add(&n_catch_ended, 1);
+        rt_log("coop: an: catch: %s %016llx/%u epoch %u (run here) caught in player %d's game: put away here, ended in every game once gone", e->name,
+               (unsigned long long)e->id.a, e->id.b, e->epoch, en_peer_id(msg->from));
+        return 1;
+    }
+    atomic_fetch_add(&n_catch_late, 1);
+    return 1;
+}
+
 // ---- A quadruped's copy: the Quadruped component's own command driver, run only where it plays its owner's command ------
 // The component's driver, main+0x4be790 (x0 the component's state QS = Q+0x20, x1 the actor), runs in every actor calc
 // (main+0x41bb20 -> main+0x4910c0 at 0x421b34 -> 0x4913bc) with no AI in the chain, so on a copy too. It owns slot
@@ -321,7 +419,11 @@ int coop_an_msg(const CoopCtrMsg *msg, int from) {
 // and deer's gaits: their copies' command was the same in every frame, build/survey-animals-r7/r8-Animals_Deer), and
 // returns at once elsewhere, as its own first test does when Q+0xac bit 3 is set (the registers as they came; it answers
 // nothing). That covers a ridden horse, deer, bear or Lynel, and an eat or death clip, by the same test. Counted by
-// reason once a second ("an: driver"). OFF by default: TOTK_COOP_AN_DRIVER=1 turns the test on.
+// reason once a second ("an: driver"). On by default since 2026-11-25 (TOTK_COOP_AN_DRIVER=0 off): it was off because it
+// never acted on a deer copy (their calcs are held by the pause mask), and the move tour's Stal horses showed the
+// fault it is for, each copy's slot 0 empty while its owner played Move_Ridden, and its rein and spur effects
+// (ReinBridle, SpursWeak, TopGear) hundreds fewer than its owner's [inferred: played by that clip]
+// (build/moves-b10-Bokoblin_Bone_D in the step2-refusals worktree).
 // (drv_n, above coop_an_second: 0 not run, its name not its owner's command; 1 run for an event; 2 run, its name its owner's)
 static uint32_t drv_fnv(const char *s) {
     uint32_t h = 2166136261u;
@@ -330,7 +432,7 @@ static uint32_t drv_fnv(const char *s) {
 }
 int coop_an_driver_hook(Cpu *c) {
     static int on = -1;
-    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_DRIVER"); on = v && *v == '1'; }   // (OFF by default: its counts never moved in the ninth deer run, build/survey-animals-r9b-Animals_Deer; the lead's word, 2026-11-23)
+    if (on < 0) { const char *v = cfg_get("TOTK_COOP_AN_DRIVER"); on = !(v && *v == '0'); }   // (on unless 0: above)
     if (!on || !coop_enemy_new()) return 0;
     atomic_fetch_add_explicit(&drv_n[3], 1, memory_order_relaxed);   // (every call, before any test: a 0 here means the hook is not reached)
     uint64_t qs = c->x[0];
@@ -383,7 +485,7 @@ static void orphans(void) {
     static uint32_t ended;
     for (int i = 0; i < EN_N; i++) {
         En *e = &en_tab[i];
-        if (!e->used || e->owner != me || e->cell < 0 || e->kind != KIND_ANIMAL || e->id.b != EN_RT || e->life != EN_LIVE || leave[i].on) continue;
+        if (!e->used || e->owner != me || e->cell < 0 || (e->kind != KIND_ANIMAL && e->kind != KIND_SMALL) || e->id.b != EN_RT || e->life != EN_LIVE || leave[i].on) continue;
         if (coop_spawn_made_here((uint32_t)e->id.a)) continue;   // (its own sequence and far unload end it here)
         uint64_t a = e->actor, p370 = a ? coop_rd_ptr(a + 0x370) : 0, p18 = p370 ? coop_rd_ptr(p370 + 0x18) : 0, R = p18 ? coop_rd_ptr(p18 + 200) : 0;
         float dr = -1, off = -1, pos[3];

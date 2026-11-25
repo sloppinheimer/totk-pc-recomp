@@ -76,8 +76,9 @@ Each area's how-it-works page is the detail; this is the summary. "On" means on 
   every distance rule and its stand-in hidden (TOTK_COOP_MAP). Map markers show the other player by layer
   ([map-markers.md](map-markers.md)). Temples' insides are not covered by the map field.
 - **Animals.** Placed animals are one world (one game owns each). The sky dragons are shared on their rails, with
-  their parts and back items, but off by default (TOTK_COOP_DRAGONS) until a run near a dragon judges them
-  ([dragons.md](dragons.md)). Area-made small animals (birds, fish, foxes, insects) are each game's own: next.
+  their parts and back items, on by default since 2026-11-25 (TOTK_COOP_DRAGONS=0 off; the tester's play judges them)
+  ([dragons.md](dragons.md)). Birds and fish are one world too (TOTK_COOP_AN_SMALL, on), area-made animals sent at their
+  create mark ([one-roll.md](one-roll.md)); insects and bird swarms are each game's own.
 - **World objects.** Contraptions, Ultrahand, glue and Zonai devices ([entity-sync.md](entity-sync.md); its last update
   2026-11-17, and no builder has worked on it since: beam emitters, batteries and hydrants untested, Recall and Fuse on
   placed objects not read, the census and the move tour don't cover contraptions yet), moved and
